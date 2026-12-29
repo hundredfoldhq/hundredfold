@@ -118,6 +118,8 @@ import { resumableConversationId } from "./claude-conversation-id.js";
 import { claudeProfileForSession, findTranscriptOfSession } from "./session-claude-profile.js";
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
+import { endSessionAllowance } from "../work-grants/end-session.js";
+import { sessionHookOutput } from "../work-grants/claude-hook.js";
 import { ptySnapshotStore } from "../engines/pty-snapshot.js";
 import { ConfigRefusal, configDocumentForApi, mergeConfigUpdate } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
@@ -2515,6 +2517,7 @@ export async function handleApiRequest(
       // kill() is safe to call unconditionally — it's a no-op when nothing is running.
       logger.info(`Killing engine process for deleted session ${params.id}`);
       killSessionEngines(context, session, "Interrupted: session deleted");
+      endSessionAllowance(session);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
 
       const deleted = deleteSession(params.id);
@@ -2705,6 +2708,7 @@ export async function handleApiRequest(
       // to call unconditionally — it's a no-op when nothing is running.
       for (const session of deletable) {
         killSessionEngines(context, session, "Interrupted: session deleted");
+        endSessionAllowance(session);
         context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
       }
 
@@ -5719,7 +5723,8 @@ export async function handleApiRequest(
       }
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from
       // the reply goes back into the conversation (sessions/turn/compaction-reminder.ts).
-      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook);
+      // A tool call the policy let through is rewritten to run through a grant where the host wraps heavy commands.
+      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook) ?? sessionHookOutput(hook, hookEmployee, isHeldSession(hundredfoldSessionId));
       return json(res, hookOutput ? { message: "ok", hookOutput } : { message: "ok" });
     }
 

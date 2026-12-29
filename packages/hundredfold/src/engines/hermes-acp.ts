@@ -9,6 +9,7 @@ import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { buildAcpMcpServers } from "./hermes-mcp.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 const TURN_TIMEOUT_MS = 14 * 24 * 60 * 60 * 1000;
 const HANDSHAKE_TIMEOUT_MS = 60_000;
@@ -51,17 +52,19 @@ export class HermesAcpEngine implements InterruptibleEngine {
   protected spawnProc(bin: string, cwd: string, hundredfoldSessionId?: string): ProcHandle {
     // The gateway's own HUNDREDFOLD_EMPLOYEE (if it was started inside an employee's session) is not this session's.
     const { HUNDREDFOLD_EMPLOYEE: _gatewayEmployee, ...inheritedEnv } = process.env;
-    const child: ChildProcess = spawn(bin, ["acp"], {
+    const env = {
+      ...buildEngineChildEnv(inheritedEnv),
+      ...(hundredfoldSessionId ? { HUNDREDFOLD_SESSION_ID: hundredfoldSessionId } : {}),
+      ...employeeSessionEnv(hundredfoldSessionId),
+      HERMES_YOLO_MODE: "1",
+      HERMES_ACCEPT_HOOKS: "1",
+    };
+    const launched = sessionLaunch(bin, ["acp"], hundredfoldSessionId, env);
+    const child: ChildProcess = spawn(launched.bin, launched.args, {
       stdio: ["pipe", "pipe", "ignore"],
       cwd,
       detached: process.platform !== "win32",
-      env: {
-        ...buildEngineChildEnv(inheritedEnv),
-        ...(hundredfoldSessionId ? { HUNDREDFOLD_SESSION_ID: hundredfoldSessionId } : {}),
-        ...employeeSessionEnv(hundredfoldSessionId),
-        HERMES_YOLO_MODE: "1",
-        HERMES_ACCEPT_HOOKS: "1",
-      },
+      env,
     });
     const rpc = new HermesRpc(child.stdin!, child.stdout!);
     return {

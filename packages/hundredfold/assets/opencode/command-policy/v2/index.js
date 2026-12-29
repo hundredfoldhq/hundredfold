@@ -12,6 +12,11 @@
  * The policy module is found next to this package's install (`dist/`), or at
  * HUNDREDFOLD_COMMAND_POLICY_MODULE (a file URL; set by the tests). If it
  * cannot be loaded, every shell call is refused with that reason (fail closed).
+ *
+ * On a host with work grants it also runs a heavy command through a grant, once
+ * the policy has allowed it (`work-grants/opencode-grant.ts`). That module is
+ * loaded only there (or from HUNDREDFOLD_OPENCODE_GRANT_MODULE, set by the
+ * tests); a command it cannot handle runs as asked.
  */
 export default {
   id: "hundredfold-command-policy",
@@ -26,6 +31,21 @@ export default {
       unavailable = `command policy unavailable: ${error instanceof Error ? error.message : String(error)}`;
       console.error(`hundredfold: ${unavailable}`);
     }
+    let applyGrant;
+    if (process.env.HUNDREDFOLD_GRANTS_GATEWAY) {
+      try {
+        const grants = process.env.HUNDREDFOLD_OPENCODE_GRANT_MODULE || new URL("../../../../dist/src/work-grants/opencode-grant.js", import.meta.url).href;
+        ({ applyGrant } = await import(grants));
+      } catch (error) {
+        console.error(`hundredfold: work grants unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    // The rules of the agent that made the call, which OpenCode gives merged with the configuration's own.
+    const rulesFor = async (agentID, sessionID) => {
+      const agent = (await ctx.agent.list()).data.find((one) => one.id === agentID);
+      const session = await ctx.session.get({ sessionID });
+      return agent && [...agent.permissions, ...((session.data ?? session).permissions ?? [])];
+    };
     await ctx.tool.hook("execute.before", async (event) => {
       const input = event.input;
       if (event.tool !== "shell" || !input || typeof input !== "object") return;
@@ -33,6 +53,11 @@ export default {
       if (typeof input.command !== "string") return;
       const decision = evaluateCommandPolicy(input.command);
       if (decision.action === "block") throw new Error(decision.reason || "Command blocked by Hundredfold security policy");
+      try {
+        await applyGrant?.(input, () => rulesFor(event.agent, event.sessionID));
+      } catch (error) {
+        console.error(`hundredfold: command left as asked: ${error instanceof Error ? error.message : String(error)}`);
+      }
     });
   },
 };

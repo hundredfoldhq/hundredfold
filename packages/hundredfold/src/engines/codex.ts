@@ -19,6 +19,7 @@ import {
 } from "./codex-transcript.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { builtinMcpNames, findBuiltinMcp, isBuiltinMcpName } from "../mcp/builtin-name.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 
 // Hard backstop so a genuinely stuck turn (no terminal event ever) can't hang
@@ -580,7 +581,8 @@ export class CodexEngine implements InterruptibleEngine {
     const usageAtTurnStart = usageBefore(opts.resumeSessionId, transcriptSessionsDir);
 
     return new Promise((resolve, reject) => {
-      const proc = spawn(bin, args, {
+      const launched = sessionLaunch(bin, args, sessionId, cleanEnv);
+      const proc = spawn(launched.bin, launched.args, {
         cwd: opts.cwd,
         env: cleanEnv,
         stdio: ["pipe", "pipe", "pipe"],
