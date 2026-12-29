@@ -42,7 +42,9 @@ describe("an engine start while work grants are off", () => {
 });
 
 describe("an engine start on a host with a backend", () => {
-  const on = (host: string): void => setSessionGrantsReader((asked) => (asked === host ? GRANTS : null));
+  // A start that is run here is given the `command` backend: it asks this machine for no unit, whatever is set up on it.
+  const on = (host: string, backend: "enforced" | "command" = "command"): void =>
+    setSessionGrantsReader((asked) => (asked === host ? { ...GRANTS, backend } : null));
 
   it.skipIf(process.platform === "win32")("goes through a shell that becomes the engine, with the same arguments", () => {
     on("local");
@@ -78,7 +80,7 @@ describe("an engine start on a host with a backend", () => {
   });
 
   it("puts the allowance in front of a remote session's exec, and only there", () => {
-    on("agent@build-box");
+    on("agent@build-box", "enforced");
     const command = buildSshSpawnArgs(remote).at(-1)!;
     expect(command).toContain(`export ${envName("GRANTS_GATEWAY")}=0a1b2c3d`);
     expect(command.indexOf("StartTransientUnit")).toBeLessThan(command.lastIndexOf("exec env "));
@@ -87,7 +89,7 @@ describe("an engine start on a host with a backend", () => {
   });
 
   it.skipIf(process.platform === "win32")("leaves a remote command that sh can run", () => {
-    on("agent@build-box");
+    on("agent@build-box", "enforced");
     const command = buildSshSpawnArgs({ ...remote, remoteCwd: "/tmp", bin: "/usr/bin/printf", args: ["ran:%s", "it's"] }).at(-1)!;
     // No bus to reach, so no scope is made: what is checked is that the whole line parses and reaches the engine.
     const env = { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: "/nowhere" };
