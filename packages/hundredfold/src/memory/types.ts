@@ -36,7 +36,8 @@ export interface MemoryEntry {
   /** Computed for now, 0 to 1. A recall answers the value from before it strengthened the entry. */
   strength: number;
   recallCount: number;
-  lastUsedAt: string;
+  /** When a session's recall last returned it. An edit or a restore is no use of it. */
+  lastUsedAt: string | null;
   pinned: boolean;
   archivedAt: string | null;
   archivedReason: ArchivedReason | null;

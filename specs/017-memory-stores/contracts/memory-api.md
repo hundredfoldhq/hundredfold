@@ -130,7 +130,10 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 | `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store without `confirm`: `409 confirm_move` with `readers` (names of who will be able to read it) |
 | `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
 
-`can` is absent for sessions. `history` holds changes only: refusals are in Activity.
+`can` is absent for sessions. `history` holds changes only: refusals are in Activity. A line's `id`, here and
+in `GET /activity`, is an opaque string, `mac_<12 hex>`: it says nothing of order or of how many lines there are.
+
+`lastUsedAt` is when a session's recall last returned the entry, and null when none has.
 
 **By id, for a session.** It reaches entries of the stores it recalls by default (FR-008), and edits
 or archives those of its write store and company, pinned ones excepted (`403 not_allowed`). An entry in a private store is `404` on all of
@@ -155,6 +158,8 @@ read as spec 018 reads a project filter), `state` (`live` default, `archived`, `
 Query: `store`, `action` (repeatable), `actor`, `limit`, `cursor`.
 `{ activity: [ { id, at, action, entryId, store, target, actor, sessionId, todoId, rule, detail } ], nextCursor }`,
 with the visibility rules of data-model.md.
+A cursor carries the `id` of the last line shown, and the line's place is looked up when it is used. One whose
+line the viewer may no longer read still works: the answer goes on from that place, with what they may read now.
 
 ## Operator
 

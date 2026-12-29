@@ -65,7 +65,7 @@ describe("copies the record does not refer to", () => {
     await h.index();
     const foreign = await h.backend.put(h.namespace(support), "mem_of_another_instance", "shared words");
     const deleted = await h.backend.put(h.namespace(support), "mem_deleted", "shared words");
-    h.db.prepare("INSERT INTO memory_activity (at, action, entry_id) VALUES ('then', 'delete', 'mem_deleted')").run();
+    h.db.prepare("INSERT INTO memory_activity (ref, at, action, entry_id) VALUES ('mac_1', 'then', 'delete', 'mem_deleted')").run();
     await recall("shared words");
     expect(deletes()).toEqual([deleted]);
     expect(deletes()).not.toContain(foreign);
@@ -175,6 +175,21 @@ describe("what is answered", () => {
     expect(entry!.strength).toBeCloseTo(Math.SQRT1_2, 6);
     const rows = h.db.prepare("SELECT text, recall_count, strength_at FROM memory_entries ORDER BY text").all();
     expect(rows).toMatchObject([{ recall_count: 1, strength_at: h.clock.now().toISOString() }, { recall_count: 0 }]);
+  });
+
+  it("says when an agent last used an entry, which an edit or a restore is not", async () => {
+    const { id } = write("rotate the pager weekly");
+    const lastUsed = () => h.service.get({ stores, id }).lastUsedAt;
+    expect(lastUsed()).toBeNull();
+    h.clock.advance(DAY);
+    await recall("pager");
+    const used = h.clock.now().toISOString();
+    expect(lastUsed()).toBe(used);
+    h.clock.advance(DAY);
+    h.service.edit({ stores, id, text: "rotate the pager daily", version: 1, by: person });
+    h.service.archive({ stores, id, version: 2, by: person });
+    h.service.restore({ stores, id, version: 3, by: person });
+    expect(lastUsed()).toBe(used);
   });
 
   it.each([0, 26, 1.5])("refuses a limit of %s", async (limit) => {

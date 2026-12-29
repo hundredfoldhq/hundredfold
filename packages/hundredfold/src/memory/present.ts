@@ -97,7 +97,7 @@ const shownTarget = (target: string | null, readable: readonly StoreId[]): strin
 
 function presentLine(as: Presenting, row: ActivityRow, detail: Record<string, unknown> | null, readable: readonly StoreId[]) {
   return {
-    id: row.id,
+    id: row.ref,
     at: row.at,
     action: row.action,
     entryId: row.entry_id,
