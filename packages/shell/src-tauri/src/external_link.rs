@@ -8,7 +8,9 @@
 //! Windows already bring the browser forward when they launch it, so they keep the plugin.
 //!
 //! On Android a plain request to open an address this app handles comes straight back to the app, so that
-//! one is sent to a browser (android_browser.rs).
+//! one is sent to a browser (android_browser.rs). That does not go through the plugin, which must not be called here on
+//! Android: it waits for an answer given on the main thread, where the web view asks whether to follow a link, and the
+//! app froze.
 
 use tauri::{AppHandle, Runtime, Url};
 #[cfg(not(target_os = "android"))]

@@ -7,7 +7,7 @@ import { useNavigation } from "@/lib/use-navigation"
 import { isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { cn } from "@/lib/utils"
-import { useFeatures } from "@/hooks/use-features"
+import { useNavigationFeatures } from "@/hooks/use-navigation-features"
 import { useCalendarWarmAfterLoad, warmCalendar } from "@/hooks/use-calendar-warm"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { currentWindowChromeKind, dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
@@ -278,9 +278,9 @@ export function NavRibbon({
   listOpen?: boolean
   onToggleList?: () => void
 }) {
-  const { data: features } = useFeatures()
-  const calendarEnabled = features?.calendarEnabled === true
-  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled).sidebarItems
+  const features = useNavigationFeatures()
+  const calendarEnabled = features.calendarEnabled
+  const navItems = useNavigation(features.notesEnabled, calendarEnabled).sidebarItems
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()

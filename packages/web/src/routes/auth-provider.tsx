@@ -4,6 +4,7 @@ import { accountsApi, type PrincipalWire } from "@/lib/accounts-api"
 import { queryClient } from "@/lib/query-client"
 import { cancelPhoneNotices, endPhoneNotices } from "@/platform/phone-notices"
 import { createMemberSource } from "@/lib/member-source"
+import { clearNavCache } from "@/lib/nav-cache"
 import {
   setRequestSource,
   reportMemberSessionLost,
@@ -111,6 +112,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       applyPrincipal(state.principal ?? null)
       setAuthState(state)
       const paired = !state.authRequired || state.authenticated || member
+      // What the navigation kept is the operator's: not for a signed-out browser, nor a member's.
+      if (!paired || member) clearNavCache()
       setStatus(paired ? "paired" : "pairing-required")
       // A member has no paired devices to list, and the route is the operator's.
       if (paired && state.authRequired && !member) await refreshDevices()

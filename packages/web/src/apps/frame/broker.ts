@@ -1,5 +1,5 @@
 /**
- * The dashboard's side of one app frame: the only way app code reaches anything in the desktop app.
+ * The dashboard's side of one app frame: the only way app code reaches anything in an installed app.
  *
  * SECURITY: treat every message as written by hostile code. The broker is made for one app id, which no message can
  * change; no message carries a gateway address or a method; each name that goes into an address is checked first; and

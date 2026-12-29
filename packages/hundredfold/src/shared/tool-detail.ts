@@ -1,6 +1,6 @@
 import type { JsonObject, JsonValue } from "./types.js";
 import type { ToolImageRef } from "./tool-images.js";
-import { redactJson, redactLargeText, redactText } from "./redact.js";
+import { redactJson, redactLargeText, redactText, redactToolInput } from "./redact.js";
 
 /**
  * What the chat card of a tool call shows beyond its name: the input it was called
@@ -151,7 +151,7 @@ function boundWith(redacted: unknown, stringMax: number, arrayMax: number, how: 
  */
 export function boundToolInput(input: unknown): { input: JsonObject; truncated: boolean } | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length === 0) return undefined;
-  const redacted = redactJson(input);
+  const redacted = redactToolInput(input);
   const how = cardRedaction();
   let last = boundWith(redacted, STRING_LIMITS[0], ARRAY_LIMITS[0], how);
   for (const stringMax of STRING_LIMITS) {
@@ -176,7 +176,7 @@ const FULL_ARRAY_LIMITS = [5_000, 500, 100, 20, 8];
  */
 export function boundToolInputFull(input: unknown): { input: JsonObject; chars?: number } | undefined {
   if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length === 0) return undefined;
-  const redacted = redactJson(input);
+  const redacted = redactToolInput(input);
   const how = fullRedaction();
   let last = boundWith(redacted, FULL_STRING_LIMITS[0], FULL_ARRAY_LIMITS[0], how);
   let serialised = JSON.stringify(last.bounded).length;

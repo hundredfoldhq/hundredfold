@@ -20,5 +20,14 @@
 # hide the original source file name.
 #-renamesourcefileattribute SourceFile
 
-# Only Rust calls this, by name (src/android_browser.rs).
--keep class run.hundredfold.shell.BrowserHandOff { *; }
+# Native voice: Rust (src/android.rs) looks these methods up by name over JNI, so
+# nothing in Java or Kotlin refers to them and R8 would rename or remove them.
+# android-keep.test.ts checks that every method Rust calls is covered here.
+-keep class run.hundredfold.shell.voice.VoiceBridge {
+    public <methods>;
+}
+
+# Only Rust calls this, by name (src/android_browser.rs). The same test checks it.
+-keep class run.hundredfold.shell.BrowserHandOff {
+    public <methods>;
+}

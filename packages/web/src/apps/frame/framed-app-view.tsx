@@ -3,9 +3,10 @@ import { fetchAppSource } from '../loader'
 import { Notice, type AppPart } from '../view-parts'
 import { createAppFrame } from './create-frame'
 import './frame.css'
+import type { StopReason } from './mount'
 import { shieldFramesWhilePressed } from './shield'
 
-/** An app's page or panel in the installed desktop app: the same browser half as the web UI, run in a sandboxed frame. */
+/** An app's page or panel in the installed app: the same browser half as the web UI, run in a sandboxed frame. */
 interface Source {
   appId: string
   build: string | undefined
@@ -29,17 +30,22 @@ function useAppSource(appId: string, build: string | undefined): Source | null {
   return source?.appId === appId ? source : null
 }
 
+const STOPPED: Record<StopReason, { title: (name: string) => string; text: string }> = {
+  keyboard: { title: (name) => `${name} was stopped`, text: 'It kept taking the keyboard. Open it again to restart it.' },
+  exposed: { title: (name) => `${name} can\u2019t run in this app`, text: 'This version of the app can\u2019t keep it apart from your sign-in. Open it in a browser instead.' },
+}
+
 function Frame({ appId, part, path, name, source }: { appId: string; part: AppPart; path: string; name: string; source: string }) {
   const container = useRef<HTMLDivElement>(null)
   const mounted = useRef<ReturnType<typeof createAppFrame> | null>(null)
   const latestPath = useRef(path)
   latestPath.current = path
-  const [stopped, setStopped] = useState(false)
+  const [stopped, setStopped] = useState<StopReason | null>(null)
 
   useEffect(() => {
     if (!container.current) return
     shieldFramesWhilePressed()
-    const frame = createAppFrame(container.current, { appId, name, source, task: { kind: 'view', part, path: latestPath.current }, onStopped: () => setStopped(true) }, name)
+    const frame = createAppFrame(container.current, { appId, name, source, task: { kind: 'view', part, path: latestPath.current }, onStopped: setStopped }, name)
     mounted.current = frame
     return () => {
       mounted.current = null
@@ -53,11 +59,11 @@ function Frame({ appId, part, path, name, source }: { appId: string; part: AppPa
   return (
     <>
       {stopped && (
-        <Notice testId="app-stopped" tone="error" title={`${name} was stopped`}>
-          It kept taking the keyboard. Open it again to restart it.
+        <Notice testId="app-stopped" tone="error" title={STOPPED[stopped].title(name)}>
+          {STOPPED[stopped].text}
         </Notice>
       )}
-      <div ref={container} className="flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" hidden={stopped} />
+      <div ref={container} className="flex min-h-0 w-full flex-1 flex-col" data-testid="app-frame" hidden={stopped !== null} />
     </>
   )
 }

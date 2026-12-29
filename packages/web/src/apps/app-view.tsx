@@ -83,7 +83,7 @@ function NativeShellNotice({ appId, path }: { appId: string; path: string }) {
 /** The row for an app, and the module of the build it names once the app is on and loaded. */
 function useAppRuntime(appId: string) {
   const row = useAppRow(appId)
-  // In the desktop app the app's code and its data live in the frame, so the dashboard loads and holds neither.
+  // In an installed app the app's code and its data live in the frame, so the dashboard loads and holds neither.
   const runnable = !!row && row.enabled && row.status === 'ok' && !appsBlockedHere() && !appsRunInFrame()
   const loaded = useAppModule(appId, row?.build, runnable)
   // Open while the view is: the store keeps its copy between views, but only an open socket keeps the copy current.

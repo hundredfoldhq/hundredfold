@@ -1,0 +1,140 @@
+# Custom apps in an installed app: the isolation model
+
+Contributor notes. For how to use this, see [Custom apps: In the Linux and phone apps](../apps.md#in-the-linux-and-phone-apps).
+
+In a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. An installed app cannot do
+the same: its dashboard holds the shell's bridge (the paired gateway's requests; on a computer, saving to Downloads and
+starting a gateway; on a phone, native voice and notifications). So there the page runs in a frame, and this is what
+holds it. The Linux, Android, iPhone and iPad apps share all of it but [how the shell is kept out of the frame](#platforms).
+
+## What is protected, and what is not
+
+Protected from an app's **page code**, assuming it is hostile and controls everything inside its frame:
+
+- the shell's bridge and IPC, and so the gateway credential and the person's files;
+- the dashboard's document, state and storage;
+- every other app's page, and its own server routes and shared data as seen from this app's frame;
+- what the person types outside the frame, the microphone and the camera.
+
+Not protected, by design:
+
+- **An app's server half.** `server`, `webhooks`, `search` and `background` run in a gateway worker with full Node access,
+  as before. The frame does not make an app safe to enable.
+- **The SDK's `host` verbs.** `host.sessions.spawn` starts an agent, `host.todos.*`, `host.notes.*`,
+  `host.connectors.send` and the rest act on the whole gateway. They are the agreed app API, the same as in the web UI.
+- **The window staying usable.** A frame shares the window's main thread, so an app that loops hangs the app, and one can
+  fill its frame with anything. Turn it off in **Settings > Apps** from a browser.
+- The web UI, which is unchanged.
+
+## The frame
+
+`packages/web` builds `app-frame.html` and one classic script, `app-frame.js`, apart from the dashboard
+(`vite.app-frame.config.ts`). The shell bundles them and serves the page with a policy of its own
+(`packages/shell/src-tauri/src/app_frame.rs`); every other page keeps the dashboard's.
+
+- The `<iframe>` has `sandbox="allow-scripts allow-forms allow-modals"`, and the page's policy repeats it. Without
+  `allow-same-origin` the frame has an opaque origin: no access to the parent, to storage or to cookies. Without
+  `allow-top-navigation` and `allow-popups` it cannot move the window or open another. Its `allow` refuses the camera,
+  the microphone, screen capture and location: the Linux shell answers a microphone request from its window with a yes
+  (`linux_media.rs`), the phone ones once voice mode was allowed it, and the request does not say which frame asked.
+- Its policy is `default-src 'none'` with `connect-src 'none'`: no `fetch`, XHR or WebSocket, to the gateway, to
+  `ipc://` or anywhere. Scripts come from `app-frame.js` and `blob:` (the app's own code).
+- The dashboard's policy (`default-src 'self'`) keeps a frame from navigating away from the app's own pages.
+- A link an app opens goes to the browser, never into the window: `tauri.localhost`, which is the shell's own address
+  on Windows and Android, is an ordinary web address to the Linux and macOS shell (`navigation.rs`).
+- The shell's scripts, the bridge and the IPC key included, reach the shell's own page only. How depends on the
+  [platform](#platforms).
+- The frame looks for itself (`runtime/alone.ts`): before it takes a port or any app code it checks that its window has
+  neither the bridge, Tauri's internals nor an IPC object. If it finds one it says so and is taken down, and the app is
+  not run. This is for an update of a web view or of Tauri that changes what a frame is given.
+
+## The only way out
+
+The frame gets a `MessagePort` from the dashboard, and then the app's source over it. `apps/frame/broker.ts` answers,
+and is made for one app id that no message can change. A message names an operation, never a gateway address or a method.
+
+| Message | What the dashboard does |
+|---|---|
+| `call` | `POST /api/apps/<this app>/call/<fn>`; `fn` must be a JavaScript identifier |
+| `write` | `POST /api/apps/<this app>/shared/<key>`; `key` must be a shared key |
+| `asset` | `GET /api/apps/<this app>/assets/<path>`; no part of the path may be `.`, `..` or hold a slash |
+| `socket` | opens or closes `GET /api/apps/<this app>/shared`, at most four |
+| `verb` | one of the SDK's host verbs, from a fixed table, each argument rebuilt from the declared fields |
+| `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI |
+| `notify` | a notice |
+| `navigate` | a path inside the dashboard, at most twenty in ten seconds |
+| `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
+| `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
+| `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut. A touch is reported when it becomes a click: before that the frame does not count as under it |
+
+The dashboard also loads the app's source, its icon and its row, as it does in the browser.
+
+**The frame the person is using** is one they gave the focus to (`person.ts`). The dashboard hears nothing that happens
+inside a frame, and WebKit lets a frame that has been used focus itself again, so focus that arrives with no pointer over
+the frame and no Tab is handed back to where it was, unless the dashboard gave it (a closing palette does). A frame that
+takes it a third time in ten seconds while something is being typed in the dashboard is taken down, with a notice naming
+the app. With nothing being typed that is the twenty-first time: a drag may move the focus a few times and be harmless, but
+an app taking it in a tight loop would freeze the window and keep the first key from ever arriving.
+
+A finger is not over the frame as it lands: Android says so once the touch is a click, or after it has been held for a fifth
+of a second, and never for a drag or a scroll. So a focus an app moves as it is touched is handed back like any other, and
+the dashboard gives it again when the frame reports the press and is then under it. A frame that was not touched has
+nothing to report that would be believed. A touch whose `touchstart` the app cancels never becomes a click, so a focus
+moved in one is not given again.
+
+The press is replayed on the `<iframe>` element, without a place. No real press is ever heard there, so a gesture that reads
+where a press was (`use-edge-back-gesture.ts`) leaves those alone.
+
+## Platforms
+
+Linux, Android, iPhone and iPad. The model rests on the frame not having the bridge or the IPC key.
+
+- On **Linux** WebKitGTK injects the shell's scripts into the top frame only, as Tauri asks it to.
+- On **Android** the web view class that wry generates does not. It adds every script with a rule for any origin, whatever
+  Tauri asked, and it adds the IPC as a JavaScript interface, which Android puts in every frame. A frame with nothing but
+  the sandbox had the whole bridge, and could send the gateway requests with the paired credential. So
+  `src-tauri/.cargo/config.toml` adds members to that class, through the hook wry has for it, and they call
+  `OwnPage.kt`: the scripts are added for the shell's own origin (`http://tauri.localhost`), and the IPC is a message
+  listener for that origin which also ignores anything but the top frame. A sandboxed frame's origin is opaque and matches
+  neither rule, nor does any frame it makes. So an Android frame has no IPC object to post to at all.
+  Where the web view is too old for either, the bridge says `appFrames: false`.
+  Later versions of wry (0.58 for one) add the IPC from their `Ipc` class, as a message listener for every origin and frame,
+  so that class has a member of the same kind. If an update moves it again, the frame finds the IPC in its window and no app
+  runs: safe, but broken, and the check below is what tells you.
+  `packages/shell/emulator/run-app-frame-test.sh` checks this on an emulator: run it after any update of tauri, wry or
+  androidx.webkit.
+- On **Windows**, WebView2 runs initialization scripts in every frame whatever is asked (wry documents it), and Tauri adds no
+  guard of its own, so a frame would hold both. The Windows app does not offer app frames.
+- On **iPhone and iPad** wry asks WebKit for the same thing as on Linux: each of the shell's scripts is a `WKUserScript` for the
+  main frame only, and the check that honours it (`LocalFrame::injectUserScriptImmediately`) is code the two web views share.
+  The pages are on `tauri://localhost` there too, so the frame's policy is Linux's. This rests on the source of both, and the
+  Rust is type-checked for iOS; **it has not been run on a device**. Should it not hold, the frame finds the bridge in its own
+  window and no app runs. A tap is a pointer move, then a press, so the pointer is over the frame before a tap moves the
+  focus.
+- **macOS** has not been run, and does not offer app frames.
+
+A shell offers frames with `appFrames` on its bridge; without it the dashboard shows "Open in the browser".
+
+## Residual risks
+
+- Linux, iPhone and iPad: WebKit registers the IPC message handler for every frame of a view. A frame can post to it; only the
+  IPC key, which it does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
+  frame cannot read that.
+- A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images. On Android,
+  iPhone and iPad a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
+- `alert`, `confirm` and `prompt` are the platform's dialogs, over the whole window. Android's say nothing of who asks, so the
+  frame's script has them name the app before any app code runs (`runtime/dialogs.ts`), and keeps the plain ones where that code cannot get at them, and the script runs only in a frame
+  the dashboard made. The app still writes the rest, and chooses its name.
+- iPhone and iPad: wry gives the web view no dialogs, so `alert` shows nothing and `confirm` answers no, in an app and in the
+  dashboard alike.
+- iPhone and iPad before iOS 16.4 cannot say that a press just happened (`navigator.userActivation`), so an app's links and
+  shortcuts do nothing there.
+- An app that sends its own frame to another address is refused, and on Android is left showing the web view's error page.
+- After a click in an app, that app chooses which `http(s)` address opens in the browser, and which of the listed shortcuts
+  run, Close Tab among them.
+- The gateway's own address is refused as this computer knows it, loopback spellings included. It can still be reached by
+  another name the gateway answers to, or by an address of the app's own that redirects there, and a signed-in browser then
+  runs the app's page with full authority.
+- The focus check reads the pointer. On a phone that is where the last tap or held press was. An app under a resting pointer can take the keyboard, and any other can hold it for the
+  moment before it is handed back, twice while something is being typed, before it is taken down. Moving between two app frames tells the dashboard nothing, so one app can take the
+  keyboard from another's frame.
