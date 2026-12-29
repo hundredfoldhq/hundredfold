@@ -3,8 +3,10 @@
  * in. The three scripts are the ones tried on a real Docker; a change to them has to be tried again. Hundredfold never
  * runs them.
  */
-import { defaultContainerCpus } from "./policy.js";
-import type { CheckReport } from "./types.js";
+import type { CheckItem } from "./types.js";
+
+/** The slice the step makes. It can do nothing for a host whose Docker already uses another. */
+export const DOCKER_SLICE = "hundredfoldcontainers.slice";
 
 const DO_STEP = String.raw`sudo CEILING_CPUS=2 sh -eu <<'CEILING'
 slice=hundredfoldcontainers.slice
@@ -117,19 +119,8 @@ const UNDO_COMMENTED = ["# To undo, run the lines below without their leading \"
   .map((line, index) => (index === 0 ? line : `# ${line}`))
   .join("\n");
 
-function dockerFix(cpus: number) {
-  return {
-    admin: true,
-    commands: [doStep(cpus), CHECK_STEP, UNDO_COMMENTED],
-    note: `The first block gives all containers ${cpus} CPUs between them and restarts Docker, which stops the containers that are running. The lines after it only read. The undo is last, commented out.`,
-  };
-}
+const NOTE = (cpus: number): string =>
+  `The first block gives all containers ${cpus} CPUs between them and restarts Docker. That stops running containers, or with live-restore leaves them outside the ceiling until each is restarted. The lines after it only read. The undo is last, commented out.`;
 
-/** `containerCpus` is the host's own limit on containers; none means its default share. */
-export function withDockerStep(report: CheckReport, containerCpus: number | null): CheckReport {
-  const cpus = containerCpus && containerCpus > 0 ? containerCpus : defaultContainerCpus(report.cpus);
-  return {
-    ...report,
-    items: report.items.map((item) => (item.id === "containers-limited" && !item.ok ? { ...item, fix: dockerFix(cpus) } : item)),
-  };
-}
+export const dockerFix = (cpus: number): NonNullable<CheckItem["fix"]> =>
+  ({ admin: true, commands: [doStep(cpus), CHECK_STEP, UNDO_COMMENTED], note: NOTE(cpus) });

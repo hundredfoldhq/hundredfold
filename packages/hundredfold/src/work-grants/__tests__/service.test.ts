@@ -418,18 +418,10 @@ describe("what is kept and reported", () => {
     expect(h.calls).toHaveLength(2);
   });
 
-  it("offers the Docker step with the number of CPUs the host's containers get", async () => {
+  it("passes a host's check on as it is", async () => {
     const h = harness(ON);
-    const fix = { admin: true, commands: [], note: "see the documentation" };
-    vi.mocked(h.call.check).mockResolvedValue({ ok: true, backend: "enforced", cpus: 32, items: [{ id: "containers-limited", ok: false, detail: "no", fix }] });
-    const first = async () => {
-      const checked = await h.service.check("local");
-      return checked.ok ? checked.check.items[0]!.fix!.commands[0]! : "";
-    };
-    // Before the host has said anything, and with nothing set: the default share of its CPUs.
-    expect(await first()).toMatch(/^sudo CEILING_CPUS=6 sh -eu <<'CEILING'\n/);
-    h.state.answers.local = { effective: { containerCpus: 12 } as never };
-    await h.service.configChanged();
-    expect(await first()).toMatch(/^sudo CEILING_CPUS=12 /);
+    const report = { ok: true, backend: "enforced" as const, cpus: 8, items: [{ id: "containers-limited" as const, ok: false, detail: "no", fix: { admin: true, commands: ["a step"], note: null } }] };
+    vi.mocked(h.call.check).mockResolvedValue(report);
+    expect(await h.service.check("local")).toEqual({ ok: true, check: report });
   });
 });

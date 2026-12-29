@@ -6,7 +6,6 @@ import type { Database } from "better-sqlite3";
 import type { Employee, Session } from "../shared/types.js";
 import type { WorkGrantsHistoryWindow, WorkGrantsHostReport, WorkGrantsSource } from "./api.js";
 import { LOCAL_HOST, workGrantsBackend, workGrantsConfigWarnings, workGrantsHostKey, type WorkGrantsConfig } from "./config.js";
-import { withDockerStep } from "./docker-step.js";
 import { workGrantsGatewayId } from "./gateway-id.js";
 import type { SessionGrants } from "./session-launch.js";
 import type { HostCall } from "./host-call.js";
@@ -358,14 +357,9 @@ export class WorkGrantsService implements WorkGrantsSource {
     return { ok: true };
   }
 
-  /** What the host last said containers get, or the settings before it has said; null where neither sets a limit. */
-  private containerCpus(host: string): number | null {
-    return this.hosts.get(host)?.reply?.effective?.containerCpus ?? (hostSettings(this.deps.config(), host)?.containerCpus || null);
-  }
-
   async check(host: string): ReturnType<WorkGrantsSource["check"]> {
     try {
-      return { ok: true, check: withDockerStep(await this.deps.call.check(host), this.containerCpus(host)) };
+      return { ok: true, check: await this.deps.call.check(host) };
     } catch (error) {
       return { ok: false, status: 502, error: message(error) };
     }

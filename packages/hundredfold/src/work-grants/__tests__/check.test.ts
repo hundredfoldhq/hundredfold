@@ -3,8 +3,9 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { checkHost, containersItem } from "../check.js";
-import type { DockerPaths } from "../containers.js";
+import { containersLimited, type DockerPaths } from "../containers.js";
 import { grantHost } from "../host.js";
+import { slicePath } from "../systemd.js";
 import { removeUnits, whyNoSystemd } from "./systemd-helpers.js";
 
 const skipped = whyNoSystemd();
@@ -55,41 +56,64 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, text);
   };
-  const slice = () => path.join(paths.cgroupRoot, "docker.slice", "docker-limited.slice");
+  const slice = () => slicePath(paths.cgroupRoot, (JSON.parse(fs.readFileSync(paths.daemonConfig, "utf-8")) as { "cgroup-parent": string })["cgroup-parent"]);
+  /** The first of the commands offered. */
+  const offered = (containerCpus: number | null, hostCpus = 32) => containersItem(containerCpus, hostCpus, paths).fix?.commands[0];
 
   beforeEach(() => {
     paths = { socket: path.join(root, "docker.sock"), daemonConfig: path.join(root, "daemon.json"), cgroupRoot: path.join(root, "cgroup") };
   });
 
-  function limited(builds: boolean) {
+  function limited(builds: boolean, name = "hundredfoldcontainers.slice", quota = "400000 100000") {
     write(paths.socket, "");
-    write(paths.daemonConfig, JSON.stringify({ "cgroup-parent": "docker-limited.slice" }));
-    write(path.join(slice(), "cpu.max"), "400000 100000\n");
+    write(paths.daemonConfig, JSON.stringify({ "cgroup-parent": name }));
+    write(path.join(slice(), "cpu.max"), `${quota}\n`);
     if (builds) write(path.join(slice(), "docker.service", "cgroup.procs"), "1\n");
   }
 
   it("has nothing to limit without Docker", () => {
-    expect(containersItem(4, paths)).toMatchObject({ ok: true, detail: "no Docker on this host", fix: null });
+    expect(containersItem(4, 32, paths)).toMatchObject({ ok: true, detail: "no Docker on this host", fix: null });
   });
 
-  it("is not ok while containers have no ceiling", () => {
+  it("offers the step while containers have no ceiling, with the number in force or their default share", () => {
     write(paths.socket, "");
-    expect(containersItem(4, paths)).toMatchObject({ ok: false, detail: "containers are not limited", fix: { admin: true } });
+    expect(containersItem(4, 32, paths)).toMatchObject({ ok: false, detail: "containers are not limited", fix: { admin: true } });
+    expect(offered(10)).toMatch(/^sudo CEILING_CPUS=10 /);
+    expect(offered(null)).toMatch(/^sudo CEILING_CPUS=6 /);
+    expect(offered(null, 1)).toMatch(/^sudo CEILING_CPUS=1 /);
   });
 
   it("says image builds are not limited while only Docker's own service is outside", () => {
     limited(false);
-    expect(containersItem(4, paths)).toMatchObject({
-      ok: false, detail: "containers share a CPU ceiling, but image builds are not limited", fix: { admin: true },
+    expect(containersItem(4, 32, paths)).toMatchObject({ ok: false, detail: "containers share a CPU ceiling, but image builds are not limited" });
+    expect(offered(4)).toMatch(/^sudo CEILING_CPUS=4 /);
+  });
+
+  it("is ok with both inside, and names both numbers where the ceiling is not the one in force", () => {
+    limited(true);
+    expect(containersItem(4, 32, paths)).toMatchObject({ ok: true, detail: "containers share one CPU ceiling", fix: null });
+    expect(containersItem(null, 32, paths).detail).toBe("containers share one CPU ceiling");
+    expect(containersItem(12, 32, paths)).toMatchObject({
+      ok: true, fix: null, detail: "containers share one CPU ceiling (the ceiling is 4 CPUs, containerCpus in force is 12)",
     });
   });
 
-  it("is ok with both inside, and names both numbers where the ceiling is not the settings'", () => {
+  it("is not ok while a container is left outside, and asks for it to be restarted", () => {
     limited(true);
-    expect(containersItem(4, paths)).toMatchObject({ ok: true, detail: "containers share one CPU ceiling", fix: null });
-    expect(containersItem(null, paths).detail).toBe("containers share one CPU ceiling");
-    expect(containersItem(12, paths)).toMatchObject({
-      ok: true, fix: null, detail: "containers share one CPU ceiling (the ceiling is 4 CPUs, containerCpus in Settings is 12)",
+    write(path.join(paths.cgroupRoot, "system.slice", "docker-abc.scope", "cgroup.procs"), "1\n");
+    expect(containersLimited(paths)).toBe(false);
+    expect(containersItem(4, 32, paths)).toMatchObject({
+      ok: false, detail: expect.stringContaining("outside it and must be restarted"), fix: { admin: false, commands: [] },
+    });
+  });
+
+  it.each([
+    ["400000 100000", "Its administrator has to move docker.service into it."],
+    ["max 100000", "Its administrator has to give that slice a CPU ceiling and move docker.service into it."],
+  ])("offers no step where Docker uses another slice (cpu.max %s)", (quota, ask) => {
+    limited(false, "docker-limited.slice", quota);
+    expect(containersItem(4, 32, paths).fix).toEqual({
+      admin: true, commands: [], note: `Docker already puts its containers in docker-limited.slice. ${ask}`,
     });
   });
 });

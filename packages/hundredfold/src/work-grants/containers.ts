@@ -33,23 +33,33 @@ function parentSlice(paths: DockerPaths): string | null {
 }
 
 export interface ContainerCeiling {
+  /** The slice Docker's configuration puts containers in; null where it names none. */
+  slice: string | null;
   /** The CPUs all containers share; null where they have no ceiling. */
   cpus: number | null;
   /** Whether Docker's own service, which does the work of an image build, is under the ceiling too. */
   builds: boolean;
+  /** Whether containers still run where Docker puts them without a slice, as those kept up over a restart do. */
+  outside: boolean;
 }
 
 /** What a host with Docker has; null where it cannot be told. */
 export function containerCeiling(paths: DockerPaths = DOCKER_PATHS): ContainerCeiling | null {
   if (process.platform !== "linux" || !hasDocker(paths)) return null;
-  const slice = parentSlice(paths);
-  const cpus = slice === null ? null : cpuLimit(slice);
-  return { cpus, builds: slice !== null && cpus !== null && fs.existsSync(path.join(slice, "docker.service")) };
+  const folder = parentSlice(paths);
+  const cpus = folder === null ? null : cpuLimit(folder);
+  return {
+    slice: folder === null ? null : path.basename(folder),
+    cpus,
+    builds: folder !== null && cpus !== null && fs.existsSync(path.join(folder, "docker.service")),
+    outside: containerScopes(path.join(paths.cgroupRoot, "system.slice")).length > 0,
+  };
 }
 
-/** True only when nothing Docker does for a person gets past the ceiling; null where it cannot be told. */
+/** True only when the ceiling holds image builds and no container is left outside it; null where it cannot be told. */
 export function containersLimited(paths: DockerPaths = DOCKER_PATHS): boolean | null {
-  return containerCeiling(paths)?.builds ?? null;
+  const ceiling = containerCeiling(paths);
+  return ceiling ? ceiling.builds && !ceiling.outside : null;
 }
 
 function containerScopes(systemSlice: string): string[] {
