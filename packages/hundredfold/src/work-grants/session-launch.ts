@@ -101,7 +101,7 @@ function preludeFor(host: string, sessionId: string, args: readonly string[], { 
 }
 
 /** Whether spawning `bin` with `env` would find something to run. */
-function found(bin: string, env: Record<string, string | undefined> = process.env): boolean {
+function found(bin: string, env: NodeJS.ProcessEnv = process.env): boolean {
   if (bin.includes(path.sep)) return fs.existsSync(path.isAbsolute(bin) ? bin : path.resolve(bin));
   return (env.PATH ?? "").split(path.delimiter).some((folder) => folder !== "" && fs.existsSync(path.join(folder, bin)));
 }
