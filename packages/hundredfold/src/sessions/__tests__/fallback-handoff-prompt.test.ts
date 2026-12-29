@@ -108,7 +108,7 @@ describe("which message is the current one", () => {
     const full = `${"R".repeat(12_000)}`;
     reg.insertMessage(id, "assistant", "earlier");
     reg.insertMessage(id, "notification", "📩 reviewer replied", undefined, undefined, undefined, { kind: "child-reply", childSessionId: "child-9", fullMessage: full });
-    const prompt = `📩 Employee "reviewer" replied in child session child-9.\n\nReply:\n${full.slice(0, 4_000)}…\n\nTo follow up: send_to_session`;
+    const prompt = `📩 Agent "reviewer" replied in child session child-9.\n\nReply:\n${full.slice(0, 4_000)}…\n\nTo follow up: send_to_session`;
     await handleRateLimit(limitedTurn(id, employee({ fallback: [CLAUDE_B] }), engines, { prompt }).opts);
 
     expect(calls[0]!.prompt).not.toContain("MESSAGE FROM ANOTHER SESSION");

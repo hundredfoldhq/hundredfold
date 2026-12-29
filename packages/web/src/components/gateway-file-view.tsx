@@ -3,22 +3,29 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "@/components/ui/
 import { ImageViewer, ImageZoomControls, preloadImageViewer, type ImageViewerHandle, type Swipe } from "@/components/ui/image-viewer"
 import { MarkdownView, SyntaxHighlighter, oneDark, oneLight } from "@/components/markdown-view"
 import { VideoPlayer } from "@/components/ui/video-player"
+import { PdfBody } from "@/components/pdf/pdf-body"
+import type { PdfFailure } from "@/lib/pdf/pdf-failure"
 import { FileTypeIcon } from "@/lib/file-type-icon"
 import { formatSize } from "@/components/chat/file-view-notices"
 import type { GatewayFileRef } from "@/lib/gateway-file"
 import { galleryOf } from "@/lib/gateway-gallery"
 import { gatewayFileLanguage, withinHighlightLimit } from "@/lib/gateway-file-kind"
+import { htmlPreviewDocument } from "@/lib/html-preview-document"
 import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-probe"
-import { canSaveFiles, saveGatewayFile, type SaveOutcome } from "@/lib/save-gateway-file"
+import { canSaveFiles, saveGatewayFileReport, shellSavesFiles, type SaveOutcome } from "@/lib/save-gateway-file"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 import { useTheme } from "@/routes/providers"
 
 /**
  * Everything the viewer shows is the gateway's bytes as plain data: a picture only ever in an `<img>` (an SVG
  * included), media in the media players, text as escaped text or markdown through the app's own renderer. Nothing
- * fetched is put in an `<iframe>`, `<object>`, `<embed>`, `dangerouslySetInnerHTML` or a blob document: a blob
- * URL inherits the app's origin (in the native shell, the bridge), so an HTML or SVG file framed that way would be
- * script in the app. A file that is none of those kinds is a card with Save/Share.
+ * fetched is put in an `<object>`, `<embed>`, `dangerouslySetInnerHTML` or a blob document: a blob URL inherits the
+ * app's origin (in the native shell, the bridge), so an HTML or SVG file framed that way would be script in the app.
+ * The one framed thing is an HTML file's preview (`HtmlPreview`), and only as a `sandbox=""` `srcdoc` frame: an opaque
+ * origin with no script, no parent access and no storage, of a document cleaned of everything that fetches without a
+ * click and put under a policy of its own (see `htmlPreviewDocument`).
+ * A PDF is drawn page by page onto canvases by pdf.js (components/pdf): bytes read by range through the app's transport,
+ * and no document, frame or blob URL ever holds them. A file that is none of those kinds is a card with Save/Share.
  */
 
 /** The probe of `file`, loading until it lands (and again when `file` changes). */
@@ -47,18 +54,19 @@ const ICON_BUTTON = "focus-outline pointer-events-auto grid size-10 flex-none pl
 
 const LABELLED_BUTTON = "focus-outline pointer-events-auto inline-flex h-10 items-center gap-2 rounded-full bg-[var(--fill-secondary)] px-4 text-[length:var(--text-body)] font-medium text-[var(--text-primary)] outline-none transition-colors hover:bg-[var(--fill-tertiary)] active:scale-[0.98] disabled:opacity-60"
 
-/** Save/Share for the open file: the platform's share sheet where it has one, else a blob download. Never navigates. */
+/** Save/Share for the open file: the desktop shell's Downloads folder, a phone's share sheet where it has one, else a blob download. Never navigates. */
 function SaveButton({ file, bytes, label, labelled = false }: { file: GatewayFileRef; bytes?: Blob; label?: string; labelled?: boolean }) {
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<string | null>(null)
   const available = useMemo(() => canSaveFiles(), [])
   if (!available) return null
+  const toDownloads = shellSavesFiles()
   const save = async () => {
     setBusy(true)
     setMessage(null)
-    const outcome = await saveGatewayFile(file, bytes)
+    const { outcome, message: said } = await saveGatewayFileReport(file, bytes)
     setBusy(false)
-    setMessage(SAVE_MESSAGES[outcome] ?? null)
+    setMessage(said ?? SAVE_MESSAGES[outcome] ?? null)
   }
   return (
     <>
@@ -66,8 +74,8 @@ function SaveButton({ file, bytes, label, labelled = false }: { file: GatewayFil
       <button
         type="button"
         data-testid="gateway-file-save"
-        aria-label={label ?? `Save ${file.name}`}
-        title="Save or share"
+        aria-label={toDownloads ? `Save ${file.name} to Downloads` : (label ?? `Save ${file.name}`)}
+        title={toDownloads ? "Save to Downloads" : "Save or share"}
         disabled={busy}
         onClick={() => void save()}
         className={labelled ? LABELLED_BUTTON : ICON_BUTTON}
@@ -181,7 +189,7 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
       {!small ? (
         <PlainText text={text} />
       ) : markdown ? (
-        <MarkdownView content={text} isDark={isDark} />
+        <MarkdownView content={text} isDark={isDark} underPageTitle />
       ) : (
         <SyntaxHighlighter
           language={gatewayFileLanguage(file.name)}
@@ -206,7 +214,78 @@ function TextBody({ file, text, markdown }: { file: GatewayFileRef; text: string
   )
 }
 
-function FileCard({ file, mime, size, bytes, embedded }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob; embedded: boolean }) {
+/**
+ * An HTML file drawn as the page it is. The frame's `sandbox` has no tokens at all: no `allow-scripts`, so nothing in
+ * the file runs; no `allow-same-origin`, so the page's origin is opaque and it can reach neither this document, its
+ * storage, the gateway token nor the native bridge; and none of the popup, form, top-navigation or download tokens.
+ * The document is the file's own text, cleaned, as `srcdoc` (see `htmlPreviewDocument`): there is no address to put a
+ * token in. The page gets a white canvas of its own, as a browser gives it, whatever the app's theme.
+ */
+function HtmlPreview({ file, text }: { file: GatewayFileRef; text: string }) {
+  const srcDoc = useMemo(() => htmlPreviewDocument(text), [text])
+  return (
+    <iframe
+      data-testid="gateway-file-html-preview"
+      title={`Preview of ${file.name}`}
+      sandbox=""
+      referrerPolicy="no-referrer"
+      srcDoc={srcDoc}
+      className="min-h-0 w-full flex-1 border-0 bg-white"
+    />
+  )
+}
+
+type HtmlMode = "preview" | "source"
+
+const HTML_MODES: readonly (readonly [HtmlMode, string])[] = [["preview", "Preview"], ["source", "Source"]]
+
+/** The Preview / Source switch for an HTML file. It sits in the header, on the row of the Open and Save buttons. */
+function HtmlModeToggle({ mode, onChange }: { mode: HtmlMode; onChange: (mode: HtmlMode) => void }) {
+  return (
+    <div role="group" aria-label="HTML view" className="flex flex-none items-center gap-1">
+      {HTML_MODES.map(([value, label]) => (
+        <button
+          key={value}
+          type="button"
+          data-testid={`gateway-file-html-mode-${value}`}
+          aria-pressed={mode === value}
+          onClick={() => onChange(value)}
+          className={`focus-outline inline-flex h-10 items-center rounded-full px-3 text-[length:var(--text-footnote)] font-medium outline-none transition-colors ${mode === value ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]" : "text-[var(--text-secondary)] hover:bg-[var(--fill-tertiary)]"}`}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+function HtmlBody({ file, text, mode }: { file: GatewayFileRef; text: string; mode: HtmlMode }) {
+  return (
+    <div data-testid="gateway-file-html" className="flex min-h-0 flex-1 flex-col">
+      {mode === "preview" ? <HtmlPreview file={file} text={text} /> : <TextBody file={file} text={text} markdown={false} />}
+    </div>
+  )
+}
+
+/** What a card says under the file's type and size: why the viewer shows no more of it when it knows, else what a card is. */
+function cardNote(reason: string | undefined, saveable: boolean): string {
+  if (reason) return reason
+  return saveable ? "This kind of file can't be previewed here." : "This kind of file can't be previewed or saved from here."
+}
+
+/** A card's buttons: Retry where another try could help, and Save/Share where the platform has one. */
+function CardActions({ file, bytes, saveable, onRetry }: { file: GatewayFileRef; bytes?: Blob; saveable: boolean; onRetry?: () => void }) {
+  if (!saveable && !onRetry) return null
+  return (
+    <div className="flex items-center gap-2">
+      {onRetry && <button type="button" data-testid="gateway-file-retry" onClick={onRetry} className={LABELLED_BUTTON}>Retry</button>}
+      {saveable && <SaveButton file={file} bytes={bytes} label={`Save ${file.name}`} labelled />}
+    </div>
+  )
+}
+
+/** A file shown as a card: its type and size, and Save/Share. `reason` says why a file the viewer could have shown is a card; `onRetry` offers another try where one could help. */
+function FileCard({ file, mime, size, bytes, embedded, reason, onRetry }: { file: GatewayFileRef; mime: string; size: number | null; bytes?: Blob; embedded: boolean; reason?: string; onRetry?: () => void }) {
   const type = mime.split(";")[0].trim() || "Unknown type"
   const [saveable] = useState(() => canSaveFiles())
   return (
@@ -221,14 +300,10 @@ function FileCard({ file, mime, size, bytes, embedded }: { file: GatewayFileRef;
           {[type, size !== null ? formatSize(size) : null].filter(Boolean).join(" · ")}
         </p>
       </div>
-      <p className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-        {saveable ? "This kind of file can't be previewed here." : "This kind of file can't be previewed or saved from here."}
+      <p data-testid={reason ? "gateway-file-card-reason" : undefined} role={reason ? "alert" : undefined} className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
+        {cardNote(reason, saveable)}
       </p>
-      {saveable && (
-        <div className="flex items-center gap-2">
-          <SaveButton file={file} bytes={bytes} label={`Save ${file.name}`} labelled />
-        </div>
-      )}
+      <CardActions file={file} bytes={bytes} saveable={saveable} onRetry={onRetry} />
     </div>
   )
 }
@@ -237,20 +312,28 @@ function Loading() {
   return <p className="m-auto text-[length:var(--text-body)] text-[var(--text-tertiary)]">Loading…</p>
 }
 
+/** A text kind of file the probe has read, drawn as a page, markdown or highlighted text; null for any other. */
+function readableText(file: GatewayFileRef, probe: Extract<GatewayFileProbe, { status: "ready" }>, htmlMode: HtmlMode): ReactNode {
+  if (probe.text === undefined) return null
+  if (probe.kind === "html") return <HtmlBody file={file} text={probe.text} mode={htmlMode} />
+  if (probe.kind === "text" || probe.kind === "markdown") return <TextBody file={file} text={probe.text} markdown={probe.kind === "markdown"} />
+  return null
+}
+
 /** What the probe settled the file to be, drawn the one way each kind is drawn. */
-function Body({ file, probe, embedded, onZoom, onSwipe }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean; onZoom: (zoom: number) => void; onSwipe?: (swipe: Swipe) => void }) {
+function Body({ file, probe, embedded, htmlMode, onZoom, onSwipe }: { file: GatewayFileRef; probe: GatewayFileProbe; embedded: boolean; htmlMode: HtmlMode; onZoom: (zoom: number) => void; onSwipe?: (swipe: Swipe) => void }) {
   if (probe.status === "loading") return <Loading />
   if (probe.status === "error") return <Notice>{probe.message}</Notice>
   if (probe.kind === "image") return <ImageBody file={file} embedded={embedded} onZoom={onZoom} onSwipe={onSwipe} />
   if (probe.kind === "video") return <VideoBody file={file} embedded={embedded} />
   if (probe.kind === "audio") return <AudioBody file={file} embedded={embedded} />
-  if ((probe.kind === "text" || probe.kind === "markdown") && probe.text !== undefined) {
-    return <TextBody file={file} text={probe.text} markdown={probe.kind === "markdown"} />
-  }
+  if (probe.kind === "pdf") return <PdfBody file={file} size={probe.size} ranges={probe.ranges ?? null} renderFailure={(failure: PdfFailure, retry) => <FileCard file={file} mime={probe.mime} size={probe.size} embedded={embedded} reason={failure.reason} onRetry={retry} />} />
+  const text = readableText(file, probe, htmlMode)
+  if (text) return text
   return <FileCard file={file} mime={probe.mime} size={probe.size} bytes={probe.bytes} embedded={embedded} />
 }
 
-function Header({ file, embedded, onBack, position, actions, save }: { file: GatewayFileRef; embedded: boolean; onBack?: () => void; position?: ReactNode; actions?: ReactNode; save: ReactNode }) {
+function Header({ file, embedded, onBack, view, position, actions, save }: { file: GatewayFileRef; embedded: boolean; onBack?: () => void; view?: ReactNode; position?: ReactNode; actions?: ReactNode; save: ReactNode }) {
   return (
     <header
       className="flex flex-none items-center gap-1 border-b border-[var(--separator)] px-2"
@@ -265,6 +348,7 @@ function Header({ file, embedded, onBack, position, actions, save }: { file: Gat
         <h1 data-testid="gateway-file-name" className={`min-w-0 flex-1 truncate px-1 text-[length:var(--text-headline)] font-semibold text-[var(--text-primary)] ${embedded ? "sr-only" : ""}`}>
           {file.name}
         </h1>
+        {view}
       </div>
       {position}
       {actions}
@@ -392,6 +476,14 @@ function useGalleryFocus(root: RefObject<HTMLDivElement | null>, stepping: boole
   }, [root, stepping, url])
 }
 
+/** The HTML Preview / Source choice, which the header shows; it starts at Preview for each file opened. */
+function useHtmlMode(url: string, probe: GatewayFileProbe): { htmlMode: HtmlMode; htmlToggle: ReactNode } {
+  const [choice, setChoice] = useState<{ url: string; mode: HtmlMode }>({ url, mode: "preview" })
+  const htmlMode = choice.url === url ? choice.mode : "preview"
+  const isHtml = probe.status === "ready" && probe.kind === "html" && probe.text !== undefined
+  return { htmlMode, htmlToggle: isHtml ? <HtmlModeToggle mode={htmlMode} onChange={(mode) => setChoice({ url, mode })} /> : undefined }
+}
+
 /** A file shown inside the app: in a tab beside a chat (`embedded`), or full screen as the `/view` route's page. */
 export function GatewayFileView({ file: opened, embedded = false, onBack, actions }: {
   file: GatewayFileRef
@@ -404,6 +496,8 @@ export function GatewayFileView({ file: opened, embedded = false, onBack, action
   // What the gateway calls the file, once it has answered, rather than the text of the link that opened it.
   const shown = probe.status === "ready" && probe.name ? { url: file.url, name: probe.name } : file
   useFullPageTitle(embedded, shown.name)
+
+  const { htmlMode, htmlToggle } = useHtmlMode(file.url, probe)
 
   const stepping = count > 1
   const root = useRef<HTMLDivElement>(null)
@@ -426,11 +520,12 @@ export function GatewayFileView({ file: opened, embedded = false, onBack, action
         embedded={embedded}
         onBack={onBack}
         actions={actions}
+        view={htmlToggle}
         position={stepping ? <GalleryPosition index={index} count={count} /> : undefined}
         save={<HeaderSave file={shown} probe={probe} />}
       />
       <Stage stepping={stepping} step={step}>
-        <Body key={file.url} file={shown} probe={probe} embedded={embedded} onZoom={onZoom} onSwipe={stepping ? onSwipe : undefined} />
+        <Body key={file.url} file={shown} probe={probe} embedded={embedded} htmlMode={htmlMode} onZoom={onZoom} onSwipe={stepping ? onSwipe : undefined} />
       </Stage>
     </div>
   )

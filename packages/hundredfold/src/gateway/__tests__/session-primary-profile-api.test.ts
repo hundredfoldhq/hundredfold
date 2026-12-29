@@ -142,7 +142,7 @@ describe("POST /api/sessions", () => {
     expect(registry.getSession(created.body.id)!.claudeConfigDir).toBe(friend.dir);
   });
 
-  it("starts an employee-less session on the declared profile too", async () => {
+  it("starts an agent-less session on the declared profile too", async () => {
     const created = await spawn({ engine: "claude:spare" });
     expect(created.status).toBe(201);
     expect(created.body.claudeProfile).toEqual({ name: "spare", key: `claude:${spare.key}` });
@@ -176,7 +176,7 @@ describe("POST /api/sessions", () => {
     expect(registry.listSessions().length).toBe(before);
   });
 
-  it("refuses a remote employee with a 400", async () => {
+  it("refuses a remote agent with a 400", async () => {
     const refused = await spawn({ employee: "far-dev", engine: "claude:friend" });
     expect(refused.status).toBe(400);
     expect(refused.body.error).toMatch(/remote host/);
@@ -221,7 +221,7 @@ describe("POST /api/delegations", () => {
     expect(todoCount()).toBe(before);
   });
 
-  it("refuses a remote employee with a 400, before minting a Todo", async () => {
+  it("refuses a remote agent with a 400, before minting a Todo", async () => {
     const before = todoCount();
     const refused = await delegate({ employee: "far-dev", engine: "claude:friend" });
     expect(refused.status).toBe(400);
@@ -278,7 +278,7 @@ describe("GET /api/fallback-preview", () => {
     expect(preview.body.fallback.chain.links.map((link: { account: string }) => link.account)).toEqual(["claude", "codex"]);
   });
 
-  it("previews a scoped department's employee on a profile for the operator, who may create it, and not for an agent, who may not", async () => {
+  it("previews a scoped department's agent on a profile for the operator, who may create it, and not for an agent, who may not", async () => {
     const operator = await call("GET", "/api/fallback-preview?engine=claude:friend&employee=lab-dev");
     expect(operator.status).toBe(200);
     expect(operator.body.fallback.chain.links[0].account).toBe(`claude:${friend.key}`);

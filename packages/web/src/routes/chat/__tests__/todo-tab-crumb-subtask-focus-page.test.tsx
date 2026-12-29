@@ -30,7 +30,6 @@ vi.mock('@/components/chat/doc-view', async () => {
           onOpenAncestor={openTodo}
           onCopyId={() => {}}
           mobile={false}
-          pageSlots={false}
         />
         <SubTaskRow
           child={child as never}

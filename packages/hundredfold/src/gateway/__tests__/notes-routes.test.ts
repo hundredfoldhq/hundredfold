@@ -14,11 +14,6 @@ let api: Api;
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-notes-route-data-"));
 const emitted: Array<{ event: string; payload: unknown }> = [];
 let notesEnabled = true;
-let staleChat = {
-  enabled: false,
-  tokenThreshold: 42_000,
-  staleAfterMinutes: 12,
-};
 
 function seed(relativePath: string, content: string): string {
   const absolutePath = path.join(home, relativePath);
@@ -54,7 +49,7 @@ function makeRes() {
 }
 
 const apiContext = {
-  getConfig: () => ({ gateway: { notesEnabled }, engines: { default: "codex" }, sessions: { staleChat } }),
+  getConfig: () => ({ gateway: { notesEnabled }, engines: { default: "codex" } }),
   connectors: new Map(),
   startTime: Date.now(),
   emit: (event: string, payload: unknown) => emitted.push({ event, payload }),
@@ -125,7 +120,6 @@ describe("Notes HTTP routes", () => {
       status: 200,
       body: {
         notesEnabled: true,
-        staleChat,
       },
     });
     notesEnabled = false;

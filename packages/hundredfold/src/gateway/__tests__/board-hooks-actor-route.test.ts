@@ -21,7 +21,7 @@ process.env.HUNDREDFOLD_HOME = tmpHome;
 fs.mkdirSync(path.join(tmpHome, "org"), { recursive: true });
 fs.writeFileSync(
   path.join(tmpHome, "org", "qa-emp.yaml"),
-  ["name: qa-emp", "displayName: QA Employee", "department: qa", "rank: employee", "engine: codex", "model: gpt-5.5", "persona: QA employee for route tests", ""].join("\n"),
+  ["name: qa-emp", "displayName: QA Agent", "department: qa", "rank: employee", "engine: codex", "model: gpt-5.5", "persona: QA agent for route tests", ""].join("\n"),
 );
 
 let api: typeof import("../api.js");
@@ -120,11 +120,11 @@ describe("todo.created", () => {
     expect((run.payload as { actor: unknown }).actor).toEqual({ raw: "human", kind: "operator" });
   });
 
-  it("names the employee and session that created a Todo", async () => {
+  it("names the agent and session that created a Todo", async () => {
     config.hooks = [{ ...createHook, match: { actor: "qa-emp" } }];
     spawnHookSessions();
     const session = reg.createSession({ engine: "codex", source: "web", sourceRef: "web:actor-test", employee: "qa-emp" });
-    expect((await create("From an employee", asSession(session.id))).status).toBe(201);
+    expect((await create("From an agent", asSession(session.id))).status).toBe(201);
     await vi.waitFor(() => expect(runsOf("on-create")).toHaveLength(1));
     const run = runs.getRun(runsOf("on-create")[0].id)!;
     expect((run.payload as { actor: unknown }).actor).toEqual({ raw: "session", kind: "employee", employee: "qa-emp", sessionId: session.id });

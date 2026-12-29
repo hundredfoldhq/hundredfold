@@ -68,12 +68,12 @@ const answered = async (who: Record<string, string>, owner?: string) => {
 const FORBIDDEN = [403, "calendar_owner_forbidden"];
 
 describe("the calendar a session may name", () => {
-  it("is the operator's for any employee, whoever the session acts for", async () => {
+  it("is the operator's for any agent, whoever the session acts for", async () => {
     expect(await answered(await session(), "@operator")).toBe("@operator");
     expect(await answered(await session({ actsFor: bob }), "@operator")).toBe("@operator");
   });
 
-  it("is the operator's for a session of no employee only when it acts for the operator", async () => {
+  it("is the operator's for a session of no agent only when it acts for the operator", async () => {
     expect(await answered(await session({ employee: null }), "@operator")).toEqual(FORBIDDEN);
     expect(await answered(await session({ employee: null, actsFor: bob }), "@operator")).toEqual(FORBIDDEN);
     expect(await answered(await session({ employee: null, actsFor: "@operator" }), "@operator")).toBe("@operator");
@@ -91,7 +91,7 @@ describe("the calendar a session may name", () => {
     expect(await answered(await session({ actsFor: bob, onBoard: "platform" }), bob)).toEqual(FORBIDDEN);
   });
 
-  it("is another user's for an employee they granted, until the grant goes", async () => {
+  it("is another user's for an agent they granted, until the grant goes", async () => {
     makePrivate(db, "bobs", { personalOwner: bob, changedBy: bob });
     expect(await answered(await session(), bob)).toEqual(FORBIDDEN);
     grantEmployee(db, "bobs", "route-worker");
@@ -109,7 +109,7 @@ describe("the calendar a session may name", () => {
   });
 
   // What the app says a grant gives (web, `grantText`): the board's Todos to read and change, whichever board it is.
-  it("leaves an employee granted on a board its Todos to read and change, and on a personal one never to be given", async () => {
+  it("leaves an agent granted on a board its Todos to read and change, and on a personal one never to be given", async () => {
     const todos = { bobs: await createTodo({ title: "Book the dentist", department: "bobs" }), project: await createTodo({ title: "Draft the plan", department: "project" }) };
     makePrivate(db, "bobs", { personalOwner: bob, changedBy: bob });
     makePrivate(db, "project", { changedBy: bob });

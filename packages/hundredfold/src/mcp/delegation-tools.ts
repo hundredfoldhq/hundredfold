@@ -79,6 +79,8 @@ interface DelegationResponse {
   notifyParent?: boolean;
   /** The delegate's session a `freshSession` delegation ended to start this one. */
   replacedSessionId?: string;
+  /** The caller's own messages that were waiting for that session, and were dropped with it. */
+  droppedSends?: Array<{ id: string; message: string }>;
   error?: string;
 }
 
@@ -106,7 +108,7 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
   const delegateTask: HundredfoldMcpTool = {
     name: "delegate_task",
     description:
-      "Delegate TRACKED company work to an existing Todo (workItemId) or a new one. Use idempotencyKey for retries. END YOUR TURN; never poll. Choose employee by role/persona fit.",
+      "Delegate TRACKED company work to an existing Todo (workItemId) or a new one. Use idempotencyKey for retries. END YOUR TURN; never poll. Choose agent by role/persona fit.",
     inputSchema: {
       type: "object",
       properties: {
@@ -114,7 +116,7 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
         employee: {
           type: "string",
           description:
-            "Employee slug; choose by role/persona fit from list_employees/find_employees. Provide this or engine.",
+            "Agent slug; choose by role/persona fit from list_employees/find_employees. Provide this or engine.",
         },
         engine: { type: "string" },
         model: { type: "string" },
@@ -135,7 +137,7 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
         idempotencyKey: { type: "string" },
         freshSession: {
           type: "boolean",
-          description: "Ends the employee's live session on workItemId; starts a new linked one.",
+          description: "Ends the agent's live session on workItemId; starts a new linked one.",
         },
         attachments: {
           type: "array",
@@ -163,7 +165,7 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
       if (notifyParent !== undefined) body.notifyParent = notifyParent;
       if (!body.employee && !body.engine) {
         throw new HundredfoldMcpToolError(
-          "provide employee or engine — delegate to a named employee (list_employees / find_employees show the roster) or to a bare engine.",
+          "provide employee or engine — delegate to a named agent (list_employees / find_employees show the roster) or to a bare engine.",
         );
       }
       const { status, body: resp } = await gatewayRequest(ctx, "POST", "/api/delegations", body);
@@ -181,8 +183,10 @@ export function buildDelegationTools(): HundredfoldMcpTool[] {
         replayed: d.replayed === true,
         ...(notListening ? { notifyParent: false } : {}),
         ...(d.replacedSessionId ? { replacedSessionId: d.replacedSessionId } : {}),
+        ...(d.droppedSends?.length ? { yourDroppedMessages: d.droppedSends } : {}),
         hint:
           `Work item ${String(d.workItemId ?? "?")} tracks this; session ${String(d.sessionId ?? "?")} is executing. ` +
+          (d.droppedSends?.length ? `yourDroppedMessages were waiting for ${String(d.replacedSessionId)} and were never read: send what still matters to ${String(d.sessionId ?? "?")}, not to the replaced session. ` : "") +
           (notListening
             ? `You are not listening to it: nothing it does wakes you; read_session or ${String(d.workItemId ?? "its Todo")} when you want the result. `
               + `stop_session { sessionId: "${String(d.sessionId ?? "?")}", detach: false } re-attaches. END YOUR TURN; never poll.`

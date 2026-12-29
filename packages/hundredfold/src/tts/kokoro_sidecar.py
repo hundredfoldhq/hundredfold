@@ -16,6 +16,9 @@ The model loads lazily on the first /synth so /health responds instantly while
 weights warm up. A single line "KOKORO_SIDECAR_LISTENING port=<p>" is printed to
 stdout once the socket is bound so the parent can detect readiness.
 
+With --exit-with-parent the process ends when its stdin does. The gateway holds the other end of that pipe
+and writes nothing to it, so it closes when the gateway stops, however it stops.
+
 Model/voices files are resolved from the model dir (argv/env):
   --model-dir <dir>  or  KOKORO_MODEL_DIR
   --port <p>         or  KOKORO_PORT   (default 8765)
@@ -153,6 +156,16 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(wav)
 
 
+def _exit_when_stdin_closes() -> None:
+    """End this process at end of input on stdin: the parent that held the pipe is gone."""
+    try:
+        while os.read(0, 4096):
+            pass
+    except OSError:
+        pass
+    os._exit(0)  # a synthesis still running has nobody left to answer
+
+
 def main() -> int:
     global _model_dir
     parser = argparse.ArgumentParser()
@@ -160,7 +173,11 @@ def main() -> int:
     parser.add_argument("--model-dir", default=os.environ.get("KOKORO_MODEL_DIR", os.getcwd()))
     parser.add_argument("--voice", default=os.environ.get("KOKORO_VOICE", DEFAULT_VOICE))
     parser.add_argument("--warm", action="store_true", help="load the model before serving")
+    parser.add_argument("--exit-with-parent", action="store_true", help="exit when stdin closes")
     args = parser.parse_args()
+
+    if args.exit_with_parent:
+        threading.Thread(target=_exit_when_stdin_closes, daemon=True).start()
 
     _model_dir = os.path.abspath(args.model_dir)
 

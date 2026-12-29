@@ -117,7 +117,7 @@ describe("taking a Todo back on their own personal board", () => {
       const back = await move(toBacklog, "backlog");
       if (from === "in_review") {
         // Sending it back from review is starting its employee again: the declared edges have no such move, and are not changed.
-        expect([back.status, back.body.error]).toEqual([409, expect.stringContaining("start the employee again")]);
+        expect([back.status, back.body.error]).toEqual([409, expect.stringContaining("start the agent again")]);
         expect(store.getWorkItem(toBacklog)!.status).toBe("in_review");
         continue;
       }
@@ -350,7 +350,7 @@ describe("taking a Todo back on their own personal board", () => {
     expect((await move(none, "cancelled")).status).toBe(400);
   });
 
-  it("leaves a shared board, and a tree with a company employee in it, as they were", async () => {
+  it("leaves a shared board, and a tree with a company agent in it, as they were", async () => {
     const shared = (await h.as(cleo, "POST", "/api/member/boards/ops/todos", { title: "Shared" })).body.workItem.id as string;
     h.db.prepare("UPDATE work_items SET status = 'in_review' WHERE id = ?").run(shared);
     expect((await move(shared, "done")).status).toBe(409);
@@ -376,7 +376,7 @@ describe("who holds a Todo that is in progress", () => {
   });
 });
 
-describe("a colleague of the employee starting it again for the member", () => {
+describe("a colleague of the agent starting it again for the member", () => {
   const heldPlanner = async (): Promise<string> => {
     const identity = await import("../../mcp/identity.js");
     const standing = await import("../../sessions/held/standing.js");

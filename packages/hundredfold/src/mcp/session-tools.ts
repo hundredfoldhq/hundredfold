@@ -206,23 +206,33 @@ interface SendReceipt {
   targetRunning?: boolean;
   queuedFromYou?: number;
   superseded?: string;
-  /** Set when the send asked to interrupt: how that went (`interrupted`, `waiting`, `over`, `held`, `refused`, `reading` or `unsupported`). */
+  /** Set when the send asked to interrupt: how that went (`interrupted`, `joined`, `joining`, `next-turn`, `already-read`, `waiting`, `over`, `held`, `refused`, `reading` or `unsupported`). */
   interrupt?: string;
 }
 
-/** Why an interrupt that was asked for did not cut the turn, undefined when it was not asked for or did. */
+/** The watch's promise for a message that asked to interrupt (gateway/lateral-send-watch.ts). */
+const TOLD_IF_UNREAD = "If it is still unread after 5 minutes, you are told.";
+
+/** A message that joins a turn has none of its own whose end would be reported. */
+const NO_NOTICE = "Nothing comes back to you by itself when that turn ends, unless you asked for it: ask for a reply if you need one.";
+
+/** Why a message that asked to interrupt has not been read yet, undefined when it did not ask or has been. */
 function interruptRefusal(interrupt: string | undefined): string | undefined {
   switch (interrupt) {
     case "waiting":
-      return "Queued: a tool call is still running, so the interrupt waits for it to end and then cuts the turn (a call is never cut mid-way).";
+      return "Queued: a tool call is still running, so the interrupt waits for it to end and then cuts the turn (a call is never cut mid-way). " + TOLD_IF_UNREAD;
+    case "joining":
+      return `Queued for the target's running turn: it reads this as soon as the tool call it is on ends, and then carries on. It can no longer be replaced. ${TOLD_IF_UNREAD} ${NO_NOTICE}`;
+    case "next-turn":
+      return `Queued: the target's turn ended before this reached it; it reads this next. ${NO_NOTICE}`;
     case "unsupported":
-      return "Queued, not interrupted: this target's engine cannot be cut short between tool calls (only opencode server-mode and Claude Code sessions can, and not a Claude-native command or a remote session); it reads this when its turn ends.";
+      return "Queued, not read yet: this target's turn cannot take a message between tool calls (only opencode server-mode and Claude Code sessions can, and not a Claude-native command); it reads this when its turn ends.";
     case "over":
       return "Queued: the target's turn ended before it could be cut; it reads this next.";
     case "held":
       return "Queued, not interrupted: the target is compacting or its queue is paused, or its turn had just ended; it reads this next.";
     case "refused":
-      return "Queued, not interrupted: only the session the target's current turn reports to (its parent or delegator, or whoever asked for that turn) may cut it short; it reads this when its turn ends.";
+      return "Queued, not read yet: the operator started the target's current turn, or that turn cannot take a message now, and only the session it reports to may cut it short; it reads this when its turn ends.";
     case "reading":
       return "Queued: the target is reading this message in its current turn already.";
     default:
@@ -230,18 +240,23 @@ function interruptRefusal(interrupt: string | undefined): string | undefined {
   }
 }
 
-/** What to do next, given where the message landed. A busy target reads it only when its turn ends. */
+const JOINED = `the target's running turn took it in between tool calls, and carries on. That turn still answers whoever asked for it. ${NO_NOTICE}`;
+
+/** What to do next, given where the message landed. A busy target reads it only when its turn ends, unless the send asked to interrupt. */
 function sendHint(sent: SendReceipt): string {
   const next = "Next: END YOUR TURN for reply or read_session.";
   if (sent.status === "duplicate") {
     const replaced = sent.superseded === "withdrawn" ? " The message it replaces was withdrawn unread." : "";
     if (sent.interrupt === "interrupted") return `Not queued again: an identical message of yours (same idempotencyKey or text) is already queued, and the target's turn was cut short so it reads that next.${replaced} ${next}`;
+    if (sent.interrupt === "joined") return `Not sent again: an identical message of yours was on its way: ${JOINED}${replaced} ${next}`;
+    if (sent.interrupt === "already-read") return `Not sent again: the target has already read an identical message of yours.${replaced} ${next}`;
     const refused = interruptRefusal(sent.interrupt);
     return `Not queued again: an identical message of yours (same idempotencyKey or text) is already queued or was just read.${replaced}${refused ? ` Interrupt: ${refused.replace(/^Queued(, not interrupted)?: /, "")}` : ""} ${next}`;
   }
   if (sent.interrupt === "interrupted") {
     return `Delivered: the target's turn was cut short between tool calls, and it reads this (after any message of yours queued before it) as its next turn. Nothing it had already done is lost. ${next}`;
   }
+  if (sent.interrupt === "joined") return `Read: ${JOINED} ${next}`;
   const refused = interruptRefusal(sent.interrupt);
   if (refused) return `${refused} ${next}`;
   if (sent.superseded === "too-late") return `Queued, but the message it replaces had already left the queue (read by the target, or cancelled). ${next}`;
@@ -311,7 +326,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
         employee: {
           type: "string",
           description:
-            "Employee slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.",
+            "Agent slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.",
         },
         engine: { type: "string" },
         model: { type: "string" },
@@ -399,7 +414,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       if (status >= 400) throw gatewayFailure(`messaging session "${sessionId}"`, status, body);
       const sent = (body ?? {}) as SendReceipt;
       return {
-        status: sent.interrupt === "interrupted" ? "delivered (interrupted turn)" : sent.status === "duplicate" ? "duplicate" : "queued",
+        status: sent.interrupt === "interrupted" ? "delivered (interrupted turn)" : sent.interrupt === "joined" ? "read (running turn)" : sent.status === "duplicate" ? "duplicate" : "queued",
         sessionId,
         ...(sent.queueItemId ? { queueId: sent.queueItemId } : {}),
         ...(sent.targetRunning !== undefined ? { targetRunning: sent.targetRunning } : {}),
@@ -530,7 +545,7 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       // correctly shows `idle`. A `status: "stopped"` return masqueraded
       // as that state field and contradicted read; `action: "stopped"` reads as
       // "the stop succeeded" without inventing a fake persistent 'stopped' state.
-      const stopped = body as Record<"cancelledMessages" | "noop" | "wasRunning" | "endingBackgroundTasks" | "runningBackgroundTasks" | "processLeftRunning", unknown>;
+      const stopped = body as Record<"cancelledMessages" | "droppedSends" | "noop" | "wasRunning" | "endingBackgroundTasks" | "runningBackgroundTasks" | "processLeftRunning", unknown>;
       const ending = stoppedTasks(stopped.endingBackgroundTasks);
       const running = stoppedTasks(stopped.runningBackgroundTasks);
       const left = stopped.processLeftRunning === true;
@@ -544,12 +559,14 @@ export function buildSessionTools(): HundredfoldMcpTool[] {
       }
       const turn = stopped.wasRunning === false ? "It was not running; it is now held stopped" : "Its turn was cut short";
       const outcome = left ? `. ${STOP_LEFT_PROCESS}` : `${STOP_HOLDS}${ending.length > 0 ? STOP_ENDING_TASKS : ""}`;
+      const yours = Array.isArray(stopped.droppedSends) && stopped.droppedSends.length > 0 ? stopped.droppedSends : undefined;
       return {
         action: "stopped",
         sessionId,
         ...(typeof dropped === "number" && dropped > 0 ? { droppedMessages: dropped } : {}),
+        ...(yours ? { yourDroppedMessages: yours } : {}),
         ...tasks,
-        hint: `${turn}. Queued messages were dropped${outcome} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
+        hint: `${turn}. Queued messages were dropped${yours ? " (yours are in yourDroppedMessages: they were never read)" : ""}${outcome} Recoverable: its owner or the operator starts it by messaging it. Next: read_session.`,
       };
     },
   };

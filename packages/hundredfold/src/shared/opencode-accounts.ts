@@ -59,7 +59,7 @@ const VARIANT_CONFIG_NAMES: Readonly<Record<string, string>> = {
 };
 
 /**
- * The SDKs whose `@ai-sdk/<sdk>` name OpenCode 2 ships with the CLI (checked against 2.0.32; revisit when a later
+ * The SDKs whose `@ai-sdk/<sdk>` name OpenCode 2 ships with the CLI (checked against 2.0.32 and 2.6.6; revisit when a later
  * 2.x adds or drops one). Any other `@ai-sdk/<sdk>` is installed from npm
  * when the model loads: it fails with a 404 where the package does not exist (moonshot, zai-coding-plan, meta,
  * amazon-bedrock-mantle, ...) and needs the network where it does (zai, minimax, deepseek, fireworks, baseten). An SDK

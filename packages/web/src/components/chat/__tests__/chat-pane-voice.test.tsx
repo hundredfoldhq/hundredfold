@@ -39,7 +39,7 @@ vi.mock('@/components/chat/pane-tabs-context', async (importOriginal) => ({
 const orgResult = vi.hoisted(() => ({ data: { employees: [] } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 300_000, staleAfterMinutes: 60 } }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false }, isPending: false }),
 }))
 
 const liveSession = vi.hoisted(() => ({

@@ -172,7 +172,7 @@ describe("POST /api/sessions — a session cannot spawn the operator's coordinat
     const cap = await spawn({ prompt: "delegate the Todo for me", employee }, toolHeaders(caller.id));
 
     expect(cap.status).toBe(403);
-    expect(cap.body.error).toMatch(/"COO" is the operator's coordinator, not an employee/);
+    expect(cap.body.error).toMatch(/"COO" is the operator's coordinator, not an agent/);
     expect(cap.body.error).toMatch(/omit employee/);
     expect(reg.countSessions()).toBe(before);
   });
@@ -188,7 +188,7 @@ describe("POST /api/sessions — a session cannot spawn the operator's coordinat
 
   // An employee sharing the portal's name is a supported, warned-about
   // collision: "not an employee" would be untrue, so the spawn is not refused.
-  it("does not refuse when an employee shares the portal's name", async () => {
+  it("does not refuse when an agent shares the portal's name", async () => {
     const orgFile = path.join(tmpHome, "org", "coo.yaml");
     fs.writeFileSync(orgFile, "name: coo\ndisplayName: Coo\ndepartment: ops\nrank: employee\nengine: codex\nmodel: gpt-5.5\npersona: Ops\n");
     const { refreshOrg } = await import("../org-registry.js");
@@ -196,7 +196,7 @@ describe("POST /api/sessions — a session cannot spawn the operator's coordinat
     try {
       const caller = reg.createSession({ engine: "codex", source: "web", sourceRef: "spawn-collision-caller", employee: "some-worker" });
 
-      const cap = await spawn({ prompt: "ask the ops employee", employee: "COO" }, toolHeaders(caller.id));
+      const cap = await spawn({ prompt: "ask the ops agent", employee: "COO" }, toolHeaders(caller.id));
 
       expect(cap.status).toBe(201);
     } finally {
@@ -205,7 +205,7 @@ describe("POST /api/sessions — a session cannot spawn the operator's coordinat
     }
   });
 
-  it("still lets a session spawn a plain child with no employee", async () => {
+  it("still lets a session spawn a plain child with no agent", async () => {
     const caller = reg.createSession({ engine: "codex", source: "web", sourceRef: "spawn-plain-caller", employee: "some-worker" });
 
     const cap = await spawn({ prompt: "a quick question" }, toolHeaders(caller.id));

@@ -1,10 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
-import { CONSOLES_SECTION } from "@/components/shell/shell-section"
+import { CHATS_SECTION, CONSOLES_SECTION } from "@/components/shell/shell-section"
 import type { SessionDeleteOptions } from "@/components/chat/pane-session-actions"
 
 /** The history state of an address that asks the workspace for its consoles list: More's Consoles row, and the
  *  rail's Consoles item on a page outside the workspace. */
 export const CONSOLES_LIST_STATE = { section: CONSOLES_SECTION } as const
+
+/** The history state of a Chat link, which asks for the chat list. The bare address alone does not: with a page tab
+ *  behind the More sheet, the workspace moves it straight back to that page. */
+export const CHATS_LIST_STATE = { section: CHATS_SECTION } as const
 
 /**
  * A console deleted from the phone's consoles list: the page's own delete, with what the list says of it, and then the
@@ -21,8 +25,15 @@ export function useDeleteFromPhoneConsoles(
   }, [deleteSession, navigate])
 }
 
+const sectionOfState = (state: unknown) => (state as { section?: unknown } | null)?.section
+
 export function consolesAsked(state: unknown): boolean {
-  return (state as { section?: unknown } | null)?.section === CONSOLES_SECTION
+  return sectionOfState(state) === CONSOLES_SECTION
+}
+
+/** Whether an address asks for the phone's list view, with either list in it. */
+export function listAsked(state: unknown): boolean {
+  return consolesAsked(state) || sectionOfState(state) === CHATS_SECTION
 }
 
 export interface PhoneConsolesArgs {
@@ -61,7 +72,8 @@ function namesConsole(search: string, isConsole: (sessionId: string) => boolean)
  * The phone's list view holds the chat list or the consoles list (the phone has no rail, so no section to pick).
  * More's Consoles row asks for the consoles list with an address carrying {@link CONSOLES_LIST_STATE}; a console in
  * front goes back to it, under a "Consoles" back. Anything else shows the chat list: the header's back from a chat,
- * the bar's Chat (a bare address), and any way back to the list once the pane has been in front.
+ * a Chat link ({@link CHATS_LIST_STATE}) or a bare address, and any way back to the list once the pane has been in
+ * front.
  */
 export function usePhoneConsoles({ mobile, onList, location, navigationType, frontId, isConsole, showList, showPane }: PhoneConsolesArgs): PhoneConsoles {
   const [asked, setAsked] = useState(() => consolesAsked(location.state))
@@ -79,8 +91,8 @@ export function usePhoneConsoles({ mobile, onList, location, navigationType, fro
     const { mobile: phone, onList: listInFront, location: where, navigationType: how, isConsole: consoleId, showList: show, showPane: pane } = latest.current
     const landed = landedRef.current
     landedRef.current = true
-    if (consolesAsked(where.state)) {
-      setAsked(true)
+    if (listAsked(where.state)) {
+      setAsked(consolesAsked(where.state))
       if (phone) show()
     } else if (where.pathname === "/" && !where.search) {
       setAsked(false)

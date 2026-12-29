@@ -127,7 +127,7 @@ export function RecentChanges({ owner, timeZone, onOpenRun }: { owner: string | 
     )
   }
   if (!read.data) return <p role="status" className="text-[13px] text-[var(--text-secondary)]">Loading the changes…</p>
-  if (read.data.length === 0) return <p className="text-[13px] text-[var(--text-secondary)]">No changes by anyone else. What employees, other people, the scheduler and Google Calendar change is listed here.</p>
+  if (read.data.length === 0) return <p className="text-[13px] text-[var(--text-secondary)]">No changes by anyone else. What agents, other people, the scheduler and Google Calendar change is listed here.</p>
   const row = { timeZone, byName, onOpenRun }
   return (
     <ul className="flex flex-col gap-1" data-testid="recent-changes">

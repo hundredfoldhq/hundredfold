@@ -43,6 +43,7 @@ vi.mock("../../shared/logger.js", () => ({
 }));
 
 import { recordEngineUnavailable } from "../../shared/engine-health.js";
+import { ClaudeSignedOutError } from "../../shared/login-refusal.js";
 import { activeClaudeAuthOutage, CLAUDE_AUTH_RECHECK_MS, LOCAL_CLAUDE_AUTH_SCOPE } from "../../shared/claude-auth-outage.js";
 import {
   claudeAuthScope,
@@ -88,7 +89,7 @@ describe("isClaudeAuthFailure / claudeAuthScope", () => {
     expect(isClaudeAuthFailure(null)).toBe(false);
   });
 
-  it("scopes a local employee to the gateway and a remote one to its host and profile", () => {
+  it("scopes a local agent to the gateway and a remote one to its host and profile", () => {
     expect(claudeAuthScope(undefined)).toBe(LOCAL_CLAUDE_AUTH_SCOPE);
     expect(claudeAuthScope({ ...remoteDev, remoteHost: undefined })).toBe(LOCAL_CLAUDE_AUTH_SCOPE);
     expect(claudeAuthScope(remoteDev)).toBe("dev@buildbox");
@@ -121,6 +122,12 @@ describe("observeClaudeTurnOutcome", () => {
     expect(hoisted.sent[1]).toContain("✅ Claude authentication recovered on the gateway host");
     expect(hoisted.sent[1]).toContain("42 turns failed");
     expect(activeClaudeAuthOutage(LOCAL_CLAUDE_AUTH_SCOPE)).toBeUndefined();
+  });
+
+  it("opens the outage and alerts when Claude Code was signed out before the turn reached it", () => {
+    observeClaudeTurnOutcome(undefined, new ClaudeSignedOutError().message, NOW);
+    expect(hoisted.sent).toHaveLength(1);
+    expect(activeClaudeAuthOutage(LOCAL_CLAUDE_AUTH_SCOPE)).toMatchObject({ failures: 1 });
   });
 
   it("files its outage and recovery alerts under the claudeAuth category", () => {
@@ -263,7 +270,7 @@ describe("refuseClaudeLaunch", () => {
     expect(activeClaudeAuthOutage(LOCAL_CLAUDE_AUTH_SCOPE)).toBeUndefined();
   });
 
-  it("never refuses a remote employee: its credentials are on a host this one cannot read", () => {
+  it("never refuses a remote agent: its credentials are on a host this one cannot read", () => {
     hoisted.status = { state: "missing" };
     observeClaudeTurnOutcome(remoteDev, AUTH_FAILED, NOW);
     expect(refuseClaudeLaunch(remoteDev, at(60_000))).toBeUndefined();

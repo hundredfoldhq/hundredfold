@@ -65,7 +65,7 @@ beforeAll(async () => {
   inside = workItems.createWorkItem({ title: "inside the department", department: "side-project", assignee: "side-dev" });
   outside = workItems.createWorkItem({ title: "outside the department", department: "engineering", assignee: "eng-dev" });
   const scoped = await sessionOf("side-remote");
-  if (scoped.scopeDepartment !== "side-project") throw new Error("the remote employee's session is not bound to its scoped department");
+  if (scoped.scopeDepartment !== "side-project") throw new Error("the remote agent's session is not bound to its scoped department");
   scopedId = scoped.id;
   peerId = (await sessionOf("side-dev")).id;
 

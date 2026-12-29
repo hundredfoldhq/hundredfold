@@ -97,9 +97,9 @@ describe("transcribePcm", () => {
 });
 
 describe("dictationUnavailableReason", () => {
-  it("says to turn voice mode on when it is off, and is clear when its provider is ready", () => {
-    expect(dictationUnavailableReason({})).toMatch(/turn voice mode on/);
-    expect(dictationUnavailableReason({ voice: { enabled: false } })).toMatch(/turn voice mode on/);
+  it("says how to turn voice on when it is off, and is clear when its provider is ready", () => {
+    expect(dictationUnavailableReason({})).toMatch(/Set voice\.enabled: true in config\.yaml/);
+    expect(dictationUnavailableReason({ voice: { enabled: false } })).toMatch(/Set voice\.enabled: true in config\.yaml/);
     const ready = { voice: { enabled: true, stt: { provider: "openai-compatible", baseUrl: "http://speech.example" }, tts: { provider: "openai-compatible", baseUrl: "http://speech.example" } } };
     expect(dictationUnavailableReason(ready)).toBeNull();
   });
@@ -127,7 +127,7 @@ describe("liveDictationUnavailableReason", () => {
 
   it("follows the live config: off, not ready, ready", () => {
     setDictationConfig(() => ({}) as never);
-    expect(liveDictationUnavailableReason()).toMatch(/turn voice mode on/);
+    expect(liveDictationUnavailableReason()).toMatch(/Set voice\.enabled: true in config\.yaml/);
     setDictationConfig(() => NOT_READY_CONFIG);
     expect(liveDictationUnavailableReason({ env: {} })).toMatch(/not ready/);
     setDictationConfig(() => READY_CONFIG);
@@ -149,7 +149,7 @@ describe("transcribeAudioFile", () => {
     const decode = vi.fn(decoded(tone(1)));
     const failure = await transcribeAudioFile("a.ogg", {}, decode).catch((error: unknown) => error);
     expect(failure).toBeInstanceOf(DictationError);
-    expect((failure as Error).message).toMatch(/turn voice mode on/);
+    expect((failure as Error).message).toMatch(/Set voice\.enabled: true in config\.yaml/);
     expect(decode).not.toHaveBeenCalled();
   });
 

@@ -13,11 +13,13 @@ import { resetCalendarUi, setCalendarUi } from "../calendar-store"
 import { DesktopCalendar } from "../desktop-calendar"
 import { PhoneCalendar } from "../phone/phone-calendar"
 import SidebarDay from "../sidebar-day"
+import { installVirtualLayout } from "@/test/virtual-layout"
 import { calendarFixture, SETTINGS } from "./fixtures"
 
 const calls = vi.hoisted(() => ({
   getCalendar: vi.fn(), patchBlock: vi.fn(), createBlock: vi.fn(), deferDayLoad: vi.fn(),
-  putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC", operatorAccount: vi.fn(),
+  putOverride: vi.fn(), replanFromNow: vi.fn(), principal: null as unknown, zone: "UTC", operatorAccount: vi.fn(), scheduleId: null as string | null,
+  minChunkMin: null as number | null, noChunks: false,
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({
@@ -33,7 +35,7 @@ vi.mock("@/lib/calendar-api", async (importOriginal) => ({
   replanFromNow: calls.replanFromNow,
 }))
 vi.mock("@/lib/todo-schedule-api", () => ({
-  getTodoSchedule: async () => ({ todoId: "TSK-1", estimateMin: 180, estimateKind: "suggested", progressMin: 60, remainingMin: 120, autoSchedule: true, scheduleId: null, noChunks: false, minChunkMin: null, deadlineKind: "soft", version: 3 }),
+  getTodoSchedule: async () => ({ todoId: "TSK-1", estimateMin: 180, estimateKind: "suggested", progressMin: 60, remainingMin: 120, autoSchedule: true, scheduleId: calls.scheduleId, noChunks: calls.noChunks, minChunkMin: calls.minChunkMin, deadlineKind: "soft", version: 3 }),
   patchTodoSchedule: vi.fn(),
 }))
 vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem: { parentId: "TSK-9", dueAt: null } } }) }))
@@ -74,6 +76,9 @@ beforeEach(() => {
   resetCalendarUi()
   calls.principal = null
   calls.zone = "UTC"
+  calls.scheduleId = null
+  calls.minChunkMin = null
+  calls.noChunks = false
   calls.operatorAccount.mockResolvedValue(UNSET)
 })
 
@@ -218,6 +223,57 @@ describe("the calendar tab", () => {
     await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_1", { doneMin: 60 }))
   })
 
+  it("offers no partial done on a block whose Todo sets no minimum chunk", async () => {
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    expect(await within(detail).findByText("~3h")).toBeTruthy()
+    expect(within(detail).getByRole("button", { name: "Mark done" })).toBeTruthy()
+    expect(within(detail).queryByRole("button", { name: /^Mark .* done$/ })).toBeNull()
+  })
+
+  it("offers no partial done on a Todo kept in one block", async () => {
+    calls.noChunks = true
+    calls.minChunkMin = 20
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    expect(await within(detail).findByText("Kept in one block")).toBeTruthy()
+    expect(within(detail).queryByRole("button", { name: /^Mark .* done$/ })).toBeNull()
+  })
+
+  it("offers exactly the Todo's minimum chunk as the part to mark done, and no other", async () => {
+    calls.patchBlock.mockResolvedValue({})
+    calls.minChunkMin = 20
+    show(<DesktopCalendar withLists={false} />, { blocks: [block({ doneMin: 10 })] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    const part = await within(detail).findByRole("button", { name: "Mark 20m done" })
+    expect(within(detail).queryByRole("button", { name: "Mark 30m done" })).toBeNull()
+    fireEvent.click(part)
+    await waitFor(() => expect(calls.patchBlock).toHaveBeenCalledWith("wb_1", { doneMin: 30 }))
+  })
+
+  it("offers no partial done once no more than one minimum chunk is left", async () => {
+    calls.minChunkMin = 60
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    expect(await within(detail).findByText("In pieces of 1h or more")).toBeTruthy()
+    expect(within(detail).queryByRole("button", { name: /^Mark .* done$/ })).toBeNull()
+  })
+
+  it("names the hours schedule a block's Todo follows as Hours, not Schedule", async () => {
+    calls.scheduleId = "work"
+    show(<DesktopCalendar withLists={false} />, { blocks: [block()] })
+    fireEvent.click(await screen.findByRole("button", { name: /Write the plan/ }))
+    const detail = await screen.findByTestId("block-detail")
+    const label = await within(detail).findByText("Hours")
+    expect(label.tagName).toBe("DT")
+    expect(label.nextElementSibling?.textContent).toBe("Work hours")
+    expect(within(detail).queryByText("Schedule")).toBeNull()
+  })
+
   it("says an estimate is a guess until somebody confirms it, and nothing of one it was not given", async () => {
     const at = (hour: string) => ({ start: `${TODAY}T${hour}:00:00.000Z`, end: `${TODAY}T${hour}:45:00.000Z` })
     show(<DesktopCalendar withLists={false} />, { blocks: [
@@ -313,48 +369,41 @@ describe("the calendar tab", () => {
   })
 })
 
-const choose = async (view: "Day" | "Week" | "Month") => {
+const choose = async (view: "Day" | "Agenda" | "Month") => {
   await userEvent.click(screen.getByRole("button", { name: /^View: / }))
   await userEvent.click(await screen.findByRole("menuitemradio", { name: view }))
 }
 
 describe("the phone's daily home", () => {
-  it("shows the day as the grid, at 96px an hour, and the week as lists", async () => {
+  it("shows the day as the grid, at 96px an hour, and the Agenda as a list from today", async () => {
+    const layout = installVirtualLayout(150, 600, { scroller: ".cal-ag", row: "[data-index]", rowId: "data-key" })
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
     const hours = await screen.findByTestId("hours-scroll")
     expect(hours.querySelector<HTMLElement>("[data-cal-column]")!.style.height).toBe(`${24 * 96}px`)
     expect(within(hours).getByTestId("now-line")).toBeTruthy()
     expect(screen.queryByTestId(`agenda-${TODAY}`)).toBeNull()
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Today")
-    await choose("Week")
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("This week")
-    expect(screen.getAllByTestId(/^agenda-/)).toHaveLength(7)
+    await choose("Agenda")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("March")
+    expect(await screen.findByTestId(`agenda-day-${TODAY}`)).toBeTruthy()
     expect(screen.queryByTestId("hours-scroll")).toBeNull()
+    layout.release()
   })
 
-  it("keeps the free time in the week's lists", async () => {
-    show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
-    await screen.findByTestId("hours-scroll")
-    await choose("Week")
-    const agenda = await screen.findByTestId(`agenda-${TODAY}`)
-    expect(agenda.textContent).toContain("Free · 2h")
-    expect(within(agenda).getByTestId("now-line").textContent).toContain("20:00")
-  })
-
-  it("marks work by a solid dot in the week's lists, though it is on no board, and an event by a ring", async () => {
+  it("marks work by a solid dot in the week's lists, though it is on no board, and an event by a ring, in the month's list", async () => {
     const external = [{ id: "ev_1", title: "Partner call", start: `${TODAY}T14:00:00.000Z`, end: `${TODAY}T15:00:00.000Z`, allDay: false, busy: true }] as unknown as CalendarWire["external"]
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })], external })
     await screen.findByTestId("hours-scroll")
-    await choose("Week")
+    await choose("Month")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const rings = (name: RegExp) => within(agenda).getByRole("button", { name }).querySelectorAll("[data-event]").length
     expect([rings(/Write the plan/), rings(/Partner call/)]).toEqual([0, 1])
   })
 
-  it("keeps the now mark to the margin of an item going on now, with no line over its card, in the week's lists", async () => {
+  it("keeps the now mark to the margin of an item going on now, with no line over its card, in the month's list", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T19:45:00.000Z`, end: `${TODAY}T20:30:00.000Z` })] })
     await screen.findByTestId("hours-scroll")
-    await choose("Week")
+    await choose("Month")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const mark = within(agenda).getByTestId("now-line")
     expect(mark.textContent).toContain("20:00")
@@ -362,10 +411,10 @@ describe("the phone's daily home", () => {
     expect(mark.querySelector('span[aria-hidden="true"]')).toBeNull()
   })
 
-  it("keeps the full-width line on a now mark between items, in the week's lists", async () => {
+  it("keeps the full-width line on a now mark between items, in the month's list", async () => {
     show(<PhoneCalendar />, { blocks: [block({ start: `${TODAY}T11:00:00.000Z`, end: `${TODAY}T12:00:00.000Z` })] })
     await screen.findByTestId("hours-scroll")
-    await choose("Week")
+    await choose("Month")
     const agenda = await screen.findByTestId(`agenda-${TODAY}`)
     const mark = within(agenda).getByTestId("now-line")
     expect(mark.textContent).toContain("20:00")
@@ -474,7 +523,7 @@ describe("a day off with a name", () => {
     show(<PhoneCalendar />, { busy: [daysOff("Half-term")] })
     await screen.findByTestId("hours-scroll")
     await choose("Month")
-    expect(within(await screen.findByTestId("phone-month")).getByRole("button", { name: /^Friday 6 Mar, today, day off: Half-term/ })).toBeTruthy()
+    expect(within(await screen.findByTestId("small-month")).getByRole("button", { name: /^Friday 6 Mar, today, day off: Half-term/ })).toBeTruthy()
     expect(screen.getByRole("button", { name: "Off: Half-term" })).toBeTruthy()
     cleanup()
     setCalendarUi({ mode: "month" })

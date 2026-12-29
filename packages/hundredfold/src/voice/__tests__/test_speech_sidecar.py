@@ -794,14 +794,35 @@ class FakeOfflineAsr:
         yield types.SimpleNamespace(text=f" real {int(lengths[0])} ")
 
 
+class FakeSessionOptions:
+    def __init__(self) -> None:
+        self.entries: dict[str, str] = {}
+
+    def add_session_config_entry(self, key: str, value: str) -> None:
+        self.entries[key] = value
+
+
 @unittest.skipIf(np is None, "numpy is not installed")
 class ParakeetOnnxTests(unittest.TestCase):
     def build(self, providers):
         fake = FakeOfflineAsr()
-        module = types.SimpleNamespace(load_model=lambda *args, **kwargs: fake)
-        with mock.patch.dict(sys.modules, {"onnx_asr": module}):
+
+        def load_model(*args, **kwargs):
+            fake.loaded = kwargs
+            return fake
+
+        runtime = types.SimpleNamespace(SessionOptions=FakeSessionOptions)
+        with mock.patch.dict(sys.modules, {"onnx_asr": types.SimpleNamespace(load_model=load_model), "onnxruntime": runtime}):
             model = sc.ParakeetOnnx({"name": "nemo-conformer-rnnt", "path": "/nowhere"}, providers)
         return model, fake
+
+    def test_on_the_cpu_the_model_is_loaded_with_the_int8_overflow_switched_off(self):
+        _, fake = self.build(["CPUExecutionProvider"])
+        self.assertEqual(fake.loaded["sess_options"].entries, {"session.x64quantprecision": "1"})
+
+    def test_on_the_gpu_the_model_is_loaded_with_the_default_session_options(self):
+        _, fake = self.build(["CUDAExecutionProvider", "CPUExecutionProvider"])
+        self.assertIsNone(fake.loaded["sess_options"])
 
     def seconds(self, value: float) -> bytes:
         return bytes(int(value * sc.VAD_SAMPLE_RATE) * 2)

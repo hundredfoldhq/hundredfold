@@ -104,7 +104,7 @@ describe('the new-chat picker on a balanced opencode chain', () => {
     expect(rows().some((r) => /claude.*balanced/i.test(r))).toBe(false)
   })
 
-  it('does not call an opencode employee\'s Claude login balanced either', async () => {
+  it('does not call an opencode agent\'s Claude login balanced either', async () => {
     // The employee's own chain opens with an opencode group, so its start pick is an opencode pick.
     state.subjects = [subject('employee', 'oc-emp', 'opencode-go/glm-5.3', PICK)]
     renderUi(<Harness employee="oc-emp" initial={{ engine: 'claude', model: 'opus' }} />)
@@ -116,7 +116,7 @@ describe('the new-chat picker on a balanced opencode chain', () => {
     expect(rows().some((r) => /claude.*balanced/i.test(r))).toBe(false)
   })
 
-  it('still marks the opencode account balanced for that employee', async () => {
+  it('still marks the opencode account balanced for that agent', async () => {
     state.subjects = [subject('employee', 'oc-emp', 'opencode-go/glm-5.3', PICK)]
     renderUi(<Harness employee="oc-emp" initial={{ engine: 'opencode', model: 'opencode-go/glm-5.3' }} />)
     await waitFor(() => expect(chip().getAttribute('aria-label')).toBe('Model and effort: opencode · go-a · balanced by headroom · glm-5.3'))

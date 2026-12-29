@@ -68,7 +68,7 @@ function mount(ui: React.ReactNode, directory: Record<string, SessionDirectoryEn
 }
 
 describe("a session reference", () => {
-  it("names the employee instead of the raw id, and opens the session", () => {
+  it("names the agent instead of the raw id, and opens the session", () => {
     navigate.mockClear()
     mount(<SessionRef sessionId="s-1" byName={byName} />, {
       "s-1": entry({ id: "s-1", employee: "senior-developer", status: "running" }),

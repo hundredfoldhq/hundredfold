@@ -13,7 +13,7 @@ import { resetDepartmentFixtures, writeDepartmentFile, writeSkill } from "./depa
 const SLUG = "triggers-dept";
 const stage = (rel: string) => path.join(departmentStageDir(SLUG), rel);
 const read = (rel: string) => fs.readFileSync(stage(rel), "utf-8");
-const callbacks = () => gatewayWatchCallbacks({ reloadConfig: vi.fn(), getConfig: () => ({}), reloadOrg: vi.fn(), emit: vi.fn() });
+const callbacks = () => gatewayWatchCallbacks({ reloadConfig: vi.fn(), reloadOrg: vi.fn(), emit: vi.fn() });
 const instructionsFile = () => path.join(resolveHundredfoldHome(), "knowledge", "departments", SLUG, "INSTRUCTIONS.md");
 
 beforeEach(() => {
@@ -92,7 +92,7 @@ describe("the instructions watcher", () => {
   it("fires for an INSTRUCTIONS.md edit and not for a note a scoped session wrote beside it", async () => {
     fs.mkdirSync(path.dirname(instructionsFile()), { recursive: true });
     const onDepartmentInstructionsChange = vi.fn();
-    startWatchers({ onConfigReload: vi.fn(), onCronReload: vi.fn(), onOrgChange: vi.fn(), onSkillsChange: vi.fn(), onPluginsChange: vi.fn(), onDepartmentInstructionsChange });
+    startWatchers({ onConfigReload: vi.fn(), onCronReload: vi.fn(), onOrgChange: vi.fn(), onSkillsChange: vi.fn(), onDepartmentInstructionsChange });
     await new Promise((resolve) => setTimeout(resolve, 400));
     fs.writeFileSync(path.join(path.dirname(instructionsFile()), "state.md"), "# State\n");
     await new Promise((resolve) => setTimeout(resolve, 1200));

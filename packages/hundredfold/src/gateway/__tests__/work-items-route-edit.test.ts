@@ -117,7 +117,7 @@ describe("PATCH /api/work-items/:id — operator metadata editing", () => {
     [{ title: "   " }, /title/i],
     [{ body: 7 }, /body/i],
     [{ assignee: "" }, /assignee/i],
-    [{ assignee: "missing-worker" }, /unknown employee/i],
+    [{ assignee: "missing-worker" }, /unknown agent/i],
     [{ department: "" }, /department/i],
     [{ priority: 4 }, /priority/i],
     [{ rank: "not-a-rank" }, /rank/i],

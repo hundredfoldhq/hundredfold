@@ -97,7 +97,7 @@ describe("memberMayUpgrade", () => {
 
   it("never admits anything else, whatever the predicate says", () => {
     const yes = { principal, mayUseVoice: () => true };
-    for (const path of ["/ws/pty/x", "/ws/voice", "/ws/voice/", "/ws/voice/a/b", "/ws/", "/api/plugins/demo/events", "/ws/voice%"]) {
+    for (const path of ["/ws/pty/x", "/ws/voice", "/ws/voice/", "/ws/voice/a/b", "/ws/", "/api/apps/demo/shared", "/ws/voice%"]) {
       expect(memberMayUpgrade(path, yes), path).toBe(false);
     }
   });

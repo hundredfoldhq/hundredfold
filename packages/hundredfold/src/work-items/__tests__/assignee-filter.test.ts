@@ -20,7 +20,7 @@ beforeAll(async () => {
   const mk = (title: string, assignee?: string) =>
     store.createWorkItem({ title, createdBy: "operator", status: "backlog", ...(assignee ? { assignee } : {}) }).id;
   ids.operatorOwned = mk("owned by the operator", operator.OPERATOR_ASSIGNEE);
-  ids.employeeOwned = mk("owned by an employee", "some-employee");
+  ids.employeeOwned = mk("owned by an agent", "some-employee");
   ids.nobody = mk("owned by nobody");
 });
 
@@ -36,7 +36,7 @@ describe("the assignee filter accepts the operator and the no-assignee sentinel"
     expect(idsFor(operator.UNASSIGNED_FILTER)).toEqual([ids.nobody]);
   });
 
-  it("still matches a named employee exactly, and everything when unset", () => {
+  it("still matches a named agent exactly, and everything when unset", () => {
     expect(idsFor("some-employee")).toEqual([ids.employeeOwned]);
     expect(idsFor()).toEqual([ids.operatorOwned, ids.employeeOwned, ids.nobody].sort());
   });

@@ -164,7 +164,7 @@ function Members({ members, onSelect }: { members: string[]; onSelect: (name: st
   return (
     <Section title={`Members (${members.length})`} testId="department-members">
       {members.length === 0 ? (
-        <p className={MUTED}>No employees.</p>
+        <p className={MUTED}>No agents.</p>
       ) : (
         <div className="flex flex-wrap gap-[var(--space-2)]">
           {members.map((name) => (

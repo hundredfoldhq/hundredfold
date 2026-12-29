@@ -39,7 +39,7 @@ function plant(directory: string, name: string, remoteCwd: string): string[] {
 const loaded = (name: string) => orgRegistry(context.getConfig()).has(name);
 
 describe("the org scan, with a remote block", () => {
-  it("loads a scoped employee whose work area is clear", () => {
+  it("loads a scoped agent whose work area is clear", () => {
     const logged = plant("side-project", "scan-clean", "/srv/root/work");
     expect(loaded("scan-clean")).toBe(true);
     expect(logged).toEqual([]);
@@ -49,7 +49,7 @@ describe("the org scan, with a remote block", () => {
     ["equals", "/srv/root/.hundredfold-departments"],
     ["contains", "/srv/root"],
     ["lies inside", "/srv/root/.hundredfold-departments/side-project"],
-  ])("drops a scoped employee whose work area %s the departments root, and says why", (_how, area) => {
+  ])("drops a scoped agent whose work area %s the departments root, and says why", (_how, area) => {
     const logged = plant("side-project", "scan-departments", area);
     expect(loaded("scan-departments")).toBe(false);
     expect(logged.join("\n")).toMatch(/scan-departments\.yaml: .*non-open department "side-project".*overlaps "\/srv\/root\/\.hundredfold-departments"/);
@@ -58,34 +58,34 @@ describe("the org scan, with a remote block", () => {
   it.each([
     ["equals", "/srv/root/mnt"],
     ["lies inside", "/srv/root/mnt/knowledge"],
-  ])("drops a scoped employee whose work area %s the mount, and says why", (_how, area) => {
+  ])("drops a scoped agent whose work area %s the mount, and says why", (_how, area) => {
     remote = { root: "/srv/root", mount: "/srv/root/mnt" } as RemoteExecutionConfig;
     const logged = plant("side-project", "scan-mount", area);
     expect(loaded("scan-mount")).toBe(false);
     expect(logged.join("\n")).toMatch(/scan-mount\.yaml: .*overlaps remote\.mount "\/srv\/root\/mnt"/);
   });
 
-  it("drops a scoped employee whose work area contains the mount", () => {
+  it("drops a scoped agent whose work area contains the mount", () => {
     remote = { root: "/srv/root", mount: "/srv/root/work/mnt" } as RemoteExecutionConfig;
     const logged = plant("side-project", "scan-contains-mount", "/srv/root/work");
     expect(loaded("scan-contains-mount")).toBe(false);
     expect(logged.join("\n")).toMatch(/overlaps remote\.mount/);
   });
 
-  it("drops a scoped remote employee when the mount sits under the departments root, even with a clean work area", () => {
+  it("drops a scoped remote agent when the mount sits under the departments root, even with a clean work area", () => {
     remote = { root: "/srv/root", mount: "/srv/root/.hundredfold-departments/mnt" } as RemoteExecutionConfig;
     const logged = plant("side-project", "scan-mount-under", "/srv/root/work");
     expect(loaded("scan-mount-under")).toBe(false);
     expect(logged.join("\n")).toMatch(/scan-mount-under\.yaml: .*remote\.mount .* overlaps "\/srv\/root\/\.hundredfold-departments"/);
   });
 
-  it("drops an unscoped remote employee whose remoteCwd is in the departments root too: its farm would link the company CLAUDE.md there", () => {
+  it("drops an unscoped remote agent whose remoteCwd is in the departments root too: its farm would link the company CLAUDE.md there", () => {
     const logged = plant("engineering", "scan-unscoped", "/srv/root/.hundredfold-departments/anything");
     expect(loaded("scan-unscoped")).toBe(false);
     expect(logged.join("\n")).toMatch(/scan-unscoped\.yaml: remoteCwd "\/srv\/root\/\.hundredfold-departments\/anything" lies in "\/srv\/root\/\.hundredfold-departments"/);
   });
 
-  it("still loads an unscoped remote employee whose work area is over the mount, as before", () => {
+  it("still loads an unscoped remote agent whose work area is over the mount, as before", () => {
     plant("engineering", "scan-unscoped-mount", "/srv/root/mnt/sub");
     expect(loaded("scan-unscoped-mount")).toBe(true);
   });
@@ -94,7 +94,7 @@ describe("the org scan, with a remote block", () => {
 describe("a change into a scoped department", () => {
   const OVER_MOUNT = "/srv/root/mnt/sub";
 
-  it("is refused through PATCH /api/departments/:slug, naming the remote employee and the reason", async () => {
+  it("is refused through PATCH /api/departments/:slug, naming the remote agent and the reason", async () => {
     remote = { root: "/srv/root", mount: "/srv/root/mnt" } as RemoteExecutionConfig;
     plant("build-dept", "scope-remote-dev", OVER_MOUNT);
     expect(loaded("scope-remote-dev")).toBe(true);
@@ -108,7 +108,7 @@ describe("a change into a scoped department", () => {
 
   // The move rule (FR-007) answers first for any move into a scoped department, so this does
   // not isolate the remote check; it pins that the move is refused and the employee stays put.
-  it("is refused through PATCH /api/org/employees/:name for a remote employee with such a work area", async () => {
+  it("is refused through PATCH /api/org/employees/:name for a remote agent with such a work area", async () => {
     remote = { root: "/srv/root", mount: "/srv/root/mnt" } as RemoteExecutionConfig;
     plant("engineering", "move-remote-dev", OVER_MOUNT);
     const refused = await call("PATCH", "/api/org/employees/move-remote-dev", { department: "side-project" });

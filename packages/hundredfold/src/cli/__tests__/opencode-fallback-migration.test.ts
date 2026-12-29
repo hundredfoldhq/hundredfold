@@ -23,7 +23,7 @@ describe("migrateOpencodeFallback", () => {
     expect(m.problems).toEqual([]);
   });
 
-  it("maps \"*\" to the engine default and each model to the employees pinned to it", () => {
+  it("maps \"*\" to the engine default and each model to the agents pinned to it", () => {
     const m = migrateOpencodeFallback({
       fallbackModels: {
         "*": [{ providerID: "or", modelID: "any" }],
@@ -88,7 +88,7 @@ describe("the report", () => {
     expect(yaml.load(yamlBlock.split("\nfallback:")[0]!)).toEqual({
       engines: { opencode: { fallback: [{ engine: "opencode", model: "or/x" }, { engine: "opencode", model: "or/y" }] } },
     });
-    expect(text).toContain("# opencode-go/m1: employees coder-a, coder-b");
+    expect(text).toContain("# opencode-go/m1: agents coder-a, coder-b");
     expect(text).toContain("cooldownMs:");
     expect(text).toContain("delete model-fallback.js from the plugin directory");
     expect(text).toContain("hundredfold doctor");

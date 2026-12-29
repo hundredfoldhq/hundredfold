@@ -1,13 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BoardHarness } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-speech-"));
-
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 
 /**
  * T106 (call C84): what a person's own employee may say. Its sessions carry the personal board's mark from the write that makes
@@ -161,7 +159,7 @@ describe("what it may say", () => {
     expect(requesterOf(h.db, own.body.id as string)).toMatchObject({ person: "@operator" });
   });
 
-  it("tells a chat the person opened with a company employee, which stays free to write on its own board", async () => {
+  it("tells a chat the person opened with a company agent, which stays free to write on its own board", async () => {
     const planner = await chat(s.planner);
     expect((await tool(planner, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(200);
     const theirs = await chat("alice");
@@ -197,7 +195,7 @@ describe("a Todo of the board", () => {
 });
 
 describe("a move off the board", () => {
-  it("is refused to its employee in a chat the operator started, whatever it confirms: the board's own rule would have let the operator", async () => {
+  it("is refused to its agent in a chat the operator started, whatever it confirms: the board's own rule would have let the operator", async () => {
     const { todoBoardMoveRefusal } = await import("../../gateway/todo-board-move.js");
     const planner = await chat(s.planner);
     const ordinary = await chat("alice");

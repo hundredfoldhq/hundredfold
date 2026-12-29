@@ -12,6 +12,7 @@ import {
   MIN_SIDEBAR_WIDTH,
   rawWidthFromSizes,
   resolveSidebarWidth,
+  SIDEBAR_GUTTER,
   SIDEBAR_WIDTH_STORAGE_KEY,
   sidebarHandle,
   sidebarWidthBounds,
@@ -51,8 +52,10 @@ describe('sidebar handle model', () => {
     expect(resolveBy(-1000)).toEqual({ collapsed: true })
   })
 
-  it('places the handle on the list\'s right edge', () => {
-    expect(sidebarHandle(320, 1600, 900).rect).toEqual({ left: 320, top: 0, width: 0, height: 900 })
+  it('runs the handle down the middle of the gap beside the list, and on the ribbon\'s edge when it is folded', () => {
+    const { left, width } = sidebarHandle(320, 1600, 900).rect
+    expect(left + width / 2).toBe(320 - SIDEBAR_GUTTER / 2)
+    expect(sidebarHandle(0, 1600, 900).rect).toEqual({ left: 0, top: 0, width: 0, height: 900 })
   })
 
   it('lets the drag run below the open minimum, into the collapse zone', () => {
@@ -135,6 +138,13 @@ describe('stored width', () => {
 })
 
 describe('SidebarResizeHandle', () => {
+  it('takes a press anywhere in the gap', () => {
+    render(<SidebarResizeHandle width={300} viewport={{ width: 1600, height: 900 }} onDrag={vi.fn()} onCommit={vi.fn()} onCancel={vi.fn()} onReset={vi.fn()} />)
+    const { left, width } = screen.getByRole('separator').style
+    expect(Number.parseFloat(left)).toBeLessThanOrEqual(300 - SIDEBAR_GUTTER)
+    expect(Number.parseFloat(left) + Number.parseFloat(width)).toBeGreaterThanOrEqual(300)
+  })
+
   it('is a labelled separator that commits keyboard steps and resets on double-click', () => {
     const callbacks = { onDrag: vi.fn(), onCommit: vi.fn(), onCancel: vi.fn(), onReset: vi.fn() }
     render(<SidebarResizeHandle width={280} viewport={{ width: 1600, height: 900 }} {...callbacks} />)

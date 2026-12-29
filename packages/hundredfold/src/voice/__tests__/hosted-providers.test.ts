@@ -10,9 +10,10 @@ import type { SttEvent, SttProvider } from "../provider.js";
 import { iso6391, looksLikeMp3, mp3SniffBytes, mpegFrameLength, parseWav, toWav } from "../providers/audio.js";
 import { EnergyVad } from "../providers/energy-vad.js";
 import { LocalSttProvider, LocalTtsProvider } from "../providers/local.js";
-import { OpenAiSttProvider, OpenAiTtsProvider } from "../providers/openai.js";
+import { OpenAiSttProvider } from "../providers/openai.js";
 import { OpenAiCompatibleSttProvider, OpenAiCompatibleTtsProvider, qualityOf } from "../providers/openai-compatible.js";
 import { createSttProvider, createTtsProvider, createVad, closeSharedLocalSpeech } from "../providers/registry.js";
+import { SpeakingOffTtsProvider } from "../providers/speaking-off.js";
 import { SpeechInstaller } from "../sidecar/bootstrap.js";
 import { SpeechSidecarClient } from "../sidecar/client.js";
 
@@ -28,7 +29,6 @@ const closers: Array<() => void> = [];
 afterEach(() => { for (const close of closers.splice(0)) close(); closeSharedLocalSpeech(); });
 
 const side = (extra: Record<string, unknown> = {}) => ({ provider: "openai" as const, model: "gpt-live-transcribe", baseUrl: null, apiKeyRef: "${OPENAI_API_KEY}", ...extra });
-const tts = (extra: Record<string, unknown> = {}) => ({ ...side({ model: "gpt-4o-mini-tts" }), voice: "marin", speed: 1, ...extra });
 const opts = (signal = new AbortController().signal) => ({ language: "en", sampleRate: 16_000, signal });
 const pcm = (ms: number, amp = 0): Buffer => {
   const buffer = Buffer.alloc(ms * 32);
@@ -230,54 +230,25 @@ async function drain(iterable: AsyncIterable<Buffer>): Promise<Buffer> {
 const synth = (provider: { synthesize(text: string, options: { language: string; signal: AbortSignal; voice?: string }): AsyncIterable<Buffer> }, signal = new AbortController().signal) =>
   provider.synthesize("Hello there.", { language: "en", signal });
 
-describe("OpenAI TTS", () => {
-  it("posts the speech request asking for raw PCM and streams it with whole samples", async () => {
-    const audio = pcm(50, 1000);
-    const server = await httpServer((_request, res) => {
-      res.writeHead(200, { "Content-Type": "application/octet-stream" });
-      res.write(audio.subarray(0, 101)); // an odd split
-      setTimeout(() => res.end(audio.subarray(101)), 20);
-    });
-    const provider = new OpenAiTtsProvider(tts(), { env: ENV, endpoints: { http: server.url, ws: "" } });
-    expect(provider.sampleRate).toBe(24000);
-    expect(provider.defaultVoice).toBe("marin");
-    const chunks: Buffer[] = [];
-    for await (const chunk of synth(provider)) { expect(chunk.length % 2).toBe(0); chunks.push(chunk); }
-    expect(Buffer.concat(chunks).equals(audio)).toBe(true);
-    const request = server.seen[0]!;
-    expect(request.url).toBe("/v1/audio/speech");
-    expect(request.headers.authorization).toBe(`Bearer ${KEY}`);
-    expect(JSON.parse(request.body.toString())).toEqual({ model: "gpt-4o-mini-tts", input: "Hello there.", voice: "marin", speed: 1, response_format: "pcm" });
-  });
-
-  it.each([
-    ["gpt-4o-mini-tts", false],
-    ["gpt-4o-mini-tts-2025-12-15", false],
-    ["tts-1", true],
-    ["tts-1-hd", true],
-  ])("%s: honoursSpeed is %s", (model, honours) => {
-    const provider = new OpenAiTtsProvider({ ...tts(), model } as never, { env: ENV });
-    expect(provider.honoursSpeed).toBe(honours);
-  });
+describe("speech request over HTTP", () => {
+  const speaker = (url: string, apiKeyRef = "${OPENAI_API_KEY}") => new OpenAiCompatibleTtsProvider({ ...side({ provider: "openai-compatible", model: "tts-1", baseUrl: url, apiKeyRef }), voice: "alloy", speed: 1 }, ENV);
 
   it("uses the voice and speed it is given over its defaults", async () => {
-    const server = await httpServer((_request, res) => res.end(Buffer.alloc(4)));
-    const provider = new OpenAiTtsProvider(tts(), { env: ENV, endpoints: { http: server.url, ws: "" } });
-    await drain(provider.synthesize("x", { language: "en", voice: "cedar", speed: 1.5, signal: new AbortController().signal }));
+    const server = await httpServer((_request, res) => { res.writeHead(200, { "Content-Type": "audio/pcm" }); res.end(Buffer.alloc(4)); });
+    await drain(speaker(server.url).synthesize("x", { language: "en", voice: "cedar", speed: 1.5, signal: new AbortController().signal }));
     expect(JSON.parse(server.seen[0]!.body.toString())).toMatchObject({ voice: "cedar", speed: 1.5 });
   });
 
   it("stops reading when aborted mid-stream, and the server sees the connection drop", async () => {
     const server = await httpServer((_request, res) => {
-      res.writeHead(200);
+      res.writeHead(200, { "Content-Type": "audio/pcm" });
       const timer = setInterval(() => res.write(Buffer.alloc(960)), 10);
       res.on("close", () => clearInterval(timer));
     });
     const controller = new AbortController();
-    const provider = new OpenAiTtsProvider(tts(), { env: ENV, endpoints: { http: server.url, ws: "" } });
     let chunks = 0;
     try {
-      for await (const _chunk of synth(provider, controller.signal)) {
+      for await (const _chunk of synth(speaker(server.url), controller.signal)) {
         chunks += 1;
         if (chunks === 3) controller.abort();
       }
@@ -291,17 +262,10 @@ describe("OpenAI TTS", () => {
   it("names a rejected key without echoing anything, and redacts the key from other errors", async () => {
     const unauthorised = await httpServer((_request, res) => { res.writeHead(401, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: { message: `bad key ${KEY}` } })); });
     const failing = await httpServer((_request, res) => { res.writeHead(500, { "Content-Type": "application/json" }); res.end(JSON.stringify({ error: { message: `upstream broke for ${KEY}` } })); });
-    const make = (url: string) => new OpenAiTtsProvider(tts(), { env: ENV, endpoints: { http: url, ws: "" } });
-    const first = await drain(synth(make(unauthorised.url))).catch((error: Error) => error);
-    expect((first as Error).message).toBe("OpenAI speech rejected the credentials (HTTP 401)");
-    const second = await drain(synth(make(failing.url))).catch((error: Error) => error);
-    expect((second as Error).message).toBe("OpenAI speech failed (HTTP 500): upstream broke for ***");
-  });
-
-  it("fails fast, naming the variable, when the key is missing", async () => {
-    const provider = new OpenAiTtsProvider(tts(), { env: {} });
-    expect(provider.status().reason).toBe("OpenAI key not set: OPENAI_API_KEY");
-    await expect(drain(synth(provider))).rejects.toThrow("OpenAI key not set: OPENAI_API_KEY");
+    const first = await drain(synth(speaker(unauthorised.url))).catch((error: Error) => error);
+    expect((first as Error).message).toBe("the speech server rejected the credentials (HTTP 401)");
+    const second = await drain(synth(speaker(failing.url))).catch((error: Error) => error);
+    expect((second as Error).message).toBe("the speech server failed (HTTP 500): upstream broke for ***");
   });
 });
 
@@ -774,7 +738,7 @@ describe("registry", () => {
     expect(createSttProvider(resolve({}), { local: stubLocal("ready") })).toBeInstanceOf(LocalSttProvider);
     expect(createTtsProvider(resolve({}), { local: stubLocal("ready") })).toBeInstanceOf(LocalTtsProvider);
     expect(createSttProvider(resolve(hosted), { env: ENV })).toBeInstanceOf(OpenAiSttProvider);
-    expect(createTtsProvider(resolve(hosted), { env: ENV })).toBeInstanceOf(OpenAiTtsProvider);
+    expect(createTtsProvider(resolve(hosted), { env: ENV })).toBeInstanceOf(SpeakingOffTtsProvider);
     const own = { stt: { provider: "openai-compatible", baseUrl: "http://localhost:8000" }, tts: { provider: "openai-compatible", baseUrl: "http://localhost:8880" } };
     expect(createSttProvider(resolve(own))).toBeInstanceOf(OpenAiCompatibleSttProvider);
     expect(createTtsProvider(resolve(own))).toBeInstanceOf(OpenAiCompatibleTtsProvider);

@@ -16,7 +16,7 @@ describe("Todo Dispatcher persona — routing", () => {
     expect(persona).not.toMatch(/workflow/i);
   });
 
-  it("routes to an employee", () => {
+  it("routes to an agent", () => {
     expect(persona).toContain("list_employees");
     expect(persona).toContain("get_employee");
     expect(persona).toContain("delegate_task");
@@ -37,7 +37,7 @@ describe("Todo Dispatcher persona — routing", () => {
 
   // An unowned Todo, or one the operator kept for themselves, has no employee
   // somebody chose; the Dispatcher picks one, and never picks a system employee.
-  it("tells it to choose an employee when the assignee is unset or is @operator", () => {
+  it("tells it to choose an agent when the assignee is unset or is @operator", () => {
     expect(persona).toMatch(/assignee is unset/);
     expect(persona).toMatch(/@operator/);
   });
@@ -63,8 +63,8 @@ describe("Todo Dispatcher persona — routing", () => {
     expect(persona).toMatch(/do not try someone else/i);
   });
 
-  it("forbids choosing a system employee", () => {
-    expect(persona).toMatch(/Never choose a system employee/);
+  it("forbids choosing a system agent", () => {
+    expect(persona).toMatch(/Never choose a system agent/);
   });
 
   it("still forbids doing the Todo itself", () => {
@@ -80,7 +80,7 @@ describe("Todo Dispatcher persona — routing", () => {
  * blocked, with a comment saying what is needed and offering options, and the
  * assignee left as it was. The Blocked column is what surfaces it.
  */
-describe("System employee personas — blocking a dead end for the operator", () => {
+describe("System agent personas — blocking a dead end for the operator", () => {
   it("has the blocking verbs on the belt it is given", () => {
     const names = new Set(buildTools().map((tool) => tool.name));
 

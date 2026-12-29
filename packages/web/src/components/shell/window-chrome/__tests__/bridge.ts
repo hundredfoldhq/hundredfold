@@ -5,7 +5,7 @@ import { resetWindowChromeForTests } from '../window-chrome'
 type Platform = NonNullable<HundredfoldNativeBridge['platform']>
 
 interface FakeWindow {
-  controls: NativeWindowControls & { [K in keyof NativeWindowControls]: Mock<NativeWindowControls[K]> }
+  controls: NativeWindowControls & { [K in Exclude<keyof NativeWindowControls, 'roundedCorners'>]: Mock<NativeWindowControls[K]> }
   unlisten: Mock<() => void>
   resizeTo(next: NativeWindowState): void
 }

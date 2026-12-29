@@ -367,7 +367,7 @@ describe("message kinds, problems and comments", () => {
     expect(ops.totals.messageKinds.operatorToAgent).toBe(1);
   });
 
-  it("counts Todo comments by who wrote them, leaves out system and deleted ones, and follows the employee and department filters", async () => {
+  it("counts Todo comments by who wrote them, leaves out system and deleted ones, and follows the agent and department filters", async () => {
     db.pragma("foreign_keys = OFF");
     comment(1, "operator", "operator", "2025-03-10T09:00:00.000Z");
     comment(2, "employee", "alice", "2025-03-10T10:00:00.000Z");
@@ -544,16 +544,16 @@ describe("the seed the filters are judged against", () => {
     ["source", { source: ["cron"] }],
     ["source todo", { source: ["todo"] }],
     ["repeated engine values, OR-ed", { engine: ["claude", "opencode"] }],
-    ["repeated employee values, OR-ed", { employee: ["alice", "bob"] }],
+    ["repeated agent values, OR-ed", { employee: ["alice", "bob"] }],
     ["repeated department values, OR-ed", { department: ["ops", "design"] }],
-    ["no employee", { employee: [USAGE_NONE] }],
-    ["no employee or alice", { employee: [USAGE_NONE, "alice"] }],
+    ["no agent", { employee: [USAGE_NONE] }],
+    ["no agent or alice", { employee: [USAGE_NONE, "alice"] }],
     ["no department", { department: [USAGE_NONE] }],
     ["no department or ops", { department: [USAGE_NONE, "ops"] }],
     ["no model", { model: [USAGE_NONE] }],
     ["no model or opus", { model: [USAGE_NONE, "opus"] }],
     ["engine and source, AND-ed", { engine: ["claude"], source: ["web"] }],
-    ["model and employee", { model: ["sonnet"], employee: ["alice", "carol"] }],
+    ["model and agent", { model: ["sonnet"], employee: ["alice", "carol"] }],
     ["department and engine", { department: ["ops"], engine: ["codex", "opencode"] }],
     ["a value that matches nothing", { engine: ["no-such-engine"] }],
     ["two filters that match nothing together", { engine: ["opencode"], department: ["ops"] }],
@@ -844,7 +844,7 @@ describe("query plans", () => {
     expect(plan.join(" | ")).not.toMatch(/SCAN s/);
   });
 
-  it("finds the employees and sources of the range by hopping an index, not by reading the ledger", async () => {
+  it("finds the agents and sources of the range by hopping an index, not by reading the ledger", async () => {
     for (const [sql, index] of [
       ["SELECT MIN(employee) AS value FROM turn_usage WHERE employee > ?", "idx_turn_usage_employee_at"],
       ["SELECT 1 FROM turn_usage WHERE employee = ? AND at_ms >= ? AND at_ms < ? LIMIT 1", "idx_turn_usage_employee_at"],

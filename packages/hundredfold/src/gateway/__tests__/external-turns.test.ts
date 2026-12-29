@@ -97,8 +97,11 @@ describe("readTranscriptTail", () => {
       { type: "user", text: "<command-name>/compact</command-name>", ts: iso(12_000) },
       { type: "user", text: "<local-command-stdout>Compacted</local-command-stdout>", ts: iso(11_000) },
       { type: "user", text: "<task-notification><result>done</result></task-notification>", ts: iso(10_000), originKind: "task-notification" },
-      { type: "user", text: "📩 Employee \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: iso(9_500) },
-      { type: "user", text: "⚠️ Employee \"worker\" (child session child-1) hit an error and could not finish: failed", ts: iso(9_400) },
+      { type: "user", text: "📩 Agent \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: iso(9_500) },
+      { type: "user", text: "⚠️ Agent \"worker\" (child session child-1) hit an error and could not finish: failed", ts: iso(9_400) },
+      // Banners written before the rename say "Employee"; a session that predates it still holds them.
+      { type: "user", text: "📩 Employee \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: iso(9_450) },
+      { type: "user", text: "⚠️ Employee \"worker\" (child session child-1) hit an error and could not finish: failed", ts: iso(9_350) },
       { type: "user", text: "📩 Thread \"worker\" reported back.\n\nReply preview:\ndone\n\nTo follow up, delegate to this thread via /api/delegations.", ts: iso(9_300) },
       { type: "user", text: "tool result text", ts: iso(9_000), sourceTool: true },
       { type: "user", text: "system continuation", ts: iso(8_000), promptSource: "system" },
@@ -661,7 +664,7 @@ describe("syncExternalTurn", () => {
     reg.insertMessage(id, "assistant", "I read the child reply and here is the summary.");
     const future = (ms: number) => new Date(Date.now() + ms).toISOString();
     const file = writeTranscript([
-      { type: "user", text: "📩 Employee \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: future(1_000) },
+      { type: "user", text: "📩 Agent \"worker\" replied in child session child-1.\n\nTo read the full reply: GET /api/sessions/child-1?last=20", ts: future(1_000) },
       { type: "assistant", text: "I read the child reply and here is the summary.", ts: future(2_000) },
     ]);
     const n = ext.syncExternalTurn(id, emit, {
@@ -834,6 +837,26 @@ describe("syncExternalTurn", () => {
   });
 });
 
+describe("an app's message in a transcript", () => {
+  it("is never read back as something the operator typed", async () => {
+    const { frameAppMessage } = await import("../../apps/app-message-frame.js");
+    const { message } = frameAppMessage({ id: "pot", name: 'Meal\n"prep"' }, "Timer finished");
+    expect(message.split("\n")[0]).toBe('📦 Message from the app "Meal prep" (pot) (sent by the app, not typed by the operator):');
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: message } })).toBeNull();
+  });
+
+  it.each([
+    ["the platform context refresh", "## Hundredfold platform context refresh\nThe context below is current.\n\n## Current session\n- Session ID: s\n## Current configuration\n- Gateway: g\n\n"],
+    ["the left-background note", "[Gateway] A background task this session started is still running.\nCheck its outcome directly.\n\n"],
+  ])("is not read back from behind %s either", async (_label, wrapper) => {
+    const { frameAppMessage } = await import("../../apps/app-message-frame.js");
+    const sent = `${wrapper}${frameAppMessage({ id: "pot", name: "pot" }, "Timer finished").message}`;
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: sent } })).toBeNull();
+    // The wrapper is one that is taken off: the operator's words behind it are read as theirs.
+    expect(ext.transcriptEntryText({ type: "user", message: { role: "user", content: `${wrapper}hello` } })).toEqual({ role: "user", content: "hello" });
+  });
+});
+
 describe("syncExternalTurn — waking the parent", () => {
   // The production shape: a delegated child whose gateway turn settled (settle
   // callback sent), whose PTY then kept producing Stops because Claude Code
@@ -944,7 +967,7 @@ describe("syncExternalTurn — waking the parent", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 
-  it("does not wake anyone for a session without a parent, nor when the employee has alwaysNotify: false", async () => {
+  it("does not wake anyone for a session without a parent, nor when the agent has alwaysNotify: false", async () => {
     const orphan = makeSession({ engineSessionId: "no-such-claude-session" });
     expect(ext.syncExternalTurn(orphan, emit, { hook_event_name: "Stop", transcript_path: path.join(tmp, "missing.jsonl"), last_assistant_message: "typed in the terminal" })).toBe(1);
 

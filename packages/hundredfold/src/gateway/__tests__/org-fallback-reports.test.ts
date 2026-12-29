@@ -7,7 +7,7 @@ const member = (name: string, extra: Partial<Employee> = {}): Employee => ({
 }) as Employee;
 
 describe("fallbackCascadeReports", () => {
-  it("leaves out a built-in system employee, whose fallback is not writable, and anything only reachable through it", () => {
+  it("leaves out a built-in system agent, whose fallback is not writable, and anything only reachable through it", () => {
     const registry = new Map<string, Employee>([
       ["boss", member("boss", { rank: "manager" })],
       ["worker", member("worker", { reportsTo: "boss" })],

@@ -154,24 +154,6 @@ export function buildNewSessionParams(opts: {
   return params
 }
 
-/** Create params for a fresh continuation chat: it inherits the previous
- *  session's primary profile, except for a remote employee, whom the gateway
- *  would refuse it for. */
-export function buildFreshChatParams(opts: {
-  message: string
-  previous: { employee?: string; engine?: string; model?: string; effortLevel?: string; profile?: string }
-  employeeRemote?: boolean
-}): Record<string, unknown> {
-  return buildNewSessionParams({
-    message: opts.message,
-    selectedEmployee: opts.previous.employee ?? null,
-    engine: opts.previous.engine,
-    profile: opts.employeeRemote ? undefined : opts.previous.profile,
-    model: opts.previous.model,
-    effortLevel: opts.previous.effortLevel,
-  })
-}
-
 /** The label an existing chat shows for a profile its config no longer declares (the record has a key but no name). */
 export const UNKNOWN_SESSION_PROFILE = 'Unknown profile'
 
@@ -191,17 +173,4 @@ function startPickOf(chains: FallbackChainsResponse | undefined, employee: strin
 export function hasHomeGroup(chains: FallbackChainsResponse | undefined, employee: string | undefined): boolean {
   const pick = startPickOf(chains, employee, 'claude')
   return pick !== undefined && pickEngine(pick) === 'claude'
-}
-
-/**
- * The profile a continuation chat starts on: the previous session's declared account, if it is still declared; else, for a session on
- * whose own-login choice the record carries, the own login again when its chain has a home group (without one the bare engine already
- * is the own login). A session with no marker (balanced, plain, or from before balancing) continues bare.
- */
-export function continuationProfile(
-  previous: { profile?: string; ownLogin?: boolean; employee?: string },
-  chains: FallbackChainsResponse | undefined,
-): string | undefined {
-  if (previous.profile) return effectivePrimaryProfile({ profile: previous.profile, declared: startableProfileNames(chains) })
-  return previous.ownLogin && hasHomeGroup(chains, previous.employee) ? OWN_LOGIN_PROFILE : undefined
 }

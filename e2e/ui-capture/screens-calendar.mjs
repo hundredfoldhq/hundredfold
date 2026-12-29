@@ -62,7 +62,7 @@ const CLOSING = {
   chatsActingForNobody: 2,
   resetLinks: 0,
   ownBrowsers: [{ id: 'd2', name: 'Laptop', lastSeenAt: '2026-12-15T09:30:00.000Z' }],
-  cannotStop: 'This keeps things private between people who trust each other. An owner runs the company, and so can reach round it: on the gateway\'s machine, in its database or its configuration, or by asking an employee that has a shell to look there. Somebody who sets out to read another person\'s things should be a board member, not an owner.',
+  cannotStop: 'This keeps things private between people who trust each other. An owner runs the company, and so can reach round it: on the gateway\'s machine, in its database or its configuration, or by asking an agent that has a shell to look there. Somebody who sets out to read another person\'s things should be a board member, not an owner.',
 }
 const asOwnerAccount = (setting, principal = OWNER) => async (page) => {
   await page.route('**/api/auth/state', async (route) => {
@@ -200,7 +200,69 @@ async function atMinute(place, index, minute, scroll = true) {
 
 const GRID = { calendar: true, url: (f) => `/?session=${f.chatSession}`, ready: PLAN_READY, setup: midMorning }
 
+/** The phone's card under way at the time these are photographed (seed.mjs, seedGrid). */
+const UNDER_WAY = /^Answer the open questions,/
+
+/** Answers a swipe's write in the browser, and shows it in the reads that follow: the next theme's capture finds the block not done. */
+async function keepDoneHere(page) {
+  const done = new Map()
+  await page.route(/\/api\/calendar\/blocks\/[^/?]+$/, async (route) => {
+    if (route.request().method() !== 'PATCH') return route.continue()
+    done.set(route.request().url().split('/').pop(), route.request().postDataJSON().doneMin)
+    await route.fulfill({ json: {} })
+  })
+  await page.route(/\/api\/calendar\?/, async (route) => {
+    const response = await route.fetch()
+    const body = await response.json()
+    await route.fulfill({ response, json: { ...body, blocks: body.blocks.map((block) => (done.has(block.id) ? { ...block, doneMin: done.get(block.id) } : block)) } })
+  })
+}
+
+/** A finger across `card`, left where it is, or lifted. The events are made in the page, so either browser takes them. */
+async function swipeCard(card, dx, { lift = false } = {}) {
+  await card.evaluate((el, [across, up]) => {
+    const box = el.getBoundingClientRect()
+    const from = box.left + box.width / 2
+    const send = (type, x) => {
+      const event = new Event(type, { bubbles: true, cancelable: true })
+      const at = [{ clientX: x, clientY: box.top + box.height / 2 }]
+      Object.defineProperty(event, 'touches', { value: type === 'touchend' ? [] : at })
+      Object.defineProperty(event, 'changedTouches', { value: at })
+      el.dispatchEvent(event)
+    }
+    send('touchstart', from)
+    send('touchmove', from + across / 2)
+    send('touchmove', from + across)
+    if (up) send('touchend', from + across)
+  }, [dx, lift])
+}
+
+/** The phone's day, or another of its views, with a finger on the card under way. A build before the swipe shows what it did then. */
+const swipeScreen = (name, title, { view = '', dx, lift = false }) => ({
+  calendar: true,
+  name,
+  viewports: ['narrow'],
+  title,
+  // It rewrites reads with page.route, which a service worker would answer first (capture.mjs).
+  serviceWorkers: 'block',
+  url: () => '/calendar',
+  readyLocator: (page) => page.getByTestId(/^scheduler-(bar|status)$/).or(page.getByRole('button', { name: 'Turn on calendar' })).first(),
+  setup: async (page) => { await midMorning(page); await keepDoneHere(page) },
+  prepare: async (page) => {
+    await showDay(page)
+    if (view) await chooseView(page, page, view)
+    const card = page.getByRole('button', { name: UNDER_WAY }).first()
+    await card.waitFor({ timeout: 10_000 })
+    await swipeCard(card, dx, { lift })
+    await page.waitForTimeout(800)
+  },
+})
+
 export const GRID_SCREENS = [
+  swipeScreen('calendar-grid-phone-swipe', 'Phone: a finger across a row of the Agenda, far enough to mark it done', { view: 'Agenda', dx: 180 }),
+  swipeScreen('calendar-grid-phone-swipe-short', 'Phone: a finger partway across a row of the Agenda, not yet far enough', { view: 'Agenda', dx: -70 }),
+  swipeScreen('calendar-grid-phone-swipe-done', 'Phone: the row swiped and let go, with Undo', { view: 'Agenda', dx: 180, lift: true }),
+  swipeScreen('calendar-grid-phone-swipe-day', 'Phone: the same finger across a block in the day, which is not swiped done', { dx: 180 }),
   {
     ...GRID,
     name: 'calendar-preferred-week',
@@ -216,7 +278,7 @@ export const GRID_SCREENS = [
     ...GRID,
     name: 'calendar-preferred-editor',
     viewports: ['desktop'],
-    title: 'The repeat editor: Around a time, next to At a fixed time, and how far it may move',
+    title: 'The repeat editor: a preferred time, and how far it may move',
     prepare: async (page) => {
       await openCalendarSection(page)
       const place = page.getByRole('complementary', { name: 'Calendar' })
@@ -227,13 +289,14 @@ export const GRID_SCREENS = [
       const dialog = page.getByRole('dialog', { name: 'New repeating Todo' })
       await dialog.waitFor({ timeout: 10_000 })
       await dialog.getByLabel('Title').fill('Walk the dog')
-      // A build from before the preferred time has no such switch: the editor is photographed with what it has.
+      // A build from before the editor had the Todo rail's rows has a switch for it instead.
       const around = dialog.getByRole('switch', { name: 'Around a time' })
       if (await around.count()) {
         await around.click({ force: true })
         await dialog.getByTestId('series-preferred-time').fill('12:30')
       } else {
-        await dialog.getByRole('switch', { name: 'At a fixed time' }).click({ force: true })
+        await dialog.getByRole('button', { name: /^Preferred time/ }).click()
+        await dialog.getByTestId('schedule-preferred-time').fill('12:30')
       }
       await page.mouse.move(700, 450)
       await page.waitForTimeout(500)

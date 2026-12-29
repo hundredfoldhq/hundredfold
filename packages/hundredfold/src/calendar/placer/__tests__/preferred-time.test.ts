@@ -63,12 +63,13 @@ describe("a preferred time", () => {
     expect(run(past).result.adds[0]!.reason).toBe("No room around 12:30 on Mon; placed at 13:05")
   })
 
-  it("means any time that day with the whole day as its window", () => {
+  it("means any time that day with no time of day to aim at: it is placed as one with no preferred time is", () => {
     const input = snapshot({ busy: [busy("away", at(4, "09:00"), at(4, "17:00"))], todos: [walk("12:30", 1440)] })
-    // Nothing is free in the day's middle: 08:30 is 4 hours before 12:30, and 17:10 is 4 hours 40 after it.
     const { result, plan } = run(input)
-    expect(timesOf(plan, "walk")).toEqual(["4 08:30-09:00"])
-    expect(result.adds[0]!.reason).toMatch(/^Placed around 12:30/)
+    expect(timesOf(plan, "walk")).toEqual(["4 08:00-08:30"])
+    expect(result.adds[0]!.reason).not.toMatch(/around/)
+    // The clock it is held with is not read: the same Todo with another one is placed the same.
+    expect(placed(snapshot({ busy: [busy("away", at(4, "09:00"), at(4, "17:00"))], todos: [walk("00:00", 1440)] }))).toEqual(["4 08:00-08:30"])
   })
 
   it("takes the next day when its day has no free time at all, aimed at the time again", () => {

@@ -93,7 +93,7 @@ describe("a Todo's scheduling edited", () => {
     expect(sent).toEqual(["todo.scheduling_changed Plan the offsite", "todo.scheduling_changed Plan the offsite, again"]);
   });
 
-  it("is a private board's own: only a session for an employee on the board runs, and nothing leaves", async () => {
+  it("is a private board's own: only a session for an agent on the board runs, and nothing leaves", async () => {
     makePrivate(db, "household");
     grantEmployee(db, "household", "worker");
     config = { hooks: [spawn("insider", "worker"), spawn("outsider", "stranger"), notify] };

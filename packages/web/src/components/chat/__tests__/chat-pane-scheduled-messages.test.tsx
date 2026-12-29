@@ -28,7 +28,7 @@ const principal = vi.hoisted(() => ({ value: null as unknown }))
 vi.mock('@/hooks/use-principal', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/hooks/use-principal')>()), usePrincipal: () => principal.value }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [] } }) }))
 vi.mock('@/hooks/use-features', () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 300_000, staleAfterMinutes: 60 } }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false }, isPending: false }),
 }))
 const liveSession = vi.hoisted(() => ({
   messages: [], streamingText: '', loading: false, hydrating: false, session: null, error: null, liveContextTokens: null,

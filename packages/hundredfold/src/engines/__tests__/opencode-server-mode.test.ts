@@ -388,6 +388,24 @@ describe("OpencodeEngine in server mode", { timeout: 20_000 }, () => {
   type LogEntry = { method: string; url: string; body: Record<string, unknown> };
   const logOf = async (h: Harness) => (await api<LogEntry[]>(h.pool, "sess-1", "/test/log")).body;
 
+  it("shows the reasoning and the answer as the server writes them, then keeps the complete answer alone", async () => {
+    const h = harness();
+    const seen: Array<{ type: string; content: string; at: number }> = [];
+    const result = await h.engine.run(runOpts({ prompt: "STREAMWORDS please", onStream: (d) => seen.push({ type: d.type, content: d.content, at: Date.now() }) }));
+    const done = Date.now();
+    expect(result.error).toBeUndefined();
+    expect(result.result).toBe("Streaming the answer.");
+    // Reasoning stays thinking, word by word, and is never said again whole or as the answer.
+    expect(seen.filter((d) => d.type === "thinking").map((d) => d.content)).toEqual(["Let ", "me ", "think."]);
+    const words = seen.filter((d) => d.type === "text");
+    expect(words.map((d) => d.content)).toEqual(["Streaming ", "the ", "answer."]);
+    expect(seen.filter((d) => d.type === "text_snapshot").map((d) => d.content)).toEqual(["Streaming the answer."]);
+    // The first word reached the chat while the reply was still being written.
+    expect(words[0]!.at).toBeLessThan(seen.find((d) => d.type === "text_snapshot")!.at);
+    expect(words[0]!.at).toBeLessThan(done);
+    expect(seen.some((d) => d.type === "text" && d.content.includes("Let "))).toBe(false);
+  });
+
   it("creates the opencode session, sends the prompt with its model, and answers with the completed text", async () => {
     const h = harness();
     const deltas: Array<{ type: string; content: string }> = [];

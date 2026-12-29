@@ -5,9 +5,8 @@ import { ChatPane } from '../chat-pane'
 import { PaneTabsContext, type PaneTabsBinding } from '../pane-tabs-context'
 import { CHAT_SESSION_DND_MIME } from '@/routes/chat/chat-session-dnd'
 
-let featuresState = {
+const featuresState = {
   notesEnabled: false,
-  staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 },
 }
 
 const apiMocks = vi.hoisted(() => ({
@@ -147,10 +146,6 @@ describe('ChatPane', () => {
   beforeEach(() => {
     detachState.parentDetached = null
     liveSessionState = { ...liveSessionDefaults }
-    featuresState = {
-      notesEnabled: false,
-      staleChat: { enabled: true, tokenThreshold: 300_000, staleAfterMinutes: 60 },
-    }
     apiMocks.updateSession.mockClear()
     apiMocks.sendMessage.mockReset()
     apiMocks.sendMessage.mockResolvedValue({})
@@ -160,8 +155,8 @@ describe('ChatPane', () => {
     localStorage.clear()
   })
 
-  describe('new chat employee, reported for the page header', () => {
-    it('reports the employee the picker chooses', () => {
+  describe('new chat agent, reported for the page header', () => {
+    it('reports the agent the picker chooses', () => {
       const onNewChatEmployeeChange = vi.fn()
       renderPane({ sessionId: null, onNewChatEmployeeChange })
       expect(onNewChatEmployeeChange).not.toHaveBeenCalled()
@@ -366,7 +361,7 @@ describe('ChatPane', () => {
     }
   })
 
-  it('passes parent delegated activity and employee display names to the inspector status', () => {
+  it('passes parent delegated activity and agent display names to the inspector status', () => {
     renderPane({
       delegatedActivity: { activeSessions: 1, employees: ['platform-lead'] },
     })

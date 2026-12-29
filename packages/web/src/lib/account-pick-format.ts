@@ -129,6 +129,10 @@ export function pickReasonText(pick: AccountPick): string {
   const name = pickedLabel(pick)
   const others = pick.candidates.filter((c) => c.account !== pick.picked)
   switch (pick.reason) {
+    case "boost": {
+      const ends = formatReset(pick.boostEndsAt)
+      return `Chosen by the account boost${ends ? `, which was on until ${ends}` : ""}: ${name} was the default for every new session`
+    }
     case "only-candidate":
       return `Picked ${name}: the only account in the group that could serve this session`
     case "no-readings":

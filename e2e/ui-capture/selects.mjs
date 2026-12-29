@@ -61,7 +61,7 @@ async function open(viewport) {
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   await page.goto(`${baseUrl}/org?employee=eng-dev`, { waitUntil: 'networkidle' })
-  const edit = page.getByRole('button', { name: 'Edit employee' })
+  const edit = page.getByRole('button', { name: 'Edit agent' })
   // The org is read when the page loads; a gateway still warming up may not have the new files yet.
   if (!(await edit.waitFor({ timeout: 8000 }).then(() => true, () => false))) await page.reload({ waitUntil: 'networkidle' })
   await edit.click()

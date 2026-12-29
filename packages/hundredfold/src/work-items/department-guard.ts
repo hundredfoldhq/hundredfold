@@ -2,11 +2,12 @@ import type { initDb } from '../shared/db.js';
 import { DepartmentBoundaryError, employeeDepartment, holdRefusal, isNonOpenDepartment, LIVE_HOLD_LOOKUPS, scopeDepartmentOfItem } from './department-scope.js';
 import { getWorkItem, type AppendWorkItemEventInput, type UpdateWorkItemInput, type WorkItem } from './store.js';
 import { notifyTodoChanged } from './live-events.js';
+import { keepProjectMarks } from './project-marks.js';
 import { SessionDetachedFromTodoError, TODO_ANCESTRY_CTE_SQL } from './todo-detachments-schema.js';
 
 /**
  * FR-004 and FR-015 at the store's writers, so every caller of them is covered: the
- * operator's metadata pen, the internal update path, creates from any route, plugins
+ * operator's metadata pen, the internal update path, creates from any route, apps
  * and cron, and assignment. A Todo's scope is its ROOT's department (FR-002).
  *
  * The rules, for a write that touches a non-open department:
@@ -48,13 +49,13 @@ export function assertMayHold(assignee: string | null | undefined, todoId: strin
 /** The create-time hold check: the new Todo's root is its parent's root, or itself. */
 export function assertCreateMayHold(db: Db, parent: WorkItem | undefined, department: string | null, assignee: string | null | undefined): void {
   if (!assignee) return;
-  assertMayHold(assignee, parent ? `a sub-task of ${parent.id}` : 'the new Todo', parent ? rootDepartment(db, parent) : department);
+  assertMayHold(assignee, parent ? `a sub-Todo of ${parent.id}` : 'the new Todo', parent ? rootDepartment(db, parent) : department);
 }
 
 function subtaskMoveRefusal(item: WorkItem, rootDept: string | null, next: string | null): DepartmentBoundaryError | null {
   if (next === rootDept || (!isNonOpenDepartment(rootDept) && !isNonOpenDepartment(next))) return null;
   return new DepartmentBoundaryError(
-    `${item.id} is a sub-task of ${item.rootId} in ${where(rootDept)}, and a sub-task shares its root's department while either is not open: it cannot move to ${where(next)}`,
+    `${item.id} is a sub-Todo of ${item.rootId} in ${where(rootDept)}, and a sub-Todo shares its root's department while either is not open: it cannot move to ${where(next)}`,
   );
 }
 
@@ -78,7 +79,7 @@ function planRootMove(db: Db, item: WorkItem, next: string | null, assignee: str
     && (isNonOpenDepartment(row.department) || isNonOpenDepartment(next)));
   if (straddling.length > 0) {
     const named = straddling.map((row) => `${row.id} (${where(row.department)})`).join(', ');
-    throw new DepartmentBoundaryError(`moving ${item.id} to ${where(next)} would leave sub-task(s) ${named} on the other side of a non-open department's boundary. Sub-tasks in ${where(from)} move with ${item.id}; move these into ${where(from)} first`);
+    throw new DepartmentBoundaryError(`moving ${item.id} to ${where(next)} would leave sub-Todo(s) ${named} on the other side of a non-open department's boundary. Sub-Todos in ${where(from)} move with ${item.id}; move these into ${where(from)} first`);
   }
   const self: TreeRow = { id: item.id, department: from, assignee: assignee === undefined ? item.assignee : assignee, status: item.status };
   const stranded = strandedHolders([self, ...subtasks], next);
@@ -132,10 +133,12 @@ export function guardWorkItemUpdate(db: Db, current: WorkItem, input: UpdateWork
     if (current.rootId !== current.id) {
       const refusal = subtaskMoveRefusal(current, scopeDepartment, next);
       if (refusal) throw refusal;
-    } else if (isNonOpenDepartment(current.department) || isNonOpenDepartment(next)) {
-      applyRootMove(db, planRootMove(db, current, next, input.assignee), current.id, actor, append);
-      scopeDepartment = next;
     } else {
+      // The move is refused or written whole: these marks are rolled back with it.
+      keepProjectMarks(db, current.id);
+      if (isNonOpenDepartment(current.department) || isNonOpenDepartment(next)) {
+        applyRootMove(db, planRootMove(db, current, next, input.assignee), current.id, actor, append);
+      }
       scopeDepartment = next;
     }
   }

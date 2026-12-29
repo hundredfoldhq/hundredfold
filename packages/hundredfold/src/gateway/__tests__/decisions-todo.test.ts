@@ -147,6 +147,17 @@ describe("asking a decision on a Todo", () => {
     expect(h.rowOf(closedId)).toMatchObject({ state: "withdrawn", withdrawn_reason: "todo-closed" });
   });
 
+  it("is open and answerable again when the close that withdrew it is undone", async () => {
+    const { item, session } = h.executingTodo("alpha", "undone");
+    const id = (await askOn(item.id, session.id)).body.decision.id;
+    await operatorMove(item.id, "done");
+    expect((await h.call("PUT", `/api/work-items/${item.id}/status`, { status: "blocked", undoClose: true })).status).toBe(200);
+    expect(h.rowOf(id)).toMatchObject({ state: "open", withdrawn_reason: null, withdrawn_at: null });
+    expect(cardOf(session.id, id)).toMatchObject({ status: "waiting", payload: { state: "open" } });
+    expect((await h.answer(id, { option: 1, surface: "needs-you" })).status).toBe(200);
+    expect(statusOf(item.id)).toBe("executing");
+  });
+
   it("is withdrawn when the agent moves the Todo itself", async () => {
     const { item, session } = h.executingTodo();
     const id = (await askOn(item.id, session.id)).body.decision.id;
@@ -160,7 +171,7 @@ describe("the operator's Needs-you feed", () => {
   const queue = async (who: string) => ((await h.call("GET", `/api/work-items?needsAttentionFor=${who}&limit=100`, {})).body.workItems as Array<{ id: string; openDecision?: { id: string; question: string; state: string } }>);
 
   it("holds a Todo blocked on an open decision whoever it is assigned to, and drops it when the decision resolves", async () => {
-    const { item, session } = h.executingTodo("alpha", "assigned to an employee");
+    const { item, session } = h.executingTodo("alpha", "assigned to an agent");
     const plain = h.executingTodo("alpha", "plainly blocked");
     expect((await h.call("POST", `/api/work-items/${plain.item.id}/status`, { status: "blocked" }, sessionHeaders(plain.session.id))).status).toBeLessThan(500);
     const id = (await askOn(item.id, session.id)).body.decision.id;

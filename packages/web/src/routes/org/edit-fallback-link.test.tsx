@@ -37,36 +37,36 @@ beforeEach(() => {
   apiMocks.getEngineLimits.mockResolvedValue({})
 })
 
-describe("a link to an employee's fallback chain", () => {
+describe("a link to an agent's fallback chain", () => {
   it("opens the editor with the chain in focus, once: Cancel goes back to the panel", async () => {
     renderOrg("/org?employee=reviewer&edit=fallback")
-    expect(await screen.findByText("Edit employee")).toBeTruthy()
+    expect(await screen.findByText("Edit agent")).toBeTruthy()
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Fallback chain" })))
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
-    expect(await screen.findByRole("button", { name: "Edit employee" })).toBeTruthy()
+    expect(await screen.findByRole("button", { name: "Edit agent" })).toBeTruthy()
     expect(screen.queryByText("Reports to")).toBeNull()
   })
 
-  it("opens the editor of an executive too, who has a file like any other employee", async () => {
+  it("opens the editor of an executive too, who has a file like any other agent", async () => {
     const chief = { ...EMP, name: "chief", displayName: "Chief", rank: "executive" }
     apiMocks.getOrg.mockResolvedValue({ employees: [chief], departments: ["eng"], departmentScopes: {} })
     apiMocks.getEmployee.mockResolvedValue(chief)
     renderOrg("/org?employee=chief&edit=fallback")
-    expect(await screen.findByText("Edit employee")).toBeTruthy()
+    expect(await screen.findByText("Edit agent")).toBeTruthy()
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Fallback chain" })))
   })
 
   it("leaves the gateway's own node, which has no file, as a panel with nothing to edit", async () => {
     renderOrg(`/org?employee=${LEGACY_PORTAL_NAME.toLowerCase()}&edit=fallback`)
     expect(await screen.findByText("COO and AI gateway daemon")).toBeTruthy()
-    expect(screen.queryByText("Edit employee")).toBeNull()
-    expect(screen.queryByRole("button", { name: "Edit employee" })).toBeNull()
+    expect(screen.queryByText("Edit agent")).toBeNull()
+    expect(screen.queryByRole("button", { name: "Edit agent" })).toBeNull()
     expect(apiMocks.getEmployee).not.toHaveBeenCalled()
   })
 
-  it("is not what a plain link to the employee does", async () => {
+  it("is not what a plain link to the agent does", async () => {
     renderOrg("/org?employee=reviewer")
-    expect(await screen.findByRole("button", { name: "Edit employee" })).toBeTruthy()
+    expect(await screen.findByRole("button", { name: "Edit agent" })).toBeTruthy()
     expect(screen.queryByText("Reports to")).toBeNull()
   })
 })

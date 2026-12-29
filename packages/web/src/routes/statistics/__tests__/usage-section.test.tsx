@@ -134,14 +134,14 @@ describe("changing a filter", () => {
     expect(searchOf().getAll("engine")).toEqual(["codex", "claude"])
   })
 
-  it("lists employees, models and departments by their display names, and the sentinel in words", async () => {
+  it("lists agents, models and departments by their display names, and the sentinel in words", async () => {
     renderAt("")
     await ready()
-    fireEvent.click(screen.getByRole("button", { name: /^Employee: all/ }))
+    fireEvent.click(screen.getByRole("button", { name: /^Agent: all/ }))
     expect(await screen.findByRole("checkbox", { name: "Dana Dev" })).toBeTruthy()
     expect(screen.getByRole("checkbox", { name: "Sam Developer" })).toBeTruthy()
     // By name, with "none" after every name, as the gateway lists it.
-    expect(screen.getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual(["Dana Dev", "Sam Developer", "No employee"])
+    expect(screen.getAllByRole("checkbox").map((box) => box.closest("label")!.textContent)).toEqual(["Dana Dev", "Sam Developer", "No agent"])
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
     fireEvent.click(screen.getByRole("button", { name: /^Model: all/ }))
     expect(await screen.findByRole("checkbox", { name: "Claude Opus 5.5" })).toBeTruthy()

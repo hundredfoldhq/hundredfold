@@ -52,7 +52,7 @@ function Row({ label, children, wide = false, testId }: { label: string; childre
       className={`flex min-h-[48px] items-baseline gap-3 border-t border-[var(--separator)] px-4 py-[13px] ${wide ? "md:col-span-2" : ""}`}
     >
       <dt className="w-[6.5rem] flex-none text-[length:var(--text-caption1)] text-[var(--text-secondary)] sm:w-28">{label}</dt>
-      <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-footnote)] text-[var(--text-primary)]">{children}</dd>
+      <dd className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-[length:var(--text-footnote)] text-[var(--text-primary)] [overflow-wrap:anywhere]">{children}</dd>
     </div>
   )
 }
@@ -205,7 +205,7 @@ export function WalkOverview(props: OverviewProps) {
           {status.problems.join("; ")}
         </div>
       )}
-      <dl className={`${SURFACE} grid md:grid-cols-2 [&>div:first-child]:border-t-0 md:[&>div:nth-child(2)]:border-t-0`}>
+      <dl className={`${SURFACE} grid grid-cols-1 md:grid-cols-2 [&>div:first-child]:border-t-0 md:[&>div:nth-child(2)]:border-t-0`}>
         {status && !absent ? <WalkRows {...props} status={status} /> : (
           <Row label="Status" wide>
             <Quiet>{absent ? "The board walk is not running in this gateway." : "Its status could not be read."}</Quiet>

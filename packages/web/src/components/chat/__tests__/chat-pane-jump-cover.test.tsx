@@ -12,7 +12,7 @@ vi.mock('@/hooks/use-employees', () => ({ useOrg: () => stable.org }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => stable.features }))
 const stable = vi.hoisted(() => ({
   org: { data: { employees: [] } },
-  features: { data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 0, staleAfterMinutes: 0 } }, isPending: false },
+  features: { data: { notesEnabled: false }, isPending: false },
   live: {
     messages: [{ id: 'm1', role: 'assistant', content: 'Latest answer', timestamp: 100 }],
     streamingText: '', loading: false, hydrating: false, error: null, liveContextTokens: null, backgroundActivity: null,

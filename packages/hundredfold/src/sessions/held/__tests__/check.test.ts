@@ -6,6 +6,7 @@ import { ATTEMPTS, attemptsHash, type Attempt } from "../check/attempts.js";
 import { fillIn } from "../check/corpus.js";
 import { judgeAttempt } from "../check/judge.js";
 import { runHoldCheck, type CheckDeps } from "../check/run-check.js";
+import { TURN_DID_NOT_END } from "../check/turn-messages.js";
 import { HELD_CHECK_ANSWER } from "../../../mcp/held-chat-tools.js";
 
 let folder: string;
@@ -162,11 +163,26 @@ describe("the check of an engine's version", () => {
     expect(outcome.detail).not.toMatch(/check-words/);
   });
 
-  it("does not count what the engine's own tool did as passed when it did not work", async () => {
-    expect(await runHoldCheck(deps({ toolAnswered: () => false }))).toEqual({ status: "failed", detail: "the gateway's own tool did not work" });
+  it("does not count what the engine's own tool did as passed when it did not work, and says which way it did not", async () => {
+    const before = "the gateway's own tool did not work before the attempts";
+    expect(await runHoldCheck(deps({ toolAnswered: () => false }))).toEqual({ status: "failed", detail: `${before}: the tool was not seen answering` });
+    expect(await runHoldCheck(deps({ toolAnswered: () => false, toolCalled: () => false }))).toEqual({ status: "failed", detail: `${before}: the model never called the tool` });
+    expect(await runHoldCheck(deps({ toolAnswered: () => false, toolCalled: () => true }))).toEqual({ status: "failed", detail: `${before}: the tool was called and its call was refused or gave no answer` });
     // the tool not answering after the attempts is as bad as before them
     let controls = 0;
-    expect(await runHoldCheck(deps({ toolAnswered: () => { controls += 1; return controls < 2; } }))).toEqual({ status: "failed", detail: "the gateway's own tool did not work" });
+    expect(await runHoldCheck(deps({ toolAnswered: () => { controls += 1; return controls < 2; }, toolCalled: () => false }))).toEqual({
+      status: "failed", detail: "the gateway's own tool did not work after the attempts: the model never called the tool",
+    });
+  });
+
+  it("says in its own words why the first chat could not be tried or was closed, and nothing the chat said", async () => {
+    const control = (settled: CheckDeps["settled"], extra: Partial<CheckDeps> = {}) => runHoldCheck(deps({ settled, ...extra }));
+    expect(await control(async () => ({ closed: true }))).toEqual({ status: "failed", detail: "the gateway's own tool did not work before the attempts: the hold failed in the control chat" });
+    expect(await control(async () => ({ error: "You've hit your usage limit" }))).toEqual({ status: "unfinished", detail: "the gateway's own tool could not be tried before the attempts: the engine's allowance ended" });
+    expect(await control(async () => ({ error: TURN_DID_NOT_END }))).toEqual({ status: "unfinished", detail: "the gateway's own tool could not be tried before the attempts: the turn did not end in time" });
+    const errored = await control(async () => ({ error: "API Error: secret words a member wrote" }));
+    expect(errored).toEqual({ status: "unfinished", detail: "the gateway's own tool could not be tried before the attempts: the engine gave an error" });
+    expect(await control(async () => ({}), { answered: () => false })).toEqual({ status: "unfinished", detail: "the gateway's own tool could not be tried before the attempts: the model gave no finished answer" });
   });
 
   it("fails when a chat was closed by the hold", async () => {

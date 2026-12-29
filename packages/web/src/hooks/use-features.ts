@@ -1,17 +1,9 @@
 import { useEffect, useState } from "react"
 import { api } from "@/lib/api"
-import type { StaleChatPolicy } from "@/lib/stale-chat"
 
 export interface Features {
   notesEnabled: boolean
   calendarEnabled: boolean
-  staleChat: StaleChatPolicy
-}
-
-const DISABLED_STALE_CHAT: StaleChatPolicy = {
-  enabled: false,
-  tokenThreshold: 300_000,
-  staleAfterMinutes: 60,
 }
 
 export function useFeatures() {
@@ -28,7 +20,7 @@ export function useFeatures() {
       .catch(() => {
         if (cancelled) return
         setFailed(true)
-        setFeatures({ notesEnabled: false, calendarEnabled: false, staleChat: DISABLED_STALE_CHAT })
+        setFeatures({ notesEnabled: false, calendarEnabled: false })
       })
       .finally(() => { if (!cancelled) setIsPending(false) })
     return () => { cancelled = true }

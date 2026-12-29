@@ -2,7 +2,7 @@ import type { JsonObject, SessionDeliveryPayload } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
 import { getSession } from "../sessions/registry.js";
 import type { ChildSettleRow } from "./child-settles.js";
-import { moveBlockerText } from "./block-reason.js";
+import { toldMoveText } from "./block-reason.js";
 import { getWorkItem, type WorkItem } from "./store.js";
 
 /** How much of the move's note (a move to blocked: its blocker comment) a wake carries; the child's own comments hold the rest. */
@@ -54,7 +54,7 @@ function describeMover(row: ChildSettleRow): string {
 
 function settledChild(row: ChildSettleRow): SettledChild {
   const child = getWorkItem(row.childId);
-  const note = moveBlockerText(row.childId, eventDetail(row.eventId));
+  const note = toldMoveText({ workItemId: row.childId, toStatus: row.toStatus, detail: eventDetail(row.eventId) });
   return {
     row,
     title: child?.title ?? row.childId,

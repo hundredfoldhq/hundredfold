@@ -35,6 +35,16 @@ function useTakenOff(id: string, setError: (message: string | null) => void) {
   }
 }
 
+/** The schedules a calendar has, by name: `owner`'s, or the reader's own when none is named. Undefined until read, and where they may not be. */
+export function useCalendarSchedules(owner: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ["calendar-schedules", owner],
+    queryFn: () => getCalendarSchedules(owner, new Date().toISOString().slice(0, 10)),
+    enabled,
+    retry: false,
+  }).data
+}
+
 /** A Todo's scheduling fields, their calendar's schedules, and the one way to write them. */
 export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
   const qc = useQueryClient()
@@ -49,12 +59,7 @@ export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
     placeholderData: keepPreviousData,
   })
   const owner = view.data?.owner
-  const schedules = useQuery({
-    queryKey: ["calendar-schedules", owner],
-    queryFn: () => getCalendarSchedules(owner!, new Date().toISOString().slice(0, 10)),
-    enabled: useReadsCalendar(owner) && enabled,
-    retry: false,
-  })
+  const schedules = useCalendarSchedules(owner, useReadsCalendar(owner) && enabled)
   const save = useMutation({
     scope: todoWriteScope(id),
     mutationFn: (patch: SchedulePatchWire) => patchTodoSchedule(id, { ...patch, expectedVersion: latestTodoVersion(qc, id, version!) }),
@@ -76,9 +81,11 @@ export function useTodoSchedule(detail: WorkItemDetailWire, enabled: boolean) {
   })
   return {
     view: enabled ? view.data : undefined,
+    /** The fields are on their way, and there is nothing of this Todo's to show until they come. */
+    pending: enabled && view.isPending,
     undo: taken.undo,
     /** Undefined until read, and where they may not be: another person's calendar answers 403. */
-    schedules: schedules.data,
+    schedules,
     save: save.mutate,
     saving: save.isPending,
     error: error ?? (enabled && view.isError ? "Couldn't load the scheduling fields" : null),

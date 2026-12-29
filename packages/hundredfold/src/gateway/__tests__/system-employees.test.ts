@@ -38,7 +38,7 @@ function writeYaml(filename: string, content: string): string {
   return filePath;
 }
 
-describe("scanOrg system employees", () => {
+describe("scanOrg system agents", () => {
   beforeEach(() => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-system-employees-"));
     orgDir = path.join(root, "org");
@@ -75,7 +75,7 @@ describe("scanOrg system employees", () => {
     expect(persona).toContain("tagging the person it waits on (the person responsible get_work_item shows, else @operator)");
   });
 
-  it("never trusts system: true from an ordinary employee YAML", () => {
+  it("never trusts system: true from an ordinary agent YAML", () => {
     writeYaml("ordinary.yaml", `
 name: ordinary
 persona: Does ordinary work
@@ -85,7 +85,7 @@ system: true
     expect(scanOrg(config).get("ordinary")?.system).toBeUndefined();
   });
 
-  it("never takes closeTodos from a system employee's YAML override", () => {
+  it("never takes closeTodos from a system agent's YAML override", () => {
     writeYaml("todo-dispatcher.yaml", `
 name: todo-dispatcher
 closeTodos: true

@@ -1,8 +1,9 @@
 import path from "node:path";
+import yaml from "js-yaml";
 import { describe, expect, it } from "vitest";
 import { VOICE_SPEED_DEFAULT, VOICE_SPEED_MAX, VOICE_SPEED_MIN, VOICE_SPEED_PRESETS } from "@hundredfold/gateway-events";
 import { validateConfigShape } from "../config.js";
-import { DEFAULT_HOLDING_LINE, DEFAULT_LOCAL_STT_MODEL, DEFAULT_PHANTOM_PHRASES, DEFAULT_VOICE_PROMPT, LOCAL_STT_MODELS, localSttModel, resolveVoiceConfig, voiceConfigProblems, voiceOffReason } from "../voice-config.js";
+import { listeningWarning, retiredSpeakingChoice, SPEAKING_RETIRED_REASON, voiceKeyEnvNames, DEFAULT_HOLDING_LINE, DEFAULT_LOCAL_STT_MODEL, DEFAULT_PHANTOM_PHRASES, DEFAULT_VOICE_PROMPT, LOCAL_STT_MODELS, localSttModel, resolveVoiceConfig, voiceConfigProblems, voiceOffReason } from "../voice-config.js";
 
 const HOME = path.resolve("/tmp/voice-config-test-home");
 const problems = (voice: unknown) => voiceConfigProblems(voice, HOME);
@@ -251,7 +252,7 @@ describe("resolveVoiceConfig", () => {
     expect(resolve({ enabled: true })).toEqual({
       mode: "hands-free", language: "en",
       stt: { provider: "local", model: "parakeet-tdt-0.6b-v2", baseUrl: null, apiKeyRef: null },
-      tts: { provider: "local", model: "kokoro-v1.0", baseUrl: null, apiKeyRef: null, voice: "af_heart", speed: 1 },
+      tts: { provider: "local", model: "kokoro-v1.0", baseUrl: null, apiKeyRef: null, voice: "af_heart", speed: 1, off: null },
       vad: { threshold: 0.5, minSpeechMs: 250, silenceMs: 1000, unfinishedHoldMs: 800, afterInterruptSilenceMs: 2000, prerollMs: 300 },
       filter: { minConfidence: 0.3, noSpeechThreshold: 0.8, phantomMaxMs: 500, phantomPhrases: [...DEFAULT_PHANTOM_PHRASES] },
       bargeIn: { enabled: true, minSpeechMs: 250, onsetThreshold: 0.02 },
@@ -303,7 +304,7 @@ describe("resolveVoiceConfig", () => {
       language: "fr",
     })!;
     expect(resolved.stt).toEqual({ provider: "openai", model: "gpt-live-transcribe", baseUrl: null, apiKeyRef: "${OPENAI_API_KEY}" });
-    expect(resolved.tts).toEqual({ provider: "openai-compatible", model: "tts-1", baseUrl: "http://localhost:8880", apiKeyRef: "${LOCAL_TTS_KEY}", voice: "alloy", speed: 1 });
+    expect(resolved.tts).toEqual({ provider: "openai-compatible", model: "tts-1", baseUrl: "http://localhost:8880", apiKeyRef: "${LOCAL_TTS_KEY}", voice: "alloy", speed: 1, off: null });
     expect(JSON.stringify(resolved)).not.toMatch(/sk-/);
   });
 
@@ -340,5 +341,73 @@ describe("resolveVoiceConfig", () => {
       expect(problems[0]).toMatch(/^voice\.tts\.speed must be a number from 0\.5 to 2 \(got /);
       expect(resolve({ enabled: true, tts: { speed } })).toBeNull();
     });
+  });
+});
+
+describe("OpenAI as a speaking provider, retired", () => {
+  const key = "${OPENAI_API_KEY}";
+  const resolve = (voice: Record<string, unknown>) => resolveVoiceConfig({ voice: { enabled: true, ...voice } });
+  const compatible = (baseUrl: string) => resolve({ tts: { provider: "openai-compatible", baseUrl } });
+
+  it("an old config that writes it out keeps voice on, with speaking off and listening as it was", () => {
+    const voice = { enabled: true, stt: { provider: "openai", apiKey: key }, tts: { provider: "openai", apiKey: key, voice: "marin" } };
+    expect(voiceConfigProblems(voice)).toEqual([]);
+    const resolved = resolveVoiceConfig({ voice })!;
+    expect(resolved.tts.off).toBe(SPEAKING_RETIRED_REASON);
+    expect(resolved.tts.provider).toBe("openai");
+    expect(resolved.stt).toMatchObject({ provider: "openai", model: "gpt-live-transcribe", apiKeyRef: key });
+    expect(voiceKeyEnvNames(voice)).toEqual(["OPENAI_API_KEY"]);
+  });
+
+  it("is the same for a setting both sides share through a YAML anchor", () => {
+    for (const tts of ["*speech", "{ <<: *speech, voice: marin }"]) {
+      const { voice } = yaml.load(`voice:\n  enabled: true\n  stt: &speech { provider: openai, apiKey: "${key}" }\n  tts: ${tts}\n`) as { voice: unknown };
+      const resolved = resolveVoiceConfig({ voice })!;
+      expect(resolved.tts.off).toBe(SPEAKING_RETIRED_REASON);
+      expect(resolved.stt.provider).toBe("openai");
+    }
+  });
+
+  it("leaves a config with no speaking provider on the local one, whatever listens", () => {
+    expect(resolve({ stt: { provider: "openai", apiKey: key } })!.tts).toMatchObject({ provider: "local", off: null });
+  });
+
+  it.each(["https://api.openai.com", "https://api.openai.com/", "http://API.OpenAI.com.", "https://eu.api.openai.com"])("a compatible server at %s is OpenAI: speaking off", (url) => {
+    expect(compatible(url)!.tts.off).toBe(SPEAKING_RETIRED_REASON);
+  });
+
+  it.each(["http://localhost:8880", "https://api.openai.com.speech.example", "https://speech.example/api.openai.com", "https://notapi.openai.com.example"])("a compatible server at %s is unaffected", (url) => {
+    expect(compatible(url)!.tts).toMatchObject({ off: null, model: "tts-1", voice: "alloy" });
+  });
+
+  it("tells the person every key to change, and doing so leaves voice with no problems", () => {
+    for (const key of ["voice.tts.provider", "voice.tts.baseUrl", "voice.tts.model", "voice.tts.voice"]) expect(SPEAKING_RETIRED_REASON).toContain(key);
+    expect(problems({ tts: { provider: "local" } })).toEqual([]);
+    expect(problems({ tts: { provider: "local", baseUrl: "https://api.openai.com" } })).toEqual([expect.stringContaining("voice.tts.baseUrl")]);
+  });
+
+  it("is not offered for speaking, and still is for listening", () => {
+    expect(problems({ tts: { provider: "nope" } })).toEqual([expect.stringContaining("voice.tts.provider must be one of local, openai-compatible (")]);
+    expect(problems({ stt: { provider: "nope" } })[0]).toContain("local, openai, openai-compatible");
+  });
+
+  it("a save may not newly choose it, and may carry an old choice along", () => {
+    const openai = { tts: { provider: "openai" } };
+    expect(retiredSpeakingChoice(undefined, openai)).toContain("voice.tts.provider");
+    expect(retiredSpeakingChoice({ tts: { provider: "local" } }, openai)).toContain("can no longer be chosen");
+    expect(retiredSpeakingChoice(openai, openai)).toBeNull();
+    expect(retiredSpeakingChoice(openai, { tts: { provider: "local" } })).toBeNull();
+    expect(retiredSpeakingChoice(undefined, { stt: { provider: "openai" } })).toBeNull();
+  });
+
+  it.each(["whisper-1", "gpt-4o-transcribe", "gpt-4o-mini-transcribe"])("warns that the listening model %s shuts down, and still runs it", (model) => {
+    const resolved = resolve({ stt: { provider: "openai", model, apiKey: key } })!;
+    expect(resolved.stt.model).toBe(model);
+    expect(listeningWarning(resolved.stt)).toContain(`${model} on 26 February 2027`);
+  });
+
+  it("warns for no other model, and not for another provider's", () => {
+    expect(listeningWarning({ provider: "openai", model: "gpt-live-transcribe" })).toBeNull();
+    expect(listeningWarning({ provider: "openai-compatible", model: "whisper-1" })).toBeNull();
   });
 });

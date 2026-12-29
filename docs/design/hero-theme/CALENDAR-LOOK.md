@@ -79,7 +79,8 @@ The rest is as everywhere: AA contrast, 44px touch targets on a phone, no blur.
 | `cal-block` | Blocked time selected, with its note, Delete, and the time list |
 | `cal-status` | What the scheduler did, Undo, Re-plan from now, and Google's state, behind one quiet button |
 | `cal-lists` | At risk, Unscheduled and Repeating opened from the tab, with nothing repeating yet. In Boards, the key to the colours |
-| `cal-side` | The sidebar. View all is at the top, in the style of the other sidebars' buttons. What is due that day, and what can happen at any time, is above its hours. The three lists are quiet rows at the foot. The day's name opens the app's date picker |
+| `cal-side` | The sidebar. View all is at the top, in the style of the other sidebars' buttons. What is due that day, and what can happen at any time, is above its hours. The three lists are quiet rows at the foot. The day's name opens the app's date picker, and beside it is the view: Day, Agenda or Month |
+| `side-agenda`, `side-month` | The sidebar's Agenda and Month (`look-side-agenda`, `look-side-month`; shipped, not mocked up). Agenda is the tab's list at the sidebar's sizes: under 340px how long a thing takes goes under its time, and under 220px its time goes over its title. Month is the phone's small month and the picked day's list |
 | `cal-side-late`, `cal-side-none` | The same on a day with a deadline that will be missed, and on a day with nothing due |
 | `cal-load` | The sidebar the moment it opens |
 | `cal-drag` | View all dragged to a place in the tabs |
@@ -139,7 +140,7 @@ all of them (`cal-lists`). On a phone the same details open in a sheet, and the 
   No calendar screen uses the browser's (`look-rules.test.ts`).
 - **Short blocks on a phone.** A 15 minute block is 22px tall at 88px an hour. Its touch area reaches 44px up and 44px
   down, but only over empty time: it lies under every block, so a tap on any part of a block that can be seen opens that
-  block. One with others right above and right below it has only its own 22px; the phone's Week lists it in a full row.
+  block. One with others right above and right below it has only its own 22px; the phone's Agenda lists it in a full row.
 
 ## What the mock-ups do not draw
 
@@ -154,7 +155,7 @@ Settled while it was built, on real days.
   called All day.
 - **A day off's name** takes the place of the word Off in the day's head where all of it fits, and is always in its spoken name
   and its tooltip. It is also said by the date in the row of days and in both months, and on a phone under the day while it
-  fits, over the lists of Week and Month, and in the view's menu. Off opens the Days off it is from.
+  fits, over the lists of Agenda and Month, and in the view's menu. Off opens the Days off it is from.
 - **The sidebar and the scheduler.** Nothing while all is well. A row at the foot when it has moved something, is at work, or
   needs somebody: a run that failed, Google access that has expired or a sync that fails, a problem in the calendar's config
   file, or a price that is not known.
@@ -174,6 +175,17 @@ Settled while it was built, on real days.
 - **Forest on a dark surface** was looked at as well as measured: as a block it stands clear of the ground (2.4:1,
   where indigo is 2.1:1), and as a dot it is lifted like the others, to 4.8:1. Its dot and the green's are the nearest of any two
   (6.9 apart), so the list under a phone's month names each board.
+
+- **The Agenda** (`agenda/`, option A of the three drawn for it; the operator chose it) is one list from today on, a day at a time, with
+  what is overdue first, in red and only there. A row has its time (or Due, Any time, All day), its mark, its title (which wraps, rule 8),
+  its board and how long it takes. A day's date is a number in a box on a wide pane, which stays in view as the day goes by, and a line
+  over its rows on a phone; both are `position: sticky`, with nothing for a script to do. What is going on shows the time in ink (rule 5)
+  and how long is left. Empty days, a day off and what happens every day are one quiet line each, and nothing is drawn for what is not
+  there (rule 10). Place is the Unscheduled list's own button. Every row has a time column and a mark column of one width, the mark centred in
+  its column, so the titles start at one x whatever the mark and whatever the time says, and the time it is is a pill that fits its column.
+  Only Overdue widens its time column, for every row, when a date has a year. "Earlier today" and "Every day" start at the left edge of the
+  time column. On a wide pane the board or the detail is on the title's line and wraps under it only when there is no room; on a phone and
+  in a narrow pane it is always the second line.
 
 ## Checks
 

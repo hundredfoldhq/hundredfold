@@ -1097,6 +1097,7 @@ export function useLiveSession(
               content: notifMessage,
               timestamp: Date.now(),
               ...(messageMeta(p.meta) ? { meta: messageMeta(p.meta) } : {}),
+              ...(Array.isArray(p.media) ? { media: p.media as MediaAttachment[] } : {}),
             },
           ])
         }

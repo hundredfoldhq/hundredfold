@@ -59,7 +59,7 @@ describe("the repeating Todos on the Cron page", () => {
     renderSection()
     const link = await screen.findByRole("link", { name: /^Standup, repeating, starts alice\. Every day at 09:30 · next in 2h\. Open the repeating Todo$/ })
     expect(link).toBeTruthy()
-    expect(screen.getByRole("heading", { name: "Repeating Todos that start an employee" })).toBeTruthy()
+    expect(screen.getByRole("heading", { name: "Repeating Todos that start an agent" })).toBeTruthy()
     expect(screen.getByTestId("cron-series").textContent).toContain("Paused")
   })
 

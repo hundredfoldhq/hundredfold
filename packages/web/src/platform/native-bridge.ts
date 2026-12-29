@@ -69,8 +69,43 @@ export interface NativeWindowControls {
   minimize(): Promise<void>
   toggleMaximize(): Promise<void>
   close(): Promise<void>
+  /** The page rounds the window's corners: the OS does not, and the window behind them is transparent (Linux). */
+  roundedCorners?: boolean
   state(): Promise<NativeWindowState>
   onState(onChange: () => void): Promise<() => void>
+}
+
+/** What `saveToDownloads` asks for: a gateway file by its root-relative address, and the name to save it under. */
+export interface NativeSaveInput {
+  target: NativeGatewayTarget
+  path: string
+  fileName: string
+}
+
+/** Where the desktop shell put the file: the name it took (a taken name gets ` (1)` before its extension) and the folder. */
+export interface NativeSavedFile {
+  fileName: string
+  directory: string
+}
+
+/** A gateway on this computer, as the shell found or left it. */
+export type NativeLocalGatewayState =
+  /** `remote`: not this computer's. `running`: something answers on its port. `stopped`: it can be started. */
+  | { state: "remote" | "running" | "stopped" | "started" }
+  /** `unavailable`: nothing here can be started. `failed`: the start did not work. */
+  | { state: "unavailable" | "failed"; reason: string }
+
+/** Which pairing to start a gateway for: the shell starts only the install that holds this device. */
+export interface NativeLocalGatewayInput {
+  target: NativeGatewayTarget
+  deviceId: string
+}
+
+export interface NativeLocalGateway {
+  /** Reads only: whether it is running, and if not, whether it could be started. */
+  check(input: NativeLocalGatewayInput): Promise<NativeLocalGatewayState>
+  /** Runs `hundredfold start --daemon` for it, and resolves once it answers or has been given up on. */
+  start(input: NativeLocalGatewayInput): Promise<NativeLocalGatewayState>
 }
 
 /** The phone's answer to "may this app show notifications". */
@@ -121,6 +156,10 @@ export interface HundredfoldNativeBridge {
    * Absent on a shell that predates it.
    */
   credentialStoreStatus?(): Promise<{ persistent: boolean }>
+  /** The shell serves the sandboxed frame custom apps run in (the desktop shell only). */
+  readonly appFrames?: boolean
+  /** Starting the gateway on this computer (the desktop shell only; absent on a shell that predates it). */
+  readonly localGateway?: NativeLocalGateway
   /**
    * The paired-workspace record, kept in a file the shell syncs to disk. The page's
    * own `localStorage` is written behind the page by the WebView, so a selection made
@@ -129,6 +168,17 @@ export interface HundredfoldNativeBridge {
    */
   readWorkspaceState?(): Promise<string | null>
   writeWorkspaceState?(input: { document: string }): Promise<void>
+  /**
+   * Save a gateway file to the person's Downloads folder (the desktop shell only; absent on the phone shells, which
+   * share instead, and on a shell that predates it). The shell fetches the file itself with the pairing's credential and
+   * streams it to disk, so the page sends an address and a name, no bytes, and there is no size limit. It never
+   * overwrites: a taken name is saved as `name (1).ext`. Rejects with `{ code, message }`: `downloads-unavailable`
+   * (no Downloads folder), `download-failed` (the disk), `download-refused` (the gateway did not serve the file),
+   * `redirect-denied` (it answered with a redirect, which is never followed), `transport-failed` (the connection
+   * broke, stalled or ended short), `not-paired` (no credential for the gateway), and `invalid-origin`, `insecure-origin`,
+   * `invalid-path`, `denied` as for `request`.
+   */
+  saveToDownloads?(input: NativeSaveInput): Promise<NativeSavedFile>
   /**
    * Native voice mode (the mobile shell only; absent elsewhere, where the web
    * client handles audio itself). Capture and playback run in native code, so

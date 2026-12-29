@@ -1,13 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BoardHarness } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-personal-department-example-"));
-
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 
 /**
  * The worked example of personal-department.md, "Where the privacy line sits", line by line (T106 and T107 together). The operator's

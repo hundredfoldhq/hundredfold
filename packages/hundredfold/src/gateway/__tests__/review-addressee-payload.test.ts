@@ -62,7 +62,7 @@ describe("the tree routes", () => {
 });
 
 describe("the operator's attention feed", () => {
-  it("leaves out an employee-addressed review, and the stalled parent is in it", async () => {
+  it("leaves out an agent-addressed review, and the stalled parent is in it", async () => {
     const { transition } = await import("../../work-items/transitions.js");
     const parent = workItems.createWorkItem({ title: "Stalled parent", status: "backlog", assignee: "owner-dev" });
     transition(parent.id, "executing", "operator", { human: true, manual: true });
@@ -94,7 +94,7 @@ describe("the operator's attention feed", () => {
 });
 
 describe("the attention lane", () => {
-  it("is manager for an employee-addressed review, and unchanged for every other Todo", async () => {
+  it("is manager for an agent-addressed review, and unchanged for every other Todo", async () => {
     const { child, parent } = treeInReview(workItems, "Lane");
     const operatorChild = treeInReview(workItems, "Lane operator", { parentOwner: "@operator" }).child;
     const root = workItems.createWorkItem({ title: "Lane root", status: "in_review", assignee: "owner-dev" });
@@ -193,7 +193,7 @@ describe("the recovery classifier", () => {
     expect(classified.at(-1)?.detail).toMatchObject({ reason: expect.stringContaining("third-dev") });
   });
 
-  it("gives an employee-addressed review lane manager with a reason naming the addressee", () => {
+  it("gives an agent-addressed review lane manager with a reason naming the addressee", () => {
     const { child } = treeInReview(workItems, "Recovery");
     sweep();
     const row = getWorkItemRecovery(child.id)!;

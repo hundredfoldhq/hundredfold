@@ -1,5 +1,5 @@
 import type { EngineModelsConfig, ModelInfo } from "./types.js";
-import { contextWindowOf, effortLevelsOf, MODEL_LINE, parseRecord } from "./opencode-model-records.js";
+import { contextWindowOf, costOfRecord, effortLevelsOf, MODEL_LINE, parseRecord } from "./opencode-model-records.js";
 import { cloneFromV1Record, collectClone, type CloneSink } from "./opencode-clone.js";
 
 /**
@@ -74,6 +74,8 @@ function closeObject(reader: Reader): void {
   if (reader.current && record) {
     const window = contextWindowOf(record);
     if (window !== undefined) reader.current.contextWindow = window;
+    const cost = costOfRecord(record);
+    if (cost) reader.current.cost = cost;
     const levels = effortLevelsOf(record);
     if (levels.length > 0) {
       reader.current.supportsEffort = true;

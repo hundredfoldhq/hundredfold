@@ -49,6 +49,7 @@ function harness(start: SplitLayout) {
     keep: (id) => set(keepTab(layout, id)),
     pin: (id) => set(pinTab(layout, id)),
     unpin: (id) => set(unpinTab(layout, id)),
+    duplicate: vi.fn(),
     show: (id) => set(showTab(layout, id)),
     focusPane: vi.fn(),
     snap: vi.fn(),
@@ -150,7 +151,7 @@ describe('PaneTabsProvider and pinned tabs', () => {
     expect(tabIds()).not.toContain(notes)
   })
 
-  it('titles a chat without a title by its employee, and says both in the tooltip', () => {
+  it('titles a chat without a title by its agent, and says both in the tooltip', () => {
     const h = harness(openInFocusedGroup(createSplitLayout(['a'], 'a'), 'x'))
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     const tab = screen.getByRole('tab', { name: /Team Lead/ })
@@ -159,7 +160,7 @@ describe('PaneTabsProvider and pinned tabs', () => {
     expect(screen.getByRole('tab', { name: /Alpha/ }).getAttribute('title')).toBe('Alpha — Operator')
   })
 
-  it('falls back to the employee handle when the roster lacks it, and to "Chat" when nothing is known', () => {
+  it('falls back to the agent handle when the roster lacks it, and to "Chat" when nothing is known', () => {
     const h = harness(openInFocusedGroup(keepTab(openInFocusedGroup(createSplitLayout(['a'], 'a'), 'z'), 'z'), 'nobody'))
     render(<Mount h={h}><Strip sessionId="a" /></Mount>)
     expect(screen.getByRole('tab', { name: /Zulu/ }).getAttribute('title')).toBe('Zulu — unknown-employee')

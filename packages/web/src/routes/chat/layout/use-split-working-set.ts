@@ -13,6 +13,7 @@ import {
   isRouteChat,
   createPreviewLayout,
   createSplitLayout,
+  duplicateAppTab,
   emptySplitLayout,
   equalizeSplit,
   evictToCap,
@@ -31,6 +32,7 @@ import {
   keepTab,
   placeTab,
   pruneSessions,
+  replaceDocTab,
   replaceSession,
   setVisibleSplitSizes,
   showTab,
@@ -177,6 +179,8 @@ export interface SplitLayoutControls {
   keep: (sessionId: string) => void
   /** Pins a tab (keeping it, if it was a preview), or unpins it. */
   pin: (tabId: string) => void
+  /** Opens another tab of the app a tab shows. */
+  duplicate: (tabId: string) => void
   unpin: (tabId: string) => void
   /** Shows a tab in its group, file or chat; focusing a chat would keep a file shown over it. */
   show: (tabId: string) => void
@@ -380,6 +384,7 @@ function useSplitControls(
   const keep = useCallback((sessionId: string) => setLayout((current) => keepTab(current, sessionId)), [setLayout])
   const pin = useCallback((tabId: string) => setLayout((current) => pinTab(current, tabId)), [setLayout])
   const unpin = useCallback((tabId: string) => setLayout((current) => unpinTab(current, tabId)), [setLayout])
+  const duplicate = useCallback((tabId: string) => setLayout((current) => duplicateAppTab(project(current), tabId)), [project, setLayout])
   const show = useCallback((tabId: string) => setLayout((current) => showTab(current, tabId)), [setLayout])
   const focusPane = useCallback((tabId: string) => setLayout((current) => focusGroupOfTab(current, tabId)), [setLayout])
   const snap = useCallback((groupId: string, kind: SnapId, columns: number) => {
@@ -388,7 +393,7 @@ function useSplitControls(
   const splitRight = useCallback((groupId: string, columns: number, room: SplitRoom) => {
     setLayout((current) => splitRightLayout(project(current), groupId, columns, room))
   }, [project, setLayout])
-  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, closeOthers, keep, pin, unpin, show, focusPane, snap, splitRight }), [close, closeAll, closeOthers, equalize, focusPane, layout, keep, pin, place, resize, show, snap, splitRight, unpin])
+  return useMemo(() => ({ layout, resize, equalize, place, close, closeAll, closeOthers, keep, pin, unpin, duplicate, show, focusPane, snap, splitRight }), [close, closeAll, closeOthers, duplicate, equalize, focusPane, layout, keep, pin, place, resize, show, snap, splitRight, unpin])
 }
 
 /** A document opened as the layout op leaves it. */
@@ -442,6 +447,13 @@ function useTabOpeners(
   const openTodosTab = useTodosTabOpener(hydrated, project, setLayout)
   /** A Todo's sub-board, opened and pinned as a tab. */
   const openTodoBoard = useTodoBoardTabOpener(hydrated, project, setLayout)
+  /** A board in a tab of its own, and that tab changing board (split-layout.ts replaceDocTab). */
+  const openBoardTab = useCallback((tabId: string) => {
+    setLayout((current) => openDocTab(project(current), null, tabId))
+  }, [project, setLayout])
+  const replaceBoardTab = useCallback((fromId: string, toId: string) => {
+    setLayout((current) => replaceDocTab(project(current), fromId, toId))
+  }, [project, setLayout])
   /** The tab an address names (route-tab.ts), opened or focused with the state it carries. */
   const openRoute = useCallback((tab: RouteTab) => {
     setLayout((current) => openRouteTab(project(current), tab))
@@ -451,7 +463,7 @@ function useTabOpeners(
     setLayout((current) => withTabState(project(current), tabId, state))
   }, [project, setLayout])
 
-  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openRoute, setTabState }
+  return { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState }
 }
 
 /** What bringing a closed tab back asks of the page: a chat is the route's to open, any other tab is already shown. */
@@ -548,11 +560,11 @@ export function useSplitWorkingSet(
    * prediction (removeWorkingSetSession on `state`) cannot see a group's hidden tabs, which is
    * what the pane falls back to. */
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
-  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
+  const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedBoardTabs(layout)
   /** Tabs brought in from outside the layout (the phone's old list of chats), by an edit that adds them and moves nothing. */
   const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
   const { noteClosed, reopenClosed } = useClosedTabControls(shown, project, setLayout)
 
-  return { state, add, focus, remove, vanish, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openRoute, setTabState, adoptRouteChat, adoptTabs, noteClosed, reopenClosed, releaseCommitted, hydrated }
+  return { state, add, focus, remove, vanish, drop, split, afterRemove, openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState, adoptRouteChat, adoptTabs, noteClosed, reopenClosed, releaseCommitted, hydrated }
 }

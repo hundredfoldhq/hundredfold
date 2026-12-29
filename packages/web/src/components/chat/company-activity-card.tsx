@@ -45,7 +45,7 @@ interface KindMeta {
 function kindMeta(block: ChatBlock): KindMeta {
   if (block.type === 'todo-activity') {
     return text(block.payload.parentId)
-      ? { noun: 'sub-task', label: 'Sub-task', Icon: ListChecks }
+      ? { noun: 'sub-Todo', label: 'Sub-Todo', Icon: ListChecks }
       : { noun: 'todo', label: 'Todo', Icon: ListChecks }
   }
   if (block.type === 'workflow-definition') return { noun: 'workflow', label: 'Workflow', Icon: Workflow }

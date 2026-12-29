@@ -86,7 +86,7 @@ describe.skipIf(process.platform === "win32")("SCOPED_FARM_SCRIPT — run for re
     expect(fs.existsSync(path.join(sessions, "fresh"))).toBe(true);
   });
 
-  it("makes the employee's work area when it is given, and nothing else outside the home", () => {
+  it("makes the agent's work area when it is given, and nothing else outside the home", () => {
     const work = path.join(path.dirname(root), "work", "nested");
     runFarm(7, work);
     expect(fs.statSync(work).isDirectory()).toBe(true);

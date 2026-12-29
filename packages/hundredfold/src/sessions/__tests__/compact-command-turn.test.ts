@@ -23,7 +23,7 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-compact-command-"
 process.env.HUNDREDFOLD_HOME = tmp;
 const reg = await import("../registry.js");
 const { runTurn } = await import("../turn/runner.js");
-const { supersedeRunningTurn } = await import("../turn/superseded.js");
+const { supersedeRunningTurn, readUnseenInterrupted } = await import("../turn/superseded.js");
 const { COMPACT_STARTED_STATUS, COMPACTION_UNCONFIRMED } = await import("../compact-command.js");
 
 interface Recorded {
@@ -128,6 +128,33 @@ describe("/compact through runTurn", () => {
     const settled = reg.getSession(sessionId)!;
     expect(settled.status).toBe("idle");
     expect(settled.lastContextTokens).toBe(2_706);
+  });
+
+  it.each([
+    ["confirmed", { compaction: { preTokens: 123_456, postTokens: 2_706 } }],
+    ["never confirmed", {}],
+    ["failed", { error: "boom" }],
+  ])("keeps the summary the engine streams out of the chat when the compaction is %s", async (outcome, ending) => {
+    const sessionId = establishedSession("claude", `web:compact-prose-${outcome}`);
+    const storedWhileRunning: string[] = [];
+    const { engine } = recordingEngine("claude", async (opts) => {
+      opts.onStream?.({ type: "context", content: "123456" });
+      opts.onStream?.({ type: "thinking", content: "what matters?" });
+      opts.onStream?.({ type: "text", content: "<summary>\n1. Primary Request and Intent: private</summary>" });
+      // A tool-shaped delta makes the stream writer flush what it holds.
+      opts.onStream?.({ type: "tool_use", content: "Read", toolName: "Read", toolId: "t1" });
+      storedWhileRunning.push(...reg.getMessages(sessionId).map((m) => m.content));
+      return { sessionId: "claude-thread-1", result: "", ...ending };
+    });
+    const { surface, seen } = recordingSurface();
+
+    await runOne("claude", engine, sessionId, "/compact", surface);
+
+    // The status and the meter still move.
+    expect(seen.deltas.map((d) => d.type)).toEqual(["status", "context"]);
+    expect(storedWhileRunning).toEqual([]);
+    expect(JSON.stringify(reg.getMessages(sessionId))).not.toContain("Primary Request");
+    expect(seen.receipts).toHaveLength(1);
   });
 
   it("tells the surface of a confirmed compaction once the meter holds the size after it", async () => {
@@ -333,6 +360,26 @@ describe("/compact through runTurn", () => {
     expect(prompts).toEqual(["/compact"]);
     expect(seen.notices).toEqual([expect.stringContaining("`/compact` was not run")]);
     expect(reg.getSession(sessionId)!.status).toBe("idle");
+  });
+
+  it.each([
+    ["while the engine writes the summary", [{ type: "text", content: "<summary>\n1. Primary Request" }, { type: "tool_use", content: "Read", toolName: "Read", toolId: "t1" }] as StreamDelta[]],
+    ["before the engine writes anything", [] as StreamDelta[]],
+  ])("is not handed to the engine as an unread message when a newer one cuts it off %s", async (_when, streamed) => {
+    const sessionId = establishedSession("claude", `web:compact-cut-${streamed.length}`);
+    const { engine, prompts } = recordingEngine("claude", async (opts, call) => {
+      if (call > 1) return { sessionId: "claude-thread-1", result: "ok" };
+      for (const delta of streamed) opts.onStream?.(delta);
+      supersedeRunningTurn(reg.getSession(sessionId)!);
+      return { sessionId: "claude-thread-1", result: "", error: "Interrupted by a new message" };
+    });
+    const quiet = recordingSurface().surface;
+
+    await runOne("claude", engine, sessionId, "/compact keep the ids", quiet);
+    expect(readUnseenInterrupted(reg.getSession(sessionId)!)).toEqual([]);
+    await runOne("claude", engine, sessionId, "what is the status?", quiet);
+
+    expect(prompts).toEqual(["/compact keep the ids", "what is the status?"]);
   });
 
   it("keeps a message an interrupt held back for the turn after the compaction", async () => {

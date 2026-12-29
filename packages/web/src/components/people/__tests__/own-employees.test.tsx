@@ -33,7 +33,7 @@ beforeEach(() => {
   api.listOwnEmployees.mockResolvedValue([])
 })
 
-describe("your employees", () => {
+describe("your agents", () => {
   it("says there are none, and says what removing one does", async () => {
     show()
     expect(await screen.findByText("You have none yet.")).toBeTruthy()
@@ -43,7 +43,7 @@ describe("your employees", () => {
   it("adds one from a name, what it does and an engine and model", async () => {
     api.makeOwnEmployee.mockResolvedValue(own("ada"))
     show()
-    fireEvent.click(await screen.findByRole("button", { name: "Add an employee" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Add an agent" }))
     const add = screen.getByRole("button", { name: "Add" }) as HTMLButtonElement
     expect(add.disabled).toBe(true)
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ada" } })
@@ -102,13 +102,13 @@ describe("your employees", () => {
     show()
     const note = await screen.findByTestId("own-employees-not-yet")
     expect(within(note).getByRole("link", { name: /Settings → Calendar/ }).getAttribute("href")).toBe("/settings/calendar")
-    expect(screen.queryByRole("button", { name: "Add an employee" })).toBeNull()
+    expect(screen.queryByRole("button", { name: "Add an agent" })).toBeNull()
   })
 
   it("keeps the form and says why when adding is refused", async () => {
     api.makeOwnEmployee.mockRejectedValue(new AccountsError(400, "engine is not available"))
     show()
-    fireEvent.click(await screen.findByRole("button", { name: "Add an employee" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Add an agent" }))
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Ada" } })
     fireEvent.change(screen.getByLabelText("What it does"), { target: { value: "Keeps notes" } })
     fireEvent.click(screen.getByRole("button", { name: "Add" }))

@@ -221,8 +221,8 @@ async function startPaths(h) {
   };
   await via("new chat", {});
   await via('new chat, engine "opencode"', { engine: "opencode" });
-  await via("new chat, no employee", { employee: null, engine: "opencode" });
-  await via("new chat, the employee's own model", { model: accounts.models.A });
+  await via("new chat, no agent", { employee: null, engine: "opencode" });
+  await via("new chat, the agent's own model", { model: accounts.models.A });
   await via("new chat, the other account's model", { model: accounts.models.B });
   const parent = (await startSessions(h, 1, { engine: "opencode" }))[0];
   h.sessions.push(parent.id);
@@ -234,7 +234,7 @@ async function startPaths(h) {
   await boardWalkTick(h, employee);
 
   const onB = { pick: accounts.keys.B, model: accounts.models.B, ranOn: accounts.models.B };
-  for (const path of ["new chat", 'new chat, engine "opencode"', "new chat, no employee", "new chat, the employee's own model", "spawn", "delegate", "wake"]) {
+  for (const path of ["new chat", 'new chat, engine "opencode"', "new chat, no agent", "new chat, the agent's own model", "spawn", "delegate", "wake"]) {
     expectEqual(`${path}: picked B and ran on B's model`, results[path], onB);
   }
   expectEqual("a model named on the other account's provider chooses it: no pick", results["new chat, the other account's model"], { pick: undefined, model: accounts.models.B, ranOn: accounts.models.B });
@@ -250,5 +250,5 @@ export const OPENCODE_GROUP_SCENARIOS = [
   { id: "os", title: "opencode group hop from the other side: a session picked onto B moves to A on B's limit, then to the chain's next link", run: groupHopFromPick },
   { id: "ot", title: "opencode stickiness: a pinned session (on either account) keeps its model over five turns and a restart while the other account's usage drops below it", run: stickiness },
   { id: "ou", title: "opencode return: pinned to B and moved to A by a limit, the next turn after B is cleared goes back to B's model", run: returnToPinned },
-  { id: "ov", title: "opencode start paths: new chat (with and without engine opencode, with no employee, with the own model), spawn, delegate and a Todo wake each get a pick, a model on the other account none, the Todo Dispatcher none; a board walk tick runs", run: startPaths },
+  { id: "ov", title: "opencode start paths: new chat (with and without engine opencode, with no agent, with the own model), spawn, delegate and a Todo wake each get a pick, a model on the other account none, the Todo Dispatcher none; a board walk tick runs", run: startPaths },
 ];

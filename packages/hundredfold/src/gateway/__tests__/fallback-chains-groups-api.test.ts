@@ -65,7 +65,7 @@ describe("GET /api/fallback-chains with a group", () => {
     expect(claude.startPick.candidates.map((c: any) => c.account)).toEqual([KEY_B, KEY_A, "claude"]);
   });
 
-  it("an employee subject has its own start pick, and a chain with no group has none", async () => {
+  it("an agent subject has its own start pick, and a chain with no group has none", async () => {
     writeUsage({ claude: 5, [KEY_A]: 60, [KEY_B]: 10 });
     const employee = subject((await call("GET", "/api/fallback-chains?employee=a-worker")).body, "employee", "a-worker");
     expect(employee.startPick).toMatchObject({ source: "engine", picked: "claude" });

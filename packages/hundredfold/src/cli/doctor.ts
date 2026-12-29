@@ -14,6 +14,7 @@ import { readEngineHealth, type EngineHealthReading } from "../shared/engine-hea
 import { fallbackChainFindings } from "./doctor-fallback.js";
 import { collectOpencodeFallback, opencodeFallbackFindings, type OpencodeFallbackReading } from "./doctor-opencode-fallback.js";
 import { collectOpencodeAccounts, opencodeAccountsFindings, type OpencodeAccountsReading } from "./doctor-opencode-accounts.js";
+import { collectScopedOpencode, scopedOpencodeFindings, type ScopedOpencodeReading } from "./doctor-opencode-scoped.js";
 import yaml from "js-yaml";
 import path from "node:path";
 
@@ -36,6 +37,8 @@ export interface DoctorInput {
   opencodeFallback?: OpencodeFallbackReading;
   /** A reading of the declared opencode accounts and the chain links naming opencode models; without one the report has no such finding. */
   opencodeAccounts?: OpencodeAccountsReading;
+  /** A reading of the department-scoped employees on opencode; without one the report has no such finding. */
+  scopedOpencode?: ScopedOpencodeReading;
   /** The engine-health store as it reads now; opencode providers held out are reported from it. */
   opencodeHealth?: EngineHealthReading;
 }
@@ -96,6 +99,7 @@ export function doctorFindings(input: DoctorInput = {}, processEnv: NodeJS.Proce
     ...codenameFindings(input, processEnv),
     ...(input.opencodeFallback ? opencodeFallbackFindings(input.opencodeFallback) : []),
     ...(input.opencodeAccounts ? opencodeAccountsFindings(input.opencodeAccounts) : []),
+    ...(input.scopedOpencode ? scopedOpencodeFindings(input.scopedOpencode) : []),
     ...(input.opencodeHealth ? opencodeHealthFindings(input.opencodeHealth) : []),
   ];
 }
@@ -133,6 +137,27 @@ async function readOpencodeAccounts(): Promise<OpencodeAccountsReading | undefin
   }
 }
 
+/** The scoped opencode reading, or none when the config cannot be loaded. */
+async function readScopedOpencode(): Promise<ScopedOpencodeReading | undefined> {
+  try {
+    const { loadConfig } = await import("../shared/config.js");
+    return await collectScopedOpencode(loadConfig());
+  } catch {
+    return undefined;
+  }
+}
+
+/** The opencode readings `doctor` reports on, each left out when there is nothing to read. */
+async function collectDoctorReadings(): Promise<DoctorInput> {
+  const [opencodeFallback, opencodeAccounts, scopedOpencode] = [await collectOpencodeFallback(), await readOpencodeAccounts(), await readScopedOpencode()];
+  return {
+    ...(opencodeFallback ? { opencodeFallback } : {}),
+    ...(opencodeAccounts ? { opencodeAccounts } : {}),
+    ...(scopedOpencode ? { scopedOpencode } : {}),
+    opencodeHealth: readEngineHealth(),
+  };
+}
+
 export async function runDoctor(options: { json?: boolean; rename?: boolean; apply?: boolean } = {}): Promise<void> {
   if (options.rename) {
     const { printRenameReport, renameReport } = await import("./doctor-rename.js");
@@ -142,13 +167,7 @@ export async function runDoctor(options: { json?: boolean; rename?: boolean; app
     if (report.blockers.length > 0) process.exitCode = 1;
     return;
   }
-  const opencodeFallback = await collectOpencodeFallback();
-  const opencodeAccounts = await readOpencodeAccounts();
-  const findings = doctorFindings({
-    ...(opencodeFallback ? { opencodeFallback } : {}),
-    ...(opencodeAccounts ? { opencodeAccounts } : {}),
-    opencodeHealth: readEngineHealth(),
-  });
+  const findings = doctorFindings(await collectDoctorReadings());
   if (options.json) console.log(JSON.stringify(findings, null, 2));
   else for (const finding of findings) console.log(`${MARK[finding.level]}${finding.message}`);
   if (findings.some((finding) => finding.level === "problem")) process.exitCode = 1;

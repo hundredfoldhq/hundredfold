@@ -69,7 +69,7 @@ beforeEach(() => {
   refreshDepartments();
 });
 
-describe("the dashboard terminal's idle spawn for a remote employee", () => {
+describe("the dashboard terminal's idle spawn for a remote agent", () => {
   it("attaches a scoped session in the department's stage directory on the host", () => {
     hoisted.session = { id: "session-1", employee: "remote-dev", scopeDepartment: SLUG, model: "opus" };
     const opts = attach().spawnCalls[0]!;
@@ -79,7 +79,7 @@ describe("the dashboard terminal's idle spawn for a remote employee", () => {
     });
   });
 
-  it("attaches an unscoped session in the employee's own remote cwd", () => {
+  it("attaches an unscoped session in the agent's own remote cwd", () => {
     hoisted.session = { id: "session-1", employee: "remote-dev", scopeDepartment: null, model: "opus" };
     const opts = attach().spawnCalls[0]!;
     expect(opts).toMatchObject({ remoteHost: "build-box", remoteCwd: "/srv/root/work" });

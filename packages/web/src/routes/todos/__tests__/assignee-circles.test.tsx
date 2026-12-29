@@ -140,12 +140,12 @@ const slotBadge = (slot: Element) => slot.matches('[data-testid$="-circle-empty"
 describe.each(surfaces)("on the %s, both slots are circles", (_name, draw) => {
   const states: Array<[string, Partial<WorkItemCompactWire>]> = [
     ["empty", {}],
-    ["an employee only", { assignee: "mason" }],
+    ["an agent only", { assignee: "mason" }],
     ["a person only (initials)", { humanAssignee: "user:ada1" }],
     ["a former member (initials)", { humanAssignee: "member" }],
     ["the operator (emoji) only", { humanAssignee: "@operator" }],
-    ["a person and an employee", { assignee: "mason", humanAssignee: "user:ada1" }],
-    ["an employee and the operator", { assignee: "mason", humanAssignee: "@operator" }],
+    ["a person and an agent", { assignee: "mason", humanAssignee: "user:ada1" }],
+    ["an agent and the operator", { assignee: "mason", humanAssignee: "@operator" }],
     ["the operator waiting behind someone else", { assignee: "@operator", humanAssignee: "user:ada1" }],
   ]
   it.each(states)("%s", async (_state, over) => {
@@ -197,7 +197,7 @@ describe("on a list row that gives its circles triggers", () => {
   const row = (item: WorkItemCompactWire) =>
     render(<AssignTriggersContext.Provider value><TodoListRow item={item} priority={2} byName={byName} now={Date.now()} onOpen={() => {}} /></AssignTriggersContext.Provider>)
 
-  it("shows a personal board's person as its owner, no trigger, where the employee circle is still one", () => {
+  it("shows a personal board's person as its owner, no trigger, where the agent circle is still one", () => {
     row(compact({ personalBoard: true, humanAssignee: "@operator" }))
     expect(screen.queryByTestId("assign-trigger-TSK-1-person")).toBeNull()
     expect(screen.getByTestId("assign-trigger-TSK-1-employee")).toBeTruthy()

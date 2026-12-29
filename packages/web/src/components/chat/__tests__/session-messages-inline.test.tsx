@@ -121,7 +121,7 @@ describe('outgoing session messages', () => {
     expect(container.querySelector('[data-relay-body]')).toBeNull()
   })
 
-  it('names an untitled session by its employee', async () => {
+  it('names an untitled session by its agent', async () => {
     render(<ChatMessages messages={[sendCall({ sessionId: 'sess-untitled', message: 'hi' })]} loading={false} />)
     expect(await screen.findByRole('link', { name: 'Developer Two' })).toBeTruthy()
   })

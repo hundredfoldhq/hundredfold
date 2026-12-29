@@ -42,7 +42,7 @@ function ownBoardLeftRefusal(caller: WorkItemCaller, move: BoardMove): BoardMove
   if (ownPersonalBoardOf(initDb(), caller.callerId) !== move.from) return undefined;
   return {
     status: 409,
-    body: { error: "A personal employee does not move a Todo off its person's board; tell a colleague about it in words instead", code: "personal_board" },
+    body: { error: "A personal agent does not move a Todo off its person's board; tell a colleague about it in words instead", code: "personal_board" },
   };
 }
 

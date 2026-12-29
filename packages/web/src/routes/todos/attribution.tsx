@@ -9,6 +9,7 @@ import { FORMER_MEMBER, identityLabel, useResolvedIdentity } from "@/hooks/use-p
 import { displayNameOf, type Viewer } from "./util"
 import { activityActorWord } from "./task-page/activity-words"
 import { SessionActor } from "./task-page/session-ref"
+import { AppLabel, appIdOf } from "./task-page/app-name"
 
 /* A board member shown where a Todo says who did something. Members are stamped `user:<id>` on
  * comments, events and `createdBy`; they render as a HumanAvatar and their display name, never as
@@ -125,6 +126,8 @@ export function CommentAuthor({ comment, byName }: { comment: WorkItemCommentWir
   if (comment.authorLabel) return <EmployeeForMember label={comment.authorLabel} />
   if (comment.authorKind === "operator") return <>{viewer === "member" ? "Operator" : "You"}</>
   if (isMemberComment(comment, viewer)) return <MemberName identity={comment.author} />
+  const app = appIdOf(comment.author)
+  if (app) return <AppLabel appId={app} />
   const word = activityActorWord(comment.author, viewer)
   if (word) return <>{word}</>
   const label = comment.authorKind === "employee" ? displayNameOf(comment.author, byName) : commentAuthorLabel(comment.author, comment.authorKind)
@@ -135,6 +138,8 @@ export function CommentAuthor({ comment, byName }: { comment: WorkItemCommentWir
 export function EventActor({ actor, label, byName, children }: { actor: string | null; label?: string; byName: Map<string, Employee>; children: ReactNode }) {
   const viewer = useViewer()
   if (label) return <EmployeeForMember label={label} />
+  const app = appIdOf(actor)
+  if (app) return <AppLabel appId={app} />
   if (!actor || !isMemberIdentity(actor, viewer)) return <SessionActor actor={actor} byName={byName}>{children}</SessionActor>
   return <MemberChip identity={actor} />
 }

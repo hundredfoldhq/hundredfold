@@ -3,7 +3,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type InfiniteD
 import type { ChatChangedEvent, ChatStateWire, GatewayEvent } from "@hundredfold/gateway-events"
 import { useGateway } from "@/hooks/use-gateway"
 import { accountsApi, type MemberChatListWire, type MemberChatOpenWire, type MemberChatWire } from "@/lib/accounts-api"
-import { ended, isRunning, NO_WORDS, superseded, withDelta, type LiveWords } from "./member-chat-live"
+import { ended, isRunning, joinRead, NO_WORDS, superseded, withDelta, withoutReadWords, type LiveWords } from "./member-chat-live"
 
 /* The member's own employees' chats, as the member routes give them (call C95). One key family, so a change anywhere reads the lists again.
  * Nothing polls: the socket tells the screens what changed (`chat:changed`, `chat:delta`), and they read again when it reconnects and
@@ -99,7 +99,8 @@ function readScheduler(qc: QueryClient) {
   }
 }
 
-interface Heard { chat?: string; words: LiveWords }
+/** `readAt` is when the latest read taken in was sent (a frame patches the cached read into a new object, so it is told by this and not by identity); `since` is when this view began to listen to the chat: a read sent before it is older than the words it could have heard. */
+interface Heard { chat?: string; words: LiveWords; readAt?: number; since?: number }
 
 const listedRow = (qc: QueryClient, id: string): MemberChatWire | undefined => {
   for (const [, data] of qc.getQueriesData<ListData>({ queryKey: [...ROOT, "list"] })) {
@@ -160,8 +161,12 @@ export function useMemberChatFeed(open?: string, read?: MemberChatRead): LiveWor
   const [, render] = useReducer((n: number) => n + 1, 0)
   const heard = useRef<Heard>({ words: NO_WORDS })
 
+  // When the view began listening to this chat, taken as it renders: a read of the chat made after that is of the turn that runs now.
+  const listening = useRef<{ chat?: string; at: number }>({ at: Date.now() })
+  if (listening.current.chat !== open) listening.current = { chat: open, at: Date.now() }
+
   useEffect(() => {
-    heard.current = { chat: open, words: NO_WORDS }
+    heard.current = { chat: open, words: NO_WORDS, since: listening.current.at }
     render()
   }, [open])
 
@@ -190,6 +195,12 @@ export function useMemberChatFeed(open?: string, read?: MemberChatRead): LiveWor
   if (heard.current.chat !== open) return NO_WORDS
   // What a read sent after a turn ended holds is no longer live: dropped here, so that it does not come back with a later read.
   heard.current.words = superseded(heard.current.words, read)
+  // A read made while the turn ran holds the words so far, which no frame of a chat opened mid-turn can: joined once, by block and offset.
+  if (read && read.readStartedAt !== heard.current.readAt && read.chat.id === open && read.readStartedAt >= (heard.current.since ?? 0)) {
+    heard.current.readAt = read.readStartedAt
+    if (read.liveStream) heard.current.words = joinRead(heard.current.words, read.liveStream, read.readStartedAt)
+    else if (!isRunning(read.chat.status)) heard.current.words = withoutReadWords(heard.current.words, read.readStartedAt)
+  }
   return heard.current.words
 }
 

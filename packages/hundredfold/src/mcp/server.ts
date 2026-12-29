@@ -22,7 +22,7 @@ import { buildCalendarTools } from "./calendar-tools.js";
 import { buildDecisionTools } from "./decision-tools.js";
 import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "./identity.js"; import { departmentBelt } from "./department-profile.js";
 import { toolsFor } from "./toolsets.js";
-import { announceToolsServed, HELD_SERVER_ENV } from "./held-handover.js";
+import { announceToolsServed, ANNOUNCE_TOOLS_ENV } from "./held-handover.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { loadConfig } from "../shared/config.js";
 import { resolveHundredfoldHome } from "../shared/home.js"; import { readEnv } from "../shared/codename-env.js";
@@ -338,8 +338,8 @@ export function runHundredfoldMcpServer(opts?: {
     void handleMcpRequest(msg, tools, ctx)
       .then((resp) => {
         if (resp) output.write(JSON.stringify(resp) + "\n");
-        // A held session's engine is kept from sending its message until it has the tools (sessions/held/handover.ts).
-        if (resp && msg.method === "tools/list" && process.env[HELD_SERVER_ENV] === "1") void announceToolsServed(ctx, serverLog);
+        // The engine is kept from sending the session's message until it has the tools (sessions/held/handover.ts).
+        if (resp && msg.method === "tools/list" && process.env[ANNOUNCE_TOOLS_ENV] === "1") void announceToolsServed(ctx, serverLog);
       })
       .catch((e) => {
         serverLog(`handler error: ${e instanceof Error ? e.message : String(e)}`);

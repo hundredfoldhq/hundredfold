@@ -299,7 +299,7 @@ describe("detachSessionFromTodo", () => {
 });
 
 describe("reattachSessionToTodo", () => {
-  it("restores the link and role, closes the row, takes the employee session and appends the event", () => {
+  it("restores the link and role, closes the row, takes the agent session and appends the event", () => {
     const item = store.createWorkItem({ title: "back", assignee: "alpha" });
     const s = worker(item.id, "alpha", "consult");
     records.swapEmployeeSession(item.id, "alpha", null, s.id);
@@ -345,7 +345,7 @@ describe("reattachSessionToTodo", () => {
     expect(store.listWorkItemEvents(item.id)).toHaveLength(eventsBefore);
   });
 
-  it("refuses while another live session of the same employee works the Todo, naming it", () => {
+  it("refuses while another live session of the same agent works the Todo, naming it", () => {
     const item = store.createWorkItem({ title: "conflict", assignee: "alpha" });
     const s = worker(item.id, "alpha");
     detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
@@ -359,7 +359,7 @@ describe("reattachSessionToTodo", () => {
     expect(detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" })).toMatchObject({ ok: true, employeeSession: true });
   });
 
-  it("re-attaches beside a live consult of the same employee, and refuses beside a live execute or review one", () => {
+  it("re-attaches beside a live consult of the same agent, and refuses beside a live execute or review one", () => {
     const item = store.createWorkItem({ title: "consult beside", assignee: "alpha" });
     const s = worker(item.id, "alpha");
     detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
@@ -385,7 +385,7 @@ describe("reattachSessionToTodo", () => {
     }
   });
 
-  it("does not count a dead or another employee's session as a conflict", () => {
+  it("does not count a dead or another agent's session as a conflict", () => {
     const item = store.createWorkItem({ title: "no conflict", assignee: "alpha" });
     const s = worker(item.id, "alpha");
     detachments.detachSessionFromTodo({ todoId: item.id, sessionId: s.id, by: "operator" });
@@ -395,7 +395,7 @@ describe("reattachSessionToTodo", () => {
     expect(detachments.reattachSessionToTodo({ todoId: item.id, sessionId: s.id, by: "operator" })).toMatchObject({ ok: true });
   });
 
-  it("holds the root slot for an employee-less root session", () => {
+  it("holds the root slot for an agent-less root session", () => {
     const item = store.createWorkItem({ title: "root slot" });
     const make = () => {
       const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `t:${crypto.randomUUID()}`, connector: "web", sessionKey: records.rootTodoSessionKey(item.id) });
@@ -596,7 +596,7 @@ describe("the predicates Part 2 reads", () => {
 });
 
 describe("resolveEmployeeSession after a detach", () => {
-  it("never adopts the detached session: the employee's next start is a new session", () => {
+  it("never adopts the detached session: the agent's next start is a new session", () => {
     const item = store.createWorkItem({ title: "no adoption", assignee: "alpha" });
     const s = worker(item.id, "alpha");
     records.swapEmployeeSession(item.id, "alpha", null, s.id);

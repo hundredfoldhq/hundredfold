@@ -89,7 +89,10 @@ describe("set_todo", () => {
     const id = await createTodo({ title: "Walk the dog" });
     const set = await agent.calendar({ op: "set_todo", todoId: id, args: { estimateMin: 30, autoSchedule: true, preferredTime: "12:30" } });
     expect(set).toContain("preferred time around 12:30, give or take 1 hour");
-    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredFlexMin: 1440 } })).toContain("preferred time around 12:30, any time that day");
+    expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredFlexMin: 1440 } })).toContain("preferred time any time that day");
+    const any = await agent.calendar({ op: "set_todo", todoId: await createTodo({ title: "Stretch" }), args: { estimateMin: 30, autoSchedule: true, preferredFlexMin: 1440 } });
+    expect(any).toContain("preferred time any time that day");
+    expect(any).not.toContain("around");
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { fixedStart: "2027-01-05T09:00", fixedDurationMin: 30 } }))
       .toMatch(/fixed at \S+ for 30m(?!.*preferred time)/);
     expect(await agent.calendar({ op: "set_todo", todoId: id, args: { preferredTime: "12:30", preferredFlexMin: 30 } }))
@@ -370,7 +373,7 @@ describe("link_event", () => {
     expect(await agent.calendar({ op: "link_event", args: { calendarId: WORK } })).toBe("Error: link_event needs eventId");
   });
 
-  it("is refused an employee who may not read the calendar's events, who sees them as busy", async () => {
+  it("is refused an agent who may not read the calendar's events, who sees them as busy", async () => {
     const { client } = await session();
     expect(await read(client, { owner: "@operator" })).toMatch(/Mon 2027-01-04 11:00–12:00 Busy \[event\]/);
     expect(await client.calendar({ op: "link_event", owner: "@operator", args: event })).toMatch(/refused \(403\)/);

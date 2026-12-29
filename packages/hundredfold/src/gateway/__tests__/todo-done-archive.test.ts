@@ -106,7 +106,7 @@ describe("every route to done archives a top-level Todo's tree", () => {
     expect(events.filter((e) => e.event === "session:updated").length).toBeGreaterThanOrEqual(3);
   });
 
-  it("an employee granted closeTodos, from review", async () => {
+  it("an agent granted closeTodos, from review", async () => {
     const t = await tree("Closer", "in_review");
     transition(t.child.id, "done", "operator", { human: true });
     const closer = await sessionOf("closer-dev");
@@ -128,6 +128,39 @@ describe("every route to done archives a top-level Todo's tree", () => {
     const t = await tree("Reconciler");
     transition(t.child.id, "done", "operator", { human: true });
     transition(t.root.id, "done", "reconciler", { human: true });
+    expectArchived(t.ids);
+  });
+});
+
+describe("undoing the close that archived them", () => {
+  const undo = (id: string, status: string) => call("PUT", `/api/work-items/${id}/status`, { status, undoClose: true });
+
+  it("brings back the chats it archived, and not one archived before it", async () => {
+    const t = await tree("Undone");
+    const before = await worker(t.root.id);
+    registry.archiveSession(before.id);
+    await call("PUT", `/api/work-items/${t.root.id}/status`, { status: "done", cascade: true });
+    expectArchived(t.ids);
+    expect((await undo(t.root.id, "executing")).status).toBe(200);
+    expectKept(t.ids);
+    expectArchived([before.id]);
+  });
+
+  it("brings back a chat that was busy at the close and archived when it settled", async () => {
+    const t = await tree("Undone after settling");
+    registry.updateSession(t.childSession.id, { status: "running" });
+    await call("PUT", `/api/work-items/${t.root.id}/status`, { status: "done", cascade: true });
+    registry.updateSession(t.childSession.id, { status: "idle" });
+    notifySessionSettled(registry.getSession(t.childSession.id)!);
+    expectArchived([t.childSession.id]);
+    await undo(t.root.id, "executing");
+    expectKept(t.ids);
+  });
+
+  it("leaves them archived on an ordinary reopen", async () => {
+    const t = await tree("Reopened");
+    await call("PUT", `/api/work-items/${t.root.id}/status`, { status: "done", cascade: true });
+    await call("PUT", `/api/work-items/${t.root.id}/status`, { status: "backlog" });
     expectArchived(t.ids);
   });
 });
@@ -580,7 +613,7 @@ describe("POST /api/work-items/archive-done-sessions", () => {
     }
   });
 
-  it("is refused to a session of an employee, to a department-scoped session, and to the remote MCP connector", async () => {
+  it("is refused to a session of an agent, to a department-scoped session, and to the remote MCP connector", async () => {
     const plain = await sessionOf("owner-dev");
     const plainRes = await as(plain.id)("POST", "/api/work-items/archive-done-sessions", { dryRun: true });
     expect(plainRes.status).toBe(403);

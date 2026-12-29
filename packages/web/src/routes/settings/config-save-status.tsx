@@ -16,7 +16,7 @@ export function ConfigSaveStatus({ state }: { state: ConfigSaveState }) {
       role="status"
       aria-live="polite"
       className={cn(
-        "fixed right-[var(--space-4)] bottom-[calc(var(--tab-bar-height)+max(var(--safe-bottom),8px))] z-40",
+        "fixed right-[var(--space-4)] bottom-[calc(var(--window-card-inset)+var(--tab-bar-height)+max(var(--safe-bottom),8px))] z-40",
         "flex max-w-[min(24rem,calc(100vw-2*var(--space-4)))] items-center gap-2 rounded-[var(--radius-lg)] px-3 py-2",
         "text-[length:var(--text-footnote)] font-[var(--weight-medium)] shadow-overlay",
         "lg:right-[var(--space-5)] lg:bottom-[var(--space-5)]",

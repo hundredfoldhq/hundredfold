@@ -14,7 +14,7 @@ import { placementOf, type Align, type OverlayDomProps, type Side } from "./over
  * itself, not HeroUI's Tooltip component, which would add its variants runtime
  * (about 14 KB gzip on the chat route) for the same markup and classes.
  *
- * Only the plugin SDK renders these. A tooltip in the always-loaded shell would
+ * Only the app SDK renders these. A tooltip in the always-loaded shell would
  * put React Aria on the initial path, over its budget, so first-party chrome
  * uses a CSS reveal or `title` instead (the nav rail's labels are one).
  *

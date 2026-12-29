@@ -8,7 +8,8 @@ import {
 } from "@hundredfold/fallback-map-wire"
 import { isSpellableModelId } from "@hundredfold/model-id"
 import { chainSaveBlocker } from "./chain-problems"
-import { modelMapFor, substituteChainFor, type EnginesConfig } from "./chain-model"
+import { modelMapFor, type EnginesConfig } from "./chain-model"
+import { substituteChainFor } from "./model-map-reach"
 
 /** One `from → to` row. A list rather than an object because the editor has to be
  *  able to hold two rows claiming the same source long enough to say so — an
@@ -22,8 +23,7 @@ export type ServedModels = Record<string, string[]>
 /**
  * The engine a turn actually lands on when it falls out of `engine` through a
  * link that names no model: the first such link's engine. The map's targets are
- * judged against what THAT engine serves, so an engine with no chain has nothing to judge its map against —
- * which is also why the editor says the map has no effect rather than hiding it.
+ * judged against what THAT engine serves, so a chain that never leaves its engine has nothing to judge its map against.
  */
 export function firstSubstitute(chain: string[]): string | null {
   return chain[0] ?? null

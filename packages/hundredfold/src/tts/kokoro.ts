@@ -77,6 +77,8 @@ export function createKokoroTts(opts?: {
     modelDir === KOKORO_DIR ? VENV_PYTHON : path.join(modelDir, "venv", "bin", "python")
 
   let child: ChildProcess | null = null
+  let spawned: ChildProcess | null = null // the newest process this engine started, listening yet or not
+  let stopped = false // shutdown() was called: nothing may start another
   let port = 0
   let starting: Promise<void> | null = null
   let ready = false // last-known sidecar /health "ready" (model loaded)
@@ -138,15 +140,19 @@ export function createKokoroTts(opts?: {
       }
 
       const chosen = opts?.sidecarPort || (await findFreePort(DEFAULT_PORT))
+      if (stopped) throw new Error("Kokoro TTS is shut down")
       const sidecar = resolveSidecarPath()
       const spawnedAt = Date.now()
       logger.info(traceLine("kokoro_sidecar_spawn", { port: chosen, voice }))
 
+      // The stdin pipe is how the sidecar learns that this process is gone, even when it was killed.
       const proc = spawn(
         pythonBin,
-        [sidecar, "--port", String(chosen), "--model-dir", modelDir, "--voice", voice],
-        { stdio: ["ignore", "pipe", "pipe"] },
+        [sidecar, "--port", String(chosen), "--model-dir", modelDir, "--voice", voice, "--exit-with-parent"],
+        { stdio: ["pipe", "pipe", "pipe"] },
       )
+      proc.stdin?.on("error", () => undefined) // nothing is written to it; the exit handler reports a dead sidecar
+      spawned = proc
 
       let listening = false
       await new Promise<void>((resolve, reject) => {
@@ -300,13 +306,15 @@ export function createKokoroTts(opts?: {
     },
 
     shutdown(): void {
-      if (child && child.exitCode === null) {
+      stopped = true
+      if (spawned && spawned.exitCode === null) {
         try {
-          child.kill("SIGTERM")
+          spawned.kill("SIGTERM")
         } catch {
           /* already gone */
         }
       }
+      spawned = null
       child = null
       port = 0
       ready = false

@@ -1021,11 +1021,11 @@ describe("useLiveSession (read-only)", () => {
     await act(async () => { await Promise.resolve() })
 
     act(() => {
-      emit("session:notification", { sessionId: "s1", message: "Use route A", messageId: "m-1" })
+      emit("session:notification", { sessionId: "s1", message: "Use route A", messageId: "m-1", media: [{ type: "file", url: "/api/files/f1" }] })
       emit("session:notification", { sessionId: "s1", message: "Use route A", messageId: "m-1" })
     })
 
-    expect(result.current.messages.filter((message) => message.role === "notification")).toMatchObject([{ id: "m-1", content: "Use route A" }])
+    expect(result.current.messages.filter((message) => message.role === "notification")).toMatchObject([{ id: "m-1", content: "Use route A", media: [{ url: "/api/files/f1" }] }])
   })
 
   it("keeps live task-list blocks separate from tool-call rows", async () => {

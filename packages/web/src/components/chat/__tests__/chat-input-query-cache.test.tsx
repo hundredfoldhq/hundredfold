@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { queryKeys } from "@/lib/query-keys"
@@ -14,6 +14,7 @@ vi.mock("@/lib/api", () => ({
 }))
 
 import { ChatInput } from "../chat-input"
+import { fakeWindow, installBridge, removeBridge } from "@/components/shell/window-chrome/__tests__/bridge"
 
 function renderWithCachedQueries(inputProps: { isActive?: boolean; focusTrigger?: number; selectorSlot?: React.ReactNode; statusSlot?: React.ReactNode; terminalActionsSlot?: React.ReactNode } = {}, seed?: (client: QueryClient) => void) {
   const client = new QueryClient({
@@ -38,7 +39,7 @@ function renderWithCachedQueries(inputProps: { isActive?: boolean; focusTrigger?
   })
   client.setQueryData(queryKeys.skills.all, [
     { name: "custom", description: "Custom skill" },
-    { name: "sync", description: "Sync employee context" },
+    { name: "sync", description: "Sync agent context" },
   ])
   seed?.(client)
 
@@ -133,6 +134,27 @@ describe("ChatInput query-backed menus", () => {
     expect(await screen.findByText("Side Quests")).toBeTruthy()
     expect(screen.getByText("Field Ops")).toBeTruthy()
     expect(screen.queryByText("side-project")).toBeNull()
+  })
+
+  it.each([
+    ["a browser", undefined, 740, false],
+    ["a browser", undefined, 768, true],
+    ["the desktop app", "linux", 700, false],
+    ["the desktop app", "linux", 701, true],
+  ] as const)("in %s (%s) at %ipx, a chat switch focuses the composer: %s", async (_where, platform, width, focuses) => {
+    const focus = vi.spyOn(HTMLTextAreaElement.prototype, "focus")
+    const before = window.innerWidth
+    if (platform) installBridge(platform, fakeWindow().controls)
+    window.innerWidth = width
+    try {
+      renderWithCachedQueries({ isActive: true, focusTrigger: 1 })
+      await act(async () => { await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))) })
+      expect(focus.mock.calls.length > 0).toBe(focuses)
+    } finally {
+      window.innerWidth = before
+      removeBridge()
+      focus.mockRestore()
+    }
   })
 
   it("does not refocus a previously handled composer when its pane becomes active again", async () => {

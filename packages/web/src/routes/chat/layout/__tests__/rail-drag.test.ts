@@ -23,7 +23,7 @@ import { restoreSplitLayout, serializeSplitLayout } from '../split-layout-storag
  */
 
 const context = { columns: 2, cap: 6 }
-const RAIL_PAGES = ['app:org', 'app:cron', 'app:limits', 'app:statistics', 'app:notes', 'app:auto-dispatch', 'app:hooks', 'app:logs', 'app:skills', 'app:settings', 'app:contrib:acme:board']
+const RAIL_PAGES = ['app:org', 'app:cron', 'app:limits', 'app:statistics', 'app:notes', 'app:auto-dispatch', 'app:hooks', 'app:logs', 'app:skills', 'app:settings']
 const OPENED_FROM_OUTSIDE = [TODOS_TAB_ID, CALENDAR_TAB_ID, ...RAIL_PAGES, NEW_CHAT_DRAG_TAB_ID]
 
 const arranged = () => materializeLayout(createSplitLayout(['a', 'b'], 'b'), 2)
@@ -61,8 +61,8 @@ describe('the drag of a control that opens a tab', () => {
     expect(tabOnlyDragId(dataTransfer as unknown as DataTransfer)).toBeNull()
   })
 
-  it('is what a drop may open from outside the layout: pages, the Todos board, the calendar, a new chat, and no other tab', () => {
-    for (const tabId of OPENED_FROM_OUTSIDE) expect(opensFromOutside(tabId)).toBe(true)
+  it('is what a drop may open from outside the layout: pages, apps, the Todos board, the calendar, a new chat, and no other tab', () => {
+    for (const tabId of [...OPENED_FROM_OUTSIDE, 'apps:meal-prep:new']) expect(opensFromOutside(tabId)).toBe(true)
     for (const tabId of [fileTabId({ path: 'docs/a.md', sessionId: 'a' }), todoTabId('ACM-7'), 'todo-board:ACM-7', 'a', 'app:nonsense', 'mystery:1']) expect(opensFromOutside(tabId)).toBe(false)
   })
 })

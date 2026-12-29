@@ -19,7 +19,7 @@ Verified against `origin/main` @ `11c3fc36`.
 | `packages/hundredfold/src/mcp/identity.ts:73` | `TOOL_CALL_HEADER`: marks a gateway call as coming from an MCP tool | Remote calls carry it, so the gateway never treats them as the operator |
 | `packages/hundredfold/src/gateway/session-comm-guards.ts:333` | `resolveCallerIdentity`: operator / session / unidentified-tool / unauthenticated | Where the connector principal (FR-012) has to fit |
 | `packages/hundredfold/src/gateway/approval-authority.ts:228` | An **operator** caller may decide an `operatorOnly` approval | **Why FR-011 and FR-012 exist.** If the remote endpoint ran on the operator path, a model in a claude.ai chat could clear the gate that exists so no model clears it |
-| `packages/hundredfold/src/gateway/approval-authority.ts:242` | A **session** caller is refused on `operatorOnly`, ahead of every employee path | Covers **operator-only approvals only**. A session caller can still hold COO or manager authority, depending on its shape and rank (next section). This row does not make the principal safe by itself |
+| `packages/hundredfold/src/gateway/approval-authority.ts:242` | A **session** caller is refused on `operatorOnly`, ahead of every agent path | Covers **operator-only approvals only**. A session caller can still hold COO or manager authority, depending on its shape and rank (next section). This row does not make the principal safe by itself |
 | `packages/hundredfold/src/mcp/delegation-tools.ts:128` and `packages/hundredfold/src/mcp/session-tools.ts:281` | Delegation and own-children listing refuse a call with no caller session | FR-013: the connector needs a durable session anchor, or these tools must be left out |
 | `packages/hundredfold/src/mcp/identity.ts:156` and `packages/hundredfold/src/mcp/identity.ts:161` | `ensureSessionCapability` / `verifySessionCapability`: how a session's capability is minted and checked | The anchor for FR-013 is minted and verified here, like any session |
 | `packages/hundredfold/src/mcp/toolkit.ts:111` | `gatewayRequest` always stamps the tool-call marker, plus the caller session when one is set (`:112`) | The in-process hop keeps using the gateway bearer over loopback. FR-004 is about the *client's* credential, not this hop |
@@ -32,21 +32,21 @@ Verified against `origin/main` @ `11c3fc36`.
 
 ### Authority the principal must not inherit (FR-011, FR-012)
 
-The obvious durable anchor for a connector is a parentless session with no employee and no
+The obvious durable anchor for a connector is a parentless session with no agent and no
 workflow. That is exactly the shape the gateway treats as its own COO portal:
 
 | `path:line` | What that shape is granted |
 | --- | --- |
 | `packages/hundredfold/src/sessions/registry.ts:1254` | `isPortalAgentSession` = `!employee && !parentSessionId && !workflowProvenance` |
 | `packages/hundredfold/src/gateway/approval-authority.ts:252` | COO-decidable Todo approvals, decided as `kind: "operator"` |
-| `packages/hundredfold/src/gateway/approval-authority.ts:274` | Otherwise rank decides: a `manager` or `executive` employee gets routed approval powers |
+| `packages/hundredfold/src/gateway/approval-authority.ts:274` | Otherwise rank decides: a `manager` or `executive` agent gets routed approval powers |
 | `packages/hundredfold/src/gateway/workflow-decider-authority.ts:25` | COO-reserved Workflow gates |
 | `packages/hundredfold/src/gateway/work-item-authority.ts:47` | Owner authority over every Todo |
 | `packages/hundredfold/src/gateway/work-item-arming.ts:66` | Acting as the operator when arming |
 | `packages/hundredfold/src/gateway/api.ts:990` | States it directly: the parentless shape "carries operator-delegated authority" |
 
 So the connector principal can be neither portal-shaped nor a manager or executive
-employee. The plan has to choose a shape that satisfies the session guards (FR-013) and
+agent. The plan has to choose a shape that satisfies the session guards (FR-013) and
 fails every one of the checks above. SC-007 tests that it does.
 
 ### Ledger writes that start or steer sessions (FR-013a)
@@ -119,9 +119,9 @@ therefore reads **company-wide**, with the same reach the dashboard has.
 | `create_label` | POST `/api/labels` `api.ts:3328` | operator or manager only | none reached | refused for the connector, so it leaves the profile |
 | `link_work_items`, `unlink_work_items` | POST/DELETE `…/relations` `api.ts:3159`, `:3193` | bound session; unlink is creator-only, enforced in `removeRelation` via its actor/operator arguments (`api.ts:3214`) | a DAG edge only. No unblock or auto-start coupling | SAFE |
 | `attach_to_work_item` | POST `…/attachments` (JSON path branch) `api.ts:3053` | bound session, any Todo | reads **any host path** passing `assessFileRead`, including the bearer file and `config.yaml`, and copies it into attachment storage. The managed-files equivalent is operator-only (`files.ts:1130`) | **HOST-FILE**: excluded |
-| `create_note` | POST `/api/notes` `api.ts:1740` | no caller check | creates a new `.md` anywhere under `knowledge/`, including per-employee files | **INSTRUCTION-WRITE** unless FR-013a(iv) |
-| `update_note` | PUT `/api/notes` `api.ts:1759` | **no caller check at all** | rewrites any Note, including the always-in-context state file and per-employee files agents load as instructions | **INSTRUCTION-WRITE** unless FR-013a(iv) |
-| `create_experiment` | POST `/api/experiments` `experiments-api.ts:205` | bound session. Cron creation is operator-only (`api.ts:938`), this is not | a `checkIn` writes a **cron job** whose prompt embeds caller text (`packages/hundredfold/src/experiments/check-in.ts:35`, `:85`) and later runs as the named employee | **STARTS**: moved to X |
+| `create_note` | POST `/api/notes` `api.ts:1740` | no caller check | creates a new `.md` anywhere under `knowledge/`, including per-agent files | **INSTRUCTION-WRITE** unless FR-013a(iv) |
+| `update_note` | PUT `/api/notes` `api.ts:1759` | **no caller check at all** | rewrites any Note, including the always-in-context state file and per-agent files agents load as instructions | **INSTRUCTION-WRITE** unless FR-013a(iv) |
+| `create_experiment` | POST `/api/experiments` `experiments-api.ts:205` | bound session. Cron creation is operator-only (`api.ts:938`), this is not | a `checkIn` writes a **cron job** whose prompt embeds caller text (`packages/hundredfold/src/experiments/check-in.ts:35`, `:85`) and later runs as the named agent | **STARTS**: moved to X |
 | `update_experiment` | PATCH `/api/experiments/:id` `experiments-api.ts:210` | bound session | rewrites an existing check-in cron's prompt (`check-in.ts:146`) | **STEERS**: moved to X |
 | `record_reading`, `conclude_experiment` | POST `…/readings`, `…/conclude` `experiments-api.ts:153`, `:169` | bound session | a UI event only. Conclude *disarms* the check-in | SAFE |
 

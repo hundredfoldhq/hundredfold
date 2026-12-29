@@ -5,6 +5,7 @@ import path from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { syncTemplateSkills } from "../sync-template-skills.js"
 import { OLD } from "../../shared/legacy/names.js";
+import { expectPosixMode } from "../../shared/test-support/posix-mode.js"
 
 const roots: string[] = []
 const hash = (value: Buffer | string) => crypto.createHash("sha256").update(value).digest("hex")
@@ -162,10 +163,12 @@ describe("syncTemplateSkills: recoverability", () => {
     const configBefore = fs.readFileSync(path.join(home, "config.yaml"), "utf8")
     const receiptBefore = JSON.stringify({ version: "0.30.0", skills: ["cron-manager"] })
     fs.writeFileSync(receiptPath(home), receiptBefore)
+    fs.chmodSync(path.join(home, "config.yaml"), 0o644)
 
     const result = sync(home, templateDir)
 
     expect(fs.readFileSync(path.join(result.backupDir!, "config.yaml"), "utf8")).toBe(configBefore)
+    expectPosixMode(path.join(result.backupDir!, "config.yaml"), 0o600)
     expect(fs.readFileSync(path.join(result.backupDir!, ".hundredfold-template-skills.json"), "utf8")).toBe(receiptBefore)
   })
 

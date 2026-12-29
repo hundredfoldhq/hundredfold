@@ -106,7 +106,7 @@ describe("comments", () => {
     expect(block.textContent).not.toMatch(/Former member|Ada/)
   })
 
-  it("leaves the operator's comment as You with their emoji, and an employee's as their name, with no person badge", async () => {
+  it("leaves the operator's comment as You with their emoji, and an agent's as their name, with no person badge", async () => {
     renderActivity(withComments(
       comment("wic_o", "mine", "2026-07-20T09:00:00.000Z", { authorKind: "operator", author: "operator" }),
       comment("wic_e", "theirs", "2026-07-20T09:01:00.000Z", { authorKind: "employee", author: "mason" }),
@@ -182,6 +182,12 @@ describe("the Todo page's created-by row", () => {
     const touched = screen.getByTestId("last-touched-by")
     expect(touched.parentElement).toBe(creator.parentElement)
     expect(touched.textContent).not.toContain("·")
+  })
+
+  it("names the app that made it, not its id", () => {
+    rail(detailOf({ item: { createdBy: "app:meal-prep", source: "connector" } }))
+    // Nothing here lists the apps, as on an instance that has removed this one: the id stands in.
+    expect(screen.getByTestId("rail-created-by-creator").textContent).toBe("meal-prep (app)")
   })
 
   it("keeps the same stacked layout for a plain label", () => {
@@ -294,7 +300,7 @@ describe("generic actors in a board member's view", () => {
     directory.getMemberPeople.mockResolvedValue({ people: [ADA], employees: [] })
   })
 
-  it("reads an agent's and the system's comments and audit lines as an employee and Hundredfold, never the raw word", () => {
+  it("reads an agent's and the system's comments and audit lines as an agent and Hundredfold, never the raw word", () => {
     renderActivity(detailOf({
       events: [
         event("wie_a", "metadata_edited", "2026-07-20T08:10:00.000Z", { actor: "agent" }),
@@ -310,11 +316,12 @@ describe("generic actors in a board member's view", () => {
         total: 2,
       },
     }))
-    expect(screen.getByTestId("whisper-wie_a").textContent).toMatch(/^An employee /)
+    expect(screen.getByTestId("whisper-wie_a").textContent).toMatch(/^An agent /)
     expect(screen.getByTestId("whisper-wie_s").textContent).toMatch(/^Hundredfold /)
     expect(screen.getByTestId("whisper-wie_n").textContent).toMatch(/^Hundredfold /)
-    expect(screen.getByTestId("activity-comment-wic_a").textContent).toContain("An employee")
-    expect(screen.getByTestId("activity-comment-wic_a").textContent).not.toContain("agent")
+    expect(screen.getByTestId("activity-comment-wic_a").textContent).toContain("An agent")
+    // "An agent" is the label; the raw kind it stands for, in lower case, must not show anywhere else.
+    expect(screen.getByTestId("activity-comment-wic_a").textContent?.replace("An agent", "")).not.toContain("agent")
     expect(screen.getByTestId("activity-comment-wic_s").textContent).toContain("Hundredfold")
   })
 
@@ -389,10 +396,10 @@ describe("the generic member actor", () => {
   })
 })
 
-describe("an employee called member, in the operator's view", () => {
+describe("an agent called member, in the operator's view", () => {
   const bot = new Map([["member", { name: "member", displayName: "Membership Bot" } as never]])
 
-  it("is that employee, not a former member, on comments, audit lines and the creator row", () => {
+  it("is that agent, not a former member, on comments, audit lines and the creator row", () => {
     wrap(<CommentsAndHistory
       detail={detailOf({
         events: [event("wie_m", "metadata_edited", "2026-07-20T08:10:00.000Z", { actor: "member" })],

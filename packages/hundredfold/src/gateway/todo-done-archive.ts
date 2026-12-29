@@ -2,14 +2,15 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { SessionQueue } from "../sessions/queue.js";
 import { addSessionSettledListener } from "../sessions/settled-listeners.js";
 import { deletePendingArchivesOfRoot } from "../sessions/todo-archive-pending.js";
-import { archiveDoneTodoTree, archiveSettledSession, createBusyCheck, recheckPendingArchives, type TodoArchiveEnv } from "../sessions/todo-archive.js";
+import { archiveDoneTodoTree, archiveSettledSession, createBusyCheck, recheckPendingArchives, unarchiveClosedChats, type TodoArchiveEnv } from "../sessions/todo-archive.js";
 import { addTodoCommittedStatusListener } from "../work-items/live-events.js";
 
 /**
  * The gateway's wiring for archiving a done top-level Todo's session tree:
  * the trigger (every committed move into `done` of a Todo with no parent, for
- * every actor), the settle listener that archives a session that was busy
- * then, and the boot and periodic re-check of those waiting sessions.
+ * every actor), the undo of that close, which brings its chats back, the settle
+ * listener that archives a session that was busy then, and the boot and periodic
+ * re-check of those waiting sessions.
  *
  * The decisions are in `sessions/todo-archive-selection.ts` (what is selected)
  * and `sessions/todo-archive.ts` (the reads and writes); this file only
@@ -37,7 +38,11 @@ export function startTodoDoneArchive(env: TodoArchiveEnv, autoArchive: () => boo
     const { item, fromStatus, toStatus } = event;
     if (item.parentId !== null) return;
     if (toStatus === "done") { if (autoArchive()) archiveDoneTodoTree(item.id, env); }
-    else if (fromStatus === "done") deletePendingArchivesOfRoot(item.id);
+    else if (fromStatus === "done") {
+      deletePendingArchivesOfRoot(item.id);
+      const undone = event.detail?.undoneClose;
+      if (typeof undone === "string") unarchiveClosedChats(undone, env.emit);
+    }
   });
   const removeSettledListener = addSessionSettledListener((session) => {
     archiveSettledSession(session, env);

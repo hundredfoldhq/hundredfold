@@ -5,7 +5,7 @@ import { realpathSync } from "node:fs";
 import os from "node:os";
 import { fileURLToPath } from "node:url";
 import pkg from "../package.json" with { type: "json" };
-import { assertNativeRuntime, repairNodePtySpawnHelper } from "../src/shared/runtime-guard.js";
+import { assertNativeRuntime } from "../src/shared/runtime-guard.js";
 import { loadInstances } from "../src/instances/directory.js";
 import { resolveInstanceHome } from "../src/instances/create.js";
 import { assertContainerPrimaryCommand } from "../src/cli/container-contract.js";
@@ -17,6 +17,7 @@ import { assertCommandAllowedInHome } from "../src/cli/remote-stage-guard.js";
 import { settleHomeForCommand } from "../src/cli/settle-home.js";
 import { registerDoctorCommand } from "../src/cli/doctor-command.js";
 import { registerFallbackCommand } from "../src/cli/opencode-fallback-command.js";
+import { appArgv } from "../src/cli/app-argv.js";
 
 const program = new Command();
 program
@@ -24,6 +25,11 @@ program
   .description(`${PRODUCT_NAME} - lightweight AI gateway daemon`)
   .version(productBanner(pkg.version))
   .option("-i, --instance <name>", "Target a specific instance (default: hundredfold)");
+
+/** A `--json` answer is all there is on stdout. Imported when called: the logger reads the home's paths, settled by then. */
+async function keepStdoutForJson(command: Command): Promise<void> {
+  if (command.opts().json) (await import("../src/shared/logger.js")).logToStderr();
+}
 
 // Pre-parse to set HUNDREDFOLD_HOME before any module imports resolve paths
 program.hook("preAction", async (thisCommand, actionCommand) => {
@@ -37,13 +43,10 @@ program.hook("preAction", async (thisCommand, actionCommand) => {
   ) {
     delete process.env._HUNDREDFOLD_CONTAINER_SERVICE_START;
   }
-  // Verify the native DB addon loads under this Node BEFORE any command pulls in
-  // better-sqlite3, so an ABI mismatch prints one clear instruction instead of a
+  // Verify the native addons load on this system BEFORE any command pulls one in,
+  // so a binary that does not fit prints one clear instruction instead of a
   // cryptic boot crash. Runs for real commands only (not --version/--help).
   assertNativeRuntime();
-  // Restore node-pty's spawn-helper exec bit if an --ignore-scripts install
-  // (Homebrew's default) left it at 0644. No-op on a healthy install.
-  repairNodePtySpawnHelper();
   dropInheritedBinding(process.env);
   if (opts.instance) {
     retargetInstanceEnv({
@@ -54,6 +57,7 @@ program.hook("preAction", async (thisCommand, actionCommand) => {
   // A home an older build created moves to this build's name (once, with its transcripts and stage
   // directories) before any command reads it.
   await settleHomeForCommand(command);
+  await keepStdoutForJson(actionCommand);
   // A remote session's staged home leads to the gateway's live data: refuse the
   // commands that would start, stop, migrate or snapshot it from here.
   const commandPath: string[] = [];
@@ -71,6 +75,7 @@ program
   .description(`Initialize ${PRODUCT_NAME} and install dependencies`)
   .option("--force", "Delete existing home dir and reinitialize from scratch")
   .option("-p, --port <port>", "Gateway port to record in this home's config.yaml", parsePortOption)
+  .option("--team <id>", "Add a ready-made team: software-team")
   .action(async (opts) => {
     const { runSetup } = await import("../src/cli/setup.js");
     await runSetup(opts);
@@ -79,12 +84,14 @@ program
 program
   .command("start")
   .description("Start the gateway daemon")
-  .option("--daemon", "Run in background")
+  .option("--daemon", "Run in background, and return once the dashboard answers")
+  .option("--no-wait", "With --daemon, return at once: for a service or script that does its own waiting")
   .option("-p, --port <port>", "Override the gateway port from config")
   .option("--take-port", "Take over a port owned by another Hundredfold instance")
+  .option("--if-stopped", "Run in background without waiting, and do nothing if the gateway is already running or starting")
   .action(async (opts) => {
     const { runStart } = await import("../src/cli/start.js");
-    await runStart({ daemon: opts.daemon, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort });
+    await runStart({ daemon: opts.daemon, wait: opts.wait, port: opts.port ? parseInt(opts.port, 10) : undefined, takePort: opts.takePort, ifStopped: opts.ifStopped });
   });
 
 program
@@ -159,7 +166,7 @@ program
   .description("Show engine rate limits, quota windows, and model capabilities")
   .option("-e, --engine <name>", "Only show one engine")
   .option("--json", "Print raw JSON")
-  .option("--clear <key>", "Clear an engine's recorded limit (a health key such as claude or claude:<profile>) after a reset the readout cannot see, instead of showing limits")
+  .option("--clear <key>", "Clear an engine's recorded limit (claude, claude:<profile> with a name from engines.claude.accounts, or a health key) after a reset the readout cannot see, instead of showing limits")
   .action(async (opts: { engine?: string; json?: boolean; clear?: string }) => {
     const { runLimits } = await import("../src/cli/limits.js");
     await runLimits(opts);
@@ -216,10 +223,10 @@ registerFallbackCommand(program);
 {
   const remoteCmd = program
     .command("remote")
-    .description("Inspect and wake hosts that run remote employees");
+    .description("Inspect and wake hosts that run remote agents");
 
   remoteCmd
-    .command("status [employee]")
+    .command("status [agent]")
     .description("Report what a turn would find on each remote host (never wakes one)")
     .action(async (employee?: string) => {
       const { remoteStatus } = await import("../src/cli/remote.js");
@@ -227,7 +234,7 @@ registerFallbackCommand(program);
     });
 
   remoteCmd
-    .command("wake [employee]")
+    .command("wake [agent]")
     .description("Bring a remote host up and wait for it, without queueing work")
     .action(async (employee?: string) => {
       const { remoteWake } = await import("../src/cli/remote.js");
@@ -290,6 +297,16 @@ registerFallbackCommand(program);
     });
 }
 
+// Custom apps (hundredfold app list|check|enable|disable|<id> ...). `appArgv` hands it every word after `app`.
+program
+  .command("app")
+  .description("List, check, enable and call custom apps")
+  .argument("[args...]", "See `hundredfold app help`")
+  .action(async (args: string[]) => {
+    const { runApp } = await import("../src/cli/app.js");
+    process.exitCode = await runApp(args);
+  });
+
 // Backup subcommands (hundredfold backup run|list|verify|restore)
 const withJson = (command: Command) => command.option("--json", "Print raw JSON");
 const backupAction = (name: string) => async (...received: unknown[]) => {
@@ -322,4 +339,4 @@ export function isDirectExecution(moduleUrl: string, argvPath: string | undefine
   }
 }
 
-if (isDirectExecution(import.meta.url, process.argv[1])) await program.parseAsync();
+if (isDirectExecution(import.meta.url, process.argv[1])) await program.parseAsync(appArgv(process.argv));

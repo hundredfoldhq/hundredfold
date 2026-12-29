@@ -126,6 +126,7 @@ describe("buildTools", () => {
       "read_knowledge",
       "read_note",
       "read_session",
+      "remove_work_item_attachment",
       "search_knowledge",
       "search_messages",
       "search_sessions",
@@ -224,7 +225,7 @@ describe("handleMcpRequest — tools/call", () => {
 
   it("compiles every advertised registry schema or supplies its shared runtime schema", () => {
     const tools = buildTools();
-    expect(tools).toHaveLength(53);
+    expect(tools).toHaveLength(54);
     for (const tool of tools) {
       expect(() => tool.runtimeSchema ?? z.fromJSONSchema({ ...tool.inputSchema, additionalProperties: false } as Parameters<typeof z.fromJSONSchema>[0]), tool.name).not.toThrow();
     }

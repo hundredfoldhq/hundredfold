@@ -35,7 +35,7 @@ function fixture(): { employees: Employee[]; hierarchy: OrgHierarchy } {
 }
 
 describe("buildTreeLayout", () => {
-  it("places every employee + a department box per department", () => {
+  it("places every agent + a department box per department", () => {
     const { employees, hierarchy } = fixture()
     const { nodes, edges } = buildTreeLayout(employees, hierarchy, null)
 
@@ -90,7 +90,7 @@ describe("buildTreeLayout", () => {
     expect(() => buildTreeLayout(twoRoots, h2, null)).toThrow()
   })
 
-  it("returns empty for no employees", () => {
+  it("returns empty for no agents", () => {
     const { nodes, edges } = buildTreeLayout([], { root: null, sorted: [], warnings: [] }, null)
     expect(nodes).toEqual([])
     expect(edges).toEqual([])

@@ -179,6 +179,22 @@ describe("a slow collector", () => {
     expect(sources.engine.mock.calls.filter(([, name]) => name === "codex")).toHaveLength(1);
   });
 
+  it("asks each engine's collector afresh on a deliberate refresh, and from its cache otherwise", async () => {
+    const sources = fakes();
+    const feed = new EngineLimitsFeed(sources);
+    feed.read(config);
+    await settled(feed);
+    expect(sources.engine.mock.calls.map(([, name, , opts]) => [name, opts?.fresh])).toEqual([["claude", false], ["codex", false]]);
+    expect(sources.usage.mock.calls.every(([, , opts]) => opts?.fresh === false)).toBe(true);
+
+    sources.engine.mockClear();
+    sources.usage.mockClear();
+    feed.refresh(config);
+    await settled(feed);
+    expect(sources.engine.mock.calls.map(([, name, , opts]) => [name, opts?.fresh])).toEqual([["claude", true], ["codex", true]]);
+    expect(sources.usage.mock.calls.every(([, , opts]) => opts?.fresh === true)).toBe(true);
+  });
+
   it("for a remote account or host leaves the gateway's own cards and rows in place", async () => {
     const sources = fakes({
       account: () => never(),

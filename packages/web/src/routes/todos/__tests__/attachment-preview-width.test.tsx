@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import { installGatewayTransport } from "@/lib/gateway-transport"
 import type { WorkItemAttachmentWire } from "@/lib/api"
 import { AttachmentTile, useAttachmentPreview } from "../task-page/attachment-preview"
+import { mediaResponse } from "@/test/media-response"
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -48,7 +49,7 @@ describe("AttachmentVideoDialog width", () => {
   })
 
   it("hands the player the gateway address, not a blob of the whole video fetched first", async () => {
-    const request = vi.fn(async (path: string) => new Response(new Blob(["x"], { type: path.includes("poster") ? "image/jpeg" : "video/mp4" }), { status: 200 }))
+    const request = vi.fn(async (path: string) => mediaResponse(path.includes("poster") ? "image/jpeg" : "video/mp4"))
     const restore = installGatewayTransport({
       profile: { id: "native:https://gw.example", origin: "https://gw.example" },
       httpUrl: (path) => `https://gw.example${path}`,

@@ -16,6 +16,13 @@ export function useMemberEmployees() {
   return useQuery({ queryKey: MEMBER_EMPLOYEES_KEY, queryFn: accountsApi.listMemberEmployees, retry: false, staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always" })
 }
 
+export const MEMBER_ALLOWANCE_KEY = ["member", "employee-allowance"] as const
+
+/** Their own use against their limit. Read fresh like the list; the page does not wait on it or fail with it. */
+export function useMemberAllowance() {
+  return useQuery({ queryKey: MEMBER_ALLOWANCE_KEY, queryFn: accountsApi.getMemberAllowance, retry: false, staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: "always" })
+}
+
 export function useEmployeeChanges() {
   const queryClient = useQueryClient()
   const refresh = () => Promise.all([queryClient.invalidateQueries({ queryKey: MEMBER_EMPLOYEES_KEY }), queryClient.invalidateQueries({ queryKey: CHATS })])

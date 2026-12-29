@@ -353,7 +353,8 @@ describe.skipIf(!RUN)("opencode server mode on OpenCode 2", () => {
     const capped = new OpencodeServerPool(lifecycle, { bin: () => BIN, limits: () => ({ startTimeoutMs: 120_000 }), commandTimeoutMs: () => 2000 });
     const cappedEngine = new OpencodeEngine({ mode: () => "server", servers: capped, commandTimeoutMs: () => 2000 });
     try {
-      const args = Buffer.from(JSON.stringify({ command: "sleep 30", description: "wait", timeout: 0 })).toString("base64");
+      const pidFile = path.join(home, "work", "capped.pid");
+      const args = Buffer.from(JSON.stringify({ command: "echo $$ > capped.pid; sleep 30", description: "wait", timeout: 0 })).toString("base64");
       const deltas: StreamDelta[] = [];
       const started = Date.now();
       const result = await cappedEngine.run({
@@ -364,6 +365,11 @@ describe.skipIf(!RUN)("opencode server mode on OpenCode 2", () => {
       expect(result.result).toBe("tool done");
       expect(Date.now() - started).toBeLessThan(25_000);
       expect(deltas.some((d) => d.type === "tool_result" && /exceeded timeout of 2000 ms/.test(d.content))).toBe(true);
+      // Stopped, not left running: 2.6 would otherwise resume the session by itself once the command ended.
+      expect(() => process.kill(Number(fs.readFileSync(pidFile, "utf8")), 0)).toThrow();
+      const asked = mainRequests().length;
+      await new Promise((r) => setTimeout(r, 2000));
+      expect(mainRequests().length).toBe(asked);
     } finally {
       cappedEngine.killAll();
       await capped.stopAll();

@@ -69,7 +69,7 @@ describe("what is refused", () => {
   });
 });
 
-describe("an employee's chain", () => {
+describe("an agent's chain", () => {
   const config = { engines: { default: "claude", claude: { bin: "claude", model: "opus", accounts: ACCOUNTS }, codex: { bin: "codex", model: "gpt" } } } as unknown as HundredfoldConfig;
   const worker = { engine: "claude", model: "opus" };
 
@@ -78,7 +78,7 @@ describe("an employee's chain", () => {
     expect(employeeFallbackProblems(config, worker, [])).toEqual([]);
   });
 
-  it("refuses a duplicate with the wire sentence and the employee's own target as its self", () => {
+  it("refuses a duplicate with the wire sentence and the agent's own target as its self", () => {
     expect(employeeFallbackProblems(config, worker, [{ engine: "codex" }, { engine: "codex" }]))
       .toEqual(["fallback[1] duplicates fallback[0] (codex): a chain tries each target once, so list it once"]);
     expect(employeeFallbackProblems(config, worker, [{ engine: "claude", model: "opus" }])[0]).toContain("is the target this chain falls back from");
@@ -86,7 +86,7 @@ describe("an employee's chain", () => {
     expect(employeeFallbackProblems(config, { engine: "claude", model: "sonnet" }, [{ engine: "claude", model: "opus" }])).toEqual([]);
   });
 
-  it("a link with no model is the own target too: it runs the employee's own model on its own engine", () => {
+  it("a link with no model is the own target too: it runs the agent's own model on its own engine", () => {
     expect(employeeFallbackProblems(config, worker, [{ engine: "claude" }])[0]).toContain("is the target this chain falls back from");
     expect(employeeFallbackProblems(config, worker, [{ engine: "claude", profile: "A" }])).toEqual([]);
   });
@@ -99,12 +99,12 @@ describe("an employee's chain", () => {
     expect(storedFallbackProblems(config, worker, { engine: "codex", model: "gpt" })).toEqual([]);
   });
 
-  it("an employee on a declared account's directory cannot name that account as a fallback with the same model", () => {
+  it("an agent on a declared account's directory cannot name that account as a fallback with the same model", () => {
     const onA = { engine: "claude", model: "opus", claudeConfigDir: DIR_A };
     expect(employeeFallbackProblems(config, onA, [{ engine: "claude", profile: "A", model: "opus" }])[0]).toContain("(claude · A · opus) is the target");
   });
 
-  it("writes strings out: only the object form is an employee's", () => {
+  it("writes strings out: only the object form is an agent's", () => {
     expect(employeeFallbackProblems(config, worker, ["codex"])[0]).toContain("fallback[0] must be a mapping");
   });
 

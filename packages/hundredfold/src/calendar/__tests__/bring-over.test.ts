@@ -271,8 +271,8 @@ describe("a Google connection (calendar_connections, calendar_external_events, c
   });
 });
 
-describe("private words (calendar_private_words) and what employees read", () => {
-  it("reads \"Busy\" to an employee, over the tool, the API and the change list, and the words to the operator", async () => {
+describe("private words (calendar_private_words) and what agents read", () => {
+  it("reads \"Busy\" to an agent, over the tool, the API and the change list, and the words to the operator", async () => {
     const id = busy(rig, ana);
     const noted = busy(rig, ana, { kind: "block", note: WORDS.note });
     override(rig, ana, "2027-01-05");
@@ -282,7 +282,7 @@ describe("private words (calendar_private_words) and what employees read", () =>
     const api = await expectStatus(call("GET", `/api/calendar?owner=${encodeURIComponent(OPERATOR)}&${WEEK}`, undefined, tool), 200);
     const changes = await expectStatus(call("GET", `/api/calendar/changes?owner=${encodeURIComponent(OPERATOR)}&limit=200`, undefined, tool), 200);
     expect(busyTitle(api.busy.find((row: { id: string }) => row.id === id))).toBe("Busy");
-    for (const reply of [api, changes]) expect(JSON.stringify(reply), "a moved word reached an employee").not.toContain("zebrafish");
+    for (const reply of [api, changes]) expect(JSON.stringify(reply), "a moved word reached an agent").not.toContain("zebrafish");
     const mine = await expectStatus(call("GET", `/api/calendar?owner=${encodeURIComponent(OPERATOR)}&${WEEK}`, undefined, rig.browser(rig.ana)), 200);
     expect(mine.busy.find((row: { id: string }) => row.id === id)).toMatchObject({ title: WORDS.title });
     expect(mine.busy.find((row: { id: string }) => row.id === noted)).toMatchObject({ title: WORDS.title, note: WORDS.note });

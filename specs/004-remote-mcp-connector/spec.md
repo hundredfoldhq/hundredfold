@@ -284,11 +284,11 @@ requester. A follow-up `read_session` from a *new* chat returns the result.
   not the only guard.
 - **FR-012**: Every remote call MUST run as a **distinct, named principal**, the
   connector. It MUST NOT be the operator path, which can decide operator-only approvals.
-  It MUST NOT be the shape of the gateway's top-level portal session (no employee, no
+  It MUST NOT be the shape of the gateway's top-level portal session (no agent, no
   parent, no workflow), which carries COO authority: COO-decidable approvals, COO Workflow
   gates, owner authority over every Todo, and acting-as-operator on arming (research,
   "Authority the principal must not inherit"). It MUST NOT be a manager- or
-  executive-ranked employee, whose rank grants approval powers. Writes it makes MUST be
+  executive-ranked agent, whose rank grants approval powers. Writes it makes MUST be
   attributed to it in the records the dashboard already shows.
 - **FR-013**: Where a tool in the profile needs a caller session (spawn/delegate parent
   linkage, callbacks, own-descendant scoping on stop), the connector MUST have a durable
@@ -311,7 +311,7 @@ requester. A follow-up `read_session` from a *new* chat returns the result.
      steering, and a comment from it may not carry file attachments.
   4. Its Note writes are confined to one connector-owned folder under `knowledge/`, and it
      can update only Notes it created. It cannot create or rewrite the state file,
-     per-employee files, or any other Note agents load as instructions.
+     per-agent files, or any other Note agents load as instructions.
   5. Experiment writes that create or rewrite a check-in schedule are not in L at all
      (see Q2, class X).
   The operator turns a connector-created Todo into running work the normal way: assign

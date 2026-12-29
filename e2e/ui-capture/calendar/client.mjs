@@ -1,6 +1,7 @@
 // The sandbox gateway over HTTP, as the operator and as the members the seed signs up.
 import fs from 'node:fs'
 import path from 'node:path'
+import { pathToFileURL } from 'node:url'
 
 export const DAY = 86_400_000
 /** `YYYY-MM-DD`, so many days from today. */
@@ -52,6 +53,17 @@ export function clientFor(baseUrl, credentials) {
 }
 
 export const operatorHeaders = (home) => ({ authorization: `Bearer ${JSON.parse(fs.readFileSync(path.join(home, 'gateway.json'), 'utf8')).token}` })
+
+/** The headers that say a call comes from a session, as one of its agent's tool calls does. */
+export async function sessionHeaders({ home, repo }, sessionId) {
+  process.env.HUNDREDFOLD_HOME = home
+  const identity = await import(pathToFileURL(path.join(repo, 'packages/hundredfold/dist/src/mcp/identity.js')).href)
+  return {
+    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+    [identity.CALLER_SESSION_HEADER]: sessionId,
+    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
+  }
+}
 
 export const WORLD_FILE = 'calendar-check-world.json'
 export const readWorld = (home) => JSON.parse(fs.readFileSync(path.join(home, WORLD_FILE), 'utf8'))

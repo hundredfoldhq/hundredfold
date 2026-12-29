@@ -63,7 +63,7 @@ function activityCopy(
     if (employees.length > 1) {
       return {
         kind: 'delegated-many',
-        long: `${employees.length} employees working`,
+        long: `${employees.length} agents working`,
         short: `${employees.length} working`,
         title,
         count: employees.length,

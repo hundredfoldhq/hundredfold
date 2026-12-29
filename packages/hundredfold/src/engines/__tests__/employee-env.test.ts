@@ -76,7 +76,7 @@ afterEach(() => {
 });
 
 describe("employeeSessionEnv", () => {
-  it("names the session's employee, and nothing for no employee, no session or an unknown one", () => {
+  it("names the session's agent, and nothing for no agent, no session or an unknown one", () => {
     expect(employeeSessionEnv(session("claude", "build-dev"))).toEqual({ HUNDREDFOLD_EMPLOYEE: "build-dev" });
     expect(employeeSessionEnv(session("claude"))).toEqual({});
     expect(employeeSessionEnv(undefined)).toEqual({});
@@ -84,15 +84,15 @@ describe("employeeSessionEnv", () => {
   });
 });
 
-describe("a gateway that itself runs inside an employee's session", () => {
+describe("a gateway that itself runs inside an agent's session", () => {
   beforeEach(() => vi.stubEnv("HUNDREDFOLD_EMPLOYEE", "someone-else"));
 
-  it("does not hand its own employee to a child", () => {
+  it("does not hand its own agent to a child", () => {
     expect(buildEngineChildEnv(process.env)).not.toHaveProperty("HUNDREDFOLD_EMPLOYEE");
     expect(buildEngineChildEnv(process.env, { scopedSession: true })).not.toHaveProperty("HUNDREDFOLD_EMPLOYEE");
   });
 
-  it("gives each engine's session its own employee, or none", () => {
+  it("gives each engine's session its own agent, or none", () => {
     expectEmployeeEnv("opencode", (id) => cleanEnv(id, { disableFff: true }));
     expectEmployeeEnv("codex", (id) => codexChildEnv(process.env, id));
     expectEmployeeEnv("claude", (id) => (new InteractiveClaudeEngine(lifecycle, { register() {}, unregister() {} } as never) as any).buildPtyEnv(id));

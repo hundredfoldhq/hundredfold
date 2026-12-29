@@ -42,7 +42,7 @@ function portalRoot(registry: Map<string, Employee>): OrgRoot | null {
 
   if (!warnedPortalRootCollisions.has(configuredName)) {
     warnedPortalRootCollisions.add(configuredName);
-    logger.warn(`portal.portalName "${configuredName}" collides with an org employee; ignoring it as the org root so employee authority cannot inherit virtual COO authority`);
+    logger.warn(`portal.portalName "${configuredName}" collides with an org agent; ignoring it as the org root so agent authority cannot inherit virtual COO authority`);
   }
 
   for (const candidate of [LEGACY_PORTAL_NAME, "Portal COO", "operator", "COO"]) {
@@ -51,7 +51,7 @@ function portalRoot(registry: Map<string, Employee>): OrgRoot | null {
     }
   }
 
-  logger.warn("No collision-free virtual org root name is available; root standing is disabled until portal.portalName is distinct from org employees");
+  logger.warn("No collision-free virtual org root name is available; root standing is disabled until portal.portalName is distinct from org agents");
   return null;
 }
 

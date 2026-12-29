@@ -104,7 +104,7 @@ describe("GET /api/fallback-chains", () => {
     expect(subject((await call("GET", "/api/fallback-chains")).body, "engine", "codex")).not.toHaveProperty("problems");
   });
 
-  it("an employee chain overrides it, here and in the session view", async () => {
+  it("an agent chain overrides it, here and in the session view", async () => {
     const before = subject((await call("GET", "/api/fallback-chains?employee=a-worker")).body, "employee", "a-worker");
     expect(before).toMatchObject({ configured: null, primary: { key: "claude||opus" }, source: "engine", sourceId: "claude" });
     expect(keys(before.effective)).toHaveLength(4);
@@ -125,7 +125,7 @@ describe("GET /api/fallback-chains", () => {
     expect(keys(view.links)).toEqual(["claude||opus", "claude|B|sonnet"]);
   });
 
-  it("shows why a chain written in the employee's YAML was ignored, and drops it once a valid one is saved", async () => {
+  it("shows why a chain written in the agent's YAML was ignored, and drops it once a valid one is saved", async () => {
     writeEmployee([{ engine: "claude", profile: "nobody" }]);
     const { refreshOrg } = await import("../org-registry.js");
     refreshOrg(chainConfig());
@@ -140,7 +140,7 @@ describe("GET /api/fallback-chains", () => {
     expect(keys(fixed.effective)).toEqual(["codex||"]);
   });
 
-  it("keeps a repeated target in the employee's YAML, lists it once and reports it", async () => {
+  it("keeps a repeated target in the agent's YAML, lists it once and reports it", async () => {
     writeEmployee([{ engine: "codex", model: "gpt-mapped" }, { engine: "codex", model: "gpt-mapped" }]);
     const { refreshOrg } = await import("../org-registry.js");
     refreshOrg(chainConfig());
@@ -165,13 +165,13 @@ describe("GET /api/fallback-chains", () => {
     expect(undeclared).not.toHaveProperty("sourceId");
   });
 
-  it("answers 404 for an employee that does not exist", async () => {
+  it("answers 404 for an agent that does not exist", async () => {
     expect((await call("GET", "/api/fallback-chains?employee=nobody")).status).toBe(404);
   });
 });
 
 describe("PATCH /api/org/employees/:name with fallback", () => {
-  it("null removes it so the employee inherits, and [] writes no fallback", async () => {
+  it("null removes it so the agent inherits, and [] writes no fallback", async () => {
     writeEmployee([{ engine: "codex" }]);
     expect((await call("PATCH", "/api/org/employees/a-worker", { fallback: [] })).status).toBe(200);
     expect(workerYaml().fallback).toEqual([]);
@@ -190,25 +190,25 @@ describe("PATCH /api/org/employees/:name with fallback", () => {
     expect(workerYaml()).not.toHaveProperty("fallback");
   });
 
-  it("refuses a link with no model on the employee's own engine, which is its own target", async () => {
+  it("refuses a link with no model on the agent's own engine, which is its own target", async () => {
     const got = await call("PATCH", "/api/org/employees/a-worker", { fallback: [{ engine: "claude" }] });
     expect(got.status).toBe(400);
     expect(got.body.error).toContain("is the target this chain falls back from");
     expect(workerYaml()).not.toHaveProperty("fallback");
   });
 
-  it("refuses an engine or model change that would leave the stored chain naming the employee's own target", async () => {
+  it("refuses an engine or model change that would leave the stored chain naming the agent's own target", async () => {
     writeEmployee([{ engine: "codex", model: "gpt-mapped" }]);
     const refused = await call("PATCH", "/api/org/employees/a-worker", { engine: "codex", model: "gpt-mapped" });
     expect(refused.status).toBe(400);
-    expect(refused.body.error).toContain("the engine or model change leaves the employee's fallback invalid");
+    expect(refused.body.error).toContain("the engine or model change leaves the agent's fallback invalid");
     expect(workerYaml()).toMatchObject({ engine: "claude", fallback: [{ engine: "codex", model: "gpt-mapped" }] });
     // Sending the chain with it, or an unrelated change, is fine.
     expect((await call("PATCH", "/api/org/employees/a-worker", { engine: "codex", model: "gpt-mapped", fallback: null })).status).toBe(200);
     expect((await call("PATCH", "/api/org/employees/a-worker", { displayName: "Renamed" })).status).toBe(200);
   });
 
-  it("refuses the employee's own target, an unknown engine or profile, a string entry and a non-list", async () => {
+  it("refuses the agent's own target, an unknown engine or profile, a string entry and a non-list", async () => {
     const refuse = async (fallback: unknown) => (await call("PATCH", "/api/org/employees/a-worker", { fallback })).body.error as string;
     expect(await refuse([{ engine: "claude", model: "opus" }])).toContain("is the target this chain falls back from");
     expect(await refuse([{ engine: "gemini" }])).toContain('"gemini" is not a known engine');

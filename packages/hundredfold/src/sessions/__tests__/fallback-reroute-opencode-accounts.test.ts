@@ -33,7 +33,7 @@ const reroute = (over: Record<string, unknown> = {}) => rerouteAtCreation({
   config: config(), employee: unpinned, engine: "opencode", model: undefined, registry, health: {}, scope: { scoped: false, remote: false }, now: NOW, ...over,
 });
 
-describe("an unpinned opencode employee's own link", () => {
+describe("an unpinned opencode agent's own link", () => {
   it("is keyed by the provider of engines.opencode.model, then the engine's", () => {
     const { links } = sessionFallbackChain({
       config: config(), employee: unpinned, registry, health: {}, now: NOW,
@@ -80,7 +80,7 @@ describe("an unpinned opencode employee's own link", () => {
     expect(reroute({ config: plain, employee: toClaude, health: { opencode: spent() } })).toMatchObject({ engine: "claude" });
   });
 
-  it("leaves a pinned employee on its own model's provider", () => {
+  it("leaves a pinned agent on its own model's provider", () => {
     const pinned = { ...unpinned, model: "opencode-go/flash" } as Employee;
     expect(reroute({ employee: pinned, model: "opencode-go/flash", health: { "opencode/opencode-go-b": spent() } })).toBeUndefined();
     expect(reroute({ employee: pinned, model: "opencode-go/flash", health: { "opencode/opencode-go": spent() } })).toMatchObject({ model: "opencode-go-b/flash" });

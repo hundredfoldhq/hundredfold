@@ -73,6 +73,43 @@ describe("a member's repeating Todos", () => {
     expect(h.db.prepare("SELECT COUNT(*) FROM calendar_occurrences WHERE series_id = ?").pluck().get(id)).toBe(before);
   });
 
+  it("moves a repeat under a Todo of theirs that went to another board, as the editor saves one it was told nothing of", async () => {
+    const lee = await h.join("lee@example.test", "collaborator", "ops", "Lee");
+    await h.as(lee, "PATCH", "/api/calendar/settings", { enabled: true });
+    const parent = (await h.as(lee, "POST", "/api/member/boards/ops/todos", { title: "Greenhouse" })).body.workItem.id as string;
+    const made = (await h.as(lee, "POST", "/api/calendar/series", { ...series("ops"), board: undefined, parentId: parent })).body.series;
+    const expectedVersion = store.getWorkItem(parent)!.version;
+    expect((await h.operator("PATCH", `/api/work-items/${parent}`, { department: "design", expectedVersion })).status).toBe(200);
+    const [listed] = (await h.as(lee, "GET", "/api/calendar/series")).body.series;
+    expect(listed).toMatchObject({ private: true, parentId: null, template: { title: "" } });
+
+    // The editor's body: what it was answered back, the board chosen and a new title. It names no parent, having been given none.
+    const { rule: kept, fixedTime, kind, startsOn, endsOn, paused } = listed;
+    const reply = await h.as(lee, "PATCH", `/api/calendar/series/${made.id}`, {
+      board: "ops", template: { title: "Water the seedlings", estimateMin: null }, rule: kept, fixedTime, kind, startsOn, endsOn, paused,
+    });
+
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.series).toMatchObject({ board: "ops", parentId: null, private: false, problem: null, template: { title: "Water the seedlings" } });
+    expect(reply.text).not.toContain("design");
+  });
+
+  it("moves such a repeat into the project it is saved with", async () => {
+    const { createProject } = await import("../../work-items/projects.js");
+    createProject({ department: "ops", name: "Allotment", createdBy: "@operator" });
+    const ari = await h.join("ari@example.test", "collaborator", "ops", "Ari");
+    await h.as(ari, "PATCH", "/api/calendar/settings", { enabled: true });
+    const parent = (await h.as(ari, "POST", "/api/member/boards/ops/todos", { title: "Shed" })).body.workItem.id as string;
+    const made = (await h.as(ari, "POST", "/api/calendar/series", { ...series("ops"), board: undefined, parentId: parent })).body.series;
+    const expectedVersion = store.getWorkItem(parent)!.version;
+    expect((await h.operator("PATCH", `/api/work-items/${parent}`, { department: "design", expectedVersion })).status).toBe(200);
+
+    const reply = await h.as(ari, "PATCH", `/api/calendar/series/${made.id}`, { board: "ops:allotment", template: { title: "Oil the tools" } });
+
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.series).toMatchObject({ board: "ops", parentId: null, project: { ref: "ops:allotment" } });
+  });
+
   it("lets a member take off their series an assignee an agent of theirs put on it, and put none on", async () => {
     const made = (await h.as(mia, "POST", "/api/calendar/series", series("ops"))).body.series;
     h.db.prepare("UPDATE calendar_series SET template = json_set(template, '$.assignee', 'route-worker') WHERE id = ?").run(made.id);
@@ -190,7 +227,7 @@ describe("a member's way back from a skip (plan call C40)", () => {
     expect(h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(todoId)).toBe(0);
   });
 
-  it("is closed to one assigned to an employee, whose reopening is the operator's and starts nobody either", async () => {
+  it("is closed to one assigned to an agent, whose reopening is the operator's and starts nobody either", async () => {
     const { member, todoId } = await ownerOf("assigned");
     await skip(member, todoId);
     h.db.prepare("UPDATE work_items SET assignee = 'alice' WHERE id = ?").run(todoId);

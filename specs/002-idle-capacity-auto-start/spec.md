@@ -150,7 +150,7 @@ the operator-detection knobs in `config.yaml`, and the next tick uses them.
   gateway on a timer. The Dispatcher's one turn is spent only after the decision to start.
 - **FR-003**: The system MUST start a backlog Todo through the built-in Todo Dispatcher, the
   same spawn the board's dispatch button uses, and MUST tell the Dispatcher the start exists
-  to use Claude allowance so it prefers a Claude-engine employee.
+  to use Claude allowance so it prefers a Claude-engine agent.
 - **FR-004**: The system MUST apply one of three tiers per tick — overnight, daytime,
   interactive — each with its own five-hour and weekly ceilings, lookaheads, per-window start
   cap and busy-session limit, all configurable, each switchable off.
@@ -159,7 +159,7 @@ the operator-detection knobs in `config.yaml`, and the next tick uses them.
   midnight when asked); otherwise daytime.
 - **FR-006**: "The operator is live" MUST mean: within `operatorActivity.idleMinutes` of the
   latest of (a) activity on an operator-driven session — top-level, not cron/Workflow-started,
-  not a system employee's — (b) a Hundredfold interactive Claude session's statusline snapshot
+  not a system agent's — (b) a Hundredfold interactive Claude session's statusline snapshot
   write, or (c) the five-hour used share rising by at least
   `operatorActivity.usageDeltaPercent` between two ticks' readings of the same window while
   no Hundredfold session was active in between. A preview MUST NOT advance signal (c)'s reference.
@@ -215,7 +215,7 @@ the operator-detection knobs in `config.yaml`, and the next tick uses them.
    (which session, what happens to its Todo, how it resumes) and is deliberately left out of
    this version. Accept, or open a follow-on.
 2. **Downstream engine is not constrained.** The Dispatcher is told to prefer a Claude-engine
-   employee and Todos pinned to another engine are skipped, but the Dispatcher's routing is
+   agent and Todos pinned to another engine are skipped, but the Dispatcher's routing is
    its own; the default producer in this org (`junior-developer`) runs on OpenCode. Accept, or
    ask for a hard rule (Claude-engine assignee only) in a follow-on.
 3. **An idle night may start nothing.** An account with no five-hour window open reports no

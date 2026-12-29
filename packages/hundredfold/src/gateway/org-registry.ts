@@ -59,7 +59,7 @@ export function refreshOrg(config?: HundredfoldConfig): OrgRead {
     // read downstream as "the company has no employees", which is a different
     // and much more damaging claim than "the roster could not be read".
     cache = { registry: cache?.registry ?? new Map(), config: resolved, error };
-    logger.error(`Org scan failed — serving the last known roster of ${cache.registry.size} employee(s): ${error}`);
+    logger.error(`Org scan failed — serving the last known roster of ${cache.registry.size} agent(s): ${error}`);
   }
   return { registry: cache.registry, error: cache.error };
 }

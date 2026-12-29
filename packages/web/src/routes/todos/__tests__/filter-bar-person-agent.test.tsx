@@ -28,7 +28,7 @@ beforeEach(() => {
 
 afterEach(() => vi.clearAllMocks())
 
-const employee = { name: "some-employee", displayName: "Some Employee", department: "platform" } as Employee
+const employee = { name: "some-employee", displayName: "Some Agent", department: "platform" } as Employee
 const byName = new Map([[employee.name, employee]])
 
 function person(id: string, displayName: string, over: Record<string, unknown> = {}) {
@@ -59,7 +59,7 @@ describe("labels", () => {
   it("reads the agent slot: No agent, a roster name, the raw name when it left the roster", () => {
     expect(agentFilterLabel(undefined, byName)).toBeNull()
     expect(agentFilterLabel(UNASSIGNED_FILTER, byName)).toBe("No agent")
-    expect(agentFilterLabel("some-employee", byName)).toBe("Some Employee")
+    expect(agentFilterLabel("some-employee", byName)).toBe("Some Agent")
     expect(agentFilterLabel("gone-employee", byName)).toBe("gone-employee")
     // An old Assigned to me link filters the agent slot on the operator.
     expect(agentFilterLabel(OPERATOR_ASSIGNEE, byName)).toBe("Operator")
@@ -86,13 +86,13 @@ describe("the board row has a Person chip and an Agent chip, and no Assignee chi
     expect(listPeople).not.toHaveBeenCalled()
   })
 
-  it("Agent offers No agent, then each employee", async () => {
+  it("Agent offers No agent, then each agent", async () => {
     bar()
     await open("filter-chip-agent")
     const labels = await rows()
     expect(labels).toHaveLength(2)
     expect(labels[0]).toBe("No agent")
-    expect(labels[1]).toContain("Some Employee")
+    expect(labels[1]).toContain("Some Agent")
   })
 })
 
@@ -208,7 +208,7 @@ describe("the two filters are independent and combine", () => {
   it("both chips read their own value at once", () => {
     bar({ status: "open", fields: { person: { values: [OPERATOR_ASSIGNEE] }, agent: { values: ["some-employee"], not: true } } })
     expect(screen.getByTestId("filter-chip-person").textContent).toBe("Person: Me")
-    expect(screen.getByTestId("filter-chip-agent").textContent).toBe("Agent is not Some Employee")
+    expect(screen.getByTestId("filter-chip-agent").textContent).toBe("Agent is not Some Agent")
   })
 
   it("each counts as its own active filter and survives the URL round trip", () => {

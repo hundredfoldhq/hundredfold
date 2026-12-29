@@ -2,10 +2,9 @@ import { useQueryClient } from "@tanstack/react-query"
 import { patchBlock, replanFromNow, skipOccurrence, type BlockWire } from "@/lib/calendar-api"
 import { patchTodoSchedule, type TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { latestTodoVersion } from "@/routes/todos/task-page/todo-write-queue"
-import { blockMinutes, movedSpan } from "../model"
+import { markDone } from "../mark-done"
+import { blockMinutes, blockToMark, movedSpan } from "../model"
 import { useCalendarWrite } from "../use-calendar"
-
-export const PART_MIN = 30
 
 /** Everything a person does to one block (FR-008), each in its Todo's line of writes. */
 export function useBlockActions(block: BlockWire, owner: string | undefined, zone: string) {
@@ -17,8 +16,12 @@ export function useBlockActions(block: BlockWire, owner: string | undefined, zon
     pending: write.pending,
     error: write.error,
     length,
-    markDone: () => edit({ doneMin: length }),
-    markPart: () => edit({ doneMin: block.doneMin + PART_MIN }),
+    markDone: () => {
+      const target = blockToMark(block)
+      if (target) write.run(() => markDone(write, target, block.title ?? "Busy"))
+    },
+    /** Counts one piece of the Todo's own minimum chunk as done; the rest stays scheduled. */
+    markPart: (pieceMin: number) => edit({ doneMin: block.doneMin + pieceMin }),
     setPinned: (pinned: boolean) => edit({ pinned }),
     move: (day: string, minute: number, onDone: () => void) => edit({ start: movedSpan(day, minute, length, zone).start }, onDone),
     replan: () => write.run(() => replanFromNow(owner)),

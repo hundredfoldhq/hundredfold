@@ -184,7 +184,7 @@ describe("sub-task right-click menu", () => {
     renderSection([row("TSK-14", "executing", [row("TSK-15", "backlog")])])
     fireEvent.contextMenu(screen.getByTestId("subtask-row-TSK-14"))
     const done = await screen.findByTestId("board-card-move-done")
-    expect(done.textContent).toContain("also closes 1 open sub-task")
+    expect(done.textContent).toContain("also closes 1 open sub-Todo")
     fireEvent.click(done)
     expect(onChildStatus).toHaveBeenCalledWith("TSK-14", "done", true)
   })

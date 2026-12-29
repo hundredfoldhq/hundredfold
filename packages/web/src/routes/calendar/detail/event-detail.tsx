@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { eventRef, makeEventTodo, setEventIgnored, unlinkEventTodo, type EventRef } from "@/lib/calendar-events-api"
-import { patchBlock, type ExternalWire } from "@/lib/calendar-api"
+import type { ExternalWire } from "@/lib/calendar-api"
 import { Check, Eye, EyeOff, ListTodo, Unlink, X } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { when } from "../labels"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
+import { markDone } from "../mark-done"
+import { eventToMark } from "../model"
 import { dayShort, zoned } from "../time"
 import { useCalendarWrite } from "../use-calendar"
 import { ActionList, type BlockAction } from "./action-list"
@@ -45,9 +47,9 @@ const lengthOf = (event: ExternalWire): number => Math.round((Date.parse(event.e
 
 /** Done, as it is on a block: the whole of its time counts. The Todo's time is held by a block this event stands in for. */
 function doneAction(event: ExternalWire, write: Write): BlockAction | null {
-  if (event.title === undefined || !event.todoId || !event.blockId || (event.doneMin ?? 0) >= lengthOf(event)) return null
-  const { blockId } = event
-  return { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(lengthOf(event))}`, run: () => write.run(() => patchBlock(blockId, { doneMin: lengthOf(event) })) }
+  const target = eventToMark(event)
+  if (!target) return null
+  return { icon: Check, label: "Mark done", hint: `Counts the full ${formatMinutes(target.length)}`, run: () => write.run(() => markDone(write, target, event.title ?? "Busy")) }
 }
 
 function todoAction(event: ExternalWire, ref: EventRef, write: Write): BlockAction | null {

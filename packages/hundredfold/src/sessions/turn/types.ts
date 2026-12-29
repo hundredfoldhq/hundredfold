@@ -128,7 +128,6 @@ export interface TurnPlan {
    *  account's slot (the account changed outside the override machinery). The turn starts a fresh conversation
    *  handed the session so far, with a notice, rather than resume a thread this login will refuse. */
   threadOnAnotherAccount?: string;
-  mcpConfigPath?: string;
   resolvedMcp?: import("../../shared/types.js").ResolvedMcpConfig;
   runtimeSource: string;
   /** Prompt actually sent — may carry a synthesized engine-switch transcript. */
@@ -137,6 +136,10 @@ export interface TurnPlan {
   syncRequested: boolean;
   /** True when the prompt carries messages an interrupt kept from the engine. */
   carriedInterruptedPrompts: boolean;
+  /** The files of any message an interrupt kept from the engine, sent ahead of this message's. */
+  heldAttachments?: string[];
+  /** Tells the chat which held files are gone, as the prompt tells the agent. */
+  heldFilesNotices?: string[];
   /** Ids of the left-behind background tasks the prompt's leading note names (settle drops them once read). */
   carriedLeftBackgroundTaskIds: string[];
   /** Appended to the prompt when the engine is called (board-reminder.ts); undefined carries none. */
@@ -147,6 +150,8 @@ export interface TurnPlan {
   pauseStamp?: import("../pause-notice.js").PauseStamp;
   /** This turn is `/compact`: the engine's own compaction, not a prompt. */
   compaction: boolean;
+  /** A quick side session's turn (sessions/quick-preset.ts). */
+  quick?: boolean;
   /** Built per model attempt, because a model fallback re-fingerprints context. */
   prepareContext: (model: string | undefined) => {
     fingerprint: string;
@@ -165,5 +170,7 @@ export interface TurnRun {
   heartbeat: import("./heartbeat.js").TurnHeartbeat;
   partialStream: import("../partial-stream.js").PartialStreamWriter;
   turnStartedAt: number;
+  /** Engine notices already posted for this turn, so an attempt run again does not repeat one. */
+  postedNotices: Set<string>;
   terminalFields: () => UpdateSessionFields;
 }

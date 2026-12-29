@@ -150,7 +150,7 @@ for (const theme of THEMES) {
   }
 }
 
-test('clicking a department group box on the org tree opens its panel, and a member opens the employee', async ({ browser }) => {
+test('clicking a department group box on the org tree opens its panel, and a member opens the agent', async ({ browser }) => {
   const { context, page } = await openPage(browser, 'light', SIZES[0], '/org')
   await page.getByTestId('department-group-side-project').click({ position: { x: 60, y: 6 } })
   await expect(page).toHaveURL(/department=side-project/)

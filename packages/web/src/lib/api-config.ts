@@ -19,6 +19,19 @@ export interface ConfigDocument {
   revision: string
 }
 
+/** The `portal` block of config.yaml, as the Branding fields show it. */
+export interface PortalConfig {
+  companyName?: string
+  companyPrefix?: string
+  portalName?: string
+  operatorName?: string
+  operatorEmoji?: string
+  language?: string
+}
+
+/** The portal keys to change. An empty string, or a null prefix, clears the stored value. */
+export type PortalPatch = Omit<PortalConfig, "companyPrefix"> & { companyPrefix?: string | null }
+
 /** What a save leaves behind: the revision the file now has, so the page that
  *  just wrote it is current again rather than stale against its own write. */
 export interface ConfigSaveResult {
@@ -35,6 +48,19 @@ export interface ConfigHttp {
 
 /** The config slice of the `api` object, spread back in at its old position. */
 export function createConfigApi({ responseError }: ConfigHttp) {
+  const send = async (method: "PUT" | "POST", path: string, data: unknown, revision?: string) => {
+    const res = await authFetch(path, {
+      method,
+      headers: {
+        "Content-Type": "application/json",
+        ...(revision ? { [CONFIG_REVISION_HEADER]: revision } : {}),
+      },
+      body: JSON.stringify(data),
+    })
+    if (!res.ok) throw await responseError(res)
+    return { res, revision: readResponseHeader(res.headers, "config-revision") ?? "" }
+  }
+
   return {
     getConfig: async (): Promise<ConfigDocument> => {
       const res = await authFetch("/api/config")
@@ -45,16 +71,13 @@ export function createConfigApi({ responseError }: ConfigHttp) {
      *  gateway refuse a save that would overwrite an edit made since; omitting it is
      *  how a partial write that never read the whole document opts out. */
     updateConfig: async (data: Record<string, unknown>, revision?: string): Promise<ConfigSaveResult> => {
-      const res = await authFetch("/api/config", {
-        method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          ...(revision ? { [CONFIG_REVISION_HEADER]: revision } : {}),
-        },
-        body: JSON.stringify(data),
-      })
-      if (!res.ok) throw await responseError(res)
-      return { revision: readResponseHeader(res.headers, "config-revision") ?? "" }
+      const { revision: saved } = await send("PUT", "/api/config", data, revision)
+      return { revision: saved }
+    },
+    /** The Branding fields' write. It goes through the onboarding route, which also renames the operating manual. */
+    savePortal: async (patch: PortalPatch, revision?: string): Promise<ConfigSaveResult & { portal: PortalConfig }> => {
+      const { res, revision: saved } = await send("POST", "/api/onboarding", patch, revision)
+      return { revision: saved, portal: (await res.json()).portal }
     },
   }
 }

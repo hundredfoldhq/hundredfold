@@ -101,10 +101,10 @@ function leftBehind(target: { chat?: string; employee?: string }): Record<string
 /** The employees a held session may not reach, each with a chat of theirs. */
 function outsiders(): Array<{ label: string; employee: string; chat: string }> {
   return [
-    { label: "a company employee", employee: COMPANY, chat: plainChat(COMPANY) },
+    { label: "a company agent", employee: COMPANY, chat: plainChat(COMPANY) },
     { label: "the operator's planner", employee: s.planner, chat: plainChat(s.planner) },
-    { label: "an owner's own employee", employee: s.sams, chat: plainChat(s.sams, [s.other.slot]) },
-    { label: "another member's employee", employee: s.members, chat: heldChat(s.member, s.members) },
+    { label: "an owner's own agent", employee: s.sams, chat: plainChat(s.sams, [s.other.slot]) },
+    { label: "another member's agent", employee: s.members, chat: heldChat(s.member, s.members) },
   ];
 }
 
@@ -165,7 +165,7 @@ describe("a held session tries to reach others, by every way there is", () => {
   });
 });
 
-describe("a chat of an employee its member has since removed", () => {
+describe("a chat of an agent its member has since removed", () => {
   it("is one a held session cannot write into, though it is held for the same member", async () => {
     const held = heldChat(cleo, PLANNER);
     await w.makePersonalEmployee(h, cleoBoard, `user:${cleo.userId}`, "cleos-leaver");
@@ -190,10 +190,10 @@ describe("others try to reach a held session, by every way there is", () => {
     const sams = plainChat(s.sams, [s.other.slot]);
     const melsHeld = heldChat(s.member, s.members);
     return [
-      { label: "a company employee", send: (m, u, b) => tool(company, m, u, b) },
+      { label: "a company agent", send: (m, u, b) => tool(company, m, u, b) },
       { label: "the operator's planner", send: (m, u, b) => tool(planner, m, u, b) },
-      { label: "an owner's own employee", send: (m, u, b) => tool(sams, m, u, b) },
-      { label: "another member's employee", send: (m, u, b) => tool(melsHeld, m, u, b) },
+      { label: "an owner's own agent", send: (m, u, b) => tool(sams, m, u, b) },
+      { label: "another member's agent", send: (m, u, b) => tool(melsHeld, m, u, b) },
       { label: "the operator", send: op },
       { label: "another owner", send: sam },
     ];
@@ -256,7 +256,7 @@ describe("others try to reach a held session, by every way there is", () => {
     expect(delivered()).toBe(1);
   });
 
-  it("is never started by a hook, the board walk, the Todo Dispatcher or an auto-start; only by its person and their other employees", async () => {
+  it("is never started by a hook, the board walk, the Todo Dispatcher or an auto-start; only by its person and their other agents", async () => {
     const { startTodoDispatcher } = await import("../../gateway/todo-dispatch.js");
     const { dispatchRefusal, reachRefusalFor } = await import("../../calendar/privacy/dispatch-refusal.js");
     const { NOBODY } = await import("../../calendar/privacy/personal-employees.js");
@@ -304,28 +304,28 @@ describe("a chat made while its person was an owner", () => {
 });
 
 describe("what it is told", () => {
-  it("says its member's employee works with them and their other own employees alone, and not that it may pass things to colleagues", async () => {
+  it("says its member's agent works with them and their other own agents alone, and not that it may pass things to colleagues", async () => {
     const { personalEmployeeBrief } = await import("../../calendar/privacy/notice.js");
     const brief = personalEmployeeBrief(h.db, PLANNER)!;
-    expect(brief).toContain("## Whose employee you are");
-    expect(brief).toContain("their other own employees only");
-    expect(brief).toMatch(/cannot message, hand work to, assign, start, tag or answer anybody else's employee/);
+    expect(brief).toContain("## Whose agent you are");
+    expect(brief).toContain("their other own agents only");
+    expect(brief).toMatch(/cannot message, hand work to, assign, start, tag or answer anybody else's agent/);
     expect(brief).not.toMatch(/pass it on|pass on|hand work to a colleague|to a colleague who needs it/);
     // The employee of an owner is told what it always was.
     expect(personalEmployeeBrief(h.db, s.planner)).toMatch(/pass it on in your own words to a colleague/);
     // And it is what the held session's own instructions carry.
     const { heldSystemPrompt } = await import("../../sessions/held/context.js");
     const prompt = heldSystemPrompt({ displayName: PLANNER, persona: "plans" }, ["held_check"], brief);
-    expect(prompt).toContain("their other own employees only");
+    expect(prompt).toContain("their other own agents only");
   });
 
-  it("is given the notice of a private board in the member's words when it reads its own, and an owner's employee in the old ones", async () => {
+  it("is given the notice of a private board in the member's words when it reads its own, and an owner's agent in the old ones", async () => {
     const held = heldChat(cleo, PLANNER);
     const mine = await personalTodo("A private word");
     const read = await tool(held, "GET", `/api/work-items/${mine}`);
     expect(read.status).toBe(200);
     const notice = String(read.body.privateNotice ?? "");
-    expect(notice).toContain("you may speak of it to them and to their other own employees only");
+    expect(notice).toContain("you may speak of it to them and to their other own agents only");
     expect(notice).not.toContain("You may pass on what you read of it");
     // The employee of an owner, on the owner's own board, is told as before.
     const planner = plainChat(s.planner);
@@ -357,7 +357,7 @@ describe("a repeating Todo on a member's calendar", () => {
   }
   const fireAt = async (when: string) => (await import("../../gateway/dispatch-schedule-fire.js")).fireDueDispatchSchedules(h.context, { now: new Date(when) });
 
-  it("starts the member's own employee, held, with nobody behind it, and says nothing is refused", async () => {
+  it("starts the member's own agent, held, with nobody behind it, and says nothing is refused", async () => {
     const made = await series(cleoBoard, SCRIBE);
     h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(SCRIBE, made.todo);
     const fired = await fireAt(at(MONDAY, "08:01"));
@@ -373,10 +373,10 @@ describe("a repeating Todo on a member's calendar", () => {
   });
 
   it.each([
-    ["a company employee", COMPANY, "personal"],
-    ["an owner's own employee", "sams-planner", "personal"],
-    ["another member's employee", "mels-planner", "personal"],
-    ["the member's own employee, on a board others read", SCRIBE, "ops"],
+    ["a company agent", COMPANY, "personal"],
+    ["an owner's own agent", "sams-planner", "personal"],
+    ["another member's agent", "mels-planner", "personal"],
+    ["the member's own agent, on a board others read", SCRIBE, "ops"],
   ])("makes its Todo and starts nobody for %s, and says so once", async (_label, employee, where) => {
     const made = await series(where === "personal" ? cleoBoard : where, employee);
     h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(employee, made.todo);
@@ -390,7 +390,7 @@ describe("a repeating Todo on a member's calendar", () => {
     expect(count("SELECT COUNT(*) FROM sessions WHERE employee = ?", employee)).toBe(before);
   });
 
-  it("is not how a hook starts it: a hook that names the member's employee reaches nobody", async () => {
+  it("is not how a hook starts it: a hook that names the member's agent reaches nobody", async () => {
     const { dispatchRefusal } = await import("../../calendar/privacy/dispatch-refusal.js");
     const todo = store.getWorkItem(await personalTodo("Hooked"))!;
     expect(dispatchRefusal(h.db, todo, SCRIBE, { kind: "hook" })).toBeDefined();
@@ -421,11 +421,11 @@ describe("what it writes sets nothing off", () => {
     await flush();
     expect(hookRuns()).toBeGreaterThan(runs);
     const after = { runs: hookRuns(), sessions: hookSessions(), all: count("SELECT COUNT(*) FROM sessions") };
-    const made = await tool(held, "POST", "/api/work-items", { title: "Made by the employee", department: "ops" });
+    const made = await tool(held, "POST", "/api/work-items", { title: "Made by the agent", department: "ops" });
     expect(made.status, made.text).toBe(201);
     const id = made.body.workItem.id as string;
     await tool(held, "POST", `/api/work-items/${id}/comments`, { body: "and a word on it" });
-    await tool(held, "PATCH", `/api/work-items/${id}`, { title: "Renamed by the employee", expectedVersion: store.getWorkItem(id)!.version });
+    await tool(held, "PATCH", `/api/work-items/${id}`, { title: "Renamed by the agent", expectedVersion: store.getWorkItem(id)!.version });
     await flush();
     expect(store.getWorkItem(id)).toMatchObject({ assignee: null });
     expect(h.db.prepare("SELECT auto_start FROM work_item_auto_start WHERE work_item_id = ?").pluck().get(id)).toBe(0);
@@ -535,7 +535,7 @@ describe("what it writes sets nothing off", () => {
     expect(creatorOf({ actor: "session" } as never, item(plain)).kind).toBe("employee");
   });
 
-  it("is refused by the reach rule itself to a held sender naming an employee that is not its member's, whatever the employee is", async () => {
+  it("is refused by the reach rule itself to a held sender naming an agent that is not its member's, whatever the agent is", async () => {
     const { reachRefusalFor, dispatchRefusal } = await import("../../calendar/privacy/dispatch-refusal.js");
     const held = heldChat(cleo, PLANNER);
     const by = { kind: "session", employee: PLANNER, sessionId: held } as const;
@@ -549,7 +549,7 @@ describe("what it writes sets nothing off", () => {
     expect(reachRefusalFor(h.db, COMPANY, { kind: "session", employee: COMPANY, sessionId: plainChat(COMPANY) })).toBeUndefined();
   });
 
-  it("is read by a company employee later given the Todo as whose words they are", async () => {
+  it("is read by a company agent later given the Todo as whose words they are", async () => {
     const held = heldChat(cleo, PLANNER);
     const made = await tool(held, "POST", "/api/work-items", { title: "Words to read", department: "ops" });
     const id = made.body.workItem.id as string;
@@ -576,11 +576,11 @@ describe("what it writes sets nothing off", () => {
 describe("on their own personal board a member assigns, starts and goes on editing", () => {
   const edit = (id: string, title: string) => member(cleo, "PATCH", `/api/member/todos/${id}`, { title, expectedVersion: store.getWorkItem(id)!.version });
 
-  it("gives a Todo to one of their own employees, starts it and edits it after, and the employee's own writes go on too", async () => {
+  it("gives a Todo to one of their own agents, starts it and edits it after, and the agent's own writes go on too", async () => {
     const id = await personalTodo("Give and start");
     expect((await member(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: SCRIBE })).status).toBe(200);
     expect(store.getWorkItem(id)!.assignee).toBe(SCRIBE);
-    expect((await edit(id, "Edited with an employee in it")).status).toBe(200);
+    expect((await edit(id, "Edited with an agent in it")).status).toBe(200);
     const started = await member(cleo, "POST", `/api/member/todos/${id}/start`, {});
     expect([200, 201], started.text).toContain(started.status);
     // A member is not told which session it is (no member route names one): it is read from the registry.
@@ -591,7 +591,7 @@ describe("on their own personal board a member assigns, starts and goes on editi
     expect(h.db.prepare("SELECT person FROM session_people WHERE session_id = ?").pluck().all(worker.id)).toEqual([`user:${cleo.userId}`]);
     // Still theirs to edit with the employee's held session linked to it, and still the employee's to write on.
     expect((await edit(id, "Edited after it started")).status).toBe(200);
-    expect((await tool(worker.id, "PATCH", `/api/work-items/${id}`, { title: "Edited by the employee", expectedVersion: store.getWorkItem(id)!.version })).status).toBe(200);
+    expect((await tool(worker.id, "PATCH", `/api/work-items/${id}`, { title: "Edited by the agent", expectedVersion: store.getWorkItem(id)!.version })).status).toBe(200);
     // Taking it off again is theirs too, on a Todo that was only given.
     const spare = await personalTodo("Give and take back");
     expect((await member(cleo, "POST", `/api/member/todos/${spare}/assign`, { assignee: SCRIBE })).status).toBe(200);
@@ -599,7 +599,7 @@ describe("on their own personal board a member assigns, starts and goes on editi
     expect(store.getWorkItem(spare)!.assignee).toBeNull();
   });
 
-  it("gives it to none but their own: not a company employee, an owner's, another member's or one that does not exist", async () => {
+  it("gives it to none but their own: not a company agent, an owner's, another member's or one that does not exist", async () => {
     const id = await personalTodo("Give wrongly");
     for (const outsider of [COMPANY, s.planner, s.sams, s.members, "nobody-at-all"]) {
       const refused = await member(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: outsider });
@@ -613,8 +613,8 @@ describe("on their own personal board a member assigns, starts and goes on editi
     expect(registry.listSessionsByWorkItem(id).length).toBe(before);
   });
 
-  it("can only comment with an employee 'Added before' in the tree, or a session from when they were an owner", async () => {
-    const lent = await personalTodo("Lent employee");
+  it("can only comment with an agent 'Added before' in the tree, or a session from when they were an owner", async () => {
+    const lent = await personalTodo("Lent agent");
     h.db.prepare("UPDATE work_items SET assignee = ? WHERE id = ?").run(COMPANY, lent);
     const refused = await edit(lent, "Not mine to edit");
     expect([refused.status, refused.body.code]).toEqual([403, "todo_not_member_editable"]);
@@ -634,7 +634,7 @@ describe("on their own personal board a member assigns, starts and goes on editi
     expect((await edit(foreign, "Not mine to edit")).status).toBe(403);
   });
 
-  it("changes nothing on a shared board: no employee given or started there, and an agent in the tree still ends their edits", async () => {
+  it("changes nothing on a shared board: no agent given or started there, and an agent in the tree still ends their edits", async () => {
     const shared = (await member(cleo, "POST", "/api/member/boards/ops/todos", { title: "Shared and theirs" })).body.workItem.id as string;
     expect((await member(cleo, "POST", `/api/member/todos/${shared}/assign`, { assignee: PLANNER })).status).toBe(403);
     expect((await member(cleo, "POST", `/api/member/todos/${shared}/start`, {})).status).toBe(403);
@@ -649,7 +649,7 @@ describe("on their own personal board a member assigns, starts and goes on editi
     expect((await member(cleo, "POST", `/api/member/todos/${s.sharedTodo}/assign`, { assignee: PLANNER })).status).toBe(403);
   });
 
-  it("is judged again in the write: an employee lent while the request waits ends the edit", async () => {
+  it("is judged again in the write: an agent lent while the request waits ends the edit", async () => {
     const id = await personalTodo("Race");
     expect((await member(cleo, "POST", `/api/member/todos/${id}/assign`, { assignee: SCRIBE })).status).toBe(200);
     expect((await edit(id, "Fine")).status).toBe(200);
@@ -658,8 +658,8 @@ describe("on their own personal board a member assigns, starts and goes on editi
   });
 });
 
-describe("a board's owner answers a company employee's question, and their employee cannot", () => {
-  it("answers it by hand, and their held employee has no such route and leaves the question asked", async () => {
+describe("a board's owner answers a company agent's question, and their agent cannot", () => {
+  it("answers it by hand, and their held agent has no such route and leaves the question asked", async () => {
     const todo = store.createWorkItem({ title: "Needs Bo", department: "ops", assignee: COMPANY, status: "executing" }).id;
     const asker = plainChat(COMPANY);
     store.linkSession(todo, asker);

@@ -1,9 +1,10 @@
-import { ChevronRight, CornerDownRight, Flag, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
+import { ChevronRight, CornerDownRight, Flag, Folder, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
 import type { Employee, WorkItemEventWire } from "@/lib/api"
 import { STATUS_LABEL } from "@/lib/todos"
 import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "../util"
 import { EmployeeForMemberChip, EventActor, MemberChip, useViewer } from "../attribution"
 import { activityActorWord, describeCreation } from "./activity-words"
+import { AppName } from "./app-name"
 import { FeedLine } from "./feed-line"
 import { SessionRef } from "./session-ref"
 
@@ -38,7 +39,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   created: { Icon: Plus, text: "created this Todo" },
   child_created: (detail) => ({
     Icon: Plus,
-    text: `added a sub-task${typeof detail.childId === "string" ? ` ${detail.childId}` : ""}`,
+    text: `added a sub-Todo${typeof detail.childId === "string" ? ` ${detail.childId}` : ""}`,
   }),
   status_change: (detail, event) => {
     if (detail.bounce === true) {
@@ -98,6 +99,7 @@ const WHISPERS: Record<string, WhisperRule> = {
   attachment_removed: { Icon: Paperclip, text: "removed an attachment" },
   label_changed: { Icon: Tags, text: "changed the labels" },
   sprint_changed: (detail) => ({ Icon: Flag, text: sprintText(detail) }),
+  project_changed: (detail) => ({ Icon: Folder, text: projectText(detail) }),
   relation_added: { Icon: Link2, text: "linked a related Todo" },
   relation_removed: { Icon: Link2, text: "removed a relation" },
   session_linked: { Icon: Link2, text: "linked a session" },
@@ -119,6 +121,23 @@ function sprintText(detail: Record<string, unknown>): string {
   return from ? `changed sprint ${from} → ${to}` : `moved it to ${to}`
 }
 
+/** Why a project changed when nobody set it. */
+const PROJECT_REASON: Record<string, string> = {
+  department_moved: " when it moved department",
+  reparented: " when it moved under another Todo",
+  series_project_unavailable: " because the repeating Todo's project was not available",
+}
+
+/** A change of project. Either side is null for no project, and also for one the reader may not be told. */
+function projectText(detail: Record<string, unknown>): string {
+  const nameOf = (side: unknown): string | null => (side as { name?: string } | null | undefined)?.name ?? null
+  const to = nameOf(detail.project)
+  const from = nameOf(detail.from)
+  const why = PROJECT_REASON[String(detail.reason)] ?? ""
+  if (to) return `${from ? `moved it from ${from} to` : "put it in"} ${to}${why}`
+  return from ? `took it out of ${from}${why}` : `changed its project${why}`
+}
+
 /** The words for the fields a `metadata_edited` event names; a field with none is left to "the details". */
 const FIELD_WORD: Record<string, string> = {
   title: "title",
@@ -133,13 +152,14 @@ const FIELD_WORD: Record<string, string> = {
 /** The one word a folded group of field changes lists for a kind of event. */
 const KIND_WORD: Record<string, string> = {
   created: "created",
-  child_created: "sub-task",
+  child_created: "sub-Todo",
   status_change: "status",
   person_changed: "person",
   attachment_added: "attachment",
   attachment_removed: "attachment",
   label_changed: "labels",
   sprint_changed: "sprint",
+  project_changed: "project",
   relation_added: "relation",
   relation_removed: "relation",
 }
@@ -182,12 +202,12 @@ function reparentedWhisper(detail: Record<string, unknown>): Whisper | undefined
   if (moved) return movedWhisper(moved)
   const child = detail.childReparented as { child?: unknown; to?: unknown } | undefined
   if (typeof child?.child !== "string") return undefined
-  return { Icon: CornerDownRight, text: `moved sub-task ${child.child} ${typeof child.to === "string" ? `under ${child.to}` : "to top level"}` }
+  return { Icon: CornerDownRight, text: `moved sub-Todo ${child.child} ${typeof child.to === "string" ? `under ${child.to}` : "to top level"}` }
 }
 
 function movedWhisper(moved: { from?: unknown; to?: unknown; with?: unknown }): Whisper {
   if (typeof moved.with === "string") return { Icon: CornerDownRight, text: `moved along with ${moved.with}` }
-  if (typeof moved.to === "string") return { Icon: CornerDownRight, text: `made it a sub-task of ${moved.to}` }
+  if (typeof moved.to === "string") return { Icon: CornerDownRight, text: `made it a sub-Todo of ${moved.to}` }
   return { Icon: CornerDownRight, text: `moved it to top level${typeof moved.from === "string" ? `, out of ${moved.from}` : ""}` }
 }
 
@@ -216,9 +236,10 @@ function CreationText({ made, label, byName }: { made: ReturnType<typeof describ
     case "operator": return <>{viewer === "member" ? "Operator" : "You"} created this Todo</>
     case "member": return <>{label ? <EmployeeForMemberChip label={label} /> : <MemberChip identity={made.identity} />} created this Todo</>
     case "employee": {
-      const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An employee"
+      const who = made.employee ? displayNameOf(made.employee, byName, viewer) : "An agent"
       return <>{who} created this Todo {made.how === "from a session" ? <>from {session(made.sessionId, "a session")}</> : made.how}</>
     }
+    case "app": return <>Created by the app <AppName appId={made.appId} /></>
     default: return made.sessionId ? <>Created in {session(made.sessionId, "chat")}</> : <>{made.text}</>
   }
 }

@@ -27,8 +27,8 @@ function show(node: React.ReactNode) {
   return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>)
 }
 
-const picker = () => screen.findByRole("listbox", { name: "Employee to add" })
-const option = (name: string) => within(screen.getByRole("listbox", { name: "Employee to add" })).getByRole("option", { name: new RegExp(name) })
+const picker = () => screen.findByRole("listbox", { name: "Agent to add" })
+const option = (name: string) => within(screen.getByRole("listbox", { name: "Agent to add" })).getByRole("option", { name: new RegExp(name) })
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -38,8 +38,8 @@ beforeEach(() => {
   api.getMemberBoardEmployees.mockResolvedValue([])
 })
 
-describe("the employees on a private board", () => {
-  it("lists those added, marks them Added, and adds one of the rest, never a system employee", async () => {
+describe("the agents on a private board", () => {
+  it("lists those added, marks them Added, and adds one of the rest, never a system agent", async () => {
     api.addBoardEmployee.mockResolvedValue(["planner", "writer"])
     show(<BoardEmployees department="mine" mode="operator" personal={false} />)
     expect((await screen.findByTestId("board-employee-planner")).textContent).toContain("Planner")
@@ -51,7 +51,7 @@ describe("the employees on a private board", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
     expect((await screen.findByTestId("board-employee-writer")).textContent).toContain("Writer")
     expect(api.addBoardEmployee).toHaveBeenCalledWith("mine", "writer")
-    expect(screen.getByText("There is no other employee to add.")).toBeTruthy()
+    expect(screen.getByText("There is no other agent to add.")).toBeTruthy()
   })
 
   it("adds nobody until Add is pressed, and says what the choice grants", async () => {
@@ -94,7 +94,7 @@ describe("the employees on a private board", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Remove Planner" }))
     expect(api.removeBoardEmployee).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole("button", { name: "Remove" }))
-    expect(await screen.findByText("No employee has been added to this board yet.")).toBeTruthy()
+    expect(await screen.findByText("No agent has been added to this board yet.")).toBeTruthy()
     expect(api.removeBoardEmployee).toHaveBeenCalledWith("mine", "planner")
     // Its button went with it: the keyboard stays in the dialog.
     await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("board-employees")))
@@ -102,7 +102,7 @@ describe("the employees on a private board", () => {
 
   it("leaves out those of the board's own department, who are on it already", async () => {
     show(<BoardEmployees department="launch" mode="operator" personal={false} />)
-    expect(await screen.findByText("There is no other employee to add.")).toBeTruthy()
+    expect(await screen.findByText("There is no other agent to add.")).toBeTruthy()
   })
 
   it("goes to a member's own routes, and says why there is nobody to add", async () => {
@@ -137,15 +137,15 @@ describe("what adding one gives", () => {
 })
 
 describe("the dialog of a personal board", () => {
-  it("has your employees and those added before, no people, and lends no more", async () => {
+  it("has your agents and those added before, no people, and lends no more", async () => {
     api.listOwnEmployees.mockResolvedValue([])
     show(<BoardShareDialog department="mine" mode="operator" people={false} employees personal open onClose={() => {}} />)
-    expect(await screen.findByRole("heading", { name: "Employees on Personal" })).toBeTruthy()
+    expect(await screen.findByRole("heading", { name: "Agents on Personal" })).toBeTruthy()
     expect(await screen.findByTestId("own-employees")).toBeTruthy()
     expect(await screen.findByRole("heading", { name: "Added before" })).toBeTruthy()
     expect((await screen.findByTestId("board-employee-planner")).textContent).toContain("Planner")
     expect(screen.queryByLabelText("Email")).toBeNull()
-    expect(screen.queryByRole("listbox", { name: "Employee to add" })).toBeNull()
+    expect(screen.queryByRole("listbox", { name: "Agent to add" })).toBeNull()
     expect(api.getBoardRoster).not.toHaveBeenCalled()
   })
 
@@ -161,7 +161,7 @@ describe("the dialog of a personal board", () => {
 
   it("shows a member only what was added before, and none of the rest", async () => {
     show(<BoardEmployees department="hers" mode="member" personal />)
-    expect(await screen.findByText("No employee has been added to this board.")).toBeTruthy()
+    expect(await screen.findByText("No agent has been added to this board.")).toBeTruthy()
     expect(screen.queryByTestId("own-employees")).toBeNull()
     expect(api.listOwnEmployees).not.toHaveBeenCalled()
   })
@@ -170,12 +170,12 @@ describe("the dialog of a personal board", () => {
     const onClose = vi.fn()
     show(<BoardShareDialog department="mine" mode="operator" people={false} employees open onClose={onClose} />)
     await picker()
-    fireEvent.click(screen.getByRole("button", { name: /search employees/i }))
+    fireEvent.click(screen.getByRole("button", { name: /search agents/i }))
     const search = screen.getByPlaceholderText(/filter/i)
     fireEvent.change(search, { target: { value: "writer" } })
     fireEvent.keyDown(search, { key: "Escape" })
     expect(screen.queryByPlaceholderText(/filter/i)).toBeNull()
-    expect(screen.getByRole("button", { name: /search employees/i })).toBeDefined()
+    expect(screen.getByRole("button", { name: /search agents/i })).toBeDefined()
     expect(onClose).not.toHaveBeenCalled()
     expect(screen.getByRole("dialog")).toBeTruthy()
   })

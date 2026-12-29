@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal, Repeat } from "@/components/ui/icon"
+import { ChevronLeft, ChevronRight, Copy, Link as LinkIcon, MoreHorizontal, Plus, Repeat } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import {
   DropdownMenu,
@@ -6,8 +6,6 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu"
-import { Slot } from "@/contrib/slot"
-import { AREAS } from "@/contrib/types"
 import { gatewayTransport } from "@/lib/gateway-transport"
 import { todoPath } from "@/lib/todo-id"
 import { copyText as platformCopyText } from "@/platform"
@@ -36,7 +34,7 @@ function Csep() {
     <ChevronRight
       size={11}
       aria-hidden
-      className="flex-none text-[var(--text-quaternary)]"
+      className="relative top-px flex-none self-baseline text-[var(--text-quaternary)]"
     />
   )
 }
@@ -50,10 +48,10 @@ export function CrumbBar({
   title,
   onOpenAncestor,
   onCopyId,
+  onAddRelation,
   mobile,
   kept,
   onKeep,
-  pageSlots = true,
   mobileBackLabel = "Todos",
 }: {
   boardLabel: string
@@ -65,13 +63,12 @@ export function CrumbBar({
   title: string
   onOpenAncestor: OpenTodoFromClick
   onCopyId: () => void
+  /** Present where this reader may link Todos: offered in the More menu. */
+  onAddRelation?: () => void
   mobile: boolean
   /** Whether this Todo is on the operator's Home board. */
   kept?: boolean
   onKeep?: (vars: { id: string; kept: boolean }) => void
-  /** Plugin actions are page-scoped (a contribution reads its Todo from the URL), so a Todo shown
-   *  as a tab of the chat layout renders none. */
-  pageSlots?: boolean
   /** The phone's back control names where it goes: the Todos, or "Back" to the mention that opened it. */
   mobileBackLabel?: string
 }) {
@@ -97,8 +94,11 @@ export function CrumbBar({
           {mobileBackLabel}
         </Button>
       ) : (
-        <div className="-ml-2 flex min-w-0 flex-1 items-center gap-2 overflow-hidden whitespace-nowrap pl-2">
-          {/* Text sits on the 96px spine; the wash bleeds -8px (polish law 5). */}
+        <div className="-ml-2 flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden whitespace-nowrap pl-2">
+          {/* Text sits on the 96px spine; the wash bleeds -8px (polish law 5). The segments mix
+              13px sans and 11.5px mono, so they align on the text baseline, not by centring their
+              boxes. An icon has no baseline of its own: it sits on the line with its bottom edge on
+              it, nudged down to the text's cap-height centre (11px chevron: 1px; 12px icon: 1.5px). */}
           <button
             type="button"
             data-testid="task-crumb-board"
@@ -109,7 +109,7 @@ export function CrumbBar({
           </button>
           <Csep />
           {ancestors.map((ancestor) => (
-            <span key={ancestor.id} className="flex flex-none items-center gap-2">
+            <span key={ancestor.id} className="flex flex-none items-baseline gap-2">
               <button
                 type="button"
                 data-testid={`task-crumb-${ancestor.id}`}
@@ -124,15 +124,15 @@ export function CrumbBar({
             </span>
           ))}
           {repeat && (
-            <span className="flex min-w-0 flex-none items-center gap-2">
+            <span className="flex min-w-0 flex-none items-baseline gap-2">
               <button
                 type="button"
                 data-testid="task-crumb-repeat"
                 aria-label={`${repeat.title}, repeating. Open the repeating Todo`}
                 onClick={repeat.onOpen}
-                className="focus-outline -mx-1 flex max-w-[220px] items-center gap-1 rounded-md px-1 text-[13px] font-medium text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-quaternary)] hover:text-[var(--text-primary)]"
+                className="focus-outline -mx-1 flex max-w-[220px] items-baseline gap-1 rounded-md px-1 text-[13px] font-medium text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-quaternary)] hover:text-[var(--text-primary)]"
               >
-                <Repeat size={12} aria-hidden className="flex-none text-[var(--text-tertiary)]" />
+                <Repeat size={12} aria-hidden className="relative top-[1.5px] flex-none self-baseline text-[var(--text-tertiary)]" />
                 <span className="min-w-0 truncate">{repeat.title}</span>
               </button>
               <Csep />
@@ -153,15 +153,6 @@ export function CrumbBar({
       )}
 
       <div className="ml-auto flex min-w-0 items-center gap-0.5">
-        {/* Contributed actions lead the group so the app's own copy-link and ⋯
-            stay where the muscle memory expects them, at the bar's edge. However
-            many a plugin adds, they scroll within their own strip rather than
-            pushing the app's two buttons off a 390px bar. */}
-        {pageSlots && <Slot
-          area={AREAS.todoDetailActions}
-          variant="chip"
-          className="flex min-w-0 items-center gap-0.5 overflow-x-auto"
-        />}
         {/* Absent while the Todo is still loading: no state to toggle yet. */}
         {kept !== undefined && onKeep && <KeepToggle id={id} kept={kept} onToggle={onKeep} className="size-[34px] rounded-[10px]" />}
         <Button
@@ -197,6 +188,16 @@ export function CrumbBar({
               <Copy size={13} aria-hidden />
               Copy ID
             </DropdownMenuItem>
+            {onAddRelation && (
+              <DropdownMenuItem
+                className="flex min-h-9 cursor-pointer items-center gap-2 rounded-[9px] px-2.5 text-[length:var(--text-footnote)] font-medium text-[var(--text-primary)] focus:bg-[var(--fill-secondary)]"
+                data-testid="task-add-relation"
+                onClick={onAddRelation}
+              >
+                <Plus size={13} aria-hidden />
+                Add relation
+              </DropdownMenuItem>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

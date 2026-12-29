@@ -200,11 +200,11 @@ export const weekOf = (day: string, today: string): string[] => daysFrom(addDays
 
 /* ── Which days a view shows ────────────────────────────────────────────────── */
 
-export type ViewMode = "day" | "week" | "month"
+export type ViewMode = "day" | "week" | "month" | "agenda"
 
 /** A view as it was kept: the 7-day view an earlier release had is the Week view, which starts on the same day. */
 export function parseView(kept: unknown): ViewMode {
-  if (kept === "day" || kept === "month") return kept
+  if (kept === "day" || kept === "month" || kept === "agenda") return kept
   return "week"
 }
 
@@ -227,7 +227,7 @@ export function weekDayCount(width: number | null): number {
   return Math.min(WEEK_MAX_DAYS, Math.max(WEEK_MIN_DAYS, Math.floor((width - HOUR_GUTTER_PX) / DAY_COLUMN_PX)))
 }
 
-/** The days of the Day and Week views: from `anchor`, one or `count` of them. Month has its own grid (`monthGrid`). */
+/** The days of the Day and Week views: from `anchor`, one or `count` of them. Month has its own grid (`monthGrid`), and Agenda its own list. */
 export const viewDays = (mode: ViewMode, anchor: string, count: number = WEEK_MIN_DAYS): string[] =>
   daysFrom(anchor, mode === "day" ? 1 : count)
 
@@ -348,6 +348,20 @@ export const blockMinutes = (block: Pick<BlockWire, "start" | "end">): number =>
   Math.round((Date.parse(block.end) - Date.parse(block.start)) / 60_000)
 
 export const isDone = (block: BlockWire): boolean => block.doneMin >= blockMinutes(block)
+
+/** What Mark done writes: the block that holds the time, the Todo it is, and how much of it is counted, before and in all. */
+export interface Markable { blockId: string; todoId: string; doneMin: number; length: number }
+
+/** What Mark done would do to a block, or null where it is not offered: one that names no Todo, or is done. The block's sheet and the phone's swipe both ask this. */
+export const blockToMark = (block: BlockWire): Markable | null =>
+  (block.todoId && !isDone(block) ? { blockId: block.id, todoId: block.todoId, doneMin: block.doneMin, length: blockMinutes(block) } : null)
+
+/** The same for an event that was made a Todo: its time is held by a block the event stands in for. With no title its Todo is not this person's to read. */
+export function eventToMark(event: ExternalWire): Markable | null {
+  const { title, todoId, blockId, doneMin = 0 } = event
+  const length = blockMinutes(event)
+  return title !== undefined && todoId && blockId && doneMin < length ? { blockId, todoId, doneMin, length } : null
+}
 
 /** "2 of 3" among the Todo's blocks in what was read; null for the only one. */
 export function chunkOf(blocks: BlockWire[], block: BlockWire): { index: number; of: number } | null {

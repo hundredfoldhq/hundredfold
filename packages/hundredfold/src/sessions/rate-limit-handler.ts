@@ -65,7 +65,7 @@ export type {
  * The session as the walk should see it: an opencode turn that hit its limit on the session's first turn
  * has no thread on the row yet, but opencode made one before the limit, and the prompt is in it. Without
  * it a hop to another opencode provider starts a second opencode session, where the chain means "same
- * thread, other model" (docs/fallback-chains.md, Context across a hop). The walk flips and restores the
+ * thread, other model" (docs/internals/fallback-chains.md, Context across a hop). The walk flips and restores the
  * row from this snapshot, so the thread rides along with it. Other engines keep what the row says.
  */
 function withLimitedOpencodeThread(session: Session, originalResult: EngineResult): Session {
@@ -84,7 +84,7 @@ function withLimitedOpencodeThread(session: Session, originalResult: EngineResul
 export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateLimitOutcome> {
   const {
     session, attemptToken, prompt, systemPrompt, platformContextRefresh, engineConfig, effortLevel, cliFlags,
-    mcpConfigPath, resolvedMcp, attachments, employee, engine,
+    resolvedMcp, attachments, employee, engine,
     rateLimit, originalResult, hooks,
   } = opts;
 
@@ -326,13 +326,13 @@ export async function handleRateLimit(opts: RateLimitHandlerOpts): Promise<RateL
           model: retryModel,
           effortLevel,
           cliFlags,
+          quick: opts.quick,
           // The retry is a fresh spawn, not a resume of the limited process, so it
           // re-states where the session runs. Omit this and a rate-limited remote
           // turn silently comes back on the gateway. A session standing on a remote
           // account retries on that account's directory, as `claudeProfile` follows a local one.
           ...withStandingRemoteAccount(remoteTarget, session),
           claudeProfile,
-          mcpConfigPath,
           resolvedMcp,
           attachments: attachments?.length ? attachments : undefined,
           sessionId: session.id,

@@ -85,7 +85,7 @@ describe("a department's scope change", () => {
   });
 });
 
-describe("an employee's move", () => {
+describe("an agent's move", () => {
   it("is refused when it would confine a holder of Todos elsewhere (open to scoped), and the file is untouched", async () => {
     const item = createWorkItem({ title: "company work", assignee: "eng-dev" });
     const file = orgFile("engineering", "eng-dev.yaml");

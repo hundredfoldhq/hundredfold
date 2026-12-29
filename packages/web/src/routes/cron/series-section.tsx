@@ -56,7 +56,7 @@ export function CronSeriesSection({ now }: { now: Date }) {
   return (
     <section className="mb-6" data-testid="cron-series" aria-labelledby="cron-series-title">
       <div className="flex items-center gap-2 px-2 pb-2">
-        <h2 id="cron-series-title" className="text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">Repeating Todos that start an employee</h2>
+        <h2 id="cron-series-title" className="text-[length:var(--text-subheadline)] font-semibold text-[var(--text-primary)]">Repeating Todos that start an agent</h2>
         <span className="inline-grid h-5 min-w-5 place-items-center rounded-full bg-[var(--fill-secondary)] px-1 text-[length:var(--text-caption2)] font-medium tabular-nums text-[var(--text-tertiary)]">{rows.length}</span>
       </div>
       <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary">

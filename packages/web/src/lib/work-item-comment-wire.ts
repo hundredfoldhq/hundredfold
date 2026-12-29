@@ -28,6 +28,8 @@ export interface WorkItemCommentWire {
   sessionId?: string
   /** Set when a board member's employee wrote it, whose `author` is its member: the words that say so, such as "Pat (for Mia, a board member)". Never sent for the member's own comment. */
   authorLabel?: string
+  /** Who edited it, when that was not the one who wrote it: `operator`, or a member's `user:<id>` (a reader who does not know the member reads `member`). */
+  editedBy?: string
   /** The comment a reply actually answered, before the thread was flattened to
    *  its root; absent when unknown. */
   repliedToId?: string

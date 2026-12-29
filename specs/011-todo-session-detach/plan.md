@@ -121,7 +121,7 @@ The delegation route is synchronous from its `liveEmployeeSession` read to the l
 1. Re-read S. An open detachment of S from T → no-op success (FR-013); checked **first**,
    because a detached S's link is already NULL. Otherwise refuse `NOT_A_ROOT` unless
    `S.work_item_id = T` (FR-012).
-2. Insert the detachment row (original role, employee, actor; `stop_requested`).
+2. Insert the detachment row (original role, agent, actor; `stop_requested`).
 3. `UPDATE sessions SET work_item_id = NULL, work_item_role = NULL`, clearing the self-started
    meta key as `releaseSelfStartedLinks` does.
 4. `DELETE FROM work_item_employee_sessions WHERE work_item_id = T AND session_id = S`.
@@ -222,9 +222,9 @@ Required tests:
   coherent, since no detached S can become the worker of a Todo it can no longer hear from.
   Linking S to a Todo outside T's tree is allowed (spec edge case).
 - **Re-attach** (one `immediate` transaction):
-  - refuse `REATTACH_CONFLICT` when the holder slot (S's employee, or the root slot for a root
+  - refuse `REATTACH_CONFLICT` when the holder slot (S's agent, or the root slot for a root
     session, as `holderOf` reads it) has another live session on T (FR-008). A live **consult**
-    session of the same employee is not a rival of an execute or review S (a build departure,
+    session of the same agent is not a rival of an execute or review S (a build departure,
     matching `liveEmployeeSession`); a consult S being restored does count other consults;
   - refuse `SESSION_LINKED_ELSEWHERE` when S now carries another Todo;
   - re-attach is a link, so it runs `assertSessionMayLink` less its own open row: refuse
@@ -266,7 +266,7 @@ event detail (`stopRequested` and `stopped` both recorded). A failed stop is rep
   set, so no session appears twice. `totals` count live nodes only.
 - `dispatch: { allowed: true } | { allowed: false; code; sessionId?; reason }` comes from a
   read-only run of the refusals Dispatch makes before spawning: sticky status, hold, start
-  date, `existingExecution`, and the claim holder. It excludes the Dispatcher employee
+  date, `existingExecution`, and the claim holder. It excludes the Dispatcher agent
   preflight, which is configuration and answers at click time. The rail renders this, not a
   liveness guess.
 - **Department scope**: `boundTree` (`todo-reads.ts:47`) bounds `detached` exactly as it

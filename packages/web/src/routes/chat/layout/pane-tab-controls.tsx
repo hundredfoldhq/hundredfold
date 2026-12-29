@@ -1,5 +1,6 @@
 import type { ReactNode, RefObject, WheelEvent } from 'react'
-import { Pencil, Pin, X } from '@/components/ui/icon'
+import { Copy, Pencil, Pin, X } from '@/components/ui/icon'
+import { isCustomAppTabId } from '@/apps/app-tabs'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPARATOR_CLASS } from '@/components/chat/session-row-menu'
 import type { PaneTabActions } from '@/components/chat/pane-tabs-context'
@@ -60,6 +61,12 @@ function TabMenuContent({ actions, onRename, after }: { actions: PaneTabActions 
           {actions.pinned ? 'Unpin tab' : 'Pin tab'}
         </ContextMenuItem>
       ) : null}
+      {actions?.duplicate ? (
+        <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.duplicate}>
+          <Copy aria-hidden />
+          Duplicate tab
+        </ContextMenuItem>
+      ) : null}
       {actions?.canClose ? (
         <ContextMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={actions.close}>
           <X aria-hidden />
@@ -115,10 +122,11 @@ function TabCloseButton({ title, active, giveWay, onClose }: { title: string; ac
 }
 
 /** What the tab's context menu acts on; none when the strip was given no way to pin. A chat's tab can be renamed when the strip can. */
-export function menuActions(tab: PaneTabItem, { onPin, onUnpin, onClose, onRename }: { onPin?: () => void; onUnpin?: () => void; onClose: () => void; onRename?: (title: string) => void }): PaneTabActions | null {
+export function menuActions(tab: PaneTabItem, { onPin, onUnpin, onDuplicate, onClose, onRename }: { onPin?: () => void; onUnpin?: () => void; onDuplicate?: () => void; onClose: () => void; onRename?: (title: string) => void }): PaneTabActions | null {
   if (!onPin || !onUnpin) return null
   const rename = onRename && !tab.kind ? onRename : undefined
-  return { pinned: tab.pinned === true, canClose: tab.closable !== false, pin: onPin, unpin: onUnpin, close: onClose, rename }
+  const duplicate = isCustomAppTabId(tab.id) ? onDuplicate : undefined
+  return { pinned: tab.pinned === true, canClose: tab.closable !== false, pin: onPin, unpin: onUnpin, duplicate, close: onClose, rename }
 }
 
 export function tabTooltip(tab: PaneTabItem): string {
@@ -150,7 +158,7 @@ export function TabControls({ tab, active, onClose, onUnpin }: { tab: PaneTabIte
   )
 }
 
-const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium has-[[role=tab]:focus-visible]:outline has-[[role=tab]:focus-visible]:outline-2 has-[[role=tab]:focus-visible]:-outline-offset-2 has-[[role=tab]:focus-visible]:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
+const TAB_CLASS = 'group/pane-tab relative flex shrink-0 cursor-default select-none items-center gap-1.5 px-2 text-[length:var(--text-footnote)] font-medium has-[[role=tab]:focus-visible:not([data-focus-quiet])]:outline has-[[role=tab]:focus-visible:not([data-focus-quiet])]:outline-2 has-[[role=tab]:focus-visible:not([data-focus-quiet])]:-outline-offset-2 has-[[role=tab]:focus-visible:not([data-focus-quiet])]:outline-[var(--focus-ring)] data-[drop-before]:shadow-[inset_2px_0_0_var(--accent)] data-[drop-after]:shadow-[inset_-2px_0_0_var(--accent)]'
 
 /** The tab itself inside its cell: the face, filling the pill up to the buttons, its focus drawn on the cell. */
 export const TAB_FACE_CLASS = 'flex min-w-0 flex-1 items-center gap-1.5 self-stretch outline-none'

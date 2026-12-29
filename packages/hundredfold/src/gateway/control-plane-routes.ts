@@ -1,4 +1,4 @@
-import { pluginAdminAction } from "./plugins-admin-api.js";
+import { appAdminAction } from "./apps-api.js";
 import { matchRoute } from "./route-helpers.js";
 
 /**
@@ -20,6 +20,8 @@ export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route
   ["POST", "/api/engines/held-check/retry", "retry of a failed hold check"],
   ["POST", "/api/engine-limits/refresh", "engine limits refresh"],
   ["POST", "/api/engine-limits/logins/retry", "retry after signing in"],
+  ["PUT", "/api/engine-limits/boost", "account boost"],
+  ["DELETE", "/api/engine-limits/boost", "account boost"],
   ["POST", "/api/board-walk/tick", "board walk manual tick"],
   ["GET", "/api/hooks", "board hooks list"],
   ["GET", "/api/hooks/runs", "board hook run log"],
@@ -48,21 +50,27 @@ export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route
   ["PUT", "/api/cron/:id", "cron update"],
   ["DELETE", "/api/cron/:id", "cron delete"],
   ["POST", "/api/cron/:id/trigger", "cron manual trigger"],
-  ["PATCH", "/api/org/employees/:name", "org employee update"],
+  ["PATCH", "/api/org/employees/:name", "org agent update"],
   ["PATCH", "/api/departments/:slug", "department update"],
   ["POST", "/api/departments/:slug/archive", "department archive"],
   ["POST", "/api/departments/:slug/unarchive", "department unarchive"],
+  ["POST", "/api/departments/:slug/projects", "project creation"],
+  ["PATCH", "/api/projects/:id", "project update"],
+  ["POST", "/api/projects/:id/archive", "project archive"],
+  ["POST", "/api/projects/:id/unarchive", "project unarchive"],
   ["GET", "/api/boards/personal", "personal board"],
   ["POST", "/api/boards", "board creation"],
-  ["GET", "/api/personal-employees", "personal employees"],
-  ["POST", "/api/personal-employees", "personal employee creation"],
-  ["PATCH", "/api/personal-employees/:name", "personal employee update"],
-  ["DELETE", "/api/personal-employees/:name", "personal employee removal"],
-  ["GET", "/api/boards/:department/employees", "board employee grants"],
-  ["PUT", "/api/boards/:department/employees/:employee", "board employee grants"],
-  ["DELETE", "/api/boards/:department/employees/:employee", "board employee grants"],
+  ["GET", "/api/personal-employees", "personal agents"],
+  ["POST", "/api/personal-employees", "personal agent creation"],
+  ["PATCH", "/api/personal-employees/:name", "personal agent update"],
+  ["DELETE", "/api/personal-employees/:name", "personal agent removal"],
+  ["GET", "/api/boards/:department/employees", "board agent grants"],
+  ["PUT", "/api/boards/:department/employees/:employee", "board agent grants"],
+  ["DELETE", "/api/boards/:department/employees/:employee", "board agent grants"],
   ["DELETE", "/api/skills/:name", "skill removal"],
   ["PUT", "/api/skills/:name", "skill update"],
+  ["DELETE", "/api/notices/plugins-removed", "notice dismissal"],
+  ["POST", "/api/skills/:name/copy", "skill copy"],
 ];
 
 function routeMatches(route: string, pathname: string): boolean {
@@ -72,5 +80,5 @@ function routeMatches(route: string, pathname: string): boolean {
 
 export function operatorOnlyControlPlaneRoute(method: string, pathname: string): string | null {
   const hit = OPERATOR_ONLY_ROUTES.find(([routeMethod, route]) => routeMethod === method && routeMatches(route, pathname));
-  return hit ? hit[2] : pluginAdminAction(method, pathname);
+  return hit ? hit[2] : appAdminAction(method, pathname);
 }

@@ -22,7 +22,7 @@ Verified against the worktree on the date above, at the commit that carries this
 | `packages/hundredfold/src/gateway/api.ts:2846` | `POST /api/work-items/:id/dispatch` — the Todo Dispatcher spawn recipe, previously inline | **Extracted** to `gateway/todo-dispatch.ts::startTodoDispatcher`; the route is the HTTP face. |
 | `packages/hundredfold/src/gateway/todo-claim.ts:113` | `claimTodoForDispatch(res, id)` — the claim gate, HTTP-shaped | Split: `takeDispatchClaim` (`:91`) is the HTTP-free core the loop uses; the route wrapper stays. |
 | `packages/hundredfold/src/gateway/todo-capture-api.ts:32` | *"The spawn deliberately follows the Todo Dispatcher route's recipe step for step … a second, subtly different spawn is how one of them rots"* | The reason the recipe was extracted rather than copied a third time. |
-| `packages/hundredfold/src/gateway/system-employees.ts:15` | `todo-dispatcher` — the system employee that routes a Todo (`:30` delegates to the best-fit employee); `isSystemEmployeeName` at `:87` | The one LLM turn per start; told via a prompt suffix that the start is Claude allowance (FR-003). `isSystemEmployeeName` excludes its sessions from "operator-driven". |
+| `packages/hundredfold/src/gateway/system-employees.ts:15` | `todo-dispatcher` — the system agent that routes a Todo (`:30` delegates to the best-fit agent); `isSystemEmployeeName` at `:87` | The one LLM turn per start; told via a prompt suffix that the start is Claude allowance (FR-003). `isSystemEmployeeName` excludes its sessions from "operator-driven". |
 | `packages/hundredfold/src/gateway/system-employee-spawn.ts:19` | `preflightSystemEmployee` — 409 on attachment, 502 on missing engine | Its status codes pass through the route unchanged. |
 | `packages/hundredfold/src/work-items/dispatch-config.ts:253` | `resolveTodoDispatch`; `autoStart` at `:36`; `engine` override | `autoStart: false` and a non-Claude `engine` both skip a Todo (FR-011). |
 | `packages/hundredfold/src/work-items/stop-cause.ts:77` | `isParked`, `readStopCause` at `:98` | Originally read to skip parked Todos (FR-011). That rule could never fire — a park is `blocked` plus `parkedUntil`, and leaving `blocked` deletes it, so no `backlog` Todo carries one — and removed it. Parked Todos are excluded by status; `work-items/park-expiry.ts` re-queues them when the date passes. |
@@ -56,7 +56,7 @@ in the tree. The feature is one pure decision (`shared/idle-capacity.ts`), one t
 applies it (`gateway/idle-capacity.ts`), and one extraction so the timer and the button share a
 spawn. The one thing the tree could not tell us — whether the operator is live on a machine
 Hundredfold cannot see — is answered by the reading itself: usage that rose while Hundredfold was quiet;
-the common case, the operator mid-chat with an employee, is a top-level session's `lastActivity`.
+the common case, the operator mid-chat with an agent, is a top-level session's `lastActivity`.
 
 ### Numbers, with their source
 

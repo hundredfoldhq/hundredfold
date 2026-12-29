@@ -7,7 +7,6 @@ import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-todo-start-held-"));
 
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
 let version: string | undefined = "9.9.9";
 vi.mock("../../engines/engine-version.js", async (original) => ({ ...await original<object>(), readEngineVersion: () => version }));
@@ -57,7 +56,7 @@ async function given(title: string, status = "backlog"): Promise<string> {
 }
 const statusOf = async (id: string): Promise<string> => (await h.as(cleo, "GET", `/api/member/todos/${id}`)).body.workItem.status;
 
-describe("Start on a Todo given to the member's own employee", () => {
+describe("Start on a Todo given to the member's own agent", () => {
   const FROM = [["To do", "backlog"], ["In review", "in_review"], ["Blocked", "blocked"]] as const;
 
   it("is refused while the engine's version is being checked, from To do, In review and Blocked: nothing moves and no session is made", async () => {
@@ -102,7 +101,7 @@ describe("Start on a Todo given to the member's own employee", () => {
   });
 });
 
-describe("the same Todo started by another of the member's employees", () => {
+describe("the same Todo started by another of the member's agents", () => {
   let colleague: string;
   let asking: string;
   let headers: (id: string) => Record<string, string>;

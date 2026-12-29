@@ -90,10 +90,10 @@ describe("delegate_task — registry + schema", () => {
     expect(d).toMatch(/role\/persona fit/);
   });
 
-  it("teaches employee selection in the compact employee schema field", () => {
+  it("teaches agent selection in the compact agent schema field", () => {
     const props = delegateTool().inputSchema.properties as Record<string, { description?: string }>;
     expect(props.employee.description).toBe(
-      "Employee slug; choose by role/persona fit from list_employees/find_employees. Provide this or engine.",
+      "Agent slug; choose by role/persona fit from list_employees/find_employees. Provide this or engine.",
     );
   });
 });
@@ -114,8 +114,19 @@ describe("delegate_task — unit (stub gateway)", () => {
     const out = (await delegateTool().handler({ task: "phase 2", employee: "qa-emp", workItemId: "wi_abc", freshSession: true }, ctx)) as Record<string, unknown>;
     expect(calls[0]!.body).toMatchObject({ workItemId: "wi_abc", freshSession: true });
     expect(out).toMatchObject({ sessionId: "sess-2", replacedSessionId: "sess-1" });
+    expect(out).not.toHaveProperty("yourDroppedMessages");
     await expect(delegateTool().handler({ task: "t", employee: "qa-emp", freshSession: "yes" }, ctx)).rejects.toThrow(/freshSession must be a boolean/);
     expect(calls).toHaveLength(1);
+  });
+
+  it("gives back the caller's messages the replaced session never read, and says where to send them", async () => {
+    const droppedSends = [{ id: "q-1", message: "use the new schema" }];
+    const { ctx } = stub(() => ({
+      status: 201, body: { workItemId: "wi_abc", sessionId: "sess-2", replacedSessionId: "sess-1", droppedSends, engine: "codex", status: "running" },
+    }), "caller-1");
+    const out = (await delegateTool().handler({ task: "phase 2", employee: "qa-emp", workItemId: "wi_abc", freshSession: true }, ctx)) as Record<string, unknown>;
+    expect(out.yourDroppedMessages).toEqual(droppedSends);
+    expect(out.hint).toContain("send what still matters to sess-2, not to the replaced session");
   });
 
   it("FAILS CLOSED with no caller identity: refuses locally, zero round trips", async () => {
@@ -177,9 +188,9 @@ describe("delegate_task — unit (stub gateway)", () => {
   });
 
   it("maps a structured 400 readably (self-correction) and surfaces the preserved intent on a 502", async () => {
-    const bad = stub(() => ({ status: 400, body: { error: 'unknown employee "ghost" — GET /api/org lists employees' } }), "c");
+    const bad = stub(() => ({ status: 400, body: { error: 'unknown agent "ghost" — GET /api/org lists agents' } }), "c");
     await expect(delegateTool().handler({ task: "t", employee: "ghost" }, bad.ctx)).rejects.toThrow(
-      /rejected \(400\).*unknown employee/i,
+      /rejected \(400\).*unknown agent/i,
     );
 
     const spawnFail = stub(

@@ -90,6 +90,7 @@ export function AttachmentTile({
   meta,
   action,
   dense,
+  fill,
   testId,
 }: {
   attachment: WorkItemAttachmentWire
@@ -101,6 +102,8 @@ export function AttachmentTile({
   action?: ReactNode
   /** Feed chips are fixed-width and caption-light; item tiles fill their cell. */
   dense?: boolean
+  /** The Files tab's card: the picture fills whatever box the card gives it, and the card draws the title and controls over it, so the tile adds no caption. */
+  fill?: boolean
   testId?: string
 }) {
   const url = api.workItemAttachmentUrl(attachment.workItemId, attachment.id)
@@ -114,21 +117,22 @@ export function AttachmentTile({
     if (thumb.failed) failThumb.current()
   }, [thumb.failed])
   return (
-    <div className={`group/tile relative ${dense ? "w-[118px]" : ""}`}>
+    <div className={`group/tile relative ${fill ? "h-full w-full" : dense ? "w-[118px]" : ""}`}>
       <button
         type="button"
         data-testid={testId ?? `attachment-tile-${attachment.id}`}
+        data-file-card-open={fill || undefined}
         aria-label={`${video ? "Play" : "Preview"} ${attachment.filename}`}
         onClick={(event) => preview.open(attachment, gallery, event.currentTarget)}
-        className={`focus-outline block w-full overflow-hidden rounded-[14px] bg-[var(--fill-tertiary)] text-left outline-none transition-colors hover:bg-[var(--fill-secondary)] ${
-          dense ? "shadow-[var(--shadow-ambient)]" : ""
+        className={`focus-outline block w-full overflow-hidden bg-[var(--fill-tertiary)] text-left outline-none transition-colors hover:bg-[var(--fill-secondary)] ${
+          fill ? "h-full rounded-none" : `rounded-[14px] ${dense ? "shadow-[var(--shadow-ambient)]" : ""}`
         }`}
       >
         {video && posterFailed ? (
           <span
             role="img"
             aria-label={`${attachment.filename} preview unavailable`}
-            className={`grid w-full place-items-center bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${dense ? "h-[70px]" : "aspect-[3/2]"}`}
+            className={`grid w-full place-items-center ${fill ? "h-full bg-neutral-800 text-white/80" : `bg-[var(--bg-tertiary)] text-[var(--text-secondary)] ${dense ? "h-[70px]" : "aspect-[3/2]"}`}`}
           >
             <Play size={dense ? 20 : 26} filled aria-hidden className="ml-0.5" />
           </span>
@@ -139,7 +143,7 @@ export function AttachmentTile({
             loading="lazy"
             decoding="async"
             onError={() => video ? setPosterFailed(true) : preview.fail(attachment)}
-            className={`block w-full object-cover ${dense ? "h-[70px]" : "aspect-[3/2]"}`}
+            className={`block w-full object-cover ${fill ? "h-full" : dense ? "h-[70px]" : "aspect-[3/2]"}`}
           />
         )}
         {video && !posterFailed && (
@@ -147,7 +151,7 @@ export function AttachmentTile({
             <Play size={16} filled aria-hidden className="ml-0.5" />
           </span>
         )}
-        <span
+        {!fill && <span
           data-testid={`attachment-caption-${attachment.id}`}
           aria-hidden
           className={`pointer-events-none absolute inset-x-0 bottom-0 flex flex-col bg-gradient-to-t from-[var(--overlay)] to-transparent opacity-0 transition-opacity duration-150 group-focus-within/tile:opacity-100 [@media(hover:hover)]:group-hover/tile:opacity-100 ${
@@ -162,7 +166,7 @@ export function AttachmentTile({
               {meta}
             </span>
           )}
-        </span>
+        </span>}
       </button>
       {action}
     </div>

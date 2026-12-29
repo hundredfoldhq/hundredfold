@@ -369,8 +369,8 @@ export function collectProviderUsage(
   return Promise.all(readers).then((maps) => new Map(maps.flatMap((map) => [...map])));
 }
 
-async function readEngine(config: HundredfoldConfig, name: string, providerUsage: Promise<Map<string, ProviderUsage>>): Promise<EngineLimitEngineSnapshot> {
-  if (name === "claude") return collectClaudeLimits(config);
+async function readEngine(config: HundredfoldConfig, name: string, providerUsage: Promise<Map<string, ProviderUsage>>, fresh: boolean): Promise<EngineLimitEngineSnapshot> {
+  if (name === "claude") return collectClaudeLimits(config, null, { fresh });
   if (name === "codex") return collectCodexLimits(config);
   if (name === "musecode") return collectMusecodeLimits(config);
   if (name === "antigravity") return collectAntigravity(config, name);
@@ -391,9 +391,10 @@ export async function collectEngineSnapshot(
   config: HundredfoldConfig,
   name: string,
   providerUsage: Promise<Map<string, ProviderUsage>>,
+  opts: { fresh?: boolean } = {},
 ): Promise<EngineLimitEngineSnapshot> {
   if (!getModelRegistry(config)[name]) return unknownEngine(name, nowIso());
-  const snap = await readEngine(config, name, providerUsage);
+  const snap = await readEngine(config, name, providerUsage, opts.fresh === true);
   if (!LIVE_LIMIT_ENGINES.has(name) && snap.status === "live") snap.status = "snapshot";
   // Only a Claude reading carries every bucket the account is limited on (codex's leaves out all but its main
   // bucket), so only it may clear a record; the others record a spent window and nothing more.
@@ -415,11 +416,11 @@ export async function collectEngineLimits(
   // The providers' own usage, asked for alongside the other engines' reads: its requests are the slowest thing here.
   const providerUsage = collectProviderUsage(config, names, opts);
 
-  for (const name of names) engines[name] = await collectEngineSnapshot(config, name, providerUsage);
+  for (const name of names) engines[name] = await collectEngineSnapshot(config, name, providerUsage, { fresh: opts.fresh });
 
   // Every other Claude account, beside the default one (FR-073). Omitted with a
   // single account, so that response is unchanged (FR-078).
-  const claudeAccounts = engines.claude ? await collectClaudeAccounts(config, engines.claude) : undefined;
+  const claudeAccounts = engines.claude ? await collectClaudeAccounts(config, engines.claude, undefined, { fresh: opts.fresh }) : undefined;
   // And each declared opencode account, read after the meter has written its health.
   const opencodeAccounts = engines.opencode ? collectOpencodeAccounts(config, engines.opencode, { providerUsage: await providerUsage }) : undefined;
   const accounts = { ...(claudeAccounts ? { claude: claudeAccounts } : {}), ...(opencodeAccounts ? { opencode: opencodeAccounts } : {}) };

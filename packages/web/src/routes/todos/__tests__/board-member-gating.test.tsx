@@ -1,12 +1,13 @@
 import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { MemoryRouter, Route, Routes } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemCompactWire } from "@/lib/api"
 import type { BoardRole } from "@/lib/accounts-api"
 import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
+import { BOARD_FILTERS_STORAGE_KEY } from "@/lib/todo-filters"
 
 type Principal = { kind: "operator" } | { kind: "member"; user: { id: string; email: string; displayName: string }; boards: { department: string; role: BoardRole }[] }
 let principal: Principal = { kind: "operator" }
@@ -56,11 +57,16 @@ function memberOf(role: BoardRole): Principal {
   return { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia Member" }, boards: [{ department: "platform", role }] }
 }
 
-function renderBoard() {
+function Address() {
+  return <span data-testid="address">{decodeURIComponent(useLocation().search)}</span>
+}
+
+function renderBoard(path = "/todos/b/platform") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={["/todos/b/platform"]}>
+      <MemoryRouter initialEntries={[path]}>
+        <Address />
         <Routes><Route path="/todos/b/:board" element={<TodoBoardPage />} /></Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -85,7 +91,13 @@ describe("the board for a member", () => {
     await screen.findByTestId("board-card-PLT-1")
     expect(screen.queryByTestId("todo-new")).toBeNull()
     expect(screen.queryByTestId("board-share")).toBeNull()
-    expect(screen.queryByTestId("department-board-menu")).toBeNull()
+    // The board's menu holds its link and nothing that changes the department.
+    fireEvent.pointerDown(screen.getByTestId("department-board-menu"), { button: 0, pointerType: "mouse" })
+    fireEvent.click(screen.getByTestId("department-board-menu"))
+    expect(await screen.findByTestId("board-copy-link")).toBeTruthy()
+    expect(screen.queryByTestId("department-archive")).toBeNull()
+    expect(screen.queryByTestId("board-open-tab")).toBeNull()
+    fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" })
     expect(screen.queryByTestId("tree-add-subtask")).toBeNull()
     expect(screen.queryByTestId("keep-toggle-PLT-1")).toBeNull()
     // What a Todo has cost is the operator's to see.
@@ -166,5 +178,56 @@ describe("the board for a member", () => {
     renderBoard()
     await waitFor(() => expect(screen.getAllByTestId("board-card-PLT-1").length).toBeGreaterThan(0))
     expect(listMovedOffBoard).not.toHaveBeenCalled()
+  })
+})
+
+describe("a member and a filtered link", () => {
+  const address = () => screen.getByTestId("address").textContent
+  type Sent = { status?: string; match?: { field: string; values: string[] }[] }
+  const sentFields = () => listWorkItems.mock.calls.map(([params]) => params as Sent).filter((params) => params.status === "backlog").at(-1)?.match?.map((entry) => entry.field) ?? []
+
+  it.each(["project=platform:billing", "priority=1", "q=export", "status=backlog"])("says what %s leaves showing and offers to clear it", async (query) => {
+    principal = memberOf("collaborator")
+    renderBoard(`/todos/b/platform?${query}`)
+    expect(await screen.findByTestId("board-scope-count")).toBeTruthy()
+    // The row wraps, so a phone keeps the button on screen (jsdom lays nothing out: the class is what can be held).
+    expect(screen.getByTestId("board-member-clear-filters").parentElement!.className).toContain("flex-wrap")
+    fireEvent.click(screen.getByTestId("board-member-clear-filters"))
+    await waitFor(() => expect(address()).toBe(""))
+    expect(screen.queryByTestId("board-member-clear-filters")).toBeNull()
+    expect(screen.queryByTestId("todos-filters")).toBeNull()
+  })
+
+  it("is not remembered, so the plain board is whole again", async () => {
+    principal = memberOf("collaborator")
+    const linked = renderBoard("/todos/b/platform?priority=1")
+    await screen.findByTestId("board-card-PLT-1")
+    expect(sentFields()).toEqual(["priority"])
+    expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBeNull()
+    linked.unmount()
+    listWorkItems.mockClear()
+    renderBoard()
+    await screen.findByTestId("board-card-PLT-1")
+    expect(address()).toBe("")
+    expect(sentFields()).toEqual([])
+  })
+
+  it("frees a member whose browser already remembers one", async () => {
+    principal = memberOf("collaborator")
+    localStorage.setItem(BOARD_FILTERS_STORAGE_KEY, "project=platform:billing&priority=1")
+    renderBoard()
+    await screen.findByTestId("board-card-PLT-1")
+    expect(address()).toBe("")
+    expect(sentFields()).toEqual([])
+    expect(screen.queryByTestId("board-member-clear-filters")).toBeNull()
+    // What is stored is neither read nor written.
+    expect(localStorage.getItem(BOARD_FILTERS_STORAGE_KEY)).toBe("project=platform:billing&priority=1")
+  })
+
+  it("leaves the operator's board without the button", async () => {
+    principal = { kind: "operator" }
+    renderBoard("/todos/b/platform?priority=1")
+    await screen.findByTestId("board-card-PLT-1")
+    expect(screen.queryByTestId("board-member-clear-filters")).toBeNull()
   })
 })

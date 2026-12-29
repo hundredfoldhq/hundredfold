@@ -14,7 +14,7 @@ This file records the design decisions. Each part's acceptance criteria live wit
 - **No box inside a box.** A thread, a comment or an exchange is one surface. Rows within it are separated by a hairline divider, not nested cards. Todo comments are the exception: they are bubbles with no surface around them (section 2).
 - Icons come from the web app's icon set (`components/ui/icons`), never Unicode glyphs. Use no gradient text and no glows.
 - Light and dark mode, desktop and phone (375px). Nothing clips, overlaps or scrolls sideways. Text and controls meet WCAG AA contrast.
-- Reuse the existing session link (`SessionLink`, which opens the chat in the app tabs), the employee chip and avatar, `formatMessage`, and the attachment cards. Don't fork them.
+- Reuse the existing session link (`SessionLink`, which opens the chat in the app tabs), the agent chip and avatar, `formatMessage`, and the attachment cards. Don't fork them.
 
 ## 1. Messages between chats: one exchange design
 
@@ -76,7 +76,7 @@ Threads run newest first, as main already orders them. A thread sits at the time
 - **Day headings** ("Today", "Yesterday", then dates), each followed by a hairline rule.
 - **Grouping.** Consecutive field changes collapse into one expandable row, for example "5 field changes" with "created, assignee, labels, sprint, status" under it. Consecutive comments collapse the same way ("2 comments" with the names). Expanding a group lists its items as flat rows in the same surface.
 - **Links.** A session linked to the Todo is a row with the session as a chip link.
-- **Runs.** A run is one bordered card. Its header is "<employee> worked on this", the session chip, a status pill (Completed, Failed, Running) and the time. Its body is a key/value list (Summary, then any other fields the run handoff carries) when that data exists.
+- **Runs.** A run is one bordered card. Its header is "<agent> worked on this", the session chip, a status pill (Completed, Failed, Running) and the time. Its body is a key/value list (Summary, then any other fields the run handoff carries) when that data exists.
 
 ## Reference
 

@@ -10,7 +10,7 @@ import { commitChangeSet, type ChangeSource } from "./changes.js";
 import { followsGoogle } from "./google/events-store.js";
 import { sessionActor } from "./request.js";
 import { deleteBlock, listBlocks, type WorkBlock } from "./placement-store.js";
-import { DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
+import { ANY_TIME_CLOCK, ANY_TIME_FLEX, DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
 import { ownerSettings } from "./runs/config.js";
 import { ownsSchedule } from "./store.js";
 import { GRID_MIN, isOnGrid, localDate, readDateInput } from "./time.js";
@@ -218,6 +218,11 @@ const preferredRule: Rule = ({ patch, current, next }) => {
     next.fixedStart = null;
     next.fixedDurationMin = null;
     next.preferredFlexMin = patch.preferredFlexMin ?? current.preferredFlexMin ?? DEFAULT_FLEX_MIN;
+  } else if (patch.preferredFlexMin === ANY_TIME_FLEX && patch.preferredTime === undefined && next.preferredTime === null && typeof patch.fixedStart !== "string") {
+    // Any time that day needs no time of day: a Todo with none is given the neutral clock, and a fixed time is let go as for any preferred time.
+    next.fixedStart = null;
+    next.fixedDurationMin = null;
+    next.preferredTime = ANY_TIME_CLOCK;
   } else if (patch.preferredTime === null || typeof patch.fixedStart === "string") {
     next.preferredTime = null;
     next.preferredFlexMin = null;
@@ -226,7 +231,10 @@ const preferredRule: Rule = ({ patch, current, next }) => {
 };
 
 /** How far a preferred time may move is said of a Todo that has one, and is not cleared alone. */
-const preferredFlexRule: Rule = ({ patch, next }) => {
+const preferredFlexRule: Rule = ({ patch, current, next }) => {
+  // Any time that day holds a clock that is not a time of day: narrowing it alone would make it one.
+  if (typeof patch.preferredFlexMin === "number" && patch.preferredFlexMin !== ANY_TIME_FLEX && patch.preferredTime === undefined
+    && current.preferredTime === ANY_TIME_CLOCK && current.preferredFlexMin === ANY_TIME_FLEX) return invalid("preferredFlexMin needs a preferredTime: any time that day has none");
   if (typeof patch.preferredFlexMin === "number" && next.preferredTime === null) return invalid("preferredFlexMin needs a preferredTime");
   return patch.preferredFlexMin === null && patch.preferredTime === undefined ? invalid("preferredFlexMin is cleared with preferredTime") : undefined;
 };

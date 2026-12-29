@@ -206,7 +206,7 @@ beforeEach(() => {
   processKill.mockClear();
 });
 
-describe("PiEngine — a remote employee's turn runs on the other machine", () => {
+describe("PiEngine — a remote agent's turn runs on the other machine", () => {
   it("spawns ssh, never the gateway's own pi", async () => {
     const result = await engine().run(runOpts());
 
@@ -331,6 +331,19 @@ describe("PiEngine — a remote employee's turn runs on the other machine", () =
     expect(prompt).not.toContain(HUNDREDFOLD_HOME);
   });
 
+  it("runs without a refused file held from an interrupted message, and tells the agent and the chat", async () => {
+    const secret = path.join(HUNDREDFOLD_HOME, "tmp", "token.txt");
+    fs.mkdirSync(path.dirname(secret), { recursive: true });
+    fs.writeFileSync(secret, "0123456789");
+
+    const result = await engine().run(runOpts({ attachments: [secret], heldAttachments: [secret] }));
+
+    const prompt = hoisted.stdinWrites.join("");
+    expect(prompt).toContain('Not readable here: "token.txt"');
+    expect(result.notices).toEqual([expect.stringContaining('Could not deliver to the remote host: "token.txt"')]);
+    expect(prompt).not.toContain("Attached files:");
+  });
+
   it("fails the turn, spawning nothing, for a copied attachment the policy refuses", async () => {
     const secret = path.join(HUNDREDFOLD_HOME, "tmp", "mcp", "sess-1.json");
     fs.mkdirSync(path.dirname(secret), { recursive: true });
@@ -353,7 +366,7 @@ describe("PiEngine — a remote employee's turn runs on the other machine", () =
     expect(hoisted.spawns).toHaveLength(0);
   });
 
-  it("leaves a local employee entirely alone", async () => {
+  it("leaves a local agent entirely alone", async () => {
     const result = await engine().run({ prompt: "hi", cwd: HUNDREDFOLD_HOME, sessionId: "local-1" });
 
     expect(result.result).toBe("done on the desktop");

@@ -1,6 +1,6 @@
-import type { BlockWire, BusyWire, ChangeImageWire, OverrideWire, RecentChangeWire, ScheduleWire } from "@/lib/calendar-api"
+import type { BlockWire, BusyWire, CalendarProjectWire, ChangeImageWire, OverrideWire, RecentChangeWire, ScheduleWire } from "@/lib/calendar-api"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
-import { flexWords } from "@/lib/preferred-time"
+import { ANY_TIME_FLEX, flexWords } from "@/lib/preferred-time"
 import type { Viewer } from "@/routes/todos/util"
 import { overrideText } from "../editors/override"
 import { busyName } from "../labels"
@@ -117,7 +117,7 @@ const FIELDS: Record<string, { label: string; show?: Show }> = {
   deadlineKind: { label: "Deadline", show: (value) => String(value) },
   fixedStart: { label: "Fixed time", show: (value, _image, zone) => (typeof value === "string" ? instantText(value, zone) : "none") },
   fixedDurationMin: { label: "Fixed length", show: minutes },
-  preferredTime: { label: "Preferred time", show: (value) => (typeof value === "string" ? `around ${value}` : "none") },
+  preferredTime: { label: "Preferred time", show: (value, image) => (typeof value === "string" ? (image.preferredFlexMin === ANY_TIME_FLEX ? "any time that day" : `around ${value}`) : "none") },
   preferredFlexMin: { label: "Preferred time may move by", show: (value) => (typeof value === "number" ? flexWords(value).replace(/^give or take /, "") : "none") },
   dailyCapMin: { label: "Most in a day", show: minutes },
 }
@@ -157,6 +157,17 @@ function fieldsText(images: Images, zone: string): string {
 
 /* ── A row ──────────────────────────────────────────────────────────────────── */
 
+type SeriesImage = { project?: CalendarProjectWire | null }
+
+const nameOf = (image: SeriesImage): string => image.project?.name ?? "none"
+
+/** The project a repeating Todo was made in, or moved between; "" where it stayed, or the gateway names none. */
+function projectWords({ before, after }: Images): string {
+  const [was, is] = [before ?? {}, after ?? {}] as unknown as [SeriesImage, SeriesImage]
+  if (was.project?.ref === is.project?.ref) return ""
+  return before ? `Project ${nameOf(was)} → ${nameOf(is)}` : `Project ${nameOf(is)}`
+}
+
 /** A repeating Todo made, edited or deleted, or one of its Todos skipped or closed with it, which is then the Todo the change names. */
 function seriesWords({ before, after, title }: Images & Pick<RecentChangeWire, "title">): ChangeWords {
   const { template, skipped, closedWithSeries, ended } = (after ?? before ?? {}) as { template?: { title: string }; skipped?: string; closedWithSeries?: string; ended?: boolean }
@@ -164,7 +175,7 @@ function seriesWords({ before, after, title }: Images & Pick<RecentChangeWire, "
   if (skipped) return { title: said, to: "Skipped" }
   if (closedWithSeries) return { title: said, to: "Closed with its repeating Todo" }
   if (ended) return { title: said, to: "Deleted" }
-  return { title: said, to: before ? "Changed" : "Added" }
+  return { title: said, to: [before ? "Changed" : "Added", projectWords({ before, after })].filter(Boolean).join(" · ") }
 }
 
 /** What was done with a Google event: whether planning counts it, or whether a Todo follows it. */

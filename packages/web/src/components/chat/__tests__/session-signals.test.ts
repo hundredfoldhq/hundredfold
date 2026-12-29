@@ -48,7 +48,7 @@ describe('chat sidebar background activity', () => {
     ).toBe(true)
   })
 
-  it('keeps an idle parent visible while a descendant employee is active', () => {
+  it('keeps an idle parent visible while a descendant agent is active', () => {
     expect(
       hasBackgroundActivity({
         status: 'idle',

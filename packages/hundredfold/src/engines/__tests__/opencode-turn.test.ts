@@ -234,3 +234,111 @@ describe("OpencodeTurn — a tool call's detail", () => {
     expect(JSON.stringify(deltas)).not.toContain("hunter2");
   });
 });
+
+describe("OpencodeTurn: words shown as they are written", () => {
+  const chunk = (kind: "text" | "reasoning", id: string, text: string) => JSON.stringify({ type: `${kind}_chunk`, sessionID: SES, part: { id, text } });
+  const whole = (type: "text" | "reasoning", id: string, text: string) => JSON.stringify({ type, sessionID: SES, part: { id, type, text, time: { end: 2 } } });
+  const run = (lines: string[]) => {
+    const turn = new OpencodeTurn("");
+    const deltas: Array<{ type: string; content: string }> = [];
+    for (const line of lines) turn.readLine(line, (d) => deltas.push({ type: d.type, content: d.content }));
+    return { turn, deltas };
+  };
+  const end = { code: 0, terminationReason: null, stderr: "" } as const;
+
+  it("emits each chunk as it comes, and the complete text then replaces what was shown", () => {
+    const { turn, deltas } = run([chunk("text", "p1", "Hel"), chunk("text", "p1", "lo"), whole("text", "p1", "Hello")]);
+    expect(deltas).toEqual([
+      { type: "text", content: "Hel" },
+      { type: "text", content: "lo" },
+      { type: "text_snapshot", content: "Hello" },
+    ]);
+    expect(turn.result(end).result).toBe("Hello");
+  });
+
+  it("still emits a part nobody streamed as plain text, as a `run` turn does", () => {
+    const { deltas } = run([whole("text", "p1", "Hello")]);
+    expect(deltas).toEqual([{ type: "text", content: "Hello" }]);
+  });
+
+  it("shows no chunk that arrives after its part is complete", () => {
+    const { deltas } = run([chunk("text", "p1", "Hel"), whole("text", "p1", "Hello."), chunk("text", "p1", "lo.")]);
+    expect(deltas).toEqual([{ type: "text", content: "Hel" }, { type: "text_snapshot", content: "Hello." }]);
+  });
+
+  it("replaces only the part that was streamed", () => {
+    const { deltas } = run([chunk("text", "p1", "One"), whole("text", "p1", "One"), whole("text", "p2", "Two")]);
+    expect(deltas.map((d) => d.type)).toEqual(["text", "text_snapshot", "text"]);
+  });
+
+  it("keeps reasoning chunks as thinking, never as text, and does not repeat them when the reasoning ends", () => {
+    const { turn, deltas } = run([chunk("reasoning", "r1", "Let me "), chunk("reasoning", "r1", "think."), whole("reasoning", "r1", "Let me think.")]);
+    expect(deltas).toEqual([{ type: "thinking", content: "Let me " }, { type: "thinking", content: "think." }]);
+    expect(turn.result(end).result).toBe("");
+  });
+
+  it("decides nothing about the turn from chunks: with no complete part the turn is as empty as one that wrote nothing", () => {
+    const { turn } = run([chunk("text", "p1", "Hel")]);
+    const empty = new OpencodeTurn("").result(end);
+    expect(turn.result(end).result).toBe("");
+    expect(turn.result(end).error).toBe(empty.error);
+  });
+
+  it("ignores a chunk with no words or no part to belong to, and says nothing without a listener", () => {
+    const { deltas } = run([chunk("text", "p1", ""), chunk("text", "", "words")]);
+    expect(deltas).toEqual([]);
+    expect(() => new OpencodeTurn("").readLine(chunk("text", "p1", "x"), null)).not.toThrow();
+  });
+});
+
+describe("OpencodeTurn — a turn that produced something and reported no usage", () => {
+  const lines = (...parts: Array<Record<string, unknown>>) => parts.map((part) => JSON.stringify({ sessionID: SES, ...part }));
+  const resultOf = (events: string[], outcome: { code: number | null } = { code: 0 }) => {
+    const turn = new OpencodeTurn("");
+    for (const line of events) turn.readLine(line, null);
+    return turn.result({ ...outcome, terminationReason: null, stderr: "" });
+  };
+  const text = { type: "text", part: { type: "text", text: "an answer" } };
+  const tool = { type: "tool_use", part: { type: "tool", tool: "held_check", callID: "c1", state: { status: "completed", input: {}, output: "ok" } } };
+  const reasoning = { type: "reasoning", part: { type: "reasoning", text: "thinking it over" } };
+  const finish = (tokens: unknown, cost: number) => ({ type: "step_finish", part: { type: "step-finish", reason: "stop", tokens, cost } });
+  const none = { total: 0, input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } };
+
+  it("says so for a turn that ended normally with an answer and a step that reported nothing", () => {
+    expect(resultOf(lines(text, finish(none, 0)), { code: 0 })).toMatchObject({ result: "an answer", producedWithoutUsage: true });
+  });
+
+  it("does not for a turn that ended partway, whatever the model had said", () => {
+    const turn = (events: Array<Record<string, unknown>>, outcome: { code: number | null; terminationReason?: string | null; failure?: string }) => {
+      const t = new OpencodeTurn("");
+      for (const line of lines(...events)) t.readLine(line, null);
+      return t.result({ code: outcome.code, terminationReason: outcome.terminationReason ?? null, stderr: "", ...(outcome.failure ? { failure: outcome.failure } : {}) });
+    };
+    const stopped = turn([text], { code: null, terminationReason: "Interrupted by user" });
+    expect(stopped.error).toBe("Interrupted by user");
+    expect(stopped).not.toHaveProperty("producedWithoutUsage");
+    const timedOut = turn([text], { code: null, terminationReason: "opencode turn timed out" });
+    expect(timedOut.error).toBeDefined();
+    expect(timedOut).not.toHaveProperty("producedWithoutUsage");
+    const dropped = turn([text], { code: 0, failure: "event stream closed" });
+    expect(dropped.error).toBeDefined();
+    expect(dropped).not.toHaveProperty("producedWithoutUsage");
+    for (const output of [text, tool, reasoning]) {
+      const failed = turn([output, { type: "error", error: { type: "provider.server", message: "Upstream unavailable" } }], { code: 1 });
+      expect(failed.error).toBeDefined();
+      expect(failed).not.toHaveProperty("producedWithoutUsage");
+    }
+  });
+
+  it("does not for a turn that produced nothing and failed", () => {
+    const failed = resultOf(lines({ type: "error", error: { type: "provider.server", message: "Upstream unavailable" } }), { code: 1 });
+    expect(failed.error).toBeDefined();
+    expect(failed).not.toHaveProperty("producedWithoutUsage");
+  });
+
+  it("does not for a turn that reported tokens or a cost", () => {
+    const tokens = { total: 120, input: 100, output: 20, reasoning: 0, cache: { read: 0, write: 0 } };
+    expect(resultOf(lines(text, finish(tokens, 0))).producedWithoutUsage).toBeUndefined();
+    expect(resultOf(lines(text, finish(none, 0.5))).producedWithoutUsage).toBeUndefined();
+  });
+});

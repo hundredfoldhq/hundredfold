@@ -19,9 +19,14 @@ export type ReadRule =
   | "calendar"
   /** Rows naming a Todo or session the caller may not read are dropped from the reply (private-read-filter.ts). */
   | "pruned"
+  /**
+   * Project names, which are private content of their department (specs/018-todo-projects, FR-042): narrowed to what
+   * the reader may read (projects-api.ts, departments-api.ts) and recorded against a session that is handed them.
+   */
+  | "projects"
   /** Names, counts, settings or the caller's own: nothing on a Todo or in a session. */
   | "no-content"
-  /** Files, logs and plugin data, which the gateway cannot sort by board (docs/private-boards.md). */
+  /** Files, logs and app data, which the gateway cannot sort by board (docs/private-boards.md). */
   | "not-enforced"
   /** No GET is served under it. */
   | "write-only";
@@ -45,6 +50,7 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/sessions/:id/tool-details/:toolId", "/api/sessions/:id/transcript", "/api/sessions/:id/waits"),
   ...rules("session-list", "/api/sessions", "/api/search/sessions", "/api/search/messages", "/api/engine-limits", "/api/engine-limits*"),
   ...rules("decision-gate", "/api/decisions/:id"),
+  ...rules("projects", "/api/projects", "/api/departments", "/api/departments/:slug"),
   ...rules("calendar", "/api/calendar/changes", "/api/calendar/runs", "/api/calendar/runs/:id", "/api/calendar/runs/:id/undo", "/api/calendar",
     "/api/calendar*", "/api/calendar/settings", "/api/calendar/series", "/api/calendar/notices/upcoming", "/api/calendar/planned"),
   ...rules("pruned",
@@ -54,18 +60,20 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
   ...rules("no-content",
     "/api/", "/api/*", "/api/auth*", "/api/auth/bootstrap", "/api/auth/devices", "/api/auth/devices/", "/api/auth/devices/*",
     "/api/auth/logout", "/api/auth/pair", "/api/auth/pairing-challenges", "/api/auth/pairing-codes", "/api/auth/state",
-    "/api/boards*", "/api/boards/:department/employees", "/api/boards/personal", "/api/personal-employees*", "/api/personal-employees", "/api/personal-employees/:name", "/api/calendar/config", "/api/calendar/limits", "/api/calendar/operator-account", "/api/calendar/operator-account/closing", "/api/calendar/bring-over", "/api/calendar/planner", "/api/auto-dispatch/usage", "/api/calendar/google/callback", "/api/calendar/google/status", "/api/calendar/google*",
+    "/api/boards*", "/api/engine-limits/boost", "/api/boards/:department/employees", "/api/boards/personal", "/api/personal-employees*", "/api/personal-employees", "/api/personal-employees/:name", "/api/calendar/config", "/api/calendar/limits", "/api/calendar/operator-account", "/api/calendar/operator-account/closing", "/api/calendar/bring-over", "/api/calendar/planner", "/api/auto-dispatch/usage", "/api/calendar/google/callback", "/api/calendar/google/status", "/api/calendar/google*",
     "/api/config", "/api/connectors", "/api/connectors*", "/api/connectors/:id/qr", "/api/cost/report", "/api/cron",
-    "/api/cron*", "/api/cron/:id", "/api/departments", "/api/departments/:slug",
+    "/api/cron*", "/api/cron/:id",
     "/api/engines", "/api/engines*", "/api/fallback-chains", "/api/fallback-chains*", "/api/fallback-preview",
     "/api/features", "/api/heartbeats", "/api/heartbeats/:id", "/api/hooks", "/api/instances", "/api/instances*", "/api/labels",
-    "/api/labels*", "/api/onboarding", "/api/org", "/api/org*", "/api/org/employees/:name", "/api/pins", "/api/pins*",
+    "/api/labels*", "/api/notices*", "/api/notices/plugins-removed", "/api/onboarding", "/api/org", "/api/org*", "/api/org/employees/:name", "/api/pins", "/api/pins*",
     "/api/pins/:key", "/api/remote-mcp", "/api/skills", "/api/skills*", "/api/skills/:name", "/api/sprints",
     "/api/sprints*", "/api/sprints/:id", "/api/status", "/api/usage/analytics", "/api/terminals", "/api/terminals*", "/api/terminals/hosts",
     "/api/voice*", "/api/voice/*", "/api/voice/config"),
   ...rules("not-enforced",
-    "/api/files", "/api/files*", "/api/files/", "/api/files/read", "/api/knowledge/read", "/api/knowledge/search",
-    "/api/logs", "/api/notes", "/api/notes/read", "/api/plugins", "/api/plugins*", "/api/plugins/"),
+    "/api/files", "/api/files*", "/api/files/", "/api/files/probe", "/api/files/read", "/api/knowledge/read", "/api/knowledge/search",
+    "/api/logs", "/api/logs/tail", "/api/notes", "/api/notes/read",
+    "/api/apps", "/api/apps*", "/api/apps/:id", "/api/apps/:id/assets/*", "/api/apps/:id/client.js", "/api/apps/:id/icon.svg", "/api/apps/:id/settings", "/api/apps/:id/shared/:key", "/api/apps/:id/timers",
+    "/api/apps/:id/webhooks", "/api/apps/:id/webhooks/:name/calls", "/api/apps/:id/webhooks/:name/calls/:callId"),
   ...rules("write-only",
     "/api/board-walk/tick", "/api/board-walk/turn/", "/api/boards", "/api/boards/:department/employees/:employee",
     "/api/calendar/run-turn/context", "/api/calendar/run-turn/submit",
@@ -79,11 +87,14 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/cron/:id/trigger", "/api/delegations", "/api/departments/:slug/archive", "/api/departments/:slug/unarchive",
     "/api/decisions", "/api/decisions/:id/answer", "/api/decisions/:id/withdraw",
     "/api/engine-limits/refresh", "/api/engine-limits/logins/retry", "/api/engines/refresh", "/api/engines/held-check/retry", "/api/hooks/:name/enabled", "/api/instances/:id/start",
-    "/api/internal/hook", "/api/internal/held/tools-served", "/api/plugins/:id/enabled", "/api/plugins/:id/reveal", "/api/plugins/rescan",
+    "/api/apps/:id/call/:fn", "/api/apps/:id/data", "/api/apps/:id/enabled", "/api/apps/:id/reveal", "/api/apps/:id/webhooks/:name/rotate",
+    "/api/internal/hook", "/api/internal/held/tools-served",
     "/api/sessions/:id/archive", "/api/sessions/:id/compact", "/api/sessions/:id/detach", "/api/sessions/:id/duplicate",
     "/api/sessions/:id/message", "/api/sessions/:id/queue/:itemId/send-now", "/api/sessions/:id/queue/pause",
     "/api/sessions/:id/queue/resume", "/api/sessions/:id/queue/send-now", "/api/sessions/:id/reattach",
     "/api/sessions/:id/reset", "/api/sessions/:id/stop", "/api/sessions/:id/unarchive", "/api/sessions/bulk-delete",
+    "/api/departments/:slug/projects", "/api/projects/:id", "/api/projects/:id/archive", "/api/projects/:id/unarchive",
+    "/api/skills/:name/copy",
     "/api/scheduled-messages/:id", "/api/scheduled-messages/:id/send",
     "/api/sprints/:id/:action", "/api/sprints/:id/complete", "/api/sprints/:id/start", "/api/system/restart", "/api/tts",
     "/api/voice/end", "/api/voice/install", "/api/voice/transcribe", "/api/work-items/archive-done-sessions",

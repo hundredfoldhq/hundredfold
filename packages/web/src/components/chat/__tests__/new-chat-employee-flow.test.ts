@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest'
 import { buildNewSessionParams, resolveNewSessionSelector, shouldPersistNewSessionSelector } from '../new-chat-helpers'
 
 describe('buildNewSessionParams', () => {
-  it('creates session without employee field when COO is selected (null)', () => {
+  it('creates session without agent field when COO is selected (null)', () => {
     const params = buildNewSessionParams({
       message: 'Hello',
       selectedEmployee: null,
@@ -19,7 +19,7 @@ describe('buildNewSessionParams', () => {
     expect(params).not.toHaveProperty('employee')
   })
 
-  it('includes employee field when an employee is selected', () => {
+  it('includes agent field when an agent is selected', () => {
     const params = buildNewSessionParams({
       message: 'Fix the bug',
       selectedEmployee: 'lead-developer',
@@ -98,7 +98,7 @@ describe('buildNewSessionParams', () => {
 })
 
 describe('resolveNewSessionSelector', () => {
-  it('uses selected employee engine, model, and effort defaults when the selector has not been manually changed', () => {
+  it('uses selected agent engine, model, and effort defaults when the selector has not been manually changed', () => {
     const selector = resolveNewSessionSelector({
       selectedEmployee: {
         name: 'research-lead',
@@ -118,7 +118,7 @@ describe('resolveNewSessionSelector', () => {
     })
   })
 
-  it('preserves the operator-selected engine, model, and effort after choosing an employee', () => {
+  it('preserves the operator-selected engine, model, and effort after choosing an agent', () => {
     const selector = resolveNewSessionSelector({
       selectedEmployee: {
         name: 'writer',
@@ -154,7 +154,7 @@ describe('shouldPersistNewSessionSelector', () => {
     expect(shouldPersistNewSessionSelector({ selectedEmployee: 'writer', manuallyChanged: true })).toBe(true)
   })
 
-  it('does not persist employee defaults as the next direct-chat selector', () => {
+  it('does not persist agent defaults as the next direct-chat selector', () => {
     expect(shouldPersistNewSessionSelector({ selectedEmployee: 'writer', manuallyChanged: false })).toBe(false)
   })
 })

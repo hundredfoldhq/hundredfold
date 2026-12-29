@@ -2,11 +2,15 @@
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "linux")]
+mod app_frame;
 mod commands;
 mod credentials;
 mod deep_link;
 #[cfg(desktop)]
 mod display;
+#[cfg(desktop)]
+mod download;
 mod external_link;
 #[cfg(target_os = "ios")]
 mod ios;
@@ -14,6 +18,12 @@ mod ios;
 mod linux_keys;
 #[cfg(target_os = "linux")]
 mod linux_media;
+#[cfg(target_os = "linux")]
+mod linux_resize;
+#[cfg(target_os = "linux")]
+mod linux_snap;
+#[cfg(desktop)]
+mod local_gateway;
 #[cfg(desktop)]
 mod menu;
 mod navigation;
@@ -40,6 +50,8 @@ const BRIDGE_SCRIPT: &str = r#"
 (() => {
   const internals = window.__TAURI_INTERNALS__;
   if (!internals || window.__HUNDREDFOLD_NATIVE__) return;
+  /*corners*/
+  /*drops*/
   // A Tauri channel numbers what it sends, and a message over 8 KB (a terminal snapshot) reaches the page by
   // a fetch that finishes after the small messages sent behind it. Tauri's own JS channel puts them back in
   // order by that number; this one has to, or a console's `ready` and first output would arrive ahead of the
@@ -84,6 +96,9 @@ const BRIDGE_SCRIPT: &str = r#"
       credentialStoreStatus: () => internals.invoke('credential_store_status', {}),
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
+      /*download*/
+      /*appFrames*/
+      /*localGateway*/
       /*voice*/
       /*notices*/
       /*window*/
@@ -91,6 +106,34 @@ const BRIDGE_SCRIPT: &str = r#"
   });
 })();
 "#;
+
+/// Saving a gateway file to the person's Downloads folder (download.rs). Desktop only: the phone shells have no
+/// folder of their own to save into and use the share sheet, so the page reads this method's absence as "share".
+/// The shell fetches the file itself with the pairing's credential, so the page sends an address and a name and
+/// no bytes. Resolves to `{ fileName, directory }`, the name it was saved under (a taken name gets ` (1)`).
+#[cfg(desktop)]
+const DOWNLOAD_METHODS: &str = "saveToDownloads: (input) => invoke('save_to_downloads', input),";
+#[cfg(not(desktop))]
+const DOWNLOAD_METHODS: &str = "";
+
+/// Custom apps run in the sandboxed frame this shell serves (app_frame.rs); the page reads the entry's absence as
+/// "apps do not run here". Linux only: the frame holds because it has neither the bridge nor the IPC key, which are
+/// injected into the top frame alone. Windows' WebView2 runs initialization scripts in every frame whatever is asked,
+/// so the frame would hold both there; macOS has not been run.
+#[cfg(target_os = "linux")]
+const APP_FRAME_ENTRY: &str = "appFrames: true,";
+#[cfg(not(target_os = "linux"))]
+const APP_FRAME_ENTRY: &str = "";
+
+/// Starting the gateway on this computer when it is not running (local_gateway). Desktop only: a phone has no
+/// gateway of its own. The page reads the entry's absence as "cannot start one".
+#[cfg(desktop)]
+const LOCAL_GATEWAY_METHODS: &str = r#"localGateway: Object.freeze({
+        check: (input) => invoke('local_gateway_check', input),
+        start: (input) => invoke('local_gateway_start', input),
+      }),"#;
+#[cfg(not(desktop))]
+const LOCAL_GATEWAY_METHODS: &str = "";
 
 /// The native voice entries. Mobile only: the web client picks the native voice session
 /// whenever `voiceStart` exists, and the desktop shell has no native audio, so it must
@@ -145,12 +188,14 @@ const NOTICE_METHODS: &str = "";
 /// (window_chrome.rs). Desktop only, and through the window plugin's own commands: the main
 /// window's capability grants exactly the ones used here. `state()` reads the real maximised and
 /// fullscreen state; `onState` calls back whenever the window is resized, which is every time either
-/// changes, and resolves to the function that stops listening.
+/// changes, and resolves to the function that stops listening. `roundedCorners` asks the page to round the
+/// window's corners, where the OS does not (window_chrome.rs).
 #[cfg(desktop)]
 const WINDOW_METHODS: &str = r#"windowControls: Object.freeze({
         minimize: () => internals.invoke('plugin:window|minimize'),
         toggleMaximize: () => internals.invoke('plugin:window|toggle_maximize'),
         close: () => internals.invoke('plugin:window|close'),
+        roundedCorners: /*rounded*/,
         state: async () => ({
           maximized: await internals.invoke('plugin:window|is_maximized'),
           fullscreen: await internals.invoke('plugin:window|is_fullscreen'),
@@ -169,6 +214,27 @@ const WINDOW_METHODS: &str = r#"windowControls: Object.freeze({
 #[cfg(not(desktop))]
 const WINDOW_METHODS: &str = "";
 
+/// Cancels a drag that no drop zone of the page took. The page does its own drag and drop, so the native handler is off
+/// (`disable_drag_drop_handler`, below), and WebKit's default for a drop nothing took is to open what was dropped:
+/// a link dragged in from another app would navigate the window, which `navigation::decide` turns into opening it in
+/// the browser. A drop zone cancels the event itself before it reaches the window, and a text field keeps its own drop.
+#[cfg(desktop)]
+const DROP_GUARD: &str = r#"
+  for (const type of ['dragover', 'drop']) {
+    window.addEventListener(type, (event) => {
+      if (event.defaultPrevented) return;
+      if (event.target?.closest?.('input, textarea, [contenteditable]:not([contenteditable="false"])')) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    });
+  }"#;
+#[cfg(not(desktop))]
+const DROP_GUARD: &str = "";
+
+/// Marks the document rounded before its first paint: WebKitGTK keeps a corner that was once painted on screen, so the
+/// page cannot add the clip later (window-chrome-state.ts follows the window from there).
+const ROUND_FROM_THE_START: &str = "document.documentElement?.setAttribute('data-window-corners', 'rounded');";
+
 /// The OS the shell runs on, which the page reads to decide Command or Control as the primary modifier
 /// (a WebView's user agent names its engine, not always the OS). One of `macos`, `windows`, `linux`, `ios`, `android`.
 const PLATFORM: &str = std::env::consts::OS;
@@ -179,12 +245,18 @@ fn window_state_flags() -> tauri_plugin_window_state::StateFlags {
     tauri_plugin_window_state::StateFlags::all() - tauri_plugin_window_state::StateFlags::DECORATIONS
 }
 
-fn bridge_script() -> String {
+fn bridge_script(page_rounds_corners: bool) -> String {
     BRIDGE_SCRIPT
         .replace("/*platform*/", PLATFORM)
+        .replace("/*download*/", DOWNLOAD_METHODS)
+        .replace("/*appFrames*/", APP_FRAME_ENTRY)
+        .replace("/*localGateway*/", LOCAL_GATEWAY_METHODS)
         .replace("/*voice*/", VOICE_METHODS)
         .replace("/*notices*/", NOTICE_METHODS)
         .replace("/*window*/", WINDOW_METHODS)
+        .replace("/*rounded*/", if page_rounds_corners { "true" } else { "false" })
+        .replace("/*corners*/", if page_rounds_corners { ROUND_FROM_THE_START } else { "" })
+        .replace("/*drops*/", DROP_GUARD)
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -216,6 +288,9 @@ pub fn run() {
         commands::credential_store_status,
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
+        download::save_to_downloads,
+        local_gateway::local_gateway_check,
+        local_gateway::local_gateway_start,
         voice::voice_start,
         voice::voice_stop,
         voice::voice_ptt,
@@ -254,6 +329,10 @@ pub fn run() {
                     if window.label() == MAIN_WINDOW {
                         menu::hide_bar(&window.window());
                     }
+                    #[cfg(target_os = "linux")]
+                    if window.label() == MAIN_WINDOW {
+                        linux_snap::announce(window);
+                    }
                 }
             }
             #[cfg(mobile)]
@@ -264,7 +343,12 @@ pub fn run() {
             let popup_handle = app.handle().clone();
             let builder =
                 WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
-                    .title("Hundredfold");
+                    .title("Hundredfold")
+                    // The page does its own drag and drop (tabs, splits, rail items, files) with the HTML
+                    // drag events. Tauri's native handler would answer every drag over the web view itself
+                    // to report dropped file paths, which nothing here listens for: on macOS that means
+                    // WebKit never sees a drag go over or drop, so no tab could be moved or dropped.
+                    .disable_drag_drop_handler();
             // Fixed sizes are desktop-only: on iOS the window frame is taken from them, so a
             // 1280x860 request lays the page out far wider than the phone screen.
             #[cfg(desktop)]
@@ -272,9 +356,24 @@ pub fn run() {
                 .inner_size(1280.0, 860.0)
                 .min_inner_size(390.0, 480.0);
             #[cfg(desktop)]
-            let builder = window_chrome::apply(builder);
+            let page_rounds_corners = window_chrome::page_rounds_corners();
+            #[cfg(not(desktop))]
+            let page_rounds_corners = false;
+            #[cfg(desktop)]
+            let builder = window_chrome::apply(builder, page_rounds_corners);
+            // Linux: the window-state plugin restores the saved size while the window is built, and a size
+            // set on a window that is already on screen comes out 52px short each way under Wayland (GTK
+            // takes the 26px frame of tao's header bar off it), so each reopening shrank the window. Built
+            // hidden, the size lands as it does for the first one; the plugin shows the window once it has
+            // restored it, and the `show` below is for a saved state that says it was hidden.
+            #[cfg(target_os = "linux")]
+            let builder = builder.visible(false);
+            #[cfg(target_os = "linux")]
+            let builder = builder.on_web_resource_request(|request, response| {
+                app_frame::serve(request.uri().path(), response.headers_mut());
+            });
             let window = builder
-                .initialization_script(bridge_script())
+                .initialization_script(bridge_script(page_rounds_corners))
                 .on_navigation(move |url| match navigation::decide(url) {
                     navigation::NavigationDecision::Local => true,
                     navigation::NavigationDecision::External => {
@@ -290,6 +389,8 @@ pub fn run() {
                     NewWindowResponse::Deny
                 })
                 .build()?;
+            #[cfg(target_os = "linux")]
+            window.show()?;
             #[cfg(desktop)]
             {
                 menu::install(app.handle(), &window)?;
@@ -297,6 +398,12 @@ pub fn run() {
                 {
                     linux_keys::install(&window);
                     linux_media::install(&window);
+                    linux_resize::install(&window);
+                    window_chrome::follow_full_screen(&window);
+                    linux_snap::follow(&window);
+                    if page_rounds_corners {
+                        window_chrome::clear_corners_after_filling(&window);
+                    }
                 }
                 if probe::requested() {
                     probe::open(app.handle())?;
@@ -315,7 +422,7 @@ mod tests {
 
     #[test]
     fn the_bridge_exposes_voice_on_mobile_only() {
-        let script = bridge_script();
+        let script = bridge_script(false);
         assert!(
             script.contains("stream:"),
             "the common entries are always there"
@@ -329,11 +436,53 @@ mod tests {
     }
 
     #[test]
+    fn the_bridge_guards_drops_on_desktop_only() {
+        let script = bridge_script(false);
+        assert_eq!(script.contains("'dragover', 'drop'"), cfg!(desktop));
+        assert!(!script.contains("/*drops*/"));
+    }
+
+    #[test]
+    fn the_bridge_saves_to_downloads_on_desktop_only() {
+        let script = bridge_script(false);
+        assert_eq!(script.contains("saveToDownloads"), cfg!(desktop));
+        assert_eq!(script.contains("invoke('save_to_downloads', input)"), cfg!(desktop));
+        assert!(!script.contains("/*download*/"));
+    }
+
+    #[test]
+    fn the_bridge_offers_app_frames_on_linux_only() {
+        assert_eq!(
+            bridge_script(false).contains("appFrames: true"),
+            cfg!(target_os = "linux")
+        );
+    }
+
+    #[test]
     fn the_bridge_exposes_window_controls_on_desktop_only() {
-        let script = bridge_script();
+        let script = bridge_script(false);
         assert_eq!(script.contains("windowControls"), cfg!(desktop));
         assert_eq!(script.contains("plugin:window|toggle_maximize"), cfg!(desktop));
         assert!(!script.contains("/*window*/"));
+    }
+
+    #[test]
+    fn the_bridge_starts_a_local_gateway_on_desktop_only() {
+        let script = bridge_script(false);
+        assert_eq!(script.contains("localGateway:"), cfg!(desktop));
+        assert_eq!(script.contains("invoke('local_gateway_start', input)"), cfg!(desktop));
+        assert!(!script.contains("/*localGateway*/"));
+    }
+
+    #[cfg(desktop)]
+    #[test]
+    fn the_bridge_says_whether_the_page_rounds_the_corners() {
+        let (rounded, square) = (bridge_script(true), bridge_script(false));
+        assert!(rounded.contains("roundedCorners: true,"));
+        assert!(rounded.contains(super::ROUND_FROM_THE_START), "before the page's first paint");
+        assert!(square.contains("roundedCorners: false,"));
+        assert!(!square.contains("data-window-corners"));
+        assert!(!rounded.contains("/*corners*/") && !square.contains("/*corners*/"));
     }
 
     #[cfg(desktop)]
@@ -351,7 +500,7 @@ mod tests {
 
     #[test]
     fn the_bridge_names_the_os_the_page_reads_its_modifier_from() {
-        let script = bridge_script();
+        let script = bridge_script(false);
         assert!(
             script.contains(&format!("platform: '{}'", std::env::consts::OS)),
             "the bridge carries the OS"

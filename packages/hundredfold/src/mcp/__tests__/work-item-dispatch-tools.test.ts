@@ -94,7 +94,7 @@ describe("dispatch_work_item", () => {
   });
 
   it("propagates a 403 from the authority check with the route's own words", async () => {
-    const reason = 'employee "route-worker" does not own Todo JIN-9 and is not its authorized manager/root; cannot dispatch';
+    const reason = 'agent "route-worker" does not own Todo JIN-9 and is not its authorized manager/root; cannot dispatch';
     const { ctx } = stub(() => ({ status: 403, body: { error: reason } }));
 
     await expect(tool("dispatch_work_item").handler({ id: "JIN-9" }, ctx)).rejects.toThrow(reason);

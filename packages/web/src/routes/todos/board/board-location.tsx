@@ -8,8 +8,15 @@ import { boardPath, parseBoardParam, type BoardId } from "./board-route"
  *  (todos-tab-location.tsx), so a board in a pane never writes the address bar. */
 export interface BoardLocation {
   board: BoardId
-  setBoard: (board: BoardId) => void
+  /** The board as its link wrote it, where it has one: an exact match is taken before the lower-cased `board`. */
+  name?: string
+  /** Changes board; `search` is the filter query the new board opens with, where a board has one of its own to open. */
+  setBoard: (board: BoardId, search?: URLSearchParams) => void
   searchParams: URLSearchParams
+  /** The location holds the board's filters itself: the ones the other boards remember are neither read nor written. */
+  ownFilters?: boolean
+  /** What the reader's place on the board is remembered under, where that is not the board alone. */
+  scrollKey?: string
   setSearchParams: (next: URLSearchParams, opts?: { replace?: boolean }) => void
   /** How the board was reached, for putting the reader's scroll position back (use-board-scroll). */
   navigationType: NavigationType
@@ -44,14 +51,17 @@ export function RouteBoardLocationProvider({ children }: { children: ReactNode }
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
   const board = useMemo(() => parseBoardParam(boardParam), [boardParam])
-  const setBoard = useCallback((next: BoardId) => navigate(boardPath(next)), [navigate])
+  const setBoard = useCallback((next: BoardId, search?: URLSearchParams) => {
+    const query = search?.toString()
+    void navigate(query ? `${boardPath(next)}?${query}` : boardPath(next))
+  }, [navigate])
   const openTodo = useCallback(
     (id: string, state?: Record<string, unknown>) => navigate(todoPath(id), { state }),
     [navigate],
   )
   const value = useMemo<BoardLocation>(
-    () => ({ board, setBoard, searchParams, setSearchParams, navigationType, openTodo }),
-    [board, setBoard, searchParams, setSearchParams, navigationType, openTodo],
+    () => ({ board, name: boardParam, setBoard, searchParams, setSearchParams, navigationType, openTodo }),
+    [board, boardParam, setBoard, searchParams, setSearchParams, navigationType, openTodo],
   )
   return <BoardLocationContext.Provider value={value}>{children}</BoardLocationContext.Provider>
 }

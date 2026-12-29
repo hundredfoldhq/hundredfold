@@ -8,7 +8,7 @@ import { OPERATOR_ASSIGNEE } from './operator-assignee.js';
  * A member's writes are stored so that every reader that does not know about members grants them
  * nothing: comments as `system` authored by `user:<id>`, Todos as `connector` Todos created by
  * `user:<id>`, events with the `user:<id>` actor. The one thing that identifies a member is that
- * prefix on `created_by`, `author` or `actor`, never `source` or `author_kind` alone, which plugins
+ * prefix on `created_by`, `author` or `actor`, never `source` or `author_kind` alone, which apps
  * share. Every outward serialiser derives the distinct `member` kind from it.
  */
 

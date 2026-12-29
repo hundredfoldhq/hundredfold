@@ -20,7 +20,7 @@ vi.mock('@/routes/providers', () => ({ useTheme: () => ({ theme: 'dark', setThem
 vi.mock('@/routes/settings-provider', () => ({
   useSettings: () => ({
     settings: { talkOrb: false, talkOrbVariant: 'mist', talkOrbIntensity: 'standard' },
-    setAccentColor: vi.fn(), setCompanyName: vi.fn(), setPortalName: vi.fn(), setPortalSubtitle: vi.fn(), setOperatorName: vi.fn(),
+    setAccentColor: vi.fn(), setCompanyName: vi.fn(), setPortalName: vi.fn(), setOperatorName: vi.fn(),
     setPortalEmoji: vi.fn(), setLanguage: vi.fn(), setTalkOrb: vi.fn(), setTalkOrbVariant: vi.fn(), setTalkOrbIntensity: vi.fn(), resetAll: vi.fn(),
   }),
 }))

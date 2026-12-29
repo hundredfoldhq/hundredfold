@@ -293,6 +293,21 @@ def _out_of_memory(error: BaseException) -> bool:
     return "Failed to allocate memory" in text or "CUBLAS_STATUS_ALLOC_FAILED" in text or "out of memory" in text.lower()
 
 
+def _stt_session_options(providers: list[str]) -> Any:
+    """The session options the speech-to-text models need on `providers`; None (the defaults) on the graphics card.
+
+    The CPU runs the int8 models. On x64 with AVX2 or AVX-512 and no VNNI, ONNX Runtime's default U8S8 multiplication for
+    them can overflow, and the default model then returns nothing or wrong words. `session.x64quantprecision` selects the
+    U8U8 version, which does not (see `onnxruntime_session_options_config_keys.h`); elsewhere it has no effect."""
+    if providers[0] != "CPUExecutionProvider":
+        return None
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.add_session_config_entry("session.x64quantprecision", "1")
+    return options
+
+
 class ParakeetOnnx(SttModel):
     def __init__(self, spec: dict[str, Any], providers: list[str]) -> None:
         import numpy as np
@@ -300,7 +315,11 @@ class ParakeetOnnx(SttModel):
 
         self._np = np
         self._asr = onnx_asr.load_model(
-            spec.get("name", "nemo-parakeet-tdt-0.6b-v2"), path=spec["path"], quantization=spec.get("quantization"), providers=providers
+            spec.get("name", "nemo-parakeet-tdt-0.6b-v2"),
+            path=spec["path"],
+            quantization=spec.get("quantization"),
+            providers=providers,
+            sess_options=_stt_session_options(providers),
         )
         # The CUDA provider plans the graph again for every input length it has not just seen (about 200 ms, against 30 to 150 ms for the
         # run itself on a short utterance), so on the GPU the audio is padded to a handful of lengths and `recognize_batch` is told the real one.

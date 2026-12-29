@@ -64,7 +64,7 @@ open downloads on the chat and board routes (gzip bytes of the scripts).
 ## Selects
 
 `HUNDREDFOLD_CAPTURE_TOOL=selects.mjs` writes a small org into the sandbox (one scoped
-department, whose option is disabled) and drives the employee editor's selects:
+department, whose option is disabled) and drives the agent editor's selects:
 a click and the keyboard open the list, typeahead, arrow keys skip a disabled
 option, Escape and an outside press close it with focus back on the trigger, a
 choice sticks, and a phone tap. It runs against any build, so the same command
@@ -85,7 +85,7 @@ in the browser, so they need no engine installed.
 
 ## Settings-family screens
 
-`settings`, `settings-engines`, `settings-connectors`, `settings-plugins`, `skills`, `skill-detail`, `cron`,
+`settings`, `settings-engines`, `settings-connectors`, `settings-apps`, `skills`, `skill-detail`, `cron`,
 `cron-detail`, `logs`, `limits`, `auto-dispatch`, `hooks`, `notes`, `notes-editor` and `more`
 (`screens-pages.mjs`). Skills, cron jobs with run history, a small notes folder and a `hooks` block come
 from `seed-pages.mjs`, written (with notes switched on) only when one of the skills, cron, notes or hooks

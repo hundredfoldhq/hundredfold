@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 import type { Employee } from "@/lib/api";
 import { EmployeeAvatar } from "@/components/ui/employee-avatar";
 import { useSettings } from "@/routes/settings-provider";
-import { emojiForName } from "@/lib/emoji-pool";
+import { useDefaultAgentEmoji } from "@/components/ui/agent-emoji";
 import { EmojiPicker } from "@/components/ui/emoji-picker";
 import { EmployeeEditor } from "@/components/org/employee-editor";
 import { ClaudeProfileRow } from "@/components/org/claude-profile";
@@ -33,7 +33,7 @@ function RankBadge({ rank }: { rank: string }) {
     <span
       className={`rounded-full px-[var(--space-2)] text-[length:var(--text-caption1)] leading-6 font-[var(--weight-semibold)] capitalize ${RANK_TONE[rank] ?? RANK_TONE.employee}`}
     >
-      {rank}
+      {rank === "employee" ? "agent" : rank}
     </span>
   );
 }
@@ -70,6 +70,7 @@ export function EmployeeDetail({
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const [editing, setEditing] = useState<"all" | "fallback" | null>(null);
   const { settings, setEmployeeOverride } = useSettings();
+  const defaultEmoji = useDefaultAgentEmoji();
 
   useEffect(() => {
     setPersonaExpanded(false);
@@ -117,7 +118,7 @@ export function EmployeeDetail({
   if (error) {
     return (
       <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-subheadline)] text-danger-soft-foreground">
-        Failed to load employee: {error}
+        Failed to load agent: {error}
       </div>
     );
   }
@@ -141,7 +142,8 @@ export function EmployeeDetail({
 
   const rank = employee.rank || "employee";
   const persona = employee.persona || "";
-  const currentEmoji = settings.employeeOverrides[employee.name]?.emoji || emojiForName(employee.name);
+  const pickedEmoji = settings.employeeOverrides[employee.name]?.emoji;
+  const currentEmoji = pickedEmoji || defaultEmoji(employee.name);
   const truncatedPersona =
     persona.length > 200 && !personaExpanded
       ? persona.slice(0, 200) + "..."
@@ -163,9 +165,13 @@ export function EmployeeDetail({
                 <EmojiPicker
                   current={currentEmoji}
                   onSelect={(emoji) => {
-                    setEmployeeOverride(employee.name, { emoji: emoji === emojiForName(employee.name) ? undefined : emoji });
+                    setEmployeeOverride(employee.name, { emoji: emoji === defaultEmoji(employee.name) ? undefined : emoji });
                     setShowAvatarPicker(false);
                   }}
+                  onClear={pickedEmoji ? () => {
+                    setEmployeeOverride(employee.name, { emoji: undefined });
+                    setShowAvatarPicker(false);
+                  } : undefined}
                   onClose={() => setShowAvatarPicker(false)}
                 />
               )}
@@ -183,7 +189,7 @@ export function EmployeeDetail({
             <CloseTodosBadge closeTodos={employee.closeTodos} />
             <RankBadge rank={rank} />
             {!unwritten && (
-              <Button type="button" variant="outline" size="xs" onClick={() => setEditing("all")} aria-label="Edit employee">
+              <Button type="button" variant="outline" size="xs" onClick={() => setEditing("all")} aria-label="Edit agent">
                 Edit
               </Button>
             )}
@@ -204,7 +210,7 @@ export function EmployeeDetail({
               Engine
             </p>
             <p className="text-[length:var(--text-body)] font-[var(--weight-medium)] text-[var(--text-primary)] m-0">
-              {employee.engine || "claude"}{" "}
+              {employee.engine || "unknown"}{" "}
               <span className="text-[var(--text-tertiary)]">
                 / {employee.model || "default"}
               </span>
@@ -238,7 +244,7 @@ export function EmployeeDetail({
         </h3>
         {sessions.length === 0 ? (
           <p className="rounded-[var(--radius-lg)] bg-surface-secondary px-[var(--space-4)] py-[var(--space-6)] text-center text-[length:var(--text-subheadline)] text-[var(--text-tertiary)] m-0">
-            No sessions found for this employee.
+            No sessions found for this agent.
           </p>
         ) : (
           <div className="rounded-[var(--radius-lg)] bg-surface-secondary overflow-hidden">

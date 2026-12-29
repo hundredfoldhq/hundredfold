@@ -24,7 +24,7 @@ beforeEach(() => {
   refreshOrg(config);
 });
 
-describe("runCronJob for a scoped employee", () => {
+describe("runCronJob for a scoped agent", () => {
   it("starts no session, and records why in the run log", async () => {
     const route = vi.fn().mockResolvedValue({ sessionId: "sess-1" });
     await runCronJob(job("side-dev"), { route } as never, config, new Map(), {});
@@ -36,7 +36,7 @@ describe("runCronJob for a scoped employee", () => {
     });
   });
 
-  it("runs the same job for an unscoped employee", async () => {
+  it("runs the same job for an unscoped agent", async () => {
     const route = vi.fn().mockResolvedValue({ sessionId: "sess-1" });
     await runCronJob(job("eng-dev"), { route } as never, config, new Map(), {});
     expect(route).toHaveBeenCalledTimes(1);

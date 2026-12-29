@@ -112,7 +112,7 @@ describe("collectOpencodeAccounts", () => {
     expect(JSON.stringify(out)).not.toContain("sentinel-secret-value");
   });
 
-  it("lists the employees whose own model is on the provider, an unpinned one by the engine's model", () => {
+  it("lists the agents whose own model is on the provider, an unpinned one by the engine's model", () => {
     const config = cfg({ accounts: ACCOUNTS });
     const out = collectOpencodeAccounts(config, engine(config, []), { employees, env: {}, health: {}, now: new Date(NOW) })!;
     expect(out.find((account) => account.account === "go-a")?.employees).toEqual(["unpinned"]);

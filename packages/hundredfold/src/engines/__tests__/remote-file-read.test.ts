@@ -96,6 +96,26 @@ describe("readRemoteSessionFile", () => {
   });
 });
 
+describe("probeRemoteSessionFiles", () => {
+  const probe = (requestedPaths: string[]) => mod.probeRemoteSessionFiles({ target, sessionId: "s-1", engine: "claude", requestedPaths });
+
+  it("answers for many paths in one ssh call: cwd-relative, ~, missing, refused and a directory", async () => {
+    const before = sshCalls.length;
+    const r = await probe(["out/it's a log.txt", "~/notes/plan.md", "out/missing.txt", "/x/secrets/api-keys.json", "out"]);
+    expect(r).toEqual({ ok: true, readable: [true, true, false, false, false] });
+    expect(sshCalls.length).toBe(before + 1);
+  });
+
+  it("reports an unreachable host as 502", async () => {
+    sshExit = 255;
+    try {
+      expect(await probe(["out/it's a log.txt"])).toMatchObject({ ok: false, status: 502 });
+    } finally {
+      sshExit = 0;
+    }
+  });
+});
+
 describe("parseRemoteFileAnswer", () => {
   it("rejects output that is not the script's JSON", () => {
     expect(mod.parseRemoteFileAnswer("motd banner\n", "h")).toMatchObject({ ok: false, status: 502 });

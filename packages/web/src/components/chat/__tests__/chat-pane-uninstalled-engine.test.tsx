@@ -18,7 +18,7 @@ vi.mock('@/lib/api', () => ({ api: apiMocks }))
 
 const orgResult = vi.hoisted(() => ({ data: { employees: [] } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
-const featuresResult = vi.hoisted(() => ({ data: { notesEnabled: false, staleChat: { enabled: false, tokenThreshold: 1, staleAfterMinutes: 1 } }, isPending: false }))
+const featuresResult = vi.hoisted(() => ({ data: { notesEnabled: false }, isPending: false }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => featuresResult }))
 const chainsResult = vi.hoisted(() => ({ data: { profiles: [], subjects: [] } }))
 vi.mock('@/hooks/use-fallback-chains', () => ({ useFallbackChains: () => chainsResult }))

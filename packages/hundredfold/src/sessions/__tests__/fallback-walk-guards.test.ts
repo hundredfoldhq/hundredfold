@@ -207,18 +207,20 @@ describe("failures that move a fallback link on, and the own target's that do no
   });
 });
 
+const CODEX_X = { engine: "codex", model: "gpt-x" };
+
 describe("scoped sessions", () => {
-  it("skip a link that is not a Claude account, and say why in the hop", async () => {
+  it("skip a link on an engine a scoped session may not use, and say why in the hop", async () => {
     setDepartmentScopeResolver(() => "scoped");
     setEmployeeDepartmentResolver((name) => (name === "worker-a" ? "ops" : undefined));
     const { engines, calls } = scripted((call) => (who(call) === "C/opus" ? answer("on C", "c-thread") : limited()));
     const id = newSession();
-    const chain = [OPENCODE_X, { engine: "claude", profile: "C", model: "opus" }];
+    const chain = [CODEX_X, { engine: "claude", profile: "C", model: "opus" }];
     const outcome = await handleRateLimit(limitedTurn(id, employee({ fallback: chain }), engines).opts);
 
     expect(outcome.kind).toBe("fallback");
     expect(calls.map(who)).toEqual(["C/opus"]);
-    expect(hopsOf(id)[0]).toMatchObject({ from: key({ engine: "claude", profile: "A", model: "opus" }), to: key(chain[1]!), reason: "rate-limit", skipped: [{ key: key(OPENCODE_X), reason: "scoped" }] });
+    expect(hopsOf(id)[0]).toMatchObject({ from: key({ engine: "claude", profile: "A", model: "opus" }), to: key(chain[1]!), reason: "rate-limit", skipped: [{ key: key(CODEX_X), reason: "scoped" }] });
     expect((reg.getSession(id)!.transportMeta as Record<string, unknown>).fallbackServedBy).toMatchObject({ key: key(chain[1]!) });
   });
 });

@@ -1,6 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
-import { personalEmployeePerson, personalSlots, personIsActiveOwner } from "../calendar/privacy/personal-employees.js";
+import { personalEmployeePerson, personalSlots, personIsActiveMember, personIsActiveOwner } from "../calendar/privacy/personal-employees.js";
 import { ownerStanding, seriesProblem } from "../calendar/series-access.js";
 import { startsEmployee } from "../calendar/series-start.js";
 import { readSeries, type Series } from "../calendar/series.js";
@@ -9,6 +9,7 @@ import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import type { WorkItem } from "../work-items/store.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { orgRegistry } from "./org-registry.js";
+import { ownEmployeeRefusal } from "./member-start.js";
 import { startRefusal, type StartTodoDispatcherOptions } from "./todo-dispatch.js";
 
 /**
@@ -24,23 +25,31 @@ export function seriesStartRefusal(db: DatabaseType, config: HundredfoldConfig, 
   const gone = seriesGone(series);
   if (gone || !series) return gone;
   const employee = item.assignee && item.assignee !== OPERATOR_ASSIGNEE ? item.assignee : undefined;
-  if (!employee) return "the Todo names no employee to start";
-  const unreachable = employeeRefusal(db, config, series, employee);
-  if (unreachable) return unreachable;
-  const problem = seriesProblem(db, series);
-  if (problem) return problem.message;
+  if (!employee) return "the Todo names no agent to start";
+  return employeeRefusal(db, config, series, employee) ?? seriesProblem(db, series)?.message ?? startRefusalOf(db, config, item, series, employee);
+}
+
+/** Whatever a person pressing Dispatch is held to, then the member's allowance: the checks that come once the series and its employee stand. */
+function startRefusalOf(db: DatabaseType, config: HundredfoldConfig, item: WorkItem, series: Series, employee: string): string | undefined {
   const moved = todoRefusal(db, series, item, employee);
   if (moved) return moved;
-  // Whatever a person pressing Dispatch is held to: a personal board takes only its own department's employees, and a
-  // personal employee is reached on its person's own board by a repeating Todo and nowhere else.
-  return startRefusal(item, { kind: "hook", series: series.owner })?.message;
+  // A personal board takes only its own department's employees, and a personal employee is reached on its person's own board by a repeating Todo and nowhere else.
+  return startRefusal(item, { kind: "hook", series: series.owner })?.message ?? allowanceRefusal(db, config, series, employee);
+}
+
+/**
+ * A board member's own employee runs on the member's allowance, as it does when the member presses Start: no limit left, assistants off, a model or
+ * an engine that cannot take the turn. The words are the ones their chat says. Nobody else's is asked: an owner's own employees have no allowance.
+ */
+function allowanceRefusal(db: DatabaseType, config: HundredfoldConfig, series: Series, employee: string): string | undefined {
+  return personIsActiveMember(db, series.owner) ? ownEmployeeRefusal(db, config, series.owner, employee)?.body.error : undefined;
 }
 
 /** Why the series itself starts nobody now, or undefined when it still starts its employee. */
 function seriesGone(series: Series | undefined): string | undefined {
   if (!series || series.endedAt !== null) return "its repeating Todo has been deleted";
   if (series.paused) return "its repeating Todo is paused";
-  if (!startsEmployee(series.template)) return "its repeating Todo no longer starts an employee";
+  if (!startsEmployee(series.template)) return "its repeating Todo no longer starts an agent";
   return undefined;
 }
 
@@ -54,7 +63,7 @@ function todoRefusal(db: DatabaseType, series: Series, item: WorkItem, employee:
   const mayWrite = board === null ? series.owner === OPERATOR_ASSIGNEE : ownerStanding(db, series.owner, board) === "write";
   if (!mayWrite) return "its repeating Todo's person may no longer write to the board this Todo is on";
   const person = personalEmployeePerson(db, employee);
-  if (person !== undefined && !personalSlots(db, series.owner).includes(person)) return `"${employee}" is not its repeating Todo's person's own employee`;
+  if (person !== undefined && !personalSlots(db, series.owner).includes(person)) return `"${employee}" is not its repeating Todo's person's own agent`;
   return undefined;
 }
 
@@ -63,7 +72,7 @@ function employeeRefusal(db: DatabaseType, config: HundredfoldConfig, series: Se
   if (!orgRegistry(config).get(employee)) return `"${employee}" is no longer in the roster`;
   // A board member's calendar starts only that member's own employee (held, as every session of theirs is), whoever named another.
   if (!personIsActiveOwner(db, series.owner) && personalEmployeePerson(db, employee) !== series.owner) {
-    return "its calendar is a board member's, whose repeating Todos start only that member's own employee";
+    return "its calendar is a board member's, whose repeating Todos start only that member's own agent";
   }
   return undefined;
 }

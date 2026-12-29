@@ -163,8 +163,32 @@ describe("what each person has spent this month", () => {
     expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 1, costUsd: 1.5, costUnknownRuns: 0 })]);
   });
 
-  it("counts a run of an engine that reports its cost, even at nothing", async () => {
+  it("does not count an opencode run that reached no model as unknown, even at nothing", async () => {
     spent(0, { engine: "opencode", model: "provider/new", cost: 0 });
+    expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 1, costUnknownRuns: 0 })]);
+  });
+
+  it("counts an opencode run whose turn reported tokens and no cost as unknown, unless the turn is recorded as free", async () => {
+    // opencode leaves a turn's cost out when it is 0: tokens with no figure are an unknown cost, and a free model's turn carries a 0.
+    const turn = (n: number, cost: number | null) => {
+      spent(0, { engine: "opencode", model: "provider/model", cost: 0 });
+      const session = h.registry.createSession({ engine: "opencode", source: "calendar", sourceRef: `oc-${n}`, sessionKey: `oc-${n}` } as never);
+      h.db.prepare("UPDATE calendar_runs SET session_id = ? WHERE id = (SELECT id FROM calendar_runs WHERE session_id IS NULL ORDER BY rowid DESC LIMIT 1)").run(session.id);
+      h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES (?, ?, 'opencode', 'provider/model', 'calendar', ?, 1, ?, 10, 2)")
+        .run(`oc-turn-${n}`, session.id, Date.parse(at("2027-01-02", "07:30")), cost);
+    };
+    turn(1, null);
+    expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 1, costUnknownRuns: 1 })]);
+    turn(2, 0);
+    expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 2, costUnknownRuns: 1 })]);
+  });
+
+  it("does not count an opencode run on a model known to be free as unknown, even when its turn was recorded with no cost by an earlier version", async () => {
+    spent(0, { engine: "opencode", model: "ollama/llama3", cost: 0 });
+    const session = h.registry.createSession({ engine: "opencode", source: "calendar", sourceRef: "oc-free", sessionKey: "oc-free" } as never);
+    h.db.prepare("UPDATE calendar_runs SET session_id = ?").run(session.id);
+    h.db.prepare("INSERT INTO turn_usage (turn_id, session_id, engine, model, source, at_ms, turns, cost, input_tokens, output_tokens) VALUES ('oc-free-turn', ?, 'opencode', 'ollama/llama3', 'calendar', ?, 1, NULL, 10, 2)")
+      .run(session.id, Date.parse(at("2027-01-02", "07:30")));
     expect((await readConfig()).spend).toEqual([expect.objectContaining({ runs: 1, costUnknownRuns: 0 })]);
   });
 });

@@ -73,6 +73,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getOrg: (...args: unknown[]) => getOrg(...args),
       getFeatures: () => getFeatures(),
       listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
+      listProjects: vi.fn().mockResolvedValue({ projects: [{ id: "prj_1", ref: "platform:website", department: "platform", slug: "website", name: "Website", description: null, archived: false }] }),
     },
   }
 })
@@ -180,6 +181,19 @@ afterEach(() => {
 })
 
 describe("the task page", () => {
+  it("has one level-1 heading, with the description's and a comment's `#` below it", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { body: "# In the description" })))
+    listWorkItemComments.mockResolvedValue({
+      comments: [{ id: "wic_1", workItemId: "TSK-12", parentCommentId: null, authorKind: "operator", author: "operator", body: "# In a comment", createdAt: "2026-07-23T08:00:00.000Z", editedAt: null, deletedAt: null }],
+      total: 1,
+    })
+    renderTask()
+
+    expect(await screen.findByRole("heading", { level: 2, name: "In the description" })).toBeTruthy()
+    expect(await screen.findByRole("heading", { level: 2, name: "In a comment" })).toBeTruthy()
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
+  })
+
   it("holds ordinary task geometry until the detail resolves", async () => {
     let resolveDetail!: (detail: WorkItemDetailWire) => void
     getWorkItem.mockImplementation(
@@ -348,6 +362,27 @@ describe("the task page", () => {
     })
   })
 
+  it("names a project's board in the crumb a card opened from it", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+    renderTask("/todos/TSK-12", { fromBoard: "platform:website" })
+    await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Website"))
+  })
+
+  it("names a project's board in the crumb when its department is spelled in mixed case", async () => {
+    const getDepartments = vi.mocked(api.getDepartments)
+    const listProjects = vi.mocked(api.listProjects)
+    const plain = { slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }
+    getDepartments.mockResolvedValue({ departments: [{ ...plain, slug: "Platform" }] } as never)
+    listProjects.mockResolvedValueOnce({ projects: [{ id: "prj_2", ref: "Platform:website", department: "Platform", slug: "website", name: "Website", description: null, archived: false }] })
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask("/todos/TSK-12", { fromBoard: "Platform:website" })
+      await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Website"))
+    } finally {
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+    }
+  })
+
   it("names the crumb's board by its display name, falling back to the slug", async () => {
     const getDepartments = vi.mocked(api.getDepartments)
     const plain = { slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }
@@ -443,9 +478,9 @@ describe("the task page", () => {
     expect(screen.queryByTestId("task-relations")).toBeNull()
     expect(screen.getByTestId("task-props-rail")).toBeTruthy()
     // Sub-tasks and files are a tab away, counted on their tabs.
-    await waitFor(() => expect(screen.getByRole("tab", { name: /^Sub-tasks/ }).textContent).toContain("0/1"))
+    await waitFor(() => expect(screen.getByRole("tab", { name: /^Sub-Todos/ }).textContent).toContain("0/1"))
     await waitFor(() => expect(screen.getByRole("tab", { name: /^Files/ }).textContent).toContain("1"))
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     expect(await screen.findByTestId("task-subtasks")).toBeTruthy()
     await openTaskTab("Files")
     expect(await screen.findByTestId("task-attachments")).toBeTruthy()
@@ -483,6 +518,19 @@ describe("the task page", () => {
     const listed = (await screen.findByTestId("session-tree")).querySelectorAll('[data-testid^="session-tree-node-"]')
     expect(listed).toHaveLength(56)
     await waitFor(() => expect(tab.textContent).toBe(`Sessions${listed.length}`))
+  })
+
+  it("says nobody has worked on it only once the sessions have come", async () => {
+    let answer: (tree: unknown) => void = () => {}
+    getSessionTree.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+    renderTask("/todos/TSK-12")
+    await openTaskTab("Sessions")
+    expect(screen.getByTestId("task-sessions-pending")).toBeTruthy()
+    expect(screen.queryByTestId("task-sessions-empty")).toBeNull()
+    await act(async () => { answer(emptyTree()) })
+    expect(await screen.findByTestId("task-sessions-empty")).toBeTruthy()
+    expect(screen.queryByTestId("task-sessions-pending")).toBeNull()
   })
 
   it("starts the Dispatcher, shows its linked session, and removes the repeat action while live", async () => {
@@ -808,7 +856,7 @@ describe("the task page", () => {
   it("unknown ids land on the not-found state, not a crash", async () => {
     getWorkItem.mockRejectedValue(Object.assign(new Error("nf"), { status: 404 }))
     renderTask("/todos/ZZZ-99")
-    expect(await screen.findByText(/doesn't exist/)).toBeTruthy()
+    expect(await screen.findByRole("heading", { level: 1, name: /doesn't exist/ })).toBeTruthy()
   })
 
   it("a transport failure shows a visible Retry — never the missing state — and resolves on retry (cutover migration)", async () => {
@@ -817,6 +865,7 @@ describe("the task page", () => {
     renderTask()
     const error = await screen.findByTestId("task-load-error")
     expect(error.textContent).not.toContain("doesn't exist")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("load TSK-12")
     fireEvent.click(screen.getByTestId("task-load-retry"))
     await waitFor(() => expect(screen.getByTestId("task-title").textContent).toContain("Recovered title"))
   })
@@ -913,5 +962,37 @@ describe("the task page", () => {
     expect(screen.getByTestId("composer-input").className).toContain(COMPOSER_TEXTAREA_CLASS)
     expect(screen.getByTestId("composer-send").className).toContain("size-11")
     expect(screen.queryByTestId("task-composer")).toBeNull()
+  })
+
+  it("on a phone, dispatches from under the chips without opening All properties", async () => {
+    stubMobileViewport()
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "backlog" }), { dispatch: { allowed: true } }))
+    renderTask()
+
+    fireEvent.click(await screen.findByTestId("task-dispatch"))
+    await waitFor(() => expect(dispatchTodo).toHaveBeenCalledWith("TSK-12"))
+
+    // Open, the rail has its own button: the page never shows two.
+    fireEvent.click(screen.getByTestId("task-properties-toggle"))
+    expect(screen.queryByTestId("task-dispatch")).toBeNull()
+    expect(screen.getByTestId("rail-dispatch")).toBeTruthy()
+  })
+
+  it("offers no Dispatch under the chips where the gateway would refuse it", async () => {
+    stubMobileViewport()
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12"), { dispatch: HELD as never }))
+    getSessionTree.mockResolvedValue(emptyTree(HELD))
+    renderTask()
+
+    await screen.findByTestId("task-chip-cluster")
+    expect(screen.queryByTestId("task-dispatch")).toBeNull()
+  })
+
+  it("leaves a wide page to the rail's own Dispatch", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { status: "backlog" }), { dispatch: { allowed: true } }))
+    renderTask()
+
+    await screen.findByTestId("rail-dispatch")
+    expect(screen.queryByTestId("task-dispatch")).toBeNull()
   })
 })

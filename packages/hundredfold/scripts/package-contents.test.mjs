@@ -4,7 +4,8 @@ import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { generate, isPermissive } from "./third-party-notices.mjs";
+import os from "node:os";
+import { collectClosure, generate, isNotShipped, isPermissive } from "./third-party-notices.mjs";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(packageRoot, "../..");
@@ -41,7 +42,7 @@ test("the notices carry the fonts' OFL texts and the bundled UI libraries' licen
   assert.match(notices, /^- workbox-core@/m);
 });
 
-test("npm pack would publish the licence, notice and third-party notices", () => {
+test("npm pack would publish the licence, the notices and the software team", () => {
   const result = spawnSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], {
     cwd: packageRoot,
     encoding: "utf8",
@@ -53,6 +54,7 @@ test("npm pack would publish the licence, notice and third-party notices", () =>
   const [{ files }] = JSON.parse(result.stdout);
   const packed = new Set(files.map((entry) => entry.path));
   for (const file of [...LEGAL_FILES, "package.json"]) assert.ok(packed.has(file), `npm pack omits ${file}`);
+  for (const team of fs.readdirSync(path.join(packageRoot, "teams"))) assert.ok(packed.has(`teams/${team}/team.json`), `npm pack omits the starter team ${team}`);
 });
 
 test("a copyleft licence is not on the permissive list", () => {
@@ -61,4 +63,50 @@ test("a copyleft licence is not on the permissive list", () => {
   assert.equal(isPermissive("GPL-3.0"), false);
   assert.equal(isPermissive("MIT AND LGPL-2.1"), false);
   assert.equal(isPermissive("UNKNOWN"), false);
+});
+
+/** An installed package tree on disk: `{ name: manifest }`, each under `<root>/node_modules/<name>`. */
+function install(root, packages) {
+  for (const [name, manifest] of Object.entries(packages)) {
+    const dir = path.join(root, "node_modules", name);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, "package.json"), JSON.stringify({ name, version: "1.0.0", license: "MIT", ...manifest }));
+  }
+}
+
+test("the scan leaves out the native canvas family, and any package that declares an os or a cpu", () => {
+  for (const name of ["@napi-rs/canvas", "@napi-rs/canvas-linux-x64-gnu", "@napi-rs/canvas-win32-x64-msvc", "@napi-rs/canvas-darwin-arm64"]) {
+    assert.equal(isNotShipped({ name }), true, name);
+  }
+  assert.equal(isNotShipped({ name: "some-binary", os: ["linux"] }), true);
+  assert.equal(isNotShipped({ name: "some-binary", cpu: ["arm64"] }), true);
+  assert.equal(isNotShipped({ name: "@napi-rs/other" }), false);
+  assert.equal(isNotShipped({ name: "canvas-confetti", os: [], cpu: [] }), false);
+  assert.equal(isNotShipped({ name: "pdfjs-dist" }), false);
+});
+
+test("the closure is the same with the platform packages absent as with them present", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "notices-closure-"));
+  try {
+    const shared = {
+      "lib-a": { dependencies: { "lib-b": "1.0.0" } },
+      "lib-b": {},
+      "pdf-like": { dependencies: { "lib-a": "1.0.0" }, optionalDependencies: { "@napi-rs/canvas": "1.0.0", "native-only-here": "1.0.0" } },
+    };
+    const platform = {
+      "@napi-rs/canvas": { optionalDependencies: { "@napi-rs/canvas-linux-x64-gnu": "1.0.0", "@napi-rs/canvas-win32-x64-msvc": "1.0.0" } },
+      "@napi-rs/canvas-linux-x64-gnu": { os: ["linux"], cpu: ["x64"] },
+      "@napi-rs/canvas-win32-x64-msvc": { os: ["win32"], cpu: ["x64"] },
+      "native-only-here": { os: ["linux"] },
+    };
+    const names = (dir) => collectClosure([{ dir: path.join(dir, "node_modules", "pdf-like") }]).map(({ manifest }) => manifest.name).sort();
+    const present = path.join(root, "present");
+    install(present, { ...shared, ...platform });
+    const absent = path.join(root, "absent");
+    install(absent, shared);
+    assert.deepEqual(names(present), ["lib-a", "lib-b", "pdf-like"]);
+    assert.deepEqual(names(absent), names(present));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 });

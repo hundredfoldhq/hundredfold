@@ -9,7 +9,7 @@ import { usePins } from "@/hooks/use-pins"
 import { chatSessionDragProps } from "@/routes/chat/chat-session-dnd"
 import { TabContextMenu } from "@/routes/chat/layout/pane-tab-controls"
 import { useRenameChat } from "@/routes/chat/layout/use-rename-chat"
-import { TabRenameInput, useInlineRename } from "@/routes/chat/layout/tab-rename"
+import { TabRenameInput, focusAfterKeyboardEdit, useInlineRename } from "@/routes/chat/layout/tab-rename"
 import type { TerminalHostWire } from "@/lib/api-terminals"
 import { cn } from "@/lib/utils"
 import { NewConsoleMenu, useTerminalHosts } from "./console-hosts"
@@ -77,7 +77,7 @@ function useConsoleRename(sessionId: string) {
   useEffect(() => {
     if (edit.renaming || !refocus.current) return
     refocus.current = false
-    rowRef.current?.focus()
+    focusAfterKeyboardEdit(rowRef.current)
   }, [edit.renaming])
   return { edit, rowRef }
 }

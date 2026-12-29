@@ -13,11 +13,11 @@ import type {
 } from "@/routes/notes/types"
 import { createConfigApi } from "@/lib/api-config"
 import { createDictationApi } from "@/lib/api-dictation"
+import { createSkillsApi } from "./api-skills"
 import { createVoiceApi } from "@/lib/api-voice"
 import type { EngineLimitReadState, EngineLimitsResponse } from "@/lib/api-engine-limits"
 import type { SessionWaitsResponse } from "@/lib/session-waits"
 export type { EngineLimitAccountSnapshot, EngineLimitsResponse, EngineLogin, EngineLoginState, LoginRetry, ProviderUsage, StoppedSession } from "@/lib/api-engine-limits"
-import type { StaleChatPolicy } from "@/lib/stale-chat"
 import type { EnginesResponse, ModelInfo } from "@/lib/engine-registry"
 import {
   isPositiveTodoVersion,
@@ -198,6 +198,10 @@ export class ApiError extends Error {
   /** Operator-actionable guidance from the server, when the failure is one the
    *  operator can fix locally (e.g. a missing OS privilege). Shown verbatim. */
   readonly remedy?: string
+  /** The connector instance a refused config save is about. */
+  instanceId?: string
+  /** How many open Todos hold up archiving a project (409 `project_has_open_todos`). */
+  openTodos?: number
 
   constructor(status: number, message: string, code?: string, currentVersion?: number, remedy?: string) {
     super(message)
@@ -222,19 +226,23 @@ async function responseError(res: Response): Promise<ApiError> {
   let code: string | undefined
   let currentVersion: number | undefined
   let remedy: string | undefined
+  let instanceId: string | undefined
+  let openTodos: number | undefined
   try {
     const body = await res.json();
     if (body.error) message = String(body.error)
     else if (body.message) message = String(body.message)
     if (typeof body.code === "string" && body.code.trim()) code = body.code
+    if (typeof body.openTodos === "number") openTodos = body.openTodos
     if (typeof body.currentVersion === "number" && Number.isSafeInteger(body.currentVersion) && body.currentVersion >= 0) {
       currentVersion = body.currentVersion
     }
     if (typeof body.remedy === "string" && body.remedy.trim()) remedy = body.remedy.trim()
+    if (typeof body.instanceId === "string") instanceId = body.instanceId
   } catch {
     // Response wasn't JSON; status remains the typed UI-safe discriminator.
   }
-  return new ApiError(res.status, message, code, currentVersion, remedy)
+  return Object.assign(new ApiError(res.status, message, code, currentVersion, remedy), { instanceId, openTodos })
 }
 
 export async function get<T>(path: string, init?: RequestInit): Promise<T> {
@@ -439,6 +447,23 @@ export interface ScheduledDispatchWire {
 /** Who a Todo's review is addressed to (gateway `reviewAddressee`): the operator, or the employee that owns its parent. */
 export type ReviewAddresseeWire = { kind: "operator" } | { kind: "employee"; employee: string }
 
+export interface WorkItemProjectWire {
+  id: string
+  /** `<department>:<project slug>`. */
+  ref: string
+  name: string
+  archived: boolean
+}
+
+/** One project as GET /api/projects answers it. */
+export interface ProjectWire extends WorkItemProjectWire {
+  department: string
+  slug: string
+  description: string | null
+  /** Open Todos in it, sub-Todos included. */
+  openTodos?: number
+}
+
 export interface WorkItemCompactWire extends TodoStopCauseWire {
   id: string
   /** Positive monotonic whole-row revision on CAS-capable gateways. */
@@ -450,6 +475,8 @@ export interface WorkItemCompactWire extends TodoStopCauseWire {
   /** The person slot: `@operator`, `user:<id>`, or on a member's reads `member` for someone off their boards. Optional: older gateways omit it, which reads as nobody. */
   humanAssignee?: string | null
   department: string | null
+  /** The root's project; null when it is in none. Older gateways omit it. */
+  project?: WorkItemProjectWire | null
   /** Present on a Todo whose board (its root's) is a personal one: it is never given to an employee, so nothing offers to. */
   personalBoard?: true
   source: WorkItemSourceWire
@@ -508,10 +535,14 @@ export interface WorkItemListWire {
   limit?: number
   offset?: number
   nextOffset?: number | null
+  /** How many refs of the project filter name nothing the reader may read. */
+  unavailable?: number
 }
 
 /** The full row GET /api/work-items/:id returns under `workItem`. */
 export interface WorkItemFullWire {
+  /** The root's project; null when it is in none. Older gateways omit it. */
+  project?: WorkItemProjectWire | null
   id: string
   /** Positive monotonic whole-row revision on CAS-capable gateways. */
   version?: number
@@ -644,6 +675,8 @@ export interface WorkItemBlockReasonWire {
  *  match what the compact row carries for the same Todo. */
 export interface WorkItemDetailWire extends TodoStopCauseWire {
   workItem: WorkItemFullWire
+  /** The root's project, beside `workItem` here; `getWorkItem` puts it on the Todo too, where every page reads it. */
+  project?: WorkItemProjectWire | null
   /** Present only while the Todo is armed to start its Dispatcher at `at` (its start date). Beside `workItem` here; on a list row it is on the row. */
   scheduledDispatch?: ScheduledDispatchWire | null
   kept?: boolean
@@ -672,6 +705,15 @@ export interface WorkItemDetailWire extends TodoStopCauseWire {
   dispatch?: TodoDispatchWire
   /** Client-side: when the request that brought `dispatch` started (ms). Local cache writes keep it, so it dates the verdict, not the cache entry. */
   dispatchAsOf?: number
+  /** A board member's read only: the work their own employees did on the Todo, newest first. `chat` opens it in the member's chat view and is never shown as text. */
+  employeeWork?: EmployeeWorkWire[]
+}
+
+export interface EmployeeWorkWire {
+  chat: string
+  employeeName: string
+  status: string
+  lastActivity: string
 }
 
 /** Lightweight batch enrichment used by board/attention rows. */
@@ -697,8 +739,41 @@ export interface ListFieldMatch {
   not?: boolean
 }
 
+/** One Todo's answer with its project on the Todo, as a list row and a tree node have it. */
+const withProjectOnTodo = (detail: WorkItemDetailWire): WorkItemDetailWire =>
+  detail.project === undefined ? detail : { ...detail, workItem: { ...detail.workItem, project: detail.project } }
+
 /** Todo list params that pass straight through as a same-named query param. */
-const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
+const TODO_LIST_PARAMS = ["status", "assignee", "humanAssignee", "department", "rootDepartment", "source", "needsAttentionFor", "since", "until", "q", "createdBy", "order", "offset", "parent", "descendantOf"] as const
+
+/** `GET /api/onboarding`: whether setup has been done, and what it saved. */
+export interface OnboardingStatus {
+  needed: boolean
+  onboarded: boolean
+  sessionsCount: number
+  hasEmployees: boolean
+  companyName: string | null
+  companyPrefix: string | null
+  todoPrefix: string | null
+  todoPrefixFrozen: boolean
+  portalName: string | null
+  operatorName: string | null
+  operatorEmoji: string | null
+  language?: string | null
+  starterTeams?: StarterTeam[]
+}
+
+/** A ready-made team the setup wizard offers. `installed` when this home already has all of its agents. */
+export interface StarterTeam {
+  id: string
+  name: string
+  summary: string
+  agents: { name: string; displayName: string; does: string }[]
+  tryFirst: string[]
+  installed: boolean
+  /** What its board hooks start and use; null when the team is here and none of them is running. */
+  hookNote: string | null
+}
 
 export const api = {
   listWorkspaces: () => get<WorkspaceInfo[]>('/api/instances'),
@@ -716,7 +791,7 @@ export const api = {
     post<NoteDocumentResponse>("/api/notes", input),
   updateNote: (input: UpdateNoteInput) =>
     put<NoteDocumentResponse>("/api/notes", input),
-  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean; staleChat: StaleChatPolicy }>("/api/features"),
+  getFeatures: () => get<{ notesEnabled: boolean; calendarEnabled: boolean }>("/api/features"),
   getStatus: () => get<Record<string, unknown>>("/api/status"),
   /** Resolved model + capability registry (engines, their models, effort levels). */
   getEngines: () => get<EnginesResponse>("/api/engines"),
@@ -820,19 +895,19 @@ export const api = {
       `/api/org/employees/${name}`,
       data,
     ),
-  getSkills: () => get<{ name: string; description?: string }[]>("/api/skills"),
-  getSkill: (name: string) =>
-    get<{ name: string; content: string }>(`/api/skills/${encodeURIComponent(name)}`),
-  updateSkill: (name: string, content: string) =>
-    put<{ status: string }>(`/api/skills/${encodeURIComponent(name)}`, { content }),
+  ...createSkillsApi({ get, post, put, del }),
   ...createConfigApi({ responseError }),
+  getConnectors: () =>
+    get<Array<{ name: string; instanceId: string; status: "running" | "stopped" | "error" | "qr_pending" }>>("/api/connectors"),
+  /** The QR code of a WhatsApp connector waiting to be linked, as a data URL. */
+  getConnectorQr: (id: string) => get<{ qr: string | null }>(`/api/connectors/${encodeURIComponent(id)}/qr`),
   reloadConnectors: () =>
     post<{ started: string[]; stopped: string[]; errors: string[] }>("/api/connectors/reload", {}),
   getLogs: (n?: number) =>
     get<{ lines: string[] }>(`/api/logs${n ? `?n=${n}` : ""}`),
   getOnboarding: () =>
-    get<{ needed: boolean; onboarded: boolean; sessionsCount: number; hasEmployees: boolean; companyName: string | null; companyPrefix: string | null; todoPrefix: string | null; todoPrefixFrozen: boolean; portalName: string | null; operatorName: string | null; operatorEmoji: string | null }>("/api/onboarding"),
-  completeOnboarding: (data: { companyName?: string; companyPrefix?: string | null; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string; engine?: string; model?: string; effortLevel?: string }) =>
+    get<OnboardingStatus>("/api/onboarding"),
+  completeOnboarding: (data: { companyName?: string; companyPrefix?: string | null; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string; engine?: string; model?: string; effortLevel?: string; team?: string }) =>
     post<{ status: string; portal: { companyName?: string; companyPrefix?: string; portalName?: string; operatorName?: string; operatorEmoji?: string; language?: string } }>("/api/onboarding", data),
   ...createDictationApi({ authFetch }),
   ...createVoiceApi({ get, post }),
@@ -873,6 +948,8 @@ export const api = {
     /** The person slot: `@operator`, `user:<id>`, or `@unassigned` for none. ANDs with `assignee`. */
     humanAssignee?: string
     department?: string
+    /** The department of the Todo's root: what a department's board asks by. */
+    rootDepartment?: string
     source?: WorkItemSourceWire
     needsAttentionFor?: string
     since?: string
@@ -896,8 +973,8 @@ export const api = {
     /** Where a day begins for `start` and `due` (IANA); the browser's when a date is asked for and this is left out. */
     zone?: string
     kept?: boolean
-    /** `closed`: newest-closed first (done and cancelled lists). */
-    order?: "closed"
+    /** `closed`: newest-closed first (done and cancelled lists). `kept`: manual order with pinned Todos in front. */
+    order?: "closed" | "kept"
   }, signal?: AbortSignal) => {
     const q = new URLSearchParams()
     for (const key of TODO_LIST_PARAMS) if (params?.[key]) q.set(key, String(params[key]))
@@ -910,6 +987,16 @@ export const api = {
     q.set("limit", String(params?.limit ?? 20))
     return get<WorkItemListWire>(`/api/work-items?${q.toString()}`, signal ? { signal } : undefined)
   },
+  /** Every project the reader may read, archived ones included: links and filters keep naming them. */
+  listProjects: () => get<{ projects?: ProjectWire[] }>("/api/projects?includeArchived=true"),
+  createProject: (department: string, input: { name: string; description?: string }) =>
+    post<ProjectWire>(`/api/departments/${encodeURIComponent(department)}/projects`, input),
+  updateProject: (id: string, input: { name?: string; description?: string | null }) =>
+    patch<ProjectWire>(`/api/projects/${encodeURIComponent(id)}`, input),
+  /** Refused with `project_has_open_todos` and their count until `confirm` says to archive it anyway. */
+  archiveProject: (id: string, confirm = false) =>
+    post<ProjectWire>(`/api/projects/${encodeURIComponent(id)}/archive`, confirm ? { confirm: true } : {}),
+  unarchiveProject: (id: string) => post<ProjectWire>(`/api/projects/${encodeURIComponent(id)}/unarchive`, {}),
   /** The open Todos a board member filed on this board that have since left their boards (`movedToAnotherBoard` rows); the operator's list never sends this. */
   listMovedOffBoard: (department: string, signal?: AbortSignal) =>
     get<WorkItemListWire>(`/api/work-items?movedOff=true&department=${encodeURIComponent(department)}`, signal ? { signal } : undefined),
@@ -964,11 +1051,12 @@ export const api = {
       throw error
     }
   },
-  /** Guarded status transition (legal edges only — the gateway owns legality); `cascade` closes the open descendants with it, which the gateway allows for done alone. */
-  setWorkItemStatus: (id: string, status: WorkItemStatusWire, note?: string, options?: { cascade?: boolean }) =>
+  /** Guarded status transition (legal edges only — the gateway owns legality); `cascade` closes the open descendants with it, which the gateway allows for done alone.
+   *  `undoClose` takes back the close a done Todo stands on, to the status it was closed from and with everything closed along with it. */
+  setWorkItemStatus: (id: string, status: WorkItemStatusWire, note?: string, options?: { cascade?: boolean; undoClose?: boolean }) =>
     put<{ workItem: WorkItemFullWire; escalated: boolean }>(
       `/api/work-items/${encodeURIComponent(id)}/status`,
-      { ...(note ? { status, note } : { status }), ...(options?.cascade ? { cascade: true } : {}) },
+      { ...(note ? { status, note } : { status }), ...(options?.cascade ? { cascade: true } : {}), ...(options?.undoClose ? { undoClose: true } : {}) },
     ),
   /** GRS-021c: create a Todo (the "+ New Todo" affordance). The operator caller
    *  mints a `human`-source item. */
@@ -1017,8 +1105,8 @@ export const api = {
   // department still shows where it lives. Each surface filters for itself.
   getDepartments: () => get<{ departments: DepartmentSummaryWire[] }>("/api/departments?includeArchived=true"),
   /** GRS-021a: full Todo detail (property stack + live spend + audit). */
-  getWorkItem: (id: string, signal?: AbortSignal) =>
-    get<WorkItemDetailWire>(`/api/work-items/${encodeURIComponent(id)}`, signal ? { signal } : undefined),
+  getWorkItem: async (id: string, signal?: AbortSignal) =>
+    withProjectOnTodo(await get<WorkItemDetailWire>(`/api/work-items/${encodeURIComponent(id)}`, signal ? { signal } : undefined)),
   /** Lightweight open-detail enrichment through the existing list route. */
   getWorkItems: (ids: string[], signal?: AbortSignal) => {
     const q = new URLSearchParams({ ids: ids.join(",") })
@@ -1065,6 +1153,8 @@ export const api = {
     ),
   /** Todos v2 slice 3: the shared label registry (existing labels only). */
   listLabels: () => get<{ labels: WorkItemLabelWire[] }>("/api/labels"),
+  /** Make a label (the operator or a manager). A name some label already has answers with that label, unchanged. */
+  createLabel: (label: { name: string; color: string | null }) => post<{ label: WorkItemLabelWire }>("/api/labels", label),
   /** Todos v2 slice 5: attachment rows (item-level and per-comment). Asks for
    *  every version: a same-name re-attach supersedes the earlier row, and the
    *  task page lists those under the current one (`supersededBy` names it). */
@@ -1098,9 +1188,9 @@ export const api = {
     if (!res.ok) throw await responseError(res)
     return res.json()
   },
-  /** Replace a Todo's label set (ids or names; nothing created implicitly). */
-  setWorkItemLabels: (id: string, labels: string[]) =>
-    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, { labels }),
+  /** Put labels on a Todo, or take them off, by id or name; the others stay (nothing created implicitly). */
+  changeWorkItemLabels: (id: string, change: { add: string[] } | { remove: string[] }) =>
+    put<{ labels: WorkItemLabelWire[] }>(`/api/work-items/${encodeURIComponent(id)}/labels`, change),
   /** Put a Todo on the operator's Home board, or take it off. */
   setWorkItemKept: (id: string, kept: boolean) =>
     put<{ kept: boolean }>(`/api/work-items/${encodeURIComponent(id)}/kept`, { kept }),

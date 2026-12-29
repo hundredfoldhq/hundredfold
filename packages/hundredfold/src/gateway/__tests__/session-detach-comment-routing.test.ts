@@ -99,7 +99,7 @@ describe("G6: a reply to the parent's comment", () => {
     expect(h.deliveriesTo(parent.id, "todo-agent-reply")).toHaveLength(1);
   });
 
-  it("counts one comment that both mentions the parent's employee and replies to it once", async () => {
+  it("counts one comment that both mentions the parent's agent and replies to it once", async () => {
     const { item, parent, child } = tree("mention and reply");
     const root = await h.comment(item.id, "question", { as: parent.id });
 

@@ -1,4 +1,4 @@
-/** Streams a `POST .../audio/speech` response as PCM16LE chunks, shared by the OpenAI and OpenAI-compatible providers. */
+/** Streams a `POST .../audio/speech` response as PCM16LE chunks, for the OpenAI-compatible provider. */
 import { logger } from "../../shared/logger.js";
 import { traceDebug, traceLine } from "../trace.js";
 import { redact } from "./audio.js";
@@ -95,9 +95,4 @@ export async function* pcmChunks(response: Response): AsyncGenerator<Buffer> {
     else if (bytes === 0) logger.warn(traceLine("speech_http_stream_empty", fields));
     else logger.info(traceLine("speech_http_stream_end", fields));
   }
-}
-
-/** One request, 24 kHz PCM out: the OpenAI shape, `response_format: "pcm"`. */
-export async function* streamSpeech(request: SpeechRequest): AsyncGenerator<Buffer> {
-  yield* pcmChunks(await postSpeech(request));
 }

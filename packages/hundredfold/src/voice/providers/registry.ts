@@ -11,8 +11,9 @@ import { SpeechInstaller, helloModels, resolveDevice, spawnSidecar, voicePaths, 
 import { SpeechSidecarClient } from "../sidecar/client.js";
 import { EnergyVad } from "./energy-vad.js";
 import { LocalSttProvider, LocalTtsProvider, openLocalVad, type LocalSpeech } from "./local.js";
-import { OpenAiSttProvider, OpenAiTtsProvider, type OpenAiEndpoints } from "./openai.js";
+import { OpenAiSttProvider, type OpenAiEndpoints } from "./openai.js";
 import { OpenAiCompatibleSttProvider, OpenAiCompatibleTtsProvider } from "./openai-compatible.js";
+import { SpeakingOffTtsProvider } from "./speaking-off.js";
 
 export interface ProviderDeps {
   /** Replaces the shared local sidecar (tests). */
@@ -73,8 +74,8 @@ export function createSttProvider(resolved: ResolvedVoiceConfig, deps: ProviderD
 }
 
 export function createTtsProvider(resolved: ResolvedVoiceConfig, deps: ProviderDeps = {}): TtsProvider {
+  if (resolved.tts.off) return new SpeakingOffTtsProvider(resolved.tts.provider, resolved.tts.off);
   switch (resolved.tts.provider) {
-    case "openai": return new OpenAiTtsProvider(resolved.tts, { env: keyEnvironment(deps), endpoints: deps.endpoints });
     case "openai-compatible": return new OpenAiCompatibleTtsProvider(resolved.tts, keyEnvironment(deps));
     default: return new LocalTtsProvider(deps.local ?? sharedLocalSpeech(resolved, deps.home), resolved.tts);
   }

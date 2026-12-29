@@ -64,7 +64,7 @@ describe("the readers of a board's private words", () => {
     const readers: Array<[string, Reader]> = [
       ["the operator", { kind: "person", slots: ["@operator"] }],
       ["another owner account", { kind: "person", slots: personSlots(cast.db, users.owner) }],
-      ["an employee on the board", { kind: "session", sessionId: cast.unmarkedId, employee: "insider" }],
+      ["an agent on the board", { kind: "session", sessionId: cast.unmarkedId, employee: "insider" }],
       ["the writer, which carries the board", { kind: "session", sessionId: cast.markedId, employee: "resident" }],
       ["a member with a role on the board", { kind: "person", slots: personSlots(cast.db, users.member) }],
       ["a remote connector for an owner account", anchor("olive@example.test")],
@@ -78,7 +78,7 @@ describe("the readers of a board's private words", () => {
     const { ensureRemoteMcpAnchor } = await import("../../gateway/remote-mcp/principal.js");
     const anchor = (email: string): Reader => ({ kind: "session", sessionId: ensureRemoteMcpAnchor(email, "claude").id, employee: null });
     const readers: Array<[string, Reader]> = [
-      ["an employee off the board", { kind: "session", sessionId: cast.outsiderId, employee: "route-worker" }],
+      ["an agent off the board", { kind: "session", sessionId: cast.outsiderId, employee: "route-worker" }],
       ["a member with no role on it", { kind: "person", slots: personSlots(cast.db, users.stranger) }],
       ["a remote connector for that member", anchor("sam@example.test")],
       ["a caller nobody knows", { kind: "nobody" }],

@@ -3,6 +3,7 @@ import {
   Building2,
   CalendarDays,
   Flag,
+  Folder,
   GitBranch,
   Tags,
   UserRound,
@@ -31,16 +32,19 @@ import { TodoDialog } from "./todo-dialog"
 import {
   AssigneePickerContent,
   DepartmentPickerContent,
-  LabelsPickerContent,
   PriorityPickerContent,
 } from "./pickers/picker-contents"
+import { LabelsPickerContent } from "./pickers/labels-picker-content"
+import { useDraftLabels } from "./use-draft-labels"
 import { PersonPickerContent } from "./pickers/person-picker-content"
 import { PickerPopover, PickerSheet } from "./pickers/picker-shell"
 import { SprintPickerContent } from "./pickers/sprint-picker-content"
 import { useSprints } from "./sprints/use-sprints"
 import { creatableDepartment, offeredDepartments } from "./pickers/department-filters"
+import { ProjectPickerContent } from "./pickers/project-picker-content"
+import { useDraftProject } from "./projects/use-draft-project"
 
-type CreatePicker = "assignee" | "person" | "department" | "priority" | "due" | "labels" | "sprint"
+type CreatePicker = "assignee" | "person" | "department" | "project" | "priority" | "due" | "labels" | "sprint"
 
 /** Whether the draft is for a personal board, whose Todos are never given to an agent: its parent's board, or the one chosen. */
 function useForPersonalBoard(parentId: string, department: string | null, departments: DepartmentRowWire[] | undefined): boolean {
@@ -63,6 +67,8 @@ export function NewTodoDialog({
     /** Seeds the title, so a create started from the palette keeps its words. */
     title?: string
     department?: string
+    /** A project's ref: the Todo starts in it, as one made on that project's board does. */
+    project?: string
     /** Files the Todo under this one: a sub-board's "+ New". The sub-Todo takes its department from its parent, so none is seeded. */
     parentId?: string
     askAssignee?: boolean
@@ -83,6 +89,8 @@ export function NewTodoDialog({
   const seededDepartment = seededParent ? null : creatableDepartment(defaults?.departments ?? [], defaults?.department)
   const [department, setDepartment] = useState<string | null>(seededDepartment)
   const [chosenAgent, setAssignee] = useState<string | null>(null)
+  const project = useDraftProject(department, parentId.trim() !== "", defaults?.project ?? null)
+  const { place, changed: projectChanged, reset: resetProject } = project
   const personal = useForPersonalBoard(parentId.trim(), department, defaults?.departments)
   const assignee = personal ? null : chosenAgent
   const [person, setPerson] = useState<string | null>(null)
@@ -91,7 +99,7 @@ export function NewTodoDialog({
   const [priority, setPriority] = useState(0)
   const [due, setDue] = useState<TodoDateValue | null>(null)
   const zone = useTimeZone()
-  const [labelIds, setLabelIds] = useState<string[]>([])
+  const { ids: labelIds, commit: commitLabel, track: trackLabel, settled: settledLabels, clear: clearLabels } = useDraftLabels()
   // The sprint choice: undefined is untouched (the active sprint, pre-selected), null is "No sprint", a string is a sprint id.
   const [sprintChoice, setSprintChoice] = useState<string | null | undefined>(undefined)
   const [picker, setPicker] = useState<CreatePicker | null>(null)
@@ -127,7 +135,7 @@ export function NewTodoDialog({
   }), [title, department, assignee, person, priority, due, zone, selectedLabels])
   const dirty = Boolean(
     title.trim() || body.trim() || parentId.trim() !== seededParent || assignee || person
-    || priority || due || labelIds.length || department !== seededDepartment || sprintChoice !== undefined,
+    || priority || due || labelIds.length || department !== seededDepartment || projectChanged || sprintChoice !== undefined,
   )
 
   const reset = useCallback(() => {
@@ -135,16 +143,17 @@ export function NewTodoDialog({
     setBody("")
     setParentId(seededParent)
     setDepartment(seededDepartment)
+    resetProject()
     setAssignee(null)
     setPerson(null)
     setPriority(0)
     setDue(null)
-    setLabelIds([])
+    clearLabels()
     setSprintChoice(undefined)
     setPicker(null)
     setShowParent(false)
     setError(null)
-  }, [seededDepartment, seededParent])
+  }, [clearLabels, resetProject, seededDepartment, seededParent])
 
   /** A board member is a person only on a board they can reach, so moving the draft to another board lets them go. */
   const commitDepartment = useCallback((next: string | null) => {
@@ -163,14 +172,20 @@ export function NewTodoDialog({
     setBusy(true)
     setError(null)
     try {
+      const labels = await settledLabels()
+      if (!labels) {
+        setBusy(false)
+        setError("A label couldn't be created, so the Todo wasn't either. Try again, with or without it.")
+        return
+      }
       const created = await api.createWorkItem({
         title: nextTitle,
         ...(body.trim() ? { body: body.trim() } : {}),
         ...(parentId.trim() ? { parentId: parentId.trim() } : {}),
-        ...(department ? { department } : {}),
+        ...(place ? { department: place } : {}),
         ...(priority ? { priority } : {}),
         ...(due ? { dueAt: wireDate(due) } : {}),
-        ...(labelIds.length ? { labels: labelIds } : {}),
+        ...(labels.length ? { labels } : {}),
         // What the chip shows is what is sent, so a cleared sprint (null) is told apart from one left alone.
         // With no active sprint and nothing chosen there is nothing to say, and the gateway applies its default.
         ...(hasParent ? {} : sprintChoice !== undefined || sprintId !== null ? { sprint: sprintId } : {}),
@@ -198,7 +213,7 @@ export function NewTodoDialog({
       setBusy(false)
       setError(operatorSafeTodoError(caught, "Failed to create"))
     }
-  }, [assignee, person, body, busy, department, due, labelIds, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId, onTodoMade])
+  }, [assignee, person, body, busy, place, due, settledLabels, parentId, priority, reset, title, defaults?.askAssignee, hasParent, personal, sprintChoice, sprintId, onTodoMade])
 
   const closePicker = () => setPicker(null)
   const togglePicker = (next: CreatePicker) => setPicker((current) => current === next ? null : next)
@@ -206,6 +221,7 @@ export function NewTodoDialog({
     assignee: "Agent",
     person: "Person",
     department: "Department",
+    project: "Project",
     priority: "Priority",
     due: "Due date",
     labels: "Labels",
@@ -220,19 +236,21 @@ export function NewTodoDialog({
         return <PersonPickerContent {...common} commit={setPerson} board={department} />
       case "department":
         return <DepartmentPickerContent {...common} departments={offeredDepartments(defaults?.departments ?? [], department)} commit={commitDepartment} />
+      case "project":
+        return <ProjectPickerContent projects={project.offered} current={project.chosen} onPick={project.choose} onDone={closePicker} sheet={sheet} />
       case "priority":
         return <PriorityPickerContent {...common} commit={setPriority} />
       case "due":
         return <DatePickerContent {...common} commit={setDue} />
       case "labels":
-        return <LabelsPickerContent {...common} commit={setLabelIds} />
+        return <LabelsPickerContent {...common} commit={commitLabel} onCreating={trackLabel} />
       case "sprint":
         return <SprintPickerContent sprints={sprints ?? []} selectedId={sprintId} commit={setSprintChoice} sheet={sheet} onDone={closePicker} />
     }
   }
   const desktopPicker = (kind: CreatePicker, currentIndex = 0) =>
     picker === kind && !mobile ? (
-      <PickerPopover label={pickerTitle[kind]} onClose={closePicker} currentIndex={currentIndex} testId={`todo-new-${kind}-picker`}>
+      <PickerPopover label={pickerTitle[kind]} onClose={closePicker} currentIndex={currentIndex} {...(kind === "labels" ? { role: "dialog", autoFocusFirst: false } : {})} testId={`todo-new-${kind}-picker`}>
         {pickerContent(kind, false)}
       </PickerPopover>
     ) : null
@@ -318,6 +336,15 @@ export function NewTodoDialog({
             onClick={() => togglePicker("department")}
           >
             {desktopPicker("department", Math.max(0, offeredDepartments(defaults?.departments ?? [], department).findIndex((item) => item.slug === department)))}
+          </PropertyChip>}
+          {project.offered.length > 0 && <PropertyChip
+            icon={<Folder size={13} aria-hidden />}
+            label={project.chosen?.name ?? "Project"}
+            testId="todo-new-project-chip"
+            active={picker === "project"}
+            onClick={() => togglePicker("project")}
+          >
+            {desktopPicker("project", project.offered.findIndex((row) => row.ref === project.chosen?.ref) + 1)}
           </PropertyChip>}
           <PropertyChip
             icon={<Flag size={13} aria-hidden />}

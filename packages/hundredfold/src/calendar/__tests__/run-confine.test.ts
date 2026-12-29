@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { context as harnessContext } from "../../gateway/__tests__/todo-route-harness.js";
 import { emptyRuns, runConfig, startRuns, stopRuns, type RunsHarness } from "./runs-harness.js";
@@ -69,7 +68,7 @@ describe("the calendar-run toolset", () => {
 describe("a turn of a run's session", () => {
   const keyed = { sessionKey: "calendar-run:run_1", sourceRef: "calendar-run:run_1", engine: "claude", model: "opus" };
 
-  it("runs as a clamped employee, the chosen one keeping only who it is", async () => {
+  it("runs as a clamped agent, the chosen one keeping only who it is", async () => {
     const { confineRunEmployee, isConfinedTurn } = await import("../runs/confine.js");
     const bare = confineRunEmployee(keyed, undefined)!;
     expect(bare).toMatchObject({ toolset: "calendar-run", mcp: false, hundredfoldMcp: false, engine: "claude" });
@@ -115,7 +114,7 @@ describe("a turn of a run's session", () => {
       await vi.waitFor(() => expect(seen).toHaveLength(1));
       const [opts] = seen;
       expect(opts!.cliFlags).toEqual(expect.arrayContaining(["--strict-mcp-config", "--tools"]));
-      const { mcpServers } = JSON.parse(fs.readFileSync(opts!.mcpConfigPath, "utf-8"));
+      const { mcpServers } = opts!.resolvedMcp;
       const servers = Object.values(mcpServers) as Array<{ args: string[] }>;
       expect(servers).toHaveLength(1);
       expect(servers[0]!.args).toEqual(expect.arrayContaining(["--hundredfold-toolset", "calendar-run"]));

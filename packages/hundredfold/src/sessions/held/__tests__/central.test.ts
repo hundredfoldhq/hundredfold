@@ -155,7 +155,7 @@ describe("a held session that is deleted", () => {
     expect(result).toMatchObject({ result: "", error: expect.stringMatching(/cannot be found/) });
   });
 
-  it("still has the held employee and the held folder wherever a stale copy of it is asked, and not the ordinary ones", () => {
+  it("still has the held agent and the held folder wherever a stale copy of it is asked, and not the ordinary ones", () => {
     const id = chat();
     const stale = { id, engine: "claude" as const, model: null };
     deleteSession(id);

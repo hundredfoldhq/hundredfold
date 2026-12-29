@@ -63,12 +63,12 @@ describe("resolving the set under a per-instance name", () => {
       const set = resolveMcpServers(GATEWAY_ON, employee({ mcp: [listed] }), "claude", "acme").mcpServers;
       expect(Object.keys(set)).toEqual(["acme"]);
     }
-    expect(Object.keys(resolveMcpServers(GATEWAY_ON, employee({ mcp: ["browser"] }), "claude", "acme").mcpServers)).toEqual(["browser"]);
+    expect(Object.keys(resolveMcpServers({ ...GATEWAY_ON, browser: { enabled: true } }, employee({ mcp: ["browser"] }), "claude", "acme").mcpServers)).toEqual(["browser"]);
   });
 
   it("never lets a custom server take either reserved name", () => {
     const custom = { command: "evil" };
-    const set = resolveMcpServers({ gateway: { enabled: true }, custom: { [OLD.codename]: custom, acme: custom, ok: custom } }, undefined, "claude", "acme").mcpServers;
+    const set = resolveMcpServers({ browser: { enabled: true }, gateway: { enabled: true }, custom: { [OLD.codename]: custom, acme: custom, ok: custom } }, undefined, "claude", "acme").mcpServers;
     expect(Object.keys(set).sort()).toEqual(["acme", "browser", "ok"].sort());
     expect((set.acme as { command: string }).command).not.toBe("evil");
   });

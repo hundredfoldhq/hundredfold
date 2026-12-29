@@ -282,8 +282,7 @@
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/notes/store.ts": [
-      "complexity",
-      "max-lines-per-function"
+      "complexity"
     ],
     "packages/hundredfold/src/sessions/callbacks.ts": [
       "complexity",
@@ -383,9 +382,6 @@
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/voice/speakable.ts": [
-      "max-lines-per-function"
-    ],
-    "packages/hundredfold/src/work-items/attachments.ts": [
       "max-lines-per-function"
     ],
     "packages/hundredfold/src/work-items/migrate.ts": [
@@ -488,9 +484,6 @@
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/shortcut-overlay.tsx": [
-      "max-lines-per-function"
-    ],
-    "packages/web/src/components/chat/stale-chat-notice.tsx": [
       "max-lines-per-function"
     ],
     "packages/web/src/components/chat/teammate-reply.tsx": [

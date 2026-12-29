@@ -308,7 +308,9 @@ describe("OpencodeEngine turns on an OpenCode 2 server", { timeout: 30_000 }, ()
     expect(result.numTurns).toBe(2);
     expect(result.cost).toBeCloseTo(0.02);
     // Each step also reports how full the context window is, for the chat to follow the turn.
-    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "context", "text", "context"]);
+    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result", "context", "text", "text_snapshot", "context"]);
+    // The text is shown as the server writes it, then the complete text replaces it: the answer is stored once.
+    expect(deltas.filter((d) => d.type === "text" || d.type === "text_snapshot").map((d) => d.content).at(-1)).toBe("tool done");
     expect(deltas.filter((d) => d.type === "context").map((d) => Number(d.content) > 0)).toEqual([true, true]);
     expect(deltas[0]).toMatchObject({ toolName: "shell", content: "shell: echo hi-from-tool" });
     expect(deltas[1]).toMatchObject({ toolName: "shell", content: "hi-from-tool\n" });
@@ -615,7 +617,7 @@ describe("steering an input into a running turn", { timeout: 30_000 }, () => {
     expect(await steerPosts(h)).toHaveLength(1);
   });
 
-  it("is steered, not withdrawn, when the turn ends and the input is no longer in the inbox", async () => {
+  it("is next-turn, not withdrawn, when the turn ends and the input is no longer in the inbox", async () => {
     const h = harness();
     const id = await sessionWithServer(h);
     const turn = h.engine.run(runOpts({ resumeSessionId: id, prompt: "HANG until stopped" }));
@@ -627,7 +629,7 @@ describe("steering an input into a running turn", { timeout: 30_000 }, () => {
     await call(h, `/api/session/${id}/inbox/${steerId}`, { method: "DELETE" });
     h.engine.kill("sess-1", USER_STOP_INTERRUPTION_REASON);
     await turn;
-    expect(await outcome).toBe("steered");
+    expect(await outcome).toBe("next-turn");
     // The engine did not try to cancel what was already gone.
     expect((await logOf(h)).filter((e) => e.method === "DELETE" && e.path.endsWith(`/inbox/${steerId}`))).toHaveLength(1);
   });
@@ -726,7 +728,7 @@ describe("steering an input into a running turn", { timeout: 30_000 }, () => {
   // only an input found gone from the inbox was taken, anything else must still run.
   describe.each([
     ["the input is still listed", "listed", "withdrawn"],
-    ["the server took the input after all", "taken", "steered"],
+    ["the server took the input after all", "taken", "next-turn"],
     ["the inbox cannot be read afterwards either", "unreadable", "withdrawn"],
   ] as const)("a failed delete of an undelivered steer when %s", (_name, mode, expected) => {
     it(`is ${expected}`, async () => {

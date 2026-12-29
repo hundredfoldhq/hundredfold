@@ -99,7 +99,7 @@ describe("a session dispatched on a Todo", () => {
     expect(requester(reply.body.sessionId)).toBeUndefined();
   });
 
-  it("acts for the person when a comment mention wakes an employee on it", async () => {
+  it("acts for the person when a comment mention wakes an agent on it", async () => {
     const chore = todo("mentioned chore", "household");
     const { writeTodoPerson } = await import("../../work-items/todo-people.js");
     writeTodoPerson(db, chore, `user:${ann}`, "operator", new Date().toISOString());
@@ -117,7 +117,7 @@ describe("a session dispatched on a Todo", () => {
 });
 
 describe("a requester and department scope", () => {
-  it("never widens what a scoped employee may read", async () => {
+  it("never widens what a scoped agent may read", async () => {
     const elsewhere = todo("operator's private plan", "plans");
     makePrivate(db, "plans");
     const scoped = session("scoped-hand");

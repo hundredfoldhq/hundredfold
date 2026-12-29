@@ -50,13 +50,13 @@ const spend = (person: string) => spendOfPerson(initDb(), person, MONTH.since);
 
 afterEach(() => { for (const id of made.splice(0)) deleteSession(id); });
 
-describe("what a board member's employees cost this month", () => {
+describe("what a board member's agents cost this month", () => {
   it("is their chats, their Todo work and their scheduler runs together", () => {
     const person = member();
     // A chat, and a chat that is the work on a Todo: both are sessions of the person's own employee.
     turn(chat(person), 0.5, day(11, 3));
     const todoWork = chat(person, "their-other-employee");
-    initDb().prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(createWorkItem({ title: "A Todo their employee works on" }).id, todoWork);
+    initDb().prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(createWorkItem({ title: "A Todo their agent works on" }).id, todoWork);
     turn(todoWork, 0.25, day(11, 4));
     run(person, 0.125, day(11, 5));
     expect(spend(person)).toMatchObject({ costUsd: 0.875, chatsCostUsd: 0.75, runsCostUsd: 0.125, chats: 2, runs: 1 });
@@ -84,7 +84,7 @@ describe("what a board member's employees cost this month", () => {
     expect(spendOfPerson(initDb(), person, november.since).chatsCostUsd).toBeCloseTo(12.5, 9);
   });
 
-  it("is somebody else's alone: another person's chats and an ordinary employee's chat are not theirs", () => {
+  it("is somebody else's alone: another person's chats and an ordinary agent's chat are not theirs", () => {
     const [mine, theirs] = [member(), member()];
     turn(chat(theirs), 9, day(11, 3));
     turn(createSession({ engine: "claude", source: "web", sourceRef: `count-${Math.random()}`, employee: "alice" } as never).id, 8, day(11, 3));
@@ -92,7 +92,7 @@ describe("what a board member's employees cost this month", () => {
     expect(spend(mine)).toMatchObject({ costUsd: 0.1, chats: 1 });
   });
 
-  it("stays spent when the chat is deleted, or archived, or its employee was removed", () => {
+  it("stays spent when the chat is deleted, or archived, or its agent was removed", () => {
     const person = member();
     const deleted = chat(person);
     const archived = chat(person);

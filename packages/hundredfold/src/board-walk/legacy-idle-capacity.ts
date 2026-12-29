@@ -211,7 +211,7 @@ export function renderDispatchSection(policy: LegacyIdleCapacityPolicy): string 
     "**Which Todo.** Only Todos in `backlog` that are ready." + (policy.requireLabel ? ` Only Todos labelled \`${policy.requireLabel}\`.` : "") + " Highest priority first,",
     "then the oldest. Skip a Todo whose dispatch override names an engine other than",
     "Claude: it would not use the Claude allowance. Prefer that the Todo goes to an",
-    "employee on Claude.",
+    "agent on Claude.",
     "",
     ...UNROUTED_LIMIT,
   ];
@@ -260,7 +260,7 @@ export function convertLegacyBlock(template: string, raw: unknown): ConvertedRul
   }
   if (!policy.enabled) {
     text = text.replace(/^(\s+dispatch:)\s*true\s*$/m, "$1 false");
-    notes.push("dispatch off (the auto-start was not enabled)");
+    notes.push("dispatch off (auto-dispatch was not enabled)");
   }
   return { text, notes, timezone: policy.timezone };
 }

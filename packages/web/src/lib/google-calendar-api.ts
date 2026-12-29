@@ -42,6 +42,7 @@ export interface GoogleSettingsPatch {
 
 export const getCalendarSettings = () => get<CalendarSettingsWire>("/api/calendar/settings")
 export const enableCalendar = () => patch<CalendarSettingsWire>("/api/calendar/settings", { enabled: true })
+export const disableCalendar = () => patch<CalendarSettingsWire>("/api/calendar/settings", { enabled: false })
 
 export const getGoogleStatus = () => get<GoogleStatusWire>("/api/calendar/google/status")
 export const startGoogle = () => post<{ authUrl: string; state: string }>("/api/calendar/google/start", {})

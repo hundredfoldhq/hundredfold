@@ -52,7 +52,7 @@ describe("goProvidersInUse", () => {
     expect(goProvidersInUse(cfg({ accounts: ACCOUNTS }), { employees: [] })).toEqual(["go-second", "opencode-go"]);
   });
 
-  it("adds a provider an opencode employee is pinned to, and ignores other engines' employees and other providers", () => {
+  it("adds a provider an opencode agent is pinned to, and ignores other engines' agents and other providers", () => {
     const config = cfg({ model: "openrouter/x" });
     expect(goProvidersInUse(config, { employees: [] })).toEqual([]);
     expect(goProvidersInUse(config, { employees: [employee("a", "opencode-go/flash"), employee("b", "opencode-go/flash", "claude"), employee("c", "openrouter/y")] })).toEqual(["opencode-go"]);
@@ -228,7 +228,7 @@ describe("OpenRouter's reading", () => {
     expect(covered.providerUsage).toBeUndefined();
   });
 
-  it("shows OpenRouter on the engine's own card when only an employee runs on it, beside a default provider an account covers", () => {
+  it("shows OpenRouter on the engine's own card when only an agent runs on it, beside a default provider an account covers", () => {
     const credit = { keyUsedUsd: 3.5 };
     const reading: ProviderUsage = { source: "OpenRouter usage API", status: "ok", fetchedAt: NOW.toISOString(), windows: [], provider: "openrouter", credit };
     const goReading = { ...reading, provider: "opencode-go", windows: [], credit: undefined };

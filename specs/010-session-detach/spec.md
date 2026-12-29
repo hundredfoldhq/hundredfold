@@ -213,7 +213,7 @@ and when.
 ### Edge Cases
 
 - **Parent owns an executing Todo that waits on the child's Todo.** If `P` executes Todo `T`
-  (or `T` is `blocked` and assigned to `P`'s employee), and the child's Todo is a child of `T`
+  (or `T` is `blocked` and assigned to `P`'s agent), and the child's Todo is a child of `T`
   that is not yet `done` or `cancelled`, the detach is refused, naming those child Todos.
   `T` relies on those wakes to finish; detaching would stall it. `P` can wait, or move `T` out
   of `executing`/`blocked` first (once `T` is in `in_review` or closed, its children's reviews
@@ -274,7 +274,7 @@ and when.
   detach and re-attach routes, FR-005, the FR-010 gates and the child-watch heartbeat's open
   children. A delegation that has landed in a live session whose brief turn has not started yet
   is part of that tree.
-- **FR-005**: The call MUST refuse when the parent executes, or its employee holds blocked, a
+- **FR-005**: The call MUST refuse when the parent executes, or its agent holds blocked, a
   Todo with not-yet-closed child Todos executed in the subtree being detached, and name them.
   "The parent executes it" is judged the way the Todo-tree wake picks its target: `P` is the
   session a child-settle wake for that Todo would reach (its owner session, including as the
@@ -307,7 +307,7 @@ and when.
   11. the child-watch heartbeat (detached children are not open children; arming is skipped
       for them);
   12. lateral stall notice about `P`'s own message to a detached child;
-  13. @mention of `P`'s employee by the subtree, when it would wake `P`;
+  13. @mention of `P`'s agent by the subtree, when it would wake `P`;
   14. reply to `P`'s comment by the subtree.
 - **FR-015**: A deliberate `send_to_session` from the subtree to `P` MUST NOT be gated: it is
   delivered and wakes `P`. A test pins this, failing if the message path is gated.

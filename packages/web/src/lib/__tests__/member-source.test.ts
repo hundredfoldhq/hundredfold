@@ -34,6 +34,17 @@ describe("member request source", () => {
     expect((await source("/api/account/time-zone", { method: "PATCH", body: "{}" })).status).toBe(403)
   })
 
+  it("reads projects on the member's route, and a project's or a department's list on that department's board", async () => {
+    await source("/api/projects?includeArchived=true", { method: "GET" })
+    await source("/api/work-items?status=backlog&rootDepartment=platform&rootsOnly=true", { method: "GET" })
+    await source("/api/work-items?status=backlog&department=platform%3Awebsite&rootsOnly=true", { method: "GET" })
+    expect(calls().map((call) => call.path)).toEqual([
+      "/api/member/projects?includeArchived=true",
+      "/api/member/boards/platform/todos?status=backlog&rootsOnly=true",
+      "/api/member/boards/platform/todos?status=backlog&rootsOnly=true&is.project=platform%3Awebsite",
+    ])
+  })
+
   it("asks for a board of the member's own, and its private setting, on the member's routes", async () => {
     await source("/api/boards/personal", { method: "GET" })
     await source("/api/boards", { method: "POST", ...json, body: JSON.stringify({ name: "Side" }) })
@@ -230,11 +241,6 @@ describe("member request source", () => {
     expect(request).not.toHaveBeenCalled()
   })
 
-  it("turns the labels PUT into a member PATCH", async () => {
-    await source("/api/work-items/A-1/labels", { method: "PUT", ...json, body: JSON.stringify({ labels: ["l1"] }) })
-    expect(calls()).toEqual([{ path: "/api/member/todos/A-1", method: "PATCH", body: { labels: ["l1"] } }])
-  })
-
   it("passes the version-fenced edit through unchanged", async () => {
     const body = { title: "t", expectedVersion: 4, idempotencyKey: "k" }
     await source("/api/work-items/A-1", { method: "PATCH", ...json, body: JSON.stringify(body) })
@@ -257,6 +263,8 @@ describe("member request source", () => {
     const operatorOnly: [string, string][] = [
       ["GET", "/api/work-items/A-1/assign"],
       ["PUT", "/api/work-items/A-1/dispatch"],
+      ["PUT", "/api/work-items/A-1/labels"],
+      ["POST", "/api/labels"],
       ["POST", "/api/work-items/A-1/archive"],
       ["DELETE", "/api/work-items/A-1/attachments/att_1"],
       ["DELETE", "/api/work-items/A-1"],
@@ -287,7 +295,7 @@ describe("member request source", () => {
     expect(org.departments).toEqual(["platform"])
   })
 
-  it("builds the org's employees from the member's people, own ones included, by display name and department", async () => {
+  it("builds the org's agents from the member's people, own ones included, by display name and department", async () => {
     request.mockImplementation(async (path: string) =>
       path === "/api/member/boards" ? ok({ boards: [{ department: "me", role: "owner", prefix: "ME", personal: true, private: true }] })
         : path === "/api/member/people" ? ok({ people: [], employees: [{ name: "assistant-ab12", displayName: "Planner Pat", department: "me" }, { name: "mason", displayName: "Mason" }] })
@@ -297,7 +305,7 @@ describe("member request source", () => {
     expect(calls().some((c) => c.path.startsWith("/api/member/chats"))).toBe(false)
   })
 
-  it("gives a Todo to an employee, or takes it off, on the member's own assign route", async () => {
+  it("gives a Todo to an agent, or takes it off, on the member's own assign route", async () => {
     await source("/api/work-items/A-1/assign", { method: "POST", ...json, body: JSON.stringify({ assignee: "assistant-ab12" }) })
     await source("/api/work-items/A-1/assign", { method: "POST", ...json, body: JSON.stringify({ assignee: null }) })
     expect(calls()).toEqual([
@@ -318,13 +326,13 @@ describe("member request source", () => {
     expect(calls()).toEqual([{ path: "/api/member/todos/A-1", method: "PATCH", body: edited }])
   })
 
-  it("refuses an edit that takes the employee off and changes something else, rather than dropping the rest", async () => {
+  it("refuses an edit that takes the agent off and changes something else, rather than dropping the rest", async () => {
     const res = await source("/api/work-items/A-1", { method: "PATCH", ...json, body: JSON.stringify({ assignee: null, title: "New", expectedVersion: 3, idempotencyKey: "k" }) })
     expect(res.status).toBe(400)
     expect(request).not.toHaveBeenCalled()
   })
 
-  it("starts the Todo's employee on the member's start route with an empty body, and refuses a start for later", async () => {
+  it("starts the Todo's agent on the member's start route with an empty body, and refuses a start for later", async () => {
     await source("/api/work-items/A-1/dispatch", { method: "POST", ...json, body: "{}" })
     expect(calls()).toEqual([{ path: "/api/member/todos/A-1/start", method: "POST", body: {} }])
     vi.clearAllMocks()
@@ -342,7 +350,7 @@ describe("member request source", () => {
 
 describe("the calendar for a member", () => {
   it("asks the gateway whether the calendar is on, and takes anything else as off", async () => {
-    request.mockImplementation(async () => ok({ notesEnabled: false, calendarEnabled: true, staleChat: { enabled: false } }))
+    request.mockImplementation(async () => ok({ notesEnabled: false, calendarEnabled: true }))
     expect(await (await source("/api/features")).json()).toMatchObject({ calendarEnabled: true })
     request.mockImplementation(async () => ok({ error: "nope" }, 403))
     expect(await (await source("/api/features")).json()).toMatchObject({ calendarEnabled: false })

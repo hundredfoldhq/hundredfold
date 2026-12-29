@@ -20,7 +20,7 @@ next message, a pre-login handoff for logins the gateway runs itself, a login la
 **Storage**: the sessions table's existing `engine_sessions` JSON (per-slot refs) and
 `transport_meta` JSON; no new table, no SQL migration.
 **Testing**: Vitest (gateway and web); live runs on an ephemeral gateway with two Claude
-profile directories whose credentials files are swapped, and a remote employee over ssh to
+profile directories whose credentials files are swapped, and a remote agent over ssh to
 localhost.
 **Constraints**: no new MCP tool (Constitution IV rung 1); no token is read to learn an
 identity; unknown never blocks a turn.

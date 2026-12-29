@@ -31,6 +31,6 @@ export function memberMakeRefusal(db: DatabaseType, person: string): MakeRefusal
   if (!allowance.on) return { code: "employees_off", message: "Your owners have turned your assistants off. Ask one of them to turn them on again." };
   if (operatorIsShared(db)) return { code: OPERATOR_ACCOUNT_UNSET.code, message: OPERATOR_ACCOUNT_UNSET.message };
   if (!attemptsComplete()) return { code: "employees_being_checked", message: "Assistants are not ready on this machine yet: the engines are still being checked. Try again later." };
-  if (count(db, person) >= MEMBER_EMPLOYEES_MAX) return { code: "employees_at_limit", message: `You have ${MEMBER_EMPLOYEES_MAX} employees, the most you can have. Remove one to add another.` };
+  if (count(db, person) >= MEMBER_EMPLOYEES_MAX) return { code: "employees_at_limit", message: `You have ${MEMBER_EMPLOYEES_MAX} agents, the most you can have. Remove one to add another.` };
   return undefined;
 }

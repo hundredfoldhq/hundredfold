@@ -31,7 +31,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
   return { ...actual, api: { ...actual.api, ...todos } }
 })
-vi.mock("@/lib/todo-schedule-api", () => ({ getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn() }))
+vi.mock("@/lib/todo-schedule-api", () => ({ getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(), getCalendarSchedules: async () => [] }))
 vi.mock("@/lib/todo-preview", () => ({ useTodoPreview: () => ({ data: { workItem: { parentId: null, dueAt: null } } }) }))
 vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => "UTC" }))
 vi.mock("@/routes/auth-provider", () => ({ useAuthOptional: () => null }))
@@ -108,9 +108,13 @@ describe("the editor's Sub-Todo of field", () => {
     expect(await screen.findByRole("dialog", { name: "New repeating Todo" })).toBeTruthy()
     expect(dialog.getByRole("button", { name: "Sub-Todo of TSK-5 Q1 reporting" })).toBeTruthy()
     // The board is its parent's, and not for the form to change.
-    expect(dialog.getByRole("combobox", { name: "Board (its parent's)" }).hasAttribute("disabled") || dialog.getByRole("combobox", { name: "Board (its parent's)" }).getAttribute("aria-disabled") === "true").toBe(true)
+    expect(dialog.getByTestId("rail-schedule-board").textContent).toBe("Board (its parent's)home")
+    expect(dialog.queryByRole("button", { name: /^Board/ })).toBeNull()
     fireEvent.change(dialog.getByLabelText("Title"), { target: { value: "Weekly report" } })
+    fireEvent.click(dialog.getByRole("button", { name: /^Repeats/ }))
     fireEvent.click(dialog.getByRole("button", { name: "Fri" }))
+    // The editor's Save waits for the open picker to be closed.
+    fireEvent.pointerDown(document.body)
     fireEvent.click(dialog.getByRole("button", { name: "Save" }))
     await waitFor(() => expect(calls.createSeries).toHaveBeenCalledTimes(1))
     const sent = calls.createSeries.mock.calls[0]![1]
@@ -158,8 +162,8 @@ describe("the editor's Sub-Todo of field", () => {
     const dialog = await editor()
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
     await user.click(await dialog.findByRole("button", { name: "Sub-Todo of: none" }))
-    expect(within(await screen.findByTestId("parent-result-TSK-11")).getByText("sub-task")).toBeTruthy()
-    expect(within(await screen.findByTestId("parent-result-TSK-9")).queryByText("sub-task")).toBeNull()
+    expect(within(await screen.findByTestId("parent-result-TSK-11")).getByText("sub-Todo")).toBeTruthy()
+    expect(within(await screen.findByTestId("parent-result-TSK-9")).queryByText("sub-Todo")).toBeNull()
   })
 
   it("shows the parent of one that has it, and takes it off, which keeps the board", async () => {

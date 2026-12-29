@@ -286,7 +286,7 @@ describe("a self-started Todo handed to somebody else", () => {
 
   it.each([
     ["to nobody", null],
-    ["to another employee", "platform-worker"],
+    ["to another agent", "platform-worker"],
   ] as const)("takes the old chat off it when the operator's edit gives it %s", async (_label, assignee) => {
     const { sessionId, id } = await selfStarted();
     const expectedVersion = store.getWorkItem(id)!.version;
@@ -328,7 +328,7 @@ describe("a self-started Todo handed to somebody else", () => {
 });
 
 describe("calls that start nothing", () => {
-  it("do not pull a second session of the same employee onto a Todo already being worked", async () => {
+  it("do not pull a second session of the same agent onto a Todo already being worked", async () => {
     const { sessionId, id } = await selfStarted();
     const other = workerSession();
     expect((await move(id, "executing", other.id)).status).toBe(200);
@@ -337,7 +337,7 @@ describe("calls that start nothing", () => {
     expect(listWorkItemRuns(id).map((run) => run.sessionId)).toEqual([sessionId]);
   });
 
-  it("link no session that carries no employee, such as the coordinator's", async () => {
+  it("link no session that carries no agent, such as the coordinator's", async () => {
     const coordinator = reg.createSession({ engine: "codex", source: "web", sourceRef: `web:self-start-coo-${++n}`, prompt: "coordinate" });
     const item = store.createWorkItem({ title: `Coordinated ${++n}`, status: "backlog", assignee: "solo-worker" });
     expect((await move(item.id, "executing", coordinator.id)).status).toBe(200);

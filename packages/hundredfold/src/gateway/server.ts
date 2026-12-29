@@ -43,6 +43,7 @@ import { CodexInteractiveEngine } from "../engines/codex-interactive.js";
 import { createAntigravityEnginePair } from "../engines/antigravity-runtime.js";
 import { PiEngine } from "../engines/pi.js";
 import { OpencodeEngine } from "../engines/opencode.js";
+import { OpencodeSupportInstall } from "../engines/opencode-support-install.js";
 import { createMusecodeEnginePair } from "./musecode-view.js";
 import { OpencodeServerPool, opencodeMode } from "../engines/opencode-server.js";
 import { resolveCommandTimeoutMs } from "../engines/opencode-command-timeout.js";
@@ -64,7 +65,8 @@ import { installPersonalEmployeeGuard } from "./org-personal.js";
 import { installBoardHooks, stopBoardHooks } from "../board-hooks/index.js";
 import { HookRegistry } from "./hook-registry.js";
 import { writeGatewayInfo, readGatewayInfo, updateGatewayPtyPids, recordedByAnotherHome, gatewayBaseUrl } from "./gateway-info.js";
-import { authenticateGatewayRequest, authRequiredForRequest, ensureGatewayAuthToken, shouldRequireGatewayAuth, validateGatewayExposure, verifyGatewayAuth } from "./auth.js";
+import { authenticateGatewayRequest, authRequiredForRequest, ensureGatewayAuthToken, setListeningHost, shouldRequireGatewayAuth, validateGatewayExposure, verifyGatewayAuth } from "./auth.js";
+import { admissionCheck, dropSockets, logSignInState, signInTurnedOn } from "./sign-in-state.js";
 import { reconcileWorkItemsOnStartup, startWorkItemReconciler } from "../work-items/reconcile.js";
 import { registerLiveSessionQueue } from "../sessions/owed-turns.js";
 import { setTodoLiveEmitter, setTodoStatusChangeListener } from "../work-items/live-events.js";
@@ -99,7 +101,7 @@ import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/fe
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
-import { cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
+import { browserOffNotice, cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
 import { startSessionSchedulers } from "./session-schedulers.js";
@@ -114,17 +116,20 @@ import { attachPtyWebSocket } from "./pty-ws.js";
 import { createShellTerminalEngine } from "../terminals/shell-engine.js";
 import { isTerminalSession } from "../terminals/session.js";
 import { createVoiceRuntime } from "../voice/runtime.js";
+import { shutdownTts } from "../tts/tts-stream.js";
 
 import { startWsHeartbeat, trackHeartbeat } from "./ws-heartbeat.js";
 import { ensureFilesDir, cleanupOldUploads } from "./files.js";
 import { setDictationConfig } from "../voice/dictation.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { gatewayWatchCallbacks } from "./watch-callbacks.js";
-import { createPluginEventsChannel, matchPluginEventsPath } from "./plugin-events-ws.js";
+import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js";
 import { createAccountsRuntime } from "../accounts/runtime.js";
 import { isKnownDepartmentSlug } from "./departments-api.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
-import { startPluginRuntime, stopPluginRuntime } from "../plugins/runtime.js";
+import { retirePlugins } from "../shared/retired-plugins.js";
+import { stopAppRuntime } from "../apps/runtime.js";
+import { failAbandonedSideSessions, startApps } from "./apps-boot.js";
 import { SlackConnector } from "../connectors/slack/index.js";
 import { DiscordConnector, type DiscordConnectorConfig } from "../connectors/discord/index.js";
 import { WhatsAppConnector } from "../connectors/whatsapp/index.js";
@@ -357,7 +362,9 @@ export function createConnector(instance: NormalizedConnector): Connector {
   const config = instance.config;
   switch (instance.type) {
     case "slack":
-      return new SlackConnector(config as unknown as SlackConnectorConfig);
+      return new SlackConnector(config as unknown as SlackConnectorConfig, {
+        hasSession: (sessionKey) => getSessionBySessionKey(sessionKey) !== undefined,
+      });
     case "discord":
       return new DiscordConnector(config as unknown as DiscordConnectorConfig);
     case "telegram":
@@ -445,6 +452,7 @@ export async function startGateway(
   logger.info(productBanner(getPackageVersion()));
   logger.info(`Starting ${gatewayName} gateway (boot ${bootId}, pid ${process.pid})...`);
   if (config.engines.opencode) warnOpencodeInternalFallback();
+  retirePlugins(HUNDREDFOLD_HOME);
 
   // Initialize database and recover any sessions stuck from a previous run
   initDb();
@@ -507,6 +515,7 @@ export async function startGateway(
   const host = config.gateway.host || "127.0.0.1";
   const exposure = validateGatewayExposure(config);
   if (!exposure.ok) throw new Error(exposure.error);
+  setListeningHost(host);
   // The instance holds the gateway token, connector secrets and every session
   // transcript. Report when something else can read it — a broad ACE inherited
   // from the profile on Windows, or group/other bits on POSIX.
@@ -549,7 +558,7 @@ export async function startGateway(
   }
 
   const gatewayAuthToken = ensureGatewayAuthToken(HUNDREDFOLD_HOME);
-  if (shouldRequireGatewayAuth(config)) logger.info("Gateway auth enabled for privileged API and WebSocket routes");
+  logSignInState(config);
 
   // Expose the auth token + base URL to spawned sessions. Every engine builds its
   // child PTY env by spreading `process.env`, so an in-session agent inherits these
@@ -630,7 +639,9 @@ export async function startGateway(
     try {
       // Every lifecycle the gateway made, so an engine's terminal is tracked by being made through createPtyLifecycle.
       const pids = [...ptyLifecycles.flatMap((lifecycle) => lifecycle.livePids()), ...opencodeViewPids()];
-      updateGatewayPtyPids(GATEWAY_INFO_FILE, pids);
+      updateGatewayPtyPids(GATEWAY_INFO_FILE, pids.filter((pid) => pid > 0));
+      // A Windows terminal has no pid until its console connects, which it does or fails to do within 5 seconds.
+      if (pids.includes(0)) setTimeout(refreshPtyPids, 1000).unref();
     } catch { /* best effort */ }
   }
   function enforceGlobalIdleCap(): void {
@@ -731,6 +742,8 @@ export async function startGateway(
     commandTimeoutMs: () => resolveCommandTimeoutMs(currentConfig.engines.opencode),
     accounts: opencodeAccountsReaderFor(() => currentConfig),
   });
+  // opencode 1.x's first-use install, run ahead of the first turn (engines/opencode-support-install.ts).
+  const opencodeSupport = new OpencodeSupportInstall({ config: () => currentConfig });
   const opencodeEngine = new OpencodeEngine({
     // The same two live readers, for the same reason: opencode is the third
     // engine that can relocate a turn over SSH.
@@ -745,6 +758,7 @@ export async function startGateway(
     // A model's variants are its effort levels, and only those are ever sent.
     effortLevels: () => (model) => exactEffortLevelsForModel(currentConfig, "opencode", model),
     servers: opencodeServers,
+    support: opencodeSupport,
   });
   const opencodeInteractiveEngine = new OpencodeInteractiveEngine(opencodeEngine, opencodeServers, {
     mode: () => opencodeMode(currentConfig.engines.opencode),
@@ -805,7 +819,9 @@ export async function startGateway(
 
   // Build employee registry
   let employeeRegistry = orgRegistry(config);
-  logger.info(`Loaded ${employeeRegistry.size} employee(s) from org directory`);
+  logger.info(`Loaded ${employeeRegistry.size} agent(s) from org directory`);
+  const browserOff = browserOffNotice(config.mcp, employeeRegistry.values());
+  if (browserOff) logger.warn(browserOff);
   const sessionManager = new SessionManager(config, engines, bootId);
 
   // Start connectors — one normalized list covers both config forms.
@@ -850,6 +866,7 @@ export async function startGateway(
 
   // Mutable config reference for hot-reload
   let currentConfig = config;
+  let dropOpenSockets = (): void => {};
 
   const startTime = Date.now();
   const wsClients = new Set<import("ws").WebSocket>();
@@ -891,14 +908,14 @@ export async function startGateway(
   // The listener is a single slot: a second user takes `addTodoStatusChangeListener` instead.
   setTodoStatusChangeListener(reviewHeldInterimRepliesOnTodoStatusChange);
 
-  const backgroundRefreshes = startBackgroundRefreshes(() => currentConfig, emit);
+  const backgroundRefreshes = startBackgroundRefreshes(() => currentConfig, emit, opencodeSupport.prepare());
 
   // Synchronously re-scan org/ into the in-memory registry. Shared by the API
   // employee-update handler (immediate refresh, no watcher lag) and the chokidar
   // onOrgChange watcher.
   const reloadOrg = () => {
     employeeRegistry = refreshOrg(currentConfig).registry;
-    logger.info(`Org directory changed, reloaded ${employeeRegistry.size} employee(s)`);
+    logger.info(`Org directory changed, reloaded ${employeeRegistry.size} agent(s)`);
     // GRS-017e-fix (finding 1): an employee YAML gaining/losing `hundredfoldMcp: true`
     // changes whether the hundredfold-attachment smoke gate must be armed — re-arm on
     // every org reload. Fail-closed while the probe is in flight (finding 2),
@@ -1046,10 +1063,11 @@ export async function startGateway(
       resetCreditsOnGroupChange(previousConfig, currentConfig);
       apiContext.config = currentConfig;
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required
+      if (signInTurnedOn(previousConfig, currentConfig)) dropOpenSockets();
       sessionManager.setConfig(currentConfig);
       applyLateralHopConfig(currentConfig);
       invalidateModelRegistry(); // rebuild the model/capability registry from the new config
-      backgroundRefreshes.refreshModels(); // engine bins/auth may have changed
+      backgroundRefreshes.refreshModels(opencodeSupport.prepare()); // engine bins/auth may have changed
       // GRS-017e: re-arm (or disarm) the hundredfold-attachment smoke gate for the new
       // config, so the operator's one-line `mcp.gateway.enabled: true` flip in
       // config.yaml gets its authed smoke check without a gateway restart.
@@ -1164,15 +1182,18 @@ export async function startGateway(
   // separate from the global broadcast `wss` so its connections aren't added to
   // the broadcast client set.
   const ptyWss = new WebSocketServer({ noServer: true });
-  const pluginEvents = createPluginEventsChannel(() => currentConfig);
+  // An operator's upgrade as `readerOfUpgrade` trusts it: past the auth gate, with the token, or from our own page.
+  const appShared = createAppSharedChannel((req) =>
+    authRequiredNow() || verifyGatewayAuth(req.headers, gatewayAuthToken, HUNDREDFOLD_HOME) || isSameOriginBrowserRequest(req, currentConfig, { upgradeHandshake: true }));
   // Board members' sockets: tied to their sessions, outside the general broadcast.
   const memberWss = new WebSocketServer({ noServer: true });
   const stopMemberSocketSweep = startMemberSocketSweep(accounts);
+  dropOpenSockets = () => dropSockets([wss, ptyWss, appShared.wss, ...(voice ? [voice.wss] : [])]);
 
   // Protocol-level ping/pong sweep across both WS servers. Terminates half-open
   // (dead but readyState===OPEN) sockets; terminating a PTY socket fires its
   // close handler -> onDisconnect -> viewerCount decrement, fixing the leak.
-  const stopWsHeartbeat = startWsHeartbeat([wss, ptyWss, pluginEvents.wss, memberWss, ...(voice ? [voice.wss] : [])], {
+  const stopWsHeartbeat = startWsHeartbeat([wss, ptyWss, appShared.wss, memberWss, ...(voice ? [voice.wss] : [])], {
     onSweep: (r) => { if (r.terminated > 0) logger.info(`WS heartbeat reaped ${r.terminated} dead socket(s)`); },
   });
 
@@ -1230,13 +1251,12 @@ export async function startGateway(
       });
       return;
     }
-    // A plugin's own event stream. It reaches here having passed the same gate
-    // `/ws` did above, and takes the same origin check; plugin-events-ws.ts adds
-    // the enable gate and no auth of its own.
-    const pluginEventsId = matchPluginEventsPath(pathname);
-    if (pluginEventsId) {
+    // An app's shared data, live. It reaches here having passed the same gate `/ws` did above, and takes the same
+    // origin check.
+    const appSharedId = matchAppSharedPath(pathname);
+    if (appSharedId) {
       if (rejectCrossOriginUpgrade(req, socket)) return;
-      pluginEvents.handleUpgrade(req, socket, head, pluginEventsId);
+      appShared.handleUpgrade(req, socket, head, appSharedId, admissionCheck(authRequiredNow));
       return;
     }
     // FR-078: neither socket below streams a session to someone who may not read it.
@@ -1299,11 +1319,9 @@ export async function startGateway(
   setDictationConfig(() => currentConfig);
 
   // Start file watchers
-  startWatchers(gatewayWatchCallbacks({ reloadConfig, getConfig: () => currentConfig, reloadOrg, emit }));
+  startWatchers(gatewayWatchCallbacks({ reloadConfig, reloadOrg, emit }));
 
-  // Start every enabled plugin: the typed host verbs get their gateway, then the
-  // watchers start. Not awaited — boot does not wait on third-party code.
-  void startPluginRuntime(apiContext, () => currentConfig);
+  startApps(apiContext, () => currentConfig);
 
   // Start listening (port/host resolved earlier at boot). During `hundredfold restart`
   // the replacement daemon can race the old process' graceful shutdown; retry
@@ -1407,6 +1425,10 @@ export async function startGateway(
     logger.warn(`Surfaced ${callbackRecovery.orphanedRecovered} orphaned delegation completion claim(s) after restart`);
   }
 
+  // An app's side session that none of the steps above woke, and that the next one will not, has failed. Between them
+  // because the marks the next step takes are what says which sessions it resumes.
+  failAbandonedSideSessions();
+
   // Every session the previous process was mid-turn on is still sitting on a
   // half-finished turn. Nudge each one to carry on. Last of the recovery steps
   // on purpose: after the queue replay so a session already re-dispatched there
@@ -1476,6 +1498,7 @@ export async function startGateway(
     hermesEngine.killAll();
     hermesInteractiveEngine.killAll();
     piEngine.killAll();
+    opencodeSupport.stop();
     opencodeEngine.killAll();
     opencodeInteractiveEngine.killAll();
     musecodeEngine.killAll();
@@ -1530,14 +1553,13 @@ export async function startGateway(
     // Stop watchers
     await stopWatchers();
 
-    // Plugin watchers each carry their own stop deadline, so one that refuses to
-    // stop is abandoned rather than holding shutdown open.
-    await stopPluginRuntime();
+    await stopAppRuntime();
 
     // Stop the WS heartbeat sweep before tearing down the WS servers.
     stopWsHeartbeat();
     stopMemberSocketSweep();
     voice?.shutdown();
+    shutdownTts();
     accounts.dispose();
     for (const client of memberWss.clients) client.terminate();
 
@@ -1551,15 +1573,11 @@ export async function startGateway(
       client.terminate();
     }
     terminalEngine.killAll();
-    for (const client of pluginEvents.wss.clients) {
-      client.terminate();
-    }
-
     // Close WebSocket servers
     await new Promise<void>((resolve) => wss.close(() => resolve()));
     await new Promise<void>((resolve) => ptyWss.close(() => resolve()));
     await new Promise<void>((resolve) => memberWss.close(() => resolve()));
-    await new Promise<void>((resolve) => pluginEvents.wss.close(() => resolve()));
+    await appShared.close();
 
     // Close HTTP server
     await new Promise<void>((resolve, reject) => {
@@ -1567,6 +1585,7 @@ export async function startGateway(
       server.closeIdleConnections?.();
       server.close((err) => (err ? reject(err) : resolve()));
     });
+    setListeningHost(undefined);
 
     logger.info("Gateway shutdown complete");
   };

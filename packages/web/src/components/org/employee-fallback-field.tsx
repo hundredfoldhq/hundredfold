@@ -34,7 +34,7 @@ interface EmployeeFallbackFieldProps {
 }
 
 /** Said beside a system employee's chain: the control is not there, and this is why. */
-export const LOCKED_NOTE = "Fallback for system employees is set by the gateway and can't be changed here."
+export const LOCKED_NOTE = "Fallback for system agents is set by the gateway and can't be changed here."
 
 /** The editor's labelled row for the chain, shaped like its other fields. A system employee's chain is the
  *  default's and cannot be set (the gateway refuses it), so it is shown, not offered. */
@@ -61,7 +61,7 @@ export function EmployeeFallbackRow({ locked, reveal = false, ...props }: Employ
           </span>
           <EmployeeFallbackField {...props} />
           <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-            Where this employee&apos;s sessions go when its own target reaches a limit.
+            Where this agent&apos;s sessions go when its own target reaches a limit.
           </span>
         </>
       )}
@@ -156,8 +156,8 @@ function InheritedRows({ links, engine, preview, source }: { links: ChainItem[];
 /** Why there is no chain: the default has none, the employee set none, or its Claude profile is not a declared account. */
 export const NO_FALLBACK_TEXT = {
   default: (engine: string) => `No fallback. ${engineDisplayName(engine)} waits for its own limit to reset.`,
-  own: () => "No fallback (set for this employee).",
-  undeclared: () => "No fallback: this employee's Claude profile is not a declared account. Declare it under engines.claude.accounts to give it a chain.",
+  own: () => "No fallback (set for this agent).",
+  undeclared: () => "No fallback: this agent's Claude profile is not a declared account. Declare it under engines.claude.accounts to give it a chain.",
 } as const
 
 /** Said where a chain would be, when there is none. */

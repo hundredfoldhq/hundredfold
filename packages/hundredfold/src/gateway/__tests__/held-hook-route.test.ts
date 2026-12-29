@@ -16,10 +16,10 @@ import { wireHeader, hookSessionIdKey } from "../../shared/wire-names.js";
  */
 
 vi.mock("../../shared/logger.js", () => ({ logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() } }));
-// The wait for the tools is a few milliseconds here, not twenty seconds.
+// The wait for the tools is under a second here, not twenty.
 vi.mock("../../sessions/held/handover.js", async (original) => {
   const real = await original<typeof import("../../sessions/held/handover.js")>();
-  return { ...real, awaitHandover: (sessionId: string) => real.awaitHandover(sessionId, 40) };
+  return { ...real, awaitHandover: (sessionId: string) => real.awaitHandover(sessionId, 600) };
 });
 
 const { beginHandover, endHandover, toolsServed } = await import("../../sessions/held/handover.js");
@@ -115,6 +115,20 @@ describe("a hook of a held session", () => {
     expect(heard).toEqual(["UserPromptSubmit"]);
   });
 
+  it("waits in the same way for a process confined to a toolset, and no longer once its turn is over", async () => {
+    const id = chat(false);
+    const heard: string[] = [];
+    registry.register(id, (h) => { heard.push(String(h.hook_event_name)); });
+    beginHandover(id);
+    expect((await hook(id, { hook_event_name: "UserPromptSubmit", prompt: "plan" })).status).toBe(451);
+    expect(heard).toEqual([]);
+    toolsServed(id);
+    expect((await hook(id, { hook_event_name: "UserPromptSubmit", prompt: "plan" })).status).toBe(200);
+    endHandover(id);
+    expect((await hook(id, { hook_event_name: "UserPromptSubmit", prompt: "and again" })).status).toBe(200);
+    expect(heard).toEqual(["UserPromptSubmit", "UserPromptSubmit"]);
+  });
+
   it("is delivered as before for a session that is not held, whatever it says of its process", async () => {
     const id = chat(false);
     const heard: string[] = [];
@@ -139,6 +153,12 @@ describe("the note that the engine has its tools", () => {
     const reply = await note(id, ensureSessionCapability(id));
     expect(reply.status).toBe(200);
     expect(reply.body).toEqual({ served: true });
+  });
+
+  it("is taken from the server of a session confined to a toolset while its process is waited for", async () => {
+    const id = chat(false);
+    beginHandover(id);
+    expect((await note(id, ensureSessionCapability(id))).body).toEqual({ served: true });
   });
 
   it("is refused from a session that is not held, from one that does not prove who it is, and from nobody", async () => {

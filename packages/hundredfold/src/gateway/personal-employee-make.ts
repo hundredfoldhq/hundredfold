@@ -49,7 +49,7 @@ export function operatorIsShared(db: ReturnType<typeof initDb>): boolean {
 /** Why no personal employee may be made for anyone right now, or undefined. */
 export const OPERATOR_ACCOUNT_UNSET = {
   code: "operator_account_unset",
-  message: "Several owner accounts still share the operator: say which one is the operator before anyone makes an employee of their own",
+  message: "Several owner accounts still share the operator: say which one is the operator before anyone makes an agent of their own",
 } as const;
 
 /** What a new employee is made of once the body is checked against the engines, or why it is not good. */
@@ -57,7 +57,7 @@ export function checkedNewEmployee(config: HundredfoldConfig, department: string
   const text = body as { displayName: string; persona: string };
   const stub: Employee = { name: "new", displayName: text.displayName, department, rank: "employee", engine: config.engines.default, persona: text.persona };
   const checked = validateEmployeeUpdate(config, stub, { ...body, displayName: text.displayName.trim() });
-  if (!checked.ok || !checked.updates) return checked.error ?? "invalid employee";
+  if (!checked.ok || !checked.updates) return checked.error ?? "invalid agent";
   const { updates } = checked;
   return { displayName: updates.displayName ?? text.displayName.trim(), persona: updates.persona ?? text.persona, engine: updates.engine ?? stub.engine, model: updates.model };
 }
@@ -128,7 +128,7 @@ export function makeOwnEmployee(host: BoardHost, person: string, department: str
   try {
     refreshOrg(config);
     const made = orgRegistry(config).get(name);
-    if (!made) throw new Error("the employee could not be loaded from what was saved");
+    if (!made) throw new Error("the agent could not be loaded from what was saved");
     recordPersonalEmployee(db, { employee: name, department, person, fingerprint: fingerprintOf(made) });
     host.emit?.("company:changed", { entity: "department", action: "updated", id: department });
     return { ok: true, name, employee: made };
@@ -137,7 +137,7 @@ export function makeOwnEmployee(host: BoardHost, person: string, department: str
       removePersonalEmployee(db, name, { mark: false });
       undo();
     } catch (undoing) {
-      logger.warn(`personal employee ${name}: it could not be taken back: ${undoing instanceof Error ? undoing.message : String(undoing)}`);
+      logger.warn(`personal agent ${name}: it could not be taken back: ${undoing instanceof Error ? undoing.message : String(undoing)}`);
     }
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
@@ -169,7 +169,7 @@ export function unmakeOwnEmployee(host: BoardHost, name: string, department: str
     try {
       fs.rmSync(file, { force: true });
     } catch (error) {
-      logger.warn(`personal employee ${name}: its file could not be removed: ${error instanceof Error ? error.message : String(error)}`);
+      logger.warn(`personal agent ${name}: its file could not be removed: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   refreshOrg(host.getConfig());
@@ -212,7 +212,7 @@ export function changeOwnEmployee(host: BoardHost, person: string, name: string,
   const refused = memberWordsRefusal(host, person, asChanged(current, updates));
   if (refused) return { ok: false, error: refused, status: 400 };
   // The route that made it is the only writer of its file, and the fingerprint moves with what it saved.
-  if (!updateEmployeeYaml(current.name, updates, { personal: true })) return { ok: false, error: "the employee's file could not be written", status: 500 };
+  if (!updateEmployeeYaml(current.name, updates, { personal: true })) return { ok: false, error: "the agent's file could not be written", status: 500 };
   const config = host.getConfig();
   refreshOrg(config);
   const next = orgRegistry(config).get(current.name) ?? { ...current, ...updates } as Employee;

@@ -5,7 +5,7 @@ import { FieldRow, Section, ToggleSwitch } from "./shared"
  * Voice mode (the spoken conversation with a chat), as opposed to the Talk
  * orb's speech-to-speech provider in the Voice section above. Only the sound
  * cues are set here; the rest of the `voice:` block is in config.yaml and
- * docs/voice.md.
+ * docs/voice-setup.md.
  *
  * The block is read tolerantly: a missing or wrong key shows its default, and a
  * write adds only the key that changed.

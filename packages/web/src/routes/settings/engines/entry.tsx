@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef } from "react"
+import { useQuery } from "@tanstack/react-query"
 import { useSearchParams } from "react-router-dom"
 import { useModelRegistry } from "@/hooks/use-model-registry"
 import { findSubject, useFallbackChains } from "@/hooks/use-fallback-chains"
@@ -7,6 +8,7 @@ import { AccountCard, EngineCard, RemoteAccountCard } from "./engine-card"
 import { OpencodeAccountsList } from "./opencode-accounts"
 import { AccountLabelsContext, AccountProvidersContext } from "@/hooks/account-labels"
 import { LegacyFallbackRow } from "./legacy-row"
+import { AccountBoostBanner } from "@/components/account-boost"
 import type { ChainBodyProps } from "./chain-body"
 import {
   accountEntriesFor,
@@ -18,14 +20,17 @@ import {
   modelMapFor,
   opencodeAccounts,
   remoteAccounts,
-  substituteChainFor,
   type EnginesConfig,
   type SessionsFallbackConfig,
 } from "./chain-model"
-import { linksOfEntries, writeLinks, type OpencodeAccountRef } from "./chain-links"
+import { writeLinks, type OpencodeAccountRef } from "./chain-links"
+import { linksOfChain, mapReach, type MapReachInputs } from "./model-map-reach"
 import { chainNameOf } from "./chain-editor"
 import { mapConfigValue, type ServedModels } from "./model-map-model"
-import type { EnginesResponse } from "@/lib/api"
+import { api, type EnginesResponse } from "@/lib/api"
+import { useAccountBoost } from "@/hooks/use-account-boost"
+import { queryClient } from "@/lib/query-client"
+import { queryKeys } from "@/lib/query-keys"
 import { revealElement } from "@/lib/reveal-element"
 import type { FallbackChainsResponse } from "@hundredfold/fallback-chain-wire"
 
@@ -42,6 +47,8 @@ interface SectionContext {
   chains: FallbackChainsResponse | undefined
   chainsFailed: boolean
   onChange: EnginesSectionProps["onChange"]
+  /** What decides who reads each engine's model map. */
+  reach: MapReachInputs
 }
 
 /** The declared opencode accounts as the chain editors and diagrams read them: name and provider, as config states them. */
@@ -82,9 +89,9 @@ function bodyForAccount(account: string, ctx: SectionContext): ChainBodyProps {
 function mapFor(name: string, ctx: SectionContext) {
   const entries = Object.values(ctx.registry.engines)
   const served: ServedModels = Object.fromEntries(entries.map((e) => [e.name, e.models.map((m) => m.id)]))
-  const links = linksOfEntries(chainEntriesFor(ctx.engines, name))
+  const links = linksOfChain(chainEntriesFor(ctx.engines, name))
   return {
-    substitutes: substituteChainFor(ctx.engines, name),
+    reach: mapReach(ctx.reach, name),
     everyLinkNamesModel: links.length > 0 && links.every((link) => link.model !== undefined),
     pairs: modelMapFor(ctx.engines, name),
     served,
@@ -130,11 +137,25 @@ function useRevealedChain(settled: boolean) {
   return section
 }
 
+/** The agents and the account boost, for the chains off this page that read a model map. Both are advisory: unread, they count as none. */
+function useMapReachInputs({ engines, sessions }: Pick<EnginesSectionProps, "engines" | "sessions">): MapReachInputs {
+  // The app's own client, named outright: the Settings page also renders where no provider is mounted around it.
+  const { data: org } = useQuery({ queryKey: queryKeys.org.all, queryFn: () => api.getOrg(), staleTime: 60_000 }, queryClient)
+  const boost = useAccountBoost().data?.boost
+  return {
+    engines,
+    sessions,
+    employees: org?.employees ?? [],
+    boosted: Boolean(boost) && boost?.status !== "paused",
+  }
+}
+
 /** The section once the registry is known: reads the gateway's view of the chains beside it. */
 function EnginesBody({ engines, sessions, onChange, registry }: EnginesSectionProps & { registry: EnginesResponse }) {
   const { data: chains, isError: chainsFailed } = useFallbackChains()
   const section = useRevealedChain(chains !== undefined || chainsFailed)
-  const ctx: SectionContext = { engines, registry, chains, chainsFailed, onChange }
+  const reach = useMapReachInputs({ engines, sessions })
+  const ctx: SectionContext = { engines, registry, chains, chainsFailed, onChange, reach }
   const legacy = legacyFallbackEngine(sessions)
   const accountLabels = useMemo(
     () => Object.fromEntries(opencodeAccounts(engines).map(([name, a]) => [name, a.label ?? name])),
@@ -151,6 +172,7 @@ function EnginesBody({ engines, sessions, onChange, registry }: EnginesSectionPr
     <AccountProvidersContext.Provider value={builtInProviders}>
     <Section title="Engine Fallbacks">
       <div ref={section}>
+        <AccountBoostBanner />
         {Object.values(registry.engines).map((entry) => (
           <div key={entry.name} className="flex flex-col gap-[var(--space-3)] border-t border-[var(--separator)] py-[var(--space-3)] first:border-t-0">
             <EngineCard entry={entry} body={bodyForEngine(entry.name, ctx)} map={mapFor(entry.name, ctx)} />

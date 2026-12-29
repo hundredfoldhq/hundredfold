@@ -1,19 +1,19 @@
 // The calendar's screens over the days its mock-ups draw (calendar-look/wire.mjs), one for each of theirs, so that the two
 // can be laid side by side. What the gateway would say is answered in the browser, at that Tuesday's 10:40, and nothing is
 // written: they need no seed, and they read the same against a build from before the look.
-import { AWAY, calendar, FULL, MOVED, NOW, SERIES_REPLY, SETTINGS, todoSchedule } from './calendar-look/wire.mjs'
+import { AGENDA, AGENDA_SERIES, AWAY, calendar, FULL, MOVED, NOW, SERIES_REPLY, SETTINGS, todoSchedule } from './calendar-look/wire.mjs'
 
 const PLAN_READY = 'Add a step for the changelog'
 
 /** Answers the calendar's reads. `data` patches the calendar, and `slow` holds it back, for what is drawn before it comes. */
-export const answering = ({ data = {}, slow = 0 } = {}) => async (page) => {
+export const answering = ({ data = {}, slow = 0, series = SERIES_REPLY } = {}) => async (page) => {
   await page.clock.setFixedTime(NOW)
   const late = () => new Promise((resolve) => { setTimeout(resolve, slow) })
   const json = (url, body) => page.route(url, async (route) => {
     if (slow) await late()
     return (route.request().method() === 'GET' ? route.fulfill({ json: body }) : route.abort()).catch(() => {})
   })
-  await json('**/api/calendar/series**', SERIES_REPLY)
+  await json('**/api/calendar/series**', series)
   await json('**/api/calendar/settings**', SETTINGS)
   await page.route(/\/api\/calendar(\?|$)/, async (route) => {
     if (slow) await late()
@@ -75,6 +75,22 @@ async function dragSlot(page, tab) {
 }
 
 export const PLAN = PLAN_READY
+
+/** The Agenda's days: the fortnight, an all-day event on Monday the 12th, and a repeat that is overdue. */
+const agenda = answering({ data: AGENDA, series: AGENDA_SERIES })
+
+async function openAgenda(page) {
+  const tab = await openTab(page)
+  await view(page, tab, 'Agenda')
+  await page.getByTestId('agenda-list').getByRole('region', { name: 'Overdue' }).waitFor()
+  return tab
+}
+
+/** The list, scrolled this many pixels from its top. */
+export const scrollAgenda = async (page, top) => {
+  await page.getByTestId('agenda-list').evaluate((el, at) => { el.scrollTop = at }, top)
+  await page.waitForTimeout(600)
+}
 const desktop = { calendar: true, url: (f) => `/?session=${f.chatSession}`, ready: PLAN_READY, viewports: ['desktop'], setup: answering(), serviceWorkers: 'block' }
 const phone = { calendar: true, url: () => '/calendar', readyLocator: (page) => page.getByTestId('hours-scroll'), viewports: ['narrow'], setup: answering(), serviceWorkers: 'block' }
 
@@ -83,6 +99,21 @@ async function openItem(page, tab, name, index = 0) {
   await scrollTo(tab, 8.75)
   await tab.getByRole('button', { name }).nth(index).click()
   await page.waitForTimeout(700)
+}
+
+/** The sidebar in another of its views, at a width a person may drag it to. */
+async function sideView(page, name, width) {
+  if (width) {
+    await page.evaluate((px) => localStorage.setItem('hundredfold-chat-sidebar-width', String(px)), width)
+    await page.reload()
+  }
+  await openSection(page)
+  const side = sidebar(page)
+  await side.getByRole('button', { name: /^View: / }).click()
+  await page.getByRole('menuitemradio', { name, exact: true }).click()
+  await side.getByTestId(name === 'Agenda' ? 'agenda-list' : 'small-month').waitFor({ timeout: 15_000 })
+  await page.waitForTimeout(700)
+  await putDown(page)
 }
 
 async function stepSide(page, day) {
@@ -116,6 +147,9 @@ async function phoneView(page, name) {
 
 export const CALENDAR_LOOK_SCREENS = [
   { ...desktop, name: 'look-week', title: 'Week at 1440', prepare: async (page) => { await openTab(page); await putDown(page) } },
+  { ...desktop, name: 'look-agenda', title: 'Agenda at 1440', setup: agenda, prepare: async (page) => { await openAgenda(page); await putDown(page) } },
+  { ...desktop, name: 'look-agenda-down', title: 'Agenda at 1440, scrolled: a day off, an all-day event, every-day repeats', setup: agenda, prepare: async (page) => { await openAgenda(page); await scrollAgenda(page, 1500); await putDown(page) } },
+  { ...desktop, name: 'look-agenda-narrow', widths: { desktop: 1120 }, title: 'Agenda in a narrow pane: the fourth choice, and the bar wrapping', setup: agenda, prepare: async (page) => { await openAgenda(page); await putDown(page) } },
   { ...desktop, name: 'look-week-wide', widths: { desktop: 2200 }, title: 'Week at 2200', prepare: async (page) => { await openTab(page); await putDown(page) } },
   { ...desktop, name: 'look-week-late', title: 'Week, scrolled to the evening', prepare: async (page) => { const tab = await openTab(page); await scrollTo(tab, 13.3); await putDown(page) } },
   { ...desktop, name: 'look-day', title: 'Day', prepare: async (page) => { const tab = await openTab(page); await view(page, tab, 'Day'); await putDown(page) } },
@@ -174,6 +208,12 @@ export const CALENDAR_LOOK_SCREENS = [
   { ...desktop, name: 'look-off', title: 'Day: a day off with a name', setup: answering({ data: AWAY }), prepare: async (page) => { const tab = await openTab(page); await openDay(page, tab, 'Thursday 8 Oct'); await putDown(page) } },
   { ...desktop, name: 'look-off-week', widths: { desktop: 2200 }, title: 'Week at 2200: a day off with a name', setup: answering({ data: AWAY }), prepare: async (page) => { await openTab(page); await putDown(page) } },
   { ...desktop, name: 'look-side-off', title: 'Sidebar: a day off with a name, and Google access that has expired', setup: answering({ data: AWAY }), prepare: (page) => stepSide(page, 2) },
+  { ...desktop, name: 'look-side-views', title: 'Sidebar: the menu of its views', prepare: async (page) => { await stepSide(page, 0); await sidebar(page).getByRole('button', { name: 'View: Day' }).click(); await page.waitForTimeout(500) } },
+  { ...desktop, name: 'look-side-agenda', title: 'Sidebar: Agenda', setup: agenda, prepare: (page) => sideView(page, 'Agenda') },
+  { ...desktop, name: 'look-side-agenda-wide', title: 'Sidebar: Agenda, in a wide sidebar', setup: agenda, prepare: (page) => sideView(page, 'Agenda', 440) },
+  { ...desktop, name: 'look-side-agenda-narrow', title: 'Sidebar: Agenda, in the narrowest sidebar', setup: agenda, prepare: (page) => sideView(page, 'Agenda', 160) },
+  { ...desktop, name: 'look-side-agenda-slim', title: 'Sidebar: Agenda, at 220 wide', setup: agenda, prepare: (page) => sideView(page, 'Agenda', 220) },
+  { ...desktop, name: 'look-side-month', title: 'Sidebar: Month', prepare: (page) => sideView(page, 'Month') },
   { ...phone, name: 'look-phone-day', title: 'Phone: day' },
   { ...phone, name: 'look-phone-tabs', title: 'Phone: day, with other tabs open', url: (f) => `/?session=${f.chatSession}`, ready: PLAN_READY, readyLocator: undefined, prepare: async (page) => { await page.goto(new URL('/calendar', page.url()).href); await page.getByTestId('hours-scroll').waitFor(); await page.waitForTimeout(800) } },
   { ...phone, name: 'look-phone-menu', title: 'Phone: the menu of the view', prepare: async (page) => { await page.getByRole('button', { name: /^View: / }).click(); await page.waitForTimeout(500) } },
@@ -188,10 +228,14 @@ export const CALENDAR_LOOK_SCREENS = [
     ...phone, name: 'look-phone-due-late', title: 'Phone: that list, with a deadline that will be missed',
     prepare: async (page) => { await pickDay(page, 2); const rows = page.getByRole('button', { name: /Show the list/ }); if (await rows.count()) await rows.click(); await page.waitForTimeout(600) },
   },
-  { ...phone, name: 'look-phone-week', title: 'Phone: week', prepare: (page) => phoneView(page, 'Week') },
+  { ...phone, name: 'look-phone-agenda', title: 'Phone: Agenda', setup: agenda, prepare: async (page) => { await phoneView(page, 'Agenda'); await putDown(page) } },
+  {
+    ...phone, name: 'look-phone-agenda-down', title: 'Phone: Agenda, scrolled: a day off, an all-day event, every-day repeats', setup: agenda,
+    prepare: async (page) => { await phoneView(page, 'Agenda'); await scrollAgenda(page, 1650); await putDown(page) },
+  },
   {
     ...phone, name: 'look-phone-month', title: 'Phone: month',
-    prepare: async (page) => { await phoneView(page, 'Month'); await page.getByTestId('phone-month').locator('button', { hasText: /^8/ }).first().click(); await page.waitForTimeout(500) },
+    prepare: async (page) => { await phoneView(page, 'Month'); await page.getByTestId('small-month').locator('button', { hasText: /^8/ }).first().click(); await page.waitForTimeout(500) },
   },
   { ...phone, name: 'look-phone-add', title: 'Phone: Add', prepare: async (page) => { await page.getByRole('button', { name: 'Add to the calendar' }).click(); await page.waitForTimeout(600) } },
   { ...phone, name: 'look-phone-open', title: 'Phone: a block, opened', prepare: async (page) => { await page.getByRole('button', { name: /^Write the onboarding guide/ }).first().click(); await page.waitForTimeout(700) } },

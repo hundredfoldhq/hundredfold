@@ -5,7 +5,7 @@ import { isStoppedByUser } from "../stopped-marker.js";
 import { ensureHeldFolder } from "./folder.js";
 import { heldMessage, isHeldMessage } from "./line.js";
 import { initDb } from "../../shared/db.js";
-import { runWithinAllowance } from "./allowance-turn.js";
+import { pinnedModel, runWithinAllowance } from "./allowance-turn.js";
 import { getHold, isHeldSession } from "./held-sessions.js";
 import { runHeldTurn } from "./run.js";
 import { noteTurnEnd, rememberHanded } from "./handed.js";
@@ -66,6 +66,7 @@ async function runHeldSession(
   if (!gate.held || !gate.ok) return refused(opts, gate.held ? gate.error : "held: the hold could not be confirmed");
   const held = {
     ...opts,
+    ...pinnedModel(loadConfig(), session, opts),
     held: gate.turn,
     prompt: isHeldMessage(opts.prompt) ? opts.prompt : heldMessage(opts.prompt),
     // Nothing of a held turn is the operator's own typing, whoever sent it (the check's messages go in through the operator's route): all of it is
@@ -77,5 +78,5 @@ async function runHeldSession(
   };
   // The member's owners have allowed these turns up to a limit, and two at once (allowance-turn.ts).
   const again = () => whyNotAgain(sessionId);
-  return await runWithinAllowance({ session, opts }, () => runHeldTurn(sessionId, async () => { rememberHanded(sessionId, held.prompt); const result = await run(held); noteTurnEnd(sessionId, result.error); return result; }, again), again);
+  return await runWithinAllowance({ session, opts: held }, () => runHeldTurn(sessionId, async () => { rememberHanded(sessionId, held.prompt); const result = await run(held); noteTurnEnd(sessionId, result.error); return result; }, again), again);
 }

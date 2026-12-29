@@ -40,9 +40,9 @@ function refuseNonRemoteEngine(
   if (engineSupportsRemote(engineName)) return undefined;
   return {
     ok: false,
-    error: `Employee "${input.employee?.name ?? "?"}" is configured for remote execution on ${remoteHost}, `
+    error: `Agent "${input.employee?.name ?? "?"}" is configured for remote execution on ${remoteHost}, `
       + `but the "${engineName}" engine has no remote support — the turn would run on the gateway instead. `
-      + `Remote employees run on ${REMOTE_ENGINE_NAMES.join(" or ")}.`,
+      + `Remote agents run on ${REMOTE_ENGINE_NAMES.join(" or ")}.`,
   };
 }
 
@@ -75,7 +75,7 @@ function restoreAfterWait(
     return { ok: false, error: "Session was stopped while waiting for the remote host" };
   }
   if (shouldNotifyWake(input.config.remote)) {
-    notifyOperatorChannel(`✅ ${announced} is up — ${input.employee?.displayName ?? "the employee"} is starting.`, undefined, "remoteHost");
+    notifyOperatorChannel(`✅ ${announced} is up — ${input.employee?.displayName ?? "the agent"} is starting.`, undefined, "remoteHost");
   }
   logger.info(`Session ${sessionId}: ${announced} became ready`);
   return { ok: true };
@@ -125,7 +125,7 @@ export async function ensureRemoteHostReady(
     waitForMount: true,
     onWaitStart: (info) => {
       announced = info.destination;
-      const notice = waitNotice(info, input.employee?.displayName ?? "the employee");
+      const notice = waitNotice(info, input.employee?.displayName ?? "the agent");
       // Move to `waiting` BEFORE the wait, so the UI never shows a turn as
       // running against a host that is still booting, and the status
       // reconciler never takes a long wait for a dead turn.
@@ -174,7 +174,7 @@ export async function awaitRemoteHostForRetry(
     waitForMount: true,
     onWaitStart: (info) => {
       announced = info.destination;
-      const notice = waitNotice(info, input.employee?.displayName ?? "the employee");
+      const notice = waitNotice(info, input.employee?.displayName ?? "the agent");
       updateSessionForAttempt(sessionId, input.attemptToken, {
         lastActivity: new Date().toISOString(),
         lastError: notice.status,
@@ -186,7 +186,7 @@ export async function awaitRemoteHostForRetry(
   if (!stillWaiting()) return { ok: false, error: "Session was stopped while waiting for the remote host", cancelled: true };
   if (!readiness.ready) return { ok: false, error: `Remote host unavailable: ${readiness.reason}` };
   if (announced && shouldNotifyWake(input.config.remote)) {
-    notifyOperatorChannel(`✅ ${announced} is up — ${input.employee?.displayName ?? "the employee"} is retrying after its usage limit.`, undefined, "remoteHost");
+    notifyOperatorChannel(`✅ ${announced} is up — ${input.employee?.displayName ?? "the agent"} is retrying after its usage limit.`, undefined, "remoteHost");
   }
   return { ok: true };
 }

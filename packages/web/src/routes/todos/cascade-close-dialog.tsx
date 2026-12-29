@@ -49,9 +49,12 @@ export default function CascadeCloseDialog() {
     )
     return () => { live = false }
   }, [request])
-  // While the dialog fades out the request is already gone: keep naming the Todo it was about, not "Close ?".
-  const shown = request ?? counted?.request
-  const counting = !!request && counted?.request !== request
+  // While the dialog fades out the request is already gone, so it goes on showing the last one asked: its Todo's name,
+  // and its count or that it was still counting. The count alone cannot say which that was: it may not be in yet.
+  const [asked, setAsked] = useState(request)
+  if (request && request !== asked) setAsked(request)
+  const shown = request ?? asked
+  const counting = counted?.request !== shown
   const open = counting ? undefined : counted?.open
   const settle = (confirmed: boolean) => request?.settle(confirmed)
 

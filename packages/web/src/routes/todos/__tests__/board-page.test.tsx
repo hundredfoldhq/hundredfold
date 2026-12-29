@@ -273,13 +273,13 @@ beforeEach(() => {
   getOrg.mockResolvedValue({ departments: ["platform"], employees: [{ name: "scout", displayName: "Scout", department: "platform", rank: "senior" }] })
 })
 
-type ListCall = { status?: WorkItemStatusWire; match?: { field: string; values: string[]; not?: boolean }[]; start?: string; due?: string; zone?: string; limit?: number; department?: string; rootsOnly?: boolean }
+type ListCall = { status?: WorkItemStatusWire; match?: { field: string; values: string[]; not?: boolean }[]; start?: string; due?: string; zone?: string; limit?: number; department?: string; rootDepartment?: string; rootsOnly?: boolean }
 /** One field's filter as a request carries it. */
 const matchOf = (params: ListCall | undefined, field: string) => params?.match?.find((entry) => entry.field === field)
 
 describe("boardScopeParams — the board data wiring", () => {
   it("a department board = department scope + roots only", () => {
-    expect(boardScopeParams({ kind: "department", slug: "platform" })).toEqual({ department: "platform", rootsOnly: true })
+    expect(boardScopeParams({ kind: "department", slug: "platform" })).toEqual({ rootDepartment: "platform", rootsOnly: true })
   })
   it("Everything = roots only, no board-scope filter", () => {
     expect(boardScopeParams({ kind: "everything" })).toEqual({ rootsOnly: true })
@@ -426,7 +426,7 @@ describe("the board surface", () => {
     const statusCalls = listWorkItems.mock.calls.map(([params]) => params).filter((p) => p?.status)
     expect(statusCalls.length).toBeGreaterThan(0)
     for (const params of statusCalls) {
-      expect(params.department).toBe("platform")
+      expect(params.rootDepartment).toBe("platform")
       expect(params.rootsOnly).toBe(true)
     }
   })
@@ -506,11 +506,11 @@ describe("the board surface", () => {
     }
   })
 
-  it("sends a department filter only from the Everything board, never from a department board or a sub-board, even when one is held", () => {
+  it("sends a held department filter from Everything and a sub-board, never from a department board", () => {
     const filters = { status: "open" as const, fields: { department: { values: ["ops"], not: true }, label: { values: ["bug"] } } }
     expect(boardMatch({ kind: "everything" }, filters, undefined).map((entry) => entry.field)).toEqual(["label", "department"])
     expect(boardMatch({ kind: "department", slug: "platform" }, filters, undefined)).toEqual([{ field: "label", values: ["bug"] }])
-    expect(boardMatch({ kind: "subtree", rootId: "TSK-1", depth: "children" }, filters, undefined)).toEqual([{ field: "label", values: ["bug"] }])
+    expect(boardMatch({ kind: "subtree", rootId: "TSK-1", depth: "children" }, filters, undefined).map((entry) => entry.field)).toEqual(["label", "department"])
   })
 
   it("never sends a stored department filter from a department board", async () => {
@@ -519,10 +519,10 @@ describe("the board surface", () => {
     await waitFor(() => expect(listWorkItems.mock.calls.some(([params]) => matchOf(params, "label"))).toBe(true))
     for (const [params] of listWorkItems.mock.calls.filter(([call]) => call?.status && call?.limit !== undefined)) {
       expect(matchOf(params, "department")).toBeUndefined()
-      expect((params as ListCall).department).toBe("platform")
+      expect((params as ListCall).rootDepartment).toBe("platform")
     }
-    // The held department filter is not an active filter on this board, so it is not counted or offered as a chip.
-    expect(screen.queryByTestId("filter-chip-department")).toBeNull()
+    // The held department filter is not an active filter on this board: the chip reads the board's own department.
+    expect(screen.getByTestId("filter-chip-department").textContent).toBe("Department: Platform")
   })
 
   it("keys a column by every filter, whatever order the fields or their values were chosen in", () => {
@@ -581,14 +581,14 @@ describe("the board surface", () => {
     const ids = (group: string) =>
       [...screen.getByTestId(group).querySelectorAll("[data-board-card]")].map((el) => el.getAttribute("data-testid"))
 
-    it("asks for newest-closed first on Done and Cancelled only", async () => {
+    it("asks for newest-closed first on Done and Cancelled, and pinned-first on the open columns", async () => {
       renderBoard("/todos/b/platform")
       await waitFor(() => expect(boardStatusRequestCount()).toBe(6))
       const orderOf = (status: WorkItemStatusWire) =>
         listWorkItems.mock.calls.map(([p]) => p).find((p) => p?.status === status)?.order
       expect(orderOf("done")).toBe("closed")
       expect(orderOf("cancelled")).toBe("closed")
-      for (const status of ["backlog", "executing", "in_review", "blocked"] as const) expect(orderOf(status)).toBeUndefined()
+      for (const status of ["backlog", "executing", "in_review", "blocked"] as const) expect(orderOf(status)).toBe("kept")
     })
 
     it("keeps the gateway's order in a closed column even when a card carries an old rank", async () => {
@@ -637,8 +637,8 @@ describe("the board surface", () => {
       expect(ids("board-closed-list")).toEqual(
         ["board-card-TSK-4", "board-card-TSK-2", "board-card-TSK-3", "board-card-TSK-1", "board-card-TSK-5"],
       )
-      // The marker is on the card: its state circle names the state.
-      const marked = (id: string, state: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("img", { name: state })
+      // The marker is on the card: its state circle, a button on this board, names the state.
+      const marked = (id: string, state: string) => within(screen.getByTestId(`board-card-${id}`)).queryByRole("button", { name: new RegExp(`^${state}\\.`) })
       expect(marked("TSK-4", "Cancelled")).toBeTruthy()
       expect(marked("TSK-4", "Done")).toBeNull()
       expect(marked("TSK-2", "Done")).toBeTruthy()
@@ -892,7 +892,7 @@ describe("card anatomy", () => {
     renderBoard("/todos/b/platform")
     fireEvent.click(await screen.findByTestId("board-rollup-TSK-6"))
     fireEvent.click(await screen.findByTestId("tree-add-subtask"))
-    const input = screen.getByLabelText("New sub-task title")
+    const input = screen.getByLabelText("New sub-Todo title")
     fireEvent.change(input, { target: { value: "Postal-code validation" } })
     fireEvent.keyDown(input, { key: "Enter" })
     await waitFor(() =>
@@ -1020,10 +1020,9 @@ describe("the Todos dash on a phone", () => {
     renderBoard("/todos/b/platform")
     fireEvent.click(await screen.findByTestId("todo-mobile-filters"))
     await waitFor(() => expect(screen.getByTestId("todo-filter-sheet")).toBeTruthy())
-    // Board scoping: the groups own status; a department board owns its
-    // department — neither dimension appears in the sheet.
+    // Board scoping: the groups own status, and Department reads the board's own.
     expect(screen.queryByLabelText("Status")).toBeNull()
-    expect(screen.queryByLabelText("Department")).toBeNull()
+    expect(screen.getByLabelText("Department").textContent).toContain("Platform")
     expect(screen.getByLabelText("Person")).toBeTruthy()
   })
 })
@@ -1164,7 +1163,7 @@ describe("board filter persistence (survives a return, a board switch and a new 
     // initial request.
     await waitFor(() =>
       expect(
-        listWorkItems.mock.calls.some(([params]) => params?.department === "platform" && matchOf(params, "sprint")?.values[0] === "active"),
+        listWorkItems.mock.calls.some(([params]) => params?.rootDepartment === "platform" && matchOf(params, "sprint")?.values[0] === "active"),
       ).toBe(true),
     )
 

@@ -20,7 +20,7 @@ const FILTER_LABELS: Record<UsageFilter, string> = {
   engine: "Engine",
   account: "Account",
   model: "Model",
-  employee: "Employee",
+  employee: "Agent",
   department: "Department",
   source: "Source",
 }

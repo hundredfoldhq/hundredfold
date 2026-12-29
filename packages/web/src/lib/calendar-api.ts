@@ -1,3 +1,4 @@
+import type { WorkItemProjectWire } from "./api"
 import { ApiError, del, get, patch, post, put } from "./api"
 import { authFetch } from "./auth"
 
@@ -88,8 +89,12 @@ export interface BoardHueWire {
   personal?: true
 }
 
+/** The project a thing is in, named beside its board for a reader who may be told it. Absent from a gateway from before projects. */
+export interface CalendarProjectWire { ref: string; name: string }
+
 export interface BlockWire {
   id: string
+  project?: CalendarProjectWire
   /** Its Todo's board, by slug; absent where the Todo is not told, or is on none. */
   board?: string
   /** Absent for a viewer who may not read the Todo: the block then reads as busy time. */
@@ -113,12 +118,17 @@ export interface BlockWire {
 
 export interface DeadlineWire {
   board?: string
+  project?: CalendarProjectWire
   todoId: string
   title: string
   dueAt: string
   dateOnly: boolean
   kind: "soft" | "hard"
   state: DeadlineStateWire | null
+  /** The AI employee holding the Todo when no person is assigned; absent from a gateway that does not send it. */
+  employee?: string | null
+  /** When its next unfinished block that has not ended starts, read from all its blocks; absent from a gateway that does not send it. */
+  nextBlock?: string | null
 }
 
 /**
@@ -128,6 +138,7 @@ export interface DeadlineWire {
  */
 export interface PreviewWire {
   board?: string
+  project?: CalendarProjectWire
   seriesId: string
   date: string
   start: string | null
@@ -147,6 +158,7 @@ export interface PreviewWire {
 /** A repeat's Todo that starts its employee at `at`, or as its day begins (`dateOnly`): a line on its day, never a block (call C89). */
 export interface StartWire {
   board?: string
+  project?: CalendarProjectWire
   todoId: string
   title: string
   /** Whom it starts, a name. */
@@ -159,6 +171,7 @@ export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "n
 
 export interface UnscheduledWire {
   board?: string
+  project?: CalendarProjectWire
   todoId: string
   title: string
   dueAt: string | null
@@ -167,7 +180,7 @@ export interface UnscheduledWire {
   reason: UnplacedWhy | null
 }
 
-export type AtRiskWire = { board?: string } & AtRiskKind
+export type AtRiskWire = { board?: string; project?: CalendarProjectWire } & AtRiskKind
 
 type AtRiskKind =
   | { kind: "deadline"; todoId: string; title: string | null; state: Exclude<DeadlineStateWire, "on_track">; shortfallMin: number; dueAt?: string; reason?: string | null }
@@ -185,7 +198,7 @@ export interface DayLoadWire {
 
 export type RunStatusWire = "skipped" | "refused" | "running" | "applied" | "failed" | "interrupted" | "undone"
 export type RunTriggerWire = "hourly" | "time_off" | "busy" | "override" | "sync" | "edit" | "manual" | "hook"
-export type RunFailWire = "deadline" | "no_submit" | "session_error"
+export type RunFailWire = "deadline" | "no_submit" | "session_error" | "tools_missing"
 export type RunSkipWire =
   "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" | "unpriced_model"
 
@@ -244,6 +257,7 @@ export interface SyncWire {
 export interface BlockChangeWire {
   kind: "added" | "moved" | "removed"
   board?: string
+  project?: CalendarProjectWire
   blockId: string
   todoId: string
   title: string | null
@@ -296,6 +310,8 @@ export interface CalendarWire {
   external: ExternalWire[]
   blocks: BlockWire[]
   deadlines: DeadlineWire[]
+  /** Every open Todo whose deadline has passed, oldest first, whatever dates were read; each is `missed`. Absent from a gateway that does not send it. */
+  overdue?: DeadlineWire[]
   /** The Todos a repeat will start an employee on; absent from a gateway that does not send them. */
   starts?: StartWire[]
   /** Each repeat's days to come that have no Todo yet; absent from a gateway that does not send them. */
@@ -321,6 +337,27 @@ export interface PlannerWire {
   offer: boolean
   /** Why none may be made now, or null where one may. */
   unavailable: "operator_account_unset" | "board_member" | null
+  /** Only on a board member's calendar: what their scheduler may run on. A member has no planner made for them; they choose one of their own employees. */
+  member?: MemberPlannerWire
+}
+
+/** One of a board member's own employees, and whether their scheduler may run on it as the calendar is now. */
+export interface PlannerChoiceWire {
+  name: string
+  displayName: string
+  engine: string
+  model: string | null
+  /** Why the scheduler could not run on it, or null where it can. */
+  refusal: string | null
+}
+
+export interface MemberPlannerWire {
+  /** Whether their owners have never allowed their employees, have turned them off, or have them on. */
+  allowance: "never" | "off" | "on"
+  /** Why the scheduler goes on without the employee the file names, or null. */
+  notUsed: string | null
+  /** Their own employees: only while the allowance is on. */
+  choices: PlannerChoiceWire[]
 }
 
 export interface CalendarSettingsWire {
@@ -376,8 +413,15 @@ export interface SeriesRuleWire {
 export interface SeriesTemplateWire {
   title: string
   body?: string | null
+  /** 0 to 3, as a Todo's; left out, a Todo's own default. */
   priority?: number
   estimateMin?: number | null
+  /** What the Todo rail's Schedule group holds, given to each Todo: null is the calendar's default, or no cap. */
+  deadlineKind?: "soft" | "hard"
+  minChunkMin?: number | null
+  noChunks?: boolean
+  scheduleId?: string | null
+  dailyCapMin?: number | null
   /** The employee each Todo is handed to. */
   assignee?: string | null
   /** Each Todo starts that employee at its time, or as its day begins (call C89). On for a series only with an assignee. */
@@ -405,6 +449,8 @@ export interface SeriesWire {
   id: string
   owner: string
   board: string
+  /** The project its Todos are filed in, its parent Todo's where it has one; null for none. */
+  project?: WorkItemProjectWire | null
   /** The Todo each occurrence is made under, on its board; null for one whose Todos are made on the board itself. */
   parentId: string | null
   template: SeriesTemplateWire
@@ -422,7 +468,7 @@ export interface SeriesWire {
   overdueCount: number
   /** A must-do series with periods owed and no room for them (FR-044). */
   atRisk: { kind: "stack_full"; open: number; limit: number; waiting: number } | null
-  problem: { code: "parent_closed" | "parent_unreadable" | "parent_too_deep" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused"; message: string } | null
+  problem: { code: "parent_closed" | "parent_unreadable" | "parent_too_deep" | "board_unreadable" | "board_read_only" | "board_archived" | "assignee_refused" | "project_archived" | "project_unavailable"; message: string } | null
   /** Its owner lost its board: the title is empty and no occurrence is named. */
   private: boolean
   nextPeriod: string | null
@@ -616,8 +662,11 @@ export const resetOverride = (owner: string | undefined, date: string) =>
 
 export const createBlock = (owner: string | undefined, todoId: string, start: string, end: string) =>
   post("/api/calendar/blocks", owned(owner, { todoId, start, end }))
+/** What a write of a block answers, as far as it is used here: the change it was recorded as, which undoing takes back, and whether
+ *  that took the block off the calendar, as marking one done before it began does. */
+export interface PatchedBlockWire { changeId?: string; removed?: boolean }
 export const patchBlock = (id: string, body: { start?: string; end?: string; pinned?: boolean; doneMin?: number }) =>
-  patch(`/api/calendar/blocks/${enc(id)}`, body)
+  patch<PatchedBlockWire | undefined>(`/api/calendar/blocks/${enc(id)}`, body)
 
 export const replanFromNow = (owner?: string) => post("/api/calendar/replan-from-now", owned(owner, {}))
 export const deferDayLoad = (owner: string | undefined, date: string) =>

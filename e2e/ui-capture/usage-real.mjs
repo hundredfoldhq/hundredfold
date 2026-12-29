@@ -173,7 +173,7 @@ async function compare(page, sent, name) {
   return shown
 }
 
-const FILTERS = { engine: 'Engine', account: 'Account', model: 'Model', employee: 'Employee', department: 'Department', source: 'Source' }
+const FILTERS = { engine: 'Engine', account: 'Account', model: 'Model', employee: 'Agent', department: 'Department', source: 'Source' }
 const PARTS = ['tiles', 'chart-tokens', 'chart-engines', 'chart-models', 'chart-accounts', 'chart-sessions', 'chart-active', 'chart-messages', 'chart-problems']
 /** A comment has an author and no engine, login, model or source, so only these filters move the comment figures. */
 const COMMENT_FILTERS = ['employee', 'department']

@@ -58,7 +58,6 @@ function Harness({ paneKey, sessionId, onState }: {
       onNewChat={noop}
       onRefresh={noop}
       onContentReady={noop}
-      onStartFreshChat={async () => {}}
     />
   )
 }

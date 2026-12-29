@@ -89,7 +89,7 @@ function Lines({ text, time, lines, room }: { text: CardText; time: string; line
 const flag = (on: boolean | undefined) => (on ? "" : undefined)
 
 /** Its whole name: what it is, its board and its hours, however much of that the card has room to draw. */
-export const cardName = (text: CardText, time: string): string => [text.title, text.board.name, text.sub, time].filter(Boolean).join(", ")
+export const cardName = (text: CardText, time: string): string => [text.title, text.board.said, text.sub, time].filter(Boolean).join(", ")
 
 /** One thing on the grid. A button, so a keyboard reaches everything a pointer does. */
 export const EventCard = forwardRef<HTMLButtonElement, EventCardProps>(function EventCard({ text, time, room, picked, className = "", ...props }, ref) {

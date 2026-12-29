@@ -106,7 +106,7 @@ describe('the chain', () => {
 
 describe('the way to the editor', () => {
   it.each([
-    ['the employee', { source: 'employee', id: 'reviewer' }, "From Reviewer's chain.", '/org?employee=reviewer&edit=fallback'],
+    ['the agent', { source: 'employee', id: 'reviewer' }, "From Reviewer's chain.", '/org?employee=reviewer&edit=fallback'],
     ['the account', { source: 'account', id: 'work' }, 'From the Claude · work default.', '/settings/engines?chain=claude%3Awork'],
     ['the engine', { source: 'engine', id: 'opencode' }, 'From the opencode default.', '/settings/engines?chain=opencode'],
   ] as const)('names and opens the chain of %s', (_whose, origin, says, href) => {
@@ -126,13 +126,13 @@ describe('the way to the editor', () => {
     expect(screen.getByRole('link', { name: 'Set up the Claude default' }).getAttribute('href')).toBe('/settings/engines?chain=claude')
   })
 
-  it('sends a chat on an undeclared profile to its employee, whose own chain would apply', () => {
+  it('sends a chat on an undeclared profile to its agent, whose own chain would apply', () => {
     renderBlock(view({ target: null, chain: chain({ source: 'none', origin: { source: 'none' }, links: [OWN], next: null }) }))
     expect(screen.getByRole('link', { name: "Set up Reviewer's chain" }).getAttribute('href')).toBe('/org?employee=reviewer&edit=fallback')
   })
 })
 
-describe('a chat on an undeclared profile with no employee', () => {
+describe('a chat on an undeclared profile with no agent', () => {
   const undeclared = { source: 'none' as const }
 
   it('is told to declare the account, and is not sent to the Claude default it never reads', () => {

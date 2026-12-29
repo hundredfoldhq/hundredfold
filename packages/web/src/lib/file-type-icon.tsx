@@ -64,6 +64,7 @@ export function fileTypeKind(mime?: string | null, name?: string | null): FileTy
   if (byType) return byType
   const fileName = name ?? ""
   const viewer = gatewayFileKind(mime, fileName)
+  if (viewer === "html") return "code"
   if (viewer === "text") {
     const ext = getExt(fileName)
     return Object.hasOwn(EXT_TO_LANG, ext) ? "code" : "text"

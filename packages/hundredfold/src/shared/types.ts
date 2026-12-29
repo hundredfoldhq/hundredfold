@@ -7,6 +7,7 @@ export type { NoteDocument, NoteFolder, NoteStoreResult, NoteSummary } from "./n
 import type { SessionFallbackMode, StoredFallbackTarget } from "./session-fallback-config.js";
 import type { ToolDetail, ToolFull } from "./tool-detail.js";
 import type { ToolImage } from "./tool-images.js";
+import type { MessageMedia } from "../sessions/message-row.js";
 
 /** Generous but bounded body size for durable communication-card metadata. */
 export const STRUCTURED_MESSAGE_BODY_MAX_CHARS = 16_000;
@@ -138,6 +139,8 @@ export interface LiveStreamBlock {
 
 export interface Engine {
   name: string;
+  /** Can run a turn with no tools and a replaced system prompt (`EngineRunOpts.quick`). */
+  supportsQuick?: boolean;
   run(opts: EngineRunOpts): Promise<EngineResult>;
 }
 
@@ -198,7 +201,20 @@ export function reportsTurnProgress(engine: Engine): engine is TurnProgressEngin
 }
 
 /** What became of an input handed to a running turn with {@link SteerableEngine.steer}. */
-export type SteerOutcome = "steered" | "withdrawn";
+export type SteerOutcome =
+  /** The running turn took it in. */
+  | "steered"
+  /** The turn ended first and the input could not be taken back: the engine runs it by itself, right after that turn. */
+  | "next-turn"
+  /** Taken back out, or never given to a turn: the caller runs it as a turn of its own. */
+  | "withdrawn";
+
+export interface SteerOptions {
+  /** Hand the input over only while no tool call of the turn is running, so that no call is moved to the background for it. The wait lasts as long as the call. */
+  betweenCalls?: boolean;
+  /** Asked right before an input that waited is handed over; false takes it back (`"withdrawn"`). */
+  stillWanted?: () => boolean;
+}
 
 /**
  * An engine that can hand a new input to a turn already running, so the model
@@ -209,16 +225,16 @@ export type SteerOutcome = "steered" | "withdrawn";
  */
 export interface SteerableEngine extends Engine {
   /** Whether a turn that can take a steered input is running in this session now. */
-  canSteer(sessionId: string): boolean;
+  canSteer(sessionId: string, opts?: SteerOptions): boolean;
   /**
    * Hand `prompt` to the turn running in this session. Resolves `"steered"`
-   * once the turn has taken the input in, or when the turn ended and the input
-   * could no longer be taken back (the engine has it either way, so running it
-   * again would deliver it twice). Resolves `"withdrawn"` when the turn ended
-   * without taking it and it was taken back out, or when no turn could take it:
-   * the caller then runs it as a turn of its own. Never rejects.
+   * once the turn has taken the input in, and `"next-turn"` when the turn ended
+   * first and the input could no longer be taken back. The engine has it in both
+   * cases, so running it again would deliver it twice. Resolves `"withdrawn"`
+   * when the turn ended without taking it and it was taken back out, or when no
+   * turn could take it: the caller then runs it as a turn of its own. Never rejects.
    */
-  steer(sessionId: string, prompt: string): Promise<SteerOutcome>;
+  steer(sessionId: string, prompt: string, opts?: SteerOptions): Promise<SteerOutcome>;
 }
 
 export function isSteerableEngine(engine: Engine): engine is SteerableEngine {
@@ -359,9 +375,13 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   model?: string;
   effortLevel?: string;
   attachments?: string[];
+  /** Those of `attachments` that came with an earlier message, one an interrupt kept from the engine. A remote host
+   *  that cannot be given one runs the turn without it, and the agent is told; any other it cannot be given fails the turn. */
+  heldAttachments?: string[];
   /** Extra CLI flags to pass to the engine binary (e.g. ["--chrome"]) */
   cliFlags?: string[];
-  /** Path to MCP config JSON file (passed as --mcp-config to Claude Code) */
+  /** Path to the MCP config JSON file passed as `--mcp-config` to Claude Code. The Claude engine sets it from
+   *  {@link resolvedMcp} when it starts a process on this machine; callers of `run` pass `resolvedMcp` alone. */
   mcpConfigPath?: string;
   /** In-memory resolved MCP server set for this session's employee, threaded to
    *  ALL MCP-capable engines (Tier 1: claude/codex/hermes). Claude also consumes
@@ -385,6 +405,9 @@ export interface EngineRunOpts extends SessionRemoteTarget {
   onLateRecovery?: (info: { result: string; sessionId: string }) => void;
   /** A held session's turn (sessions/held): the engine holds it to the gateway's own tools, on every turn. */
   held?: import("../sessions/held/turn.js").HeldTurn;
+  /** The quick preset (sessions/quick-preset.ts): no tools, and `systemPrompt` replaces the engine's own. Set only for
+   *  an engine that says `supportsQuick`. */
+  quick?: boolean;
 }
 
 /**
@@ -419,6 +442,9 @@ export interface EngineResult {
   numTurns?: number;
   /** How many of `numTurns` have no known cost. Absent: all of them when `cost` is absent, else none. */
   unpricedTurns?: number;
+  /** opencode only: the model produced something (an answer, a tool call or reasoning) and the engine reported no tokens and no cost. On a
+   *  model priced above 0 that is a turn nobody could cost, not one that reached no model. */
+  producedWithoutUsage?: true;
   /** What counting this cost leaves counted of the conversation. Recorded with the cost, so a later turn starts from it. */
   costMark?: import("./cost-mark.js").CostMarkUpdate;
   /** What this turn's own requests cost, when `cost` can also cover what the session spent before it. */
@@ -517,6 +543,8 @@ export interface IncomingMessage {
   /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
   typedText?: string;
   attachments: Attachment[];
+  /** Names of files the sender attached that could not be downloaded, so the turn is told they are missing. */
+  failedAttachments?: string[];
   raw: unknown;
   transportMeta?: JsonObject;
 }
@@ -570,6 +598,8 @@ export interface Session {
   employee: string | null;
   model: string | null;
   title: string | null;
+  /** Who last wrote `title`: a generated one (sessions/title-generation.ts) or a person's rename. Null: still the title made from the first message. */
+  titleSource?: 'generated' | 'manual' | null;
   /** ≤140-char whitespace-flattened excerpt of the creation prompt — "what was asked". */
   promptExcerpt?: string | null;
   /** Set when the operator hides this chat from normal lists; the session and transcript stay searchable until unarchived. */
@@ -686,6 +716,11 @@ export interface SessionDeliveryPayload {
   displayMessage: string;
   meta?: JsonObject;
   block?: ChatBlockEnvelope;
+  /** Gateway paths the turn runs on, as a message's attachments do, so that an engine
+   *  on another host is given them there. Set only by the gateway's own writers. */
+  attachments?: string[];
+  /** The same files as the chat row shows them. Set by the writer of `attachments`. */
+  media?: MessageMedia[];
   /** The operator asked for this one (their `@employee` on a Todo): a turn
    *  running when it arrives takes it at its next step when its engine can, and
    *  otherwise it runs next, ahead of anything queued earlier, without cutting
@@ -792,7 +827,7 @@ export interface Employee extends RemoteTarget {
   /** Services this employee provides to the org */
   provides?: ServiceDeclaration[];
   fallback?: import("./fallback-chain-wire.js").FallbackWrittenEntry[]; // chain override; absent inherits, [] is none
-  fallbackProblems?: string[]; // why a written chain was ignored at load (the employee then inherits)
+  fallbackProblems?: string[]; // problems of the written chain: why it was ignored at load (the employee then inherits), a repeated target, and links naming a model their engine does not serve (always skipped)
 }
 
 /** A service that an employee can provide to other employees/departments. */
@@ -953,7 +988,7 @@ export interface WhatsAppConnectorConfig {
   employee?: string;
   /** Where to store session credentials (default: HUNDREDFOLD_HOME/.whatsapp-auth) */
   authDir?: string;
-  /** Allowed phone numbers in JID format (e.g. "447700900000@s.whatsapp.net") — empty = allow all */
+  /** Who besides your own note-to-self chat may message, as JIDs (e.g. "447700900000@s.whatsapp.net") — empty = nobody else */
   allowFrom?: string[];
   ignoreOldMessagesOnBoot?: boolean;
 }
@@ -991,6 +1026,9 @@ export interface ModelInfo {
   effortLevels: string[];
   /** Context window size in tokens (for the UI context meter). Omit if unknown. */
   contextWindow?: number;
+  /** opencode only: what the model costs, in USD per million tokens, as opencode's own record states it (the first tier of a tiered one).
+   *  Absent when the record states none (a plain `opencode models` list has none): the price is then not known. A price of 0 is known: the model is free. */
+  cost?: { input: number; output: number };
   /** Model is in the engine's featured set — shown by default in the picker
    *  before the "More models…" expansion. Config-driven (engines.<name>.featuredModels). */
   featured?: boolean;

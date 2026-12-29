@@ -10,11 +10,12 @@ import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employ
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
 import { pendingCompletionBatch } from "./completion-batching.js";
-import { withoutCatchUpMarkers } from "./sync-markers.js";
+import { LOST_CONVERSATION_META_KEY, withoutCatchUpMarkers } from "./sync-markers.js";
 import { isClaudeAccount } from "../shared/engine-account.js";
 import { metaWithRemoteAccountPin, type RemoteAccountPin } from "./remote-account-pin.js";
 import { legacyThreadRef, threadSlot, withLegacySlotMoved, withoutAccountOverride } from "./session-account.js";
 export { coalescePendingParentCompletionQueueItems } from "./completion-batching.js";
+import { filesDispatchPayload } from './queue-dispatch.js';
 export { shouldHoldParentCompletionQueueDispatch, listReleasableParentCompletionQueuesForSource } from "./completion-drain.js";
 import { randomUUID } from 'node:crypto';
 import Database from 'better-sqlite3';
@@ -37,6 +38,7 @@ import { storedFallbackMode, storedFallbackTarget, type SessionFallbackMode, typ
 import type { ChatBlock, ChatBlockEnvelope, EngineResult, EngineSessionRef, EngineSessionRefs, JsonObject, ReplyContext, Session, SessionAttemptOutcome, SessionDelivery, SessionDeliveryIdentity, SessionDeliveryPayload, SessionAttemptInterruptionCause } from '../shared/types.js';
 import { blockFallbackText, mergeBlock, validateBlockEnvelope } from '../shared/blocks.js';
 import { ptySnapshotStore } from '../engines/pty-snapshot.js';
+import { withoutSideSessionMeta } from '../apps/side-session-meta.js';
 import { isLegacyWorkflowPhaseRow, isLegacyWorkflowPhaseSession, LEGACY_WORKFLOW_PHASE_SQL } from './legacy-workflow-phase.js';
 import { clearSessionStopped, stoppedMarkerKey } from './stopped-marker.js';
 import { NOT_TERMINAL_SQL } from '../terminals/session.js';
@@ -140,6 +142,7 @@ function rowToSession(row: Record<string, unknown>): Session {
     employee: (row.employee as string) ?? null,
     model: (row.model as string) ?? null,
     title: (row.title as string) ?? null,
+    titleSource: row.title_source === 'generated' || row.title_source === 'manual' ? row.title_source : null,
     promptExcerpt: (row.prompt_excerpt as string) ?? null,
     archivedAt: (row.archived_at as string) ?? null,
     parentSessionId: (row.parent_session_id as string) ?? null,
@@ -732,9 +735,23 @@ export interface UpdateSessionFields {
   lastActivity?: string;
   lastError?: string | null;
   title?: string;
+  /** Who wrote `title`; absent with a `title` means a person did. */
+  titleSource?: 'generated' | 'manual';
   promptExcerpt?: string | null;
   archivedAt?: string | null;
   userId?: string | null;
+}
+
+/**
+ * Replace a session's title with a generated one, only if nobody has named it since `expectedTitle` was made.
+ * One statement, so a rename that lands while the model is thinking is never overwritten. Returns the session
+ * when the title was replaced, undefined when it was not (renamed, already generated, or gone).
+ */
+export function applyGeneratedTitle(id: string, expectedTitle: string, title: string): Session | undefined {
+  const result = initDb()
+    .prepare(`UPDATE sessions SET title = ?, title_source = 'generated' WHERE id = ? AND title = ? AND title_source IS NULL`)
+    .run(title, id, expectedTitle);
+  return result.changes > 0 ? getSession(id) : undefined;
 }
 
 export function updateSession(id: string, updates: UpdateSessionFields): Session | undefined {
@@ -855,6 +872,9 @@ export function updateSession(id: string, updates: UpdateSessionFields): Session
   if (updates.title !== undefined) {
     sets.push('title = ?');
     values.push(updates.title);
+    // Every write of a title that is not the generator's own is somebody naming the chat: it is theirs from then on.
+    sets.push('title_source = ?');
+    values.push(updates.titleSource ?? 'manual');
   }
   if (updates.archivedAt !== undefined) {
     sets.push('archived_at = ?');
@@ -1411,6 +1431,19 @@ function retireSlot(refs: EngineSessionRefs, slot: string, model: string | undef
   const stub = slot !== 'claude' && isClaudeAccount(slot) ? cleanEngineSessionRef({ model }) : {};
   if (Object.keys(stub).length > 0) refs[slot] = stub;
   else delete refs[slot];
+}
+
+/**
+ * The fields that drop conversation `id`, which the engine cannot resume, from the slot `engine` is on now; the slot's
+ * model stays. The conversation is marked lost, so the history stays owed to the next one until a turn has carried it.
+ */
+export function withoutEngineThread(session: Session, engine: string, id: string): UpdateSessionFields {
+  const refs = cleanEngineSessionRefs(session.engineSessions) ?? {};
+  if (engine === 'claude') rekeyLegacyClaudeSlot(session, refs);
+  const slot = threadSlot(session, engine);
+  if (refs[slot]?.id === id) retireSlot(refs, slot, refs[slot].model);
+  const transportMeta = { ...metaOf(session), [LOST_CONVERSATION_META_KEY]: engine } as UpdateSessionFields['transportMeta'];
+  return { engineSessions: refs, transportMeta, ...(session.engine === engine && session.engineSessionId === id ? { engineSessionId: null } : {}) };
 }
 
 /** The slots after the switch: the left conversation parked or retired, and the target's own ref (with its model/effort) in place. */
@@ -2000,6 +2033,20 @@ export function listSessionsByWorkItem(workItemId: string): Session[] {
   return rows.map(rowToSession);
 }
 
+/**
+ * The sessions whose `column` holds one of `values`, archived ones included and workflow phases left out, newest first.
+ * Each of these columns has an index, and the cross join has SQLite look each value up in it: left to itself it may read
+ * the whole table in date order instead. So the read costs what it finds and not what the registry holds.
+ */
+export function listSessionsIn(column: 'id' | 'parent_session_id' | 'work_item_id' | 'status', values: readonly string[]): Session[] {
+  if (values.length === 0) return [];
+  const rows = initDb()
+    .prepare(`SELECT sessions.* FROM (SELECT DISTINCT value FROM json_each(?)) AS wanted CROSS JOIN sessions ON sessions.${column} = wanted.value
+      WHERE sessions.workflow_kind IS NULL ORDER BY sessions.last_activity DESC`)
+    .all(JSON.stringify(values)) as Record<string, unknown>[];
+  return rows.map(rowToSession);
+}
+
 /** Total session count per group, so the UI can show accurate "+N more". */
 export function getSessionGroupCounts(portalSlug?: string | null, excludeIds?: readonly string[]): Record<string, number> {
   const db = initDb();
@@ -2391,11 +2438,12 @@ export function getCostReport(filter: CostReportFilter = {}): CostReport {
 }
 
 /** A session's `transportMeta` as a copy of it starts: without the budget hold,
- *  which describes a compaction the copy never had. */
+ *  which describes a compaction the copy never had, and without the app waiting
+ *  on it, whose answer comes from the source alone. */
 function copiedTransportMeta(meta: JsonObject | null): string | null {
   if (!meta) return null;
   const { [AUTO_COMPACT_BUDGET_HOLD_KEY]: _hold, ...rest } = meta;
-  return JSON.stringify(rest);
+  return JSON.stringify(withoutSideSessionMeta(rest));
 }
 
 /**
@@ -3407,19 +3455,20 @@ export function acceptSessionDelivery(
       ).get(sessionKey) as { pos: number }).pos;
       database.prepare(`
         INSERT INTO queue_items (
-          id, session_id, session_key, prompt, status, internal, position, created_at
-        ) VALUES (?, ?, ?, ?, 'pending', 1, ?, ?)
-      `).run(queueItemId, targetSessionId, sessionKey, delivery.payload.message, position, now);
+          id, session_id, session_key, prompt, status, internal, position, created_at, dispatch_payload
+        ) VALUES (?, ?, ?, ?, 'pending', 1, ?, ?, ?)
+      `).run(queueItemId, targetSessionId, sessionKey, delivery.payload.message, position, now, filesDispatchPayload(delivery.payload.attachments));
     }
     database.prepare(`
-      INSERT INTO messages (id, session_id, role, content, timestamp, meta)
-      VALUES (?, ?, 'notification', ?, ?, ?)
+      INSERT INTO messages (id, session_id, role, content, timestamp, meta, media)
+      VALUES (?, ?, 'notification', ?, ?, ?, ?)
     `).run(
       messageId,
       targetSessionId,
       delivery.payload.displayMessage,
       Date.now(),
       delivery.payload.meta ? JSON.stringify(delivery.payload.meta) : null,
+      delivery.payload.media?.length ? JSON.stringify(delivery.payload.media) : null,
     );
     if (delivery.payload.block) applyBlockEnvelope(targetSessionId, delivery.payload.block);
     const updated = database.prepare(`

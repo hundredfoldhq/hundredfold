@@ -333,12 +333,22 @@ describe('limits and the runner', () => {
     expect(screen.queryByRole('switch', { name: 'Allow models without a known price' })).toBeNull()
   })
 
-  it('shows a member no engine, model or employee to pick, and no limit to change', async () => {
+  it('does not say no agent is allowed while one is chosen', async () => {
+    const { unmount } = show()
+    expect(await screen.findByText(/No agent is allowed to run the scheduler, so runs are plain sessions/)).toBeTruthy()
+    unmount()
+    file = { ...file, settings: { ...SETTINGS, employee: 'planner' } }
+    show()
+    expect(await screen.findByText(/No other agent is allowed to run the scheduler than the one named above/)).toBeTruthy()
+    expect(screen.queryByText(/so runs are plain sessions/)).toBeNull()
+  })
+
+  it('shows a member no engine, model or agent to pick, and no limit to change', async () => {
     const { allowed: _allowed, ...own } = file
     file = own as CalendarConfigWire
     show({ member: true })
     expect(await screen.findByText(/Runs use the engine and model your operator has set/)).toBeTruthy()
-    for (const name of ['Engine', 'Model', 'Employee', 'Time zone']) expect(screen.queryByRole('combobox', { name }), name).toBeNull()
+    for (const name of ['Engine', 'Model', 'Agent', 'Time zone']) expect(screen.queryByRole('combobox', { name }), name).toBeNull()
     expect(screen.queryByRole('spinbutton')).toBeNull()
   })
 })

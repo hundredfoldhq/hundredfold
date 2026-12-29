@@ -5,8 +5,9 @@ import { readChange } from "../calendar/change-log.js";
 import type { CalendarChange } from "../calendar/changes.js";
 import { EVENT_PATH, EVENT_TODO_PATH } from "../calendar/google/event-routes.js";
 import { readBlock } from "../calendar/placement-store.js";
-import { todoOfChange } from "../calendar/undo-change.js";
+import { countsProgress, todoOfChange } from "../calendar/undo-change.js";
 import { peekJsonObject } from "../gateway/department-scope/body.js";
+import { splitSeriesRefs } from "../gateway/project-ref-request.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
 import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
@@ -145,9 +146,9 @@ async function mayRecordProgress(ctx: MemberRouteContext): Promise<boolean> {
   return false;
 }
 
-/** Whether putting the change back writes the Todo's own fields. */
-const writesTodo = ({ entity, before, after }: CalendarChange): boolean =>
-  entity === "todo_schedule" || (before?.doneMin ?? 0) !== (after?.doneMin ?? 0);
+/** Whether putting the change back writes the Todo's own fields: time counted on a block taken off the calendar as done included. */
+const writesTodo = (change: CalendarChange): boolean =>
+  change.entity === "todo_schedule" || (change.before?.doneMin ?? 0) !== (change.after?.doneMin ?? 0) || countsProgress(initDb(), change);
 
 /** Putting back a change that was the Todo's own, or done time with it, takes that role too. */
 function mayUndo(ctx: MemberRouteContext): boolean {
@@ -172,6 +173,16 @@ function permitted(ctx: MemberRouteContext, check: () => void): boolean {
 }
 
 /**
+ * The board a body asks a role on. The one the series is already on asks none, unless the member may not be told it:
+ * answering that one differently would say they had guessed it.
+ */
+function movedTo(ctx: MemberRouteContext, sent: unknown, current: string | undefined): string | undefined {
+  if (typeof sent !== "string") return undefined;
+  const visibility = ownerVisibility(ctx.deps.accounts.getDb(), memberIdentity(ctx.principal.userId));
+  return sent === current && visibility.mayNameBoard(sent) ? undefined : sent;
+}
+
+/**
  * The boards a series write takes a role on: the one a body makes it on or moves it to, and for somebody else's series
  * the one it is on. A member's own series takes none where it is: it makes nothing there without the role, and they
  * must be able to pause, move or delete it once that role is gone.
@@ -180,7 +191,7 @@ async function seriesBoards(ctx: MemberRouteContext, stored: Series | undefined)
   const body = ctx.route.method === "DELETE" ? {} : await peekJsonObject(ctx.req, ctx.res);
   if (body === null) return null;
   const own = stored?.owner === memberIdentity(ctx.principal.userId);
-  const named = typeof body?.board === "string" && body.board !== stored?.board ? body.board : undefined;
+  const named = movedTo(ctx, body?.board, stored?.board);
   return [own ? undefined : stored?.board, named].filter((board): board is string => board !== undefined);
 }
 
@@ -219,7 +230,7 @@ const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
 
 /** The one switch a member's pages ask about; notes and chat are not theirs. */
 function features(ctx: MemberRouteContext): void {
-  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(ctx.deps.getConfig()), staleChat: { enabled: false } });
+  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(ctx.deps.getConfig()) });
 }
 
 export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolean> {
@@ -229,6 +240,9 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
   }
   // With the calendar off the routes answer for themselves, before anything here reads or refuses.
   const enabled = calendarOn(ctx.deps.getConfig());
+  // A ref in a repeat's `board` is split before the roles are asked of the board. Into one the member does not hold it
+  // reads as unknown, whether or not the project is there.
+  if (enabled && await splitSeriesRefs(ctx.req, ctx.res, ctx.route, () => (department) => viewerOf(ctx).holdsBoard(department))) return true;
   if (enabled && !(await mayWrite(ctx))) return true;
   const named = ctx.route.pathname === "/api/calendar/changes" ? memberRecentChanges : memberChanges;
   if (ctx.route.method === "GET") tapSuccess(ctx.res, (body, isJson) => (body !== undefined && isJson ? named(ctx, body) : body));

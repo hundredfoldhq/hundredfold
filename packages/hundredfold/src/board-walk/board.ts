@@ -9,10 +9,11 @@ import { commentsTail } from "../work-items/comments.js";
 import { isMemberIdentity, memberDisplayName } from "../work-items/member-identity.js";
 import { listRelations } from "../work-items/relations.js";
 import { getWorkItemLabels } from "../work-items/labels.js";
+import { projectRefOfTodo } from "../work-items/project-membership.js";
 import { getTodoDispatchConfig } from "../work-items/dispatch-config.js";
 import { readStopCause } from "../work-items/stop-cause.js";
 import { readBlockRecord } from "../work-items/blocks.js";
-import { listWorkItemEvents } from "../work-items/event-log.js";
+import { listWorkItemEvents, standingEvents } from "../work-items/event-log.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/assignment.js";
 import { findLinks, type LinkResolver, type LinkState } from "./pr-state.js";
 import { startDateHold, startDateName } from "../work-items/start-date.js";
@@ -49,6 +50,8 @@ export interface BoardTodo {
   assignee: string | null;
   priority: number;
   department: string | null;
+  /** Its root's project (specs/018-todo-projects, FR-013): no rule of the walk's own uses it, the operator's may. */
+  project: { ref: string; name: string } | null;
   labels: string[];
   parentId: string | null;
   createdAt: string;
@@ -81,7 +84,7 @@ export const truncate = (text: string | null | undefined, max: number): string |
 
 /** When the Todo last changed status: its newest `status_change` event, or its creation. */
 export function statusSince(item: WorkItem): string {
-  const events = listWorkItemEvents(item.id);
+  const events = standingEvents(listWorkItemEvents(item.id));
   for (let i = events.length - 1; i >= 0; i--) {
     if (events[i].kind === "status_change" && events[i].toStatus === item.status) return events[i].createdAt;
   }
@@ -94,7 +97,7 @@ export function statusSince(item: WorkItem): string {
 export function noAutoStartReason(item: WorkItem): string | undefined {
   if (privateBoardOfTodo(initDb(), item)?.personalOwner != null) return "on a personal board";
   // A person's own employee is started by that person and their other employees, never by the walk (call C83).
-  if (item.assignee && item.assignee !== OPERATOR_ASSIGNEE && employeeStanding(initDb(), item.assignee).kind !== "ordinary") return "assigned to a personal employee";
+  if (item.assignee && item.assignee !== OPERATOR_ASSIGNEE && employeeStanding(initDb(), item.assignee).kind !== "ordinary") return "assigned to a personal agent";
   if (getTodoDispatchConfig(item.id)?.autoStart === false) return "autoStart is false";
   if (item.assignee === OPERATOR_ASSIGNEE) return "assigned to the operator";
   return todoHoldRefusal(item) ?? undefined;
@@ -157,6 +160,7 @@ export async function digestTodo(item: WorkItem, opts: DigestOptions): Promise<B
     assignee: item.assignee,
     priority: item.priority,
     department: item.department,
+    project: projectRefOfTodo(item.id),
     labels,
     parentId: item.parentId,
     createdAt: item.createdAt,

@@ -71,7 +71,7 @@ async function editAs(id: string, fields: Record<string, unknown>, headers?: Rec
   return expectStatus(call("PATCH", `/api/work-items/${id}`, { expectedVersion: version, ...fields }, headers), 200);
 }
 
-describe("what a hook's session writes as an employee does not fire the hook again", () => {
+describe("what a hook's session writes as an agent does not fire the hook again", () => {
   it("when it moves a work block", async () => {
     const [block] = await blocksOf(await guessed());
     hookConfig = [hook("calendar.block_changed")];
@@ -93,7 +93,7 @@ describe("what a hook's session writes as an employee does not fire the hook aga
     expect(statuses("calendar_hook_runs")).toEqual(["ok", "suppressed"]);
   });
 
-  it("when it edits a Todo's scheduling, by either route, and the hook is told which employee did", async () => {
+  it("when it edits a Todo's scheduling, by either route, and the hook is told which agent did", async () => {
     const id = await guessed();
     hookConfig = [hook("todo.scheduling_changed")];
     await schedule(id, { estimateMin: 45 });
@@ -386,7 +386,7 @@ describe("what a repeating Todo makes and closes by itself is the doing of whoev
 
   it.each([
     ["by themselves", (owner: string) => ({ actor: owner, source: "web" as const })],
-    ["for them by an employee", () => ({ actor: "employee:route-worker", source: "tool" as const, sessionId: "someone" })],
+    ["for them by an agent", () => ({ actor: "employee:route-worker", source: "tool" as const, sessionId: "someone" })],
   ])("a member: nothing their calendar then makes or skips fires one, set up %s", async (how, by) => {
     const { owner } = await memberWithWork(`repeats-${how.replaceAll(" ", "-")}@example.test`);
     const series = await import("../series.js");

@@ -80,7 +80,7 @@ export function writeFallbackCascade(updates: FallbackCascadeUpdates): FallbackC
   const outcome: FallbackCascadeOutcome = { changed: [], failed: [] };
   for (const [name, update] of updates) {
     if (updateEmployeeYaml(name, update)) outcome.changed.push(name);
-    else outcome.failed.push({ name, error: "the employee file could not be written" });
+    else outcome.failed.push({ name, error: "the agent file could not be written" });
   }
   return outcome;
 }

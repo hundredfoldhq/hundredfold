@@ -92,7 +92,7 @@ describe("a run", () => {
     await submitAs(run.sessionId, report(), 409);
   });
 
-  it("is the planner's when the calendar names one, from its trigger to its submitted changes: the same run, as the person's own employee", async () => {
+  it("is the planner's when the calendar names one, from its trigger to its submitted changes: the same run, as the person's own agent", async () => {
     const todo = await placedTodo("write the report");
     // The calendar file the instance seeds, which names no employee, and the offer the person accepts.
     fs.mkdirSync(path.join(home, "calendar"), { recursive: true });
@@ -484,6 +484,17 @@ describe("what holds one", () => {
 });
 
 describe("what closes one", () => {
+  it("changes nothing once its calendar has been turned off", async () => {
+    const todo = await placedTodo("x");
+    const [block] = await blocksOf(todo);
+    const run = await fireRun(h);
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: false }), 200);
+    const refused = await submitAs(run.sessionId, report([move(todo, block!.id, "14:00", "15:00")]), 409);
+    expect(refused.code).toBe("calendar_not_enabled");
+    await expectStatus(call("PATCH", "/api/calendar/settings", { enabled: true }), 200);
+    expect(spans(await blocksOf(todo))).toEqual(spans([block!]));
+  });
+
   it("is its deadline, which stops the session and takes nothing more", async () => {
     settings.calendar.runs = { deadlineMin: 0.002 };
     await placedTodo("x");
@@ -514,6 +525,21 @@ describe("what closes one", () => {
     await fireRun(h);
     notifySessionSettled({ ...h.spawned[1]!.session, status: "error", totalCost: 0 });
     expect(rows().at(-1)).toMatchObject({ status: "failed", fail: "session_error" });
+  });
+
+  it.each(["TOOLS_NOT_ATTACHED", "TRY_LATER"] as const)("says its tools did not attach when that is why its session failed: %s", async (words) => {
+    const { notifySessionSettled } = await import("../../sessions/settled-listeners.js");
+    const { TOOLS_NOT_ATTACHED } = await import("../../sessions/held/handover.js");
+    // A board member's run is held, and what its session says is the held chat's own words.
+    const { TRY_LATER } = await import("../../sessions/held/failure.js");
+    const lastError = { TOOLS_NOT_ATTACHED, TRY_LATER }[words];
+    await placedTodo("x");
+    await fireRun(h);
+    notifySessionSettled({ ...h.spawned[0]!.session, status: "error", lastError, totalCost: 0 });
+    expect(rows()[0]).toMatchObject({ status: "failed", fail: "session_error" });
+    const { readRun } = await import("../runs/store.js");
+    const id = h.db.prepare("SELECT id FROM calendar_runs").pluck().get() as string;
+    expect(readRun(h.db, id)).toMatchObject({ failReason: "tools_missing", summary: TOOLS_NOT_ATTACHED });
   });
 
   it("is a session that was refused or never dispatched", async () => {
@@ -693,6 +719,8 @@ describe("private boards (FR-073)", () => {
     h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(secret);
     h.db.prepare("DELETE FROM calendar_changes WHERE entity_id <> ?").run(a!.id);
     h.db.prepare("UPDATE work_items SET status = 'cancelled' WHERE id = ?").run(secret);
+    // Its time was never open as far as these tests go: the run's block stays where the run put it.
+    h.repair.settle("@operator");
     expect(JSON.stringify(await readCalendar(MONDAY, "2027-01-17"))).not.toContain(secret);
     return { open, blockId: a!.id as string, runId: run.runId as string, words };
   }

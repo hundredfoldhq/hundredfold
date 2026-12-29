@@ -15,7 +15,7 @@ const member = (profile: string, model: string): ResolvedFallbackLink => ({
   origin: 'config', written: { engine: 'claude', profile }, group: { index: 0, written: GROUP as { group: [] } },
 })
 
-describe('an employee\'s chain with a group', () => {
+describe('an agent\'s chain with a group', () => {
   it('reads the group whole beside its links', () => {
     const employee = { fallback: [GROUP, { engine: 'codex' }] } as unknown as Employee
 

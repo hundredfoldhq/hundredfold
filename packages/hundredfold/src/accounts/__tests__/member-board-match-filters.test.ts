@@ -117,7 +117,7 @@ describe("what a member's rows hide, a filter does not tell", () => {
   });
 });
 
-describe("a member's held employee list drops sprint entries of a match", () => {
+describe("a member's held agent list drops sprint entries of a match", () => {
   /** Asks the held list the way the router does: the request, and what the answer was. */
   function ask(qs: string): string[] {
     let body = "";

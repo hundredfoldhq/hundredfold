@@ -39,14 +39,14 @@ describe("whom a held session's turn runs as", () => {
     remoteHost: "elsewhere", remoteUser: "someone", remoteCwd: "/x", mcp: ["other"], hundredfoldMcp: true, cliFlags: ["--other-flag"], effortLevel: "high", closeTodos: true, claudeConfigDir: "/profile",
   };
 
-  it("keeps the employee's name, display name and persona, and the session's engine and model, and nothing else of the file", () => {
+  it("keeps the agent's name, display name and persona, and the session's engine and model, and nothing else of the file", () => {
     const employee = heldEmployee({ engine: "claude", model: "haiku" }, written, { toolset: "held-chat" });
     expect(employee).toMatchObject({ name: "helper", displayName: "Helper", persona: "You help.", engine: "claude", model: "haiku", mcp: false, hundredfoldMcp: false, toolset: "held-chat" });
     for (const field of ["remoteHost", "remoteUser", "remoteCwd", "effortLevel", "closeTodos", "claudeConfigDir"]) expect(employee).not.toHaveProperty(field);
     expect(employee.cliFlags).toEqual([...HELD_CLAUDE_FLAGS]);
   });
 
-  it("is given the held agent, and not the employee's flags, on opencode", () => {
+  it("is given the held agent, and not the agent's flags, on opencode", () => {
     const employee = heldEmployee({ engine: "opencode", model: "mock/m1" }, { ...written, engine: "opencode" }, { toolset: "held-chat" });
     expect(employee.cliFlags).toEqual([...HELD_OPENCODE_FLAGS]);
   });
@@ -62,7 +62,7 @@ describe("whom a held session's turn runs as", () => {
     for (const other of ["codex", "pi", "grok", "hermes", "mock", "antigravity", "musecode", ""]) expect(isHeldEngine(other)).toBe(false);
   });
 
-  it("tells its employee what it is and what it has, and nothing of the company's", () => {
+  it("tells its agent what it is and what it has, and nothing of the company's", () => {
     const prompt = heldSystemPrompt(written, ["held_check"]);
     expect(prompt).toContain("Helper");
     expect(prompt).toContain("held_check");

@@ -452,12 +452,12 @@ describe("folding the own-name calendar in", () => {
   const heldOf = (todoId: string): Array<{ owner: string; start: string; end: string }> =>
     h.db.prepare("SELECT owner, \"start\" AS start, \"end\" AS end FROM calendar_work_blocks WHERE todo_id = ? ORDER BY \"start\"").all(todoId) as Array<{ owner: string; start: string; end: string }>;
 
-  async function withBlockPlacedByHand(): Promise<string> {
+  async function withBlockPlacedByHand(title = "Call the bank", fields: Record<string, unknown> = {}, hand: { id: string; from: string; to: string } = { id: "blk_hand", from: "15:00", to: "16:00" }): Promise<string> {
     turnOnOwn(ana);
-    const todo = await planned("Call the bank", { estimateMin: 60 });
+    const todo = await planned(title, { estimateMin: 60 }, fields);
     await personOf(todo, ana);
-    h.db.prepare("INSERT INTO calendar_work_blocks (id, todo_id, owner, \"start\", \"end\", source, pinned, reason, created_at, updated_at) VALUES ('blk_hand', ?, ?, ?, ?, 'person', 1, 'Placed by hand', ?, ?)")
-      .run(todo, slot(ana), at(MONDAY, "15:00"), at(MONDAY, "16:00"), at(MONDAY, "08:00"), at(MONDAY, "08:00"));
+    h.db.prepare("INSERT INTO calendar_work_blocks (id, todo_id, owner, \"start\", \"end\", source, pinned, reason, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 'person', 1, 'Placed by hand', ?, ?)")
+      .run(hand.id, todo, slot(ana), at(MONDAY, hand.from), at(MONDAY, hand.to), at(MONDAY, "08:00"), at(MONDAY, "08:00"));
     h.repair.run(slot(ana));
     return todo;
   }
@@ -510,6 +510,17 @@ describe("folding the own-name calendar in", () => {
     h.repair.run("@operator");
     const listed = (await expectStatus(call("GET", `/api/calendar?owner=%40operator&from=${MONDAY}&to=2027-01-10`), 200)).unscheduled as Array<{ todoId: string }>;
     expect(listed.find((item) => item.todoId === todo)).toBeUndefined();
+  });
+
+  it("says when a Todo kept by hand on the other calendar is next planned, on a deadline and on an overdue row", async () => {
+    const due = await withBlockPlacedByHand("Call the bank", { dueAt: at("2027-01-08", "17:00") });
+    const late = await withBlockPlacedByHand("Pay the invoice", { dueAt: at("2027-01-03", "17:00") }, { id: "blk_late", from: "11:00", to: "12:00" });
+    account.setOperatorAccount(h.db, ana, "@operator");
+    reconcile();
+    h.repair.run("@operator");
+    const read = await expectStatus(call("GET", `/api/calendar?owner=%40operator&from=${MONDAY}&to=2027-01-10`), 200) as { deadlines: Array<{ todoId: string; nextBlock: string | null }>; overdue: Array<{ todoId: string; nextBlock: string | null }> };
+    expect(read.deadlines.find((row) => row.todoId === due)?.nextBlock).toBe(at(MONDAY, "15:00"));
+    expect(read.overdue.find((row) => row.todoId === late)?.nextBlock).toBe(at(MONDAY, "11:00"));
   });
 
   it("counts a block as held elsewhere only for a Todo that is open and is @operator's now", async () => {

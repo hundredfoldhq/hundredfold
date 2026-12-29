@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { Archive, ArchiveRestore, Check, Copy, Link2, Pencil, Pin, PinOff, Square, Trash2, Unlink } from "@/components/ui/icon"
 import { copyText } from "@/platform"
+import { isSessionWaiting } from "@/lib/session-waiting"
 import { cn } from "@/lib/utils"
 import {
   ContextMenuItem,
@@ -33,8 +34,9 @@ export interface SessionMenuSession {
 export function sessionMenuCapabilities(session: SessionMenuSession): {
   canStop: boolean
 } {
+  // A waiting chat still has a turn parked for a later retry, so it takes Stop as a running one does.
   return {
-    canStop: session.status === "running",
+    canStop: session.status === "running" || isSessionWaiting(session.status),
   }
 }
 

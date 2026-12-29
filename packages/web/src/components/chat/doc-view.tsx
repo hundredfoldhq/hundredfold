@@ -1,8 +1,11 @@
 import { Component, lazy, Suspense, type ErrorInfo, type ReactNode } from 'react'
 import type { DocTabRef } from '@/routes/chat/layout/tab-kind'
+import { boardViewOf } from '@/routes/chat/layout/board-view'
 import { ExternalLink } from '@/components/ui/icon'
+import { isCustomAppTabId } from '@/apps/app-tabs'
 import { isInstalledApp } from '@/lib/app-shell'
 import { browserHref, type GatewayFileRef } from '@/lib/gateway-file'
+import { CalendarView } from '@/routes/calendar/chunks'
 
 const FileView = lazy(() => import('@/components/chat/file-view').then((m) => ({ default: m.FileView })))
 // The task page's own chunk, so the chat pays for it only once a Todo tab opens.
@@ -14,10 +17,12 @@ const TaskView = lazy(() => import('@/routes/todos/task-page/task-page').then((m
 const TodosTabView = lazy(() => import('@/routes/todos/board/todos-tab-view'))
 // A Todo's sub-board tab is the board again, in a chunk of its own: the chat's initial path never takes it.
 const SubBoardTabView = lazy(() => import('@/routes/todos/board/sub-board-tab-view'))
-// The calendar's own chunk, for the same reason.
-const CalendarView = lazy(() => import('@/routes/calendar/calendar-view'))
-// A page shown as a tab (Settings, Cron, a plugin's page): its own chunk, and each page's chunk behind it.
+// A board in a tab of its own, likewise the board again in its own chunk.
+const BoardTabView = lazy(() => import('@/routes/todos/board/board-tab-view'))
+// A page shown as a tab (Settings, Cron, an app's view): its own chunk, and each page's chunk behind it.
 const AppTabView = lazy(() => import('@/components/shell/tabs/app-tab-view'))
+// A custom app's full view: its own chunk, and the app's code behind it is fetched only once the tab is open.
+const AppDocView = lazy(() => import('@/apps/app-doc-view'))
 
 /** A document tab's body, wherever it is shown: over its group's chat, or in a pane of its own. A Todo
  *  is the full Todo, as its page shows it, and a page tab the page its address shows. */
@@ -27,17 +32,23 @@ export function DocView({ doc }: { doc: DocTabRef }) {
     // Keyed, so the next document shown here starts clean rather than inheriting a failure.
     <DocErrorBoundary key={key} kind={doc.kind}>
       <Suspense fallback={<div className="flex-1" />}>
-        {doc.kind === 'todos' ? <TodosTabView /> : null}
+        <BoardDoc doc={doc} />
         {doc.kind === 'calendar' ? <CalendarView /> : null}
-        {doc.kind === 'todo-board' ? <SubBoardTabView todoId={doc.todoId} /> : null}
         {doc.kind === 'todo' ? <TaskView todoId={doc.todoId} embedded /> : null}
         {doc.kind === 'file' ? <FileView path={doc.file.path} sessionId={doc.file.sessionId} embedded /> : null}
         {doc.kind === 'view' ? <GatewayFileView file={doc.view} embedded actions={<BrowserTabLink file={doc.view} />} /> : null}
-        {doc.kind === 'app' ? <AppTabView tabId={doc.tabId} /> : null}
+        {doc.kind === 'app' ? (isCustomAppTabId(doc.tabId) ? <AppDocView tabId={doc.tabId} /> : <AppTabView tabId={doc.tabId} />) : null}
         {doc.kind === 'subagent' ? <SubagentChatView sessionId={doc.subagent.sessionId} agent={{ id: doc.subagent.agentId, description: doc.subagent.description, agentType: doc.subagent.agentType }} /> : null}
       </Suspense>
     </DocErrorBoundary>
   )
+}
+
+/** The three tabs that draw the Todos board: the Todos tab, a board of its own, a Todo's sub-board. */
+function BoardDoc({ doc }: { doc: DocTabRef }) {
+  if (doc.kind === 'todos') return <TodosTabView />
+  if (doc.kind === 'board') return <BoardTabView tabId={doc.tabId} />
+  return doc.kind === 'todo-board' ? <SubBoardTabView todoId={doc.todoId} /> : null
 }
 
 /**
@@ -66,6 +77,8 @@ function docKey(doc: DocTabRef): string {
   if (doc.kind === 'todos') return 'todos'
   if (doc.kind === 'calendar') return 'calendar'
   if (doc.kind === 'todo') return `todo:${doc.todoId}`
+  // Each board tab's own view, which a tab that changes board hands on to the one it becomes (board-view.ts).
+  if (doc.kind === 'board') return boardViewOf(doc.tabId)
   if (doc.kind === 'todo-board') return `todo-board:${doc.todoId}`
   if (doc.kind === 'view') return `view:${doc.view.url}`
   if (doc.kind === 'app') return doc.tabId
@@ -73,7 +86,7 @@ function docKey(doc: DocTabRef): string {
   return `file:${doc.file.sessionId}:${doc.file.path}`
 }
 
-const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', calendar: 'calendar', 'todo-board': 'Todo board', app: 'page' }
+const DOC_NOUNS: Record<DocTabRef['kind'], string> = { file: 'file', todo: 'Todo', subagent: 'sub-agent', view: 'file', todos: 'Todos board', calendar: 'calendar', 'todo-board': 'Todo board', board: 'board', app: 'page' }
 
 /** A document that fails to load or render — a chunk gone stale after a deploy, or a throw in the
  *  view — fails in its own tab, and the chat beside it stays up. */

@@ -139,7 +139,7 @@ async function changedFields(ask: Ask, name: string): Promise<EmployeeUpdate | u
   const long = textTooLong(body);
   if (long) return badRequest(ask.res, long), undefined;
   const checked = validateEmployeeUpdate(ask.context.getConfig(), current, body);
-  if (!checked.ok || !checked.updates) return badRequest(ask.res, checked.error ?? "invalid employee"), undefined;
+  if (!checked.ok || !checked.updates) return badRequest(ask.res, checked.error ?? "invalid agent"), undefined;
   const updates: EmployeeUpdate = {};
   for (const key of FIELDS) if (checked.updates[key] !== undefined) (updates as Record<string, unknown>)[key] = checked.updates[key];
   return updates;

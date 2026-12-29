@@ -66,6 +66,7 @@ export const HUNDREDFOLD_SESSION_ID_ENV = "HUNDREDFOLD_SESSION_ID";
 /** Env var carrying the per-session capability into that session's hundredfold MCP server. */
 export const HUNDREDFOLD_SESSION_CAPABILITY_ENV = "HUNDREDFOLD_SESSION_CAPABILITY";
 
+// A header that proves who is asking belongs in shared/credential-headers.ts too, so that it is never written down.
 /** Header carrying the calling session's id on gateway requests. */
 export const CALLER_SESSION_HEADER = wireHeader("caller-session");
 

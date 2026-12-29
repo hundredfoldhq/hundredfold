@@ -142,6 +142,20 @@ describe("fixed times (FR-012)", () => {
     expect(timesOf(plan, "a")).toEqual(["4 09:00-10:00"])
   })
 
+  it("releases a missed block of a cleared fixed time, and keeps one with work done or still running", () => {
+    const missed = block("missed", "a", at(4, "08:00"), at(4, "08:45"), { source: "fixed", pinned: true })
+    const worked = block("worked", "a", at(3, "08:00"), at(3, "08:45"), { source: "fixed", pinned: true, doneMin: 15 })
+    const running = block("running", "a", at(4, "09:30"), at(4, "10:30"), { source: "fixed", pinned: true })
+    const { result } = run(snapshot({ todos: [todo("a")], blocks: [missed, worked, running] }), "repair", "2027-01-04T10:00:00.000Z")
+    expect(result.removes).toEqual([{ blockId: "missed", todoId: "a", reason: "Fixed time cleared" }])
+  })
+
+  it("keeps the past blocks of a Todo whose fixed time only changed", () => {
+    const past = block("past", "a", at(4, "08:00"), at(4, "08:45"), { source: "fixed", pinned: true })
+    const { result } = run(snapshot({ todos: [fixedAt(at(6, "14:00"))], blocks: [past] }), "repair", "2027-01-04T10:00:00.000Z")
+    expect(result.removes).toEqual([])
+  })
+
   it("adds nothing for a time already over", () => {
     expect(run(snapshot({ todos: [fixedAt(at(1, "09:00"))] })).result.adds).toEqual([])
   })
@@ -150,7 +164,7 @@ describe("fixed times (FR-012)", () => {
 describe("the past and the freeze window", () => {
   const tenOClock = "2027-01-04T10:00:00.000Z"
 
-  it.each(MODES)("%s leaves past and started blocks, and only done work counts as progress", (mode) => {
+  it.each(MODES)("%s leaves started blocks and closed Todos' history; only done work counts as progress, and a lapsed block gives way", (mode) => {
     const input = snapshot({
       todos: [todo("a", { estimateMin: 120 }), todo("done", { closed: true })],
       blocks: [
@@ -160,9 +174,9 @@ describe("the past and the freeze window", () => {
       ],
     })
     const { result, plan } = run(input, mode, tenOClock)
-    expect(touched(result)).toEqual([])
-    // The running block holds 60 of the 120 minutes; the unmarked past one holds none.
-    expect(timesOf(plan, "a")).toEqual(["1 09:00-10:00", "4 09:30-10:30", "4 10:30-11:30"])
+    // The running block holds 60 of the 120 minutes; the unmarked past one holds none, so its work is placed again in its place.
+    expect(touched(result)).toEqual(["past"])
+    expect(timesOf(plan, "a")).toEqual(["4 09:30-10:30", "4 10:30-11:30"])
   })
 
   it("replan leaves a block that starts within the window, and moves one that starts at its edge", () => {

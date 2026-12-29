@@ -3,6 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { CREDENTIAL_DIR_MARKER } from "../../shared/credential-dir.js";
+import { assessFileRead } from "../../shared/file-read-policy.js";
 import { expectPosixMode, POSIX_MODES_SUPPORTED } from "../../shared/test-support/posix-mode.js";
 import { resolveArchiveCodec } from "../codec.js";
 import { readManifest } from "../manifest.js";
@@ -43,6 +45,18 @@ describe("createSnapshot", () => {
     expect(report.bytes).toBeGreaterThan(0);
   });
 
+  it("keeps a snapshot under any root out of file reads", async () => {
+    const root = tempDir();
+    const codec = resolveArchiveCodec();
+    const home = makeHome(root, "alpha");
+
+    const report = await createSnapshot({ name: "alpha", home }, path.join(root, "elsewhere"), AT, codec);
+
+    for (const name of [`home.${codec.extension}`, "registry.db", "manifest.json"]) {
+      expect(assessFileRead(path.join(report.path, name), { hundredfoldHome: home }).allowed, name).toBe(false);
+    }
+  });
+
   it("archives the content of a home and none of its reproducible bulk", async () => {
     const root = tempDir();
     const codec = resolveArchiveCodec();
@@ -55,7 +69,7 @@ describe("createSnapshot", () => {
     for (const directory of ["org", "knowledge", "skills", "cron", "docs", "secrets"]) {
       expect(entries, directory).toContain(`${directory}/`);
     }
-    for (const excluded of ["node_modules", "tmp", "uploads", ".git", ".venv", "__pycache__"]) {
+    for (const excluded of ["node_modules", "tmp", ".git", ".venv", "__pycache__"]) {
       const leaked = entries.filter((entry) => entry.split("/").includes(excluded));
       expect(leaked, excluded).toEqual([]);
     }
@@ -128,7 +142,7 @@ describe("createSnapshot", () => {
 
     await createSnapshot({ name: "alpha", home }, backups, AT);
 
-    expect(fs.readdirSync(path.join(backups, "alpha"))).toEqual([]);
+    expect(fs.readdirSync(path.join(backups, "alpha"))).toEqual([CREDENTIAL_DIR_MARKER]);
   });
 
   it.skipIf(!POSIX_MODES_SUPPORTED)("writes an owner-only tree, because the archive carries secrets/", async () => {

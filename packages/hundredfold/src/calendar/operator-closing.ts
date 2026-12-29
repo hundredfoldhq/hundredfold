@@ -41,7 +41,7 @@ export interface ClosingList {
 
 export const CANNOT_STOP =
   "This keeps things private between people who trust each other. An owner runs the company, and so can reach round it: on the gateway's "
-  + "machine, in its database or its configuration (who a messaging connector answers to, for one), or by asking an employee that has a "
+  + "machine, in its database or its configuration (who a messaging connector answers to, for one), or by asking an agent that has a "
   + "shell to look there. The terminal, the files the app serves and the logs are not sorted by board. Somebody who sets out to read "
   + "another person's things should be a board member, not an owner.";
 

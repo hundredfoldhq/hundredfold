@@ -56,7 +56,7 @@ const CALLERS: Array<[name: string, who: () => Promise<string | undefined>, writ
   ["a session acting for another owner account", async () => session(started(owner2)), true],
   ["a remote connector, which acts for the operator", async () => session({ person: "@operator", source: "connector", scopeBoard: null }), true],
   ["a session acting for a member", async () => session(started(member)), false],
-  ["an employee that acts for nobody", async () => session(), false],
+  ["an agent that acts for nobody", async () => session(), false],
   ["a session that acts for the operator on one board only", async () => session({ person: "@operator", source: "dispatch", scopeBoard: "ops" }), false],
   ["a scheduler run, by what the gateway recorded for it", async () => session({ person: "@operator", source: "calendar_run", scopeBoard: null }), false],
   ["a scheduler run, by the key its session was given", async () => session(started("@operator"), { key: "calendar-run:run_x" }), false],
@@ -211,7 +211,7 @@ describe("the calendar tool, repeating Todos", () => {
     expect(await agent.calendar({ op: "repeat", args: { board: "elsewhere" } })).toBe("@operator has no repeating Todos.");
     const changed = await agent.calendar({ op: "repeat", args: { id, rule: { freq: "weekly", interval: 2, days: ["mon", "thu"] }, template: { title: "Fortnightly review" }, fixedTime: "10:00" } });
     expect(changed).toContain(`${id} "Fortnightly review" on platform, every 2 weeks on mon, thu at 10:00`);
-    expect(changed).toContain("A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its employee also moves the ones not yet started to its new time, employee or switch. A change starts nobody at that moment.");
+    expect(changed).toContain("A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its agent also moves the ones not yet started to its new time, agent or switch. A change starts nobody at that moment.");
     // What the change left out stays.
     expect(changed).toContain("30 minutes each");
     expect(await agent.calendar({ op: "repeat", args: { id, paused: true } })).toMatch(new RegExp(`^Paused repeating Todo ${id} .*paused, `));
@@ -222,15 +222,59 @@ describe("the calendar tool, repeating Todos", () => {
     expect(await agent.calendar({ op: "repeat" })).toBe("@operator has no repeating Todos.");
   });
 
+  it("takes a ref in board to make, change and list one, and names the project beside the board", async () => {
+    const { createProject, archiveProject } = await import("../../work-items/projects.js");
+    const website = createProject({ department: "platform", name: "Website", createdBy: "@operator" });
+    createProject({ department: "platform", name: "Billing", createdBy: "@operator" });
+    const agent = await client(started("@operator"));
+    const made = await agent.calendar({ op: "repeat", args: { ...REVIEW, board: "platform:website" } });
+    const id = idOf(made);
+    expect(made).toContain(`${id} "Weekly review" on platform:website, every week on fri`);
+    expect(await agent.calendar({ op: "repeat", args: { board: "platform:website" } })).toContain(id);
+    expect(await agent.calendar({ op: "repeat", args: { board: "platform:billing" } })).toBe("@operator has no repeating Todos.");
+    expect(await agent.calendar({ op: "repeat", args: { board: "platform:-" } })).toBe("@operator has no repeating Todos.");
+    expect(await agent.calendar({ op: "repeat", args: { id, board: "platform:billing" } })).toContain("on platform:billing, every week");
+    expect(await agent.calendar({ op: "repeat", args: { id, board: "platform:nowhere" } })).toMatch(/^Error: .*No project platform:nowhere/);
+    expect(await agent.calendar({ op: "repeat", args: { id, board: "platform:website" } })).toContain("on platform:website");
+    // Its project's problem is said, and is not said to stop it.
+    archiveProject(website.id, { confirm: true });
+    const listed = await agent.calendar({ op: "repeat" });
+    expect(listed).toContain("Its project is archived, so the Todos it makes are in no project.");
+    expect(listed).not.toContain("Stuck:");
+    expect(await agent.calendar({ op: "repeat", args: { id, board: "platform:-" } })).toContain("on platform, every week");
+  });
+
   it("makes one around a time, and says so when it is listed, changed to a fixed time and refused with both", async () => {
     const agent = await client(started("@operator"));
     const made = await agent.calendar({ op: "repeat", args: { ...REVIEW, rule: { freq: "daily" }, template: { title: "Walk", estimateMin: 30, preferredTime: "12:30", preferredFlexMin: 120 } } });
     const id = idOf(made);
     expect(made).toContain(`${id} "Walk" on platform, every day around 12:30, give or take 2 hours from 2027-01-04`);
     expect(await agent.calendar({ op: "repeat" })).toContain("around 12:30, give or take 2 hours");
-    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("around 12:30, any time that day");
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("every day any time that day");
     expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00" } })).toMatch(/every day at 10:00 from/);
     expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00", template: { preferredTime: "12:30" } } })).toMatch(/fixed time or a preferred time, not both/);
+  });
+
+  it("makes one for any time that day with no time of day, and lists it with no clock", async () => {
+    const agent = await client(started("@operator"));
+    const made = await agent.calendar({ op: "repeat", args: { ...REVIEW, rule: { freq: "daily" }, template: { title: "Stretch", estimateMin: 30, preferredFlexMin: 1440 } } });
+    expect(made).toContain("every day any time that day from 2027-01-04");
+    expect(made).not.toContain("around");
+    expect(await agent.calendar({ op: "repeat" })).not.toContain("00:00");
+    // 30 minutes still needs a time.
+    const id = idOf(made);
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredTime: null } } })).not.toContain("any time that day");
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 30 } } })).toMatch(/needs a template.preferredTime/);
+    // Cleared, it takes any time that day again with none sent.
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } })).toContain("any time that day");
+    // A fixed time is let go of, as for a Todo.
+    expect(await agent.calendar({ op: "repeat", args: { id, fixedTime: "10:00" } })).toMatch(/every day at 10:00/);
+    const again = await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 1440 } } });
+    expect(again).toContain("any time that day");
+    expect(again).not.toContain("at 10:00");
+    // Held with the neutral clock, narrowing alone would make it a time of day: that is refused, and a time named with it is not.
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredFlexMin: 60 } } })).toMatch(/any time that day has none/);
+    expect(await agent.calendar({ op: "repeat", args: { id, template: { preferredTime: "12:30", preferredFlexMin: 60 } } })).toContain("around 12:30, give or take 1 hour");
   });
 
   it("makes, lists, changes and clears a repeat under a Todo, which it names and which gives it its board", async () => {
@@ -318,7 +362,7 @@ describe("the calendar tool, repeating Todos on a private board", () => {
   };
   const employeeSession = async (employee: string) => mcpClient(await session(undefined, { employee }));
 
-  it("is made by an employee on the board, listed for them when they name it, and left out of everyone else's list", async () => {
+  it("is made by an agent on the board, listed for them when they name it, and left out of everyone else's list", async () => {
     await withBoard();
     const insider = await employeeSession("insider");
     const id = idOf(await insider.calendar({ op: "repeat", args: SECRET }));

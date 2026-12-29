@@ -282,6 +282,11 @@ describe("startup Todo preflight — concurrent first boot", () => {
 
   it("lets 32 processes allocate distinct monotonic ids without reuse", async () => {
     const file = currentDb();
+    // WAL, as the gateway opens it. In SQLite's default journal every commit syncs the disk, and on a busy one the
+    // 32 writers queue for longer than their lock timeout (SQLITE_BUSY).
+    const wal = new Database(file);
+    expect(wal.pragma("journal_mode = WAL", { simple: true })).toBe("wal");
+    wal.close();
     const workers = Array.from({ length: 32 }, () => startMigrationWorker());
     await Promise.all(workers.map((worker) => worker.ready));
 

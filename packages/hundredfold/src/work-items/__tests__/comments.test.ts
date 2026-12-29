@@ -140,7 +140,7 @@ describe("authority", () => {
     expect(() => comments.editComment("wic_ffffffffffff", "nope", { author: "operator", authorKind: "operator", operator: true })).toThrow(/not found/);
   });
 
-  it("discriminates on authorKind: an employee identity colliding with a sentinel author string is refused", () => {
+  it("discriminates on authorKind: an agent identity colliding with a sentinel author string is refused", () => {
     const item = store.createWorkItem({ title: "sentinel collision item" });
     const operatorComment = comments.addComment({ workItemId: item.id, body: "operator speaking", author: "operator", authorKind: "operator" });
     // An employee slug literally named "operator" produces the same author STRING
@@ -151,7 +151,7 @@ describe("authority", () => {
     expect(comments.getComment(operatorComment.id)!.body).toBe("operator speaking");
 
     // Symmetric: the operator surface (operator: true) still overrides any comment.
-    const theirs = comments.addComment({ workItemId: item.id, body: "employee words", author: "operator-impostor", authorKind: "employee" });
+    const theirs = comments.addComment({ workItemId: item.id, body: "agent words", author: "operator-impostor", authorKind: "employee" });
     expect(comments.tombstoneComment(theirs.id, { author: "operator", authorKind: "operator", operator: true }).deletedAt).not.toBeNull();
   });
 });

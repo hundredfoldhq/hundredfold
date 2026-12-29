@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { Checkbox } from "@/components/ui/checkbox"
 import { DIALOG_ACTION_CLASS, DIALOG_CANCEL_CLASS } from "@/components/ui/dialog-actions"
 import type { SprintWire } from "@/lib/sprint-api"
 import { sprintDates, useCompleteSprint, useCreateSprint, sprintErrorMessage } from "./use-sprints"
@@ -79,7 +80,7 @@ export function CompletePanel({ sprint, planned, onCancel, onDone, onError }: {
 function StartNextToggle({ checked, onChange }: { checked: boolean; onChange: (checked: boolean) => void }) {
   return (
     <label className="flex items-center gap-2 px-1 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} data-testid="sprint-start-next" className="accent-[var(--accent)]" />
+      <Checkbox checked={checked} onChange={(e) => onChange(e.target.checked)} data-testid="sprint-start-next" />
       Start that sprint now
     </label>
   )

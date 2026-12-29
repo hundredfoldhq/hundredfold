@@ -58,8 +58,8 @@ async function spawn(employee: string): Promise<string> {
   return id;
 }
 
-describe("employee spend caps", () => {
-  it("isBudgetExhausted blocks at the limit, allows under it, ignores uncapped employees", () => {
+describe("agent spend caps", () => {
+  it("isBudgetExhausted blocks at the limit, allows under it, ignores uncapped agents", () => {
     seedSpend("boundary", 10);
     expect(budgets.isBudgetExhausted("boundary", { boundary: 10 })).toBe(true);
     expect(budgets.isBudgetExhausted("boundary", { boundary: 10.01 })).toBe(false);
@@ -92,12 +92,12 @@ describe("employee spend caps", () => {
     expect(budgets.isBudgetExhausted("deleter", { deleter: 10 })).toBe(true);
   });
 
-  it("counts only the employee's own turns", () => {
+  it("counts only the agent's own turns", () => {
     seedSpend("someone-else", 50);
     expect(budgets.isBudgetExhausted("bystander", { bystander: 10 })).toBe(false);
   });
 
-  it("says once that a capped employee has turns the cap cannot count", async () => {
+  it("says once that a capped agent has turns the cap cannot count", async () => {
     const { logger } = await import("../../shared/logger.js");
     const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
     try {
@@ -130,7 +130,7 @@ describe("employee spend caps", () => {
     }
   });
 
-  it("runWebSession blocks an over-budget employee before the engine runs", async () => {
+  it("runWebSession blocks an over-budget agent before the engine runs", async () => {
     seedSpend("over-cap", 12);
     const id = await spawn("over-cap");
     expect(engineRuns).not.toContain(id);
@@ -138,7 +138,7 @@ describe("employee spend caps", () => {
     expect(reg.getSession(id)?.status).toBe("error");
   });
 
-  it("runWebSession runs an under-budget employee", async () => {
+  it("runWebSession runs an under-budget agent", async () => {
     seedSpend("under-cap", 1);
     const id = await spawn("under-cap");
     expect(engineRuns).toContain(id);

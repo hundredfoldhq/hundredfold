@@ -202,6 +202,12 @@ describe("one height for one title, whatever enrichment brings", () => {
     expect(cardLayoutKey(item, rich)).toBe(cardLayoutKey(item, undefined))
     expect(cardLayoutKey(item, undefined)).toBe(cardLayoutKey(item, { tree: tree("TSK-7") }))
   })
+
+  it("moves the column when a card gains or loses its project line", () => {
+    const item = compact({ id: "TSK-8", status: "backlog" })
+    const filed = { ...item, project: { id: "prj_1", ref: "platform:website", name: "Website", archived: false } }
+    expect(cardLayoutKey(filed, undefined)).not.toBe(cardLayoutKey(item, undefined))
+  })
 })
 
 describe("the card's insets", () => {

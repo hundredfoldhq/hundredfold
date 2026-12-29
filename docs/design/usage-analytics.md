@@ -1,7 +1,7 @@
 # Usage analytics
 
 Statistics (`/statistics`, in the sidebar) charts what agents used: tokens, sessions, time and messages, filtered by
-date, engine, account, model, employee, department and source. The types are in
+date, engine, account, model, agent, department and source. The types are in
 `packages/hundredfold/src/shared/usage-analytics-wire.ts`.
 
 ## What already exists
@@ -11,7 +11,7 @@ date, engine, account, model, employee, department and source. The types are in
 | `sessions/registry.ts` `recordTurnAccounting` | The one place a turn's cost is recorded. The usage ledger is written in the same transaction. |
 | `sessions/turn/accounting.ts` `accountingOf` | Turns an `EngineResult` into what is recorded. Token usage passes through here. |
 | `sessions/engine-spend.ts` | Per-turn cost for the allowance meters. No tokens, free turns dropped, pruned at 35 days. Not enough for this. |
-| `GET /api/cost/report` | Lifetime cost per employee or per session start day. Not per turn, no tokens. Stays as it is. |
+| `GET /api/cost/report` | Lifetime cost per agent or per session start day. Not per turn, no tokens. Stays as it is. |
 | `engines/claude-turn-cost.ts`, `codex-usage.ts`, `musecode-turn-text.ts`, `opencode-turn.ts` | Each reads its turn's token counts, prices them and drops them. |
 | `shared/fallback-chain-wire.ts` | The pattern for a type module the gateway and the web share. |
 
@@ -104,7 +104,7 @@ key Limits lists the login under (`shared/engine-account.ts`, `shared/engine-log
 | Messages from agents | `messages`, role `assistant` | The turn's reply. Progress text (`seq` set), partial rows, tool calls and block cards are not counted. |
 | Messages by kind | `message_events` | One row per message as it was sent, by who sent it and to whom (below). The screen shows these, not the two role counts above, which stay in the answer as `messages`. |
 | Problems | `message_events` | Counts of `notDelivered`, `turnError` and `limitStop`, never text (below). |
-| Todo comments | `work_item_comments` | By `created_at`, by an operator or an employee. System and deleted comments are not counted. Only the employee and department filters apply: a comment has no engine, model, login or source. |
+| Todo comments | `work_item_comments` | By `created_at`, by an operator or an agent. System and deleted comments are not counted. Only the agent and department filters apply: a comment has no engine, model, login or source. |
 
 ### Message kinds and problems
 
@@ -145,7 +145,7 @@ Deleting a session removes its messages and its session count, and leaves its to
 | `from`, `to` | Local days, `YYYY-MM-DD`, both inclusive. Required. |
 | `tz` | IANA time zone. Required. Day boundaries are this zone's, so a day can be 23 or 25 hours. |
 | `bucket` | `day`, `week` (from Monday) or `month`. Default `day`. |
-| `engine`, `account`, `model`, `employee`, `department`, `source` | Repeatable. Values of one are OR-ed, filters are AND-ed. `__none__` selects sessions with no employee or department. |
+| `engine`, `account`, `model`, `employee`, `department`, `source` | Repeatable. Values of one are OR-ed, filters are AND-ed. `__none__` selects sessions with no agent or department. |
 
 It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` after `to`, or more than 400 buckets.
 
@@ -153,13 +153,13 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
   400. `from` and `to` are real days from 1970 to 9999. `tz` is a zone name `Intl` knows, not an offset such as
   `+01:00`. A filter value is trimmed, is not empty, holds no control character and is at most 200 characters, and a
   filter takes at most 50 values. A parameter nobody knows is ignored.
-- **`__none__`** selects no employee, no department, or, for `model` and `account`, turns whose model was never named or
+- **`__none__`** selects no agent, no department, or, for `model` and `account`, turns whose model was never named or
   whose login is not known. A department
-  is none when there is no employee or the current org puts the employee in none, which covers one who has left.
+  is none when there is no agent or the current org puts the agent in none, which covers one who has left.
 - **Sources** are one per session, first match wins: `cron` (whatever starts by itself: cron jobs, calendar runs, board
   hooks), `connector`, `todo`, `agent` (started by another session), `web`.
 - **Options** are sorted, `__none__` last. They are what the ledger has in the range, plus what sessions that started in
-  it say, so a range before the ledger began still offers its engines and employees. A session that names no model
+  it say, so a range before the ledger began still offers its engines and agents. A session that names no model
   adds none: `__none__` among the models comes from turns only.
 - **Sessions and messages by engine or model** count a session as set to it, or as having a ledger row on it at or after
   the first instant of the range.
@@ -178,7 +178,7 @@ It answers `UsageAnalytics`, or 400 `{ error }` for a bad parameter, `from` afte
   couple of thousand turns in time order, so the work is the turns since the range began, not the days.
 - **Every message probes its session**, which the request collects first, so that copies and filtered sessions are left out
   in one pass over the index.
-- **Departments** are resolved to employees through the current org when the query runs.
+- **Departments** are resolved to agents through the current org when the query runs.
 - **Bounded cost.** Every query is limited to the date range by an index, and reads no message content. The gateway's
   database calls block it, so a request never holds the gateway for long at a stretch: the range is cut into slices of
   at most a day, each statement reads a few of them, and between statements, once about 10 ms have passed, the request
@@ -198,7 +198,7 @@ Made once at boot (`ensureUsageAnalyticsIndexes`, called from `initDb`), and wha
 | `idx_messages_counted` on `messages (timestamp, role, session_id, seq, tool_call, blocks)` | Only the rows counted: role `user` or `assistant`, `seq`, `tool_call` and `blocks` all NULL. | Both message counts, from the index alone. `seq` is set on every streamed row, partial or settled, so it also excludes partial rows. The last three columns are always NULL there and are in the key only so the index covers the query. |
 | `idx_sessions_created_at` on `sessions (created_at)` | Every session. | Sessions started, per bucket. |
 | `idx_turn_usage_engine_account_model_at` on `turn_usage`, led by `engine, account, model, at_ms` and holding every column read | Every turn. | The ledger figures, one seek per bucket for each engine, account and model, in order, with nothing to sort. |
-| `idx_turn_usage_employee_at`, `idx_turn_usage_source_at` | Every turn. | The employees and sources of the range, found by hopping from one value to the next. |
+| `idx_turn_usage_employee_at`, `idx_turn_usage_source_at` | Every turn. | The agents and sources of the range, found by hopping from one value to the next. |
 | `idx_turn_usage_with_tokens` on `turn_usage (at_ms)` where a token count is set | Turns with tokens. | `tokensSince`. |
 | `idx_message_events_at` on `message_events (at_ms, kind, session_id)` | Every event. | Kinds and problems per slice, and `messageKindsSince`, from the index alone. Made with the table in `initDb`. |
 | `idx_wi_comments_created` on `work_item_comments (created_at, author_kind, author, deleted_at)` | Every comment. | Todo comments per slice. Made with the table in `initDb`. |

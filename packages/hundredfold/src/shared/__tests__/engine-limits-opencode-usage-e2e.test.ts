@@ -99,7 +99,7 @@ describe("collectEngineLimits: opencode's provider-reported usage", () => {
     expect(JSON.stringify(out)).not.toContain("GO_SECOND_KEY=");
   });
 
-  it("shows OpenRouter's spend on the engine's card when an employee runs on it and the default provider has an account", async () => {
+  it("shows OpenRouter's spend on the engine's card when an agent runs on it and the default provider has an account", async () => {
     const { registerAccountRoster } = await import("../engine-limits-accounts.js");
     registerAccountRoster(() => [{ name: "or-dev", engine: "opencode", model: "openrouter/some-model" } as never]);
     try {

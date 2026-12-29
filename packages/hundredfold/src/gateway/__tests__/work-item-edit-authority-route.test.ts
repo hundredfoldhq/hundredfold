@@ -138,7 +138,7 @@ describe("PATCH /api/work-items/:id — content is open, ownership is the operat
     });
   });
 
-  it("the assignee edits every content field and the audit names the employee", async () => {
+  it("the assignee edits every content field and the audit names the agent", async () => {
     const item = store.createWorkItem({ title: "assignee editable", assignee: "platform-worker" });
     const session = reg.createSession({ engine: "codex", source: "web", sourceRef: "edit-assignee", employee: "platform-worker" });
     const cap = await call("PATCH", `/api/work-items/${item.id}`, patchBody(item.version, {
@@ -172,7 +172,7 @@ describe("PATCH /api/work-items/:id — content is open, ownership is the operat
     expect(store.getWorkItem(item.id)).toMatchObject({ title: "retitled by a stranger", body: "and re-bodied" });
   });
 
-  it("an employee-less session edits content as well; an anonymous tool call still cannot", async () => {
+  it("an agent-less session edits content as well; an anonymous tool call still cannot", async () => {
     const item = store.createWorkItem({ title: "bare session" });
     const bare = reg.createSession({ engine: "codex", source: "web", sourceRef: "edit-bare" });
 

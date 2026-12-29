@@ -14,6 +14,7 @@ export function BodyEditor({
   editable,
   isDark,
   onCommit,
+  onDraft,
   onEditingChange,
   editorRef,
 }: {
@@ -21,6 +22,8 @@ export function BodyEditor({
   editable: boolean
   isDark: boolean
   onCommit: (markdown: string) => void
+  /** The text as it is typed, before it is committed. */
+  onDraft?: (markdown: string) => void
   onEditingChange?: (editing: boolean) => void
   editorRef?: React.MutableRefObject<unknown | null>
 }) {
@@ -32,7 +35,7 @@ export function BodyEditor({
     return () => onEditingChange?.(false)
   }, [editing, onEditingChange])
   const readView = body ? (
-    <MarkdownView content={body} isDark={isDark} mentions />
+    <MarkdownView content={body} isDark={isDark} mentions underPageTitle />
   ) : (
     <p className="text-[16px] leading-[1.6] text-[var(--text-quaternary)]">{BODY_PLACEHOLDER}</p>
   )
@@ -62,6 +65,7 @@ export function BodyEditor({
       <LiveBodyEditor
         body={body}
         onCommit={onCommit}
+        onDraft={onDraft}
         editorRef={editorRef}
         onExit={() => setEditing(false)}
       />

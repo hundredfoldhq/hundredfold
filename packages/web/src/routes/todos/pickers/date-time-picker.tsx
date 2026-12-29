@@ -131,7 +131,8 @@ function DayGrid(props: {
           <span key={d}>{d.charAt(0)}</span>
         ))}
       </div>
-      <div className="grid grid-cols-7 gap-px px-0.5 pb-1">
+      {/* Room for six weeks, as in month-grid.tsx: the arrows stay where they are pressed. */}
+      <div className={`grid grid-cols-7 content-start gap-px px-0.5 pb-1 ${sheet ? "min-h-[273px]" : "min-h-[201px]"}`}>
         {monthDays(view.year, view.month).map((day, i) =>
           day === null ? (
             <span key={`pad-${i}`} />

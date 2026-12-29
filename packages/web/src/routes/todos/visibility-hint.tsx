@@ -24,7 +24,7 @@ export interface CreatorReader { identity: string; byEmployee: boolean }
 export function VisibleToCreatorHint({ reader, testId, className }: { reader: CreatorReader; testId: string; className?: string }) {
   return (
     <span data-testid={testId} className={`${HINT_CLASS} ${className ?? ""}`}>
-      Visible to <MemberName identity={reader.identity} />, {reader.byEmployee ? "whose employee created it" : "who created it"}
+      Visible to <MemberName identity={reader.identity} />, {reader.byEmployee ? "whose agent created it" : "who created it"}
     </span>
   )
 }

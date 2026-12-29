@@ -178,7 +178,8 @@ export interface VoiceReadyFrame {
   input: { encoding: "pcm16"; sampleRate: number }
   output: { encoding: "pcm16"; sampleRate: number }
   stt: { provider: string; partials: boolean }
-  tts: { provider: string; voice: string | null }
+  /** `off`: nothing will be spoken in this call, and why. Replies stay as text. */
+  tts: { provider: string; voice: string | null; off?: string }
   onset: VoiceOnsetSettings
   /** Absent from a gateway that predates cues: the client then uses its own defaults. */
   cues?: VoiceCueSettings
@@ -220,7 +221,8 @@ export interface VoiceTranscriptFrame {
 
 /**
  * Stop playing now and drop what is buffered. `speech`: the gateway heard speech over playback before the client's
- * onset detector did. `new_reply`: a newer reply is about to be spoken, so the older one is abandoned.
+ * onset detector did. `new_reply`: a newer reply is about to be spoken, so the older one, or a tool call's description
+ * still playing, is abandoned.
  */
 export interface VoiceStopPlaybackFrame {
   type: "stop_playback"

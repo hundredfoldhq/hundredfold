@@ -10,9 +10,9 @@ import { departmentApi, DepartmentPatchError, type DepartmentDefinitionWire, typ
  * change that would strand Todos, and the refusal names who holds them. */
 
 export const SCOPE_TEXT: Record<DepartmentScopeWire, { name: string; body: string }> = {
-  open: { name: "Open", body: "No restriction. Its employees work across the company and its Todos can be held by anyone." },
-  scoped: { name: "Scoped", body: "Its employees are confined to this department. Everyone else can still read it, comment on it and hold its Todos." },
-  dedicated: { name: "Dedicated", body: "Its employees are confined to this department, and only they can hold its Todos. Everyone else can read and comment." },
+  open: { name: "Open", body: "No restriction. Its agents work across the company and its Todos can be held by anyone." },
+  scoped: { name: "Scoped", body: "Its agents are confined to this department. Everyone else can still read it, comment on it and hold its Todos." },
+  dedicated: { name: "Dedicated", body: "Its agents are confined to this department, and only they can hold its Todos. Everyone else can read and comment." },
 }
 
 const OPTIONS = (["open", "scoped", "dedicated"] as const).map((value) => ({ value, label: SCOPE_TEXT[value].name }))

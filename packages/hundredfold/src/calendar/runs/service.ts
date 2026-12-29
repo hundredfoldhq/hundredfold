@@ -2,6 +2,8 @@ import { checkMemberTurn, tellOwnersOnce, type TurnRefusal, whyRunSkipped } from
 import { monthOfPerson } from "../../sessions/held/allowance-month.js";
 import { standingOf } from "../../sessions/held/standing.js";
 import { heldRunVerdict, VERSION_UNREADABLE, type HeldRunVerdict } from "../../sessions/held/turn-gate.js";
+import { TRY_LATER } from "../../sessions/held/failure.js";
+import { TOOLS_NOT_ATTACHED } from "../../sessions/held/handover.js";
 import { onGateSettled, retryDelayMs, NOT_AVAILABLE } from "../../sessions/held/version-gate.js";
 import { createHash } from "node:crypto";
 import { getUserById } from "../../accounts/users.js";
@@ -42,7 +44,7 @@ import { scheduleNewPersonalTodo } from "./new-todo.js";
 import { spawnInput, type Spawn } from "./session.js";
 import {
   enabledOwners, insertRun, lastAppliedRun, lastSettledRun, readRun, requestedOwners, runningRun, runningRuns,
-  runsOfSession, setRunRequested, skippedSince, updateRun, type CalendarRun, type FailReason, type ProposedChange,
+  runsOfSession, setRunRequested, skippedSince, updateRun, type CalendarRun, type StoredFailReason, type ProposedChange,
   type RunPatch, type RunTrigger, type SkipReason,
 } from "./store.js";
 import { applyRunChanges } from "./submit.js";
@@ -509,7 +511,7 @@ export class CalendarRuns {
   private stoppedByAllowance(owner: string, trigger: RunTrigger, runner: Runner, cap: SkipReason | null, fingerprint: string): FireResult | undefined {
     const db = initDb();
     if ((cap !== null && cap !== "concurrency") || standingOf(db, owner) !== "member") return undefined;
-    const refusal = checkMemberTurn(db, this.options.config(), { person: owner, toolset: "calendar-run", engine: runner.engine, model: runner.model }, this.now());
+    const refusal = checkMemberTurn(db, this.options.config(), { person: owner, toolset: "calendar-run", engine: runner.engine, model: runner.model, withEmployee: runner.employee !== undefined }, this.now());
     return refusal.ok ? undefined : this.skipForAllowance(db, owner, trigger, refusal, fingerprint);
   }
 
@@ -564,7 +566,7 @@ export class CalendarRuns {
       const { session, dispatched } = outcome;
       updateRun(initDb(), runId, { engine: session.engine, model: session.model ?? runner.model ?? null });
       // How the operator finds a run to stop: its ids, and nothing of whose it is or what it holds.
-      logger.info(`[calendar] run ${runId} is session ${session.id} (${session.employee ?? "no employee"}, ${session.engine})`);
+      logger.info(`[calendar] run ${runId} is session ${session.id} (${session.employee ?? "no agent"}, ${session.engine})`);
       // Its owner's account went while the session was being started, when there was no session yet to stop.
       if (readRun(initDb(), runId)?.status === "interrupted") this.options.stopSession(session.id, GONE);
       if (!dispatched) this.close(runId, { status: "failed", failReason: "session_error" });
@@ -626,8 +628,7 @@ export class CalendarRuns {
     for (const run of runsOfSession(db, session.id)) {
       updateRun(db, run.id, { costUsd: session.totalCost });
       const atRest = session.status !== "running" && session.status !== "waiting";
-      const failReason: FailReason = session.status === "error" ? "session_error" : "no_submit";
-      if (atRest) this.close(run.id, { status: "failed", failReason });
+      if (atRest) this.close(run.id, { status: "failed", ...failureOf(session) });
       if (run.status !== "running") this.tell(run.owner);
     }
   }
@@ -663,6 +664,9 @@ export class CalendarRuns {
     const run = this.openRun(sessionId);
     const db = initDb();
     const config = this.options.config();
+    // Turned off while the run was going: nothing on it is planned or moved. One whose plan was brought over to another calendar is
+    // off too, and there each change is answered for itself below.
+    if (!isPlaced(db, run.owner, config) && !movedAwaySince(db, run.owner, run.startedAt)) throw new CalendarError(409, "calendar_not_enabled", "The calendar has been turned off, so nothing was changed");
     const repair = this.options.repair();
     repair.flush(run.owner);
     const before = fingerprintOf(db, run.owner, config).fingerprint;
@@ -676,7 +680,7 @@ export class CalendarRuns {
       readable: (todoId) => reader.canReadTodo(todoId),
     });
     const changes = applyRunChanges(db, run.owner, run.id, checked.accepted);
-    const atRisk = repair.run(run.owner)?.result.atRisk ?? [];
+    const atRisk = repair.settle(run.owner)?.result.atRisk ?? [];
     // Only when nothing else moved during the run is its own result what the next hour is compared with.
     const unchanged = before === run.fingerprint;
     this.close(run.id, {
@@ -719,13 +723,23 @@ export class CalendarRuns {
     this.refuseUndo(run);
     const db = initDb();
     const done = undoRun(db, run, author, this.placing());
-    this.options.repair().run(run.owner);
+    this.options.repair().settle(run.owner);
     // What was taken back is not a change to plan again for.
     updateRun(db, run.id, { status: "undone", fingerprint: fingerprintOf(db, run.owner, this.options.config()).fingerprint });
     for (const change of done.restored) if (change.op === "estimate") this.options.announce(change.todoId);
     this.tell(run.owner);
     return done;
   }
+}
+
+/**
+ * Why a run whose session came to rest without a submit failed. A run whose tools never came says so in its summary; a board
+ * member's is held, and its session is told only to try later, which is said for that reason alone.
+ */
+function failureOf(session: Session): { failReason: StoredFailReason; summary?: string } {
+  if (session.status !== "error") return { failReason: "no_submit" };
+  const toolsMissing = [TOOLS_NOT_ATTACHED, TRY_LATER].some((words) => session.lastError?.includes(words));
+  return { failReason: "session_error", ...(toolsMissing ? { summary: TOOLS_NOT_ATTACHED } : {}) };
 }
 
 /** The run's words for its record, with what it decided against where that was a choice (FR-057). */

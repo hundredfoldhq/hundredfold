@@ -63,7 +63,7 @@ describe("the other ways a session is given something, or gives something", () =
     expect(kindsIn(mine.body.sessionId)[0]).toBe("operatorToAgent");
   });
 
-  it("writes a Todo's start prompt down as system to agent, for its Dispatcher and for an employee woken on it", async () => {
+  it("writes a Todo's start prompt down as system to agent, for its Dispatcher and for an agent woken on it", async () => {
     const { createWorkItem } = await import("../../work-items/store.js");
     const { startTodoDispatcher } = await import("../todo-dispatch.js");
     const { wakeEmployeeOnTodo } = await import("../todo-employee-session.js");

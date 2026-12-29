@@ -41,4 +41,4 @@ export function heldByNoCompanyEmployee(employees: readonly Pick<Employee, "name
 
 /** What the list says when a personal board has no employee of its own to offer. */
 export const noneOfYourOwn = (viewer: "operator" | "member" = "operator"): string =>
-  (viewer === "member" ? "You have no employees of your own yet. Add one under Employees." : "You have no employees yet. Add one under Employees on your personal board.")
+  (viewer === "member" ? "You have no agents of your own yet. Add one under Agents." : "You have no agents yet. Add one under Agents on your personal board.")

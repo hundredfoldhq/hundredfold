@@ -15,7 +15,7 @@ vi.mock('@/components/chat/inspector/chat-inspector', () => ({ ChatInspector: ({
 vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice: () => null, useSessionChildren: () => ({ detachments: [], parentDetached: null, children: [] }) }))
 vi.mock('@/lib/api', () => ({ api: { updateSession: vi.fn(), sendMessage: vi.fn() } }))
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => ({ data: { employees: [] } }) }))
-vi.mock('@/hooks/use-features', () => ({ useFeatures: () => ({ data: { notesEnabled: false, staleChat: { enabled: false } }, isPending: false }) }))
+vi.mock('@/hooks/use-features', () => ({ useFeatures: () => ({ data: { notesEnabled: false }, isPending: false }) }))
 vi.mock('@/hooks/use-live-session', () => ({
   useLiveSession: () => ({
     messages: [], streamingText: '', loading: false, hydrating: live.hydrating, session: live.session,

@@ -1,3 +1,4 @@
+import { standsSql } from './event-log.js';
 import { initDb } from '../shared/db.js';
 import type { WorkItemComment } from './comments.js';
 import { reviewHandoffCommentId } from './review-handoff.js';
@@ -12,7 +13,7 @@ export const BLOCKED_NOTE_RETIRED =
   'a move to blocked takes no note: post the blocker first with comment_work_item { id, body } (what is needed, from whom, your recommendation; tag the person it waits on: the person responsible get_work_item shows, else @operator), then move the Todo to blocked';
 
 export const BLOCKED_NEEDS_COMMENT =
-  'post the blocker before moving to blocked: comment_work_item { id, body } saying what is needed, from whom and your recommendation (tag the person it waits on: the person responsible get_work_item shows, else @operator), then retry this move';
+  'post the blocker before moving to blocked: comment_work_item { id, body } saying what is needed, from whom and your recommendation (tag the person it waits on: the person responsible get_work_item shows, else @operator), then retry this move. If you are executing the Todo and it is a choice between 2 to 4 options for the operator, call ask_decision { question, options, recommended, todo } instead, which posts the comment and blocks the Todo itself';
 
 /**
  * The refusal for a blocker comment that does not tag the person the Todo waits on.
@@ -58,10 +59,10 @@ function rowToComment(row: Record<string, unknown>): WorkItemComment {
 function movesOf(workItemId: string): { since: string; ownComments: Set<string> } {
   const db = initDb();
   const moves = db
-    .prepare("SELECT id, created_at FROM work_item_events WHERE work_item_id = ? AND kind IN ('status_change', 'escalated') ORDER BY created_at, rowid")
-    .all(workItemId) as Array<{ id: string; created_at: string }>;
+    .prepare(`SELECT id, created_at, ${standsSql()} AS stands FROM work_item_events WHERE work_item_id = ? AND kind IN ('status_change', 'escalated') ORDER BY created_at, rowid`)
+    .all(workItemId) as Array<{ id: string; created_at: string; stands: number }>;
   const ownComments = new Set(moves.map((move) => reviewHandoffCommentId(move.id)));
-  const last = moves.at(-1)?.created_at;
+  const last = moves.filter((move) => move.stands === 1).at(-1)?.created_at;
   if (last) return { since: last, ownComments };
   return { since: (db.prepare('SELECT created_at FROM work_items WHERE id = ?').pluck().get(workItemId) as string | undefined) ?? '', ownComments };
 }

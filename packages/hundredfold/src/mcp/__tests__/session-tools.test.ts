@@ -127,9 +127,9 @@ describe("session tools — registry + schemas", () => {
     expect(tool("spawn_session").description).toMatch(/tracked company work.*delegate_task/i);
   });
 
-  it("teaches employee selection in the compact employee schema field", () => {
+  it("teaches agent selection in the compact agent schema field", () => {
     const props = tool("spawn_session").inputSchema.properties as Record<string, { description?: string }>;
-    expect(props.employee.description).toBe("Employee slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.");
+    expect(props.employee.description).toBe("Agent slug; choose by role/persona fit from list_employees/find_employees. Omit for a plain session.");
   });
 });
 
@@ -371,7 +371,7 @@ describe("session tools — unit (stub gateway)", () => {
     expect(calls).toHaveLength(0);
   });
 
-  it("list_sessions: employee scope requires the employee arg and hits the group route; recent unwraps {sessions}", async () => {
+  it("list_sessions: agent scope requires the agent arg and hits the group route; recent unwraps {sessions}", async () => {
     const emp = stub(() => ({ status: 200, body: [{ id: "e1", employee: "worker" }] }), "p");
     await expect(tool("list_sessions").handler({ scope: "employee" }, emp.ctx)).rejects.toThrow(/employee is required/);
     const out = (await tool("list_sessions").handler({ scope: "employee", employee: "worker", limit: 7 }, emp.ctx)) as {

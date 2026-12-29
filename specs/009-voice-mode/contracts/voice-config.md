@@ -17,7 +17,7 @@ otherwise a `ResolvedVoiceConfig` with every default filled.
 | `stt.model` | string | provider default (`local`: `parakeet-tdt-0.6b-v2`; `openai`: the current transcription model, named in the docs) | non-empty; for `local`, one of `parakeet-tdt-0.6b-v2`, `parakeet-unified-en-0.6b`, `parakeet-unified-en-0.6b-streaming` |
 | `stt.baseUrl` | URL | — | required for `openai-compatible`; http(s) only |
 | `stt.apiKey` | string | — | must be a `${VAR}` reference; a literal is refused with a message telling how to move it to the environment |
-| `tts.provider` | as `stt.provider` | `local` | |
+| `tts.provider` | `local` \| `openai-compatible` | `local` | known id; an old `openai` loads with speaking off (providers.md) |
 | `tts.model` | string | provider default (`local`: `kokoro-v1.0`) | |
 | `tts.voice` | string | `local`: the operator's pick (`af_heart` until chosen) | `local`: a voice in the Kokoro voice file (checked when the sidecar is ready, reported in status) |
 | `tts.speed` | number | `1.0` | 0.5 to 2 |
@@ -97,6 +97,10 @@ Enabled:
   "install": { "state": "ready", "progress": 1 }
 }
 ```
+
+Two keys appear only when they say something: `tts.off`, why nothing will be spoken
+(`available` stays true, since the call still listens), and `stt.warning`, the shutdown
+date of an `openai` listening model that has one (also logged).
 
 `install.state`: `not_installed` | `installing` | `ready` | `failed` (with `reason`), for
 the local sidecar's first-run bootstrap. `available: false` carries a `reason` a person

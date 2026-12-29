@@ -1,7 +1,8 @@
 import { lastAccountReading, rememberAccountReading } from "../shared/account-readings.js";
 import { recordClaudeUsageSample, usageHistoryPath } from "../shared/claude-usage-history.js";
 import { clearContradictedHealth } from "../shared/engine-health-clear.js";
-import { fetchClaudeOAuthUsageWithToken } from "../shared/engine-limits-claude.js";
+import { CLAUDE_ALTERNATE_AUTH_ENV, CLAUDE_CONTROL_ARGS, CLAUDE_USAGE_TEXT_ARGS, claudeControlRequestLine, controlResponseInOutput } from "../shared/claude-cli-control.js";
+import { rateLimitsFromControlResponse, usageFromTextOutput } from "../shared/claude-cli-usage.js";
 import { windowsFromClaudeUsage } from "../shared/engine-limits-claude-usage.js";
 import type { ClaudeAccountInfo, RemoteAccountReader } from "../shared/engine-limits-accounts.js";
 import type { EngineLimitEngineSnapshot } from "../shared/types.js";
@@ -12,54 +13,22 @@ import { cachedRemoteFacts, gatherFacts, probeReachable, shq, sshRun, type Remot
  * no status line back to the gateway, so the gateway reads the account itself,
  * on the same refresh as the local ones:
  *
- * - **The token.** A small script, run with the host's own Node, reads the
- *   login where Claude Code keeps it for that profile — the macOS Keychain
- *   entry named for the path on a macOS host, else `.credentials.json` — and
- *   prints ONLY the access token and its expiry. The refresh token never
- *   crosses the network. The profile path is an argument, quoted, never
- *   interpolated into the script. The token is held in memory for the one
- *   usage call and dropped: never stored, logged, refreshed or put in an
- *   environment.
- * - **The plan**, from `claude auth status` over SSH under the account's
- *   `CLAUDE_CONFIG_DIR`.
+ * - **The usage**, from the host's own Claude CLI over SSH, under the account's
+ *   `CLAUDE_CONFIG_DIR`: the CLI holds the login and talks to Anthropic, and
+ *   prints the account's rate limits. The gateway never reads the host's token,
+ *   never has it on this machine, and never sends it anywhere. A host whose CLI
+ *   cannot answer has no reading, and shows as unavailable.
+ * - **The plan**, from `claude auth status` over SSH under the same directory.
  * - **Only when the host is awake.** A host that does not answer the probe is
  *   not woken for monitoring; its card shows the last reading and its age.
  */
 
-/** Runs on the remote host under its own Node, reading the script from stdin.
- *  argv[2] is the profile directory exactly as the session's CLAUDE_CONFIG_DIR
- *  (empty for the host's default login). Prints `{}` or
- *  `{"accessToken":…,"expiresAt":…}` and nothing else. */
-export const REMOTE_TOKEN_SCRIPT = `
-const fs = require("node:fs"), path = require("node:path"), os = require("node:os");
-const cp = require("node:child_process"), crypto = require("node:crypto");
-const dir = process.argv[2] || "";
-function pick(raw) {
-  try {
-    const oauth = JSON.parse(raw).claudeAiOauth;
-    if (!oauth || typeof oauth.accessToken !== "string" || !oauth.accessToken) return null;
-    return { accessToken: oauth.accessToken, expiresAt: oauth.expiresAt === undefined ? null : oauth.expiresAt };
-  } catch { return null; }
-}
-let found = null;
-if (process.platform === "darwin") {
-  const suffix = dir ? "-" + crypto.createHash("sha256").update(dir.normalize("NFC")).digest("hex").slice(0, 8) : "";
-  try {
-    found = pick(cp.execFileSync("security", ["find-generic-password", "-s", "Claude Code-credentials" + suffix, "-w"],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], timeout: 5000 }));
-  } catch { found = null; }
-}
-if (!found) {
-  try { found = pick(fs.readFileSync(path.join(dir || path.join(os.homedir(), ".claude"), ".credentials.json"), "utf8")); } catch { found = null; }
-}
-process.stdout.write(JSON.stringify(found || {}));
-`;
+const USAGE_REQUEST_ID = "hundredfold-usage";
 
 export interface RemoteAccountUsageDeps {
   probe: (destination: string) => Promise<boolean>;
   facts: (destination: string) => Promise<RemoteFacts>;
   run: (destination: string, args: string[], opts?: { stdin?: string; timeoutMs?: number }) => Promise<SshRunResult>;
-  fetchUsage: (token: string) => Promise<Record<string, unknown> | undefined>;
   now: () => number;
 }
 
@@ -67,29 +36,19 @@ const defaultDeps: RemoteAccountUsageDeps = {
   probe: probeReachable,
   facts: async (destination) => cachedRemoteFacts(destination) ?? await gatherFacts(destination),
   run: sshRun,
-  fetchUsage: fetchClaudeOAuthUsageWithToken,
   now: Date.now,
 };
 
-/** The unexpired access token the host printed, or undefined. Parsed here and
- *  returned to the caller only; nothing else about the output is kept. */
-export function accessTokenFromScriptOutput(stdout: string, nowMs: number): string | undefined {
-  try {
-    const parsed = JSON.parse(stdout) as { accessToken?: unknown; expiresAt?: unknown };
-    if (typeof parsed.accessToken !== "string" || !parsed.accessToken) return undefined;
-    const expiresAt = typeof parsed.expiresAt === "number" ? parsed.expiresAt
-      : typeof parsed.expiresAt === "string" ? Date.parse(parsed.expiresAt) : undefined;
-    // An expired token is no reading: the gateway never refreshes one (FR-071).
-    if (expiresAt !== undefined && Number.isFinite(expiresAt) && expiresAt <= nowMs) return undefined;
-    return parsed.accessToken;
-  } catch {
-    return undefined;
-  }
+/** Starts the host's CLI as the account's own login and as nothing else: the host's login shell may export another
+ *  account's token, an API key or a config dir, any of which would make the CLI report on that instead. */
+function envPrefix(configDir: string | undefined): string {
+  const unset = ["CLAUDE_CODE_OAUTH_TOKEN", ...CLAUDE_ALTERNATE_AUTH_ENV, ...(configDir ? [] : ["CLAUDE_CONFIG_DIR"])];
+  return `env ${unset.map((name) => `-u ${name}`).join(" ")} ${configDir ? `CLAUDE_CONFIG_DIR=${shq(configDir)} ` : ""}`;
 }
 
-function envPrefix(configDir: string | undefined): string {
-  return configDir ? `CLAUDE_CONFIG_DIR=${shq(configDir)} ` : "";
-}
+/** How long the host's CLI may run before the host itself ends it; the ssh client's own timeout is longer, and ending
+ *  that client does not signal a process on the far side. */
+const HOST_WATCHDOG_SECONDS = 25;
 
 async function remotePlan(deps: RemoteAccountUsageDeps, destination: string, facts: RemoteFacts, configDir: string | undefined): Promise<string | undefined> {
   if (!facts.claudeBin) return undefined;
@@ -105,7 +64,7 @@ async function remotePlan(deps: RemoteAccountUsageDeps, destination: string, fac
 }
 
 function base(nowMs: number): EngineLimitEngineSnapshot {
-  return { name: "claude", available: true, status: "static", source: "claude oauth usage api (over ssh)", refreshedAt: new Date(nowMs).toISOString(), models: [] };
+  return { name: "claude", available: true, status: "static", source: "claude cli usage (over ssh)", refreshedAt: new Date(nowMs).toISOString(), models: [] };
 }
 
 /** What a host that did not answer shows: its last reading, marked stale, or
@@ -124,11 +83,36 @@ async function isAwake(deps: RemoteAccountUsageDeps, destination: string): Promi
   }
 }
 
-/** The access token the host prints for the profile, or undefined. */
-async function remoteToken(deps: RemoteAccountUsageDeps, destination: string, facts: RemoteFacts, configDir: string | undefined, nowMs: number): Promise<string | undefined> {
-  if (process.env.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
-  const res = await deps.run(destination, [`${shq(facts.nodeBin)} - ${shq(configDir ?? "")}`], { stdin: REMOTE_TOKEN_SCRIPT, timeoutMs: 15_000 });
-  return res.code === 0 ? accessTokenFromScriptOutput(res.stdout, nowMs) : undefined;
+/**
+ * The command that runs the host's Claude CLI under the account's login in a scratch directory, ends it after
+ * {@link HOST_WATCHDOG_SECONDS} whatever it is doing, and removes the directory. Its stdin (the request) is passed on.
+ */
+function remoteCliCommand(facts: RemoteFacts, configDir: string | undefined, args: readonly string[]): string {
+  const run = `${envPrefix(configDir)}${shq(facts.claudeBin ?? "claude")} ${args.map(shq).join(" ")}`;
+  const script = [
+    'd=$(mktemp -d) || exit 1; cd "$d" || exit 1',
+    // A background command's stdin is /dev/null unless it is given one it already holds: keep the request on fd 3.
+    `exec 3<&0; ${run} <&3 3<&- & p=$!; exec 3<&-`,
+    `(sleep ${HOST_WATCHDOG_SECONDS}; kill $p; sleep 1; kill -9 $p) >/dev/null 2>&1 & w=$!`,
+    'wait $p; rc=$?; kill $w 2>/dev/null; cd /; rm -rf "$d"; exit $rc',
+  ].join("; ");
+  return `sh -c ${shq(script)}`;
+}
+
+/** The account's `rate_limits` from the host's CLI, or undefined: the CLI is missing, not signed in, or answers with something unrecognised. */
+async function remoteUsage(deps: RemoteAccountUsageDeps, host: { destination: string; facts: RemoteFacts; configDir: string | undefined }, nowMs: number, env: NodeJS.ProcessEnv = process.env): Promise<Record<string, unknown> | undefined> {
+  const { destination, facts, configDir } = host;
+  if (env.HUNDREDFOLD_CLAUDE_USAGE_API === "off" || !facts.claudeBin) return undefined;
+  const control = await deps.run(destination, [remoteCliCommand(facts, configDir, CLAUDE_CONTROL_ARGS)], {
+    stdin: claudeControlRequestLine(USAGE_REQUEST_ID, "get_usage"),
+    timeoutMs: 30_000,
+  });
+  const answer = control.code === 0 ? controlResponseInOutput(control.stdout, USAGE_REQUEST_ID) : undefined;
+  if (answer?.ok) return rateLimitsFromControlResponse(answer.response);
+  if (answer?.reason !== "unsupported") return undefined;
+  // A release that does not know the request still prints the usage screen as text.
+  const text = await deps.run(destination, [remoteCliCommand(facts, configDir, CLAUDE_USAGE_TEXT_ARGS)], { timeoutMs: 30_000 });
+  return text.code === 0 ? usageFromTextOutput(text.stdout, nowMs) : undefined;
 }
 
 /** A host that answered: read its login's usage and plan. */
@@ -141,14 +125,13 @@ async function readAwake(deps: RemoteAccountUsageDeps, account: ClaudeAccountInf
   } catch {
     return { ...base(nowMs), unsupportedReason: "The host answered, but its toolchain could not be read." };
   }
-  const [token, accountPlan] = await Promise.all([
-    remoteToken(deps, destination, facts, configDir, nowMs),
+  const [usage, accountPlan] = await Promise.all([
+    remoteUsage(deps, { destination, facts, configDir }, nowMs),
     remotePlan(deps, destination, facts, configDir),
   ]);
-  const usage = token ? await deps.fetchUsage(token) : undefined;
   const windows = usage ? windowsFromClaudeUsage(usage) : [];
   if (windows.length === 0) {
-    return { ...base(nowMs), accountPlan, unsupportedReason: "No live reading: the account's access token has expired or its login could not be read. A session on it refreshes the token." };
+    return { ...base(nowMs), accountPlan, unsupportedReason: "No live reading: the host's Claude CLI did not report usage. It may not be signed in, or its login may have expired." };
   }
   const live: EngineLimitEngineSnapshot = { ...base(nowMs), status: "live", accountPlan, windows };
   rememberAccountReading(account.key, live, nowMs);

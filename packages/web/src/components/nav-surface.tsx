@@ -9,7 +9,8 @@ export type NavSurface = "chat" | "todos"
 
 /** The single active-route rule used across the nav rail and the mobile tab bar. */
 export function isNavItemActive(href: string, pathname: string): boolean {
-  return href === "/" ? pathname === "/" : pathname.startsWith(href)
+  // By whole segments: `/apps/meal` is not current at `/apps/meal-prep`.
+  return href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`)
 }
 
 /** The same rule with what the chat route shows: the route is "/" for a chat and for the Todos tab, so there

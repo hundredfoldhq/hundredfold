@@ -1,12 +1,12 @@
 /**
  * Live limits per local Claude account (FR-071, FR-073, FR-078).
  *
- * Each named profile is read the way the default one is, with its own token:
- * its suffixed Keychain entry or its own `.credentials.json`, never
- * `$CLAUDE_CODE_OAUTH_TOKEN` (the default account's). The token is used for
- * the one usage call and never reaches a log, a file or a child environment,
- * and nothing refreshes it. With one account the response is exactly as
- * before: no `accounts` key at all.
+ * Each named profile is read the way the default one is, by asking the Claude
+ * CLI under that profile's own `CLAUDE_CONFIG_DIR` and never under
+ * `$CLAUDE_CODE_OAUTH_TOKEN` (the default account's). The gateway reads no
+ * token and makes no request to Anthropic itself, so there is no credential for
+ * a log, a file or a child environment to hold, and nothing refreshes one. With
+ * one account the response is exactly as before: no `accounts` key at all.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
@@ -36,13 +36,33 @@ vi.mock("node:child_process", async (importOriginal) => {
 const SECRET = "sk-ant-oat01-FRIEND-ACCESS-SECRET";
 const REFRESH = "sk-ant-ort01-FRIEND-REFRESH-SECRET";
 const ENV_TOKEN = "sk-ant-oat01-DEFAULT-ENV";
-const USAGE_URL = "https://api.anthropic.com/api/oauth/usage";
+
+/** The CLI exchange is the one seam (it runs against a stand-in binary in claude-cli-usage.test.ts). */
+const controlCalls: Array<{ subtype: string; profileDir: string | null; env: Record<string, string> }> = [];
+/** What the CLI says for a named profile (`friendAnswer`) and for the default account. Unset: a CLI with no reading. */
+let friendAnswer: ClaudeControlResult | undefined;
+/** Runs inside the usage request, before it answers: a limit another session records while the reading is out. */
+let duringRead: (() => Promise<void>) | undefined;
+vi.mock("../claude-cli-control.js", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../claude-cli-control.js")>();
+  return {
+    ...real,
+    claudeControlRequest: async (options: { subtype: string; profile?: { dir: string } | null; env?: NodeJS.ProcessEnv }): Promise<ClaudeControlResult> => {
+      const profile = options.profile ?? null;
+      controlCalls.push({ subtype: options.subtype, profileDir: profile?.dir ?? null, env: real.claudeControlEnv(profile as never, options.env) });
+      await duringRead?.();
+      if (profile) return friendAnswer ?? { ok: false, reason: "error" };
+      return { ok: true, response: { rate_limits: usage(12) } };
+    },
+  };
+});
+import type { ClaudeControlResult } from "../claude-cli-control.js";
 
 let ROOT: string;
 let PROFILE_DIR: string;
 let friendKey: string;
 let mod: {
-  collectEngineLimits: (c: HundredfoldConfig, o?: { engine?: string }) => Promise<EngineLimitsResponse>;
+  collectEngineLimits: (c: HundredfoldConfig, o?: { engine?: string; fresh?: boolean }) => Promise<EngineLimitsResponse>;
   registerAccountRoster: (source: () => Iterable<Employee>) => void;
   invalidateModelRegistry: () => void;
   recordEngineUnavailable: (engine: string, reason: string, resetsAt?: number, now?: Date, about?: { window?: string }) => void;
@@ -50,10 +70,10 @@ let mod: {
   collectClaudeLimits: (c: HundredfoldConfig, profile?: null) => Promise<EngineLimitsResponse["engines"][string]>;
   claudeSnapshotFile: (dir: string, account?: string) => string | null;
   registerSessionAccountResolver: (r: ((id: string) => string | undefined) | undefined) => void;
+  clearClaudeCliUsageCache: () => void;
 };
-const fetchCalls: Array<{ url: string; auth: string }> = [];
-/** Runs inside the usage request, before it answers: a limit another session records while the reading is out. */
-let duringFetch: (() => Promise<void>) | undefined;
+/** Every request the gateway itself makes: none may reach Anthropic. */
+const fetchCalls: string[] = [];
 
 const cfg = (): HundredfoldConfig => ({
   gateway: { port: 7799, host: "127.0.0.1" },
@@ -85,10 +105,9 @@ beforeAll(async () => {
   process.env.HUNDREDFOLD_HOME = ROOT;
   process.env.CLAUDE_CODE_OAUTH_TOKEN = ENV_TOKEN;
   delete process.env.HUNDREDFOLD_CLAUDE_USAGE_API;
-  vi.stubGlobal("fetch", async (url: string, init: { headers: Record<string, string> }) => {
-    fetchCalls.push({ url, auth: init.headers.Authorization });
-    await duringFetch?.();
-    return { ok: true, json: async () => usage(init.headers.Authorization === `Bearer ${SECRET}` ? 71 : 12) } as unknown as Response;
+  vi.stubGlobal("fetch", async (url: string) => {
+    fetchCalls.push(String(url));
+    throw new Error("the gateway must not make this request");
   });
   const profile = await import("../claude-profile.js");
   friendKey = `claude:${profile.claudeProfileFromDir(PROFILE_DIR).key}`;
@@ -99,6 +118,7 @@ beforeAll(async () => {
     ...(await import("../engine-health.js")),
     ...(await import("../engine-limits-claude.js")),
     ...(await import("../engine-account.js")),
+    ...(await import("../claude-cli-usage.js")),
   } as typeof mod;
 });
 
@@ -111,7 +131,10 @@ afterAll(() => {
 
 beforeEach(() => {
   fetchCalls.length = 0;
-  duringFetch = undefined;
+  mod.clearClaudeCliUsageCache();
+  controlCalls.length = 0;
+  friendAnswer = { ok: true, response: { rate_limits: usage(71) } };
+  duringRead = undefined;
   childEnvs.length = 0;
   keychainServices.length = 0;
   writeCredentials(Date.now() + 3600_000);
@@ -132,7 +155,7 @@ describe("one Claude account (FR-078)", () => {
 });
 
 describe("two local Claude accounts (FR-071, FR-073)", () => {
-  it("reads each with its own token and lists both, the default first", async () => {
+  it("reads each through the CLI under its own login and lists both, the default first", async () => {
     mod.registerAccountRoster(() => [operator, sideDev()]);
     const res = await mod.collectEngineLimits(cfg(), { engine: "claude" });
 
@@ -145,16 +168,19 @@ describe("two local Claude accounts (FR-071, FR-073)", () => {
     expect(second!.noReading).toBeUndefined();
   });
 
-  it("skips $CLAUDE_CODE_OAUTH_TOKEN for the named account and reads its own login", async () => {
+  it("asks the CLI under the named account's own config dir, without $CLAUDE_CODE_OAUTH_TOKEN, and under nothing of the sort for the default", async () => {
     mod.registerAccountRoster(() => [operator, sideDev()]);
     await mod.collectEngineLimits(cfg(), { engine: "claude" });
-    expect(fetchCalls.map((call) => call.auth).sort()).toEqual([`Bearer ${ENV_TOKEN}`, `Bearer ${SECRET}`].sort());
-    if (process.platform === "darwin") {
-      expect(keychainServices).toContain(`Claude Code-credentials-${friendKey.slice("claude:".length)}`);
-    }
+
+    expect(controlCalls.map((call) => [call.subtype, call.profileDir]).sort()).toEqual([["get_usage", PROFILE_DIR], ["get_usage", null]].sort());
+    const friend = controlCalls.find((call) => call.profileDir === PROFILE_DIR)!;
+    const operatorCall = controlCalls.find((call) => call.profileDir === null)!;
+    expect(friend.env.CLAUDE_CONFIG_DIR).toBe(PROFILE_DIR);
+    expect(friend.env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
+    expect(operatorCall.env.CLAUDE_CODE_OAUTH_TOKEN).toBe(ENV_TOKEN);
   });
 
-  it("never refreshes a token, and the token reaches no file, child environment or log", async () => {
+  it("sends nothing to Anthropic itself, and no credential reaches a file, child environment or log", async () => {
     const logged: string[] = [];
     const spies = (["log", "info", "warn", "error", "debug"] as const).map((level) =>
       vi.spyOn(console, level).mockImplementation((...args: unknown[]) => { logged.push(args.map(String).join(" ")); }));
@@ -162,7 +188,9 @@ describe("two local Claude accounts (FR-071, FR-073)", () => {
     await mod.collectEngineLimits(cfg(), { engine: "claude" });
     spies.forEach((spy) => spy.mockRestore());
 
-    expect(fetchCalls.every((call) => call.url === USAGE_URL)).toBe(true);
+    // The gateway made no request of its own: the CLI is the only thing that talks to Anthropic.
+    expect(fetchCalls).toEqual([]);
+    // Its credentials file is untouched, and its token is nowhere the gateway wrote.
     expect(fs.readFileSync(path.join(PROFILE_DIR, ".credentials.json"), "utf-8")).toContain(REFRESH);
     for (const file of everyFile(ROOT)) expect(fs.readFileSync(file, "utf-8")).not.toContain(SECRET);
     expect(JSON.stringify(childEnvs)).not.toContain(SECRET);
@@ -176,12 +204,12 @@ describe("two local Claude accounts (FR-071, FR-073)", () => {
     expect(histories.sort()).toEqual(["claude-usage-history.json", `claude-usage-history.${encodeURIComponent(friendKey)}.json`].sort());
   });
 
-  it("shows an account with an expired token as having no live reading", async () => {
-    writeCredentials(Date.now() - 60_000);
+  it("shows an account whose CLI reports no usage as having no live reading", async () => {
+    friendAnswer = { ok: true, response: { rate_limits: null } };
     mod.registerAccountRoster(() => [operator, sideDev()]);
     const res = await mod.collectEngineLimits(cfg(), { engine: "claude" });
     expect(res.accounts!.claude![1]).toMatchObject({ account: friendKey, noReading: true });
-    expect(fetchCalls).toHaveLength(1);
+    expect(controlCalls).toHaveLength(2);
   });
 
   it("marks an account recorded at its limit", async () => {
@@ -222,7 +250,7 @@ describe("a limit that lifted before its stated reset", () => {
   });
 
   it("is not cleared for a named account with no live reading by its fresh status-line snapshot", async () => {
-    writeCredentials(Date.now() - 60_000);
+    friendAnswer = { ok: false, reason: "error" };
     spentMinutesAgo(friendKey, 10);
     const dir = path.join(ROOT, "tmp", "engine-limits", "claude");
     const file = path.join(dir, "friend-session.json");
@@ -243,9 +271,9 @@ describe("a limit that lifted before its stated reset", () => {
     }
   });
 
-  describe("a limit recorded while the usage request was out", () => {
+  describe("a limit recorded while the usage read was out", () => {
     const limitMidFetch = () => {
-      duringFetch = async () => {
+      duringRead = async () => {
         await new Promise((resolve) => setTimeout(resolve, 5));
         mod.recordEngineUnavailable("claude", "usage limit", Math.floor(Date.now() / 1000) + 4 * 24 * 3600);
         await new Promise((resolve) => setTimeout(resolve, 5));
@@ -268,6 +296,32 @@ describe("a limit that lifted before its stated reset", () => {
 
       expect(mod.readEngineHealth().claude?.state).toBe("exhausted");
     });
+  });
+
+  it("is not cleared by a kept reading the CLI gave before the limit was recorded", async () => {
+    await mod.collectClaudeLimits(cfg(), null);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    mod.recordEngineUnavailable("claude", "usage limit", Math.floor(Date.now() / 1000) + 4 * 24 * 3600);
+
+    // Served from the minute's cache: the CLI is not asked again, and what it said is as old as when it was asked.
+    await mod.collectClaudeLimits(cfg(), null);
+
+    expect(controlCalls).toHaveLength(1);
+    expect(mod.readEngineHealth().claude?.state).toBe("exhausted");
+  });
+
+  it("asks the CLI again for a deliberate refresh, and that newer reading may clear it", async () => {
+    await mod.collectClaudeLimits(cfg(), null);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    mod.recordEngineUnavailable("claude", "usage limit", Math.floor(Date.now() / 1000) + 4 * 24 * 3600);
+    mod.registerAccountRoster(() => [operator]);
+    // The clear needs a reading strictly newer than the record: asked in the same millisecond, it would not be.
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    await mod.collectEngineLimits(cfg(), { engine: "claude", fresh: true });
+
+    expect(controlCalls).toHaveLength(2);
+    expect(mod.readEngineHealth().claude?.state).toBe("ok");
   });
 
   it("is not cleared by a reading older than the limit", async () => {

@@ -40,7 +40,7 @@ describe('chatHeaderTitle', () => {
     })).toBe('')
   })
 
-  it('names the employee when neither source has a title', () => {
+  it('names the agent when neither source has a title', () => {
     expect(chatHeaderTitle({
       focusedSessionId: 'a',
       meta: meta('a', undefined, 'a-lead'),
@@ -78,7 +78,7 @@ describe('chatHeaderEmployee', () => {
   const employees = [{ name: 'a-lead', displayName: 'A Lead' }]
   const base = { employees, portalName: 'Portal' }
 
-  it('names the employee picked in the composer', () => {
+  it('names the agent picked in the composer', () => {
     expect(chatHeaderEmployee({ ...base, focusedSessionId: null, meta: null, sessions: [], picked: 'a-lead' })).toBe('A Lead')
   })
 
@@ -87,17 +87,17 @@ describe('chatHeaderEmployee', () => {
     expect(chatHeaderEmployee({ ...base, focusedSessionId: null, meta: null, sessions: [], picked: null })).toBe('Portal')
   })
 
-  it('names the employee of the focused chat, display name first', () => {
+  it('names the agent of the focused chat, display name first', () => {
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'a', meta: meta('a', 'T', 'a-lead'), sessions: [] })).toBe('A Lead')
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'a', meta: null, sessions: [{ id: 'a', employee: 'a-lead' }] })).toBe('A Lead')
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'a', meta: meta('a', 'T', 'gone'), sessions: [] })).toBe('gone')
   })
 
-  it('prefers the chat\'s own employee over the composer pick it grew from', () => {
+  it('prefers the chat\'s own agent over the composer pick it grew from', () => {
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'a', meta: meta('a', 'T'), sessions: [], picked: 'a-lead' })).toBe('Portal')
   })
 
-  it('names the portal for a known chat with no employee', () => {
+  it('names the portal for a known chat with no agent', () => {
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'a', meta: meta('a', 'T'), sessions: [] })).toBe('Portal')
   })
 
@@ -109,7 +109,7 @@ describe('chatHeaderEmployee', () => {
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'b', meta: meta('a', 'T', 'a-lead'), sessions: [{ id: 'a', employee: 'a-lead' }] })).toBe('')
   })
 
-  it('says nothing for a terminal, which is a shell and not an employee', () => {
+  it('says nothing for a terminal, which is a shell and not an agent', () => {
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'a', meta: { sessionId: 'a', engine: 'terminal' }, sessions: [] })).toBe('')
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'a', meta: null, sessions: [{ id: 'a', source: 'terminal' }] })).toBe('')
     expect(chatHeaderEmployee({ ...base, focusedSessionId: 'a', meta: meta('a', 'T', '__terminal__'), sessions: [] })).toBe('')
@@ -117,7 +117,7 @@ describe('chatHeaderEmployee', () => {
 })
 
 describe('chatHeaderTitle for an untitled chat', () => {
-  it('names the chat by its employee\'s display name, not the slug', () => {
+  it('names the chat by its agent\'s display name, not the slug', () => {
     const employees = [{ name: 'a-lead', displayName: 'A Lead' }]
     expect(chatHeaderTitle({ focusedSessionId: 'a', meta: meta('a', undefined, 'a-lead'), sessions: [], employees })).toBe('A Lead')
     expect(chatHeaderTitle({ focusedSessionId: 'a', meta: null, sessions: [{ id: 'a', employee: 'a-lead' }], employees })).toBe('A Lead')
@@ -126,7 +126,7 @@ describe('chatHeaderTitle for an untitled chat', () => {
 })
 
 describe('the header for an untitled chat', () => {
-  it('says the employee once: the title carries it, so there is no line under it', () => {
+  it('says the agent once: the title carries it, so there is no line under it', () => {
     const employees = [{ name: 'a-lead', displayName: 'A Lead' }]
     const input = { focusedSessionId: 'a', meta: meta('a', undefined, 'a-lead'), sessions: [], employees }
     const title = chatHeaderTitle(input)

@@ -62,7 +62,7 @@ describe("decideHundredfoldAttachment — default-on upgrade behavior", () => {
     }
   });
 
-  it("keeps explicit global and employee opt-outs as kill switches", () => {
+  it("keeps explicit global and agent opt-outs as kill switches", () => {
     expect(decideHundredfoldAttachment({ globalMcp: { gateway: { enabled: false } } as McpGlobalConfig, engine: "codex", gate: OK }).attach).toBe(false);
     expect(decideHundredfoldAttachment({ globalMcp: undefined, employee: emp({ hundredfoldMcp: false }), engine: "codex", gate: OK }).attach).toBe(false);
     expect(decideHundredfoldAttachment({ globalMcp: undefined, employee: emp({ mcp: false }), engine: "codex", gate: OK }).attach).toBe(false);
@@ -88,7 +88,7 @@ describe("decideHundredfoldAttachment — master switch (gate passed)", () => {
     }
   });
 
-  it("enabled: false is a GLOBAL KILL SWITCH — beats per-employee force-on", () => {
+  it("enabled: false is a GLOBAL KILL SWITCH — beats per-agent force-on", () => {
     const OFF: McpGlobalConfig = { gateway: { enabled: false } } as McpGlobalConfig;
     const d = decideHundredfoldAttachment({ globalMcp: OFF, engine: "codex", employee: emp({ hundredfoldMcp: true }), gate: OK });
     expect(d.attach).toBe(false);
@@ -107,7 +107,7 @@ describe("decideHundredfoldAttachment — per-engine opt-out (mcp.gateway.engine
     expect(decideHundredfoldAttachment({ globalMcp: c, engine: "claude", gate: OK }).attach).toBe(true);
   });
 
-  it("a known-broken engine beats per-employee force-on (correctness over preference)", () => {
+  it("a known-broken engine beats per-agent force-on (correctness over preference)", () => {
     const d = decideHundredfoldAttachment({ globalMcp: cfg({ codex: false }), engine: "codex", employee: emp({ hundredfoldMcp: true }), gate: OK });
     expect(d.attach).toBe(false);
     expect(d.reason).toContain("engine");
@@ -121,7 +121,7 @@ describe("decideHundredfoldAttachment — per-engine opt-out (mcp.gateway.engine
   });
 });
 
-describe("decideHundredfoldAttachment — per-employee override (gate passed)", () => {
+describe("decideHundredfoldAttachment — per-agent override (gate passed)", () => {
   const ON: McpGlobalConfig = { gateway: { enabled: true } } as McpGlobalConfig;
 
   it("hundredfoldMcp: false force-detaches even when the master is on", () => {
@@ -129,7 +129,7 @@ describe("decideHundredfoldAttachment — per-employee override (gate passed)", 
     expect(d.attach).toBe(false);
   });
 
-  it("hundredfoldMcp: true explicitly force-attaches (single-employee override)", () => {
+  it("hundredfoldMcp: true explicitly force-attaches (single-agent override)", () => {
     expect(decideHundredfoldAttachment({ globalMcp: {} as McpGlobalConfig, engine: "codex", employee: emp({ hundredfoldMcp: true }), gate: OK }).attach).toBe(true);
     // Even with NO mcp: section at all — the pilot needs no other MCP config.
     expect(decideHundredfoldAttachment({ globalMcp: undefined, engine: "codex", employee: emp({ hundredfoldMcp: true }), gate: OK }).attach).toBe(true);
@@ -415,7 +415,7 @@ describe("armHundredfoldAttachGate — boot/reload/org-reload wiring semantics",
     expect(counter.calls).toBe(1);
   });
 
-  it("kill switch beats a pilot: enabled:false + hundredfoldMcp:true employee → disarm, no probe (nothing can attach anyway)", async () => {
+  it("kill switch beats a pilot: enabled:false + hundredfoldMcp:true agent → disarm, no probe (nothing can attach anyway)", async () => {
     const counter = { calls: 0 };
     const r = await armHundredfoldAttachGate({ gateway: { enabled: false } } as McpGlobalConfig, {
       gatewayUrl: "http://127.0.0.1:7811",

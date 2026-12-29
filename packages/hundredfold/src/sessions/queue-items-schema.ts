@@ -17,7 +17,8 @@ export const CREATE_QUEUE_ITEMS_TABLE = `
         started_at TEXT,
         completed_at TEXT,
         message_id TEXT,
-        dispatch_payload TEXT
+        dispatch_payload TEXT,
+        mid_turn INTEGER NOT NULL DEFAULT 0
       );
       CREATE INDEX IF NOT EXISTS idx_queue_session
         ON queue_items (session_key, status, position);
@@ -47,6 +48,8 @@ export const CREATE_QUEUE_ITEMS_TABLE = `
  * and whether its text was spoken. Those used to live only in the dispatch
  * closure, which a row edited or replayed after a restart no longer has to hand.
  * Null whenever there is nothing extra to carry, which is most rows.
+ *
+ * `mid_turn` marks a send still awaited inside the running turn (mid-turn-sends.ts).
  */
 export function migrateQueueItemsSchema(database: Database.Database): void {
   const columns = database.prepare('PRAGMA table_info(queue_items)').all() as Array<{ name: string }>;
@@ -62,6 +65,9 @@ export function migrateQueueItemsSchema(database: Database.Database): void {
   }
   if (!names.has('dispatch_payload')) {
     database.exec('ALTER TABLE queue_items ADD COLUMN dispatch_payload TEXT');
+  }
+  if (!names.has('mid_turn')) {
+    database.exec('ALTER TABLE queue_items ADD COLUMN mid_turn INTEGER NOT NULL DEFAULT 0');
   }
   database.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS uq_queue_items_dedupe

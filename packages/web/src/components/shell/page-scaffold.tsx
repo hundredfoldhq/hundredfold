@@ -179,7 +179,15 @@ export function PageScaffold({
   useLayoutEffect(() => {
     if (!scrollEl) return
     const title = scrollEl.querySelector<HTMLElement>(".hundredfold-large-title")
-    if (title) scrollEl.style.setProperty("--hundredfold-collapse-distance", `${title.offsetHeight}px`)
+    if (!title) return
+    const measure = () => scrollEl.style.setProperty("--hundredfold-collapse-distance", `${title.offsetHeight}px`)
+    measure()
+    // The title also changes height with no render: the stylesheet takes it out of flow under
+    // reduced motion and puts it back when that is turned off.
+    if (typeof ResizeObserver === "undefined") return
+    const observer = new ResizeObserver(measure)
+    observer.observe(title)
+    return () => observer.disconnect()
   }, [scrollEl, header])
 
   return (

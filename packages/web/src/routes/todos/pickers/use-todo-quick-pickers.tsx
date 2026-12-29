@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useCallback, useEffect, useState, type Dispatch, type ReactNode, type SetStateAction } from 'react'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   ApiError,
@@ -10,9 +10,10 @@ import {
 } from '@/lib/api'
 import { TODO_WRITE_KEY } from '@/lib/query-keys'
 import { operatorSafeTodoError } from '@/lib/todos'
-import { closeGateCounts, type CloseGateCounts } from '@/lib/legal-targets'
+import type { CloseGateCounts } from '@/lib/legal-targets'
 import { runConfirmingCascade } from '@/lib/cascade-close-confirm'
-import { PickerInline, PickerNote } from './picker-shell'
+import { CloseGateNote, useCloseGate } from './close-gate'
+import { PickerInline } from './picker-shell'
 import { AssigneePickerContent } from './picker-contents'
 import { isMemberIdentity } from '../attribution'
 import { useMemberCreator } from '@/hooks/use-member-creator-keeps'
@@ -64,25 +65,6 @@ function useRefusal() {
 }
 
 export type Refusal = ReturnType<typeof useRefusal>
-
-/** The close gate's pre-check: legalTargets() needs the sub-task counts or it
- *  offers a Done the gateway will refuse. Asked for only while it is needed, and
- *  a failed read is reported rather than counted as zero — defaulting to zero
- *  would enable a close the gateway is about to refuse and blame the write for
- *  a read that never landed. */
-function useCloseGate(id: string | undefined, active: boolean) {
-  const tree = useQuery({
-    queryKey: ['work-item-tree', id ?? ''],
-    queryFn: () => api.getWorkItemTree(id!),
-    enabled: !!id && active,
-    staleTime: 10_000,
-  })
-  // The whole subtree is in hand here, so the cascade row can name what it
-  // closes rather than counting only the children one level down. Memoized
-  // because the picker's content callback takes the counts as a dependency.
-  const counts = useMemo(() => closeGateCounts(tree.data?.tree.root), [tree.data])
-  return { counts, pending: tree.isPending, failed: tree.isError }
-}
 
 function useStatusLane(id: string | undefined, refusal: Refusal) {
   const setStatus = useSetWorkItemStatus()
@@ -186,16 +168,7 @@ function usePickerContent({ detail, employees, close, children, transitionTo, co
     if (key === 'assignee') {
       return <AssigneePickerContent {...shared} {...(memberCreator ? { memberCreator } : {})} employees={employees} commit={commitAssignee} offerOperator />
     }
-    if (children.failed) {
-      return (
-        <PickerNote>
-          This Todo's sub-tasks could not be read, so its moves cannot be checked against the close
-          gate. Close the picker to try again, or open the Todo full to move it.
-        </PickerNote>
-      )
-    }
-    // Rows wait for the counts rather than offering a Done that may not be legal.
-    if (children.pending) return <PickerNote>Checking sub-tasks…</PickerNote>
+    if (children.failed || children.pending) return <CloseGateNote failed={children.failed} />
     return (
       <StatusPickerContent {...shared} {...children.counts} commit={transitionTo} showCurrent={false} />
     )

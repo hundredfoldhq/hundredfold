@@ -160,6 +160,25 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe("Notes page", () => {
+  const levelOne = () => screen.getAllByRole("heading", { level: 1 }).map((heading) => heading.textContent)
+
+  it("has one level-1 heading beside an open note, with the note's own `#` below it", async () => {
+    mocks.readNote.mockResolvedValue({ note: { ...productDocument, body: "# Body" } })
+    renderPage()
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Body" })).toBeTruthy()
+    expect(levelOne()).toEqual(["All Notes"])
+  })
+
+  it("names an open note in one level-1 heading where the note is alone on screen", async () => {
+    setMobile(true)
+    mocks.readNote.mockResolvedValue({ note: { ...productDocument, body: "# Body" } })
+    renderPage("/notes/all/n/product/principles")
+
+    expect(await screen.findByRole("heading", { level: 2, name: "Body" })).toBeTruthy()
+    expect(levelOne()).toEqual(["Product principles"])
+  })
+
   it("renders API-derived titles, updated-desc rows, previews, and folder filtering", async () => {
     renderPage()
 

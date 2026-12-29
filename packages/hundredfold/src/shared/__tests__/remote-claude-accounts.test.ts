@@ -61,7 +61,7 @@ describe("validation", () => {
   });
 
   it("refuses a remote account with a chain of its own", () => {
-    expect(problems({ spare: { ...SPARE, fallback: ["codex"] } })).toEqual(["engines.claude.accounts.spare: a remote account has no chain of its own; write the chain on its employees' fallback"]);
+    expect(problems({ spare: { ...SPARE, fallback: ["codex"] } })).toEqual(["engines.claude.accounts.spare: a remote account has no chain of its own; write the chain on its agents' fallback"]);
     expect(problems({ spare: { ...SPARE, fallbackModelMap: { opus: "sonnet" } } }).join()).toContain("a remote account has no chain of its own");
   });
 
@@ -100,7 +100,7 @@ describe("validation", () => {
 });
 
 describe("declared remote accounts", () => {
-  it("are keyed as a remote employee on that directory is, and left out of the local ones", () => {
+  it("are keyed as a remote agent on that directory is, and left out of the local ones", () => {
     const config = configWith({});
     const [spare] = declaredRemoteClaudeAccounts(config);
     expect(spare).toMatchObject({ name: "spare", key: SPARE_KEY, remoteHost: "build-host", remoteUser: "me", configDir: REMOTE_DIR, destination: "me@build-host" });
@@ -156,7 +156,7 @@ describe("chain resolution", () => {
     expect(link).toMatchObject({ skip: "remote", skipDetail: expect.stringContaining("(unknown)") });
   });
 
-  it("names the employee's own declared account on its own link, so a chain naming it is the same target", () => {
+  it("names the agent's own declared account on its own link, so a chain naming it is the same target", () => {
     const config = configWith({ home: { ...SPARE, configDir: HOME_DIR } });
     const own = remoteEmployee({ fallback: [{ engine: "claude", profile: "home" }, { engine: "claude", profile: "spare" }] });
     const links = resolve(own, config);
@@ -164,45 +164,45 @@ describe("chain resolution", () => {
     expect(links.map((link) => link.key)).toEqual(["claude|home|opus", "claude|spare|opus"]);
   });
 
-  it("shows a remote employee's chain in the editor with the account link usable", () => {
+  it("shows a remote agent's chain in the editor with the account link usable", () => {
     const subject = employeeSubject({ config: configWith({}), registry, health: {} }, remoteEmployee({ fallback: [{ engine: "claude", profile: "spare" }] }), { scoped: false, remote: true, host: "me@build-host" });
     expect(subject.effective[0]).toMatchObject({ account: SPARE_KEY });
     expect(subject.effective[0]?.skip).toBeUndefined();
   });
 });
 
-describe("an employee's chain at load", () => {
+describe("an agent's chain at load", () => {
   const check = (employee: Employee, chain: unknown[], config = configWith({ other: { remoteHost: "other-host", configDir: REMOTE_DIR } })) => employeeFallbackProblems(config, employee, chain);
 
-  it("accepts the remote account on the employee's own user@host", () => {
+  it("accepts the remote account on the agent's own user@host", () => {
     expect(check(remoteEmployee(), [{ engine: "claude", profile: "spare" }])).toEqual([]);
   });
 
-  it("refuses a local profile for a remote employee", () => {
+  it("refuses a local profile for a remote agent", () => {
     expect(check(remoteEmployee(), [{ engine: "claude", profile: "local" }]))
-      .toEqual(['fallback[0]: profile "local" is a local profile; a remote employee falls back only to an account declared with remoteHost build-host']);
+      .toEqual(['fallback[0]: profile "local" is a local profile; a remote agent falls back only to an account declared with remoteHost build-host']);
   });
 
   it("refuses a remote account on another destination", () => {
     expect(check(remoteEmployee(), [{ engine: "claude", profile: "other" }])).toEqual(['fallback[0]: profile "other" is declared on other-host, not me@build-host']);
   });
 
-  it("refuses a remote account for a local employee", () => {
+  it("refuses a remote account for a local agent", () => {
     const local = { ...remoteEmployee(), remoteHost: undefined, remoteUser: undefined, remoteClaudeConfigDir: undefined } as Employee;
-    expect(check(local, [{ engine: "claude", profile: "spare" }])[0]).toContain('profile "spare" is declared on me@build-host; a local employee');
+    expect(check(local, [{ engine: "claude", profile: "spare" }])[0]).toContain('profile "spare" is declared on me@build-host; a local agent');
   });
 
   it("keeps the unknown-name refusal", () => {
     expect(check(remoteEmployee(), [{ engine: "claude", profile: "ghost" }])[0]).toContain('profile "ghost" names no account under engines.claude.accounts');
   });
 
-  it("refuses the employee's own declared account, spelled with or without its profile", () => {
+  it("refuses the agent's own declared account, spelled with or without its profile", () => {
     const config = configWith({ home: { ...SPARE, configDir: HOME_DIR } });
     expect(check(remoteEmployee(), [{ engine: "claude", profile: "home" }], config)[0]).toContain("is the target this chain falls back from");
     expect(check(remoteEmployee(), [{ engine: "claude" }], config)[0]).toContain("is the target this chain falls back from");
   });
 
-  it("leaves the employee loading with the chain dropped and the reason kept, as for any invalid chain", () => {
+  it("leaves the agent loading with the chain dropped and the reason kept, as for any invalid chain", () => {
     const loaded = loadEmployeeFallback([{ engine: "claude", profile: "local" }], { ...remoteEmployee() }, configWith({}), "dev.yaml");
     expect(loaded.fallback).toBeUndefined();
     expect(loaded.problems?.[0]).toContain("is a local profile");
@@ -232,7 +232,7 @@ describe("limits", () => {
     });
   });
 
-  it("adds a remote employee on that directory to the entry's employees", () => {
+  it("adds a remote agent on that directory to the entry's agents", () => {
     const on = remoteEmployee({ remoteClaudeConfigDir: REMOTE_DIR });
     const accounts = claudeAccountsFor([on], configWith({}));
     expect(accounts.filter((account) => account.key === SPARE_KEY)).toEqual([expect.objectContaining({ label: "spare", employees: ["dev"] })]);
@@ -248,7 +248,7 @@ describe("a new session whose account is spent", () => {
   const spent = { state: "exhausted" as const, until: new Date(NOW.getTime() + 3600_000).toISOString(), recheckAt: new Date(NOW.getTime() + 3600_000).toISOString() };
 
   // The caller passes health as substituteHealth gives it for a new session: the employee's own login under its key, and as `claude`.
-  it("starts a remote employee on the remote account, with its directory on the host, and refuses it elsewhere", () => {
+  it("starts a remote agent on the remote account, with its directory on the host, and refuses it elsewhere", () => {
     const employee = remoteEmployee({ fallback: [{ engine: "claude", profile: "spare" }] });
     const args = { config: configWith({}), employee, engine: "claude", model: "opus", registry: availabilityRegistry({}, () => true), health: { [HOME_KEY]: spent, claude: spent }, now: NOW };
     const choice = rerouteAtCreation({ ...args, scope: { scoped: false, remote: true, host: "me@build-host" } });

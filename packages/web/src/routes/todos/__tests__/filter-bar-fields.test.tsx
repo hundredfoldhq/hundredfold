@@ -38,12 +38,12 @@ async function openChip(testId: string) {
 const box = async (name: string | RegExp) => (await screen.findByRole("checkbox", { name })) as HTMLInputElement
 
 describe("the row", () => {
-  it("has a chip for Person, Agent, Label, Sprint, Start and Due, then More filters and the search", () => {
+  it("has a chip for Department, Person, Agent, Label, Sprint, Start and Due, then More filters and the search", () => {
     setup()
     mountFilterBar()
     const chips = within(screen.getByTestId("todos-filters")).getAllByRole("button").map((button) => button.getAttribute("data-testid") ?? button.getAttribute("aria-label"))
-    expect(chips.slice(0, 7)).toEqual([
-      "filter-chip-person", "filter-chip-agent", "filter-chip-label", "filter-chip-sprint", "filter-chip-start", "filter-chip-due", "filter-chip-more",
+    expect(chips.slice(0, 8)).toEqual([
+      "filter-chip-department", "filter-chip-person", "filter-chip-agent", "filter-chip-label", "filter-chip-sprint", "filter-chip-start", "filter-chip-due", "filter-chip-more",
     ])
     expect(screen.getByRole("button", { name: "Search todos" })).toBeTruthy()
     expect(screen.queryByRole("button", { name: "Filter todos" })).toBeNull()
@@ -208,11 +208,12 @@ describe("Sprint", () => {
 })
 
 describe("More filters", () => {
-  it("opens Priority, Source, Updated and Department in place, and a set one shows as a chip of its own", async () => {
+  it("opens Priority, Source and Updated in place, and a set one shows as a chip of its own", async () => {
     setup()
-    const bar = mountFilterBar({ status: "open" }, { departments: ["platform", "growth"] })
+    const bar = mountFilterBar()
     await openChip("filter-chip-more")
-    for (const id of ["priority", "source", "updated", "department"]) expect(screen.getByTestId(`filter-more-${id}`)).toBeTruthy()
+    for (const id of ["priority", "source", "updated"]) expect(screen.getByTestId(`filter-more-${id}`)).toBeTruthy()
+    expect(screen.queryByTestId("filter-more-department")).toBeNull()
     fireEvent.click(screen.getByTestId("filter-more-priority"))
     fireEvent.click(await box("High"))
     fireEvent.click(await box("Medium"))
@@ -222,7 +223,7 @@ describe("More filters", () => {
     expect(screen.getByTestId("filter-more-priority").textContent).toContain("High +1")
   })
 
-  it("keeps Source, Department and Updated chips once set, each opening its own panel", async () => {
+  it("keeps Source and Updated chips once set, beside what Department reads", async () => {
     setup()
     mountFilterBar(
       { status: "open", date: "week", fields: { source: { values: ["cron"], not: true }, department: { values: ["platform"] } } },
@@ -233,11 +234,41 @@ describe("More filters", () => {
     expect(screen.getByTestId("filter-chip-date").textContent).toBe("Updated: This week")
   })
 
-  it("has no Department on a department board, even when one is held", () => {
+})
+
+describe("Department", () => {
+  const rows = [{ slug: "research", prefix: "RES", createdAt: "2026-07-01", todoCount: 1, displayName: "Research" }]
+
+  it("takes several departments, with is not and search, and offers a board the org lists no department for", async () => {
     setup()
-    mountFilterBar({ status: "open", fields: { department: { values: ["platform"] } } }, { departments: [], hideDepartment: true })
-    expect(screen.queryByTestId("filter-chip-department")).toBeNull()
+    const bar = mountFilterBar({ status: "open" }, { departments: ["platform", "growth"], departmentRows: rows })
+    await openChip("filter-chip-department")
+    fireEvent.click(await box("Platform"))
+    fireEvent.click(await box("Research"))
+    expect(bar.latest().fields?.department).toEqual({ values: ["platform", "research"] })
+    expect(screen.getByTestId("filter-chip-department").textContent).toBe("Department: Platform +1")
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search departments" }), { target: { value: "gro" } })
+    expect(screen.queryByRole("checkbox", { name: "Platform" })).toBeNull()
+    fireEvent.click(await box("Growth"))
+    fireEvent.click(screen.getByRole("radio", { name: "is not" }))
+    expect(bar.latest().fields?.department).toEqual({ values: ["platform", "research", "growth"], not: true })
+  })
+
+  it("on a department board reads that department, not the one held, and hands every choice to the board", async () => {
+    setup()
+    const onPick = vi.fn()
+    const bar = mountFilterBar(
+      { status: "open", fields: { department: { values: ["growth"] } } },
+      { departments: ["platform", "growth"], boardDepartment: { slug: "platform", onPick } },
+    )
+    expect(screen.getByTestId("filter-chip-department").textContent).toBe("Department: Platform")
     expect(screen.queryByTestId("filter-clear-all")).toBeNull()
+    await openChip("filter-chip-department")
+    expect((await box("Platform")).checked).toBe(true)
+    expect((await box("Growth")).checked).toBe(false)
+    fireEvent.click(await box("Growth"))
+    expect(onPick).toHaveBeenCalledWith({ values: ["platform", "growth"] })
+    expect(bar.changes).toEqual([])
   })
 })
 

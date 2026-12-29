@@ -54,7 +54,7 @@ const keys = (links: Array<{ key: string }>): string[] => links.map((link) => li
 beforeEach(resetAccountCredits);
 
 describe("an opencode session keeps the chain its pick came from", () => {
-  it("resolves from the engine chain once the employee gains a chain of its own", () => {
+  it("resolves from the engine chain once the agent gains a chain of its own", () => {
     const session = { engine: "opencode", model: "opencode-go-b/glm-5", employee: "dev", transportMeta: { accountPick: pick("engine", "opencode/opencode-go-b") } };
     const kept = resolve({ session, employee: worker(OWN_CHAIN as FallbackChainEntry[]) });
     expect(kept.source).toBe("engine");
@@ -66,7 +66,7 @@ describe("an opencode session keeps the chain its pick came from", () => {
     expect(keys(unpinned.links)).toEqual(["opencode||opencode-go-b/glm-5", "claude||", "codex||"]);
   });
 
-  it("resolves from the employee chain when the pick names it", () => {
+  it("resolves from the agent chain when the pick names it", () => {
     const own = [GROUP, { engine: "codex" }] as FallbackChainEntry[];
     const { source, links } = resolve({
       session: { engine: "opencode", model: "opencode-go-b/glm-5", employee: "dev", transportMeta: { accountPick: pick("employee", "opencode/opencode-go-b") } },

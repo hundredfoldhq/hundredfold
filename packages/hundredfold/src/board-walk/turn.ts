@@ -131,7 +131,7 @@ export class WalkTools {
     const accounts = this.opts.apply.accounts;
     if (!accounts?.multi || item.status !== "backlog") return undefined;
     const account = accounts.of(item);
-    const label = account === UNROUTED ? "unrouted (the Dispatcher picks the employee; judged against claude)" : accounts.label(account);
+    const label = account === UNROUTED ? "unrouted (the Dispatcher picks the agent; judged against claude)" : accounts.label(account);
     return accounts.exhausted(account) ? `${label}, recorded at its limit` : label;
   }
 

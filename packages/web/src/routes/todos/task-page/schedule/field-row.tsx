@@ -1,5 +1,5 @@
 import { useRef } from "react"
-import { PickerPopover, PickerSheet } from "../../pickers/picker-shell"
+import { PickerPopover, PickerSheet, type PickerClose } from "../../pickers/picker-shell"
 import { RailRow } from "../rail-rows"
 
 /** One labelled value of the Schedule group, opening its picker over itself or, on a phone, as a sheet. */
@@ -11,15 +11,15 @@ export function FieldRow({ id, label, value, mark, readOnly, mobile, open, onOpe
   readOnly?: boolean
   mobile: boolean
   open: boolean
-  onOpenChange: (open: boolean) => void
+  onOpenChange: (open: boolean, by?: "escape") => void
   autoFocusFirst?: boolean
   /** A value too long for the row goes on a second line instead of being cut. */
   wrap?: boolean
   children: React.ReactNode
 }) {
   const trigger = useRef<HTMLButtonElement>(null)
-  const close = () => {
-    onOpenChange(false)
+  const close: PickerClose = (by) => {
+    onOpenChange(false, by)
     queueMicrotask(() => trigger.current?.focus())
   }
   const Shell = mobile ? PickerSheet : PickerPopover

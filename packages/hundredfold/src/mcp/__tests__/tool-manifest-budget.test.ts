@@ -8,7 +8,7 @@ import { EXPECTED_ENUMS, EXPECTED_REQUIRED, EXPECTED_TOOL_NAMES } from "./tool-m
 // concise rather than growing into this ceiling. Rebased down when the
 // Experiments and Workflow tools were removed, so the ceiling again sits ON
 // the largest wrapper (Pi).
-const MAX_MANIFEST_TOKENS = 4877;
+const MAX_MANIFEST_TOKENS = 4960;
 // Exact gate: js-tiktoken 1.0.21 with its local o200k_base ranks. The provider
 // projection is the OpenAI Responses API function-tool request shape pinned on 2026-07-12.
 const ATTESTED = {
@@ -373,9 +373,22 @@ const ATTESTED = {
   // Re-measured after merging main (it brought the three rebases above; this branch brought `ask_decision`): the combined
   // manifest is rpc 4534, Pi 4945, OpenAI 4682. That is main's rpc 4399, Pi 4803, OpenAI 4545 plus `ask_decision`'s own
   // +135, +142 and +137, so the ceiling is Pi's measured 4945 and Pi sits 0 under it.
-  rpc: { tokens: 4475, sha256: "242e038407210af68770b9bc55ff4aeba138b2aa30c7cba68c5e101ed5ba8dd1" },
-  pi: { tokens: 4877, sha256: "c4c404069efa2ed3aeb036791caa28f031d20e1fff396990b0c9df62bbadc830" },
-  openai: { tokens: 4620, sha256: "5ba6a4e57efd6820814f96219326878676ce2573ad7ec7b9969c30bd10973c0a" },
+  // Re-pinned for the "employee" to "agent" rename of the tools' descriptions: the words are one token each, so no count moves (rpc 4475,
+  // Pi 4877, OpenAI 4620) and only the hashes change.
+  // Rebased for Todo attachment removal and replacement. `remove_work_item_attachment` is rung 5 and the one new tool:
+  // the DELETE route existed, but no MCP tool or other tool had a hand for it, and a bare `id` + `attachmentId` is the
+  // least it can take (no id patterns in the schema, no permission prose: the handler and the gateway's 403 say both).
+  // Replace is rung 1 instead of a second tool: `replaces` on attach_to_work_item, one bare string, since a replace is an
+  // upload that names its target and every other rule (local read, vetting, department scope, 25 MB) is the upload's.
+  // Measured: +74 rpc, +83 Pi, +77 OpenAI (rpc 4475 -> 4549, Pi 4877 -> 4960, OpenAI 4620 -> 4697), so the ceiling moves by
+  // exactly Pi's 83 and Pi sits ON it again. The tool count is 54. Nothing on this surface is dead prose to buy it back with.
+  // Reattested for "sub-task" reading "sub-Todo" in the tools' descriptions, which costs 2 more on each wrapper. Bought back by
+  // cutting "sub-task " from get_work_item_tree's ("a Todo's tree"), which saves 3, so every total is 1 lower and Pi sits 1 under.
+  // Re-pinned for projects (specs/018-todo-projects): move_work_item_department says it takes department:project, and
+  // drops the clause the `includeSubtasks` name already says. No count moves, only the hashes.
+  rpc: { tokens: 4548, sha256: "453366386022af0a26e7f39ca179826bd6153413bb0bdf073325790474176b91" },
+  pi: { tokens: 4959, sha256: "b7c8d93497f7d2a00c8f7bda1ae34f88fd721dfdc7007ee274d1a2f45c5aa596" },
+  openai: { tokens: 4696, sha256: "9ebbd3345096fd5a23769f96d99f94ebf5fc742b43426bb382c58bd4bd652a2a" },
 } as const;
 
 // The belt an instance serves unless `calendar.enabled` is false: one tool more (specs/013-todo-calendar, research R4). Its ceiling is the
@@ -390,7 +403,7 @@ const ATTESTED = {
 // the default schedule and the work-hour schedules are `args` of `settings`, which the schema does not list, so they cost nothing.
 // Up 2 on every wrapper for `changes`, the op that reads what changed on a calendar lately and one run's record (why a block moved):
 // one enum value. Which run is `args.runId`, which the schema does not list, so it costs nothing.
-const WITH_CALENDAR = { rpc: 4657, pi: 5065, openai: 4805 } as const;
+const WITH_CALENDAR = { rpc: 4730, pi: 5147, openai: 4881 } as const;
 
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([
@@ -479,7 +492,7 @@ describe("tool manifest budget", () => {
   it("keeps tool names, required arrays, and enum arrays stable", () => {
     const tools = buildTools();
     expect(tools.map((t) => t.name).sort()).toEqual([...EXPECTED_TOOL_NAMES].sort());
-    expect(tools).toHaveLength(53);
+    expect(tools).toHaveLength(54);
 
     const required = Object.fromEntries(tools.map((t) => [t.name, t.inputSchema.required ?? []]));
     expect(required).toEqual(EXPECTED_REQUIRED);

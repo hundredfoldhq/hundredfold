@@ -38,9 +38,9 @@ the run and check every moved block is back.
 
 ## 4. Privacy (phase 2)
 
-Create a member user and a second employee. Mark a board private, put a Todo on it, and
-check as the member and as the non-member employee: no list, search, feed frame, hook,
-relation or comment shows it (SC-010). Have a member employee's session read the Todo, then
+Create a member user and a second agent. Mark a board private, put a Todo on it, and
+check as the member and as the non-member agent: no list, search, feed frame, hook,
+relation or comment shows it (SC-010). Have a member agent's session read the Todo, then
 try `create_note` and `delegate_task` to the non-member: both refused with a reason, and the
 refusals are recorded.
 

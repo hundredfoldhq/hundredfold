@@ -4,6 +4,7 @@ import { initDb } from '../shared/db.js';
 import { loadConfig } from '../shared/config.js';
 import { CONFIG_PATH } from '../shared/paths.js';
 import { assertDepartmentTakesNewTodos, usableDefaultDepartment } from './department-archive.js';
+import { assertCreateMayFile, projectEditChanges, projectIdOfTodo, settleProject, settleProjectAfterEdit } from './project-membership.js';
 import { assertTodoDepartmentAllowed, resolveTodoDepartmentPolicy, type TodoDepartmentPolicy } from '../shared/todo-departments-config.js';
 import { parseTodoId, resolveTodoIdPrefix } from './id.js';
 import { resolveDepartmentPrefix, resolveSubtaskDepartment } from './departments.js';
@@ -26,6 +27,7 @@ import type { WorkItemEventKind } from './event-log.js';
 import { OPERATOR_ASSIGNEE, UNASSIGNED_FILTER } from './operator-assignee.js';
 import { tapBoardEvent } from './board-event-tap.js';
 import { REVIEW_ADDRESSEE_REASON_PREFIX } from './recovery.js';
+import { unansweredOperatorTagSql } from './operator-tag.js';
 import { dependencyWaitSql } from './dependency-wait.js';
 import { DETACHED_SPEND_ROWS_SQL } from './todo-detachments-schema.js';
 import { applyDateOnly, dateOnlyChanges } from '../calendar/precision.js';
@@ -156,6 +158,9 @@ export interface CreateWorkItemInput {
   sprint?: string | null;
   /** Who the `sprint_changed` event is attributed to; defaults to the creator. */
   sprintActor?: string;
+  /** The project of its department a root is filed in (project-membership.ts). A sub-Todo follows its root and takes
+   *  none: naming one, or null for none, is refused. */
+  projectId?: string | null;
   origin?: WriteOrigin;
   /** The board a board member filed a root Todo on, kept on its `created` event: where a board member's creator access is anchored. */
   createdOnBoard?: string;
@@ -186,6 +191,8 @@ export interface ListWorkItemsFilter {
   descendantOf?: string;
   /** Only Todos whose root sits in this department: a Todo's scope is its root's (FR-002). */
   rootDepartment?: string;
+  /** The departments a `project` condition names. The query does not read it: a private board asked for this way is named. */
+  projectBoards?: readonly string[];
   /** Boards to leave out, by their root's department: the private boards this reader may not see. */
   excludeBoards?: readonly string[];
   /** Only tree roots (parentless items). */
@@ -212,8 +219,10 @@ export interface ListWorkItemsFilter {
   until?: string;
   /** `closed`: newest-closed first (the time each Todo entered its current status, `updated_at` when the
    *  log has none), ignoring manual rank. For done and cancelled lists, where a leftover rank from the
-   *  Todo's open days and a later comment must not bury recently closed work. */
-  order?: 'closed';
+   *  Todo's open days and a later comment must not bury recently closed work.
+   *  `kept`: the manual order, with the Todos the operator kept (pinned) in front of the rest, so a
+   *  board column pages pinned-first. Rank orders each of the two groups on its own. */
+  order?: 'closed' | 'kept';
   /** Cap rows in SQL (LIMIT) instead of the caller slicing after a full-table load. */
   limit?: number;
   /** Zero-based row offset, applied after the canonical ordering. */
@@ -396,13 +405,13 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
     // violable by construction order). A blocked parent stays creatable-under:
     // decomposing it into sub-tasks is a legitimate part of resolving it.
     if (parent.status === 'done' || parent.status === 'cancelled') {
-      throw new Error(`parent Todo ${parent.id} is ${parent.status} — sub-tasks cannot be added under a closed Todo`);
+      throw new Error(`parent Todo ${parent.id} is ${parent.status} — sub-Todos cannot be added under a closed Todo`);
     }
     if (parent.depth >= MAX_SUBTASK_DEPTH) {
-      throw new Error(`parent Todo ${parent.id} is at depth ${parent.depth} — the sub-task tree is capped at depth ${MAX_SUBTASK_DEPTH}`);
+      throw new Error(`parent Todo ${parent.id} is at depth ${parent.depth} — the sub-Todo tree is capped at depth ${MAX_SUBTASK_DEPTH}`);
     }
     if (typeof input.sprint === 'string' && !isNoSprint(input.sprint)) {
-      throw new Error(subTaskSprintRefusal('a new sub-task cannot take its own sprint', parent.rootId));
+      throw new Error(subTaskSprintRefusal('a new sub-Todo cannot take its own sprint', parent.rootId));
     }
   }
   const companyPrefix = resolveCompanyPrefix();
@@ -413,10 +422,11 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
   if (input.department !== undefined && !(input.department && isPrivacyBoard(db, input.department))) assertTodoDepartmentAllowed(departmentPolicy, input.department);
   const named = resolveSubtaskDepartment(parent, input.department, getWorkItem);
   const department = named ?? usableDefaultDepartment(db, departmentPolicy?.defaultDepartment);
-  // Every create path lands here — routes, MCP, delegation, cron, plugins — and a
+  // Every create path lands here — routes, MCP, delegation, cron, apps — and a
   // sub-task inheriting an archived parent's department is a new Todo in it too.
   assertDepartmentTakesNewTodos(db, department);
   assertCreateMayHold(db, parent, department, input.assignee);
+  assertCreateMayFile(db, parent, department, input.projectId);
   const prefix = department ? resolveDepartmentPrefix(db, department, companyPrefix) : companyPrefix;
   const claim = allocateWorkItemId(db, now, prefix);
   const id = claim.id;
@@ -482,6 +492,7 @@ export function createWorkItem(input: CreateWorkItemInput): WorkItem {
     appendWorkItemEvent({ workItemId: id, kind: 'created', toStatus: status, actor: source, detail: createdEventDetail(sourceRef, input.origin, input.createdOnBoard) });
     // Only a Todo this call inserted is placed: the early returns above hand back an existing one untouched.
     if (!parent) placeNewTodoInTxn(db, id, input.sprint, todoDefaultSprintEnabled, { actor: input.sprintActor ?? input.createdBy ?? source, origin: input.origin });
+    if (input.projectId !== undefined) settleProject(db, { id, before: null, named: input.projectId, actor: input.createdBy ?? source, origin: input.origin, versionEffect: 'state' });
     if (parent) {
       // Re-verify the parent under the write lock before auditing the link.
       const liveParent = db.prepare('SELECT depth FROM work_items WHERE id = ?').get(parent.id) as { depth: number } | undefined;
@@ -653,7 +664,8 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
   }
   if (filter.needsAttentionFor) {
     // A blocked Todo held by the caller, or one recovery routed to a human; the operator's own queue
-    // adds blocked Todos held by @operator or by nobody (a Dispatcher dead end). An unexpired
+    // adds blocked Todos held by @operator or by nobody (a Dispatcher dead end), and blocked Todos whose
+    // `@operator` tag is still unanswered, whoever holds them (`operator-tag.ts`). An unexpired
     // park is a clock-wait and leaves this set outright; an unreadable one is not a park.
     // A review addressed to an employee (the parent's owner) waits on that employee, not on a person's inbox: its row is left out, and the parent surfaces if its owner never acts.
     // A recovery row only counts while the Todo is in a status the sweep visits — the sweep
@@ -664,8 +676,11 @@ function workItemWhere(filter: ListWorkItemsFilter, textIds?: readonly string[])
     const openDecision = decisionsTableExists(initDb())
       ? "EXISTS (SELECT 1 FROM decisions dec WHERE dec.work_item_id = work_items.id AND dec.state = 'open')"
       : '0';
+    const operatorTag = filter.needsAttentionOperator
+      ? ` OR (status = 'blocked' AND ${unansweredOperatorTagSql(initDb(), 'work_items')})`
+      : '';
     conditions.push(
-      `((((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR (? = 1 AND status = 'blocked' AND ${openDecision}) OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})${filter.needsAttentionOperator ? ` OR ${deadlineAttentionSql()}` : ''})`,
+      `((((((assignee IN (?, ?) OR (? = 1 AND assignee IS NULL)) AND status = 'blocked') OR (? = 1 AND status = 'blocked' AND ${openDecision}) OR EXISTS (SELECT 1 FROM work_item_recovery rec WHERE rec.work_item_id = work_items.id AND rec.lane IN ('recovering', 'manager') AND rec.reason NOT LIKE ? AND work_items.status IN ('executing', 'in_review', 'blocked'))${operatorTag}) AND NOT EXISTS (SELECT 1 FROM work_item_stop_cause sc WHERE sc.work_item_id = work_items.id AND strftime('%s', sc.parked_until) > strftime('%s', ?) AND NOT EXISTS (SELECT 1 FROM work_item_recovery rec2 WHERE rec2.work_item_id = work_items.id AND rec2.lane IN ('recovering', 'manager')))) AND NOT ${dependencyWaitSql('work_items')})${filter.needsAttentionOperator ? ` OR ${deadlineAttentionSql()}` : ''})`,
     );
     const operatorQueue = filter.needsAttentionOperator ? 1 : 0;
     values.push(filter.needsAttentionFor, filter.needsAttentionOperator ? OPERATOR_ASSIGNEE : filter.needsAttentionFor, operatorQueue, operatorQueue, `${REVIEW_ADDRESSEE_REASON_PREFIX}%`, new Date().toISOString());
@@ -703,7 +718,9 @@ export function queryWorkItems(filter: ListWorkItemsFilter = {}): WorkItemPage {
   // Relevance leads only when text was given; otherwise the order is byte-identical to before, and it still breaks relevance ties.
   const relevance = textIds ? '(SELECT key FROM json_each(?) WHERE value = work_items.id) ASC, ' : '';
   const orderValues = textIds ? [JSON.stringify(textIds)] : [];
-  const order = filter.order === 'closed' ? CLOSED_ORDER_SQL : '(rank IS NULL) ASC, rank ASC, updated_at DESC';
+  const order = filter.order === 'closed'
+    ? CLOSED_ORDER_SQL
+    : `${filter.order === 'kept' ? `${KEPT_EXISTS_SQL} DESC, ` : ''}(rank IS NULL) ASC, rank ASC, updated_at DESC`;
   const rows = db
     .prepare(`SELECT work_items.*, ${START_AT_COLUMN_SQL}, ${HUMAN_ASSIGNEE_COLUMN_SQL} FROM work_items ${where} ORDER BY ${relevance}${order}, created_at DESC, id ASC LIMIT ? OFFSET ?`)
     .all(...values, ...orderValues, limit, offset) as Record<string, unknown>[];
@@ -836,6 +853,8 @@ export interface UpdateWorkItemInput {
   /** The date written beside it names a whole day; held in `todo_time_precision` (calendar/precision.ts). A write that names the date without this clears it. */
   dueDateOnly?: boolean;
   startDateOnly?: boolean;
+  /** A root's project within its department, null for none; held in `work_item_projects` (project-membership.ts). */
+  projectId?: string | null;
 }
 
 export interface ConditionalWorkItemUpdateOptions {
@@ -911,13 +930,15 @@ export function updateWorkItemConditional(
     }
 
     let item = current;
-    if (updateChangesItem(current, input) || dateOnlyChanges(db, id, input)) {
+    if (updateChangesItem(current, input) || dateOnlyChanges(db, id, input) || projectEditChanges(db, current, input.projectId)) {
       // Both slots move by the ownership rules (person-write.ts): an edit of one can move the other, never by a second writer.
       // On a personal board the person is the owner and stays so: a change of it is refused, the agent slot moves alone.
       const refusal = boardPersonRefusal(db, current, input);
       if (refusal) throw refusal;
       const owner = landingOwner(db, current, input.department);
       const plan = planOwnership(current, storedTodoPerson(db, id), input, owner);
+      const projectBefore = projectIdOfTodo(db, current.id);
+      const changesBesideProject = updateChangesItem(current, input) || dateOnlyChanges(db, id, input);
       const assignee = plan.assignee !== current.assignee ? plan.assignee : undefined;
       const owned: UpdateWorkItemInput = { ...input, assignee };
       const fields = (Object.keys(UPDATE_FIELD_COLUMNS) as Array<keyof typeof UPDATE_FIELD_COLUMNS>)
@@ -936,6 +957,7 @@ export function updateWorkItemConditional(
         if (!latest) return undefined;
         throw new WorkItemVersionConflictError(latest.version);
       }
+      const projectMoved = settleProjectAfterEdit(db, current, input, { before: projectBefore, actor: opts.actor ?? null, origin: opts.origin });
       const releasedSessions = releaseOnOwnerChange(db, current, owned.assignee);
       // The person is a label beside the agent: its own `person_changed` event, never `metadata_edited`, which a board hook reads.
       // An assignee the person slot cleared is not an assignment either; one it set (the operator chosen with no agent) is.
@@ -956,7 +978,9 @@ export function updateWorkItemConditional(
           versionEffect: 'companion',
         });
       }
-      if (updatedFields.length > 0 || input.humanAssignee === undefined) {
+      // A change of person or of project alone has its own event, and is no metadata edit.
+      const projectAlone = projectMoved && !changesBesideProject;
+      if (!projectAlone && (updatedFields.length > 0 || input.humanAssignee === undefined)) {
         appendWorkItemEvent({
           workItemId: id,
           kind: 'metadata_edited',
@@ -996,7 +1020,7 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
   if (input.department !== undefined) fields.push({ column: 'department', name: 'department', value: input.department });
   if (input.priority !== undefined) fields.push({ column: 'priority', name: 'priority', value: input.priority });
   if (input.rank !== undefined) fields.push({ column: 'rank', name: 'rank', value: input.rank });
-  if (fields.length === 0) return getWorkItem(id);
+  if (fields.length === 0 && input.projectId === undefined) return getWorkItem(id);
 
   const txn = db.transaction((): WorkItem | undefined => {
     const current = getWorkItem(id);
@@ -1007,28 +1031,32 @@ export function updateWorkItem(id: string, input: UpdateWorkItemInput, actor?: s
     const changedFields = fields
       .map((field) => (field.name === 'assignee' ? { ...field, value: plan.assignee } : field))
       .filter((field) => current[field.name] !== field.value);
-    if (changedFields.length === 0) return current;
+    if (changedFields.length === 0 && !projectEditChanges(db, current, input.projectId)) return current;
     guardWorkItemUpdate(db, current, { ...input, ...(input.assignee !== undefined ? { assignee: plan.assignee } : {}) }, actor, appendWorkItemEvent);
     if (changedFields.some((field) => field.name === 'department' && typeof field.value === 'string')) {
       ensureDepartmentRegistered(input.department as string);
     }
     const now = new Date().toISOString();
+    const projectBefore = projectIdOfTodo(db, current.id);
     const result = db
-      .prepare(`UPDATE work_items SET ${changedFields.map((field) => `${field.column} = ?`).join(', ')}, updated_at = ?, version = version + 1 WHERE id = ?`)
+      .prepare(`UPDATE work_items SET ${[...changedFields.map((field) => `${field.column} = ?`), 'updated_at = ?'].join(', ')}, version = version + 1 WHERE id = ?`)
       .run(...changedFields.map((field) => field.value), now, id);
     if (result.changes === 0) return undefined;
+    settleProjectAfterEdit(db, current, input, { before: projectBefore, actor: actor ?? null });
     const releasedSessions = releaseOnOwnerChange(db, current, input.assignee !== undefined ? plan.assignee : undefined);
     writeOwnership(db, current, plan, { actor: actor ?? 'operator', effect: 'companion', append: appendWorkItemEvent });
     if (owner !== null && changedFields.some((field) => field.name === 'department')) {
       fillBoardPerson(db, treeOf(db, id), { setBy: actor ?? 'operator', skipClosed: true, bumpVersion: true, except: id });
     }
-    appendWorkItemEvent({
-      workItemId: id,
-      kind: 'note',
-      actor: actor ?? null,
-      detail: { updatedFields: changedFields.map((field) => field.name), ...onBehalfOf(person), ...(releasedSessions.length > 0 ? { releasedSessions } : {}) },
-      versionEffect: 'companion',
-    });
+    if (changedFields.length > 0) {
+      appendWorkItemEvent({
+        workItemId: id,
+        kind: 'note',
+        actor: actor ?? null,
+        detail: { updatedFields: changedFields.map((field) => field.name), ...onBehalfOf(person), ...(releasedSessions.length > 0 ? { releasedSessions } : {}) },
+        versionEffect: 'companion',
+      });
+    }
     return getWorkItem(id);
   });
   return txn();

@@ -80,7 +80,7 @@ If any JSON file (jobs.json, structured state files, etc.) is malformed:
 
 ### Fix Malformed YAML
 
-If any YAML file (config.yaml, employee personas) is malformed:
+If any YAML file (config.yaml, agent personas) is malformed:
 1. Read the raw file content.
 2. Attempt to identify the syntax error (indentation, missing colon, bad quoting).
 3. Fix the error and validate.

@@ -49,7 +49,7 @@ export function PlanningRules({ settings, locked, onChange }: Props) {
         <NumberRow label="Buffer after meetings" value={settings.bufferAfterMeetingMin} choices={BUFFERS} onChange={(value) => onChange({ bufferAfterMeetingMin: value })} />
         <NumberRow label="Buffer between blocks" value={settings.bufferBetweenBlocksMin} choices={BUFFERS} onChange={(value) => onChange({ bufferBetweenBlocksMin: value })} />
         <Breaks settings={settings} onChange={onChange} />
-        <NumberRow label="Freeze window" hint="Blocks starting sooner are never moved" value={settings.freezeWindowMin} choices={[0, 15, 30, 60, 120, 240, 480, 1440]} onChange={(value) => onChange({ freezeWindowMin: value })} />
+        <NumberRow label="Freeze window" hint="A scheduler run leaves blocks starting sooner" value={settings.freezeWindowMin} choices={[0, 15, 30, 60, 120, 240, 480, 1440]} onChange={(value) => onChange({ freezeWindowMin: value })} />
         <NumberRow label="Plan ahead" value={settings.horizonDays} choices={[7, 14, 21, 28, 42, 60]} say={days} onChange={(value) => onChange({ horizonDays: value })} />
         <NumberRow label="Warn on soft deadlines" hint="Counted in working days" value={settings.warnMarginDays.soft} choices={[0, 1, 2, 3, 5]} say={beforeDays} onChange={(value) => onChange({ warnMarginDays: { soft: value } })} />
         <NumberRow label="Warn on hard deadlines" hint="Counted in working days" value={settings.warnMarginDays.hard} choices={[0, 1, 2, 3, 5]} say={beforeDays} onChange={(value) => onChange({ warnMarginDays: { hard: value } })} />
@@ -102,8 +102,8 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
       <NameRow label="Model" none="The engine's default" value={settings.model} names={allowed.models} say={(id) => models.find((model) => model.id === id)?.label ?? id} onChange={(model) => onChange({ model })} />
       <NameRow label="Effort" none="The model's default" value={settings.effort} names={efforts} onChange={(effort) => onChange({ effort })} />
       <NameRow
-        label="Employee"
-        hint="Who runs the scheduler. None: a plain session. Lists the employees calendar.runs.allowed.employees permits"
+        label="Agent"
+        hint="Who runs the scheduler. None: a plain session. Other agents are offered once calendar.runs.allowed.employees lists them"
         none="None"
         value={settings.employee}
         names={allowed.employees}
@@ -112,8 +112,10 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
       {allowed.employees.length === 0 && (
         <FieldBlock>
           <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-            No employee is allowed to run the scheduler, so runs are plain sessions. To allow one, add their name under
-            calendar.runs.allowed.employees in config.yaml; it then appears in the list above.
+            {settings.employee === null
+              ? "No agent is allowed to run the scheduler, so runs are plain sessions. To allow one, "
+              : "No other agent is allowed to run the scheduler than the one named above. To allow one, "}
+            add their name under calendar.runs.allowed.employees in config.yaml; it then appears in the list above.
           </p>
         </FieldBlock>
       )}
@@ -125,7 +127,7 @@ function Runner({ settings, allowed, onChange }: { settings: PlanSettings; allow
 export function Scheduler({ settings, locked, onChange, allowed, planner }: Props & { allowed: CalendarConfigWire["allowed"]; planner?: PlannerWire }) {
   return (
     <Section title="Scheduler">
-      <PlannerRow planner={planner} />
+      <PlannerRow planner={planner} settings={settings} locked={locked} onChange={onChange} />
       <fieldset disabled={locked} className="contents">
         <SwitchRow
           label="AI runs"
@@ -144,7 +146,9 @@ export function Scheduler({ settings, locked, onChange, allowed, planner }: Prop
         {allowed ? <Runner settings={settings} allowed={allowed} onChange={onChange} /> : (
           <FieldBlock>
             <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-              Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below.
+              {planner?.member?.allowance === "on" && !locked && settings.employee !== null && planner.member.notUsed === null
+                ? "Runs use the engine and model of the agent you chose, and count against your monthly limit."
+                : "Runs use the engine and model your operator has set. If they have agreed another with you, name it in the config file below."}
             </p>
           </FieldBlock>
         )}

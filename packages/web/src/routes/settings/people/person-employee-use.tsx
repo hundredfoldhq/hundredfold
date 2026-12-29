@@ -72,10 +72,10 @@ function ChatLine({ chat, employeeName, stopping, onStop }: { chat: EmployeeUseC
 
 function UseList({ data, stopping, onStop }: { data: EmployeeUseViewWire; stopping: boolean; onStop: (chat: string) => void }) {
   const nameOf = (employee: string) => data.employees.find((one) => one.name === employee)?.displayName ?? employee
-  if (data.employees.length === 0) return <p className={NOTE}>No employee of theirs has been used.</p>
+  if (data.employees.length === 0) return <p className={NOTE}>No agent of theirs has been used.</p>
   return (
     <>
-      <p className={NOTE}>You see who is used and what it costs. What is said, a chat&rsquo;s title, what an employee is told to do and which Todo it works on are not shown here.</p>
+      <p className={NOTE}>You see who is used and what it costs. What is said, a chat&rsquo;s title, what an agent is told to do and which Todo it works on are not shown here.</p>
       <ul className="flex flex-col gap-2">{data.employees.map((employee) => <EmployeeRow key={employee.name} employee={employee} />)}</ul>
       <ul aria-label="Chats and Todo work" className="flex flex-col gap-1.5">
         {data.chats.map((chat) => <ChatLine key={chat.id} chat={chat} employeeName={nameOf(chat.employee)} stopping={stopping} onStop={() => onStop(chat.id)} />)}

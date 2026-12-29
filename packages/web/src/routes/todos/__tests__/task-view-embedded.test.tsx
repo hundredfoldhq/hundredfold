@@ -5,8 +5,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import { TodoOpenContext, type OpenTodo } from "@/components/chat/file-open-context"
 import { FileLinkSessionContext } from "@/components/chat/file-link-session-context"
-import { AREAS } from "@/contrib/types"
-import { contributeProbes } from "@/contrib/__tests__/hosted-area"
 import TaskPage, { TaskView } from "../task-page/task-page"
 import { openTaskTab } from "./fixtures/task-wire"
 
@@ -34,6 +32,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       listWorkItemAttachments: vi.fn().mockResolvedValue({ attachments: [] }),
       listWorkItemComments: vi.fn().mockResolvedValue({ comments: [], total: 0 }),
       listWorkItemSessions: vi.fn().mockResolvedValue([]),
+      listProjects: vi.fn().mockResolvedValue({ projects: [] }),
       getDepartments: vi.fn().mockResolvedValue({ departments: [] }),
       getOrg: vi.fn().mockResolvedValue({ departments: [], employees: [], hierarchy: { root: null, sorted: [], warnings: [] } }),
       listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
@@ -127,7 +126,7 @@ describe("a Todo opened as a tab", () => {
     expect(screen.queryByTestId("task-chip-cluster")).toBeNull()
     // The same one tab row as the page.
     expect(screen.getAllByRole("tablist")).toHaveLength(1)
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
     expect(await screen.findByTestId("task-subtasks")).toBeTruthy()
     await openTaskTab("Comments")
     expect(screen.getByTestId("task-composer")).toBeTruthy()
@@ -136,7 +135,7 @@ describe("a Todo opened as a tab", () => {
   it("opens a sub-task as a tab beside the chat, leaving the chat where it was", async () => {
     const openTodo = vi.fn<OpenTodo>(() => true)
     renderTab(openTodo)
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
 
     fireEvent.click(await screen.findByTestId("subtask-open-TSK-13"))
 
@@ -147,7 +146,7 @@ describe("a Todo opened as a tab", () => {
   it("follows a sub-task to its page when the layout cannot take a tab", async () => {
     const openTodo = vi.fn<OpenTodo>(() => false)
     renderTab(openTodo)
-    await openTaskTab("Sub-tasks")
+    await openTaskTab("Sub-Todos")
 
     fireEvent.click(await screen.findByTestId("subtask-open-TSK-13"))
 
@@ -172,27 +171,6 @@ describe("two Todos open side by side", () => {
 })
 
 describe("what a tab leaves to the page", () => {
-  it("renders no page-scoped plugin contributions, which read their Todo from the URL", async () => {
-    const dispose = [
-      contributeProbes(AREAS.todoDetailActions, [{ id: "action" }]),
-      contributeProbes(AREAS.todoDetailSections, [{ id: "section" }]),
-    ]
-    try {
-      const page = renderRoute(["/todos/TSK-12"])
-      await screen.findByTestId("task-title")
-      expect(screen.getByTestId("probe-action")).toBeTruthy()
-      expect(screen.getByTestId("probe-section")).toBeTruthy()
-      page.unmount()
-
-      renderTab(null)
-      await screen.findByTestId("task-title")
-      expect(screen.queryByTestId("probe-action")).toBeNull()
-      expect(screen.queryByTestId("probe-section")).toBeNull()
-    } finally {
-      for (const disposer of dispose) disposer()
-    }
-  })
-
   it("offers no way out to the Todos page for a deleted Todo, since that would leave the chat", async () => {
     getWorkItem.mockRejectedValue(Object.assign(new Error("not found"), { status: 404 }))
     renderTab(null)
@@ -206,11 +184,17 @@ describe("what a tab leaves to the page", () => {
 describe("the Todo page's back affordance", () => {
   const fromMention = [{ pathname: "/" }, { pathname: "/todos/TSK-12", state: { returnBack: true } }]
 
+  /** The loading page draws a crumb of its own, which the loaded one replaces: a press waits for the Todo. */
+  async function crumb(testId: string) {
+    await screen.findByTestId("task-title")
+    return screen.getByTestId(testId)
+  }
+
   it("returns a phone to the mention that opened the Todo", async () => {
     stubViewport(true)
     renderRoute(fromMention)
 
-    const back = await screen.findByTestId("task-crumb-back")
+    const back = await crumb("task-crumb-back")
     expect(back.textContent).toBe("Back")
     fireEvent.click(back)
 
@@ -221,7 +205,7 @@ describe("the Todo page's back affordance", () => {
     stubViewport(true)
     renderRoute(["/", "/todos/TSK-12"])
 
-    const back = await screen.findByTestId("task-crumb-back")
+    const back = await crumb("task-crumb-back")
     expect(back.textContent).toBe("Todos")
     fireEvent.click(back)
 
@@ -231,7 +215,7 @@ describe("the Todo page's back affordance", () => {
   it("keeps the desktop crumb going to the board it names", async () => {
     renderRoute(fromMention)
 
-    fireEvent.click(await screen.findByTestId("task-crumb-board"))
+    fireEvent.click(await crumb("task-crumb-board"))
 
     expect(await screen.findByTestId("board-probe")).toBeTruthy()
   })

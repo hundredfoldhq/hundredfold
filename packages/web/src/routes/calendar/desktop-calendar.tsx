@@ -11,6 +11,8 @@ import { TimeGrid } from "./grid/time-grid"
 import { byTodo } from "./lists/at-risk-list"
 import { ListPanel } from "./lists/lists"
 import { FocusedSeries } from "./lists/repeating-list"
+import { TabAgenda } from "./agenda/agenda-view"
+import { agendaStep } from "./agenda/pages"
 import { dayModel, monthBounds, monthGrid, readBounds, unreadCalendar, viewDays, weekDayCount, type DayModel, type MonthGrid, type ViewMode } from "./model"
 import { MonthView } from "./month/month-view"
 import { monthCells } from "./month/month-model"
@@ -26,22 +28,23 @@ import { ViewSwitch } from "./view-switch"
 
 const PX_PER_HOUR = 56
 
-const STEP_NAME: Record<ViewMode, string> = { day: "day", week: "week", month: "month" }
+const STEP_NAME: Record<ViewMode, string> = { day: "day", week: "week", month: "month", agenda: "week" }
 
-/** Previous and Next step a day, seven days or a month, whatever the view shows. */
-function stepped(anchor: string, mode: ViewMode, direction: 1 | -1): string {
-  if (mode === "month") return addMonths(anchor, direction)
-  return addDays(anchor, (mode === "day" ? 1 : 7) * direction)
+/** Previous and Next step a day, seven days or a month, whatever the view shows. The Agenda's start from the day at the top of it, and never go before today. */
+function stepped(anchor: string, mode: ViewMode, direction: 1 | -1, today: string): { anchor: string; after?: string } {
+  if (mode === "agenda") return agendaStep(anchor, direction, today)
+  return { anchor: mode === "month" ? addMonths(anchor, direction) : addDays(anchor, (mode === "day" ? 1 : 7) * direction) }
 }
 
 /** The days a view is named by: the month, or the first and last day shown. */
 const titleOf = (mode: ViewMode, dates: string[], grid: MonthGrid) => (mode === "month" ? spanParts(grid.month) : spanParts(dates[0]!, dates[dates.length - 1]!))
 
 function Steps({ anchor, mode }: { anchor: string; mode: ViewMode }) {
-  const step = (direction: 1 | -1) => setCalendarUi({ anchor: stepped(anchor, mode, direction) })
+  const { today } = useToday()
+  const step = (direction: 1 | -1) => setCalendarUi(stepped(anchor, mode, direction, today))
   return (
     <div className="cal-bar__nav">
-      <button type="button" className="cal-bt cal-bt--quiet cal-bt--icon" aria-label={`Previous ${STEP_NAME[mode]}`} onClick={() => step(-1)}><ChevronLeft size={16} aria-hidden /></button>
+      <button type="button" className="cal-bt cal-bt--quiet cal-bt--icon" aria-label={`Previous ${STEP_NAME[mode]}`} disabled={mode === "agenda" && anchor <= today} onClick={() => step(-1)}><ChevronLeft size={16} aria-hidden /></button>
       <button type="button" className="cal-bt cal-bt--soft" onClick={() => setCalendarUi({ anchor: undefined })}>Today</button>
       <button type="button" className="cal-bt cal-bt--quiet cal-bt--icon" aria-label={`Next ${STEP_NAME[mode]}`} onClick={() => step(1)}><ChevronRight size={16} aria-hidden /></button>
     </div>
@@ -112,19 +115,28 @@ function Month({ data, owner, grid, bare }: { data: CalendarWire; owner: string 
   return <MonthView gridRef={room} bare={bare} month={grid.month} cells={cells} onOpen={(day) => setCalendarUi({ anchor: day, mode: "day" })} />
 }
 
-/** What the view reads: its own weeks for Month, and for the others enough to count a Todo's blocks and the days beyond. */
+/** The days a read asks for: Month's own weeks, and for the others enough to count a Todo's blocks and the days beyond; the Agenda's are today's. */
+const boundsOf = (mode: ViewMode, grid: MonthGrid, anchor: string, today: string) =>
+  (mode === "month" ? monthBounds(grid) : readBounds(mode === "agenda" ? today : anchor))
+
+/** What the view reads: its own weeks for Month, and for the others enough to count a Todo's blocks and the days beyond. The Agenda's
+ *  first page is the read of today's, and the bar goes by the day at the top of its list: it never goes before today. */
 function useShown(owner: string | undefined, width: number | null) {
   const { today, zone } = useToday()
-  const { mode, anchor = today } = useCalendarUi()
+  const { mode, anchor: chosen = today, listTop = today } = useCalendarUi()
+  const agenda = mode === "agenda"
+  const anchor = agenda ? listTop : chosen
   const grid = monthGrid(anchor)
   // As many days as fit at about 132px, by the pane this is drawn in and not the window.
-  const dates = viewDays(mode, anchor, weekDayCount(width))
-  const read = useCalendarBetween(owner, mode === "month" ? monthBounds(grid) : readBounds(anchor))
+  const dates = agenda ? [today] : viewDays(mode, anchor, weekDayCount(width))
+  const read = useCalendarBetween(owner, boundsOf(mode, grid, anchor, today))
   const defaultSchedule = useCalendarSettings(owner).data?.defaultScheduleId
   const data = read.data ?? unreadCalendar(zone)
   const days = (mode === "month" ? grid.days : dates).map((day) => dayModel(data, day, zone, today, defaultSchedule))
-  return { mode, anchor, grid, read, data, days, title: titleOf(mode, dates, grid) }
+  return { mode, anchor, grid, read, data, days, title: agenda ? spanParts(anchor) : titleOf(mode, dates, grid) }
 }
+
+const openDay = (day: string) => setCalendarUi({ anchor: day, mode: "day" })
 
 /** The calendar on a wide screen: the day, week or month, to the edges of its pane. `withLists` where no Calendar sidebar is
  *  beside it to say what is at risk. */
@@ -138,7 +150,9 @@ export function DesktopCalendar({ withLists }: { withLists: boolean }) {
       <div ref={main} className="cal-main">
         <Bar data={read.data} days={days} mode={mode} anchor={anchor} title={title} lists={lists} onLists={() => setLists(!lists)} alone={withLists} />
         {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
-        {mode === "month" ? <Month data={data} owner={owner} grid={grid} bare={!read.data} /> : <Hours data={data} days={days} owner={owner} bare={!read.data} />}
+        {mode === "agenda" && <TabAgenda owner={owner} sheet={false} onOpenDay={openDay} />}
+        {mode === "month" && <Month data={data} owner={owner} grid={grid} bare={!read.data} />}
+        {(mode === "day" || mode === "week") && <Hours data={data} days={days} owner={owner} bare={!read.data} />}
       </div>
       {lists && read.data && <ListPanel data={read.data} owner={owner} sheet={false} />}
       <FocusedSeries owner={owner} sheet={false} />

@@ -101,7 +101,7 @@ describe("POST /api/work-items/:id/assign clears the assignee", () => {
     expect(response.body.workItem.assignee).toBeNull();
   });
 
-  it("refuses an unrelated employee and leaves the assignee alone", async () => {
+  it("refuses an unrelated agent and leaves the assignee alone", async () => {
     const item = assignedTodo("holder", "stranger cannot clear");
     const stranger = sessionOf("outsider", "stranger");
     for (const value of ["@unassigned", null]) {
@@ -182,7 +182,7 @@ describe("unassigning respects the Todo's state", () => {
 });
 
 describe("PATCH /api/work-items/:id keeps assignee on the operator pen", () => {
-  it("refuses an employee clearing it with null", async () => {
+  it("refuses an agent clearing it with null", async () => {
     const item = assignedTodo("holder", "patch refused");
     const session = sessionOf("holder", "patch-null");
     const response = await call(

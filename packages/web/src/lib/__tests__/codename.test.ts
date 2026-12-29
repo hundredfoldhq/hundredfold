@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest"
-import { hashKeyNames, isRenamed, pluginSdkSpecifiers, readResponseHeader, requestHeaderName, responseHeaderNames } from "../codename"
+import { hashKeyNames, isRenamed, readResponseHeader, requestHeaderName, responseHeaderNames } from "../codename"
 import { OLD } from "@hundredfold/legacy-names";
 
 describe("browser-side codename names", () => {
@@ -31,9 +31,4 @@ describe("browser-side codename names", () => {
     expect(hashKeyNames("pair", OLD.codename)).toEqual([`${OLD.codename}-pair`])
   })
 
-  it("accepts a plugin's import of the SDK by either package name", () => {
-    expect(pluginSdkSpecifiers("acme")).toEqual(["@acme/plugin-sdk", `@${OLD.codename}/plugin-sdk`])
-    expect(pluginSdkSpecifiers(OLD.codename)).toEqual([`@${OLD.codename}/plugin-sdk`])
-    expect(pluginSdkSpecifiers()).toEqual(["@hundredfold/plugin-sdk", `@${OLD.codename}/plugin-sdk`])
-  })
 })

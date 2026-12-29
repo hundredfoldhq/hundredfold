@@ -6,12 +6,12 @@ import { noneOfYourOwn } from "./own-employees"
 
 export function NoneOfYourOwn({ viewer }: { viewer: "operator" | "member" }) {
   if (viewer !== "member") return <>{noneOfYourOwn(viewer)}</>
-  const [lead, ...rest] = noneOfYourOwn("member").split("Add one under Employees")
+  const [lead, ...rest] = noneOfYourOwn("member").split("Add one under Agents")
   return (
     <>
       {lead}
-      <Link to="/employees" className="text-[var(--accent)] underline underline-offset-2" data-testid="none-of-your-own-link">Add one under Employees</Link>
-      {rest.join("Add one under Employees")}
+      <Link to="/employees" className="text-[var(--accent)] underline underline-offset-2" data-testid="none-of-your-own-link">Add one under Agents</Link>
+      {rest.join("Add one under Agents")}
     </>
   )
 }

@@ -11,7 +11,7 @@ for voice. Never point it at a live gateway.
 2. Start a sandbox gateway with auth on, an operator account, and two members:
    - member A: `owner` on department D's board;
    - member B: `collaborator` on D's board.
-3. Create Todo T in D, assigned to an employee. Dispatch it so a fake-engine session S executes it.
+3. Create Todo T in D, assigned to an agent. Dispatch it so a fake-engine session S executes it.
    The fake scenario makes S call `ask_decision`.
 
 ## Runs

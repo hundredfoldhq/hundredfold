@@ -19,7 +19,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
       getFeatures: async () => {
         features.reads += 1
         if (features.fails) throw new Error('features unavailable')
-        return { notesEnabled: false, calendarEnabled: features.calendarEnabled, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }
+        return { notesEnabled: false, calendarEnabled: features.calendarEnabled }
       },
     },
   }

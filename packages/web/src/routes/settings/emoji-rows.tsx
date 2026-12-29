@@ -1,7 +1,6 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useState } from "react"
 import { BrandMark } from "@/components/brand-mark"
 import { customBrandGlyph } from "@/lib/brand"
-import { api } from "@/lib/api"
 import { cn } from "@/lib/utils"
 import { EmojiPicker } from "@/components/ui/emoji-picker"
 import { OPERATOR_DEFAULT_EMOJI } from "@/components/ui/employee-avatar"
@@ -16,33 +15,24 @@ import { FIELD_CLASS, FieldBlock } from "./shared"
 const LABEL_CLASS = "block text-[length:var(--text-subheadline)] font-[var(--weight-medium)] text-[var(--text-primary)]"
 const SWATCH_CLASS = "size-[44px] min-h-0 shrink-0 rounded-[var(--radius-md)] p-0 text-[26px] leading-none"
 
-const ERROR_CLASS =
-  "rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]"
-
 /** The icon on the operator's own comments and messages. Persisted in gateway
  *  config rather than localStorage, so it follows them to any browser. */
-export function OperatorEmojiRow() {
-  const { settings, setOperatorEmoji } = useSettings()
+export function OperatorEmojiRow({ stored, save }: {
+  stored: string | undefined
+  save: (patch: { operatorEmoji: string }) => Promise<void>
+}) {
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [saveError, setSaveError] = useState<string | null>(null)
-  const latestSave = useRef(0)
-  const current = settings.operatorEmoji ?? OPERATOR_DEFAULT_EMOJI
+  /** Shown while its save is under way. The gateway owns this setting, so a refused
+   *  pick goes away again; an older pick settling leaves a newer one standing. */
+  const [picked, setPicked] = useState<{ emoji: string } | null>(null)
+  const current = picked?.emoji ?? stored ?? OPERATOR_DEFAULT_EMOJI
 
   const choose = (emoji: string) => {
-    const previous = settings.operatorEmoji
-    const save = ++latestSave.current
-    setOperatorEmoji(emoji)
-    setSaveError(null)
+    const pick = { emoji }
+    setPicked(pick)
     setPickerOpen(false)
-    // The gateway owns this setting, so a rejected write has to take the local
-    // one back with it — otherwise the swatch shows a pick no browser will see.
-    // Only the newest write may do that: an older one losing a race would undo
-    // a pick the operator has since made and the gateway has since accepted.
-    api.completeOnboarding({ operatorEmoji: emoji }).catch((err: unknown) => {
-      if (save !== latestSave.current) return
-      setOperatorEmoji(previous)
-      setSaveError(err instanceof Error ? err.message : String(err))
-    })
+    const settle = () => setPicked((latest) => (latest === pick ? null : latest))
+    save({ operatorEmoji: emoji }).then(settle, settle)
   }
 
   return (
@@ -62,12 +52,6 @@ export function OperatorEmojiRow() {
           <EmojiPicker current={current} onSelect={choose} onClose={() => setPickerOpen(false)} />
         )}
       </div>
-      {saveError && (
-        <p role="alert" className={ERROR_CLASS}>
-          Could not save the operator emoji: {saveError}. It is unchanged. Check that the gateway
-          is running and pick again.
-        </p>
-      )}
     </FieldBlock>
   )
 }

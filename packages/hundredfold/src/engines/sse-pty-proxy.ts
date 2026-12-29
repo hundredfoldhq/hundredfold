@@ -63,7 +63,7 @@ export interface SsePtyProxyOpts {
    *  by a `<task-notification>` in the next model request, so this is the one place
    *  the gateway can learn it. */
   onTaskNotifications?: (taskIds: string[]) => void;
-  /** A held session's check of each request, made before it goes on (sessions/held/claude-check.ts). */
+  /** The check of each request of a session held, or confined to a toolset, made before it goes on (sessions/held/claude-check.ts). */
   heldCheck?: (url: string | undefined, body: Buffer) => { ok: true } | { ok: false; kind: "missing" | "loose"; reason: string };
   /** Fired with what a refused request was, for the turn that runs the session. */
   onHeldRefusal?: (violation: { kind: "missing" | "loose"; reason: string }) => void;
@@ -251,7 +251,7 @@ export class SsePtyProxy {
       if (this.heldCheck) {
         const verdict = this.heldCheck(req.url, body);
         if (!verdict.ok) {
-          logger.warn(`SsePtyProxy[${this.label}] refused a request of a held session: ${verdict.reason}`);
+          logger.warn(`SsePtyProxy[${this.label}] refused a request: ${verdict.reason}`);
           try {
             res.writeHead(403, { "content-type": "application/json" });
             res.end(JSON.stringify({ type: "error", error: { type: "permission_error", message: "Held: this request was refused." } }));

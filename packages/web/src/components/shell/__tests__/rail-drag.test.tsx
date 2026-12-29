@@ -13,7 +13,7 @@ vi.mock('@/lib/api', async (importOriginal) => {
     ...actual,
     api: {
       ...actual.api,
-      getFeatures: async () => ({ notesEnabled: true, calendarEnabled: true, staleChat: { enabled: false, tokenThreshold: 300000, staleAfterMinutes: 60 } }),
+      getFeatures: async () => ({ notesEnabled: true, calendarEnabled: true }),
     },
   }
 })

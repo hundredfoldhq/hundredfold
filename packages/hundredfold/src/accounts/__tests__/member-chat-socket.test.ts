@@ -5,13 +5,11 @@ import os from "node:os";
 import path from "node:path";
 import { WebSocket, WebSocketServer } from "ws";
 import { decodeGatewayEvent } from "@hundredfold/gateway-events";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 import type { PersonalWorld } from "./personal-world.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-chat-socket-"));
-
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 
 /**
  * T117, the socket (call C95): the socket a member already has is told of their own chats and of nothing else's, in frames made field by
@@ -118,7 +116,7 @@ describe("a member's socket, told of their own chat", () => {
     h.rt.memberSockets.remove(socket);
   });
 
-  it("hears the words its employee writes as they are written, and an error with no place on the machine in it", () => {
+  it("hears the words its agent writes as they are written, and an error with no place on the machine in it", () => {
     const chat = heldChat(cleo, PLANNER);
     const socket = listen(cleo);
     hear("session:delta", { sessionId: chat, type: "text", content: "Good ", streamBlock: 2, offset: 0, ...EXTRA });
@@ -163,7 +161,7 @@ describe("a member's socket, told of their own chat", () => {
 });
 
 describe("a member's socket, told nothing of any other session", () => {
-  it("hears nothing of another member's chat, a company employee's, an owner's, a run, or a chat that was never held", () => {
+  it("hears nothing of another member's chat, a company agent's, an owner's, a run, or a chat that was never held", () => {
     const socket = listen(cleo);
     const unheld = heldChat(cleo, PLANNER);
     h.db.prepare("DELETE FROM held_sessions WHERE session_id = ?").run(unheld);
@@ -177,7 +175,7 @@ describe("a member's socket, told nothing of any other session", () => {
     h.rt.memberSockets.remove(socket);
   });
 
-  it("is not told of their own chat once it is not theirs: its person was removed from the employee, or the chat is a run's", () => {
+  it("is not told of their own chat once it is not theirs: its person was removed from the agent, or the chat is a run's", () => {
     const socket = listen(cleo);
     const chat = heldChat(cleo, PLANNER);
     h.db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id) VALUES ('run_socket', ?, 'manual', 'running', 'f', ?, ?)")
@@ -188,7 +186,7 @@ describe("a member's socket, told nothing of any other session", () => {
     h.rt.memberSockets.remove(socket);
   });
 
-  it("is told nothing, and is not closed on, an event for a chat whose row is gone or that has no employee", () => {
+  it("is told nothing, and is not closed on, an event for a chat whose row is gone or that has no agent", () => {
     const socket = listen(cleo);
     const gone = heldChat(cleo, PLANNER);
     registry.deleteSession(gone);

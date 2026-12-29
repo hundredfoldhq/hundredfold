@@ -9,12 +9,19 @@
  */
 
 import { ceilGrid, GRID_MIN, type Calendar } from "./free.js"
+import { freedAfter, freedSince, openTime, slideForward, type OpenTime } from "./freed.js"
 import { covers, overlaps, type Span } from "./intervals.js"
 import { aimOn, byUrgency, fill, keepPreview, makeJob, mayStretch, owesBreak, Workload, type Filling, type Job, type Placement } from "./order.js"
 import type { BlockSource, PlaceMode, PlacerBlock } from "./types.js"
 import { formatClock, formatDay, toMin, weekdayOf } from "../time.js"
 
 const DAY_MIN = 24 * 60
+
+/** Why a closed Todo's blocks go, as the change that took them says it. */
+export const TODO_CLOSED = "Todo closed"
+
+/** Why a block under way ends when its Todo is finished. */
+export const TODO_FINISHED = "Its Todo was finished early"
 
 export interface PlanBlock extends Span {
   /** null for a block this pass adds. */
@@ -23,6 +30,7 @@ export interface PlanBlock extends Span {
   source: BlockSource
   pinned: boolean
   doneMin: number
+  record?: true
   /** Why this pass placed or changed it; null for a block left as it was. */
   reason: string | null
 }
@@ -39,6 +47,8 @@ export interface Pass {
   /** Work that found no time, by Todo. */
   left: Map<string, number>
   jobs: Job[]
+  /** What nothing holds once the pass is done, for the next one to tell what has opened since. */
+  open: OpenTime
 }
 
 export interface PassOptions {
@@ -47,6 +57,8 @@ export interface PassOptions {
   urgent: ReadonlySet<string>
   /** How far a job may be placed. */
   until: (job: Job) => number
+  /** A repair's: what was open once the calendar was last placed. Work slides forward into what has opened since; without it none does. */
+  openBefore?: OpenTime
 }
 
 interface State {
@@ -69,6 +81,13 @@ function workloadOf(calendar: Calendar): Workload {
   return work
 }
 
+/** The time these blocks hold. Those ended within the last day count too: a break or a gap is still owed after them (FR-025). */
+function workOf(calendar: Calendar, blocks: readonly PlanBlock[]): Workload {
+  const work = workloadOf(calendar)
+  blocks.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => work.add(block))
+  return work
+}
+
 /** A block that has not ended still counts toward the plan. */
 export function unfinished(calendar: Calendar, block: Span): boolean {
   return block.end > calendar.now
@@ -82,8 +101,8 @@ export function plannedMin(calendar: Calendar, blocks: readonly PlanBlock[]): nu
 }
 
 function toPlanBlock(block: PlacerBlock): PlanBlock {
-  const { id, todoId, source, pinned, doneMin } = block
-  return { id, todoId, source, pinned, doneMin, start: toMin(block.start), end: toMin(block.end), reason: null }
+  const { id, todoId, source, pinned, doneMin, record } = block
+  return { id, todoId, source, pinned, doneMin, record, start: toMin(block.start), end: toMin(block.end), reason: null }
 }
 
 function keep(state: State, block: PlanBlock): void {
@@ -112,7 +131,13 @@ export const handPlaced = (block: { source: BlockSource; pinned: boolean }): boo
 /** A closed Todo's future block goes, unless its Todo is only planned elsewhere and a person placed this one. */
 function leaveWithTodo(state: State, block: PlanBlock, job: Job): void {
   if (job.todo.keepsHandPlaced && handPlaced(block)) return keep(state, block)
-  release(state, block, "Todo closed")
+  release(state, block, TODO_CLOSED)
+}
+
+/** A block under way when its Todo was finished ends then: the rest of its time is free, and what is left is when it was worked on. */
+function endedWithTodo({ calendar }: State, block: PlanBlock, { todo }: Job): PlanBlock {
+  return todo.finished && block.start < calendar.earliest && block.end > calendar.earliest
+    ? { ...block, end: calendar.earliest, reason: TODO_FINISHED } : block
 }
 
 /** Sorts one existing block into kept, released or movable. */
@@ -120,7 +145,7 @@ function triage(state: State, block: PlanBlock, job: Job | undefined): void {
   if (!job) return keep(state, block)
   // A fixed time's own blocks are settled by `placeFixed`.
   if (block.source === "fixed") return
-  if (block.start < state.calendar.now) return keep(state, block)
+  if (block.start < state.calendar.now) return keep(state, endedWithTodo(state, block, job))
   if (job.todo.closed) return leaveWithTodo(state, block, job)
   if (block.pinned || block.source === "google" || block.doneMin > 0) return keep(state, block)
   const gone = noLongerHis(job)
@@ -141,7 +166,7 @@ function fixedSpan(job: Job): Span | null {
 }
 
 function goneReason({ todo }: Job): string {
-  if (todo.closed) return "Todo closed"
+  if (todo.closed) return TODO_CLOSED
   return todo.fixed ? "Fixed time changed" : "Fixed time cleared"
 }
 
@@ -159,11 +184,20 @@ function currentFixed(own: readonly PlanBlock[], want: Span, now: number): PlanB
   )
 }
 
+/** A fixed block somebody marked done before its end: it was cut there, with all of its time counted. */
+const doneEarly = (block: PlanBlock, want: Span): boolean =>
+  block.start === want.start && block.end < want.end && block.doneMin >= want.end - want.start
+
 function settleFixed(state: State, job: Job, current: PlanBlock, want: Span): void {
   const { now } = state.calendar
-  if (current.start === want.start && current.end === want.end) keep(state, current)
+  if ((current.start === want.start && current.end === want.end) || doneEarly(current, want)) keep(state, current)
   else if (want.end > now || current.start < now) keep(state, { ...current, ...want, reason: "Fixed time changed" })
   else release(state, current, goneReason(job))
+}
+
+/** A fixed block that ended with nothing done, left behind by a Todo whose fixed time has been cleared. */
+function missedAfterClearing({ todo }: Job, block: PlanBlock, now: number): boolean {
+  return !todo.closed && !todo.fixed && block.end <= now && block.doneMin === 0
 }
 
 /** A fixed-time Todo has exactly one block, at its time (FR-012). */
@@ -172,8 +206,9 @@ function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
   const want = fixedSpan(job)
   const current = want ? currentFixed(own, want, now) : undefined
   for (const block of own.filter((other) => other !== current)) {
-    // Other started blocks are history: kept even when the fixed time has since changed.
-    if (block.start < now) keep(state, block)
+    // Other started blocks are history: kept even when the fixed time has since changed, unless the fixed time was cleared
+    // and the block is over with no work on it: that is a missed slot the Todo no longer holds, not a record.
+    if (block.start < now && !missedAfterClearing(job, block, now)) keep(state, endedWithTodo(state, block, job))
     else release(state, block, goneReason(job))
   }
   if (!want) return
@@ -213,8 +248,9 @@ function isFrozen(calendar: Calendar, block: Span): boolean {
 function dayUse(calendar: Calendar, blocks: readonly PlanBlock[]): Map<string, number> {
   const used = new Map<string, number>()
   for (const block of blocks) {
-    // A block that ended counts only for what was done in it.
-    const minutes = unfinished(calendar, block) ? block.end - block.start : block.doneMin
+    // A block that ended counts only for what was done in it, and one marked done early for no more than it lasted.
+    const length = block.end - block.start
+    const minutes = unfinished(calendar, block) ? length : Math.min(length, block.doneMin)
     const day = calendar.zone.dateOf(block.start)
     used.set(day, (used.get(day) ?? 0) + minutes)
   }
@@ -377,9 +413,7 @@ function releaseLate(state: State, job: Job): void {
   const late = trimmable(state, job).filter((block) => block.end > due && !isFrozen(calendar, block))
   if (late.length === 0) return
   const rest = state.kept.filter((block) => !late.includes(block))
-  const probe = workloadOf(calendar)
-  // The same blocks a placement counts: ended within the last day too, for the breaks owed after them.
-  rest.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => probe.add(block))
+  const probe = workOf(calendar, rest)
   const own = rest.filter((block) => block.todoId === job.todo.id)
   const filling: Filling = { job, left: ceilGrid(plannedMin(calendar, late)), used: dayUse(calendar, own) }
   const early = (spans: readonly Span[]) => spans.reduce((sum, span) => sum + Math.max(0, Math.min(span.end, due) - span.start), 0)
@@ -439,19 +473,55 @@ function keepPreviewTime(state: State, job: Job, work: Workload): void {
   }
 }
 
+const LAPSED = "Ended without being worked"
+
+/**
+ * A block the placer or a scheduler run placed that ended with none of it marked done: it was not worked, and holds nothing (FR-031).
+ * One somebody put back after it was over is a record they asked for.
+ */
+function isLapsed(block: PlanBlock, now: number): boolean {
+  if (block.id === null || block.pinned || block.record || block.doneMin > 0) return false
+  return (block.source === "placer" || block.source === "run") && block.end <= now
+}
+
+/**
+ * A lapsed block goes once its work has another place, whether this pass gives it one or a block still ahead holds it already: one
+ * Todo does not keep a block for every time its work slid by. With no room to place the work again the block stays, as the record of
+ * where it was meant to happen.
+ */
+function releaseLapsed(state: State, job: Job): void {
+  ownBlocks(state, job)
+    .filter((block) => isLapsed(block, state.calendar.now))
+    .forEach((block) => drop(state, block, LAPSED))
+}
+
+/**
+ * Whether a Todo whose blocks ahead hold all the work left has that work in place of what a lapsed block was for. With no work left
+ * nothing took the block's place. With more progress than its blocks were marked with, some was recorded on the Todo itself, and the
+ * lapsed block may be where it was done.
+ */
+function plannedElsewhere(job: Job, own: readonly PlanBlock[]): boolean {
+  return job.need > 0 && job.todo.progressMin <= own.reduce((sum, block) => sum + block.doneMin, 0)
+}
+
 function fillJob(state: State, job: Job, work: Workload, left: Map<string, number>): void {
   if (!job.schedulable && !job.sprintWait) return
   const own = ownBlocks(state, job)
   const need = ceilGrid(Math.max(0, job.need - plannedMin(state.calendar, own)))
-  if (need === 0) return
+  if (need === 0) {
+    if (job.schedulable && plannedElsewhere(job, own)) releaseLapsed(state, job)
+    return
+  }
   // Told as work with no time, so its Todo can say why; nothing is placed.
   if (job.sprintWait) return void left.set(job.todo.id, need)
   const filling: Filling = { job, left: need, used: dayUse(state.calendar, own) }
-  for (const placed of fill(state.calendar, work, filling, state.options.until(job))) {
+  const added = fill(state.calendar, work, filling, state.options.until(job))
+  for (const placed of added) {
     const { start, end } = placed
     const reason = reasonFor(state, job, placed)
     state.kept.push({ start, end, reason, id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
   }
+  if (added.length > 0) releaseLapsed(state, job)
   if (filling.left > 0) left.set(job.todo.id, filling.left)
 }
 
@@ -489,8 +559,7 @@ function reconsiderAway(state: State, job: Job, work: Workload): Workload {
   const more: Filling = { job, left: need([...own, ...away]), used: dayUse(calendar, [...own, ...away]) }
   const added = more.left > 0 ? fill(calendar, staying, more, until) : []
   // Where it goes if all of it is placed again.
-  const trial = workloadOf(calendar)
-  rest.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => trial.add(block))
+  const trial = workOf(calendar, rest)
   const again: Filling = { job, left: need(own), used: dayUse(calendar, own) }
   const placed = again.left > 0 ? fill(calendar, trial, again, until) : []
   if (again.left > 0 || distanceFromAim(calendar, job, placed) >= distanceFromAim(calendar, job, [...away, ...added])) return work
@@ -499,6 +568,80 @@ function reconsiderAway(state: State, job: Job, work: Workload): Workload {
     state.kept.push({ ...block, reason: reasonFor(state, job, block), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
   }
   return trial
+}
+
+/** Work that may slide forward: what the pass may move or has just placed, and not work aimed at a time of day. */
+function sliders(state: State, jobs: ReadonlyMap<string, Job>): Array<{ block: PlanBlock; job: Job }> {
+  const movable = new Set([...state.movable.values()].flat())
+  return state.kept
+    .filter((block) => block.start >= state.calendar.now && (movable.has(block) || (block.id === null && block.source === "placer")))
+    .flatMap((block) => {
+      const job = jobs.get(block.todoId)
+      return job?.schedulable && !job.preferred ? [{ block, job }] : []
+    })
+    .sort((a, b) => a.block.start - b.block.start)
+}
+
+const SLID = "Earlier time was freed"
+
+/**
+ * Work that slid up against more of its own Todo's is one block with it, as a placement makes one of what touches. Only blocks a pass
+ * may move are joined, and not across a hard deadline, past which the rules the first was placed by stop.
+ */
+function joinSlid(state: State, slid: ReadonlySet<Job>, candidates: ReadonlySet<PlanBlock>): void {
+  const { zone, now } = state.calendar
+  for (const job of slid) {
+    const own = ownBlocks(state, job).filter((block) => block.start >= now && (block.id === null || candidates.has(block))).sort((a, b) => a.start - b.start)
+    for (let i = own.length - 1; i > 0; i--) {
+      const [first, second] = [own[i - 1], own[i]]
+      if (first.end !== second.start || (job.hard && second.start === job.dueAt) || zone.dateOf(first.start) !== zone.dateOf(second.start)) continue
+      state.kept.splice(state.kept.indexOf(second), 1)
+      if (second.id !== null) release(state, second, SLID)
+      first.end = second.end
+      first.reason ??= "Joined with the rest of its work"
+    }
+  }
+}
+
+/** Slides one block into the freed time before it, if any suits it, and answers the workload as it is then. */
+function slideOne(state: State, job: Job, block: PlanBlock, freed: readonly Span[]): Workload | null {
+  const { calendar, options } = state
+  if (!freed.some((span) => span.start < block.start)) return null
+  const others = state.kept.filter((other) => other !== block)
+  const used = dayUse(calendar, others.filter((other) => other.todoId === job.todo.id))
+  const slid = slideForward(calendar, { job, block, rest: workOf(calendar, others), used, freed, until: options.until(job) })
+  if (!slid) return null
+  state.kept = others
+  // One placed in this pass has no row to move: it is only placed somewhere better.
+  if (block.id !== null) release(state, block, SLID)
+  for (const placed of slid.placed) {
+    state.kept.push({ start: placed.start, end: placed.end, reason: reasonFor(state, job, placed), id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0 })
+  }
+  return slid.work
+}
+
+/**
+ * Fills the time that has opened since the calendar was last placed with the work after it, the next first, whatever the freeze
+ * window says (it is there for work not to be moved unasked, and time that opens now is only of use now). What one block leaves
+ * behind is freed for those after it, so the work closes up. One pass in time order is enough: no block frees time before another's.
+ */
+function fillFreed(state: State, jobs: ReadonlyMap<string, Job>, settled: Workload): Workload {
+  const { calendar, options } = state
+  if (options.mode !== "repair" || !options.openBefore) return settled
+  let work = settled
+  let freed = freedSince(calendar, work, options.openBefore)
+  if (freed.size === 0) return work
+  const candidates = sliders(state, jobs)
+  const moved = new Set<Job>()
+  for (const { block, job } of candidates) {
+    const after = slideOne(state, job, block, freed.get(job.todo.scheduleId ?? calendar.snapshot.defaultScheduleId) ?? [])
+    if (!after) continue
+    work = after
+    freed = freedAfter(calendar, freed, block, work)
+    moved.add(job)
+  }
+  joinSlid(state, moved, new Set(candidates.map(({ block }) => block)))
+  return work
 }
 
 export function runPass(calendar: Calendar, options: PassOptions): Pass {
@@ -517,14 +660,13 @@ export function runPass(calendar: Calendar, options: PassOptions): Pass {
   acceptMovable(state, jobs)
   jobs.forEach((job) => trim(state, job))
   jobs.forEach((job) => releaseLate(state, job))
-  let work = workloadOf(calendar)
-  // Blocks ended within the last day too: a break or a gap is still owed after them (FR-025).
-  state.kept.filter((block) => block.end > calendar.now - DAY_MIN).forEach((block) => work.add(block))
+  let work = workOf(calendar, state.kept)
   const left = new Map<string, number>()
   for (const job of jobs) {
     keepPreviewTime(state, job, work)
     work = reconsiderAway(state, job, work)
     fillJob(state, job, work, left)
   }
-  return { blocks: state.kept, released: state.released, left, jobs }
+  work = fillFreed(state, byId, work)
+  return { blocks: state.kept, released: state.released, left, jobs, open: openTime(calendar, work) }
 }

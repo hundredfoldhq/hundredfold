@@ -46,7 +46,7 @@ export function ClaudeProfileRow({ profile }: { profile: Employee["claudeProfile
         </span>
       </p>
       <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)] mt-[var(--space-1)] mb-0">
-        Set by <code className="font-[family-name:var(--font-mono)]">claudeConfigDir</code> in the employee&apos;s YAML. Its sessions run on that account.
+        Set by <code className="font-[family-name:var(--font-mono)]">claudeConfigDir</code> in the agent&apos;s YAML. Its sessions run on that account.
       </p>
     </div>
   )

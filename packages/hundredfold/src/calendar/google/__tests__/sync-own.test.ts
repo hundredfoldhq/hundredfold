@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   at, blocksOf, call, choose, comments, conflicts, createTodo, expectOnlyMarkedWrites, expectStatus, freshGoogle, later, readCalendar,
   MONDAY, planned, schedule, settle, spans, startSync, stopSync, timed, WORK, writes, type SyncHarness,
@@ -238,6 +238,23 @@ describe("a fixed time's event changed in Google", () => {
     expect(await scheduleOf(id)).toMatchObject({ fixedStart: winner });
     expect(ownNamed("Review").start).toEqual({ dateTime: winner });
     expect(conflicts(id)).toEqual([expect.objectContaining({ field: "time", kept: last.toLowerCase() })]);
+  });
+
+  it("is not taken for a block somebody put back when a sync settles its time after it ended", async () => {
+    const id = await blockTodo();
+    const [event] = own();
+    h.google.userEdits(h.google.dedicatedId(), event!.id, { start: { dateTime: at(MONDAY, "13:00") }, end: { dateTime: at(MONDAY, "14:00") } });
+    vi.setSystemTime(new Date(at(MONDAY, "08:10")));
+    const { commitChangeSet } = await import("../../changes.js");
+    const { listBlocks, updateBlock } = await import("../../placement-store.js");
+    const [block] = listBlocks(h.db, "@operator");
+    commitChangeSet(h.db, "@operator", { actor: "placer", source: "placer" }, (set) =>
+      updateBlock(h.db, set, block!, { ...block!, start: at(MONDAY, "10:00"), end: at(MONDAY, "11:00") }));
+    vi.setSystemTime(new Date(at(MONDAY, "11:01")));
+    await h.sync();
+    expect(conflicts(id)).toEqual([expect.objectContaining({ field: "time", kept: "hundredfold" })]);
+    await settle();
+    expect(spans(await blocksOf(id))).toEqual(["04 11:05-12:05"]);
   });
 
   it("keeps a move made here when the event was deleted before it was written", async () => {

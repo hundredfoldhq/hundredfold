@@ -175,7 +175,7 @@ describe("the measured context diet", () => {
     expect(before).toContain("delta-worker-3");
     expect(after).not.toContain("delta-worker-3");
     expect(after).toContain("find_employees");
-    expect(after).toContain("(40 employee(s))"); // scale stays, roster goes
+    expect(after).toContain("(40 agent(s))"); // scale stays, roster goes
   });
 
   it("with the belt attached, cron prose is replaced by the cron read-tool manifest", () => {
@@ -198,7 +198,7 @@ describe("the measured context diet", () => {
     expect(saving - newToolsCost).toBeGreaterThan(0); // net negative context cost
   });
 
-  it("a manager-employee bootstrap also shrinks (delegation curls + escalation prose → manifests)", () => {
+  it("a manager-agent bootstrap also shrinks (delegation curls + escalation prose → manifests)", () => {
     const manager = syntheticOrg().get("alpha-lead")!;
     const before = approxTokens(buildBootstrap({ employee: manager, hundredfoldMcpAttached: false }));
     const after = approxTokens(buildBootstrap({ employee: manager, hundredfoldMcpAttached: true }));
@@ -213,7 +213,7 @@ describe("the measured context diet", () => {
     const mgrAfter = approxTokens(buildBootstrap({ employee: manager, hundredfoldMcpAttached: true }));
 
     const measurement = {
-      method: "approxTokens = ceil(chars/4), identical on both sides; synthetic 40-employee org (8 depts × 1 manager + 4 seniors)",
+      method: "approxTokens = ceil(chars/4), identical on both sides; synthetic 40-agent org (8 depts × 1 manager + 4 seniors)",
       cooBootstrap: { before: cooBefore, after: cooAfter, saving: cooBefore - cooAfter },
       managerBootstrap: { before: mgrBefore, after: mgrAfter, saving: mgrBefore - mgrAfter },
       schemaCosts: {

@@ -252,7 +252,7 @@ config key, redacted on read and withheld from child processes.
 | column | type | notes |
 |---|---|---|
 | owner, calendar_id, event_id | text | PK |
-| title | text | readable only by the owner and granted employees |
+| title | text | readable only by the owner and granted agents |
 | start, end | text | |
 | all_day, busy | int 0/1 | |
 | organizer_self | int 0/1 | the user organises the event |
@@ -293,14 +293,14 @@ A personal board is always private (soundness check). A board with no row is not
 ### `board_employee_grants`
 | column | type | notes |
 |---|---|---|
-| department, employee | text | PK |
+| department, agent | text | PK |
 | granted_by, granted_at | text | |
 
-Members of a private board: users with a `board_members` row on it, employees whose
-department is the board, employees granted here, and the scheduler acting for a member.
+Members of a private board: users with a `board_members` row on it, agents whose
+department is the board, agents granted here, and the scheduler acting for a member.
 
-*(Proposed, calls C81 and C82.)* A personal board's own department counts too: an employee in it is a
-personal employee of `personal_owner`, and is on exactly the private boards that person is on. That is
+*(Proposed, calls C81 and C82.)* A personal board's own department counts too: an agent in it is a
+personal agent of `personal_owner`, and is on exactly the private boards that person is on. That is
 worked out from the roster and `board_privacy` on each request and stored nowhere. No new row here may
 name a personal board; those that do keep working until removed.
 
@@ -314,10 +314,10 @@ name a personal board; those that do keep working until removed.
 | created_at | text | |
 
 No row = no requester (cron, hooks, board walk). A session is a member of a private board
-if its employee is a member, or its requester is and `scope_board` is null or that board.
-Department scope limits a scoped employee's session whatever its requester. *(Proposed, calls C82 and
-C84: a personal employee's session acts for its person whatever its row says, and one it starts for an
-employee outside the department gets no row.)*
+if its agent is a member, or its requester is and `scope_board` is null or that board.
+Department scope limits a scoped agent's session whatever its requester. *(Proposed, calls C82 and
+C84: a personal agent's session acts for its person whatever its row says, and one it starts for an
+agent outside the department gets no row.)*
 
 ### `session_private_marks` (FR-078)
 | column | type | notes |
@@ -329,9 +329,9 @@ employee outside the department gets no row.)*
 Written when the gateway returns private-board content to an identified session: a Todo,
 comment, attachment, calendar title or brief, or the words on a member's calendar (call C44). Never removed during the session's life.
 
-*(Proposed, call C84.)* A personal employee's session gets its own personal board's mark in the
+*(Proposed, call C84.)* A personal agent's session gets its own personal board's mark in the
 transaction that inserts the session. No column changes: whether a mark holds a write back or travels
-is decided from the employee when asked, not stored.
+is decided from the agent when asked, not stored.
 
 ### `calendar_private_words` (calls C56, C57)
 | column | type | notes |
@@ -392,9 +392,9 @@ Three new tables and no changed one. What each part stores:
 | Part | Where |
 |---|---|
 | The operator's account, who chose it and when, and when that was confirmed (C79) | The setting's own small table, which the calendar's alias brings. Its row stays when the account stops being an active owner, so "never chosen", "unset on purpose" and "no longer valid" can be told apart. `confirmed_at` is null until somebody has been shown what closes, and again whenever the account changes without that |
-| Personal employees (C81) | Their files, `org/<personal board>/<name>.yaml`, like any employee's, and new `personal_employees`: `employee` (key), `department`, `person`, `fingerprint` of what the person last saved, `created_at`. Only the person's route writes it |
+| Personal agents (C81) | Their files, `org/<personal board>/<name>.yaml`, like any agent's, and new `personal_employees`: `employee` (key), `department`, `person`, `fingerprint` of what the person last saved, `created_at`. Only the person's route writes it |
 | Who is behind a session (C85) | New `session_people`: `session_id`, `person`, `added_at`, keyed on the first two. `person` is `user:<id>` whenever the account is known, `@operator` for the gateway's own token and messaging connectors only, `unknown`, or `nobody`. Rows are only added, and who stands for the operator is resolved when read |
-| Each choice, confirmation, hand-over, unset and use of `recover` (C79) | New `calendar_operator_events`: `id`, `at`, `kind`, `by`, `account_id`, `detail`. Rows are only added; the setting shows the latest beside who chose and when. Account ids only, no emails. It is not a `calendar_changes` row: every employee reads those for the calendar, they fire hooks and they offer undo, and none of that belongs to who the operator is |
+| Each choice, confirmation, hand-over, unset and use of `recover` (C79) | New `calendar_operator_events`: `id`, `at`, `kind`, `by`, `account_id`, `detail`. Rows are only added; the setting shows the latest beside who chose and when. Account ids only, no emails. It is not a `calendar_changes` row: every agent reads those for the calendar, they fire hooks and they offer undo, and none of that belongs to who the operator is |
 | What Bring over moved (C80) | One `calendar_changes` row: entity `config`, id `bring-over`, `after` the ids by table and what was left, no words. The rule for each table is in personal-department.md, section 2 |
-| A repeating Todo that starts its employee (C89) | `autoStart: true` in `calendar_series.template`, beside `assignee`. An older build ignores it, and starts nobody |
+| A repeating Todo that starts its agent (C89) | `autoStart: true` in `calendar_series.template`, beside `assignee`. An older build ignores it, and starts nobody |
 | A cron job that keeps no Todo (C90) | `todo: false` on the job in `cron/jobs.json`. Absent means it keeps one. An older build ignores it, and makes one |

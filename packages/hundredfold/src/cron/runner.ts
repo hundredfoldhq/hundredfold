@@ -90,7 +90,7 @@ export async function runCronJob(
   const cooSlug = config.portal?.portalName?.toLowerCase() || "hundredfold";
   if (delivery && job.employee && job.employee !== cooSlug) {
     logger.debug(
-      `Cron job "${job.name}" targets employee "${job.employee}" directly (skipping COO delegation).`,
+      `Cron job "${job.name}" targets agent "${job.employee}" directly (skipping COO delegation).`,
     );
   }
 

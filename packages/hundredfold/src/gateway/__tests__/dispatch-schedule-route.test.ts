@@ -204,7 +204,7 @@ describe("who may schedule", () => {
     expect(events(item.id).find((entry) => entry.kind === "dispatch_scheduled")?.actor).toBe(`session:${session.id}`);
   });
 
-  it("refuses a session with no standing, naming the employee, and arms nothing", async () => {
+  it("refuses a session with no standing, naming the agent, and arms nothing", async () => {
     const outsider = stranger();
     const item = todoOf();
     const response = await call("POST", `/api/work-items/${item.id}/dispatch`, { at: inFuture(2 * HOUR) }, callerHeaders(outsider.id));

@@ -18,7 +18,7 @@ Serialised as today (`engine`, `model`, `effortLevel`, `claudeProfile: {name, ke
 ## Conversation slots (existing, `engineSessions`)
 
 Keyed by `threadSlot`: the engine name, or for Claude the account key. Own login is the
-employee's own account (`ownClaudeAccount`): its profile key when the employee has a
+agent's own account (`ownClaudeAccount`): its profile key when the agent has a
 `claudeConfigDir`, else `claude`; a declared profile is `claude:<profile key>`. `switchSessionTarget` with
 `leftConversation: "park"` (operator) keeps the left slot so a return resumes it;
 `"retire"` (a session's own switch to a new conversation) deletes it so a return starts fresh (FR-018).

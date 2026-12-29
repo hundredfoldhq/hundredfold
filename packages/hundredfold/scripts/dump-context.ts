@@ -27,7 +27,7 @@ const registry = orgRegistry(config);
 const hierarchy = resolveOrgHierarchy(registry);
 const employee = registry.get(empName);
 if (!employee) {
-  console.error(`Employee "${empName}" not found. Available:`, [...registry.keys()].join(", "));
+  console.error(`Agent "${empName}" not found. Available:`, [...registry.keys()].join(", "));
   process.exit(1);
 }
 

@@ -72,7 +72,7 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
             {authState?.authenticated ? "This browser is paired" : "This browser is not paired"}
           </div>
           <div className="mt-1 text-pretty text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
-            {authState?.networkExposed ? "New Tailscale or LAN browsers need a one-time code." : "Local access stays automatic on this Mac."}
+            {authState?.networkExposed ? "New Tailscale or LAN browsers need a one-time code." : "Local access stays automatic on this computer."}
           </div>
         </div>
       </div>

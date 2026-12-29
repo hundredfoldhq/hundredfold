@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from "react"
 import { Plus, Repeat, TriangleAlert } from "@/components/ui/icon"
 import type { CalendarWire, SeriesWire } from "@/lib/calendar-api"
+import { slugTitle } from "@/lib/department-name"
 import { boardLook, boardProps, type BoardLook } from "../board"
 import { setCalendarUi, useCalendarUi } from "../calendar-store"
-import { useEditor } from "../editors/editor-host"
+import { HeldFormProvider, type HeldForm } from "../editors/calendar-dialog"
+import { holdOutside, useEditor } from "../editors/editor-host"
 import { useSeries } from "../use-series"
 import { SeriesEditor, type ParentTodo } from "../series/series-editor"
 import { KIND_LABEL, seriesDetail, seriesTitle, seriesWarning, stackText } from "../series/series-text"
@@ -17,16 +19,20 @@ const useDay = (): string => {
   return todayIn(zone, now)
 }
 
+/** Where a repeat in a project is, in words; "" for one in none. Its board may be one nothing else on the page is on. */
+const placeOf = (series: SeriesWire, board: BoardLook): string => (series.project ? `${board.name || slugTitle(series.board)} · ${series.project.name}` : "")
+
 function SeriesRow({ series, board, onOpen }: { series: SeriesWire; board: BoardLook; onOpen: (row: HTMLElement) => void }) {
+  const place = placeOf(series, board)
   const stack = stackText(series.overdueCount)
   const warning = seriesWarning(series)
   return (
     <li className="min-w-0">
-      <button type="button" onClick={(event) => onOpen(event.currentTarget)} aria-label={`${seriesTitle(series)}, repeating. ${seriesDetail(series)}. Edit`} className="cal-li">
+      <button type="button" onClick={(event) => onOpen(event.currentTarget)} aria-label={`${[`${seriesTitle(series)}, repeating`, place, seriesDetail(series)].filter(Boolean).join(". ")}. Edit`} className="cal-li">
         <b className="cal-dot" {...boardProps(board)} aria-hidden />
         <span className="cal-li__t">
           {seriesTitle(series)}
-          <small>{[seriesDetail(series), KIND_LABEL[series.kind], stack].filter(Boolean).join(" · ")}</small>
+          <small>{[place, seriesDetail(series), KIND_LABEL[series.kind], stack].filter(Boolean).join(" · ")}</small>
           {warning && <small className="!text-[var(--warning-soft-foreground)]"><TriangleAlert size={12} aria-hidden className="mr-1 inline-block align-[-2px]" />{warning}</small>}
         </span>
       </button>
@@ -73,6 +79,13 @@ export function RepeatingList({ data, owner, sheet }: ListProps) {
   )
 }
 
+/** An editor nothing on the page opened: what is typed in it is lost with the page all the same, which asks first (leave-guard.tsx). */
+function Held({ children }: { children: React.ReactNode }) {
+  const [form] = useState<HeldForm>(() => ({ changed: false }))
+  useEffect(() => holdOutside(form), [form])
+  return <HeldFormProvider value={form}>{children}</HeldFormProvider>
+}
+
 /**
  * A Todo's page opened the repeat that made it, or a new repeat of its sub-Todos, once. The view answers, whether or not its lists
  * are open.
@@ -96,8 +109,8 @@ export function FocusedSeries({ owner, sheet }: Omit<ListProps, "data">) {
   }, [newSeriesUnder])
   return (
     <>
-      {editing && <SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} />}
-      {making && <SeriesEditor parent={making} day={day} owner={owner} sheet={sheet} onClose={() => setMaking(null)} />}
+      {editing && <Held><SeriesEditor series={editing} day={day} owner={owner} sheet={sheet} onClose={() => setEditing(null)} /></Held>}
+      {making && <Held><SeriesEditor parent={making} day={day} owner={owner} sheet={sheet} onClose={() => setMaking(null)} /></Held>}
     </>
   )
 }

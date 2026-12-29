@@ -1,4 +1,5 @@
-import { type ComponentType, Fragment, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
+import { pageTransitions } from "@/lib/page-transitions"
+import { type ComponentType, type MouseEvent as ReactMouseEvent, type ReactNode, useEffect } from "react"
 import { Link, useLocation } from "react-router-dom"
 import { Calendar, PanelLeft, Search, SquareTerminal } from "@/components/ui/icon"
 import { useSettings } from "@/routes/settings-provider"
@@ -7,16 +8,16 @@ import { isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink } 
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { cn } from "@/lib/utils"
 import { useFeatures } from "@/hooks/use-features"
+import { useCalendarWarmAfterLoad, warmCalendar } from "@/hooks/use-calendar-warm"
 import { prefetchRoute } from "@/lib/route-prefetch"
 import { currentWindowChromeKind, dragRegionProps } from "@/components/shell/window-chrome/window-chrome"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { commandKeyLabel } from "@/lib/commands"
 import { CHATS_SEARCH_SCOPE, useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
-import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, useShellSection, type ShellSection } from "@/components/shell/shell-section"
-import { CALENDAR_NAV_ITEM } from "@/lib/nav"
-import { AREAS } from "@/contrib/types"
-import { useContributions } from "@/contrib/use-contributions"
+import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, isAppSection, useShellSection, type ShellSection } from "@/components/shell/shell-section"
+import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, type NavItem } from "@/lib/nav"
+import { customAppDragId, matchCustomAppPath } from "@/apps/app-tabs"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
 import { CALENDAR_TAB_ID, NEW_CHAT_DRAG_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
 import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
@@ -121,6 +122,12 @@ const restoreLabel = (event: { currentTarget: HTMLElement }) => {
   delete event.currentTarget.dataset.labelDismissed
 }
 
+/** What a row's press opens is fetched ahead: what the row says, or its route. */
+function warmRow(href: string | undefined, warm: (() => void) | undefined): void {
+  if (warm) warm()
+  else if (href) prefetchRoute(href)
+}
+
 /** One ribbon entry — a fixed 44px icon square. It never resizes; the label is a
  *  floating pill that escapes to the right on hover/focus (the piano reveal), and
  *  the icon lifts/scales a touch like a pressed Dock key. */
@@ -130,6 +137,7 @@ function RibbonRow({
   hint,
   isActive,
   href,
+  warm,
   to = href,
   state,
   onClick,
@@ -140,8 +148,10 @@ function RibbonRow({
   /** Shown after the label in the floating pill: the key that does the same thing. */
   hint?: string
   isActive?: boolean
-  /** The route the row stands for: what is prefetched. */
+  /** The route the row stands for. */
   href?: string
+  /** Fetches ahead what a press opens, when the pointer or focus reaches the row: its route, unless the row says otherwise. */
+  warm?: () => void
   /** Where the link goes, when that is not the route itself (the Todos tab opens through the chat route). */
   to?: string
   /** History state the link carries (the Consoles item asks the workspace for its section this way). */
@@ -152,6 +162,7 @@ function RibbonRow({
   /** The tab dragging this row into the tab area opens (a page's, the Todos board's, a new chat's); none for a row that is no destination. */
   dragTab?: string
 }) {
+  const reach = (event: { currentTarget: HTMLElement }) => { restoreLabel(event); warmRow(href, warm) }
   const drag = dragTab ? openTabDragProps(dragTab) : null
   const cls = cn(
     "group/row relative flex size-11 shrink-0 items-center justify-center rounded-[var(--radius-md)] transition-colors duration-150 [transition-timing-function:var(--ease-smooth)]",
@@ -177,11 +188,11 @@ function RibbonRow({
   if (href) {
     return (
       <Link
-        to={to ?? href} state={state} viewTransition
+        to={to ?? href} state={state} viewTransition={pageTransitions()}
         data-rail-row=""
         onClick={onClick}
-        onPointerEnter={(event) => { restoreLabel(event); prefetchRoute(href) }}
-        onFocus={(event) => { restoreLabel(event); prefetchRoute(href) }}
+        onPointerEnter={reach}
+        onFocus={reach}
         onBlur={restoreLabel}
         aria-label={label}
         aria-current={isActive ? "page" : undefined}
@@ -193,7 +204,7 @@ function RibbonRow({
     )
   }
   return (
-    <button type="button" data-rail-row="" onClick={onClick} onPointerEnter={restoreLabel} onFocus={restoreLabel} onBlur={restoreLabel} aria-label={label} aria-current={isActive ? "page" : undefined} className={cls} {...drag}>
+    <button type="button" data-rail-row="" onClick={onClick} onPointerEnter={reach} onFocus={reach} onBlur={restoreLabel} aria-label={label} aria-current={isActive ? "page" : undefined} className={cls} {...drag}>
       {inner}
     </button>
   )
@@ -205,10 +216,11 @@ function RibbonRow({
 function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggleList: (() => void) | undefined) {
   if (shell?.section === CONSOLES_SECTION) return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
   if (shell?.section === CALENDAR_SECTION) return { sidebarOpen: shell.calendarOpen !== false, toggleSidebar: onToggleList, sidebarName: "calendar" }
+  if (shell && isAppSection(shell.section)) return { sidebarOpen: shell.appPanelOpen !== false, toggleSidebar: onToggleList, sidebarName: "app panel" }
   return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
 }
 
-/** The Consoles item, after Chat. In the workspace it picks the Consoles section; a section has no address, so
+/** The Consoles item. In the workspace it picks the Consoles section; a section has no address, so
  *  picking it moves no tab and no URL, and it is a button. Outside the workspace it goes there and asks for it. */
 function ConsolesRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
   if (shell) {
@@ -217,12 +229,24 @@ function ConsolesRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
   return <RibbonRow Icon={SquareTerminal} label="Consoles" href="/" state={{ section: CONSOLES_SECTION }} />
 }
 
-/** The Calendar item, after Consoles, and a section as that is: the workspace's sidebar changes, no tab or URL does. */
+/** The Calendar item, a section as Consoles is: the workspace's sidebar changes, no tab or URL does. */
 function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
+  useCalendarWarmAfterLoad(true)
   if (shell) {
-    return <RibbonRow Icon={Calendar} label="Calendar" isActive={shell.section === CALENDAR_SECTION} onClick={() => activateRailSection(shell, CALENDAR_SECTION, chatsOpen, onToggle)} dragTab={CALENDAR_TAB_ID} />
+    return <RibbonRow warm={warmCalendar} Icon={Calendar} label="Calendar" isActive={shell.section === CALENDAR_SECTION} onClick={() => activateRailSection(shell, CALENDAR_SECTION, chatsOpen, onToggle)} dragTab={CALENDAR_TAB_ID} />
   }
-  return <RibbonRow Icon={Calendar} label="Calendar" href="/" state={{ section: CALENDAR_SECTION }} />
+  return <RibbonRow warm={() => { prefetchRoute("/"); warmCalendar() }} Icon={Calendar} label="Calendar" href="/" state={{ section: CALENDAR_SECTION }} />
+}
+
+/** An app with a panel: a section as Calendar is. In the workspace pressing it opens the app's panel in the sidebar, or
+ *  folds it when it is showing; dragging it into the tab area opens the app's full view. Outside the workspace it goes
+ *  there and asks for its section. */
+function AppRailRow({ item, shell, chatsOpen, onToggle }: { item: NavItem; shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
+  const appId = item.app!.id
+  if (shell) {
+    return <RibbonRow Icon={item.icon} label={item.label} isActive={shell.section === item.id} onClick={() => activateRailSection(shell, item.id, chatsOpen, onToggle)} dragTab={customAppDragId(appId)} />
+  }
+  return <RibbonRow Icon={item.icon} label={item.label} href="/" state={{ section: item.id }} />
 }
 
 /** The palette's visible opener, at the head of the rail and on every route that has one. It only asks the shell
@@ -256,8 +280,7 @@ export function NavRibbon({
 }) {
   const { data: features } = useFeatures()
   const calendarEnabled = features?.calendarEnabled === true
-  // The calendar is left out of the page links: the rail draws it as a section, below.
-  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled).items.filter((item) => item.href !== CALENDAR_NAV_ITEM.href)
+  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled).sidebarItems
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()
@@ -265,12 +288,13 @@ export function NavRibbon({
   const { settings } = useSettings()
   // In the workspace the rail picks a section (plan D10); a page at its own address has none, and the path decides.
   const shell = useShellSection()
-  const contributed = useContributions(AREAS.routes)
-  /** What dragging a page's rail item into the tab area opens: Chats a new chat, any other the page's own tab. Only in the
-   *  workspace, which is the only place with a tab area to drop in. */
+  /** What dragging a page's rail item into the tab area opens: Chats a new chat, an app another tab of it, any other the
+   *  page's own tab. Only in the workspace, which is the only place with a tab area to drop in. */
   const dragTabOf = (href: string): string | undefined => {
     if (!shell) return undefined
-    return href === CHATS_SECTION ? NEW_CHAT_DRAG_TAB_ID : routeTabFor({ pathname: href, search: "" }, contributed)?.tabId
+    if (href === CHATS_SECTION) return NEW_CHAT_DRAG_TAB_ID
+    const app = matchCustomAppPath(href)
+    return app ? customAppDragId(app.ref.appId) : routeTabFor({ pathname: href, search: "" })?.tabId
   }
   useDismissLabelOnEscape()
   const portalName = settings.portalName ?? PRODUCT_NAME
@@ -345,7 +369,7 @@ export function NavRibbon({
             // brand mark that links home. Same mark as the chat variant — no
             // toggle/morph.
             <Link
-              to="/" viewTransition
+              to="/" viewTransition={pageTransitions()}
               onPointerEnter={() => prefetchRoute("/")}
               onFocus={() => prefetchRoute("/")}
               aria-label={portalName}
@@ -369,13 +393,17 @@ export function NavRibbon({
           <div className="pointer-events-auto flex w-11 flex-col gap-0.5">
             <SearchRailRow listOpen={listOpen} />
 
-            {/* Nav icons — per-icon piano reveal. Consoles and Calendar follow Chat: sections, not pages (plan D10). */}
-            {navItems.map((item) => (
-              <Fragment key={item.href}>
-              {shell ? (
-                // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
-                // item stay as they are.
+            {/* Nav icons — per-icon piano reveal, in the operator's order. Consoles and Calendar are sections, not
+                pages (plan D10). */}
+            {navItems.map((item) => {
+              if (item.id === CONSOLES_NAV_ITEM.id) return <ConsolesRailRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
+              if (item.id === CALENDAR_NAV_ITEM.id) return <CalendarRailRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
+              if (item.app?.hasPanel) return <AppRailRow key={item.id} item={item} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
+              // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
+              // item stay as they are.
+              return shell ? (
                 <RibbonRow
+                  key={item.id}
                   Icon={item.icon}
                   label={item.label}
                   href={item.href}
@@ -386,6 +414,7 @@ export function NavRibbon({
                 />
               ) : (
                 <RibbonRow
+                  key={item.id}
                   Icon={item.icon}
                   label={item.label}
                   href={item.href}
@@ -393,11 +422,8 @@ export function NavRibbon({
                   isActive={isNavLinkActive(item.href, pathname, surface)}
                   onClick={item.href === "/" ? onChatIconClick : item.href === "/todos" ? (event) => openTabFromLink(event, openTodosTab) : undefined}
                 />
-              )}
-              {item.href === CHATS_SECTION ? <ConsolesRailRow shell={shell} chatsOpen={listOpen} onToggle={onToggleList} /> : null}
-              {item.href === CHATS_SECTION && calendarEnabled ? <CalendarRailRow shell={shell} chatsOpen={listOpen} onToggle={onToggleList} /> : null}
-              </Fragment>
-            ))}
+              )
+            })}
           </div>
         </div>
       </nav>

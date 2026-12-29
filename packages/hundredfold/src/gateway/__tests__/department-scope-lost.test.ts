@@ -60,7 +60,7 @@ describe("a session created before its department was scoped", () => {
   });
 });
 
-describe("a session whose employee has moved out", () => {
+describe("a session whose agent has moved out", () => {
   it("is refused every route but its own transcript, and starts no turn", async () => {
     writeEmployeeFile("side-project", "mover-dev", { department: "side-project" });
     refresh();
@@ -85,7 +85,7 @@ describe("a session whose employee has moved out", () => {
   });
 });
 
-describe("a session bound to a department its employee is now in a different one of", () => {
+describe("a session bound to a department its agent is now in a different one of", () => {
   it("names both departments", async () => {
     writeDepartmentFile("from-project", "name: from-project\nscope: scoped\n");
     writeDepartmentFile("to-project", "name: to-project\nscope: scoped\n");

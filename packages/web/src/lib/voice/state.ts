@@ -244,7 +244,7 @@ function onDecision(state: VoiceUiState, f: FrameOf<"decision">): VoiceUiState {
 
 const FRAME_HANDLERS: FrameHandlers = {
   ready: (state, f) => ({
-    ...state, status: "on", turn: "idle", error: null, needsTap: false, notice: afterReconnect(state.notice),
+    ...state, status: "on", turn: "idle", error: null, needsTap: false, notice: afterReconnect(state.notice) ?? f.tts.off ?? null,
     ready: { onset: f.onset, cues: parseCueSettings(f.cues), backgrounding: f.backgrounding, partials: f.stt.partials, maxUtteranceSeconds: f.limits.maxUtteranceSeconds },
   }),
   vad: (state, f) => ({ ...state, vadSpeaking: f.speaking }),

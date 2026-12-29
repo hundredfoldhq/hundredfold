@@ -84,7 +84,7 @@ let lastStreamBlock = 0;
 // The writer of each session's running turn, while its engine runs. A read of the
 // session takes the block being streamed from here rather than from the stored row,
 // which trails the stream by up to one flush interval.
-const liveWriters = new Map<string, { attemptToken: string; live(): LiveStreamBlock }>();
+const liveWriters = new Map<string, { attemptToken: string; live(): LiveStreamBlock; thinking(): boolean }>();
 
 /**
  * The text block the session's turn is streaming, or null between engine runs. Only
@@ -94,6 +94,17 @@ const liveWriters = new Map<string, { attemptToken: string; live(): LiveStreamBl
 export function getLiveStreamBlock(sessionId: string, attemptToken: string | null | undefined): LiveStreamBlock | null {
   const writer = liveWriters.get(sessionId);
   return writer && attemptToken && writer.attemptToken === attemptToken ? writer.live() : null;
+}
+
+/**
+ * The same block as `getLiveStreamBlock`, for a reader that shows the answer and never the model's thinking: while the open block is
+ * thinking it is empty (its number is still the open block's), since the writer holds thinking and answer text in the same place.
+ */
+export function getLiveAnswerBlock(sessionId: string, attemptToken: string | null | undefined): LiveStreamBlock | null {
+  const writer = liveWriters.get(sessionId);
+  if (!writer || !attemptToken || writer.attemptToken !== attemptToken) return null;
+  const live = writer.live();
+  return writer.thinking() ? { block: live.block, text: "", messageId: null } : live;
 }
 
 /** Persist one engine turn's live stream as coalesced partial transcript rows. */
@@ -109,6 +120,7 @@ export function createPartialStreamWriter(sessionId: string, attemptToken = ""):
   const registration = {
     attemptToken,
     live: (): LiveStreamBlock => ({ block: curBlock, text: curText, messageId: curTextId }),
+    thinking: (): boolean => curRole === "thinking",
   };
   const startBlock = () => {
     curTextId = null;

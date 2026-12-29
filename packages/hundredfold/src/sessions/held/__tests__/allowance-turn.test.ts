@@ -7,10 +7,13 @@ import { chatTurnsWithoutCost, spendOfPerson } from "../../../calendar/runs/spen
 import { createSession, deleteSession, recordTurnAccounting } from "../../registry.js";
 import { accountingOf } from "../../turn/accounting.js";
 import { applyTurnCost } from "../../../engines/claude-turn-cost.js";
+import { OpencodeTurn } from "../../../engines/opencode-turn.js";
 import { timedEngine } from "../../run-timed.js";
 import { removeHeldFolders } from "../folder.js";
+import { unknownTurnsOf } from "../allowance-check.js";
 import { allowMember, turnOffMember } from "../member-allowance.js";
 import { writeGate } from "../version-gate.js";
+import { setDiscoveredClaudeModelsForTest } from "../../../shared/models.js";
 
 const config = vi.hoisted(() => ({ value: { calendar: { timeZone: "UTC" }, engines: { claude: {}, opencode: { mode: "server" } } } as unknown as HundredfoldConfig }));
 vi.mock("../../../shared/config.js", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../../shared/config.js")>()), loadConfig: () => config.value }));
@@ -28,13 +31,13 @@ vi.mock("../../operator-notification.js", () => ({
 
 const made: string[] = [];
 const MODEL = "claude-sonnet-4-5";
-const GOOD = { limitUsd: 10, engines: ["claude" as const], models: [MODEL], account: null };
+const GOOD = { limitUsd: 10, engines: ["claude"] as Array<"claude" | "opencode">, models: [MODEL], account: null };
 let n = 0;
 
 const member = (): string => memberIdentity(createUser(initDb(), { email: `turn-${Math.random()}@example.test`, displayName: "Mel", passwordHash: null, createdBy: "test" }).id);
 const allowed = (extra: Partial<typeof GOOD> = {}): string => { const person = member(); allowMember(initDb(), person, { ...GOOD, ...extra }, "@operator", new Date(Date.now() - 60_000).toISOString()); return person; };
-const chat = (person: string, toolset: "held-chat" | "calendar-run" = "held-chat"): string => {
-  const created = createSession({ engine: "claude", source: "web", sourceRef: `turn-${Math.random()}`, held: { person, toolset, tools: ["held_check"] } } as never);
+const chat = (person: string, toolset: "held-chat" | "calendar-run" = "held-chat", employee?: string): string => {
+  const created = createSession({ engine: "claude", source: "web", sourceRef: `turn-${Math.random()}`, held: { person, toolset, tools: ["held_check"] }, ...(employee ? { employee } : {}) } as never);
   made.push(created.id);
   return created.id;
 };
@@ -55,7 +58,139 @@ function spend(person: string, cost: number | null, at = Date.now()): void {
 beforeEach(() => { initDb().exec("DELETE FROM held_engine_checks"); writeGate("claude", "2.1.348", "passed"); told.messages.length = 0; });
 afterEach(() => { for (const id of made.splice(0)) { deleteSession(id); removeHeldFolders(id); } });
 
-describe("the check before every turn of a member's employee", () => {
+describe("a turn on a family alias, which the CLI moves to newer models (the owners ticked concrete ones)", () => {
+  const cliSays = (sonnet: string, haiku?: string) => setDiscoveredClaudeModelsForTest({ models: [], aliasTargets: { sonnet, ...(haiku ? { haiku } : {}) } });
+  afterEach(() => setDiscoveredClaudeModelsForTest(null));
+
+  /** The model the engine was handed for a turn on `model`, or why the turn did not run. */
+  async function handed(ticked: string[], model: string): Promise<string | undefined> {
+    const session = chat(allowed({ models: ticked }));
+    const engine = answers();
+    const result = await timedEngine(engine).run({ ...opts(session), model });
+    return result.error ?? (engine.run.mock.calls[0]![0] as EngineRunOpts).model;
+  }
+
+  it("runs the ticked model, never the newer one the alias has moved to", async () => {
+    cliSays("claude-sonnet-5-7");
+    expect(await handed(["claude-sonnet-5-6"], "sonnet")).toBe("claude-sonnet-5-6");
+    expect(await handed(["claude-sonnet-5-6"], "claude-sonnet-5-7")).toMatch(/not allowed/);
+  });
+
+  it("refuses the alias when only a model it no longer runs was ticked, by the CLI and the price table both", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["claude-sonnet-5-5"], "sonnet")).toMatch(/not allowed/);
+  });
+
+  it("runs what the CLI says the alias is when that was ticked", async () => {
+    cliSays("claude-sonnet-4-6");
+    expect(await handed(["claude-sonnet-4-6"], "sonnet")).toBe("claude-sonnet-4-6");
+  });
+
+  it.each(["claude-haiku-4-5-20251001", "claude-haiku-4-5[1m]"])("reads what the CLI says when it writes it as %s", async (said) => {
+    cliSays("claude-sonnet-5-6", said);
+    expect(await handed(["claude-haiku-4-5"], "haiku")).toBe("claude-haiku-4-5");
+    // The CLI's answer comes before the price table's, when both were ticked.
+    expect(await handed(["claude-haiku-5-5", "claude-haiku-4-5"], "haiku")).toBe("claude-haiku-4-5");
+  });
+
+  it("leaves the model of a scheduler run with no agent as the operator set it", async () => {
+    cliSays("claude-sonnet-5-7");
+    const person = allowed({ models: ["claude-sonnet-5-6"] });
+    const engine = answers();
+    await timedEngine(engine).run({ ...opts(chat(person, "calendar-run")), model: "sonnet" });
+    await timedEngine(engine).run({ ...opts(chat(person, "calendar-run", "some-employee")), model: "sonnet" });
+    expect(engine.run.mock.calls.map((call) => (call[0] as EngineRunOpts).model)).toEqual(["sonnet", "claude-sonnet-5-6"]);
+  });
+
+  it("refuses an alias that stands for nothing ticked", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["claude-opus-5-5"], "sonnet")).toMatch(/not allowed/);
+  });
+
+  it("leaves an alias that was itself ticked, and a ticked concrete id, as they are", async () => {
+    cliSays("claude-sonnet-5-6");
+    expect(await handed(["sonnet"], "sonnet")).toBe("sonnet");
+    expect(await handed([MODEL], MODEL)).toBe(MODEL);
+  });
+});
+
+describe("an opencode turn that produced something and reported no usage", () => {
+  const FREE = "ollama/llama3";
+  const opencodeChat = (person: string): string => {
+    const created = createSession({ engine: "opencode", source: "web", sourceRef: `oc-${Math.random()}`, held: { person, toolset: "held-chat", tools: ["held_check"] } } as never);
+    made.push(created.id);
+    return created.id;
+  };
+  const silent: EngineResult = { sessionId: "e", result: "an answer", producedWithoutUsage: true };
+  const engineOf = (result: EngineResult) => ({ name: "opencode", run: vi.fn().mockResolvedValue(result) });
+  const runOn = (person: string, model: string, result: EngineResult) => {
+    const session = opencodeChat(person);
+    return timedEngine(engineOf(result)).run({ ...opts(session), model });
+  };
+  beforeEach(() => { writeGate("opencode", "2.1.348", "passed"); });
+
+  it("holds the member's next turn when the model is priced above 0, as tokens with no cost do", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL, FREE] });
+    expect(await runOn(person, MODEL, silent)).toMatchObject({ result: "an answer" });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(1);
+    expect(await runOn(person, MODEL, answered)).toMatchObject({ error: expect.stringMatching(/not known/) });
+  });
+
+  // A real turn's result: one text event, then however the turn ended.
+  const endedAs = (outcome: { code: number | null; terminationReason?: string; failure?: string }): EngineResult => {
+    const turn = new OpencodeTurn("");
+    turn.readLine(JSON.stringify({ sessionID: "ses_x", type: "text", part: { type: "text", text: "a half-written answer" } }), null);
+    return turn.result({ code: outcome.code, terminationReason: outcome.terminationReason ?? null, stderr: "", ...(outcome.failure ? { failure: outcome.failure } : {}) });
+  };
+
+  it.each([
+    ["a Stop", { code: null, terminationReason: "Interrupted by user" }],
+    ["the gateway's timeout", { code: null, terminationReason: "opencode turn timed out" }],
+    ["a stream that dropped", { code: 0, failure: "event stream closed" }],
+  ])("does not hold when the turn ended partway through an answer: %s", async (_name, outcome) => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL] });
+    const result = await runOn(person, MODEL, endedAs(outcome));
+    expect(result.error).toBeDefined();
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+    expect(await runOn(person, MODEL, answered)).toMatchObject({ result: "ok" });
+  });
+
+  it("does not hold when the turn failed after output", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL] });
+    await runOn(person, MODEL, { ...silent, result: "", error: "Upstream unavailable", producedWithoutUsage: undefined });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+  });
+
+  it("still holds, from a real turn, when it ended normally with an answer and no usage", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL] });
+    const result = await runOn(person, MODEL, endedAs({ code: 0 }));
+    expect(result).toMatchObject({ result: "a half-written answer" });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(1);
+  });
+
+  it("does not hold when the model is free", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL, FREE] });
+    expect(await runOn(person, FREE, silent)).toMatchObject({ result: "an answer" });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+    expect(await runOn(person, FREE, answered)).toMatchObject({ result: "ok" });
+  });
+
+  it("does not hold for a failed turn that produced nothing, whatever the model", async () => {
+    const person = allowed({ engines: ["opencode"], models: [MODEL] });
+    await runOn(person, MODEL, { sessionId: "e", result: "", error: "Upstream unavailable" });
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+    expect(await runOn(person, MODEL, answered)).toMatchObject({ result: "ok" });
+  });
+
+  it("is not judged for another engine's turn", async () => {
+    const person = allowed({ engines: ["claude"], models: [MODEL] });
+    const session = chat(person);
+    await timedEngine({ name: "claude", run: vi.fn().mockResolvedValue(silent) }).run(opts(session));
+    expect(unknownTurnsOf(initDb(), person, "2000-01-01T00:00:00.000Z")).toBe(0);
+  });
+});
+
+describe("the check before every turn of a member's agent", () => {
   it("lets a turn start within the limit, on an engine and a model that were ticked", async () => {
     const person = allowed();
     spend(person, 9);
@@ -64,7 +199,7 @@ describe("the check before every turn of a member's employee", () => {
     expect(engine.run).toHaveBeenCalledTimes(1);
   });
 
-  it("starts nothing for a member whose employees were never allowed, and says so", async () => {
+  it("starts nothing for a member whose agents were never allowed, and says so", async () => {
     const engine = answers();
     const result = await timedEngine(engine).run(opts(chat(member())));
     expect(result).toMatchObject({ result: "", error: expect.stringMatching(/not turned on/) });
@@ -263,5 +398,22 @@ describe("the check before every turn of a member's employee", () => {
     expect(await timedEngine(engine).run(opts(run))).toMatchObject({ result: "ok" });
     spend(person, 2);
     expect(await timedEngine(engine).run(opts(run))).toMatchObject({ error: expect.stringMatching(/allowance/) });
+  });
+
+  it("asks a scheduler run's turn that runs as one of their employees as a chat is asked, and a run with none as before", async () => {
+    const person = allowed();
+    const asEmployee = chat(person, "calendar-run", "some-employee");
+    const plain = chat(person, "calendar-run");
+    const engine = answers();
+    const unticked = { ...opts(asEmployee), model: "claude-haiku-4-5" };
+    // The model the owners did not tick: refused for the employee's run, let through for a run with no employee.
+    expect(await timedEngine(engine).run(unticked)).toMatchObject({ result: "", error: expect.stringMatching(/model your owners have not allowed/) });
+    expect(engine.run).not.toHaveBeenCalled();
+    expect(await timedEngine(engine).run({ ...unticked, sessionId: plain })).toMatchObject({ result: "ok" });
+    expect(await timedEngine(engine).run(opts(asEmployee))).toMatchObject({ result: "ok" });
+    // Turned off: the employee's run stops at its next turn, a run with none goes on within its limit.
+    turnOffMember(initDb(), person, "@operator");
+    expect(await timedEngine(engine).run(opts(asEmployee))).toMatchObject({ error: expect.stringMatching(/not turned on/) });
+    expect(await timedEngine(engine).run(opts(plain))).toMatchObject({ result: "ok" });
   });
 });

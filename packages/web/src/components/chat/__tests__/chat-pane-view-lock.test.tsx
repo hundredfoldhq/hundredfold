@@ -12,7 +12,7 @@ vi.mock('@/components/chat/session-detach-panel', () => ({ ParentDetachedNotice:
 vi.mock('@/lib/api', () => ({ api: apiMocks }))
 // Stable references: a fresh object per render would re-trigger the pane's effects.
 const orgResult = { data: { employees: [] } }
-const featuresResult = { data: { notesEnabled: false, staleChat: { enabled: false } }, isPending: false }
+const featuresResult = { data: { notesEnabled: false }, isPending: false }
 vi.mock('@/hooks/use-employees', () => ({ useOrg: () => orgResult }))
 vi.mock('@/hooks/use-features', () => ({ useFeatures: () => featuresResult }))
 

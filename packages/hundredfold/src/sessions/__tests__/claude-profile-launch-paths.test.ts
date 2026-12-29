@@ -57,18 +57,18 @@ function attempt(employee: Partial<Employee> | undefined): Promise<EngineRunOpts
 }
 
 describe("an ordinary turn (and auto-compaction, which runs through the same attempt)", () => {
-  it("hands the engine the employee's named profile", async () => {
+  it("hands the engine the agent's named profile", async () => {
     // Red on main: the field did not exist, and the session ran on the gateway's profile.
     const opts = await attempt({ name: "side-dev", claudeConfigDir: `${FRIEND}/` });
     expect(opts.claudeProfile).toEqual(claudeProfileFromDir(FRIEND));
   });
 
-  it("hands the engine no profile for an employee without one", async () => {
+  it("hands the engine no profile for an agent without one", async () => {
     expect((await attempt({ name: "dev" })).claudeProfile).toBeNull();
     expect((await attempt(undefined)).claudeProfile).toBeNull();
   });
 
-  it("passes a remote employee's remoteClaudeConfigDir (FR-058)", async () => {
+  it("passes a remote agent's remoteClaudeConfigDir (FR-058)", async () => {
     // Red on main: engine-run passed host, user and cwd but dropped the profile,
     // so ordinary remote turns ran on the instance-wide default.
     const opts = await attempt({ name: "far", remoteHost: "build-box", remoteCwd: "/srv/w", remoteClaudeConfigDir: "/home/b/.claude-work" });
@@ -81,7 +81,7 @@ describe("profiles are independent of department scope (FR-059)", () => {
   const orgDir = path.join(HUNDREDFOLD_HOME, "org");
   afterEach(() => fs.rmSync(orgDir, { recursive: true, force: true }));
 
-  it("an employee in a scoped department and one in an open department both run on their profile", () => {
+  it("an agent in a scoped department and one in an open department both run on their profile", () => {
     const write = (rel: string, body: string) => {
       fs.mkdirSync(path.dirname(path.join(orgDir, rel)), { recursive: true });
       fs.writeFileSync(path.join(orgDir, rel), body);
@@ -96,7 +96,7 @@ describe("profiles are independent of department scope (FR-059)", () => {
     expect(resolveEmployeeClaudeProfile(roster.get("eng-dev"))).toEqual(claudeProfileFromDir(FRIEND));
   });
 
-  it("the org scan skips an employee whose profile is refused, and keeps the rest", () => {
+  it("the org scan skips an agent whose profile is refused, and keeps the rest", () => {
     fs.mkdirSync(path.join(orgDir, "eng"), { recursive: true });
     fs.writeFileSync(path.join(orgDir, "eng", "bad.yaml"), "name: bad\npersona: p\nclaudeConfigDir: ~/.claude-friend\n");
     fs.writeFileSync(path.join(orgDir, "eng", "good.yaml"), "name: good\npersona: p\n");

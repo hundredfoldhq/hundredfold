@@ -25,7 +25,7 @@ vi.mock("../../registry.js", async (importOriginal) => ({
   getMessages: vi.fn(() => []),
 }));
 vi.mock("../../engine-run-mcp.js", () => ({
-  resolveEngineRunMcp: vi.fn(() => ({ mcpConfigPath: undefined, resolvedMcp: { mcpServers: { hundredfold: {} } } })),
+  resolveEngineRunMcp: vi.fn(() => ({ resolvedMcp: { mcpServers: { hundredfold: {} } } })),
 }));
 const rateLimit = vi.hoisted(() => ({ args: undefined as { prompt: string; retryPrompt?: () => string } | undefined }));
 vi.mock("../../rate-limit-handler.js", () => ({

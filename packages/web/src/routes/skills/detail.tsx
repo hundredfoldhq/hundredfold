@@ -3,13 +3,14 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Link, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronLeft, PencilLine } from "@/components/ui/icon"
-import { api } from "@/lib/api"
+import { api, ApiError } from "@/lib/api"
 import { extraFrontmatter, parseSkillMd } from "@/lib/skills"
 import { MarkdownView } from "@/components/markdown-view"
 import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { useTheme } from "@/routes/providers"
+import { CopySkillDialog, RemoveSkillDialog } from "./skill-dialogs"
 
 /* A skill opens as a document, not a modal: large-title header (name +
  * frontmatter description), the rendered SKILL.md as the body, and an Edit
@@ -24,6 +25,11 @@ function saveErrorMessage(e: unknown): string {
     return "This gateway version can't save skills yet — update the gateway to edit skills from here."
   }
   return msg || "Couldn't save the skill"
+}
+
+/** By status: the message is the gateway's own wording. */
+function isMissing(error: unknown): boolean {
+  return error instanceof ApiError && error.status === 404
 }
 
 function DetailSkeleton() {
@@ -63,16 +69,17 @@ export default function SkillDetailPage() {
     queryKey: ["skill", name],
     queryFn: () => api.getSkill(name),
     enabled: !!name,
-    retry: (failureCount, error) =>
-      !(error instanceof Error && /API error: 404/.test(error.message)) && failureCount < 2,
+    retry: (failureCount, error) => !isMissing(error) && failureCount < 2,
   })
 
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState("")
   const [saveError, setSaveError] = useState<string | null>(null)
+  const [dialog, setDialog] = useState<"copy" | "remove" | null>(null)
   const editorRef = useRef<HTMLTextAreaElement | null>(null)
 
   const content = skillQuery.data?.content ?? ""
+  const shipped = skillQuery.data?.shipped === true
   const parsed = useMemo(() => parseSkillMd(content), [content])
   const description = parsed.frontmatter.description ?? ""
   const meta = useMemo(() => extraFrontmatter(parsed.frontmatter), [parsed.frontmatter])
@@ -135,8 +142,7 @@ export default function SkillDetailPage() {
     [commit, cancelEdit],
   )
 
-  const notFound =
-    skillQuery.isError && skillQuery.error instanceof Error && /API error: 404/.test(skillQuery.error.message)
+  const notFound = skillQuery.isError && isMissing(skillQuery.error)
 
   return (
     <PageLayout>
@@ -189,11 +195,20 @@ export default function SkillDetailPage() {
                       {save.isPending ? "Saving…" : "Save"}
                     </Button>
                   </div>
-                ) : (
-                  <Button variant="secondary" data-testid="skill-edit" onClick={beginEdit}>
-                    <PencilLine className="size-[15px]" aria-hidden />
-                    Edit
+                ) : shipped ? (
+                  <Button variant="secondary" data-testid="skill-copy" onClick={() => setDialog("copy")}>
+                    Make a copy
                   </Button>
+                ) : (
+                  <div className="flex flex-none items-center gap-2">
+                    <Button variant="ghost" data-testid="skill-remove" onClick={() => setDialog("remove")}>
+                      Remove
+                    </Button>
+                    <Button variant="secondary" data-testid="skill-edit" onClick={beginEdit}>
+                      <PencilLine className="size-[15px]" aria-hidden />
+                      Edit
+                    </Button>
+                  </div>
                 )
               ) : null
             }
@@ -205,9 +220,9 @@ export default function SkillDetailPage() {
             <DetailSkeleton />
           ) : notFound ? (
             <div className="px-2 py-12 text-center" data-testid="skill-not-found">
-              <h1 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
+              <h2 className="text-[length:var(--text-title3)] font-bold tracking-[var(--tracking-tight)] text-[var(--text-primary)]">
                 Skill not found
-              </h1>
+              </h2>
               <p className="mt-2 text-[length:var(--text-subheadline)] text-[var(--text-tertiary)]">
                 “{name}” isn't installed on this gateway.
               </p>
@@ -221,6 +236,13 @@ export default function SkillDetailPage() {
             </div>
           ) : (
             <>
+              {shipped && (
+                <p data-testid="skill-shipped" className="mt-4 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+                  This skill ships with Hundredfold and is replaced at every start, so it can't be edited or removed.
+                </p>
+              )}
+              {dialog === "copy" && <CopySkillDialog name={name} onClose={() => setDialog(null)} />}
+              {dialog === "remove" && <RemoveSkillDialog name={name} onClose={() => setDialog(null)} />}
 
               {saveError && (
                 <div
@@ -250,7 +272,7 @@ export default function SkillDetailPage() {
                 </>
               ) : (
                 <article className="mt-6" data-testid="skill-body">
-                  <MarkdownView content={parsed.body || content} isDark={isDark} />
+                  <MarkdownView content={parsed.body || content} isDark={isDark} underPageTitle />
                 </article>
               )}
             </>

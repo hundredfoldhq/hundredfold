@@ -55,7 +55,7 @@ describe("the table of routes about one session", () => {
     expect(routes).toEqual(expect.arrayContaining(["/api/sessions/:id", "/api/sessions/:id/stop", "/api/sessions/:id/message", "/api/sessions/:id/queue", "/api/sessions/:id/compact"]));
   });
 
-  for (const [label, chat] of [["a chat of an ordinary employee that read the operator's personal board", () => s.opChat], ["a scheduler run on the operator's calendar", () => s.opRun]] as const) {
+  for (const [label, chat] of [["a chat of an ordinary agent that read the operator's personal board", () => s.opChat], ["a scheduler run on the operator's calendar", () => s.opRun]] as const) {
     it(`answers every route and method for ${label} as it does for an id that does not exist, and changes nothing`, async () => {
       const id = chat();
       const before = JSON.stringify(h.context.sessionManager ? (await import("../../sessions/registry.js")).getSession(id) : null);

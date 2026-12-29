@@ -3,6 +3,7 @@ import type { WorkItemCompactWire, WorkItemStatusWire, WorkItemTreeNodeWire } fr
 import { useBoardCardMenu, type BoardCardMenuOptions, type CardAnchors } from "../board/card-menu"
 import { useCardSubBoard } from "../board/use-card-sub-board"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
+import { closeGateCounts, type CloseGateCounts } from "@/lib/legal-targets"
 import type { OpenTodoFromClick } from "./task-frame"
 import { PENDING_SUBTASK_PREFIX } from "./use-subtask-mutations"
 
@@ -17,20 +18,9 @@ import { PENDING_SUBTASK_PREFIX } from "./use-subtask-mutations"
 /** What the row and the menu agree on: the data attributes that mark a sub-task and its title, so no board styling or board drag reads a row. */
 export const SUBTASK_ANCHORS: CardAnchors = { card: "data-subtask-card", open: "data-subtask-card-open" }
 
-/** Sub-Todos at every level under a node, and how many of those are not yet done or cancelled. */
-function descendantCounts(node: WorkItemTreeNodeWire): { total: number; open: number } {
-  let total = 0
-  let open = 0
-  const walk = (children: WorkItemTreeNodeWire[]) => {
-    for (const child of children) {
-      total += 1
-      if (child.status !== "done" && child.status !== "cancelled") open += 1
-      walk(child.children ?? [])
-    }
-  }
-  walk(node.children ?? [])
-  return { total, open }
-}
+/** Sub-Todos at every level under a node. */
+const descendantCount = (node: WorkItemTreeNodeWire): number =>
+  (node.children ?? []).reduce((total, child) => total + 1 + descendantCount(child), 0)
 
 export function useSubTaskMenu({ rows, onOpenChild, onChildStatus, dispatch, dispatchLater }: {
   rows: WorkItemTreeNodeWire[]
@@ -45,12 +35,12 @@ export function useSubTaskMenu({ rows, onOpenChild, onChildStatus, dispatch, dis
 
   const { itemsByStatus, counts } = useMemo(() => {
     const byStatus: Partial<Record<WorkItemStatusWire, WorkItemCompactWire[]>> = {}
-    const byId = new Map<string, { total: number; open: number }>()
+    const byId = new Map<string, { total: number; gate: CloseGateCounts }>()
     for (const row of rows) {
       // A sub-task still being created has no id the gateway knows.
       if (row.id.startsWith(PENDING_SUBTASK_PREFIX)) continue
       ;(byStatus[row.status] ??= []).push(row)
-      byId.set(row.id, descendantCounts(row))
+      byId.set(row.id, { total: descendantCount(row), gate: closeGateCounts(row) })
     }
     return { itemsByStatus: byStatus, counts: byId }
   }, [rows])
@@ -61,7 +51,7 @@ export function useSubTaskMenu({ rows, onOpenChild, onChildStatus, dispatch, dis
     enabled: operatorControls,
     anchors: SUBTASK_ANCHORS,
     scope: useCallback(() => listRef.current, []),
-    openChildrenOf: useCallback((id: string) => counts.get(id)?.open ?? 0, [counts]),
+    closeGateOf: useCallback((id: string) => counts.get(id)?.gate, [counts]),
     subTodosOf: useCallback((id: string) => counts.get(id)?.total ?? 0, [counts]),
     onViewAsBoard: openSubBoard,
     onOpen: useCallback((id: string) => onOpenChild(id), [onOpenChild]),

@@ -12,7 +12,9 @@
  *
  * | v2 event                      | line         |
  * |-------------------------------|--------------|
+ * | session.text.delta            | text_chunk (the gateway's own, see `partChunkLine`) |
  * | session.text.ended            | text         |
+ * | session.reasoning.delta       | reasoning_chunk (likewise) |
  * | session.reasoning.ended       | reasoning    |
  * | session.tool.called           | tool_use (running) |
  * | session.tool.success / failed | tool_use     |
@@ -24,6 +26,7 @@
  */
 
 import type { ForegroundWork } from "../shared/types.js";
+import { partChunkLine } from "./opencode-protocol.js";
 
 /** One event from `GET /api/event`. */
 export interface V2Event {
@@ -63,11 +66,20 @@ export function isAbortError(error: Record<string, unknown> | undefined): boolea
   return str(error?.type) === "aborted";
 }
 
+/** The id a text block's complete line carries, and so the id its chunks are reported under. */
+function textPartId(messageId: string, ordinal: unknown): string {
+  return `${messageId}#${String(ordinal ?? 0)}`;
+}
+
+function reasoningPartId(messageId: string, ordinal: unknown): string {
+  return `${messageId}#reasoning${String(ordinal ?? 0)}`;
+}
+
 function textLine(sessionId: string, messageId: string, ordinal: unknown, text: string, end: number): string {
   return JSON.stringify({
     type: "text",
     sessionID: sessionId,
-    part: { id: `${messageId}#${String(ordinal ?? 0)}`, messageID: messageId, type: "text", text, time: { end } },
+    part: { id: textPartId(messageId, ordinal), messageID: messageId, type: "text", text, time: { end } },
   });
 }
 
@@ -109,7 +121,7 @@ function reasoningLine(sessionId: string, messageId: string, ordinal: unknown, t
   return JSON.stringify({
     type: "reasoning",
     sessionID: sessionId,
-    part: { id: `${messageId}#reasoning${String(ordinal ?? 0)}`, messageID: messageId, type: "reasoning", text, time: { end } },
+    part: { id: reasoningPartId(messageId, ordinal), messageID: messageId, type: "reasoning", text, time: { end } },
   });
 }
 
@@ -154,7 +166,7 @@ export class V2RunLines {
       const key = textKey(data);
       const open = this.openText.get(key) ?? { messageId: str(data.assistantMessageID) ?? "", ordinal: data.ordinal, text: "" };
       this.openText.set(key, { ...open, text: open.text + chunk });
-      return undefined;
+      return partChunkLine("text", this.sessionId, textPartId(open.messageId, data.ordinal), chunk);
     },
     "session.text.ended": (data, event) => {
       const key = textKey(data);
@@ -167,8 +179,9 @@ export class V2RunLines {
     "session.reasoning.delta": (data) => {
       const key = reasoningKey(data);
       const chunk = str(data.delta) ?? str(data.text);
-      if (chunk) this.reasoning.set(key, (this.reasoning.get(key) ?? "") + chunk);
-      return undefined;
+      if (!chunk) return undefined;
+      this.reasoning.set(key, (this.reasoning.get(key) ?? "") + chunk);
+      return partChunkLine("reasoning", this.sessionId, reasoningPartId(str(data.assistantMessageID) ?? "", data.ordinal), chunk);
     },
     "session.reasoning.ended": (data, event) => this.reasoningEnded(data, event),
     "session.step.ended": (data) => stepFinishLine(this.sessionId, data),

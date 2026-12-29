@@ -307,7 +307,7 @@ describe("what it may do, row by row", () => {
     store.linkSession(mine, outside, "alice", "execute", { via: "dispatch" } as never);
     await member(cleo, "POST", `/api/member/todos/${mine}/comments`, { body: "a word from the member" });
     for (const [heldUrl, memberUrl, pick] of [
-      [`/api/work-items/${mine}`, `/api/member/todos/${mine}`, (b: any) => b],
+      [`/api/work-items/${mine}`, `/api/member/todos/${mine}`, ({ employeeWork: _work, ...rest }: any) => rest],
       [`/api/work-items/${mine}/tree`, `/api/member/todos/${mine}/tree`, (b: any) => b],
       [`/api/work-items/${mine}/comments`, `/api/member/todos/${mine}/comments`, (b: any) => ({ ...b, limit: undefined, offset: undefined })],
       [`/api/work-items/${mine}/attachments`, `/api/member/todos/${mine}/attachments`, (b: any) => b],
@@ -332,14 +332,14 @@ describe("what it may do, row by row", () => {
 
   it("makes a Todo on the personal board, or on a shared one where its person may, recorded as the member's own, with nothing set off", async () => {
     const id = heldSession(cleo, PLANNER);
-    const personal = await as(id, "POST", "/api/work-items", { title: "From the employee" });
+    const personal = await as(id, "POST", "/api/work-items", { title: "From the agent" });
     expect(personal.status).toBe(201);
     const row = createdBy(personal.body.workItem.id);
     expect(row.created_by).toBe(`user:${cleo.userId}`);
     expect(row.source_ref).toContain(id);
     expect(row.assignee).toBeNull();
     expect(autoStart(personal.body.workItem.id)).toBe(0);
-    const shared = await as(id, "POST", "/api/work-items", { title: "From the employee, shared", department: "ops" });
+    const shared = await as(id, "POST", "/api/work-items", { title: "From the agent, shared", department: "ops" });
     expect(shared.status).toBe(201);
     expect(createdBy(shared.body.workItem.id)).toMatchObject({ created_by: `user:${cleo.userId}`, assignee: null });
     expect(autoStart(shared.body.workItem.id)).toBe(0);
@@ -349,7 +349,7 @@ describe("what it may do, row by row", () => {
       expect([department, refused.status]).toEqual([department, 403]);
     }
     const mel = heldSession(s.member, "mels-planner");
-    const viewer = await as(mel, "POST", "/api/work-items", { title: "A viewer's employee", department: "ops" });
+    const viewer = await as(mel, "POST", "/api/work-items", { title: "A viewer's agent", department: "ops" });
     expect(viewer.status).toBe(403);
     const { count } = h.db.prepare("SELECT COUNT(*) AS count FROM work_items WHERE title = 'A viewer''s employee'").get() as { count: number };
     expect(count).toBe(0);
@@ -362,9 +362,9 @@ describe("what it may do, row by row", () => {
 
   it("comments where its person may comment, recorded as the member's, with the session that wrote it kept beside", async () => {
     const id = heldSession(cleo, PLANNER);
-    const wrote = await as(id, "POST", `/api/work-items/${s.sharedTodo}/comments`, { body: "A word from the employee" });
+    const wrote = await as(id, "POST", `/api/work-items/${s.sharedTodo}/comments`, { body: "A word from the agent" });
     expect(wrote.status).toBe(201);
-    const row = h.db.prepare("SELECT c.author, c.author_kind, m.session_id FROM work_item_comments c LEFT JOIN work_item_comment_meta m ON m.comment_id = c.id WHERE c.body = ?").get("A word from the employee") as { author: string; author_kind: string; session_id: string };
+    const row = h.db.prepare("SELECT c.author, c.author_kind, m.session_id FROM work_item_comments c LEFT JOIN work_item_comment_meta m ON m.comment_id = c.id WHERE c.body = ?").get("A word from the agent") as { author: string; author_kind: string; session_id: string };
     expect(row).toEqual({ author: `user:${cleo.userId}`, author_kind: "system", session_id: id });
     // The member's own page shows it as theirs, not the employee's session.
     const page = await member(cleo, "GET", `/api/member/todos/${s.sharedTodo}/comments`);
@@ -380,9 +380,9 @@ describe("what it may do, row by row", () => {
     // One it made itself: its person's own hand's Todos are theirs, and are not for it to rename (personal-department-held-writes.test.ts).
     const mine = (await as(id, "POST", "/api/work-items", { title: "Edit me" })).body.workItem.id as string;
     const version = (await as(id, "GET", `/api/work-items/${mine}`)).body.workItem.version as number;
-    const edited = await as(id, "PATCH", `/api/work-items/${mine}`, { title: "Edited by the employee", priority: 2, dueAt: "2030-01-02T10:00:00.000Z", expectedVersion: version });
+    const edited = await as(id, "PATCH", `/api/work-items/${mine}`, { title: "Edited by the agent", priority: 2, dueAt: "2030-01-02T10:00:00.000Z", expectedVersion: version });
     expect(edited.status).toBe(200);
-    expect(store.getWorkItem(mine)!.title).toBe("Edited by the employee");
+    expect(store.getWorkItem(mine)!.title).toBe("Edited by the agent");
     const events = h.db.prepare("SELECT actor FROM work_item_events WHERE work_item_id = ? AND kind <> 'created'").pluck().all(mine);
     expect(events.length).toBeGreaterThan(0);
     expect([...new Set(events)]).toEqual([`user:${cleo.userId}`]);
@@ -495,6 +495,47 @@ describe("what it may do, row by row", () => {
 });
 
 describe("its calendar", () => {
+  it("tells it of the repeat behind a Todo only while its person holds the board the repeat is on", async () => {
+    const { upsertGrant, removeGrant } = await import("../board-members.js");
+    const id = heldSession(cleo, PLANNER);
+    const grant = (department: string) => upsertGrant(h.db, { userId: cleo.userId, department, role: "collaborator", grantedBy: s.op.slot });
+    const told = (body: { seriesId: unknown; repeat: unknown }) => ({ seriesId: body.seriesId, repeat: body.repeat });
+    /** What the assistant and its person are each told, on a read and on a write. */
+    const both = async (todo: string, estimateMin: number) => {
+      const read = await as(id, "GET", `/api/work-items/${todo}/schedule`);
+      const own = await member(cleo, "GET", `/api/member/todos/${todo}/schedule`);
+      const set = await as(id, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: read.body.version, estimateMin });
+      const ownSet = await member(cleo, "PATCH", `/api/member/todos/${todo}/schedule`, { expectedVersion: set.body.version, estimateMin });
+      for (const reply of [read, own, set, ownSet]) expect(reply.status, reply.text).toBe(200);
+      return { assistant: [told(read.body), told(set.body)], person: [told(own.body), told(ownSet.body)] };
+    };
+    let series: string;
+    let todo: string;
+    // Its person holds `ops` from the start; `design` is lent for this case alone, and taken back however it ends.
+    grant("design");
+    try {
+      const made = await member(cleo, "POST", "/api/calendar/series", {
+        board: "design", template: { title: "Weekly-review" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", leadMin: 0,
+      });
+      expect(made.status, made.text).toBe(201);
+      series = made.body.series.id as string;
+      todo = h.db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ?").pluck().get(series) as string;
+      // The one Todo goes to a board its person keeps: it stays theirs to read, whatever becomes of the repeat's board.
+      const moved = await world.asOwner(h, s.op, "PATCH", `/api/work-items/${todo}`, { department: "ops", expectedVersion: store.getWorkItem(todo)!.version });
+      expect(moved.status, moved.text).toBe(200);
+
+      const held = await both(todo, 30);
+      expect(held.assistant).toEqual(held.person);
+      expect(held.person[0]).toMatchObject({ seriesId: series, repeat: { title: "Weekly-review" } });
+    } finally {
+      removeGrant(h.db, cleo.userId, "design");
+    }
+
+    const lost = await both(todo, 45);
+    expect(lost.assistant).toEqual(lost.person);
+    expect(lost.person).toEqual([{ seriesId: null, repeat: null }, { seriesId: null, repeat: null }]);
+  });
+
   it("is its person's only: it reads and places work there, and the operator's and another member's do not exist for it", async () => {
     const id = heldSession(cleo, PLANNER);
     const read = await as(id, "GET", "/api/calendar?from=2031-03-03&to=2031-03-10");
@@ -551,5 +592,104 @@ describe("its calendar", () => {
     expect((await as(id, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: version, department: "ops", confirmBoardMove: true })).status).toBe(400);
     expect((await as(id, "PATCH", `/api/work-items/${todo}`, { department: "ops", expectedVersion: store.getWorkItem(todo)!.version })).status).toBe(400);
     expect(store.getWorkItem(todo)!.department).toBe(cleoBoard);
+  });
+});
+
+describe("its calendar, asked by a Todo's id", () => {
+  type Reply = Awaited<ReturnType<typeof as>>;
+  const answer = (reply: Reply) => [reply.status, reply.text];
+
+  /** A Todo of an owner's, with scheduling fields there to be given away. */
+  async function estimated(who: typeof s.op, todo: string): Promise<string> {
+    const version = (await world.asOwner(h, who, "GET", `/api/work-items/${todo}/schedule`)).body.version as number;
+    const set = await world.asOwner(h, who, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: version, estimateMin: 90 });
+    expect(set.status, set.text).toBe(200);
+    return todo;
+  }
+  const unknownLike = (todo: string): string => `${todo.slice(0, todo.lastIndexOf("-"))}-999999`;
+
+  /** Every way a held session names a Todo on its calendar, each with what that Todo is asked. */
+  const asked = (id: string, todo: string) => [
+    as(id, "GET", `/api/work-items/${todo}/schedule`),
+    as(id, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: 1, estimateMin: 30 }),
+    as(id, "PATCH", `/api/work-items/${todo}/schedule`, { expectedVersion: 999, estimateMin: 30 }),
+    as(id, "PATCH", `/api/work-items/${todo}/schedule`, {}),
+    as(id, "POST", "/api/calendar/blocks", { todoId: todo, start: "2031-04-01T09:00:00.000Z", end: "2031-04-01T10:00:00.000Z" }),
+    as(id, "POST", `/api/calendar/occurrences/${todo}/skip`, {}),
+  ];
+
+  it("judges a Todo by its person's access, on reads and writes alike", async () => {
+    const id = heldSession(cleo, PLANNER);
+    const elsewhere = (await world.asOwner(h, s.op, "POST", "/api/work-items", { title: "Elsewhere-secret", department: "design" })).body.workItem.id as string;
+    for (const [who, todo] of [[s.op, s.opTodo], [s.other, s.hiringTodo], [s.op, elsewhere]] as const) {
+      await estimated(who, todo);
+      const before = store.getWorkItem(todo)!.version;
+      const theirs = await Promise.all(asked(id, todo));
+      const nothing = await Promise.all(asked(id, unknownLike(todo)));
+      expect(theirs.map(answer), todo).toEqual(nothing.map(answer));
+      expect(theirs.map((reply) => reply.status), todo).toEqual(theirs.map(() => 404));
+      expect(store.getWorkItem(todo)!.version, todo).toBe(before);
+    }
+  });
+
+  it("answers for its person's own Todos as before", async () => {
+    const id = heldSession(cleo, PLANNER);
+    const mine = (await member(cleo, "POST", `/api/member/boards/${cleoBoard}/todos`, { title: "Still mine" })).body.workItem.id as string;
+    for (const todo of [mine, s.sharedTodo]) {
+      const read = await as(id, "GET", `/api/work-items/${todo}/schedule`);
+      expect(read.status, read.text).toBe(200);
+    }
+    const version = (await as(id, "GET", `/api/work-items/${mine}/schedule`)).body.version as number;
+    const set = await as(id, "PATCH", `/api/work-items/${mine}/schedule`, { expectedVersion: version, estimateMin: 45 });
+    expect(set.status, set.text).toBe(200);
+    const placed = await as(id, "POST", "/api/calendar/blocks", { todoId: mine, start: "2031-04-02T09:00:00.000Z", end: "2031-04-02T10:00:00.000Z" });
+    expect(placed.status, placed.text).toBe(201);
+    expect((await as(id, "GET", "/api/calendar?from=2031-04-01&to=2031-04-08")).text).toContain("Still mine");
+  });
+
+  it("follows a board grant that has since been taken back", async () => {
+    const { upsertGrant, removeGrant } = await import("../board-members.js");
+    const id = heldSession(cleo, PLANNER);
+    upsertGrant(h.db, { userId: cleo.userId, department: "design", role: "collaborator", grantedBy: s.op.slot });
+    let lost: string; let block: string; let occurrence: string;
+    try {
+      lost = (await member(cleo, "POST", "/api/member/boards/design/todos", { title: "Lost-board-work" })).body.workItem.id as string;
+      const version = (await member(cleo, "GET", `/api/member/todos/${lost}/schedule`)).body.version as number;
+      expect((await member(cleo, "PATCH", `/api/member/todos/${lost}/schedule`, { expectedVersion: version, estimateMin: 60 })).status).toBe(200);
+      // Filed by another, so that nothing but the board grant opens it: a creator keeps the roots they filed.
+      h.db.prepare("UPDATE work_items SET created_by = ? WHERE id = ?").run(s.op.slot, lost);
+      const placed = await member(cleo, "POST", "/api/calendar/blocks", { todoId: lost, start: "2031-05-05T09:00:00.000Z", end: "2031-05-05T10:00:00.000Z" });
+      expect(placed.status, placed.text).toBe(201);
+      block = placed.body.block.id as string;
+      const made = await member(cleo, "POST", "/api/calendar/series", {
+        board: "design", template: { title: "Lost-board-repeat" }, rule: { freq: "daily", interval: 1 }, kind: "skippable", leadMin: 0,
+      });
+      expect(made.status, made.text).toBe(201);
+      occurrence = h.db.prepare("SELECT id FROM work_items WHERE title = 'Lost-board-repeat'").pluck().get() as string;
+      h.db.prepare("UPDATE work_items SET created_by = ? WHERE id = ?").run(s.op.slot, occurrence);
+      expect((await as(id, "GET", `/api/work-items/${lost}/schedule`)).status).toBe(200);
+    } finally {
+      removeGrant(h.db, cleo.userId, "design");
+    }
+
+    const calendar = await as(id, "GET", "/api/calendar?from=2031-05-01&to=2031-05-10");
+    expect(calendar.status).toBe(200);
+    expect(calendar.text).not.toContain("Lost-board-work");
+    expect(calendar.text).not.toContain(lost);
+    expect((calendar.body.blocks as Array<{ id: string }>).map((one) => one.id)).toContain(block);
+    // Block for block and warning for warning what its person's own calendar shows them.
+    const own = await member(cleo, "GET", "/api/calendar?from=2031-05-01&to=2031-05-10");
+    for (const part of ["blocks", "atRisk", "unscheduled", "deadlines", "overdue"]) expect(calendar.body[part], part).toEqual(own.body[part]);
+    for (const todo of [lost, occurrence]) {
+      const theirs = await Promise.all(asked(id, todo));
+      const nothing = await Promise.all(asked(id, unknownLike(todo)));
+      expect(theirs.map(answer), todo).toEqual(nothing.map(answer));
+    }
+    for (const [method, body] of [["PATCH", { doneMin: 30 }], ["PATCH", { pinned: false }], ["DELETE", undefined]] as const) {
+      const theirs = await as(id, method, `/api/calendar/blocks/${block}`, body);
+      const nothing = await as(id, method, "/api/calendar/blocks/no-such-block", body);
+      expect(answer(theirs), method).toEqual(answer(nothing));
+      expect(theirs.status, method).toBe(404);
+    }
   });
 });

@@ -28,6 +28,7 @@ const config = {
   hundredfold: { mcpServerName: "hundredfold" }, // a new instance records the built-in server's name
   engines: { default: "opencode", claude: { bin: "claude", model: "sonnet" }, opencode: { bin: "opencode" } },
   mcp: {
+    browser: { enabled: true },
     custom: {
       crm: { command: "crm-mcp" },
       tickets: { url: "https://tickets.example.test/mcp" },
@@ -56,13 +57,13 @@ afterEach(() => {
 
 function systemEmployee(name: string): Employee {
   const employee = scanOrg(config).get(name);
-  if (!employee?.system) throw new Error(`${name} is not a built-in system employee`);
+  if (!employee?.system) throw new Error(`${name} is not a built-in system agent`);
   return employee;
 }
 
 const names = (mcp: { mcpServers: Record<string, unknown> } | undefined) => Object.keys(mcp?.mcpServers ?? {}).sort();
 
-describe.each(["todo-dispatcher"])("MCP set of the system employee %s", (name) => {
+describe.each(["todo-dispatcher"])("MCP set of the system agent %s", (name) => {
   it("is only hundredfold on a turn: no browser, no custom server, on opencode", () => {
     const run = resolveEngineRunMcp({ config, employee: systemEmployee(name), engine: "opencode", sessionId: "sys-turn" });
     expect(names(run.resolvedMcp)).toEqual(["hundredfold"]);
@@ -82,8 +83,8 @@ describe.each(["todo-dispatcher"])("MCP set of the system employee %s", (name) =
   });
 });
 
-describe("other employees' MCP set", () => {
-  it("is unchanged: an employee with no mcp: list still gets every enabled server", () => {
+describe("other agents' MCP set", () => {
+  it("is unchanged: an agent with no mcp: list still gets every enabled server", () => {
     const employee = { name: "plain", displayName: "Plain", department: "ops", rank: "employee", engine: "opencode", persona: "p" } as Employee;
     expect(names(resolveMcpServers(config.mcp, employee, "opencode"))).toEqual(["browser", "crm", "hundredfold", "tickets"]);
   });

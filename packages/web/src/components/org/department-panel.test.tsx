@@ -49,7 +49,7 @@ describe("DepartmentPanel", () => {
     await screen.findByTestId("department-panel")
     expect(screen.getByRole("heading", { name: "Side project" })).toBeTruthy()
     expect(screen.getByTestId("department-scope-badge").textContent).toBe("Scoped")
-    expect(text("department-scope")).toMatch(/Scoped\. Its employees are confined/)
+    expect(text("department-scope")).toMatch(/Scoped\. Its agents are confined/)
     expect(screen.getByRole("radiogroup", { name: "Scope" })).toBeTruthy()
     expect(text("department-workdirs")).toContain("/work/side-project")
     expect(text("department-skills")).toBe("Skillsreviewspeckit-plan")
@@ -155,6 +155,6 @@ describe("DepartmentPanel", () => {
   it("says so when a department has no members", async () => {
     mount({ members: [] })
     await screen.findByTestId("department-panel")
-    expect(text("department-members")).toBe("Members (0)No employees.")
+    expect(text("department-members")).toBe("Members (0)No agents.")
   })
 })

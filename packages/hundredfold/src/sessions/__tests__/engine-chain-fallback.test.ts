@@ -192,7 +192,7 @@ describe("handleRateLimit — chain fallback for any engine", () => {
 
   it("hands the substitute the MCP payload resolved for the substitute", async () => {
     const resolved = { mcpServers: { hundredfold: { command: "hundredfold" } } };
-    resolveEngineRunMcpMock.mockReturnValue({ resolvedMcp: resolved, mcpConfigPath: "/tmp/claude-mcp.json" });
+    resolveEngineRunMcpMock.mockReturnValue({ resolvedMcp: resolved });
     const claudeRun = vi.fn(async () => ({ result: "ok" }) as EngineResult);
 
     await handleRateLimit(makeOpts(claudeRun));
@@ -200,18 +200,16 @@ describe("handleRateLimit — chain fallback for any engine", () => {
     expect(resolveEngineRunMcpMock).toHaveBeenCalledWith(expect.objectContaining({ engine: "claude", sessionId: "sess-1" }));
     expect(claudeRun).toHaveBeenCalledWith(expect.objectContaining({
       resolvedMcp: resolved,
-      mcpConfigPath: "/tmp/claude-mcp.json",
     }));
   });
 
-  it("gives a substitute that cannot speak MCP neither field", async () => {
+  it("gives a substitute that cannot speak MCP no payload", async () => {
     const claudeRun = vi.fn(async (_opts: Record<string, unknown>) => ({ result: "ok" }) as EngineResult);
 
     await handleRateLimit(makeOpts(claudeRun));
 
     const runOpts = claudeRun.mock.calls[0]![0];
     expect(runOpts).not.toHaveProperty("resolvedMcp");
-    expect(runOpts).not.toHaveProperty("mcpConfigPath");
   });
 });
 

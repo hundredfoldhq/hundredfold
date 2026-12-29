@@ -67,12 +67,17 @@ export const CRON_JOBS = path.join(HUNDREDFOLD_HOME, "cron", "jobs.json");
 export const CRON_RUNS = path.join(HUNDREDFOLD_HOME, "cron", "runs");
 export const ORG_DIR = path.join(HUNDREDFOLD_HOME, "org");
 export const SKILLS_DIR = path.join(HUNDREDFOLD_HOME, "skills");
-export const PLUGINS_DIR = path.join(HUNDREDFOLD_HOME, "plugins");
+/** One folder per custom app. The gateway watches it, so nothing an app writes at run time belongs here. */
+export const APPS_DIR = path.join(HUNDREDFOLD_HOME, "apps");
+/** Where an app writes files (`ctx.app.dataDir`): outside APPS_DIR, so a write never triggers a rebuild. */
+export const APP_DATA_DIR = path.join(HUNDREDFOLD_HOME, "app-data");
 export const DOCS_DIR = path.join(HUNDREDFOLD_HOME, "docs");
 export const LOGS_DIR = path.join(HUNDREDFOLD_HOME, "logs");
 export const TMP_DIR = path.join(HUNDREDFOLD_HOME, "tmp");
 /** Durable, bounded terminal snapshots used to restore CLI views after restart. */
 export const PTY_SNAPSHOTS_DIR = path.join(HUNDREDFOLD_HOME, "state", "pty-snapshots");
+/** The operator's temporary account boost: runtime state that survives a restart and is never config (shared/account-boost-store.ts). */
+export const ACCOUNT_BOOST_FILE = path.join(HUNDREDFOLD_HOME, "state", "account-boost.json");
 export const ENGINE_LIMITS_DIR = path.join(TMP_DIR, "engine-limits");
 export const CLAUDE_LIMITS_DIR = path.join(ENGINE_LIMITS_DIR, "claude");
 export const PID_FILE = path.join(HUNDREDFOLD_HOME, "gateway.pid");

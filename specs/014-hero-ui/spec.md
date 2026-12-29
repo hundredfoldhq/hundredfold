@@ -252,7 +252,7 @@ its key row, the in-app file view, touch targets of at least 44px.
 - **FR-051**: The inspector MUST show, when the gateway has them: the session's Todos (main, and any
   other Todo the session is linked to), engine, model, effort, fallback and profile with Switch; the
   context used of the window with Compact now; its session tree; attachments; the
-  employee's skills and attached MCP servers; spend; and scheduled sends (A4).
+  agent's skills and attached MCP servers; spend; and scheduled sends (A4).
 - **FR-052**: The gateway MUST serve the inspector's data not already served elsewhere from one new
   read route (`contracts/http.md`); the context meter and session tree use the existing
   `context-usage` and `children` routes.
@@ -279,7 +279,7 @@ its key row, the in-app file view, touch targets of at least 44px.
 | Todo rail Schedule fields: estimate, progress, minimum chunk, Add to calendar | Same: they are spec 013 data. Start and deadline exist and are shown. |
 | Context window broken down by source | Engines report one context total (`contextTokens` / `contextWindow`), not a breakdown. Shown as one meter. |
 | Workspace in the inspector (branch, ahead/dirty, changed files) | Sessions run on remote build hosts through the staging layer; the gateway has no probe of a session's git state. Needs its own gateway design; a follow-up Todo. |
-| Employee consoles that are read-only with Take over | The product has no employee-owned console: a console is an operator-opened shell. Nothing to take over. |
+| Agent consoles that are read-only with Take over | The product has no agent-owned console: a console is an operator-opened shell. Nothing to take over. |
 | Scheduler proposals ("Scheduler proposes 3 changes"), at-risk flags, capacity | Spec 013. |
 | Send-later strip, Schedule split, Dispatch later, board clock chip, *if* their branch is not on `main` when U3/U4 make their final pass | They are being built on `feat/scheduled-dispatch-send-later`. They are restyled here only once on `main`; otherwise a separate retrofit owns them (A4, plan D16). |
 | Old → new values for every field change in Activity | The gateway records old and new values for status and sprint only; other edits record which fields changed. Those lines name the fields ("changed the priority and due date"). Recording values is a gateway change for a follow-up. |

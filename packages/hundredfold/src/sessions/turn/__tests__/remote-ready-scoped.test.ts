@@ -31,7 +31,7 @@ function input(scopeDepartment: string | null) {
 
 beforeEach(() => { hoisted.targets.length = 0; });
 
-describe("ensureRemoteHostReady for a remote employee", () => {
+describe("ensureRemoteHostReady for a remote agent", () => {
   it("checks the host with the department's stage directory as the target's remoteCwd when the session is scoped", async () => {
     expect(await ensureRemoteHostReady(input("side-project"), "claude")).toEqual({ ok: true });
     expect(hoisted.targets).toHaveLength(1);
@@ -41,7 +41,7 @@ describe("ensureRemoteHostReady for a remote employee", () => {
     });
   });
 
-  it("checks the host with the employee's own remoteCwd when the session is not scoped", async () => {
+  it("checks the host with the agent's own remoteCwd when the session is not scoped", async () => {
     await ensureRemoteHostReady(input(null), "claude");
     expect(hoisted.targets[0]).toMatchObject({ remoteHost: "build-box", remoteCwd: "/srv/root/work" });
     expect(hoisted.targets[0].remoteDepartment).toBeUndefined();

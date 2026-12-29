@@ -117,4 +117,4 @@ The save status and config-conflict notice (`:222-229`) stay visible above which
 ## Session inspector (read model, see `contracts/http.md`)
 
 No storage change. Assembled per request from the session record, work-item links, uploads, the
-employee's config and (D16) the send-later store.
+agent's config and (D16) the send-later store.

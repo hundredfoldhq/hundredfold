@@ -1,6 +1,8 @@
+import { isKnownClaudeModelId } from "./model-pricing.js";
 import { readAccountPick } from "../sessions/account-pick-meta.js";
 import { ownClaudeAccountOf, ownClaudeProfile } from "../sessions/session-account.js";
 import { engineAllowedAsSubstitute, sessionSubstituteScope } from "../sessions/substitute-filters.js";
+import { scopedEngineUsable } from "./scoped-engines.js";
 import { declaredAccountByKey, declaredClaudeAccounts, declaredRemoteAccountByName } from "./claude-accounts-config.js";
 import { linkAccount, ownTargetLink } from "./fallback-chain-links.js";
 import { accountForEmployee, claudeAccountKey, DEFAULT_CLAUDE_ACCOUNT, isRemoteClaudeAccount } from "./engine-account.js";
@@ -85,17 +87,20 @@ function profileHostProblem(config: HundredfoldConfig, scope: FallbackChainSpec[
   return remote.destination === scope.host ? undefined : `profile "${link.profile}" is on ${remote.destination}, not this session's host ${scope.host ?? "(unknown)"}`;
 }
 
-/** Why the subject's department or host rules the link out: a scoped session takes Claude only, a remote one an engine that runs on a host and a profile only on its own host, a local one no profile on another. */
+/** Why the subject's department or host rules the link out: a scoped session takes Claude or opencode only; a remote one an engine that runs on a host, and a profile only on its own host; a scoped one on a host both at once; a local one no profile on another host. */
 function scopeSkip(config: HundredfoldConfig, scope: FallbackChainSpec["scope"], link: FallbackLink): "scoped" | "remote" | undefined {
   const engine = link.engine as EngineName;
-  if (!engineAllowedAsSubstitute({ scoped: scope.scoped, remote: false }, engine)) return "scoped";
-  const remoteRefused = !engineAllowedAsSubstitute({ scoped: false, remote: scope.remote }, engine) || profileHostProblem(config, scope, link) !== undefined;
+  if (scope.scoped && !scopedEngineUsable(engine, config, { remote: scope.remote })) return "scoped";
+  // A scoped session on a host is judged as both at once, so an engine only one of the two allows is refused there.
+  const remoteRefused = !engineAllowedAsSubstitute({ scoped: scope.scoped, remote: scope.remote }, engine, config) || profileHostProblem(config, scope, link) !== undefined;
   return remoteRefused ? "remote" : undefined;
 }
 
 /** A model the link names that the registry, which lists models for the engine, does not serve. */
 function modelNotServed(entry: ModelRegistry[string], link: FallbackLink): boolean {
-  return link.model !== undefined && entry.models.length > 0 && !entry.models.some((model) => model.id === link.model);
+  if (link.model === undefined || entry.models.length === 0 || entry.models.some((model) => model.id === link.model)) return false;
+  // The Claude CLI's list is the models it offers to choose from, not every id it accepts: a model the gateway prices is one it knows to be real.
+  return !(link.engine === "claude" && isKnownClaudeModelId(link.model));
 }
 
 /** Why a link cannot be used by this subject at all, if it cannot; `exhausted` and `tried` are the walk's to say, not this. */

@@ -10,7 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { pathToFileURL } from 'node:url'
-import { clientFor, dayFrom, operatorHeaders, saturday, until, workday, WORLD_FILE } from './client.mjs'
+import { clientFor, dayFrom, operatorHeaders, saturday, sessionHeaders as headersOf, until, workday, WORLD_FILE } from './client.mjs'
 
 const [mode, home, repo, last] = process.argv.slice(2)
 if (!last) throw new Error('usage: seed.mjs config <home> <repo> <claude-bin> | seed.mjs world <home> <repo> <base-url>')
@@ -167,16 +167,8 @@ async function todaysBlocks(call, ids) {
 
 /* ── Scheduler runs ─────────────────────────────────────────────────────────── */
 
-/** The headers that say a call comes from a session, which is how a run's own two tools are answered. */
-async function sessionHeaders(sessionId) {
-  process.env.HUNDREDFOLD_HOME = home
-  const identity = await import(pathToFileURL(path.join(repo, 'packages/hundredfold/dist/src/mcp/identity.js')).href)
-  return {
-    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
-    [identity.CALLER_SESSION_HEADER]: sessionId,
-    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
-  }
-}
+/** How a run's own two tools are answered. */
+const sessionHeaders = (sessionId) => headersOf({ home, repo }, sessionId)
 
 async function startRun(call) {
   const { runId, ...refused } = await call('POST', '/api/calendar/runs', {})
@@ -249,6 +241,15 @@ const inSandboxDb = (write) => {
   const Database = requireFrom('better-sqlite3')
   const db = new Database(path.join(home, 'sessions', 'registry.db'))
   try { return write(db) } finally { db.close() }
+}
+
+/** A member's runs wait for the check of their engine's version, which a stand-in engine cannot sit: it is recorded as passed. */
+async function passEngineCheck() {
+  process.env.HUNDREDFOLD_HOME = home
+  const built = (file) => import(pathToFileURL(path.join(repo, 'packages/hundredfold/dist/src', file)).href)
+  const [{ readEngineVersion }, { writeGate }] = await Promise.all([built('engines/engine-version.js'), built('sessions/held/version-gate.js')])
+  const { engines } = requireFrom('js-yaml').load(fs.readFileSync(path.join(home, 'config.yaml'), 'utf8'))
+  writeGate('claude', readEngineVersion('claude', engines.claude.bin), 'passed')
 }
 
 /** A session to act as the sandbox's employee with. */
@@ -431,6 +432,7 @@ async function seedWorld() {
   const blocks = await todaysBlocks(call, ids)
   await until('the plan', async () => (await calendarOf(call)).blocks.some((block) => block.source === 'placer'))
   const runs = { ...pastRuns(ids), applied: await appliedRun(call, ids) }
+  await passEngineCheck()
   const people = await members(call, baseUrl)
   const shared = await memberStates(call, baseUrl, people)
   const all = await onPrivateBoards(call, boards, people)

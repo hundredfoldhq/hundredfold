@@ -119,7 +119,7 @@ describe("a Fixed event whose title is private", () => {
     expect(leaks(cast.registry.getMessages(run.id))).toBe(false);
   });
 
-  it("is Busy in the tool's read to an employee off the board, and its words to one on it", async () => {
+  it("is Busy in the tool's read to an agent off the board, and its words to one on it", async () => {
     const { id } = await event();
     const outside = await (await mcpClient(cast.outsiderId)).calendar({ op: "read", owner: "@operator", from: MONDAY, to: "2027-01-10" });
     expect(leaks(outside)).toBe(false);

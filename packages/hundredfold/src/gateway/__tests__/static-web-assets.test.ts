@@ -54,6 +54,22 @@ function callServeStatic(
 }
 
 describe('web static asset fallback', () => {
+  it('serves a WebAssembly module as application/wasm, and a versioned data directory as immutable', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'hundredfold-web-'))
+    try {
+      mkdirSync(join(dir, 'assets', 'pdfjs-1.2.3', 'wasm'), { recursive: true })
+      writeFileSync(join(dir, 'index.html'), '<div id="root"></div>')
+      writeFileSync(join(dir, 'assets', 'pdfjs-1.2.3', 'wasm', 'decoder.wasm'), Buffer.from([0, 0x61, 0x73, 0x6d]))
+
+      const { res } = await callServeStatic('/assets/pdfjs-1.2.3/wasm/decoder.wasm', dir)
+
+      expect(res.headers['Content-Type']).toBe('application/wasm')
+      expect(res.headers['Cache-Control']).toBe('public, max-age=31536000, immutable')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('does not serve index.html for missing hashed assets', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'hundredfold-web-'))
     try {

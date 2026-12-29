@@ -84,7 +84,7 @@ describe("preflight refuses a turn on a profile that cannot sign in (FR-054)", (
     expect(preflight({ claudeConfigDir: profileDir }, true).ok).toBe(true);
   });
 
-  it("never asks the Keychain for an employee on the default profile", () => {
+  it("never asks the Keychain for an agent on the default profile", () => {
     expect(preflight({}, true).ok).toBe(true);
     expect(keychain.asked).toEqual([]);
   });

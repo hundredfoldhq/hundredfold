@@ -372,7 +372,7 @@ describe("runCronJob — engine selection", () => {
     vi.restoreAllMocks();
   });
 
-  it("passes cron job effortLevel as the session-level override without clobbering the employee default", async () => {
+  it("passes cron job effortLevel as the session-level override without clobbering the agent default", async () => {
     vi.mocked(orgRegistry).mockReturnValue(new Map([["jimbo", {
       name: "jimbo",
       department: "operations",
@@ -431,7 +431,7 @@ describe("runCronJob — engine selection", () => {
     expect(routeOpts.employee.effortLevel).toBe("medium");
   });
 
-  it("passes cron job effortLevel even when no employee file is found", async () => {
+  it("passes cron job effortLevel even when no agent file is found", async () => {
     vi.mocked(orgRegistry).mockReturnValue(new Map() as any);
     const connectors = new Map<string, Connector>([["slack", makeMockConnector()]]);
     const sessionManager = makeMockSessionManager(0);

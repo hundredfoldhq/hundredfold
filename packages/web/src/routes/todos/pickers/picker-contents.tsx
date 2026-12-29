@@ -1,11 +1,5 @@
 import { createContext, useContext, useMemo, useState } from "react"
-import { useQuery } from "@tanstack/react-query"
-import {
-  api,
-  type Employee,
-  type WorkItemDetailWire,
-  type WorkItemLabelWire,
-} from "@/lib/api"
+import type { Employee, WorkItemDetailWire } from "@/lib/api"
 import { priorityLabel } from "@/lib/todos"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { DepartmentPrefix, RailPriorityBars } from "../task-page/rail-rows"
@@ -32,6 +26,11 @@ export interface PickerContentProps {
   onDone: () => void
   /** The board member who created this Todo's root. Set, a picker that hands the Todo to someone, or to another board, says what that does to their access before anything is chosen. */
   memberCreator?: MemberCreator
+}
+
+/** What a picker reads of a Todo, so that what makes Todos and is none (a repeating Todo) can be chosen for by the same one. */
+type Held<K extends keyof WorkItemDetailWire["workItem"]> = Omit<PickerContentProps, "detail"> & {
+  detail: Partial<Omit<WorkItemDetailWire, "workItem">> & { workItem: Pick<WorkItemDetailWire["workItem"], K> }
 }
 
 /** The board member who created the root of the Todo page being shown, for a picker (a sub-task's assign picker) that is not handed one. */
@@ -64,7 +63,7 @@ export function PriorityPickerContent({
   commit,
   sheet,
   onDone,
-}: PickerContentProps & { commit: (priority: number) => void }) {
+}: Held<"priority"> & { commit: (priority: number) => void }) {
   const current = detail.workItem.priority
   return (
     <>
@@ -100,7 +99,7 @@ export function AssigneePickerContent({
   onDone,
   memberCreator: given,
   offerOperator = false,
-}: PickerContentProps & { employees: Employee[]; commit: (assignee: string | null) => void; offerOperator?: boolean }) {
+}: Held<"assignee" | "department" | "personalBoard"> & { employees: Employee[]; commit: (assignee: string | null) => void; offerOperator?: boolean }) {
   const inherited = useContext(MemberCreatorContext)
   const memberCreator = given ?? inherited ?? undefined
   const [query, setQuery] = useState("")
@@ -168,46 +167,6 @@ export function AssigneePickerContent({
   )
 }
 
-export function LabelsPickerContent({
-  detail,
-  commit,
-  sheet,
-}: PickerContentProps & { commit: (labelIds: string[]) => void }) {
-  const departmentName = useDepartmentName()
-  const registry = useQuery({
-    queryKey: ["labels"],
-    queryFn: async (): Promise<WorkItemLabelWire[]> => (await api.listLabels()).labels,
-    staleTime: 60_000,
-  })
-  const selected = new Set((detail.labels ?? []).map((label) => label.id))
-  const toggle = (label: WorkItemLabelWire) => {
-    const next = new Set(selected)
-    if (next.has(label.id)) next.delete(label.id)
-    else next.add(label.id)
-    commit([...next])
-  }
-  const labels = registry.data ?? []
-  return (
-    <>
-      {labels.map((label) => (
-        <PickerRow
-          key={label.id}
-          sheet={sheet}
-          glyph={<span className="mx-1 size-[5px] flex-none rounded-full" style={{ background: label.color ?? "var(--text-quaternary)" }} />}
-          label={label.name}
-          sub={label.department ? departmentName(label.department) : undefined}
-          checked={selected.has(label.id)}
-          onSelect={() => toggle(label)}
-          testId={`label-option-${label.id}`}
-        />
-      ))}
-      {labels.length === 0 && !registry.isLoading && (
-        <PickerNote>No labels yet — labels are created by the operator or a manager.</PickerNote>
-      )}
-    </>
-  )
-}
-
 export function DepartmentPickerContent({
   detail,
   departments,
@@ -215,7 +174,11 @@ export function DepartmentPickerContent({
   sheet,
   onDone,
   memberCreator,
-}: PickerContentProps & { departments: DepartmentRowWire[]; commit: (department: string | null) => void }) {
+}: PickerContentProps & {
+  departments: DepartmentRowWire[]
+  /** "stay" keeps the picker open: there is a second thing to ask before the move. */
+  commit: (department: string | null) => void | "stay"
+}) {
   const current = detail.workItem.department
   return (
     <>
@@ -228,7 +191,7 @@ export function DepartmentPickerContent({
           label={departmentTitleOf(dept, dept.slug)}
           checked={current === dept.slug}
           onSelect={() => {
-            if (current !== dept.slug) commit(dept.slug)
+            if (current !== dept.slug && commit(dept.slug) === "stay") return
             onDone()
           }}
           testId={`department-option-${dept.slug}`}
@@ -239,7 +202,7 @@ export function DepartmentPickerContent({
         label={<span className="text-[var(--text-tertiary)]">No department</span>}
         checked={current === null}
         onSelect={() => {
-          if (current !== null) commit(null)
+          if (current !== null && commit(null) === "stay") return
           onDone()
         }}
         testId="department-option-none"

@@ -50,7 +50,7 @@ describe('the empty workspace screen', () => {
     field.remove()
   })
 
-  it('shows no key labels in a browser, which keeps Mod+T and Mod+Shift+T for its own tabs', () => {
+  it('shows no key labels in a browser, which keeps Mod+N and Mod+Shift+T for itself', () => {
     renderScreen()
     expect(document.querySelectorAll('kbd')).toHaveLength(0)
   })
@@ -60,7 +60,7 @@ describe('the empty workspace screen', () => {
     renderScreen()
     const keys = [...document.querySelectorAll('kbd')].map((node) => node.textContent ?? '')
     expect(keys).toHaveLength(2)
-    expect(keys[0]).toMatch(/T$/)
+    expect(keys[0]).toMatch(/N$/)
     expect(keys[1]).toMatch(/T$/)
     expect(keys[1]).not.toBe(keys[0])
   })

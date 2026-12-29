@@ -25,15 +25,21 @@ vi.mock("../../gateway/todo-dispatch.js", () => ({
   },
 }));
 
+/** The reading the stand-in Claude CLI gives the default account: the one input that decides live vs. static. */
+const cliUsage = vi.hoisted(() => ({ rateLimits: undefined as Record<string, unknown> | undefined }));
+vi.mock("../../shared/claude-cli-control.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../shared/claude-cli-control.js")>()),
+  claudeControlRequest: async () => (cliUsage.rateLimits
+    ? { ok: true as const, response: { rate_limits: cliUsage.rateLimits } }
+    : { ok: false as const, reason: "unavailable" as const }),
+}));
+
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-single-account-parity-"));
 process.env.HUNDREDFOLD_HOME = home;
 delete process.env.HUNDREDFOLD_CLAUDE_USAGE_API;
-// Hermetic /api/engine-limits: the Claude collector only calls the (stubbed) usage API when it
-// finds an OAuth token, and otherwise reads the host's Claude files (the credentials file under
-// the config dir, the macOS Keychain). This pins the one input that decides live vs. static:
-// a fake token in the environment, which outranks every file, and an empty config dir so no
-// host credentials file or settings are read. The statusline snapshots live under HUNDREDFOLD_HOME above.
-process.env.CLAUDE_CODE_OAUTH_TOKEN = "parity-test-token";
+// Hermetic /api/engine-limits: the Claude collector asks the (stubbed) Claude CLI for the usage, and
+// an empty config dir keeps any host credentials file or settings out of it. The statusline snapshots
+// live under HUNDREDFOLD_HOME above.
 process.env.CLAUDE_CONFIG_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-single-account-parity-claude-"));
 const EXPECTED = path.join(__dirname, "__fixtures__", "single-account-parity.json");
 
@@ -128,8 +134,8 @@ beforeAll(async () => {
   });
   const tick = await walk.tick();
 
-  // The Engines page's body: the default account read from a stubbed usage API.
-  vi.stubGlobal("fetch", async () => ({ ok: true, json: async () => ({ limits: [{ kind: "session", percent: 22, resets_at: new Date(secs(70) * 1000).toISOString() }] }) }) as unknown as Response);
+  // The Engines page's body: the default account read from a stubbed Claude CLI.
+  cliUsage.rateLimits = { limits: [{ kind: "session", percent: 22, resets_at: new Date(secs(70) * 1000).toISOString() }] };
   // The `logins` list is a separate, additive block (engine-logins.ts); the parity pinned here is the accounts-and-windows body.
   const { logins: _logins, ...limitsBody } = await collectEngineLimits(config, { engine: "claude" });
 

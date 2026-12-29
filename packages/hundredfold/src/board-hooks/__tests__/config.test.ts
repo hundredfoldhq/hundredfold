@@ -69,6 +69,8 @@ describe("hooksProblems", () => {
     expect(hookProblems({ ...good, match: { reviewAddressee: "operator" } })).toEqual([]);
     expect(hookProblems({ ...good, match: { reviewAddressee: ["operator", "employee"] } })).toEqual([]);
     expect(hookProblems({ ...good, match: { reviewAddressee: "manager" } }).join()).toMatch(/match.reviewAddressee names an unknown addressee "manager"/);
+    expect(hookProblems({ ...good, match: { level: ["top", "sub"] } })).toEqual([]);
+    expect(hookProblems({ ...good, match: { level: "root" } }).join()).toMatch(/match.level names an unknown level "root"/);
     expect(hookProblems({ ...good, match: { reviewAddressee: 3 } }).join()).toMatch(/match.reviewAddressee must be a string or a list/);
   });
 

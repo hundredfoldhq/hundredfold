@@ -177,13 +177,12 @@ export function formatPairingInstructions(
     `Code: ${pairing.code}`,
     `Expires: ${minutes} minutes, single-use`,
     "",
-    "On the other device:",
-    "  1. Open Hundredfold on the other device using your Tailscale/LAN URL.",
+    "In the browser you want to pair:",
+    `  1. On this computer, open http://127.0.0.1:${port}`,
+    "     On another device, open Hundredfold at your Tailscale/LAN URL.",
     "  2. When Pair This Browser appears, enter the code above.",
-    "  3. After pairing, refreshes open the normal app.",
     "",
-    "From the web UI, you can also create a code in Settings > Pairing.",
-    `Local dashboard: http://127.0.0.1:${port}`,
+    "A paired browser stays paired. It can also create codes, in Settings > Pairing.",
   ].join("\n");
 }
 

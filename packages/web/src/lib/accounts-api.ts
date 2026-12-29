@@ -251,6 +251,22 @@ export interface MemberChoicesWire {
   engines: Array<{ engine: string; models: string[] }>
 }
 
+/** What `GET /api/member/employee-allowance` says of the member's own use: theirs alone. A member never allowed has `allowed: false` and nothing else. */
+export type MemberAllowanceWire =
+  | { allowed: false }
+  | {
+      allowed: true
+      on: boolean
+      limitUsd: number
+      costUsd: number
+      /** The date (YYYY-MM-DD) the month's count starts again, in `timeZone`. */
+      startsAgain: string
+      since: string
+      timeZone: string
+      /** What stops their next turn for money, in the refusal's own words, or null. */
+      hold: { reason: string; message: string } | null
+    }
+
 /** A member's own employee as `GET /api/member/employees` gives it: with the persona, which is theirs alone. */
 export interface MemberOwnEmployeeWire {
   name: string
@@ -337,12 +353,25 @@ export interface MemberChatMessageWire {
   content: string
   timestamp: number | string
   queued?: true
+  /** An answer its turn did not finish: the employee was removed while it was being written. */
+  cutOff?: true
+}
+
+/**
+ * The words a running turn has written so far, when a read is made while it runs. `block` and `text` are the text block being written, whole,
+ * to be joined with `chat:delta` by `streamBlock` and `offset`; `before` is the turn's earlier text blocks, oldest first.
+ */
+export interface MemberChatLiveWire {
+  block: number
+  text: string
+  before?: string[]
 }
 
 export interface MemberChatOpenWire {
   chat: MemberChatWire
   messages: MemberChatMessageWire[]
   hasOlder: boolean
+  liveStream?: MemberChatLiveWire
 }
 
 /** A refusal the gateway words for the member: the limit reached, their employees off, and the like. `code` says which. */
@@ -379,7 +408,16 @@ export interface EmployeeAllowanceViewWire {
     runs: number
     costUnknownTurns: number
   }
-  choices: { engines: string[]; models: string[]; accounts: string[] }
+  choices: {
+    engines: string[]
+    /** Every model that may be ticked, Claude's first. */
+    models: string[]
+    /** The same by engine: Claude's from the gateway's price table, opencode's from opencode's own list of models. */
+    modelsByEngine: Record<string, string[]>
+    /** False when opencode's list of models could not be read, so none is offered. */
+    opencodeCatalogue: boolean
+    accounts: string[]
+  }
 }
 
 /** What an owner puts in the allowance: every field, the limit with no default. */
@@ -522,6 +560,7 @@ export const accountsApi = {
     send<{ status: "queued"; messageId: string; chat: MemberChatWire }>("POST", `/api/member/chats/${enc(id)}/message`, { message }),
   stopMemberChat: (id: string) => send<{ status: "stopped"; wasRunning: boolean; cancelledMessages: number }>("POST", `/api/member/chats/${enc(id)}/stop`, {}),
   archiveMemberChat: (id: string) => send<{ chat: MemberChatWire }>("POST", `/api/member/chats/${enc(id)}/archive`, {}),
+  getMemberAllowance: () => send<MemberAllowanceWire>("GET", "/api/member/employee-allowance"),
   listMemberEmployees: () => send<MemberEmployeesWire>("GET", "/api/member/employees"),
   makeMemberEmployee: (fields: MemberEmployeeFields) => send<MemberEmployeesWire & { employee: MemberOwnEmployeeWire }>("POST", "/api/member/employees", fields),
   changeMemberEmployee: (name: string, fields: Partial<MemberEmployeeFields>) =>

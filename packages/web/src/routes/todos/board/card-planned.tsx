@@ -1,9 +1,9 @@
 import { createContext, useContext, useMemo } from "react"
 import { useQuery } from "@tanstack/react-query"
 import { CalendarClock } from "@/components/ui/icon"
-import { api } from "@/lib/api"
 import { getNextBlocks, type NextBlockWire } from "@/lib/todo-schedule-api"
 import { blockText } from "../task-page/schedule/planned-text"
+import { useCalendarEnabled } from "../task-page/schedule/use-calendar-enabled"
 
 /* Where a Todo is planned, on its board card: its next block, in the zone of the calendar it is on, and how many follow.
  * The board asks for all its cards at once; a card with none says nothing, and the reasons for having none are on the
@@ -17,12 +17,7 @@ const ASKED_MAX = 100
 
 /** The next block of each of these Todos that has one, while the calendar is on. */
 export function useNextBlocks(ids: readonly string[]): Record<string, NextBlockWire> | null {
-  const on = useQuery({
-    queryKey: ["features", "calendar"],
-    queryFn: async () => (await api.getFeatures()).calendarEnabled === true,
-    staleTime: 60_000,
-    retry: false,
-  }).data === true
+  const on = useCalendarEnabled()
   const asked = useMemo(() => [...new Set(ids)].sort().slice(0, ASKED_MAX), [ids])
   // `null` where a calendar's owner goes in the key: any calendar frame reads it again (use-query-invalidation.ts).
   const { data } = useQuery({

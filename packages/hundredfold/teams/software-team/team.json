@@ -1,0 +1,23 @@
+{
+  "id": "software-team",
+  "name": "Software team",
+  "summary": "For building and maintaining software. Each developer has a QA, who is told to check the work before it comes to you.",
+  "hookNote": {
+    "on": "Two board hooks start the Release Engineer: to look at work that is ready for you, and to clean up when a Todo is done. Each start uses your AI account. It can merge and close Todos, but is told to only with your label auto-merge. Turn the hooks off under Hooks.",
+    "off": "Two board hooks can start the Release Engineer: when work is ready for you, and when a Todo is done. They are added switched off, because you already have an Engineering department or a Release Engineer. Once you turn them on under Hooks, each start uses your AI account. It can merge and close Todos, but is told to only with your label auto-merge."
+  },
+  "agents": [
+    { "name": "principal-developer", "does": "Plans large or risky work and hands out the parts" },
+    { "name": "senior-developer", "does": "Takes most features and fixes" },
+    { "name": "junior-developer", "does": "Takes very simple chores, such as lint and typos" },
+    { "name": "principal-qa", "does": "Reviews the principal's work and the riskiest changes" },
+    { "name": "senior-qa", "does": "Reviews the senior developer's work" },
+    { "name": "junior-qa", "does": "Reviews the junior developer's work" },
+    { "name": "release-engineer", "does": "Takes a first look at finished work, cleans up after it, and prepares releases" }
+  ],
+  "tryFirst": [
+    "Tell the Principal Developer where your code is and ask for a short tour of it.",
+    "Give the Senior Developer a small bug you have been putting off.",
+    "Ask the Release Engineer to write release notes for what changed since your last release."
+  ]
+}

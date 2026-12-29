@@ -35,7 +35,6 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold-tab-unread",
   "hundredfold-mobile-session-tabs",
   "hundredfold-read-sessions",
-  "hundredfold-stale-chat-dismissals",
   "hundredfold-sidebar-collapsed",
   "hundredfold-sidebar-expanded",
   "hundredfold-sidebar-tree-collapsed",
@@ -54,7 +53,8 @@ export const PROFILE_BOUND_PREFIXES = [
   "hundredfold-view-mode-",
   "hundredfold:note-draft:v1:",
   "hundredfold-sub-board-tab:",
-  // A plugin is served by the gateway, and so is what it remembers.
+  "hundredfold-board-tab:",
+  // What plugins stored while they ran: still that gateway's, and removed with it.
   "hundredfold.plugin.",
 ] as const
 
@@ -67,7 +67,6 @@ export const SETTINGS_KEY = "hundredfold-settings"
 export const GATEWAY_SETTINGS_FIELDS = [
   "companyName",
   "portalName",
-  "portalSubtitle",
   "portalEmoji",
   "operatorName",
   "operatorEmoji",

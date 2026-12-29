@@ -2,6 +2,8 @@ import { employeeStanding } from '../calendar/privacy/personal-employees.js';
 import { isPrivateBoard } from '../calendar/privacy/private-board.js';
 import { initDb } from '../shared/db.js';
 import { isNonOpenDepartment, scopeDepartmentOfItem } from './department-scope.js';
+import { canBeDepartment } from './departments.js';
+import { projectIdOfTodo, settleProject } from './project-membership.js';
 import { assertMayHold } from './department-guard.js';
 import { isDepartmentArchived, usableDefaultDepartment } from './department-archive.js';
 import { departmentBefore } from './board-of.js';
@@ -85,6 +87,14 @@ export interface AssignWorkItemOptions {
   announcesMove?: boolean;
 }
 
+/**
+ * A private board's Todo stays on it (FR-073): following an assignee granted on it would move it off. So does a root
+ * in a project, or the assignment would undo its filing.
+ */
+function keepsItsBoard(db: ReturnType<typeof initDb>, item: WorkItem, rootDepartment: string | null): boolean {
+  return isPrivateBoard(db, rootDepartment) || (item.id === item.rootId && projectIdOfTodo(db, item.id) !== null);
+}
+
 /** With open departments a Todo follows its assignee's org department, when the
  *  assignee has one. An assignee with none (`@operator`, an engine-only delegate)
  *  gives the Todo nothing to follow, so it stays on its board rather than leaving
@@ -94,7 +104,7 @@ export interface AssignWorkItemOptions {
  *  configured default. Whatever the mode, assignment never moves a Todo across a
  *  non-open department's boundary: a Todo whose ROOT sits in one keeps its
  *  department, for an employee elsewhere, `@operator` and an engine-only delegate
- *  alike. */
+ *  alike. A root in a project keeps its department, which its project belongs to. */
 export function departmentAfterAssignment(item: WorkItem, assigneeDepartment: string | null, assignee?: string | null): string | null {
   const rootDepartment = scopeDepartmentOfItem(item, getWorkItem);
   // FR-003: never move a Todo across a non-open boundary, in either direction. A root in a
@@ -103,8 +113,7 @@ export function departmentAfterAssignment(item: WorkItem, assigneeDepartment: st
   // FR-015 (`mayHoldTodo`), which `assignWorkItem` checks before this.
   if (isNonOpenDepartment(rootDepartment)) return item.department;
   const db = initDb();
-  // A private board's Todo stays on it (FR-073): following an assignee granted on it would move it off.
-  if (isPrivateBoard(db, rootDepartment)) return item.department;
+  if (keepsItsBoard(db, item, rootDepartment)) return item.department;
   // A Todo given to a person's own employee stays where it is: the employee's board is the person's, and nobody else's Todo
   // follows it there (call C83). The same for a file in a personal department that no row backs, which moves nothing in.
   if (assignee && employeeStanding(db, assignee).kind !== 'ordinary') return item.department;
@@ -114,7 +123,12 @@ export function departmentAfterAssignment(item: WorkItem, assigneeDepartment: st
   // Under a closed policy the department is a classification: an empty one is filled with the default, even for a scoped assignee.
   if (policy) return item.department ?? usableDefaultDepartment(db, policy.defaultDepartment);
   if (assigneeDepartment === null) return item.department;
-  return isNonOpenDepartment(assigneeDepartment) || isDepartmentArchived(db, assigneeDepartment) ? item.department : assigneeDepartment;
+  return mayFollowInto(db, assigneeDepartment) ? assigneeDepartment : item.department;
+}
+
+/** Not across a confined department's boundary, into an archived one, or to a name no new department may have. */
+function mayFollowInto(db: ReturnType<typeof initDb>, department: string): boolean {
+  return !isNonOpenDepartment(department) && !isDepartmentArchived(db, department) && canBeDepartment(db, department);
 }
 
 /** Refuses what assignment may not do to `item`. Clearing the assignee has no holder to check, but an
@@ -168,6 +182,7 @@ export function assignWorkItem(
     }
     if (department !== null) ensureDepartmentRegistered(department); // review F2: same-transaction registry mint
     const now = new Date().toISOString();
+    const projectBefore = projectIdOfTodo(db, id);
     const result = db
       .prepare('UPDATE work_items SET assignee = ?, department = ?, updated_at = ?, version = version + 1 WHERE id = ? AND status = ?')
       .run(assignee, department, now, id, item.status);
@@ -177,6 +192,7 @@ export function assignWorkItem(
     // A chat that started this Todo for its own employee stops being its
     // executor once the Todo is somebody else's: left linked, its turns would
     // keep the new owner's dispatch refused and keep deriving the Todo's status.
+    settleProject(db, { id, before: projectBefore, actor: actor ?? null, origin, versionEffect: 'companion' });
     settleOwnershipAfterAssign(db, item, assignee, department, actor);
     const releasedSessions = releaseSelfStartedLinks(db, id, { exceptEmployee: assignee ?? undefined });
     const event = appendWorkItemEvent(assignmentEvent(item, { assignee, department, actor, actorEmployee, actorSessionId, origin, releasedSessions }));

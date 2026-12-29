@@ -11,6 +11,15 @@ describe("decodeGatewayEvent", () => {
     expect(decodeGatewayEvent({ event: "voice:install", payload: { state: "ready" } })).toBeNull()
   })
 
+  it("accepts the two app frames and rejects ones that name no app or level", () => {
+    for (const payload of [{}, { id: "meal-prep" }]) expect(decodeGatewayEvent({ event: "apps:changed", payload })).toEqual({ event: "apps:changed", payload })
+    expect(decodeGatewayEvent({ event: "apps:changed", payload: { id: 3 } })).toBeNull()
+    const notice = { appId: "meal-prep", message: "done", level: "warning" }
+    expect(decodeGatewayEvent({ event: "app:notice", payload: notice })).toEqual({ event: "app:notice", payload: notice })
+    expect(decodeGatewayEvent({ event: "app:notice", payload: { ...notice, level: "loud" } })).toBeNull()
+    expect(decodeGatewayEvent({ event: "app:notice", payload: { message: "done", level: "info" } })).toBeNull()
+  })
+
   it("accepts a board hook run frame and rejects one with a missing field", () => {
     const payload = { id: "bhr_1", hook: "review-merge", status: "running" }
     expect(decodeGatewayEvent({ event: "hooks:run", payload })).toEqual({ event: "hooks:run", payload })
@@ -96,6 +105,11 @@ describe("decodeGatewayEvent", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator" } })).toBeNull()
   })
 
+  it("accepts a project change and rejects one that does not say whose department it is", () => {
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "project", action: "created", id: "prj_0123456789ab", department: "platform" } })).not.toBeNull()
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "project", action: "created", id: "prj_0123456789ab" } })).toBeNull()
+  })
+
   it("accepts a member's removed frame, which names only the Todo, and still requires a version on every other Todo change", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "todo", action: "removed", id: "todo-1" } })).not.toBeNull()
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "todo", action: "removed", id: "todo-1", version: "3" } })).toBeNull()
@@ -138,7 +152,7 @@ describe("decodeGatewayEvent", () => {
       expect(decodeGatewayEvent({ event: "chat:changed", payload: { id: "c-1", action: "completed" } })).toBeNull()
     })
 
-    it("accepts the words an employee writes, placed or not, and no other kind of delta", () => {
+    it("accepts the words an agent writes, placed or not, and no other kind of delta", () => {
       for (const payload of [
         { id: "c-1", type: "text", content: "Hel" },
         { id: "c-1", type: "text", content: "lo", streamBlock: 2, offset: 3 },

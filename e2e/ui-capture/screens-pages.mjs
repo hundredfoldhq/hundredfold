@@ -1,4 +1,4 @@
-// The settings-family routes: settings (top and a lower section), plugins, skills, cron, logs, limits,
+// The settings-family routes: settings (top and a lower section), apps, skills, cron, logs, limits,
 // auto-dispatch, notes and more. They sit in their own file so screens.mjs stays small;
 // it spreads them into SCREENS. Skills, cron and notes read the fixtures in seed-pages.mjs.
 
@@ -24,10 +24,10 @@ export const PAGE_SCREENS = [
     prepare: scrollTo('Connectors'),
   },
   {
-    name: 'settings-plugins',
-    title: 'Plugin settings',
-    url: () => '/settings/plugins',
-    ready: 'Plugins',
+    name: 'settings-apps',
+    title: 'App settings',
+    url: () => '/settings/apps',
+    ready: 'Apps',
   },
   {
     name: 'skills',
@@ -50,10 +50,10 @@ export const PAGE_SCREENS = [
   {
     // The calendar is on and three repeating Todos start an employee: a set time, a day's start, and a paused one.
     name: 'cron-series',
-    title: 'Cron jobs, with the repeating Todos that start an employee',
+    title: 'Cron jobs, with the repeating Todos that start an agent',
     calendar: true,
     url: () => '/cron',
-    ready: 'Repeating Todos that start an employee',
+    ready: 'Repeating Todos that start an agent',
     prepare: async (page) => {
       await page.waitForTimeout(500)
     },

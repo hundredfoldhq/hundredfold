@@ -16,14 +16,15 @@ export const calendarPersonOf = (db: DatabaseType, owner: string): string =>
   personOf({ by: owner, userId: memberIdOf(owner), slots: ownerSlots(db, owner) });
 
 /**
- * Whether `name` is an employee of the calendar's own person, who is still an active owner: the one kind of employee a calendar
- * file may name without the operator's allow-list. A file that names another person's, or one in a personal department that no
+ * Whether `name` is an employee of the calendar's own person, who is still an active owner or an active board member: the one kind of
+ * employee a calendar file may name without the operator's allow-list. A member's may be named only while their owners have their
+ * employees on, which the gates judge. A file that names another person's, or one in a personal department that no
  * row backs, is not. A person is the slots they hold now, read as the calendar reads them: after the operator is handed over, the
  * new operator's own-name calendar and the employee made under their own name are one person's.
  */
 export function isOwnEmployee(db: DatabaseType, owner: string, name: string): boolean {
   const standing = employeeStanding(db, name);
-  if (standing.kind !== "personal" || !standing.activeOwner) return false;
+  if (standing.kind !== "personal" || !(standing.activeOwner || standing.activeMember)) return false;
   const calendar = personalSlots(db, calendarPersonOf(db, owner));
   return personalSlots(db, standing.person).some((slot) => calendar.includes(slot));
 }

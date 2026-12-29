@@ -68,7 +68,7 @@ describe("POST /api/work-items/:id/dispatch — caller standing", () => {
   // The other half of the same rule: standing is what the gate checks, so a
   // session with none is still refused. Without this the test above would pass
   // just as well against no gate at all.
-  it("refuses a session with no standing over the Todo, naming the employee", async () => {
+  it("refuses a session with no standing over the Todo, naming the agent", async () => {
     const stranger = registry.createSession({
       engine: "codex",
       source: "web",

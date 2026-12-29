@@ -1,11 +1,12 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
+import { SETS_TIME } from "./change-log.js";
 import { readExternalEvents, removedSlots } from "./google/events-store.js";
 import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
 import { handPlaced } from "./placer/pass.js";
-import type { PlaceMode, PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import type { PlaceMode, PlacerBlock, PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
 import { planPreviews, type PreviewPlan } from "./preview-plan.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
@@ -93,6 +94,9 @@ function sprintWaitOf({ sprintStatus, sprintReason }: TodoRow): Pick<PlacerTodo,
   return { sprintWait: sprintReason === "carried" ? "carried" : "planned" };
 }
 
+/** Left out of an open Todo, so a snapshot of one reads as it did before this was told apart. */
+const finishedOf = (row: TodoRow): Pick<PlacerTodo, "finished"> => (isClosed(row.status) ? { finished: true } : {});
+
 const handsOver = (row: TodoRow, ownName: boolean): Pick<PlacerTodo, "keepsHandPlaced"> =>
   ownName && row.calendar === OPERATOR_ASSIGNEE && !isClosed(row.status) ? { keepsHandPlaced: true } : {};
 
@@ -105,6 +109,7 @@ function placerTodo(row: TodoRow, owner: string, schedules: ReadonlySet<string>,
     id: row.id,
     // A Todo that moved to another calendar gives up its future blocks here, as a closed one does: it is planned there.
     closed: isClosed(row.status) || row.calendar !== owner,
+    ...finishedOf(row),
     // The operator's own account hands its Todos to `@operator`, but what a person placed by hand stays where it is.
     ...handsOver(row, ownName),
     autoSchedule: row.autoSchedule === 1,
@@ -167,6 +172,24 @@ function heldOnOwnName(db: DatabaseType, ownName: string): WorkBlock[] {
   return listBlocks(db, ownName).filter((block) => ours.has(block.todoId) && handPlaced(block)).map((block) => ({ ...block, pinned: true }));
 }
 
+/** Not by a sync: it logs the time Google lost as a change to the time the block has already, whenever it runs. */
+const TIMED_AT_SQL = `SELECT at FROM calendar_changes
+  WHERE entity = 'block' AND entity_id = ? AND source <> 'sync' AND ${SETS_TIME} ORDER BY rowid DESC LIMIT 1`;
+
+/**
+ * Marks the blocks an undo put back when they were already over. Nothing is placed in the past, so one whose time was last set after
+ * it ended is such a block.
+ */
+function withRecords(db: DatabaseType, blocks: WorkBlock[], now: number): PlacerBlock[] {
+  const timedAt = db.prepare(TIMED_AT_SQL).pluck();
+  return blocks.map((block) => {
+    // Only one that would be let go has to be told apart.
+    if (handPlaced(block) || block.doneMin > 0 || Date.parse(block.end) > now) return block;
+    const at = timedAt.get(block.id) as string | undefined;
+    return at !== undefined && Date.parse(at) >= Date.parse(block.end) ? { ...block, record: true } : block;
+  });
+}
+
 interface Assembled extends Snapshot {
   zone: string;
 }
@@ -192,7 +215,7 @@ function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource,
     // look like a change to a run's fingerprint. `reason: null` keeps the shape (and the hash) of a row without one.
     busy: listBusy(db, owner).map(({ kind: _kind, noted: _noted, note: _note, ...row }) => ({ ...row, reason: null })),
     external: placerExternal(events, todos),
-    blocks: listBlocks(db, owner),
+    blocks: withRecords(db, listBlocks(db, owner), now),
     ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot) } : {}),
     ...(reserved.length > 0 ? { reserved } : {}),
     todos,

@@ -19,7 +19,7 @@ beforeEach(() => setHundredfoldAttachGate({ ok: true }));
 afterEach(() => setHundredfoldAttachGate(null));
 
 describe("default-on attachment", () => {
-  it("adds hundredfold by default while retaining explicit global and employee opt-outs", () => {
+  it("adds hundredfold by default while retaining explicit global and agent opt-outs", () => {
     process.env.GRS17E_T = "expanded-secret-value";
     const cases: Array<{ id: string; globalMcp?: McpGlobalConfig; employee?: Employee }> = [
       { id: "no-global-no-emp" },
@@ -83,8 +83,8 @@ describe("resolveMcpServers — per-engine opt-out threads through", () => {
   });
 });
 
-describe("resolveMcpServers — per-employee hundredfoldMcp override", () => {
-  it("force-on attaches hundredfold with the master ABSENT — even with no mcp: section at all (single-employee pilot)", () => {
+describe("resolveMcpServers — per-agent hundredfoldMcp override", () => {
+  it("force-on attaches hundredfold with the master ABSENT — even with no mcp: section at all (single-agent pilot)", () => {
     const withSection = resolveMcpServers({ browser: { enabled: false } }, emp({ hundredfoldMcp: true }), "codex");
     expect(withSection.mcpServers).toHaveProperty("hundredfold");
     const noSection = resolveMcpServers(undefined, emp({ hundredfoldMcp: true }), "codex");
@@ -96,7 +96,7 @@ describe("resolveMcpServers — per-employee hundredfoldMcp override", () => {
     expect(typeof hundredfold.env?.HUNDREDFOLD_HOME).toBe("string");
   });
 
-  it("force-on beats mcp:false — the employee gets ONLY hundredfold", () => {
+  it("force-on beats mcp:false — the agent gets ONLY hundredfold", () => {
     const r = resolveMcpServers(
       { browser: { enabled: false }, fetch: { enabled: true }, gateway: { enabled: true } } as McpGlobalConfig,
       emp({ hundredfoldMcp: true, mcp: false }),

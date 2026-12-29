@@ -45,6 +45,13 @@ describe('pickReasonText', () => {
     expect(pickReasonText(pick({ reason: 'all-exhausted' }))).toContain('every account in the group was at its limit')
   })
 
+  it('says the account boost chose it, and until when, from the account alone', () => {
+    const boosted = pick({ reason: 'boost', boostEndsAt: '2026-12-21T21:00:00.000Z', candidates: [room('claude:spare', 'spare')] })
+    expect(pickReasonText(boosted)).toMatch(/^Chosen by the account boost, which was on until .+: spare was the default for every new session$/)
+    expect(pickReasonText(scoped(boosted))).toBe(pickReasonText(boosted))
+    expect(pickReasonText({ ...boosted, boostEndsAt: undefined })).toBe('Chosen by the account boost: spare was the default for every new session')
+  })
+
   it('reads for a scoped viewer from the accounts and their states alone, with no percentages', () => {
     const text = pickReasonText(scoped(pick()))
 

@@ -3,7 +3,7 @@ import { initDb } from '../shared/db.js';
 import { listCommentAttachments, type WorkItemAttachmentHandle } from './comment-attachments.js';
 import { parseTodoId } from './id.js';
 import type { WriteOrigin } from './origin.js';
-import { withCommentMeta } from './comment-meta.js';
+import { recordCommentEditor, withCommentMeta } from './comment-meta.js';
 import { appendWorkItemEvent } from './store.js';
 
 /**
@@ -38,6 +38,8 @@ export interface WorkItemComment {
   sessionId?: string;
   /** The comment it replied to before flattening, when it was a reply. */
   repliedToId?: string;
+  /** Who edited it, when that was not the hand that wrote it (`comment-meta.ts`): the identity as stored, `operator` or `user:<id>`. */
+  editedBy?: string;
 }
 
 export interface AddCommentInput {
@@ -69,6 +71,19 @@ export interface CommentEditor {
   author: string;
   authorKind: WorkItemComment['authorKind'];
   operator: boolean;
+  /** The editing session, when a session makes the edit: a session editing what it wrote is not "edited by" anybody else. */
+  sessionId?: string;
+}
+
+/**
+ * Who an edit is recorded against: the editor, when a hand (no session) edits what a session wrote, or the operator edits what
+ * somebody else wrote. A comment edited by the one who wrote it carries none, and an edit by its writing side clears an older one.
+ */
+function editorRecordedFor(comment: WorkItemComment, editor: CommentEditor): string | null {
+  if (editor.sessionId) return null;
+  const operatorOverOther = editor.operator && !(comment.author === 'operator' && comment.authorKind === 'operator');
+  if (!operatorOverOther && !comment.sessionId) return null;
+  return editor.operator ? 'operator' : editor.author;
 }
 
 export type TodoCommentListener = (comment: WorkItemComment) => void | Promise<void>;
@@ -211,6 +226,8 @@ export function editComment(id: string, body: string, editor: CommentEditor): Wo
     assertNotHeldByDecision(db, id, 'edit');
     const now = new Date().toISOString();
     db.prepare('UPDATE work_item_comments SET body = ?, edited_at = ? WHERE id = ?').run(body, now, id);
+    const editedBy = editorRecordedFor(comment, editor);
+    recordCommentEditor(db, id, editedBy);
     appendWorkItemEvent({
       workItemId: comment.workItemId,
       kind: 'comment_edited',
@@ -218,7 +235,8 @@ export function editComment(id: string, body: string, editor: CommentEditor): Wo
       detail: { commentId: id },
       versionEffect: 'audit', // wordsmithing never churns the Todo version
     });
-    return { ...comment, body, editedAt: now };
+    const { editedBy: _earlier, ...rest } = comment;
+    return { ...rest, body, editedAt: now, ...(editedBy ? { editedBy } : {}) };
   });
   return txn();
 }

@@ -185,6 +185,16 @@ export function parseEventLine(line: string): Record<string, unknown> | undefine
   }
 }
 
+/**
+ * A chunk of a text or reasoning part, as a line the turn reads. `opencode run` prints a part once it is
+ * complete, so this is a line of the gateway's own: the server transports make one for each chunk the
+ * server streams, keyed by the id the part's complete line will carry. The complete line still comes, and
+ * it is what the answer is; the chunks are only what the chat shows while it is written.
+ */
+export function partChunkLine(kind: "text" | "reasoning", sessionId: string, partId: string, chunk: string): string {
+  return JSON.stringify({ type: `${kind}_chunk`, sessionID: sessionId, part: { id: partId, text: chunk } });
+}
+
 /** The tool name and call id a `tool_use` part carries, shaped for a StreamDelta
  *  spread so the start and the result cannot disagree about which call they are. */
 export function toolIdentity(part: Record<string, unknown>): { toolName?: string; toolId?: string } {

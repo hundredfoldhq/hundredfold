@@ -51,6 +51,24 @@ export type OperatorAlertEvent = "fallback" | "paused" | "stopped" | "resumed" |
  *  database reads as corrupted or not a database. `calendar`: a deadline on the operator's calendar is at risk. */
 export type OperatorAlertEvents = Partial<Record<OperatorAlertEvent, boolean>>;
 
+/**
+ * `sessions.titles`: a short model call names a new chat from its first message. The shipped default is
+ * `claude` (Haiku, with the Anthropic API key `apiKey` names; with no `apiKey` nothing is sent); `openrouter` uses `apiKey`,
+ * else the OpenRouter key from the credential store opencode keeps (or `OPENROUTER_API_KEY`); `off` keeps the title cut
+ * from the first message. No key is ever written here. Every failure leaves the cut title standing.
+ */
+export interface SessionTitlesConfig {
+  provider?: "claude" | "openrouter" | "off";
+  /** The provider's model id. Default: `claude-haiku-5-5` for `claude`, `anthropic/claude-haiku-5.5` for `openrouter`.
+   *  For `claude` it must be a model that accepts thinking turned off (the Haiku models do; Opus, Sonnet and Fable answer 400). */
+  model?: string;
+  /** The provider's API key as a `${VAR}` reference, never the key itself. The gateway withholds that variable from
+   *  every process it starts and resolves it only for this call. Pick a name nothing else reads. Sensitive: redacted on GET /api/config. */
+  apiKey?: string;
+  /** Give up after this many milliseconds. Default 8000, clamped to 1000..30000. */
+  timeoutMs?: number;
+}
+
 export interface HundredfoldConfig {
   /** The Todo calendar. Off unless `enabled` is true. */
   calendar?: CalendarConfig;
@@ -59,14 +77,13 @@ export interface HundredfoldConfig {
   gateway: {
     port: number;
     host: string;
-    streaming?: boolean;
     /** Expose the editable Notes feature. Defaults to false while the implementation stays dormant. */
     notesEnabled?: boolean;
     /** Opt-in unsafe local convenience: allow POST /api/files to write a custom managed path. Default false. */
     allowFileCustomPaths?: boolean;
     /** Opt-in unsafe local convenience: allow POST /api/files {open:true} to open uploaded files. Default false. */
     allowFileOpen?: boolean;
-    /** Require token/cookie auth even on loopback. Network binds require auth by default. */
+    /** Require token/cookie sign-in. On by default on every host; only an explicit `false` on a loopback host turns it off. */
     authRequired?: boolean;
     /**
      * IP addresses or CIDR ranges (IPv4 and IPv6) of the reverse proxies and tunnels in front of the gateway.
@@ -79,7 +96,7 @@ export interface HundredfoldConfig {
      * real client address. When set it is used instead of `X-Forwarded-For`. Ignored for an untrusted peer.
      */
     clientIpHeader?: string;
-    /** Disable gateway auth. Refused on network binds unless insecureAllowUnauthenticatedNetwork is true. */
+    /** Turn sign-in off. Refused on network binds unless insecureAllowUnauthenticatedNetwork is true. */
     authDisabled?: boolean;
     /** Explicit escape hatch for unauthenticated 0.0.0.0/LAN/Tailscale binds. */
     insecureAllowUnauthenticatedNetwork?: boolean;
@@ -256,10 +273,19 @@ export interface HundredfoldConfig {
   };
   logging: { file: boolean; stdout: boolean; level: string };
   mcp?: McpGlobalConfig;
-  /** Installed plugins the operator has explicitly decided on. Absence is not
-   *  enabled and `disabled` wins over `enabled` (src/plugins/enablement.ts);
-   *  `settings[<id>]` reaches that plugin as `ctx.settings` (plugins/backend.ts). */
-  plugins?: { enabled?: string[]; disabled?: string[]; settings?: Record<string, Record<string, unknown>> };
+  /** Custom apps the operator has decided on, read fail-closed: absence is off and `disabled` wins over `enabled`
+   *  (src/apps/config.ts). `settings[<id>]` reaches that app as `ctx.settings`; `sessions.quickModel` is the model of
+   *  the quick side-session preset. */
+  apps?: {
+    enabled?: string[];
+    disabled?: string[];
+    settings?: Record<string, Record<string, unknown>>;
+    sessions?: { quickModel?: string };
+  };
+  /** The operator's order for the dashboard's navigation, as lists of item ids (`chat`, `todos`, ..., `app:<id>`):
+   *  the desktop rail, the phone's bottom bar and its More screen. Listed items come first and an id nothing has is
+   *  skipped; with no list, the order is the default. Read by the dashboard only. */
+  navigation?: { sidebar?: string[]; bottomBar?: string[]; more?: string[] };
   /** Spend caps keyed by employee name: a USD cap on that employee's total spend across the
    *  current calendar month — NOT a per-session cap. At or above it, their turns are blocked. */
   budgets?: { employees?: Record<string, number> };
@@ -268,11 +294,8 @@ export interface HundredfoldConfig {
     /** Archive the sessions of a top-level Todo when it moves to `done`. Default true; `false` leaves them
      *  to be archived by hand (the "archive all" command). */
     archiveOnDone?: boolean;
-    staleChat?: {
-      enabled?: boolean;
-      tokenThreshold?: number;
-      staleAfterMinutes?: number;
-    };
+    /** Descriptive titles for new chats, from one short model call (sessions/title-generation.ts). */
+    titles?: SessionTitlesConfig;
     /** Max relay hops a lateral (agent-to-agent) send chain may traverse before
      *  the gateway refuses and tells the sender to escalate. Default 12; clamped
      *  to [1, 64] (still a runaway-loop bound, never unbounded). */

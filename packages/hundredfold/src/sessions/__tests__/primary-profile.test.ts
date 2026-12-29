@@ -89,7 +89,7 @@ describe("parsePrimaryEngine", () => {
 });
 
 describe("claude:@own", () => {
-  it("is the claude engine on its employee's own login, naming no declared account", () => {
+  it("is the claude engine on its agent's own login, naming no declared account", () => {
     expect(parsePrimaryEngine(config, "claude:@own")).toEqual({ ok: true, engine: "claude", ownLogin: true });
     expect(parsePrimaryEngine(config, " claude:@own ")).toEqual({ ok: true, engine: "claude", ownLogin: true });
     // With no account declared at all it is still the own login.
@@ -107,7 +107,7 @@ describe("claude:@own", () => {
     expect(resolvePrimaryEngine(config, "claude:friend", { scopedCaller: true })).toMatchObject({ ok: false, status: 403 });
   });
 
-  it("is allowed a remote employee, whose own login is its host's, and a member of a scoped department", () => {
+  it("is allowed a remote agent, whose own login is its host's, and a member of a scoped department", () => {
     const remote = { name: "far", engine: "claude", remoteHost: "build-box" } as Employee;
     expect(resolvePrimaryEngine(config, "claude:@own", { employee: remote })).toEqual({ ok: true, engine: "claude", ownLogin: true });
     expect(resolvePrimaryEngine(config, "claude:@own", { employee: employee, scopedCaller: false, operatorCaller: false })).toEqual({ ok: true, engine: "claude", ownLogin: true });
@@ -135,7 +135,7 @@ describe("resolvePrimaryEngine", () => {
     expect(resolvePrimaryEngine(config, "claude", { scopedCaller: true })).toEqual({ ok: true, engine: "claude" });
   });
 
-  it("refuses a remote employee, which runs on its host's login", () => {
+  it("refuses a remote agent, which runs on its host's login", () => {
     const remote = { name: "far", engine: "claude", remoteHost: "build-box" } as Employee;
     expect(resolvePrimaryEngine(config, "claude:friend", { employee: remote })).toMatchObject({ ok: false, status: 400 });
     expect(resolvePrimaryEngine(config, "claude", { employee: remote })).toEqual({ ok: true, engine: "claude" });
@@ -143,7 +143,7 @@ describe("resolvePrimaryEngine", () => {
 });
 
 describe("the session's own account and profile", () => {
-  it("is the profile it was started on, over its employee's", () => {
+  it("is the profile it was started on, over its agent's", () => {
     const session = makeSession({ employee: "side-dev", claudeConfigDir: friend.dir });
     expect(ownClaudeAccount(session)).toBe(FRIEND_ACCOUNT);
     expect(currentClaudeAccount(session)).toBe(FRIEND_ACCOUNT);
@@ -151,19 +151,19 @@ describe("the session's own account and profile", () => {
     expect(sessionClaudeProfile(session, employee)).toEqual(friend);
   });
 
-  it("is the employee's when no profile was chosen", () => {
+  it("is the agent's when no profile was chosen", () => {
     const session = makeSession({ employee: "side-dev" });
     expect(ownClaudeAccount(session)).toBe(EMPLOYEE_ACCOUNT);
     expect(sessionClaudeProfile(session, employee)).toEqual(employeeOwn);
   });
 
-  it("is the chosen profile for a session with no employee at all", () => {
+  it("is the chosen profile for a session with no agent at all", () => {
     const session = makeSession({ claudeConfigDir: friend.dir });
     expect(currentClaudeAccount(session)).toBe(FRIEND_ACCOUNT);
     expect(sessionClaudeProfile(session, null)).toEqual(friend);
   });
 
-  it("is ignored once the employee has become remote, which runs on its host's login", () => {
+  it("is ignored once the agent has become remote, which runs on its host's login", () => {
     const remote = { name: "far", engine: "claude", remoteHost: "build-box" } as Employee;
     expect(sessionClaudeProfile(makeSession({ employee: "far", claudeConfigDir: friend.dir }), remote)).toBeNull();
   });
@@ -183,7 +183,7 @@ describe("an account override on a session started on a chosen profile", () => {
     until: new Date(Date.now() + 3600_000), syncSince: new Date().toISOString(), lastError: "limit",
   });
 
-  it("wins while it stands, and the revert returns to the chosen profile, not the employee's", () => {
+  it("wins while it stands, and the revert returns to the chosen profile, not the agent's", () => {
     const s = reg.createSession({ engine: "claude", source: "web", sourceRef: "web:primary-1", model: "opus", employee: "side-dev", claudeConfigDir: friend.dir });
     reg.recordEngineSessionId(s.id, "claude", "friend-thread-1");
     reg.updateSession(s.id, { status: "running", attemptToken: "attempt-1" } as never);
@@ -209,7 +209,7 @@ describe("the fallback chain of a session started on a chosen profile", () => {
   const chainOf = (session: ReturnType<typeof makeSession>, emp?: Employee) =>
     sessionFallbackChain({ config, employee: emp, session, registry, health: {}, scope: { scoped: false, remote: false } });
 
-  it("starts at the chosen profile and, with no employee, inherits that account's own chain", () => {
+  it("starts at the chosen profile and, with no agent, inherits that account's own chain", () => {
     const { source, links } = chainOf(makeSession({ claudeConfigDir: spare.dir }));
     expect(source).toBe("account");
     expect(links.map((link) => link.account)).toEqual([SPARE_ACCOUNT, FRIEND_ACCOUNT, "codex"]);
@@ -222,14 +222,14 @@ describe("the fallback chain of a session started on a chosen profile", () => {
     expect(links.map((link) => link.account)).toEqual([FRIEND_ACCOUNT, "codex"]);
   });
 
-  it("keeps the precedence: the employee's own chain still outranks the account's", () => {
+  it("keeps the precedence: the agent's own chain still outranks the account's", () => {
     const withChain = { ...employee, fallback: ["codex"] } as unknown as Employee;
     const { source, links } = chainOf(makeSession({ employee: "side-dev", claudeConfigDir: spare.dir }), withChain);
     expect(source).toBe("employee");
     expect(links.map((link) => link.account)).toEqual([SPARE_ACCOUNT, "codex"]);
   });
 
-  it("is the employee's account chain when no profile was chosen", () => {
+  it("is the agent's account chain when no profile was chosen", () => {
     const { links } = chainOf(makeSession());
     expect(links[0]!.account).toBe("claude");
   });

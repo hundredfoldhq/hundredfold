@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { afterAll } from 'vitest';
+import { afterAll, vi } from 'vitest';
 import { LEGACY_ENV_PREFIXES } from './src/shared/legacy/names.js';
 import {
   assertIsolatedClaudeConfigDir,
@@ -35,6 +35,8 @@ afterAll(() => {
 // OpenCode Go for usage, so a suite on a machine signed in to opencode would otherwise make a real request with
 // the operator's key. Pointing the data directory into the isolated home leaves no credential to find.
 process.env.XDG_DATA_HOME = `${process.env.HUNDREDFOLD_HOME}/xdg-data`;
+// The fake opencode servers are spawned detached; each exits once this worker is gone (fixtures/fake-opencode-lifetime.mjs).
+process.env.HUNDREDFOLD_TEST_OWNER_PID = String(process.pid);
 
 /**
  * Scrub gateway/engine env that leaks in when the suite runs from inside a live
@@ -96,3 +98,10 @@ for (const name of LEAKY_ENV_VARS) {
  * fork-claude-projectdir.test.ts fails that way. assertIsolatedTestHome above is the
  * stronger check regardless: it refuses the production home AND every non-temp one.
  */
+
+// Before it opens Claude Code the engine asks the installed CLI whether it is signed in. A suite must not run the
+// developer's own `claude`, or depend on whether they are signed in. claude-sign-in.test.ts unmocks this.
+vi.mock('./src/engines/claude-sign-in.js', () => ({
+  claudeSignedOut: async () => false,
+  assertClaudeSignedIn: async () => {},
+}));

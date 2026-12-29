@@ -13,10 +13,12 @@ export interface SessionSettingsOpts {
   /** A department-scoped session: the instruction files above its stage directory, which it must not read. */
   claudeMdExcludes?: string[];
   /**
-   * Register PostToolUseFailure. Only for a Claude Code that knows the event (see claude-tool-failure-hook.ts):
+   * Register PostToolUseFailure. Only for a Claude Code that knows the event (see claude-hook-support.ts):
    * an older one stops at a Settings Warning dialog on an unknown hook event.
    */
   toolFailureHook?: boolean;
+  /** Register PostToolBatch, on the same condition (see claude-hook-support.ts). */
+  toolBatchHook?: boolean;
   /**
    * Ask Claude Code for readable thinking: with its default it requests `display: "omitted"` and every
    * `thinking_delta` the stream carries is empty. A local session's stream is read by the gateway's proxy.
@@ -66,7 +68,7 @@ interface HookMatcher { matcher?: string; hooks: HookCommand[]; }
 // on it (self-compaction queues its resume turn right behind) and treats it as
 // ordinary proof of life otherwise.
 export interface ClaudeSettings {
-  hooks: Record<"SessionStart" | "UserPromptSubmit" | "Stop" | "StopFailure" | "PreToolUse" | "PostToolUse" | "Notification" | "PostCompact", HookMatcher[]> & { PostToolUseFailure?: HookMatcher[] };
+  hooks: Record<"SessionStart" | "UserPromptSubmit" | "Stop" | "StopFailure" | "PreToolUse" | "PostToolUse" | "Notification" | "PostCompact", HookMatcher[]> & { PostToolUseFailure?: HookMatcher[]; PostToolBatch?: HookMatcher[] };
   statusLine?: HookCommand;
   appendSystemPrompt?: string;
   attribution?: unknown;
@@ -124,6 +126,7 @@ export function buildSessionSettings(opts: SessionSettingsOpts): ClaudeSettings 
       PreToolUse: [cmd(), ...(opts.held ? [] : opts.carry?.preToolUse ?? [])],
       PostToolUse: [cmd()],
       ...(opts.toolFailureHook ? { PostToolUseFailure: [cmd()] } : {}),
+      ...(opts.toolBatchHook ? { PostToolBatch: [cmd()] } : {}),
       Notification: [cmd()],
       PostCompact: [cmd()],
     },

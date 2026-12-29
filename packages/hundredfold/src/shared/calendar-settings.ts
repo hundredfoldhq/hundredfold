@@ -21,7 +21,7 @@ export interface CalendarSetting {
 const MIN = "minutes";
 
 export const FILE_SETTINGS: readonly CalendarSetting[] = [
-  { key: "employee", where: "file", label: "Employee", meaning: "Who runs the scheduler's sessions; null is a plain session. Only an employee the operator allows (calendar.runs.allowed.employees)", values: "a name, or null" },
+  { key: "employee", where: "file", label: "Agent", meaning: "Who runs the scheduler's sessions; null is a plain session. Only an agent the operator allows (calendar.runs.allowed.employees)", values: "a name, or null" },
   { key: "engine", where: "file", label: "Engine", meaning: "The engine a run uses; null is the instance's default. Only one the operator allows", values: "a name, or null" },
   { key: "model", where: "file", label: "Model", meaning: "The model a run uses; null is the engine's default. Only one the operator allows", values: "a name, or null" },
   { key: "effort", where: "file", label: "Effort", meaning: "How hard the model thinks on a run; null is the model's default", values: "a name, or null" },

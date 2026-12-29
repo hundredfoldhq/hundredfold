@@ -139,7 +139,7 @@ describe("EmployeeEditor", () => {
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ["fallback-chains"] }))
   })
 
-  it("sends no fallback when the employee inherits and still does", () => {
+  it("sends no fallback when the agent inherits and still does", () => {
     render(<EmployeeEditor employee={EMP} onCancel={() => {}} onSaved={() => {}} />)
     fireEvent.click(screen.getByRole("button", { name: "Inherit chain" }))
     expect(saveBtn().disabled).toBe(true)
@@ -175,7 +175,7 @@ describe("EmployeeEditor", () => {
       engine: "codex",
       model: "gpt-5.6-sol",
       effortLevel: "high",
-      persona: "Choose the best employee and hand the Todo off.",
+      persona: "Choose the best agent and hand the Todo off.",
       cliFlags: ["--system-flag"],
       reportsTo: "operations-lead",
       system: true,
@@ -190,8 +190,8 @@ describe("EmployeeEditor", () => {
     expect(screen.getByText("System")).toBeTruthy()
     expect(screen.getByTestId("system-readonly-rank").textContent).toBe("Senior")
     expect(screen.getByTestId("system-readonly-department").textContent).toBe("system")
-    expect(screen.getByTestId("system-readonly-persona").textContent).toContain("Choose the best employee")
-    expect(screen.queryByDisplayValue("Choose the best employee and hand the Todo off.")).toBeNull()
+    expect(screen.getByTestId("system-readonly-persona").textContent).toContain("Choose the best agent")
+    expect(screen.queryByDisplayValue("Choose the best agent and hand the Todo off.")).toBeNull()
     expect(screen.queryByDisplayValue("--system-flag")).toBeNull()
 
     fireEvent.click(screen.getByTestId("model-selector"))
@@ -245,7 +245,7 @@ describe("EmployeeEditor department scope", () => {
       .toBe("Scope follows the file location under org/<slug>; move the YAML by hand.")
   })
 
-  it("moves an employee between open departments as before", async () => {
+  it("moves an agent between open departments as before", async () => {
     updateEmployee.mockResolvedValue({ status: "ok", employee: { ...EMP, department: "design" } })
     render(<EmployeeEditor employee={EMP} onCancel={() => {}} onSaved={() => {}} />)
     await waitFor(() => expect(screen.getByTestId("department-file-move-hint")).toBeTruthy())
@@ -294,7 +294,7 @@ describe("EmployeeEditor department scope", () => {
     expect(screen.queryByTestId("department-file-move-hint")).toBeNull()
   })
 
-  describe("changing the fallback of an employee with children", () => {
+  describe("changing the fallback of an agent with children", () => {
     const LEAD = { ...EMP, fallbackReports: ["writer-a", "writer-b"] } as Employee
     const setChainAndSave = () => {
       fireEvent.click(screen.getByRole("button", { name: "Set custom chain" }))
@@ -304,7 +304,7 @@ describe("EmployeeEditor department scope", () => {
     it("asks instead of saving, and writes nothing on Cancel", async () => {
       render(<EmployeeEditor employee={LEAD} onCancel={() => {}} onSaved={() => {}} />)
       setChainAndSave()
-      expect((await screen.findByTestId("fallback-scope-question")).textContent).toBe("Apply to just this employee, or to all 2 children as well?")
+      expect((await screen.findByTestId("fallback-scope-question")).textContent).toBe("Apply to just this agent, or to all 2 children as well?")
       expect(screen.getByRole("list", { name: "Children" }).textContent).toBe("writer-awriter-b")
       fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
       await waitFor(() => expect(screen.queryByTestId("fallback-scope-question")).toBeNull())
@@ -315,7 +315,7 @@ describe("EmployeeEditor department scope", () => {
     it("says \"its child\" for a single report, in the question and on the button", async () => {
       render(<EmployeeEditor employee={{ ...EMP, fallbackReports: ["writer-a"] } as Employee} onCancel={() => {}} onSaved={() => {}} />)
       setChainAndSave()
-      expect((await screen.findByTestId("fallback-scope-question")).textContent).toBe("Apply to just this employee, or to all 1 child as well?")
+      expect((await screen.findByTestId("fallback-scope-question")).textContent).toBe("Apply to just this agent, or to all 1 child as well?")
       expect(screen.getByRole("button", { name: "This one and its child" })).toBeTruthy()
     })
 
@@ -352,12 +352,12 @@ describe("EmployeeEditor department scope", () => {
     })
 
     it("names the children that were not written and stays open to retry", async () => {
-      updateEmployee.mockResolvedValue({ status: "partial", employee: LEAD, cascade: { changed: ["writer-a"], failed: [{ name: "writer-b", error: "the employee file could not be written" }] } })
+      updateEmployee.mockResolvedValue({ status: "partial", employee: LEAD, cascade: { changed: ["writer-a"], failed: [{ name: "writer-b", error: "the agent file could not be written" }] } })
       const onSaved = vi.fn()
       render(<EmployeeEditor employee={LEAD} onCancel={() => {}} onSaved={onSaved} />)
       setChainAndSave()
       fireEvent.click(await screen.findByRole("button", { name: "This one and all 2" }))
-      expect((await screen.findByText(/but not writer-b \(the employee file could not be written\)/))).toBeTruthy()
+      expect((await screen.findByText(/but not writer-b \(the agent file could not be written\)/))).toBeTruthy()
       expect(onSaved).not.toHaveBeenCalled()
     })
 

@@ -112,8 +112,9 @@ export const patchTodoSchedule = (id: string, body: SchedulePatchWire & { expect
   patch<TodoScheduleWire>(scheduleRoute(id), body)
 
 /** A calendar's named schedules. The calendar read is the one route that lists them, so it asks for a single day. */
-export async function getCalendarSchedules(owner: string, day: string): Promise<CalendarScheduleWire[]> {
-  const query = new URLSearchParams({ owner, from: day, to: day })
+/** The schedules of a calendar: `owner`'s, or the reader's own when none is named. */
+export async function getCalendarSchedules(owner: string | undefined, day: string): Promise<CalendarScheduleWire[]> {
+  const query = new URLSearchParams({ ...(owner ? { owner } : {}), from: day, to: day })
   return (await get<{ schedules?: CalendarScheduleWire[] }>(`/api/calendar?${query}`)).schedules ?? []
 }
 

@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { TOOLS_NOT_ATTACHED } from "../../sessions/held/handover.js";
 import { newId } from "../placement-store.js";
 
 /** Reads and writes of `calendar_runs`, and of the flag that says a calendar is owed a run. */
@@ -8,7 +9,14 @@ export type RunStatus = "skipped" | "refused" | "running" | "applied" | "failed"
 export type SkipReason =
   "unchanged" | "daily_cap" | "monthly_cost_cap" | "concurrency" | "engine_unavailable" | "disabled" | "config_problem" |
   "unpriced_model";
-export type FailReason = "deadline" | "no_submit" | "session_error";
+/** As stored. `fail_reason` is CHECKed in homes already released, so a reason added later is read out of the summary. */
+export type StoredFailReason = "deadline" | "no_submit" | "session_error";
+/** `tools_missing`: the engine never got the run's two tools, so it was stopped before its model was asked anything. */
+export type FailReason = StoredFailReason | "tools_missing";
+
+/** A run's reason for failing as it is read: one that failed because its tools never came says so. */
+export const FAIL_REASON_SQL = `CASE WHEN fail_reason = 'session_error' AND summary = '${TOOLS_NOT_ATTACHED.replace(/'/g, "''")}'
+  THEN 'tools_missing' ELSE fail_reason END`;
 
 export interface Span { start: string; end: string }
 
@@ -64,7 +72,7 @@ export interface CalendarRun {
 const COST = `CASE WHEN cost_usd IS NULL THEN NULL
   ELSE MAX(cost_usd, COALESCE((SELECT total_cost FROM sessions WHERE sessions.id = calendar_runs.session_id), 0)) END`;
 
-const SELECT = `SELECT id, owner, "trigger" AS "trigger", status, skip_reason AS skipReason, fail_reason AS failReason,
+const SELECT = `SELECT id, owner, "trigger" AS "trigger", status, skip_reason AS skipReason, ${FAIL_REASON_SQL} AS failReason,
   deadline_at AS deadlineAt, fingerprint, session_id AS sessionId, employee, engine, model, effort, ${COST} AS costUsd,
   started_at AS startedAt, ended_at AS endedAt, summary, changes, rejected, at_risk AS atRisk FROM calendar_runs`;
 
@@ -113,8 +121,8 @@ export function insertRun(db: DatabaseType, run: NewRun): string {
 }
 
 export type RunPatch = Partial<Pick<CalendarRun,
-  "status" | "failReason" | "fingerprint" | "sessionId" | "engine" | "model" | "effort" | "costUsd" | "endedAt" | "summary" |
-  "changes" | "rejected" | "atRisk">>;
+  "status" | "fingerprint" | "sessionId" | "engine" | "model" | "effort" | "costUsd" | "endedAt" | "summary" |
+  "changes" | "rejected" | "atRisk"> & { failReason: StoredFailReason | null }>;
 
 const COLUMNS: Readonly<Record<keyof RunPatch, string>> = {
   status: "status", failReason: "fail_reason", fingerprint: "fingerprint", sessionId: "session_id", engine: "engine",

@@ -75,7 +75,7 @@ describe("the cwd of a local session", () => {
     expect(fs.existsSync(path.join(stage(), "CLAUDE.md"))).toBe(true);
   });
 
-  it("is the stage directory for a scoped employee's session that has no binding yet", () => {
+  it("is the stage directory for a scoped agent's session that has no binding yet", () => {
     expect(spawnCwd({ employee: "cwd-helper-dev" })).toBe(stage());
   });
 

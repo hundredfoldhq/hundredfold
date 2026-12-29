@@ -43,7 +43,7 @@ const refusal = (turn: MemberTurn, now = NOW): TurnRefusal => {
   return result;
 };
 
-describe("a member's employees", () => {
+describe("a member's agents", () => {
   it("are off until an owner allows them: a chat and Todo work do not start, and the scheduler runs as it does", () => {
     const person = member();
     expect(refusal(chat(person))).toMatchObject({ reason: "not-allowed", message: expect.stringMatching(/not turned on/) });

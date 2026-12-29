@@ -99,7 +99,7 @@ export function setPersonalEmployeeGuard(guard: ((name: string) => boolean) | un
 /** The organisation's route and every write to many files at once leave a person's own employees alone. */
 function refusedAsPersonal(name: string, byPersonalRoute: boolean): boolean {
   if (byPersonalRoute || !isPersonalEmployeeName?.(name)) return false;
-  logger.warn(`Employee YAML for ${name} was not written: it is one of a person's own employees`);
+  logger.warn(`Agent YAML for ${name} was not written: it is one of a person's own agents`);
   return true;
 }
 
@@ -186,7 +186,7 @@ function writeEmployeeYaml(name: string, updates: EmployeeUpdate): boolean {
     fs.writeFileSync(filePath, yaml.dump(data, { lineWidth: -1 }), "utf-8");
     return true;
   } catch (err) {
-    logger.warn(`Failed to update employee YAML for ${name}: ${err}`);
+    logger.warn(`Failed to update agent YAML for ${name}: ${err}`);
     return false;
   }
 }

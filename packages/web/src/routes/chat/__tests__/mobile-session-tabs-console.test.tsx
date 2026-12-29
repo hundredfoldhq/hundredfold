@@ -31,7 +31,7 @@ function NavBar() {
 }
 
 describe("the phone's tab strip: a console tab", () => {
-  it('wears the console glyph, as the desktop strips and the list draw it, not an employee emoji', () => {
+  it('wears the console glyph, as the desktop strips and the list draw it, not an agent emoji', () => {
     const { container } = render(<NavBar />)
     const tab = (id: string) => container.querySelector(`[data-mobile-session-tab="${id}"]`) ?? container.querySelectorAll('[data-mobile-session-tab]')[id === 'chat-1' ? 0 : 1]
     expect(tab('term-1')?.textContent).toContain('\u{1F5A5}️')

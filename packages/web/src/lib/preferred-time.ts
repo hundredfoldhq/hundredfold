@@ -3,6 +3,11 @@
 
 export const ANY_TIME_FLEX = 1440
 export const DEFAULT_FLEX = 60
+/** What an any-time preference is stored with, as the gateway keeps a time of day beside every flex: it is never read or shown. */
+export const ANY_TIME_CLOCK = "00:00"
+
+/** Any time that day has no time of day: the clock a Todo holds with it is not one. */
+export const isAnyTime = (minutes: number | null | undefined): boolean => minutes === ANY_TIME_FLEX
 
 /** The four ways it may move, as the editors offer them. */
 export const FLEX_CHOICES: ReadonlyArray<{ minutes: number; label: string; words: string }> = [
@@ -16,9 +21,12 @@ export const FLEX_CHOICES: ReadonlyArray<{ minutes: number; label: string; words
 export const flexWords = (minutes: number | null | undefined): string =>
   (FLEX_CHOICES.find((choice) => choice.minutes === minutes) ?? FLEX_CHOICES[1]!).words
 
-/** "around 12:30, give or take 1 hour": the whole of a Todo's preference. */
-export const preferredWords = (time: string, minutes: number | null | undefined): string => `around ${time}, ${flexWords(minutes)}`
+/** "around 12:30, give or take 1 hour": the whole of a Todo's preference; "any time that day" has no clock to name. */
+export const preferredWords = (time: string, minutes: number | null | undefined): string =>
+  (isAnyTime(minutes) ? flexWords(minutes) : `around ${time}, ${flexWords(minutes)}`)
 
 /** The Todo's time as a row of the Schedule group reads it. */
-export const preferredValue = (time: string | null | undefined, minutes: number | null | undefined): string =>
-  time ? preferredWords(time, minutes) : "None"
+export const preferredValue = (time: string | null | undefined, minutes: number | null | undefined): string => {
+  if (!time) return "None"
+  return isAnyTime(minutes) ? "Any time that day" : preferredWords(time, minutes)
+}

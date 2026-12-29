@@ -168,7 +168,7 @@ function PersonRow({ person }: { person: PersonWire }) {
 /** Their own employees are a member's: an owner has the ones they make for themselves, with no allowance to set. */
 function EmployeesToggle({ person, open, onToggle }: { person: PersonWire; open: boolean; onToggle: () => void }) {
   if (person.instanceRole !== "member") return null
-  return <Button size="sm" variant="secondary" aria-label={`Employees of ${person.displayName}`} aria-expanded={open} onClick={onToggle}>Employees</Button>
+  return <Button size="sm" variant="secondary" aria-label={`Agents of ${person.displayName}`} aria-expanded={open} onClick={onToggle}>Agents</Button>
 }
 
 /** The panels that open under a person's row and need nothing from it but who it is. */

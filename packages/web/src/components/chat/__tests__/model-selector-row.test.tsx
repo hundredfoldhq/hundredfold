@@ -119,7 +119,7 @@ vi.mock('@/hooks/use-model-registry', async (importActual) => {
   return { ...actual, useModelRegistry: () => ({ data: regHolder.current, isLoading: false }) }
 })
 
-import { ModelSelectorRow } from '../model-selector-row'
+import { ModelSelectorRow, selectionLine } from '../model-selector-row'
 import type { SelectorValue } from '../model-selector-row'
 
 /** Controlled harness so onChange propagates back into `value` (the real wiring). */
@@ -149,6 +149,27 @@ function openMenu() {
   const chip = screen.getByRole('button', { name: /model and effort/i })
   fireEvent.click(chip)
 }
+
+describe('selectionLine', () => {
+  it('names the model by its label with the chosen effort, as the chip does', () => {
+    expect(selectionLine(REG, { engine: 'claude', model: 'opus', effortLevel: 'high' })).toBe('Opus 4.8 · High')
+    expect(selectionLine(REG, { engine: 'claude', model: 'claude-sonnet-4-6', effortLevel: 'medium' })).toBe('Sonnet 4.6 · Medium')
+  })
+
+  it('says "Default" for a model with effort levels and none chosen, and omits effort for one without', () => {
+    expect(selectionLine(REG, { engine: 'claude', model: 'opus' })).toBe('Opus 4.8 · Default')
+    expect(selectionLine(REG, { engine: 'antigravity', model: 'gemini-3-flash-preview' })).toBe('Gemini 3 Flash')
+  })
+
+  it('reads the registry default engine and model for a selection that has made no choice', () => {
+    expect(selectionLine(REG, {})).toBe('Opus 4.8 · Default')
+  })
+
+  it('falls back to the bare model id, or "Model", until the registry has loaded', () => {
+    expect(selectionLine(undefined, { model: 'opus', effortLevel: 'high' })).toBe('opus')
+    expect(selectionLine(undefined, {})).toBe('Model')
+  })
+})
 
 describe('ModelSelectorRow chip', () => {
   it('renders a single chip trigger labelled with the model + effort', () => {

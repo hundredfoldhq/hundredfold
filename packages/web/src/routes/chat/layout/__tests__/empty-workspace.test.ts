@@ -96,7 +96,7 @@ describe('an emptied layout', () => {
     expect(opened.focusedGroupId).toBe(groupsOf(opened)[0].id)
   })
 
-  it('opens an employee\'s new chat from the empty workspace once, not once per press', () => {
+  it('opens an agent\'s new chat from the empty workspace once, not once per press', () => {
     const first = openNewChatTab(emptySplitLayout(), 'writer', { fromEmpty: true })
     expect(groupsOf(openNewChatTab(first, 'writer', { fromEmpty: true })).flatMap((group) => group.tabs)).toHaveLength(1)
   })

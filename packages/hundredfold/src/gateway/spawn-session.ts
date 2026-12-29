@@ -24,14 +24,20 @@ import { fileIdsToMedia, rehomeAttachmentsToSession } from "./files.js";
 import { resolveMessageAudiences, speechContextApplies } from "./speech-context.js";
 import { isRawEngineCommand } from "../shared/skill-commands.js";
 import { dispatchWebSessionRun, resolveAttachmentPaths } from "./web-session-dispatch.js";
+import { firstTurnDispatch } from "../sessions/queue-dispatch.js";
 import type { ApiContext } from "./api.js";
 import { awaitingFirstMessageMeta } from "../sessions/awaiting-first-message.js";
+import { QUICK_PRESET_META_KEY } from "../sessions/quick-preset.js";
+import { quickSpawnInput } from "./quick-spawn.js";
+import { startTitleGeneration } from "../sessions/title-generation.js";
+import { employeeStanding } from "../calendar/privacy/personal-employees.js";
+import { isHeldSession } from "../sessions/held/held-sessions.js";
 
 /**
  * Spawning a session, with nothing about HTTP in it.
  *
  * `POST /api/sessions` was the only way to start one, so a second caller — the
- * plugin host's `sessions.spawn` — would have had to reimplement employee
+ * apps' `sessions.spawn` — would have had to reimplement employee
  * resolution, engine/model validation, the first message, the queue item and
  * the dispatch, and would have got one of them subtly wrong. The route keeps
  * what only a request can decide (who is asking, whose child this is, which
@@ -39,10 +45,12 @@ import { awaitingFirstMessageMeta } from "../sessions/awaiting-first-message.js"
  */
 
 /** Where a spawn came from, as the row records it. The default is the dashboard;
- *  a plugin passes its own so a session it started is attributable afterwards. */
+ *  an app passes its own so a session it started is attributable afterwards. */
 export interface SpawnProvenance {
   source: string;
   sourceRef: string;
+  /** The session's lane, where many sessions share a `sourceRef`; absent, the `sourceRef` itself. */
+  sessionKey?: string;
 }
 
 /** A spawn that carries its first message. */
@@ -69,7 +77,7 @@ export interface SpawnSessionInput {
   parentSessionId?: string;
   /**
    * Who is behind the start, which only a person's own employee asks about: it is reached only by its person and their other
-   * personal employees (call C83). A spawn that says nothing (a plugin) reaches none; a calendar run says it is one (call C86).
+   * personal employees (call C83). A spawn that says nothing reaches none; a calendar run says it is one (call C86).
    */
   starter?: Starter;
   /**
@@ -77,7 +85,7 @@ export interface SpawnSessionInput {
    * nothing leaves no row, which reaches no personal employee and is reached by none.
    */
   behind?: Behind;
-  /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and plugins: it acts for nobody. */
+  /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and apps: it acts for nobody. */
   requester?: Requester;
   promptExcerpt?: string;
   /** The session's title; absent, it is made from the first message. */
@@ -91,6 +99,8 @@ export interface SpawnSessionInput {
    *  persisted and queued text never carries. */
   speech?: boolean;
   provenance?: SpawnProvenance;
+  /** The quick preset (research R11): see quick-spawn.ts. An engine that cannot drop its tools runs a plain session. */
+  quick?: boolean;
   /**
    * Create the row idle: no first message, no turn, no engine run. The first
    * message arrives later through the ordinary delivery path (a spoken start),
@@ -131,7 +141,7 @@ function defaultProvenance(): SpawnProvenance {
  *  gateway-default session. */
 type SpawnSelection =
   | { ok: false; error: string; status?: 400 | 403 }
-  | { ok: true; engineName: string; model?: string; effortLevel?: string; reroute?: SessionReroute; fallbackMode?: SessionFallbackMode; claudeConfigDir?: string; accountPick?: AccountPick; remoteAccountPin?: RemoteAccountPin; ownLogin?: true };
+  | { ok: true; engineName: string; model?: string; effortLevel?: string; reroute?: SessionReroute; fallbackMode?: SessionFallbackMode; claudeConfigDir?: string; accountPick?: AccountPick; remoteAccountPin?: RemoteAccountPin; ownLogin?: true; quickPreset?: true };
 
 /** The mode a spawn stores: its explicit one, else the parent's rule (undefined for a root). */
 function resolveFallbackMode(
@@ -193,7 +203,7 @@ async function resolveSpawnEmployee(
   // A transient org-registry/file-watcher miss must not silently turn an
   // employee spawn into a gateway-default session. Resolve the employee
   // first or fail closed, matching the delegation route.
-  if (!emp) return { ok: false, error: `unknown employee "${employeeName}" — GET /api/org lists valid employees` };
+  if (!emp) return { ok: false, error: `unknown agent "${employeeName}" — GET /api/org lists valid agents` };
   // A person's own employee is started only by that person and their other personal employees (call C83).
   const unreached = reachRefusalFor(initDb(), employeeName, by);
   if (unreached) return { ok: false, error: unreached.message, status: 403 };
@@ -239,7 +249,7 @@ function spawnSelectionOf(
     ...(claudeConfigDir ? { claudeConfigDir } : {}),
     ...(selection.accountPick ? { accountPick: selection.accountPick } : {}),
     ...(selection.remoteAccountPin ? { remoteAccountPin: selection.remoteAccountPin } : {}),
-    // The caller named `claude:@own`: recorded so a continuation and the chip can tell it from a session that merely has no pick.
+    // The caller named `claude:@own`: recorded so the chip can tell it from a session that merely has no pick.
     ...(named.ownLogin ? { ownLogin: true as const } : {}),
   };
 }
@@ -276,30 +286,43 @@ function startFirstTurn(
 
   const attachmentPaths = resolveAttachmentPaths(input.attachments);
   const queueSessionKey = session.sessionKey || session.sourceRef || session.id;
-  const queueItemId = enqueueQueueItem(session.id, queueSessionKey, input.prompt);
-  context.emit("queue:updated", { sessionId: session.id, sessionKey: queueSessionKey });
-
   // Speech-derived first messages carry a hidden context note to the engine
   // only; the persisted and queued prompt stays the operator's exact text.
   // Interactive dispatch pastes the prompt into the visible PTY, so the note is
   // suppressed there (ptyEngine truthy) and only rides headless dispatch.
-  const { engine: enginePrompt } = resolveMessageAudiences(
-    input.prompt,
-    speechContextApplies({
-      speech: input.speech === true,
-      isNotification: false,
-      promptRendered: !!ptyEngine,
-      rawEngineCommand: isRawEngineCommand(session.engine, input.prompt),
-    }),
-  );
+  const speechDerived = speechContextApplies({
+    speech: input.speech === true,
+    isNotification: false,
+    promptRendered: !!ptyEngine,
+    rawEngineCommand: isRawEngineCommand(session.engine, input.prompt),
+  });
+  const { engine: enginePrompt } = resolveMessageAudiences(input.prompt, speechDerived);
+
+  // The row records what the turn runs on, so a replay after a restart still has it.
+  const dispatch = firstTurnDispatch(attachmentPaths, { speechDerived, typed: input.operatorCaller === true });
+  const queueItemId = enqueueQueueItem(session.id, queueSessionKey, input.prompt, { dispatch });
+  context.emit("queue:updated", { sessionId: session.id, sessionKey: queueSessionKey });
 
   dispatchWebSessionRun(session, enginePrompt, engine, context, {
     queueItemId,
     attachments: attachmentPaths.length > 0 ? attachmentPaths : undefined,
     operatorTurn: input.operatorCaller === true,
   });
-
+  nameFromFirstMessage(context, session, input);
   return { ok: true, session, dispatched: true };
+}
+
+/**
+ * A chat the operator starts by hand is named from its first message by a short model call (sessions/title-generation.ts),
+ * started beside the turn and never awaited. Left out: a chat that was given a title, a child or agent-started session
+ * (nobody reads its name in a list the way they read their own chats), and a chat whose words stay private (held or a
+ * person's own employee), which never leave for a third party.
+ */
+function nameFromFirstMessage(context: ApiContext, session: Session, input: FirstMessageInput): void {
+  if (input.operatorCaller !== true || input.title || input.parentSessionId || input.provenance) return;
+  if (isRawEngineCommand(session.engine, input.prompt)) return;
+  if (isHeldSession(session.id) || employeeStanding(initDb(), session.employee).kind === "personal") return;
+  void startTitleGeneration({ session, firstMessage: input.prompt, getConfig: context.getConfig, emit: context.emit });
 }
 
 /**
@@ -317,10 +340,11 @@ function recordFirstMessage(session: Session, input: FirstMessageInput): void {
 
 export async function spawnSession(
   context: ApiContext,
-  input: SpawnSessionInput,
+  requested: SpawnSessionInput,
 ): Promise<SpawnSessionOutcome> {
-  if (!input.awaitFirstMessage && typeof input.prompt !== "string") return { ok: false, error: "prompt or message is required" };
+  if (!requested.awaitFirstMessage && typeof requested.prompt !== "string") return { ok: false, error: "prompt or message is required" };
   const config = context.getConfig();
+  const input = quickSpawnInput(config, requested);
   const employeeName = input.employee ?? null;
   const fallbackMode = resolveFallbackMode(config, input);
   if (!fallbackMode.ok) return fallbackMode;
@@ -332,13 +356,19 @@ export async function spawnSession(
   const fallback = storedFallback(config, input, employeeName, selection);
   if (!fallback.ok) return fallback;
 
-  const session = createSpawnedSession(config, input, employeeName, selection, fallback.stored);
+  const session = createSpawnedSession(config, input, employeeName, markQuick(context, input, selection), fallback.stored);
   logger.info(`Web session created: ${session.id} (model=${selection.model || "default"})`);
   if (input.awaitFirstMessage) return { ok: true, session, dispatched: false };
   const first: FirstMessageInput = { ...input, prompt: input.prompt as string };
   recordFirstMessage(session, first);
 
   return startFirstTurn(context, session, first, selection.engineName);
+}
+
+/** A quick spawn on an engine that can run one is marked so; on any other it is a plain session. */
+function markQuick(context: ApiContext, input: SpawnSessionInput, selection: Extract<SpawnSelection, { ok: true }>): Extract<SpawnSelection, { ok: true }> {
+  const supported = input.quick && context.sessionManager.getEngine(selection.engineName)?.supportsQuick;
+  return supported ? { ...selection, quickPreset: true } : selection;
 }
 
 /** The row for a spawn, charged to the account the balancer picked once it exists. */
@@ -352,9 +382,9 @@ function createSpawnedSession(
     source: provenance.source,
     sourceRef: provenance.sourceRef,
     // The transport a reply surfaces on, which is the dashboard however the
-    // spawn was asked for — a plugin has no channel of its own to answer to.
+    // spawn was asked for — an app has no channel of its own to answer to.
     connector: "web",
-    sessionKey: provenance.sourceRef,
+    sessionKey: provenance.sessionKey ?? provenance.sourceRef,
     replyContext: { source: "web" },
     userId: input.userId,
     ...(input.held ? { held: input.held } : {}),
@@ -379,7 +409,7 @@ function createSpawnedSession(
     promptExcerpt: input.promptExcerpt,
     title: input.title,
     portalName: config.portal?.portalName,
-    transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(undefined, selection))),
+    transportMeta: reroutedSessionMeta(selection.reroute, awaitingFirstMessageMeta(input, metaWithAccountPick(selection.quickPreset ? { [QUICK_PRESET_META_KEY]: true } : undefined, selection))),
   });
   // The detachment, the requester and what the caller ties to the session land with the row, before the first turn can be enqueued.
   const session = initDb().transaction(() => {

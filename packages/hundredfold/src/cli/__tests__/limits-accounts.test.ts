@@ -58,7 +58,7 @@ describe("hundredfold limits account cards", () => {
     expect(card).toContain("opencode account go-b (Go (second)) (local)");
     expect(card).toContain("Provider: opencode-go-b (clones opencode-go)");
     expect(card).toContain("Key: GO_B_KEY (NOT SET)");
-    expect(card).toContain("Employees: worker");
+    expect(card).toContain("Agents: worker");
     expect(card).toMatch(/opencode-go-b\/flash, plan \$60\/month\n\s+5h: 100% used, resets /);
     expect(card).not.toContain("5h/5h");
     expect(card).toMatch(/Exhausted until /);
@@ -77,7 +77,7 @@ describe("hundredfold limits account cards", () => {
     const text = out.join("\n");
     expect(text).toContain("claude account claude (local)");
     expect(text).toContain("claude account claude:work (work) (remote build@box)");
-    expect(text).toContain("Employees: ana, bo");
+    expect(text).toContain("Agents: ana, bo");
     expect(text).toMatch(/7d: 100% used, resets /);
     expect(text).toContain("the host did not answer");
   });

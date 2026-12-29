@@ -1,4 +1,5 @@
 import { HundredfoldMcpToolError } from "./toolkit.js";
+import { ANY_TIME_FLEX } from "../calendar/preferred-time.js";
 import { send, segment, without, query, type Call } from "./calendar-tools.js";
 import { flexText } from "./calendar-text.js";
 
@@ -45,13 +46,22 @@ function templateText(template: Row): string {
 /** When a repeat's Todos are made, after its rule: at a fixed time, or around a preferred one, or neither, and where its end is. */
 function whenText(series: Row, template: Row): string {
   if (series.fixedTime) return ` at ${String(series.fixedTime)}`;
-  return template.preferredTime ? ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}` : "";
+  if (!template.preferredTime) return "";
+  return template.preferredFlexMin === ANY_TIME_FLEX ? ` ${flexText(ANY_TIME_FLEX)}` : ` around ${String(template.preferredTime)}, ${flexText(template.preferredFlexMin)}`;
 }
+
+/** What is wrong with a repeat: what stops it is said to, and a problem of its project, which does not, is only said. */
+function troubleText(problem: Row | null | undefined): string {
+  if (!problem?.message) return "";
+  return String(problem.code).startsWith("project_") ? ` ${String(problem.message)}` : ` Stuck: ${String(problem.message)}`;
+}
+
+/** Where its Todos are made: the board, or the project on it, as `board` takes it. */
+const placeText = (series: Row): string => String((series.project as Row | null | undefined)?.ref ?? series.board);
 
 /** One repeat as an agent reads it: its id first, then what it makes and when, then what is wrong with it. */
 export function seriesText(series: Row): string {
-  const problem = series.problem as Row | null | undefined;
-  const trouble = problem?.message ? ` Stuck: ${String(problem.message)}` : "";
+  const trouble = troubleText(series.problem as Row | null | undefined);
   const standing = standingText(series);
   if (series.private === true) {
     return `${String(series.id)} (a repeating Todo on a board you may not read; its words are withheld), ${ruleText(series.rule as Row)}: ${standing}.${trouble}`;
@@ -61,7 +71,7 @@ export function seriesText(series: Row): string {
   const at = whenText(series, template);
   const kind = series.kind === "skippable" ? "skippable" : "must-do";
   const under = typeof series.parentId === "string" ? ` as sub-Todos of ${series.parentId}` : "";
-  return `${String(series.id)} "${oneLine(template.title) || "(untitled)"}" on ${String(series.board)}${under}, ${ruleText(series.rule as Row)}${at} from ${String(series.startsOn)}${to}, ${kind}${templateText(template)}: ${standing}.${trouble}`;
+  return `${String(series.id)} "${oneLine(template.title) || "(untitled)"}" on ${placeText(series)}${under}, ${ruleText(series.rule as Row)}${at} from ${String(series.startsOn)}${to}, ${kind}${templateText(template)}: ${standing}.${trouble}`;
 }
 
 async function list(call: Call): Promise<string> {
@@ -115,7 +125,7 @@ async function write(call: Call): Promise<string> {
     : await send(call, "changing the repeating Todo", "PATCH", `/api/calendar/series/${segment(fields, "id", "repeat")}`, without(body, "owner"));
   const series = reply.series as Row;
   const lead = creating ? "Made repeating Todo" : fields.paused === true ? "Paused repeating Todo" : "Changed repeating Todo";
-  const later = creating ? "" : " A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its employee also moves the ones not yet started to its new time, employee or switch. A change starts nobody at that moment.";
+  const later = creating ? "" : " A change applies to the Todos it makes from now on, not to ones already made, except that a repeat that starts its agent also moves the ones not yet started to its new time, agent or switch. A change starts nobody at that moment.";
   return `${lead} ${seriesText(series)}${later}`;
 }
 

@@ -72,20 +72,20 @@ phase is complete.**
 **Goal**: every session a Todo references is named and clickable; the reported `session:<uuid>`
 dead end is gone.
 
-**Independent test**: open a Todo worked by a non-dispatcher employee, click the session
+**Independent test**: open a Todo worked by a non-dispatcher agent, click the session
 reference, land in that session's chat. No tree required.
 
 - [X] T011 [US1] Add the `?tree=1` branch to the `GET /api/work-items/:id/sessions` handler at `packages/hundredfold/src/gateway/api.ts:2828`, delegating to `buildSessionTree` — **≤ 3 net new lines** in this file, which is already over its baseline
 - [X] T012 [US1] Collect the Todo's `createdBy` and its `session:`-prefixed comment authors and audit actors at the call site and pass them to `buildSessionTree` for the `directory` (contract C8)
 - [X] T013 [P] [US1] Name `parentSessionId`, `workItemId`, `workItemRole` and `archivedAt` on `LinkedSessionWire` at `packages/web/src/lib/api.ts:677`, and add the tree response type and its fetcher — these fields already arrive via the `{ ...session }` spread at `packages/hundredfold/src/gateway/api.ts:1128`, so this names them rather than adding payload
-- [X] T014 [P] [US1] Create `packages/web/src/routes/todos/task-page/session-ref.tsx` — a clickable reference resolving an id through the `directory` to employee + state, navigating with `navigate('/?session=' + encodeURIComponent(id))` exactly as `packages/web/src/routes/todos/task-page/task-page.tsx:477` does, and falling back to a shortened id when unresolvable
-- [X] T015 [US1] Replace the raw `createdBy` text at `packages/web/src/routes/todos/task-page/props-rail.tsx:135` with `<SessionRef>` when the value is `session:`-prefixed, leaving the "You" and employee cases unchanged — **≤ 3 net new lines** in this file
+- [X] T014 [P] [US1] Create `packages/web/src/routes/todos/task-page/session-ref.tsx` — a clickable reference resolving an id through the `directory` to agent + state, navigating with `navigate('/?session=' + encodeURIComponent(id))` exactly as `packages/web/src/routes/todos/task-page/task-page.tsx:477` does, and falling back to a shortened id when unresolvable
+- [X] T015 [US1] Replace the raw `createdBy` text at `packages/web/src/routes/todos/task-page/props-rail.tsx:135` with `<SessionRef>` when the value is `session:`-prefixed, leaving the "You" and agent cases unchanged — **≤ 3 net new lines** in this file
 - [X] T016 [US1] Replace the anonymous `"A session"` actor at `packages/web/src/routes/todos/task-page/whisper.tsx:87` with `<SessionRef>` (this file has room at 107 lines)
 - [X] T017 [US1] Replace the `session:`-prefixed comment author branch at `packages/web/src/routes/todos/task-page/activity.tsx:39` with `<SessionRef>` — **net-neutral only**, this file is at its 556-line ceiling
-- [X] T018 [US1] Widen the rail's clickable session beyond the live-`todo-dispatcher` narrowing at `packages/web/src/routes/todos/task-page/task-page.tsx:148` so any linked session — any employee, live or finished — is reachable; **net-neutral only**, this file is at its 586-line ceiling, so extract if it would grow
+- [X] T018 [US1] Widen the rail's clickable session beyond the live-`todo-dispatcher` narrowing at `packages/web/src/routes/todos/task-page/task-page.tsx:148` so any linked session — any agent, live or finished — is reachable; **net-neutral only**, this file is at its 586-line ceiling, so extract if it would grow
 - [X] T019 [P] [US1] Add a gateway integration test asserting the **un-parameterised** `GET /api/work-items/:id/sessions` response is unchanged (contract C1) — the regression that would break `packages/web/src/components/talk/context/surface-adapters.ts:54` and the page's own `hasLiveSession` derivation
 - [X] T020 [P] [US1] Add a test that `directory` resolves a `createdBy` session which is **not linked** to the Todo — the exact reported bug (contract C8)
-- [X] T021 [P] [US1] Create `packages/web/src/routes/todos/__tests__/session-ref.test.tsx` covering: a resolvable id renders employee and state; activation navigates to `/?session=<id>`; an unresolvable id falls back without crashing. **Do not add to `task-page.test.tsx`** (0 headroom)
+- [X] T021 [P] [US1] Create `packages/web/src/routes/todos/__tests__/session-ref.test.tsx` covering: a resolvable id renders agent and state; activation navigates to `/?session=<id>`; an unresolvable id falls back without crashing. **Do not add to `task-page.test.tsx`** (0 headroom)
 
 **Checkpoint**: SC-001 and SC-002 hold — one-click reach, zero raw `session:<uuid>` strings. **Shippable alone.**
 
@@ -96,9 +96,9 @@ reference, land in that session's chat. No tree required.
 **Goal**: the delegation tree rooted at the Todo, every node clickable, updating live.
 
 **Independent test**: delegate twice, nested; the Todo shows a three-level tree with correct
-employees and states, and each node opens.
+agents and states, and each node opens.
 
-- [X] T022 [US2] Create `packages/web/src/routes/todos/task-page/session-tree.tsx` rendering `roots` recursively with indentation, each node showing employee, state, and — where present — the Todo it tracks (FR-004); ≤ 300 lines
+- [X] T022 [US2] Create `packages/web/src/routes/todos/task-page/session-tree.tsx` rendering `roots` recursively with indentation, each node showing agent, state, and — where present — the Todo it tracks (FR-004); ≤ 300 lines
 - [X] T023 [US2] In `session-tree.tsx`, make each node activate to its session via `<SessionRef>`, and its `workItemId` activate to that Todo's page as a separate target (FR-005)
 - [X] T024 [US2] Mount the tree on the Todo page with query key `["work-item-sessions", todoId, "tree"]` so it inherits the existing `['work-item-sessions']` prefix invalidation at `packages/web/src/hooks/use-query-invalidation.ts:112` — **FR-009 needs no new signalling**; keep `task-page.tsx` net-neutral
 - [X] T025 [US2] Render the truncation marker when the response's `truncated` flags are set, naming what was withheld rather than showing a silently short tree (FR-008)

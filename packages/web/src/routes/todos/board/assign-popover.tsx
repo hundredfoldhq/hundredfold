@@ -14,7 +14,7 @@ import { asDetail, type CardAssign } from "./assign-menu"
 
 /** The popover is fixed where the circle was when it was pressed, so a scroll anywhere outside it (the column, the board, the page) leaves
  *  it floating over other cards: it closes instead. Scrolling inside the picker's own list is its own. */
-function useCloseOnOuterScroll(ref: React.RefObject<HTMLElement | null>, onClose: () => void, enabled: boolean) {
+export function useCloseOnOuterScroll(ref: React.RefObject<HTMLElement | null>, onClose: () => void, enabled: boolean) {
   useEffect(() => {
     if (!enabled) return
     const onScroll = (event: Event) => {
@@ -36,7 +36,7 @@ export function AssignPopover({ item, slot, assign, point, onClose }: { item: Wo
     slot === "employee"
       ? <AssigneePickerContent detail={detail} employees={assign.employees} sheet={sheet} onDone={onClose} commit={(employee) => assign.onEmployee(item, employee)} />
       : <PersonPickerContent detail={detail} sheet={sheet} onDone={onClose} commit={(person) => assign.onPerson(item, person)} board={item.department} />
-  const label = `Assign ${item.id} to ${slot === "employee" ? "an employee" : "a person"}`
+  const label = `Assign ${item.id} to ${slot === "employee" ? "an agent" : "a person"}`
   if (sheet) {
     return <PickerSheet title={label} onClose={onClose} testId={`assign-picker-${slot}`}>{content}</PickerSheet>
   }

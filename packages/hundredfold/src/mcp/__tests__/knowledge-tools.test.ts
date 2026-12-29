@@ -88,7 +88,7 @@ describe("knowledge tools — registry + schemas", () => {
     const names = buildTools().map((t) => t.name);
     expect(names).toContain("search_knowledge");
     expect(names).toContain("read_knowledge");
-    expect(names).toHaveLength(53);
+    expect(names).toHaveLength(54);
   });
 
   it("domain teaching lives on search_knowledge; read names the instance scope", () => {
@@ -253,6 +253,7 @@ beforeAll(async () => {
   seed("docs/billing.md", "# Billing\n\nInvoices reference the zebrafish plan id.\n");
   seed("secrets/api-keys.json", JSON.stringify({ secret: "TOPSECRET-mcp" }));
   seed("config.yaml", "gateway:\n  port: 7777\n");
+  seed("skills/notes/SKILL.md", "# Notes\n\nkeep notes short\n");
   const outsideDir = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-knowledge-mcp-outside-"));
   const outsideFile = path.join(outsideDir, "outside.md");
   fs.writeFileSync(outsideFile, "TOPSECRET-outside-mcp");
@@ -295,8 +296,8 @@ describe("knowledge tools — integration against the real routes/store", () => 
   });
 
   it("reads a file outside knowledge and docs when it remains inside the instance", async () => {
-    const read = (await tool("read_knowledge").handler({ path: "config.yaml" }, ctx())) as { content: string };
-    expect(read.content).toContain("port: 7777");
+    const read = (await tool("read_knowledge").handler({ path: "skills/notes/SKILL.md" }, ctx())) as { content: string };
+    expect(read.content).toContain("keep notes short");
   });
 
   it("refuses traversal through the real route with a readable 400 — never content", async () => {

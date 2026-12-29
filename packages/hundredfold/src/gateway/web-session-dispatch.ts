@@ -40,7 +40,7 @@ import { announceRemovedMessages } from "./announce-withdrawn.js";
  * How a turn on a web-surfaced session is dispatched and run.
  *
  * Lifted out of api.ts unchanged so a caller that is not an HTTP route — the
- * plugin host's `sessions.spawn` — starts a turn the same way every route does,
+ * apps' `sessions.spawn` — starts a turn the same way every route does,
  * rather than through a second copy of the queue, attempt and settlement dance.
  */
 
@@ -168,9 +168,10 @@ function requestForTurn(
 ): Omit<WebTurnRequest, "attemptToken"> {
   const parked = queueItemId ? getQueueItem(queueItemId) : undefined;
   if (!parked) return dispatched;
-  // Its text always. Its attachments only if it recorded any: the notification,
-  // workflow and plugin paths enqueue without a payload and still carry files on
-  // the closure, and overriding those with "none" would silently drop them.
+  // Its text always. Its attachments only if it recorded any. A gateway delivery
+  // with files does; other notifications and the workflow and app paths enqueue
+  // without a payload and still carry files on the closure, and overriding those
+  // with "none" would silently drop them.
   const prompt = withVoiceEnvelope(
     resolveMessageAudiences(parked.prompt, parked.dispatch?.speechDerived === true).engine,
     parked.dispatch?.voiceEnvelope,
@@ -182,12 +183,13 @@ function requestForTurn(
 }
 
 /**
- * Whether the turn that ran ahead of this row already took its input in. An
- * input handed to a running turn (a steered mention) was read by it; running the
- * row as well would answer it twice. Taken back out, the row runs as usual.
+ * Whether the engine already has this row's input: handed to the turn that ran
+ * ahead of it, it was read by that turn, or run by the engine right after it.
+ * Running the row as well would answer it twice. Taken back out, the row runs as usual.
  */
 async function wasSteeredIn(session: Session, queueItemId: string | undefined): Promise<boolean> {
-  if (await settleSteeredDelivery(queueItemId) !== "steered") return false;
+  const outcome = await settleSteeredDelivery(queueItemId);
+  if (outcome === undefined || outcome === "withdrawn") return false;
   logger.info(`Session ${session.id} turn ${queueItemId} was steered into the running turn; no turn of its own`);
   return true;
 }

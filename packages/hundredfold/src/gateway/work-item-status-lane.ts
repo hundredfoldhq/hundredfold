@@ -1,6 +1,6 @@
 import { getSession, isCoordinatorSession, isOperatorCoordinatorTurn, isOperatorEmployeeTurn, listSessionsByWorkItem } from "../sessions/registry.js";
 import { awaitsRestartResume } from "../sessions/restart-resume-window.js";
-import { listWorkItemEvents } from "../work-items/event-log.js";
+import { listWorkItemEvents, standingEvents } from "../work-items/event-log.js";
 import { listWorkItemRuns } from "../work-items/runs.js";
 import { isExecutionAttempt, toWorkItemLinkRole } from "../work-items/link-role.js";
 import { STICKY_STATUSES, type WorkItem, type WorkItemEvent, type WorkItemStatus } from "../work-items/store.js";
@@ -87,7 +87,7 @@ function resolveCoordinatorLane(
   if (STICKY_STATUSES.has(item.status)) return refuse(403, `Todo ${item.id} is already ${item.status}; reopening closed work is the operator's`);
   // The grant exists to close reviewed work, so an employee's chat holds to in_review as the closer lane does.
   if (!coordinator && item.status !== "in_review") {
-    return refuse(403, `an employee with closeTodos closes Todos that are in review: Todo ${item.id} is ${item.status}; move it to in_review first`);
+    return refuse(403, `an agent with closeTodos closes Todos that are in review: Todo ${item.id} is ${item.status}; move it to in_review first`);
   }
   if (!note) {
     return refuse(400, "asOperator needs the reason in note: closing a Todo for the operator is for exceptional cases, and the reason is posted on the Todo");
@@ -103,15 +103,15 @@ function notTheOperatorTalking(
   closer: string | undefined,
 ): StatusLaneResult {
   if (closer) {
-    return refuse(403, `asOperator is for a web chat the operator opened with employee "${closer}", on a turn the operator's own message started; `
+    return refuse(403, `asOperator is for a web chat the operator opened with agent "${closer}", on a turn the operator's own message started; `
       + `without asOperator, closeTodos closes a Todo that is in review as "${closer}", unless "${closer}" had a hand in it`);
   }
   if (isCoordinatorSession(caller.session)) {
     return refuse(403, `asOperator is reserved for the operator's coordinator session, on a turn the operator's own message started: this turn was started by something else `
-      + `(a message from another session, a delegation brief or a sub-task's report), so ask the operator to close Todo ${item.id}; it can stay in review until they do`);
+      + `(a message from another session, a delegation brief or a sub-Todo's report), so ask the operator to close Todo ${item.id}; it can stay in review until they do`);
   }
-  const who = caller.session.employee ? `employee "${caller.session.employee}"` : `session ${caller.callerId}`;
-  return refuse(403, `asOperator is reserved for the operator's coordinator session, on a turn the operator's own message started, and for a closeTodos employee in a chat the operator opened with it; ${who} moves Todo ${item.id} as itself`);
+  const who = caller.session.employee ? `agent "${caller.session.employee}"` : `session ${caller.callerId}`;
+  return refuse(403, `asOperator is reserved for the operator's coordinator session, on a turn the operator's own message started, and for a closeTodos agent in a chat the operator opened with it; ${who} moves Todo ${item.id} as itself`);
 }
 
 /** The employee a session acts as when the operator has granted it `closeTodos`.
@@ -151,7 +151,7 @@ function moveEmployee(event: WorkItemEvent): string | undefined {
  * still `executing`, by {@link tookBackUnworked}.
  */
 function closerHandIn(employee: string, item: WorkItem, { producedElsewhere = false } = {}): string | undefined {
-  const events = listWorkItemEvents(item.id);
+  const events = standingEvents(listWorkItemEvents(item.id));
   if (events.some((event) => workedBy(event, employee))) return `a session of ${employee} was linked to work on it`;
   const handoff = events.filter((event) => event.toStatus === "in_review" && event.fromStatus !== "in_review").at(-1);
   const handedOff = handoff !== undefined && moveEmployee(handoff) === employee;
@@ -192,7 +192,7 @@ function startedBy(event: WorkItemEvent, employee: string): boolean {
  * stopped on. A second move starts the question again.
  */
 function tookBackUnworked(employee: string, producer: string, item: WorkItem): string | undefined {
-  const events = listWorkItemEvents(item.id);
+  const events = standingEvents(listWorkItemEvents(item.id));
   const move = events.filter((event) => event.kind === "status_change" && event.toStatus !== null
     && moveEmployee(event) === employee).at(-1);
   if (!move) return undefined;
@@ -221,14 +221,14 @@ function producerRanSince(producer: string, item: WorkItem, since: string): bool
 function resolveCloserLane(employee: string, item: WorkItem, note: string): StatusLaneResult {
   if (STICKY_STATUSES.has(item.status)) return refuse(403, `Todo ${item.id} is already ${item.status}; reopening closed work is the operator's`);
   if (item.status !== "in_review") {
-    return refuse(403, `an employee with closeTodos closes Todos that are in review: Todo ${item.id} is ${item.status}; move it to in_review first`);
+    return refuse(403, `an agent with closeTodos closes Todos that are in review: Todo ${item.id} is ${item.status}; move it to in_review first`);
   }
   if (!note) {
     return refuse(400, `closing Todo ${item.id} needs the reason in note: it is posted on the Todo as a comment`);
   }
   const handIn = closerHandIn(employee, item);
   if (handIn) {
-    return refuse(403, `${employee} cannot close Todo ${item.id}: ${handIn}, and an employee never closes its own work (self-review ban); another reviewer or the operator closes it`);
+    return refuse(403, `${employee} cannot close Todo ${item.id}: ${handIn}, and an agent never closes its own work (self-review ban); another reviewer or the operator closes it`);
   }
   return { ok: true, lane: { kind: "closer", employee } };
 }
@@ -278,7 +278,7 @@ function resolveExecutingAccept(employee: string, item: WorkItem, note: string):
   if (!producer) return undefined;
   const handIn = closerHandIn(employee, item, { producedElsewhere: true })
     ?? tookBackUnworked(employee, producer, item);
-  if (handIn) return refuse(403, `${employee} cannot accept Todo ${item.id}: ${handIn}, and an employee never closes its own work (self-review ban); another reviewer or the operator closes it`);
+  if (handIn) return refuse(403, `${employee} cannot accept Todo ${item.id}: ${handIn}, and an agent never closes its own work (self-review ban); another reviewer or the operator closes it`);
   return liveWorkRefusal(item) ?? acceptNoteRefusal(item, note) ?? { ok: true, lane: { kind: "parent-owner", employee } };
 }
 

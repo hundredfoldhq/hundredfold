@@ -401,7 +401,7 @@ describe("notifyParentSession", () => {
   it("sends a full LLM message plus a clean display banner on success", async () => {
     const child = makeSession({
       workItemId: "wi_123",
-      transportMeta: { delegationEmployeeDisplay: "Test Employee" },
+      transportMeta: { delegationEmployeeDisplay: "Test Agent" },
     });
 
     notifyParentSession(child, { result: "Some result" });
@@ -426,7 +426,7 @@ describe("notifyParentSession", () => {
     expect(body.meta).toMatchObject({
       kind: "child-reply",
       employee: "test-employee",
-      employeeDisplay: "Test Employee",
+      employeeDisplay: "Test Agent",
       childSessionId: "child-001",
       fullMessage: "Some result",
     });
@@ -754,7 +754,7 @@ describe("notifyParentSession — web parent (regression)", () => {
     const employeeName = "test-employee";
     const raw = "Some result";
     const expectedMessage =
-      `📩 Employee "${employeeName}" replied in child session ${childId}.\n\n` +
+      `📩 Agent "${employeeName}" replied in child session ${childId}.\n\n` +
       `Reply:\n${raw}\n\n` +
       `To read the reply in context: read_session { sessionId: "${childId}", last: N } · ` +
       `to follow up: send_to_session { sessionId: "${childId}", message: "<message>" }`;
@@ -771,7 +771,7 @@ describe("notifyParentSession — web parent (regression)", () => {
     await new Promise((r) => setTimeout(r, 50));
 
     const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
-    const expectedMessage = `⚠️ Employee "test-employee" (child session child-001) hit an error and could not finish: Something broke`;
+    const expectedMessage = `⚠️ Agent "test-employee" (child session child-001) hit an error and could not finish: Something broke`;
     expect(body.message).toBe(expectedMessage);
     expect(body.displayMessage).toBe(`⚠️ test-employee couldn't finish\nSomething broke`);
   });
@@ -787,7 +787,7 @@ describe("notifyParentSession — web parent (regression)", () => {
     expect(fetchSpy).toHaveBeenCalledOnce();
     const body = JSON.parse(fetchSpy.mock.calls[0][1].body);
     expect(body.message).toBe(
-      `🔄 Employee "test-employee" (session child-001) has resumed after rate limit cleared.`,
+      `🔄 Agent "test-employee" (session child-001) has resumed after rate limit cleared.`,
     );
   });
 });
@@ -958,7 +958,7 @@ describe("notifyParentOfExternalTurn", () => {
     const body = JSON.parse(fetchSpy.mock.calls[1][1].body);
     expect(fetchSpy.mock.calls[1][0]).toBe("http://127.0.0.1:7777/api/sessions/parent-001/message");
     expect(body.role).toBe("notification");
-    expect(body.message).toContain('Employee "test-employee" replied in child session child-001');
+    expect(body.message).toContain('Agent "test-employee" replied in child session child-001');
     expect(body.message).toContain("# Round 5 — Changes required");
     expect(body.displayMessage).toBe("📩 test-employee replied\n# Round 5 — Changes required P1: …");
     expect(body.meta).toMatchObject({ kind: "child-reply", employee: "test-employee", childSessionId: "child-001" });
@@ -987,7 +987,7 @@ describe("notifyParentOfExternalTurn", () => {
   });
 
   it("honours alwaysNotify: false the way the settle callback does", async () => {
-    await notifyParentOfExternalTurn(makeSession(), "quiet employee reply", "k1", { alwaysNotify: false });
+    await notifyParentOfExternalTurn(makeSession(), "quiet agent reply", "k1", { alwaysNotify: false });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

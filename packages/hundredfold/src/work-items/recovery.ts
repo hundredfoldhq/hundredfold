@@ -64,7 +64,7 @@ export const GENERIC_OPERATOR_REASON = "no safe automatic recovery is known";
 
 /** Verdicts an older classifier gave and this one never does. */
 const RETIRED_RECOVERY_REASONS: ReadonlySet<string> = new Set([
-  "a routed approval is waiting on an employee, not the operator",
+  "a routed approval is waiting on an agent, not the operator",
   "approved landing is still open",
   "in review with no pending approval and no reviewer",
   "in review with no assignee to answer for it",
@@ -191,7 +191,7 @@ function classifyLeftover(input: RecoveryIncidentInput, now: number): RecoveryCl
 
 export function classifyRecovery(input: RecoveryIncidentInput): RecoveryClassification {
   if (input.todo.status === "backlog") {
-    return { class: "operator", lane: "operator", reason: "ordinary backlog work is never auto-started" };
+    return { class: "operator", lane: "operator", reason: "ordinary backlog work is never auto-dispatched" };
   }
   // A child in review waits on the employee that owns its parent, not on the operator's desk.
   if (input.todo.status === "in_review" && input.reviewAddressee) {

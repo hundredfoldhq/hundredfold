@@ -58,7 +58,7 @@ elsewhere.
 1. Check the caller: the verified session that is executing the Todo. This is the same authority
    that lets it move that Todo to `blocked` on its own.
 2. Check that there is no open decision on the target.
-3. Insert the comment. It is authored as the asker's employee with the session meta, and its body
+3. Insert the comment. It is authored as the asker's agent with the session meta, and its body
    is the plain-text fallback (R6).
 4. Insert the decision.
 5. Call `transition(id, 'blocked', actor, { blockKind: 'needs_input', stopCause: { unblockHint:

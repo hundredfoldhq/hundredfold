@@ -5,7 +5,6 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "./board-harness.js";
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-member-employees-shut-"));
-vi.mock("../../plugins/host/permissions.js", () => ({ assertVerbAllowed: () => undefined }));
 // The shut state: the list of attempts is not finished. The product's list is, so this is set here.
 vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: false }));
 
@@ -29,7 +28,7 @@ beforeAll(async () => {
 afterAll(async () => { await h?.close(); });
 
 describe("with the list of attempts unfinished", () => {
-  it("says the engines are being checked, on the employees list and the chat list alike", async () => {
+  it("says the engines are being checked, on the agents list and the chat list alike", async () => {
     const [employees, chats] = await Promise.all([h.as(member, "GET", "/api/member/employees"), h.as(member, "GET", "/api/member/chats")]);
     for (const reply of [employees, chats]) {
       expect(reply.body.mayMakeEmployees).toBe(false);

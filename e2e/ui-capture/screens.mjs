@@ -9,6 +9,7 @@ import { ORG_SCREENS } from './screens-org.mjs'
 import { PAGE_SCREENS } from './screens-pages.mjs'
 import { CHAT_SCREENS } from './screens-chat.mjs'
 import { FALLBACK_SCREENS } from './screens-fallback.mjs'
+import { BOOST_LIMITS_SCREENS, BOOST_SCREENS } from './screens-boost.mjs'
 import { TODOS_TAB_SCREENS } from './screens-todos-tab.mjs'
 import { ADMIN_SCREENS } from './screens-admin.mjs'
 import { MEMBER_EMPLOYEE_SCREENS } from './screens-member-employees.mjs'
@@ -193,6 +194,23 @@ export const SCREENS = [
     ready: 'Your AI team management portal',
   },
   {
+    // Who to start with, with the software team chosen.
+    name: 'onboarding-team',
+    onboarding: true,
+    title: 'Onboarding who to start with',
+    url: () => '/',
+    ready: 'Your AI team management portal',
+    prepare: async (page) => {
+      await page.locator('#onboarding-company-name').fill('Example Labs')
+      for (let step = 2; step <= 5; step += 1) {
+        await page.getByRole('button', { name: 'Next', exact: true }).click()
+        await page.getByText(`Step ${step} of 6`).waitFor({ timeout: 5_000 })
+      }
+      await page.getByRole('radio', { name: 'Software team' }).check({ force: true })
+      await page.waitForTimeout(400)
+    },
+  },
+  {
     // The final overview step: the feature cards, reached by stepping through the wizard.
     name: 'onboarding-features',
     onboarding: true,
@@ -201,9 +219,9 @@ export const SCREENS = [
     ready: 'Your AI team management portal',
     prepare: async (page) => {
       await page.locator('#onboarding-company-name').fill('Example Labs')
-      for (let step = 2; step <= 5; step += 1) {
+      for (let step = 2; step <= 6; step += 1) {
         await page.getByRole('button', { name: 'Next', exact: true }).click()
-        await page.getByText(`Step ${step} of 5`).waitFor({ timeout: 5_000 })
+        await page.getByText(`Step ${step} of 6`).waitFor({ timeout: 5_000 })
       }
       await page.waitForTimeout(400)
     },
@@ -375,6 +393,8 @@ export const SCREENS = [
   ...PAGE_SCREENS,
   ...CHAT_SCREENS,
   ...FALLBACK_SCREENS,
+  ...BOOST_SCREENS,
+  ...BOOST_LIMITS_SCREENS,
   ...TODOS_TAB_SCREENS,
   ...ADMIN_SCREENS,
   ...MEMBER_EMPLOYEE_SCREENS,

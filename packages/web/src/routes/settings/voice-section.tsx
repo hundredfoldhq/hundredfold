@@ -1,4 +1,5 @@
 import { Section } from "./shared"
+import { VoiceNotices } from "./voice-notices"
 import { VoiceSpeedField } from "./voice-speed-field"
 
 interface VoiceSectionProps {
@@ -13,6 +14,7 @@ interface VoiceSectionProps {
 export function VoiceSection({ onChange, spokenSpeed, voiceModeOn }: VoiceSectionProps) {
   return (
     <Section title="Voice">
+      <VoiceNotices />
       <VoiceSpeedField speed={spokenSpeed} voiceModeOn={voiceModeOn ?? false} onChange={onChange} />
     </Section>
   )

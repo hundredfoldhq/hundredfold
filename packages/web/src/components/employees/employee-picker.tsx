@@ -269,7 +269,7 @@ function ClosedSearch({ onOpen }: { onOpen: () => void }) {
       </span>
       <button
         type="button"
-        aria-label="Search employees"
+        aria-label="Search agents"
         onClick={onOpen}
         className="flex items-center justify-center h-[34px] w-[34px] max-md:h-11 max-md:w-11 shrink-0 rounded-[var(--radius-md)] text-[var(--text-tertiary)] bg-transparent hover:bg-[var(--fill-secondary)] hover:text-[var(--text-secondary)] transition-colors outline-none"
       >
@@ -462,7 +462,7 @@ function ListboxContents({ model, search, activeIndex, onSelect, onHighlight, se
       ))}
       {model.filtered.length === 0 && (
         <div className="p-4 text-center text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">
-          No employees match &ldquo;{search}&rdquo;
+          No agents match &ldquo;{search}&rdquo;
         </div>
       )}
     </>

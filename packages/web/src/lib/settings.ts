@@ -27,7 +27,6 @@ export interface HundredfoldSettings {
   accentColor: string | null
   companyName: string | null
   portalName: string | null
-  portalSubtitle: string | null
   portalEmoji: string | null
   iconBgHidden: boolean
   emojiOnly: boolean
@@ -44,7 +43,6 @@ export const DEFAULTS: HundredfoldSettings = {
   accentColor: null,
   companyName: null,
   portalName: null,
-  portalSubtitle: null,
   portalEmoji: null,
   iconBgHidden: false,
   emojiOnly: false,
@@ -64,8 +62,9 @@ export function loadSettings(): HundredfoldSettings {
     if (!raw) return { ...DEFAULTS }
     const parsed = JSON.parse(raw)
     const merged = { ...DEFAULTS, ...parsed } as HundredfoldSettings
-    // Retired: nothing writes it, and a saved copy would be written back for ever.
+    // Retired: nothing writes them, and a saved copy would be written back for ever.
     delete (merged as { portalIcon?: unknown }).portalIcon
+    delete (merged as { portalSubtitle?: unknown }).portalSubtitle
     // Retired with the floating assistant: stored copies are ignored and not written back.
     for (const key of ["talkOrb", "talkOrbVariant", "talkOrbIntensity"]) delete (merged as unknown as Record<string, unknown>)[key]
     // Retired with the glass identity: nothing draws differently for it, so a stored copy is dropped.

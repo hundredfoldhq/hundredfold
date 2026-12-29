@@ -5,7 +5,7 @@ import { ListChecks, Plus, RotateCcw } from '@/components/ui/icon'
 import { isNativeShell } from '@/lib/app-shell'
 import { commandMeta, currentHost, formatKeybinding, keybindingsFor, type CommandId } from '@/lib/commands'
 
-/** A shortcut's label, where the key is live: the browser keeps ⌘T and ⌘⇧T for its own tabs, so only the desktop app has them. */
+/** A shortcut's label, where the key is live: the browser keeps Mod+N and Mod+Shift+T for itself (a new window, a reopened tab), so only the desktop app has them. */
 function shortcutLabel(id: CommandId): ReactNode {
   if (!isNativeShell()) return null
   const meta = commandMeta(id)

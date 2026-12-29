@@ -124,7 +124,7 @@ export function BoardShareDialog({ people = true, employees = false, personal = 
           automatic track would grow to the longest email. The body reaches 6px into the padding below it so the last
           control's focus ring is not clipped, and a control the keyboard scrolls to stops clear of the fade. */}
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] max-w-[520px] flex-col overflow-hidden border-0 sm:max-h-[85dvh]" overlayClassName="bg-[var(--scrim)]" showCloseButton>
-        <DialogTitle>{people ? `Share ${name}` : `Employees on ${name}`}</DialogTitle>
+        <DialogTitle>{people ? `Share ${name}` : `Agents on ${name}`}</DialogTitle>
         <div
           data-testid="share-body"
           data-scroll-shadow-mode="auto"

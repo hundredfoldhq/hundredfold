@@ -100,7 +100,7 @@ describe("validateEmployeeClaudeConfigDir (FR-050)", () => {
     expect(validateEmployeeClaudeConfigDir({ claudeConfigDir: `${defaultDir}/` }, hundredfoldHome())).toMatch(/gateway's own Claude profile/);
   });
 
-  it("refuses the field on a remote employee", () => {
+  it("refuses the field on a remote agent", () => {
     expect(validateEmployeeClaudeConfigDir({ claudeConfigDir: "/Users/operator/.claude-friend", remoteHost: "box" }, hundredfoldHome()))
       .toMatch(/remoteClaudeConfigDir/);
   });
@@ -111,13 +111,13 @@ describe("validateEmployeeClaudeConfigDir (FR-050)", () => {
 });
 
 describe("resolveEmployeeClaudeProfile", () => {
-  it("is null without the field, and for a remote employee", () => {
+  it("is null without the field, and for a remote agent", () => {
     expect(resolveEmployeeClaudeProfile(undefined)).toBeNull();
     expect(resolveEmployeeClaudeProfile({})).toBeNull();
     expect(resolveEmployeeClaudeProfile({ claudeConfigDir: "/p", remoteHost: "box" })).toBeNull();
   });
 
-  it("is the canonical profile for a local employee", () => {
+  it("is the canonical profile for a local agent", () => {
     expect(resolveEmployeeClaudeProfile({ claudeConfigDir: "/Users/operator/.claude-friend/" }))
       .toEqual(claudeProfileFromDir("/Users/operator/.claude-friend"));
   });

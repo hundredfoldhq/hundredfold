@@ -2,7 +2,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
+import { hasNulByte, isBinaryFile } from "../shared/binary-content.js";
 import { hasControlBytes, stripControlChars } from "../shared/sanitize.js";
+import { assessFileRead, readLocalFileForIngestion } from "../shared/file-read-policy.js";
 import { KNOWLEDGE_FILE_CHAR_CAP, type KnowledgeReadResult } from "../shared/knowledge-read.js";
 import { realSearchRoot } from "./search-roots.js";
 import type {
@@ -722,9 +724,46 @@ export function searchKnowledge(query: string, home: string = HUNDREDFOLD_HOME, 
  *  `offset` chars in and returning at most {@link KNOWLEDGE_FILE_CHAR_CAP} of them.
  *  SECURITY-CRITICAL: the path must be normalized and its realpath must resolve
  *  inside the realpath of the instance root. Traversal, absolute paths, control
- *  bytes, and symlink escapes are refused. `offset` is applied only after
- *  containment, so it can never influence which file is resolved. */
+ *  bytes, symlink escapes, databases, and whatever the standing file-read policy
+ *  withholds (credential files) are refused. `offset` is applied only after those checks,
+ *  so it can never influence which file is resolved. */
 export function readKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HOME, offset = 0): KnowledgeReadResult {
+  const resolved = resolveKnowledgeFile(relPath, home);
+  if (!resolved.ok) return resolved;
+
+  // Offset is read AFTER containment: it windows an already-resolved file and can
+  // never take part in resolving which file that is.
+  if (!Number.isInteger(offset) || offset < 0) return { ok: false, reason: "invalid-offset", detail: `offset must be a non-negative integer — got ${JSON.stringify(offset)}` };
+
+  const judged = readJudgedFile(relPath, home);
+  if (!judged.ok) return judged;
+  const whole = judged.buffer.toString("utf-8");
+  const content = whole.slice(offset, offset + KNOWLEDGE_FILE_CHAR_CAP);
+  const title = firstHeading(whole, path.basename(relPath));
+  return { ok: true, path: relPath, title, content, truncated: offset + content.length < whole.length, totalChars: whole.length, returnedChars: content.length, offset };
+}
+
+const BINARY_REFUSAL = { ok: false, reason: "forbidden", detail: "Refusing to read a binary file, such as a database: this read returns text" } as const;
+
+/** The bytes of a file {@link resolveKnowledgeFile} accepted, read from one descriptor that is judged again,
+ *  so a file swapped in after those checks is held to the same rules. */
+function readJudgedFile(relPath: string, home: string): { ok: true; buffer: Buffer } | Extract<KnowledgeReadResult, { ok: false }> {
+  const unreadable = { ok: false, reason: "not-found", detail: `could not read ${relPath}` } as const;
+  const read = readLocalFileForIngestion(path.join(home, ...relPath.split("/")), Number.MAX_SAFE_INTEGER, { hundredfoldHome: home });
+  if (!read.ok) return read.status === 403 ? { ok: false, reason: "forbidden", detail: read.error } : unreadable;
+  try {
+    if (!isRealpathContained(read.realPath, fs.realpathSync.native(home))) {
+      return { ok: false, reason: "forbidden", detail: `${relPath} resolves outside the Hundredfold instance and is not readable` };
+    }
+  } catch {
+    return unreadable;
+  }
+  return hasNulByte(read.buffer) ? BINARY_REFUSAL : { ok: true, buffer: read.buffer };
+}
+
+/** The regular file inside the instance that `relPath` names, found by reading no more than its start, or why
+ *  {@link readKnowledgeFile} would refuse it. */
+export function resolveKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HOME): { ok: true; realFile: string } | Extract<KnowledgeReadResult, { ok: false }> {
   if (typeof relPath !== "string" || relPath.length === 0 || relPath.length > 300) {
     return { ok: false, reason: "invalid-path", detail: "path must be a relative path inside the Hundredfold instance" };
   }
@@ -763,18 +802,19 @@ export function readKnowledgeFile(relPath: string, home: string = HUNDREDFOLD_HO
     return { ok: false, reason: "not-found", detail: `no such instance file: ${relPath}` };
   }
   if (!stat.isFile()) return { ok: false, reason: "not-found", detail: `${relPath} is not a regular file` };
+  return withheldFile(relPath, path.join(home, ...segments), realFile, home) ?? { ok: true, realFile };
+}
 
-  // Offset is read AFTER containment: it windows an already-resolved file and can
-  // never take part in resolving which file that is.
-  if (!Number.isInteger(offset) || offset < 0) return { ok: false, reason: "invalid-offset", detail: `offset must be a non-negative integer — got ${JSON.stringify(offset)}` };
-
-  let whole: string;
+/** Why an instance file is withheld, if it is: the standing file-read policy, judged by the name it
+ *  was asked for and by the file that would be read, and content that is not text. */
+function withheldFile(relPath: string, named: string, realFile: string, home: string): Extract<KnowledgeReadResult, { ok: false }> | null {
+  for (const candidate of [named, realFile]) {
+    const assessment = assessFileRead(candidate, { hundredfoldHome: home });
+    if (!assessment.allowed) return { ok: false, reason: "forbidden", detail: assessment.reason ?? "File read blocked by security policy" };
+  }
   try {
-    whole = fs.readFileSync(realFile, "utf-8");
+    return isBinaryFile(realFile) ? BINARY_REFUSAL : null;
   } catch {
     return { ok: false, reason: "not-found", detail: `could not read ${relPath}` };
   }
-  const content = whole.slice(offset, offset + KNOWLEDGE_FILE_CHAR_CAP);
-  const title = firstHeading(whole, path.basename(relPath));
-  return { ok: true, path: relPath, title, content, truncated: offset + content.length < whole.length, totalChars: whole.length, returnedChars: content.length, offset };
 }
