@@ -347,7 +347,11 @@ export function layoutLanes<T extends { start: number; end: number }>(items: rea
 export const blockMinutes = (block: Pick<BlockWire, "start" | "end">): number =>
   Math.round((Date.parse(block.end) - Date.parse(block.start)) / 60_000)
 
-export const isDone = (block: BlockWire): boolean => block.doneMin >= blockMinutes(block)
+export const isDone = (block: BlockWire): boolean => block.todoDone === true || block.doneMin >= blockMinutes(block)
+
+/** An event made into a Todo is done when the Todo is, or has had the whole of its time counted. */
+export const isEventDone = (event: ExternalWire): boolean =>
+  Boolean(event.todoId) && (event.todoDone === true || (event.doneMin ?? 0) >= blockMinutes(event))
 
 /** What Mark done writes: the block that holds the time, the Todo it is, and how much of it is counted, before and in all. */
 export interface Markable { blockId: string; todoId: string; doneMin: number; length: number }
@@ -360,7 +364,7 @@ export const blockToMark = (block: BlockWire): Markable | null =>
 export function eventToMark(event: ExternalWire): Markable | null {
   const { title, todoId, blockId, doneMin = 0 } = event
   const length = blockMinutes(event)
-  return title !== undefined && todoId && blockId && doneMin < length ? { blockId, todoId, doneMin, length } : null
+  return title !== undefined && todoId && blockId && !isEventDone(event) ? { blockId, todoId, doneMin, length } : null
 }
 
 /** "2 of 3" among the Todo's blocks in what was read; null for the only one. */
