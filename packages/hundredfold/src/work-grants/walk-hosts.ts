@@ -20,7 +20,7 @@ const busy = (load: WorkGrantLoad): number =>
 
 function oldestWait(host: WorkGrantHost, now: number): number | null {
   if (host.waiting.length === 0) return null;
-  const oldest = Math.min(...host.waiting.map((grant) => Date.parse(grant.askedAt)));
+  const oldest = Math.min(...host.waiting.map((grant) => grant.askedAt));
   return Math.max(0, Math.round((now - oldest) / 60_000));
 }
 
@@ -33,7 +33,7 @@ export const walkHosts = (hosts: readonly WorkGrantHost[], now: number): WalkHos
     grantsRunning: host.running.length,
     grantsWaiting: host.waiting.length,
     oldestWaitMinutes: oldestWait(host, now),
-    sampledAt: host.sampledAt,
+    sampledAt: host.sampledAt === null ? null : new Date(host.sampledAt).toISOString(),
   }));
 
 let reader = (_now: number): WalkHost[] => [];

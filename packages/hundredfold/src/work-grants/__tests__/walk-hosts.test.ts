@@ -5,7 +5,7 @@ import { setWalkHostsReader, walkHosts } from "../walk-hosts.js";
 import type { WorkGrant, WorkGrantHost } from "../wire.js";
 
 const NOW = Date.parse("2030-01-01T12:00:00.000Z");
-const waiting = (minutesAgo: number) => ({ askedAt: new Date(NOW - minutesAgo * 60_000).toISOString() }) as WorkGrant;
+const waiting = (minutesAgo: number) => ({ askedAt: NOW - minutesAgo * 60_000 }) as WorkGrant;
 
 const host = (over: Partial<WorkGrantHost>): WorkGrantHost => ({
   host: "local", label: "This machine", backend: "enforced", state: "ready", reason: null, cpus: 64, configured: {} as never, effective: null,
@@ -22,12 +22,12 @@ const deps = (enabled: boolean, over: Partial<SnapshotDeps> = {}): SnapshotDeps 
 describe("the board walk's view of hosts", () => {
   it("counts busy CPUs and the queue, leaving out hosts that are off", () => {
     const hosts = walkHosts([
-      host({ now: { grants: 16, sessions: 3.25, containers: null, other: 1 }, sampledAt: "s", running: [waiting(1)], waiting: [waiting(3), waiting(12)] }),
+      host({ now: { at: NOW, grants: 16, sessions: 3.25, containers: null, other: 1, waiting: 4 }, sampledAt: NOW, running: [waiting(1)], waiting: [waiting(3), waiting(12)] }),
       host({ host: "box", state: "unreachable", cpus: null }),
       host({ host: "spare", state: "off" }),
     ], NOW);
     expect(hosts).toEqual([
-      { host: "local", cpus: 64, cpusBusy: 20.3, grantsRunning: 1, grantsWaiting: 2, oldestWaitMinutes: 12, sampledAt: "s" },
+      { host: "local", cpus: 64, cpusBusy: 20.3, grantsRunning: 1, grantsWaiting: 2, oldestWaitMinutes: 12, sampledAt: "2030-01-01T12:00:00.000Z" },
       { host: "box", cpus: null, cpusBusy: null, grantsRunning: 0, grantsWaiting: 0, oldestWaitMinutes: null, sampledAt: null },
     ]);
   });

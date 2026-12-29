@@ -1,6 +1,6 @@
 /**
- * What the work grant routes answer (specs/021-work-grants/contracts/gateway.md, "API"). Times are ISO 8601 strings,
- * `stepMs` is milliseconds, and load is in CPUs.
+ * What the work grant routes answer (specs/021-work-grants/contracts/gateway.md, "API"). Every time is epoch
+ * milliseconds, and load is in CPUs.
  */
 import type { WorkGrantsBackend, WorkGrantsHeavyRule } from "./config.js";
 
@@ -24,13 +24,13 @@ export interface WorkGrant {
   cpus: number | null;
   backend: Exclude<WorkGrantsBackend, "off">;
   state: WorkGrantState;
-  askedAt: string;
-  startedAt: string | null;
-  endedAt: string | null;
+  askedAt: number;
+  startedAt: number | null;
+  endedAt: number | null;
   exitCode: number | null;
   cpuMs: number | null;
   reason: string | null;
-  /** 1 for the next to start; null when not waiting. */
+  /** From 1, in the order the host would start them; null unless queued. */
   place: number | null;
 }
 
@@ -56,6 +56,12 @@ export interface WorkGrantLoad {
   other: number;
 }
 
+export interface WorkGrantSample extends WorkGrantLoad {
+  at: number;
+  /** The percentage of the interval in which some work was held up for want of a CPU; null where not reported. */
+  waiting: number | null;
+}
+
 export interface WorkGrantHost {
   host: string;
   label: string;
@@ -70,9 +76,9 @@ export interface WorkGrantHost {
   containersLimited: boolean | null;
   /** Running sessions of this gateway on the host that have no allowance yet. */
   uncovered: number;
-  sampledAt: string | null;
-  /** The newest sample's load. */
-  now: WorkGrantLoad | null;
+  sampledAt: number | null;
+  /** The newest sample; null for a host never sampled and for a command host. */
+  now: WorkGrantSample | null;
   running: WorkGrant[];
   waiting: WorkGrant[];
 }
@@ -89,16 +95,17 @@ export interface WorkGrantsOverview {
 export interface WorkGrantsHostHistory {
   host: string;
   /** A gap in measuring is a missing point, never a zero. */
-  load: Array<WorkGrantLoad & { at: string }>;
-  counts: Array<{ at: string; running: number; waiting: number }>;
+  load: Array<WorkGrantLoad & { at: number }>;
+  counts: Array<{ at: number; running: number; waiting: number }>;
+  /** Every grant that overlaps the range, running and waiting ones included. */
   grants: WorkGrant[];
 }
 
 export type WorkGrantsRange = "1h" | "24h" | "7d";
 
 export interface WorkGrantsHistory {
-  from: string;
-  to: string;
+  from: number;
+  to: number;
   stepMs: number;
   hosts: WorkGrantsHostHistory[];
 }

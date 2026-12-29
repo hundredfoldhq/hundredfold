@@ -96,12 +96,7 @@ function history(res: ServerResponse, url: URL, deps: WorkGrantsApiDeps): void {
   const { spanMs, stepMs } = RANGES[range as WorkGrantsRange];
   const to = (deps.now ?? Date.now)();
   const window = { from: to - spanMs, to, stepMs };
-  json(res, {
-    from: new Date(window.from).toISOString(),
-    to: new Date(to).toISOString(),
-    stepMs,
-    hosts: deps.source.history(window, asked === null ? known : [asked]),
-  });
+  json(res, { ...window, hosts: deps.source.history(window, asked === null ? known : [asked]) });
 }
 
 async function act(res: ServerResponse, route: Route, deps: WorkGrantsApiDeps): Promise<boolean> {

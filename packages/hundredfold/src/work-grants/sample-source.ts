@@ -5,7 +5,6 @@
 import type { WorkGrantsSource } from "./api.js";
 import type { WorkGrant, WorkGrantLoad, WorkGrantNumbers } from "./wire.js";
 
-const iso = (ms: number): string => new Date(ms).toISOString();
 const MINUTE = 60_000;
 
 const EFFECTIVE: WorkGrantNumbers = {
@@ -15,12 +14,12 @@ const EFFECTIVE: WorkGrantNumbers = {
 
 function grant(now: number, id: string, command: string, at: { state: WorkGrant["state"]; minutesAgo: number; place?: number }): WorkGrant {
   const { state, minutesAgo, place = null } = at;
-  const started = state === "queued" ? null : iso(now - (minutesAgo - 1) * MINUTE);
-  const ended = state === "finished" || state === "failed" ? iso(now - MINUTE) : null;
+  const started = state === "queued" ? null : now - (minutesAgo - 1) * MINUTE;
+  const ended = state === "finished" || state === "failed" ? now - MINUTE : null;
   return {
     id, host: "local", mine: true, command, cwd: "/work/brightline", session: `sample-${id}`, sessionTitle: "Export retries",
     employee: "developer", todo: "PLT-214", cpusAsked: 8, cpus: state === "queued" ? null : 8, backend: "enforced", state,
-    askedAt: iso(now - minutesAgo * MINUTE), startedAt: started, endedAt: ended,
+    askedAt: now - minutesAgo * MINUTE, startedAt: started, endedAt: ended,
     exitCode: ended ? Number(state === "failed") : null, cpuMs: ended ? 118_000 : null, reason: null, place,
   };
 }
@@ -35,7 +34,7 @@ export const sampleWorkGrantsSource: WorkGrantsSource = {
     const now = Date.now();
     return {
       state: "ready", reason: null, cpus: 64, effective: EFFECTIVE, gateways: 1, containersLimited: false, uncovered: 1,
-      sampledAt: iso(now), now: loadAt(3),
+      sampledAt: now, now: { at: now, ...loadAt(3), waiting: 12 },
       running: [grant(now, "00000000000000a1", "pnpm test", { state: "running", minutesAgo: 6 }), grant(now, "00000000000000a2", "cargo build", { state: "running", minutesAgo: 3 })],
       waiting: [grant(now, "00000000000000a3", "tsc -b", { state: "queued", minutesAgo: 2, place: 1 }), grant(now, "00000000000000a4", "pnpm lint", { state: "queued", minutesAgo: 1, place: 2 })],
     };
@@ -44,8 +43,8 @@ export const sampleWorkGrantsSource: WorkGrantsSource = {
     const steps = Array.from({ length: Math.floor((to - from) / stepMs) }, (_, index) => index).filter((step) => step % 40 < 34);
     return hosts.filter((host) => host === "local").map((host) => ({
       host,
-      load: steps.map((step) => ({ at: iso(from + step * stepMs), ...loadAt(step) })),
-      counts: steps.map((step) => ({ at: iso(from + step * stepMs), running: step % 5, waiting: step % 3 })),
+      load: steps.map((step) => ({ at: from + step * stepMs, ...loadAt(step) })),
+      counts: steps.map((step) => ({ at: from + step * stepMs, running: step % 5, waiting: step % 3 })),
       grants: [grant(to, "00000000000000b1", "pnpm build", { state: "finished", minutesAgo: 20 }), grant(to, "00000000000000b2", "pytest", { state: "failed", minutesAgo: 12 })],
     }));
   },
