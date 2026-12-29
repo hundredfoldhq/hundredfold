@@ -352,12 +352,33 @@ The gateway archives an entry under 0.05, so "Nearly archived" covers 0.05 to 0.
 | `mem-filter-strength`, `mem-filter-project` | `m-mem-filters` | The strength and project filters (phone: the filter sheet) |
 | `mem-entry` | `m-mem-entry` | Text, actions, strength, where it came from, history |
 | `mem-edit`, `mem-conflict` | `m-mem-edit`, `m-mem-conflict` | Editing, and an edit that someone else saved first |
+| `mem-add` | `m-mem-add` | Adding an entry: the edit form plus the store, offering only stores the viewer may write to |
 | `mem-move` | `m-mem-move` | Choosing a store to move to |
 | `mem-pinned` | `m-mem-pinned` | Pinned tab |
-| `mem-review`, `mem-review-change` | `m-mem-review`, `m-mem-review-change` | Bulk accept, change and reject; on desktop also one that failed |
+| `mem-review`, `mem-review-change`, `mem-review-skipped` | the same with `m-` | Bulk accept, change and reject, one that failed (desktop), and a "looks personal" suggestion with no store: it offers Choose store and Keep here, and a bulk accept skips it and says so |
 | `mem-archive`, `mem-delete` | `m-mem-archive`, `m-mem-archived`, `m-mem-delete` | Archive tab, restore, delete for good and its confirmation |
 | `mem-activity` | `m-mem-activity` | Activity, refused requests included, never their text |
 | `mem-private`, `mem-move-private` | `m-mem-private`, `m-mem-move-private` | A private store, and the confirmation that names who will be able to read a moved entry |
-| `mem-member`, `mem-member-entry` | `m-mem-member`, `m-mem-member-stores`, `m-mem-member-entry` | A board member: their boards' stores and their own, and a store they can only read |
+| `mem-member-home`, `mem-member`, `mem-member-add`, `mem-member-entry` | the same with `m-`, and `m-mem-member-stores` | A board member: Memory beside Calendar in their app's header, their boards' stores and their own, adding, and a store they can only read |
 | `mem-empty`, `mem-nomatch`, `mem-loading`, `mem-degraded` | the same with `m-` | Empty store, nothing matching, loading, memory backend down (word search only) |
 | | `m-mem-more` | Memory under More |
+
+**Choices a build should keep.**
+
+- The strength words and thresholds live in the web app. No forecast of when an entry will be archived is shown.
+- A session, Todo or project the viewer may not read comes back empty. Its row is left out, with no hint that
+  anything is hidden.
+- The gateway's own automatic archiving has the actor kind `gateway` and is shown as "Hundredfold".
+- A "looks personal" suggestion with no target has no Accept. "Keep here" rejects it.
+- An archived department's store takes no new entry and no move into it, and is not offered by Add or Move. What
+  it holds can still be changed.
+- On a phone the member header tightens its gaps so two boards, Calendar, Memory and the account fit 390px. More
+  boards scroll, as they do today.
+
+**When the search server cannot be used.** Only the operator is told why:
+
+- "The search server is not answering, so search matches words, not meaning."
+- "The search server accepts requests without a key, so memory will not use it."
+- "The search server refused the key."
+
+Everyone else sees only that results come from a word search. No further screens.

@@ -2235,6 +2235,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 
 /* popovers and option lists */
 .h-mem-pop{position:absolute;z-index:8;color:var(--foreground)}
+/* the overlay shadow does not show on the dark canvas, so layers get an edge there */
+[data-theme="dark"] .h-mem-pop.popover,[data-theme="dark"] .h-mem-dlg{box-shadow:0 0 0 1px var(--line),var(--overlay-shadow)}
 .h-mem-pop .popover__dialog{padding:8px;display:flex;flex-direction:column;gap:4px}
 .h-mem-opts,.h-mem-choices{display:flex;flex-direction:column;gap:1px}
 .h-mem-opt{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 8px;border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:.8125rem;text-align:left;color:var(--foreground);cursor:pointer}
@@ -2301,12 +2303,24 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-refused{display:inline-block;padding:0 7px;border-radius:8px;background:var(--surface);color:var(--danger-soft-foreground);font-size:var(--fs-xs);font-weight:600}
 
 /* ---- board member ---- */
-.h-mem-member{height:100vh;padding:8px;display:flex;justify-content:center}
-.h-mem-member__p{display:flex;flex-direction:column;width:100%;max-width:1040px;min-height:0;border-radius:var(--r-xl);overflow:hidden;background:var(--surface)}
+.h-mem-member{height:100vh;display:flex;flex-direction:column;align-items:center}
+.h-mem-member__p{flex:1;display:flex;flex-direction:column;width:calc(100% - 16px);max-width:1040px;min-height:0;margin-bottom:8px;border-radius:var(--r-xl);overflow:hidden;background:var(--surface)}
 .h-mem--member{flex:1}
 .h-mem-member .h-mem-body{padding-bottom:8px}
 .h-mem-up{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;font-size:var(--fs-xs);font-weight:500;color:var(--accent-soft-foreground);min-height:28px}
-.h-mem-who{display:inline-flex;align-items:center;gap:8px;font-size:.8125rem}
+.h-mf{display:flex;flex:none;align-items:center;gap:12px;width:100%;padding:8px 24px}
+.h-mf__brand{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:8px;border-radius:10px;font-weight:600}
+.h-mf__boards{display:flex;flex:1;min-width:0;gap:4px;overflow-x:auto;scrollbar-width:none}
+.h-mf__pill{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:0 12px;border-radius:999px;font-size:.8125rem;font-weight:500;color:var(--ink-2);white-space:nowrap}
+.h-mf__pill:hover{background:var(--hover)}
+.h-mf__pill.is-on{background:var(--default);color:var(--foreground)}
+.h-mf__me{display:inline-flex;flex:none;width:32px;height:32px;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
+.h-mem-home{display:flex;flex-direction:column;gap:16px;width:100%;max-width:640px;margin:0 auto;padding:32px 24px}
+.h-mem-boards{border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
+.h-mem-boards li+li{border-top:1px solid var(--separator)}
+.h-mem-board{display:flex;align-items:center;gap:8px;min-height:52px;padding:0 16px}
+.h-mem-board strong{flex:1}
+.h-mem-board span{font-size:.8125rem;color:var(--ink-2)}
 
 /* ============ phone ============ */
 .h-mem-m{grid-template-rows:auto minmax(0,1fr) auto;position:relative}
@@ -2343,7 +2357,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-m .h-mem-sug>.h-mem-pick{margin-top:-10px}
 .h-mem-m .h-mem-bulk{border-radius:0;border-top:1px solid var(--separator);padding:8px;gap:6px}
 .h-mem-m .h-mem-bulk .h-grow{display:none}
-.h-mem-m .h-mem-bulk strong{flex:1 1 calc(100% - 56px)}
+.h-mem-m .h-mem-bulk__n{flex:1 1 calc(100% - 56px)}
 .h-mem-m .h-mem-bulk .button{flex:1 1 0;gap:6px;padding:0 8px}
 .h-mem-m .h-mem-bulk .h-mem-pick{margin-right:0}
 .h-mem-m .h-mem-link,.h-mem-m .h-mem-act__w .h-link{display:inline-flex;align-items:center;min-height:44px;min-width:44px}
@@ -2358,6 +2372,21 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-mdetail .h-mem-edit__a .button{flex:1}
 .h-mem-mactions{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px 12px;border-top:1px solid var(--separator)}
 .h-mem-mactions .button{flex:1 1 auto;gap:6px;padding:0 8px}
+
+.h-mem-m .h-mf{gap:8px;padding:4px 12px 0}
+.h-mem-m .h-mem-mhead>.h-mf{margin:calc(8px * -1) calc(16px * -1) 0;width:auto}
+.h-mem-m .h-mf__l{display:none}
+.h-mem-m .h-mf__brand{width:44px;height:44px;margin-left:calc(8px * -1)}
+.h-mem-m .h-mf__pill{min-height:44px}
+.h-mem-m .h-mf__pill--ic{width:44px;padding:0}
+.h-mem-m .h-mf__me{width:44px;height:44px}
+.h-mem-m .h-mem-home{padding:16px 8px}
+.h-mem-mtop{min-width:0}
+.h-mem-m .h-mem-madd{flex:none;gap:4px;padding:0 12px}
+.h-mem-mdetail .h-mem-choices .h-mem-opt{min-height:48px;font-size:var(--fs-sm)}
+.h-mem-mdetail .h-mem-edit__a .button{min-height:44px}
+.h-mem-bulk__n{display:flex;flex-direction:column;line-height:1.3}
+.h-mem-bulk__n span{font-size:var(--fs-xs);color:var(--ink-2)}
 
 /* phone sheets */
 .h-mem-sheetwrap{position:fixed;inset:0;z-index:30}
@@ -2385,8 +2414,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-frow .ic{color:var(--ink-2)}
 .h-mem-frow--nav{min-height:48px}
 .h-mem-frow--nav.is-on{background:var(--accent-soft);border-radius:var(--r-md);font-weight:600}
-</style><div class="h-m h-mem-m h-mem-m--entry">
-<header class="h-mnav h-mnav--todo"><a class="h-mback" href="m-mem.html" aria-label="Back to Memory"><svg class="ic ic-back" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m15 6-6 6 6 6"/></svg><span>Memory</span></a><span class="h-mnav__id">Entry</span><span class="h-mem-navgap" aria-hidden="true"></span></header>
+</style><div class="h-m h-mem-m h-mem-m--entry"><div class="h-mem-mtop">
+<header class="h-mnav h-mnav--todo"><a class="h-mback" href="m-mem.html" aria-label="Back to Memory"><svg class="ic ic-back" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m15 6-6 6 6 6"/></svg><span>Memory</span></a><span class="h-mnav__id">Entry</span><span class="h-mem-navgap" aria-hidden="true"></span></header></div>
 <main class="h-mem-mmain h-mem-mdetail"><div class="h-mem-chips"><span class="h-mem-store "><span>Platform</span></span><span class="h-mem-kind">Fact</span></div><p class="h-mem-text">Nightly export: tenants with more than 40,000 shipments time out unless rows are streamed in pages of 500.</p>
 <section class="h-mem-sec" aria-label="Strength"><h3 class="h-mem-sec__h">Strength</h3><p class="h-mem-say"><span class="h-str h-str--3"><span class="h-str__b h-str__b--3" aria-hidden="true"><i></i><i></i><i></i></span><span>Strong</span></span><span>Used or changed recently.</span></p><p class="h-mem-say h-mem-say--q">Agents have used it 4 times, last on 12 Dec. Reading it on this page does not count.</p></section><section class="h-mem-sec" aria-label="Where it came from"><h3 class="h-mem-sec__h">Where it came from</h3><dl class="h-mem-props"><div class="h-mem-prop"><dt>Written by</dt><dd>Kavya Nair</dd></div><div class="h-mem-prop"><dt>Written</dt><dd>9 Dec</dd></div><div class="h-mem-prop"><dt>Session</dt><dd><a class="h-link h-mem-link" href="m-chat.html">Nightly export</a></dd></div><div class="h-mem-prop"><dt>Todo</dt><dd><a class="h-link h-mem-link" href="m-todo.html">PLT-214</a></dd></div><div class="h-mem-prop"><dt>Project</dt><dd>Exports</dd></div><div class="h-mem-prop"><dt>Store</dt><dd>Platform</dd></div></dl></section><section class="h-mem-sec" aria-label="History"><h3 class="h-mem-sec__h">History</h3><ol class="h-mem-hist"><li><p class="h-mem-hist__h"><span><strong>Kavya Nair</strong> edited the text</span><span class="h-when">12 Dec, 10:12</span></p><dl class="h-mem-diff"><div><dt>Before</dt><dd>… unless rows are streamed in pages of 1,000.</dd></div><div><dt>After</dt><dd>… unless rows are streamed in pages of 500.</dd></div></dl></li><li><p class="h-mem-hist__h"><span><strong>Kavya Nair</strong> wrote it in Platform</span><span class="h-when">9 Dec, 14:31</span></p><p class="h-mem-hist__n">Platform was chosen by the Todo's board.</p></li></ol></section></main>
 <div class="h-mem-mfoot"><div class="h-mem-mactions" role="group" aria-label="Entry actions"><button class="button button--secondary button--sm  " type="button"  ><svg class="ic ic-edit" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M4 20h4L19 9l-4-4L4 16Z"/><path d="m13.5 6.5 4 4"/></svg><span>Edit</span></button><button class="button button--secondary button--sm  " type="button"  ><svg class="ic ic-moveTo" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M4 12h12M12 7l5 5-5 5"/><path d="M20 5v14"/></svg><span>Move…</span></button><button class="button button--secondary button--sm  " type="button"  ><svg class="ic ic-archive" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M10 13h4"/></svg><span>Archive</span></button><button class="button button--secondary button--sm  " type="button"  ><svg class="ic ic-pin" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M9 3.5h6l-1 5.5 3.5 3.5V14h-11v-1.5L10 9Z"/><path d="M12 14v6.5"/></svg><span>Pin</span></button></div></div></div></body></html>

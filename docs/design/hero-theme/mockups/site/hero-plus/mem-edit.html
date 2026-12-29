@@ -2235,6 +2235,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 
 /* popovers and option lists */
 .h-mem-pop{position:absolute;z-index:8;color:var(--foreground)}
+/* the overlay shadow does not show on the dark canvas, so layers get an edge there */
+[data-theme="dark"] .h-mem-pop.popover,[data-theme="dark"] .h-mem-dlg{box-shadow:0 0 0 1px var(--line),var(--overlay-shadow)}
 .h-mem-pop .popover__dialog{padding:8px;display:flex;flex-direction:column;gap:4px}
 .h-mem-opts,.h-mem-choices{display:flex;flex-direction:column;gap:1px}
 .h-mem-opt{display:flex;align-items:center;gap:8px;width:100%;min-height:32px;padding:4px 8px;border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:.8125rem;text-align:left;color:var(--foreground);cursor:pointer}
@@ -2301,12 +2303,24 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-refused{display:inline-block;padding:0 7px;border-radius:8px;background:var(--surface);color:var(--danger-soft-foreground);font-size:var(--fs-xs);font-weight:600}
 
 /* ---- board member ---- */
-.h-mem-member{height:100vh;padding:8px;display:flex;justify-content:center}
-.h-mem-member__p{display:flex;flex-direction:column;width:100%;max-width:1040px;min-height:0;border-radius:var(--r-xl);overflow:hidden;background:var(--surface)}
+.h-mem-member{height:100vh;display:flex;flex-direction:column;align-items:center}
+.h-mem-member__p{flex:1;display:flex;flex-direction:column;width:calc(100% - 16px);max-width:1040px;min-height:0;margin-bottom:8px;border-radius:var(--r-xl);overflow:hidden;background:var(--surface)}
 .h-mem--member{flex:1}
 .h-mem-member .h-mem-body{padding-bottom:8px}
 .h-mem-up{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;font-size:var(--fs-xs);font-weight:500;color:var(--accent-soft-foreground);min-height:28px}
-.h-mem-who{display:inline-flex;align-items:center;gap:8px;font-size:.8125rem}
+.h-mf{display:flex;flex:none;align-items:center;gap:12px;width:100%;padding:8px 24px}
+.h-mf__brand{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:8px;border-radius:10px;font-weight:600}
+.h-mf__boards{display:flex;flex:1;min-width:0;gap:4px;overflow-x:auto;scrollbar-width:none}
+.h-mf__pill{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:0 12px;border-radius:999px;font-size:.8125rem;font-weight:500;color:var(--ink-2);white-space:nowrap}
+.h-mf__pill:hover{background:var(--hover)}
+.h-mf__pill.is-on{background:var(--default);color:var(--foreground)}
+.h-mf__me{display:inline-flex;flex:none;width:32px;height:32px;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
+.h-mem-home{display:flex;flex-direction:column;gap:16px;width:100%;max-width:640px;margin:0 auto;padding:32px 24px}
+.h-mem-boards{border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
+.h-mem-boards li+li{border-top:1px solid var(--separator)}
+.h-mem-board{display:flex;align-items:center;gap:8px;min-height:52px;padding:0 16px}
+.h-mem-board strong{flex:1}
+.h-mem-board span{font-size:.8125rem;color:var(--ink-2)}
 
 /* ============ phone ============ */
 .h-mem-m{grid-template-rows:auto minmax(0,1fr) auto;position:relative}
@@ -2343,7 +2357,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-m .h-mem-sug>.h-mem-pick{margin-top:-10px}
 .h-mem-m .h-mem-bulk{border-radius:0;border-top:1px solid var(--separator);padding:8px;gap:6px}
 .h-mem-m .h-mem-bulk .h-grow{display:none}
-.h-mem-m .h-mem-bulk strong{flex:1 1 calc(100% - 56px)}
+.h-mem-m .h-mem-bulk__n{flex:1 1 calc(100% - 56px)}
 .h-mem-m .h-mem-bulk .button{flex:1 1 0;gap:6px;padding:0 8px}
 .h-mem-m .h-mem-bulk .h-mem-pick{margin-right:0}
 .h-mem-m .h-mem-link,.h-mem-m .h-mem-act__w .h-link{display:inline-flex;align-items:center;min-height:44px;min-width:44px}
@@ -2358,6 +2372,21 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-mdetail .h-mem-edit__a .button{flex:1}
 .h-mem-mactions{display:flex;flex-wrap:wrap;gap:8px;padding:8px 12px 12px;border-top:1px solid var(--separator)}
 .h-mem-mactions .button{flex:1 1 auto;gap:6px;padding:0 8px}
+
+.h-mem-m .h-mf{gap:8px;padding:4px 12px 0}
+.h-mem-m .h-mem-mhead>.h-mf{margin:calc(8px * -1) calc(16px * -1) 0;width:auto}
+.h-mem-m .h-mf__l{display:none}
+.h-mem-m .h-mf__brand{width:44px;height:44px;margin-left:calc(8px * -1)}
+.h-mem-m .h-mf__pill{min-height:44px}
+.h-mem-m .h-mf__pill--ic{width:44px;padding:0}
+.h-mem-m .h-mf__me{width:44px;height:44px}
+.h-mem-m .h-mem-home{padding:16px 8px}
+.h-mem-mtop{min-width:0}
+.h-mem-m .h-mem-madd{flex:none;gap:4px;padding:0 12px}
+.h-mem-mdetail .h-mem-choices .h-mem-opt{min-height:48px;font-size:var(--fs-sm)}
+.h-mem-mdetail .h-mem-edit__a .button{min-height:44px}
+.h-mem-bulk__n{display:flex;flex-direction:column;line-height:1.3}
+.h-mem-bulk__n span{font-size:var(--fs-xs);color:var(--ink-2)}
 
 /* phone sheets */
 .h-mem-sheetwrap{position:fixed;inset:0;z-index:30}
@@ -2392,8 +2421,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 
 <div class="h-strip" role="tablist" aria-label="Tabs"><div class="h-tab h-tab--app  " title="Todos"><a class="h-tab__main" role="tab" href="board.html" aria-selected="false" aria-label="Todos"><span class="h-tl" aria-hidden="true"><svg class="ic ic-listChecks" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m3.5 6.6 1.8 1.8 3-3.3M3.5 15.6l1.8 1.8 3-3.3M12 7h8.5M12 16h8.5"/></svg></span></a></div><div class="h-tab h-tab--app  " title="Settings"><a class="h-tab__main" role="tab" href="settings.html" aria-selected="false" aria-label="Settings"><span class="h-tl" aria-hidden="true"><svg class="ic ic-settings" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg></span></a></div><div class="h-tab h-tab--app  " title="Org"><a class="h-tab__main" role="tab" href="org.html" aria-selected="false" aria-label="Org"><span class="h-tl" aria-hidden="true"><svg class="ic ic-org" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="9" y="3" width="6" height="5" rx="1.2"/><rect x="3" y="16" width="6" height="5" rx="1.2"/><rect x="15" y="16" width="6" height="5" rx="1.2"/><path d="M12 8v4M6 16v-4h12v4"/></svg></span></a></div><div class="h-tab h-tab--app  " title="Cron"><a class="h-tab__main" role="tab" href="utility.html" aria-selected="false" aria-label="Cron"><span class="h-tl" aria-hidden="true"><svg class="ic ic-cron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></svg></span></a></div><div class="h-tab h-tab--app  " title="Limits"><a class="h-tab__main" role="tab" href="limits.html" aria-selected="false" aria-label="Limits"><span class="h-tl" aria-hidden="true"><svg class="ic ic-limits" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M4 20a8 8 0 1 1 16 0"/><path d="m12 20 4.5-7"/></svg></span></a></div><div class="h-tab h-tab--app is-active is-focus" ><a class="h-tab__main" role="tab" href="mem-list.html" aria-selected="true" ><span class="h-tl" aria-hidden="true"><svg class="ic ic-brain" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1Z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></svg></span><span class="h-tab__t">Memory</span></a><button class="h-tab__x" type="button" aria-label="Close Memory" tabindex="0"><svg class="ic ic-x" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="h-tgroup h-tgroup--blue" role="group" aria-label="Tab group PLT-214"><div class="h-tgroup__head  "><a class="h-tgroup__l" role="tab" href="todo.html" aria-selected="false" title="Nightly export times out on large tenants"><svg class="ic ic-listTodo" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="3.5" y="4.5" width="6" height="6" rx="1.5"/><path d="m4.6 16.6 1.6 1.6 2.9-3.2M13 7.5h7.5M13 16.5h7.5"/></svg><span class="h-mono">PLT-214</span></a><button class="h-tab__x" type="button" aria-label="Close PLT-214" tabindex="-1"><svg class="ic ic-x" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="h-tab h-tab--chat      "><a class="h-tab__main" role="tab" href="chat.html" aria-selected="false" title="Nightly export streaming"><span class="h-tl h-tl--emo is-running" aria-hidden="true"><span class="h-tl__e">🐙</span></span><span class="h-tab__t ">Nightly export streaming</span><span class="h-sr">, running</span></a><button class="h-tab__x" type="button" aria-label="Close Nightly export streaming" tabindex="-1"><svg class="ic ic-x" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 6 12 12M18 6 6 18"/></svg></button></div><div class="h-tab h-tab--console      "><a class="h-tab__main" role="tab" href="console.html" aria-selected="false" title="export tests"><span class="h-tl is-running" aria-hidden="true"><svg class="ic ic-terminal" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="3" y="4" width="18" height="16" rx="2.5"/><path d="m7.5 9.5 3 2.5-3 2.5M13 15h4"/></svg></span><span class="h-tab__t ">export tests</span><span class="h-sr">, running</span></a><button class="h-tab__x" type="button" aria-label="Close export tests" tabindex="-1"><svg class="ic ic-x" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 6 12 12M18 6 6 18"/></svg></button></div></div><button class="h-tadd" type="button" aria-label="New tab" title="New tab (⌘T)"><svg class="ic ic-plus" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg></button></div>
 <span class="h-grow"></span><button class="h-pbtn " type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Layout: split and snap" title="Layout"><svg class="ic ic-grid4" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M12 4.5v15M3.5 12h17"/></svg></button></div><div class="h-page h-intab h-mem">
-<header class="h-mem-head"><h1 class="h-h1">Memory</h1><button class="button button--tertiary button--sm h-mem-storebtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Store: Platform. Switch store"><span class="h-filter__k">Store</span><span class="h-filter__v">Platform</span><svg class="ic ic-chevdown" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button></header>
-<nav class="h-mem-tabs" aria-label="Memory sections"><a class="h-mem-tab is-on" href="mem-list.html" aria-current="page"><span>Entries</span></a><a class="h-mem-tab " href="mem-pinned.html" ><span>Pinned</span></a><a class="h-mem-tab " href="mem-review.html" ><span>Review</span><span class="h-count">5</span></a><a class="h-mem-tab " href="mem-archive.html" ><span>Archive</span></a><a class="h-mem-tab " href="mem-activity.html" ><span>Activity</span></a></nav>
+<header class="h-mem-head"><h1 class="h-h1">Memory</h1><button class="button button--tertiary button--sm h-mem-storebtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Store: Platform. Switch store"><span class="h-filter__k">Store</span><span class="h-filter__v">Platform</span><svg class="ic ic-chevdown" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button><span class="h-grow"></span><button class="button button--primary button--sm  " type="button"  ><svg class="ic ic-plus" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg><span>Add</span></button></header>
+<nav class="h-mem-tabs" aria-label="Memory sections"><a class="h-mem-tab is-on" href="mem-list.html" aria-current="page"><span>Entries</span></a><a class="h-mem-tab " href="mem-pinned.html" ><span>Pinned</span></a><a class="h-mem-tab " href="mem-review.html" ><span>Review</span><span class="h-count">6</span></a><a class="h-mem-tab " href="mem-archive.html" ><span>Archive</span></a><a class="h-mem-tab " href="mem-activity.html" ><span>Activity</span></a></nav>
 <div class="h-mem-body has-side"><div class="h-mem-col"><div class="h-mem-tools" role="toolbar" aria-label="Search and filters">
 <div class="h-mem-tools__s"><div class="search-field search-field--secondary h-mem-search"><div class="search-field__group">
 <span class="search-field__search-icon" data-slot="search-field-search-icon"><svg class="ic ic-search" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>

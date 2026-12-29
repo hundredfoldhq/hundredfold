@@ -36,7 +36,7 @@ const STORES = [
   { id: "research", name: "Research", entries: 31 },
   { id: "move", name: "Move planning", entries: 9, private: true, note: "Private" },
   { id: "personal", name: "Personal", entries: 17, private: true, note: "Only you" },
-  { id: "events", name: "Events", entries: 6, closed: true, note: "Read only" },
+  { id: "events", name: "Events", entries: 6, closed: true, note: "No new entries" },
 ];
 const storeBy = id => STORES.find(s => s.id === id);
 
@@ -107,7 +107,7 @@ const rows = (ctx, entries, o = {}) => `<ul class="h-mrows">${entries.map(e => r
 
 // ---------------------------------------------------------------- header pieces
 const TABS = [["entries", "Entries", "mem-list"], ["pinned", "Pinned", "mem-pinned"], ["review", "Review", "mem-review"], ["archive", "Archive", "mem-archive"], ["activity", "Activity", "mem-activity"]];
-function memTabs(ctx, active, { review = 5, mobile = false } = {}) {
+function memTabs(ctx, active, { review = 6, mobile = false } = {}) {
   return `<nav class="h-mem-tabs" aria-label="Memory sections">${TABS.map(([id, label, screen]) => `<a class="h-mem-tab ${id === active ? "is-on" : ""}" href="${ctx.href((mobile ? "m-" : "") + (screen === "mem-list" && mobile ? "mem" : screen))}" ${id === active ? 'aria-current="page"' : ""}><span>${label}</span>${id === "review" && review ? `<span class="h-count">${review}</span>` : ""}</a>`).join("")}</nav>`;
 }
 function storeButton(ctx, label, { open = false, lock = false } = {}) {
@@ -118,7 +118,7 @@ function storeOptions(ctx, { current = "all", stores = STORES, allLabel = "All s
   const { ic } = helpers(ctx);
   const opt = (id, name, n, { note = "", lock = false, sub = "" } = {}) => `<li><button class="h-mem-opt ${id === current ? "is-on" : ""}" type="button" role="option" aria-selected="${id === current}"><span class="h-mem-opt__c">${id === current ? ic("check", 16) : ""}</span><span class="h-mem-opt__t"><span class="h-mem-opt__n">${lock ? ic("lock", 12) : ""}${esc(name)}</span>${sub ? `<span class="h-mem-opt__s">${esc(sub)}</span>` : ""}</span>${note ? `<span class="h-mem-opt__note">${esc(note)}</span>` : ""}<span class="h-mem-opt__num h-num">${n}</span></button></li>`;
   const total = stores.reduce((a, s) => a + s.entries, 0);
-  return `<ul class="h-mem-opts" role="listbox" aria-label="Stores">${opt("all", allLabel, total)}${stores.map(s => opt(s.id, s.name, s.entries, { lock: s.private, note: roles ? roles[s.id] : s.note || "", sub: s.closed ? "Department archived, takes no new entries" : "" })).join("")}</ul>`;
+  return `<ul class="h-mem-opts" role="listbox" aria-label="Stores">${opt("all", allLabel, total)}${stores.map(s => opt(s.id, s.name, s.entries, { lock: s.private, note: roles ? roles[s.id] : s.note || "", sub: s.closed ? "Department archived" : "" })).join("")}</ul>`;
 }
 
 const FILTERS = { Kind: "Any", Writer: "Anyone", Written: "Any time", Strength: "Any", Project: "Any", "Todo or session": "Any" };
@@ -143,7 +143,7 @@ function notice(ctx, { tone = "warning", icon = "warn", title, text }) {
   const { ic } = helpers(ctx);
   return `<div class="h-mem-note h-mem-note--${tone}" role="status">${ic(icon, 16)}<p><strong>${title}</strong> ${text}</p></div>`;
 }
-const degraded = ctx => notice(ctx, { title: "Word search only.", text: `The memory backend is not answering, so search matches words, not meaning. Changes are saved and indexed when it is back. 4 changes are waiting, the oldest for 12 minutes.` });
+const degraded = ctx => notice(ctx, { title: "Word search only.", text: `The search server is not answering, so search matches words, not meaning. Changes are saved and indexed when it is back. 4 changes are waiting, the oldest for 12 minutes.` });
 const privateNote = ctx => notice(ctx, { tone: "plain", icon: "lock", title: "Only you read this store.", text: "Your own agents read it too. Other agents can file things here without seeing what is in it." });
 
 function emptyState(ctx, { icon = "brain", title, text, action = "" }) {
@@ -170,11 +170,13 @@ const HISTORY = {
 };
 const historyList = id => `<ol class="h-mem-hist">${HISTORY[id].map(h => `<li><p class="h-mem-hist__h"><span><strong>${esc(h.who)}</strong> ${h.what}</span><span class="h-when">${h.at}</span></p>${h.before ? `<dl class="h-mem-diff"><div><dt>Before</dt><dd>${esc(h.before)}</dd></div><div><dt>After</dt><dd>${esc(h.after)}</dd></div></dl>` : ""}${h.note ? `<p class="h-mem-hist__n">${h.note}</p>` : ""}</li>`).join("")}</ol>`;
 
-function provenance(ctx, e, { mobile = false } = {}) {
-  const session = { export: "Nightly export", lanes: "Lane comparison", dentist: "Morning messages", rows: "Export limits" }[e.id];
+// sessionTitle, todoId and project are null when there is none or the viewer may not read it. Either way the row is left out.
+const SESSION_TITLE = { export: "Nightly export", lanes: "Lane comparison", dentist: "Morning messages", rows: "Export limits" };
+function provenance(ctx, e, { mobile = false, noSession = false } = {}) {
+  const session = noSession ? null : SESSION_TITLE[e.id];
   const r = (k, v) => `<div class="h-mem-prop"><dt>${k}</dt><dd>${v}</dd></div>`;
   const link = (text, screen) => `<a class="h-link h-mem-link" href="${screen ? ctx.href(screen) : "#"}">${esc(text)}</a>`;
-  return `<dl class="h-mem-props">${r("Written by", esc(e.writer))}${r("Written", e.date)}${r("Session", session ? link(session, mobile ? "m-chat" : "chat") : "None")}${r("Todo", e.todo ? link(e.todo, e.todo === "PLT-214" ? (mobile ? "m-todo" : "todo") : "") : "None")}${r("Project", e.project ? esc(e.project) : "None")}${r("Store", esc(storeBy(e.store).name))}</dl>`;
+  return `<dl class="h-mem-props">${r("Written by", esc(e.writer))}${r("Written", e.date)}${session ? r("Session", link(session, mobile ? "m-chat" : "chat")) : ""}${e.todo ? r("Todo", link(e.todo, e.todo === "PLT-214" ? (mobile ? "m-todo" : "todo") : "")) : ""}${e.project ? r("Project", esc(e.project)) : ""}${r("Store", esc(storeBy(e.store).name))}</dl>`;
 }
 function strengthBlock(ctx, e) {
   if (e.archived) return `<section class="h-mem-sec" aria-label="Strength"><h3 class="h-mem-sec__h">Archived</h3><p class="h-mem-say">${stateMark(ctx, e)}</p><p class="h-mem-say">Agents do not recall archived entries. Restoring brings it back with the same history, at full strength.</p></section>`;
@@ -213,20 +215,39 @@ function editor(ctx, e, { mobile = false, conflict = false } = {}) {
 ${field}
 <div class="h-mem-edit__a">${btn("Discard mine", { v: "tertiary" })}${btn("Save mine instead", { v: "primary" })}</div></form>`;
 }
-function detail(ctx, e, { mode = "view", can = CAN_ALL, readOnly = "", mobile = false } = {}) {
+// POST /entries: a person names the store. Only stores the viewer may write to are offered.
+const ADD_STORES = ["company", "platform", "support", "research", "move", "personal"];
+const ADD_MEMBER = ["support", "personal"];
+const NEW_TEXT = "Carrier invoices arrive on the 2nd of the month. Match them before the 5th.";
+const NEW_MEMBER = "Northwind Traders wants delivery updates before 09:00.";
+function addForm(ctx, { stores = ADD_STORES, chosen = "platform", text = NEW_TEXT, mobile = false } = {}) {
+  const { k, btn } = helpers(ctx);
+  return `<form class="h-mem-edit" onsubmit="return false">
+<div class="h-mem-fld"><span class="h-mem-fld__l">Store</span>${storeChoices(ctx, { chosen, stores, label: "Store" })}</div>
+<div class="h-mem-fld"><label for="mem-new" class="h-mem-fld__l">Text</label><textarea id="mem-new" class="textarea textarea--secondary h-mem-ta" rows="${mobile ? 4 : 4}" maxlength="4000">${esc(text)}</textarea><p class="h-mem-fld__h"><span>One fact per entry.</span><span class="h-num">${text.length} / 4,000</span></p></div>
+<div class="h-mem-fld"><span class="h-mem-fld__l">Kind</span>${k.tabs([{ label: "Fact", selected: true }, { label: "Log" }], { label: "Kind" })}<p class="h-mem-fld__h">A fact stays true. A log records what happened and fades faster.</p></div>
+<div class="h-mem-edit__a">${btn("Cancel", { v: "tertiary" })}${btn("Add entry", { v: "primary" })}</div></form>`;
+}
+function addPanel(ctx, o = {}) {
+  const { btn } = helpers(ctx);
+  return `<aside class="h-mem-side" aria-label="New entry"><header class="h-mem-side__h"><h2 class="h-h3">New entry</h2><span class="h-grow"></span>${btn("Close", { v: "ghost", only: true, icon: "x" })}</header><div class="h-mem-side__b">${addForm(ctx, o)}</div></aside>`;
+}
+function detail(ctx, e, { mode = "view", can = CAN_ALL, readOnly = "", mobile = false, noSession = false } = {}) {
   const body = mode === "view" ? `<p class="h-mem-text">${esc(e.text)}</p>${mobile ? "" : actions(ctx, e, can)}${readOnly ? `<p class="h-mem-ro">${readOnly}</p>` : ""}` : editor(ctx, e, { mobile, conflict: mode === "conflict" });
   return `${chips(ctx, e)}${body}
-${mode === "view" ? `${strengthBlock(ctx, e)}<section class="h-mem-sec" aria-label="Where it came from"><h3 class="h-mem-sec__h">Where it came from</h3>${provenance(ctx, e, { mobile })}</section><section class="h-mem-sec" aria-label="History"><h3 class="h-mem-sec__h">History</h3>${historyList(e.id)}</section>` : ""}`;
+${mode === "view" ? `${strengthBlock(ctx, e)}<section class="h-mem-sec" aria-label="Where it came from"><h3 class="h-mem-sec__h">Where it came from</h3>${provenance(ctx, e, { mobile, noSession })}</section><section class="h-mem-sec" aria-label="History"><h3 class="h-mem-sec__h">History</h3>${historyList(e.id)}</section>` : ""}`;
 }
 function sidePanel(ctx, e, o = {}) {
   const { btn } = helpers(ctx);
   return `<aside class="h-mem-side" aria-label="Entry details"><header class="h-mem-side__h"><h2 class="h-h3">${o.mode === "edit" || o.mode === "conflict" ? "Edit entry" : "Entry"}</h2><span class="h-grow"></span>${btn("Close details", { v: "ghost", only: true, icon: "x" })}</header><div class="h-mem-side__b">${detail(ctx, e, o)}</div></aside>`;
 }
 
+const addButton = ctx => helpers(ctx).btn("Add", { v: "primary", icon: "plus" });
+
 // ---------------------------------------------------------------- the desktop page, inside the shared tab system
-function pageHtml(ctx, { store = "All stores", lock = false, tab = "entries", tools = "", top = "", body, side = "", pop = "", switcherOpen = false, review = 5 }) {
+function pageHtml(ctx, { store = "All stores", lock = false, tab = "entries", tools = "", top = "", body, side = "", pop = "", switcherOpen = false, review = 6 }) {
   return `<div class="h-page h-intab h-mem">
-<header class="h-mem-head"><h1 class="h-h1">Memory</h1>${storeButton(ctx, store, { lock, open: switcherOpen })}</header>
+<header class="h-mem-head"><h1 class="h-h1">Memory</h1>${storeButton(ctx, store, { lock, open: switcherOpen })}<span class="h-grow"></span>${tab === "entries" ? addButton(ctx) : ""}</header>
 ${memTabs(ctx, tab, { review })}
 <div class="h-mem-body ${side ? "has-side" : ""}"><div class="h-mem-col">${top}${tools}<div class="h-mem-list">${body}</div></div>${side}</div>${pop}</div>`;
 }
@@ -276,15 +297,16 @@ const withPanel = (ctx, o = {}, p = {}) => ({ store: "Platform", tools: toolbar(
 function memEntryScreen(ctx) { return desktop(ctx, withPanel(ctx)); }
 function memEditScreen(ctx) { return desktop(ctx, withPanel(ctx, {}, { mode: "edit" })); }
 function memConflictScreen(ctx) { return desktop(ctx, withPanel(ctx, {}, { mode: "conflict" })); }
-function storeChoices(ctx, { current, chosen, stores }) {
+function storeChoices(ctx, { current, chosen, stores, label = "Move to" }) {
   const { ic } = helpers(ctx);
-  return `<ul class="h-mem-choices" role="radiogroup" aria-label="Move to">${stores.map(id => { const s = storeBy(id), on = id === chosen, cur = id === current; return `<li><button class="h-mem-opt ${on ? "is-on" : ""}" type="button" role="radio" aria-checked="${on}" ${cur ? "disabled" : ""}><span class="h-mem-radio ${on ? "is-on" : ""}" aria-hidden="true"></span><span class="h-mem-opt__t"><span class="h-mem-opt__n">${s.private ? ic("lock", 12) : ""}${esc(s.name)}</span></span>${cur ? `<span class="h-mem-opt__note">It is here now</span>` : s.note ? `<span class="h-mem-opt__note">${s.note}</span>` : ""}</button></li>`; }).join("")}</ul>`;
+  return `<ul class="h-mem-choices" role="radiogroup" aria-label="${label}">${stores.map(id => { const s = storeBy(id), on = id === chosen, cur = id === current; return `<li><button class="h-mem-opt ${on ? "is-on" : ""}" type="button" role="radio" aria-checked="${on}" ${cur ? "disabled" : ""}><span class="h-mem-radio ${on ? "is-on" : ""}" aria-hidden="true"></span><span class="h-mem-opt__t"><span class="h-mem-opt__n">${s.private ? ic("lock", 12) : ""}${esc(s.name)}</span></span>${cur ? `<span class="h-mem-opt__note">It is here now</span>` : s.note ? `<span class="h-mem-opt__note">${s.note}</span>` : ""}</button></li>`; }).join("")}</ul>`;
 }
 const MOVABLE = ["company", "platform", "support", "research", "move", "personal"];
 function moveDialog(ctx, behind, mobile = false) {
   const { btn } = helpers(ctx);
   return dialog(behind, { mobile, id: "mem-move-t", title: "Move entry", body: `<p class="h-sub">It keeps its history. Agents recall it from the new store from now on.</p>${storeChoices(ctx, { current: "platform", chosen: "company", stores: MOVABLE })}`, footer: `${btn("Cancel", { v: "tertiary" })}${btn("Move to Company", { v: "primary" })}` });
 }
+function memAddScreen(ctx) { return desktop(ctx, { store: "Platform", tools: toolbar(ctx, { folded: true }), body: rows(ctx, PLATFORM, { store: false, href: "mem-entry" }) + more(ctx, 6, 126), side: addPanel(ctx) }); }
 function memMoveScreen(ctx) { return moveDialog(ctx, desktop(ctx, withPanel(ctx))); }
 
 // ---------------------------------------------------------------- the private store, and moving out of it
@@ -312,7 +334,7 @@ function memArchiveScreen(ctx) { return desktop(ctx, archivePage(ctx)); }
 function deleteDialog(ctx, behind, mobile = false) {
   const { btn } = helpers(ctx);
   return dialog(behind, { mobile, id: "mem-del-t", title: "Delete this entry for good?", body: `<p class="h-mem-quote">${esc(E.rows.text)}</p>
-<p>Its text is removed from the entry, its history, any suggestions about it and the memory backend. Activity keeps a line saying who deleted it and when.</p>
+<p>Its text is removed from the entry, its history, any suggestions about it and the search server. Activity keeps a line saying who deleted it and when.</p>
 <p class="h-sub">Chats that wrote or recalled it keep their own transcripts. <strong>This cannot be undone.</strong></p>`, footer: `${btn("Cancel", { v: "tertiary" })}${btn("Delete for good", { v: "danger", icon: "trash" })}` });
 }
 function memDeleteScreen(ctx) { return deleteDialog(ctx, desktop(ctx, archivePage(ctx))); }
@@ -320,8 +342,9 @@ function memDeleteScreen(ctx) { return deleteDialog(ctx, desktop(ctx, archivePag
 // ---------------------------------------------------------------- Review
 const SUGGESTIONS = [
   { kind: "move", on: true, from: "company", to: "support", text: "Refunds over £200 need a second approval from the support lead.", why: "Only Support sessions have used it.", source: "Gateway check" },
-  { kind: "move", on: true, from: "company", to: "platform", text: "The export job sits behind the export.streaming feature flag.", why: "Suggested when the bank was imported.", source: "Import" },
+  { kind: "personal", on: true, from: "support", text: "Lena would rather not be called before 10:00.", why: "It names a person's preference.", source: "Gateway check" },
   { kind: "personal", on: true, from: "company", to: "personal", text: "Sam is away from 23 to 27 December and is not checking messages.", why: "It names a person's time off.", source: "Gateway check" },
+  { kind: "move", on: false, from: "company", to: "platform", text: "The export job sits behind the export.streaming feature flag.", why: "Suggested when the bank was imported.", source: "Import" },
   { kind: "duplicate", on: false, from: "platform", text: "The shipment webhook retries 3 times with a 10 minute gap.", keep: E.webhook.text, why: "Filed twice.", source: "Gateway check" },
   { kind: "move", on: false, from: "platform", to: "research", text: "Carrier rate sheets are published on the first Monday of the month.", why: "It is about carriers, not the platform.", source: "Suggested by an agent" },
 ];
@@ -329,30 +352,41 @@ const KIND = { move: ["moveTo", "Move"], personal: ["user", "Looks personal"], d
 function suggestion(ctx, s, i, { menu = false, mobile = false } = {}) {
   const { k, ic, btn } = helpers(ctx);
   const head = `<span class="h-mem-sk">${ic(KIND[s.kind][0], 12)}<span>${KIND[s.kind][1]}</span></span>`;
+  const nowhere = s.kind === "personal" && !s.to;
   const what = s.kind === "duplicate"
     ? `<p class="h-mem-sug__w">Archive the newer copy in ${storeTag(ctx, s.from)}</p>`
+    : nowhere
+    ? `<p class="h-mem-sug__w">${storeTag(ctx, s.from)}<span>No store suggested</span></p>`
     : `<p class="h-mem-sug__w"><span>${storeTag(ctx, s.from)}</span><span class="h-sr"> to </span>${ic("arrowRight", 14)}${storeTag(ctx, s.to)}</p>`;
   const body = s.kind === "duplicate"
     ? `<dl class="h-mem-diff"><div><dt>Stays</dt><dd>${esc(s.keep)}</dd></div><div><dt>Newer</dt><dd>${esc(s.text)}</dd></div></dl>`
     : `<p class="h-mem-sug__t">${esc(s.text)}</p>`;
   return `<li class="h-mem-sug ${s.on ? "is-on" : ""}"><label class="h-mem-pick"><input type="checkbox" ${s.on ? "checked" : ""} aria-label="Select suggestion ${i + 1}"></label>
 <div class="h-mem-sug__b"><p class="h-mem-sug__h">${head}<span class="h-mem-sug__src">${s.source}</span></p>${body}${what}<p class="h-mem-sug__y">${s.why}</p>
-<div class="h-mem-sug__a">${btn("Accept", { v: "secondary", icon: "check" })}${s.kind === "duplicate" ? "" : btn("Change…", { v: "tertiary" })}${btn("Reject", { v: "tertiary", icon: "x" })}</div>${menu ? pop("Move to another store instead", mobile ? "left:0;top:100%;width:260px" : "left:88px;top:calc(100% + 4px);width:260px", `<p class="h-mem-lbl">Move to instead</p>${storeChoices(ctx, { current: s.from, chosen: "", stores: MOVABLE })}`) : ""}</div></li>`;
+<div class="h-mem-sug__a">${nowhere ? `${btn("Choose store", { v: "secondary", icon: "moveTo" })}${btn("Keep here", { v: "tertiary" })}` : `${btn("Accept", { v: "secondary", icon: "check" })}${s.kind === "duplicate" ? "" : btn("Change…", { v: "tertiary" })}${btn("Reject", { v: "tertiary", icon: "x" })}`}</div>${menu ? pop("Move to another store instead", mobile ? "left:0;top:100%;width:260px" : "left:88px;top:calc(100% + 4px);width:260px", `<p class="h-mem-lbl">Move to instead</p>${storeChoices(ctx, { current: s.from, chosen: "", stores: MOVABLE })}`) : ""}</div></li>`;
 }
-function reviewFilter(ctx) {
+function reviewFilter(ctx, [all, move, personal, duplicate] = [6, 3, 2, 1]) {
   const { k } = helpers(ctx);
-  return `<div class="h-mem-rf">${k.tabs([{ label: "All", count: 5, selected: true }, { label: "Move", count: 3 }, { label: "Looks personal", count: 1 }, { label: "Duplicate", count: 1 }], { label: "Suggestion type" })}</div>`;
+  return `<div class="h-mem-rf">${k.tabs([{ label: "All", count: all, selected: true }, { label: "Move", count: move }, { label: "Looks personal", count: personal }, { label: "Duplicate", count: duplicate }], { label: "Suggestion type" })}</div>`;
 }
 function bulkBar(ctx, { mobile = false } = {}) {
   const { btn } = helpers(ctx);
-  return `<div class="h-mem-bulk" role="toolbar" aria-label="Selected suggestions"><label class="h-mem-pick"><input type="checkbox" aria-label="Select all 5"></label><strong class="h-num" role="status">3 selected</strong><span class="h-grow"></span>${btn("Accept", { v: "primary", icon: "check" })}${btn(mobile ? "Change…" : "Change destination…", { v: "secondary" })}${btn("Reject", { v: "secondary", icon: "x" })}</div>`;
+  return `<div class="h-mem-bulk" role="toolbar" aria-label="Selected suggestions"><label class="h-mem-pick"><input type="checkbox" aria-label="Select all 6"></label><p class="h-mem-bulk__n" role="status"><strong class="h-num">3 selected</strong><span>Accept skips 1 with no store</span></p><span class="h-grow"></span>${btn("Accept", { v: "primary", icon: "check" })}${btn(mobile ? "Change…" : "Change destination…", { v: "secondary" })}${btn("Reject", { v: "secondary", icon: "x" })}</div>`;
 }
 function memReviewScreen(ctx) {
-  return desktop(ctx, { tab: "review", tools: reviewFilter(ctx) + bulkBar(ctx), body: `<ul class="h-mem-sugs">${SUGGESTIONS.map((s, i) => suggestion(ctx, s, i)).join("")}</ul>` });
+  return desktop(ctx, { tab: "review", review: 6, tools: reviewFilter(ctx) + bulkBar(ctx), body: `<ul class="h-mem-sugs">${SUGGESTIONS.map((s, i) => suggestion(ctx, s, i)).join("")}</ul>` });
 }
 function memReviewChangeScreen(ctx) {
   const after = `<div class="h-mem-note h-mem-note--warning" role="alert">${helpers(ctx).ic("warn", 16)}<p><strong>2 accepted, 1 not.</strong> “Ship labels print from the depot printer” was edited after you opened this list. Look again before accepting it.</p></div>`;
-  return desktop(ctx, { tab: "review", tools: after + reviewFilter(ctx), body: `<ul class="h-mem-sugs">${[SUGGESTIONS[0], SUGGESTIONS[4]].map((s, i) => suggestion(ctx, { ...s, on: false }, i, { menu: i === 0 })).join("")}</ul>` });
+  return desktop(ctx, { tab: "review", review: 6, tools: after + reviewFilter(ctx), body: `<ul class="h-mem-sugs">${[SUGGESTIONS[0], SUGGESTIONS[5]].map((s, i) => suggestion(ctx, { ...s, on: false }, i, { menu: i === 0 })).join("")}</ul>` });
+}
+
+// After a bulk accept: the row with no suggested store was skipped, and the page says so.
+const LEFT = [1, 3, 4, 5].map(i => ({ ...SUGGESTIONS[i], on: i === 1 }));
+const skippedNote = ctx => notice(ctx, { tone: "plain", icon: "check", title: "2 accepted, 1 skipped.", text: "The one skipped has no suggested store. Choose one, or keep it here." });
+const leftList = ctx => `<ul class="h-mem-sugs">${LEFT.map((s, i) => suggestion(ctx, s, i)).join("")}</ul>`;
+function memReviewSkippedScreen(ctx) {
+  return desktop(ctx, { tab: "review", review: 4, tools: skippedNote(ctx) + reviewFilter(ctx, [4, 2, 1, 1]), body: leftList(ctx) });
 }
 
 // ---------------------------------------------------------------- Activity
@@ -393,7 +427,7 @@ function memActivityScreen(ctx) {
 }
 
 // ---------------------------------------------------------------- empty, no match, loading, backend down
-const researchEmpty = { icon: "brain", title: "Nothing remembered in Research yet", text: "Agents write here as they work on Research Todos. An entry shows up as soon as it is written." };
+const researchEmpty = { icon: "brain", title: "Nothing remembered in Research yet", text: "Agents write here as they work on Research Todos. You can add an entry yourself too.", action: "Add entry" };
 function memEmptyScreen(ctx) {
   return desktop(ctx, { store: "Research", tools: toolbar(ctx), body: emptyState(ctx, researchEmpty), review: 0 });
 }
@@ -417,35 +451,53 @@ const MEMBER_STORES = [
 const ROLES = { support: "Collaborator", research: "Viewer", personal: "Only you" };
 const RORY = { id: "rory", store: "personal", kind: "Fact", text: "I work Tuesday to Friday. Hold anything that needs me until then.", writer: "Rory Bell", date: "2 Dec", strength: .76 };
 const MEMBER = [E.csv, E.lanes, RORY, E.phone];
-// The member app has no rail and no operator pages: Memory sits beside their boards.
+// The member app has no rail: one header with their boards, Calendar, Memory and their account
+// (the product's member frame). Memory is a link beside Calendar; on a phone both are icons.
+function memberFrame(ctx, active = "memory") {
+  const { k, ic } = helpers(ctx);
+  const pill = (label, icon, on, href) => `<a class="h-mf__pill h-mf__pill--ic ${on ? "is-on" : ""}" href="${href}" aria-label="${label}" ${on ? 'aria-current="page"' : ""}>${ic(icon, 16)}<span class="h-mf__l">${label}</span></a>`;
+  const home = ctx.href("mem-member-home");
+  return `<header class="h-mf"><a class="h-mf__brand" href="${home}" aria-label="Your boards">${k.mark(26)}<span class="h-mf__l h-mf__word">${esc(ctx.data.brand.name)}</span></a>
+<nav class="h-mf__boards" aria-label="Boards">${["Support", "Research"].map(b => `<a class="h-mf__pill" href="#">${b}</a>`).join("")}</nav>
+${pill("Calendar", "calendar", false, "#")}${pill("Memory", "brain", active === "memory", ctx.href("mem-member"))}<button class="h-mf__me" type="button" aria-label="Account: Rory Bell"><span class="h-circle h-circle--person" aria-hidden="true">RB</span></button></header>`;
+}
 function memberPage(ctx, { side = "", popover = "", open = "" } = {}) {
   const { ic } = helpers(ctx);
-  return `<div class="h-mem-member"><main class="h-mem-member__p surface">
-<div class="h-page h-intab h-mem h-mem--member"><a class="h-mem-up" href="#">${ic("back", 16)}<span>Your boards</span></a>
-<header class="h-mem-head"><h1 class="h-h1">Memory</h1>${storeButton(ctx, "All your stores", { open: !!popover })}<span class="h-grow"></span><span class="h-mem-who"><span class="h-circle h-circle--person" aria-hidden="true">RB</span><span>Rory Bell</span></span></header>
+  return `<div class="h-mem-member">${memberFrame(ctx)}<main class="h-mem-member__p surface">
+<div class="h-page h-intab h-mem h-mem--member"><a class="h-mem-up" href="${ctx.href("mem-member-home")}">${ic("back", 16)}<span>Your boards</span></a>
+<header class="h-mem-head"><h1 class="h-h1">Memory</h1>${storeButton(ctx, "All your stores", { open: !!popover })}<span class="h-grow"></span>${addButton(ctx)}</header>
 ${memTabs(ctx, "entries", { review: 1 })}
 <div class="h-mem-body ${side ? "has-side" : ""}"><div class="h-mem-col">${toolbar(ctx, { folded: !!side })}<div class="h-mem-list">${rows(ctx, MEMBER, { href: "mem-member-entry", open })}${more(ctx, 4, 103)}</div></div>${side}</div>${popover}</div></main></div>`;
+}
+const BOARDS = [["Support", "Collaborator"], ["Research", "Viewer"]];
+const boardList = ctx => `<ul class="h-mem-boards">${BOARDS.map(([n, r]) => `<li><a class="h-mem-board" href="#"><strong>${n}</strong><span>${r}</span>${helpers(ctx).ic("chevron", 16)}</a></li>`).join("")}</ul>`;
+function memMemberHomeScreen(ctx) {
+  return `<div class="h-mem-member">${memberFrame(ctx, "home")}<main class="h-mem-member__p surface"><div class="h-mem-home"><h1 class="h-h2">Your boards</h1>${boardList(ctx)}</div></main></div>`;
 }
 function memMemberScreen(ctx) {
   return memberPage(ctx, { popover: pop("Choose a store", "top:94px;left:132px;width:340px", storeOptions(ctx, { stores: MEMBER_STORES, allLabel: "All your stores", roles: ROLES })) });
 }
 const READ_ONLY = "You can read Research. Changing its entries needs the Collaborator role.";
+// A member who cannot read the writing session gets no title back, so no session row.
 function memMemberEntryScreen(ctx) {
-  return memberPage(ctx, { open: "lanes", side: sidePanel(ctx, E.lanes, { can: [], readOnly: READ_ONLY }) });
+  return memberPage(ctx, { open: "lanes", side: sidePanel(ctx, E.lanes, { can: [], readOnly: READ_ONLY, noSession: true }) });
+}
+function memMemberAddScreen(ctx) {
+  return memberPage(ctx, { side: addPanel(ctx, { stores: ADD_MEMBER, chosen: "support", text: NEW_MEMBER }) });
 }
 
 // ================================================================ phone
-function mPage(ctx, { store = "All stores", lock = false, tab = "entries", top = "", tools = true, q = "", set = {}, body, sheet = "", foot = "", member = false, review = 5, count = "" }) {
+function mPage(ctx, { store = "All stores", lock = false, tab = "entries", top = "", tools = true, q = "", set = {}, body, sheet = "", foot = "", member = false, review = 6, count = "" }) {
   const c = withRail(ctx);
   const { k, ic, btn } = helpers(c);
   const n = Object.keys(set).length;
   const toolRow = tools === true
-    ? `<div class="h-mem-msearch">${k.search("Search memory", { value: q, label: "Search memory", cls: "h-mem-search" })}<button class="button button--tertiary h-mem-mfilter" type="button" aria-haspopup="dialog" aria-label="Filters${n ? `, ${n} set` : ""}">${ic("filter", 18)}${n ? `<span class="h-count">${n}</span>` : ""}</button></div>`
+    ? `<div class="h-mem-msearch">${k.search("Search memory", { value: q, label: "Search memory", cls: "h-mem-search" })}<button class="button button--tertiary h-mem-mfilter" type="button" aria-haspopup="dialog" aria-label="Filters${n ? `, ${n} set` : ""}">${ic("filter", 18)}${n ? `<span class="h-count">${n}</span>` : ""}</button>${tab === "entries" ? btn("Add", { v: "primary", icon: "plus", cls: "h-mem-madd" }) : ""}</div>`
     : tools || "";
   const applied = n ? `<div class="h-mem-applied" aria-label="Filters set">${Object.entries(set).map(([a, b]) => `<button class="h-mem-fchip" type="button" aria-label="Remove filter ${a}: ${esc(b)}"><span>${a}: <strong>${esc(b)}</strong></span>${ic("x", 14)}</button>`).join("")}</div>` : "";
   const bar = member ? "" : k.tabBar("more").replace(c.href("m-console"), c.href("m-mem-more"));
   return `<div class="h-m h-mem-m">
-<header class="h-mem-mhead">${member ? `<a class="h-mem-up h-mem-up--m" href="#">${ic("back", 18)}<span>Your boards</span></a>` : ""}<div class="h-mem-mtitle"><h1 class="h-mtitle">Memory</h1>${storeButton(c, store, { lock })}</div>${memTabs(c, tab, { mobile: true, review })}</header>
+<header class="h-mem-mhead">${member ? `${memberFrame(c)}<a class="h-mem-up h-mem-up--m" href="${c.href("m-mem-member-home")}">${ic("back", 18)}<span>Your boards</span></a>` : ""}<div class="h-mem-mtitle"><h1 class="h-mtitle">Memory</h1>${storeButton(c, store, { lock })}</div>${memTabs(c, tab, { mobile: true, review })}</header>
 <main class="h-mem-mmain">${top}${toolRow}${applied}${count ? `<p class="h-mem-count h-num" role="status">${count}</p>` : ""}${body}</main>
 <div class="h-mem-mfoot">${foot}${bar}</div>${sheet}
 </div>`;
@@ -474,13 +526,20 @@ function mMoreScreen(ctx) {
   return mSheet(mListScreen(ctx), "More", "More", html, c);
 }
 
-function mDetail(ctx, e, { mode = "view", can = CAN_ALL, readOnly = "" } = {}) {
-  const { ic, btn } = helpers(ctx);
+// A pushed view: back, a title, the content and a foot bar. A member keeps their app's header above it.
+function mPushed(ctx, { title, body, foot = "", member = false }) {
+  const { ic } = helpers(ctx);
+  return `<div class="h-m h-mem-m h-mem-m--entry"><div class="h-mem-mtop">${member ? memberFrame(ctx) : ""}
+<header class="h-mnav h-mnav--todo"><a class="h-mback" href="${ctx.href(member ? "m-mem-member" : "m-mem")}" aria-label="Back to Memory">${ic("back", 22)}<span>Memory</span></a><span class="h-mnav__id">${title}</span><span class="h-mem-navgap" aria-hidden="true"></span></header></div>
+<main class="h-mem-mmain h-mem-mdetail">${body}</main>
+<div class="h-mem-mfoot">${foot}</div></div>`;
+}
+const mAddScreen = ctx => mPushed(ctx, { title: "New entry", body: addForm(ctx, { mobile: true }) });
+const mMemberAddScreen = ctx => mPushed(ctx, { title: "New entry", member: true, body: addForm(ctx, { mobile: true, stores: ADD_MEMBER, chosen: "support", text: NEW_MEMBER }) });
+const mMemberHomeScreen = ctx => `<div class="h-m h-mem-m h-mem-m--home"><div class="h-mem-mtop">${memberFrame(ctx, "home")}</div><main class="h-mem-mmain"><div class="h-mem-home"><h1 class="h-h2">Your boards</h1>${boardList(ctx)}</div></main><div></div></div>`;
+function mDetail(ctx, e, { mode = "view", can = CAN_ALL, readOnly = "", member = false, noSession = false } = {}) {
   const editing = mode !== "view";
-  return `<div class="h-m h-mem-m h-mem-m--entry">
-<header class="h-mnav h-mnav--todo"><a class="h-mback" href="${ctx.href("m-mem")}" aria-label="Back to Memory">${ic("back", 22)}<span>Memory</span></a><span class="h-mnav__id">${editing ? "Edit entry" : "Entry"}</span><span class="h-mem-navgap" aria-hidden="true"></span></header>
-<main class="h-mem-mmain h-mem-mdetail">${detail(ctx, e, { mode, can, readOnly, mobile: true })}</main>
-<div class="h-mem-mfoot">${editing ? "" : actions(ctx, e, can, { mobile: true })}</div></div>`;
+  return mPushed(ctx, { title: editing ? "Edit entry" : "Entry", member, body: detail(ctx, e, { mode, can, readOnly, mobile: true, noSession }), foot: editing ? "" : actions(ctx, e, can, { mobile: true }) });
 }
 const mEntryScreen = ctx => mDetail(ctx, E.export);
 const mEditScreen = ctx => mDetail(ctx, E.export, { mode: "edit" });
@@ -492,6 +551,7 @@ const mPinnedScreen = ctx => mPage(ctx, { tab: "pinned", top: pinnedNote, body: 
 const mArchiveScreen = ctx => mPage(ctx, { tab: "archive", count: "23 archived entries", body: mRows(ctx, ARCHIVED, { href: "m-mem-archived" }) + more(ctx, 4, 23) });
 const mArchivedScreen = ctx => mDetail(ctx, E.rows, { can: ["restore", "delete"] });
 const mDeleteScreen = ctx => deleteDialog(ctx, mArchivedScreen(ctx), true);
+const mReviewSkippedScreen = ctx => mPage(ctx, { tab: "review", review: 4, tools: skippedNote(ctx) + reviewFilter(ctx, [4, 2, 1, 1]), body: leftList(ctx) });
 const mReviewScreen = ctx => mPage(ctx, { tab: "review", tools: reviewFilter(ctx), body: `<ul class="h-mem-sugs">${SUGGESTIONS.map((s, i) => suggestion(ctx, s, i)).join("")}</ul>`, foot: bulkBar(ctx, { mobile: true }) });
 const mReviewChangeScreen = ctx => mSheet(mReviewScreen(ctx), "Change destination", "Move 3 entries to", `${storeChoices(ctx, { current: "company", chosen: "research", stores: MOVABLE })}<div class="h-mem-sheet__a">${helpers(ctx).btn("Cancel", { v: "tertiary" })}${helpers(ctx).btn("Move 3 to Research", { v: "primary" })}</div>`, ctx);
 const mActivityScreen = ctx => mPage(ctx, { tab: "activity", tools: activityTools(ctx), body: activityList(ctx, ACTIVITY, { mobile: true }) });
@@ -501,7 +561,7 @@ const mLoadingScreen = ctx => mPage(ctx, { review: 0, body: skeleton(5) });
 const mDegradedScreen = ctx => mPage(ctx, { q: "export", top: degraded(ctx), count: "4 matches by word", body: mRows(ctx, list("export", "csv", "repro"), { q: "export", unindexed: ["export"] }) });
 const mMemberScreen = ctx => mPage(ctx, { member: true, store: "All your stores", review: 1, body: mRows(ctx, MEMBER, { href: "m-mem-member-entry" }) + more(ctx, 4, 103) });
 const mMemberStoresScreen = ctx => mSheet(mMemberScreen(ctx), "Choose a store", "Store", storeOptions(ctx, { stores: MEMBER_STORES, allLabel: "All your stores", roles: ROLES }), ctx);
-const mMemberEntryScreen = ctx => mDetail(ctx, E.lanes, { can: [], readOnly: READ_ONLY });
+const mMemberEntryScreen = ctx => mDetail(ctx, E.lanes, { can: [], readOnly: READ_ONLY, member: true, noSession: true });
 
 const css = px(String.raw`
 /* ============ Memory: page ============ */
@@ -612,6 +672,8 @@ const css = px(String.raw`
 
 /* popovers and option lists */
 .h-mem-pop{position:absolute;z-index:8;color:var(--foreground)}
+/* the overlay shadow does not show on the dark canvas, so layers get an edge there */
+[data-theme="dark"] .h-mem-pop.popover,[data-theme="dark"] .h-mem-dlg{box-shadow:0 0 0 1px var(--line),var(--overlay-shadow)}
 .h-mem-pop .popover__dialog{padding:var(--s2);display:flex;flex-direction:column;gap:var(--s1)}
 .h-mem-opts,.h-mem-choices{display:flex;flex-direction:column;gap:1px}
 .h-mem-opt{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:32px;padding:4px var(--s2);border:0;border-radius:var(--r-sm);background:none;font:inherit;font-size:.8125rem;text-align:left;color:var(--foreground);cursor:pointer}
@@ -678,12 +740,24 @@ const css = px(String.raw`
 .h-mem-refused{display:inline-block;padding:0 7px;border-radius:8px;background:var(--surface);color:var(--danger-soft-foreground);font-size:var(--fs-xs);font-weight:600}
 
 /* ---- board member ---- */
-.h-mem-member{height:100vh;padding:var(--s2);display:flex;justify-content:center}
-.h-mem-member__p{display:flex;flex-direction:column;width:100%;max-width:1040px;min-height:0;border-radius:var(--r-xl);overflow:hidden;background:var(--surface)}
+.h-mem-member{height:100vh;display:flex;flex-direction:column;align-items:center}
+.h-mem-member__p{flex:1;display:flex;flex-direction:column;width:calc(100% - 16px);max-width:1040px;min-height:0;margin-bottom:var(--s2);border-radius:var(--r-xl);overflow:hidden;background:var(--surface)}
 .h-mem--member{flex:1}
 .h-mem-member .h-mem-body{padding-bottom:var(--s2)}
 .h-mem-up{display:inline-flex;align-items:center;gap:4px;align-self:flex-start;font-size:var(--fs-xs);font-weight:500;color:var(--accent-soft-foreground);min-height:28px}
-.h-mem-who{display:inline-flex;align-items:center;gap:var(--s2);font-size:.8125rem}
+.h-mf{display:flex;flex:none;align-items:center;gap:var(--s3);width:100%;padding:var(--s2) var(--s6)}
+.h-mf__brand{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:var(--s2);border-radius:10px;font-weight:600}
+.h-mf__boards{display:flex;flex:1;min-width:0;gap:var(--s1);overflow-x:auto;scrollbar-width:none}
+.h-mf__pill{display:inline-flex;flex:none;align-items:center;justify-content:center;gap:6px;min-height:32px;padding:0 var(--s3);border-radius:999px;font-size:.8125rem;font-weight:500;color:var(--ink-2);white-space:nowrap}
+.h-mf__pill:hover{background:var(--hover)}
+.h-mf__pill.is-on{background:var(--default);color:var(--foreground)}
+.h-mf__me{display:inline-flex;flex:none;width:32px;height:32px;align-items:center;justify-content:center;padding:0;border:0;border-radius:50%;background:none;cursor:pointer}
+.h-mem-home{display:flex;flex-direction:column;gap:var(--s4);width:100%;max-width:640px;margin:0 auto;padding:var(--s8) var(--s6)}
+.h-mem-boards{border-radius:var(--r-lg);background:var(--surface-secondary);overflow:hidden}
+.h-mem-boards li+li{border-top:1px solid var(--separator)}
+.h-mem-board{display:flex;align-items:center;gap:var(--s2);min-height:52px;padding:0 var(--s4)}
+.h-mem-board strong{flex:1}
+.h-mem-board span{font-size:.8125rem;color:var(--ink-2)}
 
 /* ============ phone ============ */
 .h-mem-m{grid-template-rows:auto minmax(0,1fr) auto;position:relative}
@@ -720,7 +794,7 @@ const css = px(String.raw`
 .h-mem-m .h-mem-sug>.h-mem-pick{margin-top:-10px}
 .h-mem-m .h-mem-bulk{border-radius:0;border-top:1px solid var(--separator);padding:var(--s2);gap:6px}
 .h-mem-m .h-mem-bulk .h-grow{display:none}
-.h-mem-m .h-mem-bulk strong{flex:1 1 calc(100% - 56px)}
+.h-mem-m .h-mem-bulk__n{flex:1 1 calc(100% - 56px)}
 .h-mem-m .h-mem-bulk .button{flex:1 1 0;gap:6px;padding:0 var(--s2)}
 .h-mem-m .h-mem-bulk .h-mem-pick{margin-right:0}
 .h-mem-m .h-mem-link,.h-mem-m .h-mem-act__w .h-link{display:inline-flex;align-items:center;min-height:44px;min-width:44px}
@@ -735,6 +809,21 @@ const css = px(String.raw`
 .h-mem-mdetail .h-mem-edit__a .button{flex:1}
 .h-mem-mactions{display:flex;flex-wrap:wrap;gap:var(--s2);padding:var(--s2) var(--s3) var(--s3);border-top:1px solid var(--separator)}
 .h-mem-mactions .button{flex:1 1 auto;gap:6px;padding:0 var(--s2)}
+
+.h-mem-m .h-mf{gap:var(--s2);padding:var(--s1) var(--s3) 0}
+.h-mem-m .h-mem-mhead>.h-mf{margin:calc(var(--s2) * -1) calc(var(--s4) * -1) 0;width:auto}
+.h-mem-m .h-mf__l{display:none}
+.h-mem-m .h-mf__brand{width:44px;height:44px;margin-left:calc(var(--s2) * -1)}
+.h-mem-m .h-mf__pill{min-height:44px}
+.h-mem-m .h-mf__pill--ic{width:44px;padding:0}
+.h-mem-m .h-mf__me{width:44px;height:44px}
+.h-mem-m .h-mem-home{padding:var(--s4) var(--s2)}
+.h-mem-mtop{min-width:0}
+.h-mem-m .h-mem-madd{flex:none;gap:4px;padding:0 var(--s3)}
+.h-mem-mdetail .h-mem-choices .h-mem-opt{min-height:48px;font-size:var(--fs-sm)}
+.h-mem-mdetail .h-mem-edit__a .button{min-height:44px}
+.h-mem-bulk__n{display:flex;flex-direction:column;line-height:1.3}
+.h-mem-bulk__n span{font-size:var(--fs-xs);color:var(--ink-2)}
 
 /* phone sheets */
 .h-mem-sheetwrap{position:fixed;inset:0;z-index:30}
@@ -775,16 +864,20 @@ const SCREENS = [
   ["mem-entry", "Memory: entry details", memEntryScreen],
   ["mem-edit", "Memory: edit", memEditScreen],
   ["mem-conflict", "Memory: edit conflict", memConflictScreen],
+  ["mem-add", "Memory: add an entry", memAddScreen],
   ["mem-move", "Memory: move", memMoveScreen],
   ["mem-pinned", "Memory: Pinned", memPinnedScreen],
   ["mem-review", "Memory: Review", memReviewScreen],
   ["mem-review-change", "Memory: Review, change one", memReviewChangeScreen],
+  ["mem-review-skipped", "Memory: Review, after a bulk accept", memReviewSkippedScreen],
   ["mem-archive", "Memory: Archive", memArchiveScreen],
   ["mem-delete", "Memory: delete for good", memDeleteScreen],
   ["mem-activity", "Memory: Activity", memActivityScreen],
   ["mem-private", "Memory: private store", memPrivateScreen],
   ["mem-move-private", "Memory: move out of a private store", memMovePrivateScreen],
+  ["mem-member-home", "Member: the way in", memMemberHomeScreen],
   ["mem-member", "Memory: board member", memMemberScreen],
+  ["mem-member-add", "Memory: board member, add", memMemberAddScreen],
   ["mem-member-entry", "Memory: board member, read only", memMemberEntryScreen],
   ["mem-empty", "Memory: empty store", memEmptyScreen],
   ["mem-nomatch", "Memory: no matches", memNoMatchScreen],
@@ -798,17 +891,21 @@ const SCREENS = [
   ["m-mem-entry", "Phone memory: entry", mEntryScreen],
   ["m-mem-edit", "Phone memory: edit", mEditScreen],
   ["m-mem-conflict", "Phone memory: edit conflict", mConflictScreen],
+  ["m-mem-add", "Phone memory: add an entry", mAddScreen],
   ["m-mem-move", "Phone memory: move", mMoveScreen],
   ["m-mem-pinned", "Phone memory: Pinned", mPinnedScreen],
   ["m-mem-review", "Phone memory: Review", mReviewScreen],
   ["m-mem-review-change", "Phone memory: Review, change", mReviewChangeScreen],
+  ["m-mem-review-skipped", "Phone memory: Review, after a bulk accept", mReviewSkippedScreen],
   ["m-mem-archive", "Phone memory: Archive", mArchiveScreen],
   ["m-mem-archived", "Phone memory: archived entry", mArchivedScreen],
   ["m-mem-delete", "Phone memory: delete for good", mDeleteScreen],
   ["m-mem-activity", "Phone memory: Activity", mActivityScreen],
   ["m-mem-private", "Phone memory: private store", mPrivateScreen],
   ["m-mem-move-private", "Phone memory: move out of private", mMovePrivateScreen],
+  ["m-mem-member-home", "Phone member: the way in", mMemberHomeScreen],
   ["m-mem-member", "Phone memory: board member", mMemberScreen],
+  ["m-mem-member-add", "Phone memory: member, add", mMemberAddScreen],
   ["m-mem-member-stores", "Phone memory: member's stores", mMemberStoresScreen],
   ["m-mem-member-entry", "Phone memory: member, read only", mMemberEntryScreen],
   ["m-mem-empty", "Phone memory: empty store", mEmptyScreen],
