@@ -65,6 +65,12 @@ readable and are not.
   built-in default that Hundredfold's way of running the engine approves by itself is no such rule: with it, nothing differs.
 
 A Claude session that is not in bypass mode is never wrapped: the rewrite would skip the approval it asks for.
+Nor is any Claude session while `engines.claude.autoApproveSafetyPrompts` is `false`: Claude asks about some removals in bypass mode too, that
+setting leaves the answer to a person, and Claude would not see the removal in a wrapped line.
+
+One case is accepted in this version, and the docs say it: on OpenCode 1.x, for a message a person types in the terminal view, OpenCode's
+built-in question about files outside the project is left to that person, and a wrapped line does not raise it. The plugin cannot tell such a
+message from any other. A rule of the user's own for those files still keeps the line as typed.
 
 This is decided on the machine the engine runs on, because only there can the settings be read: for Claude in the hook relay, which drops the
 rewrite (managed, user, project and local settings, and what Hundredfold passes on the command line); for OpenCode in the plugin, from the
