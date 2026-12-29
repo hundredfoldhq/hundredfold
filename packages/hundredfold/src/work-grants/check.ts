@@ -9,6 +9,7 @@ import { containersLimited, hasDocker } from "./containers.js";
 import { readPolicies, writeHostHealth } from "./host-state.js";
 import { bootId, type GrantHost } from "./host.js";
 import { effectivePolicy } from "./policy.js";
+import { holdSessionsLimit } from "./sessions-limit.js";
 import { systemdEnv, userCgroupRoot } from "./systemd.js";
 import { grantUnitNames, type CheckItem, type CheckReport, type EffectivePolicy, type HostHealth } from "./types.js";
 
@@ -118,16 +119,32 @@ function commandItems(host: GrantHost, command: string[] | null): CheckItem[] {
   return [item("command-found", ok, ok ? `found ${command[0]}` : `${command[0]} was not found, or cannot be run`)];
 }
 
-function enforcedItems(host: GrantHost): CheckItem[] {
+/** The scope's limit, and the sessions' ceiling where there is a policy that sets one. */
+function limitsAndCeiling(host: GrantHost, sessionsCpus: number | null): CheckItem {
+  const scope = limitsItem(host);
+  if (!scope.ok || sessionsCpus === null) return scope;
+  try {
+    const problem = holdSessionsLimit(host, sessionsCpus);
+    return problem ? item("limits-hold", false, problem) : scope;
+  } catch (error) {
+    return item("limits-hold", false, `the sessions' CPU limit could not be set: ${firstLine(error)}`);
+  }
+}
+
+function enforcedItems(host: GrantHost, sessionsCpus: number | null): CheckItem[] {
   const systemd = systemdItem(host);
   if (!systemd.root) return [systemd.item];
-  return [systemd.item, cgroupItem(), delegationItem(systemd.root), limitsItem(host), lingeringItem(host), containersItem()];
+  const limits = limitsAndCeiling(host, sessionsCpus);
+  return [systemd.item, cgroupItem(), delegationItem(systemd.root), limits, lingeringItem(host), containersItem()];
 }
 
 /** A host with no policy is checked for what it could enforce. */
-export function checkHost(host: GrantHost, policy: Pick<EffectivePolicy, "backend" | "command"> | null): CheckReport {
+export function checkHost(
+  host: GrantHost,
+  policy: (Pick<EffectivePolicy, "backend" | "command"> & { sessionsCpus?: number | null }) | null,
+): CheckReport {
   const backend = policy?.backend ?? "enforced";
-  const items = backend === "command" ? commandItems(host, policy?.command ?? null) : enforcedItems(host);
+  const items = backend === "command" ? commandItems(host, policy?.command ?? null) : enforcedItems(host, policy?.sessionsCpus ?? null);
   return { ok: items.every((found) => found.ok || found.id === "containers-limited"), backend, cpus: host.cpus, items };
 }
 

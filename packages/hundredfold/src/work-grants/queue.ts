@@ -15,6 +15,10 @@ export interface Probe {
   isAlive(ref: { pid: number; start: string }): boolean;
   /** Names of the grant scopes that have processes in them; empty on a host with none. */
   liveScopes(): ReadonlySet<string>;
+  /** Whether a row's scope still has processes; true when that cannot be told. */
+  scopeExists(unit: string): boolean;
+  /** The CPU limit on a grant scope; null when it has none. */
+  scopeCpus(unit: string): number | null;
 }
 
 const callerAlive = (row: GrantRow, probe: Probe): boolean =>
@@ -25,9 +29,9 @@ const callerAlive = (row: GrantRow, probe: Probe): boolean =>
  * ended and its caller is there. Admission writes `running` before the scope exists, and the caller is
  * alive for all of that time.
  */
-function isHeld(row: GrantRow, probe: Probe, scopes: ReadonlySet<string>): boolean {
+function isHeld(row: GrantRow, probe: Probe): boolean {
   if (row.startedAt === null || row.bootId !== probe.bootId) return false;
-  if (row.unit !== null && scopes.has(row.unit)) return true;
+  if (row.unit !== null && probe.scopeExists(row.unit)) return true;
   return row.endedAt === null && callerAlive(row, probe);
 }
 
@@ -37,7 +41,7 @@ export function heldRows(database: Database.Database, probe: Probe): GrantRow[] 
   const scoped = scopes.size
     ? selectGrants(database, `WHERE ended_at IS NOT NULL AND unit IN (${[...scopes].map(() => "?").join(", ")})`, ...scopes)
     : [];
-  return [...unended, ...scoped].filter((row) => isHeld(row, probe, scopes));
+  return [...unended, ...scoped].filter((row) => isHeld(row, probe));
 }
 
 /**
@@ -46,11 +50,10 @@ export function heldRows(database: Database.Database, probe: Probe): GrantRow[] 
  */
 export function sweep(database: Database.Database, probe: Probe, now: number): void {
   database.transaction(() => {
-    const scopes = probe.liveScopes();
     for (const row of selectGrants(database, "WHERE ended_at IS NULL")) {
       if (row.startedAt === null) {
         if (now - row.seenAt > PLACE_KEPT_MS) endGrant(database, row.id, { state: "gave-up" }, now);
-      } else if (!isHeld(row, probe, scopes)) {
+      } else if (!isHeld(row, probe)) {
         const state = row.state === "running" ? "lost" : row.state;
         endGrant(database, row.id, { state }, now);
       }
@@ -115,6 +118,19 @@ export interface Look {
   now: number;
 }
 
+/**
+ * What is taken: every held row, and every live grant scope with no row (the database was made again),
+ * which counts for its cap, or for the whole budget without one.
+ */
+function holders(database: Database.Database, budget: Budget, probe: Probe): Holder[] {
+  const rows = heldRows(database, probe)
+    .map((held) => ({ session: held.session, cpus: cost(budget.backend, held.cpus ?? held.cpusAsked) }));
+  const rowless = [...probe.liveScopes()]
+    .filter((unit) => !selectGrants(database, "WHERE unit = ?", unit).length)
+    .map((unit) => ({ session: null, cpus: cost(budget.backend, probe.scopeCpus(unit) ?? budget.size) }));
+  return [...rows, ...rowless];
+}
+
 /** One look at the queue by a waiting caller: it starts if, and only if, admission picks its row. */
 export function takeTurn(database: Database.Database, { id, budget, probe, claim, now }: Look): Turn {
   return database.transaction((): Turn => {
@@ -122,8 +138,7 @@ export function takeTurn(database: Database.Database, { id, budget, probe, claim
     sweep(database, probe, now);
     const row = getGrant(database, id);
     if (!row || row.state !== "queued") return { kind: "gone", row };
-    const holding: Holder[] = heldRows(database, probe)
-      .map((held) => ({ session: held.session, cpus: cost(budget.backend, held.cpus ?? held.cpusAsked) }));
+    const holding = holders(database, budget, probe);
     const waiting = waiters(database, budget.backend, probe);
     const chosen = admit(waiting, holding, budget.size, now);
     if (chosen?.id !== id) {

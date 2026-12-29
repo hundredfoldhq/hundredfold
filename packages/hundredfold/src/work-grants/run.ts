@@ -12,9 +12,11 @@ import { effectivePolicy } from "./policy.js";
 import { processStartTime } from "./process-identity.js";
 import { enterQueue, requestKey, takeTurn, type Budget, type Probe, type Turn } from "./queue.js";
 import { endGrant, getGrant, type NewGrant } from "./store.js";
+import { stopStrayScopes } from "./strays.js";
 import { CANNOT_RUN } from "./supervisor.js";
-import { GRANT_ENV, GRANT_EXIT, grantUnitNames, type EffectivePolicy, type GrantRow } from "./types.js";
+import { GRANT_ENV, GRANT_EXIT, grantUnitNames, type EffectivePolicy, type GrantRow, type HeavyRule } from "./types.js";
 import { onEndSignals, runDirect, type Work } from "./work.js";
+import { heavyRuleFor, heavyRulesIn } from "./wrap.js";
 
 export interface RunOptions extends Work {
   /** Fall back to running the work as typed when this host cannot run grants. */
@@ -65,13 +67,31 @@ interface Request {
   runMs: number;
 }
 
+/** The heavy rules this work falls under, of its own gateway: a person has none. */
+function rulesFor(host: GrantHost, options: RunOptions, asker: Asker): HeavyRule[] {
+  const rules = asker.gateway === null ? [] : (readPolicies(host.stateDir).get(asker.gateway)?.heavy ?? []);
+  if (options.shell !== null) return heavyRulesIn(options.shell, rules);
+  const rule = heavyRuleFor(options.words, rules);
+  return rule ? [rule] : [];
+}
+
+/** The largest size and the longest time of the rules matched, one left unset counting as the host's default. */
+function ruled(rules: HeavyRule[], policy: EffectivePolicy): { cpus: number; minutes: number } {
+  const largest = (values: number[], otherwise: number) => (values.length ? Math.max(...values) : otherwise);
+  return {
+    cpus: largest(rules.map((rule) => rule.cpus ?? policy.grantSize), policy.grantSize),
+    minutes: largest(rules.map((rule) => rule.runMinutes ?? policy.runMinutes), policy.runMinutes),
+  };
+}
+
 function sizeRequest(host: GrantHost, options: RunOptions, asker: Asker, policy: EffectivePolicy): Request {
-  let cpus = Math.max(1, options.cpus ?? policy.grantSize);
+  const found = ruled(rulesFor(host, options, asker), policy);
+  let cpus = Math.max(1, options.cpus ?? found.cpus);
   if (policy.backend === "enforced" && cpus > policy.grantCpus) {
     host.say(`${cpus} CPUs is more than grants have here: asking for ${policy.grantCpus}`);
     cpus = policy.grantCpus;
   }
-  return { host, options, asker, policy, cpus, runMs: options.runMs ?? policy.runMinutes * 60_000 };
+  return { host, options, asker, policy, cpus, runMs: options.runMs ?? Math.max(1, found.minutes) * 60_000 };
 }
 
 /** Checks the backend can take work at all, before anything is queued. */
@@ -211,14 +231,13 @@ function neverStarted(database: Database.Database, id: string, status: number): 
 }
 
 async function runEnforced(request: Request, database: Database.Database, row: GrantRow): Promise<number> {
-  const { host, options, policy, runMs } = request;
+  const { host, options, runMs } = request;
   const { started, status } = await runInScope(host, {
     stateDir: host.stateDir,
     unitPrefix: host.unitPrefix,
     grantId: row.id,
     caller: { pid: row.callerPid, start: row.callerStart },
     cpus: row.cpus as number,
-    budget: policy.grantCpus,
     runMs,
     words: options.words,
     shell: options.shell,
@@ -250,6 +269,8 @@ async function runQueued(request: Request): Promise<number | null> {
   const database = await beforeWork(() => openGrantsDb(host.stateDir));
   try {
     const row = await beforeWork(() => enterQueue(database, newRow(request, Date.now()), hostProbe(host), Date.now()));
+    // A scope nobody is watching any more counts as held until a request like this one stops it.
+    await beforeWork(() => stopStrayScopes(host, database, Date.now()));
     const waited = await beforeWork(() => waitForTurn(request, database, row.id));
     if (waited.kind === "off") return null;
     if (waited.kind === "stop") return waited.status;
@@ -292,7 +313,7 @@ async function runGranted(host: GrantHost, options: RunOptions): Promise<number>
   const policy = await beforeWork(() => policyFor(host, asker.gateway));
   const off = () => runUngranted(host, options, "work grants are off here");
   if (!policy) return off();
-  const request = sizeRequest(host, options, asker, policy);
+  const request = await beforeWork(() => sizeRequest(host, options, asker, policy));
   await beforeWork(() => assertBackend(request));
   return (await runQueued(request)) ?? off();
 }

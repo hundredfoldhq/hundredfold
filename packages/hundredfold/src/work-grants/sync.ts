@@ -8,13 +8,15 @@ import { CODENAME } from "../shared/codename.js";
 import { checkAndRecord, policyFingerprint } from "./check.js";
 import { containersLimited } from "./containers.js";
 import { isGatewayId, openGrantsDb, readHostHealth, readPolicies, refreshSessionEnv, removePolicy, writePolicy } from "./host-state.js";
-import { bootId, hostProbe, type GrantHost } from "./host.js";
+import { bootId, grantsSliceDir, hostProbe, type GrantHost } from "./host.js";
 import { sampleLoad } from "./load.js";
-import { effectivePolicy, parsePolicy, PolicyError } from "./policy.js";
+import { effectivePolicy, enforcedPolicy, parsePolicy, PolicyError } from "./policy.js";
 import { sweep } from "./queue.js";
+import { sessionScopePattern } from "./session-prelude.js";
+import { holdSessionsLimit } from "./sessions-limit.js";
 import { selectGrants } from "./store.js";
 import { stopStrayScopes } from "./strays.js";
-import { populatedScopes, setCpuLimit, slicePath, userCgroupRoot } from "./systemd.js";
+import { cpuLimit, populatedScopes, setCpuLimit, slicePath, userCgroupRoot } from "./systemd.js";
 import { grantUnitNames, type EffectivePolicy, type HostHealth, type HostPolicy, type SyncRequest, type SyncResponse } from "./types.js";
 
 /** Reads a request from JSON. Throws {@link PolicyError}. */
@@ -59,14 +61,6 @@ function lift(host: GrantHost, units: readonly string[]): void {
   }
 }
 
-/** A turned-off gateway's own sessions and running grants lose their caps. */
-function liftGateway(host: GrantHost, database: Database.Database, gateway: string): void {
-  const units = liveUnits(host, gateway);
-  if (!units) return;
-  const running = selectGrants(database, "WHERE gateway = ? AND ended_at IS NULL AND unit IS NOT NULL", gateway);
-  lift(host, [...units.sessionScopes, ...running.map((row) => row.unit as string).filter((unit) => units.grantScopes.includes(unit))]);
-}
-
 /** Whether we have set limits on this host, which is when there is something to lift. */
 const wasLimited = (database: Database.Database): boolean =>
   database.prepare("SELECT 1 FROM meta WHERE key = 'limited'").get() !== undefined;
@@ -75,23 +69,39 @@ function recordLimited(database: Database.Database, limited: boolean): void {
   database.prepare(limited ? "INSERT OR IGNORE INTO meta (key, value) VALUES ('limited', 1)" : "DELETE FROM meta WHERE key = 'limited'").run();
 }
 
-function setSlices(host: GrantHost, enforced: EffectivePolicy | null): void {
-  const names = grantUnitNames(host.unitPrefix);
-  setCpuLimit(names.grantsSlice, enforced?.grantCpus ?? null, host.env);
-  setCpuLimit(names.sessionsSlice, enforced?.sessionsCpus ?? null, host.env);
+/** A running grant's cap that is missing or higher than its row says is put back. */
+function restoreCaps(host: GrantHost, database: Database.Database, scopes: readonly string[]): void {
+  const slice = grantsSliceDir(host);
+  for (const unit of scopes) {
+    const cpus = selectGrants(database, "WHERE unit = ?", unit)[0]?.cpus;
+    if (!slice || !cpus || (cpuLimit(path.join(slice, unit)) ?? Infinity) <= cpus) continue;
+    try {
+      setCpuLimit(unit, cpus, host.env);
+    } catch {
+      // Ended since it was listed.
+    }
+  }
+}
+
+/** While any policy is left running grants keep their caps; with the last one they are lifted. */
+function applyGrantCaps(host: GrantHost, database: Database.Database, anyPolicy: boolean, scopes: readonly string[]): void {
+  if (anyPolicy) restoreCaps(host, database, scopes);
+  else lift(host, scopes);
 }
 
 /**
- * Sets the two slices from the policies there are; with none enforced, every limit of ours is lifted.
- * A host that never had a limit of ours is left alone.
+ * The sessions' ceiling from the enforced policies, and the caps on running grants. The grants slice has no
+ * limit. A host that never had a limit of ours is left alone. Returns why a limit does not hold.
  */
-function applyLimits(host: GrantHost, database: Database.Database, policy: EffectivePolicy | null): void {
+function applyLimits(host: GrantHost, database: Database.Database): string | null {
+  const policies = readPolicies(host.stateDir);
+  const enforced = enforcedPolicy(policies, host.cpus);
   const units = liveUnits(host, "");
-  const enforced = policy?.backend === "enforced" ? policy : null;
-  if (!units || (!enforced && !wasLimited(database))) return;
-  setSlices(host, enforced);
-  if (!policy) lift(host, units.grantScopes);
+  if (!units || (!enforced && !wasLimited(database))) return null;
+  const problem = holdSessionsLimit(host, enforced?.sessionsCpus ?? null);
+  applyGrantCaps(host, database, policies.size > 0, units.grantScopes);
   recordLimited(database, enforced !== null);
+  return problem;
 }
 
 /** The folder that holds this host's command, as sessions should find it on their `PATH`. */
@@ -137,19 +147,19 @@ function numbersInForce(host: GrantHost, gateway: string): Numbers {
   }
 }
 
-function storePolicy(host: GrantHost, database: Database.Database, gateway: string, policy: HostPolicy | null): void {
+function storePolicy(host: GrantHost, gateway: string, policy: HostPolicy | null): void {
   if (policy) return writePolicy(host.stateDir, gateway, policy);
   removePolicy(host.stateDir, gateway);
-  liftGateway(host, database, gateway);
+  // Its own sessions lose their cap; its running grants keep theirs while another gateway is left.
+  lift(host, liveUnits(host, gateway)?.sessionScopes ?? []);
 }
 
-/** Applies the limits; a failure to is why the host is not working. */
+/** Applies the limits; a failure to is why the host is not working. Two backends lift nothing. */
 function applyNumbers(host: GrantHost, database: Database.Database, numbers: Numbers): string | null {
-  if (numbers.problem) return numbers.problem;
   try {
-    applyLimits(host, database, numbers.effective);
-    return null;
+    return applyLimits(host, database) ?? numbers.problem;
   } catch (error) {
+    if (error instanceof PolicyError) return numbers.problem;
     return `the CPU limits could not be set: ${(error as Error).message.split("\n")[0]}`;
   }
 }
@@ -167,15 +177,17 @@ function changedGrants(database: Database.Database, cursor: number) {
 function uncoveredSessions(host: GrantHost, request: SyncRequest, effective: EffectivePolicy | null): number {
   if (effective?.backend !== "enforced" || effective.sessionCpus === null) return 0;
   const scopes = liveUnits(host, request.gateway)?.sessionScopes ?? [];
-  const prefix = `${host.unitPrefix}-session-${request.gateway}-`;
-  return request.live.filter((id) => !scopes.some((unit) => unit.startsWith(`${prefix}${id.slice(0, 8)}-`))).length;
+  return request.live.filter((id) => {
+    const [before] = sessionScopePattern(request.gateway, id, host.unitPrefix).split("*");
+    return !scopes.some((unit) => unit.startsWith(before));
+  }).length;
 }
 
 export function syncHost(host: GrantHost, request: SyncRequest): SyncResponse {
   const database = openGrantsDb(host.stateDir);
   try {
     const script = cliScript();
-    storePolicy(host, database, request.gateway, request.policy);
+    storePolicy(host, request.gateway, request.policy);
     const numbers = numbersInForce(host, request.gateway);
     const problem = applyNumbers(host, database, numbers);
     refreshSessionEnv(host.stateDir, host.cpus, commandFolder(script, host.env));
@@ -184,8 +196,6 @@ export function syncHost(host: GrantHost, request: SyncRequest): SyncResponse {
     const now = Date.now();
     sweep(database, probe, now);
     stopStrayScopes(host, database, now);
-    const waiting = selectGrants(database, "WHERE state = 'queued'")
-      .filter((row) => row.bootId === probe.bootId && probe.isAlive({ pid: row.callerPid, start: row.callerStart })).length;
     return {
       version: 1,
       state: health.state,
@@ -196,7 +206,7 @@ export function syncHost(host: GrantHost, request: SyncRequest): SyncResponse {
       containersLimited: containersLimited(),
       cli: [process.execPath, script],
       ...changedGrants(database, request.cursor),
-      load: sampleLoad(host, database, request.gateway, waiting, now),
+      load: sampleLoad(host, database, request.gateway, now),
       uncovered: uncoveredSessions(host, request, numbers.effective),
     };
   } finally {

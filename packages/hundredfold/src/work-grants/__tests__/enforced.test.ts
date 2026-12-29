@@ -2,7 +2,7 @@
  * The enforced backend on real user units: unit names, a state folder and small CPU numbers of the
  * tests' own. Skipped, with the reason, where there is no systemd user manager. Needs `dist/`.
  */
-import { execFileSync } from "node:child_process";
+import { execFileSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -39,6 +39,7 @@ const working = async (row: GrantRow, word: string): Promise<number[]> =>
   });
 
 const alive = (pid: number) => commandLine(pid) !== "";
+const gone = (child: ChildProcess) => until(() => child.exitCode !== null || child.signalCode !== null);
 
 /** Nothing is left in the grant's scope, and none of these processes anywhere, within five seconds. */
 async function cleared(row: GrantRow, pids: number[]): Promise<void> {
@@ -53,13 +54,14 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
   beforeEach(() => host.setPolicy(policy()));
 
   it("runs the work in its own scope with the cap, the variables and its own exit status", async () => {
-    const line = 'cg=$(sed -n "s/^0:://p" /proc/self/cgroup); echo "$cg"; cat "/sys/fs/cgroup$cg/cpu.max"; cat "/sys/fs/cgroup$cg/../cpu.max"; echo "$HUNDREDFOLD_GRANT_CPUS $VITEST_MAX_WORKERS $OMP_NUM_THREADS $HUNDREDFOLD_GRANT_ID"; exit 7';
+    // The slice over the grants has no limit, so Node reports the grant's own CPUs.
+    const line = 'cg=$(sed -n "s/^0:://p" /proc/self/cgroup); echo "$cg"; cat "/sys/fs/cgroup$cg/cpu.max"; cut -d" " -f1 "/sys/fs/cgroup$cg/../cpu.max" 2>/dev/null || echo max; node -p "require(\'os\').availableParallelism()"; echo "$HUNDREDFOLD_GRANT_CPUS $VITEST_MAX_WORKERS $OMP_NUM_THREADS $HUNDREDFOLD_GRANT_ID"; exit 7';
     const found = await host.run({ cpus: "2", shell: line }, [], { env: { OMP_NUM_THREADS: "9" } }).done;
     const [row] = await host.rows();
     const out = found.stdout.trim().split("\n");
     expect(found.status).toBe(7);
     expect(out[0].endsWith(`${host.unitPrefix}-grants.slice/${host.unitPrefix}-grant-${row.id}.scope`)).toBe(true);
-    expect(out.slice(1)).toEqual(["200000 100000", "400000 100000", `2 2 9 ${row.id}`]);
+    expect(out.slice(1)).toEqual(["200000 100000", "max", "2", `2 2 9 ${row.id}`]);
     expect(row).toMatchObject({ state: "failed", exitCode: 7, cpus: 2, backend: "enforced", unit: `${host.unitPrefix}-grant-${row.id}.scope` });
     expect(row.cpuMs).toBeGreaterThanOrEqual(0);
   });
@@ -74,7 +76,7 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     expect(row.cpuMs).toBeLessThan(((row.endedAt as number) - (row.startedAt as number)) * 1.15);
   });
 
-  it("shares the budget between two grants, the second starting with half", async () => {
+  it("keeps grants together to the budget, the second starting with half", async () => {
     host.setPolicy(policy({ grantCpus: 3 }));
     const first = host.run({ cpus: "2", shell: BUSY }, []);
     await running(1);
@@ -93,6 +95,38 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     for (const row of rows) await host.start(["cancel", row.id]).done;
     expect((await first.done).status).toBe(130);
     expect((await second.done).status).toBe(130);
+  });
+
+  it("sizes a request from the heavy rules, typed by hand, a shell line taking the largest", async () => {
+    host.setPolicy(policy({
+      grantCpus: 4, grantSize: 1,
+      heavy: [{ match: "echo big", cpus: 3, runMinutes: 9 }, { match: "true", cpus: 2, runMinutes: null }],
+    }));
+    const shown = 'echo "$HUNDREDFOLD_GRANT_CPUS"';
+    expect((await host.run({ shell: `true && echo big >/dev/null && ${shown}` }, []).done).stdout).toBe("3\n");
+    expect((await host.run({ shell: `true && ${shown}` }, []).done).stdout).toBe("2\n");
+    expect((await host.run({ shell: shown }, []).done).stdout).toBe("1\n");
+    expect((await host.run({ cpus: "1", shell: `echo big >/dev/null; ${shown}` }, []).done).stdout).toBe("1\n");
+    expect((await host.run({}, ["echo", "big"]).done).status).toBe(0);
+    expect((await host.rows()).at(-1)).toMatchObject({ cpus: 3 });
+  });
+
+  it("counts a scope that is stopping but still busy as held", async () => {
+    host.setPolicy(policy({ grantCpus: 1, grantSize: 1 }));
+    const caller = host.run({ shell: "trap '' TERM; sleep 30" }, []);
+    const [row] = await running();
+    const pids = await working(row, "sleep");
+    caller.child.kill("SIGSTOP");
+    process.kill(pids.find((pid) => commandLine(pid).includes("supervise-main")) as number, "SIGKILL");
+    caller.child.kill("SIGKILL");
+    // Not `done`: the work still holds the caller's output open.
+    await gone(caller.child);
+    // This request stops the stray scope; systemd is still waiting for work that ignores TERM.
+    const refused = await host.run({ wait: "0s" }, ["true"]).done;
+    expect(refused.status).toBe(75);
+    expect(pids.some(alive)).toBe(true);
+    await cleared(row, pids);
+    expect((await host.run({}, ["true"]).done).status).toBe(0);
   });
 
   it("ends the work when its caller is killed", async () => {
@@ -168,7 +202,8 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     caller.child.kill("SIGSTOP");
     process.kill(pids.find((pid) => commandLine(pid).includes("supervise-main")) as number, "SIGKILL");
     caller.child.kill("SIGKILL");
-    await caller.done;
+    // Not `done`: the work still holds the caller's output open.
+    await gone(caller.child);
     expect((await host.rows())[0].endedAt).toBeNull();
     await host.start(["list"]).done;
     await cleared(row, pids);

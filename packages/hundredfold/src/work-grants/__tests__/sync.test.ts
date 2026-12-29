@@ -1,5 +1,5 @@
 /** `grant sync`, the gateway's call. The limits are tried on real user units where there are any. Needs `dist/`. */
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -33,7 +33,7 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
     const answer = await sync(commandPolicy({ atOnce: 3 }));
     expect(answer).toMatchObject({
       version: 1, state: "ready", reason: null, gateways: 1, cursor: 0, grants: [], uncovered: 0,
-      effective: { backend: "command", atOnce: 3 }, load: { intervalMs: 0, waiting: 0 },
+      effective: { backend: "command", atOnce: 3 }, load: { intervalMs: 0, waiting: null },
     });
     expect(answer.effective).not.toHaveProperty("wrap");
     expect(answer.effective).not.toHaveProperty("heavy");
@@ -101,7 +101,7 @@ async function startSession(): Promise<{ dir: string; stop(): void }> {
 describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, () => {
   const numbers = () => policy({ grantCpus: 3, sessionsCpus: 2 });
 
-  it("limits both slices and counts the live sessions with no scope", async () => {
+  it("limits the sessions' slice, not the grants', and counts the live sessions with no scope", async () => {
     const session = await startSession();
     try {
       const answer = await sync(numbers(), { live: ["sess0001-has-a-scope", "other000-has-none"] });
@@ -109,7 +109,7 @@ describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, ()
       expect(limit(sliceDir(host.unitPrefix, "sessionsSlice"))).toBe("200000 100000");
       const held = host.run({ cpus: "1", shell: "exec sleep 20" }, []);
       await until(async () => (await host.rows().catch(() => [])).some((row) => row.state === "running"));
-      expect(limit(sliceDir(host.unitPrefix, "grantsSlice"))).toBe("300000 100000");
+      expect(limit(sliceDir(host.unitPrefix, "grantsSlice"))).toMatch(/^max/);
       held.child.kill("SIGTERM");
       await held.done;
     } finally {
@@ -117,27 +117,61 @@ describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, ()
     }
   });
 
-  it("lifts the gateway's own caps when turned off, and every limit with the last policy", async () => {
+  async function heldGrant() {
+    const held = host.run({ cpus: "1", shell: "exec sleep 30" }, []);
+    const row = await until(async () => (await host.rows().catch(() => [])).find((found) => found.state === "running"));
+    const scope = path.join(sliceDir(host.unitPrefix, "grantsSlice"), row.unit as string);
+    await until(() => limit(scope) === "100000 100000");
+    return { held, scope, unit: row.unit as string };
+  }
+
+  it("keeps a running grant's cap while another gateway is left, and lifts every limit with the last", async () => {
     host.setPolicy(numbers(), "0b0b0b0b");
     const session = await startSession();
     try {
       await sync(numbers());
-      const held = host.run({ cpus: "1", shell: "exec sleep 30" }, []);
-      const row = await until(async () => (await host.rows().catch(() => [])).find((found) => found.state === "running"));
-      const scope = path.join(sliceDir(host.unitPrefix, "grantsSlice"), row.unit as string);
-      await until(() => fs.existsSync(path.join(scope, "cpu.max")) && limit(scope) === "100000 100000");
+      const { held, scope } = await heldGrant();
 
       await sync(null);
-      await until(() => limit(session.dir).startsWith("max") && limit(scope).startsWith("max"), 3_000);
-      // Another gateway's policy is left: the slices keep its numbers.
-      expect(limit(sliceDir(host.unitPrefix, "grantsSlice"))).toBe("300000 100000");
+      await until(() => limit(session.dir).startsWith("max"), 3_000);
+      expect(limit(scope)).toBe("100000 100000");
+      expect(limit(sliceDir(host.unitPrefix, "sessionsSlice"))).toBe("200000 100000");
 
       await sync(null, { gateway: "0b0b0b0b" });
-      await until(() => limit(sliceDir(host.unitPrefix, "grantsSlice")).startsWith("max"), 3_000);
+      await until(() => limit(scope).startsWith("max"), 3_000);
       expect(limit(sliceDir(host.unitPrefix, "sessionsSlice"))).toMatch(/^max/);
       expect(fs.existsSync(sessionEnvPath(host.stateDir))).toBe(false);
+
+      // On again with the grant still running: its cap comes back.
+      await sync(numbers());
+      await until(() => limit(scope) === "100000 100000", 3_000);
       held.child.kill("SIGTERM");
       await held.done;
+    } finally {
+      session.stop();
+    }
+  });
+
+  it("puts back a cap that was removed or raised part-way", async () => {
+    await sync(numbers());
+    const { held, scope, unit } = await heldGrant();
+    execFileSync("systemctl", ["--user", "set-property", "--runtime", unit, "CPUQuota=400%"], { stdio: "ignore" });
+    await until(() => limit(scope) === "400000 100000", 3_000);
+    await sync(numbers());
+    await until(() => limit(scope) === "100000 100000", 3_000);
+    held.child.kill("SIGTERM");
+    await held.done;
+  });
+
+  it("lifts no limit when a second gateway sets another backend", async () => {
+    const session = await startSession();
+    try {
+      await sync(numbers());
+      host.setPolicy(commandPolicy(), "0b0b0b0b");
+      const answer = await sync(numbers());
+      expect(answer).toMatchObject({ state: "not-working" });
+      expect(limit(sliceDir(host.unitPrefix, "sessionsSlice"))).toBe("200000 100000");
+      expect(fs.readFileSync(sessionEnvPath(host.stateDir), "utf-8")).toContain("session_cpus=1\n");
     } finally {
       session.stop();
     }

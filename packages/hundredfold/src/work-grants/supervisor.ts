@@ -23,8 +23,6 @@ export interface SuperviseSpec extends Work {
   grantId: string;
   caller: ProcessRef;
   cpus: number;
-  /** The grant budget: the slice's limit. */
-  budget: number;
   runMs: number;
 }
 
@@ -42,15 +40,13 @@ async function holdsLimit(dir: string, unit: string, cpus: number, env: NodeJS.P
 }
 
 async function checkLimits(spec: SuperviseSpec, scope: string, env: NodeJS.ProcessEnv): Promise<string | null> {
-  const units = grantUnitNames(spec.unitPrefix);
-  if (path.basename(scope) !== units.grantScope(spec.grantId)) return "the supervisor is not in the grant's scope";
+  const unit = grantUnitNames(spec.unitPrefix).grantScope(spec.grantId);
+  if (path.basename(scope) !== unit) return "the supervisor is not in the grant's scope";
   try {
-    if (!(await holdsLimit(scope, path.basename(scope), spec.cpus, env))) return "the grant's CPU limit does not hold";
-    if (!(await holdsLimit(path.dirname(scope), units.grantsSlice, spec.budget, env))) return "the grant budget's CPU limit does not hold";
+    return (await holdsLimit(scope, unit, spec.cpus, env)) ? null : "the grant's CPU limit does not hold";
   } catch (error) {
-    return `the CPU limits could not be set: ${(error as Error).message.split("\n")[0]}`;
+    return `the CPU limit could not be set: ${(error as Error).message.split("\n")[0]}`;
   }
-  return null;
 }
 
 /** Null when the row is still ours to start; otherwise the status to exit with. */

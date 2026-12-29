@@ -6,7 +6,7 @@ import { CODENAME } from "../shared/codename.js";
 import { grantsStateDir, hostCpus } from "./host-state.js";
 import { isProcessAlive } from "./process-identity.js";
 import type { Probe } from "./queue.js";
-import { populatedScopes, slicePath, userCgroupRoot } from "./systemd.js";
+import { cpuLimit, isPopulated, populatedScopes, slicePath, userCgroupRoot } from "./systemd.js";
 import { grantUnitNames } from "./types.js";
 
 export interface GrantHost {
@@ -57,9 +57,13 @@ export function grantsSliceDir(host: GrantHost): string | null {
 
 export function hostProbe(host: GrantHost): Probe {
   const slice = grantsSliceDir(host);
+  const prefix = `${host.unitPrefix}-grant-`;
   return {
     bootId: bootId(),
     isAlive: isProcessAlive,
-    liveScopes: () => (slice ? populatedScopes(slice) : new Set()),
+    liveScopes: () => new Set(slice ? [...populatedScopes(slice)].filter((unit) => unit.startsWith(prefix)) : []),
+    // With no user manager to say where the slice is, it cannot be told, and so the scope counts as there.
+    scopeExists: (unit) => (slice ? isPopulated(path.join(slice, unit)) : true),
+    scopeCpus: (unit) => (slice ? cpuLimit(path.join(slice, unit)) : null),
   };
 }

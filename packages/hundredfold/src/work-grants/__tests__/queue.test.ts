@@ -15,10 +15,13 @@ let dir: string;
 let database: Database.Database;
 let alive: Set<number>;
 let scopes: Set<string>;
+let caps: Map<string, number>;
 const probe: Probe = {
   bootId: "boot-1",
   isAlive: (ref) => alive.has(ref.pid),
   liveScopes: () => scopes,
+  scopeExists: (unit) => scopes.has(unit),
+  scopeCpus: (unit) => caps.get(unit) ?? null,
 };
 
 beforeEach(() => {
@@ -26,6 +29,7 @@ beforeEach(() => {
   database = openGrantsDb(dir);
   alive = new Set();
   scopes = new Set();
+  caps = new Map();
 });
 
 afterEach(() => {
@@ -86,6 +90,24 @@ describe("admission against the queue", () => {
     scopes.clear();
     expect(heldRows(database, probe)).toEqual([]);
     expect(turn(enter().id)).toMatchObject({ kind: "start" });
+  });
+
+  it("counts a live scope with no row for its cap, or the whole budget without one", () => {
+    scopes.add("grant-unknown.scope");
+    const next = enter();
+    expect(turn(next.id)).toMatchObject({ kind: "wait", free: 0 });
+    caps.set("grant-unknown.scope", 6);
+    expect(turn(next.id)).toMatchObject({ kind: "start", row: { cpus: 2 } });
+  });
+
+  it("holds a row whose scope cannot be read", () => {
+    const first = enter({ cpusAsked: 8 });
+    turn(first.id);
+    alive.delete(first.callerPid);
+    const unreadable: Probe = { ...probe, scopeExists: () => true };
+    sweep(database, unreadable, NOW);
+    expect(stateOf(first.id)).toBe("running");
+    expect(heldRows(database, unreadable)).toHaveLength(1);
   });
 
   it("marks a running row lost once neither its caller nor its scope is there", () => {

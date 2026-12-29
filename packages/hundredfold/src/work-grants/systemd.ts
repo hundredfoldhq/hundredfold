@@ -64,8 +64,13 @@ export function cpuUsageUs(dir: string): number | null {
   return found ? Number(found[1]) : null;
 }
 
+/** Whether a cgroup has processes in it: not when it is not there, and yes when that cannot be read. */
 export function isPopulated(dir: string): boolean {
-  return /^populated 1$/m.test(readCgroupFile(dir, "cgroup.events") ?? "");
+  try {
+    return /^populated 1$/m.test(fs.readFileSync(path.join(dir, "cgroup.events"), "utf-8"));
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 export function processesIn(dir: string): number[] {
