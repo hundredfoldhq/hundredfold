@@ -11,6 +11,7 @@ import {
   buildScopedRosterSummary,
 } from "./context/roster.js";
 import { departmentScopeSections, withDepartmentScope } from "./context/department-scope.js";
+import { memorySections } from "../memory/instructions.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 import { initDb } from "../shared/db.js";
 import { personalEmployeeBrief } from "../calendar/privacy/notice.js";
@@ -292,6 +293,7 @@ export function buildContext(opts: BuildContextOptions): string {
     sections.push({ tier: Tier.ESSENTIAL, required: true, ...included });
   }
   sections.push(...(departmentScopeSections(opts) as Section[]));
+  for (const section of memorySections(opts)) sections.push({ tier: Tier.ESSENTIAL, required: true, summary: section.content, ...section });
 
   // ── STANDARD: Relationship-scoped role orientation ──────────
   const hundredfoldMcpAttached = opts.hundredfoldMcpAttached === true;

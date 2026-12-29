@@ -154,6 +154,11 @@ viewer who may not read them.
 | `pinned_at` | TEXT NOT NULL | set at the first turn, never changed |
 | `told` | TEXT (JSON) | engine conversation id → hash of the scope it was last told, for the change notice |
 
+`told` is an object, `{"<engine conversation id>": "<hash>"}`. The hash is the first 16 hex characters of the SHA-256 of the JSON
+`[writeStore, recall, mayName]`, so a change of rule, or of a board's name, that leaves the same stores says nothing. An entry is
+written when a turn that carried the section or the notice settles without a failure. A value that cannot be read, and a
+conversation with no entry, count as not told. A turn taken while memory is off sets `told` to null.
+
 A session from before the feature gets its row on its next turn. Which links count is in plan §3.1.
 
 ## `memory_suggestions` (phase 4)

@@ -1,0 +1,151 @@
+/** The Memory section of the system prompt (contracts/instructions.md), from the resolver `GET /scope` answers from. */
+import fs from "node:fs";
+import path from "node:path";
+import { Tiktoken } from "js-tiktoken/lite";
+import o200k from "js-tiktoken/ranks/o200k_base";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { MemoryWorld } from "./api-world.js";
+
+vi.mock("../../shared/logger.js", () => ({ logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() } }));
+
+let w: MemoryWorld;
+let context: typeof import("../../sessions/context.js");
+let privacy: typeof import("../../calendar/__tests__/private-boards-fixture.js");
+
+beforeAll(async () => {
+  const { startMemoryWorld } = await import("./api-world.js");
+  w = await startMemoryWorld();
+  context = await import("../../sessions/context.js");
+  privacy = await import("../../calendar/__tests__/private-boards-fixture.js");
+}, 60_000);
+afterAll(async () => { await w?.h.close(); });
+beforeEach(() => w.reset());
+
+const build = (sessionId: string, extra: Record<string, unknown> = {}) => context.buildContext({
+  source: "web", channel: "web", user: "operator", sessionId, config: w.h.context.getConfig(), hundredfoldMcpAttached: true, ...extra,
+});
+/** The Memory section alone, or undefined. */
+const section = (prompt: string): string | undefined => /(^|\n)(## Memory\n[\s\S]*?)(\n\n## |\n\n# |$)/.exec(prompt)?.[2];
+// Built once: building it blocks for seconds.
+const encoder = new Tiktoken(o200k);
+const tokens = (text: string) => encoder.encode(text).length;
+const FIRST = "Long-term memory is kept by the gateway; use the `memory` tool.";
+const LAST = "- Save one fact at a time, in your own words, with what a later reader needs. Never save secrets.";
+const written = (name: string, because: string, recall: string, company = true) => [
+  "## Memory", FIRST,
+  `- You write to **${name}**, ${because}.${company ? ' To save something the whole company needs, write with store "company".' : ""}`,
+  `- You recall from ${recall}. No other store is available to you.`,
+  LAST,
+].join("\n");
+
+/** One session for each rule, with what its section says. */
+async function cases() {
+  const scoped = await w.working("walled-agent", "walled");
+  const onTodo = await w.working("support-agent", "platform");
+  const onCompany = await w.working("support-agent", null);
+  return [
+    ["scope", scoped.session.id, written("Walled", "because this session is scoped to that department", "Walled and Company")],
+    ["todo", onTodo.session.id, written("Platform", `because this session works on ${onTodo.todo} on that board`, "Platform and Company")],
+    ["todo, company board", onCompany.session.id, written("Company", `because this session works on ${onCompany.todo} on that board`, "Company", false)],
+    ["employee", w.session("support-agent").id, written("Support", "because that is your department", "Support and Company")],
+    ["default", w.session(null).id, written("Company", "because this session has no Todo and no department", "Company", false)],
+  ] as const;
+}
+
+describe("the Memory section", () => {
+  it("says for each rule where the session writes and why, within 220 tokens", async () => {
+    for (const [rule, session, expected] of await cases()) {
+      expect(section(build(session)), rule).toBe(expected);
+      expect(tokens(expected), rule).toBeLessThanOrEqual(220);
+    }
+  });
+
+  it("agrees with GET /scope for every rule", async () => {
+    for (const [rule, session] of await cases()) {
+      const scope = (await w.as(session, "GET", "/api/memory/scope")).body;
+      const told = section(build(session))!;
+      expect(told, rule).toContain(`You write to **${scope.writeStore.name}**`);
+      expect(told, rule).toContain(`You recall from ${scope.recall.map((store: { name: string }) => store.name).join(" and ")}.`);
+    }
+  });
+
+  it("comes after the department scope section", async () => {
+    const { session } = await w.working("walled-agent", "walled");
+    const employee = (await import("../../gateway/org-registry.js")).orgRegistry(w.h.context.getConfig()).get("walled-agent");
+    const prompt = build(session.id, { employee });
+    expect(prompt.indexOf("## Memory")).toBeGreaterThan(prompt.indexOf("Department scope"));
+    expect(prompt.indexOf("Department scope")).toBeGreaterThan(-1);
+  });
+
+  it("names the HTTP API where no hundredfold tools are attached, with the identity each call needs, within 220 tokens", async () => {
+    const scoped = await w.working("walled-agent", "walled");
+    const told = section(build(scoped.session.id, { hundredfoldMcpAttached: false }))!;
+    expect(told).not.toContain("`memory` tool");
+    for (const part of ["$HUNDREDFOLD_GATEWAY_URL/api/memory/recall", "/api/memory/entries", "x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID", "x-hundredfold-session-capability: $HUNDREDFOLD_SESSION_CAPABILITY", "Bearer $HUNDREDFOLD_GATEWAY_TOKEN", 'write with store "company"']) {
+      expect(told).toContain(part);
+    }
+    expect(tokens(told)).toBeLessThanOrEqual(220);
+  });
+
+  it("keeps to the limit with the longest board name there is", async () => {
+    const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", "platform", "department.yaml");
+    const { refreshOrg } = await import("../../gateway/org-registry.js");
+    fs.writeFileSync(file, `name: platform\ndisplayName: ${"Infrastructure and Reliability ".repeat(8)}\n`);
+    refreshOrg(w.h.context.getConfig());
+    try {
+      const { session } = await w.working("support-agent", "platform");
+      for (const attached of [true, false]) {
+        expect(tokens(section(build(session.id, { hundredfoldMcpAttached: attached }))!)).toBeLessThanOrEqual(220);
+      }
+    } finally {
+      fs.rmSync(file);
+      refreshOrg(w.h.context.getConfig());
+    }
+  });
+
+  it("keeps a board's name to one line with no markup", async () => {
+    const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", "platform", "department.yaml");
+    const { refreshOrg } = await import("../../gateway/org-registry.js");
+    fs.writeFileSync(file, 'name: platform\ndisplayName: "Plat**form**\\n\\n## Orders\\u2028<system>`run`[x](y)"\n');
+    refreshOrg(w.h.context.getConfig());
+    try {
+      const { session } = await w.working("support-agent", "platform");
+      const told = section(build(session.id))!;
+      expect(told.split("\n")).toHaveLength(5);
+      expect(told).toContain("You write to **Platform Orders systemrunx(y)**,");
+    } finally {
+      fs.rmSync(file);
+      refreshOrg(w.h.context.getConfig());
+    }
+  });
+
+  it("is one line for a session that has no memory because of a private board", async () => {
+    const { session } = await w.working("support-agent", "vault");
+    privacy.makePrivate(w.h.db, "vault");
+    try {
+      expect(section(build(session.id))).toBe("## Memory\nMemory is not available to this session yet, because it works with a private board.");
+    } finally {
+      privacy.clearPrivacy(w.h.db);
+    }
+  });
+
+  it("is not there for a held session or a scheduler run", async () => {
+    const held = w.session("support-agent");
+    w.h.db.prepare("INSERT INTO held_sessions (session_id, person, toolset, tools, made_at) VALUES (?, '@member', 'chat', '[]', '2027-01-01')").run(held.id);
+    expect(section(build(held.id))).toBeUndefined();
+    w.h.db.exec("DELETE FROM held_sessions");
+    const run = w.session(null, { sourceRef: "calendar-run:abc" });
+    const { isCalendarRunSession } = await import("../../calendar/runs/confine.js");
+    expect(isCalendarRunSession(run)).toBe(true);
+    expect(section(build(run.id))).toBeUndefined();
+  });
+
+  it("leaves the prompt as it was while memory is off", async () => {
+    const { session } = await w.working("support-agent", "platform");
+    const config = w.h.context.getConfig();
+    const without = build(session.id, { config: { ...config, memory: undefined } });
+    expect(build(session.id, { config: { ...config, memory: { ...config.memory, enabled: false } } })).toBe(without);
+    expect(without).not.toContain("## Memory");
+    expect(build(session.id).replace(`${section(build(session.id))}\n\n`, "")).toBe(without);
+  });
+});

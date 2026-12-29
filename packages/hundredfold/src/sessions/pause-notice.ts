@@ -267,7 +267,7 @@ export function takeRetryPauseNotice(sessionId: string, prompt: string, carried?
   return takeTurnPause(sessionId, prompt, prompt, carried).notice;
 }
 
-function isSlashPrompt(prompt: string): boolean {
+export function isSlashPrompt(prompt: string): boolean {
   return prompt.trimStart().startsWith("/");
 }
 
@@ -287,7 +287,12 @@ export function withPauseNotice(prompt: string, notice: string | undefined): str
  * Only a single line that opens a paragraph is taken for ours.
  */
 export function withoutPauseNotice(text: string): string {
-  const at = text.lastIndexOf(PAUSE_NOTICE_LABEL);
+  return withoutTrailingNotice(text, PAUSE_NOTICE_LABEL);
+}
+
+/** `text` less the notice line that opens with `label`, when that line is its last paragraph. */
+export function withoutTrailingNotice(text: string, label: string): string {
+  const at = text.lastIndexOf(label);
   if (at === -1) return text;
   const before = text.slice(0, at);
   const line = text.slice(at);

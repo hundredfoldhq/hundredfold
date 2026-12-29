@@ -180,12 +180,18 @@ export async function settleAnsweredTurn(
   });
 
   holdPromptTheEngineNeverRead(run, verdict);
+  noteMemoryHeard(run, result, Boolean(settled) && !quietPreempted);
   settleFirstTurn(run, verdict, result);
   if (!quietPreempted && engineName === "claude") markTranscriptSyncedThrough(sessionId, result.sessionId);
   clearSupersededTurnMeta(sessionId);
   if (settled && displayText) await run.surface.reply(displayText);
 
   logSettledTurn(sessionId, result, quietPreempted);
+}
+
+/** What the turn told its conversation of the session's memory counts as heard only once it has settled without a failure. */
+function noteMemoryHeard(run: TurnRun, result: EngineResult, stood: boolean): void {
+  if (stood && !result.error) run.plan.memory?.heard(result.sessionId);
 }
 
 /**

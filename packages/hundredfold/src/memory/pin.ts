@@ -44,12 +44,16 @@ export function pinnedTodo(db: Database, sessionId: string, now: Date = new Date
   return todoId;
 }
 
-/** While memory is on. It never fails the turn: a session not pinned here is pinned when memory is next asked about it. */
+/**
+ * As a turn starts. While memory is on, the session is pinned. While it is off, what its conversations were told of
+ * memory is forgotten, so that turning it on again tells them afresh. It never fails the turn: a session not pinned here
+ * is pinned when memory is next asked about it.
+ */
 export function pinMemoryTodo(config: HundredfoldConfig, sessionId: string): void {
-  if (!memoryOn(config)) return;
   try {
-    pinnedTodo(initDb(), sessionId);
+    if (memoryOn(config)) pinnedTodo(initDb(), sessionId);
+    else initDb().prepare("UPDATE session_memory_scope SET told = NULL WHERE session_id = ? AND told IS NOT NULL").run(sessionId);
   } catch (error) {
-    logger.warn(`Session ${sessionId}: could not set the Todo its memory follows: ${error instanceof Error ? error.message : error}`);
+    logger.warn(`Session ${sessionId}: could not set what its memory follows: ${error instanceof Error ? error.message : error}`);
   }
 }
