@@ -76,6 +76,8 @@ interface NativeGatewayProfilesOptions {
    * Given the gateway now active.
    */
   afterSwitch?: (activeId: string | undefined) => void
+  /** Runs instead where everything the person asked for has finished and this page stays: a switch failed, or was taken back. */
+  afterStay?: () => void
 }
 
 /** Settles with `work`, or rejects once `ms` have passed; the work is left to finish on its own. */
@@ -216,6 +218,7 @@ export class NativeGatewayProfiles {
     if (!this.leavingPage() || !this.options.afterSwitch) {
       // The first gateway paired, or nobody to start the page again: this page is the active gateway's now.
       this.#pageActive = this.#snapshot.activeId
+      this.options.afterStay?.()
       return
     }
     // The page is left as the old gateway's until it starts again, so it keeps showing the switch. What it

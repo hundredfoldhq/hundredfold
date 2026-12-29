@@ -98,9 +98,10 @@ to the dashboard's `index.html` with a 200, which a phone reads as a broken file
 ## 4. Building an app that opens links directly
 
 `pnpm --filter @hundredfold/shell links:set <host>...` writes git-ignored `tauri.ios.conf.json` and `tauri.android.conf.json`, which
-the Tauri CLI merges by itself (an Xcode run included). With no host it removes them. The hosts also land in two tracked files, the iPhone
-entitlements (written by `links:set`) and `AndroidManifest.xml` (written by an Android build). Neither edit is to be committed, and
-`links:set` with no host takes both back out.
+the Tauri CLI merges by itself (an Xcode run included). With no host it removes them. It also writes the hosts into two tracked files, the
+iPhone entitlements and the plugin's block of `AndroidManifest.xml`, with the bytes the plugin itself would write. Neither edit is to be
+committed, and `links:set` with no host takes both back out. The committed manifest holds the block for `hundredfold://` alone: the
+plugin does not always write it again, and without it the app opens no links.
 On iPhone the entitlement and URL type are in place before Xcode reads them, so the first build after setting a host is right.
 Without hosts a build is as it is today, and signs with a free Apple team.
 

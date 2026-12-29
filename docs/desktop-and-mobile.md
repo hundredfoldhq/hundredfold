@@ -102,10 +102,11 @@ To have the phone open such a link in the app straight away, build the app for y
 pnpm --filter @hundredfold/shell links:set gateway.example.com
 ```
 
-Give host names alone, one or more, without `https://` or a port. Then build the app as above. Run it again after `ios:init` or
-`android:init`, and with no host to take it away. An Android build writes your hosts into
-`src-tauri/gen/android/app/src/main/AndroidManifest.xml`: don't commit that change. Don't add `--config src-tauri/tauri.conf.json` to
-the build command: it drops the hosts.
+Give host names alone, one or more, without `https://` or a port. Then build the app as above. With no host it takes them away again.
+
+It changes two files that are part of the source code, `AndroidManifest.xml` and `hundredfold-shell_iOS.entitlements`, to name your
+hosts: don't commit that. If you undo the changes with git, or run `ios:init` or `android:init`, run `links:set` again before you
+build. Don't add `--config src-tauri/tauri.conf.json` to the build command: it drops the hosts.
 
 ### On iPhone and iPad
 
@@ -113,8 +114,7 @@ This has not been tested on a device yet.
 
 1. You need a paid Apple developer team. A free one can't sign an app that does this. It works in an app you run from Xcode
    for development, not in a TestFlight or App Store build.
-2. Run `links:set`, then build the app in Xcode. It also changes `hundredfold-shell_iOS.entitlements`: that edit is for your
-   computer, so don't commit it.
+2. Run `links:set`, then build the app in Xcode.
 3. Add the app to the gateway's `config.yaml`. The team id is the ten characters under **Membership details** in your
    [Apple developer account](https://developer.apple.com/account).
 

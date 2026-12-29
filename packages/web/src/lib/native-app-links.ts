@@ -67,17 +67,16 @@ interface Follower {
  */
 async function openOn(follower: Follower, profileId: string, path: string, replace: boolean): Promise<void> {
   const { profiles, navigate } = follower
-  const restarts = profiles?.restartsOn(profileId) ?? false
-  const target = restarts ? rememberLinkTarget({ profileId, path }) : undefined
-  if (!restarts) {
+  if (profiles?.restartsOn(profileId)) {
+    // Dropped again if the page turns out to stay (native-gateway-bootstrap.ts).
+    rememberLinkTarget({ profileId, path })
+  } else {
     forgetLinkTarget()
     navigate(path, { replace })
   }
   if (!profiles || profiles.nextActiveId() === profileId) return
   // A gateway that does not answer says so on its own screen; the address stays set for when it does.
   await selectNativeGatewayProfile(profileId).catch(() => {})
-  // A switch that failed, or that another choice replaced, must not send a later one to this page.
-  if (target && profiles.nextActiveId() !== profileId) forgetLinkTarget(target)
 }
 
 function openInBrowser(links: NativeLinks, address: string): void {

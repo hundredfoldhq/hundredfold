@@ -12,5 +12,13 @@ function ownPath(path: string): string {
 
 /** Load the app again, from its root or on a page of its own, dropping everything the page holds in memory. */
 export function restartPage(path = "/"): void {
-  window.location.replace(ownPath(path))
+  const own = ownPath(path)
+  const { pathname, search } = window.location
+  if (own.startsWith(`${pathname}${search}#`)) {
+    // Replacing an address with itself and a fragment only scrolls: this page would stay.
+    window.history.replaceState(null, "", own)
+    window.location.reload()
+    return
+  }
+  window.location.replace(own)
 }

@@ -24,6 +24,8 @@ beforeEach(() => {
   mkdirSync(join(root, dirname(ENTITLEMENTS)), { recursive: true })
   // Not the checkout's own, which holds a local host after `links:set`.
   writeFileSync(join(root, ENTITLEMENTS), NO_ENTITLEMENTS)
+  mkdirSync(join(root, dirname(MANIFEST)), { recursive: true })
+  writeFileSync(join(root, MANIFEST), read(here, MANIFEST))
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
 
@@ -67,19 +69,47 @@ describe("links:set", () => {
     expect(read(root, ENTITLEMENTS)).toBe(NO_ENTITLEMENTS)
   })
 
-  it("takes the hosts a build left in the Android manifest back out when run with no host", async () => {
-    const committed = "<manifest>\n    <application>\n        <activity>\n        </activity>\n    </application>\n</manifest>\n"
-    const marker = "            <!-- DEEP LINK PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->\n"
-    const built = committed.replace("        </activity>", `${marker}            <data android:host="gateway.example.com" />\n${marker}        </activity>`)
-    mkdirSync(join(root, dirname(MANIFEST)), { recursive: true })
-    writeFileSync(join(root, MANIFEST), built)
+  it("writes the block the plugin would write into the Android manifest, and puts it back", async () => {
+    const committed = read(root, MANIFEST)
+    await setLinks(root, ["gateway.example.com", "other.example.net"])
+    // As `cargo tauri android build` left it with tauri-plugin-deep-link 2.6.3, the lines it leaves blank included.
+    const filter = (host: string) => [
+      '            <intent-filter android:autoVerify="true" >',
+      '                <action android:name="android.intent.action.VIEW" />',
+      "                <!-- ChromeOS ARC++ uses a different action for deep links -->",
+      '                <action android:name="org.chromium.arc.intent.action.VIEW" />',
+      '                <category android:name="android.intent.category.DEFAULT" />',
+      '                <category android:name="android.intent.category.BROWSABLE" />',
+      '                <data android:scheme="https" />',
+      `                <data android:host="${host}" />`,
+      " ".repeat(16),
+      " ".repeat(16),
+      '                <data android:pathPrefix="/chat/" />',
+      '                <data android:pathPrefix="/apps/" />',
+      '                <data android:pathPrefix="/todos/" />',
+      " ".repeat(16),
+      "            </intent-filter>\n",
+    ].join("\n")
+    const end = "            <!-- DEEP LINK PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->\n        </activity>"
+    expect(read(root, MANIFEST)).toBe(committed.replace(end, `${filter("gateway.example.com")}${filter("other.example.net")}${end}`))
     await setLinks(root, ["gateway.example.com"])
-    expect(read(root, MANIFEST)).toBe(built)
+    expect(read(root, MANIFEST)).toBe(committed.replace(end, `${filter("gateway.example.com")}${end}`))
     await setLinks(root, [])
     expect(read(root, MANIFEST)).toBe(committed)
-    writeFileSync(join(root, MANIFEST), `${committed}${marker}`)
-    await setLinks(root, [])
-    expect(read(root, MANIFEST)).toBe(`${committed}${marker}`)
+  })
+
+  it("commits the block for the app's own scheme, which a build may not write again", () => {
+    const [, block] = read(here, MANIFEST).split("<!-- DEEP LINK PLUGIN. AUTO-GENERATED. DO NOT REMOVE. -->")
+    expect(block).toContain('<data android:scheme="hundredfold" />')
+    expect(block).not.toContain("android:host")
+  })
+
+  it("changes nothing when the manifest has no block to write into", async () => {
+    writeFileSync(join(root, MANIFEST), "<manifest />")
+    await expect(setLinks(root, ["gateway.example.com"])).rejects.toThrow("restore it from git")
+    expect(read(root, MANIFEST)).toBe("<manifest />")
+    expect(existsSync(join(root, ANDROID_CONFIG))).toBe(false)
+    expect(read(root, ENTITLEMENTS)).toBe(NO_ENTITLEMENTS)
   })
 
   it("restores to the committed entitlements, which also keeps a local host from being committed", () => {

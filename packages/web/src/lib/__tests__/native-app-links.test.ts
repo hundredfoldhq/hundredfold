@@ -243,6 +243,38 @@ describe("following links", () => {
     expect(restartPage).toHaveBeenCalledExactlyOnceWith(undefined)
   })
 
+  it("drops the target when the person was already switching to that gateway, and goes back", async () => {
+    const page = await pairedPage()
+    await page.follower.followAppLinks(page.navigate)
+    const held = holdSwitch(page)
+
+    const chosen = page.profiles.select(page.beta.id)
+    await page.send("https://beta.example/chat/one")
+    const back = page.profiles.select(page.alpha.id)
+    held.release()
+    await Promise.allSettled([chosen, back])
+    await settle()
+    expect(page.profiles.snapshot().activeId).toBe(page.alpha.id)
+    expect(restartPage).not.toHaveBeenCalled()
+
+    await page.profiles.select(page.beta.id)
+    expect(restartPage).toHaveBeenCalledExactlyOnceWith(undefined)
+  })
+
+  it("starts on the link's page when the person was already switching to that gateway", async () => {
+    const page = await pairedPage()
+    await page.follower.followAppLinks(page.navigate)
+    const held = holdSwitch(page)
+
+    const chosen = page.profiles.select(page.beta.id)
+    await page.send("https://beta.example/chat/one")
+    held.release()
+    await chosen
+    await settle()
+
+    expect(restartPage).toHaveBeenCalledExactlyOnceWith("/chat/one")
+  })
+
   it("forgets the target of a switch that failed", async () => {
     const page = await pairedPage()
     await page.follower.followAppLinks(page.navigate)

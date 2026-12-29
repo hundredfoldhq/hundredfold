@@ -12,14 +12,12 @@ export interface LinkTarget {
 let target: LinkTarget | undefined
 let restarting = false
 
-export function rememberLinkTarget(next: LinkTarget): LinkTarget {
+export function rememberLinkTarget(next: LinkTarget): void {
   target = next
-  return next
 }
 
-/** Drops `expected` if it is still the target; with nothing named, whatever is. */
-export function forgetLinkTarget(expected?: LinkTarget): void {
-  if (!expected || target === expected) target = undefined
+export function forgetLinkTarget(): void {
+  target = undefined
 }
 
 /**

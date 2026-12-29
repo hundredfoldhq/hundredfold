@@ -10,7 +10,7 @@ import { restoreNativeGatewayRecord } from "./native-gateway-restore"
 import { forgetProfileBoundStorage, reconcileProfileBoundStorage, switchProfileBoundStorage } from "./native-gateway-layout"
 import { loadNativeGatewayProfiles } from "./native-gateway-profile-storage"
 import { restartPage } from "./restart-page"
-import { beginRestart } from "./native-link-target"
+import { beginRestart, forgetLinkTarget } from "./native-link-target"
 
 let manager: NativeGatewayProfiles | undefined
 
@@ -35,6 +35,8 @@ function createManager(): NativeGatewayProfiles | undefined {
     // layout keys stay the old gateway's until then, so whatever the page writes on its way out is filed
     // under the right gateway, and startup hands them over (restoreNativeGatewayState).
     afterSwitch: (activeId) => restartPage(beginRestart(activeId)),
+    // A link's page is for the switch it was asked with: one that ends here must not send a later one to it.
+    afterStay: forgetLinkTarget,
   })
 }
 

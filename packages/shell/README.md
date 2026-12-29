@@ -134,10 +134,13 @@ and a real credential-store backend before release.
 
 `pnpm --filter @hundredfold/shell links:set <host>...` makes the next iPhone or Android build take those gateways' `https` links
 ([docs](../../docs/desktop-and-mobile.md#open-links-in-the-app)). It writes the git-ignored `src-tauri/tauri.ios.conf.json` and
-`tauri.android.conf.json`, which the Tauri CLI merges by itself, and the associated-domains entitlement, as
-`tauri-plugin-deep-link` would during the build, so that Xcode does not see it change. The entitlements edit is local, and an Android
-build then writes the hosts into the tracked `AndroidManifest.xml`: **commit neither**. `links:set` with no host puts everything
-back.
+`tauri.android.conf.json`, which the Tauri CLI merges by itself, and the hosts into two tracked files: the associated-domains
+entitlement and the deep-link block of `AndroidManifest.xml`. **Commit neither.** `links:set` with no host puts everything back.
+
+`tauri-plugin-deep-link` writes those two during a build as well, with the same bytes. That alone would not do: Xcode fails a build
+whose entitlements change under it, and cargo runs the plugin's build script again only when its config has changed, so a manifest
+restored in between would keep no links at all. If a new version of the plugin writes them differently, a build leaves the tree
+changed: bring `scripts/app-links.mjs` and the committed manifest in line.
 
 Do not pass `--config src-tauri/tauri.conf.json` to a phone build: it is merged after the platform file and replaces its list of
 hosts, and the app then opens no links.
@@ -483,8 +486,7 @@ cargo tauri android build --debug --apk --target x86_64 --ci
 # -> src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
 
-The build also rewrites the deep-link block in `AndroidManifest.xml`; that edit is
-generated and is not committed.
+The build leaves `AndroidManifest.xml` as it is, unless `links:set` was given a host.
 
 ## Android emulator under Docker
 
