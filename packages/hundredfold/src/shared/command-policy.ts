@@ -261,7 +261,7 @@ function parseRmArgs(args: readonly string[]): { recursive: boolean; operands: s
 const REDIRECTION = /^(?:\d*|&|\{[A-Za-z_]\w*\})(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
 
 /** The pieces of a shell word: a redirection operator (captured), or a run up to the next unquoted `<` or `>`. */
-const REDIRECTION_SPLIT = /([<>]+[&|]?)|(?:\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|\$\{[^{}]*\}|\$|[^'"\\<>$]+)+/g;
+const REDIRECTION_SPLIT = /(<<-|[<>]+[&|]?)|(?:\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|\$\{[^{}]*\}|\$|[^'"\\<>$]+)+/g;
 /** What, alone in front of an operator, is part of it: `2>`, `&>`, `{fd}>`. */
 const DESCRIPTOR = /^(?:\d+|&|\{[A-Za-z_]\w*\})$/;
 

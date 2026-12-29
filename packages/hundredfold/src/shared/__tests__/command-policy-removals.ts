@@ -188,6 +188,7 @@ export const REFUSED_REMOVALS: string[] = [
   "</dev/null sudo rm -rf /",
   "sudo 2>/dev/null rm -rf /",
   "timeout 600 >log rm -rf /",
+  "<<- EOF rm -rf /",
   // A script handed to a shell as text is judged as if typed.
   "bash -c 'rm -rf /'",
   'sh -c "rm -rf /"',
