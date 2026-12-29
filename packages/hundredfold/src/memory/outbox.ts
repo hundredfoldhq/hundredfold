@@ -13,11 +13,14 @@ function insertJob(db: Database, job: { entryId: string | null; op: "put" | "del
 /**
  * Queue the entry's current text for the index. A put reads the row when it runs, so several edits collapse into one:
  * nothing is added while the entry's last job is already a put. Whoever records a put's result and finds the row
- * changed must finish its own job before calling this, or the new job collapses into the finished one.
+ * changed must finish its own job before calling this, or the new job collapses into the finished one. False when it
+ * collapsed.
  */
-export function queuePut(db: Database, entryId: string, now: Date): void {
+export function queuePut(db: Database, entryId: string, now: Date): boolean {
   const last = db.prepare("SELECT op FROM memory_index_jobs WHERE entry_id = ? ORDER BY id DESC LIMIT 1").pluck().get(entryId);
-  if (last !== "put") insertPut(db, entryId, now);
+  if (last === "put") return false;
+  insertPut(db, entryId, now);
+  return true;
 }
 
 /** A put that never collapses, for a move: one already in flight is aimed at the store the entry is leaving. */

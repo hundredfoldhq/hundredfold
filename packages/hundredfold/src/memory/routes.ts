@@ -12,6 +12,7 @@ import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memoryCaller, type MemoryCaller } from "./access.js";
 import { archiveEntry, deleteEntry, editEntry, moveEntry, pinEntry, readEntry, restoreEntry } from "./entry-routes.js";
+import { adopt, ADOPT_BODY_BYTES, reindex, status } from "./operator-routes.js";
 import { listActivity, listEntries, listStores } from "./page-routes.js";
 import { presentEntry } from "./present.js";
 import { provenanceViewer } from "./provenance.js";
@@ -19,7 +20,7 @@ import { forbidden, IDENTIFY_SESSION, NO_MEMORY, Refused } from "./refusals.js";
 import { requestAccess } from "./request-access.js";
 import { objectBody, type MemoryCall } from "./request.js";
 import { memoryService } from "./runtime.js";
-import { recall, scope, status, writeEntry } from "./store-routes.js";
+import { recall, scope, writeEntry } from "./store-routes.js";
 import { MemoryError, type MemoryErrorCode } from "./types.js";
 
 export interface MemoryApiDeps {
@@ -39,6 +40,8 @@ export interface MemoryRoute {
   kind: string;
   /** A board member has it too, by their role on each store. */
   member?: true;
+  /** How much body it takes, when more than one entry's. */
+  maxBytes?: number;
   /** Anything it changes, it changes before it first awaits. */
   run(call: MemoryCall): void | Promise<void>;
 }
@@ -58,6 +61,8 @@ export const MEMORY_ROUTES: readonly MemoryRoute[] = [
   { method: "PUT", pattern: "/api/memory/entries/:id/pin", kind: "pin", member: true, run: pinEntry },
   { method: "POST", pattern: "/api/memory/entries/:id/move", kind: "move", member: true, run: moveEntry },
   { method: "GET", pattern: "/api/memory/status", kind: "status", run: status },
+  { method: "POST", pattern: "/api/memory/adopt", kind: "adopt", maxBytes: ADOPT_BODY_BYTES, run: adopt },
+  { method: "POST", pattern: "/api/memory/reindex", kind: "reindex", run: reindex },
 ];
 
 interface Found {
@@ -94,6 +99,7 @@ export function refuseUnverifiedMemoryCaller(req: IncomingMessage, res: ServerRe
 const STATUS: Record<MemoryErrorCode, number> = {
   bad_request: 400, too_long: 413, not_found: 404, store_not_available: 403, store_closed: 409, pinned: 403, version_conflict: 409,
   not_archived: 409,
+  namespace_in_use: 409,
 };
 
 /** What the service would not do, as the contract says it. */
@@ -171,7 +177,9 @@ function open(asking: Asking, route: MemoryRoute, input: Record<string, unknown>
 
 /** Answer one memory route for whoever `identify` finds. Memory is on and someone was asking when this is called. */
 export async function serveMemoryRoute(asking: Asking, route: MemoryRoute): Promise<void> {
-  const input = route.method === "GET" ? {} : await objectBody(asking.req, asking.res);
+  // Only a person is given room for a large body.
+  const room = route.maxBytes !== undefined && asking.identify()?.kind === "person" ? route.maxBytes : undefined;
+  const input = route.method === "GET" ? {} : await objectBody(asking.req, asking.res, room);
   if (!input) return;
   // A body can be long in coming: who is asking, and what they may use, is decided only once it is all here, and
   // nothing is awaited between that and what the request changes (plan M14: a store closes at once).

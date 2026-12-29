@@ -102,6 +102,16 @@ describe("live updates", () => {
     expect(heard).toEqual([]);
   });
 
+  it("announces an adopted bank as one frame for its store, and a dry run not at all", async () => {
+    const entries = ["one", "two", "three"].map((word) => ({ id: `bank-${word}`, text: `${word} from a bank` }));
+    const adopt = (dryRun: boolean) => w.person("POST", "/api/memory/adopt", { store: "support", namespace: "a-bank", entries, dryRun });
+    expect((await adopt(true)).body).toMatchObject({ adopted: 3 });
+    expect(changes()).toEqual([]);
+    expect((await adopt(false)).body).toMatchObject({ adopted: 3 });
+    expect((await adopt(false)).body).toMatchObject({ adopted: 0, skipped: 3 });
+    expect(changes()).toEqual([{ entity: "memory", action: "created", id: null, store: "board:support" }]);
+  });
+
   it("announces what the daily sweep archives as one frame for each store, naming no entry", async () => {
     for (const store of ["board:support", "board:support", "board:support", "company"]) {
       p.set(await p.add(store), { strength_at: "2020-01-01T00:00:00.000Z" });

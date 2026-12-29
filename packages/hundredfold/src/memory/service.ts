@@ -6,18 +6,20 @@
 import crypto from "node:crypto";
 import type { Database } from "better-sqlite3";
 import { initDb } from "../shared/db.js";
+import { adoptBatch, type AdoptInput, type AdoptResult } from "./adopt.js";
 import { recordActivity, recordRefusal, type ActivityRecord, type Refusal } from "./activity.js";
 import type { MemoryBackend } from "./backend/types.js";
 import { archiveRow, findEntry, toEntry, type EntryRow } from "./entries.js";
 import { searchIndex, type FoundHit } from "./index-search.js";
-import { announce, type MemoryChangeAction } from "./live.js";
+import { announce, announceStores, type MemoryChangeAction } from "./live.js";
 import { insertPut, queueDelete, queuePut } from "./outbox.js";
 import { recallEntries, type RecallInput, type RecallResult } from "./recall.js";
 import { forgetDeletedWords } from "./search-index.js";
+import { reindexStore } from "./reindex.js";
 import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
-import { checkKind, MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
+import { checkKind, checkText, MAX_TEXT_LENGTH, MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
-export const MAX_TEXT_LENGTH = 4000;
+export { checkText, MAX_TEXT_LENGTH };
 
 export interface MemoryServiceDeps {
   /** The backend while its last check was `ok`, else null: nothing is sent to one that is not. */
@@ -75,6 +77,10 @@ export interface MemoryService {
   remove(input: ChangeInput): void;
   /** What the index finds in these stores, or null when it cannot answer. It changes and strengthens nothing. */
   search(input: { stores: readonly StoreId[]; query: string; limit: number }): Promise<FoundHit[] | null>;
+  /** One batch of a bank being adopted into a store. */
+  adopt(input: AdoptInput): AdoptResult;
+  /** Queue what the store has in the index to be put there again. Answers how many entries. */
+  reindex(store: StoreId): number;
   /** Put a refused request in Activity, under the store the caller names. */
   recordRefusal(refusal: Refusal): void;
 }
@@ -89,14 +95,6 @@ interface Context {
 const notFound = (): MemoryError => new MemoryError("not_found", "No such memory entry.");
 
 const notAvailable = (): MemoryError => new MemoryError("store_not_available", "That store is not available.");
-
-export function checkText(text: unknown): asserts text is string {
-  if (typeof text !== "string" || text.trim() === "" || text.includes("\0")) throw new MemoryError("bad_request", "text is required");
-  // Counted in characters, not UTF-16 units.
-  if (text.length > MAX_TEXT_LENGTH && [...text].length > MAX_TEXT_LENGTH) {
-    throw new MemoryError("too_long", `text is over ${MAX_TEXT_LENGTH.toLocaleString("en-GB")} characters`);
-  }
-}
 
 /** The entry, when it is in a store the caller may use. One that is not there and one that is elsewhere answer the same. */
 function reachable(db: Database, stores: readonly StoreId[], id: string): EntryRow {
@@ -279,6 +277,13 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
     pin: inTransaction(pin),
     remove: inTransaction(remove),
     search: (input) => searchIndex(initDb(), deps.backend(), input),
+    adopt: (input) => {
+      const result = adoptBatch(initDb(), input, now());
+      // A bank's entries arrive hundreds at a time, so they are announced as one change to the store.
+      if (!input.dryRun && result.adopted > 0) announceStores("created", [input.store]);
+      return result;
+    },
+    reindex: (store) => reindexStore(initDb(), store, now()),
     recordRefusal: (refusal) => recordRefusal(initDb(), refusal, now()),
   };
 }

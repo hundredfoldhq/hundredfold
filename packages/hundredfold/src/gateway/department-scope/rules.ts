@@ -116,8 +116,8 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
     "/api/memory/stores", "/api/memory/activity"),
   ...rows("memory", ["PUT"], "/api/memory/entries/:id/pin"),
   ...rows("memory", ["DELETE"], "/api/memory/entries/:id"),
-  ...rows("memory", ["POST"], "/api/memory/recall", "/api/memory/entries", "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore",
-    "/api/memory/entries/:id/move"),
+  ...rows("memory", ["POST"], "/api/memory/recall", "/api/memory/adopt", "/api/memory/reindex", "/api/memory/entries",
+    "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore", "/api/memory/entries/:id/move"),
   ...rows("memory", ["PATCH"], "/api/memory/entries/:id"),
 ];
 
