@@ -68,16 +68,15 @@ const roughCallsIn = (line: string): GrantRunCall[] => callsIn(roughCommands(lin
 
 /**
  * Every `grant run` in a line. A line the reader does not follow is cut roughly: all that is wanted is to find them.
- * An apostrophe in a comment or a heredoc reads as a quote there and hides what follows, so where its lines on their
- * own show more grants, those count.
+ * An apostrophe in a comment or a heredoc reads as a quote there and hides what follows, and a comment that ends in a
+ * backslash looks like a line that goes on. So the line is read three ways, and the one that shows the most grants counts.
  */
 function grantRunsIn(line: string): GrantRunCall[] {
   const commands = readShellLine(line);
   if (commands) return callsIn(commands);
   const joined = line.replace(/\\\n/g, "");
-  const whole = roughCallsIn(joined);
-  const byLine = joined.split("\n").flatMap(roughCallsIn);
-  return byLine.length > whole.length ? byLine : whole;
+  const readings = [[joined], joined.split("\n"), line.split("\n")].map((parts) => parts.flatMap(roughCallsIn));
+  return readings.reduce((most, calls) => (calls.length > most.length ? calls : most));
 }
 
 export const isGranted = (line: unknown): boolean => typeof line === "string" && grantRunsIn(line).length > 0;

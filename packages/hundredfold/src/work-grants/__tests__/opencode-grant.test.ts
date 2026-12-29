@@ -76,6 +76,8 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     ["hundredfold grant run --time 1m -- a && hundredfold grant run --time 1m -- b", (25 + 1 + 25 + 1 + 5) * MINUTE],
     ["hundredfold grant run -- pytest $(cat files)", 90 * MINUTE],
     ["out=$(hundredfold grant run \\\n  --time 3h -- make b)", (25 + 180 + 5) * MINUTE],
+    ["# build in \\\nhundredfold grant run --time 3h -- make $(cat t)", (25 + 180 + 5) * MINUTE],
+    ["echo a\\\\\nhundredfold grant run --time 3h -- make $(cat t)", (25 + 180 + 5) * MINUTE],
     ["hundredfold grant run \\\n  --time 3h -- make b &\nwait", (25 + 180 + 5) * MINUTE],
   ])("gives a grant typed by hand, %j, its own time", async (command, timeout) => {
     ready();
