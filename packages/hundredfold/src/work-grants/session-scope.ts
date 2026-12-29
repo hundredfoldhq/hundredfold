@@ -1,0 +1,74 @@
+/**
+ * Ending a session's scope, and getting out of one (contracts/host.md, "Units").
+ *
+ * Stopping a session's scope ends everything in it, a server the agent detached included, so
+ * Hundredfold's own daemon and restart helper move themselves out before they do anything else.
+ */
+import { execFile, execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import { envName } from "../shared/codename-env.js";
+import { CODENAME } from "../shared/codename.js";
+import { sessionScopePattern } from "./session-prelude.js";
+
+/** What a session is told about itself, which is not the business of a gateway started from inside it. */
+const SESSION_VARIABLES = ["ENGINE_PID", "GRANTS_GATEWAY", "SESSION_CPUS", "SESSION_UNIT"].map((suffix) => envName(suffix));
+const WAIT_STEP_MS = 50;
+const WAIT_STEPS = 20;
+
+/** The user's bus, which a stripped environment does not name. */
+function busEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  if (env.XDG_RUNTIME_DIR || !process.getuid) return env;
+  return { ...env, XDG_RUNTIME_DIR: `/run/user/${process.getuid()}` };
+}
+
+/** Ends every scope of one session on this machine. It never fails: a session without one has nothing to end. */
+export function stopSessionScopes(gateway: string, sessionId: string, unitPrefix?: string): Promise<void> {
+  if (process.platform !== "linux") return Promise.resolve();
+  const args = ["--user", "stop", sessionScopePattern(gateway, sessionId, unitPrefix)];
+  return new Promise((resolve) => {
+    execFile("systemctl", args, { env: busEnv(process.env), timeout: 15_000 }, () => resolve());
+  });
+}
+
+/** The session scope a `/proc/<pid>/cgroup` text names, or null. */
+export function sessionScopeIn(cgroup: string, unitPrefix: string = CODENAME): string | null {
+  const unit = cgroup.trim().split("/").pop() ?? "";
+  return unit.startsWith(`${unitPrefix}-session-`) && unit.endsWith(".scope") ? unit : null;
+}
+
+const ownCgroup = (): string => {
+  try {
+    return fs.readFileSync("/proc/self/cgroup", "utf-8");
+  } catch {
+    return "";
+  }
+};
+
+/** Asks systemd to move this process into `unit`, and waits up to a second to be there. */
+function moveTo(unit: string): void {
+  execFileSync("busctl", [
+    "--user", "--quiet", "--timeout=2", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
+    "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail",
+    "2", "PIDs", "au", "1", String(process.pid), "CollectMode", "s", "inactive-or-failed", "0",
+  ], { env: busEnv(process.env), stdio: "ignore", timeout: 5_000 });
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let step = 0; step < WAIT_STEPS && !ownCgroup().trim().endsWith(`/${unit}`); step++) Atomics.wait(pause, 0, 0, WAIT_STEP_MS);
+}
+
+/**
+ * For the daemon and the restart helper, first thing: when started from inside a session, move to a
+ * scope of their own with no limit, so that stopping that session leaves them running. Returns a
+ * line for the log when it could not.
+ */
+export function leaveSessionScope(unitPrefix: string = CODENAME): string | null {
+  for (const name of SESSION_VARIABLES) delete process.env[name];
+  const session = process.platform === "linux" ? sessionScopeIn(ownCgroup(), unitPrefix) : null;
+  if (!session) return null;
+  try {
+    moveTo(`${unitPrefix}-daemon-${crypto.randomBytes(4).toString("hex")}.scope`);
+  } catch (error) {
+    return `Could not leave ${session}: stopping that session will stop this process too (${error instanceof Error ? error.message : String(error)})`;
+  }
+  return null;
+}
