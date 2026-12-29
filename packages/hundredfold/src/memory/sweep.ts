@@ -3,7 +3,7 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { recordActivity } from "./activity.js";
 import { archiveRow, type EntryRow } from "./entries.js";
-import { announce } from "./live.js";
+import { announceStores } from "./live.js";
 import { ARCHIVE_FLOOR, STRENGTH_SQL } from "./strength.js";
 
 const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -20,7 +20,7 @@ export function sweepFaded(db: Database, now: Date): number {
     }
     return faded;
   }).immediate();
-  for (const row of archived) announce("archived", row.id, row.store);
+  announceStores("archived", archived.map((row) => row.store));
   return archived.length;
 }
 

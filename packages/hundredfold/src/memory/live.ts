@@ -13,7 +13,8 @@ export type MemoryChangeAction = "created" | "updated" | "archived" | "restored"
 export interface MemoryChange {
   entity: "memory";
   action: MemoryChangeAction;
-  id: string;
+  /** Null when many entries of the store changed at once. */
+  id: string | null;
   store: StoreId;
 }
 
@@ -25,7 +26,7 @@ export function setMemoryEmitter(emit: ((change: MemoryChange) => void) | null):
 }
 
 /** Say that an entry of this store changed, after the change is committed. It never fails the change. */
-export function announce(action: MemoryChangeAction, id: string, store: StoreId): void {
+export function announce(action: MemoryChangeAction, id: string | null, store: StoreId): void {
   try {
     emitter?.({ entity: "memory", action, id, store });
   } catch (error) {
@@ -33,11 +34,19 @@ export function announce(action: MemoryChangeAction, id: string, store: StoreId)
   }
 }
 
+/**
+ * Say that many entries changed at once: one frame for each store, naming no entry. A frame apiece would ask about
+ * every open socket thousands of times over.
+ */
+export function announceStores(action: MemoryChangeAction, stores: Iterable<StoreId>): void {
+  for (const store of new Set(stores)) announce(action, null, store);
+}
+
 /** The memory change an event carries, rebuilt field by field, or undefined for any other event. */
 export function readMemoryChange(event: string, payload: unknown): MemoryChange | undefined {
   if (event !== "company:changed" || !payload || typeof payload !== "object") return undefined;
   const { entity, action, id, store } = payload as Record<string, unknown>;
-  if (entity !== "memory" || typeof action !== "string" || typeof id !== "string" || typeof store !== "string") return undefined;
+  if (entity !== "memory" || typeof action !== "string" || (id !== null && typeof id !== "string") || typeof store !== "string") return undefined;
   return { entity, action: action as MemoryChangeAction, id, store };
 }
 

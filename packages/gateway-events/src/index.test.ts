@@ -105,6 +105,14 @@ describe("decodeGatewayEvent", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator" } })).toBeNull()
   })
 
+  it("accepts a memory change of one entry or of many, and rejects one that names no store", () => {
+    const change = (payload: Record<string, unknown>) => decodeGatewayEvent({ event: "company:changed", payload: { entity: "memory", action: "archived", ...payload } })
+    expect(change({ id: "mem_0123456789ab", store: "company" })).not.toBeNull()
+    expect(change({ id: null, store: "company" })).not.toBeNull()
+    expect(change({ store: "company" })).toBeNull()
+    expect(change({ id: null })).toBeNull()
+  })
+
   it("accepts a project change and rejects one that does not say whose department it is", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "project", action: "created", id: "prj_0123456789ab", department: "platform" } })).not.toBeNull()
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "project", action: "created", id: "prj_0123456789ab" } })).toBeNull()

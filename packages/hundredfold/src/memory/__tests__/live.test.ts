@@ -102,12 +102,20 @@ describe("live updates", () => {
     expect(heard).toEqual([]);
   });
 
-  it("announces what the daily sweep archives", async () => {
-    const id = await p.add("board:support");
-    p.set(id, { strength_at: "2020-01-01T00:00:00.000Z" });
+  it("announces what the daily sweep archives as one frame for each store, naming no entry", async () => {
+    for (const store of ["board:support", "board:support", "board:support", "company"]) {
+      p.set(await p.add(store), { strength_at: "2020-01-01T00:00:00.000Z" });
+    }
     heard = [];
+    w.h.broadcasts.length = 0;
     const { sweepFaded } = await import("../sweep.js");
-    expect(sweepFaded(w.h.db, new Date())).toBe(1);
-    expect(heard.map((frame) => frame.payload)).toEqual([{ entity: "memory", action: "archived", id, store: "board:support" }]);
+    expect(sweepFaded(w.h.db, new Date())).toBe(4);
+    const frames = (changes() as { store: string }[]).sort((a, b) => a.store.localeCompare(b.store));
+    expect(frames).toEqual([
+      { entity: "memory", action: "archived", id: null, store: "board:support" },
+      { entity: "memory", action: "archived", id: null, store: "company" },
+    ]);
+    // A viewer on one board hears of that board's store alone.
+    expect(heard.map((frame) => frame.payload)).toEqual([frames[0]]);
   });
 });

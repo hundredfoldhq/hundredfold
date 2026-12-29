@@ -94,10 +94,11 @@ function isTodoChange(value: WireRecord): boolean {
     && (value.fromDepartment === undefined || isNullableString(value.fromDepartment))
 }
 
-/** The changes that also name where they happened: a project's department, a memory entry's store. */
+/** A project's change, which names its department, or a memory store's, which may name no one entry. */
 function isPlacedChange(value: WireRecord): boolean {
-  const place = value.entity === "project" ? value.department : value.entity === "memory" ? value.store : undefined
-  return isString(value.action) && isString(value.id) && isString(place)
+  if (!isString(value.action)) return false
+  if (value.entity === "project") return isString(value.id) && isString(value.department)
+  return value.entity === "memory" && isNullableString(value.id) && isString(value.store)
 }
 
 function isCompanyChangedEvent(value: unknown): value is CompanyChangedEvent {
