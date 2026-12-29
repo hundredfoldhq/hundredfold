@@ -100,6 +100,10 @@ the Tauri CLI merges by itself (an Xcode run included). With no host it removes 
 On iPhone the entitlement and URL type are in place before Xcode reads them, so the first build after setting a host is right.
 Without hosts a build is as it is today, and signs with a free Apple team.
 
+The mobile commands must not pass `--config src-tauri/tauri.conf.json`. The CLI reads that file anyway, and naming it merges it again
+over the platform file, which puts back the scheme-only list and drops every host. Each generated file repeats the `hundredfold` scheme
+entry, because merging replaces the list.
+
 ## 5. "Open in app" in the browser
 
 On an iPhone, iPad or Android browser, on a linkable page, a bar offers **Open** and a dismiss that is remembered. It shows above the sign-in

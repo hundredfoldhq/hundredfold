@@ -382,11 +382,11 @@ pub fn run() {
             let page_rounds_corners = false;
             #[cfg(desktop)]
             let builder = window_chrome::apply(builder, page_rounds_corners);
-            // Linux: the window-state plugin restores the saved size while the window is built, and a size
-            // set on a window that is already on screen comes out 52px short each way under Wayland (GTK
-            // takes the 26px frame of tao's header bar off it), so each reopening shrank the window. Built
-            // hidden, the size lands as it does for the first one; the plugin shows the window once it has
-            // restored it, and the `show` below is for a saved state that says it was hidden.
+            // Linux: the window-state plugin restores the saved size while the window is built, so the window
+            // is built hidden and the size lands as it does for the first one. Under Wayland, the header bar
+            // tao drew before 0.38 made a size set on a window already on screen come out 52px short each way;
+            // tao now gives an undecorated window an empty titlebar instead. The plugin shows the window once
+            // it has restored it, and the `show` below is for a saved state that says it was hidden.
             #[cfg(target_os = "linux")]
             let builder = builder.visible(false);
             #[cfg(target_os = "linux")]
