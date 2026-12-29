@@ -16,6 +16,7 @@ import { onClaudeAccountLimited } from "../../shared/claude-weekly-reset-store.j
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { claudeIdentity } from "../../shared/claude-weekly-reset-accounts.js";
 import { ClaudeWeeklyReset, PROOF_AFTER_MS, usageFetchedAt, type WeeklyResetDeps } from "../claude-weekly-reset.js";
+import { oneResetRun } from "../claude-limit-reset-lock.js";
 
 /** Never the real CLI: the reading and the press are stand-ins, or the press runs against a fake terminal. */
 
@@ -70,6 +71,32 @@ beforeEach(() => {
   fs.rmSync(CLAUDE_WEEKLY_RESET_LEDGER_FILE, { force: true });
 });
 
+describe("what Claude Code did in place of the weekly reset", () => {
+  beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  it("offered a one-off reset: says so with its kind and date, leaves it, and does not try again", async () => {
+    const useBy = Date.now() + 30 * HOUR;
+    const { service, deps, notices } = world({ press: pressing({ kind: "one-off", entered: true, offer: { kind: "fable", useBy } }) });
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect([outcomes(), vi.mocked(deps.press).mock.calls.length, vi.mocked(deps.cleared).mock.calls.length]).toEqual([["needs-person"], 1, 0]);
+    expect(notices).toEqual([expect.stringMatching(/^Claude Code offered a one-off reset \(a Fable reset, use by .+\) .+ It was left unused/)]);
+  });
+
+  it("offered one that could not be read: says so without a kind or date", async () => {
+    const { service, notices } = world({ press: pressing({ kind: "one-off", entered: true }) });
+    await service.evaluate(config);
+    expect(notices).toEqual([expect.stringMatching(/^Claude Code offered a one-off reset on the Claude account/)]);
+  });
+
+  it("worded the command otherwise: says it was not recognised, not that it is missing", async () => {
+    const { service, notices } = world({ press: pressing({ kind: "unrecognised", entered: false }) });
+    await service.evaluate(config);
+    expect(outcomes()).toEqual(["unrecognised"]);
+    expect(notices).toEqual([expect.stringContaining("wording for /limit-reset was not recognised")]);
+  });
+});
+
 describe("off by default", () => {
   it("reads nothing and starts nothing until an account is switched on", async () => {
     const { service, deps } = world();
@@ -89,6 +116,18 @@ describe("off by default", () => {
 
 describe("a press", () => {
   beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  it("waits for a run for a one-off reset to finish", async () => {
+    let release = () => {};
+    const other = oneResetRun(() => new Promise<void>((resolve) => { release = resolve; }));
+    const { service, deps } = world();
+    const looking = service.evaluate(config);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(vi.mocked(deps.readUsage).mock.calls.length).toBe(0);
+    release();
+    await Promise.all([other, looking]);
+    expect(vi.mocked(deps.press).mock.calls.length).toBe(1);
+  });
 
   it("is proven by a new reading, recorded as used for a week, told once, and clears the limit", async () => {
     const { service, deps, notices } = world();

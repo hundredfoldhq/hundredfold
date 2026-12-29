@@ -23,7 +23,7 @@ export const RESET_MOVED_TOLERANCE_MS = 60_000;
 /** When the CLI states no date, a used reset is taken to be back this long after. */
 export const NEXT_AVAILABLE_DEFAULT_MS = 7 * 86_400_000;
 
-interface WindowReading {
+export interface WindowReading {
   percents: number[];
   resets: number[];
 }
@@ -45,7 +45,7 @@ function anotherWindowSpent(rateLimits: JsonRecord): boolean {
 }
 
 /** One statement of a window (`utilization` or `percent`, with `resets_at`) added to the reading; false when it is malformed. */
-function addStatement(into: WindowReading, percent: unknown, resetsAt: unknown): boolean {
+export function addStatement(into: WindowReading, percent: unknown, resetsAt: unknown): boolean {
   const value = num(percent);
   if (value === undefined || value < 0) return false;
   into.percents.push(value);
@@ -56,7 +56,7 @@ function addStatement(into: WindowReading, percent: unknown, resetsAt: unknown):
   return true;
 }
 
-function addNamed(into: WindowReading, value: unknown): boolean {
+export function addNamed(into: WindowReading, value: unknown): boolean {
   if (value === undefined || value === null) return true;
   return isRecord(value) && addStatement(into, value.utilization, value.resets_at);
 }
@@ -121,12 +121,19 @@ export function nextAvailableAfter(attempts: readonly LimitResetAttempt[], now: 
   return ahead.length > 0 ? Math.max(...ahead) : undefined;
 }
 
+/**
+ * Whether one of these was made in the 5-hour window that reopens at `windowResetsAt`, or in one that has not reopened
+ * yet. A window can turn over between a reading and the attempt made on it, so when it was made counts too.
+ */
+export function triedInWindow(attempts: readonly LimitResetAttempt[], now: number, windowResetsAt?: number): boolean {
+  const windowStart = windowResetsAt === undefined ? Number.POSITIVE_INFINITY : windowResetsAt - FIVE_HOUR_WINDOW_MS;
+  return attempts.some((attempt) => Date.parse(attempt.windowResetsAt) > now || Date.parse(attempt.at) >= windowStart);
+}
+
 /** Why the ledger rules a press out, or undefined. `windowResetsAt`: the window the press would be in. */
 export function ledgerRefusal(attempts: readonly LimitResetAttempt[], now: number, windowResetsAt?: number): string | undefined {
   if (nextAvailableAfter(attempts, now) !== undefined) return "known not to be available yet";
-  const windowStart = windowResetsAt === undefined ? Number.POSITIVE_INFINITY : windowResetsAt - FIVE_HOUR_WINDOW_MS;
-  const spoken = attempts.some((attempt) => Date.parse(attempt.windowResetsAt) > now || Date.parse(attempt.at) >= windowStart);
-  return spoken ? "already tried in this 5-hour window" : undefined;
+  return triedInWindow(attempts, now, windowResetsAt) ? "already tried in this 5-hour window" : undefined;
 }
 
 /**
@@ -140,7 +147,7 @@ export function provesReset(usage: UsageForReset | undefined, windowResetsAt: nu
   return percents.every((p) => p < FIVE_HOUR_SPENT_PERCENT) && resets.every((at) => Math.abs(at - windowResetsAt) > RESET_MOVED_TOLERANCE_MS);
 }
 
-export type WeeklyResetState = "unknown" | "used" | "not-offered" | "needs-person" | "uncertain";
+export type WeeklyResetState = "unknown" | "used" | "not-offered" | "unrecognised" | "needs-person" | "uncertain";
 
 /** What `GET /api/engine-limits` says of one local Claude account. It never says a reset is available: that cannot be read. */
 export interface WeeklyResetView {

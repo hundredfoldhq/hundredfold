@@ -11,7 +11,7 @@ import { CLAUDE_WEEKLY_RESET_FILE, CLAUDE_WEEKLY_RESET_LEDGER_FILE } from "./pat
  *   feature on or off must not be able to erase the record of a press.
  */
 
-export type LimitResetOutcome = "submitting" | "used" | "uncertain" | "needs-person" | "not-offered";
+export type LimitResetOutcome = "submitting" | "used" | "uncertain" | "needs-person" | "not-offered" | "unrecognised";
 
 export interface LimitResetAttempt {
   /** The account key (`claude`, or `claude:<profile key>`). */
@@ -29,14 +29,14 @@ export interface LimitResetAttempt {
 
 export interface LimitResetLedger {
   attempts: LimitResetAttempt[];
-  /** Per account key, when the operator was last told the command is not offered. */
+  /** Per account key, when the operator was last told the command is not offered, or not in words known here. */
   notOfferedToldAt: Record<string, string>;
 }
 
 /** Attempts older than this are dropped, except each account's newest and its newest use. */
 const RETENTION_MS = 30 * 86_400_000;
 
-const OUTCOMES: readonly string[] = ["submitting", "used", "uncertain", "needs-person", "not-offered"];
+const OUTCOMES: readonly string[] = ["submitting", "used", "uncertain", "needs-person", "not-offered", "unrecognised"];
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 const isIso = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
@@ -113,7 +113,7 @@ function syncPath(target: string, flags: string): void {
 }
 
 /** A temp file synced and renamed over the target, then the directory synced, so a power cut keeps the record. */
-function writeDurably(file: string, value: unknown): void {
+export function writeDurably(file: string, value: unknown): void {
   const dir = path.dirname(file);
   fs.mkdirSync(dir, { recursive: true });
   const tmp = `${file}.${process.pid}.tmp`;

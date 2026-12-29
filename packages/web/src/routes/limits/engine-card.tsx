@@ -1,6 +1,7 @@
 import { Fragment } from "react"
 import { AlertTriangle } from "@/components/ui/icon"
 import { AccountBoostControl } from "@/components/account-boost"
+import { DatedResetsControl } from "@/components/account-dated-resets"
 import { WeeklyResetControl } from "@/components/account-weekly-reset"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { EngineLimitAccountSnapshot, EngineLimitEngineSnapshot, EngineLimitWindow } from "@/lib/api"
@@ -234,6 +235,12 @@ function WeeklyReset({ account, reading, title }: { account: string | undefined;
   return <div className="mt-[var(--space-5)]"><WeeklyResetControl account={account} label={title ?? "claude"} reading={reading.weeklyReset} /></div>
 }
 
+/** The account's one-off resets, on a Claude card the gateway says can hold them. */
+function DatedResets({ account, reading, title }: { account: string | undefined; reading: EngineLimitEngineSnapshot; title?: string }) {
+  if (!account || !reading.datedResets) return null
+  return <div className="mt-[var(--space-5)]"><DatedResetsControl account={account} label={title ?? "claude"} reading={reading.datedResets} /></div>
+}
+
 export function EngineCard({ engine, now, account, title }: EngineCardProps) {
   const { tone, note } = toneAndNote(engine, account, now)
   const boostKey = boostKeyOf(engine, account)
@@ -259,6 +266,7 @@ export function EngineCard({ engine, now, account, title }: EngineCardProps) {
 
       {boostKey && <div className="mt-[var(--space-5)]"><AccountBoostControl accountKey={boostKey} compact /></div>}
       <WeeklyReset account={boostKey} reading={account ?? engine} title={title} />
+      <DatedResets account={boostKey} reading={account ?? engine} title={title} />
 
       {creditLabel && (
         <div className="mt-[var(--space-5)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">

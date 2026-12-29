@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import { pressLimitReset, type PressResult } from "../engines/claude-limit-reset-press.js";
-import { statedNextAvailable } from "../engines/claude-limit-reset-screen.js";
+import { statedNextAvailable, type ResetOffer } from "../engines/claude-limit-reset-screen.js";
+import { KIND_LABELS, useByText } from "../shared/claude-dated-reset-rules.js";
 import { notifyOperatorChannel } from "../sessions/operator-notification.js";
+import { oneResetRun } from "./claude-limit-reset-lock.js";
 import { engineLimitsFeed } from "./engine-limits-feed.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
 import { CLAUDE_ALTERNATE_AUTH_ENV, claudeControlRequest } from "../shared/claude-cli-control.js";
@@ -53,7 +55,7 @@ export function usageFetchedAt(profile: ClaudeProfile, identity: string): number
 }
 
 /** A little past how long the CLI answers from its copy. */
-const CLI_USAGE_COPY_MS = 65_000;
+export const CLI_USAGE_COPY_MS = 65_000;
 
 /**
  * How long after the press the first proving reading is asked for: until nothing can still say the window is spent. In
@@ -66,19 +68,24 @@ export const PROOF_AFTER_MS = CLI_USAGE_COPY_MS + CLAUDE_USAGE_TTL_MS + 5_000;
 const claudeBin = (config: HundredfoldConfig): string => resolveBin("claude", config.engines.claude?.bin);
 
 /** A reading taken now by the CLI, past every cache. Undefined when it cannot be had. */
-async function readUsageNow(config: HundredfoldConfig, profile: ClaudeProfile): Promise<JsonRecord | undefined> {
+export async function readUsageNow(config: HundredfoldConfig, profile: ClaudeProfile): Promise<JsonRecord | undefined> {
   const env = cliEnv(profile);
   if (env.HUNDREDFOLD_CLAUDE_USAGE_API === "off") return undefined;
   const read = await claudeControlRequest({ bin: claudeBin(config), subtype: "get_usage", profile, env });
   return read.ok && isRecord(read.response.rate_limits) ? read.response.rate_limits : undefined;
 }
 
-function press(config: HundredfoldConfig, profile: ClaudeProfile, commit: () => boolean): Promise<PressResult> {
+/** What a terminal for `/limit-reset` runs as: the CLI, a trusted directory of its own, and the profile's stored login. */
+export function resetTerminal(config: HundredfoldConfig, profile: ClaudeProfile): { bin: string; cwd: string; env: Record<string, string> } {
   fs.mkdirSync(CLAUDE_WEEKLY_RESET_DIR, { recursive: true });
   // Without trust the folder dialog stands in front of the command; a named profile's directory is never created.
   seedTrust(claudeJsonPathFor(profile), CLAUDE_WEEKLY_RESET_DIR, { createDir: !profile });
   const env = { ...cliEnv(profile), CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1", DISABLE_AUTOUPDATER: "1" };
-  return pressLimitReset({ bin: claudeBin(config), cwd: CLAUDE_WEEKLY_RESET_DIR, env, commit });
+  return { bin: claudeBin(config), cwd: CLAUDE_WEEKLY_RESET_DIR, env };
+}
+
+function press(config: HundredfoldConfig, profile: ClaudeProfile, commit: () => boolean): Promise<PressResult> {
+  return pressLimitReset({ ...resetTerminal(config, profile), commit });
 }
 
 /**
@@ -87,7 +94,7 @@ function press(config: HundredfoldConfig, profile: ClaudeProfile, commit: () => 
  * reading answered from a copy of the old usage writes the spent window down again. A record of anything else, or a
  * later one, is left to the readings.
  */
-async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccount, rateLimits: JsonRecord, provenAtMs: number): Promise<void> {
+export async function clearLimitRecords(config: HundredfoldConfig, account: ResetAccount, rateLimits: JsonRecord, provenAtMs: number): Promise<void> {
   const windows = windowsFromClaudeUsage(rateLimits);
   const otherSpent = usageForReset(rateLimits)?.otherSpent ?? true;
   // Every profile signed in to the same Claude account had the same window reset.
@@ -159,7 +166,40 @@ const NOTICES: Record<Notice, (label: string) => string> = {
   "needs-person": (label) => `The weekly 5-hour limit reset on the Claude account "${label}" stopped at a question from Claude Code, which was not answered. Open Claude Code on that account to see it.`,
   "needs-person-entered": (label) => `The weekly 5-hour limit reset on the Claude account "${label}" was entered and Claude Code then asked a question, which was not answered. The reset may have been used. Open Claude Code on that account to see it.`,
   "not-offered": (label) => `The Claude account "${label}" is at its 5-hour limit, but Claude Code does not offer /limit-reset on it. Anthropic enables it per account.`,
+  unrecognised: (label) => `The Claude account "${label}" is at its 5-hour limit, but Claude Code's wording for /limit-reset was not recognised, so it was not entered.`,
 };
+
+/** Claude Code asked to use a one-off reset where the weekly one was wanted. */
+function oneOffNotice(label: string, offer: ResetOffer | undefined): string {
+  const shown = offer ? ` (a ${KIND_LABELS[offer.kind]} reset, use by ${useByText(offer.useBy)})` : "";
+  return `Claude Code offered a one-off reset${shown} on the Claude account "${label}" instead of the weekly 5-hour one. It was left unused, and the weekly reset was not used either. It will not be tried again in this 5-hour window.`;
+}
+
+/**
+ * Puts on the record a weekly reset that opening `/limit-reset` for a one-off one spent, or may have, so that it is not
+ * tried again and the card says so. Written whether or not the weekly reset is switched on.
+ */
+export function recordWeeklySpentElsewhere(entry: {
+  account: string; identity: string; windowResetsAt: number; outcome: "used" | "uncertain"; answer?: string;
+}): boolean {
+  const now = Date.now();
+  const ledger = readWeeklyResetLedger();
+  if (!ledger) return false;
+  const stated = entry.answer === undefined ? undefined : statedNextAvailable(entry.answer, now);
+  const next = stated ?? (entry.outcome === "used" ? now + NEXT_AVAILABLE_DEFAULT_MS : undefined);
+  ledger.attempts.push({
+    account: entry.account, identity: entry.identity, outcome: entry.outcome,
+    at: new Date(now).toISOString(), windowResetsAt: new Date(entry.windowResetsAt).toISOString(),
+    ...(next === undefined ? {} : { nextAvailableAt: new Date(next).toISOString() }),
+  });
+  try {
+    writeWeeklyResetLedger(ledger);
+    return true;
+  } catch (error) {
+    logger.warn(`Claude weekly reset: could not write its record: ${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
 
 export class ClaudeWeeklyReset {
   private readonly deps: WeeklyResetDeps;
@@ -229,7 +269,7 @@ export class ClaudeWeeklyReset {
       const optedIn = this.deps.optIns();
       for (const account of weeklyResetAccounts(config).filter((entry) => optedIn.has(entry.key))) {
         if (this.stopped) return;
-        await this.consider(config, account).catch((error: unknown) => {
+        await oneResetRun(() => this.consider(config, account)).catch((error: unknown) => {
           logger.warn(`Claude weekly reset on ${account.label} failed: ${error instanceof Error ? error.message : String(error)}`);
         });
       }
@@ -329,8 +369,12 @@ export class ClaudeWeeklyReset {
     // Declined: another reading of the record already covers it. Failed: nothing was sent, so a later refresh may try.
     if (result.kind === "declined") return;
     if (result.kind === "failed") return this.withdraw(run);
-    this.record(run, result.kind);
-    if (result.kind === "not-offered") return this.tellNotOffered(run);
+    if (result.kind === "not-offered" || result.kind === "unrecognised") {
+      this.record(run, result.kind);
+      return this.tellNotEntered(run, result.kind);
+    }
+    this.record(run, "needs-person");
+    if (result.kind === "one-off") return this.deps.notify(oneOffNotice(run.account.label, result.offer), () => {});
     this.tell("needs-person", run.account.label);
   }
 
@@ -375,10 +419,10 @@ export class ClaudeWeeklyReset {
   }
 
   /** At most once a week per account, counted from a notice that was delivered. */
-  private tellNotOffered(run: Run): void {
+  private tellNotEntered(run: Run, why: "not-offered" | "unrecognised"): void {
     const told = this.deps.readLedger()?.notOfferedToldAt[run.account.key];
     if (told && this.deps.now() - Date.parse(told) < NOT_OFFERED_NOTICE_MS) return;
-    this.tell("not-offered", run.account.label, (sent) => {
+    this.tell(why, run.account.label, (sent) => {
       const ledger = sent ? this.deps.readLedger() : undefined;
       if (!ledger) return;
       ledger.notOfferedToldAt[run.account.key] = new Date(this.deps.now()).toISOString();

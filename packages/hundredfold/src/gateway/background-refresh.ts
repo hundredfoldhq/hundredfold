@@ -11,6 +11,7 @@ import { ENGINE_HEALTH_REFRESH_INTERVAL_MS } from "../shared/engine-health-inter
 import type { HundredfoldConfig } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { engineLimitsFeed } from "./engine-limits-feed.js";
+import { claudeDatedResets } from "./claude-dated-reset.js";
 import { claudeWeeklyReset } from "./claude-weekly-reset.js";
 import { onClaudeAccountLimited } from "../shared/claude-weekly-reset-store.js";
 import { readEngineHealth } from "../shared/engine-health.js";
@@ -93,6 +94,27 @@ async function discoverAllModels(config: HundredfoldConfig, emit: GatewayEmit, o
   });
 }
 
+/** Both of Claude's limit resets look after each limits reading. Their terminal runs take turns. */
+async function evaluateLimitResets(config: HundredfoldConfig): Promise<void> {
+  await Promise.all([claudeWeeklyReset.evaluate(config), claudeDatedResets.evaluate(config)]);
+}
+
+/** Lets them hear of a turn that found an account at its limit; answers how to stop them. */
+function startLimitResets(getConfig: () => HundredfoldConfig): () => void {
+  claudeWeeklyReset.start();
+  claudeDatedResets.start();
+  onClaudeAccountLimited((account) => {
+    const config = getConfig();
+    Promise.all([claudeWeeklyReset.accountLimited(config, account), claudeDatedResets.evaluate(config)])
+      .catch((error) => logger.warn(`Claude limit reset check failed: ${String(error)}`));
+  });
+  return () => {
+    onClaudeAccountLimited(undefined);
+    claudeWeeklyReset.stop();
+    claudeDatedResets.stop();
+  };
+}
+
 /** `opencodeAfter`: what the first opencode discovery waits for (engines/opencode-support-install.ts). */
 export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emit: GatewayEmit, opencodeAfter?: Promise<void>): BackgroundRefreshes {
   // Fire-and-forget: the registry serves known/synthesized fallbacks until the
@@ -113,7 +135,7 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
           .filter(([, health]) => health.state !== "ok")
           .map(([name, health]) => `${name}=${health.state}${health.until ? ` until ${health.until}` : ""}`);
         if (unhealthy.length > 0) logger.info(`Engine health: ${unhealthy.join(", ")}`);
-        return claudeWeeklyReset.evaluate(getConfig());
+        return evaluateLimitResets(getConfig());
       })
       .catch((error) => logger.warn(`Engine health refresh failed: ${String(error)}`));
   };
@@ -121,10 +143,7 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   // A slow first `opencode models --verbose` lands its details after the refresh announced the plain list.
   const stopLateDetails = onLateOpencodeDetails(() => emit("engines:updated", {}));
 
-  claudeWeeklyReset.start();
-  onClaudeAccountLimited((account) => {
-    claudeWeeklyReset.accountLimited(getConfig(), account).catch((error) => logger.warn(`Claude weekly reset check failed: ${String(error)}`));
-  });
+  const stopLimitResets = startLimitResets(getConfig);
 
   refreshModels(opencodeAfter);
   refreshEngineHealth();
@@ -134,5 +153,5 @@ export function startBackgroundRefreshes(getConfig: () => HundredfoldConfig, emi
   ];
   for (const timer of timers) timer.unref?.();
 
-  return { refreshModels, stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); onClaudeAccountLimited(undefined); claudeWeeklyReset.stop(); } };
+  return { refreshModels, stop: () => { for (const timer of timers) clearInterval(timer); stopLateDetails(); stopLimitResets(); } };
 }

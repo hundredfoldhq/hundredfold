@@ -11,6 +11,7 @@ import { agoLabel, expiryLabel } from "@/routes/limits/format"
 
 const STATE_LINES: Record<Exclude<WeeklyResetView["state"], "unknown" | "used">, string> = {
   "not-offered": "Claude Code does not offer /limit-reset on this account.",
+  unrecognised: "Claude Code's wording for /limit-reset was not recognised, so it was not entered.",
   "needs-person": "Stopped at a question from Claude Code. Open Claude Code on this account.",
   uncertain: "The last attempt could not be confirmed. The reset may have been used.",
 }
