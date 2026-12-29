@@ -59,6 +59,8 @@ describe("remote live-database refusal", () => {
     `ssh gateway echo $'it\\'s'\nsqlite3 ${DB}`,
     // An escaped space starts no comment, so the next command still runs.
     `echo a\\ #b; sqlite3 ${DB}`,
+    // `$$'…'` is an ordinary quote after the shell's number, so the `;` behind it still ends the command.
+    `echo $$'\\'' #x' ; sqlite3 ${DB}`,
     // A wrapper runs here whatever it launches, so what it names is opened on this host.
     `flock ${DB} ssh gateway true`,
     `time -o ${DB} ssh gateway true`,

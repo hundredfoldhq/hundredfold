@@ -219,10 +219,11 @@ function recursiveRemovalReason(args: readonly string[], elevated: boolean): str
   return elevated ? SUDO_RM_REFUSAL : RM_REFUSAL;
 }
 
-/** A quoted string, an escape, a comment (captured, with the delimiter before
- *  it) or one other character, read across lines so that a quote inside a
- *  comment opens no string. An escaped space or `;` starts no comment. */
-const SCRIPT_COMMENT_SCAN = /\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
+/** A quoted string, `$$` (so that a quote after it is not read as `$'…'`), an
+ *  escape, a comment (captured, with the delimiter before it) or one other
+ *  character, read across lines so that a quote inside a comment opens no
+ *  string. An escaped space or `;` starts no comment. */
+const SCRIPT_COMMENT_SCAN = /\$\$|\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
 
 /** The offsets in `text` at which a comment ends. */
 function commentEnds(text: string): number[] {
@@ -313,7 +314,7 @@ function commandWords(segment: string, shellReading: boolean): string[] {
  * a comment (captured), or any other single character. Only a `#` that starts
  * a word outside quotes begins a comment, so `"a #b"` and `x\ #y` are words.
  */
-const COMMENT_SCAN = /\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
+const COMMENT_SCAN = /\$\$|\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
 
 /** `segment` without its trailing comment, if it has one. */
 function withoutComment(segment: string): string {
