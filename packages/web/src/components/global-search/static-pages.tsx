@@ -1,6 +1,6 @@
 import {
   MessageSquare, Users, ListChecks, Clock,
-  Activity, ChartBar, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar,
+  Activity, ChartBar, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar, Layers3,
 } from "@/components/ui/icon"
 import { TODOS_TAB_HREF } from "@/lib/todos-tab-entry"
 
@@ -22,12 +22,15 @@ const BASE_STATIC_PAGES = [
   { id: "page-settings", label: "Settings", icon: Settings, href: "/settings" },
 ]
 
-export function staticPagesFor(notesEnabled: boolean, calendarEnabled = false) {
+export function staticPagesFor(notesEnabled: boolean, calendarEnabled = false, workEnabled = false) {
   const optional = [
     ...(calendarEnabled ? [{ id: "page-calendar", label: "Calendar", icon: Calendar, href: "/calendar" }] : []),
     ...(notesEnabled ? [{ id: "page-notes", label: "Notes", icon: NotebookPen, href: "/notes" }] : []),
   ]
-  return [...BASE_STATIC_PAGES.slice(0, 2), ...optional, ...BASE_STATIC_PAGES.slice(2)]
+  const pages = [...BASE_STATIC_PAGES.slice(0, 2), ...optional, ...BASE_STATIC_PAGES.slice(2)]
+  if (!workEnabled) return pages
+  const after = pages.findIndex((page) => page.id === "page-auto-dispatch") + 1
+  return [...pages.slice(0, after), { id: "page-work", label: "Work", icon: Layers3, href: "/work" }, ...pages.slice(after)]
 }
 
 export const STATIC_PAGES = staticPagesFor(false)

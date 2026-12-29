@@ -1,0 +1,193 @@
+import { render, screen, waitFor, within } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { useState } from "react"
+import { beforeEach, describe, expect, it, vi } from "vitest"
+import type { WorkGrants } from "@/lib/api-work-grants"
+import { sampleCheck, sampleWorkGrants } from "@/routes/work/__tests__/sample"
+import type { WorkGrantsConfig } from "../work/values"
+
+/** Settings › Work over sample replies: what it shows of each machine, and what each control writes. */
+
+const reads = vi.hoisted(() => ({ getWorkGrants: vi.fn(), checkHost: vi.fn() }))
+vi.mock("@/lib/api-work-grants", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/api-work-grants")>()), ...reads }))
+
+import { WorkSettingsSection } from "../work/section"
+import { budgetOf, defaultFor, inForce, joinWords, splitWords } from "../work/values"
+
+const writes = vi.fn()
+
+/** Holds the config the way the Settings page does: a write lands at its path. */
+function Harness({ initial }: { initial: WorkGrantsConfig }) {
+  const [config, setConfig] = useState<Record<string, unknown>>({ workGrants: initial })
+  const write = (path: string[], value: unknown) => {
+    writes(path.join("."), value)
+    setConfig((previous) => {
+      const next = structuredClone(previous)
+      let at = next
+      for (const key of path.slice(0, -1)) at = (at[key] ??= {}) as Record<string, unknown>
+      at[path[path.length - 1]!] = value
+      return next
+    })
+  }
+  return <WorkSettingsSection config={config.workGrants as WorkGrantsConfig} onChange={write} saved={false} />
+}
+
+const NOW = Date.now()
+
+function serve(change: (data: WorkGrants) => void = () => {}) {
+  const data = sampleWorkGrants(NOW)
+  change(data)
+  reads.getWorkGrants.mockResolvedValue(data)
+}
+
+function renderSection(initial: WorkGrantsConfig = { enabled: true, hosts: { "atlas-1": { backend: "enforced" } } }) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  return render(
+    <QueryClientProvider client={client}>
+      <Harness initial={initial} />
+    </QueryClientProvider>,
+  )
+}
+
+const card = (name: string) => screen.findByRole("region", { name })
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  serve()
+  reads.checkHost.mockImplementation((host: string) => Promise.resolve(sampleCheck(host)))
+})
+
+describe("Settings, Work", () => {
+  it("offers only the switch while the feature is off", async () => {
+    const user = userEvent.setup()
+    renderSection({})
+    expect((screen.getByRole("switch", { name: "Work grants" }) as HTMLInputElement).checked).toBe(false)
+    expect(screen.queryByRole("region", { name: "Machines" })).toBeNull()
+    await user.click(screen.getByRole("switch", { name: "Work grants" }))
+    expect(writes).toHaveBeenCalledWith("workGrants.enabled", true)
+    expect(await card("atlas-1")).toBeTruthy()
+  })
+
+  it("shows a card per machine with its state, its uncovered sessions and whether containers are limited", async () => {
+    serve((data) => Object.assign(data.hosts[1]!, { state: "not-working", reason: "Lingering is off for this user." }))
+    renderSection()
+    const atlas = await card("atlas-1")
+    await waitFor(() => expect(within(atlas).getByText("Ready")).toBeTruthy())
+    expect(atlas.textContent).toContain("3 running sessions are not covered yet.")
+    const small = await card("atlas-2")
+    expect(within(small).getByText("Containers not limited")).toBeTruthy()
+    expect(within(small).getByText("Lingering is off for this user.")).toBeTruthy()
+    expect(within(small).queryByText("Enforced")).toBeNull()
+  })
+
+  it("adds up the numbers and warns past the host's CPUs without refusing", async () => {
+    const user = userEvent.setup()
+    renderSection()
+    const atlas = await card("atlas-1")
+    await waitFor(() => expect(atlas.textContent).toContain("Kept free: 8 CPUs. 32 + 12 + 12 + 8 = 64."))
+    const grants = within(atlas).getByRole("textbox", { name: "Grants" })
+    await user.type(grants, "48{Enter}")
+    expect(writes).toHaveBeenCalledWith("workGrants.hosts.atlas-1.grantCpus", 48)
+    expect(atlas.textContent).toContain("48 + 12 + 12 = 72 CPUs, more than the machine\u2019s 64. The reserve is not guaranteed.")
+  })
+
+  it("leaves an emptied number to the host, and writes nothing it cannot read", async () => {
+    const user = userEvent.setup()
+    renderSection({ enabled: true, hosts: { "atlas-1": { backend: "enforced", grantCpus: 24 } } })
+    const atlas = await card("atlas-1")
+    const grants = within(atlas).getByRole("textbox", { name: "Grants" })
+    await user.clear(grants)
+    await user.type(grants, "lots{Enter}")
+    expect(writes).not.toHaveBeenCalled()
+    expect(within(atlas).getByRole("alert").textContent).toContain("a whole number")
+    await user.clear(grants)
+    await user.tab()
+    expect(writes).toHaveBeenCalledWith("workGrants.hosts.atlas-1.grantCpus", null)
+  })
+
+  it("steps a number from the default it stands on", async () => {
+    const user = userEvent.setup()
+    renderSection()
+    const atlas = await card("atlas-1")
+    await waitFor(() => expect(atlas.textContent).toContain("of 64"))
+    await user.click(within(atlas).getByRole("button", { name: "Fewer: One grant" }))
+    expect(writes).toHaveBeenCalledWith("workGrants.hosts.atlas-1.grantSize", 7)
+  })
+
+  it("says the number in force when another gateway's is smaller", async () => {
+    serve((data) => Object.assign(data.hosts[0]!, { gateways: 2, effective: { ...data.hosts[0]!.effective, grantCpus: 16 } }))
+    renderSection()
+    const atlas = await card("atlas-1")
+    await waitFor(() => expect(atlas.textContent).toContain("In force: 16. Another gateway sharing this machine asks for less."))
+    expect(atlas.textContent).toContain("2 gateways share this machine.")
+  })
+
+  it("writes the backend and the command's words", async () => {
+    const user = userEvent.setup()
+    renderSection()
+    const atlas = await card("atlas-1")
+    await user.selectOptions(within(atlas).getByRole("combobox", { name: "How heavy work runs on atlas-1" }), "command")
+    expect(writes).toHaveBeenCalledWith("workGrants.hosts.atlas-1.backend", "command")
+    await user.type(within(atlas).getByPlaceholderText("remote-run --pool build"), "my-run --name 'big pool' --{Enter}")
+    expect(writes).toHaveBeenCalledWith("workGrants.hosts.atlas-1.command", ["my-run", "--name", "big pool", "--"])
+  })
+
+  it("asks a machine only when told to, then shows the step an administrator runs and what it costs", async () => {
+    const user = userEvent.setup()
+    renderSection()
+    const atlas = await card("atlas-1")
+    expect(reads.checkHost).not.toHaveBeenCalled()
+    await user.click(within(atlas).getByRole("button", { name: "Check atlas-1" }))
+    expect(reads.checkHost).toHaveBeenCalledWith("atlas-1")
+    const checks = await within(atlas).findByRole("list", { name: "Checks of atlas-1" })
+    expect(checks.textContent).toContain("lingering")
+    expect(checks.textContent).toContain("sudo systemctl restart docker")
+    expect(checks.textContent).toContain("Hundredfold never runs it")
+    expect(checks.textContent).toContain("Docker restarts once, which stops the containers that are running")
+  })
+
+  it("turns wrapping off and edits the heavy-command list", async () => {
+    const user = userEvent.setup()
+    renderSection()
+    await card("atlas-1")
+    await user.click(screen.getByRole("switch", { name: "Wrap heavy commands" }))
+    expect(writes).toHaveBeenCalledWith("workGrants.wrap", false)
+    await user.type(screen.getByRole("textbox", { name: "Command to add" }), "make  release")
+    await user.type(screen.getByRole("textbox", { name: "CPUs for it" }), "16")
+    await user.click(screen.getByRole("button", { name: "Add" }))
+    expect(writes).toHaveBeenCalledWith("workGrants.heavy.add", [{ match: "make release", cpus: 16 }])
+    await user.click(await screen.findByRole("button", { name: /Show the 6 defaults/ }))
+    await user.click(screen.getByRole("button", { name: "Take away pnpm build" }))
+    expect(writes).toHaveBeenCalledWith("workGrants.heavy.remove", ["pnpm build"])
+    await user.click(screen.getByRole("button", { name: "Remove make release" }))
+    expect(writes).toHaveBeenLastCalledWith("workGrants.heavy.add", [])
+  })
+})
+
+describe("the numbers", () => {
+  it("work out the defaults the host would", () => {
+    const of = (cpus: number) => (["grantCpus", "grantSize", "sessionCpus", "sessionsCpus", "containerCpus"] as const).map((key) => defaultFor(key, cpus))
+    expect(of(64)).toEqual([32, 8, 4, 12, 12])
+    expect(of(4)).toEqual([2, 2, 1, 1, 1])
+    expect(defaultFor("grantCpus", null)).toBeNull()
+  })
+
+  it("leave containers out of the sum while they are not limited, and say nothing is then guaranteed", () => {
+    expect(budgetOf({}, 64, false)).toMatchObject({ promised: 44, free: 20, unbounded: ["containers"] })
+    expect(budgetOf({ sessionsCpus: 0 }, 64, true).unbounded).toEqual(["agent sessions"])
+  })
+
+  it("name a number in force only when another gateway holds the host to less", () => {
+    const effective = { grantCpus: 16, sessionsCpus: 12 }
+    expect(inForce({}, effective, 2, "grantCpus", 64)).toBe(16)
+    expect(inForce({}, effective, 2, "sessionsCpus", 64)).toBeNull()
+    expect(inForce({}, effective, 1, "grantCpus", 64)).toBeNull()
+  })
+
+  it("part a command line into words and put it back", () => {
+    expect(splitWords(`run --label "two words" ''`)).toEqual(["run", "--label", "two words", ""])
+    expect(splitWords("run 'open")).toBeNull()
+    expect(splitWords(joinWords(["a b", "it's", "c"]))).toEqual(["a b", "it's", "c"])
+  })
+})
