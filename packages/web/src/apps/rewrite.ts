@@ -1,6 +1,6 @@
 /**
  * Turning an app's browser half into a module: the import rewrite, the `@hundredfold/app` shim and the evaluation.
- * Shared by the loader and by the desktop app's frame (apps/frame/), and free of anything that reaches the gateway.
+ * Shared by the loader and by an installed app's frame (apps/frame/), and free of anything that reaches the gateway.
  */
 import { sharedImportMap, shimSource } from '@/apps/sdk/runtime'
 

@@ -64,6 +64,9 @@ From a connected chat app, `/cron list`, `/cron run <name>`, `/cron enable <name
 A job makes a [Todo](todos.md) each time it runs, and the Todo closes itself when the run succeeds. For a chore nobody needs to
 track, open the job and turn off **Keep a Todo for each run**. The run history and the chats stay.
 
+No job keeps a Todo while the default department for new Todos is [dedicated](departments.md), because a job can't work on
+that department's Todos. It still runs.
+
 ## Hear about failures
 
 Name a connector and a channel in `config.yaml`, and the gateway posts there when a run fails:

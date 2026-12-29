@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PassThrough, Writable } from "node:stream";
 import fs from "node:fs";
 import path from "node:path";
+import { readLaunch } from "./helpers/read-launch.js";
 
 /**
  * The Pi engine's remote branch.
@@ -179,7 +180,7 @@ function runOpts(over: Partial<EngineRunOpts> = {}): EngineRunOpts {
 
 /** The remote command is the last argv element of the ssh invocation. */
 function remoteCommand(): string {
-  return hoisted.spawns[0]!.args.at(-1)!;
+  return readLaunch(hoisted.spawns[0]!.args.at(-1)!);
 }
 
 /** The local group signal `signalProcess` sends, recorded rather than sent. */

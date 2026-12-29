@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Employee, ResolvedMcpConfig } from "../../shared/types.js";
 import type { RemoteExecutionConfig } from "../../shared/config-types.js";
+import { readLaunch } from "./helpers/read-launch.js";
 
 /**
  * A department-scoped opencode session on a remote host (D8), end to end against a stand-in host.
@@ -373,7 +374,7 @@ describe.skipIf(process.platform === "win32")("the remote serve command of a sco
 
   it("starts the server in the department's stage directory on the host", async () => {
     const { ssh } = await runServe(true);
-    expect(ssh.at(-1)).toMatch(new RegExp(`^cd '${path.join(tmp, "root", ".hundredfold-departments", "lab").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' && set -- && for v in .* exec env -i "\\$@" sh -c `));
+    expect(readLaunch(ssh.at(-1)!)).toMatch(new RegExp(`^cd '${path.join(tmp, "root", ".hundredfold-departments", "lab").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}' && set -- && for v in .* exec env -i "\\$@" sh -c `));
   });
 });
 

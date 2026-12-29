@@ -58,7 +58,7 @@ export const SHARED_KEY = /^[A-Za-z0-9_-]{1,64}$/
 
 let installedDeps: SharedStoreDeps | null = null
 
-/** Points every store made from here on at another way to the gateway: the desktop app's frame reaches it only through
+/** Points every store made from here on at another way to the gateway: an installed app's frame reaches it only through
  *  the dashboard (apps/frame/). */
 export function installSharedStoreDeps(deps: SharedStoreDeps | null): void {
   installedDeps = deps

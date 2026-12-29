@@ -6,6 +6,9 @@
 //! the display server for a token from the click that is being handled (a startup-notification id on
 //! X11, an `xdg-activation` token on Wayland) and hands it to the browser with the URL. macOS and
 //! Windows already bring the browser forward when they launch it, so they keep the plugin.
+//!
+//! On Android the plugin waits for an answer that is given on the main thread, which is where the web view asks whether
+//! to follow a link: called there, it waited for ever and the app froze. So there the link is opened from another thread.
 
 use tauri::{AppHandle, Runtime, Url};
 use tauri_plugin_opener::OpenerExt;
@@ -15,6 +18,16 @@ pub fn open<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     if open_with_activation(app, url) {
         return;
     }
+    #[cfg(target_os = "android")]
+    {
+        let (app, url) = (app.clone(), url.clone());
+        std::thread::spawn(move || open_with_plugin(&app, &url));
+    }
+    #[cfg(not(target_os = "android"))]
+    open_with_plugin(app, url);
+}
+
+fn open_with_plugin<R: Runtime>(app: &AppHandle<R>, url: &Url) {
     if let Err(error) = app.opener().open_url(url.as_str(), None::<&str>) {
         eprintln!("The link could not be opened: {error}");
     }

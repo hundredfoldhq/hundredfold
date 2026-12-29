@@ -90,7 +90,8 @@ pub enum PlatformCommand {
 /// C-ABI functions exported by Swift. Platform code reports back through
 /// [`platform_capture`] and [`platform_event`].
 pub trait AudioPlatform: Send + Sync + 'static {
-    /// Ask for microphone (and notification) access. Blocks until answered.
+    /// Ask for microphone (and notification) access. Blocks until answered. `permission-denied` means
+    /// the person refused; anything that kept the question from being asked or answered is its own error.
     fn request_permissions(&self) -> Result<(), NativeError>;
     /// Start the audio session (Android: the foreground service). Capture runs
     /// from here on; frames are dropped by the session until the gateway is
@@ -114,6 +115,17 @@ fn platform() -> Option<Arc<dyn AudioPlatform>> {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn platform() -> Option<Arc<dyn AudioPlatform>> {
     None
+}
+
+/// What the answer to a permission prompt means for the start. `None` is a prompt nothing answered
+/// in time: nobody refused, so it is not reported as a refusal.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) fn permission_answer(granted: Option<bool>) -> Result<(), NativeError> {
+    match granted {
+        Some(true) => Ok(()),
+        Some(false) => Err(NativeError::permission_denied()),
+        None => Err(NativeError::transport()),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -717,6 +729,17 @@ pub async fn voice_start<R: Runtime>(
     input: VoiceStartInput,
     on_event: Channel<InvokeResponseBody>,
 ) -> Result<VoiceAck, NativeError> {
+    start_on(platform, window, state, input, on_event).await
+}
+
+/// `voice_start` over whatever platform audio `find_platform` gives, so tests can bring their own.
+async fn start_on<R: Runtime>(
+    find_platform: impl FnOnce() -> Option<Arc<dyn AudioPlatform>>,
+    window: WebviewWindow<R>,
+    state: State<'_, ShellState>,
+    input: VoiceStartInput,
+    on_event: Channel<InvokeResponseBody>,
+) -> Result<VoiceAck, NativeError> {
     confine(&window)?;
     let started_at = Instant::now();
     // Read before anything else, so a `voice_stop` that lands during the setup below still cancels this start.
@@ -725,7 +748,7 @@ pub async fn voice_start<R: Runtime>(
     let mode = Mode::parse(&input.mode).ok_or_else(NativeError::invalid_request)?;
     let path = voice_path(&input.session_id).ok_or_else(NativeError::invalid_path)?;
     let origin = CanonicalOrigin::parse(&input.target.origin)?;
-    let platform = platform().ok_or_else(NativeError::unsupported)?;
+    let platform = find_platform().ok_or_else(NativeError::unsupported)?;
     if crate::credentials::get_off_runtime(&state.credentials, &origin)
         .await?
         .is_none()
@@ -787,11 +810,14 @@ pub async fn voice_start<R: Runtime>(
 
     let permitted = {
         let platform = platform.clone();
-        tauri::async_runtime::spawn_blocking(move || platform.request_permissions()).await
+        tauri::async_runtime::spawn_blocking(move || platform.request_permissions())
+            .await
+            .unwrap_or_else(|_| Err(NativeError::transport()))
     };
     diag_info!(
-        "event=voice_permissions run={id} granted={} ms={}",
-        matches!(permitted, Ok(Ok(()))),
+        "event=voice_permissions run={id} granted={} code={} ms={}",
+        permitted.is_ok(),
+        permitted.as_ref().err().map_or("none", |error| error.code),
         started_at.elapsed().as_millis()
     );
     // The permission prompt can sit on screen for a while: an in-app stop meanwhile ends this start,
@@ -802,9 +828,9 @@ pub async fn voice_start<R: Runtime>(
         release();
         return Err(NativeError::voice_cancelled());
     }
-    if !matches!(permitted, Ok(Ok(()))) {
+    if let Err(error) = permitted {
         release();
-        return Err(NativeError::permission_denied());
+        return Err(error);
     }
     // Starting the audio session can wait on the OS (Android brings up the
     // foreground service), so it runs off the async workers.
@@ -1406,7 +1432,11 @@ mod tests {
     use super::{
         parse_token, VoiceDecisionReplyInput, VoicePttInput, VoiceStartInput, VoiceStopInput,
     };
-    use crate::{commands::NativeState, origin::GatewayTarget};
+    use crate::{
+        commands::NativeState,
+        credentials::{CredentialStore, GatewayCredential, SessionCredentialStore},
+        origin::{CanonicalOrigin, GatewayTarget},
+    };
     use hundredfold_voice_core::session::Input;
     use std::{
         sync::{
@@ -1572,6 +1602,8 @@ mod tests {
 
     #[test]
     fn the_local_main_window_may_ask_for_status_and_stop() {
+        // Its stops and its status are process-wide: not while another test has a run.
+        let _one = one_run_at_a_time();
         let app = app();
         let main = window(&app, "main", "tauri://localhost/");
         tauri::async_runtime::block_on(async {
@@ -2267,6 +2299,79 @@ mod tests {
             wait_on(&self.hold_stop);
             self.calls.lock().unwrap().push("stop".into());
         }
+    }
+
+    /// Platform audio whose permission request fails the given way. Its audio must never be started.
+    struct NoPermission(fn() -> Result<(), crate::commands::NativeError>);
+
+    impl super::AudioPlatform for NoPermission {
+        fn request_permissions(&self) -> Result<(), crate::commands::NativeError> {
+            (self.0)()
+        }
+        fn start(
+            &self,
+            _: hundredfold_voice_core::protocol::Mode,
+        ) -> Result<(), crate::commands::NativeError> {
+            panic!("the audio was started without permission")
+        }
+        fn command(&self, _: super::PlatformCommand) {}
+        fn stop(&self) {}
+    }
+
+    /// The code a paired `voice_start` answers when the permission request ends in `answer`.
+    fn start_code_when_permission(
+        answer: fn() -> Result<(), crate::commands::NativeError>,
+    ) -> &'static str {
+        let mut state = NativeState::new().expect("native state");
+        let credentials = SessionCredentialStore::default();
+        let origin = CanonicalOrigin::parse(&start_input().target.origin).expect("origin");
+        credentials
+            .put(
+                &origin,
+                &GatewayCredential {
+                    cookie_header: "device=test".into(),
+                    device_id: "test-device".into(),
+                },
+            )
+            .expect("paired");
+        state.credentials = Arc::new(credentials);
+        let app = mock_builder()
+            .build(mock_context(noop_assets()))
+            .expect("mock app");
+        app.manage(state);
+        let main = window(&app, "main", "tauri://localhost/");
+        tauri::async_runtime::block_on(super::start_on(
+            move || Some(Arc::new(NoPermission(answer)) as Arc<dyn super::AudioPlatform>),
+            main,
+            app.state::<NativeState>(),
+            start_input(),
+            channel(),
+        ))
+        .expect_err("a start without permission fails")
+        .code
+    }
+
+    #[test]
+    fn a_start_answers_the_permission_requests_own_error() {
+        use crate::commands::NativeError;
+        let _one = one_run_at_a_time();
+        let failed = start_code_when_permission(|| Err(NativeError::transport()));
+        assert_eq!(failed, "transport-failed");
+        let panicked = start_code_when_permission(|| panic!("the permission call panicked"));
+        assert_eq!(panicked, "transport-failed");
+        let gone = start_code_when_permission(|| Err(NativeError::unsupported()));
+        assert_eq!(gone, "unsupported");
+        // Each failed start gave the slot back, or the next would have answered `voice-busy`.
+        let refused = start_code_when_permission(|| Err(NativeError::permission_denied()));
+        assert_eq!(refused, "permission-denied");
+    }
+
+    #[test]
+    fn only_a_refusal_is_reported_as_one() {
+        let code = |granted| super::permission_answer(granted).map_err(|error| error.code);
+        assert_eq!(code(Some(true)), Ok(()));
+        assert_eq!(code(Some(false)), Err("permission-denied"));
+        assert_eq!(code(None), Err("transport-failed"));
     }
 
     /// Tests that drive a whole run touch the process-wide stuck-platform flag: one at a time.
