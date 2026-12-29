@@ -180,7 +180,7 @@ describe("a Todo closed while its block is under way", () => {
     vi.setSystemTime(new Date(at(MONDAY, "08:10")));
     await close(ids[2]!, "done");
     vi.setSystemTime(new Date(at(MONDAY, "08:10").replace(":00.000Z", ":02.000Z")));
-    expect((await plan(ids[2]!))[0]).toEqual([]);
+    expect(await plan(ids[2]!)).toEqual([["04 12:00-13:00"]]);
     vi.setSystemTime(new Date(at(MONDAY, "08:20")));
     cancel();
     expect(await plan(ids[1]!)).toEqual([["04 10:00-11:00"]]);

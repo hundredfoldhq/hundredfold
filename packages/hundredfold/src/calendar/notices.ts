@@ -226,7 +226,8 @@ export class CalendarNotices {
   private blockCandidates(db: DatabaseType, owner: string, zone: string, leadMin: number, now: number): Candidate[] {
     const rows = db.prepare(
       `SELECT todo_id AS todoId, "start" AS start, "end" AS "end" FROM calendar_work_blocks
-        WHERE owner = ? AND "start" > ? AND done_min = 0 ORDER BY "start" LIMIT ?`,
+        WHERE owner = ? AND "start" > ? AND done_min = 0
+          AND NOT EXISTS (SELECT 1 FROM work_items w WHERE w.id = todo_id AND w.status = 'done') ORDER BY "start" LIMIT ?`,
     ).all(owner, new Date(now - START_GRACE_MS).toISOString(), BLOCKS_AHEAD) as Array<{ todoId: string; start: string; end: string }>;
     const seen = new Set<string>();
     return rows.flatMap((row) => {

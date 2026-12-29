@@ -2,7 +2,8 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { actorSession } from "../../work-items/origin.js";
 import { appendWorkItemEvent, getWorkItem } from "../../work-items/store.js";
 import { commitChangeSet, type ChangeAuthor, type ChangeSet } from "../changes.js";
-import { deleteBlock, insertBlock, listBlocks, readBlock, updateBlock, type WorkBlock } from "../placement-store.js";
+import { holdingBlocks } from "../done-ahead.js";
+import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "../placement-store.js";
 import { makeRoom, mayGo, PASSED, standing, unsettled, type Placing } from "../put-back.js";
 import type { BlockSource } from "../placer/types.js";
 import { readScheduleFields, writeScheduleFields, type EstimateKind } from "../todo-schedule.js";
@@ -34,6 +35,12 @@ interface Undo {
 
 const UNDONE = "Run undone";
 const CHANGED = "It changed since the run";
+const CLOSED = "The Todo is closed";
+
+const isOpen = (todoId: string): boolean => {
+  const status = getWorkItem(todoId)?.status;
+  return status !== undefined && status !== "done" && status !== "cancelled";
+};
 
 const sameBlock = (block: WorkBlock | undefined, image: BlockImage): block is WorkBlock =>
   !!block && block.start === image.start && block.end === image.end && block.pinned === image.pinned && block.doneMin === 0;
@@ -41,6 +48,8 @@ const sameBlock = (block: WorkBlock | undefined, image: BlockImage): block is Wo
 function unplace({ db, set }: Undo, change: AppliedChange): string | null {
   const block = readBlock(db, change.blockId!);
   if (!sameBlock(block, change.after as BlockImage)) return CHANGED;
+  // What is left of a done Todo is the record of it.
+  if (!isOpen(change.todoId)) return CLOSED;
   deleteBlock(db, set, block, UNDONE);
   return null;
 }
@@ -75,8 +84,7 @@ function addBack(undo: Undo, change: AppliedChange, before: BlockImage, keep: Re
 
 function putBack(undo: Undo, change: AppliedChange, keep: ReadonlySet<string>): string | null {
   const before = withItsRun(undo.db, change.before as BlockImage, UNDONE);
-  const open = getWorkItem(change.todoId)?.status;
-  if (!open || open === "done" || open === "cancelled") return "The Todo is closed";
+  if (!isOpen(change.todoId)) return CLOSED;
   return (change.op === "move" ? moveBack : addBack)(undo, change, before, keep);
 }
 
@@ -107,7 +115,7 @@ function clearAftermath({ db, set, placing, since }: Undo, run: CalendarRun): vo
   const added = new Set(db.prepare(
     "SELECT entity_id FROM calendar_changes WHERE owner = ? AND entity = 'block' AND actor = 'placer' AND before IS NULL AND rowid > ?",
   ).pluck().all(run.owner, since) as string[]);
-  for (const block of listBlocks(db, run.owner)) {
+  for (const block of holdingBlocks(db, run.owner)) {
     if (todos.has(block.todoId) && added.has(block.id) && mayGo(db, block, placing.now)) deleteBlock(db, set, block, UNDONE);
   }
 }

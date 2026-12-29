@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { START_AT_COLUMN_SQL } from "../work-items/start-date.js";
 import { SETS_TIME } from "./change-log.js";
+import { holdingBlocks } from "./done-ahead.js";
 import { readExternalEvents, removedSlots } from "./google/events-store.js";
 import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
 import { listBlocks, listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
@@ -215,7 +216,7 @@ function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource,
     // look like a change to a run's fingerprint. `reason: null` keeps the shape (and the hash) of a row without one.
     busy: listBusy(db, owner).map(({ kind: _kind, noted: _noted, note: _note, ...row }) => ({ ...row, reason: null })),
     external: placerExternal(events, todos),
-    blocks: withRecords(db, listBlocks(db, owner), now),
+    blocks: withRecords(db, holdingBlocks(db, owner), now),
     ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot) } : {}),
     ...(reserved.length > 0 ? { reserved } : {}),
     todos,
