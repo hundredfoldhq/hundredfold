@@ -49,7 +49,7 @@ External HTTP(S) links open in the system browser.
 
 ## Build
 
-Prerequisites are pnpm, Rust, and Tauri CLI 2 (`cargo install tauri-cli --version "^2" --locked`).
+Prerequisites are pnpm, Rust 1.94 or later, and Tauri CLI 2 (`cargo install tauri-cli --version "^2" --locked`).
 Every command below stages the production web output first, so run
 `pnpm --filter @hundredfold/web build` once before `test` in a fresh clone.
 
@@ -373,7 +373,7 @@ are present, for example in a container (this also covers the confinement tests 
 the voice commands, which run against a mock window):
 
 ```sh
-docker run --rm -v "$PWD/packages/shell:/shell" -e CARGO_TARGET_DIR=/target -w /shell/src-tauri rust:1-bookworm bash -c '
+docker run --rm -v "$PWD:/repo" -e CARGO_TARGET_DIR=/target -w /repo/packages/shell/src-tauri rust:1-bookworm bash -c '
   apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
     librsvg2-dev libssl-dev pkg-config libayatana-appindicator3-dev libxdo-dev &&
   cargo test --workspace'
