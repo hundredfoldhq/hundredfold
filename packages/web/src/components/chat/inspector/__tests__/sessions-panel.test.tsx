@@ -9,8 +9,7 @@ import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import type { Session } from '@/components/chat/session-signals'
 import { markSessionRead } from '@/components/chat/chat-sidebar-prefs'
 import { SESSIONS_SCOPE_KEY, SessionsPanel } from '../sessions-panel'
-import { AskHost } from '@/components/ask-host'
-import { answerAsk, findAsk, stubBrowserDialogs } from '@/test/ask'
+import { answerAsk, findAsk, stubBrowserDialogs, renderAskHost } from '@/test/ask'
 
 const loaded = vi.hoisted(() => ({ sessions: [] as Session[] }))
 vi.mock('@/hooks/use-sessions', () => ({ useSessions: () => ({ data: loaded.sessions }) }))
@@ -90,7 +89,7 @@ beforeEach(() => {
 describe('the Sessions tab', () => {
   it('deletes a session from its row only once the question is answered yes', async () => {
     stubBrowserDialogs()
-    renderBare(<AskHost />)
+    renderAskHost()
     renderPanel()
     await userEvent.click(within(row('qa1')).getByRole('button', { name: 'Chat actions' }))
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete session' }))

@@ -20,8 +20,7 @@ vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 
 import { ApiError } from "@/lib/api"
 import SkillDetailPage from "../detail"
-import { AskHost } from '@/components/ask-host'
-import { answerAsk, stubBrowserDialogs } from '@/test/ask'
+import { answerAsk, stubBrowserDialogs, renderAskHost } from '@/test/ask'
 
 const document = (name: string) => `---\nname: ${name}\ndescription: A skill.\n---\n\n# Body\n`
 
@@ -91,7 +90,7 @@ describe("a skill the operator added", () => {
 describe("discarding an edit", () => {
   it("keeps the draft on Cancel and drops it on Discard", async () => {
     stubBrowserDialogs()
-    render(<AskHost />)
+    renderAskHost()
     open("house-style")
     fireEvent.click(await screen.findByTestId("skill-edit"))
     const editor = () => screen.queryByRole<HTMLTextAreaElement>("textbox")

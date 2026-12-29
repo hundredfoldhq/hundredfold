@@ -9,8 +9,7 @@ import { ChatPaneTitleBar, paneViewControls } from '../chat-pane-title-bar'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { inspectorQueryKey } from '@/components/chat/inspector/inspector-api'
-import { AskHost } from '@/components/ask-host'
-import { answerAsk, stubBrowserDialogs } from '@/test/ask'
+import { answerAsk, stubBrowserDialogs, renderAskHost } from '@/test/ask'
 
 // The child list needs a query client and the gateway; these tests are about the menu around it.
 
@@ -184,7 +183,7 @@ describe('ChatPaneTitleBar', () => {
   ])('says whether the session it deletes is a console when it is %s', async (_kind, session, isConsole) => {
     const actions = { pinnedIds: new Set<string>(), rename: vi.fn(), togglePin: vi.fn(), duplicate: vi.fn(), archive: vi.fn(), stop: vi.fn(), copyId: vi.fn(), delete: vi.fn() }
     stubBrowserDialogs()
-    render(<AskHost />)
+    renderAskHost()
     render(<ChatPaneTitleBar active title="Pane" employee="platform-lead" session={session as unknown as Session} sessionActions={actions} onClose={vi.fn()} />)
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Pane' }), { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete session' }))
@@ -205,7 +204,7 @@ describe('ChatPaneTitleBar', () => {
       delete: vi.fn(),
     }
     stubBrowserDialogs()
-    render(<AskHost />)
+    renderAskHost()
     render(
       <ChatPaneTitleBar
         active
@@ -239,7 +238,7 @@ describe('ChatPaneTitleBar', () => {
       delete: vi.fn(),
     }
     stubBrowserDialogs()
-    render(<AskHost />)
+    renderAskHost()
     render(<ChatPaneTitleBar active title="Durable title" employee="operator" session={{ id: 'pane-c' }} sessionActions={actions} onClose={vi.fn()} />)
 
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Durable title' }), { button: 0, ctrlKey: false })

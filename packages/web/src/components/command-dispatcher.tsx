@@ -1,3 +1,4 @@
+import { usePendingAsk } from "@/lib/ask"
 import { useCommandDispatcher } from "@/lib/commands/dispatcher"
 import { useSearchOverlay } from "./search-overlay-context"
 
@@ -7,7 +8,9 @@ import { useSearchOverlay } from "./search-overlay-context"
  */
 export function CommandDispatcher() {
   const { isOpen, closeSearch } = useSearchOverlay()
-  const hint = useCommandDispatcher({ palette: { isOpen, close: closeSearch } })
+  // A question stops the shortcuts, as the browser's own did: its yes must act on what was showing when it was asked.
+  const asking = usePendingAsk() !== null
+  const hint = useCommandDispatcher({ palette: { isOpen, close: closeSearch }, isModalOpen: asking })
   if (!hint) return null
   return (
     <div

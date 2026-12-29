@@ -1,9 +1,10 @@
 import "@/test/preload-dialogs"
 import { act, fireEvent, render, screen, within } from "@testing-library/react"
+import { MemoryRouter, useNavigate, type NavigateFunction } from "react-router-dom"
 import { describe, expect, it } from "vitest"
 import { AskHost } from "@/components/ask-host"
 import { askConfirm, askText, showText } from "@/lib/ask"
-import { answerAsk, findAsk } from "@/test/ask"
+import { answerAsk, findAsk, renderAskHost } from "@/test/ask"
 
 /** Asks inside `act`, so the host has the question before the test looks for it. */
 function asked<T>(ask: () => Promise<T>): Promise<T> {
@@ -17,7 +18,7 @@ const rename = () => askText({ title: "Rename chat", value: "Old name", action: 
 
 describe("the dashboard's own questions", () => {
   it.each([["Delete", true], ["Cancel", false]])("answers %s as %s", async (button, expected) => {
-    render(<AskHost />)
+    renderAskHost()
     const answer = asked(remove)
     expect(within(await findAsk()).getByText("Delete this session?")).toBeTruthy()
     await answerAsk(button)
@@ -25,7 +26,7 @@ describe("the dashboard's own questions", () => {
   })
 
   it("takes Escape as no", async () => {
-    render(<AskHost />)
+    renderAskHost()
     const answer = asked(remove)
     await findAsk()
     fireEvent.keyDown(document, { key: "Escape" })
@@ -33,7 +34,7 @@ describe("the dashboard's own questions", () => {
   })
 
   it("answers the question it replaces with no", async () => {
-    render(<AskHost />)
+    renderAskHost()
     const first = asked(remove)
     await findAsk()
     const second = asked(rename)
@@ -44,7 +45,7 @@ describe("the dashboard's own questions", () => {
   })
 
   it("returns the text the field was left with, starting from the current value", async () => {
-    render(<AskHost />)
+    renderAskHost()
     const answer = asked(rename)
     const field = within(await findAsk()).getByRole<HTMLInputElement>("textbox")
     expect(field.value).toBe("Old name")
@@ -54,7 +55,7 @@ describe("the dashboard's own questions", () => {
   })
 
   it("will not submit a blank field", async () => {
-    render(<AskHost />)
+    renderAskHost()
     void asked(rename)
     const dialog = await findAsk()
     fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "   " } })
@@ -62,7 +63,7 @@ describe("the dashboard's own questions", () => {
   })
 
   it("shows text to copy, read-only, with one button to close it", async () => {
-    render(<AskHost />)
+    renderAskHost()
     const done = asked(() => showText({ title: "Copy this log", value: "line one\nline two" }))
     const dialog = await findAsk()
     const field = within(dialog).getByRole<HTMLTextAreaElement>("textbox")
@@ -73,8 +74,18 @@ describe("the dashboard's own questions", () => {
     await expect(done).resolves.toBeUndefined()
   })
 
+  it.each(["/?session=b", "/skills"])("answers no when the address becomes %s", async (to) => {
+    let navigate!: NavigateFunction
+    function Probe() { navigate = useNavigate(); return null }
+    render(<MemoryRouter initialEntries={["/?session=a"]}><AskHost /><Probe /></MemoryRouter>)
+    const answer = asked(remove)
+    await findAsk()
+    act(() => { void navigate(to) })
+    await expect(answer).resolves.toBe(false)
+  })
+
   it("answers no when its host goes away with the question open", async () => {
-    const host = render(<AskHost />)
+    const host = renderAskHost()
     const answer = asked(remove)
     await findAsk()
     host.unmount()

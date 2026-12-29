@@ -9,9 +9,10 @@ export function announceReload({ stopped, started, errors }: { stopped: string[]
     started.length ? `Started: ${started.join(", ")}` : "",
     errors.length ? `Errors: ${errors.join(", ")}` : "",
   ].filter(Boolean)
+  const done = lines.length ? "Connectors reloaded" : "No connector instances to reload"
   raiseNotice({
     level: errors.length ? "error" : "info",
-    title: lines.length ? "Connectors reloaded" : "No connector instances to reload",
+    title: errors.length ? "Connector reload reported errors" : done,
     description: lines.length ? lines.join("\n") : undefined,
     dismissAfterMs: READ_MS,
   })

@@ -6,8 +6,7 @@ import { pendingInspectorReveal, resetInspectorStoreForTest } from '@/components
 import { installPlatform } from '@/platform'
 import { createPlatform, type Runtime } from '@/platform/contracts'
 import { createTestAdapter, type TestAdapter } from '@/platform/adapters/test'
-import { AskHost } from '@/components/ask-host'
-import { answerAsk, stubBrowserDialogs } from '@/test/ask'
+import { answerAsk, stubBrowserDialogs, renderAskHost } from '@/test/ask'
 
 // The child list needs a query client and the gateway; these tests are about the menu around it.
 
@@ -211,7 +210,7 @@ describe('ChatHeaderMenu', () => {
     const onDeleteSession = vi.fn()
     const onCopyToClipboard = vi.fn()
     stubBrowserDialogs()
-    render(<AskHost />)
+    renderAskHost()
     renderMenu({ onDeleteSession, onCopyToClipboard, sessionMeta: { engine: 'codex', engineSessionId: 'engine-1' } })
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy CLI Resume Command' }))

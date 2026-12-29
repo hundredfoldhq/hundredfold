@@ -3,7 +3,8 @@ import { useSyncExternalStore } from "react"
 /* The dashboard's own yes/no and text questions, in place of `window.confirm` and `window.prompt`: the web view
  * of the Apple shells implements none of the browser's dialog callbacks, so there those show nothing and answer
  * no (`alert` shows nothing either; use `raiseNotice`). One question at a time, drawn by `AskHost`, which is
- * mounted once per app. Unlike the browser's, these do not stop the page while they wait. */
+ * mounted once per app. Unlike the browser's, these do not stop the page while they wait, so what that stop did
+ * is done by hand: the command dispatcher holds the app's shortcuts, and a change of address answers no. */
 
 /** A text field under the title. `readOnly` shows text for the person to copy by hand. */
 export interface AskField {
@@ -31,9 +32,14 @@ let nextId = 0
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((listener) => listener())
 
+/** Answers the open question no, for when what it was asked about may no longer be on screen. */
+export function cancelAsk(): void {
+  pending?.settle(false)
+}
+
 /** Resolves the field's text (empty with no field) on yes, and `null` on Cancel, Escape or a newer question. */
 function ask(options: AskOptions & { field?: AskField }): Promise<string | null> {
-  pending?.settle(false)
+  cancelAsk()
   return new Promise((resolve) => {
     const request: AskRequest = {
       ...options,
