@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSshSpawnArgs, type SshSpawnOpts } from "../../engines/remote-stage.js";
 import { envName } from "../../shared/codename-env.js";
 import { formatProcessRef, processStartTime } from "../process-identity.js";
-import { remoteSessionPrelude, sessionLaunch, setSessionGrantsReader } from "../session-launch.js";
+import { remoteSessionPrelude, serverWaitCap, sessionLaunch, setSessionGrantsReader } from "../session-launch.js";
 
 const GRANTS = { gateway: "0a1b2c3d", backend: "enforced" } as const;
 const args = ["--model", "a model", "it's"];
@@ -83,5 +83,19 @@ describe("an engine start on a host with a backend", () => {
     // No bus to reach, so no scope is made: what is checked is that the whole line parses and reaches the engine.
     const env = { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: "/nowhere" };
     expect(execFileSync("/bin/sh", ["-c", command], { encoding: "utf8", env, stdio: ["ignore", "pipe", "inherit"] })).toBe("ran:it's");
+  });
+});
+
+describe("an OpenCode server session", () => {
+  it.each([["2.6.7", true], ["2.7.0", true], ["3.0.0", true], ["2.0.32", false], ["1.19.6", false], [undefined, false]])(
+    "on version %s has its grant waits capped: %s",
+    (version, capped) => {
+      setSessionGrantsReader(() => GRANTS);
+      expect(serverWaitCap(undefined, version)).toEqual(capped ? { [envName("GRANT_MAX_WAIT_MINUTES")]: "4" } : {});
+    },
+  );
+
+  it("is told nothing while the host has no backend", () => {
+    expect(serverWaitCap(undefined, "2.7.0")).toEqual({});
   });
 });
