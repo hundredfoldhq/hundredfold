@@ -323,3 +323,69 @@ pane 1 tab strip, which no longer has the Calendar icon at the front (nothing be
 8. *Phone View all:* opens the week view (not drawn as its own screen); the home opens at the top of the day, with
    the lists below the fold, so the check renders a tall copy as evidence.
 
+
+## 10. Memory page (spec 017)
+
+An app page at `/memory`: a rail item after Limits on desktop, under More on the phone. It opens as a tab
+like Cron and Limits, has no section sidebar, and keeps its store switcher and filters inside the page. On
+desktop an entry opens in a side panel inside the tab; on the phone it is a pushed view with a back control,
+following the Todo detail. Drawn in `concepts/hero-plus/memory.mjs`. The Memory app tab and rail item appear
+on these screens only, so the earlier screens are unchanged. Every field drawn is one in
+`specs/017-memory-stores/contracts/memory-api.md`.
+
+**Strength in words.** The number is never shown. A word always carries the state; the three bars only repeat it.
+
+| Word | Strength | Said in the details |
+|---|---|---|
+| Strong | 0.5 and over | Used or changed recently. |
+| Fading | 0.15 to 0.5 | Not used for a while. It is archived if this goes on. |
+| Nearly archived | under 0.15 | It will be archived soon unless an agent uses it, or you edit or pin it. |
+| Pinned | pinned | It never fades or gets archived. |
+
+The gateway archives an entry under 0.05, so "Nearly archived" covers 0.05 to 0.15.
+
+| Desktop | Phone | Shows |
+|---|---|---|
+| `mem-list` | `m-mem` | Entries of one store (phone: all stores), search and the six filters |
+| `mem-all` | `m-mem-search` | A search over all stores with filters set |
+| `mem-stores` | `m-mem-stores` | The store switcher: private, only you, no new entries |
+| `mem-filter-strength`, `mem-filter-project` | `m-mem-filters`, `m-mem-filter-project` | The strength and project filters (phone: the filter sheet, and the project picker) |
+| `mem-entry` | `m-mem-entry` | Text, actions, strength, where it came from, history |
+| `mem-edit`, `mem-conflict` | `m-mem-edit`, `m-mem-conflict` | Editing, and an edit that someone else saved first |
+| `mem-add` | `m-mem-add` | Adding an entry: the edit form plus the store, offering only stores the viewer may write to |
+| `mem-move` | `m-mem-move` | Choosing a store to move to |
+| `mem-pinned` | `m-mem-pinned` | Pinned tab |
+| `mem-review`, `mem-review-change`, `mem-review-skipped` | the same with `m-` | Bulk accept, change and reject; one not accepted (desktop), which stays listed and marked with the counts of what is left; and a "looks personal" suggestion with no store: it offers Choose store and Keep here, and a bulk accept skips it and says so |
+| `mem-archive`, `mem-delete` | `m-mem-archive`, `m-mem-archived`, `m-mem-delete` | Archive tab, restore, delete for good and its confirmation |
+| `mem-activity` | `m-mem-activity` | Activity, refused requests included, never their text |
+| `mem-private`, `mem-move-private` | `m-mem-private`, `m-mem-move-private` | A private store, and the confirmation that names who will be able to read a moved entry |
+| `mem-member-home`, `mem-member`, `mem-member-add`, `mem-member-entry` | the same with `m-`, and `m-mem-member-stores` | A board member: Memory beside Calendar in their app's header, their boards' stores and their own, adding, and a store they can only read |
+| `mem-empty`, `mem-nomatch`, `mem-loading`, `mem-degraded` | the same with `m-` | Empty store, nothing matching, loading, memory backend down (word search only) |
+| | `m-mem-more` | Memory under More |
+
+**Choices a build should keep.**
+
+- The strength words and thresholds live in the web app. No forecast of when an entry will be archived is shown.
+- A session, Todo or project the viewer may not read comes back empty. Its row is left out, with no hint that
+  anything is hidden.
+- The gateway's own automatic archiving has the actor kind `gateway` and is shown as "Hundredfold".
+- A "looks personal" suggestion with no target has no Accept. "Keep here" rejects it.
+- A moved entry says "First written in" and has a "moved it from X to Y" line in its history. A viewer who
+  cannot read the store it came from gets no "First written in" row, no line for the write, and the move reads
+  "from another store".
+- Delete for good does not promise the text is gone: the search server, backups and chats may still hold it,
+  and the dialog says to change a password or key.
+- A member's screens never link to the operator's.
+- A focus ring is drawn inside anything that sits against the edge of a box that scrolls or clips.
+- An archived department's store takes no new entry and no move into it, and is not offered by Add or Move. What
+  it holds can still be changed.
+- On a phone the member header tightens its gaps so two boards, Calendar, Memory and the account fit 390px. More
+  boards scroll, as they do today.
+
+**When the search server cannot be used.** Only the operator is told why:
+
+- "The search server is not answering, so search matches words, not meaning."
+- "The search server accepts requests without a key, so memory will not use it."
+- "The search server refused the key."
+
+Everyone else sees only that results come from a word search. No further screens.

@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { SCREENS } from "./build.mjs";
+import { screenLabels as memoryLabels } from "../concepts/hero-plus/memory.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const site = path.join(root, "site");
@@ -74,7 +75,7 @@ dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 12px;margin:0}dt{c
 <script>
 const CONCEPTS = ${JSON.stringify(concepts)};
 const SCREENS = ${JSON.stringify(SCREENS)};
-const LABELS = Object.assign({}, ...CONCEPTS.map(c => c.screenLabels || {}), ${JSON.stringify(SCREEN_LABELS)});
+const LABELS = Object.assign({}, ...CONCEPTS.map(c => c.screenLabels || {}), ${JSON.stringify({ ...SCREEN_LABELS, ...memoryLabels })});
 // A concept draws the shared screens, or a set of its own at its own sizes.
 const screensOf = id => { if (id === "compare") { const all = [...new Set(CONCEPTS.flatMap(c => screensOf(c.id)))]; return all.filter(s => CONCEPTS.filter(c => screensOf(c.id).includes(s)).length > 1); } const c = CONCEPTS.find(x => x.id === id); return c && c.screenLabels ? Object.keys(c.screenLabels) : SCREENS; };
 const sizeOf = (id, s) => { const c = CONCEPTS.find(x => x.id === id); return (c && c.sizes && c.sizes[s]) || (s.startsWith("m-") ? { width: 390, height: 844 } : { width: 1440, height: 900 }); };
