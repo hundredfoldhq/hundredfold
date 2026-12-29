@@ -28,7 +28,8 @@ const UNLISTED_MS = 15_000;
 /** The same for a folder it refuses to list: it is gone, and the run will say so. */
 const REFUSED_MS = 5_000;
 /** One server can lose to another: starting together in a new home, they race to create its database. */
-const SERVER_ATTEMPTS = 2;
+const SERVER_ATTEMPTS = 3;
+const RETRY_MS = 1_000;
 /** `connected` comes a moment before the tools are registered (as in server mode). */
 const SETTLE_MS = 1_000;
 const POLL_MS = 100;
@@ -156,7 +157,9 @@ async function onReadyServer(attempt = 1) {
   if (!(await ready(server, url, `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`))) {
     const exited = !children.has(server);
     await stop(server);
-    return exited && !stopping && attempt < SERVER_ATTEMPTS ? onReadyServer(attempt + 1) : undefined;
+    if (!exited || attempt === SERVER_ATTEMPTS) return undefined;
+    await sleep(RETRY_MS);
+    return stopping ? undefined : onReadyServer(attempt + 1);
   }
   return { server, env, args: args.flatMap((arg) => (arg === "--standalone" ? ["--server", url] : [arg])) };
 }
