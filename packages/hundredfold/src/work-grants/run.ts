@@ -7,6 +7,7 @@ import { CommandNotStarted, runCommandGrant } from "./command-backend.js";
 import { assertEnforceable, runInScope, stopGrantScope } from "./enforced.js";
 import { isGatewayId, openGrantsDb, readPolicies, writeHostHealth } from "./host-state.js";
 import { bootId, hostProbe, type GrantHost } from "./host.js";
+import { age } from "./manage.js";
 import { insideGrant } from "./nesting.js";
 import { effectivePolicy } from "./policy.js";
 import { processStartTime } from "./process-identity.js";
@@ -179,11 +180,18 @@ function lookOnce(request: Request, database: Database.Database, probe: Probe, i
   return null;
 }
 
+/** The smallest of `--wait`, the policy's wait and the longest the gateway lets this session wait. */
+export function waitLimitMs(asked: number | null, policyMinutes: number, env: NodeJS.ProcessEnv): number {
+  const longest = env[GRANT_ENV.maxWaitMinutes]?.trim();
+  const capMs = longest && Number(longest) >= 0 ? Number(longest) * 60_000 : Infinity;
+  return Math.min(asked ?? Infinity, policyMinutes * 60_000, capMs);
+}
+
 /** Looks at the queue until this row starts, leaves it, or the wait limit passes. */
 async function waitForTurn(request: Request, database: Database.Database, id: string): Promise<Waited> {
   const { host, options, policy } = request;
   const probe = hostProbe(host);
-  const waitMs = options.waitMs ?? policy.waitMinutes * 60_000;
+  const waitMs = waitLimitMs(options.waitMs, policy.waitMinutes, host.env);
   const deadline = Date.now() + waitMs;
   let said = "";
   const report = (message: string) => {
@@ -201,7 +209,7 @@ async function waitForTurn(request: Request, database: Database.Database, id: st
       const waited = lookOnce(request, database, probe, id, report);
       if (waited) return waited;
       if (Date.now() >= deadline) {
-        host.say(`still waiting after ${Math.round(waitMs / 60_000)}m. No work ran. Asking again within ten minutes keeps your place.`);
+        host.say(`still waiting after ${age(waitMs)}. No work ran. Asking again within ten minutes keeps your place.`);
         return { kind: "stop", status: GRANT_EXIT.waiting };
       }
       await new Promise<void>((resolve) => {

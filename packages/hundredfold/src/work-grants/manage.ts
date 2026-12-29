@@ -38,7 +38,7 @@ export function cancelGrant(host: GrantHost, id: string): boolean {
   }).immediate());
 }
 
-function age(ms: number): string {
+export function age(ms: number): string {
   return ms < 60_000 ? `${Math.round(ms / 1000)}s` : `${Math.round(ms / 60_000)}m`;
 }
 

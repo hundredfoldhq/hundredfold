@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseDuration, runOptions } from "../cli.js";
+import { waitLimitMs } from "../run.js";
 
 describe("grant run's flags", () => {
   it("reads durations, a bare number being minutes", () => {
@@ -16,5 +17,24 @@ describe("grant run's flags", () => {
     expect(() => runOptions([], {})).toThrow("--shell");
     expect(() => runOptions(["a"], { shell: "b" })).toThrow("--shell");
     for (const cpus of ["0", "1.5", "all"]) expect(() => runOptions(["a"], { cpus })).toThrow("--cpus");
+  });
+});
+
+describe("how long a request waits", () => {
+  const limit = (asked: number | null, policyMinutes: number, longest?: string) =>
+    waitLimitMs(asked, policyMinutes, { HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES: longest }) / 60_000;
+
+  it("is the smallest of what was asked, the policy's and the session's", () => {
+    expect(limit(null, 25)).toBe(25);
+    expect(limit(60_000, 25)).toBe(1);
+    expect(limit(40 * 60_000, 25)).toBe(25);
+    expect(limit(40 * 60_000, 25, "4")).toBe(4);
+    expect(limit(60_000, 25, "4")).toBe(1);
+    expect(limit(null, 2, "4")).toBe(2);
+    expect(limit(null, 25, "0")).toBe(0);
+  });
+
+  it("passes over a session's limit that is not a number of minutes", () => {
+    for (const longest of ["", " ", "soon", "-1"]) expect(limit(null, 25, longest)).toBe(25);
   });
 });

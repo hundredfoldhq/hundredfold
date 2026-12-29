@@ -2,6 +2,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { sessionEnvPath } from "../host-state.js";
 import type { HostPolicy, SyncResponse } from "../types.js";
@@ -21,8 +22,8 @@ afterEach(() => {
   if (real) removeUnits(host.unitPrefix);
 });
 
-async function sync(value: HostPolicy | null, changes: { cursor?: number; live?: string[]; gateway?: string } = {}): Promise<SyncResponse> {
-  const request = { gateway: host.gateway, policy: value, cursor: 0, live: [], ...changes };
+async function sync(value: HostPolicy | null, changes: { cursor?: string; live?: string[]; gateway?: string } = {}): Promise<SyncResponse> {
+  const request = { gateway: host.gateway, policy: value, cursor: "", live: [], ...changes };
   const found = await host.start(["sync"], { input: JSON.stringify(request) }).done;
   expect(found.status, found.stderr).toBe(0);
   return JSON.parse(found.stdout) as SyncResponse;
@@ -32,7 +33,7 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
   it("stores the policy and answers with the numbers in force, the command line and a first load sample", async () => {
     const answer = await sync(commandPolicy({ atOnce: 3 }));
     expect(answer).toMatchObject({
-      version: 1, state: "ready", reason: null, gateways: 1, cursor: 0, grants: [], uncovered: 0,
+      version: 1, state: "ready", reason: null, gateways: 1, cursor: expect.stringMatching(/^[0-9a-f]{16}:0$/), grants: [], uncovered: 0,
       effective: { backend: "command", atOnce: 3 }, load: { intervalMs: 0, waiting: null },
     });
     expect(answer.effective).not.toHaveProperty("wrap");
@@ -44,13 +45,19 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
     expect(next.load.intervalMs).toBeGreaterThan(0);
   });
 
-  it("gives the rows changed since the cursor, and all of them for a cursor newer than the database", async () => {
+  it("gives the rows changed since the cursor, and all of them for a cursor of a database since made again", async () => {
     await sync(commandPolicy());
     await host.run({}, ["true"]).done;
     const first = await sync(commandPolicy());
-    expect(first.grants).toMatchObject([{ state: "finished", command: "true", gateway: host.gateway, revision: first.cursor }]);
+    expect(first.grants).toMatchObject([{ state: "finished", command: "true", gateway: host.gateway }]);
+    expect(first.cursor.split(":")[1]).toBe(String(first.grants[0].revision));
     expect((await sync(commandPolicy(), { cursor: first.cursor })).grants).toEqual([]);
-    expect((await sync(commandPolicy(), { cursor: first.cursor + 50 })).grants).toHaveLength(1);
+    for (const file of fs.readdirSync(host.stateDir).filter((name) => name.startsWith("grants.db"))) fs.rmSync(path.join(host.stateDir, file));
+    // As many changes as the old database had: only its id tells the two apart.
+    await host.run({}, ["true"]).done;
+    const again = await sync(commandPolicy(), { cursor: first.cursor });
+    expect(again.grants).toHaveLength(1);
+    expect(again.cursor.split(":")[1]).toBe(first.cursor.split(":")[1]);
   });
 
   it("says why a command host is not working, again after the policy changes", async () => {
@@ -71,6 +78,31 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
     expect(fs.existsSync(sessionEnvPath(host.stateDir))).toBe(false);
   });
 
+  it.each(["sync", "check"])("lets no %s set anything from the policies while another process changes them", async (command) => {
+    host.setPolicy(commandPolicy());
+    const lock = new Database(path.join(host.stateDir, "policies.lock"));
+    lock.exec("BEGIN EXCLUSIVE");
+    const input = JSON.stringify({ gateway: host.gateway, policy: null, cursor: "", live: [] });
+    const started = host.start([command], { input });
+    let ended = false;
+    void started.done.then(() => (ended = true));
+    await new Promise((resolve) => setTimeout(resolve, 1_500));
+    expect(ended).toBe(false);
+    expect(fs.readdirSync(path.join(host.stateDir, "policies"))).toHaveLength(1);
+    expect(fs.existsSync(path.join(host.stateDir, "health.json"))).toBe(false);
+    lock.close();
+    expect((await started.done).status).toBe(0);
+  });
+
+  it("leaves no allowance behind when two gateways turn off at once", async () => {
+    for (let round = 0; round < 3; round++) {
+      await Promise.all([sync(policy()), sync(policy(), { gateway: "0b0b0b0b" })]);
+      expect(fs.existsSync(sessionEnvPath(host.stateDir))).toBe(true);
+      await Promise.all([sync(null), sync(null, { gateway: "0b0b0b0b" })]);
+      expect(fs.existsSync(sessionEnvPath(host.stateDir))).toBe(false);
+    }
+  });
+
   it("reports two different backends as not working", async () => {
     host.setPolicy(policy(), "0b0b0b0b");
     const answer = await sync(commandPolicy());
@@ -79,7 +111,8 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
   });
 
   it("refuses a request it cannot read", async () => {
-    for (const input of ["{", JSON.stringify({ gateway: "../x", policy: null, cursor: 0, live: [] }), JSON.stringify({ gateway: host.gateway, cursor: 0, live: [] })]) {
+    for (const input of ["{", JSON.stringify({ gateway: "../x", policy: null, cursor: "", live: [] }),
+      JSON.stringify({ gateway: host.gateway, cursor: "", live: [] }), JSON.stringify({ gateway: host.gateway, policy: null, cursor: 0, live: [] })]) {
       expect((await host.start(["sync"], { input }).done).status).toBe(2);
     }
   });
@@ -150,6 +183,18 @@ describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, ()
     } finally {
       session.stop();
     }
+  });
+
+  it("lifts a running grant's cap with the last policy, also when that is another backend's", async () => {
+    await sync(numbers());
+    const { held, scope } = await heldGrant();
+    host.setPolicy(commandPolicy(), "0b0b0b0b");
+    await sync(null);
+    expect(limit(scope)).toBe("100000 100000");
+    await sync(null, { gateway: "0b0b0b0b" });
+    await until(() => limit(scope).startsWith("max"), 3_000);
+    held.child.kill("SIGTERM");
+    await held.done;
   });
 
   it("puts back a cap that was removed or raised part-way", async () => {

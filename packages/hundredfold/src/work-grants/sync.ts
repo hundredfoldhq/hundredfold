@@ -7,7 +7,10 @@ import type Database from "better-sqlite3";
 import { CODENAME } from "../shared/codename.js";
 import { checkAndRecord, policyFingerprint } from "./check.js";
 import { containersLimited } from "./containers.js";
-import { isGatewayId, openGrantsDb, readHostHealth, readPolicies, refreshSessionEnv, removePolicy, writePolicy } from "./host-state.js";
+import {
+  currentCursor, isGatewayId, openGrantsDb, readHostHealth, readPolicies, refreshSessionEnv, removePolicy, revisionOf,
+  withPoliciesLocked, writePolicy,
+} from "./host-state.js";
 import { bootId, grantsSliceDir, hostProbe, type GrantHost } from "./host.js";
 import { sampleLoad } from "./load.js";
 import { effectivePolicy, enforcedPolicy, parsePolicy, PolicyError } from "./policy.js";
@@ -24,7 +27,7 @@ export function parseSyncRequest(value: unknown): SyncRequest {
   const { gateway, policy, cursor, live } = (value ?? {}) as Record<string, unknown>;
   if (!isGatewayId(gateway)) throw new PolicyError("gateway must be eight hexadecimal characters");
   if (policy === undefined) throw new PolicyError("policy must be an object, or null to turn this gateway off");
-  if (typeof cursor !== "number" || !Number.isInteger(cursor) || cursor < 0) throw new PolicyError("cursor must be a whole number");
+  if (typeof cursor !== "string") throw new PolicyError("cursor must be the text the last answer gave, or empty");
   if (!Array.isArray(live) || !live.every((id) => typeof id === "string")) throw new PolicyError("live must be a list of session ids");
   return { gateway, policy: policy === null ? null : parsePolicy(policy), cursor, live: live as string[] };
 }
@@ -61,7 +64,7 @@ function lift(host: GrantHost, units: readonly string[]): void {
   }
 }
 
-/** Whether we have set limits on this host, which is when there is something to lift. */
+/** Whether limits of ours may be left on this host, which is when there is something to lift. */
 const wasLimited = (database: Database.Database): boolean =>
   database.prepare("SELECT 1 FROM meta WHERE key = 'limited'").get() !== undefined;
 
@@ -100,7 +103,8 @@ function applyLimits(host: GrantHost, database: Database.Database): string | nul
   if (!units || (!enforced && !wasLimited(database))) return null;
   const problem = holdSessionsLimit(host, enforced?.sessionsCpus ?? null);
   applyGrantCaps(host, database, policies.size > 0, units.grantScopes);
-  recordLimited(database, enforced !== null);
+  // Grants keep their caps while any policy is left, so there is something to lift until the last has gone.
+  recordLimited(database, policies.size > 0);
   return problem;
 }
 
@@ -164,14 +168,11 @@ function applyNumbers(host: GrantHost, database: Database.Database, numbers: Num
   }
 }
 
-function changedGrants(database: Database.Database, cursor: number) {
-  return database.transaction(() => {
-    const counter = database.prepare("SELECT value FROM meta WHERE key = 'revision'").get() as { value: number } | undefined;
-    const current = counter?.value ?? 0;
-    // A cursor newer than the database is from one that has since been made again.
-    const from = cursor > current ? 0 : cursor;
-    return { cursor: current, grants: selectGrants(database, "WHERE revision > ? ORDER BY revision", from) };
-  })();
+function changedGrants(database: Database.Database, cursor: string) {
+  return database.transaction(() => ({
+    cursor: currentCursor(database),
+    grants: selectGrants(database, "WHERE revision > ? ORDER BY revision", revisionOf(database, cursor)),
+  }))();
 }
 
 function uncoveredSessions(host: GrantHost, request: SyncRequest, effective: EffectivePolicy | null): number {
@@ -183,15 +184,22 @@ function uncoveredSessions(host: GrantHost, request: SyncRequest, effective: Eff
   }).length;
 }
 
-export function syncHost(host: GrantHost, request: SyncRequest): SyncResponse {
-  const database = openGrantsDb(host.stateDir);
-  try {
-    const script = cliScript();
+/** Stores the policy and sets everything that follows from the policies there are now. */
+function applyPolicy(host: GrantHost, database: Database.Database, request: SyncRequest, script: string) {
+  return withPoliciesLocked(host.stateDir, () => {
     storePolicy(host, request.gateway, request.policy);
     const numbers = numbersInForce(host, request.gateway);
     const problem = applyNumbers(host, database, numbers);
     refreshSessionEnv(host.stateDir, host.cpus, commandFolder(script, host.env));
-    const health = problem ? { state: "not-working" as const, reason: problem } : currentHealth(host);
+    return { numbers, health: problem ? { state: "not-working" as const, reason: problem } : currentHealth(host) };
+  });
+}
+
+export function syncHost(host: GrantHost, request: SyncRequest): SyncResponse {
+  const database = openGrantsDb(host.stateDir);
+  try {
+    const script = cliScript();
+    const { numbers, health } = applyPolicy(host, database, request, script);
     const probe = hostProbe(host);
     const now = Date.now();
     sweep(database, probe, now);

@@ -1,8 +1,8 @@
 /** The `grant` commands, between the command line and the parts that do the work. */
 
 import { grantHost, type GrantHost } from "./host.js";
-import { readPolicies } from "./host-state.js";
-import { effectivePolicy, PolicyError } from "./policy.js";
+import { readPolicies, withPoliciesLocked } from "./host-state.js";
+import { PolicyError } from "./policy.js";
 import { checkAndRecord, checkHost } from "./check.js";
 import { cancelGrant, describeGrants, listGrants } from "./manage.js";
 import { runGrant, type RunOptions } from "./run.js";
@@ -86,8 +86,11 @@ function describeCheck(report: CheckReport): string {
 /** With policies on the host the result is recorded for the next `sync`; without any it is only reported. */
 function reportFor(host: GrantHost): CheckReport {
   try {
-    const policies = readPolicies(host.stateDir);
-    return policies.size ? checkAndRecord(host).report : checkHost(host, effectivePolicy(policies, host.cpus, null));
+    if (!readPolicies(host.stateDir).size) return checkHost(host, null);
+    // The check sets the sessions' ceiling again, so no policy may change under it.
+    return withPoliciesLocked(host.stateDir, () => (
+      readPolicies(host.stateDir).size ? checkAndRecord(host).report : checkHost(host, null)
+    ));
   } catch (error) {
     if (!(error instanceof PolicyError)) throw error;
     host.say(error.message);

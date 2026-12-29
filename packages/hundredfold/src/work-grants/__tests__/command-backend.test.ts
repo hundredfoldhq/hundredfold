@@ -120,6 +120,17 @@ describe.skipIf(!posix)("grant run with the command backend", { timeout: 30_000 
     expect(marks(file)).toBe(1);
   });
 
+  it("waits no longer than the gateway lets this session, whatever --wait says", async () => {
+    host.setPolicy(commandPolicy({ atOnce: 1 }));
+    host.run({ shell: "exec sleep 30" }, []);
+    await until(async () => (await host.rows().catch(() => [])).some((row) => row.state === "running"));
+    const asked = Date.now();
+    const found = await host.run({ wait: "1m", shell: "true" }, [], { env: { HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES: "0.02" } }).done;
+    expect(found.status).toBe(75);
+    expect(found.stderr).toContain("still waiting after 1s");
+    expect(Date.now() - asked).toBeLessThan(20_000);
+  });
+
   it("never runs a grant cancelled while it waits, even with --auto", async () => {
     host.setPolicy(commandPolicy({ atOnce: 1 }));
     host.run({ shell: "exec sleep 30" }, []);
