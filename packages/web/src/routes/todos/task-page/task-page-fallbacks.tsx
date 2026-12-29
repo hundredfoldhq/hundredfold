@@ -53,7 +53,7 @@ export function SessionsPending() {
 export function TaskEmpty({ message, onBack, backLabel = "Back to Todos" }: { message: string; onBack?: () => void; backLabel?: string }) {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 px-6 text-center">
-      <div className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">{message}</div>
+      <h1 className="text-[20px] font-bold tracking-[-0.41px] text-[var(--text-primary)]">{message}</h1>
       {onBack && (
         <button
           type="button"

@@ -213,6 +213,7 @@ export default defineConfig({
         items: [
           { text: 'Todos', link: '/todos' },
           { text: 'The Todo page', link: '/todo-page' },
+          { text: 'Projects', link: '/projects' },
           { text: 'What needs you', link: '/needs-you' },
           { text: 'Board filters', link: '/todo-board-filters' },
           { text: 'Auto-Dispatch', link: '/auto-dispatch' },

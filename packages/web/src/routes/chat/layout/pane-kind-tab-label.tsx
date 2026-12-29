@@ -6,7 +6,7 @@ import { fileTabIconComponent, tabIconComponent } from './tab-icons'
 type KindOfTab = Exclude<PaneTabKind, 'chat'>
 
 /** The glyph of each kind that has one of its own; a `file` and a `view` tab are drawn by the file's type instead (`kindIcon`). */
-const ICONS: Record<Exclude<KindOfTab, 'file' | 'view'>, IconComponent> = { app: Settings, unknown: FileText, todo: ListTodo, 'new-chat': SquarePen, subagent: Bot, todos: ListChecks, calendar: Calendar, 'todo-board': Layers }
+const ICONS: Record<Exclude<KindOfTab, 'file' | 'view'>, IconComponent> = { app: Settings, unknown: FileText, todo: ListTodo, 'new-chat': SquarePen, subagent: Bot, todos: ListChecks, calendar: Calendar, 'todo-board': Layers, board: Layers }
 
 /** The label of a tab that is no chat: its kind's glyph and its title (a file's basename in code type,
  * a Todo's id, then its title once the preview cache has it). A page's glyph is its own, from the registry

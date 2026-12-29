@@ -1,7 +1,8 @@
 # What the personal department changes in other specs
 
 Read against spec 018 (projects) on `spec/todo-projects` at cdc70a07f and spec 017 (memory stores) on
-`spec/memory-stores` at ecef27d91. Both are open. Calls C78 to C97 are in [plan.md](plan.md), the design
+`spec/memory-stores` at ecef27d91. Spec 018 has since made the changes asked of it below, and its six to this
+spec. Spec 017 is open. Calls C78 to C97 are in [plan.md](plan.md), the design
 in [personal-department.md](personal-department.md). Neither spec has to wait for this one.
 
 ## Spec 018 (projects)

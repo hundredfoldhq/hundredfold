@@ -123,6 +123,23 @@ describe("managed file MCP tools", () => {
     expect(JSON.stringify(out)).not.toContain(screenshot);
   });
 
+  it("publishes nothing the file-read policy refuses, and sends no bytes of it", async () => {
+    const refused = [
+      [path.join(tmpHome, ".restore-00000000-0000-4000-8000-000000000000", "registry.db"), "a backup restore's working files"],
+      [path.join(tmpHome, "secrets", "api-keys.json"), "Hundredfold secrets"],
+    ] as const;
+    const calls: string[] = [];
+    for (const [file, what] of refused) {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, "dummy");
+
+      await expect(tool("publish_attachment").handler({ path: file }, boundCtx(routeFetch(calls)))).rejects.toThrow(
+        `publishing attachment "${path.basename(file)}" refused (403): Refusing to read ${what}`,
+      );
+    }
+    expect(calls).toHaveLength(0);
+  });
+
   it("refuses attachment publishing before reading when caller identity is absent", async () => {
     const screenshot = path.join(tmpHome, "unbound.png");
     fs.writeFileSync(screenshot, "must-not-be-read");

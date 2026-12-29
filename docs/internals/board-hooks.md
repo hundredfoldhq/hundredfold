@@ -159,6 +159,7 @@ release-reviewer. Reason: …`.
   "at": "2026-01-01T12:00:00.000Z",// the event row's created_at
   "todo": {
     "id": "ACM-12", "title": "…", "status": "in_review", "department": "platform",
+    "project": { "ref": "platform:website", "name": "Website" }, // the top-level Todo's, else null
     "labels": ["auto-merge"], "assignee": "senior-developer",
     "parentId": null, "rootId": "ACM-12", "childIds": ["ACM-13"],
     "reviewAddressee": { "kind": "operator" },  // or { "kind": "employee", "employee": "…" }

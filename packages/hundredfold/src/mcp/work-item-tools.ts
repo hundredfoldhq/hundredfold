@@ -13,6 +13,7 @@ import {
 import { workItemDispatchTools } from "./work-item-dispatch-tools.js";
 import { neutralisePeople, personLabel, withPersonLabel } from "./person-labels.js";
 import { assertIdentity, gatewayFailure, mutationResult } from "./work-item-result.js";
+import { namedProjects, withProjectRef } from "./work-item-projects.js";
 import type { HundredfoldMcpContext } from "./toolkit.js";
 import { BLOCK_KIND_ERROR, BLOCK_KINDS, parseBlockKind } from "../work-items/blocks.js";
 import { UNBLOCK_HINT_ERROR, parkRefusal, parseUnblockHint } from "../work-items/stop-cause.js";
@@ -103,7 +104,8 @@ function scopedHint(found: boolean, scope: Record<string, unknown> | undefined, 
 
 function summarize(item: Record<string, unknown>, members?: unknown): Record<string, unknown> {
   const person = personLabel(item.humanAssignee, members);
-  return {
+  return withProjectRef({
+    project: item.project,
     id: item.id,
     title: item.title,
     status: item.status,
@@ -121,12 +123,18 @@ function summarize(item: Record<string, unknown>, members?: unknown): Record<str
     // Only when a person is set, like the dates: most rows have none, and every row is context.
     ...(person ? { humanAssignee: person } : {}),
     updatedAt: item.updatedAt ?? null,
-  };
+  });
 }
 
 function workItemsFrom(body: unknown): Array<Record<string, unknown>> {
   const rec = (body ?? {}) as { workItems?: Array<Record<string, unknown>>; members?: unknown };
   return Array.isArray(rec.workItems) ? rec.workItems.map((item) => summarize(item, rec.members)) : [];
+}
+
+/** The projects of the one department a list named, which the gateway sends beside the page; left out when it has none. */
+function projectsFrom(body: unknown): Record<string, unknown> {
+  const projects = (body as { projects?: unknown[] } | null)?.projects;
+  return projects?.length ? { projects } : {};
 }
 
 /** PATCH the metadata pen at a freshly read version, retrying ONCE on a concurrent
@@ -204,6 +212,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       const sprintScope = sprintScopeFrom(body);
       return {
         workItems,
+        ...projectsFrom(body),
         ...(sprintScope ? { sprintScope } : {}),
         hint: scopedHint(workItems.length > 0, sprintScope, "Next: get_work_item { id }.", "No matches. Next: search_work_items or create_work_item."),
       };
@@ -261,6 +270,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
       const sprintScope = sprintScopeFrom(body);
       return {
         workItems,
+        ...projectsFrom(body),
         ...(sprintScope ? { sprintScope } : {}),
         hint: scopedHint(workItems.length > 0, sprintScope, "Next: get_work_item { id }.", "No matches. Try fewer words or filters."),
       };
@@ -501,7 +511,7 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const moveDepartment: HundredfoldMcpTool = {
     name: "move_work_item_department",
-    description: "Move a Todo to another department; includeSubtasks takes sub-Todos too. Operator chat only.",
+    description: "Move a Todo to a department (operator chat only), or to department:project in its own.",
     inputSchema: {
       type: "object",
       properties: {
@@ -743,5 +753,5 @@ export function buildWorkItemTools(): HundredfoldMcpTool[] {
 
   const { dispatch, dispatchConfig } = workItemDispatchTools();
   const tools = [list, get, tree, search, create, update, edit, assign, archive, moveDepartment, dispatch, comment, listComments, attach, removeAttachment, listAttachments, link, unlink, ...labelTools(), dispatchConfig, departments];
-  return tools.map((tool) => ({ ...tool, handler: async (args, ctx) => neutralisePeople(await tool.handler(args, ctx)) }));
+  return tools.map((tool) => ({ ...tool, handler: async (args, ctx) => neutralisePeople(namedProjects(await tool.handler(args, ctx))) }));
 }

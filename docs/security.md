@@ -112,6 +112,9 @@ Everything is in the instance's folder, `~/.hundredfold`. Setup makes it readabl
 | `secrets/` | Keys Hundredfold stores for you, such as Google Calendar's |
 | `sessions/` | Every chat, including anything secret that was said in one |
 
+Hundredfold won't attach or serve the credential files above, the session database, its copies, your [backups](backups.md) or the working
+files of a restore. That covers its own file reads and attachments, not what an agent can open itself.
+
 Your engines keep their sign-ins in their own folders, such as `~/.claude`.
 
 - Keep a key out of `config.yaml` where a setting accepts an environment variable, such as `"${BRAVE_API_KEY}"`.

@@ -73,6 +73,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getOrg: (...args: unknown[]) => getOrg(...args),
       getFeatures: () => getFeatures(),
       listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
+      listProjects: vi.fn().mockResolvedValue({ projects: [{ id: "prj_1", ref: "platform:website", department: "platform", slug: "website", name: "Website", description: null, archived: false }] }),
     },
   }
 })
@@ -180,6 +181,19 @@ afterEach(() => {
 })
 
 describe("the task page", () => {
+  it("has one level-1 heading, with the description's and a comment's `#` below it", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12", { body: "# In the description" })))
+    listWorkItemComments.mockResolvedValue({
+      comments: [{ id: "wic_1", workItemId: "TSK-12", parentCommentId: null, authorKind: "operator", author: "operator", body: "# In a comment", createdAt: "2026-07-23T08:00:00.000Z", editedAt: null, deletedAt: null }],
+      total: 1,
+    })
+    renderTask()
+
+    expect(await screen.findByRole("heading", { level: 2, name: "In the description" })).toBeTruthy()
+    expect(await screen.findByRole("heading", { level: 2, name: "In a comment" })).toBeTruthy()
+    expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1)
+  })
+
   it("holds ordinary task geometry until the detail resolves", async () => {
     let resolveDetail!: (detail: WorkItemDetailWire) => void
     getWorkItem.mockImplementation(
@@ -346,6 +360,27 @@ describe("the task page", () => {
       expect(screen.queryByTestId("task-crumb-repeat")).toBeNull()
       expect(getTodoSchedule).not.toHaveBeenCalled()
     })
+  })
+
+  it("names a project's board in the crumb a card opened from it", async () => {
+    getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+    renderTask("/todos/TSK-12", { fromBoard: "platform:website" })
+    await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Website"))
+  })
+
+  it("names a project's board in the crumb when its department is spelled in mixed case", async () => {
+    const getDepartments = vi.mocked(api.getDepartments)
+    const listProjects = vi.mocked(api.listProjects)
+    const plain = { slug: "platform", prefix: "TSK", createdAt: "2026-07-01T00:00:00.000Z", todoCount: 4 }
+    getDepartments.mockResolvedValue({ departments: [{ ...plain, slug: "Platform" }] } as never)
+    listProjects.mockResolvedValueOnce({ projects: [{ id: "prj_2", ref: "Platform:website", department: "Platform", slug: "website", name: "Website", description: null, archived: false }] })
+    try {
+      getWorkItem.mockResolvedValue(detailOf(full("TSK-12")))
+      renderTask("/todos/TSK-12", { fromBoard: "Platform:website" })
+      await waitFor(() => expect(screen.getByTestId("task-crumb-board").textContent).toContain("Website"))
+    } finally {
+      getDepartments.mockResolvedValue({ departments: [plain] } as never)
+    }
   })
 
   it("names the crumb's board by its display name, falling back to the slug", async () => {
@@ -821,7 +856,7 @@ describe("the task page", () => {
   it("unknown ids land on the not-found state, not a crash", async () => {
     getWorkItem.mockRejectedValue(Object.assign(new Error("nf"), { status: 404 }))
     renderTask("/todos/ZZZ-99")
-    expect(await screen.findByText(/doesn't exist/)).toBeTruthy()
+    expect(await screen.findByRole("heading", { level: 1, name: /doesn't exist/ })).toBeTruthy()
   })
 
   it("a transport failure shows a visible Retry — never the missing state — and resolves on retry (cutover migration)", async () => {
@@ -830,6 +865,7 @@ describe("the task page", () => {
     renderTask()
     const error = await screen.findByTestId("task-load-error")
     expect(error.textContent).not.toContain("doesn't exist")
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("load TSK-12")
     fireEvent.click(screen.getByTestId("task-load-retry"))
     await waitFor(() => expect(screen.getByTestId("task-title").textContent).toContain("Recovered title"))
   })

@@ -17,6 +17,9 @@ const OrgMap = lazy(() =>
   import("@/components/org/org-map").then((m) => ({ default: m.OrgMap })),
 );
 
+/** The map draws no title of its own, so the page's name is for assistive technology alone. */
+const PageName = <h1 className="sr-only">Organization</h1>;
+
 const OrgMapFallback = (
   <div className="flex flex-col items-center justify-center h-full gap-[var(--space-3)] text-[var(--text-tertiary)] text-[length:var(--text-subheadline)]">
     Loading map...
@@ -133,6 +136,7 @@ export default function OrgPage() {
     return (
       <PageLayout>
         <div className="flex flex-col items-center justify-center h-full gap-[var(--space-4)] text-[var(--text-tertiary)]">
+          {PageName}
           <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-body)] text-danger-soft-foreground">
             Failed to load organization: {error}
           </div>
@@ -145,6 +149,7 @@ export default function OrgPage() {
   return (
     <PageLayout>
       <div className="flex h-full min-h-0 relative bg-surface">
+        {PageName}
         {/* Map (the only view) */}
         <div className="flex-1 h-full relative">
           {mapLoading ? (

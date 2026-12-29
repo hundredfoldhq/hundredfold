@@ -32,6 +32,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       listWorkItemAttachments: vi.fn().mockResolvedValue({ attachments: [] }),
       listWorkItemComments: vi.fn().mockResolvedValue({ comments: [], total: 0 }),
       listWorkItemSessions: vi.fn().mockResolvedValue([]),
+      listProjects: vi.fn().mockResolvedValue({ projects: [] }),
       getDepartments: vi.fn().mockResolvedValue({ departments: [] }),
       getOrg: vi.fn().mockResolvedValue({ departments: [], employees: [], hierarchy: { root: null, sorted: [], warnings: [] } }),
       listWorkItems: vi.fn().mockResolvedValue({ workItems: [], total: 0, nextOffset: null }),
@@ -183,11 +184,17 @@ describe("what a tab leaves to the page", () => {
 describe("the Todo page's back affordance", () => {
   const fromMention = [{ pathname: "/" }, { pathname: "/todos/TSK-12", state: { returnBack: true } }]
 
+  /** The loading page draws a crumb of its own, which the loaded one replaces: a press waits for the Todo. */
+  async function crumb(testId: string) {
+    await screen.findByTestId("task-title")
+    return screen.getByTestId(testId)
+  }
+
   it("returns a phone to the mention that opened the Todo", async () => {
     stubViewport(true)
     renderRoute(fromMention)
 
-    const back = await screen.findByTestId("task-crumb-back")
+    const back = await crumb("task-crumb-back")
     expect(back.textContent).toBe("Back")
     fireEvent.click(back)
 
@@ -198,7 +205,7 @@ describe("the Todo page's back affordance", () => {
     stubViewport(true)
     renderRoute(["/", "/todos/TSK-12"])
 
-    const back = await screen.findByTestId("task-crumb-back")
+    const back = await crumb("task-crumb-back")
     expect(back.textContent).toBe("Todos")
     fireEvent.click(back)
 
@@ -208,7 +215,7 @@ describe("the Todo page's back affordance", () => {
   it("keeps the desktop crumb going to the board it names", async () => {
     renderRoute(fromMention)
 
-    fireEvent.click(await screen.findByTestId("task-crumb-board"))
+    fireEvent.click(await crumb("task-crumb-board"))
 
     expect(await screen.findByTestId("board-probe")).toBeTruthy()
   })

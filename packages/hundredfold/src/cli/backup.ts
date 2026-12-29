@@ -138,9 +138,10 @@ export function runBackupVerify(snapshot: string, options: JsonOptions = {}): vo
   }
 }
 
-function restoreSummary({ home, manifest, restoredRegistry, leftBehind }: RestoreResult): Record<string, unknown> {
+function restoreSummary({ home, manifest, restoredRegistry, leftBehind, oldLinks }: RestoreResult): Record<string, unknown> {
   const { instance, couldNotSave, maybeDamaged } = manifest;
-  return { home, instance, restoredRegistry, couldNotSave, maybeDamaged, ...(leftBehind.length > 0 ? { leftBehind } : {}) };
+  const extra = { ...(leftBehind.length > 0 ? { leftBehind } : {}), ...(oldLinks.length > 0 ? { oldLinks } : {}) };
+  return { home, instance, restoredRegistry, couldNotSave, maybeDamaged, ...extra };
 }
 
 /** Before anything is unpacked, and on stderr so that `--json` stays one document. */
@@ -149,8 +150,27 @@ function warnOfGaps(manifest: RestoreResult["manifest"]): void {
   if (lines.length > 0) console.error(`This snapshot is incomplete:\n${lines.map((line) => `    ${line}`).join("\n")}`);
 }
 
-function reportRestore({ home, manifest, leftBehind }: RestoreResult): void {
+function oldLinkAdvice({ readable, holdsHome }: RestoreResult["oldLinks"][number]): string {
+  if (holdsHome) return `It holds your home or the instance folder, so do not delete it${readable ? ": move the old key files out" : ""}.`;
+  return readable ? "Delete it if nothing else uses it, or move it somewhere safe." : "Delete it once nothing else uses it.";
+}
+
+function oldLinkLine(link: RestoreResult["oldLinks"][number]): string {
+  const { entry, target, readable, state } = link;
+  const replaced = `${entry} was a link, which the restore replaced. ${target}`;
+  if (state === "empty") {
+    return `${replaced} is empty now. If a disk belongs there, file reads will not refuse what is on it once it is mounted. Delete the old keys then, or move them somewhere safe.`;
+  }
+  const away = state === "away";
+  const where = away ? "cannot be reached now" : "is still there";
+  let reads = "File reads still refuse it.";
+  if (readable) reads = away ? "Once it is back, file reads will not refuse it." : "It may hold keys, and file reads no longer refuse it.";
+  return `${replaced} ${where}. ${reads} ${oldLinkAdvice(link)}`;
+}
+
+function reportRestore({ home, manifest, leftBehind, oldLinks }: RestoreResult): void {
   console.log(`Restored ${manifest.instance} (${manifest.createdAt}) into ${home}`);
+  for (const link of oldLinks) console.log(oldLinkLine(link));
   if (leftBehind.length > 0) console.log(`Still there, and may hold files that were replaced: ${leftBehind.join(", ")}. Delete once you do not need them.`);
 }
 

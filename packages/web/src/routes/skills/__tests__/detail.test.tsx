@@ -7,7 +7,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 const getSkill = vi.fn()
 const copySkill = vi.fn(async (_source: string, name: string) => ({ status: "created", name }))
 const removeSkill = vi.fn(async (_name: string) => ({ status: "removed" }))
-vi.mock("@/lib/api", () => ({
+vi.mock("@/lib/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/lib/api")>()),
   api: {
     getSkill: (name: string) => getSkill(name),
     copySkill: (source: string, name: string) => copySkill(source, name),
@@ -17,12 +18,13 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
 vi.mock("@/routes/providers", () => ({ useTheme: () => ({ theme: "dark" }) }))
 
+import { ApiError } from "@/lib/api"
 import SkillDetailPage from "../detail"
 
 const document = (name: string) => `---\nname: ${name}\ndescription: A skill.\n---\n\n# Body\n`
 
 function open(name: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
   client.setQueryData(["skills"], [{ name }, { name: "another" }])
   render(
     <QueryClientProvider client={client}>
@@ -96,9 +98,19 @@ describe("a skill page's headings", () => {
   })
 
   it("has one level-1 heading when there is no such skill", async () => {
-    getSkill.mockRejectedValue(new Error("API error: 404 Not Found"))
+    // As the gateway answers: the message is its own wording, the status is what says it is missing.
+    getSkill.mockRejectedValue(new ApiError(404, "Not found"))
     open("gone")
     expect(await screen.findByRole("heading", { level: 2, name: "Skill not found" })).toBeTruthy()
     expect(levelOne()).toEqual(["gone"])
+  })
+})
+
+describe("a skill that cannot be read", () => {
+  it("shows what the gateway said, not that there is no such skill", async () => {
+    getSkill.mockRejectedValue(new ApiError(403, "Not found in your departments"))
+    open("locked")
+    expect(await screen.findByText("Not found in your departments")).toBeTruthy()
+    expect(screen.queryByTestId("skill-not-found")).toBeNull()
   })
 })

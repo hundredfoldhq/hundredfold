@@ -51,6 +51,8 @@ Under **Config file**, below the second `---`, write rules in your own words:
 - Keep Friday afternoons light.
 ```
 
+A rule may name a board or a project ("Website work before 11:00"): each run is told both for every Todo you may read.
+
 The scheduler reads them on each run and treats them as guidance. Placement does not read them, so a new block may break a rule until
 the next run. For hours that must stay free, change your schedule or [block the time](calendar-time-off.md).
 

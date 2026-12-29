@@ -107,6 +107,12 @@ To put your instance back to a snapshot:
 **Newer chats, Todos and settings are lost.** The restore replaces `config.yaml`, `secrets`, chats and Todos, agents, skills,
 notes, `docs` and cron jobs. Other saved files are written over, and ones added since stay.
 
+A snapshot holds a linked `secrets` or `config.yaml` as the link alone. Restore one taken before you made the link, and the
+link is replaced, while what it pointed at stays where it was. The restore names it and says whether file reads still refuse
+it. They do for an old folder that the restore could mark. They no longer do for a single file, such as your old `config.yaml`,
+or for a folder that can't be reached, can't be written to or holds your home. Nor for one that is empty: if a disk belongs there,
+mount it and delete the old keys, or move them somewhere safe.
+
 A restore needs free space for the unpacked snapshot. A snapshot that fails its check is refused before anything is changed, and
 a restore that fails leaves the home as it was. Older versions of Hundredfold can't restore a snapshot that is incomplete or
 holds an app's database.

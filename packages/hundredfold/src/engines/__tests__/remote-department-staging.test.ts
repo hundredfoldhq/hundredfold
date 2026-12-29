@@ -179,6 +179,7 @@ describe("a department-scoped agent on a remote host", { timeout: 60_000 }, () =
   });
 
   it("asks the host's Claude Code once, not on every spawn", async () => {
+    fs.writeFileSync(facts.claudeBin!, "#!/bin/sh\necho '2.1.358 (Claude Code)'\n", { mode: 0o755 });
     const target = employeeRemoteTarget(employee(), scoped());
     await stage(target, "s1");
     await stage(target, "s2");

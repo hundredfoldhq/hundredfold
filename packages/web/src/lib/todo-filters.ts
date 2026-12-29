@@ -14,6 +14,7 @@ import {
   type FieldFilters,
   type FilterField,
 } from "./todo-filter-params"
+import { refDepartment } from "./project-ref"
 
 // ── Filters (design-todos §4.3) ─────────────────────────────────────────────
 // The chips choose WHAT; the grouping adapts. Filters map to server query
@@ -40,11 +41,23 @@ export interface TodoFilters {
   q?: string
 }
 
+/** The project refs a Department choice leaves possible: ticking departments drops the projects outside them, and
+ *  "is not" some the ones inside them, since the two together could only be empty. */
+function projectsWithin(project: FieldFilter, department: FieldFilter): FieldFilter | undefined {
+  const values = project.values.filter((ref) => department.values.includes(refDepartment(ref)) !== (department.not === true))
+  return values.length > 0 ? { ...project, values } : undefined
+}
+
 /** The filters with `field` set to `next` (or cleared, when it holds nothing). */
 export function withField(f: TodoFilters, field: FilterField, next: FieldFilter | undefined): TodoFilters {
   const fields: FieldFilters = { ...f.fields }
   if (next && next.values.length > 0) fields[field] = next.not ? { values: next.values, not: true } : { values: next.values }
   else delete fields[field]
+  if (field === "department" && fields.department && fields.project) {
+    const project = projectsWithin(fields.project, fields.department)
+    if (project) fields.project = project
+    else delete fields.project
+  }
   const { fields: _old, ...rest } = f
   return Object.keys(fields).length > 0 ? { ...rest, fields } : rest
 }
@@ -68,11 +81,13 @@ export function fieldOf(f: TodoFilters, field: FilterField): FieldFilter | undef
 }
 
 /** How many filter chips are set away from their default. Search is separate. `hideDepartment` is a board that is its own
- *  department: a department filter held there is not applied, so it is not counted. */
-export function activeFilterCount(f: TodoFilters, opts?: { hideDepartment?: boolean }): number {
+ *  department: a department filter held there is not applied, so it is not counted. `hideProject` is a board that
+ *  applies no Project filter. */
+export function activeFilterCount(f: TodoFilters, opts?: { hideDepartment?: boolean; hideProject?: boolean }): number {
   let n = 0
   if (f.status !== "open") n++
-  for (const field of FILTER_FIELDS) if (fieldOf(f, field) && !(opts?.hideDepartment && field === "department")) n++
+  const hidden = (field: FilterField) => (field === "department" ? opts?.hideDepartment : field === "project" && opts?.hideProject)
+  for (const field of FILTER_FIELDS) if (fieldOf(f, field) && !hidden(field)) n++
   if (f.date) n++
   if (f.start) n++
   if (f.due) n++

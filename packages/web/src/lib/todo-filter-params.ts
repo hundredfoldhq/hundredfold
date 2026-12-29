@@ -4,8 +4,10 @@
 // unknown source or priority, or a malformed date: a link or a stored value from an older build can therefore
 // never make every board request fail. Unusable values are dropped on read.
 
+import { isProjectRef } from "./project-ref"
+
 /** The fields that take a list of values. */
-export const FILTER_FIELDS = ["person", "agent", "label", "sprint", "priority", "source", "department"] as const
+export const FILTER_FIELDS = ["person", "agent", "label", "sprint", "priority", "source", "department", "project"] as const
 export type FilterField = (typeof FILTER_FIELDS)[number]
 
 /** One field's choice: any of `values`, or (`not`) none of them. */
@@ -28,6 +30,7 @@ export const WIRE_FIELD = {
   priority: "priority",
   source: "source",
   department: "department",
+  project: "project",
 } as const satisfies Record<FilterField, string>
 export type WireField = (typeof WIRE_FIELD)[FilterField]
 
@@ -47,6 +50,7 @@ function withoutControlChars(value: string): string {
  *  stored value cannot fail every board request. */
 function usable(field: FilterField, value: string): boolean {
   if (value.length === 0 || value.length > MAX_FIELD_VALUE_LENGTH) return false
+  if (field === "project") return isProjectRef(value)
   if (field === "priority") return /^[0-3]$/.test(value)
   if (field === "source") return SOURCE_VALUES.has(value)
   if (field === "sprint") return !/^all$/i.test(value)
@@ -99,8 +103,8 @@ export function writeFieldFilters(fields: FieldFilters | undefined, p: URLSearch
 /** Every param name a filtered URL can carry, for "does this URL name a filter". Written out, so the bundler can drop it
  *  with the code that reads it (a test holds it to FILTER_FIELDS). */
 export const FILTER_FIELD_PARAMS = [
-  "person", "agent", "label", "sprint", "priority", "source", "department",
-  "not.person", "not.agent", "not.label", "not.sprint", "not.priority", "not.source", "not.department",
+  "person", "agent", "label", "sprint", "priority", "source", "department", "project",
+  "not.person", "not.agent", "not.label", "not.sprint", "not.priority", "not.source", "not.department", "not.project",
 ] as const
 
 // ── Dates ───────────────────────────────────────────────────────────────────

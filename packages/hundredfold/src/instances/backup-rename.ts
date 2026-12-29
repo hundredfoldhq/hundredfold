@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { LEGACY_CODENAME, NAMES, type Names } from "../shared/codename.js";
+import { CREDENTIAL_DIR_MARKER } from "../shared/credential-dir.js";
 
 /**
  * Snapshots are kept outside every home, in `~/Backups/<codename>-homes/<instance>/<date>`. A rename of
@@ -34,6 +35,8 @@ function mergeSnapshotDirs(source: string, target: string): void {
     if (!fs.existsSync(destination)) fs.renameSync(path.join(source, entry), destination);
   }
   try {
+    // Snapshot directories under the default roots are refused by path, so the mark need not stay behind.
+    fs.rmSync(path.join(source, CREDENTIAL_DIR_MARKER), { force: true });
     fs.rmdirSync(source);
   } catch { /* a date the target already had is left where it was */ }
 }

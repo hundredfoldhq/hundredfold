@@ -45,7 +45,7 @@ export function DueChip({ deadline, data, roomy }: { deadline: DeadlineWire; dat
   const navigate = useNavigate()
   const state = deadline.state && deadline.state !== "on_track" ? DEADLINE_STATE[deadline.state] : ""
   const label = [
-    `${deadlineHeading(deadline, zone)}: ${deadline.title}`, boardLook(data, deadline.board).name, deadline.todoId, deadline.kind === "hard" && "Hard deadline", state,
+    `${deadlineHeading(deadline, zone)}: ${deadline.title}`, boardLook(data, deadline.board, deadline.project).said, deadline.todoId, deadline.kind === "hard" && "Hard deadline", state,
   ].filter(Boolean).join(", ")
   return (
     <button type="button" aria-label={label} title={label} data-testid="deadline-chip" data-late={lateFlag(deadline)} className="cal-due" onClick={() => void navigate(`/todos/${encodeURIComponent(deadline.todoId)}`)}>
@@ -69,12 +69,12 @@ export const AnyTimeFace = ({ entry }: { entry: AnyTimeEntry }) => <span {...any
 
 /** As a row of a phone's list, which has no hour to say. A list that says what each row is in its first column (`column`) does not say it again under the title. */
 function RowFace({ entry, column }: { entry: AnyTimeEntry; column?: string }) {
-  const said = [entry.board.name, column === undefined ? (entry.kind === "event" ? "All day" : entry.said ?? "Any time") : entry.kind === "event" ? undefined : entry.said].filter(Boolean).join(" · ")
+  const said = [entry.board.said, column === undefined ? (entry.kind === "event" ? "All day" : entry.said ?? "Any time") : entry.kind === "event" ? undefined : entry.said].filter(Boolean).join(" · ")
   return <><i>{column}</i><b className="cal-dot" data-event={entry.kind === "event" ? "" : undefined} data-personal={entry.board.personal ? "" : undefined} aria-hidden /><span>{entry.title}{said && <small>{said}</small>}</span></>
 }
 
 const Chip = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & { entry: AnyTimeEntry; row?: boolean; column?: string }>(function Chip({ entry, row, column, ...props }, ref) {
-  const label = [entry.title, entry.board.name, entry.words].filter(Boolean).join(", ")
+  const label = [entry.title, entry.board.said, entry.words].filter(Boolean).join(", ")
   const testId = entry.kind === "event" ? "all-day-event" : "any-time-line"
   if (row) return <button ref={ref} type="button" aria-label={label} data-testid={testId} className="cal-pl__r" style={boardProps(entry.board).style} {...props}><RowFace entry={entry} column={column} /></button>
   return (

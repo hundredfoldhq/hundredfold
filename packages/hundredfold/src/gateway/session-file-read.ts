@@ -11,6 +11,7 @@ import { sessionRemoteTarget } from "../sessions/session-account.js";
 import { remoteScopeFor } from "../sessions/session-cwd.js";
 import { engineSupportsRemote } from "../shared/models.js";
 import { expandPath, readLocalFileForIngestion, vetLocalFileForIngestion } from "../shared/file-read-policy.js";
+import { hasNulByte } from "../shared/binary-content.js";
 import { hasControlBytes } from "../shared/sanitize.js";
 import { redactText } from "../shared/redact.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
@@ -53,7 +54,6 @@ const MAX_PATH_LENGTH = 4096;
 /** Most paths one probe may name, and their combined length: a remote host takes them as argv. */
 export const MAX_PROBE_PATHS = 50;
 const MAX_PROBE_LENGTH = 16 * 1024;
-const NUL_SCAN_BYTES = 8192;
 
 /** Image types a browser renders without running anything. SVG is
  *  deliberately absent: it is a document that can carry script. */
@@ -118,10 +118,6 @@ function requestedPathError(requested: string | null): string | null {
 /** The MIME a file's extension cannot vouch for: `.py`, `.sh`, `.log`,
  *  `Dockerfile` and every other name outside the table. Its content decides. */
 const UNKNOWN_MIME = "application/octet-stream";
-
-function hasNulByte(buffer: Buffer): boolean {
-  return buffer.subarray(0, NUL_SCAN_BYTES).includes(0);
-}
 
 async function previewJson(read: HostRead, requested: string, host: string | undefined): Promise<{ status: number; body: unknown }> {
   const vetted = await read("vet", Number.MAX_SAFE_INTEGER);

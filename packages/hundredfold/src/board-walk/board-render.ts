@@ -2,6 +2,7 @@ import type { WorkItem } from "../work-items/store.js";
 import type { LinkState } from "./pr-state.js";
 import { noAutoStartReason, sessionsOn, statusSince, stopOf, truncate, type BoardTodo } from "./board.js";
 import { startDateHold, startDateName } from "../work-items/start-date.js";
+import { projectRefOfTodo } from "../work-items/project-membership.js";
 
 /**
  * The board as text for the walk's model: one line per Todo for going through
@@ -70,6 +71,7 @@ function factLines(todo: BoardTodo): string[] {
       `priority ${todo.priority}`,
       `assignee ${todo.assignee ?? "none"}`,
       todo.department ? `department ${todo.department}` : undefined,
+      todo.project ? `project ${todo.project.ref} (${todo.project.name})` : undefined,
       todo.parentId ? `parent ${todo.parentId}` : undefined,
     ].filter(Boolean).join(" · "),
     datesLine(todo),
@@ -116,8 +118,10 @@ export function boardLine(item: WorkItem, opts: { flagged: boolean; decided?: st
   const stop = stopOf(item);
   const sessions = sessionsOn(item);
   const optOut = noAutoStartReason(item);
+  const project = projectRefOfTodo(item.id);
   return [
     `${item.id}: ${oneLine(item.title, REF_TITLE_CHARS)}`,
+    project ? `project ${project.ref} (${project.name})` : undefined,
     `${item.status} since ${minute(statusSince(item))}`,
     `priority ${item.priority}`,
     `assignee ${item.assignee ?? "none"}`,

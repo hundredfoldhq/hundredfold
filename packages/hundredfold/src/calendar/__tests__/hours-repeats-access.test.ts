@@ -222,6 +222,28 @@ describe("the calendar tool, repeating Todos", () => {
     expect(await agent.calendar({ op: "repeat" })).toBe("@operator has no repeating Todos.");
   });
 
+  it("takes a ref in board to make, change and list one, and names the project beside the board", async () => {
+    const { createProject, archiveProject } = await import("../../work-items/projects.js");
+    const website = createProject({ department: "platform", name: "Website", createdBy: "@operator" });
+    createProject({ department: "platform", name: "Billing", createdBy: "@operator" });
+    const agent = await client(started("@operator"));
+    const made = await agent.calendar({ op: "repeat", args: { ...REVIEW, board: "platform:website" } });
+    const id = idOf(made);
+    expect(made).toContain(`${id} "Weekly review" on platform:website, every week on fri`);
+    expect(await agent.calendar({ op: "repeat", args: { board: "platform:website" } })).toContain(id);
+    expect(await agent.calendar({ op: "repeat", args: { board: "platform:billing" } })).toBe("@operator has no repeating Todos.");
+    expect(await agent.calendar({ op: "repeat", args: { board: "platform:-" } })).toBe("@operator has no repeating Todos.");
+    expect(await agent.calendar({ op: "repeat", args: { id, board: "platform:billing" } })).toContain("on platform:billing, every week");
+    expect(await agent.calendar({ op: "repeat", args: { id, board: "platform:nowhere" } })).toMatch(/^Error: .*No project platform:nowhere/);
+    expect(await agent.calendar({ op: "repeat", args: { id, board: "platform:website" } })).toContain("on platform:website");
+    // Its project's problem is said, and is not said to stop it.
+    archiveProject(website.id, { confirm: true });
+    const listed = await agent.calendar({ op: "repeat" });
+    expect(listed).toContain("Its project is archived, so the Todos it makes are in no project.");
+    expect(listed).not.toContain("Stuck:");
+    expect(await agent.calendar({ op: "repeat", args: { id, board: "platform:-" } })).toContain("on platform, every week");
+  });
+
   it("makes one around a time, and says so when it is listed, changed to a fixed time and refused with both", async () => {
     const agent = await client(started("@operator"));
     const made = await agent.calendar({ op: "repeat", args: { ...REVIEW, rule: { freq: "daily" }, template: { title: "Walk", estimateMin: 30, preferredTime: "12:30", preferredFlexMin: 120 } } });

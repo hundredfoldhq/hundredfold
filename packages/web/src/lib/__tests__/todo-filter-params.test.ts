@@ -110,3 +110,15 @@ describe("the params a filtered URL can carry", () => {
     expect([...FILTER_FIELD_PARAMS].sort()).toEqual([...FILTER_FIELDS, ...FILTER_FIELDS.map((field) => `not.${field}`)].sort())
   })
 })
+
+describe("project refs", () => {
+  it("takes any department name before a project slug or a dash", () => {
+    const refs = ["platform:website", "platform:-", "Customer Success:onboarding", "R&D?:q3-plan", "ops:eu:web", `a:${"s".repeat(40)}`]
+    expect(cleanFieldValues("project", refs)).toEqual(refs)
+  })
+
+  it("drops what names no project", () => {
+    const refs = ["platform", ":website", "platform:", "platform:Web", "platform:-web", "platform:a b", "platform:a.b", "platform:a_b", `a:${"s".repeat(41)}`]
+    expect(cleanFieldValues("project", refs)).toEqual([])
+  })
+})

@@ -7,6 +7,7 @@ import { isTodoId } from "../../work-items/id.js";
 import type { WorkItemRelationView } from "../../work-items/relations.js";
 import { getWorkItem } from "../../work-items/store.js";
 import { json } from "../route-helpers.js";
+import { mayTellAs } from "../project-events.js";
 import { fullWorkItemPayload } from "../work-item-payload.js";
 import type { GateRequest } from "./gate.js";
 import { todoInDepartment } from "./gate.js";
@@ -25,7 +26,7 @@ export function serveTodoRead(g: GateRequest): boolean {
   if (!item) return false;
   const { id: sessionId, employee } = g.caller.session;
   const privacy = new Visibility(initDb(), { kind: "session", sessionId, employee: employee ?? null });
-  const payload = fullWorkItemPayload(item, { kind: "agent" }, privacy.canSee);
+  const payload = fullWorkItemPayload(item, { kind: "agent" }, privacy.canSee, mayTellAs(privacy));
   const relations = (payload.relations ?? []) as WorkItemRelationView[];
   const visible = relations.filter((relation) => todoInDepartment(relation.other.id, g.caller.department));
   json(g.res, { ...payload, relations: visible, hiddenRelations: relations.length - visible.length });

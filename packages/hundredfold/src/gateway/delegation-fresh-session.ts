@@ -19,6 +19,7 @@ import { employeeSessionsTable } from "../work-items/employee-sessions.js";
 import { getSession, listChildSessions } from "../sessions/registry.js";
 import { sessionIsWithinReach } from "./session-reach-guard.js";
 import { stopSession } from "./session-stop.js";
+import type { DroppedSends } from "./stopped-sends.js";
 import { acquiredTodoClaim, type RouteTodoClaim } from "./todo-claim.js";
 import type { ApiContext } from "./api.js";
 
@@ -107,16 +108,25 @@ const heldByOwner = (live: Session): string => `session:${live.id}`;
  * the new session binds. A claim still held by `live` (a no-op claim from
  * {@link claimBeforeReplacing}) is released with the session and taken afresh;
  * a claim this delegation already took is returned as it is.
+ *
+ * The messages waiting for `live` are dropped with it. Their senders are not told
+ * here: the caller does that with `dropped.tell`, naming the new session, since a
+ * message sent to the old one again could start it beside its successor.
  */
 export function replaceLiveSession(
   context: ApiContext,
-  input: { workItemId: string; live: Session; effectiveStatus: Session["status"]; claim: RouteTodoClaim },
-): RouteTodoClaim {
+  input: { workItemId: string; live: Session; effectiveStatus: Session["status"]; claim: RouteTodoClaim; stoppedBy: string | undefined },
+): { claim: RouteTodoClaim; dropped: DroppedSends } {
   const { workItemId, live, claim } = input;
-  const stopped = stopSession(context, live, input.effectiveStatus);
+  const stopped = stopSession(context, live, input.effectiveStatus, { stoppedBy: input.stoppedBy, replacing: true });
+  return { claim: claimAfterStop(workItemId, live, claim, stopped.wasRunning), dropped: stopped.dropped };
+}
+
+/** The claim the new session binds, once `live` has been stopped. */
+function claimAfterStop(workItemId: string, live: Session, claim: RouteTodoClaim, wasRunning: boolean): RouteTodoClaim {
   releaseWorkItemClaimForSession(live.id);
   logger.info(`Delegation ${workItemId}: ended ${live.employee}'s session ${live.id} for a fresh one`
-    + `${stopped.wasRunning ? " (its turn was cut short)" : ""}`);
+    + `${wasRunning ? " (its turn was cut short)" : ""}`);
   if (claim.owner !== heldByOwner(live)) return claim;
   const owner = `delegation:${randomUUID()}`;
   const taken = claimWorkItem({ workItemId, owner });

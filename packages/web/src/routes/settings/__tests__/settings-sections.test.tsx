@@ -117,10 +117,15 @@ describe('the level-1 heading of Settings', () => {
     expect(screen.getByRole('heading', { level: 2, name: 'Settings' })).toBeTruthy()
   })
 
-  it('is the list’s name beside any other section', () => {
+  it('is the list’s name beside any other section, and the section’s own where the list is not shown', () => {
     renderSettingsAt(SettingsPage, 'logging')
 
-    expect(levelOne()).toEqual(['Settings'])
+    expect(levelOne()).toEqual(['Settings', 'Logging'])
+    // One of the two at any width: the list's where there is room for it, the section's below that.
+    const [list, section] = screen.getAllByRole('heading', { level: 1 })
+    expect(list!.closest('nav')!.classList).toContain('hidden')
+    expect(list!.closest('nav')!.classList).toContain('@min-[640px]/settings:block')
+    expect(section!.className).toBe('sr-only @min-[640px]/settings:hidden')
   })
 })
 

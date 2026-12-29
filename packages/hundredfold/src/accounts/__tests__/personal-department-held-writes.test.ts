@@ -508,9 +508,9 @@ describe("who a reader is told wrote it", () => {
     expect((operator.body.events as Array<{ kind: string; actorLabel?: string }>).find((e) => e.kind === "created")?.actorLabel).toMatch(/for Cleo/);
     // A company employee the Todo is then given to is woken with who wrote the body; the employee's own start of it is too.
     const { dispatcherPrompt } = await import("../../gateway/todo-dispatch.js");
-    expect(dispatcherPrompt(store.getWorkItem(made)!, "", undefined)).toMatch(/Made by: .*for Cleo, a board member/);
+    expect(dispatcherPrompt(store.getWorkItem(made)!, "", undefined).prompt).toMatch(/Made by: .*for Cleo, a board member/);
     const ordinary = (await h.operator("POST", "/api/work-items", { title: "The operator's own", department: "ops" })).body.workItem;
-    expect(dispatcherPrompt(store.getWorkItem(ordinary.id)!, "", undefined)).not.toContain("Made by");
+    expect(dispatcherPrompt(store.getWorkItem(ordinary.id)!, "", undefined).prompt).not.toContain("Made by");
     const delegated = await as(planner, "POST", "/api/delegations", { task: "Look at it", employee: SCRIBE });
     const words = h.db.prepare("SELECT content FROM messages WHERE session_id = ?").pluck().all(delegated.body.sessionId) as string[];
     expect(words.join("\n")).toMatch(/Made by: .*for Cleo, a board member/);
