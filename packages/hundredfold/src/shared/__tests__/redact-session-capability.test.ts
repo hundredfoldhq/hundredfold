@@ -88,6 +88,24 @@ describe("transcript redaction of the session capability", () => {
     }
   });
 
+  it.each<[string, (header: string, value: string) => string]>([
+    ["escaped spaces", (h, v) => `curl -H ${h}:\\ ${v} http://127.0.0.1:7799/x`],
+    ["an escaped space before the colon", (h, v) => `curl --header ${h}\\ :\\ ${v} http://127.0.0.1:7799/x`],
+    ["glued to -H, in quotes", (h, v) => `curl -s "-H${h}: ${v}" http://127.0.0.1:7799/x`],
+    ["glued to -H, escaped", (h, v) => `curl -sH${h}:\\ ${v} http://127.0.0.1:7799/x`],
+    ["glued to -H, in a list", (h, v) => JSON.stringify({ args: ["curl", `-H${h}: ${v}`, "http://127.0.0.1:7799/x"] })],
+  ])("hides its header as an API key's: %s", (_name, form) => {
+    for (const header of ["x-api-key", HEADER]) {
+      for (const value of VALUES) {
+        const text = form(header, value);
+        for (const shown of [redactText(text), redactLargeText(text), redactText(JSON.stringify({ command: text }))]) {
+          expect(shown, shown).not.toContain(value.slice(1, -1));
+          expect(shown).toContain("http://127.0.0.1:7799/x");
+        }
+      }
+    }
+  });
+
   it("leaves other uses of the word alone", () => {
     const plain = JSON.stringify({ blockKind: "capability", capabilities: ["chat"], capability: "image" });
     expect(redactText(plain)).toBe(plain);

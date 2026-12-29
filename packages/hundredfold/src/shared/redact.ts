@@ -2632,7 +2632,7 @@ function proxyUserSpans(text: string): Span[] {
 const HEADER_GAP = String.raw`(?:\\{0,16}\s|\\{3,16}(?:r\\{1,16})?n|\\{1,16}t)`;
 /** A header that carries a credential, up to the credential. */
 const CREDENTIAL_HEADER = new RegExp(
-  String.raw`(?:x-api-key${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
+  String.raw`(?:${KEY_HEADER}${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
   "gi",
 );
 /** A line break or a tab as a string writes it, whose letter is no part of the word after it. */
@@ -2642,7 +2642,7 @@ const GLUED_HEADER_FLAG = String.raw`-${FLAGS_BEFORE_USER}{0,24}H`;
 const ENDS_IN_GLUED_FLAG = new RegExp(String.raw`(?:(?<![\w-])|(?<=\\[nrt]))${GLUED_HEADER_FLAG}$`);
 /** `QUOTED_CREDENTIAL` where the quote opens before the flag, as an item of a list has it: `"-Hx-api-key: k"`. */
 const QUOTED_GLUED_CREDENTIAL = new RegExp(
-  String.raw`(\\{0,7}["'])${GLUED_HEADER_FLAG}(?:x-api-key[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
+  String.raw`(\\{0,7}["'])${GLUED_HEADER_FLAG}(?:${KEY_HEADER}[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
   "gi",
 );
 
@@ -2651,7 +2651,7 @@ const QUOTED_GLUED_CREDENTIAL = new RegExp(
  * `Authorization:\ Bearer\ x`, or one glued to its flag, as `-HAuthorization: Bearer x`.
  */
 function credentialHeaderSpans(text: string): Span[] {
-  if (!/x-api-key|authorization/i.test(text)) return [];
+  if (!/x-api-key|-session-capability|authorization/i.test(text)) return [];
   const spans = quotedCredentialSpans(text, [], QUOTED_GLUED_CREDENTIAL);
   const closeOf = closeFinder(text);
   const { line, overLines } = readAround(text, []);
