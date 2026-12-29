@@ -19,6 +19,8 @@
  * notices live keys that are not the active gateway's and puts them away.
  */
 
+import { isAppStorageOf } from "./app-storage-keys"
+
 /**
  * Keys that describe the active gateway and live under a stash while it is not. A key belongs here
  * when its value names something of a gateway: a session, a Todo, a note, a person, a label.
@@ -58,8 +60,6 @@ export const PROFILE_BOUND_PREFIXES = [
   "hundredfold-board-tab:",
   // What plugins stored while they ran: still that gateway's, and removed with it.
   "hundredfold.plugin.",
-  // What each app stored from its frame (apps/frame/app-storage.ts).
-  "hundredfold.app-storage:",
 ] as const
 
 /**
@@ -293,4 +293,6 @@ export function reconcileProfileBoundStorage(storage: Storage, activeId: string 
 /** Drop everything held for a gateway that is no longer paired. */
 export function forgetProfileBoundStorage(storage: Storage, profileId: string): void {
   storage.removeItem(stashKey(profileId))
+  // What its apps stored has the gateway in its name, and is never moved to a stash.
+  for (const key of storedKeys(storage)) if (isAppStorageOf(key, profileId)) storage.removeItem(key)
 }

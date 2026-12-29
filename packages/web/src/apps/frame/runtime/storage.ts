@@ -56,7 +56,7 @@ function methodsOf(area: StorageArea, held: Counted, send: Send) {
       held.clear()
       send({ area, key: null, value: null })
     },
-    key: (index: unknown) => [...held.values.keys()][Number(index) || 0] ?? null,
+    key: (index: unknown) => [...held.values.keys()][Math.trunc(Number(index)) || 0] ?? null,
   }
 }
 

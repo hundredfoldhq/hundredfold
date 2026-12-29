@@ -13,6 +13,7 @@ import {
   reconcileProfileBoundStorage,
   switchProfileBoundStorage,
 } from "../native-gateway-layout"
+import { appStorageKey } from "../app-storage-keys"
 import { noteDraftKey } from "@/routes/notes/note-content"
 import { BOARD_FILTERS_STORAGE_KEY } from "../todo-filters"
 import { TAB_UNREAD_STORAGE_KEY } from "@/routes/chat/layout/tab-unread"
@@ -100,6 +101,17 @@ describe("per-gateway layout storage", () => {
     forgetProfileBoundStorage(storage, "native:a")
     switchProfileBoundStorage(storage, "native:b", "native:a")
     expect(storage.getItem(TABS)).toBeNull()
+  })
+
+  it("forgetting a gateway deletes what its apps stored, and no other gateway's", () => {
+    const storage = new MemoryStorage()
+    const mine = appStorageKey("meal-prep", "native:https://a.test")
+    // The same address on another port is another gateway.
+    const others = [appStorageKey("meal-prep", "native:https://a.test:7799"), appStorageKey("meal-prep", "native:https://b.test"), "hundredfold-theme"]
+    for (const key of [mine, ...others]) storage.setItem(key, "x")
+    forgetProfileBoundStorage(storage, "native:https://a.test")
+    expect(storage.getItem(mine)).toBeNull()
+    for (const key of others) expect(storage.getItem(key), key).toBe("x")
   })
 
   it("keeps clearing the live layout when the stash cannot be written", () => {
@@ -230,6 +242,8 @@ describe("what the app really writes", () => {
       "hundredfold.phone-notice-ids",
       // The names of window messages between the dashboard and an app's frame, not of anything stored.
       "hundredfold:app-frame-",
+      // What an app stored: the entry has its gateway in its name, and goes when that gateway is forgotten.
+      "hundredfold.app-storage:",
     ]
     const sessionBound: readonly string[] = SESSION_BOUND_KEYS
     const accounted = (literal: string) =>

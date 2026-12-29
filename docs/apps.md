@@ -182,7 +182,7 @@ itself or another app's page. So a few things a page can do in the browser, it c
 
 - `fetch` anything but its own server functions, or show an image from another website. Do that in a server function.
 - Keep more than a little on the device. `localStorage` and `sessionStorage` work there, up to 256 KB each per app, and each
-  paired gateway has its own. Cookies, IndexedDB and the Cache API don't. Use [shared data](apps-reference.md) for anything
+  paired gateway has its own. What an app writes there may not be kept when your apps together store about 1 MB. Cookies, IndexedDB and the Cache API don't. Use [shared data](apps-reference.md) for anything
   that matters: it also follows you to other devices.
 - Draw a menu or dialog outside its own frame.
 - Save a file to your computer or phone, or open a `mailto:` or `tel:` link. The app says so instead.

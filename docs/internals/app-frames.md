@@ -95,11 +95,15 @@ setting while it draws would not draw at all. Before any app code runs, `runtime
 
 - The dashboard sends what the app has stored with its source, so a read answers at once. A write changes the copy and is
   sent on, and `app-storage.ts` keeps it. The app's other open frames get it with a `storage` event.
-- An app's `localStorage` is one entry of the dashboard's, `hundredfold.app-storage:<app>`, and the message cannot say which
-  app: a key an app names is a key inside that entry. It belongs to the paired gateway, like the open tabs, and is put away when
-  another is opened. `sessionStorage` is held in memory until the page starts again.
-- Each is limited to 256 KB an app, checked in the frame, where the app gets a `QuotaExceededError`, and again by the
-  dashboard, which also limits the entry as written.
+- An app's `localStorage` is one entry of the dashboard's, `hundredfold.app-storage:<app>@<gateway>`, and the message cannot
+  say which: a key an app names is a key inside that entry. `sessionStorage` is held in memory until the page starts again.
+- The entry has the gateway in its name, so opening another gateway leaves it where it is. It must not join
+  `PROFILE_BOUND_PREFIXES`: those are packed into one value on a switch, and a full app in there could push out the open tabs
+  and unsaved note drafts. Forgetting a gateway deletes its apps' entries.
+- Each is limited to 256 Ki characters an app, checked in the frame, where the app gets a `QuotaExceededError`, and again by the
+  dashboard. The dashboard also limits an entry as written, and all entries on all gateways together to 1 Mi characters, so
+  that most of the web view's storage is left to it whatever apps do. A write over either of those is not kept, with a warning on
+  the console; the app is not told, and has it until its frame closes.
 - `document.cookie` reads as empty and ignores a write. IndexedDB, the Cache API and service workers still refuse.
 
 ## Platforms
@@ -135,8 +139,7 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
 
 ## Residual risks
 
-- What apps store takes room in the dashboard's own `localStorage`, which the web view limits to a few megabytes in all. Several
-  apps that each fill theirs could leave the dashboard unable to keep its own.
+- The room for what apps store is shared: an app that fills it leaves none for the others.
 - Linux, iPhone and iPad: WebKit registers the IPC message handler for every frame of a view. A frame can post to it; only the
   IPC key, which it does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
   frame cannot read that.

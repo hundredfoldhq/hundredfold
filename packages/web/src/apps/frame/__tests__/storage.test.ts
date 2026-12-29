@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { APP_STORAGE_PREFIX, openAppStorage, resetAppStorage } from '../app-storage'
+import { appStorageKey } from '@/lib/app-storage-keys'
+import { gatewayTransport, installGatewayTransport } from '@/lib/gateway-transport'
+import { switchProfileBoundStorage } from '@/lib/native-gateway-layout'
+import { MAX_ALL_WRITTEN, openAppStorage, resetAppStorage } from '../app-storage'
 import { MAX_APP_STORAGE, type FrameStorage, type StorageChange } from '../protocol'
 import { giveStorage } from '../runtime/storage'
 
@@ -155,8 +158,57 @@ describe('what the dashboard keeps for an app', () => {
 
   it('reads as empty when what was kept is damaged', () => {
     for (const damaged of ['{', '{}', '[1,["a"],["b",2]]', 'null']) {
-      localStorage.setItem(`${APP_STORAGE_PREFIX}meal-prep`, damaged)
+      localStorage.setItem(appStorageKey('meal-prep', gatewayTransport().profile.id), damaged)
       expect(openAppStorage('meal-prep', vi.fn()).read()).toEqual(EMPTY)
     }
+  })
+  /** Opens the storage as it is on the gateway `id`. */
+  function openOn(id: string, appId: string) {
+    const plain = gatewayTransport()
+    const restore = installGatewayTransport({ ...plain, profile: { ...plain.profile, id } })
+    const opened = openAppStorage(appId, vi.fn())
+    restore()
+    return opened
+  }
+
+  it('is another on another gateway, also for a frame still open after a switch', () => {
+    const onA = openOn('native:a', 'meal-prep')
+    const onB = openOn('native:b', 'meal-prep')
+    onA.write(local('count', 'a'))
+    onA.write({ area: 'session', key: 'tab', value: 'a' })
+    expect(onB.read()).toEqual(EMPTY)
+    onB.write(local('count', 'b'))
+    expect(onA.read().local).toEqual([['count', 'a']])
+  })
+
+  it('never costs the dashboard its tabs or drafts on a gateway switch, however full the apps are', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    // What WebKit allows when any of it needs two bytes a character.
+    const QUOTA = 2_600_000
+    const plain = Storage.prototype.setItem
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key: string, value: string) {
+      let size = key.length + value.length
+      for (const held of Object.keys(this)) if (held !== key) size += held.length + this.getItem(held)!.length
+      if (size > QUOTA) throw new DOMException('full', 'QuotaExceededError')
+      plain.call(this, key, value)
+    })
+    const gateways = ['native:a', 'native:b', 'native:c']
+    const kept = (id: string) => ({ 'hundredfold-chat-tabs': `["${id}"]`, 'hundredfold:note-draft:v1:x': `${id} ${'draft '.repeat(10_000)}` })
+    const visit = (from: string | undefined, to: string) => switchProfileBoundStorage(localStorage, from, to)
+    let at: string | undefined
+    for (const id of gateways) {
+      visit(at, id)
+      at = id
+      for (const [key, value] of Object.entries(kept(id))) localStorage.setItem(key, value)
+      for (const app of ['one', 'two', 'three']) openOn(id, `app-${app}`).write(local('a', '"'.repeat(254_000)))
+    }
+    for (const id of [...gateways, ...gateways]) {
+      visit(at, id)
+      at = id
+      for (const [key, value] of Object.entries(kept(id))) expect(localStorage.getItem(key) === value, `${key} on ${id}`).toBe(true)
+    }
+    const apps = Object.keys(localStorage).filter((key) => key.startsWith('hundredfold.app-storage:'))
+    expect(apps.length).toBeGreaterThan(0)
+    expect(apps.reduce((size, key) => size + key.length + localStorage.getItem(key)!.length, 0)).toBeLessThanOrEqual(MAX_ALL_WRITTEN)
   })
 })
