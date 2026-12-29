@@ -306,6 +306,33 @@ In the file only. More: [Remote hosts](remote-execution.md) and [Terminals](term
 | `terminal.shell` | path | your shell | The shell to open |
 | `terminal.maxLive` | number | `16` | Open terminals at once |
 
+## Work grants
+
+**Settings > Work**. Off by default. More: [Work grants](work-grants.md). Changes apply without a restart.
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `workGrants.enabled` | true/false | `false` | Make heavy commands take turns |
+| `workGrants.wrap` | true/false | `true` | Run recognised heavy commands under a grant, on Claude and OpenCode |
+| `workGrants.heavy.add` | list | none | More heavy commands, each with `match`, and optionally `cpus` and `runMinutes` |
+| `workGrants.heavy.remove` | list | none | Default heavy commands to leave alone, by their exact words |
+| `workGrants.hosts.<name>` | mapping | none | One machine: `local`, or `host` or `user@host` for a remote one. A machine not listed is off |
+
+Each machine takes:
+
+| Key | Type | Default | What it does |
+|---|---|---|---|
+| `backend` | `off`, `enforced`, `command` | `off` | How heavy work runs there |
+| `command` | list of words | none | Needed for `command`. The work is added after it |
+| `atOnce` | number | no limit | `command` only: grants running at once |
+| `grantCpus` | number | half the CPUs | CPUs all grants share |
+| `grantSize` | number | an eighth, at least 2 | CPUs one grant gets |
+| `sessionCpus` | number | a sixteenth, at least 1 | CPUs one session may use without a grant. `0` is no limit |
+| `sessionsCpus` | number | 3/16, at least 1 | The same for all sessions together. `0` is no limit |
+| `containerCpus` | number | 3/16, at least 1 | Used to work out what is kept free. It does not limit containers by itself |
+| `waitMinutes` | number | `25` | How long a request waits |
+| `runMinutes` | number | `60` | When a running command is stopped |
+
 ## Apps, hooks and spending
 
 | Key | Type | Default | What it does |
