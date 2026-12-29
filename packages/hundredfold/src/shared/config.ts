@@ -22,7 +22,7 @@ import { todoRecoveryProblems } from "./todo-recovery-config.js";
 import { todoDepartmentsProblems } from "./todo-departments-config.js";
 import { calendarConfigProblems, calendarSecretEnvNames } from "./calendar-config.js";
 import { remoteMcpProblems } from "./remote-mcp-config.js";
-import { memoryKeyEnvNames, warnAboutMemoryProblems } from "./memory-config.js";
+import { memoryKeyEnvNames } from "./memory-config.js";
 import { proxyTrustProblems } from "./proxy-trust-config.js";
 import { warnAboutHookProblems } from "./board-hooks-config.js";
 import { nameAliases } from "./codename.js";
@@ -156,7 +156,6 @@ export function loadConfig(): HundredfoldConfig {
   const config = parseConfig(fs.readFileSync(CONFIG_PATH, "utf-8"));
   warnAboutHookProblems(config.hooks);
   warnAboutVoiceProblems(config.voice);
-  warnAboutMemoryProblems(config);
   warnAboutRemovedEngineBlocks(config);
   // Every other process the gateway starts drops these variables (child-env.ts).
   setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));

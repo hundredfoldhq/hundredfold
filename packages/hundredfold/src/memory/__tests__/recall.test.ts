@@ -119,6 +119,39 @@ describe("what is answered", () => {
     expect(answer[3]).toBe("rota note written just now");
   });
 
+  it("adds back an edited entry whose old copy the index ranks below the last place", async () => {
+    for (let n = 0; n < 8; n += 1) write(`deploy window friday filler ${n}`);
+    const edited = write("deploy notes");
+    await h.index();
+    h.service.edit({ stores, id: edited.id, version: 1, text: "deploy window friday is cancelled", by: person });
+    const answer = await texts("deploy window friday", { limit: 8 });
+    expect(answer).toHaveLength(8);
+    expect(answer.at(-1)).toBe("deploy window friday is cancelled");
+  });
+
+  it("answers each entry once when a waiting one is among the last hits", async () => {
+    for (let n = 0; n < 9; n += 1) write(`deploy window friday filler ${n}`);
+    await h.index();
+    const [last] = (await recall("deploy window friday", { limit: 8 })).entries.slice(-1);
+    h.service.edit({ stores, id: last!.id, version: 1, text: "deploy window friday moved", by: person });
+    const answer = await texts("deploy window friday", { limit: 8 });
+    expect(new Set(answer).size).toBe(8);
+    expect(answer).toContain("deploy window friday moved");
+  });
+
+  it("searches a long query by its twelve longest words", async () => {
+    write("so is it");
+    write("quarterly invoicing");
+    h.backend.state = "down";
+    const long = "so is it the and for but not you all can had her was one our out day quarterly invoicing";
+    expect(await texts(long)).toEqual(["quarterly invoicing"]);
+    expect(await texts("so is it")).toEqual(["so is it"]);
+  });
+
+  it("refuses a kind there is none of", async () => {
+    await expect(recall("x", { kind: "facts" as never })).rejects.toMatchObject({ code: "bad_request" });
+  });
+
   it("covers only live entries of the stores and kind asked, each once", async () => {
     write("shared words fact");
     write("shared words log", support, { kind: "log" });

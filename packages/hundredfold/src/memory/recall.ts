@@ -3,7 +3,7 @@ import { projectIdOfTodo, todoIdsInProject } from "../work-items/project-members
 import type { MemoryBackend } from "./backend/types.js";
 import { toEntry, type EntryRow } from "./entries.js";
 import { placeHits, searchIndex, type FoundHit, type Placing } from "./index-search.js";
-import { MemoryError, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
+import { checkKind, MemoryError, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 import { searchTerms, wordSearch } from "./word-search.js";
 
 export const DEFAULT_RECALL_LIMIT = 8;
@@ -34,6 +34,7 @@ function checkedLimit(input: RecallInput): number {
     throw new MemoryError("bad_request", `limit must be a whole number from 1 to ${MAX_RECALL_LIMIT}`);
   }
   if (typeof input.query !== "string" || input.query.trim() === "") throw new MemoryError("bad_request", "query is required");
+  if (input.kind !== undefined) checkKind(input.kind);
   return limit;
 }
 
@@ -42,10 +43,15 @@ function checkedLimit(input: RecallInput): number {
  * still waiting to be indexed take at most a quarter of its last places (rounded up), and one index hit always stays.
  */
 function combine(indexed: readonly EntryRow[], words: readonly EntryRow[], limit: number): EntryRow[] {
-  const found = new Set(indexed.map((row) => row.id));
-  const added = words.filter((row) => !found.has(row.id));
-  const reserved = indexed.length >= limit ? Math.min(added.length, Math.ceil(limit / 4), limit - 1) : 0;
-  return [...indexed.slice(0, limit - reserved), ...added].slice(0, limit);
+  const full = indexed.length >= limit;
+  const quota = full ? Math.min(Math.ceil(limit / 4), limit - 1) : 0;
+  const head = indexed.slice(0, limit - quota);
+  const inHead = new Set(head.map((row) => row.id));
+  // A hit ranked below the head can still be added, as an edited entry waiting for its new words to be indexed.
+  const added = words.filter((row) => !inHead.has(row.id)).slice(0, full ? quota : limit - head.length);
+  const inAdded = new Set(added.map((row) => row.id));
+  const rest = indexed.slice(head.length).filter((row) => !inAdded.has(row.id)).slice(0, limit - head.length - added.length);
+  return [...head, ...rest, ...added];
 }
 
 /** A session's recall of an entry that was returned to it makes it strong again. */

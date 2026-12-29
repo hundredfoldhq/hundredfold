@@ -93,7 +93,7 @@ import { memberIdOf } from "../work-items/member-identity.js";
 import { startTodoTreeWake } from "./todo-tree-wake.js";
 import { startTodoQuietWatch } from "./todo-quiet-watch.js";
 import { startMemorySweep } from "../memory/sweep.js";
-import { memoryOn } from "../shared/memory-config.js";
+import { memoryOn, warnAboutMemoryProblems } from "../shared/memory-config.js";
 import { startLateralSendWatch } from "./lateral-send-watch.js";
 import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
@@ -1057,11 +1057,13 @@ export async function startGateway(
     sessionCommGuards.setMaxHops(cfg.sessions?.lateralMaxHops ?? LATERAL_MAX_HOPS);
   };
   applyLateralHopConfig(currentConfig);
+  warnAboutMemoryProblems(currentConfig);
 
   const reloadConfig = (): void => {
     try {
       const previousConfig = currentConfig;
       currentConfig = loadConfig();
+      warnAboutMemoryProblems(currentConfig);
       resetCreditsOnGroupChange(previousConfig, currentConfig);
       apiContext.config = currentConfig;
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required

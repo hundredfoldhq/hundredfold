@@ -38,20 +38,19 @@ function urlProblem(url: unknown): string | null {
   return parsed.username || parsed.password ? "memory.backend.url must not carry a user name or password" : null;
 }
 
+const isProblem = (problem: string | null): problem is string => problem !== null;
+
 /** The value is never echoed. */
-function keyProblem(apiKey: unknown): string | null {
-  if (!isText(apiKey)) return "memory.backend.apiKey is missing";
-  return resolveEnvVar(apiKey) ? null : "memory.backend.apiKey names a variable that is not set";
-}
+const keyProblem = (apiKey: unknown): string | null => (isText(apiKey) ? null : "memory.backend.apiKey is missing");
 
 function backendProblems(backend: unknown): string[] {
   const block = isObject(backend) ? backend : {};
   const type = block.type === undefined || block.type === "mem0" ? null : "memory.backend.type must be mem0";
-  return [type, urlProblem(block.url), keyProblem(block.apiKey)].filter((problem): problem is string => problem !== null);
+  return [type, urlProblem(block.url), keyProblem(block.apiKey)].filter(isProblem);
 }
 
-/** Why memory cannot run as configured. Empty when it can, and while the config does not ask for it. */
-export function memoryProblems(config: Settings): string[] {
+/** What is wrong with the block as written, which any process that reads config.yaml can tell. */
+function shapeProblems(config: Settings): string[] {
   const memory: unknown = config.memory;
   if (!asksForMemory(memory)) return [];
   if (!isObject(memory)) return ["memory must be a mapping"];
@@ -62,7 +61,28 @@ export function memoryProblems(config: Settings): string[] {
   ];
 }
 
-/** The switch every part of memory reads: asked for, and configured so that it can run. */
+/**
+ * Whether config.yaml turns memory on. For a process the gateway starts, such as a session's MCP server: the key's
+ * variable is withheld from it, so it cannot ask whether the key is there. The gateway asks {@link memoryOn}.
+ */
+export function memoryConfigured(config: Settings): boolean {
+  return asksForMemory(config.memory) && shapeProblems(config).length === 0;
+}
+
+/** A named variable that holds nothing. Only the gateway can tell: it took the variable from everyone else. */
+function unsetKeyProblem(memory: unknown): string | null {
+  const backend = isObject(memory) && isObject(memory.backend) ? memory.backend : undefined;
+  const apiKey = backend?.apiKey;
+  return isText(apiKey) && !resolveEnvVar(apiKey) ? "memory.backend.apiKey names a variable that is not set" : null;
+}
+
+/** Why the gateway cannot run memory as configured. Empty when it can, and while the config does not ask for it. */
+export function memoryProblems(config: Settings): string[] {
+  if (!asksForMemory(config.memory)) return [];
+  return [...shapeProblems(config), unsetKeyProblem(config.memory)].filter(isProblem);
+}
+
+/** The gateway's switch, which every part of memory inside it reads: asked for, and able to run. */
 export function memoryOn(config: Settings): boolean {
   return asksForMemory(config.memory) && memoryProblems(config).length === 0;
 }
@@ -82,7 +102,10 @@ export function memoryKeyEnvNames(memory: unknown): string[] {
 
 let lastWarned = "";
 
-/** Say why memory is off, once per set of reasons. A problem keeps memory off; it never fails the config. */
+/**
+ * Say why memory is off, once per set of reasons. A problem keeps memory off; it never fails the config. The gateway
+ * calls this, and nothing that loads the config does: a child's output can be a protocol, and it cannot see the key.
+ */
 export function warnAboutMemoryProblems(config: Settings): void {
   const problems = memoryProblems(config);
   const key = problems.join("\n");

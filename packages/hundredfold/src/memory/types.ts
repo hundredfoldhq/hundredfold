@@ -58,3 +58,8 @@ export class MemoryError extends Error {
     this.name = "MemoryError";
   }
 }
+
+/** Refuse a kind there is none of, as a request may carry one. */
+export function checkKind(kind: unknown): asserts kind is EntryKind {
+  if (kind !== "fact" && kind !== "log") throw new MemoryError("bad_request", "kind must be fact or log");
+}

@@ -12,7 +12,7 @@ import { archiveRow, findEntry, toEntry, type EntryRow } from "./entries.js";
 import { insertPut, queueDelete, queuePut } from "./outbox.js";
 import { recallEntries, type RecallInput, type RecallResult } from "./recall.js";
 import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
-import { MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
+import { checkKind, MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
 export const MAX_TEXT_LENGTH = 4000;
 
@@ -84,10 +84,6 @@ function checkText(text: unknown): asserts text is string {
   if (text.length > MAX_TEXT_LENGTH && [...text].length > MAX_TEXT_LENGTH) {
     throw new MemoryError("too_long", `text is over ${MAX_TEXT_LENGTH.toLocaleString("en-GB")} characters`);
   }
-}
-
-function checkKind(kind: unknown): asserts kind is EntryKind {
-  if (kind !== "fact" && kind !== "log") throw new MemoryError("bad_request", "kind must be fact or log");
 }
 
 /** The entry, when it is in a store the caller may use. One that is not there and one that is elsewhere answer the same. */

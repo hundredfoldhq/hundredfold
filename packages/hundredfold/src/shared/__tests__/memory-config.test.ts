@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import yaml from "js-yaml";
 import type { HundredfoldConfig } from "../config-types.js";
-import { memoryKeyEnvNames, memoryOn, memoryProblems } from "../memory-config.js";
+import { memoryConfigured, memoryKeyEnvNames, memoryOn, memoryProblems } from "../memory-config.js";
 
 const KEY_VAR = "TEST_MEM0_KEY";
 const KEY = "m0-test-key-value";
@@ -45,6 +45,14 @@ describe("the memory config", () => {
     const config = settings(memory, gateway);
     expect(memoryProblems(config).join("; ")).toContain(problem);
     expect(memoryOn(config)).toBe(false);
+  });
+
+  it("tells a process that lacks the key's variable that memory is on, and the gateway that it is not", () => {
+    const config = settings({ enabled: true, backend: { ...backend, apiKey: "${TEST_UNSET_MEM0_KEY}" } });
+    expect(memoryConfigured(config)).toBe(true);
+    expect(memoryOn(config)).toBe(false);
+    expect(memoryConfigured(settings({ enabled: true }))).toBe(false);
+    expect(memoryConfigured(settings({ enabled: false, backend }))).toBe(false);
   });
 
   it("names the key's variable whether or not memory is on", () => {
@@ -95,6 +103,18 @@ describe("memory.backend.apiKey", () => {
     }
     expect(resolveEnvVar(config.memory!.backend!.apiKey)).toBe(KEY);
     expect(loadedOn(config)).toBe(true);
+  });
+
+  it("is missed quietly by a process that was never given it", async () => {
+    delete process.env[KEY_VAR];
+    const { loadConfig } = await import("../config.js");
+    const { logger } = await import("../logger.js");
+    const { memoryConfigured: configured } = await import("../memory-config.js");
+    const warn = vi.spyOn(logger, "warn");
+    const printed = vi.spyOn(console, "log");
+
+    expect(configured(loadConfig())).toBe(true);
+    expect([...warn.mock.calls, ...printed.mock.calls].flat().join(" ")).not.toContain("memory");
   });
 
   it("is not in the config the API serves, and saving the mask back keeps it", async () => {
