@@ -52,12 +52,21 @@ A plain `cd <directory> &&` at the start stays in front of the grant (`cd web &&
 shell keeps its directory between commands. A `cd` anywhere else outside a subshell: null. Only when `&&` and `|` alone join the rest: with `;`, `||` or
 a newline after it, the line would do something else when the directory is missing, so: null.
 
-**The user's own permission rules win.** An engine checks its rules against the rewritten line, where the command is one quoted argument, so a
-rule that denies `git push` would not see it in `pnpm test && git push`. Where the session's settings hold any deny or ask rule for shell
-commands, or should be readable and are not, every line stays as typed; the session allowance still holds. This is decided on the machine the
-engine runs on, because only there can the settings be read: for Claude in the hook relay, which drops the rewrite (managed, user, project and
-local settings, and what Hundredfold passes on the command line); for OpenCode in the plugin, from the resolved configuration, the agent's
-included. A missing file is no rule. The skill and the docs say it.
+**The user's own permission rules win.** What the user's rules refuse or ask about with the feature off, they refuse or ask about with it on. An
+engine checks its rules against the rewritten line, where the command is one quoted argument, so a rule that denies `git push` would not see it
+in `pnpm test && git push`, and one that denies reading `secret.txt` would not see it in `make test && cat secret.txt`. So every line stays as
+typed, and only the session allowance holds, where the session's settings hold a deny or ask rule that can reach a shell line, or should be
+readable and are not.
+
+- Claude: any deny or ask rule counts, for whatever tool (`Bash`, `Read`, `Edit`, `Write`, a name not known here), except one for a tool that
+  has nothing to do with a shell line: `mcp__*`, `WebSearch`, `Skill`, `Agent` or `Task`.
+- OpenCode: a deny or ask rule for the shell or for files outside the project, and any other rule that version checks a shell line against. A
+  built-in default that Hundredfold's way of running the engine approves by itself is no such rule: with it, nothing differs.
+
+This is decided on the machine the engine runs on, because only there can the settings be read: for Claude in the hook relay, which drops the
+rewrite (managed, user, project and local settings, and what Hundredfold passes on the command line); for OpenCode in the plugin, from the
+resolved configuration, the agent's included. A missing file is no rule. The skill and the docs say it, and that such a session queues heavy work
+only when the agent types the grant itself.
 
 A wrapped line runs without the functions and aliases of the agent's own shell. The skill and the docs say what to do for a command that is one:
 `bash -ic '<line>'`, which is not wrapped.
