@@ -97,6 +97,13 @@ describe("memory adopt", () => {
     expect(signedIn()).toBe(before);
   });
 
+  it("gives the gateway's reason alone when nothing of the file was taken", async () => {
+    await cli.runMemoryAdopt(bank([line("a1")]), { namespace: "old-bank" }, deps());
+    printed = [];
+    await cli.runMemoryAdopt(bank(["not json", line("a1")]), { namespace: "another" }, deps());
+    expect(printed).toEqual(["This store was adopted from a bank with another namespace."]);
+  });
+
   it.each([
     ["while signing in", "/api/auth/pair", 0],
     ["between two batches", "/api/memory/adopt", 500],

@@ -204,7 +204,8 @@ export async function runMemoryAdopt(file: string, options: AdoptOptions, deps: 
     try {
       await asOperator(deps, (post) => adoptFile(post, file, options, tally));
     } catch (error) {
-      if (tally.adopted + tally.skipped + tally.rejected.length > 0) {
+      // Only once the gateway has taken some of the file is there anything to report before the reason.
+      if (tally.adopted + tally.skipped > 0) {
         report(deps, options, tally);
         if (!options.dryRun) (deps.error ?? console.error)("Not finished. Run it again: what was adopted is skipped.");
       }
