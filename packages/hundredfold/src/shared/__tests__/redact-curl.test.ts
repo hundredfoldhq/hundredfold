@@ -407,3 +407,152 @@ describe("how long these readings take", () => {
     expect(Date.now() - started).toBeLessThan(3_000);
   });
 });
+
+describe("an escaped quote in an unquoted password of curl", () => {
+  it.each([
+    ["glued", String.raw`curl -ubob:aa\"zz1 u`],
+    ["after --user=", String.raw`curl --user=bob:aa\"zz1 u`],
+    ["with no name", String.raw`curl -u :aa\"zz1 u`],
+    ["a single quote, glued", String.raw`curl -ubob:aa\'zz1 u`],
+    ["a single quote, after --user=", String.raw`curl --user=bob:aa\'zz1 u`],
+    ["behind flags", String.raw`curl -subob:aa\"zz1 u`],
+    ["right after the colon", String.raw`curl -ubob:\"zz1 u`],
+    ["before punctuation", String.raw`curl -ubob:aa\".zz1 u`],
+    ["before a dollar", String.raw`curl -ubob:aa\"$zz1 u`],
+    ["before another quoted argument", String.raw`curl -ubob:aa\"zz1 -H "X: y" u`],
+    ["on a line with no indent", "curl a\n-ubob:aa\\\"zz1 u"],
+    ["in an option in quotes", String.raw`curl "-u" bob:aa\"zz1 u`],
+  ])("hides all of it %s", (_name, input) => {
+    for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+  });
+
+  it("keeps the string around the command whole", () => {
+    expect(redactText(json(String.raw`curl -ubob:aa\"zz1 u`))).toBe(json("curl -ubob:[REDACTED] u"));
+  });
+});
+
+describe("curl's -u with the option in quotes", () => {
+  it.each([
+    ["--user= and its value", "curl '--user=bob:zz1' u"],
+    ["-u and its value", "curl '-ubob:zz1' u"],
+    ["both, apart", 'curl "-u" "bob:zz1" u'],
+    ["both, in single quotes", "curl '-u' 'bob:zz1' u"],
+    ["--user apart", 'curl "--user" "bob:zz1" u'],
+    ["behind flags", "curl '-su' 'bob:zz1' u"],
+    ["before a bare value", 'curl "-u" bob:zz1 u'],
+    ["a space in the quotes", 'curl "-u bob:zz1" u'],
+    ["a password with a space", "curl -s '-ubob:aa zz1' u"],
+    ["no name", "curl '-u:zz1' u"],
+    ["no name, apart", 'curl "-u" ":zz1" u'],
+    ["a password with a separator", "curl '-u' 'bob:a; zz1' u"],
+    ["the password glued after the quotes", `curl "--user=bob:""zz1" u`],
+    ["name and password quoted apart", `curl "-u" "bob"':'"zz1" u`],
+    ["on a continued line", "curl -s \\\n  '-u' \\\n  'bob:zz1' u"],
+    ["in splices", String.raw`sh -c 'curl '\''-u'\'' '\''bob:zz1'\'' u'`],
+    ["glued, in splices", String.raw`sh -c 'curl '\''-ubob:zz1'\'' u'`],
+    ["in a shell's command string", `bash -c "curl '-ubob:zz1'"`],
+    ["after a quoted separator", `curl -d '{"a":"b;c"}' '-u' 'bob:zz1' u`],
+    ["an apostrophe in the password, after -u", `curl "-u" 'bob:aa'"'"'zz1' u`],
+    ["an apostrophe in the password, glued", `curl '-ubob:aa'"'"'zz1' u`],
+    ["an apostrophe in the password, after --user=", `curl '--user=bob:aa'"'"'zz1' u`],
+  ])("hides it: %s", (_name, input) => {
+    for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+  });
+
+  it("hides only the value", () => {
+    expect(redactText('curl "-u" "bob:zz1" "https://a.test:80"')).toBe('curl "-u" "[REDACTED]" "https://a.test:80"');
+    expect(redactText("curl '--user=bob:zz1' u")).toBe("curl '--user=[REDACTED]' u");
+  });
+
+  // A span that took the `@` would leave the rule for a URL's password with nothing to go by.
+  it("takes nothing from the rule for a URL's password", () => {
+    const input = String.raw`curl -u"s://u:\":/\"w@`;
+    expect(redactText(input)).toBe(String.raw`curl -u"s://u:[REDACTED]@`);
+  });
+
+  it("hides it wherever a long text is cut", () => {
+    const filler = "a line of ordinary output\n".repeat(3_000);
+    for (let pad = 0; pad < 40; pad += 1) {
+      expect(redactLargeText(`${"x ".repeat(16_360 + pad)}; curl "-u" "bob:zz1" u\n${filler}`)).not.toContain("zz1");
+    }
+  });
+
+  it.each([
+    `docker run "-u" "1000:1000" img`,
+    `curl x; docker run "-u" "1000:1000"`,
+    "curl x | grep '-u' a:1",
+    `curl "-u" "bob" u`,
+    `curl "-u" "bob:" u`,
+    `curl "--user-agent" "a:kept"`,
+    `{"cmd":"curl x","flags":"-u a:kept"}`,
+  ])("leaves %j", (input) => {
+    expect(redactText(input)).toBe(input);
+    expect(redactText(json(input))).toBe(json(input));
+  });
+});
+
+describe("curl's -u in a list of arguments before the command", () => {
+  it.each([
+    ["as sorted keys write it", '{"args":["-u","bob:zz1"],"command":"curl"}'],
+    ["a curl by its path", '{"args":["-u","bob:zz1"],"command":"/usr/bin/curl"}'],
+    ["glued", '{"args":["-ubob:zz1"],"command":"curl"}'],
+    ["after --user=", '{"args":["--user=bob:zz1","https://a.test"],"command":"curl"}'],
+    ["a pair between", '{"args":["-u","bob:zz1"],"capture":true,"command":"curl"}'],
+    ["under other names", '{"argv":["-u","bob:zz1"],"cwd":"/x","program":"curl"}'],
+    ["over lines", '{\n  "args": [\n    "-u",\n    "bob:zz1"\n  ],\n  "command": "curl"\n}'],
+    ["unquoted keys", "{ args: [ '-u', 'bob:zz1' ], command: 'curl' }"],
+    ["a number among the items", '{"args":["-m",5,"-su","bob:zz1"],"command":"curl"}'],
+    ["a JSON body and a quote in the password", '{"args":["-d","{\\"a\\":1}","-u","bob:aa\\"zz1"],"command":"curl"}'],
+  ])("hides it: %s", (_name, input) => {
+    for (const text of [input, json(input), json(json(input))]) expect(redactText(text)).not.toContain("zz1");
+  });
+
+  it("hides only the value", () => {
+    expect(redactText('{"args":["-u","bob:zz1","https://a.test:80"],"command":"curl"}')).toBe('{"args":["-u","[REDACTED]","https://a.test:80"],"command":"curl"}');
+  });
+
+  it("hides it in a long text", () => {
+    const filler = "a line of ordinary output\n".repeat(3_000);
+    expect(redactLargeText(`${filler}{"args":["-u","bob:zz1"],"command":"curl"}\n${filler}`)).not.toContain("zz1");
+  });
+
+  it.each([
+    '{"args":["-u","1000:1000"],"command":"docker"}',
+    '{"args":["-u","a:kept"]}',
+    '{"args":["-u","a:kept"],"command":"docker"},{"command":"curl"}',
+    '{"args":["-u","a:kept"],"command":"docker"},{"args":[],"command":"curl"}',
+    '{"args":["-u","a:kept"],"command":"curlie"}',
+    '{"args":["-u","a:kept"],"command":"echo curl"}',
+  ])("leaves %j", (input) => {
+    expect(redactText(input)).toBe(input);
+    expect(redactText(json(input))).toBe(json(input));
+  });
+});
+
+describe("how long the readings of quotes take", () => {
+  const units: readonly [string, string, string][] = [
+    ["quoted options", "curl", " '-u' a:b"],
+    ["quoted options that never close", "curl", " '-ux"],
+    ["quoted options with escaped quotes", "curl ", ' "-u \\"-u'],
+    ["quoted values that never close", "curl", ` "-u" "a:`],
+    ["quoted options with spliced quotes", "curl", " '\\''-u'\\''"],
+    ["gaps after a quoted option", "curl '-u'", " \\\n"],
+    ["escaped quotes in a password", "curl -ubob:", 'a\\"'],
+    ["escaped quotes of two depths", "curl -ubob:", 'a\\"b\\\\\\"'],
+    ["options with an escaped quote", "curl", ' -ua:b\\"c'],
+    ["argument keys", "curl ", '"args":['],
+    ["argument keys with a quote", "curl ", "args:['"],
+    ["lists before their command", "", '{"args":["-u","a:b"],"command":"curl"},'],
+    ["pairs between a list and no command", '{"args":[]', ',"a":"b"'],
+    ["closed lists and spaces", "curl ", "args:[]  ,  "],
+    ["one long list", 'curl {"args":[', '"-u",'],
+  ];
+  it.each(units.flatMap(([name, prefix, unit]) => [[name, prefix, unit], [`${name}, after a line break`, `\n${prefix}`, unit]]))("is linear over %s", (_name, prefix, unit) => {
+    const input = prefix + unit.repeat(Math.ceil(100_000 / unit.length));
+    for (const redact of [redactText, redactLargeText]) {
+      const started = Date.now();
+      redact(input);
+      expect(Date.now() - started).toBeLessThan(3_000);
+    }
+  });
+});
