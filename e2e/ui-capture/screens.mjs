@@ -21,6 +21,7 @@ import { NOTICE_SCREENS } from './screens-notices.mjs'
 import { PLANNED_SCREENS } from './screens-planned.mjs'
 import { CONTROL_SCREENS } from './screens-controls.mjs'
 import { USAGE_SCREENS } from './screens-usage.mjs'
+import { MESSAGE_SCREENS } from './screens-messages.mjs'
 
 /**
  * One screen to photograph. Said here because the list is too long for TypeScript to work out by itself.
@@ -408,6 +409,7 @@ export const SCREENS = [
   ...TODOS_SCREENS,
   ...NOTICE_SCREENS,
   ...USAGE_SCREENS,
+  ...MESSAGE_SCREENS,
 ]
 
 /** @type {Array<'light' | 'dark'>} */

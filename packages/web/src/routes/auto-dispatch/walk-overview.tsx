@@ -10,6 +10,7 @@ import { agoLabel, shortClock } from "./format"
 import { LINK_CLASS, SURFACE, SectionHeading, TodoLink } from "./parts"
 import { OUTCOME_LABEL, lastWalkedTick, tickGlyph, tickHeadline } from "./tick-model"
 import type { WindowGlance } from "./usage-projection"
+import { Banner } from "@/components/ui/banner"
 
 /**
  * The board walk at a glance: is it on, when it last ran
@@ -201,9 +202,9 @@ export function WalkOverview(props: OverviewProps) {
     <section aria-labelledby="walk-heading" data-testid="board-walk">
       <SectionHeading id="walk-heading" title="Board walk" trailing={state && <StateBadge state={state} />} />
       {status && status.problems.length > 0 && (
-        <div role="alert" className="mb-[var(--space-3)] rounded-[var(--radius-lg)] bg-danger-soft px-4 py-3 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+        <Banner level="error" className="mb-[var(--space-3)]">
           {status.problems.join("; ")}
-        </div>
+        </Banner>
       )}
       <dl className={`${SURFACE} grid grid-cols-1 md:grid-cols-2 [&>div:first-child]:border-t-0 md:[&>div:nth-child(2)]:border-t-0`}>
         {status && !absent ? <WalkRows {...props} status={status} /> : (

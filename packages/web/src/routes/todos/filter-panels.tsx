@@ -7,6 +7,7 @@ import { dateRangeValue, parseDateRange, type FieldFilter } from "@/lib/todo-fil
 import { unlistedValues, type FieldChoice, type FieldSpec } from "./filter-fields"
 import { useProjectCounts } from "./projects/use-project-counts"
 import type { DateChoice } from "./filter-options"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The two panels both filter surfaces draw: a field's list of values (the desktop popover, the phone sheet's page) and a
  * date's choices with a custom range. They stay open while a value is ticked; `touch` makes every target 44px. */
@@ -174,7 +175,7 @@ function RangeFields({ label, draft, onEdit }: { label: string; draft: RangeDraf
           <Input id={toId} type="date" data-testid="filter-date-to" className="h-11 min-w-0" min={draft.from || undefined} value={draft.to} aria-invalid={reversed} onChange={(event) => onEdit({ ...draft, to: event.target.value })} />
         </div>
       </div>
-      {reversed && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">Pick a start on or before the end.</p>}
+      {reversed && <InlineMessage level="error" size="caption">Pick a start on or before the end.</InlineMessage>}
     </fieldset>
   )
 }

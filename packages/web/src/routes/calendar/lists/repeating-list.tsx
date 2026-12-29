@@ -11,6 +11,7 @@ import { SeriesEditor, type ParentTodo } from "../series/series-editor"
 import { KIND_LABEL, seriesDetail, seriesTitle, seriesWarning, stackText } from "../series/series-text"
 import { todayIn } from "../time"
 import { useToday } from "../use-calendar"
+import { Banner } from "@/components/ui/banner"
 
 interface ListProps { data?: Pick<CalendarWire, "boards">; owner: string | undefined; sheet: boolean }
 
@@ -44,10 +45,10 @@ function SeriesRow({ series, board, onOpen }: { series: SeriesWire; board: Board
 function Unknown({ failed, onRetry }: { failed: boolean; onRetry: () => void }) {
   if (!failed) return <p role="status" className="cal-said2">Reading your repeating Todos…</p>
   return (
-    <p role="alert" className="cal-said2">
+    <Banner level="warning" role="alert">
       Couldn&apos;t load your repeating Todos.
       <button type="button" className="cal-bt cal-bt--soft cal-bt--sm ml-2 max-[700px]:!h-11" onClick={onRetry}>Try again</button>
-    </p>
+    </Banner>
   )
 }
 

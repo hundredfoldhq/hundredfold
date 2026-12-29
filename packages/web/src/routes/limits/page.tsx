@@ -8,6 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { CARD_GRID, EngineCards } from "./account-cards"
 import { LoginsSection } from "./logins-section"
 import { useEngineLimits } from "./use-engine-limits"
+import { Banner } from "@/components/ui/banner"
 
 function RefreshButton({ reading, onClick }: { reading: boolean; onClick: () => void }) {
   return (
@@ -37,9 +38,9 @@ export default function LimitsPage() {
         <div>
 
           {error && (
-            <div className="mb-5 rounded-[var(--radius-lg)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+            <Banner level="error" className="mb-5">
               {data ? `Couldn’t refresh — showing last-known values. (${error})` : error}
-            </div>
+            </Banner>
           )}
 
           <AccountBoostBanner />

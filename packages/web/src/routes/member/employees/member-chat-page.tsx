@@ -16,6 +16,8 @@ import { formatRelativeTime } from "@/routes/todos/util"
 import { chatTitle, EMPLOYEE_REMOVED_WORDS, EMPLOYEE_UNREADABLE_WORDS, mayWriteIn, phaseOf, PHASE_LABEL, stoppedWords } from "./employee-words"
 import { shownText, type LiveWords } from "./member-chat-live"
 import { useChatChanges, useMemberChat, useMemberChatFeed } from "./use-member-chats"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* One chat of a board member's with their own employee, or the work such an employee does on a Todo (call C95): its words, a place to
  * write, and stop and archive. How the turn ran is not here: the gateway does not send it. */
@@ -50,12 +52,12 @@ function Notices({ chat }: { chat: MemberChatWire }) {
   const mayWrite = mayWriteIn(chat)
   return (
     <div className="flex flex-col gap-2" data-testid="chat-notices">
-      {why && <p role="status" data-testid="chat-stopped" className={`rounded-[var(--radius-md)] bg-warning-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{why}{mayWrite ? " Send a message to start it again." : ""}</p>}
-      {chat.employeeRemoved && <p role="status" data-testid="chat-employee-removed" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{EMPLOYEE_REMOVED_WORDS}</p>}
-      {chat.employeeUnreadable && <p role="status" data-testid="chat-employee-unreadable" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{EMPLOYEE_UNREADABLE_WORDS}</p>}
-      {chat.closed && !chat.employeeRemoved && !chat.employeeUnreadable && <p role="status" data-testid="chat-closed" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>This chat is closed and cannot take another message. Start a new one.</p>}
-      {chat.archived && <p role="status" data-testid="chat-archived" className={`rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>This chat is archived. Start a new one.</p>}
-      {chat.error && <p role="status" data-testid="chat-error" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{chat.error}</p>}
+      {why && <Banner level="warning" data-testid="chat-stopped">{why}{mayWrite ? " Send a message to start it again." : ""}</Banner>}
+      {chat.employeeRemoved && <Banner level="info" data-testid="chat-employee-removed">{EMPLOYEE_REMOVED_WORDS}</Banner>}
+      {chat.employeeUnreadable && <Banner level="info" data-testid="chat-employee-unreadable">{EMPLOYEE_UNREADABLE_WORDS}</Banner>}
+      {chat.closed && !chat.employeeRemoved && !chat.employeeUnreadable && <Banner level="error" data-testid="chat-closed">This chat is closed and cannot take another message. Start a new one.</Banner>}
+      {chat.archived && <Banner level="info" data-testid="chat-archived">This chat is archived. Start a new one.</Banner>}
+      {chat.error && <Banner level="error" data-testid="chat-error">{chat.error}</Banner>}
     </div>
   )
 }
@@ -81,7 +83,7 @@ function Composer({ chat }: { chat: MemberChatWire }) {
         onChange={(event) => setMessage(event.target.value)}
         onKeyDown={(event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) { event.preventDefault(); send() } }}
       />
-      {write.isError && <p role="alert" data-testid="chat-refusal" className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{refusalWords(write.error)}</p>}
+      {write.isError && <InlineMessage level="error" data-testid="chat-refusal">{refusalWords(write.error)}</InlineMessage>}
       <div className="flex justify-end">
         <Button type="submit" disabled={!ready || write.isPending}><Send size={16} aria-hidden />{write.isPending ? "Sending…" : "Send"}</Button>
       </div>
@@ -145,7 +147,7 @@ function Earlier({ first, onLoaded }: { first: string; onLoaded: (older: MemberC
   return (
     <div className="flex flex-col items-center gap-1">
       <Button variant="ghost" size="sm" disabled={busy} onClick={load}>{busy ? "Loading…" : "Show earlier messages"}</Button>
-      {error && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{error}</p>}
+      {error && <InlineMessage level="error">{error}</InlineMessage>}
     </div>
   )
 }
@@ -183,7 +185,7 @@ function Live({ words, isDark }: { words: LiveWords; isDark: boolean }) {
           </div>
         </li>
       ))}
-      {words.error && <li role="status" data-testid="live-error" className={`rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] ${NOTE}`}>{words.error.text}</li>}
+      {words.error && <li><Banner level="error" data-testid="live-error">{words.error.text}</Banner></li>}
     </ul>
   )
 }
@@ -224,7 +226,7 @@ export default function MemberChatPage() {
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[720px] flex-col gap-[var(--space-4)] overflow-y-auto px-[var(--space-4)] py-[var(--space-6)] md:px-[var(--space-6)]" data-testid="member-chat">
         {open.isPending && <RouteLoading />}
         {notFound && <Missing />}
-        {open.isError && !notFound && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{accountsErrorText(open.error, "Couldn't open this chat.")}</p>}
+        {open.isError && !notFound && <Banner level="error">{accountsErrorText(open.error, "Couldn't open this chat.")}</Banner>}
         {open.data && !notFound && <Opened chatId={chatId} chat={open.data.chat} page={open.data} live={words} />}
       </div>
     </PageLayout>

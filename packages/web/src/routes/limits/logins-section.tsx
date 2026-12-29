@@ -4,6 +4,7 @@ import type { EngineLogin, EngineLoginState } from "@/lib/api"
 import { engineDisplayName } from "@/lib/engine-names"
 import { agoLabel, expiryLabel } from "./format"
 import { LoginRetryPanel } from "./login-retry-panel"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 // Each state is a chip with an icon and its words, so none rests on colour alone.
 const STATE: Record<EngineLoginState, { label: string; variant: "success" | "warning" | "destructive" | "secondary"; Icon: IconComponent }> = {
@@ -75,7 +76,7 @@ function LoginRow({ login, now, onRetry }: { login: EngineLogin; now: number; on
         <div className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{agoLabel(login.checkedAt, now)}</div>
       </Fact>
       <div className="col-span-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] [overflow-wrap:anywhere] sm:col-span-4">
-        {login.outOfDate ? <span className="text-[var(--warning-soft-foreground)]">{login.outOfDate} </span> : null}
+        {login.outOfDate ? <InlineMessage level="warning" as="span">{login.outOfDate} </InlineMessage> : null}
         {login.detail}
         {needsAction(login.state) ? <span className="font-[var(--weight-medium)] text-[var(--text-primary)]"> Renew: {login.renew}.</span> : null}
       </div>

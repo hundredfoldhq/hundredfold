@@ -6,6 +6,7 @@ import { whenText } from "../labels"
 import { useToday, writeError } from "../use-calendar"
 import { historyRows, outcomeText, runBadge, skipText, TRIGGER, type HistoryRow } from "./run-text"
 import type { useRuns } from "./use-runs"
+import { Banner } from "@/components/ui/banner"
 
 function RunRow({ run, onOpen }: { run: RunWire; onOpen: (id: string) => void }) {
   const at = useToday()
@@ -39,10 +40,9 @@ function SkipsRow({ row }: { row: Extract<HistoryRow, { kind: "skips" }> }) {
 export function RunsList({ read, onOpen }: { read: ReturnType<typeof useRuns>; onOpen: (id: string) => void }) {
   if (read.isError && !read.data) {
     return (
-      <div role="alert" className="flex flex-col items-start gap-2 text-[13px] text-[var(--text-primary)]">
-        <p>Couldn&apos;t load the runs. {writeError(read.error)}</p>
-        <Button variant="secondary" onClick={() => void read.refetch()}>Try again</Button>
-      </div>
+      <Banner level="warning" role="alert" action={<Button variant="secondary" onClick={() => void read.refetch()}>Try again</Button>}>
+        Couldn&apos;t load the runs. {writeError(read.error)}
+      </Banner>
     )
   }
   if (!read.data) return <p role="status" className="text-[13px] text-[var(--text-secondary)]">Loading the runs…</p>

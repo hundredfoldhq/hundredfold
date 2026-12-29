@@ -4,6 +4,7 @@ import { AnchoredPopover } from "@/components/ui/popover"
 import { X } from "@/components/ui/icon"
 import { cn } from "@/lib/utils"
 import "../calendar.css"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** HeroUI's tint for a field on a raised surface: its own is the dialog's colour, so by night a field had no edge at all. */
 const FIELDS = "[--field-background:var(--default)]"
@@ -98,5 +99,5 @@ export function Field({ label, children }: { label: string; children: React.Reac
 }
 
 export function EditorError({ children }: { children: string | null }) {
-  return children ? <p role="alert" className="cal-err">{children}</p> : null
+  return children ? <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{children}</InlineMessage> : null
 }

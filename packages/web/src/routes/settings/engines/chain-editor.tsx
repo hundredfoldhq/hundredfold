@@ -8,6 +8,7 @@ import { rowProblemsWithHost, type HostProblem } from "./chain-problems"
 import { ChainRow, type RowFields } from "./chain-row"
 import { rowShift, useListDrag } from "@/hooks/use-list-drag"
 import { useRowIds } from "./use-row-ids"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export { ROW_BUTTON_CLASS } from "./chain-row"
 
@@ -50,9 +51,9 @@ function GeneralProblems({ problems }: { problems: string[] }) {
   return (
     <>
       {problems.map((problem) => (
-        <p key={problem} data-chain-problem role="alert" className="mt-[var(--space-1)] text-[length:var(--text-caption2)] text-[var(--danger-soft-foreground)]">
+        <InlineMessage key={problem} level="error" size="caption" data-chain-problem className="mt-[var(--space-1)]">
           {problem}
-        </p>
+        </InlineMessage>
       ))}
     </>
   )

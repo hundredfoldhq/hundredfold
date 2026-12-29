@@ -8,6 +8,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { AccountPickSummary } from './account-pick-summary'
 import { FALLBACK_MODE_OPTIONS, hasOwnTarget, servedByLabel, type SessionFallbackView } from './fallback-mode-model'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 const MENU_HEADING = 'pt-1 pb-1.5 text-[length:var(--text-caption2)] font-[var(--weight-bold)] uppercase tracking-[0.4px] text-[var(--text-quaternary)]'
 
@@ -93,8 +94,8 @@ export function FallbackModeMenu({ local, error, onPick, onChooseModel, onUseCon
         </DropdownMenuLabel>
       )}
       {error && (
-        <DropdownMenuLabel className="pt-1 pb-0.5 text-[length:var(--text-caption2)] font-normal text-[var(--system-red)]">
-          <div role="alert">{error}</div>
+        <DropdownMenuLabel className="pt-1 pb-0.5 font-normal">
+          <InlineMessage level="error" size="caption" as="div">{error}</InlineMessage>
         </DropdownMenuLabel>
       )}
     </>
