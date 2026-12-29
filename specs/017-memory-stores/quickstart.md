@@ -17,8 +17,8 @@ run with auth on and its own database. Never an existing bank.
    within two minutes recall all ten semantically.
 7. **Adoption.** Adopt a 2,000-line export with 100 archived, twice. Counts match; the second run
    adopts none. Do it on an instance that has already written to company, and find both sets.
-8. **Page (phase 2).** Search, filter (project included), edit, archive, restore, delete for good (then grep the
-   database for the text) at 1440×900 and 390×844 in both themes.
+8. **Page (phase 2).** Search, filter (project included), edit, archive, restore, delete for good (then look
+   for the text in every memory table and in the search index's own blocks) at 1440×900 and 390×844 in both themes.
 9. **Private (phase 3, SC-003 to SC-005).** Add an employee to a private board, and make a person's own
    agent. From the employee's
    session: recall without naming it, recall naming it, then try every write in SC-005, and see a shared

@@ -18,12 +18,13 @@ A store's privacy is never stored here: it is the board's, read from spec 013's 
 | column | type | notes |
 |---|---|---|
 | `id` | TEXT PK | store id |
-| `namespace` | TEXT UNIQUE NOT NULL | the backend's separation key. Default `hundredfold:<id>`; an adopted bank's own for the store it was adopted into |
+| `namespace` | TEXT UNIQUE NOT NULL | the backend's separation key. Default `hundredfold:<8 random hex>:<id>`, made with the row, so two instances on one server never share one; an adopted bank's own for the store it was adopted into |
 | `created_at` | TEXT NOT NULL | |
 
 Written on first use. No row means never used. Adopting a bank into a store that is already in use
 changes its `namespace` to the bank's and, in the same transaction, treats every entry the store has
-as moved: `index_ref` cleared, the `delete` of the old copy and a `put` in the new namespace queued. A store is adopted into one namespace only.
+as moved: `index_ref` cleared, the `delete` of the old copy and a `put` in the new namespace queued. A store is adopted into one namespace only, and a namespace
+belongs to one instance: a copied instance home must be given its own before memory is turned on there.
 
 ## `memory_entries`
 
@@ -94,8 +95,9 @@ back the later ones of the same entry, and only those. Four entries may be in pr
   transaction that records the result. If they differ, the new ref is queued for `delete` when the
   entry is archived or moved or its namespace changed, and otherwise recorded with `index_state` left `pending` and another
   `put` queued.
-- Deleting for good leaves the entry's queued `delete` to run, or queues one. A `put` in flight for a row that is
-  gone queues its new ref for `delete`.
+- Deleting for good queues nothing: archiving already queued the `delete`, which carries its own ref and runs
+  without the row. A `put` job that finds no row does nothing, and one in flight when its row went queues
+  its new ref for `delete`.
 - An archive while a first `put` is in flight has no ref to delete: the check above cleans it up.
 - A crash after the backend stored a `put` and before it was recorded leaves a copy that carries our
   entry id. It is ignored, and deleted when a search meets it once the entry has another ref or is
@@ -111,23 +113,27 @@ Append-only. It is the Activity tab and each entry's history.
 | `at` | TEXT NOT NULL | |
 | `action` | TEXT NOT NULL | `write`, `deposit`, `edit`, `move`, `archive`, `restore`, `pin`, `unpin`, `adopt`, `delete`, `refused` |
 | `entry_id` | TEXT | |
-| `store` | TEXT | the entry's store, or for a refusal the caller's write store |
+| `store` | TEXT | the entry's store, or for a refusal the store under "Refusals" below |
 | `target` | TEXT | a move's destination; the store a refused request named |
 | `actor_kind`, `actor`, `session_id`, `todo_id` | TEXT | |
 | `rule` | TEXT | for a refusal, its code; for a write, the rule that chose the store |
 | `detail` | TEXT (JSON) | `before` and `after` text for an edit; the request kind and route for a refusal. **Never refused text** |
 
-Deleting an entry for good removes `before` and `after` from its rows and keeps the rows. The full-text index
-is cleared of its words in the same transaction.
+Deleting an entry for good removes `before` and `after` from its rows and keeps the rows. In the same
+transaction the entry's suggestions go, those that name it as a target included, and the full-text index is
+cleared of its words. `memory_entries_fts` is created with FTS5's `secure-delete` option for that: without it
+the words stay in the index's blocks, where `MATCH` no longer finds them.
 
 Who sees a row: readers of `store`. A row whose `store` the viewer may not read is not listed. A
 `target` is named only when it is a store the viewer may read. Otherwise it reads "another store",
 the same for a private store, a store of a board they are not on, and a name that is no store. A
 move is listed once for each side, to each side's readers.
 
-A refused session that is marked and not a member has no store it may be shown; its refusals are
-listed under the store rules 2 to 5 give it, or, where that one is private too, under the marked store, to its
-readers.
+**Refusals** are filed under the caller's write store, or for a person the store they named or the entry's.
+Where a session has no write store it may be shown, or carries private boards, the refusal is filed under the
+private board it carries (the first by name when there are several), or that its rule gives when it is not
+marked. Until K1 nobody is shown such a row (plan M14). `session_id` and `todo_id` in any row are null for a
+viewer who may not read them.
 
 ## `session_memory_scope`
 

@@ -45,7 +45,7 @@ rows a stream touches.
 
 | `path:line` | What it is | Use |
 |---|---|---|
-| `G/mcp/__tests__/tool-manifest-budget.test.ts:12` | `MAX_MANIFEST_TOKENS = 4960`; the pi projection measures 4959. The gated `calendar` tool has its own total, `WITH_CALENDAR` (`:406`) | no room: the tool is gated |
+| `G/mcp/__tests__/tool-manifest-budget.test.ts:11` | `MAX_MANIFEST_TOKENS = 4960`; the pi projection measures 4959. The gated `calendar` tool has its own total, `WITH_CALENDAR` (`:406`) | no room: the tool is gated |
 | `G/mcp/server.ts:120`, `:151` | `buildTools`, and `calendarEnabledFromConfig` | **pattern followed**: `memoryEnabled`, default false |
 | `G/gateway/department-scope/rules.ts:61` | `SCOPED_ROUTES`: every route classified by kind | gains kind `memory` |
 | `G/gateway/api.ts:1681` | `handleScopedCaller`, before any route | memory routes pass it and resolve scope themselves |
@@ -96,7 +96,7 @@ rows a stream touches.
 | `G/gateway/server.ts:838` | a connector instance may be bound to one employee for all its messages | per-message routing joins here |
 | `G/sessions/manager.ts:151` | `route(msg, connector, {employee})`: one session per `sessionKey` | an addressed message gets its own key |
 | `G/sessions/scoped-connector.ts:13`, `:26` | scoped employees and a person's own agents cannot be reached by connector | unchanged: the user is told |
-| `W/lib/nav.ts:56`, `W/lib/app-routes.ts:17`, `W/components/shell/tabs/app-tabs.ts:79`, `W/components/shell/page-routes.tsx:39` | the four places an app page is registered | Memory is an app page like Cron |
+| `W/lib/nav.ts:41`, `W/lib/app-routes.ts:17`, `W/components/shell/tabs/app-tabs.ts:79`, `W/components/shell/page-routes.tsx:43` | the four places an app page is registered | Memory is an app page like Cron |
 
 There is no memory code in the tree today, and no drawer primitive in `W/components/ui/`.
 
@@ -149,9 +149,9 @@ first copy anyway.
 | M11 | Strength is computed, not stored: `base × 2^(−days ÷ halfLife)` with `halfLife = H × min(1 + recalls, 8)`, `H` 60 days for facts and 14 for logs; archived under 0.05 | needs no nightly rewrite. A fact never recalled is archived after about 260 days, a log after about 60; one recalled seven times halves in 480. Constants, not settings (Principle V) |
 | M12 | Only people pin, until pinned entries are injected (phase 5) | a pin puts text into every session's instructions |
 | M13 | Integration branch `feat/memory-stores`, one release PR to `main` per phase | each unit is its own PR and review; `main` only gets whole phases, with memory off by default |
-| M14 | Phases 1 and 2 ship without private stores, and private boards are in use already. So until phase 3 a session that is marked, or whose rule 2, 3 or 4 gives a private board, has no memory at all: every request is refused, and it does not fall through, which would file a private department's memories under company. The page and its counts list no private board, for anyone. A board made private after its store was used is closed the same way | fails closed |
+| M14 | Phases 1 and 2 ship without private stores, and private boards are in use already. So until K1 a private board's store is closed to **every caller on every route**, as source and as destination: naming it answers `store_not_available`, an entry in it is `not_found` by id, `adopt` refuses it, and it is left out of lists, counts, Activity and live updates, for its members and the operator too. A session that is marked, or whose rule 2, 3 or 4 gives a private board, has no memory at all and does not fall through, which would file a private department's memories under company. One function in `G/memory/access.ts` answers "is this store closed", asked on each request, so a board made private after its store was used closes at once | fails closed |
 | M15 | A mark restricts and never grants. Reading always asks `Visibility.canReadBoard` | 013 lets a marked session reply to a requester who is not a member, which marks them. If the mark were a right to read, that reply would open the store |
-| M16 | A session whose own store is private and who is not marked yet gets deposits and no default recall of it (FR-005a) | marking it at start instead would hide every such chat, and every chat it writes to, from everyone off the board, just because memory was turned on. A person's own agent is marked at its start by spec 013, so it recalls its person's store by default |
+| M16 | A session whose own store is private and who is not marked yet gets deposits and no default recall of it (FR-005a). That is an employee of a private department, or a scoped session of one, with no Todo: a session on a private board's Todo carries that board through its linked Todo (`marks.ts:82`) from its first turn, so rule 1 applies to it | marking it at start instead would hide every such chat, and every chat it writes to, from everyone off the board, just because memory was turned on. A person's own agent is marked at its start by spec 013, so it recalls its person's store by default |
 | M18 | An index hit from the session's own project has its score multiplied by 1.15; in word search the project breaks ties | enough to order close matches, too little to bury a better answer from elsewhere in the department. A constant (Principle V) |
 | M19 | Deleting for good is a separate step after archiving, for people only, and removes the text from the entry and its history | a secret saved by mistake needs it, and one click must not lose anything |
 | M17 | Scores are not returned, and word search ranks by how many query terms an entry has, then newest | FTS5's own score uses counts over the whole table, private rows included (SC-003) |
@@ -232,7 +232,9 @@ longest case.
   own.
 - *mem0's copies.* mem0 writes the old text of an edited or deleted entry to its own history
   table, and logs the text on update (research R1). Archiving, moving or deleting here does not
-  clear them.
+  clear them. A copy left by a crash (data-model.md, "Order") stays there until a search meets it.
+- *The database file.* Deleting for good clears the memory tables and the search index. SQLite may keep the
+  old text in freed pages until it writes over them, so the file is not promised clean.
 - *Backups* contain the database, so they contain personal entries.
 - *Company memory through an agent.* A member does not see the company store on the page, but an
   agent they talk to recalls it.
@@ -275,12 +277,19 @@ bank cannot turn memory on without it.
 | R-c | The gateway crashes between adding to the backend and recording its id | the add carries the entry id in metadata; an unknown hit carrying it is deleted and ignored |
 | R-d | Scope is computed for every turn and recall | indexed reads only; T005 and T019 measure SC-007 |
 
-## 11. Questions the operator settled (2026-12-29)
+## 11. Questions put to the operator (2026-12-29)
 
-- **Q1.** Delete an entry for good: yes, from the archive only (FR-047, M19). It is the best answer to a
+- **Q1.** Delete an entry for good: yes, from the archive only (FR-047, M19), on the recommendation. It is the best answer to a
   secret saved by mistake, but not a full one: mem0 keeps its own history of deleted text (§6), and
   chats keep their transcripts, so the docs say to clear mem0's and to change the secret.
 - **Q2.** Company memory stays recallable by an agent a member talks to, as company notes are, and the docs
   say so.
-- **Q3.** The mark refuses only memory writes outside the private store (FR-015).
+- **Q3, adopted on recommendation and not answered yet.** The mark refuses only memory writes outside the
+  private store (FR-015). The first request asked for shared notes, other boards and messages to
+  non-members to be refused as well; `main` has since dropped those checks for private boards. **K1 waits
+  for a yes.**
+- **Q5, open.** May a connector message reach a person's own agent? `main` refuses it for every connector,
+  so nothing that can read a personal store can be reached from a phone. *Recommendation*: allow it for the
+  operator's own agents, in a one-to-one chat, from a sender the connector's settings name as its owner,
+  and nowhere else. **M waits for the answer**; without one it ships for the company's agents only.
 - **Q4.** One store per department, projects included (FR-023a, M18).

@@ -21,7 +21,7 @@ The reason by rule:
 | `todo` | because this session works on <Todo> on that board |
 | `employee` | because that is your department |
 | `default` | because this session has no Todo and no department |
-| `mark` | because this session has received private content |
+| `mark` | because this session works with private content |
 
 A store the session may not read is called "a private store", and its line is then: "Your writes go to
 a private store you cannot read; you are told only that they were stored. You recall from <its recall
@@ -60,6 +60,12 @@ with a fixed label so a transcript sync removes it (as `withoutPauseNotice` does
 ```text
 [Memory changed] You now write to Support, because this session's Todo moved to that board. You recall from Support and Company.
 ```
+
+```text
+[Memory changed] This session now works with private content, so memory is not available to it yet.
+```
+
+That one is for phases 1 and 2 (plan M14). From phase 3:
 
 ```text
 [Memory changed] This session has received private content from Alex (personal), so it is marked private for good. You can now save memory only to that store.

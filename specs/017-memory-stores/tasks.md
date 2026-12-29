@@ -47,7 +47,7 @@ Input: spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md.
 | 2 | J | Memory page | senior | senior | H, I |
 | 3 | K1 | Private stores: scope, reading, marks, deposits, refusals | senior | principal | phase 1 |
 | 3 | K2 | What sessions are told about private stores; docs | senior | principal | K1 |
-| 3 | L | Private stores in the page, employee grants | senior | principal | J, K1 |
+| 3 | L | Private stores in the page | senior | principal | J, K1 |
 | 3 | M | Connector messages to a named employee | senior | senior | phase 1 on main |
 | 4 | N | Bulk moves, suggestions, checks | senior | principal | I, K1 |
 | 4 | O | Review tab | senior | senior | H, N, L |
@@ -71,7 +71,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 ### Stream A: Foundations
 
 - [ ] T001 Config `memory` (data-model.md) in `G/shared/config-types.ts` with problems in `G/shared/config.ts` (no sign-in, no url, no key); the key's variable withheld from children (`G/shared/child-env.ts`); `memoryEnabled` on `GET /api/features`. Tests: each problem; the key absent from `GET /api/config` and from a child's environment; a `***` round trip keeps it
-- [ ] T002 Tables `memory_stores`, `memory_entries` with FTS5, `memory_index_jobs`, `memory_activity`, `session_memory_scope` in `G/memory/schema.ts`, registered. Test that the bundled SQLite has `pow`
+- [ ] T002 Tables `memory_stores`, `memory_entries` with FTS5, `memory_index_jobs`, `memory_activity`, `session_memory_scope` in `G/memory/schema.ts`, registered; `memory_entries_fts` created with `secure-delete` on. Tests: the bundled SQLite has `pow`; a deleted and an edited row's old words are gone from the index's `_data` blocks, read directly and not through `MATCH`
 - [ ] T003 `G/memory/backend/types.ts` (contracts/backend.md) and the in-memory test backend, which can be slow, down, or answer with another namespace's refs
 - [ ] T004 `G/memory/strength.ts`: the formula and its SQL form, the daily sweep (`faded`). Tests: both forms agree over a grid; pinned never swept; a clock that jumps back
 - [ ] T005 `G/memory/service.ts`: write, recall (3× over-fetch, drop what the row does not place in the asked stores, FTS5 fill, order, strengthen what is returned), edit, archive, restore, move, each with its activity and jobs in one transaction. Tests: the lying backend never crosses stores (SC-001); version conflicts; edits collapse in the outbox; word-search order is the same with and without other stores' rows (plan M17); the session's project orders close hits and hides none (M18), an entry's project following its Todo; recall over 50,000 rows within SC-007, measured and reported, not asserted in the suite
@@ -79,8 +79,8 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 ### Stream B: Scope, identity and API
 
 - [ ] T006 `G/memory/scope.ts`: rules 2 to 5, the pinned Todo (`session_memory_scope`) set at the first turn and backfilled from `session_linked`, its board read live. Tests per rule and for each link route: dispatch, delegation to a new and to an existing session, self-start, review role, cron with and without an employee, a Todo moved or deleted. The expected answers are plan §3.1's table, one test a row
-- [ ] T008 `G/memory/access.ts`: session, person, or refused; the bare bearer token is refused with `identify_session`. **Red test first**: bearer-only recall today would be `operator`. Roles for people; one text for a store that is not allowed or not there
-- [ ] T009 `G/memory/routes.ts`: `scope`, `recall`, `entries` create, read, edit, archive, restore, `status`, as in contracts/memory-api.md; kind `memory` in `SCOPED_ROUTES`; refusals recorded without text. A `404` for an entry that exists is recorded too (FR-016). Plan M14 in full: a marked session, one whose rule gives a private board, and a person's own agent have no memory and never fall through to company. Held sessions refused (FR-015a)
+- [ ] T008 `G/memory/access.ts`: session, person, or refused; the bare bearer token is refused with `identify_session`. **Red test first**: bearer-only recall today would be `operator`. Roles for people; one text for a store that is not allowed or not there. A private board's store is closed to everyone, the operator and its members included (plan M14)
+- [ ] T009 `G/memory/routes.ts`: `scope`, `recall`, `entries` create, read, edit, archive, restore, `status`, as in contracts/memory-api.md; kind `memory` in `SCOPED_ROUTES`; refusals recorded without text. A `404` for an entry that exists is recorded too (FR-016). Plan M14 in full: a marked session, one whose rule gives a private board, and a person's own agent have no memory and never fall through to company. Held sessions refused (FR-015a). Tests: a store used while its board was open, then made private: every route by name and by id, for the operator, a member and a session; where its refusals are filed; an entry in an open store whose Todo moved to a private board shows and prints no Todo, session or project in recall
 
 ### Stream B2: Shell identity
 
@@ -94,13 +94,13 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 ### Stream D: Instructions
 
 - [ ] T012 `G/memory/instructions.ts` and its place in `buildContext` (contracts/instructions.md), from T006's resolver. Tests: each rule; scoped; no tools attached; the 220-token limit; memory off leaves the prompt byte-identical
-- [ ] T013 The change notice in `promptForEngine` with its transcript-sync half, `told` updated on settle. Tests: a Todo moved between turns; a slash command keeps it owed; a failed turn keeps it owed; a fresh conversation gets none; sync does not store it; the usage-limit retry and the fallback hop carry it once (`G/sessions/turn/rate-limit-turn.ts:331`, `:347`), a hop resuming a substitute's conversation included; a steered message leaves it owed
+- [ ] T013 The change notice in `promptForEngine` with its transcript-sync half, `told` updated on settle. Tests: a Todo moved between turns; a slash command keeps it owed; a failed turn keeps it owed; a fresh conversation gets none; sync does not store it; a session marked mid-run in phase 1 is told memory is not available; the usage-limit retry and the fallback hop carry it once (`G/sessions/turn/rate-limit-turn.ts:353`, `:370`), a hop resuming a substitute's conversation included; a steered message leaves it owed
 - [ ] T014 One test per engine that its real first prompt holds the section, and a resumed one the notice (SC-002)
 
 ### Stream E: Tool and adoption
 
 - [ ] T015 `G/mcp/memory-tools.ts` (contracts/mcp-memory.md); `memoryEnabled` in `buildTools`, default false; kept in the scoped profile, absent from a held session's list and the remote connector's; budget cases pinned to the measured totals, alone and with the calendar
-- [ ] T016 `POST /adopt` and `hundredfold memory adopt`: signing in by the pairing challenge and out again, batches, dry run with the fading count, repeatable, ids and strengths kept, archived rows, a store already in use moved to the bank's namespace. Tests: each; a run cut in half and repeated; a bad line reported by number; the bare token refused
+- [ ] T016 `POST /adopt` and `hundredfold memory adopt`: signing in by the pairing challenge and out again, batches, dry run with the fading count, repeatable, ids and strengths kept, archived rows, a store already in use moved to the bank's namespace. Tests: each; a run cut in half and repeated; a bad line reported by number; an id deleted for good is not brought back; a private board's store refused; the bare token refused
 
 ### Stream F: Note writes
 
@@ -114,9 +114,9 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 ## Phase 2
 
 - [ ] T020 [H] Hero mock-ups: list with filters, all-stores search, entry details with history, edit, move, Pinned, Archive, Activity with refusals, Review, a private store with the move-out confirmation, delete for good with its confirmation, the project on an entry and the project filter, empty, loading, backend down; desktop and phone, both themes; `check.mjs` clean
-- [ ] T021 [I] `GET /entries`, `/stores`, `/activity`, `PUT pin`, `POST move`, the project filter; live updates to readers only. No private board's store is listed or counted for anyone until K1 (plan M14)
+- [ ] T021 [I] `GET /entries`, `/stores`, `/activity`, `PUT pin`, `POST move`, the project filter; live updates to readers only. No private board's store is listed or counted for anyone until K1, nor reached by move, pin or `/activity` (plan M14). Tests: the `project`, `todo` and `session` filters and `total` match nothing the viewer would see as null
 - [ ] T022 [I] Board members: their routes in `G/accounts/member-routes.ts`, by role (FR-040, FR-041). Tests per role, and that an unreadable store is never named or counted, `movedFrom`, `project` and `target` included
-- [ ] T022a [I] `DELETE /entries/:id` (FR-047, plan M19). Tests: live and pinned entries refused; no memory table holds the text after, the full-text index included (SC-010); a `put` or `delete` in flight; the Activity line stays; a session refused
+- [ ] T022a [I] `DELETE /entries/:id` (FR-047, plan M19). Tests: live and pinned entries refused; no memory table holds the text after, the full-text index included (SC-010, the `_data` blocks read directly); a `put` or `delete` in flight; a private board's store closed (plan M14); the Activity line stays; a session refused
 - [ ] T023 [J] Page shell: route, nav item, app page, command, feature flag; store switcher and URL state
 - [ ] T024 [J] List, search and filters, paging
 - [ ] T025 [J] Details: text, history, provenance, edit with conflict, archive, restore, pin, move, delete for good
@@ -126,7 +126,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ## Phase 3
 
-- [ ] T029 [K1] Re-verify the private-board rows of plan §1 and correct the plan. Then lift M14's rule and its one-line section
+- [ ] T029 [K1] Starts only once plan Q3 is answered. Re-verify the private-board rows of plan §1 and correct the plan. Then lift M14's rule and its one-line section
 - [ ] T030 [K1] Rule 1 and private stores in `G/memory/scope.ts` through `boardsOfSession`, `MarkedSession` and `Visibility`; several marks, the first by `first_at` through a new reader in `G/calendar/privacy/marks.ts`; FR-005a and FR-005b; a person's own agent by its mark alone, with no code of its own. Tests: a non-member marked by a reply recalls nothing of the store, unnamed or named; an employee of a private department with no Todo; a Todo's board turned private while a session works on it. No second membership or mark check anywhere in `G/memory/`
 - [ ] T031 [K1] A private recall: named only, marks before it answers, label and notice. By id, a private entry is not found unless the session is marked with its store and a member (FR-033). Tests: a failed mark answers nothing; read, edit, archive and a version conflict by id from an unmarked member and from a marked non-member
 - [ ] T032 [K1] Deposits: one path, two-field answer, background-only follow-up, and the personal board made when there is none. Tests: a session acting for a user on one board only; a disabled user; SC-004, and that the code path makes the same calls for an empty and a full store
@@ -134,13 +134,13 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 - [ ] T034 [K2] Private lines of the section; the marked notice (plan M5). Tests: SC-003 byte for byte; a reply marks and tells its receiver on a claude and an opencode session, except for a person's own agent's own board, and one that is not a member is never told the store's name by section, scope, refusal, write result or notice
 - [ ] T035 [K2] `docs/memory.md`, `docs/private-boards.md` and `docs/internals/private-boards.md` brought together
 - [ ] T036 [L] Personal and private stores in the page; move-out confirmation naming readers; a link from the personal store to **Agents on this board**; tests that the operator sees no other user's private store
-- [ ] T037 [M] `@<employee>` and reply routing at `G/gateway/server.ts:838` with a session per employee and chat (Telegram first; the parsing is shared, the reply lookup per connector); unknown and scoped employees and a person's own agents answered; a connector already bound to an employee is unchanged; behind the connector's `addressEmployees`, default off; `docs/`
+- [ ] T037 [M] `@<employee>` and reply routing at `G/gateway/server.ts:838` with a session per employee and chat (Telegram first; the parsing is shared, the reply lookup per connector); unknown and scoped employees and a person's own agents answered; a connector already bound to an employee is unchanged; a person's own agents as plan Q5 is answered; behind the connector's `addressEmployees`, default off; `docs/`
 - [ ] T038 Principal: quickstart 9 and 10, phase 3 to main
 
 ## Phase 4
 
-- [ ] T039 [N] Table `memory_suggestions`; `POST /moves` with dry run, resumable, archived included, `moved_from`
-- [ ] T040 [N] Suggestions API; the personal-looking check (research R7, precision on a fixture set) and the duplicate-deposit check (R8), both in the background
+- [ ] T039 [N] Table `memory_suggestions`, cleared by deleting for good; `POST /moves` with dry run, resumable, archived included, `moved_from`
+- [ ] T040 [N] Suggestions API, refused to a marked session outside its private store; the personal-looking check (research R7, precision on a fixture set) and the duplicate-deposit check (R8), both in the background
 - [ ] T041 [O] Review tab: kinds, bulk accept, change and reject, confirmation out of private stores
 - [ ] T042 Principal: bulk move of 5,000 entries on the sandbox, phase 4 to main
 

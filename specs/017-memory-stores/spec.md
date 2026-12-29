@@ -58,7 +58,7 @@ Projects (spec 018) and private boards (spec 013) are on `main`, and the operato
 - Q: Does a project get a store of its own? → A: no. Whoever sees a department sees its projects, so
   it would protect nothing and would hide what the department knows. Entries show their project,
   recall favours the session's own, and the page filters by it.
-- Q: What does the mark stop? → A: only memory writes outside the private store. On `main` a mark
+- Q: What does the mark stop? → A (on the recommendation; the operator has yet to confirm it, plan Q3): only memory writes outside the private store. On `main` a mark
   decides who reads a session and holds back no write, message or delegation. Company and
   department memory is different: other agents recall it later without asking.
 - Q: May an entry be deleted for good? → A: yes, from the archive only (FR-047).
@@ -145,8 +145,8 @@ restore them in the page, on desktop and phone.
 
 ### User Story 4 - A personal store that stays personal (Priority: P2)
 
-A user keeps personal facts in a store only they read. They grant one employee to work with it.
-A session that reads it can no longer save to shared memory, and neither can a session it
+A user keeps personal facts in a store only they read. Their own agents work with it (spec
+013), and nobody else's. A session that reads it can no longer save to shared memory, and neither can a session it
 replies to.
 
 **Why this priority**: it is what makes it safe to tell an agent something personal.
@@ -197,8 +197,9 @@ store, with a deposit into an empty store.
 
 ### User Story 6 - Reach a named employee from a connector (Priority: P3)
 
-A user sends a personal request from their phone to the employee they granted, without it
-passing through a shared coordinator session.
+A user sends a request from their phone to the agent it is for, without it passing through a shared
+coordinator session. Whether that may be one of their own agents, who alone read their personal store, is
+open (plan Q5); until it is answered they are refused, as today.
 
 **Acceptance Scenarios**:
 
@@ -300,7 +301,8 @@ default, replacing state files read by hand.
 - **FR-005a**: Where rule 3 or 4 gives a private store the session may not read, the rule does not
   apply and the next one is tried. Where rules 2 to 4 give a private store the session may read,
   it is the write store, its unmarked writes are deposits (FR-014), and it is not recalled until
-  the session names it.
+  the session names it. A session on a private board's Todo is marked from its first turn, so rule 1
+  applies to it instead.
 - **FR-005b**: A mark MUST only ever restrict. Whether a session may read a private store is always
   and only spec 013's membership answer. A marked session that is not a member writes to that
   store by deposit, never recalls from it, and is never told its name.
@@ -336,7 +338,7 @@ default, replacing state files read by hand.
 **Enforcement**
 
 - **FR-015**: A marked session MUST be refused every memory write outside its private store: new
-  entries, edits and archiving. The mark refuses nothing else.
+  entries, edits, archiving and suggestions. The mark refuses nothing else.
 - **FR-015a**: A held session MUST NOT use memory: it has no memory tool and its requests are
   refused.
 - **FR-016**: Every refused memory request MUST be recorded with who, when, what kind of request, and which rule. It MUST NOT record the text. A
@@ -366,7 +368,7 @@ default, replacing state files read by hand.
 **Lifecycle**
 
 - **FR-023a**: An entry MUST show the project of the Todo it came from, read live. Recall MUST
-  favour entries whose project is the one the session's own Todo is in, and MUST NOT leave an entry
+  favour entries whose project is the one the session's Todo of rule 3 is in, and MUST NOT leave an entry
   out for its project. Projects decide nothing about who may read or write.
 - **FR-024**: Hundredfold MUST own strength and decay, archive and restore, pinning, and store
   membership, independently of the backend.
@@ -377,8 +379,9 @@ default, replacing state files read by hand.
   Pinned entries never are. Archived entries are not recalled.
 - **FR-027**: Restore MUST bring an entry back with its id, history and store.
 - **FR-028**: An entry MUST keep its id for life: through edits, moves, archive and restore.
-- **FR-028a**: Where an entry was before it moved MUST be shown only to those who may read that
-  store.
+- **FR-028a**: Where an entry was before it moved, and the Todo, session and project it came from, MUST be
+  shown only to those who may read them, in every answer. A filter or a count MUST treat what is hidden
+  as absent.
 - **FR-029**: Every change to an entry MUST be in its history, with who made it and the text
   before and after.
 - **FR-030**: An existing bank MUST be adoptable from an export file, keeping each entry's id,

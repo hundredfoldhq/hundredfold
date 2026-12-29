@@ -33,6 +33,9 @@ field ships.
 | 404 | `not_found` | no such entry, or one in a store the caller may not read |
 | 409 | `version_conflict` | body adds `current` (the entry) |
 | 409 | `store_closed` | the department is archived |
+| 409 | `not_archived` | deleting for good an entry that is not archived |
+| 409 | `confirm_move` | a move out of a private store without `confirm`; adds `readers` |
+| 409 | `namespace_in_use` | see `POST /adopt` |
 | 413 | `too_long` | text over 4,000 characters |
 
 Every `403` is recorded in Activity, except `identify_session`, which is logged: nobody is known to
@@ -58,8 +61,10 @@ content of more than one board, so it has nowhere to write."
   "indexed": true }
 ```
 
-`sessionId`, `todoId`, `project` and `movedFrom` are null when the viewer may not read what they name
-(`Visibility.mayNameBoard` for a project).
+**One rule for every answer**, recall, history, activity, suggestions and live updates included: `sessionId`,
+`todoId`, `project` and `movedFrom` are null when the viewer may not read what they name
+(`Visibility.canReadTodo`, and `mayNameBoard` for a project). A filter by one of them never matches an entry
+on which the viewer would see null, and `total` does not count it.
 
 ## Sessions
 
@@ -82,7 +87,7 @@ Until phase 3, a session plan M14 leaves without memory gets `writeStore` null, 
 
 `recall` follows FR-008. With marks of several private boards and no single store that fits,
 `writeStore` is null. For a marked session that is not a member `writeStore` is
-`{ "id": null, "name": "a private store" }`, `because` is "this session has received private
+`{ "id": null, "name": "a private store" }`, `because` is "this session works with private
 content", and `private` does not list it.
 
 ### `POST /recall` (S, phase 1)
@@ -120,7 +125,6 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 | `POST /entries/:id/restore` (1) | P | `{ version }` | `{ entry }` |
 | `PUT /entries/:id/pin` (2) | P | `{ pinned }` | `{ entry }` |
 | `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store without `confirm`: `409 confirm_move` with `readers` (names of who will be able to read it) |
-
 | `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
 
 `can` is absent for sessions.
@@ -167,8 +171,8 @@ Request: `{ "store": "company", "namespace": "…", "dryRun": true, "entries": [
   "strength"?: 0.4, "recallCount"?: 2, "lastRecalledAt"?: "…", "archived"?: true, "archivedAt"?: "…" } ] }`
 
 Answer: `{ adopted, skipped, fading, rejected: [ { line, reason } ] }`. `fading` counts live entries
-already under the archive floor, which the next sweep would archive; the dry run is where to see it. An id already present is skipped, so
-a run can be repeated. Live entries are trusted to be in the backend under their id; archived ones
+already under the archive floor, which the next sweep would archive; the dry run is where to see it. An id already present is skipped, and so is
+one that was deleted for good (its Activity line says so), so a run can be repeated and brings nothing back. Live entries are trusted to be in the backend under their id; archived ones
 are not looked for. Batches after the first must name the same namespace for the store
 (`409 namespace_in_use`, also when another store has that namespace).
 
@@ -183,7 +187,7 @@ entries of any store the operator may read. At most 5,000 a call.
 
 - `GET /review?kind=&store=&limit=&cursor=` → `{ suggestions: [ { id, kind, entry, target, source, note } ], counts: { move, personal, duplicate }, nextCursor }`
 - `POST /review/decide` `{ "decisions": [ { "id", "decision": "accept"|"change"|"reject", "target"? } ], "confirm"? }` → `{ results: [ { id, ok, code? } ] }`. Accepting a `duplicate` archives the newer entry.
-- `POST /suggestions` (S, P) `{ "entryId", "target", "note" }` → `201 { id }`. A session may suggest only for entries its scope covers.
+- `POST /suggestions` (S, P) `{ "entryId", "target", "note" }` → `201 { id }`. A session may suggest only for entries its scope covers, and a marked one only in its private store (`403 private_mark`).
 
 ## Live updates
 
