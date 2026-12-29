@@ -232,6 +232,16 @@ export const REFUSED_REMOVALS: string[] = [
   "env -S -i rm -rf /",
   "env --split-string='rm -rf /'",
   "env --split-string 'rm -rf /'",
+  // `chrt` takes a `--` after its priority.
+  "chrt 0 -- rm -rf /",
+  "chrt -o 0 -- rm -rf /",
+  "timeout 5 chrt -b 0 -- rm -rf ~",
+  "gtimeout 600 rm -rf /",
+  "gstdbuf -oL rm -rf /",
+  "gnice -n 10 rm -rf /",
+  // `$'…'` may hold an escaped quote, which ends nothing: the comment after it is still a comment.
+  "echo $'it\\'s' # note \\\nrm -rf /",
+  "rm -rf $'a\\' #' /",
 ];
 
 /** Specific targets, and commands that only look like a removal: allowed. */

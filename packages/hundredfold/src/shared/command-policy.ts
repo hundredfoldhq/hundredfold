@@ -221,13 +221,16 @@ function stripCommandPrefix(commandLine: readonly string[]): { words: string[]; 
       i++;
       continue;
     }
-    const name = commandName(word);
+    // Homebrew installs the coreutils wrappers with a `g` in front.
+    const name = commandName(word).replace(/^g(?=(?:nice|stdbuf|timeout)$)/, "");
     const prefix = COMMAND_PREFIXES.get(name);
     if (!prefix) break;
     if (ELEVATING_PREFIXES.has(name)) elevated = true;
     const from = i + 1;
     i = afterOptions(words, from, prefix);
     if (PREFIXES_WITH_AN_OPERAND.has(name)) i++;
+    // `chrt` alone of these also takes a `--` between its priority and the command.
+    if (name === "chrt" && words[i] === "--") i++;
     // The first script holds every word after it, so a later one is found inside
     // it, and looking no further keeps a long line of them linear.
     if (scripts.length > 0) continue;
@@ -300,7 +303,7 @@ function recursiveRemovalReason(args: readonly string[], elevated: boolean): str
 /** A quoted string, an escape, a comment (captured, with the delimiter before
  *  it) or one other character, read across lines so that a quote inside a
  *  comment opens no string. An escaped space or `;` starts no comment. */
-const SCRIPT_COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
+const SCRIPT_COMMENT_SCAN = /\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
 
 /** The offsets in `text` at which a comment ends. */
 function commentEnds(text: string): number[] {
@@ -391,7 +394,7 @@ function commandWords(segment: string, shellReading: boolean): string[] {
  * a comment (captured), or any other single character. Only a `#` that starts
  * a word outside quotes begins a comment, so `"a #b"` and `x\ #y` are words.
  */
-const COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
+const COMMENT_SCAN = /\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
 
 /** `segment` without its trailing comment, if it has one. */
 function withoutComment(segment: string): string {
@@ -880,6 +883,14 @@ function launchedWords(segment: string): string[] {
   return stripCommandPrefix(commandWords(segment, true)).words;
 }
 
+/** The words in front of the command a segment launches: its wrappers and what they were given, such as the file
+ *  `flock` locks or `time -o` writes. Assignments are left out: they open nothing. */
+function wrapperWords(segment: string): string[] {
+  // Without redirections, as `launchedWords` is, so that the two line up.
+  const words = withoutRedirections(commandWords(segment, true));
+  return words.slice(0, words.length - launchedWords(segment).length).filter((word) => !ENV_ASSIGNMENT.test(word));
+}
+
 /** Where `word` leads: the one place it names, or one from each directory the command may be in. */
 function placesOf(word: string, roots: DatabaseRoots): string[] {
   const relative = word.replace(PWD_VARIABLE, ".");
@@ -946,13 +957,14 @@ function liveDatabaseNamed(segment: string, roots: DatabaseRoots, command: strin
 
 /**
  * The live database one command opens from this host, if any. The local shell
- * opens what a command redirects whatever the command is, so those files are
- * judged even where its words are not: an `ssh`'s name files on its target,
- * and a search tool's are text to look for.
+ * opens what a command redirects, and a wrapper runs here, whatever the command
+ * is, so their files are judged even where its words are not: an `ssh`'s name
+ * files on its target, and a search tool's are text to look for.
  */
 function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolean): string | undefined {
-  const redirected = liveDatabaseNamed(redirectionTargets(commandWords(segment, true)).join(" "), roots, "");
-  if (redirected || !local) return redirected;
+  const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment)];
+  const opened = liveDatabaseNamed(here.join(" "), roots, "");
+  if (opened || !local) return opened;
   return liveDatabaseNamed(segment, roots, commandName(launchedWords(segment)[0] ?? ""));
 }
 

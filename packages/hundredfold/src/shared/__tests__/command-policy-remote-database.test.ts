@@ -68,6 +68,12 @@ describe("remote live-database refusal", () => {
     `ssh gateway true>${DB}`,
     `cd ${MOUNT}/sessions && >registry.db ssh gateway true`,
     `cd ${MOUNT}/sessions && >registry.db grep x notes.md`,
+    // A wrapper runs here whatever it launches, so what it names is opened on this host.
+    `flock ${DB} ssh gateway true`,
+    `time -o ${DB} ssh gateway true`,
+    `timeout 30 flock -w 5 ${DB} ssh gateway uptime`,
+    `cd ${MOUNT}/sessions && flock registry.db ssh gateway true`,
+    `cd ${MOUNT}/sessions && flock registry.db grep -c x notes.txt`,
   ])("refuses %s", (command) => {
     const decision = evaluateCommandPolicy(command, REMOTE);
     expect(decision.action).toBe("block");
@@ -102,6 +108,8 @@ describe("remote live-database refusal", () => {
     `ssh gateway "sqlite3 -readonly ${GATEWAY_HOME}/sessions/registry.db 'select 1'"`,
     `ssh -o BatchMode=yes agent@gateway sqlite3 -readonly ${GATEWAY_HOME}/sessions/registry.db .tables`,
     `timeout 30 ssh gateway 'sqlite3 ~/instance/sessions/registry.db ".backup /tmp/snap.db"'`,
+    `flock /tmp/ssh.lock ssh gateway 'sqlite3 ~/instance/sessions/registry.db .tables'`,
+    `DB=${GATEWAY_HOME}/sessions/registry.db timeout 30 ssh gateway uptime`,
   ])("allows the query run on the gateway host: %s", (command) => {
     expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
   });
