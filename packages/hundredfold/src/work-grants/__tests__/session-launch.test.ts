@@ -20,7 +20,7 @@ const remote: SshSpawnOpts = {
 };
 
 afterEach(() => {
-  setSessionGrantsReader(() => null);
+  setSessionGrantsReader(null);
   vi.restoreAllMocks();
 });
 
@@ -48,7 +48,7 @@ describe("an engine start on a host with a backend", () => {
     const launch = sessionLaunch("/usr/bin/printf", ["%s|", ...args], "1f2e3d4c-0000");
     expect(launch.bin).toBe("/bin/sh");
     expect(launch.args.slice(2)).toEqual(["sh", "/usr/bin/printf", "%s|", ...args]);
-    const out = execFileSync(launch.bin, launch.args, { encoding: "utf8" });
+    const out = execFileSync(launch.bin, launch.args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
     expect(out).toBe("--model|a model|it's|");
   });
 
@@ -82,6 +82,6 @@ describe("an engine start on a host with a backend", () => {
     const command = buildSshSpawnArgs({ ...remote, remoteCwd: "/tmp", bin: "/usr/bin/printf", args: ["ran:%s", "it's"] }).at(-1)!;
     // No bus to reach, so no scope is made: what is checked is that the whole line parses and reaches the engine.
     const env = { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: "/nowhere" };
-    expect(execFileSync("/bin/sh", ["-c", command], { encoding: "utf8", env })).toBe("ran:it's");
+    expect(execFileSync("/bin/sh", ["-c", command], { encoding: "utf8", env, stdio: ["ignore", "pipe", "inherit"] })).toBe("ran:it's");
   });
 });

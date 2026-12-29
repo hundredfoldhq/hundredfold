@@ -23,11 +23,16 @@ function busEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 /** Ends every scope of one session on this machine. It never fails: a session without one has nothing to end. */
-export function stopSessionScopes(gateway: string, sessionId: string, unitPrefix?: string): Promise<void> {
+export function stopSessionScopes(
+  gateway: string,
+  sessionId: string,
+  unitPrefix?: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<void> {
   if (process.platform !== "linux") return Promise.resolve();
   const args = ["--user", "stop", sessionScopePattern(gateway, sessionId, unitPrefix)];
   return new Promise((resolve) => {
-    execFile("systemctl", args, { env: busEnv(process.env), timeout: 15_000 }, () => resolve());
+    execFile("systemctl", args, { env: busEnv(env), timeout: 15_000 }, () => resolve());
   });
 }
 
@@ -46,12 +51,12 @@ const ownCgroup = (): string => {
 };
 
 /** Asks systemd to move this process into `unit`, and waits up to a second to be there. */
-function moveTo(unit: string): void {
+function moveTo(unit: string, env: NodeJS.ProcessEnv): void {
   execFileSync("busctl", [
     "--user", "--quiet", "--timeout=2", "call", "org.freedesktop.systemd1", "/org/freedesktop/systemd1",
     "org.freedesktop.systemd1.Manager", "StartTransientUnit", "ssa(sv)a(sa(sv))", unit, "fail",
     "2", "PIDs", "au", "1", String(process.pid), "CollectMode", "s", "inactive-or-failed", "0",
-  ], { env: busEnv(process.env), stdio: "ignore", timeout: 5_000 });
+  ], { env: busEnv(env), stdio: "ignore", timeout: 5_000 });
   const pause = new Int32Array(new SharedArrayBuffer(4));
   for (let step = 0; step < WAIT_STEPS && !ownCgroup().trim().endsWith(`/${unit}`); step++) Atomics.wait(pause, 0, 0, WAIT_STEP_MS);
 }
@@ -61,12 +66,12 @@ function moveTo(unit: string): void {
  * scope of their own with no limit, so that stopping that session leaves them running. Returns a
  * line for the log when it could not.
  */
-export function leaveSessionScope(unitPrefix: string = CODENAME): string | null {
-  for (const name of SESSION_VARIABLES) delete process.env[name];
+export function leaveSessionScope(unitPrefix: string = CODENAME, env: NodeJS.ProcessEnv = process.env): string | null {
+  for (const name of SESSION_VARIABLES) delete env[name];
   const session = process.platform === "linux" ? sessionScopeIn(ownCgroup(), unitPrefix) : null;
   if (!session) return null;
   try {
-    moveTo(grantUnitNames(unitPrefix).daemonScope(crypto.randomBytes(4).toString("hex")));
+    moveTo(grantUnitNames(unitPrefix).daemonScope(crypto.randomBytes(4).toString("hex")), env);
   } catch (error) {
     return `Could not leave ${session}: stopping that session will stop this process too (${error instanceof Error ? error.message : String(error)})`;
   }
