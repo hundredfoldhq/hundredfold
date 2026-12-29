@@ -66,7 +66,10 @@ readable and are not.
 
 A Claude session that is not in bypass mode is never wrapped: the rewrite would skip the approval it asks for.
 Nor is any Claude session while `engines.claude.autoApproveSafetyPrompts` is `false`: Claude asks about some removals in bypass mode too, that
-setting leaves the answer to a person, and Claude would not see the removal in a wrapped line.
+setting leaves the answer to a person, and Claude would not see the removal in a wrapped line. A turn a person types in Claude's terminal view is
+not wrapped either, whatever the setting: its questions are that person's to answer. A turn Claude starts by itself, when background work
+ends, is wrapped: it is where an agent goes on after a long wait, nobody answers its questions either way, and the command policy still judges
+what is inside the grant.
 
 One case is accepted in this version, and the docs say it: on OpenCode 1.x, for a message a person types in the terminal view, OpenCode's
 built-in question about files outside the project is left to that person, and a wrapped line does not raise it. The plugin cannot tell such a
@@ -80,7 +83,7 @@ only when the agent types the grant itself.
 A wrapped line runs without the functions and aliases of the agent's own shell. The skill and the docs say what to do for a command that is a
 function: load the file that defines it in the same grant, `hundredfold grant run --shell 'source <file>; <line>'`. The file must hold only the
 functions: a stock `~/.bashrc` returns early in a shell that is not interactive. Where there is no such file, `bash -ic '<line>'` runs it with no
-grant and no queue. Never the two together: an interactive bash inside a grant goes on with the next step after a cancel.
+grant and no queue. An alias cannot be loaded this way: type the command it stands for. Never the two together: an interactive bash inside a grant goes on with the next step after a cancel.
 
 ## Long waits
 
@@ -126,7 +129,7 @@ for it. The first session on a new host therefore starts without an allowance, a
 
 | Route | Returns |
 |---|---|
-| `GET /api/work-grants` | `{ enabled, wrap, heavy: { defaults: [rule], add, remove }, wrapsOn: [engine], hosts: [{ host, label, backend, state, reason, cpus, configured, effective, gateways, containersLimited, uncovered, sampledAt, now, running: [grant], waiting: [grant] }] }`. `configured` is what `config.yaml` says, unset as null |
+| `GET /api/work-grants` | `{ enabled, wrap, heavy: { defaults: [rule], add, remove }, wrapsOn: [engine], hosts: [{ host, label, backend, state, reason, cpus, configured, effective, gateways, containersLimited, uncovered, sampledAt, now, running: [grant], waiting: [grant] }] }`. `configured` is what `config.yaml` says, unset as null. `wrapsOn`: the engines whose heavy commands are wrapped with the settings as they are, so without `claude` while `engines.claude.autoApproveSafetyPrompts` is `false` |
 | `GET /api/work-grants/history?range=1h\|24h\|7d&host=` | `{ from, to, stepMs, hosts: [{ host, load: [{ at, grants, sessions, containers, other }], counts: [{ at, running, waiting }], grants: [grant] }] }`. CPUs, not ms. A gap is a missing point |
 | `POST /api/work-grants/:host/:id/cancel` | `{ ok }` or an error with the reason |
 | `POST /api/work-grants/hosts/:host/check` | the host's `grant check --json` as it is |
