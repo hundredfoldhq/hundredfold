@@ -39,7 +39,13 @@ function runLocal(args: string[], stdin: string, timeoutMs: number): Promise<Ran
     const child = spawn(process.execPath, args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
     let stdout = "";
     let stderr = "";
-    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    // Settled on the timer too: something the command started may hold the pipes, and `close` waits for it.
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      child.stdout.destroy();
+      child.stderr.destroy();
+      done(null);
+    }, timeoutMs);
     child.stdout.setEncoding("utf-8").on("data", (data) => { stdout += String(data); });
     child.stderr.setEncoding("utf-8").on("data", (data) => { stderr += String(data); });
     const done = (code: number | null) => {

@@ -377,6 +377,16 @@ describe("what is kept and reported", () => {
     expect(unlimited.warnings).toHaveLength(1);
   });
 
+  it("warns again when the numbers are put right and then broken again", async () => {
+    const h = harness({ enabled: true, hosts: { local: { backend: "enforced", grantCpus: 60 } } });
+    await h.service.configChanged();
+    h.state.config = ON;
+    await h.service.configChanged();
+    h.state.config = { enabled: true, hosts: { local: { backend: "enforced", grantCpus: 62 } } };
+    await h.service.configChanged();
+    expect(h.warnings).toHaveLength(2);
+  });
+
   it("cancels only an open grant it knows, then asks the host again", async () => {
     const h = harness(ON);
     h.state.answers.local = { cursor: "aaaa:2", grants: [row("1"), row("2", { state: "finished", endedAt: START })] };

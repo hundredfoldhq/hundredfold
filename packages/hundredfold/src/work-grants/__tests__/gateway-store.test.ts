@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { HISTORY_RANGES } from "../api.js";
 import { hostSeries, loadOf, startOrder } from "../series.js";
 import {
-  findGrant, KEPT_MS, loadBetween, migrateWorkGrantsSchema, pruneWorkGrants, saveGrants, saveLoad, type StoredGrant,
+  findGrant, KEPT_MS, loadBetween, migrateWorkGrantsSchema, pruneWorkGrants, saveGrants, saveLoad, type LoadSample, type StoredGrant,
 } from "../gateway-store.js";
 import type { GrantRow } from "../types.js";
 
@@ -79,6 +79,48 @@ describe("the record of hosts", () => {
     const every = Array.from({ length: spanMs / stepMs }, (_, step) => step);
     expect(stepsDrawn(samples)).toEqual(every);
     expect(stepsDrawn(samples.filter((_, index) => index < 20 || index > 22))).toEqual(every.filter((step) => step !== 10));
+  });
+
+  it("keeps no point for a sample that covers far more than the time between calls", () => {
+    const db = fresh();
+    saveLoad(db, "local", { ...load(NOW - 60_000, 8 * 3_600_000), intervalMs: 8 * 3_600_000 });
+    saveLoad(db, "local", { ...load(NOW - 30_000), intervalMs: 60_000 });
+    saveLoad(db, "local", load(NOW));
+    expect(loadBetween(db, "local", 0, NOW + 1).map((sample) => sample.atMs)).toEqual([NOW - 30_000, NOW]);
+  });
+
+  it("keeps a compacted minute however much it covers", () => {
+    const db = fresh();
+    const old = NOW - 2 * DAY;
+    for (const at of [old, old + 30_000]) saveLoad(db, "local", { ...load(at), intervalMs: 60_000 });
+    pruneWorkGrants(db, NOW);
+    expect(loadBetween(db, "local", 0, NOW).map((sample) => sample.intervalMs)).toEqual([120_000]);
+  });
+
+  it("counts running and waiting grants by step as looking at every moment would", () => {
+    let seed = 1;
+    const random = (below: number) => (seed = (seed * 48_271) % 2_147_483_647) % below;
+    for (let round = 0; round < 200; round++) {
+      const grants = Array.from({ length: random(12) }, () => {
+        const askedAt = random(100);
+        const startedAt = random(4) === 0 ? null : askedAt + random(20);
+        const endedAt = random(4) === 0 ? null : (startedAt ?? askedAt) + random(30);
+        return { askedAt, startedAt, endedAt } as StoredGrant;
+      });
+      const samples = Array.from({ length: 1 + random(8) }, () => ({ atMs: random(140), intervalMs: 1 }) as LoadSample);
+      const stepMs = 1 + random(25);
+      const seenUntil = random(120);
+      const end = (grant: StoredGrant) => grant.endedAt ?? seenUntil + 1;
+      const most = (at: number, open: (grant: StoredGrant, moment: number) => boolean) => Math.max(
+        ...Array.from({ length: stepMs }, (_, offset) => grants.filter((grant) => open(grant, at + offset)).length),
+      );
+      const { counts } = hostSeries({ samples, grants, seenUntil, measured: true }, { from: 0, to: 140, stepMs });
+      expect(counts).toEqual([...new Set(samples.map((sample) => Math.floor(sample.atMs / stepMs) * stepMs))].sort((a, b) => a - b).map((at) => ({
+        at,
+        running: most(at, (grant, moment) => grant.startedAt !== null && grant.startedAt <= moment && moment < end(grant)),
+        waiting: most(at, (grant, moment) => grant.askedAt <= moment && moment < (grant.startedAt ?? end(grant))),
+      })));
+    }
   });
 
   it("orders the queue as the host admits: waited long, then those holding nothing, then the rest", () => {

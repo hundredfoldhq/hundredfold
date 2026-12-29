@@ -106,9 +106,18 @@ export function closeUnlisted(database: Database, host: string, listed: Readonly
   for (const { id } of openGrants(database, host)) if (!listed.has(id)) close.run(at, host, id);
 }
 
+/** Two and a half times the 30 s between calls: one missed call still counts, a longer stretch is a gap. */
+const MAX_SAMPLE_MS = 75_000;
+
+/**
+ * A host measures from its previous sample, however old, so the first answer after an idle night covers the night. Kept
+ * as a point it would pass for the load of that moment and swamp the step it falls in. The first one ever covers nothing.
+ */
 export function saveLoad(database: Database, host: string, load: HostLoad): void {
-  // The first sample after a gap has nothing to take a difference from.
-  if (load.intervalMs <= 0) return;
+  if (load.intervalMs > 0 && load.intervalMs <= MAX_SAMPLE_MS) insertLoad(database, host, load);
+}
+
+function insertLoad(database: Database, host: string, load: HostLoad): void {
   const { grants, sessions, containers, other } = load.usedMs;
   database.prepare(
     "INSERT INTO host_load (host, at_ms, cpus, grants_ms, sessions_ms, containers_ms, other_ms, interval_ms, waiting) "
@@ -138,7 +147,7 @@ function compactLoad(database: Database, cutoff: number): void {
   const remove = database.prepare("DELETE FROM host_load WHERE host = ? AND at_ms >= ? AND at_ms < ?");
   for (const row of merged) {
     remove.run(row.host, row.minute * 60_000, (row.minute + 1) * 60_000);
-    saveLoad(database, row.host, {
+    insertLoad(database, row.host, {
       at: row.atMs, cpus: row.cpus, intervalMs: row.intervalMs, waiting: row.waiting,
       usedMs: { grants: row.grantsMs, sessions: row.sessionsMs, containers: row.containersMs, other: row.otherMs },
     });

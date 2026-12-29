@@ -23,10 +23,29 @@ interface Span {
   to: number;
 }
 
-/** The most spans open at one moment of `[from, to)`. */
-function peak(spans: readonly Span[], from: number, to: number): number {
-  const moments = [from, ...spans.map((span) => span.from).filter((start) => start > from && start < to)];
-  return Math.max(...moments.map((at) => spans.filter((span) => span.from <= at && at < span.to).length));
+const ascending = (a: number, b: number): number => a - b;
+
+/**
+ * The most spans open at one moment of each step `[at, at + stepMs)`, for steps in ascending order. One pass over the
+ * starts and ends: a week can hold thousands of grants, and this runs while everything else waits.
+ */
+function peaks(spans: readonly Span[], stepsAt: readonly number[], stepMs: number): number[] {
+  const real = spans.filter((span) => span.to > span.from);
+  const starts = real.map((span) => span.from).sort(ascending);
+  const ends = real.map((span) => span.to).sort(ascending);
+  let started = 0;
+  let ended = 0;
+  const openAt = (moment: number): number => {
+    while (starts[started]! <= moment) started++;
+    while (ends[ended]! <= moment) ended++;
+    return started - ended;
+  };
+  return stepsAt.map((at) => {
+    let most = openAt(at);
+    // It can only rise where a span starts.
+    while (starts[started]! < at + stepMs) most = Math.max(most, openAt(starts[started]!));
+    return most;
+  });
 }
 
 function spansOf(grants: readonly StoredGrant[], seenUntil: number): { running: Span[]; waiting: Span[] } {
@@ -45,7 +64,7 @@ function steps(samples: readonly LoadSample[], { from, stepMs }: WorkGrantsHisto
     const at = from + Math.floor((sample.atMs - from) / stepMs) * stepMs;
     buckets.set(at, [...(buckets.get(at) ?? []), sample]);
   }
-  return [...buckets].map(([at, bucket]) => ({ at, samples: bucket }));
+  return [...buckets].sort(([a], [b]) => a - b).map(([at, bucket]) => ({ at, samples: bucket }));
 }
 
 export function hostSeries(
@@ -54,9 +73,11 @@ export function hostSeries(
 ): Pick<WorkGrantsHostHistory, "load" | "counts"> {
   const points = steps(data.samples, window);
   const { running, waiting } = spansOf(data.grants, data.seenUntil);
+  const stepsAt = points.map(({ at }) => at);
+  const [most, queued] = [peaks(running, stepsAt, window.stepMs), peaks(waiting, stepsAt, window.stepMs)];
   return {
     load: data.measured ? points.map(({ at, samples }) => ({ at, ...loadOf(samples) })) : [],
-    counts: points.map(({ at }) => ({ at, running: peak(running, at, at + window.stepMs), waiting: peak(waiting, at, at + window.stepMs) })),
+    counts: stepsAt.map((at, index) => ({ at, running: most[index]!, waiting: queued[index]! })),
   };
 }
 

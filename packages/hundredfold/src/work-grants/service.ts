@@ -232,15 +232,17 @@ export class WorkGrantsService implements WorkGrantsSource {
     }) ?? null;
   }
 
-  /** Numbers that leave no reserve are accepted, and said once. */
+  /** Numbers that leave no reserve are accepted, and said once until they are put right. */
   private warnOfReserve(host: string, runtime: HostRuntime): void {
     const { cpus, effective } = runtime.reply!;
-    if (runtime.warned || !effective || effective.backend !== "enforced") return;
+    if (!effective || effective.backend !== "enforced") return;
     const configured = hostSettings(this.deps.config(), host);
     const number = (name: "grantCpus" | "sessionsCpus" | "containerCpus") => configured?.[name] ?? effective[name] ?? 0;
     const sum = number("grantCpus") + number("sessionsCpus") + number("containerCpus");
-    if (sum <= cpus && number("sessionsCpus") > 0) return;
-    runtime.warned = true;
+    const short = sum > cpus || number("sessionsCpus") === 0;
+    const said = runtime.warned;
+    runtime.warned = short;
+    if (!short || said) return;
     this.deps.warn(`Work grants on ${host}: grants, sessions and containers are not held within its ${cpus} CPUs, so no reserve is guaranteed`);
   }
 

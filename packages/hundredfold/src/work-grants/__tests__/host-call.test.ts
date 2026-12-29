@@ -16,6 +16,12 @@ process.stdin.on("data", (data) => { input += data; }).on("end", () => {
   if (verb === "sync") {
     const request = JSON.parse(input);
     if (request.gateway === "hang0000") return setTimeout(() => {}, 60_000);
+    if (request.gateway === "held0000") {
+      // Something that outlives the command and holds its output open.
+      const left = require("node:child_process").spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "inherit" });
+      require("node:fs").writeFileSync(__filename + ".left", String(left.pid));
+      return setTimeout(() => {}, 60_000);
+    }
     process.stdout.write(JSON.stringify({ version: 1, grants: [], cursor: request.cursor + "+", load: {} }));
   } else if (verb === "check") {
     process.stdout.write(JSON.stringify({ ok: false, items: [] }));
@@ -40,6 +46,15 @@ describe("this machine", () => {
   it("gives up on a call that does not answer in time", async () => {
     const quick = createHostCall({ cliEntry: standIn, timeoutMs: 500 });
     await expect(quick.sync("local", request("hang0000"))).rejects.toThrow("no answer within 0.5 seconds");
+  });
+
+  it("gives up on time although something it started still holds its output", { timeout: 15_000 }, async () => {
+    const quick = createHostCall({ cliEntry: standIn, timeoutMs: 2000 });
+    try {
+      await expect(quick.sync("local", request("held0000"))).rejects.toThrow("no answer within 2 seconds");
+    } finally {
+      process.kill(Number(fs.readFileSync(`${standIn}.left`, "utf-8")));
+    }
   });
 
   it("takes a check's report whatever it exits with, and a cancel's failure from its last words", async () => {
