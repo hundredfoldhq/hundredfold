@@ -120,7 +120,7 @@ describe("Settings, Work", () => {
     renderSection()
     const atlas = await card("atlas-1")
     await waitFor(() => expect(atlas.textContent).toContain("In force: 16. Another gateway sharing this machine asks for less."))
-    expect(atlas.textContent).toContain("2 gateways share this machine. The smallest of each CPU number is in force.")
+    expect(atlas.textContent).toContain("2 gateways share this machine. The smallest of each CPU number is in force. For session and container CPUs, 0 means no limit and is not counted as the smallest.")
   })
 
   it("writes a command before the backend that needs it, and never the backend without one", async () => {
@@ -234,6 +234,7 @@ describe("Settings, Work", () => {
     const user = userEvent.setup()
     renderSection()
     await card("atlas-1")
+    expect(screen.getByRole("link", { name: "See the docs" }).getAttribute("href")).toContain("/docs/work-grants.md#")
     await user.click(screen.getByRole("switch", { name: "Wrap heavy commands" }))
     expect(writes).toHaveBeenCalledWith("workGrants.wrap", false)
     await user.type(screen.getByRole("textbox", { name: "Command to add" }), "make  release")

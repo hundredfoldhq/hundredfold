@@ -1,6 +1,7 @@
 import { useEffect } from "react"
 import { useQueryClient } from "@tanstack/react-query"
 import { announceFeaturesChanged } from "@/hooks/use-features"
+import { externalLinkTarget } from "@/lib/app-shell"
 import { queryKeys } from "@/lib/query-keys"
 import { useWorkOverview } from "@/routes/work/use-work"
 import type { WorkGrants } from "@/lib/api-work-grants"
@@ -23,6 +24,17 @@ function machines(config: WorkGrantsConfig, known: { host: string; label: string
   return [...known, ...named.map((host) => ({ host, label: host }))]
 }
 
+const WRAPPING_DOCS_URL = "https://github.com/hundredfoldhq/hundredfold/blob/main/docs/work-grants.md#before-you-turn-it-on"
+
+function WrapHint({ engines }: { engines: string }) {
+  return (
+    <>
+      A recognised command is rewritten to run under a grant{engines ? `, on ${engines}` : ""}. Some commands stay as typed, for example where your own permission rules could apply.{" "}
+      <a href={WRAPPING_DOCS_URL} target={externalLinkTarget()} rel="noreferrer" className="underline">See the docs</a>.
+    </>
+  )
+}
+
 function Switches({ config, wrapsOn, onChange }: { config: WorkGrantsConfig; wrapsOn: string[]; onChange: SectionProps["onChange"] }) {
   const engines = wrapsOn.map(engineDisplayName).join(" and ")
   return (
@@ -31,7 +43,7 @@ function Switches({ config, wrapsOn, onChange }: { config: WorkGrantsConfig; wra
         <ToggleSwitch ariaLabel="Work grants" checked={config.enabled === true} onChange={(value) => onChange(["workGrants", "enabled"], value)} />
       </FieldRow>
       {config.enabled ? (
-        <FieldRow label="Wrap heavy commands" hint={`A recognised command is rewritten to run under a grant${engines ? `, on ${engines}` : ""}. A session with permission rules that may apply to shell commands, or one that asks before running them, keeps its commands as typed.`}>
+        <FieldRow label="Wrap heavy commands" hint={<WrapHint engines={engines} />}>
           <ToggleSwitch ariaLabel="Wrap heavy commands" checked={config.wrap !== false} onChange={(value) => onChange(["workGrants", "wrap"], value)} />
         </FieldRow>
       ) : (
