@@ -1,13 +1,11 @@
-/** The routes about stores rather than one entry: scope, recall, write and status. */
+/** The routes about stores rather than one entry: scope, recall and write. */
 import { departmentSlugs } from "../gateway/known-departments.js";
 import { json } from "../gateway/route-helpers.js";
-import { memoryOn } from "../shared/memory-config.js";
 import { personStoreRole } from "./access.js";
 import { presentRecalled } from "./present.js";
 import { checkedLimit } from "./recall.js";
 import { badRequest, forbidden, notAllowed, type Refused } from "./refusals.js";
 import type { MemoryCall } from "./request.js";
-import { memoryStatus } from "./runtime.js";
 import { sessionScope, type SessionScope } from "./scope.js";
 import { checkText } from "./service.js";
 import { departmentOfStore, namedStore, storeName } from "./store-names.js";
@@ -19,7 +17,7 @@ function sessionScopeOf(call: MemoryCall, only: string): SessionScope {
   return call.access.scope;
 }
 
-function optionalStore(input: Record<string, unknown>): string | undefined {
+export function optionalStore(input: Record<string, unknown>): string | undefined {
   if (input.store === undefined) return undefined;
   if (typeof input.store !== "string" || input.store.trim() === "") throw badRequest("store must be a store's name");
   return input.store;
@@ -47,7 +45,7 @@ function isStore({ db, presenting }: MemoryCall, store: StoreId): boolean {
   return department === null || namespaceOf(db, store) !== null || departmentSlugs(presenting.config).includes(department);
 }
 
-function namedByPerson(call: MemoryCall, userId: string | undefined, name: string): StoreId {
+export function namedByPerson(call: MemoryCall, userId: string | undefined, name: string): StoreId {
   const store = namedStore(name);
   const role = store && isStore(call, store) ? personStoreRole(call.db, userId, store) : null;
   if (!store || role === null || role === "viewer") {
@@ -110,18 +108,5 @@ export function scope(call: MemoryCall): void {
     private: [],
     deposit: null,
     marked: false,
-  });
-}
-
-/** For whoever runs the company: a person, and never a session. */
-export function status(call: MemoryCall): void {
-  if (call.caller.kind !== "person") throw notAllowed("Memory status is for the operator.");
-  const { config } = call.presenting;
-  const { state, error, pendingJobs, oldestPendingAt } = memoryStatus();
-  json(call.res, {
-    enabled: memoryOn(config),
-    backend: { type: config.memory?.backend?.type ?? "mem0", state, error },
-    pendingJobs,
-    oldestPendingAt,
   });
 }

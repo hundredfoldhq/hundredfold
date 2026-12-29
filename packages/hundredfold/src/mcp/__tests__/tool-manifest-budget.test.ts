@@ -405,6 +405,19 @@ const ATTESTED = {
 // one enum value. Which run is `args.runId`, which the schema does not list, so it costs nothing.
 const WITH_CALENDAR = { rpc: 4730, pi: 5147, openai: 4881 } as const;
 
+// `memory` costs 135 on Pi, 129 on JSON-RPC and 132 on OpenAI, alone or beside the calendar (specs/017-memory-stores).
+const WITH_MEMORY = { rpc: 4677, pi: 5094, openai: 4828 } as const;
+const WITH_BOTH = { rpc: 4859, pi: 5282, openai: 5013 } as const;
+
+async function measured(tools: ManifestTools): Promise<Record<string, number>> {
+  const [{ Tiktoken }, ranks] = await loadPinnedTokenizer();
+  const encoder = new Tiktoken(ranks.default);
+  return Object.fromEntries(Object.entries(wrappersOf(tools)).map(([name, wrapper]) => [name, encoder.encode(JSON.stringify(wrapper)).length]));
+}
+
+const manifestOf = (opts?: Parameters<typeof buildTools>[0]): ManifestTools =>
+  buildTools(opts).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
+
 type TokenizerLoader = () => Promise<[{ Tiktoken: typeof import("js-tiktoken/lite").Tiktoken }, { default: typeof import("js-tiktoken/ranks/o200k_base").default }]>;
 const loadPinnedTokenizer: TokenizerLoader = () => Promise.all([
   import("js-tiktoken/lite"),
@@ -450,8 +463,8 @@ describe("tool manifest budget", () => {
     }
   }, 15_000);
 
-  it("is the attested belt, byte for byte, with the calendar off", () => {
-    for (const opts of [undefined, {}, { calendarEnabled: false }]) {
+  it("is the attested belt, byte for byte, with the calendar and memory off", () => {
+    for (const opts of [undefined, {}, { calendarEnabled: false }, { memoryEnabled: false }]) {
       const tools = buildTools(opts).map(({ name, description, inputSchema }) => ({ name, description, inputSchema }));
       for (const [name, wrapper] of Object.entries(wrappersOf(tools)) as Array<[keyof typeof ATTESTED, unknown]>) {
         expect([name, crypto.createHash("sha256").update(JSON.stringify(wrapper)).digest("hex")]).toEqual([name, ATTESTED[name].sha256]);
@@ -467,6 +480,13 @@ describe("tool manifest budget", () => {
     const encoder = new Tiktoken(ranks.default);
     const measured = Object.fromEntries(Object.entries(wrappersOf(tools)).map(([name, wrapper]) => [name, encoder.encode(JSON.stringify(wrapper)).length]));
     expect(measured).toEqual(WITH_CALENDAR);
+  }, 15_000);
+
+  it("adds exactly the memory tool with memory on, at its measured total, alone and with the calendar", async () => {
+    const off = manifestOf();
+    expect(manifestOf({ memoryEnabled: true }).map((tool) => tool.name)).toEqual([...off.map((tool) => tool.name), "memory"]);
+    expect(await measured(manifestOf({ memoryEnabled: true }))).toEqual(WITH_MEMORY);
+    expect(await measured(manifestOf({ calendarEnabled: true, memoryEnabled: true }))).toEqual(WITH_BOTH);
   }, 15_000);
 
   it("fails closed when a 350-character manifest mutation exceeds the cap", async () => {

@@ -5,7 +5,8 @@ Built into the belt only when `memory.enabled` is true. `buildTools` takes `memo
 a held session's list. Every op calls
 memory-api.md with the session's identity headers; the gateway decides everything.
 
-Measured 2026-12-15: +134 tokens (pi), +129 (rpc), +131 (openai). T015 measures it again.
+Measured on the built tool: +135 tokens (pi), +129 (rpc), +132 (openai), alone or beside the calendar; the
+manifest with memory on is 5,094 / 4,677 / 4,828 tokens, and 5,282 / 4,859 / 5,013 with the calendar too.
 
 ```json
 { "name": "memory",
@@ -25,6 +26,10 @@ Measured 2026-12-15: +134 tokens (pi), +129 (rpc), +131 (openai). T015 measures 
 | `write` | `text` | `POST /entries` | `Saved to Support (mem_…).` A deposit: `Stored (mem_…).` |
 | `edit` | `id`, `text` | `GET` then `PATCH /entries/:id` | `Updated mem_….` |
 | `archive` | `id` | `GET` then `POST …/archive` | `Archived mem_….` |
+
+An entry is always one line: line breaks, other control characters and text-direction overrides in it are written out
+(`\n`, `\u2028`), so no text can pass for another entry or for the words around it. The store's name is read from
+`GET /scope`.
 
 A missing field is named by the tool. Other errors are the gateway's text. `edit` and `archive`
 read the version themselves; on `409` they answer with the current text.

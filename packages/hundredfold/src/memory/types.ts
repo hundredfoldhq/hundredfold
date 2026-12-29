@@ -46,7 +46,8 @@ export interface MemoryEntry {
   indexed: boolean;
 }
 
-export type MemoryErrorCode = "bad_request" | "too_long" | "not_found" | "store_not_available" | "store_closed" | "pinned" | "version_conflict";
+export type MemoryErrorCode = "bad_request" | "too_long" | "not_found" | "store_not_available" | "store_closed" | "pinned" | "version_conflict"
+  | "namespace_in_use";
 
 export class MemoryError extends Error {
   constructor(
@@ -63,4 +64,15 @@ export class MemoryError extends Error {
 /** Refuse a kind there is none of, as a request may carry one. */
 export function checkKind(kind: unknown): asserts kind is EntryKind {
   if (kind !== "fact" && kind !== "log") throw new MemoryError("bad_request", "kind must be fact or log");
+}
+
+export const MAX_TEXT_LENGTH = 4000;
+
+/** Refuse text no entry may hold. */
+export function checkText(text: unknown): asserts text is string {
+  if (typeof text !== "string" || text.trim() === "" || text.includes("\0")) throw new MemoryError("bad_request", "text is required");
+  // Counted in characters, not UTF-16 units.
+  if (text.length > MAX_TEXT_LENGTH && [...text].length > MAX_TEXT_LENGTH) {
+    throw new MemoryError("too_long", `text is over ${MAX_TEXT_LENGTH.toLocaleString("en-GB")} characters`);
+  }
 }

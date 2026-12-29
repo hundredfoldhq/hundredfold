@@ -11,13 +11,14 @@ import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memoryCaller, type MemoryCaller } from "./access.js";
 import { archiveEntry, editEntry, readEntry, restoreEntry } from "./entry-routes.js";
+import { adopt, ADOPT_BODY_BYTES, reindex, status } from "./operator-routes.js";
 import { presentEntry } from "./present.js";
 import { provenanceViewer } from "./provenance.js";
 import { forbidden, IDENTIFY_SESSION, NO_MEMORY, Refused } from "./refusals.js";
 import { requestAccess } from "./request-access.js";
 import { objectBody, type MemoryCall } from "./request.js";
 import { memoryService } from "./runtime.js";
-import { recall, scope, status, writeEntry } from "./store-routes.js";
+import { recall, scope, writeEntry } from "./store-routes.js";
 import { MemoryError, type MemoryErrorCode } from "./types.js";
 
 export interface MemoryApiDeps {
@@ -35,6 +36,8 @@ interface MemoryRoute {
   pattern: string;
   /** What kind of request it is, as a refusal records it. */
   kind: string;
+  /** How much body it takes, when more than one entry's. */
+  maxBytes?: number;
   /** Anything it changes, it changes before it first awaits. */
   run(call: MemoryCall): void | Promise<void>;
 }
@@ -48,6 +51,8 @@ const ROUTES: readonly MemoryRoute[] = [
   { method: "POST", pattern: "/api/memory/entries/:id/archive", kind: "archive", run: archiveEntry },
   { method: "POST", pattern: "/api/memory/entries/:id/restore", kind: "restore", run: restoreEntry },
   { method: "GET", pattern: "/api/memory/status", kind: "status", run: status },
+  { method: "POST", pattern: "/api/memory/adopt", kind: "adopt", maxBytes: ADOPT_BODY_BYTES, run: adopt },
+  { method: "POST", pattern: "/api/memory/reindex", kind: "reindex", run: reindex },
 ];
 
 interface Found {
@@ -83,6 +88,7 @@ export function refuseUnverifiedMemoryCaller(req: IncomingMessage, res: ServerRe
 
 const STATUS: Record<MemoryErrorCode, number> = {
   bad_request: 400, too_long: 413, not_found: 404, store_not_available: 403, store_closed: 409, pinned: 403, version_conflict: 409,
+  namespace_in_use: 409,
 };
 
 /** What the service would not do, as the contract says it. */
@@ -147,11 +153,13 @@ export async function handleMemoryApi(req: IncomingMessage, res: ServerResponse,
     notFound(res);
     return true;
   }
-  if (!memoryCaller(initDb(), req.headers, deps.home)) {
+  // Who is asking as the request arrives: only a person is given room for a large body.
+  const first = memoryCaller(initDb(), req.headers, deps.home);
+  if (!first) {
     refuseUnknown(res, found.route);
     return true;
   }
-  const input = found.route.method === "GET" ? {} : await objectBody(req, res);
+  const input = found.route.method === "GET" ? {} : await objectBody(req, res, found.route.maxBytes !== undefined && first.kind === "person" ? found.route.maxBytes : undefined);
   if (!input) return true;
   // A body can be long in coming: who is asking, and what they may use, is decided only once it is all here, and
   // nothing is awaited between that and what the request changes (plan M14: a store closes at once).
