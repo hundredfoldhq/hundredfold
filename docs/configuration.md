@@ -63,6 +63,8 @@ Connector tokens have to be written in the file. Only your account can read the 
 | `gateway.trustedProxies` | list | none | Addresses of your own proxies. See [Behind a proxy or tunnel](behind-a-proxy.md) |
 | `gateway.clientIpHeader` | text | not set | The header your proxy puts the visitor's address in |
 | `gateway.userHeader` | text or list | not set | The header a single sign-on proxy puts the person's name in, to record who started a chat |
+| `gateway.appLinks.ios` | list | none | iPhone apps that open this gateway's links, as `<team id>.<bundle id>`. See [Open links in the app](desktop-and-mobile.md#open-links-in-the-app) |
+| `gateway.appLinks.android` | list | none | Android apps that do, each with a `package` and its `sha256` certificate fingerprints |
 | `gateway.remoteMcp` | section | off | The connector for Claude apps. See [Remote MCP](remote-mcp.md) |
 | `gateway.notesEnabled` | true/false | `false` | Show [Notes](notes.md) |
 | `gateway.resumeInterruptedSessions` | true/false | `true` | Carry on with chats that a restart interrupted |

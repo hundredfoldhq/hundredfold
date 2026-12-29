@@ -7,6 +7,7 @@ import { authenticateGatewayRequest, authRequiredForRequest } from "./auth.js";
 import { isAllowedCorsOrigin, serveStatic } from "./server.js";
 import { createRemoteMcpHandler, type RemoteMcpHandler } from "./remote-mcp/http.js";
 import { handleHook, HOOKS_PREFIX } from "./hooks-api.js";
+import { serveAppLinks } from "./app-links.js";
 import { adoptLegacyHeaders, wireHeaderDisplayAliases } from "../shared/wire-names.js";
 import { CalendarRepair } from "../calendar/repair-service.js";
 import { handleMemberRequest, isApiTarget } from "../accounts/member-router.js";
@@ -109,6 +110,17 @@ function afterGate(req: http.IncomingMessage, res: http.ServerResponse, deps: Ga
   return answerHeld(req, res, deps.apiContext, proceed);
 }
 
+/**
+ * What answers ahead of CORS and the gateway-token gate. `/mcp` and its metadata: no browser may reach them (FR-007)
+ * and their credential is the Access assertion, never the token. Then the two files a phone reads before it hands this
+ * gateway's links to an app: public, and the same to a signed-in member as to anyone. False for any other request.
+ */
+function answerBeforeCors(req: http.IncomingMessage, res: http.ServerResponse, remoteMcp: RemoteMcpHandler, deps: GatewayRequestHandlerDependencies): void | Promise<void> | false {
+  const remote = remoteMcp.handle(req, res);
+  if (remote !== false) return remote;
+  return serveAppLinks(req, res, () => deps.apiContext.getConfig().gateway?.appLinks) ? undefined : false;
+}
+
 /** Static files for the web UI, and the two answers for a path it has nothing at. */
 function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir: string): void {
   if (serveStatic(req, res, webDir)) return;
@@ -124,7 +136,7 @@ function serveWebUi(req: http.IncomingMessage, res: http.ServerResponse, webDir:
 
 /**
  * The gateway's HTTP request handler: apps' webhooks (their secret address),
- * then the remote MCP connector paths (their own auth), then CORS, then the `OPTIONS` short-circuit, then the member branch,
+ * then the remote MCP connector paths (their own auth), then the two app association files (public), then CORS, then the `OPTIONS` short-circuit, then the member branch,
  * then the auth gate, then the connector status read, then the `/api/` dispatch,
  * then static files.
  *
@@ -146,10 +158,8 @@ export function createGatewayRequestHandler(deps: GatewayRequestHandlerDependenc
     // A peer from before a codename change names its headers the old way; every reader below reads the current name.
     adoptLegacyHeaders(req.headers);
     const url = req.url || "/";
-    // `/mcp` and its metadata answer before CORS and the gateway-token gate: no
-    // browser may reach it (FR-007) and its credential is the Access assertion, never the token.
-    const remote = remoteMcp.handle(req, res);
-    if (remote !== false) return remote;
+    const early = answerBeforeCors(req, res, remoteMcp, deps);
+    if (early !== false) return early;
     const corsAllowed = setCorsHeaders(req, res);
 
     if (url.startsWith("/api/") && !corsAllowed) {

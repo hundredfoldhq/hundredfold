@@ -59,7 +59,7 @@ install them without changing the rest of your system.
 
 ```bash
 cd packages/shell
-cargo tauri android build --debug --apk --target aarch64 --config src-tauri/tauri.conf.json --ci
+cargo tauri android build --debug --apk --target aarch64 --ci
 ```
 
 Copy the file from `src-tauri/gen/android/app/build/outputs/apk/universal/debug/` to your phone and open it. Android asks you to
@@ -88,6 +88,61 @@ The address must start with `https://`, unless the gateway runs on the same comp
 [Behind a proxy](behind-a-proxy.md) for ways to get an HTTPS address.
 
 To add another gateway later, use **Add gateway** in the gateway switcher.
+
+## Open links in the app
+
+A link to a chat, a Todo or an [app page](apps.md) is an ordinary `https` address on your gateway. On a phone or tablet the page
+it opens has a bar with **Open**, which takes you to the same page in the app. That needs no setup. The bar never opens the app
+by itself, and it goes away for good on that browser if you dismiss it. It shows only on an `https` address: the app opens no
+others.
+
+To have the phone open such a link in the app straight away, build the app for your gateway:
+
+```bash
+pnpm --filter @hundredfold/shell links:set gateway.example.com
+```
+
+Give host names alone, one or more, without `https://` or a port. Then build the app as above. Run it again after `ios:init` or
+`android:init`, and with no host to take it away. An Android build writes your hosts into
+`src-tauri/gen/android/app/src/main/AndroidManifest.xml`: don't commit that either. Don't add `--config src-tauri/tauri.conf.json` to the build command: it
+drops the hosts.
+
+### On iPhone and iPad
+
+This has not been tested on a device yet.
+
+1. You need a paid Apple developer team. A free one can't sign an app that does this. It works in an app you run from Xcode
+   for development, not in a TestFlight or App Store build.
+2. Run `links:set`, then build the app in Xcode. It also changes `hundredfold-shell_iOS.entitlements`: that edit is for your
+   computer, so don't commit it.
+3. Add the app to the gateway's `config.yaml`. The team id is the ten characters under **Membership details** in your
+   [Apple developer account](https://developer.apple.com/account).
+
+   ```yaml
+   gateway:
+     appLinks:
+       ios: ["ABCDE12345.run.hundredfold.shell"]
+   ```
+
+4. On the phone, turn on **Settings > Developer > Associated Domains Development**.
+5. If your gateway is on a private network, connect the phone to it before you install the app. The phone reads the gateway's
+   list of apps itself. A sign-in page in front of the gateway, from a proxy or tunnel, hides that list from the phone.
+
+### On Android
+
+1. Run `links:set`, then build and install the app.
+2. In the phone's settings, open the app's **App info > Open by default > Add link**, and turn your gateway's address on.
+
+A gateway the public internet can reach can be verified instead, so there is nothing to turn on. For that, add the app and its
+signing certificate's fingerprint to `config.yaml`. `keytool -list -v` prints the fingerprint of a key store.
+
+```yaml
+gateway:
+  appLinks:
+    android:
+      - package: run.hundredfold.shell
+        sha256: ["AA:BB:..."]
+```
 
 ## Let the desktop app start the gateway
 
