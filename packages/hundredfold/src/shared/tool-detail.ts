@@ -72,7 +72,7 @@ export function redactedStart(text: string, max: number): string {
 
 /** `redactedStart` of a call's input, serialised, for the short `input` a delta carries. */
 export function redactedInputStart(input: unknown, max: number): string {
-  return redactedStart(JSON.stringify(redactJson(input)), max);
+  return redactedStart(JSON.stringify(redactToolInput(input)), max);
 }
 
 const TOOL_DELTAS: ReadonlySet<StreamDelta["type"]> = new Set(["tool_use", "tool_update", "tool_result"]);
