@@ -83,7 +83,8 @@ under a grant, or was held to the session allowance.
 5. **Given** the wait reaches its limit, **Then** the agent gets a clear "still waiting, try again" result that is not mistaken
    for failing tests, and asking again within ten minutes keeps the request's place.
 6. **Given** an engine with a time limit on commands, **Then** waiting does not use up the time the work itself is allowed. Work
-   that waited is not cut off part-way because of the wait.
+   that waited is not cut off part-way because of the wait. One exception in this version: on OpenCode 2.6 and later in server mode, up to
+   four of a command's ten minutes can go to waiting.
 7. **Given** a session at its allowance, **Then** stopping it, its command checks and its messages still work.
 
 ---

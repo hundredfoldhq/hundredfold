@@ -56,6 +56,9 @@ Given to every session on a host with a backend, whether or not it has an allowa
 `HUNDREDFOLD_SESSION_CPUS` and `HUNDREDFOLD_SESSION_UNIT`. The folder that holds the host's
 `hundredfold` command is added to the end of `PATH`.
 
+`HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES`, set by the gateway for some sessions (gateway contract, "Long waits"): the longest `grant run` waits.
+The smallest of it, `--wait` and the policy's wait applies.
+
 **Gateway id**: eight random hexadecimal characters, made once and kept in the gateway's session database. A request takes it from
 the environment. A person's request in a plain terminal has none.
 
