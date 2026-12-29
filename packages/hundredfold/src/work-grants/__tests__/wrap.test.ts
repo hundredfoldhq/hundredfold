@@ -24,7 +24,6 @@ describe("wrap", () => {
     "timeout 600 npm test",
     "timeout -k 5 --signal=INT 10m pytest",
     "cargo test --workspace",
-    "cd web && pnpm test | tail -20",
     "pnpm test 2>&1 | tail -n 50",
     "pnpm build > build.log 2>&1",
     "pnpm test >>out.log",
@@ -45,6 +44,39 @@ describe("wrap", () => {
     "make -j8",
     "docker build -t app .",
     "./gradlew test",
+    "./gradlew clean build",
+    "./gradlew :app:test",
+    "mvn -B verify",
+    "mvn clean install",
+    "pnpm -w turbo run typecheck",
+    "pnpm vite build",
+    "pnpm oxlint -c x src",
+    "python -m mypy .",
+    "uv run mypy src",
+    "npm run type-check",
+    "pytest -v",
+    "go test -v ./...",
+    "ctest -V",
+    "npm run -w web test",
+    "npm run --workspace=web build",
+    "pnpm run -r build",
+    "pnpm run --filter web test",
+    "yarn run -T build",
+    "yarn workspace web test",
+    "yarn workspaces foreach -A run build",
+    "yarn workspaces foreach -Apt -j 4 run test",
+    "bun run --filter web test",
+    "cargo +nightly test",
+    "bunx vitest",
+    "bun x vitest",
+    "bun vitest",
+    "npm exec vitest",
+    "npm exec -- vitest",
+    "pnpm dlx vitest",
+    "echo 'done' && pnpm test",
+    "pnpm test -- --grep '{a,b}'",
+    "[ -v CI ] && pnpm test",
+    "export PATH+=:x && pnpm test",
   ])("runs %j through a grant, the line unchanged inside", (line) => {
     const out = wrapped(line);
     expect(out?.startsWith(PREFIX)).toBe(true);
@@ -62,6 +94,29 @@ describe("wrap", () => {
     "grep -rn 'pnpm test' docs",
     "vitest --version",
     "pnpm dev",
+    "turbo run dev",
+    "yarn workspaces foreach --unheard-of run build",
+    // Moves the shell anywhere but at the start.
+    "cd web; pnpm test",
+    "cd web\npnpm test",
+    "cd web >/dev/null && pnpm test",
+    "cd -P web && pnpm test",
+    "cd && pnpm test",
+    "cd web && cd app && pnpm test",
+    "pnpm build && cd web && pnpm test",
+    "FOO=1 cd web && pnpm test",
+    "command cd web && pnpm test",
+    "cd web && ls",
+    // Another shell would read it differently.
+    'rm -rf "$D"/{dist,build} && pnpm build',
+    "printf '%s ' 'x'{1,2} && pnpm test",
+    'pnpm lint "src"/**/*.ts',
+    'echo "a\\tb" > .env && pnpm test',
+    "echo 'a\\nb' && pnpm test",
+    "echo -n -e x && pnpm test",
+    // Already asks for a grant, however it is started.
+    "timeout -s INT 60 hundredfold grant run -- pnpm test && pnpm build",
+    "bun /opt/app/bin/hundredfold.js grant run --shell 'x' && pnpm test",
     "docker compose up -d",
     // An option the list does not know could take the next word.
     "pnpm --unknown test",
@@ -116,6 +171,15 @@ describe("wrap", () => {
     "pnpm test\r\n",
   ])("leaves %j as typed", (line) => {
     expect(wrapped(line)).toBeNull();
+  });
+
+  it.each([
+    ["cd web && pnpm test", "cd web && ", "pnpm test"],
+    ['  cd "my app" &&\n  pnpm test | tail -20', '  cd "my app" &&\n  ', "pnpm test | tail -20"],
+    ["cd ~/src/it\\ here && pnpm build && pnpm test", "cd ~/src/it\\ here && ", "pnpm build && pnpm test"],
+    ["cd \"$ROOT\"/web && pnpm test", 'cd "$ROOT"/web && ', "pnpm test"],
+  ])("keeps a leading cd of %j with the agent's shell", (line, kept, run) => {
+    expect(wrapped(line)).toBe(`${kept}${PREFIX}'${run}'`);
   });
 
   it("leaves a line as typed when the host gave no command to run", () => {

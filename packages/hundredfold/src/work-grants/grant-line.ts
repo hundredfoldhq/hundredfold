@@ -7,8 +7,11 @@ import { nameAliases } from "../shared/codename.js";
 import { ASSIGNMENT } from "./shell-line.js";
 
 const PROGRAMS: ReadonlySet<string> = new Set(nameAliases((n) => n.codename).flatMap((name) => [name, `${name}.js`]));
-/** Words that can stand in front of the program. */
-const IN_FRONT: ReadonlySet<string> = new Set(["node", "npx", "npm", "pnpm", "yarn", "bunx", "exec", "dlx", "env", "nice", "time", "timeout", "sudo"]);
+/** Programs that run the one named after them, with their own options and values in between. */
+const LAUNCHERS: ReadonlySet<string> = new Set([
+  "node", "npx", "npm", "pnpm", "yarn", "bun", "bunx", "exec", "env", "nice", "ionice", "time", "timeout", "sudo",
+  "nohup", "setsid", "stdbuf", "command", "xargs",
+]);
 /** `grant run` options that take the next word. */
 const TAKES_VALUE: ReadonlySet<string> = new Set(["--cpus", "--time", "--wait", "--shell"]);
 
@@ -31,8 +34,9 @@ export function grantAt(words: readonly string[]): number {
   const plain = words.map(unquote);
   const program = plain.findIndex((word) => PROGRAMS.has(fileName(word)));
   if (program < 0) return -1;
-  const before = plain.slice(0, program);
-  if (!before.every((word) => IN_FRONT.has(fileName(word)) || word.startsWith("-") || ASSIGNMENT.test(word) || /^\d/.test(word))) return -1;
+  // What is named first decides: an `echo` or a `grep` of these words runs nothing.
+  const first = plain.slice(0, program).find((word) => !ASSIGNMENT.test(word));
+  if (first !== undefined && !LAUNCHERS.has(fileName(first))) return -1;
   // Only the CLI's own options, `-i <name>` among them, sit between it and the subcommand.
   for (let at = program + 1; at < plain.length; at++) {
     if (plain[at] === "grant") return at;

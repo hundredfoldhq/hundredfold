@@ -235,7 +235,8 @@ describe("template company doctrine", () => {
       .map((entry) => entry.name)
       .sort();
 
-    expect(skillInventory(readTemplate("CLAUDE.md"))).toEqual(directories);
+    // A switchable feature's skill is not on disk until it is on, so the always-loaded doctrine does not point at it.
+    expect(skillInventory(readTemplate("CLAUDE.md"))).toEqual(directories.filter((name) => name !== "work-grants"));
     expect(skillInventory(readTemplate("docs/skills.md"))).toEqual(directories);
   });
 

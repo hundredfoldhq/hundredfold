@@ -103,6 +103,8 @@ export interface GatewayEventMap {
   "skills:changed": Record<string, never>
   /** An app was scanned, built, enabled, disabled or broke; `id` names it when one did. */
   "apps:changed": { id?: string }
+  /** A work grant or a host's state changed on `host`; the Work page refetches. */
+  "work-grants:changed": { host: string }
   /** `ctx.host.notify` of an app's gateway code. */
   "app:notice": { appId: string; message: string; level: "info" | "warning" | "error" }
   "cron:reloaded": Record<string, never>
@@ -147,6 +149,7 @@ export const GATEWAY_EVENTS = {
   configReloaded: "config:reloaded",
   skillsChanged: "skills:changed",
   appsChanged: "apps:changed",
+  workGrantsChanged: "work-grants:changed",
   appNotice: "app:notice",
   cronReloaded: "cron:reloaded",
   cronRunFinished: "cron:run-finished",

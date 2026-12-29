@@ -30,7 +30,8 @@ skipping variable settings. The words are compared as typed first. Only if no ru
 `pnpm exec`, `yarn`, `nice`, `time`, `env` or `timeout` (with its options and duration) skipped. In both passes the options a package manager
 takes before its command are skipped too, for `pnpm`, `npm`, `yarn` and `bun`: `pnpm -r test` and `pnpm --filter web test` match `pnpm test`.
 Which options take a value is a fixed list per manager; an option not on it means no match, because the next word could be its value. A shell builtin (`test`, `[`, `time` alone) never matches as typed. The longest match wins. `remove` names a
-default by its exact `match`; a name that is no default is reported as a mistake.
+default by its exact `match`; a name that is no default is a warning and is otherwise ignored, from the file and from Settings: a later version may rename a
+default, and that must never keep a gateway from starting.
 
 Unset numbers are worked out on the host (its CPU count is not known here) and come back in `effective`. They follow the host's CPUs: half for grants, an eighth for one grant (at least 2), 3/16 each for all sessions and
 containers, a sixteenth for one session (at least 1). On 64 CPUs these are the numbers above. The rest is the reserve.
