@@ -11,9 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
-import { handleWorkGrantsApi } from "../work-grants/api.js";
+import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
-import { sampleWorkGrantsSource } from "../work-grants/sample-source.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
@@ -573,6 +572,8 @@ export interface ApiContext {
   /** The board walk, once server.ts has started it; the board-walk routes
    *  report through it and the manual tick runs through it. */
   boardWalk?: import("../board-walk/walk.js").BoardWalk;
+  /** The work grant host loop, once server.ts has started it. */
+  workGrants?: import("../work-grants/service.js").WorkGrantsService;
   /** Test seams for the host-level workspace directory and creation service. */
   loadWorkspaceInstances?: () => Instance[];
   saveWorkspaceInstances?: (instances: InstanceInput[]) => void;
@@ -1745,7 +1746,7 @@ export async function handleApiRequest(
     }
 
     if (pathname.startsWith("/api/work-grants") && await handleWorkGrantsApi(req, res, { method, pathname, url }, {
-      config: context.getConfig, employees: () => orgRegistry(context.getConfig()).values(), source: sampleWorkGrantsSource,
+      config: context.getConfig, employees: () => orgRegistry(context.getConfig()).values(), source: context.workGrants ?? NO_HOSTS,
     })) return;
 
     if (await handleTodoDoneArchiveApi(req, res, { method, pathname }, () => todoArchiveEnv(context.emit, context.sessionManager.getQueue()))) return;

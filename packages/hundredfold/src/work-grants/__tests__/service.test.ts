@@ -1,0 +1,289 @@
+import Database from "better-sqlite3";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { CREATE_META_TABLE } from "../../sessions/migrate.js";
+import type { Employee, Session } from "../../shared/types.js";
+import type { WorkGrantsConfig } from "../config.js";
+import type { HostCall } from "../host-call.js";
+import { IDLE_AFTER_MS, SYNC_EVERY_MS, WorkGrantsService } from "../service.js";
+import { migrateWorkGrantsSchema } from "../store.js";
+import type { GrantRow, SyncRequest, SyncResponse } from "../types.js";
+
+/** The host loop with an injected clock and a stand-in host that answers `sync` in the contract's shape. */
+
+const START = Date.parse("2030-01-01T12:00:00.000Z");
+const REMOTE = "agent@box";
+const employees = [{ name: "far", remoteHost: "box", remoteUser: "agent" }, { name: "near" }] as Employee[];
+
+function row(id: string, over: Partial<GrantRow> = {}): GrantRow {
+  return {
+    id: id.padStart(16, "0"), seq: Number.parseInt(id, 16), gateway: "ffffffff", session: "s-1", employee: "near", todo: null, cwd: "/work",
+    command: "pnpm test", requestKey: "k", cpusAsked: 8, cpus: 8, backend: "enforced", state: "running", askedAt: START, seenAt: START,
+    startedAt: START, endedAt: null, exitCode: null, cpuMs: null, reason: null, callerPid: 1, callerStart: "1", unit: null, bootId: null,
+    revision: 1, ...over,
+  };
+}
+
+function reply(request: SyncRequest, at: number, over: Partial<SyncResponse> = {}): SyncResponse {
+  const effective = {
+    version: 1 as const, backend: "enforced" as const, grantCpus: 32, grantSize: 8, sessionCpus: 4, sessionsCpus: 12,
+    containerCpus: 12, atOnce: null, waitMinutes: 25, runMinutes: 60, command: null,
+  };
+  return {
+    version: 1, state: "ready", reason: null, cpus: 64, effective: request.policy ? effective : null, gateways: request.policy ? 1 : 0,
+    containersLimited: null, cli: ["node", "hundredfold.js"], cursor: request.cursor, grants: [],
+    load: { at, cpus: 64, usedMs: { grants: 240_000, sessions: 60_000, containers: null, other: 30_000 }, intervalMs: 30_000, waiting: 7 },
+    uncovered: 0, ...over,
+  };
+}
+
+function harness(initial: WorkGrantsConfig | undefined, db = new Database(":memory:")) {
+  db.exec(CREATE_META_TABLE);
+  migrateWorkGrantsSchema(db);
+  const state = { now: START, config: initial, busy: [] as Session[], answers: {} as Record<string, Partial<SyncResponse> | Error> };
+  const calls: Array<{ host: string; request: SyncRequest }> = [];
+  const warnings: string[] = [];
+  const sync = vi.fn(async (host: string, request: SyncRequest): Promise<SyncResponse> => {
+    calls.push({ host, request });
+    const answer = state.answers[host];
+    if (answer instanceof Error) throw answer;
+    return reply(request, state.now, answer);
+  });
+  const call: HostCall = { sync, check: vi.fn(), cancel: vi.fn(async () => {}) };
+  const service = new WorkGrantsService({
+    db, config: () => ({ workGrants: state.config }), employees: () => employees, busy: () => state.busy,
+    title: (id) => `title of ${id}`, call, changed: () => {}, warn: (message) => warnings.push(message), now: () => state.now,
+  });
+  const later = (ms: number) => { state.now += ms; return service.tick(); };
+  return { db, state, calls, warnings, service, call, sync, later, hostsCalled: () => calls.map((each) => each.host) };
+}
+
+const ON: WorkGrantsConfig = { enabled: true, hosts: { local: { backend: "enforced" } } };
+const BOTH: WorkGrantsConfig = { enabled: true, hosts: { local: { backend: "enforced" }, [REMOTE]: { backend: "enforced" } } };
+const session = (id: string, employee?: string) => ({ id, employee }) as Session;
+
+afterEach(() => vi.useRealTimers());
+
+describe("when a host is called", () => {
+  it("never, while the feature is off and nothing was ever sent", async () => {
+    const h = harness({ enabled: false, hosts: { local: { backend: "enforced" } } });
+    h.state.busy = [session("s-1", "near")];
+    await h.service.configChanged();
+    h.service.sessionStarted("local");
+    await h.later(SYNC_EVERY_MS);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("once for a new policy, then every tick while it has a session, until 15 minutes after the last", async () => {
+    const h = harness(ON);
+    await h.service.configChanged();
+    expect(h.hostsCalled()).toEqual(["local"]);
+    await h.later(SYNC_EVERY_MS); // nothing on it
+    expect(h.calls).toHaveLength(1);
+    h.state.busy = [session("s-1", "near")];
+    await h.later(SYNC_EVERY_MS);
+    expect(h.calls.at(-1)!.request.live).toEqual(["s-1"]);
+    h.state.busy = [];
+    await h.later(IDLE_AFTER_MS);
+    expect(h.calls).toHaveLength(3);
+    await h.later(SYNC_EVERY_MS);
+    expect(h.calls).toHaveLength(3);
+  });
+
+  it("only for the host its sessions run on", async () => {
+    const h = harness(BOTH);
+    h.state.busy = [session("s-far", "far")];
+    await h.later(0);
+    expect(h.calls.map((each) => [each.host, each.request.live])).toEqual([[REMOTE, ["s-far"]]]);
+  });
+
+  it("keeps being called for a grant nobody here started, while it answers", async () => {
+    const h = harness(ON);
+    h.state.answers.local = { grants: [row("1", { session: null, gateway: null })], cursor: 1 };
+    await h.service.configChanged();
+    h.state.answers.local = { cursor: 1 };
+    await h.later(IDLE_AFTER_MS);
+    await h.later(IDLE_AFTER_MS);
+    expect(h.calls).toHaveLength(3);
+  });
+
+  it("stops calling an unreachable host 15 minutes after it was last in use", async () => {
+    const h = harness(BOTH);
+    h.state.answers[REMOTE] = { grants: [row("1")], cursor: 1 };
+    await h.service.configChanged();
+    h.state.answers[REMOTE] = new Error("no route to host");
+    await h.later(IDLE_AFTER_MS);
+    const before = h.calls.length;
+    await h.later(SYNC_EVERY_MS);
+    expect(h.calls).toHaveLength(before);
+  });
+
+  it("runs once at a time for a host, and a session start does not wait for it", async () => {
+    const h = harness(ON);
+    let answer!: () => void;
+    h.sync.mockImplementationOnce((_host, request) => new Promise((resolve) => { answer = () => resolve(reply(request, START)); }));
+    expect(h.service.sessionStarted("local")).toBeUndefined();
+    h.state.busy = [session("s-1", "near")];
+    const ticked = h.later(SYNC_EVERY_MS);
+    h.service.sessionStarted("local");
+    expect(h.sync).toHaveBeenCalledTimes(1);
+    answer();
+    await ticked;
+    expect(h.sync).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls again after the one that is out when the policy changed meanwhile", async () => {
+    const h = harness(ON);
+    let answer!: () => void;
+    h.sync.mockImplementationOnce((_host, request) => new Promise((resolve) => { answer = () => resolve(reply(request, START)); }));
+    const first = h.service.configChanged();
+    h.state.config = { enabled: true, hosts: { local: { backend: "enforced", grantCpus: 8 } } };
+    const second = h.service.configChanged();
+    answer();
+    await Promise.all([first, second]);
+    expect(h.sync).toHaveBeenCalledTimes(2);
+    expect(h.sync.mock.calls[1]![1].policy!.grantCpus).toBe(8);
+  });
+
+  it("is started by a timer every 30 seconds", async () => {
+    vi.useFakeTimers();
+    const h = harness(ON);
+    h.state.busy = [session("s-1", "near")];
+    h.service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    h.state.now += SYNC_EVERY_MS;
+    await vi.advanceTimersByTimeAsync(SYNC_EVERY_MS);
+    expect(h.calls).toHaveLength(2);
+    h.service.stop();
+    await vi.advanceTimersByTimeAsync(SYNC_EVERY_MS * 3);
+    expect(h.calls).toHaveLength(2);
+  });
+});
+
+describe("turning off", () => {
+  it("tells every host that was sent a policy, once", async () => {
+    const h = harness(BOTH);
+    await h.service.configChanged();
+    h.state.config = { ...BOTH, enabled: false };
+    await h.service.configChanged();
+    expect(h.calls.slice(2).map((each) => [each.host, each.request.policy])).toEqual([["local", null], [REMOTE, null]]);
+    await h.service.configChanged();
+    h.state.busy = [session("s-1", "near")];
+    await h.later(SYNC_EVERY_MS);
+    expect(h.calls).toHaveLength(4);
+  });
+
+  it("tells a host that could not be told when it is next in use, a restart later too", async () => {
+    const h = harness(BOTH);
+    await h.service.configChanged();
+    h.state.config = { ...BOTH, enabled: false };
+    h.state.answers[REMOTE] = new Error("asleep");
+    await h.service.configChanged();
+
+    const again = harness({ ...BOTH, enabled: false }, h.db);
+    await again.later(SYNC_EVERY_MS);
+    expect(again.calls).toEqual([]);
+    again.state.busy = [session("s-far", "far")];
+    await again.later(SYNC_EVERY_MS);
+    expect(again.calls.map((each) => [each.host, each.request.policy])).toEqual([[REMOTE, null]]);
+    await again.later(SYNC_EVERY_MS);
+    expect(again.calls).toHaveLength(1);
+  });
+});
+
+describe("what is kept and reported", () => {
+  it("reports a ready host with its load in CPUs and its queue in start order", async () => {
+    const h = harness(ON);
+    const waiting = { state: "queued" as const, startedAt: null, cpus: null };
+    h.state.answers.local = { cursor: 3, grants: [row("1"), row("2", { ...waiting, session: "s-1" }), row("3", { ...waiting, session: "s-2" })] };
+    await h.service.configChanged();
+    const report = h.service.report("local")!;
+    expect(report).toMatchObject({
+      state: "ready", cpus: 64, gateways: 1, sampledAt: START,
+      now: { at: START, grants: 8, sessions: 2, containers: null, other: 1, waiting: 7 },
+    });
+    expect(report.effective).not.toHaveProperty("version");
+    expect(report.running.map((grant) => [grant.mine, grant.sessionTitle, grant.place])).toEqual([[false, null, null]]);
+    expect(report.waiting.map((grant) => [grant.id.slice(-1), grant.place])).toEqual([["3", 1], ["2", 2]]);
+  });
+
+  it("marks its own grants and titles their session", async () => {
+    const h = harness(ON);
+    await h.service.configChanged();
+    const gateway = h.calls[0]!.request.gateway;
+    h.state.answers.local = { cursor: 1, grants: [row("1", { gateway })] };
+    await h.service.sync("local");
+    expect(h.service.report("local")!.running[0]).toMatchObject({ mine: true, sessionTitle: "title of s-1", session: "s-1" });
+  });
+
+  it("is unreachable after a failed call, with a gap and not a zero", async () => {
+    const h = harness(ON);
+    await h.service.configChanged();
+    h.state.answers.local = new Error("no answer within 20 seconds");
+    h.state.now += SYNC_EVERY_MS;
+    await h.service.sync("local");
+    expect(h.service.report("local")).toMatchObject({ state: "unreachable", reason: "no answer within 20 seconds", cpus: 64, sampledAt: START });
+    h.state.answers.local = {};
+    h.state.now += SYNC_EVERY_MS;
+    await h.service.sync("local");
+    const [series] = h.service.history({ from: START, to: START + 3 * SYNC_EVERY_MS, stepMs: SYNC_EVERY_MS }, ["local"]);
+    expect(series!.load.map((point) => point.at)).toEqual([START, START + 2 * SYNC_EVERY_MS]);
+    expect(series!.counts.map((point) => point.at)).toEqual([START, START + 2 * SYNC_EVERY_MS]);
+  });
+
+  it("serves a command host's counts without this machine's CPU", async () => {
+    const h = harness({ enabled: true, hosts: { local: { backend: "command", command: ["run"] } } });
+    h.state.answers.local = { cursor: 1, grants: [row("1", { backend: "command", cpus: 1 })] };
+    await h.service.configChanged();
+    expect(h.service.report("local")).toMatchObject({ now: null, sampledAt: START });
+    const [series] = h.service.history({ from: START, to: START + SYNC_EVERY_MS, stepMs: SYNC_EVERY_MS }, ["local"]);
+    expect([series!.load, series!.counts]).toEqual([[], [{ at: START, running: 1, waiting: 0 }]]);
+  });
+
+  it("asks from its cursor, and takes a host whose database was made again at its word", async () => {
+    const h = harness(ON);
+    h.state.answers.local = { cursor: 900, grants: [row("1")] };
+    await h.service.configChanged();
+    h.state.answers.local = { cursor: 2, grants: [row("2")] };
+    await h.service.sync("local");
+    expect(h.calls[1]!.request.cursor).toBe(900);
+    expect(h.service.report("local")!.running.map((grant) => grant.id.slice(-1))).toEqual(["2"]);
+    const [series] = h.service.history({ from: START - 1, to: START + 1, stepMs: 1 }, ["local"]);
+    expect(series!.grants.map((grant) => grant.state)).toEqual(["lost", "running"]);
+    await h.service.sync("local");
+    expect(h.calls[2]!.request.cursor).toBe(2);
+  });
+
+  it("warns once when the numbers leave no reserve, from what is set or what is in force", async () => {
+    const h = harness({ enabled: true, hosts: { local: { backend: "enforced", grantCpus: 60 } } });
+    await h.service.configChanged();
+    await h.service.sync("local");
+    expect(h.warnings).toEqual([expect.stringContaining("64 CPUs")]);
+    const fine = harness(ON);
+    await fine.service.configChanged();
+    expect(fine.warnings).toEqual([]);
+    const unlimited = harness({ enabled: true, hosts: { local: { backend: "enforced", sessionsCpus: 0 } } });
+    await unlimited.service.configChanged();
+    expect(unlimited.warnings).toHaveLength(1);
+  });
+
+  it("cancels only an open grant it knows, then asks the host again", async () => {
+    const h = harness(ON);
+    h.state.answers.local = { cursor: 2, grants: [row("1"), row("2", { state: "finished", endedAt: START })] };
+    await h.service.configChanged();
+    expect(await h.service.cancel("local", "not-an-id; reboot")).toMatchObject({ status: 404 });
+    expect(await h.service.cancel("local", "00000000000000ff")).toMatchObject({ status: 404 });
+    expect(await h.service.cancel("local", row("2").id)).toMatchObject({ status: 409 });
+    expect(h.call.cancel).not.toHaveBeenCalled();
+    expect(await h.service.cancel("local", row("1").id)).toEqual({ ok: true });
+    expect(h.call.cancel).toHaveBeenCalledWith("local", row("1").id);
+    expect(h.calls).toHaveLength(2);
+  });
+
+  it("offers no Docker commands until they are written", async () => {
+    const h = harness(ON);
+    const fix = { admin: true, commands: ["an unproven step"], note: null };
+    vi.mocked(h.call.check).mockResolvedValue({ ok: true, backend: "enforced", cpus: 8, items: [{ id: "containers-limited", ok: false, detail: "no", fix }] });
+    const checked = await h.service.check("local");
+    expect(checked.ok && checked.check.items[0]!.fix!.commands).toEqual([]);
+  });
+});

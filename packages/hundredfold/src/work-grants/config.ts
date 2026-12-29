@@ -1,14 +1,10 @@
 /** The `workGrants` block of config.yaml (specs/021-work-grants/contracts/gateway.md): its shape, its checks and what it says about a host. */
 import { isRemoteTarget, sshDestination, validateDestination } from "../shared/remote-target.js";
 import type { RemoteTarget } from "../shared/types.js";
+import { DEFAULT_HEAVY_RULES, type HeavySettings } from "./heavy.js";
+import type { GrantBackend, HeavyRule } from "./types.js";
 
-export type WorkGrantsBackend = "off" | "enforced" | "command";
-
-export interface WorkGrantsHeavyRule {
-  match: string;
-  cpus?: number | null;
-  runMinutes?: number | null;
-}
+export type WorkGrantsBackend = "off" | GrantBackend;
 
 /** One host's settings. An unset number is worked out on the host, which knows its CPU count. */
 export interface WorkGrantsHostConfig {
@@ -31,7 +27,7 @@ export interface WorkGrantsConfig {
   hosts?: Record<string, WorkGrantsHostConfig> | null;
   /** On unless `false`. */
   wrap?: boolean;
-  heavy?: { add?: WorkGrantsHeavyRule[] | null; remove?: string[] | null } | null;
+  heavy?: HeavySettings | null;
 }
 
 export const LOCAL_HOST = "local";
@@ -141,13 +137,25 @@ function ruleProblems(item: unknown, path: string): string[] {
   ];
 }
 
-function heavyProblems(value: unknown): string[] {
+/** A `remove` name takes a default away by its exact `match`; with no list of defaults, no name can be called unknown. */
+function removeProblems(defaults: readonly HeavyRule[] | null): (item: unknown, path: string) => string[] {
+  return (item, path) => {
+    if (!isText(item)) return textItem(item, path);
+    return !defaults || defaults.some((rule) => rule.match === item) ? [] : [`${path}: is no default command (got ${JSON.stringify(item)})`];
+  };
+}
+
+function heavyProblems(value: unknown, defaults: readonly HeavyRule[] | null): string[] {
   const { block, problems } = mapping("workGrants.heavy", value, ["add", "remove"]);
-  return [...problems, ...list("workGrants.heavy.add", block.add, ruleProblems), ...list("workGrants.heavy.remove", block.remove, textItem)];
+  return [
+    ...problems,
+    ...list("workGrants.heavy.add", block.add, ruleProblems),
+    ...list("workGrants.heavy.remove", block.remove, removeProblems(defaults)),
+  ];
 }
 
 /** What is wrong with the block, each problem named by its path. The same from the file and from Settings. */
-export function workGrantsConfigProblems(value: unknown): string[] {
+export function workGrantsConfigProblems(value: unknown, defaults = DEFAULT_HEAVY_RULES): string[] {
   const { block, problems } = mapping("workGrants", value, ["enabled", "hosts", "wrap", "heavy"]);
   const hosts = mapping("workGrants.hosts", block.hosts);
   return [
@@ -156,6 +164,6 @@ export function workGrantsConfigProblems(value: unknown): string[] {
     ...check("workGrants.wrap", block.wrap, isBoolean, "true or false"),
     ...hosts.problems,
     ...Object.entries(hosts.block).flatMap(hostProblems),
-    ...heavyProblems(block.heavy),
+    ...heavyProblems(block.heavy, defaults),
   ];
 }

@@ -125,6 +125,7 @@ import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import { followWorkGrantsSwitch } from "../work-grants/follow-switch.js";
 import { setWorkGrantsSwitch } from "../work-grants/skill.js";
+import { startWorkGrants } from "../work-grants/start.js";
 import { gatewayWatchCallbacks } from "./watch-callbacks.js";
 import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js";
 import { createAccountsRuntime } from "../accounts/runtime.js";
@@ -1027,6 +1028,10 @@ export async function startGateway(
     },
   });
   apiContext.boardWalk = boardWalk;
+  apiContext.workGrants = startWorkGrants({
+    db: initDb(), config: () => currentConfig, employees: () => employeeRegistry.values(), emit,
+    holdingCapacity: (sessions) => sessionsHoldingEngineCapacity(sessions, apiContext),
+  });
   // The walk's schedule is the `board-walk` cron job: the cron scheduler, below,
   // fires this handler, as do the cron run-now controls.
   // Left registered through shutdown: the scheduler is stopped later, and a fire
@@ -1066,6 +1071,7 @@ export async function startGateway(
       currentConfig = loadConfig();
       resetCreditsOnGroupChange(previousConfig, currentConfig);
       followWorkGrantsSwitch(previousConfig, currentConfig);
+      void apiContext.workGrants?.configChanged();
       apiContext.config = currentConfig;
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required
       if (signInTurnedOn(previousConfig, currentConfig)) dropOpenSockets();
@@ -1478,7 +1484,7 @@ export async function startGateway(
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
     registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
-    backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
+    backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks(); apiContext.workGrants?.stop();
 
     // Stop caffeinate
     if (caffeinate && caffeinate.exitCode === null) {

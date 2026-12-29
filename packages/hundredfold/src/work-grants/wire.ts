@@ -2,9 +2,8 @@
  * What the work grant routes answer (specs/021-work-grants/contracts/gateway.md, "API"). Every time is epoch
  * milliseconds, and load is in CPUs.
  */
-import type { WorkGrantsBackend, WorkGrantsHeavyRule } from "./config.js";
-
-export type WorkGrantState = "queued" | "running" | "finished" | "failed" | "cancelled" | "timed-out" | "gave-up" | "lost";
+import type { WorkGrantsBackend } from "./config.js";
+import type { CheckReport, GrantBackend, GrantState, HeavyRule } from "./types.js";
 
 export type WorkGrantHostState = "off" | "ready" | "not-working" | "unreachable" | "unchecked";
 
@@ -20,10 +19,10 @@ export interface WorkGrant {
   sessionTitle: string | null;
   employee: string | null;
   todo: string | null;
-  cpusAsked: number | null;
+  cpusAsked: number;
   cpus: number | null;
-  backend: Exclude<WorkGrantsBackend, "off">;
-  state: WorkGrantState;
+  backend: GrantBackend;
+  state: GrantState;
   askedAt: number;
   startedAt: number | null;
   endedAt: number | null;
@@ -86,7 +85,7 @@ export interface WorkGrantHost {
 export interface WorkGrantsOverview {
   enabled: boolean;
   wrap: boolean;
-  heavy: { defaults: WorkGrantsHeavyRule[]; add: WorkGrantsHeavyRule[]; remove: string[] };
+  heavy: { defaults: HeavyRule[]; add: HeavyRule[]; remove: string[] };
   /** The engines on which heavy commands are wrapped by themselves. */
   wrapsOn: string[];
   hosts: WorkGrantHost[];
@@ -110,10 +109,5 @@ export interface WorkGrantsHistory {
   hosts: WorkGrantsHostHistory[];
 }
 
-/** `hundredfold grant check --json` of one host, passed on as it is. */
-export interface WorkGrantCheck {
-  ok: boolean;
-  backend: string;
-  cpus: number | null;
-  items: Array<{ id: string; ok: boolean; detail: string; fix: { admin: boolean; commands: string[]; note: string } | null }>;
-}
+/** `hundredfold grant check --json` of one host, passed on as it is but for the Docker step. */
+export type WorkGrantCheck = CheckReport;

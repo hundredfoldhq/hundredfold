@@ -12,7 +12,7 @@ function options(workGrants: WorkGrantsConfig | undefined, employee?: Partial<Em
   return {
     source: "web", channel: "web", user: "operator", sessionId: "s-1",
     ...(employee ? { employee: { name: "dev", displayName: "Dev", department: "ops", rank: "employee", engine: "claude", model: "opus", persona: "p", ...employee } as Employee } : {}),
-    config: { gateway: { port: 7777 }, engines: { default: "claude", claude: { model: "opus" } }, ...(workGrants ? { workGrants } : {}) } as unknown as HundredfoldConfig,
+    config: { gateway: { port: 8123 }, engines: { default: "claude", claude: { model: "opus" } }, ...(workGrants ? { workGrants } : {}) } as unknown as HundredfoldConfig,
   };
 }
 

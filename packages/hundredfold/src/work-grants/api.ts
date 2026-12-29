@@ -6,6 +6,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { badRequest, json, matchRoute, notFound } from "../gateway/route-helpers.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { workGrantsOn, workGrantsWrapOn, type WorkGrantsHostConfig } from "./config.js";
+import { DEFAULT_HEAVY_RULES, heavyRule } from "./heavy.js";
+import { hostNumbers, hostSettings } from "./host-policy.js";
 import { workGrantsHosts, type WorkGrantsHost } from "./hosts.js";
 import type {
   WorkGrantCheck, WorkGrantHost, WorkGrantNumbers, WorkGrantsHostHistory, WorkGrantsOverview, WorkGrantsRange,
@@ -49,12 +51,8 @@ const RANGES: Record<WorkGrantsRange, { spanMs: number; stepMs: number }> = {
   "7d": { spanMs: 604_800_000, stepMs: 1_800_000 },
 };
 
-const NUMBERS = ["grantCpus", "grantSize", "sessionCpus", "sessionsCpus", "containerCpus", "atOnce", "waitMinutes", "runMinutes"] as const;
-
-function configured(host: WorkGrantsHostConfig | undefined): WorkGrantNumbers {
-  const numbers = Object.fromEntries(NUMBERS.map((name) => [name, host?.[name] ?? null])) as Pick<WorkGrantNumbers, (typeof NUMBERS)[number]>;
-  return { backend: host?.backend ?? null, ...numbers, command: host?.command ?? null };
-}
+const configured = (host: WorkGrantsHostConfig | undefined): WorkGrantNumbers =>
+  ({ backend: host?.backend ?? null, ...hostNumbers(host), command: host?.command ?? null });
 
 const NOTHING_KNOWN: Omit<WorkGrantsHostReport, "state"> = {
   reason: null, cpus: null, effective: null, gateways: 0, containersLimited: null, uncovered: 0, sampledAt: null, now: null,
@@ -62,7 +60,7 @@ const NOTHING_KNOWN: Omit<WorkGrantsHostReport, "state"> = {
 };
 
 function hostWire(config: HundredfoldConfig, { host, label }: WorkGrantsHost, source: WorkGrantsSource): WorkGrantHost {
-  const settings = config.workGrants?.hosts && Object.hasOwn(config.workGrants.hosts, host) ? config.workGrants.hosts[host] : undefined;
+  const settings = hostSettings(config, host);
   const backend = settings?.backend ?? "off";
   const report = source.report(host);
   const off = !workGrantsOn(config) || backend === "off";
@@ -73,13 +71,14 @@ function hostWire(config: HundredfoldConfig, { host, label }: WorkGrantsHost, so
   };
 }
 
-function overview(deps: WorkGrantsApiDeps): WorkGrantsOverview {
+/** What `GET /api/work-grants` answers, and what the board walk is drawn from. */
+export function overview(deps: Pick<WorkGrantsApiDeps, "config" | "employees" | "source">): WorkGrantsOverview {
   const config = deps.config();
   const heavy = config.workGrants?.heavy;
   return {
     enabled: workGrantsOn(config),
     wrap: workGrantsWrapOn(config),
-    heavy: { defaults: [], add: heavy?.add ?? [], remove: heavy?.remove ?? [] },
+    heavy: { defaults: [...(DEFAULT_HEAVY_RULES ?? [])], add: (heavy?.add ?? []).map(heavyRule), remove: heavy?.remove ?? [] },
     wrapsOn: WRAPS_ON,
     hosts: workGrantsHosts(config, deps.employees()).map((host) => hostWire(config, host, deps.source)),
   };
@@ -113,6 +112,14 @@ async function act(res: ServerResponse, route: Route, deps: WorkGrantsApiDeps): 
   else json(res, "check" in done ? done.check : { ok: true });
   return true;
 }
+
+/** Before the loop is running, and in tests of other routes: nothing is known of any host and none can be reached. */
+export const NO_HOSTS: WorkGrantsSource = {
+  report: () => undefined,
+  history: (_window, hosts) => hosts.map((host) => ({ host, load: [], counts: [], grants: [] })),
+  cancel: async () => ({ ok: false, status: 503, error: "Work grants are not running" }),
+  check: async () => ({ ok: false, status: 503, error: "Work grants are not running" }),
+};
 
 export async function handleWorkGrantsApi(_req: IncomingMessage, res: ServerResponse, route: Route, deps: WorkGrantsApiDeps): Promise<boolean> {
   if (route.method === "GET" && route.pathname === "/api/work-grants") {

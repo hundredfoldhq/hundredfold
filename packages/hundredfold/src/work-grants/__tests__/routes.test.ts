@@ -28,7 +28,7 @@ const source: WorkGrantsSource = {
   report: () => undefined,
   history: (_window, hosts) => hosts.map((host) => ({ host, load: [], counts: [], grants: [] })),
   cancel: vi.fn(async () => ({ ok: false as const, status: 409, error: "That grant has ended" })),
-  check: vi.fn(async () => ({ ok: true as const, check: { ok: true, backend: "enforced", cpus: 8, items: [] } })),
+  check: vi.fn(async () => ({ ok: true as const, check: { ok: true, backend: "enforced" as const, cpus: 8, items: [] } })),
 };
 
 const remote = { name: "far", remoteHost: "box", remoteUser: "agent" } as Employee;
@@ -111,8 +111,9 @@ describe("who may call them", () => {
     expect((await call(method, path, undefined, session())).status).toBe(403);
   });
 
-  it.each(ROUTES)("answers the operator %s %s", async (method, path) => {
-    expect((await call(method, path)).status).toBe(200);
+  // With no loop started there is no host to reach: the two actions say so rather than pretend.
+  it.each(ROUTES)("lets the operator through to %s %s", async (method, path) => {
+    expect((await call(method, path)).status).toBe(method === "GET" ? 200 : 503);
   });
 
   it("tells every caller of /api/features whether the feature is on", async () => {
