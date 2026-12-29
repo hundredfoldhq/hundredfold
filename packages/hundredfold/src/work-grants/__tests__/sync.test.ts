@@ -306,7 +306,7 @@ describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, ()
     // A `systemctl` that refuses to set anything on a session's scope.
     const shim = path.join(host.root, "shim");
     fs.mkdirSync(shim);
-    const real = execFileSync("sh", ["-c", "command -v systemctl"], { encoding: "utf-8" }).trim();
+    const real = execFileSync("sh", ["-c", "command -v systemctl"], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
     fs.writeFileSync(path.join(shim, "systemctl"), `#!/bin/sh\ncase "$*" in *set-property*-session-*) exit 1;; esac\nexec ${real} "$@"\n`, { mode: 0o755 });
     const env = { PATH: `${shim}${path.delimiter}${process.env.PATH}` };
     try {
