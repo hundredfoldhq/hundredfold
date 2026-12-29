@@ -15,6 +15,23 @@ export interface MemoryHit {
   entryId?: string;
 }
 
+/**
+ * Why a call failed: `unauthorised` the key was refused, `unreachable` no answer came, `failing` the server answered
+ * with a 5xx, `refused` anything else.
+ */
+export type MemoryBackendFailure = "unauthorised" | "unreachable" | "failing" | "refused";
+
+/** A backend's failure. Its message carries no request, no response body and no key, so it may be logged and kept. */
+export class MemoryBackendError extends Error {
+  constructor(
+    readonly kind: MemoryBackendFailure,
+    message: string,
+  ) {
+    super(message);
+    this.name = "MemoryBackendError";
+  }
+}
+
 export interface MemoryBackend {
   /** Reachable, and refuses a request with no credential. */
   check(): Promise<{ state: MemoryBackendState; error?: string }>;
