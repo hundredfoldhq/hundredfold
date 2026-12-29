@@ -78,7 +78,7 @@ describe("GET /api/work-grants", () => {
 describe("the other work grant routes", () => {
   it("answer history for a range and a host", async () => {
     const all = await api("GET", "/api/work-grants/history");
-    expect(all.body).toMatchObject({ from: 0, to: 3_600_000, stepMs: 30_000 });
+    expect(all.body).toMatchObject({ from: 0, to: 3_600_000, stepMs: 60_000 });
     expect(all.body.hosts.map((host: any) => host.host)).toEqual(["local", "agent@box"]);
     const one = await api("GET", "/api/work-grants/history?range=7d&host=agent%40box");
     expect(one.body.hosts.map((host: any) => host.host)).toEqual(["agent@box"]);

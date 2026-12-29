@@ -1,6 +1,7 @@
 import Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { loadOf, startOrder } from "../series.js";
+import { HISTORY_RANGES } from "../api.js";
+import { hostSeries, loadOf, startOrder } from "../series.js";
 import {
   findGrant, KEPT_MS, loadBetween, migrateWorkGrantsSchema, pruneWorkGrants, saveGrants, saveLoad, type StoredGrant,
 } from "../gateway-store.js";
@@ -63,6 +64,21 @@ describe("the record of hosts", () => {
     saveGrants(db, "local", [grant("a", 0, 1)]);
     pruneWorkGrants(db, NOW + 60_000);
     expect(findGrant(db, "local", "a")).toBeDefined();
+  });
+
+  it("draws no gap in the last hour for samples a few seconds out, and one for a minute that was missed", () => {
+    const { spanMs, stepMs } = HISTORY_RANGES["1h"];
+    const from = NOW - spanMs;
+    const samples = Array.from({ length: spanMs / 30_000 }, (_, index) => {
+      const at = from + index * 30_000 + [2000, -3000, 3000][index % 3]!;
+      return { host: "local", atMs: at, cpus: 8, grantsMs: 30_000, sessionsMs: 0, containersMs: null, otherMs: 0, intervalMs: 30_000, waiting: 0 };
+    });
+    const stepsDrawn = (taken: typeof samples) => hostSeries(
+      { samples: taken, grants: [], seenUntil: NOW, measured: true }, { from, to: NOW, stepMs },
+    ).load.map((point) => (point.at - from) / stepMs);
+    const every = Array.from({ length: spanMs / stepMs }, (_, step) => step);
+    expect(stepsDrawn(samples)).toEqual(every);
+    expect(stepsDrawn(samples.filter((_, index) => index < 20 || index > 22))).toEqual(every.filter((step) => step !== 10));
   });
 
   it("orders the queue as the host admits: waited long, then those holding nothing, then the rest", () => {

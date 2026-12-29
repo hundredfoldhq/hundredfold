@@ -46,8 +46,9 @@ interface Route {
 
 const WRAPS_ON = ["claude", "opencode"];
 
-const RANGES: Record<WorkGrantsRange, { spanMs: number; stepMs: number }> = {
-  "1h": { spanMs: 3_600_000, stepMs: 30_000 },
+/** A step holds two samples at least, so one that is a moment late leaves no step empty, which would be drawn as a gap. */
+export const HISTORY_RANGES: Record<WorkGrantsRange, { spanMs: number; stepMs: number }> = {
+  "1h": { spanMs: 3_600_000, stepMs: 60_000 },
   "24h": { spanMs: 86_400_000, stepMs: 300_000 },
   "7d": { spanMs: 604_800_000, stepMs: 1_800_000 },
 };
@@ -89,11 +90,11 @@ const hostNames = (deps: WorkGrantsApiDeps): string[] => workGrantsHosts(deps.co
 
 function history(res: ServerResponse, url: URL, deps: WorkGrantsApiDeps): void {
   const range = url.searchParams.get("range") ?? "1h";
-  if (!Object.hasOwn(RANGES, range)) return badRequest(res, "range must be 1h, 24h or 7d");
+  if (!Object.hasOwn(HISTORY_RANGES, range)) return badRequest(res, "range must be 1h, 24h or 7d");
   const asked = url.searchParams.get("host");
   const known = hostNames(deps);
   if (asked !== null && !known.includes(asked)) return notFound(res);
-  const { spanMs, stepMs } = RANGES[range as WorkGrantsRange];
+  const { spanMs, stepMs } = HISTORY_RANGES[range as WorkGrantsRange];
   const to = (deps.now ?? Date.now)();
   const window = { from: to - spanMs, to, stepMs };
   json(res, { ...window, hosts: deps.source.history(window, asked === null ? known : [asked]) });
