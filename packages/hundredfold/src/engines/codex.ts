@@ -18,6 +18,7 @@ import {
   codexRateLimitFor,
 } from "./codex-transcript.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { builtinMcpNames, findBuiltinMcp, isBuiltinMcpName } from "../mcp/builtin-name.js";
 
 
@@ -459,7 +460,7 @@ function missingRolloutThreadId(message: string, resumeSessionId: string | undef
 
 /**
  * The child-process env for a codex spawn: strip inherited CLAUDE_ and CODEX_
- * env (a clean baseline — see GRS-018), then set HUNDREDFOLD_SESSION_ID and, when a per-session
+ * env (a clean baseline — see GRS-018), then set the session's identity and, when a per-session
  * overlay is active, point CODEX_HOME at it. CODEX_HOME is set AFTER the strip so
  * it survives.
  */
@@ -469,8 +470,7 @@ export function codexChildEnv(
   codexHome?: string,
 ): Record<string, string> {
   const env = buildEngineChildEnv(baseEnv, { scrubClaudeCode: true, scrubCodex: true });
-  if (sessionId) env.HUNDREDFOLD_SESSION_ID = sessionId;
-  Object.assign(env, employeeSessionEnv(sessionId));
+  Object.assign(env, sessionIdentityEnv(sessionId), employeeSessionEnv(sessionId));
   if (codexHome) env.CODEX_HOME = codexHome;
   return env;
 }

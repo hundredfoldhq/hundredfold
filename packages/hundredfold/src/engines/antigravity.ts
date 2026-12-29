@@ -28,6 +28,7 @@ import {
   type AntigravityMcpConfigHandle,
 } from "./antigravity-mcp.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { findBuiltinMcp } from "../mcp/builtin-name.js";
 
 /**
@@ -588,8 +589,7 @@ export class AntigravityEngine implements InterruptibleEngine, PtyViewEngine {
 export function buildAntigravityPtyEnv(sessionId?: string, resolvedMcp?: EngineRunOpts["resolvedMcp"]): Record<string, string> {
   const env = buildEngineChildEnv(process.env);
   env.TERM = "xterm-256color";
-  if (sessionId) env.HUNDREDFOLD_SESSION_ID = sessionId;
-  Object.assign(env, employeeSessionEnv(sessionId));
+  Object.assign(env, sessionIdentityEnv(sessionId), employeeSessionEnv(sessionId));
   Object.assign(env, antigravityHundredfoldSessionEnv(resolvedMcp));
   return env;
 }

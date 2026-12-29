@@ -5,6 +5,7 @@ import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { CONVERSATION_KEPT } from "./musecode-turn-text.js";
 import { PtyLifecycleManager } from "./pty-lifecycle.js";
 import { PtyStreamManager, createPtyHandle, setCapped } from "./pty-stream.js";
@@ -237,8 +238,7 @@ export class MusecodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
   private buildEnv(sessionId: string): Record<string, string> {
     const env = buildEngineChildEnv(process.env, { scrubClaudeCode: true, scrubCodex: true });
     env.TERM = "xterm-256color";
-    env.HUNDREDFOLD_SESSION_ID = sessionId;
-    Object.assign(env, employeeSessionEnv(sessionId));
+    Object.assign(env, sessionIdentityEnv(sessionId), employeeSessionEnv(sessionId));
     return env;
   }
 }

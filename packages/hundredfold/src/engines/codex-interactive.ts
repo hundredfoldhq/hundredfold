@@ -25,6 +25,7 @@ import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { processStartFailure } from "../shared/process-start.js";
 import { argumentLimitApplies, assertArgumentsFit, describeMessage } from "./argv-limit.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { extractToolImages } from "../shared/tool-images.js";
 
 const CODEX_SESSIONS_DIR = path.join(os.homedir(), ".codex", "sessions");
@@ -517,8 +518,7 @@ export class CodexInteractiveEngine implements InterruptibleEngine, PtyViewEngin
   private buildEnv(sessionId?: string): Record<string, string> {
     const env = buildEngineChildEnv(process.env, { scrubClaudeCode: true });
     env.TERM = "xterm-256color";
-    if (sessionId) env.HUNDREDFOLD_SESSION_ID = sessionId;
-    Object.assign(env, employeeSessionEnv(sessionId));
+    Object.assign(env, sessionIdentityEnv(sessionId), employeeSessionEnv(sessionId));
     return env;
   }
 

@@ -48,6 +48,8 @@ if (!realCommand) {
 // First security boundary: strip the gateway bearer before the untrusted child runs.
 // Under every spelling: a token inherited from an older gateway sits under the older name.
 for (const name of envAliases("GATEWAY_TOKEN")) delete process.env[name];
+// And the session's proof of identity: an engine's own environment holds it, and a third-party server makes no call as the session.
+for (const name of envAliases("SESSION_CAPABILITY")) delete process.env[name];
 
 // And every opencode account key an opencode parent listed (HUNDREDFOLD_SCRUB_ENV), plus the opencode server's own password: opencode holds those for its provider calls and its HTTP API, not for a server it launches.
 scrubListedEnv(process.env);
