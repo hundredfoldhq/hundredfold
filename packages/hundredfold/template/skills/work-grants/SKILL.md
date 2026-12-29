@@ -26,7 +26,11 @@ files, `git` and one quick script are not heavy: run those as usual.
 - Where your own permission rules can reach a shell line (a rule that denies or asks), nothing is wrapped: every line
   runs as you typed it, so heavy work queues only when you type the grant yourself.
 - A grant does not have your shell's functions and aliases. If a command that normally works says `command not found`
-  when it runs through a grant, it is one of those: run it as `bash -ic '<line>'` instead.
+  when it runs through a grant, it is one of those. Load the file that defines it in the same grant:
+  `hundredfold grant run --shell 'source <file>; <line>'`. The file must hold only the functions: `~/.bashrc` usually
+  stops early in a shell like this one. If there is no such file, run `bash -ic '<line>'` without a grant: it takes no
+  turn and keeps to your session's share. Never put `bash -ic` inside a grant: after a cancel it goes on with the next
+  step.
 
 If the wait is interrupted, ask again at once in the same way, so your place is kept.
 
