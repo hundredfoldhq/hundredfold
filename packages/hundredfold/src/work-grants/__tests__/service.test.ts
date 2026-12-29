@@ -361,6 +361,20 @@ describe("what is kept and reported", () => {
     expect(h.service.sessionGrants("local")!.wrap).toBeNull();
   });
 
+  it("says how a host's hundredfold is started once it has said, ready or not, wrapping or not", async () => {
+    const cli = ["node", "hundredfold.js"];
+    const h = harness(ON);
+    expect(h.service.sessionGrants("local")!.cli).toBeUndefined();
+    h.state.answers.local = { state: "not-working", reason: "no user manager" };
+    await h.service.configChanged();
+    expect(h.service.sessionGrants("local")).toMatchObject({ wrap: null, cli });
+    h.state.answers.local = new Error("no route to host");
+    await h.service.sync("local");
+    expect(h.service.sessionGrants("local")).toMatchObject({ wrap: null, cli });
+    h.state.config = { ...ON, wrap: false };
+    expect(h.service.sessionGrants("local")).toMatchObject({ wrap: null, cli });
+  });
+
   it("wraps nothing for a host that cannot run grants, or did not answer", async () => {
     const h = harness(ON);
     h.state.answers.local = { state: "not-working", reason: "no user manager" };

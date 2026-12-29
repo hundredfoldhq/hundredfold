@@ -40,7 +40,7 @@ describe("with no grants reader", () => {
   });
 
   it("answers no hook, asks no host and runs nothing when a session is stopped or a gateway starts", async () => {
-    expect(sessionHookOutput({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "pnpm test" } }, remote, false)).toBeUndefined();
+    expect(sessionHookOutput({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "pnpm test" } }, remote, false, true)).toBeUndefined();
     endSessionAllowance(session);
     await new Promise((resolve) => setImmediate(resolve));
     leaveSessionScope("off-test-units", { PATH: "/usr/bin" });

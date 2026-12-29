@@ -234,7 +234,8 @@ export class WorkGrantsService implements WorkGrantsSource {
       const runtime = this.hosts.get(host);
       // Commands are only rewritten for a host that last answered that it can run grants.
       const ready = policy.wrap && this.health(runtime).state === "ready";
-      return { gateway: this.gateway, backend: policy.backend, wrap: ready ? { rules: policy.heavy, cli: runtime!.reply!.cli } : null };
+      const wrap = ready ? { rules: policy.heavy, cli: runtime!.reply!.cli } : null;
+      return { gateway: this.gateway, backend: policy.backend, wrap, cli: runtime?.reply?.cli };
     }) ?? null;
   }
 

@@ -1973,7 +1973,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  `engines.claude.autoApproveSafetyPrompts: false` to leave them for a human
    *  in the CLI/xterm view instead — the turn then fails via the stall backstop
    *  rather than hanging, which is the other half of this fix. */
-  private autoApproveSafetyPrompts: boolean;
+  readonly autoApproveSafetyPrompts: boolean;
 
   /** Live readers rather than captured values: config.yaml hot-reloads, and a
    *  remote block edited while the daemon runs must take effect on the next

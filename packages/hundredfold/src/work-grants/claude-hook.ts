@@ -36,10 +36,13 @@ export function grantHookOutput(hook: ClaudeToolHook, wrapping: HostWrapping | n
 
 /**
  * {@link grantHookOutput} with what the gateway says of the host the session's employee runs on. A held session is
- * confined to what it was given, and is not wrapped.
+ * confined to what it was given, and is not wrapped. Nor is any while the running engine leaves Claude's safety prompts
+ * to a person (`answersSafetyPrompts` false): Claude would not see a removal inside a wrapped line, so would not ask.
  */
-export function sessionHookOutput(hook: ClaudeToolHook, employee: RemoteTarget | undefined, held: boolean): Record<string, unknown> | undefined {
-  if (held || hook.hook_event_name !== "PreToolUse") return undefined;
+export function sessionHookOutput(
+  hook: ClaudeToolHook, employee: RemoteTarget | undefined, held: boolean, answersSafetyPrompts: boolean,
+): Record<string, unknown> | undefined {
+  if (held || !answersSafetyPrompts || hook.hook_event_name !== "PreToolUse") return undefined;
   const host = isRemoteTarget(employee) ? sshDestination(employee) : undefined;
   return grantHookOutput(hook, sessionGrants(host)?.wrap ?? null);
 }

@@ -8,7 +8,8 @@ import { BOARD_REMINDER_LABEL } from "../../sessions/turn/board-reminder.js";
 import { rememberCompactionReminder, resetCompactionRemindersForTests } from "../../sessions/turn/compaction-reminder.js";
 import type { HostWrapping } from "../../work-grants/claude-hook.js";
 import { DEFAULT_HEAVY_RULES } from "../../work-grants/heavy-defaults.js";
-import { setSessionGrantsReader } from "../../work-grants/session-launch.js";
+import { sessionGrants, setSessionGrantsReader } from "../../work-grants/session-launch.js";
+import { InteractiveClaudeEngine } from "../../engines/claude-interactive.js";
 
 vi.mock("../../shared/logger.js", () => ({ logger: { warn: vi.fn(), debug: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 
@@ -24,7 +25,8 @@ function post(hook: Record<string, unknown>): IncomingMessage {
   return req;
 }
 
-async function relay(hook: Record<string, unknown>): Promise<{ status: number; body: any }> {
+/** `engine` is what the running Claude engine holds; `file`, what the config file says by now. */
+async function relay(hook: Record<string, unknown>, safetyPrompts: { engine?: boolean; file?: boolean } = {}): Promise<{ status: number; body: any }> {
   let status = 200;
   const chunks: Buffer[] = [];
   const res = {
@@ -34,7 +36,9 @@ async function relay(hook: Record<string, unknown>): Promise<{ status: number; b
   } as unknown as ServerResponse;
   const registry = new HookRegistry();
   const context = {
-    hookRegistry: registry, hookSecret: SECRET, getConfig: () => ({ gateway: { host: "127.0.0.1" }, engines: { default: "claude" } }),
+    hookRegistry: registry, hookSecret: SECRET,
+    getConfig: () => ({ gateway: { host: "127.0.0.1" }, engines: { default: "claude", claude: { autoApproveSafetyPrompts: safetyPrompts.file } } }),
+    interactiveClaudeEngine: safetyPrompts.engine === undefined ? undefined : new InteractiveClaudeEngine({ onRelease: () => {} } as never, registry, { autoApproveSafetyPrompts: safetyPrompts.engine }),
     connectors: new Map(), startTime: Date.now(),
   } as unknown as ApiContext;
   await handleApiRequest(post(hook), res, context);
@@ -90,6 +94,14 @@ describe("POST /api/internal/hook before a shell command, with work grants", () 
       permissionDecision: "allow",
       updatedInput: { command: "/usr/bin/node /opt/app/bin/hundredfold.js grant run --auto --shell 'pnpm test'", description: "tests" },
     });
+  });
+
+  it("rewrites nothing while the running engine leaves safety prompts to a person, whatever the file says by now", async () => {
+    wraps({ rules: DEFAULT_HEAVY_RULES, cli: ["hundredfold"] });
+    expect((await relay(call, { engine: false, file: true })).body).toEqual({ message: "ok" });
+    expect((await relay(call, { engine: true, file: false })).body.hookOutput).toBeDefined();
+    // Only Claude is left alone: what the host's other engines are told keeps its rules.
+    expect(sessionGrants()?.wrap).not.toBeNull();
   });
 
   it("still refuses what the policy refuses, and rewrites nothing where the host does not wrap", async () => {
