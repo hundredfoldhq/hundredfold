@@ -8,7 +8,7 @@ import type { GrantRow, HostPolicy } from "../types.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const HARNESS = path.join(here, "grant-harness.mjs");
-const EARLY_INTERRUPT = path.join(here, "early-interrupt.mjs");
+const EARLY_ENDING = path.join(here, "early-ending.mjs");
 export const STAND_IN = path.join(here, "stand-in.mjs");
 
 export function policy(changes: Partial<HostPolicy> = {}): HostPolicy {
@@ -91,6 +91,17 @@ export class TestHost {
     return { done, output: () => output, interrupt: () => pty.write("\x03") };
   }
 
+  /** Makes the process that starts `before` be told `ending` just before, and see it only `busyMs` after. */
+  early(ending: NodeJS.Signals | "cancel", before: string, busyMs: number): NodeJS.ProcessEnv {
+    return {
+      NODE_OPTIONS: `--import=${pathToFileURL(EARLY_ENDING).href}`,
+      EARLY_BEFORE: before,
+      EARLY_ENDING: ending,
+      EARLY_BUSY_MS: String(busyMs),
+      EARLY_HARNESS: JSON.stringify([HARNESS, this.hostJson()]),
+    };
+  }
+
   async rows(): Promise<GrantRow[]> {
     const { default: Database } = await import("better-sqlite3");
     const { GRANT_SELECT } = await import("../host-state.js");
@@ -124,13 +135,6 @@ export async function until<T>(found: () => T | Promise<T>, timeoutMs = 10_000):
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
 }
-
-/** Makes the process that starts `command` get an `INT` just before, and handle it only `busyMs` after. */
-export const earlyInterrupt = (command: string, busyMs: number): NodeJS.ProcessEnv => ({
-  NODE_OPTIONS: `--import=${pathToFileURL(EARLY_INTERRUPT).href}`,
-  EARLY_INTERRUPT_COMMAND: command,
-  EARLY_INTERRUPT_BUSY_MS: String(busyMs),
-});
 
 /** A shell line that says it ran, so a test can count the times. */
 export const mark = (file: string) => `echo ran >> '${file}'`;

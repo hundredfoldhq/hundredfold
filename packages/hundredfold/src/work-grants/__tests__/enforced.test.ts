@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openGrantsDb, readHostHealth } from "../host-state.js";
 import { insertGrant } from "../store.js";
 import type { GrantRow } from "../types.js";
-import { commandPolicy, earlyInterrupt, mark, marks, policy, TestHost, until } from "./grant-helpers.js";
+import { commandPolicy, mark, marks, policy, TestHost, until } from "./grant-helpers.js";
 import { commandLine, engine, inSession, pidsIn, removeUnits, scopeDir, sliceDir, stopNamed, whyNoSystemd } from "./systemd-helpers.js";
 
 const skipped = whyNoSystemd();
@@ -333,20 +333,27 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     expect(readHostHealth(host.stateDir)).toBeNull();
   });
 
+  const ENDINGS = ["SIGINT", "SIGTERM", "SIGHUP", "cancel"] as const;
   it.each([
-    ["the work, in the supervisor", "bash", 300],
-    ["the supervisor, in its caller", "systemd-run", 2_000],
-  ])("ends at a Ctrl-C from just before the start of %s, however late it is handled", async (_what, command, busyMs) => {
+    ...ENDINGS.map((ending) => [ending, "the work, in the supervisor", "bash", 300] as const),
+    ...ENDINGS.map((ending) => [ending, "the supervisor, in its caller", "systemd-run", 2_000] as const),
+    ...ENDINGS.map((ending) => [ending, "the external command", process.execPath, 300] as const),
+  ])("ends at %s from just before the start of %s, however late it is seen", async (ending, _what, before, busyMs) => {
+    if (before === process.execPath) host.setPolicy(commandPolicy());
     const file = path.join(host.root, "marks");
-    const line = JSON.stringify({ shell: `echo began; sleep 4; ${mark(file)}` });
-    const caller = await host.terminal(["run", line], earlyInterrupt(command, busyMs));
+    const shellPid = path.join(host.root, "pid");
+    const line = JSON.stringify({ shell: `echo $$ > '${shellPid}'; sleep 4; ${mark(file)}` });
+    const caller = await host.terminal(["run", line], host.early(ending, before, busyMs));
     expect(await caller.done, caller.output()).toBe(130);
-    // Otherwise the signal came before the work, which is another case.
-    expect(caller.output()).toContain("began");
-    expect(marks(file)).toBe(0);
+    // A grant cancelled before its supervisor looks never runs. In the other cases the work was there first.
+    const never = ending === "cancel" && before === "systemd-run";
+    expect(fs.existsSync(shellPid), caller.output()).toBe(!never);
     const [row] = await host.rows();
     expect(row).toMatchObject({ state: "cancelled", exitCode: 130 });
-    await cleared(row, []);
+    const pids = never ? [] : [Number(fs.readFileSync(shellPid, "utf-8"))];
+    if (row.unit) await cleared(row, pids);
+    else await until(() => !pids.some(alive), 1_000);
+    expect(marks(file)).toBe(0);
   });
 
   it("runs a shell line too long for one argument of a second command", async () => {

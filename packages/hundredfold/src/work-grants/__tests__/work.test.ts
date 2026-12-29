@@ -3,8 +3,9 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { processStartTime } from "../process-identity.js";
 import { isRunnable, runDirect, sessionShell, workWords } from "../work.js";
-import { commandPolicy, earlyInterrupt, mark, marks, TestHost, until } from "./grant-helpers.js";
+import { commandPolicy, mark, marks, TestHost, until } from "./grant-helpers.js";
 
 const posix = process.platform !== "win32";
 
@@ -93,16 +94,23 @@ describe.skipIf(!posix)("the work", () => {
     }
   });
 
-  it("ends at a Ctrl-C from just before its start, however late that is handled", async () => {
+  it.each([["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const)("ends at %s from just before its start, however late that is seen", async (ending, status) => {
     const host = new TestHost();
     try {
       const file = path.join(host.root, "marks");
-      for (const shell of [`echo began; sleep 4; ${mark(file)}`, `echo began; sh -c "sleep 4; ${mark(file)}"; ${mark(file)}`]) {
-        const caller = await host.terminal(["run", JSON.stringify({ shell })], earlyInterrupt("bash", 300));
-        expect(await caller.done, caller.output()).toBe(130);
-        expect(caller.output()).toContain("began");
+      const pid = path.join(host.root, "pid");
+      const script = (name: string, lines: string) => {
+        fs.writeFileSync(path.join(host.root, name), lines);
+        return `sh '${path.join(host.root, name)}'; ${mark(file)}`;
+      };
+      const plain = script("plain", `echo $$ > '${pid}'; exec sleep 8`);
+      for (const shell of [plain, script("nested", plain)]) {
+        fs.rmSync(pid, { force: true });
+        const found = await host.run({ shell }, [], { env: host.early(ending, "bash", 400) }).done;
+        expect(found.status, found.stderr).toBe(status);
+        const started = Number(fs.readFileSync(pid, "utf-8"));
+        await until(() => processStartTime(started) === null, 1_000);
       }
-      await new Promise((resolve) => setTimeout(resolve, 4_500));
       expect(marks(file)).toBe(0);
     } finally {
       host.dispose();

@@ -72,7 +72,8 @@ export const signalsHandled = (): Promise<void> => new Promise((resolve) => setI
  * Listens for the signals a caller is ended with, so this process outlives them. Returns how to stop
  * listening. Called as soon as a child is started, `childHasIt` says the child got the signal too: a Ctrl-C
  * reaches the whole foreground group. A signal handled at once is `early`: it may have arrived before the child was
- * there. An early `INT` must end the work, not only be passed on: a shell ignores one that its command did not get.
+ * there. It must end the work, not only be passed on to a shell: that ignores an `INT` its command did not get, and
+ * dies of the others leaving its command behind.
  * A `kill -INT` of one process in the foreground cannot be told from a Ctrl-C, and is taken for one.
  */
 export function onEndSignals(handler: (signal: NodeJS.Signals, childHasIt: boolean, early: boolean) => void): () => void {
@@ -113,7 +114,7 @@ export function runDirect(work: Work, env: NodeJS.ProcessEnv, cwd: string, say: 
     const release = onEndSignals((signal, childHasIt, early) => {
       if (childHasIt) return;
       // There is no scope to clear here, so what the shell has started by now is told too.
-      if (early && signal === "SIGINT" && child.pid !== undefined) signalTree(child.pid, signal);
+      if (early && child.pid !== undefined) signalTree(child.pid, signal);
       else child.kill(signal);
     });
     const done = (status: number) => {
