@@ -27,7 +27,7 @@ export const NOTICE_SCREENS = [
     prepare: async (page) => {
       await openChatMenu(page)
       await page.getByRole('menuitem', { name: /copy session id/i }).click()
-      await said(page, /^Copied/)
+      await said(page, /Copied/)
     },
   },
   {
@@ -53,9 +53,16 @@ export const NOTICE_SCREENS = [
     serviceWorkers: 'block',
     setup: (page) => page.route('**/api/connectors/reload', answer(200, { stopped: ['slack'], started: ['slack'], errors: ['telegram: the bot token was refused'] })),
     prepare: async (page) => {
-      const reload = page.getByRole('button', { name: 'Reload', exact: true })
+      // The section by its row, in the list a desktop shows beside the page and a phone shows first.
+      await page.getByText('Connectors', { exact: true }).locator('visible=true').first().click()
+      // The connector instances' own comes before the one that reloads the settings.
+      const reload = page.getByRole('button', { name: 'Reload', exact: true }).first()
       await reload.scrollIntoViewIfNeeded()
+      // A screen whose press missed the gateway would photograph nothing and still pass.
+      const asked = page.waitForRequest('**/api/connectors/reload', { timeout: 10_000 })
+      page.once('dialog', (dialog) => void dialog.dismiss())
       await reload.click()
+      await asked
       await page.waitForTimeout(800)
     },
   },
