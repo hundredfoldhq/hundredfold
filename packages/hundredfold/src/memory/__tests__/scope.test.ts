@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryWorld } from "./api-world.js";
 
@@ -205,6 +207,68 @@ describe("which Todo counts", () => {
     await start(session.id);
     // The Todo is known, for what a private board must hide, and gives no store: the session may have moved it.
     expect(scopeOf(session.id)).toMatchObject({ todoId: first, rule: "employee", writeStore: "board:support" });
+  });
+});
+
+/** Plan §6: scoping holds a department's own agents in; only a dedicated department (or a private board) keeps others out. */
+describe("an open department's agent giving itself work in another department", () => {
+  /** Run with the walled department's scope as given. */
+  async function scoped(as: "scoped" | "dedicated", run: () => Promise<void>) {
+    const file = path.join(process.env.HUNDREDFOLD_HOME!, "org", "walled", "department.yaml");
+    const before = fs.readFileSync(file, "utf8");
+    const { refreshOrg } = await import("../../gateway/org-registry.js");
+    fs.writeFileSync(file, `name: walled\nscope: ${as}\n`);
+    refreshOrg(w.h.context.getConfig());
+    try {
+      await run();
+    } finally {
+      fs.writeFileSync(file, before);
+      refreshOrg(w.h.context.getConfig());
+    }
+  }
+  /** A support session makes a Todo on the walled board and delegates it to its own employee. */
+  async function giveItself() {
+    const { session } = await w.working("support-agent", "support");
+    const made = await w.as(session.id, "POST", "/api/work-items", { title: "for me", department: "walled" });
+    expect(made.status, made.text).toBe(201);
+    const todo = made.body.workItem.id as string;
+    return { todo, delegated: await w.as(session.id, "POST", "/api/delegations", { employee: "support-agent", workItemId: todo, task: "do it" }) };
+  }
+
+  it("gets the store of a scoped department that way", async () => {
+    await scoped("scoped", async () => {
+      const { delegated } = await giveItself();
+      expect(delegated.status, delegated.text).toBe(201);
+      await start(delegated.body.sessionId);
+      expect(writes(delegated.body.sessionId)).toEqual(["todo", "board:walled"]);
+    });
+  });
+
+  it("gets no session on a dedicated department's store", async () => {
+    await scoped("dedicated", async () => {
+      const { todo, delegated } = await giveItself();
+      expect(delegated.status, delegated.text).toBeGreaterThanOrEqual(400);
+      expect(registry.listSessionsByWorkItem(todo)).toEqual([]);
+    });
+  });
+});
+
+describe("a pin that is not a first turn's start", () => {
+  const linked = () => {
+    const session = w.session("support-agent");
+    store.linkSession(w.todo("platform"), session.id, "operator", "execute", { via: "dispatch" });
+    return session.id;
+  };
+
+  it("gives no store from the Todo to a session asked about before its first turn", () => {
+    expect(writes(linked())).toEqual(["employee", "board:support"]);
+  });
+
+  it("gives none to a session with a recorded turn, though it has no reply and no engine-reach mark", async () => {
+    const id = linked();
+    w.h.db.prepare("UPDATE sessions SET total_turns = 1 WHERE id = ?").run(id);
+    await start(id);
+    expect(writes(id)).toEqual(["employee", "board:support"]);
   });
 });
 

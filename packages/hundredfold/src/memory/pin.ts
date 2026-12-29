@@ -1,6 +1,6 @@
 /**
- * The Todo a session's memory follows and the board it was on (plan M4, §3.1), and setting them as a turn starts. The turn runner loads this, so
- * it needs only the database.
+ * The Todo a session's memory follows and the board it was on (plan M4, §3.1), and setting them as a turn
+ * starts. The turn runner loads this, so it needs only the database.
  */
 import type { Database } from "better-sqlite3";
 import { ENGINE_REACH_META_KEY } from "../sessions/engine-reach.js";
@@ -43,9 +43,12 @@ export interface Pinned {
 const BOARD_SQL = `SELECT root.department AS board FROM work_items item
   LEFT JOIN work_items root ON root.id = item.root_id WHERE item.id = ?`;
 
-/** Whether an earlier turn got as far as its engine, which the turn starting now has not yet. */
+/**
+ * Whether an earlier turn got as far as its engine, which the turn starting now has not yet. A recorded turn says so too,
+ * should the mark have been lost (`sessions/engine-reach.ts`).
+ */
 function hasRun(db: Database, sessionId: string): boolean {
-  return db.prepare(`SELECT 1 FROM sessions WHERE id = ? AND json_extract(transport_meta, '$.${ENGINE_REACH_META_KEY}') = 'reached'`)
+  return db.prepare(`SELECT 1 FROM sessions WHERE id = ? AND (total_turns > 0 OR json_extract(transport_meta, '$.${ENGINE_REACH_META_KEY}') = 'reached')`)
     .get(sessionId) !== undefined;
 }
 

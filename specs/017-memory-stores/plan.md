@@ -240,7 +240,9 @@ longest case.
 - *Working in another open department.* Rule 3 lets an agent work in the store of the open board it is
   given work on, and an agent can give itself such work: one that can make and delegate Todos can start a
   session of its own on another open department's Todo, and that session reads and writes that department's
-  store. It opens no private board's store, and a scoped department's agents are held to their own Todos.
+  store. Scoping holds a department's own agents in; it does not keep an open department's agent, which
+  may be assigned a scoped department's Todos, out of that department's store. Only a dedicated department
+  and a private board do.
 - *What a marked session writes elsewhere.* It can still put what it read in a note, a comment or a
   message. Spec 013 dropped that check on purpose; its notice asks, and nothing checks.
 - *A session that sets out to get round it.* The bearer token in every session's shell, remote
