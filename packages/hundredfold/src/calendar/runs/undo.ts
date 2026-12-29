@@ -115,7 +115,7 @@ function clearAftermath({ db, set, placing, since }: Undo, run: CalendarRun): vo
   const added = new Set(db.prepare(
     "SELECT entity_id FROM calendar_changes WHERE owner = ? AND entity = 'block' AND actor = 'placer' AND before IS NULL AND rowid > ?",
   ).pluck().all(run.owner, since) as string[]);
-  for (const block of holdingBlocks(db, run.owner)) {
+  for (const block of holdingBlocks(db, run.owner, placing.now)) {
     if (todos.has(block.todoId) && added.has(block.id) && mayGo(db, block, placing.now)) deleteBlock(db, set, block, UNDONE);
   }
 }

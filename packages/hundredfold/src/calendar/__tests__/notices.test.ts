@@ -215,6 +215,20 @@ describe("a block start", () => {
     expect(told).toEqual([]);
   });
 
+  it("is told of the next block however many of Todos done early come before it", () => {
+    calendarOf("@operator", "UTC", ON);
+    for (let index = 0; index < 45; index++) {
+      const done = todo(`Done ${index}`);
+      place("@operator", done.id, "2027-01-04T09:01:00.000Z", "2027-01-04T09:02:00.000Z");
+      db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(done.id);
+    }
+    place("@operator", todo("Next").id, "2027-01-04T09:03:00.000Z", "2027-01-04T09:33:00.000Z");
+    const notice = make();
+    notice.plan();
+    notice.tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Starting at 09:03: Next"]);
+  });
+
   it("goes to a member's own sockets and never through the operator's connector", () => {
     calendarOf("user:ada", "UTC", ON);
     db.prepare("INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at) VALUES ('ada', 'ada@example.com', 'Ada', 'member', 'active', ?, '@operator', ?)").run("2027-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z");

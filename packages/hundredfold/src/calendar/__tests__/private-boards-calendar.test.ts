@@ -81,6 +81,21 @@ async function mixedCalendar() {
   return { late, unplaced, pinned, open, overdue, secrets: [late, unplaced, pinned, overdue] };
 }
 
+describe("private work done before its time", () => {
+  it("is not there for someone who may not read it, whose view of that time is that it is free", async () => {
+    const done = await hidden("done", { estimateMin: 60 });
+    await settle();
+    await expectStatus(call("PUT", `/api/work-items/${done}/status`, { status: "done" }), 200);
+    vi.setSystemTime(new Date(at(MONDAY, "08:01")));
+    await settle();
+    const open = await planned("open", { estimateMin: 60 }, { department: "platform" });
+    const seen = async (who: Record<string, string>) =>
+      ((await asOperatorCalendar(who)).blocks as Block[]).map(({ todoId, start }) => [todoId, start]).sort();
+    expect(await seen(outsider)).toEqual([[open, at(MONDAY, "09:00")]]);
+    expect(await seen(insider)).toEqual([[done, at(MONDAY, "09:00")], [open, at(MONDAY, "09:00")]].sort());
+  });
+});
+
 describe("GET /api/calendar", () => {
   it("shows a non-member the time of private work as busy and nothing else of it", async () => {
     const { late, unplaced, pinned, open, overdue, secrets } = await mixedCalendar();

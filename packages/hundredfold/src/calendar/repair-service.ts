@@ -17,7 +17,7 @@ import type { PlaceMode } from "./placer/types.js";
 import { arrivedSince } from "./arrived.js";
 import { endOfLogAt, putPlanBack, type Refusal } from "./plan-back.js";
 import { timeTaken, type Placing } from "./put-back.js";
-import { settleKept } from "./reopen-kept.js";
+import { answeredClose, settleKept } from "./reopen-kept.js";
 import type { CalendarConfigSource } from "./store.js";
 import { occurrenceOfTodo, SERIES_ACTOR, sweepOneSeries, sweepSeries } from "./series.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
@@ -196,7 +196,9 @@ export class CalendarRepair {
     const placing = this.placing();
     for (const owner of db.prepare(CLOSED_ON_SQL).pluck().all({ id: event.workItemId, closedAt }) as string[]) {
       const since = endOfLogAt(db, owner, closedAt);
-      const taken: Refusal = (going, repaired) => timeTaken(db, owner, going, { arrived: arrivedSince(db, owner, since), besides: repaired }, placing);
+      const answered = answeredClose(db, owner, { todoId: event.workItemId, closedAt }, placing.now);
+      const taken: Refusal = (going, repaired, steps) =>
+        !answered(steps) || timeTaken(db, owner, going, { arrived: arrivedSince(db, owner, since), besides: repaired }, placing);
       if (putPlanBack(db, owner, since, placing.now, taken) === "back") changed.add(owner);
     }
   }

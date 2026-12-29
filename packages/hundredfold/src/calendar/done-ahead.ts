@@ -1,28 +1,37 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { ceilGrid } from "./placer/free.js";
 import { listBlocks, type WorkBlock } from "./placement-store.js";
+import { toMin } from "./time.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
 
 /**
- * The blocks of a Todo that was done before they began. Each stays where it was, as the record of what was planned and is
- * finished, and holds no time: the placer is not told of it, so work goes there as if it were gone. One that had begun is
- * when the Todo was worked on, and the placer ends it itself (placer/pass.ts). A cancelled Todo's go, and so do those the
- * calendar placed for a Todo that is on another calendar now: only what a person placed stays behind there.
+ * Blocks that were done before they began. Each stays where it was, as the record of what was planned and is finished, and holds
+ * no time: the placer is not told of it, so work goes there as if it were gone. Either its Todo was done before then, or all of it
+ * was marked done while the Todo stays open, as when it can't be closed. One that had begun is when the work was done, and is ended
+ * then (placer/pass.ts, block-routes.ts). A cancelled Todo's go, and so do those the calendar placed for a Todo that is on another
+ * calendar now: only what a person placed stays behind there.
  */
-const DONE_AHEAD_SQL = `
-  SELECT b.id FROM calendar_work_blocks b JOIN work_items ON work_items.id = b.todo_id LEFT JOIN todo_schedule ts ON ts.todo_id = b.todo_id
-   WHERE b.owner = ? AND work_items.status = 'done' AND (work_items.closed_at IS NULL OR b."start" >= work_items.closed_at)
+const ON_ITS_CALENDAR_SQL = `
+  SELECT b.id AS id, work_items.status = 'done' AND (work_items.closed_at IS NULL OR b."start" >= work_items.closed_at) AS doneFirst
+    FROM calendar_work_blocks b JOIN work_items ON work_items.id = b.todo_id LEFT JOIN todo_schedule ts ON ts.todo_id = b.todo_id
+   WHERE b.owner = ? AND work_items.status <> 'cancelled'
      AND (b.source = 'person' OR (b.pinned = 1 AND b.source <> 'fixed') OR ${CALENDAR_OF_TODO_SQL} = b.owner)`;
 
-const doneAheadIds = (db: DatabaseType, owner: string): ReadonlySet<string> =>
-  new Set(db.prepare(DONE_AHEAD_SQL).pluck().all(owner) as string[]);
+/**
+ * Whether all of a block still ahead is marked done. One under way when it was marked was cut to the next five minutes, so it is not
+ * ahead of them. A fixed time is its Todo's, which would only be given another block for it.
+ */
+export const markedAhead = (block: WorkBlock, now: number): boolean =>
+  block.source !== "fixed" && block.doneMin >= toMin(block.end) - toMin(block.start) && toMin(block.end) > ceilGrid(Math.ceil(now / 60_000));
 
-export function doneAhead(db: DatabaseType, owner: string): WorkBlock[] {
-  const ids = doneAheadIds(db, owner);
-  return ids.size === 0 ? [] : listBlocks(db, owner).filter((block) => ids.has(block.id));
+function split(db: DatabaseType, owner: string, now: number): { ahead: WorkBlock[]; holding: WorkBlock[] } {
+  const doneFirst = new Map((db.prepare(ON_ITS_CALENDAR_SQL).all(owner) as Array<{ id: string; doneFirst: number }>).map((row) => [row.id, row.doneFirst === 1]));
+  const isAhead = (block: WorkBlock) => doneFirst.has(block.id) && (doneFirst.get(block.id)! || markedAhead(block, now));
+  const blocks = listBlocks(db, owner);
+  return { ahead: blocks.filter(isAhead), holding: blocks.filter((block) => !isAhead(block)) };
 }
+
+export const doneAhead = (db: DatabaseType, owner: string, now: number): WorkBlock[] => split(db, owner, now).ahead;
 
 /** The blocks that hold their time: every one on the calendar but those. */
-export function holdingBlocks(db: DatabaseType, owner: string): WorkBlock[] {
-  const ids = doneAheadIds(db, owner);
-  return listBlocks(db, owner).filter((block) => !ids.has(block.id));
-}
+export const holdingBlocks = (db: DatabaseType, owner: string, now: number): WorkBlock[] => split(db, owner, now).holding;

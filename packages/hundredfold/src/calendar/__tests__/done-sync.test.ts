@@ -79,18 +79,64 @@ describe("a block marked done by a person", () => {
     expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: blockId, start: at(MONDAY, "14:00"), doneMin: 0 })]);
   });
 
-  it("takes back a mark whose time something else was put in since", async () => {
+  it.each([
+    ["other work placed by hand", async () => void await placed("Took its time", "14:30", "15:30")],
+    ["an event", async () => void await expectStatus(call("POST", "/api/calendar/busy", { kind: "event", title: "Visit", start: at(MONDAY, "14:30"), end: at(MONDAY, "15:00") }), 201)],
+  ])("takes back a mark, and not the time that %s has taken since", async (_, take) => {
     const { id, blockId } = await placed("Later", "14:00", "15:00");
     const reply = await mark(blockId, 60);
     vi.setSystemTime(new Date(at(MONDAY, "08:01")));
-    const other = await placed("Took its time", "14:30", "15:30");
+    await take();
 
     await undo(reply.changeId);
     await settle();
     expect(status(id)).toBe("backlog");
     expect(await progress(id)).toBe(0);
-    expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: blockId, start: at(MONDAY, "14:00"), doneMin: 0 })]);
-    expect(await blocksOf(other.id)).toHaveLength(1);
+    expect(await blocksOf(id)).toEqual([]);
+  });
+
+  it("gives its time up where the Todo can't be closed, and takes it again when the mark is undone", async () => {
+    const { id, blockId } = await placed("Parent", "09:00", "10:00");
+    await createTodo({ title: "Child", parentId: id });
+    const next = await planned("Next", { estimateMin: 60 });
+    const starts = async (todo: string) => (await blocksOf(todo)).map((block) => block.start.slice(11, 16));
+    const later = async () => { vi.setSystemTime(Date.now() + 1_000); await settle(); };
+    await later();
+    expect(await starts(next)).toEqual(["10:00"]);
+
+    const reply = await mark(blockId, 60);
+    expect(reply.todoKept).toContain("open children");
+    await later();
+    expect([await starts(id), await starts(next)]).toEqual([["09:00"], ["09:00"]]);
+
+    await undo(reply.changeId);
+    await later();
+    expect([await starts(id), await starts(next)]).toEqual([["09:00"], ["10:00"]]);
+  });
+
+  it("holds no time for a Todo its mark finished that is then opened again on the board", async () => {
+    const { id, blockId } = await placed("Write", "09:00", "10:00");
+    const next = await planned("Next", { estimateMin: 60 });
+    await settle();
+    await mark(blockId, 60);
+    vi.setSystemTime(new Date(at(MONDAY, "08:01")));
+    await settle();
+    move(id, "backlog");
+    await settle();
+    vi.setSystemTime(new Date(at(MONDAY, "08:02")));
+    h.repair.run("@operator");
+    expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: blockId, doneMin: 60 })]);
+    expect((await blocksOf(next)).map((block) => block.start)).toEqual([at(MONDAY, "09:00")]);
+    expect((await expectStatus(call("GET", `/api/calendar?from=${MONDAY}&to=${MONDAY}`), 200)).atRisk).toEqual([]);
+  });
+
+  it("leaves a block of a Todo that is done already", async () => {
+    const { id, blockId } = await placed("Two sittings", "10:00", "11:00");
+    await placed("Two sittings", "14:00", "15:00", id);
+    move(id, "done");
+    await settle();
+    expect(await mark(blockId, 60)).not.toHaveProperty("removed");
+    expect(await blocksOf(id)).toHaveLength(2);
   });
 
   it("puts a fixed time still ahead back when the mark is undone", async () => {

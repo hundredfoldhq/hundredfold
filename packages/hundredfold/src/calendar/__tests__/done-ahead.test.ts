@@ -107,6 +107,42 @@ describe("any other Todo done before its time", () => {
     expect((await readCalendar()).atRisk).toEqual([]);
   });
 
+  describe("opened again", () => {
+    const closedTogether = async (gapMs: number) => {
+      const [a, b] = [await planned("A", { estimateMin: 60 }), await planned("B", { estimateMin: 60 })];
+      const c = await createTodo({ title: "C" });
+      await place(c, "14:00", "15:00");
+      vi.setSystemTime(Date.now() + 20_000);
+      await settle();
+      const set = (id: string) => expectStatus(call("PUT", `/api/work-items/${id}/status`, { status: "done" }), 200);
+      await set(c);
+      if (gapMs > 0) { await settle(); vi.setSystemTime(Date.now() + gapMs); }
+      await set(a);
+      // The repair answers the close a moment later, and time then passes.
+      await settle();
+      vi.setSystemTime(Date.now() + 60_000);
+      expect([await plan(a), await plan(b), await plan(c)]).toEqual([["04 09:00-10:00"], ["04 09:00-10:00"], ["04 14:00-15:00"]]);
+      return { a, b, c };
+    };
+    const reopen = async (id: string, how: object) => {
+      await expectStatus(call("PUT", `/api/work-items/${id}/status`, { status: "backlog", ...how }), 200);
+      await settle();
+      vi.setSystemTime(Date.now() + 60_000);
+      h.repair.run("@operator");
+    };
+
+    it.each([
+      ["its close undone", { undoClose: true }, 2_000], ["opened again", {}, 2_000],
+      ["its close undone, both closed at once", { undoClose: true }, 0], ["opened again, both closed at once", {}, 0],
+    ])("%s, leaves what another Todo's close moved, and that Todo still puts it back", async (_, how, gapMs) => {
+      const { a, b, c } = await closedTogether(gapMs);
+      await reopen(c, how);
+      expect([await plan(a), await plan(b), await plan(c)]).toEqual([["04 09:00-10:00"], ["04 09:00-10:00"], ["04 14:00-15:00"]]);
+      await reopen(a, how);
+      expect([await plan(a), await plan(b)]).toEqual([["04 09:00-10:00"], ["04 10:00-11:00"]]);
+    });
+  });
+
   it("is not taken off to make room for what an undo puts back over it", async () => {
     const other = await createTodo({ title: "Other" });
     const { block } = await place(other, "09:00", "10:00");

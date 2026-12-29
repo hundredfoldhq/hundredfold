@@ -200,7 +200,9 @@ function finishesByMark({ db, caller }: Write, before: WorkBlock, next: WorkBloc
 function markOf(write: Write, block: WorkBlock, next: WorkBlock): { finishing: boolean; early: DoneEarly } {
   const finishing = finishesByMark(write, block, next);
   const early = doneEarly(block, next, Date.now());
-  return { finishing, early: early === "gone" && finishing ? undefined : early };
+  // Finishing its Todo, or done with it already, the block stays as the record of it, though the Todo may turn out not to close.
+  const stays = finishing || getWorkItem(block.todoId)?.status === "done";
+  return { finishing, early: early === "gone" && stays ? undefined : early };
 }
 
 const closeAfter = ({ r, db, caller }: Write, block: WorkBlock, changeId: string, finishing: boolean): Closed =>

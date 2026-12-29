@@ -216,7 +216,7 @@ function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource,
     // look like a change to a run's fingerprint. `reason: null` keeps the shape (and the hash) of a row without one.
     busy: listBusy(db, owner).map(({ kind: _kind, noted: _noted, note: _note, ...row }) => ({ ...row, reason: null })),
     external: placerExternal(events, todos),
-    blocks: withRecords(db, holdingBlocks(db, owner), now),
+    blocks: withRecords(db, holdingBlocks(db, owner, now), now),
     ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot) } : {}),
     ...(reserved.length > 0 ? { reserved } : {}),
     todos,

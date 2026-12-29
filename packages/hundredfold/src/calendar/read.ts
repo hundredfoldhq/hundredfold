@@ -217,8 +217,8 @@ export function placementView(query: PlacementQuery): PlacementView {
   const result = isPlaced(db, owner, config) ? place(snapshot, at, "repair") : undefined;
   const states = new Map((result?.deadlines ?? []).map((status) => [status.todoId, status.state]));
   leaveUnmarked(db, states, snapshot.timeZone);
-  // Those of a Todo done before they began hold no time, so the placer has none of them: they are still what was planned, and shown.
-  const blocks = [...snapshot.blocks, ...doneAhead(db, owner)].sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
+  // Those done before they began hold no time, so the placer has none of them: they are still what was planned, and shown.
+  const blocks = [...snapshot.blocks, ...doneAhead(db, owner, now)].sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
   const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
   // Time another calendar keeps by hand for this one's Todos is planned work too: it holds the Todo, and is when it is next planned.

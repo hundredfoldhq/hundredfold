@@ -162,7 +162,7 @@ export interface Newcomers {
  * repair might move the one put back instead), a meeting or time off.
  */
 export function timeTaken(db: DatabaseType, owner: string, spans: readonly Span[], { arrived, besides }: Newcomers, { config, now }: Placing): boolean {
-  const others = holdingBlocks(db, owner).filter((block) => !besides.has(block.id) && arrived.block(block));
+  const others = holdingBlocks(db, owner, now).filter((block) => !besides.has(block.id) && arrived.block(block));
   if (spans.some((span) => others.some((other) => overlaps(other, span)))) return true;
   if (!isPlaced(db, owner, config)) return false;
   const { commitments } = buildCalendar(buildSnapshot(db, owner, config, undefined, now).snapshot, Math.ceil(now / 60_000));
@@ -186,7 +186,7 @@ export function makeRoom(db: DatabaseType, set: ChangeSet, block: Returning, sin
   // On a calendar that is off, nothing would place again what made room.
   if (isPlaced(db, set.owner, config)) {
     const gone = new Set(going.map(({ id }) => id));
-    const over = holdingBlocks(db, set.owner).filter((other) => !keep?.has(other.id) && !gone.has(other.id) && overlaps(other, block));
+    const over = holdingBlocks(db, set.owner, now).filter((other) => !keep?.has(other.id) && !gone.has(other.id) && overlaps(other, block));
     if (!over.every((other) => mayGo(db, other, now))) return TAKEN;
     going.push(...over);
   }
