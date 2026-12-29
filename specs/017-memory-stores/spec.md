@@ -403,7 +403,9 @@ default, replacing state files read by hand.
 
 - **FR-034**: A session's note tools MUST refuse writes to another department's folder and to
   another employee's file, for open departments as already for scoped ones. Reading is
-  unchanged. A session with no employee keeps what it may write today. This applies only where
+  unchanged. An employee's files are `knowledge/employees/<name>.md` and the folder `<name>/` beside it; the
+  rest of `knowledge/employees/` is closed to other employees' sessions. A session with no employee, the
+  coordinator's chat among them, keeps what it may write today. This applies only where
   memory is on.
 - **FR-035**: In the last phase, pinned entries MUST be put in the instructions of sessions by
   scope, within a fixed size, with a note when some were left out.
