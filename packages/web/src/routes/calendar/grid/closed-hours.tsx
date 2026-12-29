@@ -4,6 +4,7 @@ import { RotateCcw } from "@/components/ui/icon"
 import { Anchored } from "../detail/anchored"
 import { dayLong } from "../time"
 import { useCalendarWrite } from "../use-calendar"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** Hatching is blocked time. This is hours an older day change closed (start later, stop early, block): hatched, so it can
  *  be selected, and it offers to put the day back as it was. The app no longer makes these. */
@@ -35,7 +36,7 @@ export function ClosedHours({ day, owner, sheet, style }: { day: string; owner: 
             <RotateCcw aria-hidden />
             Reset to normal hours
           </Button>
-          {write.error && <p role="alert" className="cal-err">{write.error}</p>}
+          {write.error && <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{write.error}</InlineMessage>}
         </div>
       )}
     </Anchored>

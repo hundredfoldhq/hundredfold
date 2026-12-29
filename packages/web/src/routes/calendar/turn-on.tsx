@@ -1,6 +1,7 @@
 import { enableCalendar } from "@/lib/calendar-api"
 import { Calendar } from "@/components/ui/icon"
 import { useCalendarWrite } from "./use-calendar"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** A calendar its owner has not turned on yet (call C18). */
 export function TurnOn({ owner }: { owner: string | undefined }) {
@@ -13,7 +14,7 @@ export function TurnOn({ owner }: { owner: string | undefined }) {
         Turn it on to place work around your busy time. It starts with work hours you can change later.
       </p>
       <button type="button" disabled={write.pending} onClick={() => write.run(() => enableCalendar(owner))} className="cal-bt cal-bt--main mt-1 max-[700px]:!h-11">Turn on calendar</button>
-      {write.error && <p role="alert" className="cal-err">{write.error}</p>}
+      {write.error && <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{write.error}</InlineMessage>}
     </div>
   )
 }

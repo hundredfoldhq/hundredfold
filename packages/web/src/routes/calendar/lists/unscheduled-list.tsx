@@ -10,6 +10,7 @@ import { useDrop } from "../grid/use-drop"
 import { UNPLACED_WHY } from "../labels"
 import { addDays, DAY_MIN, zoned } from "../time"
 import { useToday } from "../use-calendar"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** Blocks are on 5-minute steps, and what is left of a Todo need not be. */
 const BLOCK_STEP = 5
@@ -97,7 +98,7 @@ export function UnscheduledList({ items, data, owner, sheet }: { items: Unschedu
   return (
     <ul className="cal-list">
       {items.map((item) => <Row key={item.todoId} item={item} sheet={sheet} board={boardLook(data, item.board, item.project)} drop={drop} />)}
-      {error && <li role="alert" className="cal-err">{error}</li>}
+      {error && <InlineMessage level="warning" role="alert" as="li" className="leading-[17px] text-[12.5px]">{error}</InlineMessage>}
     </ul>
   )
 }

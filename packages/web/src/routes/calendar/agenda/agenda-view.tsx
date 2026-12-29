@@ -12,6 +12,7 @@ import { lastDayOf } from "./pages"
 import { agendaPlan, dayModels, indexAfter, indexOfDay, spanOf, type AgendaEntry, type AgendaPlan } from "./plan"
 import { DaySection, OverdueSection, QuietLine, type AgendaContext } from "./rows"
 import { useAgendaPages } from "./use-agenda-pages"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The Agenda (call C100): one list from today on, a day at a time. Each day is one thing the list draws or leaves out, so a day's date
  * stays in view while it is on screen with nothing but CSS (`position: sticky`), and only the days near the screen are in the page.
@@ -211,7 +212,7 @@ export function AgendaView({ owner, place, onTop, focusable, sheet, onOpenDay }:
     <>
       <div className="cal-agw" data-testid="agenda">
         {pages.first.isError && !pages.first.data && <ReadFailed error={pages.first.error} onRetry={() => void pages.first.refetch()} />}
-        {error && <p role="alert" className="cal-said">{error}</p>}
+        {error && <InlineMessage level="warning" role="alert" className="flex-none px-5 pb-2 text-[12.5px]">{error}</InlineMessage>}
         <div ref={scroller} className="cal-ag" tabIndex={0} role="region" aria-label="Agenda" aria-busy={!plan} data-testid="agenda-list">
           <div className="cal-ag__space" style={{ height: virtualizer.getTotalSize() }}>
             {context && virtualizer.getVirtualItems().map((item) => (
@@ -238,7 +239,7 @@ function Line({ line, context, retry }: { line: Line; context: AgendaContext; re
 
 /** What follows the last day read: where the list stops, or that the rest is on its way. */
 function TailLine({ line, retry }: { line: Tail; retry: () => void }) {
-  if (line.failed) return <p role="alert" className="cal-ag__note">Couldn&apos;t read further. <button type="button" className="cal-bt cal-bt--quiet cal-bt--sm" onClick={retry}>Try again</button></p>
+  if (line.failed) return <InlineMessage level="warning" role="alert" className="cal-ag__note">Couldn&apos;t read further. <button type="button" className="cal-bt cal-bt--quiet cal-bt--sm" onClick={retry}>Try again</button></InlineMessage>
   if (!line.done) return <div className="cal-ag__note" aria-hidden />
   return <p className="cal-ag__note" data-testid="agenda-end">The list stops about six months ahead, at {dayFull(line.last)}. Month shows later days.</p>
 }

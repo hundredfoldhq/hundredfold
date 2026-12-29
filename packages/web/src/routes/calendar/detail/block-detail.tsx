@@ -14,6 +14,7 @@ import { MoveFields } from "./move-fields"
 import { QuickFixes } from "./quick-fixes"
 import { useOccurrences } from "../use-series"
 import { useBlockActions, type BlockActions } from "./use-block-actions"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export interface BlockDetailProps {
   block: BlockWire
@@ -120,7 +121,7 @@ function Actions({ block, sheet = false, onClose, actions, owner }: BlockDetailP
         <span className="cal-grow max-[700px]:hidden" />
         <button type="button" className="cal-bt cal-bt--quiet max-[700px]:!h-11 max-[700px]:flex-1" onClick={openTodo}>Open Todo</button>
       </div>
-      {actions.error && <p role="alert" className="cal-err">{actions.error}</p>}
+      {actions.error && <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{actions.error}</InlineMessage>}
     </>
   )
 }

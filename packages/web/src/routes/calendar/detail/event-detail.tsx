@@ -11,6 +11,7 @@ import { eventToMark, isEventDone } from "../model"
 import { dayShort, zoned } from "../time"
 import { useCalendarWrite } from "../use-calendar"
 import { ActionList, type BlockAction } from "./action-list"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export interface EventDetailProps {
   event: ExternalWire
@@ -120,7 +121,7 @@ export function EventDetail({ event, owner, calendarZone, sheet, onClose }: Even
       <Notes event={event} note={note} />
       <ActionList actions={actionsOn(event, eventRef(event, owner), write)} sheet={sheet} disabled={write.pending} />
       {event.todoId && <div className="cal-pop__f"><span className="cal-grow" /><button type="button" className="cal-bt cal-bt--quiet max-[700px]:!h-11 max-[700px]:flex-1" onClick={openTodo}>Open Todo</button></div>}
-      {write.error && <p role="alert" className="cal-err">{write.error}</p>}
+      {write.error && <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{write.error}</InlineMessage>}
     </div>
   )
 }

@@ -25,6 +25,7 @@ import { TurnOn } from "./turn-on"
 import { useCalendar, useCalendarOwner, useCalendarSettings, useToday } from "./use-calendar"
 import { useSeries } from "./use-series"
 import { NARROW_VIEWS, type NarrowView } from "./view-switch"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** The name of what is shown, which opens the app's own month to choose a day. The Agenda has none before today. */
 function PickDay({ view, day, today, onSelect }: { view: NarrowView; day: string; today: string; onSelect: (day: string) => void }) {
@@ -101,7 +102,7 @@ function Hours({ owner, week }: { owner: string | undefined; week: SideWeek }) {
   return (
     <>
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
-      {error && <p role="alert" className="cal-said">{error}</p>}
+      {error && <InlineMessage level="warning" role="alert" className="flex-none px-5 pb-2 text-[12.5px]">{error}</InlineMessage>}
       <TimeGrid days={[shown]} pxPerHour={SIDEBAR_PX_PER_HOUR} zone={zone} now={now} bare={!read.data} data={data} owner={owner} sheet={false} onDrop={drop} />
     </>
   )
