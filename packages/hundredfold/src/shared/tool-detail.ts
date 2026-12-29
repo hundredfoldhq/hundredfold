@@ -77,6 +77,21 @@ export function redactedInputStart(input: unknown, max: number): string {
 
 const TOOL_DELTAS: ReadonlySet<StreamDelta["type"]> = new Set(["tool_use", "tool_update", "tool_result"]);
 
+/** A tool's name, and no command line in its place: `mcp__rest-api-client__list_users`. */
+const PLAIN_TOOL_NAME = /^[a-z][\w.:-]{0,127}$/i;
+
+/**
+ * The summary line of a call to `name`, redacted. A name can look like a token (`api_search_users`): where it does and
+ * the line opens with it, it stays.
+ */
+function redactSummary(content: string, name: string | undefined): string {
+  if (name && PLAIN_TOOL_NAME.test(name) && redactText(name) !== name) {
+    const to = (["", "Using ", "Running "].find((word) => content.startsWith(word + name)) ?? "").length + name.length;
+    if (content.slice(0, to).endsWith(name) && !/^[\w.-]/.test(content.slice(to))) return content.slice(0, to) + redactLargeText(content.slice(to));
+  }
+  return redactLargeText(content);
+}
+
 /**
  * A delta about a tool call with its text redacted: an engine builds the summary line, and some the call's name, from
  * the raw command. A value an engine cuts short is redacted there as well, before the cut (`redactedStart`).
@@ -84,8 +99,8 @@ const TOOL_DELTAS: ReadonlySet<StreamDelta["type"]> = new Set(["tool_use", "tool
 export function redactToolDelta<T extends StreamDelta>(delta: T): T {
   if (!TOOL_DELTAS.has(delta.type)) return delta;
   const safe = { ...delta };
-  if (safe.content) safe.content = redactLargeText(safe.content);
-  if (safe.toolName) safe.toolName = redactLargeText(safe.toolName);
+  if (safe.content) safe.content = redactSummary(safe.content, safe.toolName);
+  if (safe.toolName && !PLAIN_TOOL_NAME.test(safe.toolName)) safe.toolName = redactLargeText(safe.toolName);
   if (safe.input) safe.input = redactLargeText(safe.input);
   return safe;
 }

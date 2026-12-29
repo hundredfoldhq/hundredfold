@@ -205,3 +205,39 @@ describe("a background task's record", () => {
     expect(notice.line).not.toContain("zz1secret");
   });
 });
+
+describe("a tool's name that looks like a token", () => {
+  it.each(["api_search_users", "hf-mcp-server_hub_repo_search", "mcp__rest-api-client__list_users", "mcp__sk-tools-server__run"])("stays in the live event and the stored row: %s", (toolName) => {
+    for (const content of [`Using ${toolName}`, toolName, `Running ${toolName}`, `${toolName}: mysql --password zz1secret`]) {
+      const { live, stored } = stream([{ type: "tool_use", content, toolName, toolId: "call-1" }]);
+      expect(live).toContain(`"toolName":"${toolName}"`);
+      expect(live).toContain(content.split(" zz1secret")[0]);
+      expect(stored).toContain(`"toolCall":"${toolName}"`);
+      expect(live + stored).not.toContain("zz1secret");
+    }
+  });
+
+  it("is redacted where a command line stands for it, or a token in what follows it", () => {
+    const token = `ghp_${"a".repeat(36)}`;
+    const { live, stored } = stream([
+      { type: "tool_use", content: `Using ${COMMAND}`, toolName: COMMAND, toolId: "call-1" },
+      { type: "tool_use", content: `api_search_users: ${token}`, toolName: "api_search_users", toolId: "call-2" },
+    ]);
+    expect(live + stored).not.toContain("zz1secret");
+    expect(live + stored).not.toContain(token);
+  });
+});
+
+describe("a Monitor's last line", () => {
+  const lineOf = (event: string) => monitorEventNotices(`<task-notification><task-id>m1</task-id><event>${event}</event></task-notification>`)[0].line;
+
+  it.each(["mysql --password \\\n  zz1secret", "-----BEGIN PRIVATE KEY-----\nzz1secret", 'tool --db-password "one\nzz1secret"'])("holds no secret that a line before it tells of: %j", (event) => {
+    expect(lineOf(event)).not.toContain("zz1secret");
+    expect(lineOf(event)).toContain("[REDACTED");
+  });
+
+  it("is still the last line that is not empty", () => {
+    expect(lineOf("one\n  two  \n\n")).toBe("two");
+    expect(lineOf("\n \n")).toBeNull();
+  });
+});

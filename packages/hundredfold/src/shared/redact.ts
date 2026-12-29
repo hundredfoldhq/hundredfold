@@ -381,9 +381,30 @@ function runKind(token: Quote, around: readonly string[]): string {
   return token.quote === "'" ? "printed'" : `printed${quoteLevel(token.backslashes, around)}"`;
 }
 
-/** The same quote at the same escape level, on the same line, or with `overLines` on any later one. A failed search is not repeated. */
-function closeFinder(text: string, overLines = false): CloseFinder {
-  const stop = overLines ? NEXT_QUOTE_OR_ESCAPE : QUOTE_ESCAPE_OR_BREAK;
+/**
+ * How far a closing quote is looked for: on the same line, on any later one, or there and past what only looks like an
+ * end: a splice, which writes a `'` of the run (`'it'\''s'`), and a line break of a string further out.
+ */
+type CloseReach = "line" | "lines" | "word";
+
+/** Where the splice that `token` is the first quote of ends, for a reach that goes past it. */
+function tokenSpliceEnd(text: string, token: Quote, reach: CloseReach): number | undefined {
+  return reach === "word" && token.quote ? endOf(AT_SPLICE, text, token.end - 1) : undefined;
+}
+
+/** Whether `token` is a quote that closes a run of that kind. */
+function isOfKind(token: Quote, kind: string, around: readonly string[]): boolean {
+  return token.quote !== "" && runKind(token, around) === kind;
+}
+
+/** Whether the run that `opening` started cannot go past `token`. */
+function endsRun(text: string, token: Quote, opening: Quote, around: readonly string[], reach: CloseReach): boolean {
+  return endsOuterString(token, opening, around) || (reach !== "word" && endsOuterLine(text, token, opening, around));
+}
+
+/** The same quote at the same escape level. A failed search is not repeated. */
+function closeFinder(text: string, reach: CloseReach = "line"): CloseFinder {
+  const stop = reach === "line" ? QUOTE_ESCAPE_OR_BREAK : NEXT_QUOTE_OR_ESCAPE;
   const noneBefore = new Map<string, number>();
   return (from, opening, around) => {
     const kind = runKind(opening, around);
@@ -391,9 +412,10 @@ function closeFinder(text: string, overLines = false): CloseFinder {
     let i = skipTo(text, from, stop);
     while (i < text.length && text[i] !== "\n") {
       const token = readQuote(text, i);
-      if (token.quote && runKind(token, around) === kind) return { start: i, end: token.end };
-      if (endsOuterString(token, opening, around) || endsOuterLine(text, token, opening, around)) break;
-      i = skipTo(text, token.end, stop);
+      const splice = tokenSpliceEnd(text, token, reach);
+      if (!splice && isOfKind(token, kind, around)) return { start: i, end: token.end };
+      if (!splice && endsRun(text, token, opening, around, reach)) break;
+      i = skipTo(text, splice ?? token.end, stop);
     }
     noneBefore.set(kind, i);
     return undefined;
@@ -827,20 +849,30 @@ const OPENS_SINGLE_QUOTED = /(?:^|[\s=])'(?!\\+''|\\*"'\\*")/g;
 /** A `;` before a space, or another operator between spaces: what starts a next command, and seldom a value. */
 const NEXT_COMMAND = /;(?:\s|$)|\s(?:&&|\|\||\||&)(?:\s|$)|^(?:&&|\|\||\||&)/;
 
+function spliceAt(text: string, at: number): string | undefined {
+  AT_SPLICE.lastIndex = at;
+  return AT_SPLICE.exec(text)?.[0];
+}
+
+/** The splice at `at`, unless it closes a run. Undefined too where the string that it would stand in is not found, but for `anywhere`. */
+function openingSplice(text: string, at: number, anywhere = false): string | undefined {
+  const splice = spliceAt(text, at);
+  if (!splice) return undefined;
+  const before = text.slice(Math.max(0, at - VALUE_REACH), at);
+  const opener = [...before.matchAll(OPENS_SINGLE_QUOTED)].at(-1);
+  if (!opener) return anywhere ? splice : undefined;
+  const inner = before.slice(opener.index) + splice;
+  return openSplices(inner)(inner.length - splice.length).has(splice) ? undefined : splice;
+}
+
 /**
  * The quoted run that the splice at `at` opens in a command held by a single-quoted string: its text, and where the
  * splice that closes it ends. None where the splice closes a run instead, where no second one closes it, or where
  * it would run over a next command.
  */
 function splicedRun(text: string, at: number): { from: number; to: number; end: number } | undefined {
-  AT_SPLICE.lastIndex = at;
-  const splice = AT_SPLICE.exec(text)?.[0];
+  const splice = openingSplice(text, at);
   if (!splice) return undefined;
-  const before = text.slice(Math.max(0, at - VALUE_REACH), at);
-  const opener = [...before.matchAll(OPENS_SINGLE_QUOTED)].at(-1);
-  if (!opener) return undefined;
-  const inner = before.slice(opener.index) + splice;
-  if (openSplices(inner)(inner.length - splice.length).has(splice)) return undefined;
   const from = at + splice.length;
   const to = splicedValueEnd(text.slice(0, from + VALUE_REACH), from, splice);
   return text.startsWith(splice, to) && !NEXT_COMMAND.test(text.slice(from, to)) ? { from, to, end: to + splice.length } : undefined;
@@ -1245,12 +1277,12 @@ function nestedQuotedSpan(text: string, from: number, around: readonly string[])
  * The value of every such option: a shell word, as an assignment's is. `redactText` has replaced a
  * plain one before; this takes what follows it in the word, and one whose quotes are escaped.
  */
-function optionSpans(text: string, reading: Reading): Span[] {
+function optionSpans(text: string, reading: Reading, option = SECRET_OPTION): Span[] {
   const spans: Span[] = [];
   const openAt = readStrings(text, reading);
   const closeOf = closeFinder(text);
   let last = 0;
-  for (const m of text.matchAll(SECRET_OPTION)) {
+  for (const m of text.matchAll(option)) {
     const from = m.index + m[0].length;
     // An option inside the value before it: read again for each, one long word would take quadratic time.
     if (from < last) continue;
@@ -2543,17 +2575,21 @@ function lateOptionSpans(text: string): Span[] {
   for (const { option, item } of LATE_READINGS) {
     append(spans, optionItemSpans(text, { outer: [], lenient: false }, item));
     append(spans, optionItemSpans(text, { outer: [], lenient: true }, item));
-    append(spans, lateWordSpans(text, option));
+    append(spans, lateWordSpans(text, option, "line"));
+    append(spans, lateWordSpans(text, option, "overLines"));
   }
   return spans;
 }
 
-/** The values of the options that `option` matches, each read as the shell reads a word. */
-function lateWordSpans(text: string, option: RegExp): Span[] {
+/**
+ * The values of the options that `option` matches, each read as the shell reads a word. The strings around are read in
+ * both ways: from its line's start, the quote that ends a string of the lines before reads as opening one.
+ */
+function lateWordSpans(text: string, option: RegExp, reading: keyof Around): Span[] {
   const spans: Span[] = [];
   const closeOf = closeFinder(text);
-  const { line, overLines } = readAround(text, []);
-  const readersAt = (at: number): TailReaders => ({ around: line(at), overLines: overLines(at), closeOf, wider: true, literal: { found: false } });
+  const strings = readAround(text, []);
+  const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings.overLines(at), closeOf, wider: true, literal: { found: false } });
   const options = [...text.matchAll(option)].filter((m) => !endsItem(text, m));
   let read = 0;
   for (const [i, m] of options.entries()) {
@@ -2585,15 +2621,15 @@ function lateValue(text: string, m: RegExpExecArray, readersAt: (at: number) => 
  * the next line. Read before the other rules, as `password="one` is an assignment, whose rule takes the opening quote,
  * and hidden after them (`hideLast`).
  */
-function overLinesSpans(text: string): Span[] {
-  if (!text.includes("\n") || !HAS_LATE_OPTION.test(text)) return [];
+function overLinesSpans(text: string, reading: keyof Around): Span[] {
+  if (!text.includes("\n")) return [];
   const spans: Span[] = [];
-  const closeOnAnyLine = closeFinder(text, true);
+  const closeOnAnyLine = closeFinder(text, "lines");
   // The apostrophe of `--db-password isn't` opens nothing that a later line could close.
   const closeOf: CloseFinder = (from, opening, around) =>
     isContraction(text, opening.end - 1 - opening.backslashes) ? undefined : closeOnAnyLine(from, opening, around);
-  const { line, overLines } = readAround(text, []);
-  const readersAt = (at: number): TailReaders => ({ around: line(at), overLines: overLines(at), closeOf, wider: true, literal: { found: false } });
+  const strings = readAround(text, []);
+  const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings.overLines(at), closeOf, wider: true, literal: { found: false } });
   let read = 0;
   for (const m of text.matchAll(LATE_OPTION)) {
     const from = m.index + m[0].length;
@@ -2667,6 +2703,151 @@ function withUnclosedRest(text: string, { spans, end }: Value, readers: TailRead
   return rest === undefined ? { spans, end } : { spans: [...spans, [token.end, rest]], end: rest };
 }
 
+/** What follows a quote that ends a string, where only one of the two readings of the strings around says that it does. */
+const SURELY_PAST_A_STRING = /[\s,}\])]|$/y;
+
+/** The strings around the option whose value is read, in both readings, and those of them that both find. */
+interface ValueStrings {
+  line: readonly string[];
+  overLines: readonly string[];
+  both: readonly string[];
+}
+
+/** Whether `token` ends the string that the option stands in: `{"a":"x --db-password ","b":1}`. */
+function endsOptionsString(text: string, token: Quote, { line, overLines }: ValueStrings): boolean {
+  // From its line's start, the quote that ends a string of the lines before reads as opening one.
+  return overLines.includes(token.key) && standsFrom(line.includes(token.key) ? PAST_A_STRING : SURELY_PAST_A_STRING, text, token.end);
+}
+
+/** Where the run that `splice` opens at `at` ends: past the next one, whatever stands between, unless the string around ends first. */
+function splicePieceEnd(text: string, at: number, splice: string, strings: ValueStrings): number | undefined {
+  const from = at + splice.length;
+  const to = text.indexOf(splice, from);
+  const outer = strings.both.filter((key) => key.endsWith('"'));
+  return to < 0 || stringEndBefore(text, from, to, outer) < to ? undefined : to + splice.length;
+}
+
+/** Where what the quote `token` opens in a value ends, on any line. One that is `first` can be what is left of a string that is cut off. */
+function quotedPieceEnd(text: string, token: Quote, first: boolean, strings: ValueStrings, closeOf: CloseFinder): number | undefined {
+  if (endsOptionsString(text, token, strings)) return undefined;
+  if (!first && isContraction(text, token.end - 1 - token.backslashes)) return undefined;
+  const close = closeOf(token.end, token, strings.both);
+  if (!close || (first && /[\s,:}\])]/.test(text.charAt(token.end)) && !mayFollowString(text, close.end))) return undefined;
+  return close.end;
+}
+
+const AT_BACKSLASHES = /\\+/y;
+
+/** Where one piece of a value ends, and whether a piece of it so far stood in splices. */
+interface Piece {
+  end: number | undefined;
+  inSplices: boolean;
+}
+
+/** Where the piece at `at` ends that stands in splices, or, among those, is a backslash and the quote after it, itself a splice. */
+function splicedPieceEnd(text: string, at: number, { first, inSplices }: PiecePlace, strings: ValueStrings): number | undefined {
+  const escaped = inSplices ? endOf(AT_BACKSLASHES, text, at) : undefined;
+  const escapedQuote = escaped === undefined ? undefined : endOf(AT_SPLICE, text, escaped);
+  if (escapedQuote !== undefined) return escapedQuote;
+  const splice = inSplices ? spliceAt(text, at) : openingSplice(text, at, first);
+  return splice ? splicePieceEnd(text, at, splice, strings) : undefined;
+}
+
+/** What is known of a piece from those before it. */
+interface PiecePlace {
+  first: boolean;
+  inSplices: boolean;
+}
+
+/** The piece of a value at `at`: a quoted run, a quote that is only a character, or what is not quoted, up to a space. */
+function valuePiece(text: string, at: number, place: PiecePlace, strings: ValueStrings, closeOf: CloseFinder): Piece {
+  const { first, inSplices } = place;
+  const spliced = splicedPieceEnd(text, at, place, strings);
+  if (spliced !== undefined) return { end: spliced, inSplices: true };
+  const token = readQuote(text, at);
+  if (!token.quote) return { end: endOf(UNCLOSED_REST, text, at), inSplices };
+  if (token.quote === "'" && token.backslashes > 0) return { end: first ? undefined : token.end, inSplices };
+  return { end: quotedPieceEnd(text, token, first, strings, closeOf), inSplices };
+}
+
+/**
+ * Where the value at `from` of one of the late options ends, as far as it can be read: each quoted run to where it
+ * closes, whatever it holds and on any line, and what is not quoted up to a space, as for `--token`.
+ */
+function wholeValueEnd(text: string, from: number, strings: ValueStrings, closeOf: CloseFinder): number {
+  let at = from;
+  let piece = valuePiece(text, at, { first: true, inSplices: false }, strings, closeOf);
+  while (piece.end !== undefined) {
+    at = piece.end;
+    piece = valuePiece(text, at, { first: false, inSplices: piece.inSplices }, strings, closeOf);
+  }
+  return at;
+}
+
+const MORE_OPTION = new RegExp(`${MORE_OPTION_NAME}${OPTION_SEPARATOR}`, "gi");
+
+/** One of the options in `MORE_OPTION_NAME`: where its value starts, and the strings around it. */
+interface MoreOption {
+  from: number;
+  around: readonly string[];
+}
+
+/** `spans`, what is found of the values of `options`, up to where each leaves the string around its option. */
+function withinOptionStrings(text: string, options: readonly MoreOption[], spans: readonly Span[]): Span[] {
+  const found: Span[] = [];
+  let next = 0;
+  for (const span of [...spans].sort((a, b) => a[0] - b[0])) {
+    while (next + 1 < options.length && options[next + 1].from <= span[0]) next += 1;
+    append(found, withinStrings(text, span[0], span[1], options[next].around, [span]));
+  }
+  return found;
+}
+
+/**
+ * The values of the options in `MORE_OPTION_NAME`, read as those of `--token` are: first each word as far as its quotes
+ * tell, then what `optionSpans` finds besides. That reads letters in place of the words, so that their quotes tell
+ * nothing of the strings around, and in place of an option that ends its string.
+ */
+function moreOptionSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  const options: MoreOption[] = [];
+  const closeOf = closeFinder(text, "word");
+  const { line, overLines } = readAround(text, []);
+  let view = "";
+  let last = 0;
+  const cover = (from: number, to: number): void => {
+    view += text.slice(last, from) + "x".repeat(to - from);
+    last = to;
+  };
+  for (const m of text.matchAll(MORE_OPTION)) {
+    const from = m.index + m[0].length;
+    if (m.index < last) continue;
+    const strings: ValueStrings = { line: [...line(from)], overLines: overLines(from), both: [] };
+    strings.both = strings.line.filter((key) => strings.overLines.includes(key));
+    const end = wholeValueEnd(text, from, strings, closeOf);
+    if (end > from) {
+      spans.push([from, end]);
+      cover(from, end);
+    } else if (endsOptionsString(text, readQuote(text, from), strings)) {
+      cover(m.index, from);
+      continue;
+    }
+    options.push({ from, around: strings.both });
+  }
+  view += text.slice(last);
+  for (const lenient of [false, true]) append(spans, withinOptionStrings(view, options, optionSpans(view, { outer: [], lenient }, MORE_OPTION)));
+  return spans;
+}
+
+/** What is read of the late options' values before the other rules, sorted. `hideLast` hides it. */
+function lateSpans(text: string): Span[] {
+  if (!HAS_LATE_OPTION.test(text)) return [];
+  const spans = moreOptionSpans(text);
+  append(spans, overLinesSpans(text, "line"));
+  append(spans, overLinesSpans(text, "overLines"));
+  return spans.sort((a, b) => a[0] - b[0]);
+}
+
 /** What every `-u` rule finds where the option is curl's `-U` or `--proxy-user`. */
 function proxyUserSpans(text: string): Span[] {
   const isCurls = curlCommands(text);
@@ -2686,14 +2867,14 @@ function proxyUserSpans(text: string): Span[] {
 
 export function redactText(input: string): string {
   const text = String(input ?? "");
-  const late = overLinesSpans(text);
+  const late = lateSpans(text);
   return hideLast(redactPart(text, [], [], late), late);
 }
 
 /**
  * The rules that read the whole text as the others leave it: curl's `-U` and `--proxy-user`, the arguments after a
  * command line that runs curl, and the late options. Nothing else reads the text after them, so they only hide more. `late` is what
- * `overLinesSpans` found, moved to where it is in `text`: no rule at all reads the text without it.
+ * `lateSpans` found, moved to where it is in `text`: no rule at all reads the text without it.
  */
 function hideLast(text: string, late: Span[]): string {
   const read = hideQuotedPasswords(text, late);
@@ -3353,7 +3534,7 @@ export function redactLargeText(input: string): string {
   const isCurls = curlCommands(withoutKeys);
   const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
-  const lateIn = spansInOrder(overLinesSpans(withoutKeys));
+  const lateIn = spansInOrder(lateSpans(withoutKeys));
   const late: Span[] = [];
   let carryLate: Span[] = [];
   let kept = 0;

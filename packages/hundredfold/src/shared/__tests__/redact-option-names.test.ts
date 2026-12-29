@@ -116,6 +116,54 @@ describe.each(NAMES)("a quoted value of %s that runs over a line break", (name) 
   });
 });
 
+describe.each(NAMES)("a value of %s, quoted as a shell quotes any text", (name) => {
+  /** Values that hold what else ends a word, a command or a string. */
+  const values = ["zz1;", "zz1\\", "&zz1", "|zz1", "a && zz1", "a; zz1", "it's zz1", 'say "zz1', "a'|zz1", "a'(zz1", "'zz1", "one\ntwo zz1", "\r\nit's\r\nzz1", "}, zz1"];
+  const single = (text: string, splice = `'\\''`): string => `'${text.replaceAll("'", splice)}'`;
+  const double = (text: string): string => `"${text.replace(/[\\"$`]/g, "\\$&")}"`;
+  const before = ["tool", `curl -d '{\n "a": 1\n}' http://h && tool`, 'git commit -m "a\n\nb" && tool', "echo hi\ntool"];
+  const commands = values.flatMap((value) =>
+    before.flatMap((start) => [" ", "="].flatMap((sep) => [single(value), double(value)].map((word) => [`${start} ${name}${sep}${word} --host db`, `${start} ${name}${sep}[REDACTED] --host db`]))),
+  );
+
+  it("is hidden whole, and what stands around it stays", () => {
+    for (const [command, shown] of commands) expect(redactText(command)).toBe(shown);
+  });
+
+  it("is hidden in a command that `bash -lc` runs, in either way of writing its quotes", () => {
+    for (const [command] of commands) {
+      for (const splice of [`'\\''`, `'"'"'`]) expect(redactText(`/bin/bash -lc ${single(command, splice)}`), command).not.toContain("zz1");
+    }
+  });
+
+  it("is hidden in a command that JSON holds, which stays valid", () => {
+    for (const [command] of commands) {
+      const shown = redactText(JSON.stringify({ command, then: "ls" }));
+      expect(shown, command).not.toContain("zz1");
+      expect(JSON.parse(shown), command).toMatchObject({ then: "ls" });
+      expect(redactedInputStart({ command }, 400), command).not.toContain("zz1");
+    }
+  });
+
+  it("does not run past the string that the option stands in", () => {
+    const text = JSON.stringify([{ a: `x ${name} '` }, { b: "it's", c: `x ${name} '\\''` }, { d: "'\\''" }]);
+    expect(JSON.parse(redactText(text))).toMatchObject([{}, { b: "it's" }, {}]);
+  });
+
+  it("is read in linear time", () => {
+    for (const part of [`${name} '\\'' '"'"' `, `sh -c '${name} '\\''`, ` '${name} '\\'' x`, `${name} isn't\n`]) {
+      const time = (length: number): number => {
+        const text = part.repeat(Math.ceil(length / part.length));
+        const start = performance.now();
+        redactText(text);
+        return performance.now() - start;
+      };
+      time(20_000);
+      expect(time(80_000), part).toBeLessThan(10 * Math.max(time(20_000), 20));
+    }
+  });
+});
+
 describe("options that only look like a secret's", () => {
   it.each([
     "tool --token-count 5",
