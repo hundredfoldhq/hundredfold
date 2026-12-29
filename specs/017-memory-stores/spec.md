@@ -252,9 +252,16 @@ default, replacing state files read by hand.
   since anyone who can reach it could read every store.
 - **A caller sends only the gateway's bearer token.** It is refused: every session's shell holds
   that token, so it says nothing about who is asking.
-- **The session's Todo moves to another board.** The session's write store follows it, and the
-  next turn says so.
-- **The Todo is deleted.** The session falls to its next rule.
+- **The session's Todo moves to another board.** Nothing changes for the session: it keeps the
+  store of the board the Todo was on when the session started, whoever moved it. Otherwise a session
+  could choose its own store by assigning its Todo to another department's agent. A new session on
+  the Todo gets the new board. If the Todo's board is private now, or the one it started on is, the
+  session has no memory (a private store's rules once those are built).
+- **The Todo is deleted.** The session keeps the board it started on.
+- **The Todo moves while memory is off, or before the feature.** A session not pinned as its first
+  turn started takes no store from its Todo, moved or not: the next rule applies.
+- **The department a session started in is archived.** Its writes that name no store are refused until
+  a new session is started; it may still name `company`.
 - **A session carries marks of two private boards.** Its write goes to the one whose every reader
   may read the other too, and to the one it was marked with first when both fit. With no such store
   it has no write store: writes are refused, and recall
@@ -292,11 +299,13 @@ default, replacing state files read by hand.
   1. *private mark*: the session is marked: the private store it is marked with, whether or not
      it may read that store;
   2. *department scope*: it is a scoped session: its department's;
-  3. *Todo*: it was dispatched or delegated to execute a Todo: the store of that Todo's board;
+  3. *Todo*: it was dispatched or delegated to execute a Todo: the store of the board that Todo was
+     on when the session started;
   4. *employee*: it has an employee: their department's;
   5. *default*: company.
 - **FR-005**: The Todo of rule 3 MUST be the one the session started on. Todos linked later, by
-  any route, do not count. A Todo on the company board gives the company store. The plan states
+  any route, do not count, and a session not pinned as its first turn started takes no store from its
+  Todo at all. A Todo on the company board gives the company store. The plan states
   the answer for every way a Todo is linked (§3.1).
 - **FR-005a**: Where rule 3 or 4 gives a private store the session may not read, the rule does not
   apply and the next one is tried. Where rules 2 to 4 give a private store the session may read,
@@ -306,6 +315,10 @@ default, replacing state files read by hand.
 - **FR-005b**: A mark MUST only ever restrict. Whether a session may read a private store is always
   and only spec 013's membership answer. A marked session that is not a member writes to that
   store by deposit, never recalls from it, and is never told its name.
+- **FR-005c**: Rule 3 MUST NOT give a dedicated department's store: only that department's own agents may
+  hold its Todos, and rule 2 gives them its store. Any other session that started on such a Todo (one
+  with no employee can be) has no memory, rather than the next rule's store, which would file the
+  department's work elsewhere. It is asked live, so it applies as soon as a department is made dedicated.
 - **FR-006**: Every result of a write that is not a deposit MUST name the store it used.
 - **FR-007**: A session MAY name a store. An unmarked session may name its own write store, the
   company store, a private store it is a member of, and `personal` to deposit (FR-012). Naming

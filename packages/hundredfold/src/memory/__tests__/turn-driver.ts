@@ -1,4 +1,6 @@
 /** Real turns of a session in the memory world, with an engine that records what it was run with. */
+import fs from "node:fs";
+import path from "node:path";
 import type { Engine, EngineResult, EngineRunOpts, HundredfoldConfig } from "../../shared/types.js";
 import type { TurnSurface } from "../../sessions/turn/types.js";
 import type { MemoryWorld } from "./api-world.js";
@@ -10,21 +12,22 @@ export type Answer = Partial<EngineResult> | ((opts: EngineRunOpts, engine: stri
 const ENGINES = ["claude", "codex", "antigravity", "grok", "pi", "hermes", "opencode", "musecode"] as const;
 
 export interface TurnDriver {
-  /** A session on an engine, started on a new Todo of the support board. */
-  working(engine: string, extra?: Record<string, unknown>): { session: string; todo: string };
+  /** A session on an engine, of the support department and on no Todo, so its memory follows its employee. */
+  working(engine: string, extra?: Record<string, unknown>): { session: string };
   /** Run one turn and answer the options its engine was first run with. `answer`: how each run answers. */
   turn(sessionId: string, prompt: string, answer?: Answer): Promise<EngineRunOpts>;
   /** Every engine run of the latest turn, in order, a retry's and a fallback hop's included. */
   runs: Array<{ engine: string; opts: EngineRunOpts }>;
   /** Engine blocks added to the config of the turns that follow. */
   engines: Record<string, unknown>;
-  /** Move a Todo to another board, as a change from outside the session. */
-  move(todo: string, department: string): void;
+  /** Move the employee to another department, as a change from outside the session. */
+  move(department: string): void;
 }
 
 export async function turnDriver(w: MemoryWorld): Promise<TurnDriver> {
   const registry = await import("../../sessions/registry.js");
-  const store = await import("../../work-items/store.js");
+  const { refreshOrg } = await import("../../gateway/org-registry.js");
+  const employeeFile = path.join(process.env.HUNDREDFOLD_HOME!, "org", "support", "support-agent.yaml");
   const { runTurn } = await import("../../sessions/turn/runner.js");
   const runs: TurnDriver["runs"] = [];
   const engines: TurnDriver["engines"] = {};
@@ -33,9 +36,7 @@ export async function turnDriver(w: MemoryWorld): Promise<TurnDriver> {
     engines,
     working(engine, extra = {}) {
       const made = w.session("support-agent", { engine, ...extra });
-      const todo = w.todo("support");
-      store.linkSession(todo, made.id, "operator", "execute", { via: "dispatch" });
-      return { session: made.id, todo };
+      return { session: made.id };
     },
     async turn(sessionId, prompt, answer = {}) {
       runs.length = 0;
@@ -60,8 +61,10 @@ export async function turnDriver(w: MemoryWorld): Promise<TurnDriver> {
       if (!runs.length) throw new Error(`the turn never reached its engine: ${registry.getSession(sessionId)?.lastError}`);
       return runs[0]!.opts;
     },
-    move(todo, department) {
-      w.h.db.prepare("UPDATE work_items SET department = ? WHERE id = ?").run(department, todo);
+    move(department) {
+      const file = fs.readFileSync(employeeFile, "utf8");
+      fs.writeFileSync(employeeFile, file.replace(/^department: .*$/m, `department: ${department}`));
+      refreshOrg(w.h.context.getConfig());
     },
   };
 }

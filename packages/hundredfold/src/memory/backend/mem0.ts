@@ -9,6 +9,9 @@ const TIMEOUT_MS = 10_000;
 /** The account the check asks for. No entry is ever written under it. */
 const CHECK_USER = "hundredfold-check";
 
+/** The shape of every id mem0 gives. It answers a `PUT` on any other with 502, not 404. */
+const MEM0_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
 export interface Mem0Options {
   url: string;
   apiKey: string;
@@ -142,6 +145,7 @@ export class Mem0Backend implements MemoryBackend {
   }
 
   async replace(ref: string, text: string): Promise<boolean> {
+    if (!MEM0_ID.test(ref)) return false;
     const call: Call = { method: "PUT", path: `/memories/${encodeURIComponent(ref)}`, named: "/memories/{id}", body: { text } };
     const answer = await this.call(call);
     if (answer.status === 404) return false;
@@ -150,6 +154,7 @@ export class Mem0Backend implements MemoryBackend {
   }
 
   async remove(ref: string): Promise<void> {
+    if (!MEM0_ID.test(ref)) return;
     const call: Call = { method: "DELETE", path: `/memories/${encodeURIComponent(ref)}`, named: "/memories/{id}" };
     const answer = await this.call(call);
     if (answer.status !== 404 && !succeeded(answer.status)) throw failure(call, answer.status);

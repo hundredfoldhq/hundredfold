@@ -26,7 +26,7 @@ export interface MemoryWorld {
   headersOf(sessionId: string): Record<string, string>;
   session(employee: string | null, extra?: Record<string, unknown>): Session;
   todo(department: string | null, extra?: Record<string, unknown>): string;
-  /** A session dispatched on a new Todo of the department, as dispatch links it. */
+  /** A session dispatched on a new Todo of the department, as dispatch links it, with its first turn started. */
   working(employee: string | null, department: string | null): Promise<{ session: Session; todo: string }>;
   /** Write as the session and answer the new entry's id. */
   write(sessionId: string, text: string, extra?: Record<string, unknown>): Promise<string>;
@@ -60,6 +60,7 @@ export async function startMemoryWorld(): Promise<MemoryWorld> {
   const { refreshOrg } = await import("../../gateway/org-registry.js");
   refreshOrg(h.context.getConfig());
   const store = await import("../../work-items/store.js");
+  const { pinMemoryTodo } = await import("../pin.js");
   for (const slug of ["support", "platform", "walled", "vault"]) store.ensureDepartmentRegistered(slug);
   const registry = await import("../../sessions/registry.js");
   const identity = await import("../../mcp/identity.js");
@@ -85,6 +86,7 @@ export async function startMemoryWorld(): Promise<MemoryWorld> {
       const made = session(employee);
       const item = todo(department);
       store.linkSession(item, made.id, "operator", "execute", { via: "dispatch" });
+      pinMemoryTodo(h.context.getConfig(), made.id);
       return { session: registry.getSession(made.id)!, todo: item };
     },
     async write(sessionId, text, extra = {}) {

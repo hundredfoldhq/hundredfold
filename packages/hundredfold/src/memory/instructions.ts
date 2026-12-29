@@ -9,6 +9,7 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
+import { NO_MEMORY } from "./refusals.js";
 import { sessionScope, type SessionScope } from "./scope.js";
 import { promptName } from "./store-names.js";
 
@@ -32,7 +33,7 @@ export function toldScope(config: HundredfoldConfig | undefined, sessionId: stri
 
 function because({ rule, todoId }: SessionScope): string {
   if (rule === "scope") return "because this session is scoped to that department";
-  if (rule === "todo") return `because this session works on ${todoId} on that board`;
+  if (rule === "todo") return `because this session started on ${todoId} on that board`;
   if (rule === "employee") return "because that is your department";
   return "because this session has no Todo and no department";
 }
@@ -50,7 +51,7 @@ const TOOL_HOW = "Long-term memory is kept by the gateway; use the `memory` tool
 
 /** The Memory section. `attached`: whether the session has the hundredfold tools. */
 export function memorySection(scope: SessionScope, attached: boolean): string {
-  if (scope.writeStore === null) return "## Memory\nMemory is not available to this session yet, because it works with a private board.";
+  if (scope.noMemory !== null) return `## Memory\n${NO_MEMORY[scope.noMemory]}`;
   const forCompany = scope.mayName.length ? ' To save something the whole company needs, write with store "company".' : "";
   return [
     "## Memory",
@@ -67,15 +68,23 @@ export function memorySections(opts: { config?: HundredfoldConfig; sessionId?: s
   return scope ? [{ marker: "## Memory", content: memorySection(scope, opts.hundredfoldMcpAttached === true) }] : [];
 }
 
-const HTTP_NOTICE_HOW = 'Long-term memory is kept by the gateway: POST {"query":"…"} to $HUNDREDFOLD_GATEWAY_URL/api/memory/recall, or {"text":"…"} to /api/memory/entries, '
+const HTTP_NOTICE_WORDS = 'POST {"query":"…"} to $HUNDREDFOLD_GATEWAY_URL/api/memory/recall, or {"text":"…"} to /api/memory/entries, '
   + "with Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN, x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID and x-hundredfold-session-capability: $HUNDREDFOLD_SESSION_CAPABILITY.";
+
+const HTTP_NOTICE_HOW = `Long-term memory is kept by the gateway: ${HTTP_NOTICE_WORDS}`;
+
+/** A process started while memory was off built its tool list without the tool, so this also gives the HTTP way. */
+const TOOL_NOTICE_HOW = `Long-term memory is kept by the gateway; use the \`memory\` tool or, if your tools don't include it, ${HTTP_NOTICE_WORDS}`;
 
 /**
  * The one line that tells a resumed conversation what applies to it now. `introduce`: whether the conversation may
  * never have heard how to reach memory, so the line also says that.
  */
 export function memoryNotice(scope: SessionScope, introduce?: { attached: boolean }): string {
-  if (scope.writeStore === null) return `${MEMORY_NOTICE_LABEL} This session now works with private content, so memory is not available to it yet.`;
-  const how = introduce ? ` ${introduce.attached ? TOOL_HOW : HTTP_NOTICE_HOW}` : "";
+  if (scope.noMemory !== null) {
+    const now = scope.noMemory === "private" ? "This session now works with private content, so memory is not available to it yet." : NO_MEMORY.dedicated;
+    return `${MEMORY_NOTICE_LABEL} ${now}`;
+  }
+  const how = introduce ? ` ${introduce.attached ? TOOL_NOTICE_HOW : HTTP_NOTICE_HOW}` : "";
   return `${MEMORY_NOTICE_LABEL} You now write to ${promptName(scope.writeStore)}, ${because(scope)}. You recall from ${recalls(scope)}.${how}`;
 }
