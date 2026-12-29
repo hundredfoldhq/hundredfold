@@ -103,9 +103,6 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("departments", ["GET"], "/api/departments", "/api/projects"),
   ...rows("knowledge", ["GET"], "/api/knowledge/search", "/api/knowledge/read", "/api/notes", "/api/notes/read"),
   ...rows("knowledge", ["POST", "PUT"], "/api/notes"),
-  ...rows("memory", ["GET"], "/api/memory/scope", "/api/memory/status", "/api/memory/entries/:id"),
-  ...rows("memory", ["POST"], "/api/memory/recall", "/api/memory/entries", "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore"),
-  ...rows("memory", ["PATCH"], "/api/memory/entries/:id"),
   // Existing labels can be applied; administration is refused (FR-014).
   ...rows("pass", ["GET"], "/api/labels"),
   // Self-only already: a compaction and a heartbeat act on the caller's own session.
@@ -114,6 +111,10 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   // Engine-internal, and nothing in them reaches beyond the caller.
   ...rows("pass", ["GET"], "/api/status", "/api/features"),
   ...rows("pass", ["POST"], "/api/internal/hook"),
+  // Each handler resolves the session's own stores (memory/scope.ts).
+  ...rows("memory", ["GET"], "/api/memory/scope", "/api/memory/status", "/api/memory/entries/:id"),
+  ...rows("memory", ["POST"], "/api/memory/recall", "/api/memory/entries", "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore"),
+  ...rows("memory", ["PATCH"], "/api/memory/entries/:id"),
 ];
 
 /**
