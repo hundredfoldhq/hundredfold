@@ -135,6 +135,9 @@ export async function runCronJob(
       status: "backlog",
       source: "cron",
       sourceRef: sessionKey,
+      // No cron job runs as a member of a dedicated department, so none is minted there: the link would be refused, and
+      // the unlinked Todo left for the board walk to start a second time.
+      workedByNonMember: true,
       // Slice-5 decision 7: cron-created items stamp the creating job.
       createdBy: `cron:${job.id}`,
     });

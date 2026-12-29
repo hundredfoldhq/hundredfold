@@ -1639,3 +1639,83 @@ describe("a secret behind an escaped, spliced or glued quote", () => {
     expect(Date.now() - started).toBeLessThan(3_000);
   });
 });
+
+describe("a header whose spaces are escaped or whose flag it is glued to", () => {
+  const token = "fixtureToken123456";
+  const forms = (input: string): string[] => [input, JSON.stringify({ command: input })];
+  const expectHidden = (input: string): void => {
+    for (const text of forms(input)) {
+      expect(redactText(text), text).not.toContain(token);
+      expect(redactLargeText(text), text).not.toContain(token);
+      expect(redactLargeText(`${"filler line\n".repeat(4_000)}${text}`), text).not.toContain(token);
+    }
+  };
+
+  it.each(["-H ", "--header ", "--header=", "-H", "-sSH"])("hides a token after `%s`, spaces escaped", (flag) => {
+    for (const scheme of ["Bearer", "Basic"]) {
+      for (const value of [token, `'${token}'`, `"${token}"`]) {
+        expectHidden(String.raw`curl ${flag}Authorization:\ ${scheme}\ ${value} http://h/x`);
+      }
+    }
+  });
+
+  it("keeps the rest of the command", () => {
+    expect(redactText(String.raw`curl -H Authorization:\ Bearer\ ${token} http://h/x`)).toBe(String.raw`curl -H Authorization:\ Bearer\ [REDACTED] http://h/x`);
+    expect(redactText(String.raw`curl -H Authorization:\ Bearer\ '${token}' http://h/x`)).toBe(String.raw`curl -H Authorization:\ Bearer\ '[REDACTED]' http://h/x`);
+  });
+
+  it.each([
+    String.raw`curl -H Authorization:\ Bearer ${token} http://h/x`,
+    String.raw`curl -H Authorization:Bearer\ ${token} http://h/x`,
+    String.raw`sh -c "curl -H Authorization:\\ Bearer\\ ${token} http://h/x"`,
+    String.raw`Authorization:\ Bearer\ --oauth2-bearer ${token}`,
+  ])("hides the token in %s", expectHidden);
+
+  it.each([
+    "curl http://h/x -H \\\n",
+    "true\n",
+    "true\r\n",
+    "curl -H\t",
+    "true\n\t",
+  ])("hides the token after %j, where a string writes a letter before the header", (before) => {
+    const input = `${before}${String.raw`Authorization:\ Bearer\ `}${token}`;
+    expectHidden(input);
+    expect(redactText(JSON.stringify({ outer: JSON.stringify({ command: input }) }))).not.toContain(token);
+  });
+
+  it.each([
+    ["x-api-key: ", ""],
+    ["Authorization: Bearer ", ""],
+    ["Authorization: Basic ", ""],
+    ["x-api-key: a'b;c ", "d"],
+  ])("hides `%s` glued to -H in an item of a list", (header, rest) => {
+    for (const flag of ["-H", "-sH"]) {
+      const item = `${flag}${header}${token}${rest}`;
+      expectHidden(JSON.stringify(["curl", item, "http://h/x"]));
+      expectHidden(`['curl', "${item}"]`);
+      expectHidden(item);
+    }
+  });
+
+  it("keeps the other items of a list", () => {
+    expect(redactText(JSON.stringify(["curl", `-Hx-api-key: ${token}`, "http://h/x"]))).toBe(`["curl","-Hx-api-key: [REDACTED]","http://h/x"]`);
+  });
+
+  it.each([
+    String.raw`curl -H Authorization:\ Bearer\ $(cat token.txt) http://h/x`,
+    String.raw`grep -rn "-Hx-api-key" src/`,
+    String.raw`curl -HAccept:\ text/plain http://h/x`,
+    String.raw`Authorization:\ Digest\ kept`,
+  ])("leaves %s", (input) => {
+    expect(redactText(input)).toBe(input);
+  });
+
+  it.each([
+    String.raw`Authorization:\ Bearer\ '`,
+    String.raw`Authorization:\ Bearer\ a\ `,
+    '"-Hx-api-key: ',
+    "-HAuthorization: Bearer ",
+    String.raw`Authorization\ \ \ \ `,
+    "-sSSSSSSSSSSSSSSSSSSSSSSSSH",
+  ])("takes linear time over %s", { timeout: LONG_INPUT_TIMEOUT_MS }, expectLinearRedaction);
+});

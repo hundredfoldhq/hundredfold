@@ -9,6 +9,7 @@ import { chargeAccountStart, metaWithAccountPick } from "../sessions/account-pin
 import { reroutedSessionMeta, type SessionReroute } from "../sessions/engine-override-window.js";
 import { resolveTodoDispatch } from "../work-items/dispatch-config.js";
 import { liveEmployeeSession, resolveEmployeeSession, ROOT_SESSION_SLOT, rootTodoSessionKey } from "../work-items/employee-sessions.js";
+import { mayAgentlessTakeOn, scopeDepartmentOfItem } from "../work-items/department-scope.js";
 import { getWorkItem, linkSession } from "../work-items/store.js";
 import { actorSession } from "../work-items/origin.js";
 import { deliveryRefused, dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
@@ -279,5 +280,8 @@ export function wakeEmployeeOnTodo(context: ApiContext, input: WakeEmployeeInput
  *  or a new portal session linked to it. Only for a virtual root — an employee
  *  root is woken as the employee it is. */
 export function wakeRootOnTodo(context: ApiContext, input: WakeOnTodoInput): WakeEmployeeResult {
-  return wakeOnTodo(context, input, null);
+  const item = getWorkItem(input.workItemId);
+  // The root has no agent: on a dedicated department's Todo it reads and comments, and takes nothing on.
+  const outsider = !!item && !mayAgentlessTakeOn(scopeDepartmentOfItem(item, getWorkItem));
+  return wakeOnTodo(context, outsider ? { ...input, role: "consult" } : input, null);
 }

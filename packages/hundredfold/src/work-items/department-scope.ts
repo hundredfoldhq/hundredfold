@@ -115,6 +115,11 @@ export function holdRefusal(
   return `${todoId} is in dedicated department "${rootDepartment}", which only its own members can hold; ${assignee} is not one`;
 }
 
+/** Whether a session with no agent may take on a Todo whose ROOT sits in `rootDepartment`: it is a member of no department. */
+export function mayAgentlessTakeOn(rootDepartment: string | null | undefined): boolean {
+  return departmentScope(rootDepartment) !== "dedicated";
+}
+
 /** FR-007/FR-008: the department `employee` is confined to, or null when it is not scoped. */
 export function scopedDepartmentOf(employee: string | null | undefined): string | null {
   if (!employee) return null;

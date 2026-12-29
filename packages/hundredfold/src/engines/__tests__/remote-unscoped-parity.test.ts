@@ -46,14 +46,16 @@ const sha256 = (text: string): string => crypto.createHash("sha256").update(text
  *  every session, scoped or not. `prepareCommands` was
  *  re-pinned when staging learned to ask `claude --version`, for the hooks the host's build knows. `farmScript` was
  *  re-pinned when the farm stopped linking copies of the session database. `prepareCommands` is taken with the folder of
- *  the node binary replaced, so it is the same wherever node is installed. */
+ *  the node binary replaced, so it is the same wherever node is installed. `factsScript` and `sshSpawnArgv` were re-pinned
+ *  when the launch line began to be handed whole to a POSIX shell, for a host whose login shell is not one: the facts probe
+ *  looks for `bash`, and the command is that line quoted as one word. */
 const MAIN = {
   farmScript: "7c69b88a64efc3cacef282ed0ecebfa4d51ed8f31e16bc5ee385b18dac7ceb22",
-  factsScript: "1307ac278103761afd19bc01c428cb02ef5c97a26b55540bc300286dcd25aa1e",
+  factsScript: "17ef52c0125368a87b1788754a304ebebba4fea4410e436b50506f9befb0b152",
   killScript: "d400383f3c8c055691322b6513249351035165e2aae839d87bb95c250e89eaf6",
   trustSeedCommand: "c84fddf24e3f5e6c2859e545b41984701928cf80567bdd7b78b7da7a0dc90f48",
   sessionEnvFile: "d866e3facb784d5441be3395dc892ca6874089d870f8659da7ec5932aa47eb92",
-  sshSpawnArgv: "4e3b7485da1d3eb17de4a70e1cd974346fe7a0c2dd3fe70e4be31cf7d8cdb707",
+  sshSpawnArgv: "6c39c1033f687f29253783e9ef4697bb4bfdd7bc90e6a49a255abc7eb369b15e",
   prepareCommands: "86ff1862fe50baca4c98afe50b43c796fa4534b29fd633f803198d1daa704ad5",
 };
 

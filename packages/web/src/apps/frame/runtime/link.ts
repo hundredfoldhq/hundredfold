@@ -106,7 +106,7 @@ function appFetch(appId: string, request: Request) {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     const fn = call.exec(url)?.[1]
     if (!fn || init?.method?.toUpperCase() !== 'POST' || typeof init.body !== 'string') {
-      throw new TypeError(`an app's page cannot fetch ${url} in the desktop app: do it in a server function`)
+      throw new TypeError(`an app's page cannot fetch ${url} in the installed app: do it in a server function`)
     }
     return answered(await request({ type: 'call', fn: decodeURIComponent(fn), body: init.body }))
   }

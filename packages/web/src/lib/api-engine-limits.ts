@@ -42,6 +42,38 @@ export interface ProviderCredit {
   remainingUsd?: number
 }
 
+/** A local Claude account's weekly 5-hour limit reset. Mirrors the gateway's `WeeklyResetView`. */
+export interface WeeklyResetView {
+  enabled: boolean
+  /** `unknown` includes "nothing tried yet": whether a reset is available cannot be read. */
+  state: "unknown" | "used" | "not-offered" | "unrecognised" | "needs-person" | "uncertain"
+  lastUsedAt?: string
+  nextAvailableAt?: string
+}
+
+export type DatedResetKind = "five_hour" | "weekly" | "fable" | "full"
+
+/** One one-off limit reset with a use-by date. */
+export interface DatedReset {
+  id: string
+  kind: DatedResetKind
+  /** ISO. */
+  useBy: string
+  source: "entered" | "claude"
+  needsLimit?: boolean
+  state: "held" | "used" | "expired" | "uncertain" | "needs-person"
+  /** Held, but already tried once, so automatic use will not take it again. */
+  remindOnly?: boolean
+}
+
+/** A local Claude account's one-off resets. Mirrors the gateway's `DatedResetsView`. */
+export interface DatedResetsView {
+  autoUse: boolean
+  offered: "unknown" | "yes" | "no"
+  checkedAt?: string
+  resets: DatedReset[]
+}
+
 /**
  * One account's snapshot on the Engines page, for an engine with more than one
  * account. A leaf beside `api.ts`, which is at its size budget. Mirrors the
