@@ -313,7 +313,7 @@ In the file only. More: [Remote hosts](remote-execution.md) and [Terminals](term
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `workGrants.enabled` | true/false | `false` | Make heavy commands take turns |
-| `workGrants.wrap` | true/false | `true` | Run recognised heavy commands under a grant, on Claude and OpenCode (not OpenCode on Windows) |
+| `workGrants.wrap` | true/false | `true` | Run recognised heavy commands under a grant, on Claude and OpenCode (not on Windows, nor where [your own permission rules](work-grants.md#before-you-turn-it-on) could apply) |
 | `workGrants.heavy.add` | list | none | More heavy commands, each with `match`, and optionally `cpus` and `runMinutes` |
 | `workGrants.heavy.remove` | list | none | Default heavy commands to leave alone, by their exact words |
 | `workGrants.hosts.<name>` | mapping | none | One machine: `local`, or `host` or `user@host` for a remote one. A machine not listed is off |

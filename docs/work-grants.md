@@ -142,6 +142,9 @@ workGrants:
 
 `match` is the words a command starts with. `cpus` and `runMinutes` are optional.
 
+The list applies to agents, for wrapped commands and for grants they ask for themselves. A grant you type in your own terminal
+uses the machine's defaults, unless you give `--cpus` or `--time`.
+
 ## What agents and people see
 
 Every agent on a machine with grants gets one line telling it to use them, and the `work-grants` [skill](skills.md). You can
@@ -151,6 +154,16 @@ use a grant yourself in any terminal on that machine:
 hundredfold grant run -- make test
 hundredfold grant run --cpus 4 --time 90m -- make test
 hundredfold grant run --shell 'cd web && make test'
+```
+
+A `--shell` line runs in your own shell if that is bash or zsh, otherwise in bash, or `sh` where there is no bash. On a command
+machine it is always bash or `sh`, so a line written for zsh may behave differently there.
+
+A grant does not have your shell's functions and aliases. For a function, load it from a file that holds only functions, not
+`~/.bashrc`. For an alias, type the command it stands for.
+
+```bash
+hundredfold grant run --shell 'source ./functions.sh; my_tests'
 ```
 
 Output and the exit code are the command's own. Hundredfold's own messages start with `hundredfold grant:`:
@@ -177,16 +190,193 @@ Docker starts containers outside every limit above, **even from inside a grant**
 the work of `docker build`. Without this step, containers can use every CPU, and the check and the Work page say
 **containers not limited**.
 
-The step puts all containers under one shared ceiling. Before you choose it:
+The step puts all containers under one shared ceiling. `docker build` is covered too, because Docker's own service goes under
+the same ceiling, with a higher weight so that `docker` keeps answering. Before you choose it:
 
 - it needs an administrator, and Hundredfold never runs it;
 - it applies to **every** container on the machine, including ones unrelated to Hundredfold;
-- Docker restarts once, which stops running containers;
-- a container that names its own parent group is not held by it.
+- **Docker restarts once, which stops running containers.** Only those with a restart policy come back by themselves, and with
+  `on-failure` only if they ended with an error. One with `always` that you had stopped by hand starts again. Look at your
+  containers afterwards;
+- with Docker's `live-restore` setting, running containers keep running, but outside the ceiling until each is restarted.
 
-> **Not written yet: the exact commands.**
-> <!-- TODO(containers): the administrator's commands, how to check them, how to undo them, and whether image builds are covered. -->
-> The commands will be added here once they are proven. Until then, treat containers as unlimited.
+It was tested with Docker's own packages on Ubuntu, and needs systemd, cgroup v2 and `python3`. It was not tested with rootless
+Docker, Docker Desktop or the snap package.
+
+### Set the ceiling
+
+Change the `2` on the first line to your `containerCpus`: a whole number, lower than the machine's CPU count.
+`hundredfold grant check` prints the same commands with the number filled in. Run them in a real terminal, where `sudo` can ask
+for your password.
+
+```bash
+sudo CEILING_CPUS=2 sh -eu <<'CEILING'
+slice=hundredfoldcontainers.slice
+json=$(realpath -m /etc/docker/daemon.json)
+dropin=/etc/systemd/system/docker.service.d/hundredfold-ceiling.conf
+
+# Stop unless this is the kind of install that was tested.
+case $CEILING_CPUS in ''|0*|*[!0-9]*) echo "CEILING_CPUS must be a whole number of CPUs"; exit 1;; esac
+[ "$CEILING_CPUS" -lt "$(nproc --all)" ] ||
+  { echo "CEILING_CPUS must be below the $(nproc --all) CPUs of this machine; nothing was changed"; exit 1; }
+docker version >/dev/null 2>&1 ||
+  { echo "Docker is not answering; nothing was changed. After a failed run, use the undo commands first."; exit 1; }
+[ "$(docker info --format '{{.CgroupDriver}} {{.CgroupVersion}}')" = "systemd 2" ] ||
+  { echo "Docker does not use the systemd cgroup driver on cgroup v2; nothing was changed"; exit 1; }
+cg=$(systemctl show docker.service -p ControlGroup --value)
+case $cg in
+  /system.slice/docker.service|/$slice/docker.service) ;;
+  *) echo "docker.service runs in '$cg', not where this step expects it; nothing was changed"; exit 1;;
+esac
+# dockerd must be reading the file this edits, and not be given the parent some other way.
+pid=$(systemctl show docker.service -p MainPID --value)
+args="$(systemctl show docker.service -p ExecStart --value) $(tr '\0' ' ' < /proc/$pid/cmdline)"
+case $args in *--cgroup-parent*) echo "dockerd is started with --cgroup-parent already; nothing was changed"; exit 1;; esac
+for f in $(printf '%s\n' "$args" | grep -oE -e '--config-file[= ]+[^ ;]+' | sed -E 's/^--config-file[= ]+//'); do
+  [ "$(realpath -m "$f")" = "$json" ] ||
+    { echo "dockerd reads its settings from $f, not $json; nothing was changed"; exit 1; }
+done
+# The result is confirmed with a small container, so have its image before changing anything.
+docker image inspect alpine >/dev/null 2>&1 || docker pull -q alpine >/dev/null ||
+  { echo "cannot get the alpine image used to confirm the result; nothing was changed"; exit 1; }
+
+# Write the new daemon.json beside the old one, keeping every other key, and have Docker check it.
+mkdir -p "$(dirname "$json")"
+python3 -I - "$json" "$slice" <<'PY'
+import json, os, shutil, sys
+path, name = sys.argv[1], sys.argv[2]
+exists = os.path.exists(path)
+text = open(path).read() if exists else ""
+conf = json.loads(text) if text.strip() else {}
+have = conf.get("cgroup-parent")
+if have not in (None, name):
+    sys.exit(f"daemon.json already has cgroup-parent {have!r}; nothing was changed")
+if exists and have is None:
+    shutil.copy2(path, path + ".before-ceiling")
+conf["cgroup-parent"] = name
+with open(path + ".new", "w") as f:
+    json.dump(conf, f, indent=2)
+    f.write("\n")
+os.chmod(path + ".new", os.stat(path).st_mode & 0o777 if exists else 0o644)
+PY
+dockerd --validate --config-file "$json.new"
+
+cat > /etc/systemd/system/$slice <<UNIT
+[Unit]
+Description=CPU ceiling for Docker containers
+
+[Slice]
+CPUQuota=${CEILING_CPUS}00%
+
+[Install]
+WantedBy=slices.target
+UNIT
+mkdir -p "$(dirname $dropin)"
+cat > $dropin <<UNIT
+[Service]
+Slice=$slice
+CPUWeight=1000
+UNIT
+systemctl daemon-reload
+systemctl enable --now $slice
+mv "$json.new" "$json"
+# Docker refuses a fourth start within a minute unless its count is cleared.
+systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+systemctl restart docker || { echo "Docker did not restart. Run the undo commands."; exit 1; }
+
+# Say "done" only once it has been read back: the limit, where dockerd runs, and where a new container lands.
+max=$(cat /sys/fs/cgroup/$slice/cpu.max 2>/dev/null || true)
+cg=$(systemctl show docker.service -p ControlGroup --value)
+seen=$(docker run --rm --cgroupns=host alpine cat /proc/self/cgroup </dev/null || true)
+case "$max|$cg|$seen" in
+  "${CEILING_CPUS}00000 100000|/$slice/docker.service|0::/$slice/docker-"*) ;;
+  *) echo "NOT CONFIRMED: limit '$max', dockerd in '$cg', a new container in '$seen'. Run the undo commands."; exit 1;;
+esac
+echo "done: new containers now share $CEILING_CPUS CPUs"
+outside=$(find /sys/fs/cgroup -type d -name 'docker-*.scope' -not -path "/sys/fs/cgroup/$slice/*" | wc -l)
+[ "$outside" = 0 ] ||
+  echo "NOT held: $outside running container(s) outside the ceiling. Restart each; one naming its own parent stays outside."
+CEILING
+```
+
+It may download the small `alpine` image, and runs one short container to confirm the result. **`done` means it was
+confirmed.** If it says `NOT CONFIRMED`, or that Docker did not restart, run the undo commands. Your old Docker settings are
+kept as `daemon.json.before-ceiling`.
+
+Changing `containerCpus` later does not move the ceiling. `grant check` says when the two differ.
+
+### Look at it
+
+These lines only read. Compare what they print with the comments.
+
+```bash
+S=/sys/fs/cgroup/hundredfoldcontainers.slice
+cat $S/cpu.max                                    # the ceiling: N00000 100000. "max" or no file: none
+grep cgroup-parent /etc/docker/daemon.json        # "cgroup-parent": "hundredfoldcontainers.slice"
+systemctl show docker.service -p ControlGroup     # /hundredfoldcontainers.slice/docker.service
+find /sys/fs/cgroup -type d -name 'docker-*.scope' -not -path "$S/*"    # containers outside the ceiling: nothing
+grep usage_usec $S/cpu.stat                       # CPU time used by everything under the ceiling
+```
+
+### Undo it
+
+Docker restarts once more.
+
+```bash
+sudo sh -eu <<'CEILING'
+slice=hundredfoldcontainers.slice
+json=$(realpath -m /etc/docker/daemon.json)
+dropin=/etc/systemd/system/docker.service.d/hundredfold-ceiling.conf
+owed=/run/hundredfold-ceiling.restart-owed
+
+# Docker is owed a restart if any part of the step is still here. The marker remembers that if this run is cut short.
+cg=$(systemctl show docker.service -p ControlGroup --value)
+if [ -e $dropin ] || [ -e /etc/systemd/system/$slice ] || grep -qs "\"$slice\"" "$json" || [ "$cg" = "/$slice/docker.service" ]; then
+  touch $owed
+fi
+
+python3 -I - "$json" "$slice" <<'PY'
+import json, os, shutil, sys
+path, name = sys.argv[1], sys.argv[2]
+if os.path.exists(path):
+    conf = json.loads(open(path).read().strip() or "{}")
+    if conf.get("cgroup-parent") == name:
+        del conf["cgroup-parent"]
+        if conf or os.path.exists(path + ".before-ceiling"):
+            with open(path + ".new", "w") as f:
+                json.dump(conf, f, indent=2)
+                f.write("\n")
+            shutil.copymode(path, path + ".new")
+            os.replace(path + ".new", path)
+        else:
+            os.remove(path)
+PY
+rm -f $dropin
+rmdir /etc/systemd/system/docker.service.d 2>/dev/null || true
+systemctl disable $slice 2>/dev/null || true
+rm -f /etc/systemd/system/slices.target.wants/$slice /etc/systemd/system/$slice
+systemctl daemon-reload
+if [ -e $owed ]; then
+  # Docker refuses a fourth start within a minute unless its count is cleared.
+  systemctl reset-failed docker.service docker.socket 2>/dev/null || true
+  systemctl restart docker ||
+    { echo "Docker did not restart (see journalctl -u docker). Fix that, then run the undo commands again."; exit 1; }
+  rm $owed
+fi
+
+# Removing the file already lifted the ceiling. Stop the slice only if no container is left in it
+# (with live-restore some are, until they are next restarted).
+if grep -qs '^populated 0' /sys/fs/cgroup/$slice/cgroup.events; then systemctl stop $slice; fi
+echo "done: the ceiling is gone"
+CEILING
+```
+
+### What it does not hold
+
+- A container or build that names its own parent group.
+- A container that uses realtime scheduling, which needs `--cap-add SYS_NICE` or `--privileged`.
+- Pulling and unpacking images.
+- With `live-restore`, containers that were already running, until each is restarted.
 
 ## Before you turn it on
 
@@ -208,9 +398,24 @@ server in the background will find it gone.
 **OpenCode 2.6 and later in server mode keeps its ten-minute limit on a command.** So a wait gives up after four minutes (the
 agent asks again and keeps its place), and work that needs more than the time left is cut off.
 
-**Only Claude and OpenCode wrap heavy commands by themselves.** On other engines the agent is only asked. On the enforced kind,
-heavy work run without a grant is held to the session's small share: slow for that agent, but it does not take the granted
-CPUs. A command is also left as typed when it ends in `&`, changes directory partway through, or is too complex to read safely.
+**Only Claude and OpenCode wrap heavy commands by themselves.** On other engines the agent is only asked. On these two, a heavy
+command is still left as typed, and does not queue:
+
+- **When you have permission rules of your own.** The engine could not see a command inside a grant, so your rules win: one
+  such rule turns wrapping off for the whole session. On Claude that is any deny or ask rule, file rules such as "never read
+  `.env`" included, except rules only for MCP tools, web search, skills or subagents. On OpenCode it is a deny or ask rule for
+  the shell, for files outside the project or for every tool. These rules are common: **if nothing queues, look here first**.
+- In a Claude session that is not in bypass-permissions mode, for a message typed into Claude's
+  [CLI view](cli-terminal.md), and in every Claude session while `engines.claude.autoApproveSafetyPrompts` is `false`.
+- On Windows.
+- When the line has an unquoted `**`, ends in `&`, changes directory partway through, or is too complex to read safely.
+
+An agent can still ask for a grant itself. On the enforced kind, heavy work run without one is held to the session's small
+share: slow for that agent, but it does not take the granted CPUs.
+
+**On opencode 1.x, a wrapped command skips one question.** For a message you type into its CLI view, opencode does not ask
+about files outside the project that a wrapped command uses. A deny or ask rule of your own for those files still keeps the
+command as typed.
 
 **On a command machine only your command is signalled.** It must stop whatever it started elsewhere. Hundredfold sends an
 interrupt, then after 30 seconds a terminate, then after 5 more a kill. If the interrupt was not enough, the grant says
@@ -221,7 +426,7 @@ interrupt, then after 30 seconds a terminate, then after 5 more a kill. If the i
 **macOS and Windows** cannot enforce anything; use the command kind.
 
 - On both, stopping a session does not end what it left running.
-- On Windows, OpenCode does not wrap commands.
+- On Windows, heavy commands are not wrapped; an agent can still ask for a grant itself.
 - On Windows, a session that crashes is not noticed, so its grant can stay until the command ends or reaches its time limit.
 
 **It guards against forgetting, not against a determined agent**, which can still start work outside its limit. Only CPU is
