@@ -15,9 +15,13 @@ import type { OpencodeAccountStaging } from "./opencode-accounts.js";
 import { SCRUB_LIST_ENV, scrubListValue } from "../mcp/scrub-list-env.js";
 import { stagedOpencodeAccounts } from "../shared/opencode-accounts-config.js";
 import {
-  writeOpencodeSessionConfig,
+  buildOpencodeSessionConfigFor,
+  writeOpencodeConfigFile,
   type OpencodeConfigHandle,
 } from "./opencode-mcp.js";
+import { withMcpWaitPlugin } from "./opencode-mcp-wait.js";
+import { localAssetsDir } from "./opencode-command-timeout.js";
+import path from "node:path";
 import {
   buildSshSpawnArgs,
   ensureRemoteReady,
@@ -236,7 +240,8 @@ export function localOpencodeLaunch(
 ): OpencodeLaunchPlan {
   const bin = resolveBin("opencode", opts.bin);
   const api = ctx.api ?? 1;
-  const configHandle = writeOpencodeSessionConfig(opts.resolvedMcp, trackingId, api, localOpencodePlugins(api, ctx.commandTimeoutMs ?? 0), ctx.accounts);
+  const staged = buildOpencodeSessionConfigFor(opts.resolvedMcp, api, localOpencodePlugins(api, ctx.commandTimeoutMs ?? 0), ctx.accounts);
+  const configHandle = writeOpencodeConfigFile(withMcpWaitPlugin(staged, localAssetsDir(), path.join), trackingId);
 
   logger.info(
     `opencode engine starting: ${bin} ${describeOpencodeLaunch(opts)} `
@@ -332,6 +337,8 @@ function remoteStagingOpts(
     gatewayPort: ctx.gatewayPort,
     ...(opts.resolvedMcp ? { resolvedMcp: opts.resolvedMcp } : {}),
     opencodeCommandTimeout: Boolean(ctx.commandTimeoutMs),
+    // Every turn staged here is a `run` turn: the server pool stages its own.
+    opencodeMcpWait: true,
     ...(ctx.accounts ? { opencodeAccounts: ctx.accounts } : {}),
   };
 }

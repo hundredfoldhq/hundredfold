@@ -434,12 +434,23 @@ native shape takes the per-server switch that turns that off:
 }
 ```
 
-2.x also connects MCP servers lazily, on the first request that asks about
-them. So a server is handed to its first turn only once `GET /api/mcp` shows
-the staged servers connected, plus one second: a session created straight
-after `connected` could still miss their tools. A server that does not
-connect within the bootstrap budget is logged (`MCP server(s) not
-connected`), and the turn runs without its tools.
+2.x also connects MCP servers in the background and builds each model request
+from the tools registered by then; 1.x waits for them itself. A `run` turn is a
+new process, so it waits from inside: a plugin in this package
+(`assets/opencode/mcp-wait/`), listed in the staged config of `run` turns only,
+with the staged servers' names as its option. opencode awaits its setup before
+the first request, and it returns once each connected server's tools are
+registered. A server that fails costs only its tools, one with no tools holds
+the turn for one second, and one that stays `pending` for 30 seconds. A remote
+host uses the plugin from its own `hundredfold` install; an older install has
+none, and the first request goes out as before.
+
+Server mode waits from outside, where asking is what starts the connections:
+a server is handed to its first turn only once `GET /api/mcp` shows the staged
+servers connected, plus one second, because a session created straight after
+`connected` could still miss their tools. A server that does not connect within
+the bootstrap budget is logged (`MCP server(s) not connected`), and the turn
+runs without its tools.
 
 ---
 

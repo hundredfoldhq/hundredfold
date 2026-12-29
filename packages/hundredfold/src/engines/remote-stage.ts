@@ -29,6 +29,7 @@ import { buildOpencodeSessionConfigFor, serializeOpencodeSessionConfig } from ".
 import type { OpencodeAccountStaging } from "./opencode-accounts.js";
 import { opencodeApiOf } from "./opencode-version.js";
 import { commandPolicyPluginEntry } from "./opencode-command-policy.js";
+import { withMcpWaitPlugin } from "./opencode-mcp-wait.js";
 import { commandTimeoutPluginEntry, remoteAssetsDir } from "./opencode-command-timeout.js";
 import { parseOpencodeVersion } from "../shared/opencode-bin-version.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
@@ -1287,6 +1288,8 @@ export interface PrepareRemoteSessionOpts {
   /** opencode only: list Hundredfold's command-timeout plugin in the staged config
    *  (opencode-command-timeout.ts), from this host's own hundredfold install. */
   opencodeCommandTimeout?: boolean;
+  /** opencode only: a `run` turn, whose staged config lists the MCP wait plugin (opencode-mcp-wait.ts). */
+  opencodeMcpWait?: boolean;
   /** opencode only: the declared accounts. Each gets a `provider` block in the staged config, and its key
    *  goes into a 0600 file of its own (never the command line, never the session-env file the terminal
    *  view sources too). */
@@ -1488,6 +1491,7 @@ async function stageOpencodeBatch(
   const staged = await stageOpencodeConfig(destination, opts.facts, sessionHome, tunnelPort, {
     resolvedMcp,
     commandTimeout: opts.opencodeCommandTimeout === true,
+    mcpWait: opts.opencodeMcpWait === true,
     ...(opts.opencodeAccounts ? { accounts: opts.opencodeAccounts } : {}),
     ...(scope ? { scoped: scopedRemoteOpencodeConfig(scope.department, scope.realStageDir), departmentFileRoots: remoteDepartmentFileRoots(opts.target) } : {}),
   });
@@ -1731,7 +1735,7 @@ async function stageOpencodeConfig(
   facts: RemoteFacts,
   sessionHome: string,
   tunnelPort: number,
-  staged: { resolvedMcp: ResolvedMcpConfig | undefined; commandTimeout: boolean; accounts?: OpencodeAccountStaging; scoped?: ScopedOpencodeConfig; departmentFileRoots?: readonly string[] },
+  staged: { resolvedMcp: ResolvedMcpConfig | undefined; commandTimeout: boolean; mcpWait: boolean; accounts?: OpencodeAccountStaging; scoped?: ScopedOpencodeConfig; departmentFileRoots?: readonly string[] },
 ): Promise<{ configPath: string; plugins: string[] } | undefined> {
   const { resolvedMcp } = staged;
   const hasMcp = Boolean(resolvedMcp && Object.keys(resolvedMcp.mcpServers ?? {}).length > 0);
@@ -1755,7 +1759,8 @@ async function stageOpencodeConfig(
   const config = buildOpencodeSessionConfigFor(remapped, api, plugins, staged.accounts, staged.scoped);
   if (!config) return undefined;
   const configPath = path.posix.join(sessionHome, "tmp", "opencode.json");
-  await stageRemoteFile(destination, configPath, serializeOpencodeSessionConfig(config));
+  const written = staged.mcpWait ? withMcpWaitPlugin(config, assetsDir, path.posix.join)! : config;
+  await stageRemoteFile(destination, configPath, serializeOpencodeSessionConfig(written));
   return { configPath, plugins };
 }
 

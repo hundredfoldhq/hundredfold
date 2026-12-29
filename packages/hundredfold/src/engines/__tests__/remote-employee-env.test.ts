@@ -80,7 +80,11 @@ describe.skipIf(process.platform === "win32")("a remote session's session-env.sh
 });
 
 describe.skipIf(process.platform === "win32")("a remote opencode session's staged config", { timeout: 60_000 }, () => {
-  async function stagedConfig(opencodeVersion: string | undefined, commandTimeout: boolean): Promise<Record<string, unknown> | undefined> {
+  async function stagedConfig(
+    opencodeVersion: string | undefined,
+    commandTimeout: boolean,
+    more: Record<string, unknown> = {},
+  ): Promise<Record<string, unknown> | undefined> {
     const staging = await prepareRemoteSession({
       target: { remoteHost: "box", remoteCwd: path.join(tmp, "root", "work") },
       remote,
@@ -89,6 +93,7 @@ describe.skipIf(process.platform === "win32")("a remote opencode session's stage
       hundredfoldSessionId: session("opencode"),
       gatewayPort: 40123,
       ...(commandTimeout ? { opencodeCommandTimeout: true } : {}),
+      ...more,
     } as never) as { opencodeConfigPath?: string };
     return staging.opencodeConfigPath ? JSON.parse(fs.readFileSync(staging.opencodeConfigPath, "utf-8")) as Record<string, unknown> : undefined;
   }
@@ -102,6 +107,17 @@ describe.skipIf(process.platform === "win32")("a remote opencode session's stage
   it("stages only the command policy without the ceiling or MCP servers", async () => {
     const assets = path.posix.join(facts.entryDir, "..", "..", "..", "assets");
     expect(await stagedConfig("2.0.29", false)).toMatchObject({ plugins: [`file:${assets}/opencode/command-policy/v2`], mcp: { servers: {} } });
+  });
+
+  it("lists the MCP wait plugin for a 2.x run turn, naming its servers, and for nothing else", async () => {
+    const assets = path.posix.join(facts.entryDir, "..", "..", "..", "assets");
+    const resolvedMcp = { mcpServers: { tickets: { url: "https://mcp.example.test/sse" } } };
+    const policy = `file:${assets}/opencode/command-policy/v2`;
+    const wait = { package: `file:${assets}/opencode/mcp-wait/v2`, options: { servers: ["tickets"] } };
+    expect(await stagedConfig("2.0.29", false, { resolvedMcp, opencodeMcpWait: true })).toMatchObject({ plugins: [policy, wait] });
+    // Server mode stages the same config without asking: the gateway waits from outside there.
+    expect((await stagedConfig("2.0.29", false, { resolvedMcp }))?.plugins).toEqual([policy]);
+    expect((await stagedConfig("1.19.0", false, { resolvedMcp, opencodeMcpWait: true }))?.plugin).toEqual([`file://${assets}/opencode/command-policy/v1.js`]);
   });
 });
 

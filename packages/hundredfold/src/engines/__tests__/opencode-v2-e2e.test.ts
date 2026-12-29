@@ -138,6 +138,16 @@ describe.skipIf(!RUN)("opencode server mode on OpenCode 2", () => {
     expect(deltas.some((d) => d.type === "tool_result" && d.toolName === "hundredfold_echo" && d.content.includes("ECHO:staged-env"))).toBe(true);
   }, 120_000);
 
+  it("lists the session's MCP tools in a run-mode turn's first request, however slowly their server starts", async () => {
+    const before = mainRequests().length;
+    const resolvedMcp = { mcpServers: { hundredfold: { command: process.execPath, args: [MCP_STUB], env: { STUB_START_DELAY_MS: "2000" } } } };
+    const result = await new OpencodeEngine({ mode: () => "run" }).run({
+      prompt: "say hello", cwd: path.join(home, "work"), sessionId: `${sessionId}-run-mcp`, bin: BIN, model: "mock/m1", resolvedMcp,
+    });
+    expect(result.error).toBeUndefined();
+    expect(mainRequests()[before]!.tools).toContain("hundredfold_echo");
+  }, 120_000);
+
   it("keeps its answer when the operator steers a message in while its tool runs", async () => {
     const args = Buffer.from(JSON.stringify({ command: "sleep 3", description: "wait" })).toString("base64");
     const running = turn(`wait CALLTOOL=shell ARGS64=${args}`);
