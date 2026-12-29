@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redactJson, redactLargeText, redactText, redactToolInput } from "../redact.js";
+import { redactLargeText, redactText, redactToolInput } from "../redact.js";
 import { toolEndParts, toolStartParts } from "../tool-detail.js";
 
 /** Everything a call's start and end show or store: the card's detail and the whole kept beside it. */
@@ -37,6 +37,15 @@ describe("a secret option's value in a structured list", () => {
     ["curl's name", { command: "x", args: ["--password", "curl"], note: "-su bob:zz1" }],
   ])("keeps what a result's text rules hide by %s", (_name, output) => {
     expect(JSON.stringify(toolEndParts({ output }))).not.toContain("zz1");
+  });
+
+  it.each([
+    ["a list", { cmd: ["curl", "-U", "bob:zz1"] }],
+    ["a list after its command line", { command: "curl -s", args: ["-u", "bob:zz1"] }],
+    ["a list before its command line", { args: ["--proxy-user", "bob:zz1"], command: "curl -s" }],
+    ["a secret option's list", { cmd: ["mysql", "--password", "zz1"] }],
+  ])("is hidden in a result that holds %s", (_name, output) => {
+    expectHidden(JSON.stringify(toolEndParts({ output })));
   });
 
   it("keeps the option, and an option that follows one with no value", () => {
@@ -125,7 +134,7 @@ describe("curl's -U, --proxy-user and --oauth2-bearer", () => {
 
   it("leaves a list's -U that is not curl's", () => {
     const input = { cmd: ["sudo", "-U", "bob:staff"] };
-    expect(redactJson(input)).toEqual(input);
+    expect(redactToolInput(input)).toEqual(input);
   });
 });
 
@@ -166,6 +175,6 @@ describe("arguments beside a command line that runs curl", () => {
 
   it.each(["man curl", "curl -s | xargs docker run", "curl -s\necho done", "sudo apt-get install -y curl", "echo 'curl' ", "docker run curlimages/curl -V"])("are not curl's after %s", (command) => {
     const input = { command, args: ["-u", "1000:1000"] };
-    expect(redactJson(input)).toEqual(input);
+    expect(redactToolInput(input)).toEqual(input);
   });
 });

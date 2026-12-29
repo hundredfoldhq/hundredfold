@@ -4,8 +4,10 @@
  * where a `curl` item stands before it: what is between may be any code, so it is not read. A list before its
  * command, as `{"args": [...], "command": "curl"}`, is read item by item. A call's input is read here as it is
  * structured too, before it is text: each of its strings is redacted on its own, where none says it is curl's.
- * `-U` and `--proxy-user` take a name and password as `-u` does. Items are matched for them here; in a text,
- * `redact.ts` reads them as `-u` and `--user`, as a match for one item takes the quote that opens the next.
+ *
+ * What is asked for as `wider` is added for a tool call's input, and for the last pass over a text: `-U` and
+ * `--proxy-user` items, which take a name and password as `-u` does, and a command line that runs curl. Without it
+ * the answers are those that the other text rules go by.
  */
 import { curlCommands, FLAGS_BEFORE_USER } from "./redact-curl-words.js";
 
@@ -105,11 +107,12 @@ const BEFORE_A_PROGRAM = /^(?:(?:.*[/\\])?(?:sudo|doas|env|nice|nohup|time|timeo
 const PAIRS_BETWEEN = 4;
 const AT_GAP = new RegExp(GAP, "y");
 const AT_NO_STRING = /-?[\d.]{1,32}|true|false|null|True|False|None/y;
-/** An item that is such an option, `-U` and `--proxy-user` too, and one that starts with it and its value. */
-const SHORT_USER = `-${FLAGS_BEFORE_USER}{0,24}[uU]`;
-const LONG_USER = "--(?:proxy-)?user";
-const WHOLE_USER = new RegExp(`^(?:${SHORT_USER}|${LONG_USER})$`);
-const STARTS_USER = new RegExp(`^(?:${SHORT_USER}|${LONG_USER}=)`);
+/** An item that is `-u` or `--user`, and one that starts with it and its value. */
+const WHOLE_USER = new RegExp(`^${USER_NAME}$`);
+const STARTS_USER = new RegExp(String.raw`^(?:-${FLAGS_BEFORE_USER}{0,24}u|--user=)`);
+/** The same with `-U` and `--proxy-user`. */
+const WHOLE_ANY_USER = new RegExp(`^(?:-${FLAGS_BEFORE_USER}{0,24}[uU]|--(?:proxy-)?user)$`);
+const STARTS_ANY_USER = new RegExp(`^(?:-${FLAGS_BEFORE_USER}{0,24}[uU]|--(?:proxy-)?user=)`);
 
 function skip(pattern: RegExp, text: string, at: number): number {
   pattern.lastIndex = at;
@@ -178,20 +181,25 @@ function pairRunsCurl(key: string, value: unknown): boolean {
   return COMMAND_KEY.test(key) ? runsCurl(value) : FILE_KEY.test(key) && isCurlName(value);
 }
 
-/** Whether a pair of `text` names curl: its value as it is written, or with the escapes of the string it is read. */
-function writtenPairRunsCurl(text: string, key: string, { from, to }: { from: number; to: number }): boolean {
-  return pairRunsCurl(key, text.slice(from, to)) || pairRunsCurl(key, unwritten(text, from, to));
+/**
+ * Whether a pair of `text` names curl: by curl's name alone, or with `wider` by a command line too, its value as it
+ * is written or with the escapes of its string read.
+ */
+function writtenPairNamesCurl(text: string, key: string, { from, to }: { from: number; to: number }, wider: boolean): boolean {
+  const written = text.slice(from, to);
+  if (!wider) return (COMMAND_KEY.test(key) || FILE_KEY.test(key)) && isCurlName(written);
+  return pairRunsCurl(key, written) || pairRunsCurl(key, unwritten(text, from, to));
 }
 
 /** Whether what follows a list at `at` names curl as its command. The first key that names a command tells. */
-function namesCurlNext(text: string, at: number): boolean {
+function namesCurlNext(text: string, at: number, wider: boolean): boolean {
   let from = at;
   for (let pairs = 0; pairs <= PAIRS_BETWEEN; pairs += 1) {
     NEXT_PAIR.lastIndex = from;
     const key = NEXT_PAIR.exec(text)?.[1];
     const value = key === undefined ? undefined : readScalar(text, NEXT_PAIR.lastIndex);
     if (key === undefined || !value) return false;
-    const isCurl = writtenPairRunsCurl(text, key, value);
+    const isCurl = writtenPairNamesCurl(text, key, value, wider);
     if (COMMAND_KEY.test(key) || isCurl) return isCurl;
     from = value.end;
   }
@@ -234,27 +242,16 @@ function argsAfterSpans(text: string, at: number): [number, number][] {
   return [];
 }
 
-/** The same for every command line in `text` that runs curl. */
-export function commandLineSpans(text: string): [number, number][] {
-  if (!/curl/i.test(text)) return [];
-  const spans: [number, number][] = [];
-  for (const m of text.matchAll(COMMAND_PAIR)) {
-    const value = readScalar(text, m.index + m[0].length);
-    if (!value || !runsCurl(unwritten(text, value.from, value.to))) continue;
-    for (const span of argsAfterSpans(text, value.end)) spans.push(span);
-  }
-  return spans;
-}
-
 /** Which of curl's arguments hold a password, and from which character of each. */
-function passwordPlaces(items: readonly string[]): [index: number, from: number][] {
+function passwordPlaces(items: readonly string[], wider = false): [index: number, from: number][] {
+  const [whole, starts] = wider ? [WHOLE_ANY_USER, STARTS_ANY_USER] : [WHOLE_USER, STARTS_USER];
   const places: [number, number][] = [];
   items.forEach((item, i) => {
-    if (WHOLE_USER.test(item)) {
+    if (whole.test(item)) {
       if (holdsPassword(items[i + 1] ?? "")) places.push([i + 1, 0]);
       return;
     }
-    const option = STARTS_USER.exec(item)?.[0];
+    const option = starts.exec(item)?.[0];
     if (option && holdsPassword(item.slice(option.length))) places.push([i, option.length]);
   });
   return places;
@@ -266,30 +263,30 @@ function itemSpans(text: string, items: readonly [number, number][]): [number, n
   return places.map(([i, at]) => [items[i][0] + at, items[i][1]]);
 }
 
-function isCurlName(value: unknown): boolean {
-  return typeof value === "string" && CURL_NAME.test(value);
-}
+const isCurlName = (value: unknown): boolean => typeof value === "string" && CURL_NAME.test(value);
 
 /**
  * `list` with curl's passwords hidden: those after its `curl` item, or anywhere in it where the object around it
  * names curl as the command of these arguments.
  */
-export function redactCurlItems(list: unknown[], allCurls = false): unknown[] {
+export function redactCurlItems(list: unknown[], allCurls = false, wider = false): unknown[] {
   const first = allCurls ? 0 : list.findIndex(isCurlName);
   if (first < 0) return list;
   const out = [...list];
   const items = list.map((item, i) => (i >= first && typeof item === "string" ? item : ""));
-  for (const [i, at] of passwordPlaces(items)) out[i] = `${items[i].slice(0, at)}[REDACTED]`;
+  for (const [i, at] of passwordPlaces(items, wider)) out[i] = `${items[i].slice(0, at)}[REDACTED]`;
   return out;
 }
 
 /** Whether an object names curl as its command, alone or in a list, by the keys that the same object as text is read by. */
-export function namesCurl(fields: Record<string, unknown>): boolean {
-  return Object.entries(fields).some(([key, value]) => pairRunsCurl(key, value));
+export function namesCurl(fields: Record<string, unknown>, wider = false): boolean {
+  return Object.entries(fields).some(([key, value]) =>
+    wider ? pairRunsCurl(key, value) : (COMMAND_KEY.test(key) || FILE_KEY.test(key)) && [value].flat().some(isCurlName),
+  );
 }
 
 /** The passwords of curl's `-u` in lists of arguments that stand before their command, as ranges to hide. */
-export function curlListFirstSpans(text: string): [number, number][] {
+export function curlListFirstSpans(text: string, wider = false): [number, number][] {
   const spans: [number, number][] = [];
   let read = 0;
   for (const m of text.matchAll(ARGS_KEY)) {
@@ -297,7 +294,19 @@ export function curlListFirstSpans(text: string): [number, number][] {
     const list = readList(text, m.index + m[0].length);
     read = list.end;
     // One by one: a long list has more spans than one call takes arguments.
-    if (list.closed && namesCurlNext(text, list.end)) for (const span of itemSpans(text, list.items)) spans.push(span);
+    if (list.closed && namesCurlNext(text, list.end, wider)) for (const span of itemSpans(text, list.items)) spans.push(span);
+  }
+  return spans;
+}
+
+/** The passwords in the lists of arguments beside a command line in `text` that runs curl, before it or after. */
+export function commandLineSpans(text: string): [number, number][] {
+  if (!/curl/i.test(text)) return [];
+  const spans = curlListFirstSpans(text, true);
+  for (const m of text.matchAll(COMMAND_PAIR)) {
+    const value = readScalar(text, m.index + m[0].length);
+    if (!value || !runsCurl(unwritten(text, value.from, value.to))) continue;
+    for (const span of argsAfterSpans(text, value.end)) spans.push(span);
   }
   return spans;
 }

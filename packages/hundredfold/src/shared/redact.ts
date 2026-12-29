@@ -14,36 +14,42 @@ export function isSecretKey(key: string): boolean {
  * shape says whose they are: an item of a list, or the arguments beside `command: "curl"`.
  */
 export function redactJson<T>(value: T): T {
-  if (Array.isArray(value)) return redactCurlItems(value.map((v) => redactJson(v))) as T;
+  return redactStructured(value, false);
+}
+
+/** `redactJson`, and with `wider` what is added to it for a tool call's input. */
+function redactStructured<T>(value: T, wider: boolean): T {
+  if (Array.isArray(value)) return redactCurlItems(value.map((v) => redactStructured(v, wider)), false, wider) as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = isSecretKey(k) ? "[REDACTED]" : redactJson(v);
+      out[k] = isSecretKey(k) ? "[REDACTED]" : redactStructured(v, wider);
     }
-    if (namesCurl(out)) redactCurlArguments(out);
+    if (namesCurl(out, wider)) redactCurlArguments(out, wider);
     return out as T;
   }
   return value;
 }
 
 /** Hides curl's passwords in the arguments of an object that names it, whether they are a list or one string. */
-function redactCurlArguments(fields: Record<string, unknown>): void {
+function redactCurlArguments(fields: Record<string, unknown>, wider: boolean): void {
   const command = "curl ";
   for (const [key, value] of Object.entries(fields)) {
     if (!ARGS_FIELD.test(key)) continue;
-    if (Array.isArray(value)) fields[key] = redactCurlItems(value, true);
+    if (Array.isArray(value)) fields[key] = redactCurlItems(value, true, wider);
     else if (typeof value === "string") fields[key] = redactLargeText(command + value).slice(command.length);
   }
 }
 
 /**
- * `redactJson` for a tool call's input, whose strings are then redacted one by one: in a list, the item after a secret
- * option is hidden here too, as `["--password", "x"]`. Not for a value that is redacted again as text, where the other
- * rules read that item with the list around it, and may go by it to hide what follows.
+ * `redactJson` for a tool call's input, whose strings are then redacted one by one, so that more is told by the shape:
+ * the item after a secret option of a list, as `["--password", "x"]`; `-U` and `--proxy-user` items; and the
+ * arguments beside a command line that runs curl. Not for a value that is redacted again as text: the other rules
+ * read it with these items in it, and may go by them to hide what follows. The last pass over a text adds its own.
  */
 export function redactToolInput<T>(input: T): T {
-  // Over the finished value: a rule for curl can go by an item that this one hides, as `curl` or `-su`.
-  return redactOptionValues(redactJson(input)) as T;
+  // Each over the finished value of the one before: a rule can go by an item that a later one hides, as `-su`.
+  return redactOptionValues(redactStructured(redactJson(input), true)) as T;
 }
 
 function redactOptionValues(value: unknown): unknown {
@@ -2490,6 +2496,7 @@ function proxyUserSpans(text: string): Span[] {
   append(spans, curlUserSpans(view, [], isThere));
   append(spans, curlListSpans(view));
   append(spans, curlListFirstSpans(view));
+  append(spans, commandLineSpans(view));
   append(spans, escapedQuoteSpans(view, isThere));
   append(spans, quotedOptionSpans(view, isThere));
   return spans.map(([a, b]): Span => [back(a), back(b)]);
