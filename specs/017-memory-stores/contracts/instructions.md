@@ -85,8 +85,9 @@ A board is named only when the session may read it; otherwise "a private board".
 - A fresh engine conversation gets the section and no notice.
 - With memory off there is no notice, as before the feature.
 - A resumed conversation with nothing recorded for it (the session is from before the feature, memory was off, or the turn
-  that told it failed) has the notice end with how to reach memory: the tool, or the HTTP API where no hundredfold tools are
-  attached. The reason in a notice is the section's, by rule.
+  that told it failed) has the notice end with how to reach memory: the `memory` tool and, for a session whose tools don't
+  include it (its process was started while memory was off), the HTTP API; the HTTP API alone where no hundredfold tools are
+  attached. It stays on the one line. The reason in a notice is the section's, by rule.
 - A scheduler run, which has only the calendar's tools, is told nothing.
 - A board's name goes into a prompt, so there it is kept to one line of at most 32 characters, without markup, a cut one
   ending in "…". The API gives it whole. Other text an agent reads keeps it whole but on one line.

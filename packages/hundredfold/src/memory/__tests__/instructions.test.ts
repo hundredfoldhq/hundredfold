@@ -168,3 +168,18 @@ describe("the Memory section", () => {
     expect(build(session.id).replace(`${section(build(session.id))}\n\n`, "")).toBe(without);
   });
 });
+
+describe("the notice that introduces memory to a conversation", () => {
+  const HTTP = 'POST {"query":"…"} to $HUNDREDFOLD_GATEWAY_URL/api/memory/recall, or {"text":"…"} to /api/memory/entries, with Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN, x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID and x-hundredfold-session-capability: $HUNDREDFOLD_SESSION_CAPABILITY.';
+
+  it("gives a session with the tools the HTTP way too, on one line, for a process started without the memory tool", async () => {
+    const instructions = await import("../instructions.js");
+    const { session } = await w.working("support-agent", "platform");
+    const scope = instructions.toldScope(w.h.context.getConfig(), session.id)!;
+    const changed = instructions.memoryNotice(scope);
+    expect(changed).not.toContain("gateway");
+    expect(instructions.memoryNotice(scope, { attached: true }))
+      .toBe(`${changed} Long-term memory is kept by the gateway; use the \`memory\` tool or, if your tools don't include it, ${HTTP}`);
+    expect(instructions.memoryNotice(scope, { attached: false })).toBe(`${changed} Long-term memory is kept by the gateway: ${HTTP}`);
+  });
+});
