@@ -29,10 +29,20 @@ export function isRunnable(command: string, env: NodeJS.ProcessEnv): boolean {
   }));
 }
 
-/** A shell line runs in bash where there is one, as an agent's own shell does. Not on Windows, where `bash` may be another system's. */
-export function workWords(work: Work, env: NodeJS.ProcessEnv): string[] {
-  if (work.shell === null) return work.words;
-  return [process.platform !== "win32" && isRunnable("bash", env) ? "bash" : "sh", "-c", work.shell];
+/** Bash where there is one, otherwise `sh`. Never bash on Windows, where `bash` may be another system's. */
+export function plainShell(env: NodeJS.ProcessEnv): string {
+  return process.platform !== "win32" && isRunnable("bash", env) ? "bash" : "sh";
+}
+
+/** The session's own shell, which its agent wrote the line for: `$VAR` and a pattern do not mean the same in zsh as in bash. */
+export function sessionShell(env: NodeJS.ProcessEnv): string {
+  const own = env.SHELL ?? "";
+  return ["bash", "zsh"].includes(path.basename(own)) && isRunnable(own, env) ? own : plainShell(env);
+}
+
+/** The words to start the work with, a shell line in `shell`. */
+export function workWords(work: Work, shell: string): string[] {
+  return work.shell === null ? work.words : [shell, "-c", work.shell];
 }
 
 /** A command's status as a shell gives it. */
@@ -98,7 +108,7 @@ export const neverStarted = (child: ChildProcess): boolean => child.pid === unde
 /** Runs the work with no grant: what an off host, a nested run and `--auto`'s fallback do. */
 export function runDirect(work: Work, env: NodeJS.ProcessEnv, cwd: string, say: (message: string) => void): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawnWords(workWords(work, env), env, cwd);
+    const child = spawnWords(workWords(work, sessionShell(env)), env, cwd);
     const release = onEndSignals((signal, childHasIt) => {
       if (!childHasIt) child.kill(signal);
     });

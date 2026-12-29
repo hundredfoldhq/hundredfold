@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { runDirect, workWords } from "../work.js";
+import { isRunnable, runDirect, sessionShell, workWords } from "../work.js";
 import { commandPolicy, TestHost, until } from "./grant-helpers.js";
 
 const posix = process.platform !== "win32";
@@ -15,13 +15,63 @@ describe.skipIf(!posix)("the shell of a shell line", () => {
   });
   afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  it("is bash where there is one, and sh otherwise", () => {
-    const work = { words: [], shell: "a && b" };
-    expect(workWords(work, { PATH: dir })).toEqual(["sh", "-c", "a && b"]);
-    fs.writeFileSync(path.join(dir, "bash"), "", { mode: 0o755 });
-    expect(workWords(work, { PATH: dir })).toEqual(["bash", "-c", "a && b"]);
-    expect(workWords({ words: ["make", "a"], shell: null }, { PATH: dir })).toEqual(["make", "a"]);
+  const install = (name: string, mode = 0o755) => {
+    const file = path.join(dir, name);
+    fs.writeFileSync(file, "", { mode });
+    return file;
+  };
+
+  it("is bash where there is one, and sh otherwise, when SHELL is not set", () => {
+    expect(sessionShell({ PATH: dir })).toBe("sh");
+    install("bash");
+    expect(sessionShell({ PATH: dir })).toBe("bash");
   });
+
+  it("is the session's own when that is bash or zsh and can be run", () => {
+    const own = fs.mkdtempSync(path.join(dir, "own-"));
+    for (const name of ["bash", "zsh"]) {
+      const shell = install(path.join(path.basename(own), name));
+      expect(sessionShell({ PATH: dir, SHELL: shell })).toBe(shell);
+    }
+  });
+
+  it("is not another kind of shell, one that is not there, or one that cannot be run", () => {
+    install("bash");
+    for (const SHELL of [install("fish"), path.join(dir, "gone", "zsh"), install("zsh", 0o644), dir, ""]) {
+      expect(sessionShell({ PATH: dir, SHELL })).toBe("bash");
+    }
+  });
+
+  it("gets the line as typed, and words need no shell", () => {
+    expect(workWords({ words: [], shell: "a && b" }, "bash")).toEqual(["bash", "-c", "a && b"]);
+    expect(workWords({ words: ["make", "a"], shell: null }, "bash")).toEqual(["make", "a"]);
+  });
+
+  it("is the session's own here, and never on the machine of an external command", async () => {
+    const own = install("zsh");
+    fs.writeFileSync(own, "#!/bin/sh\necho own\n");
+    const host = new TestHost();
+    const shown = async () => (await host.run({ shell: "echo plain" }, [], { env: { SHELL: own } }).done).stdout;
+    try {
+      expect(await shown()).toBe("own\n");
+      host.setPolicy(commandPolicy());
+      expect(await shown()).toBe("plain\n");
+    } finally {
+      host.dispose();
+    }
+  }, 30_000);
+
+  it.skipIf(!isRunnable("zsh", process.env))("reads a line as zsh does for a zsh session", async () => {
+    const host = new TestHost();
+    const shell = "v='a b'; set -- $v; echo $#";
+    const zsh = (process.env.PATH ?? "").split(path.delimiter).map((folder) => path.join(folder, "zsh")).find((file) => fs.existsSync(file));
+    try {
+      expect((await host.run({ shell }, [], { env: { SHELL: zsh } }).done).stdout).toBe("1\n");
+      expect((await host.run({ shell }, []).done).stdout).toBe("2\n");
+    } finally {
+      host.dispose();
+    }
+  }, 30_000);
 });
 
 describe.skipIf(!posix)("the work", () => {

@@ -6,7 +6,7 @@ import type { GrantHost } from "./host.js";
 import { isProcessAlive, parseProcessRef, type ProcessRef } from "./process-identity.js";
 import { endGrant, ENGINE_ENDED, getGrant } from "./store.js";
 import { GRANT_ENV, GRANT_EXIT, type GrantRow, type GrantState } from "./types.js";
-import { exitStatus, neverStarted, onEndSignals, spawnWords, workWords, type Work } from "./work.js";
+import { exitStatus, neverStarted, onEndSignals, plainShell, spawnWords, workWords, type Work } from "./work.js";
 
 /** Recorded when `INT` alone did not end the external command, so what runs elsewhere may still be running. */
 export const REMOTE_UNKNOWN = "ended here, remote state unknown";
@@ -89,7 +89,9 @@ export function runCommandGrant(host: GrantHost, database: Database.Database, gr
   const deadline = Date.now() + grant.runMs;
   return new Promise<number>((resolve, reject) => {
     const env = { ...host.env, [GRANT_ENV.grantId]: grant.row.id };
-    const child = startCommand([...grant.command, ...workWords(grant.work, host.env)], env, host.cwd);
+    // Not the session's own shell: the machine the command hands the work to may not have zsh.
+    const words = workWords(grant.work, plainShell(host.env));
+    const child = startCommand([...grant.command, ...words], env, host.cwd);
     let ending: Ending | null = null;
     let stopping: ReturnType<typeof endCommand> | null = null;
     const end = (found: Ending, alreadyInterrupted = false) => {

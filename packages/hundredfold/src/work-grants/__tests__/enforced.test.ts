@@ -97,6 +97,13 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     expect((await second.done).status).toBe(130);
   });
 
+  it("runs a shell line in the session's own shell", async () => {
+    host.setPolicy(policy({ grantCpus: 2 }));
+    const own = path.join(host.root, "zsh");
+    fs.writeFileSync(own, "#!/bin/sh\necho own\n", { mode: 0o755 });
+    expect((await host.run({ shell: "echo plain" }, [], { env: { SHELL: own } }).done).stdout).toBe("own\n");
+  });
+
   it("sizes a request from the heavy rules, typed by hand, a shell line taking the largest", async () => {
     host.setPolicy(policy({
       grantCpus: 4, grantSize: 1,
