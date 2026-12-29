@@ -63,6 +63,7 @@ import {
   type ScopedOpencodeDirs,
 } from "./opencode-scoped.js";
 import { readBackScopedOpencode, type ScopedReadbackExpectation } from "./opencode-scoped-readback.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 /**
  * opencode server mode: one `opencode serve` per Hundredfold session.
@@ -1040,7 +1041,8 @@ export class OpencodeServerPool {
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
     const { configHandle, env, scoped, held } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
     logger.info(`opencode server starting for session ${sessionId}: ${bin} serve on 127.0.0.1:${port} (hundredfold tools: ${configHandle.staged ? "on" : "off"})`);
-    const proc = spawn(bin, buildOpencodeServeArgs(port), {
+    const launched = sessionLaunch(bin, buildOpencodeServeArgs(port), sessionId, env);
+    const proc = spawn(launched.bin, launched.args, {
       cwd: spec.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],

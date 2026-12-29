@@ -38,6 +38,7 @@ import { localOpencodeVersion } from "../shared/opencode-bin-version.js";
 import { SUPPORT_INSTALL_NOTICE, type OpencodeSupportInstall } from "./opencode-support-install.js";
 import { accountsOnceStaged, awaitsAccountModels, mayBeUnserved, unservedTurnResult } from "./opencode-model-served.js";
 import { resolveBin } from "../shared/resolve-bin.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 interface LiveProcess extends RemoteRun {
   proc: ChildProcess;
@@ -641,7 +642,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     onStream: ((delta: StreamDelta) => void) | null,
   ): Promise<EngineResult> {
     return new Promise((resolve, reject) => {
-      const proc = spawn(plan.bin, plan.args, {
+      const launched = plan.remote ? plan : sessionLaunch(plan.bin, plan.args, trackingId, plan.env);
+      const proc = spawn(launched.bin, launched.args, {
         cwd: plan.cwd,
         env: plan.env,
         stdio: ["pipe", "pipe", "pipe"],
