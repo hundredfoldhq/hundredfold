@@ -120,7 +120,7 @@ describe("Settings, Work", () => {
     renderSection()
     const atlas = await card("atlas-1")
     await waitFor(() => expect(atlas.textContent).toContain("In force: 16. Another gateway sharing this machine asks for less."))
-    expect(atlas.textContent).toContain("2 gateways share this machine.")
+    expect(atlas.textContent).toContain("2 gateways share this machine. The smallest of each CPU number is in force.")
   })
 
   it("writes a command before the backend that needs it, and never the backend without one", async () => {
@@ -273,6 +273,9 @@ describe("the numbers", () => {
     expect(inForce({}, effective, 2, "grantCpus", 64)).toBe(16)
     expect(inForce({}, effective, 2, "sessionsCpus", 64)).toBeNull()
     expect(inForce({}, effective, 1, "grantCpus", 64)).toBeNull()
+    // Each gateway's wait and time limit are its own, whatever the host last answered with.
+    expect(inForce({}, { waitMinutes: 5, runMinutes: 5 }, 2, "waitMinutes", 64)).toBeNull()
+    expect(inForce({}, { waitMinutes: 5, runMinutes: 5 }, 2, "runMinutes", 64)).toBeNull()
   })
 
   it("part a command line into words and put it back", () => {

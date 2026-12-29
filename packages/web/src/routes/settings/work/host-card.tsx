@@ -48,7 +48,7 @@ const ENFORCED_NUMBERS: Spec[] = [
 ]
 
 const TIME_NUMBERS: Spec[] = [
-  { key: "runMinutes", label: "Longest a grant may run", hint: "Then the work is stopped and the grant ends as timed out.", min: 1 },
+  { key: "runMinutes", label: "Time limit for a grant", hint: "Used unless the command sets its own. Work that reaches it is stopped and the grant ends as timed out.", min: 1 },
   { key: "waitMinutes", label: "Longest a request waits", hint: "Then the agent is told to try again. It keeps its place if it asks again within ten minutes.", min: 1 },
 ]
 
@@ -176,7 +176,7 @@ function Notes({ read }: { read: WorkHost }) {
       {trouble ? <p className={WARNING}>{trouble}</p> : null}
       {read.uncovered ? <Uncovered count={read.uncovered} /> : null}
       {(read.gateways ?? 0) > 1 ? (
-        <p className="pb-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{read.gateways} gateways share this machine. The smallest of each number is in force.</p>
+        <p className="pb-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{read.gateways} gateways share this machine. {read.backend === "command" ? "The smallest limit on grants at once is in force." : "The smallest of each CPU number is in force."}</p>
       ) : null}
     </>
   )

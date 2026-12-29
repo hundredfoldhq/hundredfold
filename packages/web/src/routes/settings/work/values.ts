@@ -71,9 +71,14 @@ export function budgetOf(config: HostConfig, effective: Partial<HostPolicy> | nu
   return { promised, free: cpus - promised, parts, unbounded, atRisk: promised > cpus || sessions === 0 }
 }
 
+/** Numbers each gateway keeps as its own on a shared host; the rest are the smallest any gateway asks for. */
+const OWN: readonly NumberKey[] = ["waitMinutes", "runMinutes"]
+
+const sharedWith = (gateways: number | null, key: NumberKey): boolean => (gateways ?? 0) > 1 && !OWN.includes(key)
+
 /** The smaller number another gateway holds the host to, when that is not this one's. */
 export function inForce(config: HostConfig, effective: Partial<HostPolicy> | null, gateways: number | null, key: NumberKey, cpus: number | null): number | null {
-  if (!effective || (gateways ?? 0) < 2) return null
+  if (!effective || !sharedWith(gateways, key)) return null
   const held = effective[key]
   const mine = asked(config, key, cpus)
   if (held === null || held === undefined || held === 0) return null
