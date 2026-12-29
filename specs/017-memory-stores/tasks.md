@@ -22,8 +22,11 @@ Input: spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md.
   count as covering tests.
 - Tests follow Principle VI, with an injected clock and the in-memory backend. No snapshots.
 - A new table needs: its DDL constant, `REQUIRED_TABLE_SQL`, `V2_ADDITIVE_TABLES`, a frozen-shape test.
-- A new `/api/memory` route needs: its entry in `SCOPED_ROUTES` (kind `memory`), and QA diffs it
-  against contracts/memory-api.md, field by field.
+- A new `/api/memory` route needs: its entry in `SCOPED_ROUTES` (kind `memory`) and in `READ_RULES`, and QA
+  diffs it against contracts/memory-api.md, field by field.
+- Who may do what is asked only of `access.ts`, `scope.ts`, `request-access.ts` and `provenance.ts`, once the
+  request's body is all here, with nothing awaited between the answer and what the request changes. After any
+  await that follows, ask again before answering.
 - Anything under `T/` changed: regenerate and check the instance migration bundle.
 - With memory off, nothing changes (SC-008): each stream keeps a test that says so for its part.
 - UI: Hero tokens and shared primitives only, every state shown in text as well as colour,
@@ -78,9 +81,9 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ### Stream B: Scope, identity and API
 
-- [ ] T006 `G/memory/scope.ts`: rules 2 to 5, the pinned Todo (`session_memory_scope`) set at the first turn and backfilled from `session_linked`, its board read live. Tests per rule and for each link route: dispatch, delegation to a new and to an existing session, self-start, review role, cron with and without an employee, a Todo moved or deleted. The expected answers are plan §3.1's table, one test a row
-- [ ] T008 `G/memory/access.ts`: session, person, or refused; the bare bearer token is refused with `identify_session`. **Red test first**: bearer-only recall today would be `operator`. Roles for people; one text for a store that is not allowed or not there. A private board's store is closed to everyone, the operator and its members included (plan M14)
-- [ ] T009 `G/memory/routes.ts`: `scope`, `recall`, `entries` create, read, edit, archive, restore, `status`, as in contracts/memory-api.md; kind `memory` in `SCOPED_ROUTES`; refusals recorded without text; a session refused on a pinned entry's edit and archive. A `404` for an entry that exists is recorded too (FR-016). Plan M14 in full: a marked session, one whose rule gives a private board, and a person's own agent have no memory and never fall through to company. Held sessions refused (FR-015a). Tests: a store used while its board was open, then made private: every route by name and by id, for the operator, a member and a session; where its refusals are filed; an entry in an open store whose Todo moved to a private board shows and prints no Todo, session or project in recall, to a session that is a member of that board too, and does not mark it; a scoped session recalling a company entry from another department's project sees no project (`mayNameBoard` alone answers yes for any open board, and the scoped redactor does not know project names)
+- [x] T006 `G/memory/scope.ts`: rules 2 to 5, the pinned Todo (`session_memory_scope`) set at the first turn and backfilled from `session_linked`, its board read live. Tests per rule and for each link route: dispatch, delegation to a new and to an existing session, self-start, review role, cron with and without an employee, a Todo moved or deleted. The expected answers are plan §3.1's table, one test a row
+- [x] T008 `G/memory/access.ts`: session, person, or refused; the bare bearer token is refused with `identify_session`. **Red test first**: bearer-only recall today would be `operator`. Roles for people; one text for a store that is not allowed or not there. A private board's store is closed to everyone, the operator and its members included (plan M14)
+- [x] T009 `G/memory/routes.ts`: `scope`, `recall`, `entries` create, read, edit, archive, restore, `status`, as in contracts/memory-api.md; kind `memory` in `SCOPED_ROUTES`; refusals recorded without text; a session refused on a pinned entry's edit and archive. A `404` for an entry that exists is recorded too (FR-016). Plan M14 in full: a marked session, one whose rule gives a private board, and a person's own agent have no memory and never fall through to company. Held sessions refused (FR-015a). Tests: a store used while its board was open, then made private: every route by name and by id, for the operator, a member and a session; where its refusals are filed; an entry in an open store whose Todo moved to a private board shows and prints no Todo, session or project in recall, to a session that is a member of that board too, and does not mark it; a scoped session recalling a company entry from another department's project sees no project (`mayNameBoard` alone answers yes for any open board, and the scoped redactor does not know project names)
 
 ### Stream B2: Shell identity
 
