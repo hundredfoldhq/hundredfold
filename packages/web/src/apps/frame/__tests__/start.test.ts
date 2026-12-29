@@ -8,6 +8,8 @@ vi.mock('../../rewrite', async (importOriginal) => ({
   appImportMap: () => ({}),
   evaluate: async () => app.body(),
 }))
+// It locks the window's dialogs for good, and the test's window has to be taken down. frame.test.tsx covers it.
+vi.mock('../runtime/dialogs', () => ({ nameDialogs: () => undefined }))
 
 const { start } = await import('../runtime/start')
 
