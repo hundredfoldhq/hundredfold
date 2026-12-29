@@ -5,7 +5,7 @@
 | Command | Does |
 |---|---|
 | `hundredfold grant run [--cpus N] [--time 90m] [--wait 25m] -- <cmd> [args]` | waits, runs, returns the command's exit code |
-| `hundredfold grant run … --shell '<line>'` | the same, for one shell line |
+| `hundredfold grant run … --shell '<line>'` | the same, for one shell line, run by `bash -c` where the host has bash, otherwise `sh -c` |
 | `hundredfold grant run --auto …` | what automatic wrapping uses: as above, but falls back to running the work as typed when this host cannot run grants (rule below) |
 | `hundredfold grant list [--json]` | running and waiting on this host |
 | `hundredfold grant cancel <id>` | ends a waiting or running grant, recorded as cancelled by the operator |
@@ -87,6 +87,8 @@ cpus_asked, cpus, backend, state, asked_at, seen_at, started_at, ended_at,
 exit_code, cpu_ms, reason, caller_pid, caller_start, unit, boot_id, revision
 ```
 
+`todo` is always null on the host, which does not know it: the gateway fills it in for its own.
+
 `id` is 16 random hexadecimal characters. `gateway` and `session` are null for a person.
 
 `request_key` = hash of session, directory and command. `command` is stored with secrets removed. `revision` rises on every change
@@ -149,10 +151,11 @@ The supervisor enforces the run limit itself, so it can record `timed-out`; `Run
 Session scopes also have `TimeoutStopSec` = 4 s. One is stopped by name in two places only: when a session is stopped, and when it is
 cleaned up or deleted. Closing an idle terminal does not stop it: detached children live on, still inside the allowance, and grants end
 because their engine has gone. Stopping it ends **everything** in it, including a server an agent detached, which today survives. The
-docs say so. Hundredfold's own daemon and restart helper, when started from inside a session, first move themselves to a scope of their own
+docs say so. Hundredfold's own daemon and restart helper, when started from inside a session or a grant, first move themselves to a scope of their own
 (`hundredfold-daemon-<random>.scope`, no limit).
 
-**Prelude** (`sh`, in front of the engine's `exec`): export the two variables every session gets; read `session.env`, found through the
+**Prelude** (`sh` syntax, in front of the engine's `exec`; a local start runs it with bash where there is one, because dash drops environment
+variables whose names are not shell names): export the two variables every session gets; read `session.env`, found through the
 password database (`~user`, not `$HOME`); if it is missing, or this session's own gateway has the
 `command` backend here (the gateway leaves the rest out), or
 `sessionCpus` is no limit, `exec`; ask systemd for the scope; if that call fails, `exec` at once; else look for the scope in
@@ -166,7 +169,7 @@ engine by pid **and start time**; on any ending sends `TERM` to everything else 
 
 ## Command backend
 
-`command` is a list of words. The work is appended: its own words, or `sh -c <line>` for `--shell`. Run in the same directory with the
+`command` is a list of words. The work is appended: its own words, or `bash -c <line>` (`sh` where this host has no bash) for `--shell`. Run in the same directory with the
 same input and output. Ending it: `INT`, thirty seconds, `TERM`, five seconds, `KILL`. If `INT` was not enough the ending is recorded with
 the reason "ended here, remote state unknown". A command that cannot be started is 69.
 
@@ -180,7 +183,8 @@ removed.
 
 Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cli, cursor, full, grants, load, uncovered }`
 
-- `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, and after an `--auto` failure.
+- `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, after an `--auto`
+  failure, and when a failed one is five minutes old: one slow moment must not switch a host off until somebody presses Check.
 - `effective`: the effective policy without `wrap` and `heavy`. `gateways`: how many policies it came from.
 - `cli`: the absolute words that start this host's `hundredfold` (`[node, script]`).
 - `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. The cursor is
@@ -207,4 +211,5 @@ beside work that has no cap.
 
 Items: `linux-systemd`, `cgroup-v2`, `cpu-delegation`, `limits-hold` (starts a scope and reads it back), `lingering` (fix:
 `loginctl enable-linger`), `containers-limited` (fix: the administrator's Docker step; not being done does not make `ok` false), `command-found` (command
-backend). `ok` is false when any other item fails.
+backend). `ok` is false when any other item fails. Policies that cannot be used together (two backends on one host) are a failed
+`limits-hold` with the policy error as its detail, whatever the backend.
