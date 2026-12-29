@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { openGrantsDb } from "../host-state.js";
+import { openGrantsDb, readHostHealth } from "../host-state.js";
 import { insertGrant } from "../store.js";
 import type { GrantRow } from "../types.js";
 import { commandPolicy, mark, marks, policy, TestHost, until } from "./grant-helpers.js";
@@ -297,6 +297,33 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
       }
     }
     for (const row of await host.rows()) expect(row).toMatchObject({ state: "cancelled", exitCode: 130 });
+  });
+
+  it.each(["enforced", "command"] as const)("ends at one Ctrl-C from its launch until the work has begun, on the %s backend", async (backend) => {
+    host.setPolicy(backend === "enforced" ? policy({ grantCpus: 8 }) : commandPolicy());
+    const file = path.join(host.root, "marks");
+    const line = JSON.stringify({ auto: true, cpus: "1", shell: `sleep 2; ${mark(file)}` });
+    const interrupted = async (after: "launch" | "start", delay: number) => {
+      const caller = await host.terminal(["run", line]);
+      if (after === "start") await until(() => caller.output().includes("started with"));
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      caller.interrupt();
+      return { when: `${delay} ms after ${after}`, status: await caller.done, output: caller.output() };
+    };
+    const moments = [
+      ...Array.from({ length: 16 }, (_, index) => ["launch", 40 * index] as const),
+      ...Array.from({ length: 8 }, (_, index) => ["start", 30 * index] as const),
+    ];
+    for (let index = 0; index < moments.length; index += 6) {
+      const batch = await Promise.all(moments.slice(index, index + 6).map(([after, delay]) => interrupted(after, delay)));
+      for (const { when, status, output } of batch) {
+        expect(status, `${when}: ${output}`).toBe(130);
+        expect(output, when).not.toContain("without a grant");
+      }
+    }
+    expect(marks(file)).toBe(0);
+    for (const row of await host.rows()) expect(row, JSON.stringify(row)).toMatchObject({ state: "cancelled", endedAt: expect.any(Number) });
+    expect(readHostHealth(host.stateDir)).toBeNull();
   });
 
   it("runs a shell line too long for one argument of a second command", async () => {

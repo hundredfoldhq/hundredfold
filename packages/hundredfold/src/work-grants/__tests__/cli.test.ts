@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { grantRunLacksSeparator } from "../../cli/grant-command.js";
+import { grantRunMistake } from "../../cli/grant-command.js";
 import { parseDuration, runOptions } from "../cli.js";
 import { waitLimitMs } from "../run.js";
 
@@ -21,22 +21,30 @@ describe("grant run's flags", () => {
   });
 });
 
-describe("grant run without --", () => {
-  const lacks = (...words: string[]) => grantRunLacksSeparator(["node", "hundredfold", ...words]);
+describe("how grant run was typed", () => {
+  const mistake = (...words: string[]) => grantRunMistake(["node", "hundredfold", ...words]);
 
-  it("is refused for a command, whose options would be read as ours", () => {
-    expect(lacks("grant", "run", "node", "--version")).toBe(true);
-    expect(lacks("-i", "work", "grant", "run", "--cpus", "4", "docker", "exec", "-i", "web", "pytest")).toBe(true);
-    expect(lacks("grant", "run")).toBe(true);
+  it("needs -- before the command, whose options would else be read as ours", () => {
+    expect(mistake("grant", "run", "node", "--version")).toContain('"node"');
+    expect(mistake("-i", "work", "grant", "run", "--cpus", "4", "docker", "exec", "-i", "web", "pytest")).toContain('"docker"');
+    expect(mistake("grant", "run", "-i", "web", "pytest")).toContain('"-i"');
+    expect(mistake("grant", "run")).toContain("after --");
+    expect(mistake("grant", "run", "--auto")).toContain("after --");
+  });
+
+  it("does not take a -- of the command's own for it", () => {
+    expect(mistake("grant", "run", "npm", "test", "--", "--watch=false")).toContain('"npm"');
+    expect(mistake("grant", "run", "npm", "run", "test", "--time", "5", "--", "a.test.ts")).toContain('"npm"');
+    expect(mistake("grant", "run", "npm", "--version", "--", "x")).toContain('"npm"');
   });
 
   it("is fine with --, one shell line, help, and other commands", () => {
-    expect(lacks("grant", "run", "--cpus", "4", "--", "node", "--version")).toBe(false);
-    expect(lacks("grant", "run", "--shell", "make test")).toBe(false);
-    expect(lacks("grant", "run", "--shell=make test")).toBe(false);
-    expect(lacks("grant", "run", "--help")).toBe(false);
-    expect(lacks("grant", "list")).toBe(false);
-    expect(lacks("app", "grant", "run", "x")).toBe(false);
+    expect(mistake("grant", "run", "--cpus", "4", "--time=5m", "--auto", "--", "npm", "test", "--", "x")).toBeNull();
+    expect(mistake("grant", "run", "--shell", "make test")).toBeNull();
+    expect(mistake("grant", "run", "--auto", "--shell=make a=b")).toBeNull();
+    expect(mistake("grant", "run", "--help")).toBeNull();
+    expect(mistake("grant", "list")).toBeNull();
+    expect(mistake("app", "grant", "run", "x")).toBeNull();
   });
 });
 

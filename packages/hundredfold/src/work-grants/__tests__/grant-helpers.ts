@@ -78,6 +78,18 @@ export class TestHost {
     return this.start(["run", JSON.stringify(flags), ...words], options);
   }
 
+  /** One harness command as the foreground job of a terminal of its own. */
+  async terminal(args: string[]) {
+    const { spawn: open } = await import("node-pty");
+    const [bin, ...rest] = this.words(args);
+    const pty = open(bin, rest, { cwd: this.root, env: this.env() as Record<string, string> });
+    let output = "";
+    pty.onData((chunk) => (output += chunk));
+    // A command ended by a Ctrl-C before it could listen has no status of its own: a shell would show 130.
+    const done = new Promise<number>((resolve) => pty.onExit(({ exitCode, signal }) => resolve(signal ? 128 + signal : exitCode)));
+    return { done, output: () => output, interrupt: () => pty.write("\x03") };
+  }
+
   async rows(): Promise<GrantRow[]> {
     const { default: Database } = await import("better-sqlite3");
     const { GRANT_SELECT } = await import("../host-state.js");

@@ -12,7 +12,7 @@ import { isProcessAlive, parseProcessRef, type ProcessRef } from "./process-iden
 import { endGrant, getGrant, touchGrant } from "./store.js";
 import { cgroupOf, cpuLimit, cpuUsageUs, processesIn, setCpuLimit } from "./systemd.js";
 import { GRANT_CPU_VARIABLES, GRANT_ENV, GRANT_EXIT, GRANT_MESSAGE_PREFIX, grantUnitNames, type GrantRow, type GrantState } from "./types.js";
-import { exitStatus, neverStarted, onEndSignals, spawnWords, startFailureStatus, workWords, type EndRequest, type Work } from "./work.js";
+import { exitStatus, neverStarted, onEndSignals, signalsHandled, spawnWords, startFailureStatus, workWords, type EndRequest, type Work } from "./work.js";
 
 /** Starts the recorded reason of a grant this host could not run. */
 export const CANNOT_RUN = "cannot run grants: ";
@@ -144,11 +144,11 @@ async function runWork(database: Database.Database, spec: SuperviseSpec, scope: 
     };
   });
   const child = spawnWords(workWords(spec, env), workEnv(spec, env), process.cwd());
-  const release = onEndSignals((signal, fromTerminal) => {
+  const release = onEndSignals((signal, childHasIt) => {
     // `INT` is the work's to answer; `TERM` and `HUP` end the grant, inside the time a stopping scope allows.
     if (signal !== "SIGINT") return end({ state: "cancelled", reason: "stopped", graceMs: 2_000 });
     interrupted = true;
-    if (!fromTerminal) child.kill(signal);
+    if (!childHasIt) child.kill(signal);
   });
   const timer = setInterval(() => {
     const found = watchReason(database, spec, engine, deadline);
@@ -204,12 +204,13 @@ function announceStart(): void {
   }
 }
 
-/** `stop` has listened since this process began; from the claim to the work's own listeners nothing waits, so no signal is missed. */
+/** `stop` has listened since this process began: what it was told before the claim ends the grant, and what comes later is the work's. */
 export async function supervise(spec: SuperviseSpec, stop: EndRequest, env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const database = openGrantsDb(spec.stateDir);
   try {
     const scope = cgroupOf("self");
     const problem = scope ? await checkLimits(spec, scope, env) : "this process has no control group";
+    await signalsHandled();
     const lost = claim(database, spec, problem, stop.told);
     if (!scope || lost !== null) return lost ?? GRANT_EXIT.unavailable;
     announceStart();

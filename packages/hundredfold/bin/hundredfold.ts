@@ -16,7 +16,7 @@ import { resolveHundredfoldHome } from "../src/shared/home.js";
 import { assertCommandAllowedInHome } from "../src/cli/remote-stage-guard.js";
 import { settleHomeForCommand } from "../src/cli/settle-home.js";
 import { registerDoctorCommand } from "../src/cli/doctor-command.js";
-import { grantRunLacksSeparator, registerGrantCommand } from "../src/cli/grant-command.js";
+import { grantRunMistake, registerGrantCommand } from "../src/cli/grant-command.js";
 import { registerFallbackCommand } from "../src/cli/opencode-fallback-command.js";
 import { appArgv } from "../src/cli/app-argv.js";
 
@@ -349,8 +349,9 @@ export function isDirectExecution(moduleUrl: string, argvPath: string | undefine
 }
 
 if (isDirectExecution(import.meta.url, process.argv[1])) {
-  if (grantRunLacksSeparator(process.argv)) {
-    console.error("hundredfold grant: give the command after --, as in: hundredfold grant run -- make test");
+  const mistake = grantRunMistake(process.argv);
+  if (mistake) {
+    console.error(`hundredfold grant: ${mistake}`);
     process.exitCode = 2;
   } else {
     await program.parseAsync(appArgv(process.argv));

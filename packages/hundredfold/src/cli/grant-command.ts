@@ -6,16 +6,25 @@ const exit = async (status: number | Promise<number>) => {
 };
 const grants = () => import("../work-grants/cli.js");
 
+const TAKES_VALUE = ["--cpus", "--time", "--wait", "--shell"];
+
 /**
- * `grant run` with a command and no `--` before it. Refused before anything is parsed: the command's own options
- * would be read as ours, so that `grant run node --version` prints our version.
+ * What is wrong with how `grant run` was typed, or null. Looked at before anything is parsed: without a `--` in front
+ * of the command its own options would be read as ours, so that `grant run node --version` prints our version.
  */
-export function grantRunLacksSeparator(argv: readonly string[]): boolean {
+export function grantRunMistake(argv: readonly string[]): string | null {
   const at = commandIndex(argv);
-  if (argv[at] !== "grant" || argv[at + 1] !== "run") return false;
-  const words = argv.slice(at + 2);
-  if (words.includes("--") || words.some((word) => word === "--shell" || word.startsWith("--shell="))) return false;
-  return !["-h", "--help"].includes(words[0] ?? "");
+  if (argv[at] !== "grant" || argv[at + 1] !== "run") return null;
+  const example = "give the command after --, as in: hundredfold grant run -- make test";
+  let shell = false;
+  for (let index = at + 2; index < argv.length; index++) {
+    const [name] = argv[index]!.split("=", 1);
+    if (["--", "-h", "--help"].includes(argv[index]!)) return null;
+    if (argv[index] !== "--auto" && !TAKES_VALUE.includes(name!)) return `"${argv[index]}" is not an option of grant run; ${example}`;
+    shell ||= name === "--shell";
+    if (TAKES_VALUE.includes(argv[index]!)) index++;
+  }
+  return shell ? null : example;
 }
 
 /** `grant run|list|cancel|check|sync`: heavy commands take turns on this machine (work grants). */

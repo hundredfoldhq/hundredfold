@@ -16,7 +16,7 @@ import { endGrant, getGrant, type NewGrant } from "./store.js";
 import { stopStrayScopes } from "./strays.js";
 import { CANNOT_RUN } from "./supervisor.js";
 import { GRANT_ENV, GRANT_EXIT, grantUnitNames, type EffectivePolicy, type GrantRow, type HeavyRule } from "./types.js";
-import { endRequest, onEndSignals, runDirect, type EndRequest, type Work } from "./work.js";
+import { endRequest, onEndSignals, runDirect, signalsHandled, type EndRequest, type Work } from "./work.js";
 import { heavyRuleFor, heavyRulesIn } from "./wrap.js";
 
 export interface RunOptions extends Work {
@@ -229,19 +229,23 @@ async function waitForTurn(request: Request, database: Database.Database, id: st
   }
 }
 
+function endCancelled({ host }: Request, database: Database.Database, id: string, reason: string): number {
+  endGrant(database, id, { state: "cancelled", reason, exitCode: GRANT_EXIT.cancelled }, Date.now());
+  host.say(`cancelled: ${reason}. No work ran.`);
+  return GRANT_EXIT.cancelled;
+}
+
 /** The scope ended without the supervisor saying the work started: why, from the row and from who was told to stop. */
-function didNotStart({ host, stop }: Request, database: Database.Database, id: string, { status, killed }: ScopeResult): number {
+async function didNotStart(request: Request, database: Database.Database, id: string, { status, killed }: ScopeResult): Promise<number> {
+  await signalsHandled();
   const row = getGrant(database, id) as GrantRow;
-  if (row.state === "cancelled" || stop.told || killed) {
-    const reason = (row.state === "cancelled" && row.reason) || STOPPED_FIRST;
-    endGrant(database, id, { state: "cancelled", reason, exitCode: GRANT_EXIT.cancelled }, Date.now());
-    host.say(`cancelled: ${reason}. No work ran.`);
-    return GRANT_EXIT.cancelled;
+  if (row.state === "cancelled" || request.stop.told || killed) {
+    return endCancelled(request, database, id, (row.state === "cancelled" && row.reason) || STOPPED_FIRST);
   }
   if (row.reason?.startsWith(CANNOT_RUN)) throw new Unavailable(row.reason.slice(CANNOT_RUN.length));
   // A supervisor that lost its claim says so by its status, and records nothing.
   if (status !== GRANT_EXIT.unavailable) throw new Unavailable("systemd could not start the grant's scope");
-  host.say("this grant is no longer this request's to start. No work ran; ask again.");
+  request.host.say("this grant is no longer this request's to start. No work ran; ask again.");
   return status;
 }
 
@@ -271,6 +275,8 @@ async function runEnforced(request: Request, database: Database.Database, row: G
 async function runBackend(request: Request, database: Database.Database, { row, policy }: Extract<Waited, { kind: "start" }>): Promise<number> {
   const { host, options, runMs } = request;
   await beforeWork(() => assertBackend(host, policy));
+  await signalsHandled();
+  if (request.stop.told) return endCancelled(request, database, row.id, STOPPED_FIRST);
   host.say(`started with ${row.cpus === null ? "a grant" : `${row.cpus} CPUs`} (${row.id})`);
   try {
     if (policy.backend === "enforced") return await runEnforced(request, database, row);
@@ -316,6 +322,7 @@ async function runQueued(request: Request): Promise<number | null> {
     try {
       return await waitAndRun(request, database, row.id);
     } catch (error) {
+      await signalsHandled();
       endFailed(database, row.id, error as Error, request.stop.told);
       throw error;
     }
@@ -324,25 +331,26 @@ async function runQueued(request: Request): Promise<number | null> {
   }
 }
 
-/** Runs the work with no grant, unless this process was told to end first. */
-async function runWithout(host: GrantHost, options: RunOptions, stop: EndRequest): Promise<number> {
-  // One turn of the event loop, for a signal that has arrived and not been handled yet.
-  await new Promise((resolve) => setImmediate(resolve));
-  if (!stop.told) return runDirect(options, host.env, host.cwd, host.say);
+/** Runs the work with no grant and says why, unless this process was told to end first. */
+async function runWithout(host: GrantHost, options: RunOptions, stop: EndRequest, why: string | null): Promise<number> {
+  await signalsHandled();
+  if (stop.told) return stoppedFirst(host);
+  if (why) host.say(why);
+  return runDirect(options, host.env, host.cwd, host.say);
+}
+
+function stoppedFirst(host: GrantHost): number {
   host.say(`cancelled: ${STOPPED_FIRST}. No work ran.`);
   return GRANT_EXIT.cancelled;
 }
 
 function runNested(host: GrantHost, options: RunOptions, stop: EndRequest): Promise<number> {
-  if (options.cpus !== null || options.runMs !== null || options.waitMs !== null) {
-    host.say("already inside a grant: --cpus, --time and --wait are ignored");
-  }
-  return runWithout(host, options, stop);
+  const ignored = options.cpus !== null || options.runMs !== null || options.waitMs !== null;
+  return runWithout(host, options, stop, ignored ? "already inside a grant: --cpus, --time and --wait are ignored" : null);
 }
 
 function runUngranted(host: GrantHost, options: RunOptions, stop: EndRequest, why: string): Promise<number> {
-  host.say(`${why}: running without a grant`);
-  return runWithout(host, options, stop);
+  return runWithout(host, options, stop, `${why}: running without a grant`);
 }
 
 /** The host is shown as not working until it is checked again. */
@@ -379,6 +387,9 @@ export async function runGrant(host: GrantHost, options: RunOptions): Promise<nu
     if (await beforeWork(() => insideGrant(host))) return await runNested(host, options, stop);
     return await runGranted(host, options, stop);
   } catch (error) {
+    // A Ctrl-C also ends the commands we run ourselves, whose failure then says nothing about this host.
+    await signalsHandled();
+    if (error instanceof Unavailable && stop.told) return stoppedFirst(host);
     if (error instanceof Unavailable) return await cannotRun(host, options, stop, error.message);
     // The work may have run: never run it again.
     host.say(`lost track of the grant: ${(error as Error).message}`);

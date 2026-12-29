@@ -89,8 +89,8 @@ export function runInScope(host: GrantHost, spec: SuperviseSpec): Promise<ScopeR
     // It ended before it read what to do: its status says so.
     pipe.on("error", () => {});
     pipe.end(JSON.stringify(spec));
-    const release = onEndSignals((signal, fromTerminal) => {
-      if (!fromTerminal) child.kill(signal);
+    const release = onEndSignals((signal, childHasIt) => {
+      if (!childHasIt) child.kill(signal);
     });
     child.on("error", (error) => {
       if (!neverStarted(child)) return;

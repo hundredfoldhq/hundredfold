@@ -97,7 +97,7 @@ export function runCommandGrant(host: GrantHost, database: Database.Database, gr
       ending = found;
       stopping = endCommand(child, host.grace, alreadyInterrupted);
     };
-    const release = onEndSignals((_signal, fromTerminal) => end({ state: "cancelled", reason: "interrupted" }, fromTerminal));
+    const release = onEndSignals((_signal, childHasIt) => end({ state: "cancelled", reason: "interrupted" }, childHasIt));
     const timer = setInterval(() => {
       const found = watchReason(database, grant.row.id, engine, deadline);
       if (found) end(found);

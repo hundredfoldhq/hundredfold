@@ -55,14 +55,22 @@ export function startFailureStatus(error: NodeJS.ErrnoException): number {
 
 const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 
+/** Once every signal that has arrived by now has been handled: one waits for the event loop while other code runs. */
+export const signalsHandled = (): Promise<void> => new Promise((resolve) => setImmediate(() => setImmediate(resolve)));
+
 /**
  * Listens for the signals a caller is ended with, so this process outlives them. Returns how to stop
- * listening. `fromTerminal` says the signal reached the whole foreground group, the work included.
+ * listening. Called as soon as a child is started, `childHasIt` says the child got the signal too: a Ctrl-C
+ * reaches the whole foreground group. Not one handled at once, which may have arrived before the child was there.
  * A `kill -INT` of one process in the foreground cannot be told from a Ctrl-C, and is taken for one.
  */
-export function onEndSignals(handler: (signal: NodeJS.Signals, fromTerminal: boolean) => void): () => void {
+export function onEndSignals(handler: (signal: NodeJS.Signals, childHasIt: boolean) => void): () => void {
+  let atOnce = true;
+  void signalsHandled().then(() => {
+    atOnce = false;
+  });
   const listeners = FORWARDED.map((signal) => {
-    const listener = () => handler(signal, signal === "SIGINT" && inForeground());
+    const listener = () => handler(signal, signal === "SIGINT" && !atOnce && inForeground());
     process.on(signal, listener);
     return [signal, listener] as const;
   });
@@ -91,8 +99,8 @@ export const neverStarted = (child: ChildProcess): boolean => child.pid === unde
 export function runDirect(work: Work, env: NodeJS.ProcessEnv, cwd: string, say: (message: string) => void): Promise<number> {
   return new Promise((resolve) => {
     const child = spawnWords(workWords(work, env), env, cwd);
-    const release = onEndSignals((signal, fromTerminal) => {
-      if (!fromTerminal) child.kill(signal);
+    const release = onEndSignals((signal, childHasIt) => {
+      if (!childHasIt) child.kill(signal);
     });
     const done = (status: number) => {
       release();
