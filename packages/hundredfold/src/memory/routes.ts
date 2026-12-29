@@ -35,7 +35,8 @@ interface MemoryRoute {
   pattern: string;
   /** What kind of request it is, as a refusal records it. */
   kind: string;
-  run(call: MemoryCall): Promise<void>;
+  /** Anything it changes, it changes before it first awaits. */
+  run(call: MemoryCall): void | Promise<void>;
 }
 
 const ROUTES: readonly MemoryRoute[] = [
@@ -128,14 +129,13 @@ async function answer(call: MemoryCall, route: MemoryRoute): Promise<void> {
   }
 }
 
-function callOf(req: IncomingMessage, res: ServerResponse, caller: MemoryCaller, id: string, config: HundredfoldConfig): MemoryCall {
+function callOf(res: ServerResponse, caller: MemoryCaller, found: Found, config: HundredfoldConfig, input: Record<string, unknown>): MemoryCall {
   const db = initDb();
   return {
-    res, db, caller, id,
+    res, db, caller, input, id: found.id,
     service: memoryService(),
     access: requestAccess(db, caller),
     presenting: { db, config, viewer: provenanceViewer(db, caller) },
-    body: () => objectBody(req, res),
   };
 }
 
@@ -143,13 +143,22 @@ function callOf(req: IncomingMessage, res: ServerResponse, caller: MemoryCaller,
 export async function handleMemoryApi(req: IncomingMessage, res: ServerResponse, target: Target, deps: MemoryApiDeps): Promise<boolean> {
   const found = find(target);
   if (!found) return false;
-  const config = deps.getConfig();
-  if (!memoryOn(config)) {
+  if (!memoryOn(deps.getConfig())) {
     notFound(res);
     return true;
   }
+  if (!memoryCaller(initDb(), req.headers, deps.home)) {
+    refuseUnknown(res, found.route);
+    return true;
+  }
+  const input = found.route.method === "GET" ? {} : await objectBody(req, res);
+  if (!input) return true;
+  // A body can be long in coming: who is asking, and what they may use, is decided only once it is all here, and
+  // nothing is awaited between that and what the request changes (plan M14: a store closes at once).
+  const config = deps.getConfig();
   const caller = memoryCaller(initDb(), req.headers, deps.home);
-  if (!caller) refuseUnknown(res, found.route);
-  else await answer(callOf(req, res, caller, found.id, config), found.route);
+  if (!memoryOn(config)) notFound(res);
+  else if (!caller) refuseUnknown(res, found.route);
+  else await answer(callOf(res, caller, found, config, input), found.route);
   return true;
 }

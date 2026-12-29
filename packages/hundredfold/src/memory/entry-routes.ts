@@ -23,12 +23,15 @@ function mustChange({ access }: MemoryCall, entry: MemoryEntry): void {
   if (!access.change.includes(entry.store)) throw notAllowed("You may read this entry but not change it.", { entryId: entry.id, store: entry.store });
 }
 
-export async function readEntry(call: MemoryCall): Promise<void> {
+export function readEntry(call: MemoryCall): void {
   const { caller, db, res } = call;
   const entry = reach(call, call.id);
   const history = presentHistory(call.presenting, entryHistory(db, entry.id), call.access.read);
   const answer = { entry: presentEntry(call.presenting, entry), history };
-  if (caller.kind === "session") return json(res, answer);
+  if (caller.kind === "session") {
+    json(res, answer);
+    return;
+  }
   json(res, { ...answer, can: entryCan(personStoreRole(db, caller.userId, entry.store), entry.archivedAt !== null) });
 }
 
@@ -52,26 +55,20 @@ function changeOf(call: MemoryCall): { stores: MemoryCall["access"]["change"]; i
   return { stores: call.access.change, id: call.id, by: call.access.by, allowPinned: call.caller.kind === "person" };
 }
 
-export async function editEntry(call: MemoryCall): Promise<void> {
-  const input = await call.body();
-  if (!input) return;
-  const asked = editOf(input);
+export function editEntry(call: MemoryCall): void {
+  const asked = editOf(call.input);
   const entry = call.service.edit({ ...changeOf(call), ...asked });
   json(call.res, { entry: presentEntry(call.presenting, entry) });
 }
 
-export async function archiveEntry(call: MemoryCall): Promise<void> {
-  const input = await call.body();
-  if (!input) return;
-  const at = version(input);
+export function archiveEntry(call: MemoryCall): void {
+  const at = version(call.input);
   const entry = call.service.archive({ ...changeOf(call), version: at });
   json(call.res, { entry: presentEntry(call.presenting, entry) });
 }
 
-export async function restoreEntry(call: MemoryCall): Promise<void> {
-  const input = await call.body();
-  if (!input) return;
-  const at = version(input);
+export function restoreEntry(call: MemoryCall): void {
+  const at = version(call.input);
   const found = reach(call, call.id);
   if (call.caller.kind === "session") throw notAllowed("Only a person may restore an entry.", { entryId: found.id });
   const entry = call.service.restore({ ...changeOf(call), version: at });

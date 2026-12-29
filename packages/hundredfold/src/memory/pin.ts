@@ -8,12 +8,20 @@ import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 
-/** The Todo a session was dispatched or delegated to execute, by a link made before `@before`. */
-const STARTED_ON_SQL = `SELECT work_item_id FROM work_item_events
- WHERE kind = 'session_linked' AND json_extract(detail, '$.sessionId') = @sessionId
-   AND json_extract(detail, '$.role') = 'execute' AND json_extract(detail, '$.via') IN ('dispatch', 'delegation')
-   AND (@before IS NULL OR created_at < @before)
- ORDER BY created_at, rowid LIMIT 1`;
+/**
+ * The Todo a session was dispatched or delegated to execute when that was the first link it was ever given, made before
+ * `@before`. A dispatch or delegation that starts a session is its first link. A delegation that lands in a running
+ * session finds it already on the Todo, so is not (plan §3.1), however early in its first turn it arrives.
+ * The filter and the session expression are those of `idx_wi_events_session`, word for word, or it goes unused.
+ */
+export const STARTED_ON_SQL = `SELECT work_item_id FROM (
+   SELECT work_item_id, kind, detail, created_at FROM work_item_events
+    WHERE kind IN ('session_linked', 'delegation_landed')
+      AND (CASE WHEN json_valid(detail) THEN json_extract(detail, '$.sessionId') END) = @sessionId
+    ORDER BY created_at, rowid LIMIT 1)
+ WHERE kind = 'session_linked' AND json_extract(detail, '$.role') = 'execute'
+   AND json_extract(detail, '$.via') IN ('dispatch', 'delegation')
+   AND (@before IS NULL OR created_at < @before)`;
 
 /** When the session first answered, or null while it has had no turn that did. */
 function firstReplyAt(db: Database, sessionId: string): string | null {

@@ -64,12 +64,11 @@ function writeTarget(call: MemoryCall, name: string | undefined): { store: Store
   }
   const scope = sessionScopeOf(call, "Memory is not available to this session.");
   const store = name === undefined ? scope.writeStore! : namedBySession(scope, name);
-  return { store, rule: store === scope.writeStore ? scope.rule : "named" };
+  return { store, rule: name === undefined ? scope.rule : "named" };
 }
 
-export async function writeEntry(call: MemoryCall): Promise<void> {
-  const input = await call.body();
-  if (!input) return;
+export function writeEntry(call: MemoryCall): void {
+  const { input } = call;
   const { text, kind } = input;
   checkText(text);
   if (kind !== undefined) checkKind(kind);
@@ -81,8 +80,7 @@ export async function writeEntry(call: MemoryCall): Promise<void> {
 const SESSIONS_RECALL = "Recall is for sessions.";
 
 export async function recall(call: MemoryCall): Promise<void> {
-  const input = await call.body();
-  if (!input) return;
+  const { input } = call;
   const asked = { query: input.query as string, kind: input.kind as EntryKind | undefined, limit: input.limit as number | undefined };
   checkedLimit(asked);
   const name = optionalStore(input);
@@ -100,7 +98,7 @@ export async function recall(call: MemoryCall): Promise<void> {
   });
 }
 
-export async function scope(call: MemoryCall): Promise<void> {
+export function scope(call: MemoryCall): void {
   const rules = sessionScopeOf(call, "A session's scope is asked by that session.");
   const named = (store: StoreId) => ({ id: store, name: storeName(store) });
   json(call.res, {
@@ -116,7 +114,7 @@ export async function scope(call: MemoryCall): Promise<void> {
 }
 
 /** For whoever runs the company: a person, and never a session. */
-export async function status(call: MemoryCall): Promise<void> {
+export function status(call: MemoryCall): void {
   if (call.caller.kind !== "person") throw notAllowed("Memory status is for the operator.");
   const { config } = call.presenting;
   const { state, error, pendingJobs, oldestPendingAt } = memoryStatus();

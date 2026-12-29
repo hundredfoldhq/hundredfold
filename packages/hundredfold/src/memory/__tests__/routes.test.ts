@@ -50,6 +50,8 @@ describe("each route, field by field", () => {
     expect([own.status, own.body]).toEqual([201, { id: expect.any(String), stored: true, store: "board:support", storeName: "Support", rule: "todo" }]);
     const named = await w.as(session.id, "POST", "/api/memory/entries", { text: "for everyone", store: "company", kind: "log" });
     expect(named.body).toMatchObject({ store: "company", storeName: "Company", rule: "named" });
+    const namedOwn = await w.as(session.id, "POST", "/api/memory/entries", { text: "for my board", store: "board:support" });
+    expect(namedOwn.body).toMatchObject({ store: "board:support", rule: "named" });
     const person = await w.person("POST", "/api/memory/entries", { text: "from the page", store: "platform" });
     expect([person.status, person.body]).toEqual([201, { id: expect.any(String), stored: true, store: "board:platform", storeName: "Platform", rule: "named" }]);
   });
@@ -150,6 +152,21 @@ describe("a bad request", () => {
     }
     expect((await w.person("POST", "/api/memory/entries", { text: "x" })).body).toEqual({ error: "store is required", code: "bad_request" });
     expect((await w.as(session.id, "POST", "/api/memory/entries", [1])).body.code).toBe("bad_request");
+  });
+});
+
+describe("a body that cannot be read", () => {
+  it("is refused in the shape every error has", async () => {
+    const { session } = await w.working("support-agent", "support");
+    const send = async (body: string) => {
+      const reply = await w.h.request("POST", "/api/memory/entries", { bearer: true, headers: w.headersOf(session.id), rawBody: Buffer.from(body) });
+      return [reply.status, reply.body];
+    };
+    const refused = (status: number, code: string) => [status, { error: expect.any(String), code }];
+    expect(await send("{nope")).toEqual(refused(400, "bad_request"));
+    expect(await send("")).toEqual(refused(400, "bad_request"));
+    expect(await send("[1]")).toEqual(refused(400, "bad_request"));
+    expect(await send(JSON.stringify({ text: "x".repeat(70_000) }))).toEqual(refused(413, "too_long"));
   });
 });
 
@@ -282,21 +299,77 @@ describe("where an entry came from", () => {
     expect(read.history[0]).toMatchObject({ sessionId: null, todoId: null });
   });
 
-  it("shows nothing of a Todo moved to a private board, to a session that is a member of it either, and marks nobody", async () => {
+  it("shows a member of a private board nothing of a Todo moved there, in any answer, and marks it with nothing", async () => {
     const from = await inCompany("support");
     await projectOn("support", from.todo);
-    const outsider = await w.working("platform-agent", "platform");
-    const member = w.session(null);
-    w.h.db.prepare("INSERT INTO session_requesters (session_id, person, source, created_at) VALUES (?, '@operator', 'started', '2999-01-01')").run(member.id);
+    const member = (await w.working("platform-agent", "platform")).session;
+    const { grantEmployee } = await fixture();
+    grantEmployee(w.h.db, "support", "platform-agent");
     await hide("support");
-    for (const reader of [outsider.session, member]) {
-      expect((await recalled(reader.id, from.id)).project).toBeNull();
-      const read = await w.as(reader.id, "GET", `/api/memory/entries/${from.id}`);
-      expect(read.body.entry).toMatchObject({ sessionId: null, sessionTitle: null, todoId: null, project: null });
-      expect(read.text).not.toContain(from.todo);
-      expect(read.text).not.toContain(from.session.id);
+    const { Visibility } = await import("../../calendar/privacy/readable.js");
+    const seen = new Visibility(w.h.db, { kind: "session", sessionId: member.id, employee: "platform-agent" });
+    expect(seen.canReadTodo(from.todo), "the session is a member who could read the Todo").toBe(true);
+
+    const url = `/api/memory/entries/${from.id}`;
+    const nothing = { sessionId: null, sessionTitle: null, todoId: null, project: null };
+    const carriesNone = (label: string, text: string) => {
+      for (const trace of [from.todo, from.session.id, "Website"]) expect({ label, trace, found: text.includes(trace) }).toEqual({ label, trace, found: false });
+      expect({ label, marks: w.h.db.prepare("SELECT COUNT(*) FROM session_private_marks").pluck().get() }).toEqual({ label, marks: 0 });
+    };
+
+    expect((await recalled(member.id, from.id)).project).toBeNull();
+    carriesNone("recall", (await w.as(member.id, "POST", "/api/memory/recall", { query: "shared rota note" })).text);
+    const read = await w.as(member.id, "GET", url);
+    expect(read.body.entry).toMatchObject(nothing);
+    expect(read.body.history[0]).toMatchObject({ sessionId: null, todoId: null });
+    carriesNone("read and history", read.text);
+    const conflict = await w.as(member.id, "PATCH", url, { text: "late", version: 9 });
+    expect([conflict.status, conflict.body.current]).toEqual([409, expect.objectContaining(nothing)]);
+    carriesNone("version conflict", conflict.text);
+    const edited = await w.as(member.id, "PATCH", url, { text: "shared rota note, edited", version: 1 });
+    expect([edited.status, edited.body.entry]).toEqual([200, expect.objectContaining(nothing)]);
+    carriesNone("edit", edited.text);
+    const archived = await w.as(member.id, "POST", `${url}/archive`, { version: 2 });
+    expect([archived.status, archived.body.entry]).toEqual([200, expect.objectContaining(nothing)]);
+    carriesNone("archive", archived.text);
+    const wrote = await w.as(member.id, "POST", "/api/memory/entries", { text: "another note", store: "company" });
+    expect(wrote.status).toBe(201);
+    carriesNone("write", wrote.text);
+  });
+
+  it("shows an owner who is off a private board nothing of it, and the operator who is on it all of it", async () => {
+    const world = await import("../../accounts/__tests__/operator-world.js");
+    expect((await world.confirm(w.h, w.op)).status).toBe(200);
+    const second = await world.makeOwner(w.h, "remy@example.test");
+    const from = await inCompany("support");
+    await projectOn("support", from.todo);
+    await hide("support");
+    const url = `/api/memory/entries/${from.id}`;
+    const theirs = await world.asOwner(w.h, second, "GET", url);
+    expect(theirs.body.entry).toMatchObject({ sessionId: null, sessionTitle: null, todoId: null, project: null });
+    expect(theirs.body.history[0]).toMatchObject({ sessionId: null, todoId: null });
+    const conflict = await world.asOwner(w.h, second, "PATCH", url, { text: "late", version: 9 });
+    expect(conflict.status).toBe(409);
+    for (const reply of [theirs, conflict]) {
+      expect(reply.text).not.toContain(from.todo);
+      expect(reply.text).not.toContain(from.session.id);
     }
-    expect(w.h.db.prepare("SELECT COUNT(*) FROM session_private_marks").pluck().get()).toBe(0);
+    expect((await w.person("GET", url)).body.entry).toMatchObject({ sessionId: from.session.id, todoId: from.todo });
+  });
+
+  it("does not name to a session the session of a scheduler run on somebody's calendar", async () => {
+    const run = w.session(null, { title: "Week ahead" });
+    const id = await w.write(run.id, "from a run");
+    const reader = (await w.working("support-agent", "support")).session;
+    const read = async () => (await w.as(reader.id, "GET", `/api/memory/entries/${id}`)).body.entry;
+    expect(await read()).toMatchObject({ sessionId: run.id, sessionTitle: "Week ahead" });
+    w.h.db.prepare(`INSERT INTO calendar_runs (id, owner, "trigger", status, fingerprint, started_at, session_id)
+      VALUES ('run_memory', 'user:somebody', 'manual', 'applied', 'f', '2026-01-01', ?)`).run(run.id);
+    try {
+      expect(await read()).toMatchObject({ sessionId: null, sessionTitle: null });
+    } finally {
+      w.h.db.prepare("DELETE FROM calendar_runs WHERE id = 'run_memory'").run();
+    }
   });
 
   it("names a store it was moved out of only to its readers, and one line of the move to whoever reads both", async () => {

@@ -83,6 +83,31 @@ describe("which Todo counts", () => {
     expect(writes(session.id)).toEqual(["employee", "board:support"]);
   });
 
+  it("does not count a delegation landing during the first turn of a session that was on the Todo already", async () => {
+    const todo = w.todo("platform");
+    const session = w.session("support-agent");
+    store.linkSession(todo, session.id, "operator", "consult");
+    registry.insertMessage(session.id, "user", "look at this");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    store.linkSession(todo, session.id, "operator", "execute", { via: "delegation" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    reply(session.id);
+    expect(writes(session.id)).toEqual(["employee", "board:support"]);
+  });
+
+  it("reads past a link event whose detail cannot be read, and finds a session's links by the index", async () => {
+    const { session, todo } = await w.working("support-agent", "platform");
+    w.h.db.prepare("INSERT INTO work_item_events (id, work_item_id, kind, detail, created_at) VALUES ('wie_unreadable', ?, 'session_linked', '{bad', '2020-01-01')").run(todo);
+    try {
+      expect(scopeOf(session.id)).toMatchObject({ rule: "todo", todoId: todo });
+    } finally {
+      w.h.db.prepare("DELETE FROM work_item_events WHERE id = 'wie_unreadable'").run();
+    }
+    const { STARTED_ON_SQL } = await import("../pin.js");
+    const plan = w.h.db.prepare(`EXPLAIN QUERY PLAN ${STARTED_ON_SQL}`).all({ sessionId: session.id, before: null }) as Array<{ detail: string }>;
+    expect(plan.map((step) => step.detail).join(" | ")).toContain("idx_wi_events_session");
+  });
+
   it("does not count a delegation that lands after the session's first turn set its answer", async () => {
     const session = w.session("support-agent");
     expect(writes(session.id)).toEqual(["employee", "board:support"]);

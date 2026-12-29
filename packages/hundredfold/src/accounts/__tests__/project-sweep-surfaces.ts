@@ -47,6 +47,7 @@ export interface Ids {
   hookRuns: string[];
   sprints: string[];
   accounts: string[];
+  memories: string[];
 }
 
 /**
@@ -80,6 +81,7 @@ export function idsNow(db: DatabaseType, used: readonly string[]): Ids {
     hookRuns: newest("board_hook_runs", 4),
     sprints: newest("sprints", 1),
     accounts: all("SELECT id FROM users WHERE instance_role = 'owner' ORDER BY rowid"),
+    memories: newest("memory_entries", 8),
   };
 }
 
@@ -89,6 +91,7 @@ const fixed = (...values: string[]) => () => values;
 /** By route: the first rule that matches and names the parameter fills it. */
 const FILLS: ReadonlyArray<readonly [RegExp, Fill]> = [
   [/\/(work-items|todos)\/:id/, { id: (ids) => ids.todos, cid: (ids) => ids.comments, aid: fixed("att_000000000000"), sessionId: (ids) => ids.sessions }],
+  [/\/memory\/entries\/:id/, { id: (ids) => ids.memories }],
   [/\/(sessions|chats)\/:id/, {
     id: (ids) => ids.sessions, itemId: fixed("1"), mode: fixed("list"), agentId: fixed("a1"), toolId: fixed("t1"),
     fileId: fixed("f1"), aid: fixed("att_000000000000"), cid: (ids) => ids.comments, messageId: fixed("m1"),

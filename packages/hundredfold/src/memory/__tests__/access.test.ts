@@ -107,6 +107,21 @@ describe("a closed store", () => {
     expect(access.personStoreRole(w.h.db, member.userId, "board:ops")).toBeNull();
     expect(access.isStoreClosed(w.h.db, "company")).toBe(false);
   });
+
+  it("stays closed to a second owner and to a browser with no account, whether or not the operator is confirmed", async () => {
+    const world = await import("../../accounts/__tests__/operator-world.js");
+    expect((await world.confirm(w.h, w.op)).status).toBe(200);
+    const second = await world.makeOwner(w.h, "nico@example.test");
+    await hide("ops");
+    const roles = (store: "company" | "board:ops") => [second.id, undefined].map((userId) => access.personStoreRole(w.h.db, userId, store));
+    for (const confirmed of [false, true]) {
+      world.forgetChoice(w.h);
+      if (confirmed) expect((await world.confirm(w.h, w.op)).status).toBe(200);
+      expect({ confirmed, roles: roles("board:ops") }).toEqual({ confirmed, roles: [null, null] });
+      // Both have the company's view of everything that is not closed.
+      expect(roles("company")).toEqual(["operator", "operator"]);
+    }
+  });
 });
 
 describe("what a role may do to an entry", () => {
