@@ -12,6 +12,7 @@ import { PageLayout } from "@/components/page-layout";
 import { useSettings } from "@/routes/settings-provider";
 import { useEscapeToClose } from "./use-escape-to-close";
 import { useCooNode } from "./coo-node";
+import { Banner } from "@/components/ui/banner";
 
 const OrgMap = lazy(() =>
   import("@/components/org/org-map").then((m) => ({ default: m.OrgMap })),
@@ -137,10 +138,9 @@ export default function OrgPage() {
       <PageLayout>
         <div className="flex flex-col items-center justify-center h-full gap-[var(--space-4)] text-[var(--text-tertiary)]">
           {PageName}
-          <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-body)] text-danger-soft-foreground">
+          <Banner level="error" action={<Button type="button" onClick={loadData}>Retry</Button>}>
             Failed to load organization: {error}
-          </div>
-          <Button type="button" onClick={loadData}>Retry</Button>
+        </Banner>
         </div>
       </PageLayout>
     );

@@ -1,12 +1,13 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { AccountPageFrame, passwordProblem, PasswordFields } from "@/components/auth/account-page-parts"
-import { ErrorBanner, LINK_UNUSABLE, submitClass } from "@/components/auth/account-form-parts"
+import { LINK_UNUSABLE, submitClass } from "@/components/auth/account-form-parts"
 import { AuthStateIcon, AuthStateLabel } from "@/components/auth/auth-motion"
 import { useLinkFlow } from "@/components/auth/use-link-flow"
 import { SignedInGate } from "@/components/auth/signed-in-notice"
 import { Check } from "@/components/ui/icon"
 import { gatewayTransport } from "@/lib/gateway-transport"
 import { accountsApi, forgetFragmentToken, takeFragmentToken, type ResetInspectWire } from "@/lib/accounts-api"
+import { Banner } from "@/components/ui/banner"
 
 export default function ResetPage() {
   // Read and cleared from the address bar at once, before the gate asks who is signed in; kept for the flow.
@@ -29,7 +30,7 @@ function ResetFlow({ token }: { token: string | null }) {
   if (phase.kind === "unusable") {
     return (
       <AccountPageFrame title="Reset password">
-        <ErrorBanner>{LINK_UNUSABLE}</ErrorBanner>
+        <Banner level="error" aria-live="polite" className="animate-auth-reveal">{LINK_UNUSABLE}</Banner>
       </AccountPageFrame>
     )
   }
@@ -37,7 +38,7 @@ function ResetFlow({ token }: { token: string | null }) {
     return (
       <AccountPageFrame title="Reset password">
         <div className="flex flex-col gap-[var(--space-3)]">
-          <ErrorBanner>{flow.failedText}</ErrorBanner>
+          <Banner level="error" aria-live="polite" className="animate-auth-reveal">{flow.failedText}</Banner>
           <button type="button" onClick={() => void flow.retry()} disabled={flow.retryBlocked} className={submitClass}>
             Try again
           </button>
@@ -86,7 +87,7 @@ function ResetForm({ info, submit }: { info: ResetInspectWire; submit: (run: (to
           invalid={Boolean(message)}
           describedBy={message ? "hundredfold-reset-error" : undefined}
         />
-        {message && <ErrorBanner id="hundredfold-reset-error">{message}</ErrorBanner>}
+        {message && <Banner level="error" id="hundredfold-reset-error" aria-live="polite" className="animate-auth-reveal">{message}</Banner>}
         <button type="submit" disabled={busy} aria-label={busy ? "Saving your password" : "Set password"} className={submitClass}>
           <AuthStateIcon busy={busy} idleIcon={Check} size={16} />
           <AuthStateLabel busy={busy} idle="Set password" busyText="Saving..." className="min-w-[7rem]" />

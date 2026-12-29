@@ -1,6 +1,6 @@
 import { ApiError } from "@/lib/api"
 import type { UsageAnalytics } from "@hundredfold/usage-analytics-wire"
-import { AlertTriangle, Info } from "@/components/ui/icon"
+import { Info } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { ActivityGroup } from "./activity-charts"
 import type { Frame } from "./chart-frame"
@@ -12,6 +12,7 @@ import { TokensGroup } from "./token-charts"
 import { useUsageAnalytics } from "./use-usage-analytics"
 import { useUsageView } from "./use-usage-view"
 import { TOKEN_KINDS, type TokenKind } from "./usage-view"
+import { Banner } from "@/components/ui/banner"
 
 function plural(count: number, one: string, many: string) {
   return `${formatExact(count)} ${count === 1 ? one : many}`
@@ -50,21 +51,11 @@ function Notices({ notes }: { notes: string[] }) {
 
 function ErrorPanel({ message, onRetry, retrying }: { message: string; onRetry: (() => void) | null; retrying: boolean }) {
   return (
-    <div
-      role="alert"
-      data-testid="usage-error"
-      className="flex flex-wrap items-center justify-between gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
-    >
-      <span className="flex min-w-0 items-start gap-2">
-        <AlertTriangle size={16} aria-hidden className="mt-0.5 shrink-0" />
-        <span className="min-w-0 break-words">{message}</span>
-      </span>
-      {onRetry ? (
-        <Button variant="outline" size="sm" className="min-h-11" onClick={onRetry} disabled={retrying}>
+    <Banner level="error" data-testid="usage-error" action={onRetry ? <Button variant="outline" size="sm" className="min-h-11" onClick={onRetry} disabled={retrying}>
           Try again
-        </Button>
-      ) : null}
-    </div>
+        </Button> : undefined}>
+      {message}
+    </Banner>
   )
 }
 

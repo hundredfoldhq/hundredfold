@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input"
 import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
+import { Banner } from "@/components/ui/banner"
 
 /* Skills as a calm grouped-inset list (the Todos idiom): ONE surface-secondary
  * well on the tab's panel, flat hoverable rows inside it divided by hairlines.
@@ -110,9 +111,9 @@ export default function SkillsPage() {
           {skillsQuery.isLoading ? (
             <ListSkeleton />
           ) : skillsQuery.isError ? (
-            <div className="rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]">
+            <Banner level="error">
               {skillsQuery.error instanceof Error ? skillsQuery.error.message : "Failed to load skills"}
-            </div>
+            </Banner>
           ) : skills.length === 0 ? (
             <div className="rounded-[var(--radius-xl)] bg-surface-secondary" data-testid="skills-empty">
               <div className="px-6 py-12 text-center">
