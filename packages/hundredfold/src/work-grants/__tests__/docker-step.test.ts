@@ -8,6 +8,7 @@ describe("the administrator's Docker step", () => {
     expect(fix.commands[0]).toMatch(/^sudo CEILING_CPUS=10 sh -eu <<'CEILING'\n/);
     expect(fix.commands[0]).toContain("CPUQuota=${CEILING_CPUS}00%");
     expect(fix).toMatchObject({ admin: true, note: expect.stringContaining("10 CPUs") });
+    expect(fix.note).toContain("may download the small alpine image and runs one short container to confirm the result");
   });
 
   it("is safe to copy whole: the undo is all comments", () => {

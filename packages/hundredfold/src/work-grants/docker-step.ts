@@ -153,7 +153,7 @@ const UNDO_COMMENTED = ["# To undo, run the lines below without their leading \"
   .join("\n");
 
 const note = (cpus: number): string =>
-  `The first block gives all containers ${cpus} CPUs between them and restarts Docker. That stops running containers, or with live-restore leaves them outside the ceiling until each is restarted. The lines after it only read. The undo is last, commented out.`;
+  `The first block gives all containers ${cpus} CPUs between them and restarts Docker. It may download the small alpine image and runs one short container to confirm the result. The restart stops running containers, or with live-restore leaves them outside the ceiling until each is restarted. The lines after it only read. The undo is last, commented out.`;
 
 const defaultNote = (cpus: number): string =>
   `${cpus} is the default share, offered until the host has its first settings: if containerCpus is set to something else, change the number on the first line of the script.`;
