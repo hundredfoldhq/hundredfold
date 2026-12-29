@@ -1,4 +1,4 @@
-import { curlListFirstSpans, curlListSpans, holdsPassword } from "./redact-curl-list.js";
+import { ARGS_FIELD, curlListFirstSpans, curlListSpans, holdsPassword, namesCurl, redactCurlItems } from "./redact-curl-list.js";
 import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
 const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth)/i;
@@ -9,16 +9,31 @@ export function isSecretKey(key: string): boolean {
   return SECRET_KEY_RE.test(key);
 }
 
+/**
+ * A structured value with its secrets hidden by the key that names them, and curl's passwords where the value's
+ * shape says whose they are: an item of a list, or the arguments beside `command: "curl"`.
+ */
 export function redactJson<T>(value: T): T {
-  if (Array.isArray(value)) return value.map((v) => redactJson(v)) as T;
+  if (Array.isArray(value)) return redactCurlItems(value.map((v) => redactJson(v))) as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
       out[k] = isSecretKey(k) ? "[REDACTED]" : redactJson(v);
     }
+    if (namesCurl(out)) redactCurlArguments(out);
     return out as T;
   }
   return value;
+}
+
+/** Hides curl's passwords in the arguments of an object that names it, whether they are a list or one string. */
+function redactCurlArguments(fields: Record<string, unknown>): void {
+  const command = "curl ";
+  for (const [key, value] of Object.entries(fields)) {
+    if (!ARGS_FIELD.test(key)) continue;
+    if (Array.isArray(value)) fields[key] = redactCurlItems(value, true);
+    else if (typeof value === "string") fields[key] = redactLargeText(command + value).slice(command.length);
+  }
 }
 
 /**
