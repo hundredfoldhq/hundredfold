@@ -17,17 +17,20 @@ export function indexedOn(db: Database, store: StoreId): string | null {
 
 /**
  * Queue every indexed entry of a store to be put again. Each keeps its ref: a server that still has it has the text
- * replaced under it, and one that does not is given a new copy.
+ * replaced under it, and one that does not is given a new copy. Answers how many were queued: an entry already waiting
+ * to be put is not queued again.
  */
-export function reindexStore(db: Database, store: StoreId, now: Date): void {
-  db.transaction(() => {
+export function reindexStore(db: Database, store: StoreId, now: Date): number {
+  return db.transaction((): number => {
     const ids = db.prepare("SELECT id FROM memory_entries WHERE store = ? AND archived_at IS NULL AND index_ref IS NOT NULL")
       .pluck().all(store) as string[];
     const pending = db.prepare("UPDATE memory_entries SET index_state = 'pending' WHERE id = ?");
+    let queued = 0;
     for (const id of ids) {
       pending.run(id);
-      queuePut(db, id, now);
+      if (queuePut(db, id, now)) queued += 1;
     }
+    return queued;
   }).immediate();
 }
 

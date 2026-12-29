@@ -81,7 +81,7 @@ export const READ_RULES: Readonly<Record<string, ReadRule>> = Object.fromEntries
     "/api/apps", "/api/apps*", "/api/apps/:id", "/api/apps/:id/assets/*", "/api/apps/:id/client.js", "/api/apps/:id/icon.svg", "/api/apps/:id/settings", "/api/apps/:id/shared/:key", "/api/apps/:id/timers",
     "/api/apps/:id/webhooks", "/api/apps/:id/webhooks/:name/calls", "/api/apps/:id/webhooks/:name/calls/:callId"),
   ...rules("write-only",
-    "/api/memory/recall", "/api/memory/entries", "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore",
+    "/api/memory/recall", "/api/memory/adopt", "/api/memory/reindex", "/api/memory/entries", "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore",
     "/api/board-walk/tick", "/api/board-walk/turn/", "/api/boards", "/api/boards/:department/employees/:employee",
     "/api/calendar/run-turn/context", "/api/calendar/run-turn/submit",
     "/api/calendar/blocks", "/api/calendar/blocks/:id",

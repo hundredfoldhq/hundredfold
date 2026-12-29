@@ -27,9 +27,13 @@ export interface MemoryCall {
 const badBody = (error: string) => ({ error, code: "bad_request" });
 
 /** The body, an object. Undefined once it has been answered as unreadable. */
-export async function objectBody(req: IncomingMessage, res: ServerResponse): Promise<Record<string, unknown> | undefined> {
+export async function objectBody(
+  req: IncomingMessage,
+  res: ServerResponse,
+  maxBytes: number = MAX_BODY_BYTES,
+): Promise<Record<string, unknown> | undefined> {
   const parsed = await readJsonBody(req, res, {
-    maxBytes: MAX_BODY_BYTES,
+    maxBytes,
     invalidJsonResponse: badBody("Invalid JSON in request body"),
     tooLargeResponse: { error: "Payload too large", code: "too_long" },
   });

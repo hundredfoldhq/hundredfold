@@ -43,6 +43,12 @@ const naming = (route: string, allowStatus: number, body: Record<string, unknown
   };
 };
 
+/** A route no session is served, whatever store it names. */
+const operators = (route: string, body: Record<string, unknown>): CaseBuilder => () => {
+  memoryOn();
+  return { allow: ["POST", route, body], allowStatus: 403, refuse: { kind: "forbidden", req: ["POST", route, body], reason: /for the operator/ } };
+};
+
 export const MEMORY_CASES: Record<string, CaseBuilder> = {
   "GET /api/memory/scope": () => {
     memoryOn();
@@ -57,6 +63,8 @@ export const MEMORY_CASES: Record<string, CaseBuilder> = {
     return { allow: ["GET", "/api/memory/status"], allowStatus: 403, refuse: { kind: "forbidden", req: ["GET", "/api/memory/status"], reason: /for the operator/ } };
   },
   "POST /api/memory/recall": naming("/api/memory/recall", 200, { query: "matrix" }),
+  "POST /api/memory/adopt": operators("/api/memory/adopt", { store: "company", namespace: "a-bank", entries: [] }),
+  "POST /api/memory/reindex": operators("/api/memory/reindex", {}),
   "POST /api/memory/entries": naming("/api/memory/entries", 201, { text: "a matrix fact" }),
   "GET /api/memory/entries/:id": byId("GET", "", 200),
   "PATCH /api/memory/entries/:id": byId("PATCH", "", 200, { text: "edited", version: 1 }),
