@@ -1,8 +1,10 @@
 import "@/test/preload-menus"
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { apiMocks, gateway, pane, renderRoute, sessionIds } from './multi-pane-page-harness'
+import { AskHost } from '@/components/ask-host'
+import { answerAsk, stubBrowserDialogs } from '@/test/ask'
 
 const writeText = vi.fn().mockResolvedValue(undefined)
 
@@ -26,7 +28,8 @@ describe('desktop pane focus', () => {
   })
 
   it('keeps menu actions pane-owned while shortcuts remain focus-owned', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    stubBrowserDialogs()
+    render(<AskHost />)
     renderRoute()
     await waitFor(() => expect(document.querySelectorAll('[data-chat-pane-session]')).toHaveLength(4))
     expect(document.querySelectorAll('[data-chat-pane-menu-trigger]')).toHaveLength(4)
@@ -43,10 +46,12 @@ describe('desktop pane focus', () => {
 
     fireEvent.pointerDown(within(paneC).getByRole('button', { name: 'Actions for Title c' }), { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete session' }))
+    await answerAsk('Delete')
     await waitFor(() => expect(apiMocks.deleteSession).toHaveBeenNthCalledWith(1, 'c'))
     await waitFor(() => expect(document.querySelector('[data-chat-pane-session="c"]')).toBeNull())
 
     fireEvent.keyDown(window, { key: 'Backspace' })
+    await answerAsk('Delete')
     await waitFor(() => expect(apiMocks.deleteSession).toHaveBeenNthCalledWith(2, 'a'))
     await waitFor(() => expect(document.querySelector('[data-chat-pane-session="a"]')).toBeNull())
     await waitFor(() => expect(pane('b').getAttribute('data-chat-pane-active')).toBe('true'))
@@ -60,7 +65,8 @@ describe('desktop pane focus', () => {
   })
 
   it('gives the deleted slot to the fallback instead of a surviving sibling', async () => {
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    stubBrowserDialogs()
+    render(<AskHost />)
     // The working set is a SUBSET of the sidebar order, so the post-delete
     // fallback ('b') is a chat that was never in the grid — the original repro.
     localStorage.setItem(WORKING_SET_STORAGE_KEY, JSON.stringify({
@@ -74,6 +80,7 @@ describe('desktop pane focus', () => {
 
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     fireEvent.keyDown(window, { key: 'Backspace' })
+    await answerAsk('Delete')
     await waitFor(() => expect(apiMocks.deleteSession).toHaveBeenCalledWith('a'))
     await waitFor(() => expect(document.querySelector('[data-chat-pane-session="b"]')).not.toBeNull())
 

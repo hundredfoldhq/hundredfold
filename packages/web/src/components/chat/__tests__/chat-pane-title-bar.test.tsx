@@ -9,6 +9,8 @@ import { ChatPaneTitleBar, paneViewControls } from '../chat-pane-title-bar'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter } from 'react-router-dom'
 import { inspectorQueryKey } from '@/components/chat/inspector/inspector-api'
+import { AskHost } from '@/components/ask-host'
+import { answerAsk, stubBrowserDialogs } from '@/test/ask'
 
 // The child list needs a query client and the gateway; these tests are about the menu around it.
 
@@ -181,11 +183,14 @@ describe('ChatPaneTitleBar', () => {
     ['a chat', { id: 'pane-c', status: 'idle', engine: 'claude' }, false],
   ])('says whether the session it deletes is a console when it is %s', async (_kind, session, isConsole) => {
     const actions = { pinnedIds: new Set<string>(), rename: vi.fn(), togglePin: vi.fn(), duplicate: vi.fn(), archive: vi.fn(), stop: vi.fn(), copyId: vi.fn(), delete: vi.fn() }
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    stubBrowserDialogs()
+    render(<AskHost />)
     render(<ChatPaneTitleBar active title="Pane" employee="platform-lead" session={session as unknown as Session} sessionActions={actions} onClose={vi.fn()} />)
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Pane' }), { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Delete session' }))
-    expect(actions.delete).toHaveBeenCalledWith(session.id, { console: isConsole })
+    expect(actions.delete).not.toHaveBeenCalled()
+    await answerAsk('Delete')
+    await waitFor(() => expect(actions.delete).toHaveBeenCalledWith(session.id, { console: isConsole }))
   })
 
   it('renames the owning pane immediately through its dropdown', async () => {
@@ -199,7 +204,8 @@ describe('ChatPaneTitleBar', () => {
       copyId: vi.fn(),
       delete: vi.fn(),
     }
-    vi.spyOn(window, 'prompt').mockReturnValue('New pane title')
+    stubBrowserDialogs()
+    render(<AskHost />)
     render(
       <ChatPaneTitleBar
         active
@@ -215,8 +221,9 @@ describe('ChatPaneTitleBar', () => {
     expect(trigger.className).toContain('group-focus-within/title-actions:opacity-100')
     fireEvent.pointerDown(trigger, { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    await answerAsk('Rename', 'New pane title')
 
-    expect(actions.rename).toHaveBeenCalledWith('pane-c', 'New pane title')
+    await waitFor(() => expect(actions.rename).toHaveBeenCalledWith('pane-c', 'New pane title'))
     expect(document.querySelector('[data-chat-pane-title]')?.getAttribute('title')).toBe('New pane title')
   })
 
@@ -231,12 +238,15 @@ describe('ChatPaneTitleBar', () => {
       copyId: vi.fn(),
       delete: vi.fn(),
     }
-    vi.spyOn(window, 'prompt').mockReturnValue('Temporary title')
+    stubBrowserDialogs()
+    render(<AskHost />)
     render(<ChatPaneTitleBar active title="Durable title" employee="operator" session={{ id: 'pane-c' }} sessionActions={actions} onClose={vi.fn()} />)
 
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Actions for Durable title' }), { button: 0, ctrlKey: false })
     fireEvent.click(await screen.findByRole('menuitem', { name: 'Rename' }))
+    await answerAsk('Rename', 'Temporary title')
 
+    await waitFor(() => expect(actions.rename).toHaveBeenCalledWith('pane-c', 'Temporary title'))
     await waitFor(() => expect(document.querySelector('[data-chat-pane-title]')?.getAttribute('title')).toBe('Durable title'))
   })
 })

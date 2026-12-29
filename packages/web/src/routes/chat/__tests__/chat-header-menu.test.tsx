@@ -6,6 +6,8 @@ import { pendingInspectorReveal, resetInspectorStoreForTest } from '@/components
 import { installPlatform } from '@/platform'
 import { createPlatform, type Runtime } from '@/platform/contracts'
 import { createTestAdapter, type TestAdapter } from '@/platform/adapters/test'
+import { AskHost } from '@/components/ask-host'
+import { answerAsk, stubBrowserDialogs } from '@/test/ask'
 
 // The child list needs a query client and the gateway; these tests are about the menu around it.
 
@@ -205,21 +207,24 @@ describe('ChatHeaderMenu', () => {
     expect(onUnarchive).toHaveBeenCalledWith(SESSION_ID)
   })
 
-  it('deletes only after the confirmation, and offers the engine resume command when there is one', () => {
+  it('deletes only after the confirmation, and offers the engine resume command when there is one', async () => {
     const onDeleteSession = vi.fn()
     const onCopyToClipboard = vi.fn()
-    const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+    stubBrowserDialogs()
+    render(<AskHost />)
     renderMenu({ onDeleteSession, onCopyToClipboard, sessionMeta: { engine: 'codex', engineSessionId: 'engine-1' } })
-
-    fireEvent.click(screen.getByRole('menuitem', { name: /Delete Session/ }))
-    expect(onDeleteSession).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('menuitem', { name: /Delete Session/ }))
-    expect(onDeleteSession).toHaveBeenCalledWith(SESSION_ID)
-    expect(confirm).toHaveBeenCalledTimes(2)
 
     fireEvent.click(screen.getByRole('menuitem', { name: 'Copy CLI Resume Command' }))
     expect(onCopyToClipboard).toHaveBeenCalledWith('codex --resume engine-1', 'cli')
-    confirm.mockRestore()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: /Delete Session/ }))
+    await answerAsk('Cancel')
+    expect(onDeleteSession).not.toHaveBeenCalled()
+    // The menu item is behind the question's scrim until the question has faded.
+    await waitFor(() => expect(screen.queryByTestId('ask-dialog')).toBeNull())
+    fireEvent.click(screen.getByRole('menuitem', { name: /Delete Session/ }))
+    await answerAsk('Delete')
+    await waitFor(() => expect(onDeleteSession).toHaveBeenCalledWith(SESSION_ID))
   })
 
   it('does not place a popup against a hidden copy of the trigger', () => {

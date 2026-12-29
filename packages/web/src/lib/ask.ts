@@ -1,0 +1,76 @@
+import { useSyncExternalStore } from "react"
+
+/* The dashboard's own yes/no and text questions, in place of `window.confirm` and `window.prompt`: the web view
+ * of the Apple shells implements none of the browser's dialog callbacks, so there those show nothing and answer
+ * no (`alert` shows nothing either; use `raiseNotice`). One question at a time, drawn by `AskHost`, which is
+ * mounted once per app. Unlike the browser's, these do not stop the page while they wait. */
+
+/** A text field under the title. `readOnly` shows text for the person to copy by hand. */
+export interface AskField {
+  value: string
+  readOnly?: boolean
+}
+
+export interface AskOptions {
+  title: string
+  /** What the button that says yes is called. */
+  action: string
+  destructive?: boolean
+}
+
+export interface AskRequest extends AskOptions {
+  /** Tells one question from the next, so a replaced one does not keep its field's text. */
+  id: number
+  field?: AskField
+  /** `value` is what the field held when the answer was yes. */
+  settle: (confirmed: boolean, value?: string) => void
+}
+
+let pending: AskRequest | null = null
+let nextId = 0
+const listeners = new Set<() => void>()
+const emit = () => listeners.forEach((listener) => listener())
+
+/** Resolves the field's text (empty with no field) on yes, and `null` on Cancel, Escape or a newer question. */
+function ask(options: AskOptions & { field?: AskField }): Promise<string | null> {
+  pending?.settle(false)
+  return new Promise((resolve) => {
+    const request: AskRequest = {
+      ...options,
+      id: (nextId += 1),
+      settle: (confirmed, value = "") => {
+        if (pending === request) {
+          pending = null
+          emit()
+        }
+        resolve(confirmed ? value : null)
+      },
+    }
+    pending = request
+    emit()
+  })
+}
+
+export async function askConfirm(options: AskOptions): Promise<boolean> {
+  return (await ask(options)) !== null
+}
+
+export function askText({ value, ...options }: AskOptions & { value: string }): Promise<string | null> {
+  return ask({ ...options, field: { value } })
+}
+
+/** Puts text in front of the person to copy, for when nothing can copy it for them. */
+export async function showText({ title, value }: { title: string; value: string }): Promise<void> {
+  await ask({ title, action: "Done", field: { value, readOnly: true } })
+}
+
+export function usePendingAsk(): AskRequest | null {
+  return useSyncExternalStore(
+    (listener) => {
+      listeners.add(listener)
+      return () => listeners.delete(listener)
+    },
+    () => pending,
+    () => null,
+  )
+}

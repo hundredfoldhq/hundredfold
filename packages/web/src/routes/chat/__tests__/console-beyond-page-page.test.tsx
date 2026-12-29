@@ -2,11 +2,13 @@ import "@/test/preload-menus"
 import "@/test/preload-dialogs"
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within, render } from '@testing-library/react'
 // The harness first: its mocks (the gateway, the API, the sidebar) must be in place before the page loads.
 import { apiMocks, chatTabsMock, gateway, listReport, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { resetCommandPressMemory } from '@/lib/commands/dispatcher'
 import { seedLayout, setViewport } from './todos-tab-page-support'
+import { AskHost } from '@/components/ask-host'
+import { answerAsk, stubBrowserDialogs } from '@/test/ask'
 
 /**
  * A console on no loaded page of the sessions list (pinned or searched, beyond the newest of its group): the page
@@ -42,17 +44,19 @@ describe('a console on no loaded page of the sessions list', () => {
     apiMocks.getSession.mockImplementation(async (id: string) => (id === 'far'
       ? { ...(await chatRecord(id)), engine: 'terminal', source: 'terminal', messages: [] }
       : chatRecord(id)))
-    vi.spyOn(window, 'confirm').mockReturnValue(true)
+    stubBrowserDialogs()
+    render(<AskHost />)
     setViewport(1440, 900)
   })
-  afterEach(() => { vi.restoreAllMocks() })
+  afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals() })
 
   const deletions = {
-    'the delete shortcut': async () => { fireEvent.keyDown(window, { key: 'Backspace' }) },
+    'the delete shortcut': async () => { fireEvent.keyDown(window, { key: 'Backspace' }); await answerAsk('Delete') },
     "the header's More menu": async () => {
       const actions = screen.getAllByRole('button', { name: 'New chat' })[0].parentElement!
       fireEvent.pointerDown(within(actions).getByRole('button', { name: 'More options' }), { button: 0, ctrlKey: false })
       fireEvent.click((await screen.findAllByRole('menuitem', { name: /Delete Session/ }))[0])
+      await answerAsk('Delete')
     },
   }
 
