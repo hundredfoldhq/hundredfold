@@ -245,6 +245,12 @@ describe("pressDatedReset", () => {
 
   it.each<[string, "used" | "uncertain" | undefined]>([
     ["Session limit reset · next reset available Jan 5 · your weekly limit still applies", "used"],
+    ["5-hour limit reset · next reset available Jan 5, 2027, 5:48pm · your weekly limit still applies", "used"],
+    ["5-hour limit reset · your weekly limit still applies", "used"],
+    ["A 5-hour limit reset isn't available right now.", undefined],
+    ["5-hour limit reset isn't available right now", undefined],
+    ["Your session limit resets at 5pm · nothing was used", undefined],
+    ["Your 5-hour limit is already being reset · one moment", "uncertain"],
     ["Your earlier reset may still be going through · checking your limits now", "uncertain"],
     ["This reset isn't available any more · your earlier try may have gone through · checking your limits now", "uncertain"],
     ["All done, carry on", "uncertain"],

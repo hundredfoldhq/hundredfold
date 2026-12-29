@@ -162,6 +162,14 @@ describe("holdOn: why a reset in its last stretch is not taken", () => {
   });
 });
 
+describe("a 5-hour window stated as null with no readable week", () => {
+  const blank = datedUsage({ five_hour: null, limits: [] })!;
+
+  it("is not known to be open, so nothing is opened on it", () => {
+    expect([fiveHourUnder(blank), holdOn(reset("five_hour", 1), blank, NOW)]).toEqual([false, "usage-unknown"]);
+  });
+});
+
 describe("provesUse", () => {
   const before: Baseline[] = [{ limit: "weekly", percent: 100, resetsAt: NOW + 70 * HOUR }];
 
@@ -232,6 +240,20 @@ describe("mergeFound", () => {
   });
 });
 
+describe("mergeFound: what was already told of a reset that turns out to last longer", () => {
+  const TOLD = ["3d", "24h", "3h", "held-back", "blocked", "full:weekly:1"];
+  it.each<[string, number, string[]]>([
+    ["past its last 3 hours", 8, ["3d", "24h", "blocked", "full:weekly:1"]],
+    ["past its last 2 hours", 2.5, ["3d", "24h", "3h", "blocked", "full:weekly:1"]],
+    ["within its last 2 hours", 1.5, TOLD],
+    ["no longer at all", 1, TOLD],
+  ])("%s", (_name, hours, kept) => {
+    const held = record(reset("fable", 1, { reminded: [...TOLD] }));
+    mergeFound(held, "claude", { kind: "fable", useBy: NOW + hours * HOUR }, NOW);
+    expect(held.resets.map((each) => each.reminded)).toEqual([kept]);
+  });
+});
+
 describe("expiry and the view", () => {
   it("expires what has passed its date, and keeps an unconfirmed one to be checked", () => {
     const kept = record(reset("weekly", -1), reset("full", -1, { state: "needs-person" }), reset("fable", -1, { state: "uncertain" }), reset("fable", 5));
@@ -249,6 +271,14 @@ describe("expiry and the view", () => {
     const view = datedResetsView(kept, "claude", NOW);
     expect(view.resets.filter((each) => each.remindOnly).map((each) => each.id)).toEqual([tried.id, alike.id]);
     expect(view.resets.filter((each) => "remindOnly" in each)).toHaveLength(2);
+  });
+
+  it("does not say so while the first try is still being confirmed, through either key", () => {
+    const kept = record(reset("fable", 30), reset("fable", 30, { account: "claude:twin" }));
+    kept.attempts.push({ account: "claude", identity: "me", resetId: kept.resets[0].id, kind: "fable", useBy: iso(30), at: iso(0), outcome: "submitting" });
+    for (const account of ["claude", "claude:twin"]) expect(datedResetsView(kept, account, NOW, "me").resets[0]).not.toHaveProperty("remindOnly");
+    kept.attempts[0].outcome = "uncertain";
+    expect(datedResetsView(kept, "claude:twin", NOW, "me").resets[0].remindOnly).toBe(true);
   });
 
   it("says so too of one tried through another key signed in to the same Claude account", () => {

@@ -192,6 +192,7 @@ export function mergeFound(record: DatedResetRecord, account: string, found: Fou
   const open = alike.find((reset) => reset.state === "held" || reset.state === "needs-person");
   const useBy = new Date(found.useBy).toISOString();
   if (open) {
+    if (found.useBy > Date.parse(open.useBy)) open.reminded = stillTold(open.reminded, found.useBy - now);
     Object.assign(open, { useBy, source: "claude" });
     delete open.needsLimit;
   } else if (!alike.some((reset) => reset.state === "uncertain")) {
@@ -210,12 +211,21 @@ export function expireResets(record: DatedResetRecord, now: number): boolean {
   return past.length > 0;
 }
 
+/** Kept with a reset's delivered reminders: that automatic use was not taking it in its last stretch. */
+export const HELD_BACK_KEY = "held-back";
+
 export interface Reminder {
   /** What to mark as told once it is delivered. */
   keys: string[];
 }
 
 const NOTICE_BEFORE: ReadonlyArray<readonly [key: string, ms: number]> = [["3d", 72 * 3_600_000], ["24h", 24 * 3_600_000], ["3h", 3 * 3_600_000]];
+
+/** What stays told once a reset turns out to have `remaining` left, which is more than was thought. */
+function stillTold(reminded: readonly string[], remaining: number): string[] {
+  const ahead = NOTICE_BEFORE.filter(([, ms]) => remaining > ms).map(([key]) => key);
+  return reminded.filter((key) => !ahead.includes(key) && !(key === HELD_BACK_KEY && remaining >= LAST_STRETCH_MS));
+}
 
 /** The latest time reminder that has come due and has not been sent; the earlier ones it stands for are marked with it. */
 export function timeReminder(reset: DatedReset, now: number): Reminder | undefined {
@@ -259,14 +269,15 @@ export interface DatedResetsView {
   /** Whether Claude Code offers one-off resets on this login: `unknown` until automatic use has looked. */
   offered: "unknown" | "yes" | "no";
   checkedAt?: string;
-  /** `remindOnly`: held, but already tried once, so automatic use will not take it again. */
+  /** `remindOnly`: held, but already tried once, so automatic use will not take it again. Not while that try is still being confirmed. */
   resets: Array<Pick<DatedReset, "id" | "kind" | "useBy" | "source" | "needsLimit" | "state"> & { remindOnly?: boolean }>;
 }
 
 function viewOf(reset: DatedReset, attempts: readonly DatedAttempt[], now: number, identity: string): DatedResetsView["resets"][number] {
   const { id, kind, useBy, source, needsLimit, state } = reset;
   const past = (state === "held" || state === "needs-person") && Date.parse(useBy) <= now;
-  const tried = state === "held" && !past && attemptedBefore(attempts, identity, reset);
+  const settled = attempts.filter((attempt) => attempt.outcome !== "submitting");
+  const tried = state === "held" && !past && attemptedBefore(settled, identity, reset);
   return { id, kind, useBy, source, ...(needsLimit ? { needsLimit } : {}), state: past ? "expired" : state, ...(tried ? { remindOnly: true } : {}) };
 }
 

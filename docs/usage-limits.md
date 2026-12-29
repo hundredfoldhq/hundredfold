@@ -124,7 +124,9 @@ delivered.
 **Off** until you switch on **Use one-off resets automatically** on the card. **A use cannot be undone**, and, rarely,
 turning this on can use the weekly 5-hour reset instead: at the 5-hour limit Claude Code's command spends it without asking,
 and other work can fill the window while Claude Code is starting. If that happens, or may have, you are told and it is
-recorded with the weekly reset's attempts. It depends on Anthropic having switched one-off resets on for the account's
+recorded with the weekly reset's attempts. If it only may have, the command is not opened again in that 5-hour window, even for
+a reset in its last 2 hours, because a second try could spend it. If the record of those attempts cannot be read, the command is
+not opened at all. Automatic use depends on Anthropic having switched one-off resets on for the account's
 `/limit-reset` command; the card says whether they are offered. Without that, you are only reminded.
 
 With it on, Hundredfold opens Claude Code at most once a day to read which reset it offers, and records it. Claude Code shows
@@ -146,8 +148,8 @@ To use one, Hundredfold types `/limit-reset`, and answers Claude Code's confirma
 are the ones due. It records the attempt first and answers once. A later usage reading is the proof: the limit has dropped, and
 not because it reopened by itself. An attempt that cannot be confirmed is not repeated, and you are told to check. If you then
 mark the reset as not used, you are only reminded of it. A screen Hundredfold does not recognise, or a different reset from the
-one due, is left for you. If the command does not come up as expected for a due reset, you are told once and it is tried again,
-waiting an hour between tries except in the last 2 hours.
+one due, is left for you. If the command does not come up as expected for a due reset, or takes so long that the usage reading
+is over a minute old, you are told once and it is tried again, waiting an hour between tries except in the last 2 hours.
 
 A use through one profile also marks the same reset (same kind and use-by day) as used on the other profiles signed in to
 that Claude account.
@@ -159,7 +161,7 @@ used until you move it aside.
 
 Each local Claude account on `GET /api/engine-limits` carries `datedResets`: `autoUse`, `offered` (`unknown`, `yes` or `no`),
 `checkedAt` and `resets`. A `held` reset that automatic use has already tried, and will not try again, carries `remindOnly: true`; the field is absent
-otherwise. Every write is operator only and answers with the account's `datedResets`.
+otherwise, including while that try is still being confirmed. Every write is operator only and answers with the account's `datedResets`.
 
 | Request | Body |
 |---|---|

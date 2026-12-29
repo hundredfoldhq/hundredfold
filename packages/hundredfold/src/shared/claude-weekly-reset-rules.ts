@@ -121,12 +121,19 @@ export function nextAvailableAfter(attempts: readonly LimitResetAttempt[], now: 
   return ahead.length > 0 ? Math.max(...ahead) : undefined;
 }
 
+/**
+ * Whether one of these was made in the 5-hour window that reopens at `windowResetsAt`, or in one that has not reopened
+ * yet. A window can turn over between a reading and the attempt made on it, so when it was made counts too.
+ */
+export function triedInWindow(attempts: readonly LimitResetAttempt[], now: number, windowResetsAt?: number): boolean {
+  const windowStart = windowResetsAt === undefined ? Number.POSITIVE_INFINITY : windowResetsAt - FIVE_HOUR_WINDOW_MS;
+  return attempts.some((attempt) => Date.parse(attempt.windowResetsAt) > now || Date.parse(attempt.at) >= windowStart);
+}
+
 /** Why the ledger rules a press out, or undefined. `windowResetsAt`: the window the press would be in. */
 export function ledgerRefusal(attempts: readonly LimitResetAttempt[], now: number, windowResetsAt?: number): string | undefined {
   if (nextAvailableAfter(attempts, now) !== undefined) return "known not to be available yet";
-  const windowStart = windowResetsAt === undefined ? Number.POSITIVE_INFINITY : windowResetsAt - FIVE_HOUR_WINDOW_MS;
-  const spoken = attempts.some((attempt) => Date.parse(attempt.windowResetsAt) > now || Date.parse(attempt.at) >= windowStart);
-  return spoken ? "already tried in this 5-hour window" : undefined;
+  return triedInWindow(attempts, now, windowResetsAt) ? "already tried in this 5-hour window" : undefined;
 }
 
 /**

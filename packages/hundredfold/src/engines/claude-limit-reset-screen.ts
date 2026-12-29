@@ -178,11 +178,17 @@ const NOTHING_USED: readonly RegExp[] = [
 ];
 
 /**
+ * The weekly reset's own success line: Claude Code's wording (2.1.358), and the one Anthropic's server can put in its
+ * place. Only as the whole first part of the answer: "A 5-hour limit reset isn't available right now" is a refusal.
+ */
+const WEEKLY_USED = /^(5-hour|session) limit reset\s*(·|$)/i;
+
+/**
  * What an answer printed where a question was expected says of the weekly reset, which the command can spend without
  * asking: nothing (undefined), that it was used, or neither.
  */
 export function weeklySpentBy(answer: string): "used" | "uncertain" | undefined {
-  if (/session limit reset/i.test(answer)) return "used";
+  if (WEEKLY_USED.test(answer)) return "used";
   return NOTHING_USED.some((pattern) => pattern.test(answer)) ? undefined : "uncertain";
 }
 

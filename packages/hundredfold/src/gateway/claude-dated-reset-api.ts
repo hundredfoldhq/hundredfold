@@ -25,8 +25,9 @@ const BASE = "/api/engine-limits/dated-resets";
 /** A use-by date further off than this is a mistyped one. */
 const FURTHEST_USE_BY_MS = 400 * 86_400_000;
 
+/** The CLI's record of who is signed in can be large, and says nothing while there are no attempts to match. */
 const viewOf = (record: DatedResetRecord | undefined, account: ResetAccount, now: number) =>
-  datedResetsView(record, account.key, now, claudeIdentity(account.profile));
+  datedResetsView(record, account.key, now, record?.attempts.length ? claudeIdentity(account.profile) : undefined);
 
 /** Puts each local account's `datedResets` on the limits response. */
 export function withDatedResets(response: EngineLimitsResponse, config: HundredfoldConfig): EngineLimitsResponse {

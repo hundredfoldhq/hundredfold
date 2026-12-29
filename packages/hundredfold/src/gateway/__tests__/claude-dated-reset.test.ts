@@ -7,7 +7,7 @@ import {
   answeredWith, confirmation, fakeCli, IDLE, MENU, NO_MATCH, ONE_OFF_MENU, TEST_TIMINGS, USED,
 } from "../../engines/__tests__/fake-limit-reset-cli.js";
 import { newReset } from "../../shared/claude-dated-reset-rules.js";
-import { readWeeklyResetLedger, setWeeklyResetOptIn } from "../../shared/claude-weekly-reset-store.js";
+import { readWeeklyResetLedger, setWeeklyResetOptIn, writeWeeklyResetLedger } from "../../shared/claude-weekly-reset-store.js";
 import { changeDatedResets, readDatedResets, type DatedReset, type DatedResetKind } from "../../shared/claude-dated-reset-store.js";
 import { claudeProfileFromDir } from "../../shared/claude-profile.js";
 import { CLAUDE_DATED_RESET_FILE, CLAUDE_WEEKLY_RESET_FILE, CLAUDE_WEEKLY_RESET_LEDGER_FILE } from "../../shared/paths.js";
@@ -312,6 +312,16 @@ describe("two profiles on one Claude account", () => {
     expect([yes(), states(), notices.length]).toEqual([1, ["used", "used"], before]);
   });
 
+  it("marks the other's copy used too when that one had been left to a person", async () => {
+    const useBy = soon(1);
+    autoUse(workKey);
+    hold("fable", useBy, workKey);
+    hold("fable", useBy, twinKey, { state: "needs-person" });
+    const { service } = world({ screens: offering(useBy), over: { identity: () => "one-account" } });
+    await service.evaluate(config);
+    expect(states()).toEqual(["used", "used"]);
+  });
+
   it("share attempts: one that could not be confirmed is not tried from the other", async () => {
     const useBy = soon(1);
     for (const key of [workKey, twinKey]) { autoUse(key); hold("fable", useBy, key); }
@@ -397,6 +407,44 @@ describe("a due reset Claude Code will not take", () => {
     minutesOn();
     await service.evaluate(config);
     expect([vi.mocked(deps.press).mock.calls.length, stored().accounts.claude.offered, states()]).toEqual([1, "no", ["held"]]);
+  });
+});
+
+describe("a Claude Code that is slow to come up for a due reset", () => {
+  const slow = (hours: number) => {
+    let late = 0;
+    const useBy = soon(hours);
+    autoUse();
+    hold("weekly", useBy);
+    const screens: Screens = { typed: () => { late += 62_000; return ONE_OFF_MENU; }, entered: confirmation("weekly", useBy) };
+    return world({ screens, before: { week: 100 }, over: { now: () => Date.now() + late, fetchedAt: () => Date.now() + HOUR } });
+  };
+
+  it("is told of once, and waited on, days from its use-by date", async () => {
+    const { service, deps, notices, yes } = slow(20);
+    await service.evaluate(config);
+    minutesOn();
+    await service.evaluate(config);
+    expect([vi.mocked(deps.press).mock.calls.length, yes(), states(), told(notices, "could not be used: Claude Code took too long")]).toEqual([1, 0, ["held"], 1]);
+    expect(stored().resets[0].reminded).toContain("blocked");
+  });
+
+  it("is tried again in its last stretch, and told of once with why", async () => {
+    const { service, deps, notices } = slow(1);
+    await service.evaluate(config);
+    minutesOn();
+    await service.evaluate(config);
+    expect([vi.mocked(deps.press).mock.calls.length, told(notices, "not been used automatically: Claude Code took too long")]).toEqual([2, 1]);
+  });
+
+  it("is not what a use called off for another reason is told as, or waited on for", async () => {
+    const useBy = soon(20);
+    autoUse();
+    hold("weekly", useBy);
+    const screens = offering(useBy, { typed: () => { autoUse("claude", false); return ONE_OFF_MENU; } });
+    const { service, notices } = world({ screens, before: { week: 100 } });
+    await service.evaluate(config);
+    expect([told(notices, "could not be used"), stored().accounts.claude.refusedAt]).toEqual([0, undefined]);
   });
 });
 
@@ -540,6 +588,7 @@ describe("the weekly reset spent by opening the command", () => {
   it.each<[string, boolean, string, string, string]>([
     ["says so", false, "Session limit reset · next reset available Jan 5", "used", "used this week's 5-hour limit reset instead"],
     ["says so", true, "Session limit reset · next reset available Jan 5", "used", "used this week's 5-hour limit reset instead"],
+    ["says so in Claude Code's own words", false, "5-hour limit reset · next reset available Jan 5 · your weekly limit still applies", "used", "used this week's 5-hour limit reset instead"],
     ["says something unknown", false, "All done", "uncertain", "may have used this week's 5-hour limit reset"],
     ["says something unknown", true, "All done", "uncertain", "may have used this week's 5-hour limit reset"],
   ])("is recorded and told when the answer %s (weekly switch on: %s)", async (_name, on, answer, outcome, told_) => {
@@ -548,6 +597,73 @@ describe("the weekly reset spent by opening the command", () => {
     await service.evaluate(config);
     expect(five()).toEqual([outcome]);
     expect(told(notices, told_)).toBe(1);
+  });
+
+  describe("when it may have been", () => {
+    const unknown: Screens = { typed: () => ONE_OFF_MENU, entered: answeredWith("All done") };
+    const opened = (given: ReturnType<typeof world>) => vi.mocked(given.deps.press).mock.calls.length;
+    const mayHave = (notices: string[]) => told(notices, "may have used this week's 5-hour limit reset");
+    /** The attempt on record as made `hours` ago, in a window that reopened `ago` hours ago. */
+    const movedBack = (hours: number, ago: number) => {
+      const ledger = readWeeklyResetLedger()!;
+      for (const attempt of ledger.attempts) Object.assign(attempt, { at: iso(Date.now() - hours * HOUR), windowResetsAt: iso(Date.now() - ago * HOUR) });
+      writeWeeklyResetLedger(ledger);
+    };
+
+    it("does not open the command again in that window for a reset in its last stretch, and says why once", async () => {
+      hold("weekly", soon(1));
+      const given = world({ screens: unknown });
+      for (let look = 0; look < 4; look += 1) {
+        minutesOn();
+        await given.service.evaluate(config);
+      }
+      expect([opened(given), five(), mayHave(given.notices)]).toEqual([1, ["uncertain"], 1]);
+      expect(told(given.notices, "has not been used automatically: opening Claude Code's command may already have used")).toBe(1);
+    });
+
+    it("does not open it again to look either, after a restart or through a twin profile", async () => {
+      autoUse("claude", false);
+      for (const key of [workKey, twinKey]) autoUse(key);
+      const over = { identity: () => "one-account" };
+      const first = world({ screens: unknown, over });
+      await first.service.evaluate(config);
+      aDayOn();
+      const second = world({ screens: unknown, over });
+      await second.service.evaluate(config);
+      expect([opened(first), opened(second), five()]).toEqual([1, 0, ["uncertain"]]);
+    });
+
+    it.each<[string, number, number, number]>([
+      ["opens it in the next window", 4, 1, 2],
+      // The reading's window reopens in 3 hours, so it began 2 hours ago.
+      ["not when the window turned over just before the attempt", 1, 0.9, 1],
+    ])("%s", async (_name, hours, ago, total) => {
+      hold("weekly", soon(1));
+      const given = world({ screens: unknown });
+      await given.service.evaluate(config);
+      movedBack(hours, ago);
+      minutesOn();
+      await given.service.evaluate(config);
+      expect(opened(given)).toBe(total);
+    });
+
+    it("opens it again after one that was certainly used", async () => {
+      hold("weekly", soon(1));
+      const given = world({ screens: { ...unknown, entered: answeredWith("5-hour limit reset · your weekly limit still applies") } });
+      await given.service.evaluate(config);
+      minutesOn();
+      await given.service.evaluate(config);
+      expect(opened(given)).toBe(2);
+    });
+
+    it("opens nothing while the weekly record cannot be read, and says so", async () => {
+      fs.mkdirSync(path.dirname(CLAUDE_WEEKLY_RESET_LEDGER_FILE), { recursive: true });
+      fs.writeFileSync(CLAUDE_WEEKLY_RESET_LEDGER_FILE, "{ not json");
+      hold("weekly", soon(1));
+      const given = world({ screens: unknown });
+      await given.service.evaluate(config);
+      expect([opened(given), told(given.notices, "the record of the weekly 5-hour reset could not be read")]).toEqual([0, 1]);
+    });
   });
 
   it("leaves the weekly record alone when the answer says nothing was used", async () => {

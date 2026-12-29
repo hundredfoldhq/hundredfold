@@ -2,7 +2,7 @@ import { pressDatedReset, type DatedPressInput, type DatedPressResult } from "..
 import { savedForALimitDay, type ResetOffer } from "../engines/claude-limit-reset-screen.js";
 import { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import {
-  attemptedBefore, datedUsage, dueUse, expireResets, fiveHourUnder, holdOn, LAST_STRETCH_MS, LOOK_UNDER_PERCENT, mergeFound, provesUse, sameDay,
+  attemptedBefore, datedUsage, dueUse, expireResets, fiveHourUnder, HELD_BACK_KEY, holdOn, LAST_STRETCH_MS, LOOK_UNDER_PERCENT, mergeFound, provesUse, sameDay,
   sameReset, TOO_LATE_MS, USE_UNDER_PERCENT, type Baseline, type DatedUsage,
 } from "../shared/claude-dated-reset-rules.js";
 import {
@@ -10,12 +10,15 @@ import {
 } from "../shared/claude-dated-reset-store.js";
 import { claudeProfileDirExists, type ClaudeProfile } from "../shared/claude-profile.js";
 import { claudeIdentity, weeklyResetAccounts, type ResetAccount } from "../shared/claude-weekly-reset-accounts.js";
+import { attemptsFor, triedInWindow } from "../shared/claude-weekly-reset-rules.js";
+import { readWeeklyResetLedger } from "../shared/claude-weekly-reset-store.js";
 import type { JsonRecord } from "../shared/engine-limits-util.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { readClaudeUsageState } from "../shared/usageAwareness.js";
 import {
-  BLOCKED_KEY, described, HELD_BACK_KEY, heldBackNotice, HOLD_REASONS, NOTICES, RUN_REASONS, weeklySpentNotice, type Notice,
+  BLOCKED_KEY, blockedNotice, described, heldBackNotice, HOLD_REASONS, NOT_AS_EXPECTED, NOTICES, RUN_REASONS, TOO_SLOW, WEEKLY_IN_DOUBT,
+  WEEKLY_UNREADABLE, weeklySpentNotice, type Notice,
 } from "./claude-dated-reset-notices.js";
 import { DatedResetReminders, latestSample, type ReminderDeps } from "./claude-dated-reset-reminders.js";
 import { oneResetRun } from "./claude-limit-reset-lock.js";
@@ -85,6 +88,8 @@ interface Run {
   picked?: { reset: DatedReset; before: Baseline[] };
   /** When the attempt on record was made. */
   attemptedAt?: string;
+  /** The reading was too old by the time the command, or its Yes, could be entered. */
+  tooSlow?: boolean;
 }
 
 /** Why a held reset was not used on this look, or undefined when nothing stood in its way. */
@@ -102,6 +107,19 @@ function mayTryUse(record: DatedResetRecord, account: string, now: number, since
   if (held.some((reset) => Date.parse(reset.useBy) - now < LAST_STRETCH_MS)) return true;
   // A login that does not offer them is otherwise looked at again by the daily look alone.
   return settings.offered !== "no" && now - Date.parse(settings.refusedAt ?? NEVER) >= AFTER_REFUSAL_MS;
+}
+
+const windowResetsAt = ({ five_hour: { resets } }: DatedUsage): number | undefined => (resets.length > 0 ? Math.min(...resets) : undefined);
+
+/**
+ * Why the command stays shut whatever is due: an answer in this 5-hour window that may have been the weekly reset going.
+ * If it was not, opening it again could spend it.
+ */
+function weeklyInDoubt(account: string, identity: string, usage: DatedUsage, now: number): string | undefined {
+  const ledger = readWeeklyResetLedger();
+  if (!ledger) return WEEKLY_UNREADABLE;
+  const doubtful = attemptsFor(ledger, account, identity).filter((attempt) => attempt.outcome === "uncertain");
+  return triedInWindow(doubtful, now, windowResetsAt(usage)) ? WEEKLY_IN_DOUBT : undefined;
 }
 
 /** A turn has found the account at its limit since the reading was asked for. */
@@ -225,16 +243,21 @@ export class ClaudeDatedResets {
     const identity = gone ? undefined : this.deps.identity(account.profile);
     if (!identity) return () => "Claude Code's login for it could not be read";
     const dueFor = (usage: DatedUsage): DatedReset[] => (wanted.use ? this.dueNow(account, identity, usage) : []);
-    const opensOn = (usage: DatedUsage): boolean =>
-      dueFor(usage).length > 0 ? fiveHourUnder(usage, USE_UNDER_PERCENT) : wanted.find && fiveHourUnder(usage, LOOK_UNDER_PERCENT);
+    const inDoubt = (usage: DatedUsage): string | undefined => weeklyInDoubt(account.key, identity, usage, this.deps.now());
+    const opensOn = (usage: DatedUsage): boolean => {
+      if (inDoubt(usage)) return false;
+      return dueFor(usage).length > 0 ? fiveHourUnder(usage, USE_UNDER_PERCENT) : wanted.find && fiveHourUnder(usage, LOOK_UNDER_PERCENT);
+    };
     const { usage, reading } = await this.fetchedReading(config, account, identity, opensOn);
     if (!usage) return () => HOLD_REASONS["usage-unknown"];
     const held: Why = (reset) => this.holdReason(identity, reset, usage);
     const due = dueFor(usage);
     const isDue = (reset: DatedReset): boolean => due.some((each) => each.id === reset.id);
-    if (!reading) return (reset) => held(reset) ?? (isDue(reset) ? "no newly taken usage reading could be had" : undefined);
-    const result = await this.run({ config, account, identity, reading, due });
-    return (reset) => (isDue(reset) ? result && RUN_REASONS[result] : held(reset));
+    if (!reading) return (reset) => held(reset) ?? (isDue(reset) ? inDoubt(usage) ?? "no newly taken usage reading could be had" : undefined);
+    const run: Run = { config, account, identity, reading, due };
+    const result = await this.run(run);
+    const left = result && (inDoubt(usage) ?? (run.tooSlow ? TOO_SLOW : RUN_REASONS[result]));
+    return (reset) => (isDue(reset) ? left : held(reset));
   }
 
   private holdReason(identity: string, reset: DatedReset, usage: DatedUsage): string | undefined {
@@ -293,15 +316,17 @@ export class ClaudeDatedResets {
     logger.info(`Claude one-off reset on ${run.account.label}: ${result.kind}`);
     if (!result.entered && run.attemptedAt) this.withdraw(run);
     if ("weekly" in result && result.weekly) this.weeklySpent(run, result.weekly, "answer" in result ? result.answer : undefined);
-    await this.settle(run, result);
+    // Declined for anything else (the switch, the login, a limit reached), what changed decides the next look by itself.
+    if (run.tooSlow) this.couldNotAsk(run, TOO_SLOW);
+    else await this.settle(run, result);
     return result.kind;
   }
 
   private weeklySpent(run: Run, outcome: "used" | "uncertain", answer: string | undefined): void {
     const { account, identity, reading } = run;
-    const resets = reading.usage.five_hour.resets;
-    const windowResetsAt = resets.length > 0 ? Math.min(...resets) : this.deps.now() + FIVE_HOURS_MS;
-    const written = recordWeeklySpentElsewhere({ account: account.key, identity, windowResetsAt, outcome, answer });
+    const written = recordWeeklySpentElsewhere({
+      account: account.key, identity, windowResetsAt: windowResetsAt(reading.usage) ?? this.deps.now() + FIVE_HOURS_MS, outcome, answer,
+    });
     if (!written) logger.warn(`Claude one-off reset on ${account.label}: the weekly reset's record could not be written`);
     this.deps.notify(weeklySpentNotice[outcome](account.label), () => {});
   }
@@ -311,9 +336,13 @@ export class ClaudeDatedResets {
   }
 
   /** Whether the 5-hour window can still be taken to be well under its limit; `answering` asks for the Yes. */
-  private mayOpen({ account, identity, reading, due }: Run, answering = false): boolean {
-    if (this.stopped || !readDatedResets()?.accounts[account.key]?.autoUse) return false;
-    if (this.deps.identity(account.profile) !== identity || this.tooOld(reading, answering)) return false;
+  private mayOpen(run: Run, answering = false): boolean {
+    const { account, identity, reading, due } = run;
+    if (this.stopped || !readDatedResets()?.accounts[account.key]?.autoUse || this.deps.identity(account.profile) !== identity) return false;
+    if (this.tooOld(reading, answering)) {
+      run.tooSlow = true;
+      return false;
+    }
     const under = due.length > 0 ? USE_UNDER_PERCENT : LOOK_UNDER_PERCENT;
     return fiveHourUnder(reading.usage, under) && !limitedSince(account.key, reading.askedAt);
   }
@@ -388,8 +417,7 @@ export class ClaudeDatedResets {
       case "unrecognised":
       case "failed":
         logger.warn(`Claude one-off reset on ${run.account.label}: /limit-reset did not come up as expected (${result.kind})`);
-        this.backOff(run);
-        return this.tellBlocked(run);
+        return this.couldNotAsk(run, NOT_AS_EXPECTED);
     }
   }
 
@@ -398,11 +426,12 @@ export class ClaudeDatedResets {
     if (run.due.length > 0) this.note(run.account.key, { refusedAt: new Date(this.deps.now()).toISOString() });
   }
 
-  /** A due reset that could not be asked about. In its last stretch `tellHeldBack` says so instead. */
-  private tellBlocked(run: Run): void {
+  /** A due reset that could not be asked about is told of once. In its last stretch `tellHeldBack` does that instead. */
+  private couldNotAsk(run: Run, why: string): void {
+    this.backOff(run);
     for (const due of run.due) {
       if (due.reminded.includes(BLOCKED_KEY) || Date.parse(due.useBy) - this.deps.now() < LAST_STRETCH_MS) continue;
-      this.tellOnce(due, BLOCKED_KEY, NOTICES.blocked(described(due), run.account.label));
+      this.tellOnce(due, BLOCKED_KEY, blockedNotice(described(due), run.account.label, why));
     }
   }
 
@@ -479,8 +508,9 @@ export class ClaudeDatedResets {
     // One Claude account holds one of it, however many keys it was recorded under.
     const used = { kind: run.picked!.reset.kind, useBy: Date.parse(run.picked!.reset.useBy) };
     for (const account of twins) {
-      const same = heldOn(record, account).find((each) => sameReset(each, used));
-      if (same) same.state = "used";
+      const same = record.resets.filter((each) => each.account === account && sameReset(each, used));
+      const one = same.find((each) => each.state === "held") ?? same.find((each) => each.state === "needs-person");
+      if (one) one.state = "used";
     }
   }
 
