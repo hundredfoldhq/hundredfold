@@ -15,7 +15,7 @@ export function sweepFaded(db: Database, now: Date): number {
     ).all({ now: now.toISOString() }) as EntryRow[];
     for (const row of faded) {
       archiveRow(db, row, "faded", now);
-      recordActivity(db, { action: "archive", entryId: row.id, store: row.store, by: { kind: "system" }, rule: "faded" }, now);
+      recordActivity(db, { action: "archive", entryId: row.id, store: row.store, by: { kind: "gateway" }, rule: "faded" }, now);
     }
     return faded.length;
   }).immediate();

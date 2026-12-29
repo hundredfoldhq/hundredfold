@@ -57,7 +57,7 @@ describe("the daily sweep", () => {
     expect(sweepFaded(h.db, h.clock.now())).toBe(1);
     expect([reason(log.id), reason(fact.id)]).toEqual(["faded", null]);
     expect(h.jobs().filter((job) => job.entry_id === log.id)).toMatchObject([{ op: "delete", ref: expect.any(String), namespace: h.namespace("company") }]);
-    expect(h.activity(log.id).at(-1)).toMatchObject({ action: "archive", actor_kind: "system", rule: "faded" });
+    expect(h.activity(log.id).at(-1)).toMatchObject({ action: "archive", actor_kind: "gateway", rule: "faded" });
 
     h.clock.advance(200 * DAY);
     expect(sweepFaded(h.db, h.clock.now())).toBe(1);
