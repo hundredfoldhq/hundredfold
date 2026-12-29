@@ -139,7 +139,7 @@ first copy anyway.
 | M1 | The gateway's row is the record, the backend an index | above |
 | M2 | One backend namespace (mem0 `user_id`) per store | isolation in mem0 as well as in the gateway, and an adopted bank keeps its `user_id` as the company store. A move adds in the new namespace, then deletes from the old |
 | M3 | Raw add always (`infer: false`) | mem0's extraction reads and merges neighbouring entries, which a deposit forbids (FR-013), and spends on a model with no ceiling. Agents already write distilled facts |
-| M4 | Rule 3's Todo is pinned at the session's first turn; its board is read live | later links cannot move a session's memory, and a Todo that changes board takes its sessions along |
+| M4 | Rule 3's Todo and the board it is on are pinned together at the session's first turn; no later move of the Todo changes them | later links cannot move a session's memory, and neither can a move: a session may reassign its own Todo, so a board read live would let it choose its store. Privacy alone is still read live, of both boards |
 | M5 | Memory's change-of-scope notice says when a session has been marked, in `promptForEngine` | spec 013 tells a session with each private answer, and has no notice for one marked by a reply. Every engine's prompt passes through here, and the two prompts built around it (retry and hop, §1) add the same notice |
 | M6 | One gated tool, `memory` | Footprint Ladder, §5 |
 | M7 | A bare bearer token is refused on memory routes; each session's shell is given that session's own capability | every shell holds the bearer, so trusting it would make the operator's view the default for a careless script. The capability adds no authority: it proves the identity the session has already. It is a guardrail, not a wall (§6). The one command that needs the operator, `memory adopt`, signs in by the pairing challenge and signs out after |
@@ -157,6 +157,10 @@ first copy anyway.
 | M17 | Scores are not returned, and word search ranks by how many query terms an entry has, then newest | FTS5's own score uses counts over the whole table, private rows included (SC-003) |
 
 ### 3.1 Which Todo counts for rule 3
+
+The session is pinned to the Todo and to the board that Todo is on then (`todo_board`). Rule 3 gives that
+board's store from then on, whoever moves or deletes the Todo. The session has no memory while the board it
+started on is private, or the one its Todo is on now is, linked to the Todo or not.
 
 | The session got its Todo by | Counts | Otherwise |
 |---|---|---|
@@ -223,6 +227,8 @@ longest case.
 
 **What this cannot enforce**, and the docs say so plainly:
 
+- *Asking another department.* An agent can still ask another department's agent, by a Todo or a
+  message, and is told whatever that agent chooses to answer.
 - *What a marked session writes elsewhere.* It can still put what it read in a note, a comment or a
   message. Spec 013 dropped that check on purpose; its notice asks, and nothing checks.
 - *A session that sets out to get round it.* The bearer token in every session's shell, remote

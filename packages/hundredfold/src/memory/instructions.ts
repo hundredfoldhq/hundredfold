@@ -32,7 +32,7 @@ export function toldScope(config: HundredfoldConfig | undefined, sessionId: stri
 
 function because({ rule, todoId }: SessionScope): string {
   if (rule === "scope") return "because this session is scoped to that department";
-  if (rule === "todo") return `because this session works on ${todoId} on that board`;
+  if (rule === "todo") return `because this session started on ${todoId} on that board`;
   if (rule === "employee") return "because that is your department";
   return "because this session has no Todo and no department";
 }

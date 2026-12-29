@@ -8,7 +8,7 @@ Built from the same resolver as `GET /scope`. A held session gets none. Phase 1:
 ```text
 ## Memory
 Long-term memory is kept by the gateway; use the `memory` tool.
-- You write to **Support**, because this session works on SUP-12 on that board. To save something the whole company needs, write with store "company".
+- You write to **Support**, because this session started on SUP-12 on that board. To save something the whole company needs, write with store "company".
 - You recall from Support and Company. No other store is available to you.
 - Save one fact at a time, in your own words, with what a later reader needs. Never save secrets.
 ```
@@ -18,7 +18,7 @@ The reason by rule:
 | rule | text |
 |---|---|
 | `scope` | because this session is scoped to that department |
-| `todo` | because this session works on <Todo> on that board |
+| `todo` | because this session started on <Todo> on that board |
 | `employee` | because that is your department |
 | `default` | because this session has no Todo and no department |
 | `mark` | because this session works with private content |
@@ -54,11 +54,13 @@ within 6,000 characters, then "N more pinned entries were left out; recall them.
 ## The change notice
 
 Added to the turn's message by `promptForEngine`, after the sender's text, when the session's scope
-differs from what it was last told (`session_memory_scope.told`). One paragraph, one line, starting
-with a fixed label so a transcript sync removes it (as `withoutPauseNotice` does):
+differs from what it was last told (`session_memory_scope.told`): its board turning private or open
+again, memory off and on again, or its employee changing department. A Todo that moves changes
+nothing. One paragraph, one line, starting with a fixed label so a transcript sync removes it (as
+`withoutPauseNotice` does):
 
 ```text
-[Memory changed] You now write to Support, because this session works on SUP-12 on that board. You recall from Support and Company.
+[Memory changed] You now write to Support, because that is your department. You recall from Support and Company.
 ```
 
 ```text

@@ -30,7 +30,7 @@ describe("the first rule that applies", () => {
   it("is the board of the Todo it started on, ahead of its employee", async () => {
     const { session, todo } = await w.working("support-agent", "platform");
     expect(scopeOf(session.id)).toEqual({
-      writeStore: "board:platform", rule: "todo", because: `this session works on ${todo}, on the Platform board`,
+      writeStore: "board:platform", rule: "todo", because: `this session started on ${todo}, on the Platform board`,
       recall: ["board:platform", "company"], mayName: ["company"], todoId: todo, refusalStore: "board:platform",
     });
   });
@@ -38,7 +38,7 @@ describe("the first rule that applies", () => {
   it("gives the company store for a Todo on the company board", async () => {
     const { session, todo } = await w.working("support-agent", null);
     expect(scopeOf(session.id)).toMatchObject({
-      writeStore: "company", rule: "todo", because: `this session works on ${todo}, on the company board`, recall: ["company"], mayName: [],
+      writeStore: "company", rule: "todo", because: `this session started on ${todo}, on the company board`, recall: ["company"], mayName: [],
     });
   });
 
@@ -70,7 +70,7 @@ describe("which Todo counts", () => {
   it("counts a delegation that started the session", async () => {
     const todo = w.todo("platform");
     const { sessionId } = await delegate({ employee: "support-agent", workItemId: todo });
-    // Delegating moves a Todo nobody had started to its delegate's department, and its board is read as it is now.
+    // Delegating moves a Todo nobody had started to its delegate's department, before the session's first turn pins it.
     expect(writes(sessionId)).toEqual(["todo", `board:${store.getWorkItem(todo)!.department}`]);
   });
 
@@ -209,20 +209,108 @@ describe("the pinned Todo", () => {
     expect(pinned()).toEqual({ todo_id: todo });
   });
 
-  it("has its board read as it is now", async () => {
-    const { session, todo } = await w.working("support-agent", "platform");
-    expect(writes(session.id)).toEqual(["todo", "board:platform"]);
-    w.h.db.prepare("UPDATE work_items SET department = 'walled' WHERE id = ?").run(todo);
-    expect(writes(session.id)).toEqual(["todo", "board:walled"]);
+  it("records the board the Todo is on, a root's for a sub-Todo and none for the company's", async () => {
+    const pinned = (id: string) => (scopeOf(id), w.h.db.prepare("SELECT todo_id, todo_board FROM session_memory_scope WHERE session_id = ?").get(id));
+    const root = w.todo("platform");
+    const child = w.todo(null, { parentId: root });
+    const session = w.session("support-agent");
+    store.linkSession(child, session.id, "operator", "execute", { via: "dispatch" });
+    expect(pinned(session.id)).toEqual({ todo_id: child, todo_board: "platform" });
+    const company = await w.working("support-agent", null);
+    expect(pinned(company.session.id)).toEqual({ todo_id: company.todo, todo_board: null });
+    expect(pinned(w.session("support-agent").id)).toEqual({ todo_id: null, todo_board: null });
   });
 
-  it("leaves the next rule to apply once the Todo is deleted", async () => {
+  it("keeps the board it started on once the Todo is deleted", async () => {
     const { session, todo } = await w.working("support-agent", "platform");
     expect(writes(session.id)).toEqual(["todo", "board:platform"]);
     w.h.db.pragma("foreign_keys = OFF");
     w.h.db.prepare("DELETE FROM work_items WHERE id = ?").run(todo);
     w.h.db.pragma("foreign_keys = ON");
-    expect(writes(session.id)).toEqual(["employee", "board:support"]);
+    expect(writes(session.id)).toEqual(["todo", "board:platform"]);
+  });
+});
+
+/** A session cannot choose its store by moving its Todo, and neither can anyone else. Each move is the gateway's own route. */
+describe("a Todo that moves to another board", () => {
+  const boardOf = async (todo: string) => (await import("../../work-items/board-of.js")).boardOfTodo(store.getWorkItem(todo)!);
+  const started = async () => {
+    const made = await w.working("support-agent", "support");
+    expect(writes(made.session.id)).toEqual(["todo", "board:support"]);
+    return { id: made.session.id, todo: made.todo };
+  };
+  /** The Todo is on the platform board now, and the session still reads and writes support's. */
+  const stayed = async ({ id, todo }: { id: string; todo: string }) => {
+    expect(await boardOf(todo)).toBe("platform");
+    expect(scopeOf(id)).toMatchObject({
+      writeStore: "board:support", rule: "todo", recall: ["board:support", "company"],
+      because: `this session started on ${todo}, on the Support board`,
+    });
+    const written = await w.write(id, "the key is under the mat");
+    expect(w.h.db.prepare("SELECT store FROM memory_entries WHERE id = ?").pluck().get(written)).toBe("board:support");
+  };
+  const ok = (reply: { status: number; text: string }) => expect(reply.status, reply.text).toBeLessThan(300);
+
+  it.each(["the session itself", "a person"])("leaves the session where it was when %s assigns it to another department's agent", async (who) => {
+    const made = await started();
+    const send = who === "a person" ? w.person : (method: string, url: string, body: unknown) => w.as(made.id, method, url, body);
+    ok(await send("POST", `/api/work-items/${made.todo}/assign`, { assignee: "platform-agent" }));
+    await stayed(made);
+  });
+
+  it("leaves it there when the running session delegates its own Todo to another department", async () => {
+    const made = await started();
+    ok(await w.as(made.id, "POST", "/api/delegations", { task: "do it", employee: "platform-agent", workItemId: made.todo }));
+    await stayed(made);
+  });
+
+  it("leaves it there when the Todo is moved under another board's Todo", async () => {
+    const made = await started();
+    ok(await w.person("PUT", `/api/work-items/${made.todo}/parent`, { parentId: w.todo("platform"), confirm: true }));
+    await stayed(made);
+  });
+
+  it("leaves it there when the Todo is moved to another department", async () => {
+    const made = await started();
+    ok(await w.person("POST", `/api/work-items/${made.todo}/department`, { department: "platform", confirm: true }));
+    await stayed(made);
+  });
+
+  it("gives a new session on the moved Todo the new board", async () => {
+    const made = await started();
+    ok(await w.person("POST", `/api/work-items/${made.todo}/department`, { department: "platform", confirm: true }));
+    const next = w.session("platform-agent");
+    store.linkSession(made.todo, next.id, "operator", "execute", { via: "dispatch" });
+    expect(writes(next.id)).toEqual(["todo", "board:platform"]);
+  });
+
+  const privately = async (department: string) => (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, department);
+  /** As a session is once its link has gone elsewhere: only the pin still knows the Todo. */
+  const unlink = (sessionId: string) => w.h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(sessionId);
+  const move = (todo: string, department: string) => w.h.db.prepare("UPDATE work_items SET department = ? WHERE id = ?").run(department, todo);
+
+  it("has no memory once its Todo is on a private board, linked to it or not", async () => {
+    const made = await started();
+    move(made.todo, "vault");
+    await privately("vault");
+    unlink(made.id);
+    expect(scopeOf(made.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:vault" });
+  });
+
+  it("has no memory when it started on a private board, and moving the Todo off it opens none", async () => {
+    await privately("vault");
+    const { session, todo } = await w.working("support-agent", "vault");
+    expect(scopeOf(session.id).rule).toBe("unavailable");
+    move(todo, "support");
+    unlink(session.id);
+    expect(scopeOf(session.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:vault" });
+  });
+
+  it("has none when the board it started on is made private after the Todo left it", async () => {
+    const made = await started();
+    move(made.todo, "platform");
+    await privately("support");
+    expect(scopeOf(made.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:support" });
   });
 });
 

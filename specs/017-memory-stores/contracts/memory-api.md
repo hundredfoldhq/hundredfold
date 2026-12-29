@@ -74,7 +74,7 @@ on which the viewer would see null, and `total` does not count it.
 
 ```json
 { "writeStore": { "id": "board:support", "name": "Support" },
-  "rule": "todo", "because": "this session works on SUP-12, on the Support board",
+  "rule": "todo", "because": "this session started on SUP-12, on the Support board",
   "recall": [ { "id": "board:support", "name": "Support" }, { "id": "company", "name": "Company" } ],
   "mayName": ["company"],
   "private": [], "deposit": null, "marked": false }

@@ -68,7 +68,7 @@ describe("the memory tables", () => {
         + "strength_base strength_at recall_count last_recalled_at pinned_at pinned_by archived_at archived_reason moved_from index_ref index_state",
       memory_index_jobs: "id entry_id op ref namespace attempts next_at last_error created_at",
       memory_activity: "id ref at action entry_id store target actor_kind actor session_id todo_id rule detail",
-      session_memory_scope: "session_id todo_id pinned_at told",
+      session_memory_scope: "session_id todo_id todo_board pinned_at told",
     });
     db.close();
   });

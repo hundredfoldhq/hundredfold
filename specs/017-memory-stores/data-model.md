@@ -155,6 +155,7 @@ viewer who may not read them.
 |---|---|---|
 | `session_id` | TEXT PK | |
 | `todo_id` | TEXT | rule 3's Todo, or null for a session that started on none |
+| `todo_board` | TEXT | the department of the board that Todo was on at the pin, written with `todo_id` and never changed. Null with a `todo_id` is the company's board |
 | `pinned_at` | TEXT NOT NULL | set at the first turn, never changed |
 | `told` | TEXT (JSON) | engine conversation id → hash of the scope it was last told, for the change notice |
 

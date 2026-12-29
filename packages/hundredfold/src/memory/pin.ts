@@ -1,5 +1,5 @@
 /**
- * The Todo a session's memory follows (plan M4, §3.1), and setting it as a turn starts. The turn runner loads this, so
+ * The Todo a session's memory follows and the board it was on (plan M4, §3.1), and setting them as a turn starts. The turn runner loads this, so
  * it needs only the database.
  */
 import type { Database } from "better-sqlite3";
@@ -29,19 +29,32 @@ function firstReplyAt(db: Database, sessionId: string): string | null {
   return at === null ? null : new Date(at).toISOString();
 }
 
+export interface Pinned {
+  todoId: string | null;
+  /** The department of the board that Todo was on as the session was pinned; null for the company's, or with no Todo. */
+  board: string | null;
+}
+
+/** A Todo's board is its root's department. No row for a Todo that is gone. */
+const BOARD_SQL = `SELECT root.department AS board FROM work_items item
+  LEFT JOIN work_items root ON root.id = item.root_id WHERE item.id = ?`;
+
 /**
- * The Todo the session started on, or null. It is set the first time it is asked, which the turn runner does as the
- * first turn starts, and never changes (plan M4): a later link cannot move a session's memory. A session from before
+ * The Todo the session started on and that Todo's board. Both are set the first time they are asked, which the turn
+ * runner does as the first turn starts, and never change (plan M4): neither a later link nor a later move of the Todo
+ * moves a session's memory, which a session could otherwise do for itself by reassigning its Todo. A session from before
  * this is judged by the links it had when it first answered.
  */
-export function pinnedTodo(db: Database, sessionId: string, now: Date = new Date()): string | null {
-  const pinned = db.prepare("SELECT todo_id AS todoId FROM session_memory_scope WHERE session_id = ?").get(sessionId) as
-    { todoId: string | null } | undefined;
-  if (pinned) return pinned.todoId;
-  const todoId = (db.prepare(STARTED_ON_SQL).pluck().get({ sessionId, before: firstReplyAt(db, sessionId) }) as string | undefined) ?? null;
-  db.prepare("INSERT OR IGNORE INTO session_memory_scope (session_id, todo_id, pinned_at) VALUES (?, ?, ?)")
-    .run(sessionId, todoId, now.toISOString());
-  return todoId;
+export function pinnedTodo(db: Database, sessionId: string, now: Date = new Date()): Pinned {
+  const read = db.prepare("SELECT todo_id AS todoId, todo_board AS board FROM session_memory_scope WHERE session_id = ?");
+  const pinned = read.get(sessionId) as Pinned | undefined;
+  if (pinned) return pinned;
+  const startedOn = db.prepare(STARTED_ON_SQL).pluck().get({ sessionId, before: firstReplyAt(db, sessionId) }) as string | undefined;
+  const todo = startedOn === undefined ? undefined : db.prepare(BOARD_SQL).get(startedOn) as { board: string | null } | undefined;
+  const made: Pinned = todo ? { todoId: startedOn!, board: todo.board } : { todoId: null, board: null };
+  db.prepare("INSERT OR IGNORE INTO session_memory_scope (session_id, todo_id, todo_board, pinned_at) VALUES (?, ?, ?, ?)")
+    .run(sessionId, made.todoId, made.board, now.toISOString());
+  return made;
 }
 
 /**

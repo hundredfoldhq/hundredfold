@@ -252,9 +252,12 @@ default, replacing state files read by hand.
   since anyone who can reach it could read every store.
 - **A caller sends only the gateway's bearer token.** It is refused: every session's shell holds
   that token, so it says nothing about who is asking.
-- **The session's Todo moves to another board.** The session's write store follows it, and the
-  next turn says so.
-- **The Todo is deleted.** The session falls to its next rule.
+- **The session's Todo moves to another board.** Nothing changes for the session: it keeps the
+  store of the board the Todo was on when the session started, whoever moved it. Otherwise a session
+  could choose its own store by assigning its Todo to another department's agent. A new session on
+  the Todo gets the new board. If the Todo's board is private now, or the one it started on is, the
+  session has no memory (a private store's rules once those are built).
+- **The Todo is deleted.** The session keeps the board it started on.
 - **A session carries marks of two private boards.** Its write goes to the one whose every reader
   may read the other too, and to the one it was marked with first when both fit. With no such store
   it has no write store: writes are refused, and recall
@@ -292,7 +295,8 @@ default, replacing state files read by hand.
   1. *private mark*: the session is marked: the private store it is marked with, whether or not
      it may read that store;
   2. *department scope*: it is a scoped session: its department's;
-  3. *Todo*: it was dispatched or delegated to execute a Todo: the store of that Todo's board;
+  3. *Todo*: it was dispatched or delegated to execute a Todo: the store of the board that Todo was
+     on when the session started;
   4. *employee*: it has an employee: their department's;
   5. *default*: company.
 - **FR-005**: The Todo of rule 3 MUST be the one the session started on. Todos linked later, by
