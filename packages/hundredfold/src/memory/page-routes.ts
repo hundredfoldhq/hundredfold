@@ -110,6 +110,15 @@ export function listStores(call: MemoryCall): void {
   json(call.res, { stores });
 }
 
+/**
+ * Every store the person may read, used or not, with any that a line is filed under. A refused request is filed under a
+ * store that may never have been written to, a session's own before its first entry among them, and may name another.
+ */
+function activityStores(call: MemoryCall, userId: string | undefined): StoreId[] {
+  const filed = call.db.prepare("SELECT DISTINCT store FROM memory_activity WHERE store IS NOT NULL").pluck().all() as StoreId[];
+  return [...new Set([...knownStores(call), ...filed])].filter((store) => personStoreRole(call.db, userId, store) !== null);
+}
+
 interface ActivityQuery {
   stores: readonly StoreId[];
   actions: string[];
@@ -127,7 +136,8 @@ function activityQuery(call: MemoryCall, userId: string | undefined): ActivityQu
   const before = cursor === undefined ? undefined : activityRow(cursor);
   if (before === null) throw badRequest("cursor is not one this list gave");
   const limit = pageLimit(call.query);
-  const stores = askedStores(call, userId, call.query.getAll("store").filter(Boolean));
+  const names = call.query.getAll("store").filter(Boolean);
+  const stores = names.length > 0 ? askedStores(call, userId, names) : activityStores(call, userId);
   return { stores, actions, actor: call.query.get("actor") || undefined, before, limit };
 }
 
@@ -153,7 +163,7 @@ export function listActivity(call: MemoryCall): void {
   const query = activityQuery(call, userId);
   const found = activityRows(call, query);
   const rows = found.slice(0, query.limit);
-  const readable = personStores(call.db, userId);
+  const readable = activityStores(call, userId);
   json(call.res, {
     activity: rows.map((row) => presentLine(call.presenting, row, readable)),
     nextCursor: found.length > query.limit ? String(activityId(rows.at(-1)!.id)) : null,

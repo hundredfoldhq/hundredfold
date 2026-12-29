@@ -89,7 +89,7 @@ function remembering(viewer: ProvenanceViewer): ProvenanceViewer {
   return { seesTodo: once(viewer.seesTodo), seesSession: once(viewer.seesSession), seesBoard: once(viewer.seesBoard) };
 }
 
-/** For one request: it keeps what it has answered, so it is not held across an await. */
+/** For one request: it keeps what it has answered, so it is not asked on both sides of an await. */
 export function provenanceViewer(db: Database, caller: MemoryCaller): ProvenanceViewer {
   return remembering(viewerOf(db, caller));
 }

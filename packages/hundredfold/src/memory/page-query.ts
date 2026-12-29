@@ -62,10 +62,10 @@ const DAY = /^\d{4}-\d{2}-\d{2}$/;
 function bound(params: URLSearchParams, name: "from" | "to"): string | undefined {
   const given = text(params, name);
   if (given === undefined) return undefined;
-  const at = Date.parse(given);
-  if (Number.isNaN(at)) throw badRequest(`${name} must be a date or a time`);
   const past = name === "to" ? (DAY.test(given) ? 86_400_000 : 1) : 0;
-  return new Date(at + past).toISOString();
+  const at = new Date(Date.parse(given) + past);
+  if (Number.isNaN(at.getTime())) throw badRequest(`${name} must be a date or a time`);
+  return at.toISOString();
 }
 
 function strength(params: URLSearchParams, name: "minStrength" | "maxStrength"): number | undefined {

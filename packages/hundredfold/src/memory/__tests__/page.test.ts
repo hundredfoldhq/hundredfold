@@ -236,6 +236,13 @@ describe("GET /activity", () => {
     for (const query of ["store=vault", "store=board:vault"]) expect((await w.person("GET", `/api/memory/activity?${query}`)).status).toBe(403);
   });
 
+  it("lists a refusal filed under a store that nothing has been written to", async () => {
+    const { session } = await w.working("support-agent", "support");
+    expect((await w.as(session.id, "POST", "/api/memory/entries", { text: "no", store: "platform" })).status).toBe(403);
+    expect((await activity()).activity).toMatchObject([{ action: "refused", store: "board:support", target: "board:platform" }]);
+    expect((await activity("store=support")).activity).toHaveLength(1);
+  });
+
   it("pages by ids that say nothing of the lines the viewer is not shown", async () => {
     const made = [await p.add("board:support"), await p.add("board:vault"), await p.add("board:support"), await p.add("board:support")];
     await hide("vault");

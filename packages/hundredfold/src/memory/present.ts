@@ -11,7 +11,7 @@ import type { ActivityRow } from "./activity.js";
 import { activityId } from "./activity-id.js";
 import { findEntry } from "./entries.js";
 import type { ProvenanceViewer } from "./provenance.js";
-import { storeName } from "./store-names.js";
+import { namedStore, storeName } from "./store-names.js";
 import type { MemoryEntry, StoreId } from "./types.js";
 
 export interface Presenting {
@@ -102,9 +102,15 @@ export function presentRecalled(as: Presenting, entry: MemoryEntry) {
 const isSecondLine = (row: ActivityRow, detail: Record<string, unknown> | null, readable: readonly StoreId[]): boolean =>
   row.action === "move" && detail?.direction === "in" && row.target !== null && readable.includes(row.target);
 
-/** The store a line names: by name only to its readers, and alike whether it is private, not theirs or no store. */
-const shownTarget = (target: string | null, readable: readonly StoreId[]): string | null =>
-  target === null || readable.includes(target) ? target : "another store";
+/**
+ * The store a line names, which a refused request wrote as it liked: by id only to its readers, and alike whether it is
+ * private, not theirs or no store.
+ */
+function shownTarget(target: string | null, readable: readonly StoreId[]): string | null {
+  if (target === null) return null;
+  const store = namedStore(target);
+  return store !== null && readable.includes(store) ? store : "another store";
+}
 
 /**
  * A refused request may name an entry of another store than the one it is filed under. Its readers are told which entry

@@ -19,6 +19,10 @@ export interface Cursor {
 
 const badCursor = () => badRequest("cursor is not one this list gave");
 
+/** A time as this list writes one, which is what SQLite is then given to measure from. */
+const isTime = (value: unknown): value is string =>
+  typeof value === "string" && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString() === value;
+
 const writeCursor = ({ sort, asOf, key, id }: Cursor): string => Buffer.from(JSON.stringify([sort, asOf, key, id])).toString("base64url");
 
 export function readCursor(given: string, sort: PageSort): Cursor {
@@ -30,7 +34,7 @@ export function readCursor(given: string, sort: PageSort): Cursor {
   }
   const [from, asOf, key, id] = Array.isArray(parts) ? parts : [];
   const keyed = from === "strength" ? typeof key === "number" : typeof key === "string";
-  if (from !== sort || typeof asOf !== "string" || Number.isNaN(Date.parse(asOf)) || !keyed || typeof id !== "string") throw badCursor();
+  if (from !== sort || !isTime(asOf) || !keyed || typeof id !== "string") throw badCursor();
   return { sort: from as Cursor["sort"], asOf, key: key as string | number, id };
 }
 
