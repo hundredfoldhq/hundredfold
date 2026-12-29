@@ -1,0 +1,171 @@
+import { describe, expect, it } from "vitest";
+import { redactJson, redactLargeText, redactText, redactToolInput } from "../redact.js";
+import { toolEndParts, toolStartParts } from "../tool-detail.js";
+
+/** Everything a call's start and end show or store: the card's detail and the whole kept beside it. */
+function everywhere(input: Record<string, unknown>): string {
+  return JSON.stringify([toolStartParts(input), toolEndParts({ input, output: input })]);
+}
+
+function expectHidden(shown: string): void {
+  expect(shown).not.toContain("zz1");
+  expect(shown).toContain("[REDACTED]");
+}
+
+describe("a secret option's value in a structured list", () => {
+  it.each([
+    ["one list", { cmd: ["mysql", "--password", "zz1"] }],
+    ["arguments beside their command", { command: "mysql", args: ["--password", "zz1"] }],
+    ["another option name, in capitals", { argv: ["tool", "--API-KEY", "zz1"] }],
+    ["after an option with no value", { cmd: ["tool", "--password", "--token", "zz1"] }],
+    ["curl's bearer token", { cmd: ["curl", "--oauth2-bearer", "zz1abcdef"] }],
+    ["curl's bearer token beside its command", { command: "curl", args: ["--oauth2-bearer", "zz1abcdef"] }],
+  ])("is hidden in %s", (_name, input) => {
+    expectHidden(everywhere(input));
+  });
+
+  it.each([
+    ["a flag cluster of curl's", { cmd: ["curl", "--token", "-sSLku", "bob:zz1"] }],
+    ["the same beside its command", { command: "curl", args: ["--password", "-sSLku", "bob:zz1"] }],
+    ["curl's own name", { cmd: ["env", "--secret", "curl", "-u", "bob:zz1"] }],
+  ])("leaves curl's password hidden where the item after it is %s", (_name, input) => {
+    expectHidden(everywhere(input));
+  });
+
+  it.each([
+    ["curl's command", { cmd: ["--password", "curl -u", "bob:zz1"] }],
+    ["curl's name", { command: "x", args: ["--password", "curl"], note: "-su bob:zz1" }],
+  ])("keeps what a result's text rules hide by %s", (_name, output) => {
+    expect(JSON.stringify(toolEndParts({ output }))).not.toContain("zz1");
+  });
+
+  it("keeps the option, and an option that follows one with no value", () => {
+    expect(redactToolInput({ cmd: ["mysql", "--password", "--host", "db"] })).toEqual({ cmd: ["mysql", "--password", "--host", "db"] });
+    expect(redactToolInput({ cmd: ["mysql", "--password", "zz1", "db"] })).toEqual({ cmd: ["mysql", "--password", "[REDACTED]", "db"] });
+  });
+});
+
+describe("curl's -U, --proxy-user and --oauth2-bearer", () => {
+  it.each([
+    "curl -U bob:zz1 https://example.test",
+    "curl -Ubob:zz1 https://example.test",
+    "curl -sSU bob:zz1 https://example.test",
+    'curl -x http://proxy.test:8080 -U "bob:two zz1" https://example.test',
+    "curl -U 'bob:zz1' https://example.test",
+    "curl '-U' bob:zz1",
+    "curl -U :zz1 https://example.test",
+    "curl --proxy-user bob:zz1 https://example.test",
+    "curl --proxy-user=bob:zz1 https://example.test",
+    "curl --proxy-user 'bob:two zz1' https://example.test",
+    'curl "--proxy-user" bob:zz1',
+    "curl --proxy-user :zz1",
+    "curl --proxy-user a:one1111 --proxy-user b:zz1",
+    "curl -u a:one1111 -U b:zz1",
+    "curl --oauth2-bearer zz1abcdef https://example.test",
+    "curl --oauth2-bearer=zz1abcdef https://example.test",
+    'curl --oauth2-bearer "zz1abcdef" https://example.test',
+  ])("are hidden in %s", (command) => {
+    expectHidden(redactText(command));
+    expectHidden(everywhere({ command }));
+  });
+
+  it.each([
+    ["-U in one list", { cmd: ["curl", "-U", "bob:zz1"] }],
+    ["-U glued in one list", { cmd: ["curl", "-Ubob:zz1"] }],
+    ["--proxy-user in one list", { cmd: ["curl", "--proxy-user", "bob:zz1"] }],
+    ["--proxy-user with its value", { command: "curl", args: ["--proxy-user=bob:zz1"] }],
+    ["-U beside its command", { command: "curl", args: ["-U", "bob:zz1"] }],
+  ])("are hidden with %s", (_name, input) => {
+    expectHidden(everywhere(input));
+    expectHidden(redactText(JSON.stringify(input)));
+  });
+
+  it("are hidden with arguments as one string", () => {
+    expectHidden(everywhere({ command: "curl", args: "--proxy-user bob:zz1 -s" }));
+  });
+
+  it.each(["-U", "--proxy-user", "-sSU"])("are hidden with %s after a line break that a string writes", (option) => {
+    for (const gap of [" \\\n", " \\\n\t", " \\\r\n"]) {
+      expectHidden(redactText(JSON.stringify({ command: `curl -s https://x.test${gap}${option} bob:zz1` })));
+    }
+  });
+
+  it("hide the bearer token of a list that is read as text", () => {
+    for (const list of [["curl", "--oauth2-bearer", "zz1abcdef"], ["--oauth2-bearer", "zz1abcdef"]]) {
+      expectHidden(redactText(JSON.stringify(list)));
+      expectHidden(redactText(JSON.stringify(list, null, 2)));
+      expectHidden(redactText(JSON.stringify(JSON.stringify(list))));
+    }
+  });
+
+  it("leave a string that ends in the bearer option, and the one after it", () => {
+    const text = JSON.stringify({ log: "pass --oauth2-bearer ", next: "the token" });
+    expect(redactText(text)).toBe(text);
+  });
+
+  it("keep the option, the name's place and the rest of the command", () => {
+    expect(redactText("curl -U bob:zz1 https://example.test")).toBe("curl -U [REDACTED] https://example.test");
+    expect(redactText("curl --proxy-user bob:zz1 https://example.test")).toBe("curl --proxy-user [REDACTED] https://example.test");
+  });
+
+  it("are hidden past a long text's first chunk", () => {
+    const text = `${"a line of output\n".repeat(4_000)}curl --proxy-user bob:zz1 -U bob:zz1\n`;
+    expect(redactLargeText(text)).not.toContain("zz1");
+  });
+
+  it.each([
+    "sudo -U bob -l",
+    "sudo -U bob:staff id",
+    "curl https://example.test && sudo -U bob:staff id",
+    "curl -U bob https://example.test",
+    "curl --proxy-user bob https://example.test",
+  ])("leave %s as it is", (command) => {
+    expect(redactText(command)).toBe(command);
+  });
+
+  it("leaves a list's -U that is not curl's", () => {
+    const input = { cmd: ["sudo", "-U", "bob:staff"] };
+    expect(redactJson(input)).toEqual(input);
+  });
+});
+
+describe("arguments beside a command line that runs curl", () => {
+  it.each([
+    "curl -s",
+    "/usr/bin/curl -s --retry 3",
+    "sudo -u svc curl -s",
+    "HTTPS_PROXY=http://proxy.test curl",
+    "cd /tmp && curl -s",
+    "curl -H 'Accept: a;b' 2>&1",
+    '"/opt/my tools/curl" -s',
+    "curl -s\n",
+    "curl -s;",
+    "curl -m $(cat t) -s",
+    "curl -d '{\n\"a\":1}'",
+    "curl -d '{\"a\":\"b\",\"c\":\"d\"}'",
+    'curl -H "Accept: a;b" -s',
+    'curl -A "Mozilla/5.0 (X11)" -s',
+    "cd /tmp\ncurl -s",
+    "/usr/bin/env curl -s",
+    "/usr/bin/sudo curl -s",
+    "nohup timeout 5 curl -s",
+    "if true; then curl -s",
+  ])("are curl's after %s", (command) => {
+    const input = { command, args: ["-u", "bob:zz1"] };
+    expectHidden(everywhere(input));
+    expectHidden(redactText(JSON.stringify(input)));
+  });
+
+  it.each([
+    ["before their command", { args: ["-u", "bob:zz1"], command: "curl -s" }],
+    ["with another pair between", { command: "curl -s", timeout: 5, args: ["-U", "bob:zz1"] }],
+  ])("are hidden %s", (_name, input) => {
+    expectHidden(everywhere(input));
+    expectHidden(redactText(JSON.stringify(input)));
+  });
+
+  it.each(["man curl", "curl -s | xargs docker run", "curl -s\necho done", "sudo apt-get install -y curl", "echo 'curl' ", "docker run curlimages/curl -V"])("are not curl's after %s", (command) => {
+    const input = { command, args: ["-u", "1000:1000"] };
+    expect(redactJson(input)).toEqual(input);
+  });
+});

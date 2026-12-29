@@ -1,4 +1,4 @@
-import { ARGS_FIELD, curlListFirstSpans, curlListSpans, holdsPassword, namesCurl, redactCurlItems } from "./redact-curl-list.js";
+import { ARGS_FIELD, commandLineSpans, curlListFirstSpans, curlListSpans, holdsPassword, namesCurl, redactCurlItems } from "./redact-curl-list.js";
 import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
 const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth)/i;
@@ -34,6 +34,30 @@ function redactCurlArguments(fields: Record<string, unknown>): void {
     if (Array.isArray(value)) fields[key] = redactCurlItems(value, true);
     else if (typeof value === "string") fields[key] = redactLargeText(command + value).slice(command.length);
   }
+}
+
+/**
+ * `redactJson` for a tool call's input, whose strings are then redacted one by one: in a list, the item after a secret
+ * option is hidden here too, as `["--password", "x"]`. Not for a value that is redacted again as text, where the other
+ * rules read that item with the list around it, and may go by it to hide what follows.
+ */
+export function redactToolInput<T>(input: T): T {
+  // Over the finished value: a rule for curl can go by an item that this one hides, as `curl` or `-su`.
+  return redactOptionValues(redactJson(input)) as T;
+}
+
+function redactOptionValues(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item, i) => (isOptionValue(value[i - 1], item) ? "[REDACTED]" : redactOptionValues(item)));
+  }
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, redactOptionValues(v)]));
+}
+
+/** Whether `item` is the value of the secret option `before` it, and no option itself. */
+function isOptionValue(before: unknown, item: unknown): boolean {
+  if (typeof before !== "string" || !WHOLE_SECRET_OPTION.test(before)) return false;
+  return typeof item === "string" && item !== "" && !OPTION_ITEM.test(item.slice(0, 100));
 }
 
 /**
@@ -90,6 +114,8 @@ const CONTINUATIONS = `(?:(?:${CONTINUATION}${INDENT})+${VALUE_START})?`;
 const SPACE = String.raw`(?:\s+${CONTINUATIONS}|${CONTINUATION}(?=\s|\\+t)${INDENT}${CONTINUATIONS}${VALUE_START})`;
 
 const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
+/** In a structured list those, and curl's `--oauth2-bearer`, whose value in a text is `BEARER_VALUE`'s to read. */
+const WHOLE_SECRET_OPTION = new RegExp(`^(?:${SECRET_OPTION_NAME}|--oauth2-bearer)$`, "i");
 /** What stands between an option and its value: `=` or space, which a continuation may come before or after. */
 const OPTION_SEPARATOR = `(?:=${CONTINUATIONS}|${SPACE})`;
 
@@ -1440,6 +1466,16 @@ const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^":]*:
 const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})[^\s,;]+`, "gi");
 
 /**
+ * The token after curl's `--oauth2-bearer`, also in quotes or as the next item of a list: up to a space, a quote or
+ * what ends a word, none of which a token holds. Replaced after every other rule has read the text, so that it can
+ * only hide more. Read as the other options are, a string that ends in it has its closing quote taken as the value's.
+ */
+const BEARER_VALUE = new RegExp(
+  String.raw`(--oauth2-bearer(?:\\{0,16}["'](?:\s|\\+[nrt]){0,64},(?:\s|\\+[nrt]){0,64}\\{0,16}["']|(?:=|${SPACE})(?:\\{0,7}["']|${SPLICE.source})?))(?!-|\[REDACTED\])(?:\$\{\w{1,64}\}|[^\s"'\\;|&<>()\x60,\[\]{}])+`,
+  "gi",
+);
+
+/**
  * Stands after a replaced header value that the shell joins to the next line, until `continuedSpans` hides the rest.
  * No rule reads it as a space, a quote or a backslash, so each reads the next line as it would without it.
  */
@@ -2389,6 +2425,48 @@ function overKeyMark(text: string, [from, to]: Span): Span {
   return [from, found < 0 ? to : Math.max(to, first + found + KEY_MARK.length)];
 }
 
+/** `-U`, also behind other flags, and `--proxy-user`, up to its `user`: what takes a name and password as `-u` does. */
+const PROXY_USER = new RegExp(String.raw`(?:(?<![\w-])|(?<=\\[nrt]))(?:-${FLAGS_BEFORE_USER}{0,24}U|--proxy-(?=user(?![\w-])))`, "g");
+
+/** A text with those options written as `-u` and `--user`, for the rules that read them. */
+interface AsUser {
+  view: string;
+  /** Where each of the options is in `view`. */
+  options: number[];
+  /** Where a place of `view` is in the text. */
+  back: (at: number) => number;
+}
+
+/** None where the text has no such option. A `-U` is one only in curl's command: `sudo -U name` has its own. */
+function asUserOptions(text: string, isCurls: CurlCommands): AsUser | undefined {
+  const options: number[] = [];
+  /** Where in `view` characters were dropped. */
+  const dropped: number[] = [];
+  const drop = "proxy-".length;
+  const view = text.replace(PROXY_USER, (option: string, at: number) => {
+    const isLong = option.startsWith("--");
+    // One in quotes is read by rules that ask whose it is themselves, a list before its command among them.
+    if (!isLong && !/["']/.test(text.charAt(at - 1)) && !isCurls(at) && !followsCurlPlainly(curlCommandBefore(text, at))) return option;
+    const put = at - dropped.length * drop;
+    options.push(put);
+    if (!isLong) return `${option.slice(0, -1)}u`;
+    dropped.push(put + "--".length);
+    return "--";
+  });
+  if (options.length === 0) return undefined;
+  const back = (at: number): number => {
+    let low = 0;
+    let high = dropped.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (dropped[middle] < at) low = middle + 1;
+      else high = middle;
+    }
+    return at + low * drop;
+  };
+  return { view, options, back };
+}
+
 /**
  * Hides curl's passwords that hold an escaped quote, or whose option is in quotes or in a list before its command.
  * Read over what the other rules leave, so that it can only hide more: among their spans, one of these could take
@@ -2401,8 +2479,36 @@ function hideQuotedPasswords(text: string): string {
   return redactSpans(text, spans.map((span) => overKeyMark(text, overMark(text, span))));
 }
 
+/** What every `-u` rule finds where the option is curl's `-U` or `--proxy-user`. */
+function proxyUserSpans(text: string): Span[] {
+  const isCurls = curlCommands(text);
+  const read = asUserOptions(text, isCurls);
+  if (!read) return [];
+  const { view, options, back } = read;
+  const isThere: CurlCommands = (at) => isCurls(back(at));
+  const spans = bundledUserSpans(view, options, [], isThere);
+  append(spans, curlUserSpans(view, [], isThere));
+  append(spans, curlListSpans(view));
+  append(spans, curlListFirstSpans(view));
+  append(spans, escapedQuoteSpans(view, isThere));
+  append(spans, quotedOptionSpans(view, isThere));
+  return spans.map(([a, b]): Span => [back(a), back(b)]);
+}
+
 export function redactText(input: string): string {
-  return hideQuotedPasswords(redactPart(String(input ?? ""), [], []));
+  return hideLast(redactPart(String(input ?? ""), [], []));
+}
+
+/**
+ * The rules that read the whole text as the others leave it: curl's `-U` and `--proxy-user`, the arguments after a
+ * command line that runs curl, and `--oauth2-bearer`. Nothing else reads the text after them, so they only hide more.
+ */
+function hideLast(text: string): string {
+  const read = hideQuotedPasswords(text);
+  const spans = commandLineSpans(read);
+  append(spans, proxyUserSpans(read));
+  const hidden = redactSpans(read, spans.map((span) => overKeyMark(read, overMark(read, span))));
+  return hidden.replace(BEARER_VALUE, "$1[REDACTED]");
 }
 
 /**
@@ -3073,5 +3179,5 @@ export function redactLargeText(input: string): string {
     pieces.push(current.slice(0, keep));
     carry = current.slice(keep);
   }
-  return hideQuotedPasswords(pieces.join(""));
+  return hideLast(pieces.join(""));
 }

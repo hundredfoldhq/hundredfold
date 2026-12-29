@@ -4,8 +4,10 @@
  * where a `curl` item stands before it: what is between may be any code, so it is not read. A list before its
  * command, as `{"args": [...], "command": "curl"}`, is read item by item. A call's input is read here as it is
  * structured too, before it is text: each of its strings is redacted on its own, where none says it is curl's.
+ * `-U` and `--proxy-user` take a name and password as `-u` does. Items are matched for them here; in a text,
+ * `redact.ts` reads them as `-u` and `--user`, as a match for one item takes the quote that opens the next.
  */
-import { FLAGS_BEFORE_USER } from "./redact-curl-words.js";
+import { curlCommands, FLAGS_BEFORE_USER } from "./redact-curl-words.js";
 
 /** An item that is `curl`, or a path to it. */
 const CURL_ITEM = /(?<!\\)(\\*)(["'])(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?\1\2/i;
@@ -91,13 +93,23 @@ const NEXT_PAIR = new RegExp(String.raw`${GAP},${GAP}(?:\\{0,16}["'])?([\w-]{1,3
 const COMMAND_KEY = /^(?:command|cmd|program|executable)$/i;
 const FILE_KEY = /^file$/i;
 const CURL_NAME = /^(?:[^"'\n]{0,256}[/\\])?curl(?:\.exe)?$/i;
+/** A command line's quoted word. A quote that does not close is matched too, or each one would be read on to the end again. */
+const QUOTED = /"(?:\\[\s\S]|[^"\\])*"?|'[^']*'?/g;
+/** What ends one command of a line and starts the next, which is no redirect's `&`. */
+const NEXT_IN_LINE = /&&|[;|\n()\x60]|(?<![>\d])&(?!>)/;
+/** The word of a command that is curl. */
+const CURL_WORD_ITEM = /^(?:.*[/\\])?curl(?:\.exe)?$/i;
+/** A program that runs the rest of its command, or a shell's word that a command follows. */
+const BEFORE_A_PROGRAM = /^(?:(?:.*[/\\])?(?:sudo|doas|env|nice|nohup|time|timeout|exec|command|stdbuf|setsid|xargs)|if|then|else|elif|do|while|until|!|\{)$/;
 /** How many pairs can stand between a list and its command. */
 const PAIRS_BETWEEN = 4;
 const AT_GAP = new RegExp(GAP, "y");
 const AT_NO_STRING = /-?[\d.]{1,32}|true|false|null|True|False|None/y;
-/** An item that is `-u` or `--user`, and one that starts with it and its value. */
-const WHOLE_USER = new RegExp(`^${USER_NAME}$`);
-const STARTS_USER = new RegExp(String.raw`^(?:-${FLAGS_BEFORE_USER}{0,24}u|--user=)`);
+/** An item that is such an option, `-U` and `--proxy-user` too, and one that starts with it and its value. */
+const SHORT_USER = `-${FLAGS_BEFORE_USER}{0,24}[uU]`;
+const LONG_USER = "--(?:proxy-)?user";
+const WHOLE_USER = new RegExp(`^(?:${SHORT_USER}|${LONG_USER})$`);
+const STARTS_USER = new RegExp(`^(?:${SHORT_USER}|${LONG_USER}=)`);
 
 function skip(pattern: RegExp, text: string, at: number): number {
   pattern.lastIndex = at;
@@ -117,6 +129,60 @@ function readScalar(text: string, at: number): { from: number; to: number; end: 
   return to === undefined ? undefined : { from: quoteAt + 1, to, end: to + quoteAt - at + 1 };
 }
 
+/** Whether the program of a command is curl: the first word past assignments, and past what runs the rest. */
+function hasCurlProgram(words: readonly string[]): boolean {
+  let wrapped = false;
+  let afterOption = false;
+  for (const word of words) {
+    if (CURL_WORD_ITEM.test(word)) return true;
+    const before = BEFORE_A_PROGRAM.test(word);
+    wrapped ||= before;
+    if (before || /^\w+=/.test(word)) afterOption = false;
+    else if (!wrapped) return false;
+    else if (word.startsWith("-")) afterOption = true;
+    // A number, or one word after an option: its value. Any other is the program.
+    else if (afterOption || /^\d/.test(word)) afterOption = false;
+    else return false;
+  }
+  return false;
+}
+
+/**
+ * Whether a command is curl's name, or a command line that runs curl and has no other command after it: the
+ * arguments beside it are curl's.
+ */
+function runsCurl(value: unknown): boolean {
+  if (typeof value !== "string" || !/curl/i.test(value)) return false;
+  if (CURL_NAME.test(value)) return true;
+  const words = value.replace(/\\\r?\n/g, " ").replace(QUOTED, (word) => {
+    if (word.length < 2 || word.at(-1) !== word[0]) return word;
+    return CURL_NAME.test(word.slice(1, -1)) ? "curl" : "word";
+  });
+  const runs = words.split(NEXT_IN_LINE).some((command) => hasCurlProgram(command.trim().split(/\s+/)));
+  // Asked as for an option that is added to the line.
+  return runs && curlCommands(`${value} -u`)(value.length + 1);
+}
+
+/** The text of a string that is written in `text` from `from`, with its escapes read, once for each level of them. */
+function unwritten(text: string, from: number, to: number): string {
+  let value = text.slice(from, to);
+  for (let slashes = slashesBefore(text, from - 1); ; slashes >>= 1) {
+    value = value.replace(/\\(["'\\/nrt])/g, (_, c: string) => (c === "n" ? "\n" : c === "t" ? "\t" : c === "r" ? "" : c));
+    if (slashes === 0) return value;
+  }
+}
+
+/** Whether a pair names curl as the command. A list does by an item, and a `file` by its name: neither is a command line. */
+function pairRunsCurl(key: string, value: unknown): boolean {
+  if (Array.isArray(value)) return (COMMAND_KEY.test(key) || FILE_KEY.test(key)) && value.some(isCurlName);
+  return COMMAND_KEY.test(key) ? runsCurl(value) : FILE_KEY.test(key) && isCurlName(value);
+}
+
+/** Whether a pair of `text` names curl: its value as it is written, or with the escapes of the string it is read. */
+function writtenPairRunsCurl(text: string, key: string, { from, to }: { from: number; to: number }): boolean {
+  return pairRunsCurl(key, text.slice(from, to)) || pairRunsCurl(key, unwritten(text, from, to));
+}
+
 /** Whether what follows a list at `at` names curl as its command. The first key that names a command tells. */
 function namesCurlNext(text: string, at: number): boolean {
   let from = at;
@@ -125,8 +191,8 @@ function namesCurlNext(text: string, at: number): boolean {
     const key = NEXT_PAIR.exec(text)?.[1];
     const value = key === undefined ? undefined : readScalar(text, NEXT_PAIR.lastIndex);
     if (key === undefined || !value) return false;
-    const isCurl = CURL_NAME.test(text.slice(value.from, value.to));
-    if (COMMAND_KEY.test(key) || (isCurl && FILE_KEY.test(key))) return isCurl;
+    const isCurl = writtenPairRunsCurl(text, key, value);
+    if (COMMAND_KEY.test(key) || isCurl) return isCurl;
     from = value.end;
   }
   return false;
@@ -149,6 +215,37 @@ function readList(text: string, from: number): { items: [number, number][]; end:
   }
 }
 
+/** A command's key, up to its value. */
+const COMMAND_PAIR = new RegExp(`(?<![\\w-])${keyOf("command|cmd|program|executable")}`, "gi");
+
+/** The passwords in the list of arguments that follows a command at `at`, in the same object. */
+function argsAfterSpans(text: string, at: number): [number, number][] {
+  let from = at;
+  for (let pairs = 0; pairs <= PAIRS_BETWEEN; pairs += 1) {
+    NEXT_PAIR.lastIndex = from;
+    const key = NEXT_PAIR.exec(text)?.[1];
+    if (key === undefined) break;
+    const valueAt = NEXT_PAIR.lastIndex;
+    if (ARGS_FIELD.test(key) && text[valueAt] === "[") return itemSpans(text, readList(text, valueAt + 1).items);
+    const value = readScalar(text, valueAt);
+    if (!value) break;
+    from = value.end;
+  }
+  return [];
+}
+
+/** The same for every command line in `text` that runs curl. */
+export function commandLineSpans(text: string): [number, number][] {
+  if (!/curl/i.test(text)) return [];
+  const spans: [number, number][] = [];
+  for (const m of text.matchAll(COMMAND_PAIR)) {
+    const value = readScalar(text, m.index + m[0].length);
+    if (!value || !runsCurl(unwritten(text, value.from, value.to))) continue;
+    for (const span of argsAfterSpans(text, value.end)) spans.push(span);
+  }
+  return spans;
+}
+
 /** Which of curl's arguments hold a password, and from which character of each. */
 function passwordPlaces(items: readonly string[]): [index: number, from: number][] {
   const places: [number, number][] = [];
@@ -169,7 +266,9 @@ function itemSpans(text: string, items: readonly [number, number][]): [number, n
   return places.map(([i, at]) => [items[i][0] + at, items[i][1]]);
 }
 
-const isCurlName = (value: unknown): boolean => typeof value === "string" && CURL_NAME.test(value);
+function isCurlName(value: unknown): boolean {
+  return typeof value === "string" && CURL_NAME.test(value);
+}
 
 /**
  * `list` with curl's passwords hidden: those after its `curl` item, or anywhere in it where the object around it
@@ -186,7 +285,7 @@ export function redactCurlItems(list: unknown[], allCurls = false): unknown[] {
 
 /** Whether an object names curl as its command, alone or in a list, by the keys that the same object as text is read by. */
 export function namesCurl(fields: Record<string, unknown>): boolean {
-  return Object.entries(fields).some(([key, value]) => (COMMAND_KEY.test(key) || FILE_KEY.test(key)) && [value].flat().some(isCurlName));
+  return Object.entries(fields).some(([key, value]) => pairRunsCurl(key, value));
 }
 
 /** The passwords of curl's `-u` in lists of arguments that stand before their command, as ranges to hide. */
