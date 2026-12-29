@@ -2,7 +2,8 @@
  * Curl's `-u` where the command is a list of arguments, as `["curl", "-u", "name:password"]` or
  * `spawn("curl", ["-u", "name:password"])`. The option is found by itself, with the item after it, and is curl's
  * where a `curl` item stands before it: what is between may be any code, so it is not read. A list before its
- * command, as `{"args": [...], "command": "curl"}`, is read item by item.
+ * command, as `{"args": [...], "command": "curl"}`, is read item by item. A call's input is read here as it is
+ * structured too, before it is text: each of its strings is redacted on its own, where none says it is curl's.
  */
 import { FLAGS_BEFORE_USER } from "./redact-curl-words.js";
 
@@ -79,8 +80,11 @@ function valueSpan(text: string, from: number, quote: string, slashes: number): 
 const GAP = String.raw`(?:\s|\\+[nrt]){0,64}`;
 /** A key of an object, with its colon and what stands around that. */
 const keyOf = (name: string): string => String.raw`(?:\\{0,16}["'])?(?:${name})(?:\\{0,16}["'])?\s{0,8}:${GAP}`;
+const ARGS_NAMES = "args|argv|arguments";
 /** The key of a list of arguments, up to inside its `[`. */
-const ARGS_KEY = new RegExp(String.raw`(?<![\w-])${keyOf("args|argv|arguments")}\[`, "g");
+const ARGS_KEY = new RegExp(String.raw`(?<![\w-])${keyOf(ARGS_NAMES)}\[`, "g");
+/** Whether a key is that of a command's arguments. */
+export const ARGS_FIELD = new RegExp(`^(?:${ARGS_NAMES})$`);
 /** A comma, then the key of the next pair, which is captured. */
 const NEXT_PAIR = new RegExp(String.raw`${GAP},${GAP}(?:\\{0,16}["'])?([\w-]{1,32})(?:\\{0,16}["'])?\s{0,8}:${GAP}`, "y");
 /** The keys that name a command. A `file` is one only where it names curl. */
@@ -145,20 +149,44 @@ function readList(text: string, from: number): { items: [number, number][]; end:
   }
 }
 
-/** The passwords among the items of a list of curl's arguments. */
-function itemSpans(text: string, items: readonly [number, number][]): [number, number][] {
-  const spans: [number, number][] = [];
-  items.forEach(([from, to], i) => {
-    const item = text.slice(from, to);
+/** Which of curl's arguments hold a password, and from which character of each. */
+function passwordPlaces(items: readonly string[]): [index: number, from: number][] {
+  const places: [number, number][] = [];
+  items.forEach((item, i) => {
     if (WHOLE_USER.test(item)) {
-      const next = items[i + 1];
-      if (next && holdsPassword(text.slice(next[0], next[1]))) spans.push([next[0], next[1]]);
+      if (holdsPassword(items[i + 1] ?? "")) places.push([i + 1, 0]);
       return;
     }
     const option = STARTS_USER.exec(item)?.[0];
-    if (option && holdsPassword(item.slice(option.length))) spans.push([from + option.length, to]);
+    if (option && holdsPassword(item.slice(option.length))) places.push([i, option.length]);
   });
-  return spans;
+  return places;
+}
+
+/** The passwords among the items of a list of curl's arguments. */
+function itemSpans(text: string, items: readonly [number, number][]): [number, number][] {
+  const places = passwordPlaces(items.map(([from, to]) => text.slice(from, to)));
+  return places.map(([i, at]) => [items[i][0] + at, items[i][1]]);
+}
+
+const isCurlName = (value: unknown): boolean => typeof value === "string" && CURL_NAME.test(value);
+
+/**
+ * `list` with curl's passwords hidden: those after its `curl` item, or anywhere in it where the object around it
+ * names curl as the command of these arguments.
+ */
+export function redactCurlItems(list: unknown[], allCurls = false): unknown[] {
+  const first = allCurls ? 0 : list.findIndex(isCurlName);
+  if (first < 0) return list;
+  const out = [...list];
+  const items = list.map((item, i) => (i >= first && typeof item === "string" ? item : ""));
+  for (const [i, at] of passwordPlaces(items)) out[i] = `${items[i].slice(0, at)}[REDACTED]`;
+  return out;
+}
+
+/** Whether an object names curl as its command, by the keys that the same object as text is read by. */
+export function namesCurl(fields: Record<string, unknown>): boolean {
+  return Object.entries(fields).some(([key, value]) => (COMMAND_KEY.test(key) || FILE_KEY.test(key)) && isCurlName(value));
 }
 
 /** The passwords of curl's `-u` in lists of arguments that stand before their command, as ranges to hide. */
