@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { evaluateCommandPolicy } from "../../shared/command-policy.js";
 import { ALLOWED_REMOVALS, REFUSED_DISK_COMMANDS, REFUSED_REMOVALS } from "../../shared/__tests__/command-policy-removals.js";
@@ -148,5 +148,39 @@ describe("the 2.x plugin", () => {
       const outcome = await call("shell", { command }).then(() => "run", () => "refused");
       expect(outcome, command).toBe(refused ? "refused" : "run");
     }
+  });
+});
+
+describe("the plugins on a host with work grants", () => {
+  const source = pathToFileURL(path.resolve(localAssetsDir(), "..", "src", "work-grants", "opencode-grant.ts")).href;
+  const typed = "hundredfold grant run --wait 1m --time 1m -- pnpm test";
+
+  beforeEach(() => {
+    vi.stubEnv("HUNDREDFOLD_COMMAND_POLICY_MODULE", POLICY_SOURCE);
+    vi.stubEnv("HUNDREDFOLD_OPENCODE_GRANT_MODULE", source);
+    // A gateway no host state names: nothing is rewritten, and a grant typed by hand still gets its time.
+    vi.stubEnv("HUNDREDFOLD_GRANTS_GATEWAY", "f0f0f0f0");
+    vi.stubEnv("HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES", "");
+  });
+
+  it("gives a granted command its time on 1.x, after the policy has judged it", async () => {
+    const hooks = await (Object.values(await v1Module())[0] as () => Promise<Record<string, (i: unknown, o: { args: Record<string, unknown> }) => Promise<void>>>)();
+    const run = async (command: string) => {
+      const output = { args: { command, timeout: 1000 } as Record<string, unknown> };
+      await hooks["tool.execute.before"]!({ tool: "bash" }, output);
+      return output.args.timeout;
+    };
+    expect(await run(typed)).toBe(7 * 60_000);
+    expect(await run("ls")).toBe(1000);
+    await expect(run("hundredfold grant run -- rm -rf /")).rejects.toThrow(/Refusing/);
+  });
+
+  it("does the same on 2.x", async () => {
+    let hook: ((event: { tool: string; input: Record<string, unknown> }) => Promise<void>) | undefined;
+    const plugin = (await v2Module()).default as { setup: (ctx: unknown) => Promise<void> };
+    await plugin.setup({ tool: { hook: async (_name: string, fn: typeof hook) => { hook = fn; } } });
+    const event = { tool: "shell", input: { command: typed, timeout: 1000 } as Record<string, unknown> };
+    await hook!(event);
+    expect(event.input.timeout).toBe(7 * 60_000);
   });
 });

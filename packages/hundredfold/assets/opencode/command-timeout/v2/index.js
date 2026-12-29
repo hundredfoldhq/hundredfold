@@ -17,6 +17,11 @@
  * on its own when it ends, after Hundredfold's turn is over. So a command moved
  * there because its time ran out is stopped here. 2.6 waits at most 10 minutes
  * in the foreground, so that is also the longest a command can get on it.
+ *
+ * A command running under a work grant is the exception: the grant has limits of
+ * its own, and waits its turn before it runs, so one 2.6 moves is left running
+ * and the turn waits for it. Not where the gateway caps the wait because the
+ * turn could not outlast the move (HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES).
  */
 import { spawnSync } from "node:child_process";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -31,6 +36,18 @@ const LONGEST_FOREGROUND_S = 600;
 const alive = (pid) => {
   try { process.kill(pid, 0); return true; } catch { return false; }
 };
+
+/** Whether a command moved to the background is left to the grant that runs it. */
+async function leftToItsGrant(command) {
+  if (!process.env.HUNDREDFOLD_GRANTS_GATEWAY || process.env.HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES) return false;
+  try {
+    const url = process.env.HUNDREDFOLD_OPENCODE_GRANT_MODULE || new URL("../../../../dist/src/work-grants/opencode-grant.js", import.meta.url).href;
+    const { isGranted } = await import(url);
+    return isGranted(command);
+  } catch {
+    return false;
+  }
+}
 
 /** Stop the command's whole process group; false when it could not be signalled. */
 async function stop(pid) {
@@ -58,7 +75,7 @@ export default {
       if (result?.metadata?.status !== "running" || !Number.isInteger(pid) || pid <= 1) return;
       const said = (result.content ?? []).map((part) => part.text ?? "").join("\n");
       const late = OUT_OF_TIME.exec(said);
-      if (!late || !(await stop(pid))) return;
+      if (!late || (await leftToItsGrant(event.input?.command)) || !(await stop(pid))) return;
       const seconds = Number(late[1]);
       const file = /^Output is streaming to: (.+)$/m.exec(said)?.[1];
       const text = `Command exceeded timeout of ${seconds * 1000} ms and was stopped. ` +
