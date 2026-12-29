@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { readLaunch } from "./helpers/read-launch.js";
 
 /**
  * A turn that leaves Claude Code's daemon hosting the session in the
@@ -306,7 +307,7 @@ describe("InteractiveClaudeEngine — a session held in the daemon's background"
     // No pty and no reverse tunnel: the live session already holds the tunnel port.
     expect(args).toContain("-T");
     expect(args).not.toContain("-R");
-    const command = args[args.length - 1];
+    const command = readLaunch(args[args.length - 1]!);
     expect(command).toContain("cd '/srv/agents/proj' && exec env");
     expect(command).toContain("CLAUDE_CONFIG_DIR='/home/builder/.claude-work'");
     expect(command).toContain(`PATH='/usr/bin':"$PATH"`);

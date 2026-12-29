@@ -69,6 +69,12 @@ locally.
    and set `remote.remountCommand` so the gateway can re-establish it after a
    wake. The `remountCommand` must mount the export too, or the first remount
    after a wake puts the unfiltered home back.
+### The login shell
+
+The command that starts an engine is handed whole to `bash`, or to `sh` on a
+host without it, so arguments and environment arrive the same whether the remote
+login shell is `bash`, `dash`, `zsh` or `fish`.
+
 ### The non-interactive PATH caveat
 
 Sessions reach the remote host over a non-interactive `ssh` command, which reads

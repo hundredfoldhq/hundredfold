@@ -84,6 +84,12 @@ export function shq(value: string): string {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
+/** {@link shq} for a word a login shell reads, `fish` included. fish takes `\\` and `\'` as escapes inside single
+ *  quotes, so each run of quotes and backslashes is written in double quotes, which every such shell reads alike. */
+export function shqAnyShell(value: string): string {
+  return `'${value.replace(/[\\']+/g, (run) => `'"${run.replace(/\\/g, "\\\\")}"'`)}'`;
+}
+
 /** ssh options shared by every control invocation.
  *  - BatchMode: never prompt for a password/passphrase. Key auth or failure.
  *  - StrictHostKeyChecking is deliberately NOT relaxed to `accept-new`: silently
@@ -235,6 +241,8 @@ export interface RemoteFacts {
    *  `sessions/` tree; it is NOT itself a session's HUNDREDFOLD_HOME. */
   stageDir: string;
   nodeBin: string;
+  /** Where `bash` is, on a host that has it. */
+  bashBin?: string;
   /** The agent CLIs found on the remote host, by engine name. Undefined for an
    *  engine whose binary is not there — which is only an error for the engine a
    *  given session actually runs (see {@link requireRemoteEngineBin}), because a
@@ -289,6 +297,7 @@ fi
 export PATH
 printf 'home=%s\\n' "$HOME"
 printf 'node=%s\\n' "$(command -v node 2>/dev/null || true)"
+printf 'bash=%s\\n' "$(command -v bash 2>/dev/null || true)"
 printf 'claude=%s\\n' "$(command -v claude 2>/dev/null || true)"
 printf 'pi=%s\\n' "$(command -v pi 2>/dev/null || true)"
 printf 'opencode=%s\\n' "$(command -v opencode 2>/dev/null || true)"
@@ -505,6 +514,7 @@ export async function gatherFacts(destination: string, timeoutMs?: number): Prom
     stageDir: path.posix.join(kv.home, REMOTE_STAGE_DIR),
     nodeBin: kv.node,
     ...engineFacts(kv),
+    ...(kv.bash ? { bashBin: kv.bash } : {}),
     hundredfoldVersion: remoteVersion,
     entryDir: kv.entrydir,
   };
@@ -1913,6 +1923,17 @@ export function scopedLoginEnvCapture(): string {
   return String.raw`set -- && for v in $(env | sed -n 's/^\([A-Za-z_][A-Za-z0-9_]*\)=.*/\1/p'); do case "$v" in ${keep}) eval "if [ -n \"\${$v+x}\" ]; then set -- \"\$@\" \"$v=\${$v}\"; fi" ;; esac; done && `;
 }
 
+/**
+ * `line`, which is POSIX shell, handed whole to a shell that reads it as such. The login shell ssh runs it through may
+ * not, as `fish` does not: its quoting, `$$`, the sourced session files and the scoped capture. `bash` where the host has
+ * it: `dash`, which `sh` often is, drops from the environment whatever is not a shell name, an exported function among
+ * it. `--norc -p` keeps that `bash` from reading a start-up file or function a second time.
+ */
+function readByPosixShell(destination: string, line: string): string {
+  const bash = cachedRemoteFacts(destination)?.bashBin;
+  return `exec ${bash ? `${shqAnyShell(bash)} --norc -p -c` : "sh -c"} ${shqAnyShell(line)}`;
+}
+
 /** The command the remote shell runs: into the working directory, the session files sourced, the agent exec'd with its environment. */
 function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const unset = (opts.unsetRemoteEnv ?? []).flatMap((key) => ["-u", key]).map(shq).join(" ");
@@ -1941,10 +1962,10 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   // sshd and the TUI, so a dropped connection reaches claude directly.
   const launch = `${source}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
   // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
-  const remoteCommand = opts.scopedLoginEnv
+  const line = opts.scopedLoginEnv
     ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
     : `cd ${shq(opts.remoteCwd)} && ${launch}`;
-  return remoteCommand;
+  return readByPosixShell(opts.destination, line);
 }
 
 /**

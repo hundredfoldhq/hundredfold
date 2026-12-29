@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PassThrough, Writable } from "node:stream";
+import { readLaunch } from "./helpers/read-launch.js";
 
 /**
  * `engines.opencode.mode: run` must be the engine exactly as it was before
@@ -202,8 +203,8 @@ describe("opencode `run` mode is the engine as it was", () => {
     expect(remote.args).toContain("-R");
     expect(remote.args).not.toContain("-L");
     expect(remote.args).toContain("-T");
-    expect(remote.args.at(-1)).toContain("'run' '--format' 'json' '--dangerously-skip-permissions'");
-    expect(remote.args.at(-1)).not.toContain("--attach");
+    expect(readLaunch(remote.args.at(-1)!)).toContain("'run' '--format' 'json' '--dangerously-skip-permissions'");
+    expect(readLaunch(remote.args.at(-1)!)).not.toContain("--attach");
   });
 
   it("OPENCODE_PARITY_DUMP writes every case for a cross-branch diff", async () => {
