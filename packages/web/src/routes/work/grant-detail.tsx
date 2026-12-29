@@ -77,7 +77,7 @@ function Cancel({ grant }: { grant: Grant }) {
   useEffect(() => { if (asking) keep.current?.focus() }, [asking])
   if (cancel.isSuccess) return <p role="status" className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">Cancel sent. It stops within a few seconds.</p>
   return (
-    <div className="flex w-full flex-col gap-2">
+    <div className={cn("flex flex-col gap-2", (asking || cancel.isError) && "w-full")}>
       {asking ? (
         <div role="group" aria-label={`${label}?`} className="flex flex-col gap-2 rounded-[var(--radius-md)] bg-danger-soft p-3">
           <p className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">

@@ -151,6 +151,10 @@ function areaPath(run: LoadPoint[], part: number, x: (at: number) => number, y: 
   return `M${top.join(" L")} L${bottom.join(" L")}Z`
 }
 
+/** The stretches with no reading, for a reader who cannot see the hatching. */
+const saidGaps = (gaps: Span[], span: Span) =>
+  gaps.map((gap) => `. No reading from ${momentOf(gap.from, span.to)} to ${momentOf(gap.to, span.to)}`).join("")
+
 /** A chart's plot as one tab stop: the pointer or the arrows pick a sample, and it is read out. */
 function Plot({ label, testId, cursor, count, said, span, children }: {
   label: string
@@ -225,7 +229,7 @@ export function CpuChart({ label, load, span, stepMs, cpus, setAside, ticks }: {
   const said = shown ?? points[points.length - 1]
   return (
     <Row height={96} scale={[{ at: 0, label: "0%" }, { at: 0.5, label: "50%" }, { at: 1, label: "100%" }]}>
-      <Plot label={label} testId="cpu-chart" cursor={cursor} count={points.length} span={span} said={said ? { at: said.at, words: sayPoint(said) } : null}>
+      <Plot label={`${label}${saidGaps(gaps, span)}`} testId="cpu-chart" cursor={cursor} count={points.length} span={span} said={said ? { at: said.at, words: sayPoint(said) } : null}>
         <Grid ticks={ticks} span={span} levels={[0, 0.5, 1]} />
         <Gaps gaps={gaps} span={span} label />
         <Stack runs={runs} span={span} cpus={cpus} />
@@ -280,7 +284,7 @@ export function CountsChart({ label, counts, span, stepMs, limit, ticks }: {
   const shown = cursor.at === null ? null : points[cursor.at]!
   const said = shown ?? points[points.length - 1]
   return (
-    <Row height={44} scale={[{ at: 0.02, label: "0" }, { at: 0.98, label: String(top) }]}>
+    <Row height={44} scale={[{ at: 0.12, label: "0" }, { at: 0.8, label: String(top) }]}>
       <Plot label={label} testId="counts-chart" cursor={cursor} count={points.length} span={span} said={said ? { at: said.at, words: `${said.running} running, ${said.waiting} waiting` } : null}>
         <Grid ticks={ticks} span={span} levels={[0]} />
         <Gaps gaps={gaps} span={span} />
@@ -323,7 +327,28 @@ function barName(grant: Grant, who: string): string {
   ].filter(Boolean).join(", ")
 }
 
-function BarMark({ bar, span, name, open, onOpen }: { bar: Bar; span: Span; name: string; open: boolean; onOpen: (grant: Grant) => void }) {
+/** The bars are one tab stop: the arrows move between them, in the order they were asked for. */
+function moveAlong(event: KeyboardEvent<HTMLElement>): void {
+  const bars = [...event.currentTarget.querySelectorAll<HTMLElement>("[data-bar]")]
+  const at = bars.indexOf(document.activeElement as HTMLElement)
+  const next = at < 0 ? null : keyMove(event.key === "ArrowUp" ? "ArrowLeft" : event.key === "ArrowDown" ? "ArrowRight" : event.key, at, bars.length)
+  if (next === null) return
+  event.preventDefault()
+  bars[next]!.focus()
+}
+
+interface BarProps {
+  bar: Bar
+  span: Span
+  name: string
+  open: boolean
+  /** The one bar Tab stops on. */
+  stop: boolean
+  onFocus: () => void
+  onOpen: (grant: Grant) => void
+}
+
+function BarMark({ bar, span, name, open, stop, onFocus, onOpen }: BarProps) {
   const { grant, lane, wait, run } = bar
   const top = lane * (LANE + GAP)
   const { icon: Icon, bar: look } = STATE_LOOK[grant.state]
@@ -340,6 +365,8 @@ function BarMark({ bar, span, name, open, onOpen }: { bar: Bar; span: Span; name
         aria-label={name}
         title={name}
         aria-pressed={open}
+        tabIndex={stop ? 0 : -1}
+        onFocus={onFocus}
         onClick={() => onOpen(grant)}
         className={cn(
           "focus-outline absolute flex min-w-[6px] items-center gap-1 overflow-hidden rounded-[4px] px-1 text-left font-[family-name:var(--font-code)] text-[length:var(--text-caption2)] leading-none",
@@ -360,15 +387,27 @@ function BarMark({ bar, span, name, open, onOpen }: { bar: Bar; span: Span; name
 export function GrantBars({ grants, span, openId, onOpen }: { grants: Grant[]; span: Span; openId: string | null; onOpen: (grant: Grant) => void }) {
   const { bars, lanes } = packBars(grants, span)
   const nameOf = useAgentName()
-  if (bars.length === 0) return <p className="pl-11 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">No grants in this time.</p>
+  const [focused, setFocused] = useState<string | null>(null)
+  const drawn = bars.filter((bar) => bar.run ?? bar.wait)
+  if (drawn.length === 0) return <p className="pl-11 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">No grants in this time.</p>
+  const stopId = drawn.some((bar) => bar.grant.id === focused) ? focused : drawn[drawn.length - 1]!.grant.id
   return (
     <div className="flex gap-2">
       <span className="w-9 shrink-0" />
       {/* Past a screenful of lanes the bars scroll in their own box, so the queue beside them stays in view. */}
       <div className="max-h-64 min-w-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <div role="group" aria-label="Grants over time" className="relative" style={{ height: lanes * (LANE + GAP) }}>
-          {bars.filter((bar) => bar.run ?? bar.wait).map((bar) => (
-            <BarMark key={`${bar.grant.host}/${bar.grant.id}`} bar={bar} span={span} name={barName(bar.grant, whoName(bar.grant, nameOf))} open={openId === bar.grant.id} onOpen={onOpen} />
+        <div role="group" aria-label="Grants over time. Arrow keys move between them." className="relative" style={{ height: lanes * (LANE + GAP) }} onKeyDown={moveAlong}>
+          {drawn.map((bar) => (
+            <BarMark
+              key={`${bar.grant.host}/${bar.grant.id}`}
+              bar={bar}
+              span={span}
+              name={barName(bar.grant, whoName(bar.grant, nameOf))}
+              open={openId === bar.grant.id}
+              stop={bar.grant.id === stopId}
+              onFocus={() => setFocused(bar.grant.id)}
+              onOpen={onOpen}
+            />
           ))}
         </div>
       </div>

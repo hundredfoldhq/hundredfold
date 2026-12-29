@@ -1,7 +1,6 @@
 import { useRef, useState, type ReactNode } from "react"
-import { Link } from "react-router-dom"
 import { RefreshCw } from "@/components/ui/icon"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { OptionPills } from "@/components/ui/option-pills"
 import { Skeleton } from "@/components/ui/skeleton"
 import { PageLayout } from "@/components/page-layout"
@@ -9,6 +8,7 @@ import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import type { Grant, HistoryRange, WorkGrants, WorkHistory, WorkHost } from "@/lib/api-work-grants"
 import { cn } from "@/lib/utils"
+import { Empty } from "./empty"
 import { grantKey } from "./grant-lists"
 import { GrantDetail } from "./grant-detail"
 import { HostPanel, currentLoad } from "./host-panel"
@@ -78,18 +78,6 @@ function Legend() {
         ))}
         <li>A gap means no reading: asleep, or idle so long that measuring stopped. Never zero.</li>
       </ul>
-    </div>
-  )
-}
-
-/** Nothing to draw yet, or the feature is off: where to go to change that. */
-function Empty({ enabled }: { enabled: boolean }) {
-  return (
-    <div className="flex flex-col items-start gap-3 rounded-[var(--radius-lg)] bg-surface-secondary p-4">
-      <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-        {enabled ? "No machine is set up for work grants yet. Choose how heavy work runs on one." : "Work grants are off. Nothing about how agents run commands is changed."}
-      </p>
-      <Link to="/settings/work" className={cn(buttonVariants({ variant: "secondary" }), "min-h-11")}>Open Work settings</Link>
     </div>
   )
 }

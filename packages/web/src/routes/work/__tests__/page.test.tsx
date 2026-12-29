@@ -75,6 +75,7 @@ describe("the Work page", () => {
     await renderPage()
     const chart = within(host("atlas-1")).getByRole("slider", { name: /atlas-1 CPU/ })
     expect(chart.querySelectorAll("[data-gap]")).toHaveLength(1)
+    expect(chart.getAttribute("aria-label")).toMatch(/No reading from .+ to .+/)
     // Two runs of samples, so two shapes per part, with nothing joining them.
     expect(chart.querySelectorAll("path[data-part='grants']")).toHaveLength(2)
   })
@@ -88,6 +89,16 @@ describe("the Work page", () => {
     fireEvent.keyDown(chart, { key: "Home" })
     expect(chart.getAttribute("aria-valuenow")).toBe("0")
     expect(chart.getAttribute("aria-valuetext")).not.toBe(latest)
+  })
+
+  it("makes the grant bars one tab stop that the arrows move along", async () => {
+    await renderPage()
+    const bars = [...host("atlas-1").querySelectorAll<HTMLElement>("[data-bar]")]
+    expect(bars.filter((bar) => bar.tabIndex === 0)).toHaveLength(1)
+    const last = bars[bars.length - 1]!
+    last.focus()
+    fireEvent.keyDown(last, { key: "ArrowLeft" })
+    expect(document.activeElement).toBe(bars[bars.length - 2])
   })
 
   it("says a command host is asked, not enforced, and draws no CPU for it", async () => {
@@ -167,6 +178,13 @@ describe("the Work page", () => {
     expect((await within(detail).findByRole("alert")).textContent).toContain("that grant has already ended")
     await user.click(within(detail).getByRole("button", { name: "Withdraw request" }))
     expect((await within(detail).findByRole("status")).textContent).toContain("Cancel sent")
+  })
+
+  it("lists over an hour only what has ended, since the rest is listed above", async () => {
+    await renderPage()
+    const ended = within(host("atlas-1")).getByRole("region", { name: "Ended in the last hour" })
+    expect(ended.textContent).toContain("Finished")
+    expect(ended.textContent).not.toContain("Running")
   })
 
   it("names what held the most CPU time over the day, so the busy host can be traced to its cause", async () => {

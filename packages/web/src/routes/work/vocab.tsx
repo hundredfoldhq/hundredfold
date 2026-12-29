@@ -13,7 +13,7 @@ type Tone = "default" | "accent" | "success" | "warning" | "destructive"
 
 export const STATE_LOOK: Record<GrantState, { icon: IconComponent; tone: Tone; bar: string }> = {
   queued: { icon: Queue, tone: "default", bar: "border border-dashed border-[var(--text-secondary)] bg-transparent text-[var(--text-primary)]" },
-  running: { icon: Loader2, tone: "accent", bar: "bg-[var(--accent)] text-[var(--accent-contrast)]" },
+  running: { icon: Loader2, tone: "accent", bar: "bg-[var(--accent)] text-[var(--accent-contrast)]" }, // hundredfold-shell: ok a status fill on a chart bar, not a page action
   finished: { icon: CheckCircle, tone: "success", bar: "bg-[var(--fill-secondary)] text-[var(--text-primary)]" },
   failed: { icon: CircleAlert, tone: "destructive", bar: "border border-[var(--danger-soft-foreground)] bg-danger-soft text-[var(--danger-soft-foreground)]" },
   cancelled: { icon: Ban, tone: "default", bar: "border border-[var(--separator)] bg-surface text-[var(--text-secondary)] line-through" },

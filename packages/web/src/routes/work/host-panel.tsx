@@ -41,8 +41,8 @@ function containerReading(host: WorkHost, used: number | null): Reading {
 function enforcedReadings(host: WorkHost, now: number): Reading[] {
   const load = currentLoad(host, now)
   if (!load) {
-    const last = host.sampledAt ? `Last reading ${momentOf(host.sampledAt, now)}` : "Never read"
-    return [{ label: "CPU", value: "No reading", quiet: true }, { label: "Since", value: last, quiet: true }]
+    const last = host.sampledAt ? momentOf(host.sampledAt, now) : "Never"
+    return [{ label: "CPU", value: "No reading", quiet: true }, { label: "Last reading", value: last, quiet: true }]
   }
   const sessions = host.effective?.sessionsCpus
   return [
@@ -128,6 +128,14 @@ function Trouble({ host, now }: { host: WorkHost; now: number }) {
   )
 }
 
+/** Over an hour the lists above already name what runs, so only what has ended is added. Over longer, everything that
+ *  held CPUs is ranked: that is what made a busy stretch busy. */
+function heaviestOf(range: HistoryRange, grants: Grant[], span: Span) {
+  const words = RANGES[range].words
+  if (range !== "1h") return { title: `Most CPU time, ${words}`, rows: heaviest(grants, span, 6) }
+  return { title: `Ended in the ${words}`, rows: heaviest(grants.filter((grant) => grant.endedAt !== null), span, 6) }
+}
+
 export function HostPanel({ host, history, range, now, openKey, onOpen }: {
   host: WorkHost
   history: WorkHistory | undefined
@@ -138,13 +146,15 @@ export function HostPanel({ host, history, range, now, openKey, onOpen }: {
 }) {
   const series = history?.hosts.find((entry) => entry.host === host.host)
   const why = host.waiting[0] ? waitReason(host, host.waiting[0]) : null
-  const heavy = history ? heaviest(series?.grants ?? [], { from: history.from, to: history.to }, 6) : []
+  const past = history ? heaviestOf(range, series?.grants ?? [], { from: history.from, to: history.to }) : null
   return (
     <section aria-label={host.label} data-host={host.host} className="@container/host flex flex-col gap-3 rounded-[var(--radius-lg)] bg-surface-secondary p-3 sm:p-4">
       <header className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="break-all font-[family-name:var(--font-code)] text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">{host.label}</h2>
+            <h2 className="break-all text-[length:var(--text-headline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">
+              <span className="font-[family-name:var(--font-code)]">{host.label}</span>
+            </h2>
             <HostChip host={host} />
           </div>
           {host.backend === "off" ? null : <p className="text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{splitText(host)}</p>}
@@ -159,7 +169,7 @@ export function HostPanel({ host, history, range, now, openKey, onOpen }: {
           <WaitingList grants={host.waiting} now={now} why={why} openKey={openKey} onOpen={onOpen} />
         </div>
       </div>
-      <HeaviestList rows={heavy} now={now} words={RANGES[range].words} openKey={openKey} onOpen={onOpen} />
+      {past ? <HeaviestList title={past.title} rows={past.rows} now={now} openKey={openKey} onOpen={onOpen} /> : null}
     </section>
   )
 }

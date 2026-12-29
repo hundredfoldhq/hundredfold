@@ -115,12 +115,12 @@ export function WaitingList({ grants, now, why, openKey, onOpen }: ListProps & {
   )
 }
 
-/** What held the most CPU time in the range, running or not: how a busy stretch is traced to its cause. */
-export function HeaviestList({ rows, now, words, openKey, onOpen }: ListProps & { rows: Heavy[]; now: number; words: string }) {
+/** What held the most CPU time in the range, with its agent and Todo: how a busy stretch is traced to its cause. */
+export function HeaviestList({ title, rows, now, openKey, onOpen }: ListProps & { title: string; rows: Heavy[]; now: number }) {
   if (rows.length === 0) return null
   return (
-    <section aria-label={`Most CPU time, ${words}`} className="flex flex-col gap-2">
-      <Heading>Most CPU time, {words}</Heading>
+    <section aria-label={title} className="flex flex-col gap-2">
+      <Heading>{title}</Heading>
       <ol className="grid grid-cols-1 gap-2 @min-[640px]/host:grid-cols-2 @min-[1100px]/host:grid-cols-3">
         {rows.map(({ grant, ranMs }) => (
           <Row

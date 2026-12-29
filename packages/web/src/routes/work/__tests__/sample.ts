@@ -96,7 +96,7 @@ export function sampleHosts(now: number): WorkHost[] {
       reason: null,
       cpus: 16,
       effective: { backend: "enforced", grantCpus: 8, grantSize: 8, sessionCpus: 2, sessionsCpus: 3, containerCpus: 3, waitMinutes: 25, runMinutes: 30, atOnce: null, command: null },
-      configured: { runMinutes: 30 },
+      configured: { grantSize: 8, sessionCpus: 2, runMinutes: 30 },
       containersLimited: false,
       sampledAt: at,
       now: { at, grants: 7.6, sessions: 2.4, containers: 3.2, other: 1.8 },
