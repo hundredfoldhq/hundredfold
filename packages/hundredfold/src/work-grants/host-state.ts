@@ -38,7 +38,7 @@ export function hostCpus(): number {
   return Math.max(1, os.cpus().length);
 }
 
-/** Longer than the few calls to systemd that one holder makes, each of which gives up after ten seconds. */
+/** One holder makes a call to systemd for each unit it changes, and may change many. */
 const POLICIES_LOCK_WAIT_MS = 60_000;
 
 const GATEWAY_ID = /^[0-9a-f]{8}$/;
