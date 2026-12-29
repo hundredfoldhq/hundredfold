@@ -62,6 +62,8 @@ export interface DatedReset {
   source: "entered" | "claude"
   needsLimit?: boolean
   state: "held" | "used" | "expired" | "uncertain" | "needs-person"
+  /** Held, but already tried once, so automatic use will not take it again. */
+  remindOnly?: boolean
 }
 
 /** A local Claude account's one-off resets. Mirrors the gateway's `DatedResetsView`. */

@@ -71,6 +71,24 @@ describe("dueUse: the last stretch", () => {
   });
 });
 
+describe("dueUse: a limit about to reopen by itself", () => {
+  const soon = 5 / 60;
+
+  it("is not what a reset is used for, so the next fullest is", () => {
+    expect(due(reset("full", 1), { five: 80, week: 60, fiveResets: soon })).toEqual(["weekly"]);
+    expect(due(reset("five_hour", 1), { five: 80, fiveResets: soon })).toEqual([]);
+    expect(due(reset("weekly", 1), { week: 80, weekResets: soon })).toEqual([]);
+  });
+
+  it("gains something by waiting even when it outlasts the use-by date", () => {
+    expect(due(reset("weekly", 2 / 60), { week: 100, weekResets: soon })).toEqual([]);
+  });
+
+  it("counts again from 10 minutes away", () => {
+    expect(due(reset("five_hour", 1), { five: 80, fiveResets: 11 / 60 })).toEqual(["five_hour"]);
+  });
+});
+
 describe("dueUse: anything missing or unreadable", () => {
   const whole = reading({ week: 100 });
   it.each<[string, Record<string, unknown> | undefined]>([
@@ -172,6 +190,16 @@ describe("expiry and the view", () => {
     expect(expireResets(kept, NOW)).toBe(true);
     expect(kept.resets.map((each) => each.state)).toEqual(["expired", "expired", "uncertain", "held"]);
     expect(expireResets(kept, NOW)).toBe(false);
+  });
+
+  it("says which held reset was tried already, and so is only reminded of", () => {
+    const tried = reset("fable", 30);
+    const alike = reset("weekly", 30);
+    const kept = record(tried, alike, reset("weekly", 60), reset("full", 30, { state: "used" }));
+    const attempt = { account: "claude", identity: "me", at: iso(-1), useBy: iso(30) };
+    kept.attempts.push({ ...attempt, resetId: tried.id, kind: "fable", outcome: "used" }, { ...attempt, resetId: "gone", kind: "weekly", outcome: "uncertain" });
+    const view = datedResetsView(kept, "claude", NOW);
+    expect(view.resets.filter((each) => each.remindOnly).map((each) => each.id)).toEqual([tried.id, alike.id]);
   });
 
   it("says an account's resets soonest first, and nothing of another's", () => {

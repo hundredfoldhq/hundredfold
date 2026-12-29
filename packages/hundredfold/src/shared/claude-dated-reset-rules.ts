@@ -32,6 +32,11 @@ export function useByText(useBy: number): string {
 export const LAST_STRETCH_MS = 2 * 60 * 60_000;
 export const TOO_LATE_MS = 10 * 60_000;
 const SPENT_PERCENT = 100;
+/**
+ * A limit reopening by itself this soon is about to refill for free, and no reading taken after a use could tell the
+ * two apart: it is left out of what a use is for. Longer than the last proving reading takes to be asked for.
+ */
+const REOPENS_SOON_MS = 10 * 60_000;
 /** Less than this used and there is nothing worth giving back. */
 const WORTH_REFILLING_PERCENT = 1;
 
@@ -83,19 +88,20 @@ function statedReset({ resets }: WindowReading): number | undefined {
 }
 
 /** A limit that is spent and would not reopen by itself before the use-by date: waiting gains nothing. */
-function spentToTheEnd(limit: LimitName, usage: DatedUsage, useBy: number): Baseline[] {
+function spentToTheEnd(limit: LimitName, usage: DatedUsage, useBy: number, now: number): Baseline[] {
   const window = usage[limit];
   const resetsAt = statedReset(window);
-  if (resetsAt === undefined || resetsAt < useBy) return [];
+  if (resetsAt === undefined || resetsAt < useBy || resetsAt - now < REOPENS_SOON_MS) return [];
   return window.percents.every((percent) => percent >= SPENT_PERCENT) ? [{ limit, percent: SPENT_PERCENT, resetsAt }] : [];
 }
 
 /** The fullest limit worth giving back in the reset's last stretch. */
-function lastStretch(limits: readonly LimitName[], usage: DatedUsage, remaining: number): Baseline[] {
+function lastStretch(limits: readonly LimitName[], usage: DatedUsage, useBy: number, now: number): Baseline[] {
+  const remaining = useBy - now;
   if (remaining >= LAST_STRETCH_MS || remaining <= TOO_LATE_MS) return [];
   const used = limits
     .map((limit) => ({ limit, percent: Math.min(...usage[limit].percents), resetsAt: statedReset(usage[limit]) }))
-    .filter((entry) => entry.percent >= WORTH_REFILLING_PERCENT)
+    .filter((entry) => entry.percent >= WORTH_REFILLING_PERCENT && !(entry.resetsAt !== undefined && entry.resetsAt - now < REOPENS_SOON_MS))
     .sort((a, b) => b.percent - a.percent);
   const [fullest] = used;
   return fullest?.resetsAt === undefined ? [] : [{ ...fullest, resetsAt: fullest.resetsAt }];
@@ -110,9 +116,9 @@ export function dueUse(reset: DatedReset, usage: DatedUsage | undefined, now: nu
   if (reset.state !== "held" || useBy <= now || !usage || !fiveHourOpen(usage)) return [];
   const limits = REFILLS[reset.kind];
   if (limits.some((limit) => usage[limit].percents.length === 0)) return [];
-  const spent = limits.flatMap((limit) => spentToTheEnd(limit, usage, useBy));
+  const spent = limits.flatMap((limit) => spentToTheEnd(limit, usage, useBy, now));
   if (spent.length > 0) return spent;
-  return reset.needsLimit ? [] : lastStretch(limits, usage, useBy - now);
+  return reset.needsLimit ? [] : lastStretch(limits, usage, useBy, now);
 }
 
 function refilled(usage: DatedUsage, before: Baseline, askedAt: number): boolean {
@@ -228,7 +234,16 @@ export interface DatedResetsView {
   /** Whether Claude Code offers one-off resets on this login: `unknown` until automatic use has looked. */
   offered: "unknown" | "yes" | "no";
   checkedAt?: string;
-  resets: Array<Pick<DatedReset, "id" | "kind" | "useBy" | "source" | "needsLimit" | "state">>;
+  /** `remindOnly`: held, but already tried once, so automatic use will not take it again. */
+  resets: Array<Pick<DatedReset, "id" | "kind" | "useBy" | "source" | "needsLimit" | "state"> & { remindOnly?: boolean }>;
+}
+
+function viewOf(reset: DatedReset, attempts: readonly DatedAttempt[], now: number): DatedResetsView["resets"][number] {
+  const { id, kind, useBy, source, needsLimit, state } = reset;
+  const past = (state === "held" || state === "needs-person") && Date.parse(useBy) <= now;
+  // No identity: what is asked is only what this account's own record says of this reset.
+  const tried = state === "held" && !past && attemptedBefore(attempts, "", reset);
+  return { id, kind, useBy, source, ...(needsLimit ? { needsLimit } : {}), state: past ? "expired" : state, ...(tried ? { remindOnly: true } : {}) };
 }
 
 /** What `GET /api/engine-limits` says of one local Claude account. */
@@ -238,10 +253,7 @@ export function datedResetsView(record: DatedResetRecord | undefined, account: s
   const resets = record.resets
     .filter((reset) => reset.account === account)
     .sort((a, b) => Date.parse(a.useBy) - Date.parse(b.useBy))
-    .map(({ id, kind, useBy, source, needsLimit, state }) => {
-      const past = (state === "held" || state === "needs-person") && Date.parse(useBy) <= now;
-      return { id, kind, useBy, source, ...(needsLimit ? { needsLimit } : {}), state: past ? "expired" as const : state };
-    });
+    .map((reset) => viewOf(reset, record.attempts, now));
   return {
     autoUse: settings.autoUse === true,
     offered: settings.offered ?? "unknown",

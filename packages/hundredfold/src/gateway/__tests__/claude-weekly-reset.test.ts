@@ -16,6 +16,7 @@ import { onClaudeAccountLimited } from "../../shared/claude-weekly-reset-store.j
 import type { HundredfoldConfig } from "../../shared/types.js";
 import { claudeIdentity } from "../../shared/claude-weekly-reset-accounts.js";
 import { ClaudeWeeklyReset, PROOF_AFTER_MS, usageFetchedAt, type WeeklyResetDeps } from "../claude-weekly-reset.js";
+import { oneResetRun } from "../claude-limit-reset-lock.js";
 
 /** Never the real CLI: the reading and the press are stand-ins, or the press runs against a fake terminal. */
 
@@ -115,6 +116,18 @@ describe("off by default", () => {
 
 describe("a press", () => {
   beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  it("waits for a run for a one-off reset to finish", async () => {
+    let release = () => {};
+    const other = oneResetRun(() => new Promise<void>((resolve) => { release = resolve; }));
+    const { service, deps } = world();
+    const looking = service.evaluate(config);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(vi.mocked(deps.readUsage).mock.calls.length).toBe(0);
+    release();
+    await Promise.all([other, looking]);
+    expect(vi.mocked(deps.press).mock.calls.length).toBe(1);
+  });
 
   it("is proven by a new reading, recorded as used for a week, told once, and clears the limit", async () => {
     const { service, deps, notices } = world();

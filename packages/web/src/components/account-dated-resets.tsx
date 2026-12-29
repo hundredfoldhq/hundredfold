@@ -22,7 +22,7 @@ const OFFERED_LINES: Record<DatedResetsView["offered"], string> = {
 
 const STATE_LINES: Partial<Record<DatedReset["state"], string>> = {
   used: "Used.",
-  uncertain: "Could not confirm the use. Check your usage settings on claude.ai.",
+  uncertain: "Could not confirm the use. Check your usage settings on claude.ai. It will not be tried again: marked as not used, you are only reminded of it.",
   "needs-person": "Claude Code did not offer it. Use it yourself on claude.ai.",
 }
 
@@ -56,7 +56,7 @@ type Write = ReturnType<typeof useDatedResets>["write"]
 
 function ResetRow({ reset, label, busy, write }: { reset: DatedReset; label: string; busy: boolean; write: Write }) {
   const name = `${KIND_NAMES[reset.kind]} reset`
-  const note = STATE_LINES[reset.state]
+  const note = reset.remindOnly ? "Already tried once, so it is not used automatically. You are only reminded of it." : STATE_LINES[reset.state]
   return (
     <li data-dated-reset={reset.state} className="flex flex-wrap items-center justify-between gap-[var(--space-2)]">
       <div className="min-w-0">

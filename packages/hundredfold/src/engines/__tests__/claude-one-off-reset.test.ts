@@ -130,6 +130,34 @@ describe("the weekly press on a login with one-off resets", () => {
   });
 });
 
+describe("a claim that starts late in the run", () => {
+  const late = { ...TEST_TIMINGS, answerMs: 900, overallMs: 900, claimMs: 900 };
+  /** How long the CLI is left running after the key that can spend a reset, when its answer never comes. */
+  async function leftRunning(press: (spawn: ReturnType<typeof fakeCli>["spawn"]) => Promise<unknown>, cli: ReturnType<typeof fakeCli>, spentAt: () => number) {
+    await press(cli.spawn);
+    return Date.now() - spentAt();
+  }
+
+  it("is not cut off by the run's own limit, after Yes", async () => {
+    let entered = 0;
+    let at = 0;
+    const cli = fakeCli({
+      ...fable, entered: CHECKING, confirmed: RESETTING,
+      onEnter: () => { if (++entered === 1) setTimeout(() => cli.show(fable.entered), 700); else at = Date.now(); },
+    });
+    const kept = await leftRunning((spawn) => dated(cli, { spawn, timings: late, confirm: wanting(cli) }), cli, () => at);
+    expect([enters(cli.log), kept >= 700]).toEqual([2, true]);
+  });
+
+  it("is not cut off by the run's own limit, after the weekly reset's Enter", async () => {
+    let at = 0;
+    const cli = fakeCli({ typed: () => MENU, entered: RESETTING, onEnter: () => { at = Date.now(); } });
+    const commit = () => { const until = Date.now() + 700; while (Date.now() < until) { /* a slow disk */ } return true; };
+    const kept = await leftRunning((spawn) => pressLimitReset({ bin: "claude", cwd: ".", env: {}, commit, timings: late, spawn }), cli, () => at);
+    expect([enters(cli.log), kept >= 700]).toEqual([1, true]);
+  });
+});
+
 type Confirm = NonNullable<DatedPressInput["confirm"]>;
 
 function dated(cli: ReturnType<typeof fakeCli>, over: Partial<DatedPressInput> = {}) {
@@ -216,6 +244,20 @@ describe("pressDatedReset", () => {
     const cli = fakeCli({ typed: () => ONE_OFF_MENU, entered: answeredWith("No reset to use · you're not at a usage limit right now") });
     await expect(dated(cli, { confirm: wanting(cli) })).resolves.toEqual({ kind: "answered", entered: false, answer: expect.stringContaining("No reset to use") });
     expect(cli.log).toEqual(["/limit-reset", "\r", "kill"]);
+  });
+
+  it("reads the screen again, caught up, before the Enter that opens the command", async () => {
+    const cli = fakeCli(fable);
+    const mayOpen = () => { setTimeout(() => cli.show(DIALOG), 1); return true; };
+    await expect(dated(cli, { mayOpen, confirm: wanting(cli) })).resolves.toEqual({ kind: "needs-person", entered: false });
+    expect(enters(cli.log)).toBe(0);
+  });
+
+  it("fails, rather than saying not offered, when the menu is gone by the second look", async () => {
+    const cli = fakeCli(fable);
+    const mayOpen = () => { cli.show(menu("")); return true; };
+    await expect(dated(cli, { mayOpen })).resolves.toEqual({ kind: "failed", entered: false });
+    expect(enters(cli.log)).toBe(0);
   });
 
   it("counts a Yes with no readable answer as entered, and sends no third Enter", async () => {

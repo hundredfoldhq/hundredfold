@@ -37,14 +37,16 @@ export interface PressTimings {
   /** For the answer after Enter, and how long it must stand still. */
   answerMs: number;
   stillMs: number;
-  /** The whole run. */
+  /** The whole run, up to a key that can spend a reset. */
   overallMs: number;
+  /** What the CLI is then left to finish in, however little of the run is left. */
+  claimMs: number;
   pollMs: number;
 }
 
 export const PRESS_TIMINGS: PressTimings = {
   startMs: 30_000, settleMs: 4_000, menuMs: 3_000, retryMs: 3_000, tries: 4,
-  answerMs: 45_000, stillMs: 2_000, overallMs: 90_000, pollMs: 100,
+  answerMs: 45_000, stillMs: 2_000, overallMs: 90_000, claimMs: 45_000, pollMs: 100,
 };
 
 export interface PressInput {
@@ -214,7 +216,7 @@ async function stillOffered(run: Run, wanted: Wanted): Promise<Stopped | undefin
   const row = menuRow(screen);
   if (row && wanted.includes(row)) return undefined;
   clear(run);
-  return row === "unrecognised" ? UNRECOGNISED : NOT_OFFERED;
+  return unwanted(row);
 }
 
 /**
@@ -224,6 +226,11 @@ async function stillOffered(run: Run, wanted: Wanted): Promise<Stopped | undefin
 async function catchUp(run: Run): Promise<void> {
   await delay(run.times.pollMs);
   await new Promise<void>((resolve) => setImmediate(resolve));
+}
+
+/** After a key that can spend a reset the CLI gets its own time: the run's limit must not cut the claim off. */
+function allowForClaim(run: Run): void {
+  run.deadline = Math.max(run.deadline, Date.now() + run.times.claimMs);
 }
 
 /** The weekly reset's one Enter. The screen is read before the attempt is recorded, and again, caught up, right before the key. */
@@ -238,6 +245,7 @@ async function enterOnce(run: Run, commit: () => boolean): Promise<Stopped | und
   const after = await stillOffered(run, WEEKLY_ROWS);
   if (after) return after;
   run.terminal.write("\r");
+  allowForClaim(run);
   return undefined;
 }
 
@@ -347,6 +355,7 @@ async function sayYes(run: Run, input: DatedPressInput, offer: ResetOffer): Prom
   await catchUp(run);
   if (!await unchanged(run, offer)) return leaveDialog(run, false);
   run.terminal.write("\r");
+  allowForClaim(run);
   // The confirmation stands until the CLI has taken the key; nothing is sent while it does.
   await watch(run, run.times.answerMs, (screen) => (resetConfirmation(screen, Date.now()) ? undefined : true));
   const seen = await afterEnter(run);

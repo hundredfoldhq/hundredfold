@@ -65,6 +65,11 @@ describe("with resets held", () => {
     expect(api.deleteDatedReset).toHaveBeenCalledWith("one")
   })
 
+  it("says one already tried is only reminded of", () => {
+    show(holding(reset({ remindOnly: true })))
+    expect(screen.getByText(/not used automatically\. You are only reminded of it\./)).toBeTruthy()
+  })
+
   it("leaves out what has expired", () => {
     const view = holding(reset({ id: "gone", state: "expired" }), reset({ id: "past", state: "used", useBy: inHours(-1) }), reset({ state: "uncertain" }))
     expect(shownResets(view, Date.now()).map((each) => each.id)).toEqual(["one"])

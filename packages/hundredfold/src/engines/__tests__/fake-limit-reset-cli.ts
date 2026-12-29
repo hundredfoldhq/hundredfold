@@ -41,7 +41,7 @@ export const answeredWith = (answer: string) => ["❯ /limit-reset", `  ⎿  ${a
 export const USED = answeredWith("Fable reset used · what Fable used is back in your weekly limit · no Fable resets left");
 
 export const TEST_TIMINGS: PressTimings = {
-  startMs: 400, settleMs: 30, menuMs: 120, retryMs: 10, tries: 4, answerMs: 600, stillMs: 40, overallMs: 4_000, pollMs: 5,
+  startMs: 400, settleMs: 30, menuMs: 120, retryMs: 10, tries: 4, answerMs: 600, stillMs: 40, overallMs: 4_000, claimMs: 0, pollMs: 5,
 };
 
 interface Screens {

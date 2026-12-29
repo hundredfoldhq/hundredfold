@@ -54,7 +54,7 @@ const DEFAULT_DEPS: DatedResetDeps = {
 /** The command is opened to look for resets at most this often, and for one that is due no more often than the second. */
 const FIND_EVERY_MS = 24 * 60 * 60_000;
 const BETWEEN_RUNS_MS = 10 * 60_000;
-/** After an answer that was not a question, and with no use-by date close, it is left this long. */
+/** After a run that could not ask about a due reset, and with no use-by date close, it is left this long. */
 const AFTER_REFUSAL_MS = 60 * 60_000;
 const NEVER = "1970-01-01T00:00:00.000Z";
 /** A reading older than this no longer says the 5-hour window is open. */
@@ -79,13 +79,17 @@ interface Run {
   attemptedAt?: string;
 }
 
-type Notice = "used" | "uncertain" | "needs-person";
+type Notice = "used" | "uncertain" | "needs-person" | "blocked";
 
 const notice: Record<Notice, (reset: string, account: string) => string> = {
   used: (reset, account) => `Used the ${reset} on the Claude account "${account}".`,
   uncertain: (reset, account) => `Tried to use the ${reset} on the Claude account "${account}" and could not confirm it. It may or may not have been used, and it will not be tried again. Check ${CLAUDE_USAGE_SETTINGS_URL}.`,
   "needs-person": (reset, account) => `The ${reset} on the Claude account "${account}" is due, and Claude Code did not offer it as expected. Nothing was used. Use it at ${CLAUDE_USAGE_SETTINGS_URL}.`,
+  blocked: (reset, account) => `The ${reset} on the Claude account "${account}" is due, and it could not be used: /limit-reset did not come up as expected. Nothing was used. It will be tried again; you can also use it at ${CLAUDE_USAGE_SETTINGS_URL}.`,
 };
+
+/** Kept with a reset's delivered reminders, so that one that cannot be used is told of once. */
+const BLOCKED_KEY = "blocked";
 
 const described = (reset: DatedReset): string => `${KIND_LABELS[reset.kind]} limit reset (use by ${useByText(Date.parse(reset.useBy))})`;
 
@@ -96,10 +100,11 @@ const heldOn = (record: DatedResetRecord, account: string): DatedReset[] =>
 function mayTryUse(record: DatedResetRecord, account: string, now: number, sinceRun: number): boolean {
   const held = heldOn(record, account);
   const settings = record.accounts[account]!;
-  // A login that does not offer them is looked at again by the daily look alone.
-  if (held.length === 0 || sinceRun < BETWEEN_RUNS_MS || settings.offered === "no") return false;
-  const close = held.some((reset) => Date.parse(reset.useBy) - now < LAST_STRETCH_MS);
-  return close || now - Date.parse(settings.refusedAt ?? NEVER) >= AFTER_REFUSAL_MS;
+  if (held.length === 0 || sinceRun < BETWEEN_RUNS_MS) return false;
+  // In a reset's last stretch one answer is not believed for long: a command can be missing once.
+  if (held.some((reset) => Date.parse(reset.useBy) - now < LAST_STRETCH_MS)) return true;
+  // A login that does not offer them is otherwise looked at again by the daily look alone.
+  return settings.offered !== "no" && now - Date.parse(settings.refusedAt ?? NEVER) >= AFTER_REFUSAL_MS;
 }
 
 export class ClaudeDatedResets {
@@ -321,7 +326,7 @@ export class ClaudeDatedResets {
         return this.prove(run);
       case "answered":
         this.sawOffered(run);
-        if (run.due.length > 0) this.note(run.account.key, { refusedAt: new Date(this.deps.now()).toISOString() });
+        this.backOff(run);
         return this.noteNeedsLimit(run, result.answer);
       case "needs-person":
         logger.warn(`Claude one-off reset on ${run.account.label}: stopped at a screen that was not recognised`);
@@ -330,7 +335,29 @@ export class ClaudeDatedResets {
         this.note(run.account.key, { offered: "no", checkedAt: new Date(this.deps.now()).toISOString() });
         return;
       case "unrecognised":
-        logger.warn(`Claude one-off reset on ${run.account.label}: Claude Code's wording for /limit-reset was not recognised`);
+      case "failed":
+        logger.warn(`Claude one-off reset on ${run.account.label}: /limit-reset did not come up as expected (${result.kind})`);
+        this.backOff(run);
+        return this.tellBlocked(run);
+    }
+  }
+
+  /** A run for a due reset that could not ask about it: the next waits, unless the use-by date is close. */
+  private backOff(run: Run): void {
+    if (run.due.length > 0) this.note(run.account.key, { refusedAt: new Date(this.deps.now()).toISOString() });
+  }
+
+  private tellBlocked(run: Run): void {
+    for (const due of run.due) {
+      if (due.reminded.includes(BLOCKED_KEY)) continue;
+      this.deps.notify(notice.blocked(described(due), run.account.label), (sent) => {
+        if (!sent) return;
+        changeDatedResets((record) => {
+          const reset = record.resets.find((each) => each.id === due.id);
+          if (!reset) return false;
+          reset.reminded = [...new Set([...reset.reminded, BLOCKED_KEY])];
+        });
+      });
     }
   }
 
@@ -374,16 +401,30 @@ export class ClaudeDatedResets {
     const { reset, before } = run.picked!;
     const proof = await this.provingReading(run, before);
     const outcome = proof ? "used" : "uncertain";
-    changeDatedResets((record) => this.conclude(record, run, outcome));
+    const twins = proof ? this.signedInAs(run) : [];
+    changeDatedResets((record) => this.conclude(record, run, outcome, twins));
     this.tell(proof ? "used" : "uncertain", reset, run.account.label);
     if (proof) await this.deps.cleared(run.config, run.account, proof.rateLimits, proof.askedAt);
   }
 
-  private conclude(record: DatedResetRecord, run: Run, outcome: "used" | "uncertain"): void {
+  /** The other account keys signed in to the Claude account this run used. */
+  private signedInAs(run: Run): string[] {
+    return weeklyResetAccounts(run.config)
+      .filter((account) => account.key !== run.account.key && this.deps.identity(account.profile) === run.identity)
+      .map((account) => account.key);
+  }
+
+  private conclude(record: DatedResetRecord, run: Run, outcome: "used" | "uncertain", twins: string[]): void {
     const attempt = record.attempts.find((each) => each.account === run.account.key && each.at === run.attemptedAt);
     if (attempt) attempt.outcome = outcome;
     const reset = record.resets.find((each) => each.id === run.picked!.reset.id);
     if (reset) reset.state = outcome;
+    // One Claude account holds one of it, however many keys it was recorded under.
+    const used = { kind: run.picked!.reset.kind, useBy: Date.parse(run.picked!.reset.useBy) };
+    for (const account of twins) {
+      const same = heldOn(record, account).find((each) => sameReset(each, used));
+      if (same) same.state = "used";
+    }
   }
 
   private tell(kind: Notice, reset: DatedReset, label: string): void {
