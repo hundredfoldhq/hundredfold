@@ -46,7 +46,7 @@ export function OpenInAppBar({ router }: { router: AddressSource }) {
   const [closed, setClosed] = useState(false)
   if (!offered || closed) return null
 
-  const page = linkablePage(new URL(`${location.pathname}${location.search}${location.hash}`, window.location.origin).href)
+  const page = linkablePage(new URL(`${location.pathname}${location.search}${location.hash}`, window.location.href).href)
   if (!page) return null
 
   const dismiss = () => {
