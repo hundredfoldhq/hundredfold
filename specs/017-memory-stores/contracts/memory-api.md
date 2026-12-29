@@ -32,7 +32,7 @@ field ships.
 | 403 | `not_allowed` | the caller may read the entry but not do this to it |
 | 404 | `not_found` | no such entry, or one in a store the caller may not read |
 | 409 | `version_conflict` | body adds `current` (the entry) |
-| 409 | `store_closed` | the department is archived |
+| 409 | `store_closed` | the department is archived: no new entry, move into it or adoption. What it holds can still be edited, archived, restored, moved out and deleted |
 | 409 | `not_archived` | deleting for good an entry that is not archived |
 | 409 | `confirm_move` | a move out of a private store without `confirm`; adds `readers` |
 | 409 | `namespace_in_use` | see `POST /adopt` |
@@ -130,7 +130,7 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 `can` is absent for sessions.
 
 **By id, for a session.** It reaches entries of the stores it recalls by default (FR-008), and edits
-or archives those of its write store and company. An entry in a private store is `404` on all of
+or archives those of its write store and company, pinned ones excepted (`403 not_allowed`). An entry in a private store is `404` on all of
 these routes, `409`'s `current` included, unless the session is marked with that store and is a
 member. Naming the store in a recall is what marks it; an id never does.
 

@@ -52,7 +52,8 @@ belongs to one instance: a copied instance home must be given its own before mem
 Indexes: `(store, archived_at, created_at)`, `index_ref`, `session_id`, `todo_id`,
 `(store, pinned_at)`. `memory_entries_fts` is FTS5 over `text` with external content.
 
-A row with `pinned_at` has no `archived_at`.
+A row with `pinned_at` has no `archived_at`. A person's archiving of a pinned entry takes the pin off and records
+both; a session may neither archive nor edit a pinned entry (plan M12).
 
 **Strength** now = `strength_base × 2^(−days since strength_at ÷ (H × min(1 + recall_count, 8)))`,
 `H` = 60 for facts, 14 for logs. A session's recall of an entry (returned to it, not merely
@@ -66,7 +67,8 @@ adoption, so nothing fades on arrival for being old. `lastRecalledAt` is kept as
 is fewer than asked or the backend is down, what the word search adds: entries with any query term,
 by how many different terms they have, then the session's own project first, then newest. An index hit of
 the session's own project has its score multiplied by 1.15 (plan M18). Entries still waiting to be indexed are always
-word-searched. No score is returned.
+word-searched: when index hits already fill the answer, those that match take at most a quarter of its last
+places (rounded up), and at least one index hit stays. No score is returned.
 
 ## `memory_index_jobs`
 
@@ -114,7 +116,7 @@ Append-only. It is the Activity tab and each entry's history.
 | `action` | TEXT NOT NULL | `write`, `deposit`, `edit`, `move`, `archive`, `restore`, `pin`, `unpin`, `adopt`, `delete`, `refused` |
 | `entry_id` | TEXT | |
 | `store` | TEXT | the entry's store, or for a refusal the store under "Refusals" below |
-| `target` | TEXT | a move's destination; the store a refused request named |
+| `target` | TEXT | a move's other store; the store a refused request named |
 | `actor_kind`, `actor`, `session_id`, `todo_id` | TEXT | |
 | `rule` | TEXT | for a refusal, its code; for a write, the rule that chose the store |
 | `detail` | TEXT (JSON) | `before` and `after` text for an edit; the request kind and route for a refusal. **Never refused text** |
@@ -127,7 +129,8 @@ the words stay in the index's blocks, where `MATCH` no longer finds them.
 Who sees a row: readers of `store`. A row whose `store` the viewer may not read is not listed. A
 `target` is named only when it is a store the viewer may read. Otherwise it reads "another store",
 the same for a private store, a store of a board they are not on, and a name that is no store. A
-move is listed once for each side, to each side's readers.
+move is two rows: one under the store it left (`detail.direction` `out`) and one under the store it reached
+(`in`), each with the other as `target`. An entry's history shows a viewer who may read both only the `out` row.
 
 **Refusals** are filed under the caller's write store, or for a person the store they named or the entry's.
 Where a session has no write store it may be shown, or carries private boards, the refusal is filed under the
