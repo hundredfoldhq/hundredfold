@@ -82,7 +82,7 @@ cg=$(systemctl show docker.service -p ControlGroup --value)
 seen=$(docker run --rm --cgroupns=host alpine cat /proc/self/cgroup </dev/null || true)
 case "$max|$cg|$seen" in
   "${"${"}CEILING_CPUS}00000 100000|/$slice/docker.service|0::/$slice/docker-"*) ;;
-  *) echo "NOT CONFIRMED: limit '$max', dockerd in '$cg', a new container in '$seen'. Run undo.sh."; exit 1;;
+  *) echo "NOT CONFIRMED: limit '$max', dockerd in '$cg', a new container in '$seen'. Run the undo commands."; exit 1;;
 esac
 echo "done: new containers now share $CEILING_CPUS CPUs"
 outside=$(find /sys/fs/cgroup -type d -name 'docker-*.scope' -not -path "/sys/fs/cgroup/$slice/*" | wc -l)
