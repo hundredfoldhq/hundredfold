@@ -1,6 +1,6 @@
 /** The routes about one entry, by its id: read, edit, archive, restore, pin, move and delete for good. */
 import { json } from "../gateway/route-helpers.js";
-import { entryCan, personStoreRole } from "./access.js";
+import { entryCan, isStoreClosed, personStoreRole } from "./access.js";
 import { entryHistory } from "./activity.js";
 import { presentEntry, presentHistory } from "./present.js";
 import { badRequest, noSuchEntry, notAllowed } from "./refusals.js";
@@ -10,12 +10,12 @@ import { namedByPerson } from "./store-routes.js";
 import { checkKind, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
 /**
- * The entry, when the caller may read it. One that is not there and one that is elsewhere answer the same; only the
- * second is recorded.
+ * The entry, when the caller may read it. One that is not there and one that is elsewhere answer the same. Both are
+ * recorded, and one that is not there leaves the same line as one in a closed store.
  */
-function reach({ access, service }: MemoryCall, id: string): MemoryEntry {
+function reach({ access, db, service }: MemoryCall, id: string): MemoryEntry {
   const store = service.storeOf(id);
-  if (store === null) throw noSuchEntry();
+  if (store === null || isStoreClosed(db, store)) throw noSuchEntry({ record: true, unnamed: true });
   if (!access.read.includes(store)) throw noSuchEntry({ record: true, entryId: id, store });
   return service.get({ stores: access.read, id });
 }

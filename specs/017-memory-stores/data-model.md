@@ -151,8 +151,9 @@ move is two rows: one under the store it left (`detail.direction` `out`) and one
 (`in`), each with the other as `target`. An entry's history shows a viewer who may read both only the `out` row.
 
 **Refusals** are filed under the caller's write store, or for a person the store they named or the entry's. A named
-store that is closed, or is no store, is not filed under: that refusal is recorded with no store and shown to
-nobody, so the two read the same. Where a session has no write store it may be shown, or carries private boards, the
+store that is closed or is no store, and an entry that is in a closed store or in none, are not told apart. Such a
+line holds neither the name nor the id: its `target` is "another store", its `entry_id` null, and for a person its
+`store` is `company`, so the company's readers alone see it, whoever was refused. Where a session has no write store it may be shown, or carries private boards, the
 refusal is filed under the private board it carries (the first by name when there are several), or that its rule
 gives when it is not marked. Until K1 nobody is shown such a row (plan M14). `session_id` and `todo_id` in any row
 are null for a viewer who may not read them.

@@ -11,7 +11,15 @@ export interface About {
   /** The store the request named, as it named it. */
   target?: string;
   entryId?: string;
+  /**
+   * The request named a store that is closed or is none, or an entry that is in no store or a closed one. The line says
+   * which of those it was to nobody, so it holds neither the name nor the id.
+   */
+  unnamed?: true;
 }
+
+/** What a line says it was aimed at when it names no store. A store's name is never these words. */
+export const ANOTHER_STORE = "another store";
 
 export class Refused extends Error {
   constructor(readonly status: number, readonly code: RefusalCode, message: string, readonly about: About = {}) {

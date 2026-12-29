@@ -36,21 +36,85 @@ beforeEach(() => w.reset());
 const hide = async (department: string) => (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, department, { personalOwner: "user:somebody" });
 const refusals = async (ask: Ask) => (await ask("GET", "/api/memory/activity?action=refused")).body.activity as Array<{ store: string; target: string | null; actor: { id: string | null; name: string } }>;
 
+type Line = Record<string, unknown> & { id: string; at: string };
+/** What a line says, apart from which line it is and when it was written. */
+const said = ({ id: _id, at: _at, ...rest }: Line) => rest;
+const refused = async (ask: Ask, query = "") => (await ask("GET", `/api/memory/activity?action=refused&limit=200${query}`)).body.activity as Line[];
+const NOWHERE = "mem_000000000000";
+
+type Request = (what: string) => [string, string, unknown?];
+/** Every route that takes a store's name. */
+const BY_NAME: Request[] = [
+  (name) => ["GET", `/api/memory/entries?store=${name}`],
+  (name) => ["GET", `/api/memory/activity?store=${name}`],
+  (name) => ["POST", "/api/memory/entries", { store: name, text: "x" }],
+];
+/** Every route that takes an entry's id. */
+const BY_ID: Request[] = [
+  (id) => ["GET", `/api/memory/entries/${id}`],
+  (id) => ["PATCH", `/api/memory/entries/${id}`, { text: "x", version: 1 }],
+  (id) => ["POST", `/api/memory/entries/${id}/archive`, { version: 1 }],
+  (id) => ["POST", `/api/memory/entries/${id}/restore`, { version: 1 }],
+  (id) => ["PUT", `/api/memory/entries/${id}/pin`, { pinned: true }],
+  (id) => ["POST", `/api/memory/entries/${id}/move`, { store: "support", version: 1 }],
+  (id) => ["DELETE", `/api/memory/entries/${id}`, { version: 1, confirm: true }],
+];
+
 describe("a store a person may not have", () => {
-  it("is filed alike whether it is private or no store at all, however long its name", async () => {
+  it.each(["an owner", "a member"])("leaves the same line whether it is closed or made up, by name and by id (%s)", async (who) => {
+    const closed = await p.add("board:vault", "kept from view");
+    const mine = await p.add("board:support", "to be moved");
+    await hide("vault");
+    const owner = who === "an owner";
+    const ask = owner ? asOlga : asMember(w, kit);
+    const byName: Request[] = [
+      ...BY_NAME,
+      (name) => ["POST", `/api/memory/entries/${mine}/move`, { store: name, version: 1 }],
+      // Recall is no member's route.
+      ...(owner ? [(name: string): [string, string, unknown] => ["POST", "/api/memory/recall", { query: "x", store: name }]] : []),
+    ];
+    const pairs = [...byName.map((request) => [request, "vault", "no-such"] as const), ...BY_ID.map((request) => [request, closed, NOWHERE] as const)];
+    let count = 0;
+    for (const [request, hidden, none] of pairs) {
+      const first = await ask(...request(hidden));
+      const second = await ask(...request(none));
+      expect([second.status, second.body]).toEqual([first.status, first.body]);
+      const lines = await refused(asOlga);
+      expect(lines.length).toBe(count += 2);
+      expect(said(lines[0]!)).toEqual(said(lines[1]!));
+      expect(lines[0]).toMatchObject({ store: "company", target: "another store", entryId: null });
+    }
+    // Neither the name nor the id is kept, so no later change to who may read what brings one out.
+    expect(w.h.db.prepare("SELECT DISTINCT store, target, entry_id FROM memory_activity WHERE action = 'refused'").raw().all())
+      .toEqual([["company", "another store", null]]);
+
+    const by = owner ? `user:${olga.id}` : `user:${kit.userId}`;
+    for (const [query, length] of [["&store=company", count], [`&actor=${by}`, count], ["&store=support", 0], ["&actor=%40operator", 0]] as const) {
+      expect([query, (await refused(asOlga, query)).length]).toEqual([query, length]);
+    }
+    expect((await asOlga("GET", "/api/memory/activity?action=write&store=company")).body.activity).toEqual([]);
+    // The company's readers alone see them, whoever was refused.
+    for (const member of [kit, pat]) expect(await refused(asMember(w, member))).toEqual([]);
+  });
+
+  it("leaves a session the same line for an entry in a closed store as for none, under its own store", async () => {
+    const closed = await p.add("board:vault", "kept from view");
+    await hide("vault");
+    const { session } = await w.working("support-agent", "support");
+    for (const id of [closed, NOWHERE]) expect((await w.as(session.id, "GET", `/api/memory/entries/${id}`)).status).toBe(404);
+    const [first, second] = w.refusals();
+    expect(second).toEqual(first);
+    expect(first).toMatchObject({ store: "board:support", target: "another store", entry_id: null });
+  });
+
+  it("is never named in the line, however the name is put", async () => {
     await hide("vault");
     const long = "s".repeat(9000);
     for (const name of ["vault", "board:vault", "nowhere", "board:no-such", "a b/../c", long]) {
-      for (const [who, ask] of [["owner", asOlga], ["member", asMember(w, pat)]] as const) {
-        const read = await ask("GET", `/api/memory/activity?store=${encodeURIComponent(name)}`);
-        const write = await ask("POST", "/api/memory/entries", { store: name, text: "x" });
-        expect([who, name.slice(0, 20), read.status, write.status]).toEqual([who, name.slice(0, 20), 403, 403]);
-      }
+      const read = await asOlga("GET", `/api/memory/activity?store=${encodeURIComponent(name)}`);
+      expect([name.slice(0, 20), read.status, read.body.error]).toEqual([name.slice(0, 20), 403, "That store is not available to you."]);
     }
-    expect(await refusals(asOlga)).toEqual([]);
-    // Each is on record, under no store, with no more of the name than a target keeps.
-    const stored = w.h.db.prepare("SELECT count(*), count(store), max(length(target)) FROM memory_activity WHERE action = 'refused'").raw().get();
-    expect(stored).toEqual([24, 0, 128]);
+    expect((await refused(asOlga)).map((line) => line.target)).toEqual(Array(6).fill("another store"));
   });
 
   it("is still filed under the store named when that one is there and open", async () => {

@@ -4,7 +4,7 @@ import { json } from "../gateway/route-helpers.js";
 import { isStoreClosed, personStoreRole } from "./access.js";
 import { presentRecalled } from "./present.js";
 import { checkedLimit } from "./recall.js";
-import { badRequest, forbidden, notAllowed, type Refused } from "./refusals.js";
+import { badRequest, forbidden, notAllowed, type About, type Refused } from "./refusals.js";
 import type { MemoryCall } from "./request.js";
 import { sessionScope, type SessionScope } from "./scope.js";
 import { checkText } from "./service.js";
@@ -46,19 +46,18 @@ function isStore({ db, presenting }: MemoryCall, store: StoreId): boolean {
 }
 
 /**
- * Where a person's refusal over a named store is filed: under it only when there is such a store and it is open, else
- * under none, which shows the line to nobody. A closed store's lines are shown to nobody either, so the two read alike;
- * and a name is only ever a request's words.
+ * What a person's refusal over a named store says of it: it is filed under the store when there is such a one and it is
+ * open, and else names nothing, so that a closed store and a made-up name read alike. A name is only a request's words.
  */
-const filedUnder = (call: MemoryCall, store: StoreId | null): StoreId | null =>
-  (store && isStore(call, store) && !isStoreClosed(call.db, store) ? store : null);
+const aboutStore = (call: MemoryCall, name: string, store: StoreId | null): About =>
+  (store && isStore(call, store) && !isStoreClosed(call.db, store) ? { target: name, store } : { unnamed: true });
 
 /** The store a person named, when it is one they may read, or for `write` one they may change. */
 export function namedByPerson(call: MemoryCall, userId: string | undefined, name: string, needs: "read" | "write" = "write"): StoreId {
   const store = namedStore(name);
   const role = store && isStore(call, store) ? personStoreRole(call.db, userId, store) : null;
   if (!store || role === null || (needs === "write" && role === "viewer")) {
-    throw forbidden("store_not_available", "That store is not available to you.", { target: name, store: filedUnder(call, store) });
+    throw forbidden("store_not_available", "That store is not available to you.", aboutStore(call, name, store));
   }
   return store;
 }
@@ -91,7 +90,7 @@ export async function recall(call: MemoryCall): Promise<void> {
   const asked = { query: input.query as string, kind: input.kind as EntryKind | undefined, limit: input.limit as number | undefined };
   checkedLimit(asked);
   const name = optionalStore(input);
-  if (call.caller.kind === "person") throw notAllowed(SESSIONS_RECALL, { target: name, store: name === undefined ? null : namedStore(name) });
+  if (call.caller.kind === "person") throw notAllowed(SESSIONS_RECALL, name === undefined ? {} : aboutStore(call, name, namedStore(name)));
   const scope = sessionScopeOf(call, SESSIONS_RECALL);
   const stores = name === undefined ? scope.recall : [namedBySession(scope, name)];
   const result = await call.service.recall({ ...asked, stores, todoId: scope.todoId });

@@ -10,6 +10,7 @@ import { projectOfTodo } from "../work-items/project-membership.js";
 import type { ActivityRow } from "./activity.js";
 import { findEntry } from "./entries.js";
 import type { ProvenanceViewer } from "./provenance.js";
+import { ANOTHER_STORE } from "./refusals.js";
 import { namedStore, storeName } from "./store-names.js";
 import type { MemoryEntry, StoreId } from "./types.js";
 
@@ -114,8 +115,8 @@ const isSecondLine = (row: ActivityRow, detail: Record<string, unknown> | null, 
  */
 function shownTarget(target: string | null, readable: readonly StoreId[]): string | null {
   if (target === null) return null;
-  const store = namedStore(target);
-  return store !== null && readable.includes(store) ? store : "another store";
+  const store = target === ANOTHER_STORE ? null : namedStore(target);
+  return store !== null && readable.includes(store) ? store : ANOTHER_STORE;
 }
 
 /**

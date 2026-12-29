@@ -16,12 +16,12 @@ import { adopt, ADOPT_BODY_BYTES, reindex, status } from "./operator-routes.js";
 import { listActivity, listEntries, listStores } from "./page-routes.js";
 import { presentEntry } from "./present.js";
 import { provenanceViewer } from "./provenance.js";
-import { forbidden, IDENTIFY_SESSION, NO_MEMORY, Refused } from "./refusals.js";
+import { ANOTHER_STORE, forbidden, IDENTIFY_SESSION, NO_MEMORY, Refused } from "./refusals.js";
 import { requestAccess } from "./request-access.js";
 import { objectBody, type MemoryCall } from "./request.js";
 import { memoryService } from "./runtime.js";
 import { recall, scope, writeEntry } from "./store-routes.js";
-import { MemoryError, type MemoryErrorCode } from "./types.js";
+import { COMPANY_STORE, MemoryError, type MemoryErrorCode } from "./types.js";
 
 export interface MemoryApiDeps {
   getConfig(): HundredfoldConfig;
@@ -110,8 +110,10 @@ function serviceAnswer(call: MemoryCall, error: MemoryError): void {
 }
 
 function refuse(call: MemoryCall, route: MemoryRoute, refusal: Refused): void {
-  const { record, store, target, entryId } = refusal.about;
+  const { record, unnamed } = refusal.about;
   if (record) {
+    // Over nothing that can be named, a person's line is the company's readers' to see.
+    const { store, target, entryId } = unnamed ? { store: COMPANY_STORE, target: ANOTHER_STORE, entryId: undefined } : refusal.about;
     call.service.recordRefusal({
       store: call.access.filedUnder(store ?? null), by: call.access.by, rule: refusal.code,
       request: { kind: route.kind, route: `${route.method} ${route.pattern}` }, target, entryId,
