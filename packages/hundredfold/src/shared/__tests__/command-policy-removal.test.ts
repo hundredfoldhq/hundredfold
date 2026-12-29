@@ -19,6 +19,33 @@ describe("destructive removal", () => {
     expect(evaluateCommandPolicy("timeout 600 sudo rm -rf /").reason).toBe("Refusing sudo destructive removal");
   });
 
+  // Bash does not continue a comment: the line below one that ends in a backslash still runs.
+  it.each(REFUSED_REMOVALS)("refuses %j below a comment ending in a backslash", (removal) => {
+    for (const comment of ["# note \\", "echo ok # note \\", "ls;# note \\", "# don't \\", "# don't"]) {
+      expect(evaluateCommandPolicy(`${comment}\n${removal}`).action, comment).toBe("block");
+    }
+  });
+
+  it("is not misled about where a comment is by quotes on other lines", () => {
+    for (const command of [
+      // A string that closes on the comment's own line, and an apostrophe in a heredoc above it.
+      'echo "a\nb" # x" \\\nrm -rf /',
+      "cat <<'EOF'\nit's\nEOF\n# note \\\nrm -rf /",
+      "cat <<'EOF'\nit's\nEOF\nrm -rf \"a;b\" /",
+      // Two backslashes are one literal backslash, which continues nothing.
+      "echo a\\\\\nrm -rf /",
+    ]) expect(evaluateCommandPolicy(command).action, command).toBe("block");
+  });
+
+  it("still reads a continued line as one command", () => {
+    for (const command of ["rm -rf \\\n/", "rm \\\n  -rf \\\n  /usr", 'echo "issue #1" \\\n&& rm -rf \\\n/', "echo a#b \\\n; rm -r \\\n-f /", "echo a\\\\\\\nb; rm -rf /"]) {
+      expect(evaluateCommandPolicy(command).action, command).toBe("block");
+    }
+    for (const command of ["echo \\\nrm -rf /", 'echo "issue #1" \\\nrm -rf /', "echo a#b \\\nrm -rf /", "echo \\# \\\nrm -rf /", "echo a\\\\\\\nrm -rf /"]) {
+      expect(evaluateCommandPolicy(command).action, command).toBe("allow");
+    }
+  });
+
   it("judges a remote session the same way", () => {
     for (const command of ["rm -rf /", "rm -r -f ~", "rm -rf /usr"]) expect(evaluateCommandPolicy(command, REMOTE).action, command).toBe("block");
     for (const command of ["rm -rf /tmp/x", "rm -rf /srv/work/clone"]) expect(evaluateCommandPolicy(command, REMOTE).action, command).toBe("allow");

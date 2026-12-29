@@ -215,6 +215,41 @@ function recursiveRemovalReason(args: readonly string[], elevated: boolean): str
   return elevated ? SUDO_RM_REFUSAL : RM_REFUSAL;
 }
 
+/** A quoted string, an escape, a comment (captured, with the delimiter before
+ *  it) or one other character, read across lines so that a quote inside a
+ *  comment opens no string. An escaped space or `;` starts no comment. */
+const SCRIPT_COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
+
+/** The offsets in `text` at which a comment ends. */
+function commentEnds(text: string): number[] {
+  return [...text.matchAll(SCRIPT_COMMENT_SCAN)].filter((match) => match[1]).map((match) => match.index + match[0].length);
+}
+
+/** `text` without its comments, its quotes followed across lines. */
+function withoutComments(text: string): string {
+  return text.replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? comment.slice(0, comment.indexOf("#")) : piece));
+}
+
+/**
+ * `text` with its continued lines joined, as the shell joins them: a line that
+ * ends in an odd number of backslashes runs into the next one. A comment is
+ * never continued, so a line ending in one stays apart from the line below. A
+ * comment is looked for across the whole text and in the line alone, and either
+ * finding one is enough: an apostrophe in a heredoc cannot then hide it.
+ */
+function joinContinuedLines(text: string): string {
+  if (!text.includes("\\\n")) return text;
+  const ends = new Set(commentEnds(text));
+  // The lookbehind starts a match only at the head of a run, which keeps a long run linear.
+  return text.replace(/(?<!\\)\\+\n/g, (run: string, offset: number) => {
+    if (run.length % 2 === 1) return run; // An even number of backslashes: they escape each other.
+    const newline = offset + run.length - 1;
+    const line = text.slice(text.lastIndexOf("\n", newline - 1) + 1, newline);
+    const comment = ends.has(newline) || commentEnds(line).length > 0;
+    return run.slice(0, -2) + (comment ? "\n" : " ");
+  });
+}
+
 /**
  * The commands of a shell text, one string each: split at `;`, `&`, `|`,
  * newlines, backticks and parentheses, after joining `\`-continued lines. The
@@ -224,7 +259,7 @@ function recursiveRemovalReason(args: readonly string[], elevated: boolean): str
  * side of a layer that cannot tell a heredoc fed to `cat` from one fed to `sh`.
  */
 function commandSegments(text: string): string[] {
-  return text.replace(/\\\n/g, " ").split(/[;&|\n`()]/);
+  return joinContinuedLines(text).split(/[;&|\n`()]/);
 }
 
 /**
@@ -250,7 +285,7 @@ function quotedCommandSegments(text: string): string[] {
  *  first) and the offset where it starts once `\`-continued lines are joined. */
 function separatedCommands(text: string): { segment: string; separator: string; start: number }[] {
   const commands = [{ segment: "", separator: "", start: 0 }];
-  for (const { 0: piece, 1: separator, index } of text.replace(/\\\n/g, " ").matchAll(SEPARATOR_SCAN)) {
+  for (const { 0: piece, 1: separator, index } of joinContinuedLines(text).matchAll(SEPARATOR_SCAN)) {
     if (separator) commands.push({ segment: "", separator, start: index });
     else commands[commands.length - 1]!.segment += piece;
   }
@@ -279,11 +314,18 @@ function withoutComment(segment: string): string {
   return segment.replace(COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? "" : piece));
 }
 
-/** The reason `text` is refused as a destructive command, if any of its commands is. */
+/**
+ * The reason `text` is refused as a destructive command, if any of its commands
+ * is. The shell's reading is taken three ways when there are several lines: of
+ * the text as typed, of it without comments (an apostrophe in one opens no
+ * string), and of each line alone (nor does one in a heredoc swallow the rest).
+ */
 function destructiveCommandReason(text: string): string | undefined {
+  const lines = joinContinuedLines(text).split("\n");
+  const quoted = lines.length > 1 ? [text, withoutComments(text), ...lines] : [text];
   const readings = [
     ...commandSegments(text).map((segment) => commandWords(segment, false)),
-    ...quotedCommandSegments(text).map((segment) => commandWords(segment, true)),
+    ...quoted.flatMap(quotedCommandSegments).map((segment) => commandWords(segment, true)),
   ];
   for (const raw of readings) {
     const { words, elevated } = stripCommandPrefix(raw);
@@ -517,10 +559,6 @@ const HOME_ASSIGNMENT = new RegExp(`^(?:${nameAliases((n) => n.upper).join("|")}
 const HOME_REFERENCE = new RegExp(`\\$\\{?(?:${nameAliases((n) => n.upper).join("|")})_HOME`);
 /** `${VAR:-default}` and its kin: the variable's name and the default are captured. */
 const PARAMETER_DEFAULT = /\$\{([A-Za-z_]\w*):?[-=?+]([^{}]*)\}/g;
-/** A quoted string, an escape, a comment (captured, with the delimiter before
- *  it) or one other character, read across lines so that a quote inside a
- *  comment opens no string. An escaped space or `;` starts no comment. */
-const SCRIPT_COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
 /** Text whose every quote is closed. Each alternative starts differently, so a
  *  failing match cannot backtrack: this runs inside the gateway's hook handler. */
 const QUOTES_CLOSED = /^(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|\\$|[^'"\\])*$/;
@@ -802,9 +840,7 @@ function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefin
 /** `text` without its comments and with its `\`-continued lines joined. Comments
  *  go first: a quote in one would otherwise join the next line to it. */
 function scriptText(text: string): string {
-  return text
-    .replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? comment.slice(0, comment.indexOf("#")) : piece))
-    .replace(/\\\n/g, " ");
+  return withoutComments(text).replace(/\\\n/g, " ");
 }
 
 /** The reason one command is refused: for a database it names, or for one that
