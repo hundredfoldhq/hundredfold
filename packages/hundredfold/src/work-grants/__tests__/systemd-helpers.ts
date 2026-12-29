@@ -73,6 +73,8 @@ export const stopNamed = (unit: string): void => void systemctl(["stop", unit]);
 
 /** Stops every unit of a test's prefix and takes its settings off the user manager. */
 export function removeUnits(prefix: string): void {
+  // Listed by `<prefix>*`: with an empty or a real prefix that would be every unit there is, or the live ones.
+  if (!/^hfwg[a-z0-9]{4,}$/.test(prefix)) throw new Error(`refusing to remove units for the prefix "${prefix}"`);
   const listed = systemctl(["list-units", "--all", "--plain", "--no-legend", `${prefix}*`]);
   const overrides = `/run/user/${process.getuid?.()}/systemd/user.control`;
   const set = fs.existsSync(overrides) ? fs.readdirSync(overrides).filter((name) => name.startsWith(prefix)).map((name) => name.slice(0, -2)) : [];
