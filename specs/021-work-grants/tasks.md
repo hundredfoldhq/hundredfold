@@ -20,7 +20,7 @@ Tests that need systemd skip with a reason where there is none, and use units an
       reports the grant's CPUs,
       caller killed, engine killed with the caller alive (also with no allowance), session scope stopped, run limit, leftover children, dead supervisor, a scope that is stopping but still
       busy counts as held, exit code.
-- [ ] T015 `sync`: load split from cgroup files and `/proc/stat`, cursor (also newer than the database), lost
+- [ ] T015 `sync`: load split from cgroup files and `/proc/stat`, cursor (also from a database made again), lost
       grants, turning off with and without another gateway's policy left (its running grants keep
       or lose their cap), off and on again with grants running, a cap removed part-way is put back.
 - [ ] T016 `scripts/test-core-budget.mjs` steps aside under a grant or an allowance; vitest under a 4-CPU grant uses 4 workers or fewer.
@@ -43,8 +43,9 @@ Tests that need systemd skip with a reason where there is none, and use units an
 
 - [ ] T033 `wrap.ts` with its defaults and tests (quotes, `&&`, pipes, redirects, `cd`, env prefixes, `yarn test` against the builtin `test`, heredocs left alone), and the Claude hook reply.
       Prove a wait longer than the shell tool's limit does not fail the work.
-- [ ] T034 The same in both OpenCode plugins, with the command timeout not counting the wait. The server-mode turn stays open for a moved granted command
-      (gateway contract, "Long waits"): its reply reaches the chat, stop ends it, the time limit closes it.
+- [ ] T034 The same in both OpenCode plugins, with the command timeout not counting the wait. On OpenCode 2.6+ in server mode the
+      ten-minute limit stays and a wait gives up after four (gateway contract, "Long waits"). Stopping the turn ends the grant in every case.
+      Record the runs (versions, commands, timings) in `research/long-waits.md`.
 - [ ] T037 The command policy judges the command inside `grant run`, both forms, on Claude and both OpenCode plugins.
 - [ ] T040 The prelude and the one helper for every local engine start, and `remoteLaunchCommand`. Off gives byte-identical arguments.
 - [ ] T041 Stop and cleanup end the session's scope; closing an idle terminal does not. The daemon and restart helper leave it: a gateway

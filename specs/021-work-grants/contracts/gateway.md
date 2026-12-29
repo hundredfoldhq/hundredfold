@@ -49,19 +49,22 @@ tools, and `docker build`. A targeted run of one file is heavy too: size is not 
 
 ## Long waits
 
-A granted command may wait and then run for longer than an engine's own limit on a shell command. The work must not be cut short, and its
-result must reach the agent and the chat. Proven on real engines on 2026-12-29:
+A granted command may wait and then run for longer than an engine's own limit on a shell command. What was run on real engines is in
+`research/long-waits.md`. This holds for a grant typed by hand as well as a wrapped one.
 
 - **Claude Code** moves the command to the background at its limit and wakes the agent with the result. Hundredfold tracks a command moved
   that way like one the agent put there.
-- **OpenCode 1.x and 2.0**: the command-timeout plugin raises the limit of a granted command to the longest wait plus the longest run plus
-  five minutes. Without that the command is killed and the work never runs.
-- **OpenCode 2.6 and later** moves any command to the background after ten minutes. The command-timeout plugin leaves a granted one running.
-  In server mode the turn **stays open** while a moved granted command runs, until the agent has answered its result, as in run mode.
-  It stays open for at most the limit above. Stopping the turn works throughout and ends the grant, the server is not released
-  meanwhile, and a message sent to the session is treated as during any running turn.
+- **OpenCode 1.x and 2.0**, both modes: the command-timeout plugin raises the limit of a granted command to its longest wait plus its longest
+  run (`--wait` and `--time` where given) plus five minutes. Without that the command is killed and the work never runs.
+- **OpenCode 2.6 and later, run mode**: the engine moves any command to the background after ten minutes and the turn waits for it. The
+  command-timeout plugin leaves a granted one running.
+- **OpenCode 2.6 and later, server mode**: not supported for long work in this version. The turn would end while the work runs, and the
+  agent's answer to the result would not reach the chat. So the command-timeout plugin's ten-minute limit stays, for granted commands too, as
+  for every command there today. To leave the work time, a wait gives up after four minutes (75, "ask again", the place is kept): the gateway
+  sets `HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES=4` for such sessions, and `grant run` never waits longer than that, whatever `--wait` says.
+  The docs name the limit.
 
-This holds for a grant typed by hand as well as a wrapped one.
+In every case stopping the turn ends the grant.
 
 ## Command policy
 

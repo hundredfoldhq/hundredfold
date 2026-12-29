@@ -75,7 +75,8 @@ another one.
   grants keep their caps, and `sessionCpus` and `sessionsCpus` stay as the `enforced` policies give them.
 - `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, worked out from the `enforced` policies only and
   "no limit" when there are none, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
-- `grants.db`: WAL. A `grants` table, below, and a `meta` table with the counters behind `seq` and `revision` and the previous load sample.
+- `grants.db`: WAL. A `grants` table, below, and a `meta` table with a random database id, the counters behind `seq` and
+  `revision`, and the previous load sample.
 
 ```
 id, seq, gateway, session, employee, todo, cwd, command, request_key,
@@ -86,7 +87,7 @@ exit_code, cpu_ms, reason, caller_pid, caller_start, unit, boot_id, revision
 `id` is 16 random hexadecimal characters. `gateway` and `session` are null for a person.
 
 `request_key` = hash of session, directory and command. `command` is stored with secrets removed. `revision` rises on every change
-and is the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
+and is part of the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
 
 Policy, as the gateway sends it and the host stores it (`null` = unset):
 
@@ -179,8 +180,8 @@ Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cl
 - `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, and after an `--auto` failure.
 - `effective`: the effective policy without `wrap` and `heavy`. `gateways`: how many policies it came from.
 - `cli`: the absolute words that start this host's `hundredfold` (`[node, script]`).
-- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. A cursor newer than
-  the database (it was made again) returns every row.
+- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. The cursor is
+  `<database id>:<revision>`. One with another id (the database was made again) returns every row.
 - `containersLimited`: true, false, or null where it cannot be told.
 
 `load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the
