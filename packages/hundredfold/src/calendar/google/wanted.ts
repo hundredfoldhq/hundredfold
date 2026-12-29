@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { doneAhead } from "../done-ahead.js";
 import { personSlots, Visibility } from "../privacy/readable.js";
-import { addDays, DAY_MS, MINUTE_MS } from "../time.js";
+import { addDays, LOOK_BACK_MS, MINUTE_MS } from "../time.js";
 import { CALENDAR_OF_TODO_SQL } from "../todo-schedule.js";
 import type { SyncKind } from "./events-store.js";
 import type { EventShape } from "./shape.js";
@@ -14,8 +14,6 @@ import type { EventShape } from "./shape.js";
  */
 
 export const HIDDEN_TITLE = "Busy (Hundredfold)";
-/** How far back events are written, and read. Older ones are left as they are. */
-export const LOOK_BACK_MS = 7 * DAY_MS;
 const DEADLINE_MIN = 15;
 
 export type OwnKind = Exclude<SyncKind, "link">;

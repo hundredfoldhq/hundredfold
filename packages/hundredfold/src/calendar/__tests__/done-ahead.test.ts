@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, readCalendar, schedule, settle, spans, startCalendar, stopCalendar, type Block } from "./placement-harness.js";
+import { DAY_MS, LOOK_BACK_MS } from "../time.js";
 
 /** A Todo done before its time on the calendar began keeps its place there, and gives the time up to other work. */
 
@@ -205,6 +206,22 @@ describe("any other Todo done before its time", () => {
         const now = Date.parse(at(MONDAY, time));
         expect([holdingBlocks(h.db, "@operator", now), doneAhead(h.db, "@operator", now).map(({ todoId }) => todoId)], time).toEqual([[], [id]]);
       }
+    });
+
+    it("is looked up in the record for as long as Google's calendar is written, and is history after that", async () => {
+      const id = await markedEarly();
+      const { holdingBlocks, doneAhead } = await import("../done-ahead.js");
+      const end = Date.parse(at(MONDAY, "15:00"));
+      const lookups = (now: number) => {
+        const prepare = vi.spyOn(h.db, "prepare");
+        const ahead = doneAhead(h.db, "@operator", now).length;
+        const count = prepare.mock.calls.filter(([sql]) => sql.includes("calendar_changes")).length;
+        prepare.mockRestore();
+        return { ahead, count };
+      };
+      expect(lookups(end + LOOK_BACK_MS)).toEqual({ ahead: 1, count: 1 });
+      expect(lookups(end + LOOK_BACK_MS + 2 * DAY_MS)).toEqual({ ahead: 0, count: 0 });
+      expect(holdingBlocks(h.db, "@operator", end + LOOK_BACK_MS + 2 * DAY_MS).map(({ todoId }) => todoId)).toEqual([id]);
     });
   });
 

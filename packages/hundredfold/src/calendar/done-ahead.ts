@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { ceilGrid } from "./placer/free.js";
 import { listBlocks, type WorkBlock } from "./placement-store.js";
-import { toMin } from "./time.js";
+import { DAY_MS, LOOK_BACK_MS, toMin } from "./time.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
 
 /**
@@ -27,8 +27,15 @@ export const markedAhead = (block: WorkBlock, now: number): boolean =>
 const MARKED_AT_SQL = `SELECT at FROM calendar_changes WHERE entity = 'block' AND entity_id = ?
   AND json_extract(after, '$.doneMin') > COALESCE(json_extract(before, '$.doneMin'), 0) ORDER BY rowid DESC LIMIT 1`;
 
-/** Whether all of it was marked done before it began, as the record has it: still so once its time has come and gone. */
-function markedBefore(db: DatabaseType, block: WorkBlock): boolean {
+/** A day more than Google's calendar is written for, so none that is still written there is taken for one that held its time. */
+const TOLD_APART_MS = LOOK_BACK_MS + DAY_MS;
+
+/**
+ * Whether all of it was marked done before it began, as the record has it: still so once its time has come and gone. One long over
+ * is history like any other and is not looked up, or every reading of a calendar would cost more the longer it has been kept.
+ */
+function markedBefore(db: DatabaseType, block: WorkBlock, now: number): boolean {
+  if (Date.parse(block.end) < now - TOLD_APART_MS) return false;
   if (block.source === "fixed" || block.doneMin < toMin(block.end) - toMin(block.start)) return false;
   const at = db.prepare(MARKED_AT_SQL).pluck().get(block.id) as string | undefined;
   return at !== undefined && Date.parse(at) <= Date.parse(block.start);
@@ -36,9 +43,11 @@ function markedBefore(db: DatabaseType, block: WorkBlock): boolean {
 
 function split(db: DatabaseType, owner: string, now: number): { ahead: WorkBlock[]; holding: WorkBlock[] } {
   const doneFirst = new Map((db.prepare(ON_ITS_CALENDAR_SQL).all(owner) as Array<{ id: string; doneFirst: number }>).map((row) => [row.id, row.doneFirst === 1]));
-  const isAhead = (block: WorkBlock) => doneFirst.has(block.id) && (doneFirst.get(block.id)! || markedAhead(block, now) || markedBefore(db, block));
-  const blocks = listBlocks(db, owner);
-  return { ahead: blocks.filter(isAhead), holding: blocks.filter((block) => !isAhead(block)) };
+  const isAhead = (block: WorkBlock) => doneFirst.has(block.id) && (doneFirst.get(block.id)! || markedAhead(block, now) || markedBefore(db, block, now));
+  const ahead: WorkBlock[] = [];
+  const holding: WorkBlock[] = [];
+  for (const block of listBlocks(db, owner)) (isAhead(block) ? ahead : holding).push(block);
+  return { ahead, holding };
 }
 
 export const doneAhead = (db: DatabaseType, owner: string, now: number): WorkBlock[] => split(db, owner, now).ahead;
