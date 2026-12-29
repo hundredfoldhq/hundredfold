@@ -2,8 +2,9 @@ import { as, call, context, home, sessionOf, startScopedHarness } from "./depart
 import fs from "node:fs";
 import path from "node:path";
 import { afterEach, beforeAll, describe, expect, it } from "vitest";
-import { getSession, listSessionsByWorkItem } from "../../sessions/registry.js";
-import { liveWorkItemClaim } from "../../work-items/claims.js";
+import { setDecisionContextProvider } from "../../decisions/service.js";
+import { archiveSession, getMessages, getSession, listSessionsByWorkItem, updateSession } from "../../sessions/registry.js";
+import { claimWorkItem, liveWorkItemClaim } from "../../work-items/claims.js";
 import { DepartmentBoundaryError } from "../../work-items/department-scope.js";
 import { createWorkItem, getWorkItem, linkSession, listWorkItems } from "../../work-items/store.js";
 import { wakeRootOnTodo } from "../todo-employee-session.js";
@@ -62,7 +63,7 @@ describe.each(PLACES)("%s", (_place, make) => {
     const session = spawned.body.id as string;
     expect(getSession(session)).toMatchObject({ employee: null, workItemId: null });
 
-    await as(session)("PATCH", `/api/work-items/${todo}`, { status: "executing", expectedVersion: getWorkItem(todo)!.version });
+    await as(session)("POST", `/api/work-items/${todo}/status`, { status: "executing" });
     expect((await as(session)("POST", "/api/delegations", delegate(todo))).status).toBeGreaterThanOrEqual(400);
     expect(() => linkSession(todo, session, "operator", "execute")).toThrow(DepartmentBoundaryError);
     expect(() => linkSession(todo, session, "operator", "review")).toThrow(DepartmentBoundaryError);
@@ -104,6 +105,26 @@ describe.each(PLACES)("%s", (_place, make) => {
     });
     expect(woke.ok).toBe(true);
     if (woke.ok) expect(getSession(woke.session.id)).toMatchObject({ employee: null, workItemId: todo, workItemRole: "consult" });
+  });
+
+  it("does not tell the org root the Todo is its own when an answer finds the asker gone", async () => {
+    setDecisionContextProvider(() => context);
+    const todo = await make((await outsider()).id);
+    const asker = await sessionOf("other-dev");
+    linkSession(todo, asker.id);
+    const moved = await as(asker.id)("POST", `/api/work-items/${todo}/status`, { status: "executing" });
+    expect(moved.body.error ?? moved.status).toBe(200);
+    updateSession(asker.id, { status: "running" });
+    claimWorkItem({ workItemId: todo, owner: "delegation:test", sessionId: asker.id });
+    const asked = await as(asker.id)("POST", "/api/decisions", { question: "which?", options: [{ label: "one" }, { label: "two" }], recommended: 1, workItemId: todo });
+    expect(asked.body.error ?? asked.status).toBe(201);
+    archiveSession(asker.id);
+    expect((await call("POST", `/api/decisions/${asked.body.decision.id}/answer`, { surface: "chat", option: 1 })).status).toBe(200);
+    const root = listSessionsByWorkItem(todo).find((session) => session.employee === null)!;
+    expect(root).toMatchObject({ workItemRole: "consult" });
+    const prompt = getMessages(root.id).find((message) => message.role === "user")!.content;
+    expect(prompt).toContain("Only its department's own members can work on it");
+    expect(prompt).not.toContain("You own");
   });
 });
 
