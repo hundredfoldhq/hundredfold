@@ -43,7 +43,13 @@ export interface ChangeInput {
   by: Actor;
 }
 
-export type EditInput = ChangeInput & { text?: string; kind?: EntryKind };
+/** An edit or an archive. A pinned entry is refused both unless `allowPinned` is passed. */
+export type PinGuardedInput = ChangeInput & {
+  /** Only people pin (plan M12), so a caller passes this for a person and for nobody else. */
+  allowPinned?: boolean;
+};
+
+export type EditInput = PinGuardedInput & { text?: string; kind?: EntryKind };
 export type MoveInput = ChangeInput & { to: StoreId };
 
 export interface MemoryService {
@@ -53,8 +59,8 @@ export interface MemoryService {
   storeOf(id: string): StoreId | null;
   recall(input: RecallInput): Promise<RecallResult>;
   edit(input: EditInput): MemoryEntry;
-  /** An entry already archived is answered as it is. */
-  archive(input: ChangeInput): MemoryEntry;
+  /** An entry already archived is answered as it is. A pinned one loses its pin. */
+  archive(input: PinGuardedInput): MemoryEntry;
   /** An entry already live is answered as it is. */
   restore(input: ChangeInput): MemoryEntry;
   /** Both the entry's store and `to` must be among `stores`. */
@@ -91,12 +97,20 @@ function reachable(db: Database, stores: readonly StoreId[], id: string): EntryR
   return row;
 }
 
-function reachableAt({ db, now }: Context, { stores, id, version }: ChangeInput): EntryRow {
-  const row = reachable(db, stores, id);
+function atVersion(row: EntryRow, { stores, version }: ChangeInput, now: Date): EntryRow {
   if (row.version !== version) {
     throw new MemoryError("version_conflict", "This entry has changed since it was read.", toEntry(row, stores, now));
   }
   return row;
+}
+
+const reachableAt = ({ db, now }: Context, input: ChangeInput): EntryRow => atVersion(reachable(db, input.stores, input.id), input, now);
+
+/** As {@link reachableAt}, refusing a pinned entry first, whatever version the caller read. */
+function changeableAt({ db, now }: Context, input: PinGuardedInput): EntryRow {
+  const row = reachable(db, input.stores, input.id);
+  if (row.pinned_at !== null && input.allowPinned !== true) throw new MemoryError("pinned", "This entry is pinned.");
+  return atVersion(row, input, now);
 }
 
 const read = ({ db, now }: Context, stores: readonly StoreId[], id: string): MemoryEntry => toEntry(findEntry(db, id)!, stores, now);
@@ -134,7 +148,7 @@ function checkEdit({ text, kind }: EditInput): void {
 function edit(context: Context, input: EditInput): MemoryEntry {
   const { db, now } = context;
   checkEdit(input);
-  const row = reachableAt(context, input);
+  const row = changeableAt(context, input);
   const text = input.text ?? row.text;
   const kind = input.kind ?? row.kind;
   // Only new words need indexing again, and an archived entry is not indexed at all.
@@ -150,8 +164,8 @@ function edit(context: Context, input: EditInput): MemoryEntry {
   return read(context, input.stores, row.id);
 }
 
-function archive(context: Context, input: ChangeInput): MemoryEntry {
-  const row = reachableAt(context, input);
+function archive(context: Context, input: PinGuardedInput): MemoryEntry {
+  const row = changeableAt(context, input);
   if (row.archived_at !== null) return toEntry(row, input.stores, context.now);
   archiveRow(context.db, row, input.by.kind === "person" ? "person" : "session", context.now);
   if (row.pinned_at !== null) log(context, { action: "unpin", entryId: row.id, store: row.store, by: input.by });

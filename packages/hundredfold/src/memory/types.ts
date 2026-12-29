@@ -45,7 +45,7 @@ export interface MemoryEntry {
   indexed: boolean;
 }
 
-export type MemoryErrorCode = "bad_request" | "too_long" | "not_found" | "store_not_available" | "store_closed" | "version_conflict";
+export type MemoryErrorCode = "bad_request" | "too_long" | "not_found" | "store_not_available" | "store_closed" | "pinned" | "version_conflict";
 
 export class MemoryError extends Error {
   constructor(

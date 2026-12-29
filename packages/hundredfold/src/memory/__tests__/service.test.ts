@@ -159,7 +159,7 @@ describe("archive and restore", () => {
   it("takes the pin off a pinned entry, and records both", () => {
     const entry = write();
     h.db.prepare("UPDATE memory_entries SET pinned_at = 'then', pinned_by = 'person-1'").run();
-    expect(h.service.archive({ stores, id: entry.id, version: 1, by: person }).pinned).toBe(false);
+    expect(h.service.archive({ stores, id: entry.id, version: 1, by: person, allowPinned: true }).pinned).toBe(false);
     expect(h.activity(entry.id).slice(1).map((line) => [line.action, line.actor])).toEqual([["unpin", "person-1"], ["archive", "person-1"]]);
   });
 });
@@ -247,5 +247,34 @@ describe("an archived department's store", () => {
     } finally {
       await archive(false);
     }
+  });
+});
+
+describe("a pinned entry", () => {
+  const pinned = () => {
+    const entry = write();
+    h.db.prepare("UPDATE memory_entries SET pinned_at = 'then', pinned_by = 'person-1'").run();
+    return entry;
+  };
+
+  it("is neither edited nor archived unless the caller says it may be, whatever version it read", () => {
+    const entry = pinned();
+    for (const version of [1, 9]) {
+      expect(failure(() => h.service.edit({ stores, id: entry.id, version, text: "changed", by: agent })).code).toBe("pinned");
+      expect(failure(() => h.service.archive({ stores, id: entry.id, version, by: agent })).code).toBe("pinned");
+    }
+    expect(h.service.get({ stores, id: entry.id })).toMatchObject({ version: 1, pinned: true, text: entry.text, archivedAt: null });
+    expect(h.activity(entry.id)).toHaveLength(1);
+  });
+
+  it("keeps its pin through an edit that is allowed", () => {
+    const entry = pinned();
+    const edited = h.service.edit({ stores, id: entry.id, version: 1, text: "changed", by: person, allowPinned: true });
+    expect(edited).toMatchObject({ version: 2, pinned: true, text: "changed" });
+  });
+
+  it("is still not found by a caller who may not use its store", () => {
+    const entry = pinned();
+    expect(failure(() => h.service.archive({ stores: [platform], id: entry.id, version: 1, by: agent })).code).toBe("not_found");
   });
 });
