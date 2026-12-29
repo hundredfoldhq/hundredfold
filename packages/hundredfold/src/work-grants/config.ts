@@ -64,6 +64,19 @@ const atLeast = (minimum: number): Check => (value) => Number.isInteger(value) &
 
 const BACKENDS: readonly unknown[] = ["off", "enforced", "command"];
 
+const withoutNulls = (item: unknown): unknown =>
+  isObject(item) ? Object.fromEntries(Object.entries(item).filter(([, value]) => value !== null)) : item;
+
+/**
+ * A config about to be written by a Settings save, without the nulls inside `heavy.add`: a null number is unset and is
+ * not written. Elsewhere a save's nulls already remove their key, but a list is replaced as sent.
+ */
+export function withoutUnsetRuleNumbers(config: Obj): Obj {
+  const block = config.workGrants;
+  if (!isObject(block) || !isObject(block.heavy) || !Array.isArray(block.heavy.add)) return config;
+  return { ...config, workGrants: { ...block, heavy: { ...block.heavy, add: block.heavy.add.map(withoutNulls) } } };
+}
+
 /** The least each number of a host may be: 0 is "no limit" for those that start at it. */
 const HOST_NUMBERS: Readonly<Record<string, number>> = {
   grantCpus: 1, grantSize: 1, sessionCpus: 0, sessionsCpus: 0, containerCpus: 0, atOnce: 0, waitMinutes: 1, runMinutes: 1,

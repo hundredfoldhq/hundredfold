@@ -95,6 +95,13 @@ describe("workGrants config", () => {
     expect(merged.workGrants).toEqual({ enabled: true, hosts: { local: { backend: "enforced" } }, heavy: { add: [{ match: "b" }] } });
   });
 
+  it("never writes a null number a Settings save sends, in a host or in a rule", () => {
+    const merged = mergeConfigUpdate({}, {
+      workGrants: { hosts: { local: { backend: "enforced", grantCpus: null } }, heavy: { add: [{ match: "a", cpus: null, runMinutes: 9 }] } },
+    });
+    expect(merged.workGrants).toStrictEqual({ hosts: { local: { backend: "enforced" } }, heavy: { add: [{ match: "a", runMinutes: 9 }] } });
+  });
+
   it("is off unless switched on, and wraps unless switched off", () => {
     expect(workGrantsOn({})).toBe(false);
     expect(workGrantsOn({ workGrants: {} })).toBe(false);
