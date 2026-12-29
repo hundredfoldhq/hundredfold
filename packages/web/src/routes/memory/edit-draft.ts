@@ -64,7 +64,7 @@ function parse(raw: string): EditDraft | null {
   }
 }
 
-const keyOf = (viewer: string, id: string) => draftKey(`edit:${id}`, viewer)
+const keyOf = (viewer: string, id: string) => draftKey(viewer, id)
 
 export const readEdit = (viewer: string, id: string): EditDraft | null => parse(readDraft(keyOf(viewer, id)))
 

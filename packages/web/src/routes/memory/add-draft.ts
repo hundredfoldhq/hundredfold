@@ -27,7 +27,7 @@ function parse(raw: string): AddDraft {
   }
 }
 
-const keyOf = (viewer: string) => draftKey("draft", viewer)
+const keyOf = (viewer: string) => draftKey(viewer)
 const read = (viewer: string): string => readDraft(keyOf(viewer))
 
 function keep(viewer: string, draft: AddDraft): void {

@@ -3,8 +3,12 @@
 import { useSyncExternalStore } from "react"
 import { gatewayTransport } from "@/lib/gateway-transport"
 
-/** Kept under the gateway it was written for, as chat drafts are: the native app opens several from one page. */
-export const draftKey = (name: string, viewer: string) => `hundredfold-memory-${name}:${gatewayTransport().profile.origin}:${viewer}`
+/** "New entry"'s, or one entry's edit. Kept under the gateway it was written for, as chat drafts are: the native app opens
+ *  several from one page. */
+export function draftKey(viewer: string, entryId?: string): string {
+  const own = `hundredfold-memory-draft:${gatewayTransport().profile.origin}:${viewer}`
+  return entryId ? `${own}:${entryId}` : own
+}
 
 /** What storage refused (a private window, a full quota): held for as long as the page is. */
 const unkept = new Map<string, string>()
