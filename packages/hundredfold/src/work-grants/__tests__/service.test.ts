@@ -361,6 +361,24 @@ describe("what is kept and reported", () => {
     expect(h.service.sessionGrants("local")!.wrap).toBeNull();
   });
 
+  it("says whether a host limits its sessions once it has said, and keeps to that when a call fails", async () => {
+    const h = harness(ON);
+    const limited = () => h.service.sessionGrants("local")!.limited;
+    expect(limited()).toBeUndefined();
+    await h.service.configChanged();
+    expect(limited()).toBe(true);
+    const { effective } = reply(h.calls[0]!.request, START);
+    h.state.answers.local = { effective: { ...effective!, sessionCpus: 0 } };
+    await h.service.sync("local");
+    expect(limited()).toBe(false);
+    h.state.answers.local = new Error("no route to host");
+    await h.service.sync("local");
+    expect(limited()).toBe(false);
+    h.state.answers.local = { effective: null };
+    await h.service.sync("local");
+    expect(limited()).toBeUndefined();
+  });
+
   it("says how a host's hundredfold is started once it has said, ready or not, wrapping or not", async () => {
     const cli = ["node", "hundredfold.js"];
     const h = harness(ON);

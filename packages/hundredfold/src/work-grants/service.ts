@@ -238,7 +238,8 @@ export class WorkGrantsService implements WorkGrantsSource {
       const reply = runtime?.reply;
       const runs = reply && (policy.backend !== "enforced" || reply.state === "ready");
       const wrap = policy.wrap && runs ? { rules: policy.heavy, cli: reply.cli } : null;
-      return { gateway: this.gateway, backend: policy.backend, wrap, cli: reply?.cli };
+      const limited = reply?.effective ? Boolean(reply.effective.sessionCpus) : undefined;
+      return { gateway: this.gateway, backend: policy.backend, wrap, cli: reply?.cli, limited };
     }) ?? null;
   }
 

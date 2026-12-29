@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSshSpawnArgs, type SshSpawnOpts } from "../../engines/remote-stage.js";
 import { envName } from "../../shared/codename-env.js";
 import { formatProcessRef, processStartTime } from "../process-identity.js";
-import { remoteSessionPrelude, serverWaitCap, sessionLaunch, setSessionGrantsReader } from "../session-launch.js";
+import { remoteSessionPrelude, serverWaitCap, sessionLaunch, setSessionGrantsReader, startsInScope } from "../session-launch.js";
 
 const GRANTS = { gateway: "0a1b2c3d", backend: "enforced", wrap: null } as const;
 const args = ["--model", "a model", "it's"];
@@ -25,6 +25,20 @@ const remote: SshSpawnOpts = {
 afterEach(() => {
   setSessionGrantsReader(null);
   vi.restoreAllMocks();
+});
+
+describe("whether a start gets a scope that a stop then ends", () => {
+  it.each([
+    ["the host limits its sessions", { ...GRANTS, limited: true }, true],
+    ["the host has not answered yet", GRANTS, true],
+    ["the host has no session limit", { ...GRANTS, limited: false }, false],
+    ["the host only runs a command", { ...GRANTS, backend: "command" as const, limited: true }, false],
+    ["work grants are off", null, false],
+  ])("%s", (_when, grants, expected) => {
+    setSessionGrantsReader(() => grants);
+    expect(startsInScope("agent@build-box")).toBe(expected);
+    expect(startsInScope()).toBe(expected && process.platform !== "win32");
+  });
 });
 
 describe("an engine start while work grants are off", () => {

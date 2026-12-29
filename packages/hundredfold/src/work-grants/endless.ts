@@ -18,11 +18,11 @@ const UPDATES = setOf("pnpm npm yarn");
 
 /** Programs that take several targets in any order, and the options of each that take the next word. */
 const TARGETS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
-  ["make", setOf("-C --directory -f --file --makefile -I --include-dir -j --jobs -l --load-average -o --old-file -W --what-if")],
+  ["make", setOf("-C --directory -f --file --makefile -I --include-dir -j --jobs -l --load-average -o --old-file --assume-old -W --what-if --new-file --assume-new -E --eval")],
   ["ninja", setOf("-C -f -j -k -l -t -d -w")],
-  ["turbo", setOf("-F --filter --concurrency --cache-dir --cwd --env-mode --log-order --log-prefix --output-logs --team --token --api --ui")],
-  ["gradle", setOf("-p --project-dir -b --build-file -c --settings-file -x --exclude-task -g --gradle-user-home -I --init-script --tests --console --max-workers")],
-  ["mvn", setOf("-f --file -pl --projects -P --activate-profiles -s --settings -t --toolchains -T --threads -rf --resume-from -l --log-file")],
+  ["turbo", setOf("-F --filter --concurrency --cache-dir --cwd --env-mode --log-order --log-prefix --output-logs --team --token --api --ui --profile --graph")],
+  ["gradle", setOf("-p --project-dir -b --build-file -c --settings-file -x --exclude-task -g --gradle-user-home -I --init-script --tests --console --max-workers -M --write-verification-metadata -F --dependency-verification --include-build --priority --warning-mode --args")],
+  ["mvn", setOf("-f --file -pl --projects -P --activate-profiles -s --settings -t --toolchains -T --threads -rf --resume-from -l --log-file -b --builder -gs --global-settings -gt --global-toolchains")],
 ]);
 /** `make -j dev` builds `dev`: these take a number, or nothing. */
 const COUNT_MAY_FOLLOW = setOf("-j --jobs -l --load-average");
@@ -54,12 +54,35 @@ function positionals(words: readonly string[], at: number, values: ReadonlySet<s
   return found;
 }
 
-/** What may be the subcommand of a tool whose options are not known: the first word, or the one after an option's value. */
-function subcommands(words: readonly string[]): string[] {
-  const first = words.findIndex((word, at) => at > 0 && !word.startsWith("-"));
-  if (first < 0) return [];
-  const maybeValue = first > 1 && !words[first - 1]!.includes("=");
-  return words.slice(first, maybeValue ? first + 2 : first + 1);
+/** The options of each tool that stand alone. Any other is taken to have the word after it as its value. */
+const FLAGS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["webpack", setOf("--color --hot --merge --watch -w --progress --analyze --bail --cache --profile --fail-on-warnings --disable-interpret")],
+  ["vite", setOf("--cors --strictPort --force --experimentalBundle --clearScreen --emptyOutDir --app --watch -w")],
+  ["vitest", setOf(
+    "--watch -w --ui --open --hideSkippedTests --coverage --isolate --globals --dom --fileParallelism --passWithNoTests --logHeapUsage --detectAsyncLeaks --allowOnly --dangerouslyIgnoreUnhandledErrors --expandSnapshotDiff --disableConsoleIntercept --typecheck --cache --expect --printConsoleTrace --includeTaskLocation --run --clearScreen --standalone --clearCache --strictTags",
+  )],
+  ["nx", setOf("--verbose --skip-nx-cache --skipNxCache --skip-remote-cache --skipRemoteCache")],
+  ["cargo", setOf("-q --quiet -v -vv --verbose --offline --locked --frozen")],
+]);
+
+/**
+ * Where a tool's subcommand stands: at the first word that is neither an option nor an option's value; -1 without one. A
+ * subcommand mostly comes first, so a word behind an option that is not known is read as its value.
+ */
+function subcommandAt(words: readonly string[]): number {
+  const flags = FLAGS.get(fileName(words[0]!));
+  for (let at = 1; at < words.length; at++) {
+    const word = words[at]!;
+    if (!word.startsWith("-")) return at;
+    const alone = word.includes("=") || word.startsWith("--no-") || flags?.has(word) || words[at + 1]?.startsWith("-");
+    if (!alone) at += 1;
+  }
+  return -1;
+}
+
+function subcommand(words: readonly string[]): string[] {
+  const at = subcommandAt(words);
+  return at < 0 ? [] : [words[at]!];
 }
 
 /** The script a package manager is asked to run, its options already skipped. */
@@ -70,14 +93,16 @@ function script(manager: string, words: readonly string[]): string[] {
 
 /** `nx serve app`, `nx run app:serve`, `nx run-many -t build,serve`. */
 function nxTargets(words: readonly string[]): string[] {
-  const [command = "", ...rest] = words.slice(words.findIndex((word, at) => at > 0 && !word.startsWith("-")));
+  const at = subcommandAt(words);
+  if (at < 0) return [];
+  const [command = "", ...rest] = words.slice(at);
   if (command === "run") return rest.slice(0, 1).flatMap((word) => word.split(":").slice(1, 2));
   if (command !== "run-many" && command !== "affected") return [command];
-  return rest.flatMap((word, at) => {
+  return rest.flatMap((word, index) => {
     const inline = /^(?:-t|--targets?)=(.*)$/.exec(word)?.[1];
     if (inline !== undefined) return inline.split(",");
     // `-t build serve` takes every word up to the next option.
-    const option = rest.slice(0, at).reverse().find((before) => before.startsWith("-"));
+    const option = rest.slice(0, index).reverse().find((before) => before.startsWith("-"));
     return !word.startsWith("-") && option !== undefined && NX_TARGETS.test(option) ? word.split(",") : [];
   });
 }
@@ -98,8 +123,8 @@ function targets(program: string, words: readonly string[]): string[] | null {
 
 /** The subcommand of a tool that has them. */
 function toolSubcommand(program: string, words: readonly string[], tools: ReadonlySet<string>): string[] {
-  if (ALSO_WATCH.has(program)) return subcommands(words).filter((word) => word === "watch" || (program === "vitest" && word === "dev"));
-  return tools.has(program) && !TAKES_PATHS.has(program) ? subcommands(words) : [];
+  if (ALSO_WATCH.has(program)) return subcommand(words).filter((word) => word === "watch" || (program === "vitest" && word === "dev"));
+  return tools.has(program) && !TAKES_PATHS.has(program) ? subcommand(words) : [];
 }
 
 /** The scripts, targets or subcommands one command names, for a program that runs such things. */

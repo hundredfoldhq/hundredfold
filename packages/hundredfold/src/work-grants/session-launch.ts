@@ -27,6 +27,8 @@ export interface SessionGrants {
    * wraps now: a session outlives both. The gateway knows its own machine's.
    */
   cli?: readonly string[];
+  /** False where the host's last answer gave sessions no limit, so that a start gets no scope there. Unset while it has not said. */
+  limited?: boolean;
 }
 
 const LOCAL = "local";
@@ -139,9 +141,14 @@ function preludeFor(host: string, sessionId: string | undefined, args: readonly 
   return sessionPrelude(start);
 }
 
-/** Whether a session's start on `host` made now asks for a scope of its own, which a stop of the session then ends. */
+/**
+ * Whether a session's start on `host` made now gets a scope of its own, which a stop of the session then ends. The host
+ * decides that, from its own file. Before its first answer the gateway cannot tell, and says yes: a stop that waits for
+ * nothing costs the next message a new server, and one that does not wait for a scope loses what the turn did.
+ */
 export function startsInScope(host: string = LOCAL): boolean {
-  return sessionGrants(host)?.backend === "enforced" && !(host === LOCAL && process.platform === "win32");
+  const grants = sessionGrants(host);
+  return grants?.backend === "enforced" && grants.limited !== false && !(host === LOCAL && process.platform === "win32");
 }
 
 /** Whether spawning `bin` with `env` would find something to run. */
