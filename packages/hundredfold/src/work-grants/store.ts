@@ -5,6 +5,9 @@ import type Database from "better-sqlite3";
 import { GRANT_COLUMNS, GRANT_SELECT, nextNumber } from "./host-state.js";
 import type { GrantRow, GrantState } from "./types.js";
 
+/** The recorded reason of a grant, waiting or running, that ended with the engine of its session. */
+export const ENGINE_ENDED = "its session's engine ended";
+
 /** Ended rows are dropped after this; the gateway keeps its own. */
 export const ROWS_KEPT_MS = 7 * 24 * 60 * 60_000;
 

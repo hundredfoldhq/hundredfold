@@ -9,7 +9,7 @@ import fs from "node:fs";
 import type Database from "better-sqlite3";
 import { openGrantsDb } from "./host-state.js";
 import { isProcessAlive, parseProcessRef, type ProcessRef } from "./process-identity.js";
-import { endGrant, getGrant, touchGrant } from "./store.js";
+import { endGrant, ENGINE_ENDED, getGrant, touchGrant } from "./store.js";
 import { cgroupOf, cpuLimit, cpuUsageUs, processesIn, setCpuLimit } from "./systemd.js";
 import { GRANT_CPU_VARIABLES, GRANT_ENV, GRANT_EXIT, GRANT_MESSAGE_PREFIX, grantUnitNames, type GrantRow, type GrantState } from "./types.js";
 import { exitStatus, neverStarted, onEndSignals, signalsHandled, spawnWords, startFailureStatus, workWords, type EndRequest, type Work } from "./work.js";
@@ -103,7 +103,7 @@ function watchReason(database: Database.Database, spec: SuperviseSpec, engine: P
   const row = getGrant(database, spec.grantId);
   if (row?.state === "cancelled") return ending("cancelled", row.reason);
   if (!isProcessAlive(spec.caller)) return ending("cancelled", "its caller ended");
-  if (engine && !isProcessAlive(engine)) return ending("cancelled", "its session's engine ended");
+  if (engine && !isProcessAlive(engine)) return ending("cancelled", ENGINE_ENDED);
   if (Date.now() >= deadline) return ending("timed-out", "stopped at the run limit");
   return null;
 }

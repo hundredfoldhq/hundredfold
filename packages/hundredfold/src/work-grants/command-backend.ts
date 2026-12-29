@@ -4,7 +4,7 @@ import type { ChildProcess } from "node:child_process";
 import type Database from "better-sqlite3";
 import type { GrantHost } from "./host.js";
 import { isProcessAlive, parseProcessRef, type ProcessRef } from "./process-identity.js";
-import { endGrant, getGrant } from "./store.js";
+import { endGrant, ENGINE_ENDED, getGrant } from "./store.js";
 import { GRANT_ENV, GRANT_EXIT, type GrantRow, type GrantState } from "./types.js";
 import { exitStatus, neverStarted, onEndSignals, spawnWords, workWords, type Work } from "./work.js";
 
@@ -46,7 +46,7 @@ function endCommand(child: ChildProcess, grace: GrantHost["grace"], alreadyInter
 function watchReason(database: Database.Database, id: string, engine: ProcessRef | null, deadline: number): Ending | null {
   const row = getGrant(database, id);
   if (row?.state === "cancelled") return { state: "cancelled", reason: row.reason };
-  if (engine && !isProcessAlive(engine)) return { state: "cancelled", reason: "its session's engine ended" };
+  if (engine && !isProcessAlive(engine)) return { state: "cancelled", reason: ENGINE_ENDED };
   if (Date.now() >= deadline) return { state: "timed-out", reason: "stopped at the run limit" };
   return null;
 }

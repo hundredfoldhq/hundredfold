@@ -53,6 +53,8 @@ function misused(host: GrantHost, error: unknown): number {
 }
 
 export async function run(words: string[], flags: RunFlags, host: GrantHost = grantHost()): Promise<number> {
+  // Nobody may be left to read our messages: that must not end a grant half-way.
+  process.stderr.on("error", () => {});
   let options: RunOptions;
   try {
     options = runOptions(words, flags);

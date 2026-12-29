@@ -10,9 +10,9 @@ import { bootId, hostProbe, type GrantHost } from "./host.js";
 import { age } from "./manage.js";
 import { insideGrant } from "./nesting.js";
 import { effectivePolicy } from "./policy.js";
-import { processStartTime } from "./process-identity.js";
+import { isProcessAlive, parseProcessRef, processStartTime } from "./process-identity.js";
 import { enterQueue, requestKey, takeTurn, type Budget, type Probe, type Turn } from "./queue.js";
-import { endGrant, getGrant, type NewGrant } from "./store.js";
+import { endGrant, ENGINE_ENDED, getGrant, type NewGrant } from "./store.js";
 import { stopStrayScopes } from "./strays.js";
 import { CANNOT_RUN } from "./supervisor.js";
 import { GRANT_ENV, GRANT_EXIT, grantUnitNames, type EffectivePolicy, type GrantRow, type HeavyRule } from "./types.js";
@@ -196,6 +196,7 @@ export function waitLimitMs(asked: number | null, policyMinutes: number, env: No
 async function waitForTurn(request: Request, database: Database.Database, id: string): Promise<Waited> {
   const { host, options, policy, stop } = request;
   const probe = hostProbe(host);
+  const engine = parseProcessRef(host.env[GRANT_ENV.enginePid]);
   const waitMs = waitLimitMs(options.waitMs, policy.waitMinutes, host.env);
   const deadline = Date.now() + waitMs;
   let said = "";
@@ -207,6 +208,8 @@ async function waitForTurn(request: Request, database: Database.Database, id: st
   const release = onEndSignals(() => wake());
   try {
     while (!stop.told) {
+      // Some engines give a command a process group of its own, so nothing but this look ends it with them.
+      if (engine && !isProcessAlive(engine)) return { kind: "stop", status: endCancelled(request, database, id, ENGINE_ENDED) };
       const waited = lookOnce(request, database, probe, id, report);
       if (waited) return waited;
       if (Date.now() >= deadline) {

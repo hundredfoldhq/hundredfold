@@ -5,6 +5,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { readHostHealth } from "../host-state.js";
 import { commandPolicy, mark, marks, TestHost, until } from "./grant-helpers.js";
+import { engine } from "./systemd-helpers.js";
 
 const posix = process.platform !== "win32";
 const node = process.execPath;
@@ -73,11 +74,22 @@ describe.skipIf(!posix)("grant run with the command backend", { timeout: 30_000 
     expect(await host.rows()).toMatchObject([{ state: "timed-out" }]);
   });
 
-  it("ends a grant whose engine has gone while its caller lives", async () => {
-    host.setPolicy(commandPolicy());
-    const found = await host.run({ shell: "exec sleep 30" }, [], { env: { HUNDREDFOLD_ENGINE_PID: "999999999:1" } }).done;
-    expect(found.status).toBe(130);
-    expect((await host.rows())[0].reason).toBe("its session's engine ended");
+  it("ends a running grant and a waiting one when their engine goes while the callers live", async () => {
+    host.setPolicy(commandPolicy({ atOnce: 1 }));
+    const file = path.join(host.root, "marks");
+    const stand = engine();
+    const first = host.run({ shell: "exec sleep 30" }, [], { env: stand.env });
+    await until(async () => (await host.rows().catch(() => [])).some((row) => row.state === "running"));
+    const second = host.run({ auto: true, shell: mark(file) }, [], { env: stand.env });
+    await until(async () => (await host.rows()).some((row) => row.state === "queued"));
+    // The pipes go with the engine that read them.
+    second.child.stderr?.destroy();
+    second.child.stdout?.destroy();
+    stand.kill();
+    expect((await first.done).status).toBe(130);
+    expect((await second.done).status).toBe(130);
+    expect(marks(file)).toBe(0);
+    for (const row of await host.rows()) expect(row).toMatchObject({ state: "cancelled", reason: "its session's engine ended" });
   });
 
   it("fails with 69 when the external command cannot be started, and runs nothing", async () => {
