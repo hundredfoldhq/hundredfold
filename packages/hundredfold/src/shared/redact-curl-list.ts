@@ -82,9 +82,9 @@ const GAP = String.raw`(?:\s|\\+[nrt]){0,64}`;
 const keyOf = (name: string): string => String.raw`(?:\\{0,16}["'])?(?:${name})(?:\\{0,16}["'])?\s{0,8}:${GAP}`;
 const ARGS_NAMES = "args|argv|arguments";
 /** The key of a list of arguments, up to inside its `[`. */
-const ARGS_KEY = new RegExp(String.raw`(?<![\w-])${keyOf(ARGS_NAMES)}\[`, "g");
+const ARGS_KEY = new RegExp(String.raw`(?<![\w-])${keyOf(ARGS_NAMES)}\[`, "gi");
 /** Whether a key is that of a command's arguments. */
-export const ARGS_FIELD = new RegExp(`^(?:${ARGS_NAMES})$`);
+export const ARGS_FIELD = new RegExp(`^(?:${ARGS_NAMES})$`, "i");
 /** A comma, then the key of the next pair, which is captured. */
 const NEXT_PAIR = new RegExp(String.raw`${GAP},${GAP}(?:\\{0,16}["'])?([\w-]{1,32})(?:\\{0,16}["'])?\s{0,8}:${GAP}`, "y");
 /** The keys that name a command. A `file` is one only where it names curl. */
@@ -184,9 +184,9 @@ export function redactCurlItems(list: unknown[], allCurls = false): unknown[] {
   return out;
 }
 
-/** Whether an object names curl as its command, by the keys that the same object as text is read by. */
+/** Whether an object names curl as its command, alone or in a list, by the keys that the same object as text is read by. */
 export function namesCurl(fields: Record<string, unknown>): boolean {
-  return Object.entries(fields).some(([key, value]) => (COMMAND_KEY.test(key) || FILE_KEY.test(key)) && isCurlName(value));
+  return Object.entries(fields).some(([key, value]) => (COMMAND_KEY.test(key) || FILE_KEY.test(key)) && [value].flat().some(isCurlName));
 }
 
 /** The passwords of curl's `-u` in lists of arguments that stand before their command, as ranges to hide. */
