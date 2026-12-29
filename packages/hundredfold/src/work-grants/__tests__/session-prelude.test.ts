@@ -6,6 +6,7 @@ import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { envName } from "../../shared/codename-env.js";
 import { sessionPrelude, sessionScopePattern } from "../session-prelude.js";
+import type { GrantBackend } from "../types.js";
 
 const GATEWAY = "0a1b2c3d";
 const SESSION = "1f2e3d4c-5b6a-7980-0000-000000000000";
@@ -33,8 +34,8 @@ describe.skipIf(!posix)("the session prelude", () => {
     if (userSystemd) spawnSync("systemctl", ["--user", "stop", `${PREFIX}.slice`]);
   });
 
-  function run(env: Record<string, string> = {}, stateDir = dir): Record<string, string> {
-    const script = `${sessionPrelude({ gateway: GATEWAY, sessionId: SESSION, unitPrefix: PREFIX, stateDir })}\nexec "$@"`;
+  function run(env: Record<string, string> = {}, backend: GrantBackend = "enforced"): Record<string, string> {
+    const script = `${sessionPrelude({ gateway: GATEWAY, backend, sessionId: SESSION, unitPrefix: PREFIX, stateDir: dir })}\nexec "$@"`;
     const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", REPORT], { encoding: "utf8", env: { ...process.env, ...env } });
     return Object.fromEntries(out.trim().split("\n").map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
   }
@@ -59,6 +60,17 @@ describe.skipIf(!posix)("the session prelude", () => {
     const seen = run({ PATH: "/usr/bin:/bin" });
     expect(seen.path).toBe("/usr/bin:/bin:/opt/it's here/bin");
     expect(seen.cgroup).not.toContain(PREFIX);
+  });
+
+  it("asks for no scope on the command backend, whatever number session.env holds for another gateway", () => {
+    sessionEnv("session_cpus=1\nbin_dir='/opt/app/bin'\n");
+    const seen = run({ PATH: "/usr/bin:/bin" }, "command");
+    expect(seen.cgroup).not.toContain(PREFIX);
+    expect(seen[envName("SESSION_CPUS")]).toBeUndefined();
+    expect(seen[envName("SESSION_UNIT")]).toBeUndefined();
+    expect(seen[envName("GRANTS_GATEWAY")]).toBe(GATEWAY);
+    expect(seen[envName("ENGINE_PID")]).toMatch(new RegExp(`^${seen.pid}:`));
+    expect(seen.path).toBe("/usr/bin:/bin:/opt/app/bin");
   });
 
   it("starts the engine when session.env cannot be read as shell", () => {

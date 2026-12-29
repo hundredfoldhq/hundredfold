@@ -8,11 +8,14 @@ import fs from "node:fs";
 import path from "node:path";
 import { envName } from "../shared/codename-env.js";
 import { sessionPrelude } from "./session-prelude.js";
+import type { GrantBackend } from "./types.js";
 
 /** What a start on a host with a backend is told. */
 export interface SessionGrants {
   /** This gateway's id on the hosts it shares. */
   gateway: string;
+  /** What it has on that host. */
+  backend: GrantBackend;
 }
 
 const LOCAL = "local";
@@ -43,12 +46,12 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
   }
   // A missing engine must still fail as a spawn does, not as a shell that could not find it.
   if (path.isAbsolute(bin) && !fs.existsSync(bin)) return { bin, args };
-  const script = `${sessionPrelude({ gateway: grants.gateway, sessionId: sessionId ?? "" })}\nexec "$@"`;
+  const script = `${sessionPrelude({ ...grants, sessionId: sessionId ?? "" })}\nexec "$@"`;
   return { bin: "/bin/sh", args: ["-c", script, "sh", bin, ...args] };
 }
 
 /** `sh` statements ending `&& `, to put in front of a remote engine's `exec`, or nothing. */
 export function remoteSessionPrelude(host: string, sessionId: string | undefined): string {
   const grants = sessionId ? read(host) : null;
-  return grants ? `{ ${sessionPrelude({ gateway: grants.gateway, sessionId: sessionId! })}\n} && ` : "";
+  return grants ? `{ ${sessionPrelude({ ...grants, sessionId: sessionId! })}\n} && ` : "";
 }

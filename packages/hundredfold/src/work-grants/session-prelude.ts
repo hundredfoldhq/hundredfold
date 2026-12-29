@@ -4,16 +4,22 @@
  *
  * The shell asks the user's systemd to move its own pid into a new scope, waits up to a second to
  * see itself there, then `exec`s the engine, so the pid, arguments and terminal the gateway sees do
- * not change. Every step that can fail is skipped over: a session always starts.
+ * not change. Every step that can fail is skipped over: a session always starts. A host with the
+ * `command` backend gives no allowance, so its sessions are only told who they are.
  */
 import crypto from "node:crypto";
-import { envName } from "../shared/codename-env.js";
 import { CODENAME } from "../shared/codename.js";
 import { shellQuoteWord } from "./shell-line.js";
+import { GRANT_ENV, grantUnitNames, type GrantBackend } from "./types.js";
 
 export interface SessionPrelude {
   /** Eight hexadecimal characters that name this gateway to the hosts it shares. */
   gateway: string;
+  /**
+   * What this gateway has on the host. On `command` no scope is asked for, whatever `session.env`
+   * says: a number there is another gateway's.
+   */
+  backend: GrantBackend;
   sessionId: string;
   /** The first part of every unit name. A test passes its own, so it never touches the real ones. */
   unitPrefix?: string;
@@ -21,10 +27,7 @@ export interface SessionPrelude {
   stateDir?: string;
 }
 
-const ENGINE_PID = envName("ENGINE_PID");
-const GATEWAY = envName("GRANTS_GATEWAY");
-const SESSION_CPUS = envName("SESSION_CPUS");
-const SESSION_UNIT = envName("SESSION_UNIT");
+const { enginePid: ENGINE_PID, gateway: GATEWAY, sessionCpus: SESSION_CPUS, sessionUnit: SESSION_UNIT } = GRANT_ENV;
 
 /** `$HOME` is not used: some sessions are given their own, and one that looked there would find nothing. */
 const FIND_STATE_DIR = `hf_user=$(id -un 2>/dev/null)
@@ -62,28 +65,27 @@ function enterScope(unit: string, slice: string): string {
 esac`;
 }
 
-/** The first eight characters of a session id that may stand in a unit name. */
-export function unitSessionPart(sessionId: string): string {
-  return sessionId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8);
-}
-
 /** The unit names of every start of one session, as a `systemctl` pattern. */
 export function sessionScopePattern(gateway: string, sessionId: string, unitPrefix: string = CODENAME): string {
-  return `${unitPrefix}-session-${gateway}-${unitSessionPart(sessionId)}-*.scope`;
+  return grantUnitNames(unitPrefix).sessionScope(gateway, sessionId, "*");
+}
+
+/** The scope a start asks for. The name is new every time: a child left behind keeps the old one taken. */
+function allowanceStep(opts: SessionPrelude): string[] {
+  if (opts.backend === "command") return [];
+  const units = grantUnitNames(opts.unitPrefix);
+  return [enterScope(units.sessionScope(opts.gateway, opts.sessionId, crypto.randomBytes(4).toString("hex")), units.sessionsSlice)];
 }
 
 /** The prelude as `sh` statements, ending true, to put in front of an `exec`. */
 export function sessionPrelude(opts: SessionPrelude): string {
-  const prefix = opts.unitPrefix ?? CODENAME;
-  // New for every start: a child left behind keeps the old name taken.
-  const unit = sessionScopePattern(opts.gateway, opts.sessionId, prefix).replace("*", crypto.randomBytes(4).toString("hex"));
   return [
     `unset ${SESSION_CPUS} ${SESSION_UNIT}`,
     `export ${GATEWAY}=${shellQuoteWord(opts.gateway)}`,
     opts.stateDir === undefined ? FIND_STATE_DIR : `hf_state=${shellQuoteWord(opts.stateDir)}`,
     EXPORT_IDENTITY,
     READ_SESSION_ENV,
-    enterScope(unit, `${prefix}-sessions.slice`),
+    ...allowanceStep(opts),
     "unset hf_user hf_state hf_stat hf_start hf_tries session_cpus bin_dir",
   ].join("\n");
 }

@@ -1,10 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import { once } from "node:events";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSshSpawnArgs, type SshSpawnOpts } from "../../engines/remote-stage.js";
 import { envName } from "../../shared/codename-env.js";
+import { formatProcessRef, processStartTime } from "../process-identity.js";
 import { remoteSessionPrelude, sessionLaunch, setSessionGrantsReader } from "../session-launch.js";
 
-const GRANTS = { gateway: "0a1b2c3d" };
+const GRANTS = { gateway: "0a1b2c3d", backend: "enforced" } as const;
 const args = ["--model", "a model", "it's"];
 
 const remote: SshSpawnOpts = {
@@ -48,6 +50,17 @@ describe("an engine start on a host with a backend", () => {
     expect(launch.args.slice(2)).toEqual(["sh", "/usr/bin/printf", "%s|", ...args]);
     const out = execFileSync(launch.bin, launch.args, { encoding: "utf8" });
     expect(out).toBe("--model|a model|it's|");
+  });
+
+  it.skipIf(process.platform === "win32")("names the engine as the host reads it", async () => {
+    setSessionGrantsReader(() => ({ gateway: GRANTS.gateway, backend: "command" }));
+    const launch = sessionLaunch("/bin/sh", ["-c", `echo "$${envName("ENGINE_PID")}"; read -r _`], "1f2e3d4c-0000");
+    const child = spawn(launch.bin, launch.args, { stdio: ["pipe", "pipe", "ignore"] });
+    const [said] = (await once(child.stdout, "data")) as [Buffer];
+    const expected = formatProcessRef({ pid: child.pid!, start: processStartTime(child.pid!)! });
+    child.stdin.end("\n");
+    await once(child, "close");
+    expect(said.toString().trim()).toBe(expected);
   });
 
   it("leaves a missing engine to fail as a spawn", () => {

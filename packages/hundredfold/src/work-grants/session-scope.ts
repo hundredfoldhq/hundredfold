@@ -7,12 +7,12 @@
 import { execFile, execFileSync } from "node:child_process";
 import crypto from "node:crypto";
 import fs from "node:fs";
-import { envName } from "../shared/codename-env.js";
 import { CODENAME } from "../shared/codename.js";
 import { sessionScopePattern } from "./session-prelude.js";
+import { GRANT_ENV, grantUnitNames } from "./types.js";
 
 /** What a session is told about itself, which is not the business of a gateway started from inside it. */
-const SESSION_VARIABLES = ["ENGINE_PID", "GRANTS_GATEWAY", "SESSION_CPUS", "SESSION_UNIT"].map((suffix) => envName(suffix));
+const SESSION_VARIABLES = [GRANT_ENV.enginePid, GRANT_ENV.gateway, GRANT_ENV.maxWaitMinutes, GRANT_ENV.sessionCpus, GRANT_ENV.sessionUnit];
 const WAIT_STEP_MS = 50;
 const WAIT_STEPS = 20;
 
@@ -66,7 +66,7 @@ export function leaveSessionScope(unitPrefix: string = CODENAME): string | null 
   const session = process.platform === "linux" ? sessionScopeIn(ownCgroup(), unitPrefix) : null;
   if (!session) return null;
   try {
-    moveTo(`${unitPrefix}-daemon-${crypto.randomBytes(4).toString("hex")}.scope`);
+    moveTo(grantUnitNames(unitPrefix).daemonScope(crypto.randomBytes(4).toString("hex")));
   } catch (error) {
     return `Could not leave ${session}: stopping that session will stop this process too (${error instanceof Error ? error.message : String(error)})`;
   }
