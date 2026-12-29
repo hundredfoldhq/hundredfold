@@ -15,7 +15,7 @@ describe("the administrator's Docker step", () => {
     expect(doStep).toMatch(/\nCEILING$/);
     expect(check).not.toContain("sudo");
     expect(undo!.split("\n").every((line) => line.startsWith("#"))).toBe(true);
-    expect(undo).toContain("\n# systemctl disable $slice\n");
+    expect(undo).toContain("\n# systemctl disable $slice ");
   });
 
   it.skipIf(process.platform === "win32")("parses as shell, the undo too once its comment marks are off", () => {
