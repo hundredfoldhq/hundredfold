@@ -56,6 +56,9 @@ Given to every session on a host with a backend, whether or not it has an allowa
 `HUNDREDFOLD_SESSION_CPUS` and `HUNDREDFOLD_SESSION_UNIT`. The folder that holds the host's
 `hundredfold` command is added to the end of `PATH`.
 
+`HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES`, set by the gateway for some sessions (gateway contract, "Long waits"): the longest `grant run` waits.
+The smallest of it, `--wait` and the policy's wait applies.
+
 **Gateway id**: eight random hexadecimal characters, made once and kept in the gateway's session database. A request takes it from
 the environment. A person's request in a plain terminal has none.
 
@@ -71,10 +74,12 @@ another one.
   For `sessionCpus`, `sessionsCpus`, `containerCpus` and `atOnce`, 0 or unset-without-a-default means "no limit" and is left out of the
   minimum, so it never removes another gateway's limit. `grantCpus` and `grantSize` are at least 1. `waitMinutes`, `runMinutes`, `wrap`
   and `heavy` do not merge: a request uses its own gateway's. A person's uses the smallest wait and run. Two different backends is
-  an error that names both gateways.
-- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, which is "no limit" unless the backend is
-  `enforced`, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
-- `grants.db`: WAL, one `grants` table.
+  an error that names both gateways: the host is `not-working` for both, so no new grant starts. No limit is lifted for it: running
+  grants keep their caps, and `sessionCpus` and `sessionsCpus` stay as the `enforced` policies give them.
+- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, worked out from the `enforced` policies only and
+  "no limit" when there are none, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
+- `grants.db`: WAL. A `grants` table, below, and a `meta` table with a random database id, the counters behind `seq` and
+  `revision`, and the previous load sample.
 
 ```
 id, seq, gateway, session, employee, todo, cwd, command, request_key,
@@ -85,7 +90,7 @@ exit_code, cpu_ms, reason, caller_pid, caller_start, unit, boot_id, revision
 `id` is 16 random hexadecimal characters. `gateway` and `session` are null for a person.
 
 `request_key` = hash of session, directory and command. `command` is stored with secrets removed. `revision` rises on every change
-and is the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
+and is part of the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
 
 Policy, as the gateway sends it and the host stores it (`null` = unset):
 
@@ -148,7 +153,8 @@ docs say so. Hundredfold's own daemon and restart helper, when started from insi
 (`hundredfold-daemon-<random>.scope`, no limit).
 
 **Prelude** (`sh`, in front of the engine's `exec`): export the two variables every session gets; read `session.env`, found through the
-password database (`~user`, not `$HOME`); if it is missing, or
+password database (`~user`, not `$HOME`); if it is missing, or this session's own gateway has the
+`command` backend here (the gateway leaves the rest out), or
 `sessionCpus` is no limit, `exec`; ask systemd for the scope; if that call fails, `exec` at once; else look for the scope in
 `/proc/self/cgroup` for up to a second, export the other two variables if it is there, and `exec`.
 Start times come from `/proc` on Linux and from `ps` on macOS. On Windows there is no prelude: the gateway sets
@@ -177,8 +183,8 @@ Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cl
 - `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, and after an `--auto` failure.
 - `effective`: the effective policy without `wrap` and `heavy`. `gateways`: how many policies it came from.
 - `cli`: the absolute words that start this host's `hundredfold` (`[node, script]`).
-- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. A cursor newer than
-  the database (it was made again) returns every row.
+- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. The cursor is
+  `<database id>:<revision>`. One with another id (the database was made again) returns every row.
 - `containersLimited`: true, false, or null where it cannot be told.
 
 `load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the

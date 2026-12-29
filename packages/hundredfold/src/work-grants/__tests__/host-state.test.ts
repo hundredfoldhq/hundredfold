@@ -1,11 +1,12 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  GRANT_COLUMNS, GRANT_SELECT, grantsStateDir, hostCpus, isGatewayId, newGatewayId, nextNumber, openGrantsDb,
-  readHostHealth, readPolicies, refreshSessionEnv, removePolicy, sessionEnvPath, writeHostHealth, writePolicy,
+  currentCursor, GRANT_COLUMNS, GRANT_SELECT, grantsStateDir, hostCpus, isGatewayId, newGatewayId, nextNumber, openGrantsDb,
+  readHostHealth, readPolicies, refreshSessionEnv, removePolicy, revisionOf, sessionEnvPath, withPoliciesLocked, writeHostHealth,
+  writePolicy,
 } from "../host-state.js";
 import type { GrantRow, HostPolicy } from "../types.js";
 
@@ -148,6 +149,40 @@ describe("session.env", () => {
   });
 });
 
+describe("the policies lock", () => {
+  /** Another process that takes the lock, writes what it was told, and holds it until it is ended. */
+  async function holder() {
+    const script = `
+      import Database from "better-sqlite3";
+      const lock = new Database(process.argv[1]);
+      lock.exec("BEGIN EXCLUSIVE");
+      process.stdout.write("held");
+      setTimeout(() => lock.close(), 60_000); // named here, or it is collected and the lock goes`;
+    const child = spawn(process.execPath, ["--input-type=module", "-e", script, path.join(dir, "policies.lock")], {
+      stdio: ["ignore", "pipe", "inherit"], cwd: import.meta.dirname,
+    });
+    await new Promise((resolve) => child.stdout.once("data", resolve));
+    return child;
+  }
+
+  it("keeps a second process out until the first is done, however it ends", async () => {
+    writePolicy(dir, A, enforced);
+    const child = await holder();
+    const ended = new Promise((resolve) => child.once("exit", resolve));
+    const releasedAt = Date.now() + 400;
+    // Ended by a process of its own: waiting for the lock blocks this one.
+    spawn(process.execPath, ["-e", `setTimeout(() => process.kill(${child.pid}, "SIGKILL"), 400)`], { stdio: "ignore" });
+    const ranAt = withPoliciesLocked(dir, () => Date.now());
+    expect(ranAt).toBeGreaterThanOrEqual(releasedAt - 5);
+    await ended;
+  });
+
+  it("gives back the result, and the lock when the work throws", () => {
+    expect(() => withPoliciesLocked(dir, () => { throw new Error("no"); })).toThrow("no");
+    expect(withPoliciesLocked(dir, () => 7)).toBe(7);
+  });
+});
+
 describe("host health", () => {
   it("is unchecked until a check is written, and again when the file is no use", () => {
     expect(readHostHealth(dir)).toBeNull();
@@ -197,5 +232,25 @@ describe("grants.db", () => {
     const second = openGrantsDb(dir);
     expect(nextNumber(second, "seq")).toBe(3);
     second.close();
+  });
+
+  it("keeps its id, and reads a cursor of another database as the beginning", () => {
+    const first = openGrantsDb(dir);
+    nextNumber(first, "revision");
+    nextNumber(first, "revision");
+    const cursor = currentCursor(first);
+    expect(cursor).toMatch(/^[0-9a-f]{16}:2$/);
+    expect(revisionOf(first, cursor)).toBe(2);
+    for (const other of ["", "2", "0:2", `${cursor}0`, cursor.replace(/2$/, "x")]) expect(revisionOf(first, other)).toBe(0);
+    first.close();
+    const again = openGrantsDb(dir);
+    expect(currentCursor(again)).toBe(cursor);
+    again.close();
+    for (const name of fs.readdirSync(dir).filter((file) => file.startsWith("grants.db"))) fs.rmSync(path.join(dir, name));
+    const made = openGrantsDb(dir);
+    nextNumber(made, "revision");
+    nextNumber(made, "revision");
+    expect(revisionOf(made, cursor)).toBe(0);
+    made.close();
   });
 });
