@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isUnderRoot, LEGACY_REMOTE_STAGE_DIR_NAME, REMOTE_STAGE_DIR_NAME } from "./remote-target.js";
 import { nameAliases } from "./codename.js";
+import { grantRunIn, pastKeywords } from "../work-grants/grant-line.js";
 
 export type CommandPolicyAction = "allow" | "block";
 
@@ -350,8 +351,15 @@ function gitSubcommand(args: readonly string[]): string | undefined {
  * anything, or a reading `git` subcommand. Anything else, a command this does not
  * know included, is not cleared, so the broad write match still judges it.
  */
-function isReadOnlySegment(segment: string): boolean {
-  const words = segment.trim().split(/\s+/).filter(Boolean);
+function isReadOnlySegment(segment: string, judged: readonly string[]): boolean {
+  const run = grantRunOf(segment);
+  // A `--shell` line is cleared only where it is judged on its own (a segment cut inside its quotes holds its start);
+  // the `--` form reads as the command it runs.
+  if (run?.script) return judged.some((command) => command.startsWith(run.script!));
+  return isReadOnlyCommand(run?.command ?? segment.trim().split(/\s+/).filter(Boolean));
+}
+
+function isReadOnlyCommand(words: readonly string[]): boolean {
   const start = words.findIndex((word) => !ENV_ASSIGNMENT.test(word));
   if (start < 0) return false;
   const tool = words[start]!.replace(/^.*\//, "");
@@ -368,7 +376,8 @@ function isReadOnlySegment(segment: string): boolean {
  * xargs rm`, `if cp …`, `git mv …` and every command this does not know are not.
  */
 function runsWriteCommand(text: string): boolean {
-  return text.split(/[;&|()`\n]/).some((segment) => WRITE_COMMAND.test(segment) && !isReadOnlySegment(segment));
+  const judged = grantedCommands(text);
+  return text.split(/[;&|()`\n]/).some((segment) => WRITE_COMMAND.test(segment) && !isReadOnlySegment(segment, judged));
 }
 /** `> path` / `>> path`, where the target is absolute or home-relative.
  *  `$HOME`/`${HOME}` count as home-relative: without them a plain
@@ -641,6 +650,31 @@ function launchedWords(segment: string): string[] {
   return stripCommandPrefix(words.slice(duration + 1)).words;
 }
 
+/** `words` with any `grant run … --` in front removed: the program the shell is really starting. */
+function grantedWords(words: string[]): string[] {
+  let inner = words;
+  for (let run = grantRunIn(inner); run && run.command.length > 0; run = grantRunIn(inner)) inner = stripCommandPrefix(run.command).words;
+  return inner;
+}
+
+/** The `grant run` one command is, however it is started. Every part of the policy that looks for one asks here. */
+function grantRunOf(segment: string): ReturnType<typeof grantRunIn> {
+  return grantRunIn(pastKeywords(commandWords(segment, true))) ?? grantRunIn(launchedWords(segment));
+}
+
+/**
+ * The commands `text` asks `hundredfold grant run` to run, from both readings of
+ * it. A grant is never a way past this policy, so each is judged on its own, as
+ * if it had been typed alone.
+ */
+function grantedCommands(text: string): string[] {
+  const commands = [...commandSegments(text), ...quotedCommandSegments(text)].flatMap((segment) => {
+    const run = grantRunOf(segment);
+    return run ? [run.script ?? "", run.command.join(" ")] : [];
+  });
+  return [...new Set(commands.filter(Boolean))];
+}
+
 /** Where `word` leads: the one place it names, or one from each directory the command may be in. */
 function placesOf(word: string, roots: DatabaseRoots): string[] {
   const relative = word.replace(PWD_VARIABLE, ".");
@@ -692,7 +726,7 @@ function namedWords(segment: string): string[] {
  * log line or a script `x.db` is more often a word than a file.
  */
 function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | undefined {
-  const command = commandName(launchedWords(segment)[0] ?? "");
+  const command = commandName(grantedWords(launchedWords(segment))[0] ?? "");
   const named = (word: string): string | undefined => {
     if (ROOTED_WORD.test(word) && !PWD_VARIABLE.test(word)) return namesLiveDatabase(word, roots) ? word : undefined;
     if (SEARCH_TOOLS.has(command)) return undefined;
@@ -706,9 +740,11 @@ function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | unde
   return undefined;
 }
 
-/** The script a `bash -c '…'` runs, which starts in the directory the shell is in. */
+/** The script a `bash -c '…'` or `grant run --shell '…'` runs, which starts in the directory the shell is in. */
 function shellScript(segment: string): string | undefined {
-  const words = launchedWords(segment);
+  const granted = grantRunOf(segment)?.script;
+  if (granted) return granted;
+  const words = grantedWords(launchedWords(segment));
   if (!SHELLS.has(commandName(words[0] ?? ""))) return undefined;
   const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
   return option < 0 ? undefined : words[option + 1]?.replace(/^(['"])([\s\S]*)\1$/, "$2");
@@ -718,7 +754,7 @@ function shellScript(segment: string): string | undefined {
  *  supported way to query the registry is to run the query on the gateway.
  *  An unclosed quote may have swallowed local lines, so such a text is judged. */
 function runsOverSsh(segment: string): boolean {
-  return QUOTES_CLOSED.test(segment) && commandName(launchedWords(segment)[0] ?? "") === "ssh";
+  return QUOTES_CLOSED.test(segment) && commandName(grantedWords(launchedWords(segment))[0] ?? "") === "ssh";
 }
 
 /** The tokens that open a nesting inside double quotes, and those that do outside them. */
@@ -835,7 +871,14 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
   return reason ? { action: "block", reason } : { action: "allow" };
 }
 
+/** How many grants inside grants are followed before the whole line is refused. */
+const MAX_GRANT_DEPTH = 8;
+
 export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptions): CommandPolicyDecision {
+  return evaluateAsTyped(command, opts, 0);
+}
+
+function evaluateAsTyped(command: string, opts: CommandPolicyOptions | undefined, depth: number): CommandPolicyDecision {
   const text = String(command ?? "").trim();
   if (!text) return { action: "allow" };
   const destructive = destructiveCommandReason(text);
@@ -845,6 +888,16 @@ export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptio
   }
   const remote = remoteDatabaseReason(text, opts) ?? remoteContainmentReason(text, opts);
   if (remote) return { action: "block", reason: remote };
+  return evaluateGranted(text, opts, depth);
+}
+
+/** Each command `text` asks a grant to run, judged as if it had been typed alone. */
+function evaluateGranted(text: string, opts: CommandPolicyOptions | undefined, depth: number): CommandPolicyDecision {
+  for (const inner of grantedCommands(text)) {
+    if (depth === MAX_GRANT_DEPTH) return { action: "block", reason: "Refusing a command wrapped in this many grants" };
+    const decision = evaluateAsTyped(inner, opts, depth + 1);
+    if (decision.action === "block") return decision;
+  }
   return { action: "allow" };
 }
 

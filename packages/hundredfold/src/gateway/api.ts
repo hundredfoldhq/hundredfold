@@ -11,6 +11,8 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
+import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
+import { workGrantsOn } from "../work-grants/config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
@@ -118,6 +120,8 @@ import { resumableConversationId } from "./claude-conversation-id.js";
 import { claudeProfileForSession, findTranscriptOfSession } from "./session-claude-profile.js";
 import { parseProfileField, patchSessionTarget } from "./session-target-patch.js";
 import { cleanUpDeletedSession } from "./session-cleanup.js";
+import { endSessionAllowance } from "../work-grants/end-session.js";
+import { sessionHookOutput } from "../work-grants/claude-hook.js";
 import { ptySnapshotStore } from "../engines/pty-snapshot.js";
 import { ConfigRefusal, configDocumentForApi, mergeConfigUpdate } from "./config-payload.js";
 export { isSensitiveConfigKey, sanitizeConfigForApi } from "./config-payload.js";
@@ -570,6 +574,8 @@ export interface ApiContext {
   /** The board walk, once server.ts has started it; the board-walk routes
    *  report through it and the manual tick runs through it. */
   boardWalk?: import("../board-walk/walk.js").BoardWalk;
+  /** The work grant host loop, once server.ts has started it. */
+  workGrants?: import("../work-grants/service.js").WorkGrantsService;
   /** Test seams for the host-level workspace directory and creation service. */
   loadWorkspaceInstances?: () => Instance[];
   saveWorkspaceInstances?: (instances: InstanceInput[]) => void;
@@ -1726,6 +1732,7 @@ export async function handleApiRequest(
       return json(res, {
         notesEnabled: config.gateway.notesEnabled === true,
         calendarEnabled: calendarOn(config),
+        workGrantsEnabled: workGrantsOn(config),
       });
     }
 
@@ -1739,6 +1746,10 @@ export async function handleApiRequest(
     if (controlPlaneAction && !requireOperatorControlPlaneAuthority(req, res, controlPlaneAction, context)) {
       return;
     }
+
+    if (pathname.startsWith("/api/work-grants") && await handleWorkGrantsApi(req, res, { method, pathname, url }, {
+      config: context.getConfig, employees: () => orgRegistry(context.getConfig()).values(), source: context.workGrants ?? NO_HOSTS,
+    })) return;
 
     if (await handleTodoDoneArchiveApi(req, res, { method, pathname }, () => todoArchiveEnv(context.emit, context.sessionManager.getQueue()))) return;
 
@@ -2515,6 +2526,7 @@ export async function handleApiRequest(
       // kill() is safe to call unconditionally — it's a no-op when nothing is running.
       logger.info(`Killing engine process for deleted session ${params.id}`);
       killSessionEngines(context, session, "Interrupted: session deleted");
+      endSessionAllowance(session);
       context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
 
       const deleted = deleteSession(params.id);
@@ -2705,6 +2717,7 @@ export async function handleApiRequest(
       // to call unconditionally — it's a no-op when nothing is running.
       for (const session of deletable) {
         killSessionEngines(context, session, "Interrupted: session deleted");
+        endSessionAllowance(session);
         context.sessionManager.getQueue().clearQueue(session.sessionKey || session.sourceRef || session.id);
       }
 
@@ -5719,7 +5732,8 @@ export async function handleApiRequest(
       }
       // Claude Code runs this hook after it compacts the conversation; what the relay prints from
       // the reply goes back into the conversation (sessions/turn/compaction-reminder.ts).
-      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook);
+      // A tool call the policy let through is rewritten to run through a grant where the host wraps heavy commands.
+      const hookOutput = compactionHookOutput(hundredfoldSessionId, hook) ?? sessionHookOutput(hook, hookEmployee, isHeldSession(hundredfoldSessionId));
       return json(res, hookOutput ? { message: "ok", hookOutput } : { message: "ok" });
     }
 

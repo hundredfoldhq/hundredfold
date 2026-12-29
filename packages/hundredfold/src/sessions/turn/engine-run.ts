@@ -18,6 +18,7 @@ import { rememberCompactionReminder } from "./compaction-reminder.js";
 import { withPauseNotice } from "../pause-notice.js";
 import { timedEngine } from "../run-timed.js";
 import { recordReply } from "../message-events.js";
+import { announcingStart } from "../../work-grants/session-start.js";
 
 /** One engine invocation plus the context that was built for it. */
 export interface EngineAttempt {
@@ -70,7 +71,7 @@ export async function runEngineAttempt(args: EngineAttemptArgs): Promise<EngineA
   const sessionId = input.session.id;
   const prepared = plan.prepareContext(args.model);
 
-  const engine = timedEngine(plan.engine);
+  const engine = timedEngine(announcingStart(plan.engine, input.employee));
   const result = await engine.run({
     prompt: promptForEngine(sessionId, plan),
     typedText: input.typedText,
