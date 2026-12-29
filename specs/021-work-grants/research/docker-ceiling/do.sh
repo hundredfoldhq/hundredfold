@@ -12,9 +12,17 @@ case $cg in
   /system.slice/docker.service|/$slice/docker.service) ;;
   *) echo "docker.service runs in '$cg', not where this step expects it; nothing was changed"; exit 1;;
 esac
-if systemctl show docker.service -p ExecStart --value | grep -q -e --cgroup-parent; then
-  echo "dockerd is started with --cgroup-parent already; nothing was changed"; exit 1
-fi
+# dockerd must be reading the file this edits, and not be given the parent some other way.
+pid=$(systemctl show docker.service -p MainPID --value)
+args="$(systemctl show docker.service -p ExecStart --value) $(tr '\0' ' ' < /proc/$pid/cmdline)"
+case $args in *--cgroup-parent*) echo "dockerd is started with --cgroup-parent already; nothing was changed"; exit 1;; esac
+for f in $(printf '%s\n' "$args" | grep -oE -e '--config-file[= ]+[^ ;]+' | sed -E 's/^--config-file[= ]+//'); do
+  [ "$(realpath -m "$f")" = "$json" ] ||
+    { echo "dockerd reads its settings from $f, not $json; nothing was changed"; exit 1; }
+done
+# The result is confirmed with a small container, so have its image before changing anything.
+docker image inspect alpine >/dev/null 2>&1 || docker pull -q alpine >/dev/null ||
+  { echo "cannot get the alpine image used to confirm the result; nothing was changed"; exit 1; }
 
 # Write the new daemon.json beside the old one, keeping every other key, and have Docker check it.
 mkdir -p "$(dirname "$json")"
@@ -57,5 +65,17 @@ systemctl daemon-reload
 systemctl enable --now $slice
 mv "$json.new" "$json"
 systemctl restart docker
-echo "done: all containers now share $CEILING_CPUS CPUs"
+
+# Say "done" only once it has been read back: the limit, where dockerd runs, and where a new container lands.
+max=$(cat /sys/fs/cgroup/$slice/cpu.max 2>/dev/null || true)
+cg=$(systemctl show docker.service -p ControlGroup --value)
+seen=$(docker run --rm --cgroupns=host alpine cat /proc/self/cgroup </dev/null || true)
+case "$max|$cg|$seen" in
+  "${CEILING_CPUS}00000 100000|/$slice/docker.service|0::/$slice/docker-"*) ;;
+  *) echo "NOT CONFIRMED: limit '$max', dockerd in '$cg', a new container in '$seen'. Run undo.sh."; exit 1;;
+esac
+echo "done: new containers now share $CEILING_CPUS CPUs"
+outside=$(find /sys/fs/cgroup -type d -name 'docker-*.scope' -not -path "/sys/fs/cgroup/$slice/*" | wc -l)
+[ "$outside" = 0 ] ||
+  echo "NOT held: $outside running container(s) outside the ceiling. Restart each; one naming its own parent stays outside."
 CEILING
