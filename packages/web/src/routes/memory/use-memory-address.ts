@@ -27,28 +27,29 @@ export function useMemoryAddress(phone: boolean) {
   const filters = useMemo(() => readFilters(params), [params])
   const adding = params.get(ADD) === "1"
   // What was last asked for, which the address may not show yet: a tab's follows the window's a moment behind.
-  const latest = useRef(filters)
+  const asked = useRef(params)
   const seen = useRef(params)
-  if (seen.current !== params) {
-    seen.current = params
-    latest.current = filters
-  }
-  // A change of filter is not a place to go back to, so it replaces.
-  const setFilters = useCallback((next: MemoryFilters) => {
-    latest.current = next
-    setParams((current) => writeFilters(next, current), { replace: true, state: location.state })
-  }, [setParams, location.state])
+  if (seen.current !== params) seen.current = asked.current = params
+  // Whoever calls these may have been handed them a while ago (an add that is slow to be answered): they always start
+  // from the address as it is by then.
+  const now = useRef({ setParams, navigate, state: location.state as unknown })
+  now.current = { setParams, navigate, state: location.state }
+  const change = useCallback((to: (current: URLSearchParams) => URLSearchParams, push = false) => {
+    asked.current = to(asked.current)
+    // A change of filter is not a place to go back to, so it replaces.
+    now.current.setParams(asked.current, push ? { state: { memoryAdd: true } } : { replace: true, state: now.current.state })
+  }, [])
+  const setFilters = useCallback((next: MemoryFilters) => change((current) => writeFilters(next, current)), [change])
   /** Changes some of the filters and keeps whatever else has just been asked for. */
-  const patchFilters = useCallback((patch: Partial<MemoryFilters>) => setFilters({ ...latest.current, ...patch }), [setFilters])
+  const patchFilters = useCallback((patch: Partial<MemoryFilters>) => change((current) => writeFilters({ ...readFilters(current), ...patch }, current)), [change])
   const openAdd = useCallback(() => {
-    if (adding) return
     // Beside the list it is a panel, not a place: replacing leaves one Back to leave the page by.
-    setParams((current) => withAdd(current, true), phone ? { state: { memoryAdd: true } } : { replace: true, state: location.state })
-  }, [adding, phone, setParams, location.state])
+    if (asked.current.get(ADD) !== "1") change((current) => withAdd(current, true), phone)
+  }, [change, phone])
   /** A pushed view goes back to where it was opened from, so the back button does not open it again. */
   const closeAdd = useCallback(() => {
-    if (wasPushed(location.state)) void navigate(-1)
-    else setParams((current) => withAdd(current, false), { replace: true, state: location.state })
-  }, [location.state, navigate, setParams])
+    if (wasPushed(now.current.state)) void now.current.navigate(-1)
+    else change((current) => withAdd(current, false))
+  }, [change])
   return { filters, setFilters, patchFilters, adding, openAdd, closeAdd }
 }

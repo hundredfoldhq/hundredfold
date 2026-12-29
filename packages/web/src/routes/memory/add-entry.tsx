@@ -10,6 +10,7 @@ import { refreshMemory } from "@/lib/memory-refresh"
 import { memoryApi, type MemoryStoreWire } from "@/lib/memory-api"
 import { EMPTY_DRAFT, type AddDraft } from "./add-draft"
 import { MEMORY_KEY } from "./use-memory"
+import { useKeptFocus } from "./use-kept-focus"
 
 /** The gateway's limit, in characters. */
 const MAX_TEXT = 4000
@@ -30,9 +31,13 @@ export interface AddEntryProps {
   /** These words are in: the draft that holds them is done with. */
   onSent: (text: string) => void
   onAdded: (storeName: string) => void
+  /** Why the last one sent was not added, or null. Kept by the page: the form may be closed before it is known. */
+  failed: string | null
+  onFailed: (why: string | null) => void
   /** The stores are not read yet, or could not be: there is nothing to say about them. */
   unread: "loading" | "failed" | null
   onRetry: () => void
+  retrying: boolean
   phone: boolean
 }
 
@@ -43,7 +48,7 @@ function failure(error: unknown): string {
   return "The entry could not be added. Your text is still here; try again."
 }
 
-function useAdd({ onSent, onAdded }: Pick<AddEntryProps, "onSent" | "onAdded">) {
+function useAdd({ onSent, onAdded, onFailed }: Pick<AddEntryProps, "onSent" | "onAdded" | "onFailed">) {
   const client = useQueryClient()
   return useMutation({
     mutationKey: ADD_KEY,
@@ -55,7 +60,10 @@ function useAdd({ onSent, onAdded }: Pick<AddEntryProps, "onSent" | "onAdded">) 
       onAdded(added.storeName)
     },
     // A store closed or a role lowered under the form: the list of stores is read again.
-    onError: () => void client.invalidateQueries({ queryKey: [...MEMORY_KEY, "stores"] }),
+    onError: (error) => {
+      onFailed(failure(error))
+      void client.invalidateQueries({ queryKey: [...MEMORY_KEY, "stores"] })
+    },
   })
 }
 
@@ -124,22 +132,24 @@ function KindField({ kind, onKind, phone }: { kind: AddDraft["kind"]; onKind: (n
   )
 }
 
-function AddForm({ stores, current, draft, onDraft, onClose, onSent, onAdded, phone }: AddEntryProps) {
-  const add = useAdd({ onSent, onAdded })
+function AddForm({ stores, current, draft, onDraft, onClose, onSent, onAdded, failed, onFailed, phone }: AddEntryProps) {
+  const add = useAdd({ onSent, onAdded, onFailed })
   // Also true of a form opened again while the last one's entry is still on its way, which must not be sent twice.
   const sending = useIsMutating({ mutationKey: ADD_KEY }) > 0
   const [tried, setTried] = useState(false)
   const store = chosenStore(stores, draft.store, current)
   const problem = problemWith(store, draft.text, draft.store !== null)
   // Once added, the draft is empty while the form is still on its way out: that is nothing to complain of.
-  const said = add.isSuccess ? null : (tried && problem) || (add.error ? failure(add.error) : null)
+  const said = add.isSuccess ? null : (tried && problem) || failed
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     setTried(true)
     // A callback given here is dropped with the form, so a late answer closes nothing.
-    if (!problem && !sending) add.mutate({ store: store!, text: draft.text, kind: draft.kind }, { onSuccess: onClose })
+    if (problem || sending) return
+    onFailed(null)
+    add.mutate({ store: store!, text: draft.text, kind: draft.kind }, { onSuccess: onClose })
   }
-  const discard = () => { onDraft(EMPTY_DRAFT); onClose() }
+  const discard = () => { onDraft(EMPTY_DRAFT); onFailed(null); onClose() }
   return (
     <form className="mem-form" onSubmit={submit} noValidate>
       <StoreChoices stores={stores} chosen={store} onChoose={(next) => onDraft({ ...draft, store: next })} />
@@ -157,13 +167,15 @@ function AddForm({ stores, current, draft, onDraft, onClose, onSent, onAdded, ph
 }
 
 function Body(props: AddEntryProps) {
-  const { stores, unread, onRetry, draft } = props
+  const { stores, unread, onRetry, retrying, draft } = props
   if (unread === "loading") return <p className="mem-fld__h" role="status">Loading stores…</p>
   if (unread === "failed") {
     return (
       <div className="mem-fld">
         <p className="mem-error" role="alert">The stores could not be read.</p>
-        <Button type="button" variant="secondary" onClick={onRetry}>Try again</Button>
+        <Button type="button" variant="secondary" aria-disabled={retrying || undefined} onClick={() => { if (!retrying) onRetry() }}>
+          {retrying ? "Trying again…" : "Try again"}
+        </Button>
       </div>
     )
   }
@@ -174,11 +186,12 @@ function Body(props: AddEntryProps) {
 export function AddEntry(props: AddEntryProps) {
   const { onClose, phone } = props
   const form = <Body {...props} />
+  const kept = useKeptFocus<HTMLElement>()
   // Escape leaves, as it does anywhere; the draft is kept, so nothing is lost by it.
   const escape = (event: React.KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose() } }
   if (phone) {
     return (
-      <section className="mem-push" aria-label="New entry" onKeyDown={escape}>
+      <section {...kept} className="mem-push" aria-label="New entry" onKeyDown={escape}>
         <header className="mem-push__h">
           <button type="button" className="mem-back" aria-label="Back to Memory" onClick={onClose}><ArrowLeft size={20} aria-hidden /><span aria-hidden>Memory</span></button>
           <h1>New entry</h1>
@@ -188,7 +201,7 @@ export function AddEntry(props: AddEntryProps) {
     )
   }
   return (
-    <aside className="mem-side" aria-label="New entry" onKeyDown={escape}>
+    <aside {...kept} className="mem-side" aria-label="New entry" onKeyDown={escape}>
       <header className="mem-side__h">
         <h2>New entry</h2>
         <Button variant="ghost" size="icon" aria-label="Close" onClick={onClose}><X size={16} aria-hidden /></Button>

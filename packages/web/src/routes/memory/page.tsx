@@ -17,6 +17,7 @@ import { takesEntries } from "./labels"
 import { StoreSelect, StoreSheetButton } from "./store-switcher"
 import { DesktopToolbar, PhoneToolbar, type ToolbarProps } from "./toolbar"
 import { useMemoryList, useMemoryStatus, useMemoryStores, useSeenWriters, type MemoryList } from "./use-memory"
+import { useKeptFocus } from "./use-kept-focus"
 import { useMemoryAddress } from "./use-memory-address"
 import "./memory.css"
 
@@ -82,8 +83,14 @@ function Failed({ list, filters, onChange }: ContentProps) {
       </EmptyState>
     )
   }
+  // Not `disabled` while it tries: a disabled button drops the focus it holds.
+  const retry = (
+    <Button variant="secondary" aria-disabled={list.retrying || undefined} onClick={() => { if (!list.retrying) list.retry() }}>
+      {list.retrying ? "Trying again…" : "Try again"}
+    </Button>
+  )
   return (
-    <EmptyState title="Memory could not be read" action={<Button variant="secondary" onClick={list.retry}>Try again</Button>}>
+    <EmptyState title="Memory could not be read" action={retry}>
       The gateway did not answer. It may be restarting.
     </EmptyState>
   )
@@ -107,12 +114,12 @@ function useAdded(filters: MemoryFilters, adding: boolean) {
   return [added, setAdded] as const
 }
 
-/** The button that opened "New entry" takes the focus back when it closes, however it closed. */
+/** The button that opened "New entry" takes the focus back when it closes, unless it is in use elsewhere by then. */
 function useReturnFocus(adding: boolean) {
   const button = useRef<HTMLButtonElement>(null)
   const was = useRef(adding)
   useEffect(() => {
-    if (was.current && !adding) button.current?.focus()
+    if (was.current && !adding && document.activeElement === document.body) button.current?.focus()
     was.current = adding
   }, [adding])
   return button
@@ -123,17 +130,18 @@ function useMemoryPage(phone: boolean) {
   const address = useMemoryAddress(phone)
   const { filters, setFilters, adding } = address
   const read = useMemoryStores()
-  const stores = read.data ?? []
+  const { stores } = read
   const list = useMemoryList(filters)
   const seen = useSeenWriters(list.entries)
   const status = useMemoryStatus(!member).data
   const fields = useFilterFields({ filters, onChange: setFilters, stores, seen })
   const [draft, setDraft, dropDraft] = useAddDraft(member?.user.id ?? "operator")
   const [added, setAdded] = useAdded(filters, adding)
+  const [failed, setFailed] = useState<string | null>(null)
   return {
-    ...address, member, stores, list, status, fields, draft, setDraft, dropDraft, added, setAdded,
-    unread: read.data ? null : read.isError ? "failed" as const : "loading" as const,
-    readStores: () => void read.refetch(),
+    ...address, member, stores, list, status, fields, draft, setDraft, dropDraft, added, setAdded, setFailed, read,
+    // About words that are still here: once they are thrown away there is nothing to say.
+    failed: draft.text ? failed : null,
     writable: stores.filter(takesEntries),
     addButton: useReturnFocus(adding),
   }
@@ -180,7 +188,8 @@ function Column({ page, phone }: { page: Page; phone: boolean }) {
       <Degraded status={page.status} degraded={page.list.degraded} />
       <Controls page={page} phone={phone} />
       <p className="mem-added" role="status">{page.added && `Added to ${page.added}.`}</p>
-      <div className="mem-list" data-scrollable>
+      {page.failed && !page.adding && <p className="mem-added mem-error" role="alert">Your entry was not added. Its text is kept in New entry.</p>}
+      <div {...useKeptFocus<HTMLDivElement>()} className="mem-list" data-scrollable>
         <Content list={page.list} filters={page.filters} onChange={page.setFilters} store={store} onAdd={mayAddHere(page) ? page.openAdd : null} />
       </div>
     </div>
@@ -201,7 +210,8 @@ export default function MemoryPage() {
   const form = page.adding && (
     <AddEntry
       phone={phone} stores={page.writable} current={page.filters.store} draft={page.draft} onDraft={page.setDraft} onClose={page.closeAdd}
-      onSent={page.dropDraft} onAdded={page.setAdded} unread={page.unread} onRetry={page.readStores}
+      onSent={page.dropDraft} onAdded={page.setAdded} failed={page.failed} onFailed={page.setFailed}
+      unread={page.read.unread} onRetry={page.read.retry} retrying={page.read.retrying}
     />
   )
   // On a phone "New entry" is a view of its own, pushed over the list.

@@ -158,7 +158,7 @@
 .mem[data-phone] .mem-col > .mem-list { padding: 0 8px 16px; }
 .mem[data-phone] .mem-row { min-height: 44px; padding: 12px 8px; }
 .mem[data-phone] .mem-row__t { -webkit-line-clamp: 3; font-size: 1rem; }
-.mem[data-phone] .mem-more .button, .mem[data-phone] .mem-empty .button, .mem[data-phone] .mem-form__acts .button { min-height: 44px; }
+.mem[data-phone] .button { min-height: 44px; }
 .mem[data-phone] .mem-form__acts .button { flex: 1; }
 .mem[data-phone] .mem-opt { min-height: 48px; font-size: 0.875rem; }
 .mem[data-phone] .textarea { font-size: 1rem; }
@@ -200,7 +200,7 @@
 [class*="mem-"]:focus-visible:not(.button, .select__trigger, .input, .textarea), .mem-applied button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mem-empty button:focus-visible { outline-offset: 2px; }
 /* These sit against the edge of a box that scrolls or clips, so their ring is drawn inside them. */
-.mem-row:focus-visible, .mem-opt:focus-visible, .mem-menu__row:focus-visible, .mem-menu__back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mem-list:focus-visible, .mem-side:focus-visible, .mem-push:focus-visible, .mem-row:focus-visible, .mem-opt:focus-visible, .mem-menu__row:focus-visible, .mem-menu__back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .mem-opt:has(.mem-radio:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .mem-opt .mem-radio:focus-visible { outline: none; }
 /* A button's ring is drawn outside it: a focused one is brought far enough into view to show all of it. */

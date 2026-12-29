@@ -1,8 +1,9 @@
 /* The page's reads. Every key starts with `memory`, which is what a live update and a reconnect invalidate
  * (hooks/use-query-invalidation.ts). */
 import { useMemo, useRef, useState } from "react"
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query"
+import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
 import { memoryApi, type MemoryEntryWire, type MemoryListWire, type MemoryWho } from "@/lib/memory-api"
+import { reread } from "@/lib/memory-refresh"
 import { listQuery, MAX_FOUND, PAGE_SIZE, searchText, type MemoryFilters } from "./filters"
 
 export const MEMORY_KEY = ["memory"] as const
@@ -10,8 +11,26 @@ export const MEMORY_KEY = ["memory"] as const
 /** A return to the page reads it again: what agents remember changes while nobody is looking. */
 const FRESH = { staleTime: 10_000, refetchOnMount: true } as const
 
+/**
+ * Why there is nothing to show, for as long as that is so. The library forgets it while the read is tried again, which
+ * would take the "Try again" that asked, and the focus on it, off the page.
+ */
+function useStanding(read: { data: unknown; error: unknown }, key: string): unknown {
+  const standing = useRef<{ key: string; error: unknown } | null>(null)
+  if (read.data !== undefined) standing.current = null
+  else if (read.error) standing.current = { key, error: read.error }
+  return read.error ?? (standing.current?.key === key ? standing.current.error : null)
+}
+
 export function useMemoryStores() {
-  return useQuery({ queryKey: [...MEMORY_KEY, "stores"], queryFn: memoryApi.stores, ...FRESH })
+  const read = useQuery({ queryKey: [...MEMORY_KEY, "stores"], queryFn: memoryApi.stores, ...FRESH })
+  const failed = useStanding(read, "stores") !== null
+  return {
+    stores: read.data ?? [],
+    unread: read.data ? null : failed ? "failed" as const : "loading" as const,
+    retrying: read.isFetching,
+    retry: () => void read.refetch(),
+  }
 }
 
 export interface MemoryList {
@@ -22,6 +41,8 @@ export interface MemoryList {
   searching: boolean
   isPending: boolean
   error: unknown
+  /** It is being read, for the first time or again. */
+  retrying: boolean
   hasMore: boolean
   loadingMore: boolean
   /** The next ones were asked for and did not come. The rows already here stay. */
@@ -30,81 +51,78 @@ export interface MemoryList {
   retry: () => void
 }
 
-function useListPages(filters: MemoryFilters, key: string, enabled: boolean) {
-  return useInfiniteQuery({
-    queryKey: [...MEMORY_KEY, "list", key],
+/** Asking for more under what is shown now: on its way, or failed and to be asked for again. */
+function useMore(key: string, ask: () => Promise<unknown>) {
+  // Kept here: the list is read again after a write, which forgets that its next page failed.
+  const [more, setMore] = useState<{ key: string; failed: boolean } | null>(null)
+  const mine = more?.key === key ? more : null
+  const settle = (next: typeof more) => setMore((now) => (now?.key === key ? next : now))
+  return {
+    loadingMore: mine?.failed === false,
+    moreFailed: mine?.failed === true,
+    loadMore: () => {
+      setMore({ key, failed: false })
+      void ask().then(() => settle(null), () => settle({ key, failed: true }))
+    },
+  }
+}
+
+function usePagedList(filters: MemoryFilters, key: string, enabled: boolean): MemoryList {
+  const client = useQueryClient()
+  const queryKey = [...MEMORY_KEY, "list", key]
+  const pages = useInfiniteQuery({
+    queryKey,
     queryFn: ({ pageParam }) => memoryApi.list(listQuery(filters, { limit: PAGE_SIZE, cursor: pageParam, now: new Date() })),
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (page) => page.nextCursor ?? undefined,
     enabled,
     ...FRESH,
   })
-}
-
-function useSearch(filters: MemoryFilters, key: string, limit: number, enabled: boolean) {
-  return useQuery({
-    queryKey: [...MEMORY_KEY, "search", key, limit],
-    queryFn: () => memoryApi.list(listQuery(filters, { limit, now: new Date() })),
-    // A longer answer to the same search replaces the shorter one without the list going blank meanwhile.
-    placeholderData: (previous, query) => (query?.queryKey[2] === key ? previous : undefined),
-    enabled,
-    ...FRESH,
+  const entries = useMemo(() => pages.data?.pages.flatMap((page) => page.entries) ?? [], [pages.data])
+  const more = useMore(key, () => {
+    const query = client.getQueryCache().find({ queryKey, exact: true })
+    const cut = !!query && query.state.fetchStatus !== "idle"
+    const next = pages.fetchNextPage({ throwOnError: true })
+    // Asking for the next page drops a read that was on its way, and with it whatever that read was for.
+    if (cut) reread(client, query)
+    return next
   })
+  return {
+    entries, total: pages.data?.pages.at(-1)?.total ?? null, degraded: false, searching: false, isPending: pages.isPending,
+    error: useStanding(pages, key), retrying: pages.isFetching, hasMore: pages.hasNextPage, ...more,
+    retry: () => void pages.refetch(),
+  }
 }
 
-/** The last answer to this search, so that a longer one that fails does not take the rows with it. */
-function useLastAnswer(search: ReturnType<typeof useSearch>, key: string): MemoryListWire | undefined {
-  const last = useRef<{ key: string; data: MemoryListWire } | null>(null)
-  if (search.data && !search.isPlaceholderData) last.current = { key, data: search.data }
-  return search.data ?? (last.current?.key === key ? last.current.data : undefined)
-}
-
-/** How far this search has been asked to reach: a new one starts short again. */
-function useReach(key: string): [number, () => void] {
+function useSearchedList(filters: MemoryFilters, key: string, enabled: boolean): MemoryList {
+  const client = useQueryClient()
+  // How far this search reaches: a new one starts short again. It moves on once the longer answer is in, so the rows on
+  // screen stay the ones that are kept up to date.
   const [reach, setReach] = useState({ key, limit: PAGE_SIZE })
   const limit = reach.key === key ? reach.limit : PAGE_SIZE
-  return [limit, () => setReach({ key, limit: Math.min(limit + PAGE_SIZE, MAX_FOUND) })]
-}
-
-/** What a search answered, and whether a longer answer to it is on its way or has failed. */
-function searchAnswer(search: ReturnType<typeof useSearch>, data: MemoryListWire | undefined) {
-  if (!data) return { entries: [], degraded: false, short: false, moreFailed: false, isPending: search.isPending }
-  // The rows on screen are from a shorter reach than the one asked for.
-  const short = search.data === undefined || search.isPlaceholderData
-  return { entries: data.entries, degraded: data.degraded, short, moreFailed: short && !!search.error, isPending: false }
-}
-
-function useSearchedList(filters: MemoryFilters, key: string, searching: boolean): MemoryList {
-  const [limit, reachFurther] = useReach(key)
-  const search = useSearch(filters, key, limit, searching)
-  const data = useLastAnswer(search, key)
-  const { entries, degraded, short, moreFailed, isPending } = searchAnswer(search, data)
-  const retry = () => void search.refetch()
+  const upTo = (most: number) => ({
+    queryKey: [...MEMORY_KEY, "search", key, most],
+    queryFn: () => memoryApi.list(listQuery(filters, { limit: most, now: new Date() })),
+    ...FRESH,
+  })
+  const search = useQuery({ ...upTo(limit), enabled })
+  const shown = useRef(key)
+  shown.current = key
+  const more = useMore(key, async () => {
+    const further = Math.min(limit + PAGE_SIZE, MAX_FOUND)
+    await client.fetchQuery(upTo(further))
+    if (shown.current === key) setReach({ key, limit: further })
+  })
+  const { data } = search
   return {
-    entries, total: null, degraded, searching: true, isPending, error: search.error, moreFailed, retry,
-    hasMore: moreFailed || canReach(data, limit), loadingMore: short && search.isFetching,
-    loadMore: moreFailed ? retry : reachFurther,
+    entries: data?.entries ?? [], total: null, degraded: data?.degraded ?? false, searching: true, isPending: search.isPending,
+    error: useStanding(search, key), retrying: search.isFetching, hasMore: canReach(data, limit), ...more,
+    retry: () => void search.refetch(),
   }
 }
 
 /** Whether asking for more would bring more. */
 const canReach = (data: MemoryListWire | undefined, limit: number): boolean => !!data && limit < MAX_FOUND && data.total > data.entries.length
-
-function usePagedList(filters: MemoryFilters, key: string, enabled: boolean): MemoryList {
-  const pages = useListPages(filters, key, enabled)
-  // Kept here: the list is read again after a write, which forgets that its next page failed.
-  const [failed, setFailed] = useState<string | null>(null)
-  const entries = useMemo(() => pages.data?.pages.flatMap((page) => page.entries) ?? [], [pages.data])
-  return {
-    entries, total: pages.data?.pages.at(-1)?.total ?? null, degraded: false, searching: false, isPending: pages.isPending,
-    error: pages.error, hasMore: pages.hasNextPage, loadingMore: pages.isFetchingNextPage, moreFailed: failed === key,
-    loadMore: () => {
-      setFailed(null)
-      void pages.fetchNextPage({ throwOnError: true }).catch(() => setFailed(key))
-    },
-    retry: () => void pages.refetch(),
-  }
-}
 
 /** The entries these filters name: pages of a list by cursor, or a search that reaches further by asking for more. */
 export function useMemoryList(filters: MemoryFilters): MemoryList {
