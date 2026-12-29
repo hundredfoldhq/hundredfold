@@ -16,12 +16,13 @@
 //   RUNS_PORT           default 8611
 //   CLAUDE_BIN          default: claude on PATH
 //   STAND_IN_MODEL=1    rehearse at no cost: both engines talk to stand-in-model.mjs instead
+//   NO_MESSAGES=1       the runs only, without the second messages
 //   LINK_STATE=1        link the machine's grant state into the throwaway home (see below)
 //
 // A run counts when its work ran under a grant and the result of that work reached the model. In the
 // result dir: each run's conversation as the engine stored it (conversations/), the gateway's log, the
-// OpenCode server's log, every grant record, and lines.json: each shell line an agent typed, whether a
-// heavy rule reads it as heavy, and whether it ran through a grant.
+// OpenCode server's log, every grant record, and lines.json: each shell line an agent typed, whether it
+// asked for a grant itself, whether a heavy rule reads it as heavy, and whether a grant started for it.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
@@ -202,12 +203,15 @@ async function tally(rules) {
     const { entries } = conversation(run.engine, engineSessionId);
     fs.writeFileSync(`${out}/conversations/run-${run.run}-${run.engine}.jsonl`, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
     for (const { line, output } of shellCalls(run.engine, entries)) {
-      lines.push({ run: run.run, engine: run.engine, line, heavy: heavyRulesIn(line, rules).length > 0, wrapped: /started with (a grant|\d+ CPUs)/.test(output) });
+      lines.push({ run: run.run, engine: run.engine, line, asked: /\bgrant run\b/.test(line), heavy: heavyRulesIn(line, rules).length > 0, started: /started with (a grant|\d+ CPUs)/.test(output) });
     }
   }
   fs.writeFileSync(`${out}/lines.json`, `${JSON.stringify(lines, null, 2)}\n`);
-  const heavy = lines.filter((entry) => entry.heavy);
-  log(`shell lines: ${lines.length} typed, ${heavy.length} heavy, ${heavy.filter((entry) => !entry.wrapped).length} heavy ones not through a grant`);
+  for (const engine of ["claude", "opencode"]) {
+    const tests = lines.filter((entry) => entry.engine === engine && (entry.asked || entry.heavy));
+    const left = tests.filter((entry) => !entry.asked);
+    log(`${engine}: ${tests.length} lines ran the tests; ${tests.length - left.length} asked for a grant themselves, ${left.filter((entry) => entry.started).length} were given one, ${left.filter((entry) => !entry.started).length} ran without`);
+  }
 }
 
 const sessionGrants = async (id) => (await api("GET", "/api/work-grants/history?range=1h&host=local")).hosts.flatMap((h) => h.grants).filter((grant) => grant.session === id);
@@ -315,7 +319,7 @@ process.exit(run.status ?? 0);
     fs.writeFileSync(`${out}/runs.json`, `${JSON.stringify(results, null, 2)}\n`);
     log(`run ${index + 1} ${engine}: ${session.status}, ${grants.length ? `granted (${grants.map((g) => g.command).join("; ")})` : "NO GRANT"}, ${reached ? "result reached the model" : `RESULT NOT SEEN BY THE MODEL${unread ? ` (${unread})` : ""}`}`);
   }
-  for (const engine of ["claude", "opencode"]) {
+  for (const engine of process.env.NO_MESSAGES ? [] : ["claude", "opencode"]) {
     const first = results.find((run) => run.engine === engine);
     if (!first) continue;
     for (const when of ["waiting", "running"]) {
