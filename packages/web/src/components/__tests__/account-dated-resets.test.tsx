@@ -58,7 +58,7 @@ describe("with resets held", () => {
     show(holding(reset()))
     expect(screen.getByText(/^Use by .+ \(in 2d\)$/)).toBeTruthy()
     fireEvent.click(button("Mark the Fable reset on claude as used"))
-    await waitFor(() => expect(screen.getByText("Marked as used.")).toBeTruthy())
+    await waitFor(() => expect(screen.getByText("Used.")).toBeTruthy())
     expect(api.setDatedResetState).toHaveBeenCalledWith("one", "used")
     fireEvent.click(button("Delete the Fable reset on claude"))
     await waitFor(() => expect(screen.queryByText("Fable reset")).toBeNull())

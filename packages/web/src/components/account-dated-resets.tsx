@@ -21,7 +21,7 @@ const OFFERED_LINES: Record<DatedResetsView["offered"], string> = {
 }
 
 const STATE_LINES: Partial<Record<DatedReset["state"], string>> = {
-  used: "Marked as used.",
+  used: "Used.",
   uncertain: "Could not confirm the use. Check your usage settings on claude.ai.",
   "needs-person": "Claude Code did not offer it. Use it yourself on claude.ai.",
 }

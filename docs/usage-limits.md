@@ -125,8 +125,8 @@ delivered.
 Anthropic having switched one-off resets on for the account's `/limit-reset` command; the card says whether they are offered.
 Without that, you are only reminded.
 
-With it on, Hundredfold opens Claude Code at most once a day to read which reset it offers, and records it. It only ever shows
-one. A held reset is used only when either of these is true on a newly taken reading:
+With it on, Hundredfold opens Claude Code at most once a day to read which reset it offers, and records it. Claude Code shows
+only one at a time. A held reset is used only when either of these is true on a newly taken reading:
 
 - a limit it gives back is at 100% and would not reopen by itself before the use-by date, so waiting gains nothing
 - the use-by date is less than 2 hours and more than 10 minutes away, and some of a limit it gives back is used
