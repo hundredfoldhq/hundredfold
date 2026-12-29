@@ -40,6 +40,11 @@ outlives the shell that started it, until the engine or session ends.
 `--wait` are ignored with a line saying so. "Inside" means the process's cgroup is a grant scope, or an ancestor process (pid and start
 time) is the caller of a running row. The second is the only test possible on a command host.
 
+**Size and time**: `--cpus` and `--time` win. Otherwise `grant run` matches the command against its gateway's `heavy` rules, with the same
+function automatic wrapping uses. In a shell line every command is matched, and the largest size and the longest time apply, a rule that
+leaves one unset counting as the host's default. No match, or a person's request, which has no gateway and so no rules: the host's
+defaults.
+
 ## Environment
 
 Given to the work: `HUNDREDFOLD_GRANT_ID` and, on an enforced host only, `HUNDREDFOLD_GRANT_CPUS` and, unless already set by the caller,
