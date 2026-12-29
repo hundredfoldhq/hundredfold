@@ -88,6 +88,20 @@ function composeSubcommand(words: readonly string[]): string[] {
   return [subcommand];
 }
 
+/** The targets of a program that takes several, or null for another program. */
+function targets(program: string, words: readonly string[]): string[] | null {
+  const known = NAMED_LIKE.get(program) ?? program;
+  const values = TARGETS.get(known);
+  // Gradle names a project's own task by its path: `:app:bootRun`.
+  return values ? positionals(words, 1, values).map((word) => (known === "gradle" ? word.replace(/^.*:/, "") : word)) : null;
+}
+
+/** The subcommand of a tool that has them. */
+function toolSubcommand(program: string, words: readonly string[], tools: ReadonlySet<string>): string[] {
+  if (ALSO_WATCH.has(program)) return subcommands(words).filter((word) => word === "watch" || (program === "vitest" && word === "dev"));
+  return tools.has(program) && !TAKES_PATHS.has(program) ? subcommands(words) : [];
+}
+
 /** The scripts, targets or subcommands one command names, for a program that runs such things. */
 function named(words: readonly string[], tools: ReadonlySet<string>): string[] {
   const program = fileName(words[0]!);
@@ -95,11 +109,7 @@ function named(words: readonly string[], tools: ReadonlySet<string>): string[] {
   if (program === "nx") return nxTargets(words);
   if (program === "docker-compose") return composeSubcommand(words);
   if (program === "docker" && words[1] === "compose") return composeSubcommand(words.slice(1));
-  const known = NAMED_LIKE.get(program) ?? program;
-  const values = TARGETS.get(known);
-  if (values) return positionals(words, 1, values).map((word) => (known === "gradle" ? word.replace(/^.*:/, "") : word));
-  if (ALSO_WATCH.has(program)) return subcommands(words).filter((word) => word === "watch" || (program === "vitest" && word === "dev"));
-  return tools.has(program) && !TAKES_PATHS.has(program) ? subcommands(words) : [];
+  return targets(program, words) ?? toolSubcommand(program, words, tools);
 }
 
 /** The flag that has the command watch, the last one said winning. */
