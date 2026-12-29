@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   GRANT_COLUMNS, GRANT_SELECT, grantsStateDir, hostCpus, isGatewayId, newGatewayId, nextNumber, openGrantsDb,
   readHostHealth, readPolicies, refreshSessionEnv, removePolicy, sessionEnvPath, writeHostHealth, writePolicy,
@@ -94,7 +94,7 @@ describe("policies", () => {
 /** What the session prelude gets when it sources the file. */
 function sourced(): string[] {
   const script = '. "$1"; printf "%s\\n%s\\n" "$session_cpus" "$bin_dir"';
-  return execFileSync("sh", ["-c", script, "sh", sessionEnvPath(dir)], { encoding: "utf-8" }).split("\n").slice(0, 2);
+  return execFileSync("sh", ["-c", script, "sh", sessionEnvPath(dir)], { encoding: "utf-8", stdio: ["ignore", "pipe", "inherit"] }).split("\n").slice(0, 2);
 }
 
 describe("session.env", () => {
@@ -108,7 +108,7 @@ describe("session.env", () => {
     expect(sourced()).toEqual(["3", ""]);
   });
 
-  it("says no limit for a command host, a 0 allowance and two backends", () => {
+  it("says no limit for a command host and a 0 allowance", () => {
     const first = () => fs.readFileSync(sessionEnvPath(dir), "utf-8").split("\n")[0];
     writePolicy(dir, A, { ...enforced, backend: "command" });
     refreshSessionEnv(dir, 64, null);
@@ -116,10 +116,23 @@ describe("session.env", () => {
     writePolicy(dir, A, { ...enforced, sessionCpus: 0 });
     refreshSessionEnv(dir, 64, null);
     expect(first()).toBe("session_cpus=0");
+  });
+
+  it("keeps the enforced gateway's allowance when another sets a different backend", () => {
     writePolicy(dir, A, enforced);
-    writePolicy(dir, B, { ...enforced, backend: "command" });
+    writePolicy(dir, B, { ...enforced, backend: "command", sessionCpus: 1 });
     refreshSessionEnv(dir, 64, null);
-    expect(first()).toBe("session_cpus=0");
+    expect(fs.readFileSync(sessionEnvPath(dir), "utf-8")).toContain("session_cpus=3\n");
+  });
+
+  it("gives no allowance, and keeps none from before, while a policy cannot be read", () => {
+    writePolicy(dir, A, enforced);
+    writePolicy(dir, B, enforced);
+    refreshSessionEnv(dir, 64, null);
+    fs.writeFileSync(path.join(dir, "policies", `${B}.json`), "{");
+    removePolicy(dir, A);
+    refreshSessionEnv(dir, 64, "/opt/bin");
+    expect(fs.readFileSync(sessionEnvPath(dir), "utf-8")).toBe("session_cpus=0\nbin_dir='/opt/bin'\n");
   });
 
   it("is removed with the last policy", () => {
@@ -147,6 +160,16 @@ describe("host health", () => {
 });
 
 describe("grants.db", () => {
+  it.skipIf(process.platform !== "linux")("is never opened on a network filesystem", () => {
+    const statfs = vi.spyOn(fs, "statfsSync").mockReturnValue({ type: 0x6969 } as ReturnType<typeof fs.statfsSync>);
+    try {
+      expect(() => openGrantsDb(dir)).toThrow(/on a nfs .* filesystem/);
+      expect(fs.existsSync(path.join(dir, "grants.db"))).toBe(false);
+    } finally {
+      statfs.mockRestore();
+    }
+  });
+
   it("is a WAL database whose rows read back as GrantRow", () => {
     const database = openGrantsDb(dir);
     try {

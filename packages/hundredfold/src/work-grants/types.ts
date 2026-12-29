@@ -105,7 +105,11 @@ export interface HostLoad {
   /** `containers` is null where the host cannot tell. */
   usedMs: { grants: number; sessions: number; containers: number | null; other: number };
   intervalMs: number;
-  waiting: number;
+  /**
+   * The percentage of the interval in which some work on the host was held up for want of a CPU; null
+   * where the host does not report it, and on the first sample.
+   */
+  waiting: number | null;
 }
 
 /** What the last check of a host found. Other states (`off`, `unreachable`, `unchecked`) are the gateway's own. */
@@ -193,7 +197,7 @@ export function grantUnitNames(prefix: string = CODENAME) {
     grantScope: (grantId: string): string => `${prefix}-grant-${grantId}.scope`,
     /** `random` is new for every start: a child left behind keeps the old name taken. */
     sessionScope: (gateway: string, sessionId: string, random: string): string =>
-      `${prefix}-session-${gateway}-${sessionId.slice(0, 8)}-${random}.scope`,
+      `${prefix}-session-${gateway}-${sessionId.replace(/[^A-Za-z0-9]/g, "").slice(0, 8)}-${random}.scope`,
     daemonScope: (random: string): string => `${prefix}-daemon-${random}.scope`,
   };
 }

@@ -151,3 +151,11 @@ export function effectivePolicy(
     ...ownLimits(all, own),
   };
 }
+
+/**
+ * The host-wide numbers of the enforced policies alone, or null without one. Session limits follow these,
+ * so that a gateway with another backend never lifts them.
+ */
+export function enforcedPolicy(policies: ReadonlyMap<string, HostPolicy>, cpus: number): EffectivePolicy | null {
+  return effectivePolicy(new Map([...policies].filter(([, policy]) => policy.backend === "enforced")), cpus, null);
+}

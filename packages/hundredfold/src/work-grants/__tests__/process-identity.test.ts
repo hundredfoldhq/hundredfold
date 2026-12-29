@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import fs from "node:fs";
+import { describe, expect, it, vi } from "vitest";
 import { formatProcessRef, isProcessAlive, parseProcessRef, processStartTime } from "../process-identity.js";
 
 const linux = process.platform === "linux";
@@ -13,7 +14,7 @@ describe("process identity", () => {
   });
 
   it("has nothing for a process that has ended, or for no pid at all", () => {
-    const ended = spawnSync(process.execPath, ["-e", ""]).pid as number;
+    const ended = spawnSync(process.execPath, ["-e", ""], { stdio: "ignore" }).pid as number;
     expect(processStartTime(ended)).toBeNull();
     expect(processStartTime(0)).toBeNull();
     expect(processStartTime(-1)).toBeNull();
@@ -22,8 +23,21 @@ describe("process identity", () => {
   it.skipIf(!linux)("reads the start time the way the session prelude does in sh", () => {
     // `set --` after the last ")" leaves field 3 as $1, so field 22 is ${20}.
     const script = 'read -r line < "/proc/$1/stat"; set -- ${line##*) }; echo "${20}"';
-    const found = execFileSync("sh", ["-c", script, "sh", String(process.pid)], { encoding: "utf-8" });
+    const found = execFileSync("sh", ["-c", script, "sh", String(process.pid)], { encoding: "utf-8", stdio: ["ignore", "pipe", "inherit"] });
     expect(processStartTime(process.pid)).toBe(found.trim());
+  });
+
+  it.skipIf(!linux)("does not call a process gone because it could not be read", () => {
+    const start = processStartTime(process.pid) as string;
+    const read = vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+    });
+    try {
+      expect(() => processStartTime(process.pid)).toThrow("too many open files");
+      expect(isProcessAlive({ pid: process.pid, start })).toBe(true);
+    } finally {
+      read.mockRestore();
+    }
   });
 
   it("writes and reads <pid>:<start time>, spaces in the time included", () => {

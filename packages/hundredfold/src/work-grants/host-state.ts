@@ -12,8 +12,9 @@ import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { CODENAME } from "../shared/codename.js";
+import { assertLocalDatabasePath } from "../shared/local-db-guard.js";
 import { enforceOwnerOnlyDirectory } from "../shared/owner-only.js";
-import { effectivePolicy, parsePolicy, PolicyError } from "./policy.js";
+import { enforcedPolicy, parsePolicy, PolicyError } from "./policy.js";
 import type { GrantRow, HostHealth, HostPolicy } from "./types.js";
 
 /**
@@ -117,30 +118,31 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-function sessionAllowance(policies: Map<string, HostPolicy>, cpus: number): number {
+/** The policies, or null when a file among them cannot be read as one. */
+function readablePolicies(dir: string): Map<string, HostPolicy> | null {
   try {
-    const policy = effectivePolicy(policies, cpus, null);
-    return policy?.backend === "enforced" ? (policy.sessionCpus ?? 0) : 0;
+    return readPolicies(dir);
   } catch (error) {
-    if (error instanceof PolicyError) return 0;
+    if (error instanceof PolicyError) return null;
     throw error;
   }
 }
 
 /**
- * Writes `session.env` from the policies there are, or removes it with the last one. The session
+ * Writes `session.env` from the policies there are, or removes it with the last one. A policy that cannot
+ * be read means no allowance, so that an old limit never outlives the policy that set it. The session
  * prelude sources it with `.`, so it is two plain `sh` assignments:
  * `session_cpus` (0 = no limit) and `bin_dir`, the folder that holds the host's command (may be empty).
  */
 export function refreshSessionEnv(dir: string, cpus: number, binDir: string | null): void {
-  const policies = readPolicies(dir);
-  if (policies.size === 0) {
+  const policies = readablePolicies(dir);
+  if (policies?.size === 0) {
     fs.rmSync(sessionEnvPath(dir), { force: true });
     return;
   }
   replaceFile(
     sessionEnvPath(ensureStateDir(dir)),
-    `session_cpus=${sessionAllowance(policies, cpus)}\nbin_dir=${shellQuote(binDir ?? "")}\n`,
+    `session_cpus=${(policies && enforcedPolicy(policies, cpus)?.sessionCpus) ?? 0}\nbin_dir=${shellQuote(binDir ?? "")}\n`,
   );
 }
 
@@ -228,7 +230,10 @@ function useWal(database: Database.Database): void {
 
 /** The host's queue. It is local to the host and never opened from another one. */
 export function openGrantsDb(dir: string): Database.Database {
-  const database = new Database(path.join(ensureStateDir(dir), "grants.db"));
+  const file = path.join(ensureStateDir(dir), "grants.db");
+  // A home shared over the network would let two hosts open one WAL database, which corrupts it.
+  assertLocalDatabasePath(file);
+  const database = new Database(file);
   try {
     database.pragma("busy_timeout = 10000");
     useWal(database);
