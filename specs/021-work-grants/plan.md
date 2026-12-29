@@ -76,13 +76,14 @@ Lines verified at the merge of `origin/main` into this branch on 2026-12-29. `G/
 7. **A grant's CPUs are held by its caller or its scope**, whichever is there, so there is no moment between the two when they look free.
 8. **A host is `ready` only after a live check** that starts a scope and reads its limits back. Other states are `off`,
    `not-working` (with the reason), `unreachable` and `unchecked`.
-9. **Turning off** removes that gateway's policy, sets the cap on its running scopes to none, and lets its waiting requests run.
+9. **Turning off** removes that gateway's policy, lifts the limits on its sessions and running grants, and lets its
+   waiting requests run without one. With no policy left on the host, every limit there is lifted.
 
 ## Risks to prove, and where
 
 | Risk | Proven in |
 |---|---|
-| supervisor sees a killed engine; background shells and their grants end | tasks T014, T041 |
+| supervisor sees a killed engine, and its grants end; detached children stay inside the allowance | tasks T014, T041 |
 | vitest sizes itself to the cap | T016 |
 | hooks, stop and terminal work while a session is at its allowance | T041 |
 | Docker's default parent holds `docker run`, Compose, API and image builds | T020, in a throwaway virtual machine |

@@ -25,8 +25,9 @@ workGrants:
     remove: ["pnpm build"]
 ```
 
-`match` is one or more words. It matches a command whose first words are the same, after any variable settings and a leading `npx`,
-`pnpm exec`, `yarn`, `nice`, `time` or `env` are skipped, comparing the program by its file name. The longest match wins. `remove` names a
+`match` is one or more words. It matches a command whose first words are the same, comparing the program by its file name and
+skipping variable settings. The words are compared as typed first. Only if no rule matches are they compared again with a leading `npx`,
+`pnpm exec`, `yarn`, `nice`, `time` or `env` skipped. A shell builtin (`test`, `[`, `time` alone) never matches as typed. The longest match wins. `remove` names a
 default by its exact `match`; a name that is no default is reported as a mistake.
 
 Unset numbers are worked out on the host (its CPU count is not known here) and come back in `effective`. They follow the host's CPUs: half for grants, an eighth for one grant (at least 2), 3/16 each for all sessions and

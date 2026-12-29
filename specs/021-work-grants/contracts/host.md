@@ -6,7 +6,7 @@
 |---|---|
 | `hundredfold grant run [--cpus N] [--time 90m] [--wait 25m] -- <cmd> [args]` | waits, runs, returns the command's exit code |
 | `hundredfold grant run … --shell '<line>'` | the same, for one shell line |
-| `hundredfold grant run --auto …` | what automatic wrapping uses: as above, but where a grant cannot be given (69) it runs the work as typed, says so, and marks the host not working for the next `sync` |
+| `hundredfold grant run --auto …` | what automatic wrapping uses: as above, but falls back to running the work as typed when this host cannot run grants (rule below) |
 | `hundredfold grant list [--json]` | running and waiting on this host |
 | `hundredfold grant cancel <id>` | ends a waiting or running grant, recorded as cancelled by the operator |
 | `hundredfold grant check [--json]` | what this host can enforce, and what is missing, with the command to fix it (shape below) |
@@ -24,8 +24,14 @@ All messages of our own go to standard error, prefixed `hundredfold grant:`. Sta
 
 A command can itself exit with one of these codes, so the message on standard error is what tells them apart.
 
-With no policy on the host, the feature is off there: `grant run` runs the command directly and prints one line saying that it ran without
-a grant. Work never runs without a grant unannounced.
+**Falling back** (`--auto` only) is decided from the row's recorded reason, never from an exit code, because the work can exit 69 itself. It
+happens only when the work was never started **and** the reason is that the host cannot run grants. It says so, and marks the host not
+working for the next `sync`. A row cancelled before the supervisor claims it exits 130. Any other lost claim exits 69 and does not fall
+back. Work is never started twice.
+
+**Off** for a request means its gateway has no policy on the host, or, for a person, that no gateway has. `grant run` then runs the
+command directly and prints one line saying that it ran without a grant, also when another gateway's policy is there. Work never runs
+without a grant unannounced.
 
 **The caller** is the `hundredfold grant run` process itself, by pid and start time, not the shell above it. `grant run … &` therefore
 outlives the shell that started it, until the engine or session ends.
@@ -42,7 +48,8 @@ Given to the work: `HUNDREDFOLD_GRANT_ID` and, on an enforced host only, `HUNDRE
 
 Given to every session on a host with a backend, whether or not it has an allowance: `HUNDREDFOLD_ENGINE_PID`
 (`<pid>:<start time>`) and `HUNDREDFOLD_GRANTS_GATEWAY` (the gateway id, below). Only once it is inside its allowance:
-`HUNDREDFOLD_SESSION_CPUS` and `HUNDREDFOLD_SESSION_UNIT`. The directory of the host's `hundredfold` is added to the end of `PATH`.
+`HUNDREDFOLD_SESSION_CPUS` and `HUNDREDFOLD_SESSION_UNIT`. The folder that holds the host's
+`hundredfold` command is added to the end of `PATH`.
 
 **Gateway id**: eight random hexadecimal characters, made once and kept in the gateway's session database. A request takes it from
 the environment. A person's request in a plain terminal has none.
@@ -60,7 +67,8 @@ another one.
   minimum, so it never removes another gateway's limit. `grantCpus` and `grantSize` are at least 1. `waitMinutes`, `runMinutes`, `wrap`
   and `heavy` do not merge: a request uses its own gateway's. A person's uses the smallest wait and run. Two different backends is
   an error that names both gateways.
-- `session.env`: the effective `sessionCpus` and the path of the host's command line, written by `sync` for the prelude to read.
+- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, which is "no limit" unless the backend is
+  `enforced`, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
 - `grants.db`: WAL, one `grants` table.
 
 ```
@@ -126,9 +134,12 @@ because their engine has gone. Stopping it ends **everything** in it, including 
 docs say so. Hundredfold's own daemon and restart helper, when started from inside a session, first move themselves to a scope of their own
 (`hundredfold-daemon-<random>.scope`, no limit).
 
-**Prelude** (`sh`, in front of the engine's `exec`): export the two variables every session gets; read `session.env`; if it is missing, or
+**Prelude** (`sh`, in front of the engine's `exec`): export the two variables every session gets; read `session.env`, found through the
+password database (`~user`, not `$HOME`); if it is missing, or
 `sessionCpus` is no limit, `exec`; ask systemd for the scope; if that call fails, `exec` at once; else look for the scope in
 `/proc/self/cgroup` for up to a second, export the other two variables if it is there, and `exec`.
+Start times come from `/proc` on Linux and from `ps` on macOS. On Windows there is no prelude: the gateway sets
+`HUNDREDFOLD_GRANTS_GATEWAY` itself, there is no `HUNDREDFOLD_ENGINE_PID`, and a crashed engine is not noticed there. The docs say so.
 
 Supervisor: starts the work with the caller's input, output and terminal; passes signals on; once a second checks the caller and the
 engine by pid **and start time**; on any ending sends `TERM` to everything else in the scope, then `KILL` after three seconds; writes
@@ -143,14 +154,18 @@ the reason "ended here, remote state unknown". A command that cannot be started 
 ## `sync`
 
 In: `{ gateway, policy | null, cursor, live: [session ids] }`. `policy: null` turns this gateway off on the host: its file is removed, its own
-session scopes lose their cap, and its waiting requests run.
+session scopes lose their cap, its running grants lose theirs, and its waiting requests run without a grant and say so. The slices are
+then set again from the policies that are left. If none is left, both slices and every grant scope lose their limits and `session.env` is
+removed.
 
-Out: `{ version, state, reason, cpus, effective, gateways, cli, cursor, grants, load, uncovered }`
+Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cli, cursor, grants, load, uncovered }`
 
 - `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, and after an `--auto` failure.
 - `effective`: the effective policy without `wrap` and `heavy`. `gateways`: how many policies it came from.
 - `cli`: the absolute words that start this host's `hundredfold` (`[node, script]`).
-- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue.
+- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. A cursor newer than
+  the database (it was made again) returns every row.
+- `containersLimited`: true, false, or null where it cannot be told.
 
 `load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. Used times are differences since the
 previous sample, which the host keeps, so one call never sleeps. `containers` is null where the host cannot tell. `uncovered` is the

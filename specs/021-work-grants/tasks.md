@@ -12,12 +12,14 @@ Tests that need systemd skip with a reason where there is none, and use units an
       `grants.db` and its schema. The directory comes from the password database.
 - [ ] T011 `admission.ts`: the pure rules. Tests for each rule, the half-size start, ageing at ten minutes, a dead waiter, a kept place, a second identical
       request, a person's request, and a request or `sync` arriving after admission but before the scope exists (nothing is given out twice).
-- [ ] T012 `G/cli/grant.ts` and its registration: `run`, `list`, `cancel`, `check` (lingering included), `sync`; `--auto`; exit codes; secret removal;
+- [ ] T012 `G/cli/grant.ts` and its registration: `run`, `list`, `cancel`, `check` (lingering included), `sync`; `--auto`, with tests that work exiting 69 runs once and that a grant
+      cancelled before it starts does not run; exit codes; secret removal;
       nesting on both backends.
 - [ ] T013 (SC-006, with T014) Command backend, with the stand-in script tests: pass, fail, cancel, cannot start, ignores `INT`.
 - [ ] T014 Enforced backend: slices, scope, limit read-back, supervisor. Tests on real systemd: cap holds, two grants share the budget,
       caller killed, engine killed with the caller alive (also with no allowance), session scope stopped, run limit, leftover children, dead supervisor, exit code.
-- [ ] T015 `sync`: load split from cgroup files and `/proc/stat`, cursor, lost grants, turning off.
+- [ ] T015 `sync`: load split from cgroup files and `/proc/stat`, cursor (also newer than the database), lost
+      grants, turning off with and without another gateway's policy left.
 - [ ] T016 `scripts/test-core-budget.mjs` steps aside under a grant or an allowance; vitest under a 4-CPU grant uses 4 workers or fewer.
 
 ## Stream B: Docker proof (US6; FR-019)
@@ -36,13 +38,14 @@ Tests that need systemd skip with a reason where there is none, and use units an
 
 ## Stream D: sessions and wrapping (US2; FR-010–013, 026, 027)
 
-- [ ] T033 `wrap.ts` with its defaults and tests (quotes, `&&`, pipes, redirects, `cd`, env prefixes, heredocs left alone), and the Claude hook reply.
+- [ ] T033 `wrap.ts` with its defaults and tests (quotes, `&&`, pipes, redirects, `cd`, env prefixes, `yarn test` against the builtin `test`, heredocs left alone), and the Claude hook reply.
       Prove a wait longer than the shell tool's limit does not fail the work.
 - [ ] T034 The same in both OpenCode plugins, with the command timeout not counting the wait.
 - [ ] T037 The command policy judges the command inside `grant run`, both forms, on Claude and both OpenCode plugins.
 - [ ] T040 The prelude and the one helper for every local engine start, and `remoteLaunchCommand`. Off gives byte-identical arguments.
 - [ ] T041 Stop and cleanup end the session's scope; closing an idle terminal does not. The daemon and restart helper leave it: a gateway
-      restarted from inside a session survives that session's stop, unlimited. Prove hooks, stop and terminal work at the allowance, and a killed engine's leftovers end.
+      restarted from inside a session survives that session's stop, unlimited. Prove hooks, stop and terminal work at the allowance, and after a
+      killed engine its grants end and its detached children stay inside the allowance.
 
 ## Stream E: web (US4, US5; FR-023)
 
