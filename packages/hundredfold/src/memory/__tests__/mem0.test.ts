@@ -120,8 +120,8 @@ describe("failures", () => {
   it.each([
     [401, "unauthorised"],
     [403, "unauthorised"],
-    [500, "failing"],
-    [502, "failing"],
+    [500, "refused"],
+    [502, "refused"],
     [400, "refused"],
   ] as const)("names a %s as %s, with nothing of the request or the answer", async (status, kind) => {
     double.status = status;

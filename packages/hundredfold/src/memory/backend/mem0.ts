@@ -50,7 +50,7 @@ function reason(error: unknown): string {
 }
 
 function failure(call: Call, status: number): MemoryBackendError {
-  const kind = isDenial(status) ? "unauthorised" : status >= 500 ? "failing" : "refused";
+  const kind = isDenial(status) ? "unauthorised" : "refused";
   return new MemoryBackendError(kind, `mem0 ${call.method} ${call.named ?? call.path} answered ${status}`);
 }
 

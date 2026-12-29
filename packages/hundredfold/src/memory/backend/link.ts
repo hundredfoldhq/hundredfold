@@ -1,6 +1,7 @@
 /**
  * One configured backend and what its last check said. Nothing is sent through it unless that was `ok`: the check is
- * made at first, every 60 s while it fails, and after a call is refused its key or gets no answer.
+ * made at first, every 60 s, and after a call is refused its key or gets no answer. It goes on while the backend is
+ * `ok`, because a server restarted without sign-in between two calls fails neither.
  */
 import { logger } from "../../shared/logger.js";
 import { MemoryBackendError, type MemoryBackend, type MemoryBackendState } from "./types.js";
@@ -47,10 +48,10 @@ export class BackendLink {
     return this.state === "ok" && this.deps.current(this);
   }
 
-  /** A check that has not passed is made again after 60 s, or at once when the clock has gone back. */
+  /** The check is made again after 60 s, or at once when the clock has gone back. */
   checkIfDue(): void {
     const since = this.checkedAt === null ? null : this.deps.now().getTime() - this.checkedAt;
-    if (this.state !== "ok" && (since === null || since < 0 || since >= CHECK_EVERY_MS)) void this.check();
+    if (since === null || since < 0 || since >= CHECK_EVERY_MS) void this.check();
   }
 
   /** Never rejects: it is mostly left to run by itself. */
@@ -104,17 +105,12 @@ export class BackendLink {
     }
   }
 
-  /**
-   * A refused key or no answer shuts the gate until a check passes. A 5xx is checked too, so that a backend that has
-   * lost its database is seen to be down, and what waits for it runs as soon as it is back.
-   */
+  /** A refused key or no answer shuts the gate until a check passes. */
   private fault({ kind, message }: MemoryBackendError): void {
     if (kind === "refused") return;
-    if (kind !== "failing") {
-      this.faults += 1;
-      this.state = kind === "unauthorised" ? "unauthorised" : "down";
-      this.error = message;
-    }
+    this.faults += 1;
+    this.state = kind === "unauthorised" ? "unauthorised" : "down";
+    this.error = message;
     void this.check();
   }
 }

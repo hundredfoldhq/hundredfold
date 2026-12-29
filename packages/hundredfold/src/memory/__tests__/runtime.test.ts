@@ -88,7 +88,7 @@ describe("a backend that is not ok is sent nothing", () => {
     expect(double.sent()).toEqual([]);
   });
 
-  it("checks again every 60 s while it is not ok, and not while it is", async () => {
+  it("checks every 60 s", async () => {
     double.open = true;
     await start();
     double.requests.length = 0;
@@ -99,7 +99,18 @@ describe("a backend that is not ok is sent nothing", () => {
     expect(memoryStatus()).toMatchObject({ state: "ok", error: null });
     expect(double.requests).toHaveLength(2);
     await pass(180);
-    expect(double.requests).toHaveLength(2);
+    expect(double.requests).toHaveLength(8);
+  });
+
+  it("notices a server reopened without sign-in that no call has failed on", async () => {
+    await start();
+    double.open = true;
+    await pass(60);
+    expect(memoryStatus().state).toBe("open");
+    write("the blue door");
+    await recall("blue door");
+    await tick();
+    expect(double.sent()).toEqual([]);
   });
 });
 
@@ -131,10 +142,10 @@ describe("a backend that fails while ok", () => {
     await double.restart();
   });
 
-  it("a 5xx checks at once, so that a backend without its database is seen to be down", async () => {
+  it("is seen to be down at the next check when it has lost its database", async () => {
     double.status = 500;
     write("the red door");
-    await tick();
+    await pass(60);
     expect(memoryStatus().state).toBe("down");
   });
 
@@ -151,6 +162,7 @@ describe("a backend that fails while ok", () => {
     write("the red door");
     await pass(30);
     expect(failures).toBe(4);
+    await pass(60);
     expect(memoryStatus()).toMatchObject({ state: "ok", pendingJobs: 1 });
   });
 });

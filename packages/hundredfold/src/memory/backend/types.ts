@@ -16,10 +16,9 @@ export interface MemoryHit {
 }
 
 /**
- * Why a call failed: `unauthorised` the key was refused, `unreachable` no answer came, `failing` the server answered
- * with a 5xx, `refused` anything else.
+ * Why a call failed: `unauthorised` the key was refused, `unreachable` no answer came, `refused` anything else.
  */
-export type MemoryBackendFailure = "unauthorised" | "unreachable" | "failing" | "refused";
+export type MemoryBackendFailure = "unauthorised" | "unreachable" | "refused";
 
 /** A backend's failure. Its message carries no request, no response body and no key, so it may be logged and kept. */
 export class MemoryBackendError extends Error {
