@@ -85,7 +85,7 @@ export interface GrantRow {
   callerStart: string;
   unit: string | null;
   bootId: string | null;
-  /** Rises on every change a reader should see; the cursor of `sync`. */
+  /** Rises on every change a reader should see; part of the cursor of `sync`. */
   revision: number;
 }
 
@@ -94,7 +94,8 @@ export interface SyncRequest {
   gateway: string;
   /** Null turns this gateway off on the host. */
   policy: HostPolicy | null;
-  cursor: number;
+  /** The one the last answer gave, as it was; empty for every row. */
+  cursor: string;
   live: string[];
 }
 
@@ -138,7 +139,8 @@ export interface SyncResponse {
   containersLimited: boolean | null;
   /** The absolute words that start this host's command line. */
   cli: string[];
-  cursor: number;
+  /** `<database id>:<revision>`: the host's to read, the caller only hands it back. */
+  cursor: string;
   /** Rows changed since the cursor, of every gateway and of people. */
   grants: GrantRow[];
   load: HostLoad;
