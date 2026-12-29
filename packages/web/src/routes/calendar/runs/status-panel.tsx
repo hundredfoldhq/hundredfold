@@ -58,7 +58,7 @@ function Google({ sync }: { sync: SyncWire }) {
       <dt>Google</dt>
       <dd>
         {sync.lastError
-          ? <InlineMessage level="warning" role="alert" as="span" className="leading-[17px] text-[12.5px]"><b>Google Calendar isn&apos;t syncing:</b> {syncFault(sync, where)} {sync.lastSyncAt ? `Last ${synced.toLowerCase()}` : synced}.</InlineMessage>
+          ? <InlineMessage level="warning" role="alert" as="span" className="text-[12.5px] leading-[17px]"><b>Google Calendar isn&apos;t syncing:</b> {syncFault(sync, where)} {sync.lastSyncAt ? `Last ${synced.toLowerCase()}` : synced}.</InlineMessage>
           : synced}
       </dd>
     </>
@@ -74,7 +74,7 @@ function OverCapacity({ days, owner }: { days: DayModel[]; owner: string | undef
   const over = formatMinutes(Math.max(0, day.load.plannedMin - day.load.freeMin))
   return (
     <section aria-label="Over capacity" className="flex flex-col items-start gap-2 border-t border-[var(--separator)] pt-2.5">
-      <p><b className="font-semibold">{dayShort(day.day)} is over capacity{over === "0m" ? "" : ` by ${over}`}.</b>{write.error && <InlineMessage level="warning" role="alert" as="span" className="leading-[17px] text-[12.5px]"> {write.error}</InlineMessage>}</p>
+      <p><b className="font-semibold">{dayShort(day.day)} is over capacity{over === "0m" ? "" : ` by ${over}`}.</b>{write.error && <InlineMessage level="warning" role="alert" as="span" className="text-[12.5px] leading-[17px]"> {write.error}</InlineMessage>}</p>
       <button type="button" className={SMALL} disabled={write.pending} onClick={() => write.run(() => deferDayLoad(owner, day.day), () => setMoved(`Moved work off ${dayShort(day.day)}`))}>
         <ArrowRight size={13} aria-hidden />Move lowest-priority work
       </button>
@@ -105,7 +105,7 @@ function Actions({ owner, changed, now, onHistory, onSeen }: { owner: string | u
   const write = useCalendarWrite()
   return (
     <>
-      {write.error && <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{write.error}</InlineMessage>}
+      {write.error && <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{write.error}</InlineMessage>}
       <div className="cal-pop__f">
         <button type="button" className={PLAIN} disabled={write.pending} onClick={() => write.run(() => replanFromNow(owner))}><RefreshCw size={14} aria-hidden />Re-plan from now</button>
         {changed && <button type="button" className={PLAIN} disabled={write.pending} onClick={() => write.run(() => markChangesSeen(owner), onSeen)}><Check size={14} aria-hidden />Mark reviewed</button>}

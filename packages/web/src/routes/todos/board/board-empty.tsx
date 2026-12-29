@@ -64,7 +64,7 @@ export function UnavailableProjectsCard({ onClear, belowFilterBar = false }: { o
 /** Some of the Project filter's refs name nothing the reader may read: the rest shows, and this says so. */
 export function PartUnavailableNote() {
   return (
-    <Banner level="warning" data-testid="board-part-unavailable" className="flex-none pb-1 pt-2 md:px-[var(--space-10)] mx-3 mt-2 md:mx-10">
+    <Banner level="warning" data-testid="board-part-unavailable" className="mx-3 mt-2 flex-none md:mx-10">
       Part of this board is not available.
     </Banner>
   )

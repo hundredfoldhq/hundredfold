@@ -14,7 +14,7 @@ export function TurnOn({ owner }: { owner: string | undefined }) {
         Turn it on to place work around your busy time. It starts with work hours you can change later.
       </p>
       <button type="button" disabled={write.pending} onClick={() => write.run(() => enableCalendar(owner))} className="cal-bt cal-bt--main mt-1 max-[700px]:!h-11">Turn on calendar</button>
-      {write.error && <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{write.error}</InlineMessage>}
+      {write.error && <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{write.error}</InlineMessage>}
     </div>
   )
 }

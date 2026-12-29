@@ -121,7 +121,7 @@ export function EventDetail({ event, owner, calendarZone, sheet, onClose }: Even
       <Notes event={event} note={note} />
       <ActionList actions={actionsOn(event, eventRef(event, owner), write)} sheet={sheet} disabled={write.pending} />
       {event.todoId && <div className="cal-pop__f"><span className="cal-grow" /><button type="button" className="cal-bt cal-bt--quiet max-[700px]:!h-11 max-[700px]:flex-1" onClick={openTodo}>Open Todo</button></div>}
-      {write.error && <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{write.error}</InlineMessage>}
+      {write.error && <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{write.error}</InlineMessage>}
     </div>
   )
 }

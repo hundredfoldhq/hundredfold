@@ -99,5 +99,5 @@ export function Field({ label, children }: { label: string; children: React.Reac
 }
 
 export function EditorError({ children }: { children: string | null }) {
-  return children ? <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{children}</InlineMessage> : null
+  return children ? <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{children}</InlineMessage> : null
 }

@@ -98,7 +98,7 @@ export function UnscheduledList({ items, data, owner, sheet }: { items: Unschedu
   return (
     <ul className="cal-list">
       {items.map((item) => <Row key={item.todoId} item={item} sheet={sheet} board={boardLook(data, item.board, item.project)} drop={drop} />)}
-      {error && <InlineMessage level="warning" role="alert" as="li" className="leading-[17px] text-[12.5px]">{error}</InlineMessage>}
+      {error && <InlineMessage level="warning" role="alert" as="li" className="text-[12.5px] leading-[17px]">{error}</InlineMessage>}
     </ul>
   )
 }

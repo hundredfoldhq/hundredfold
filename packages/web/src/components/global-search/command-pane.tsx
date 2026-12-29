@@ -77,10 +77,10 @@ function RunForm({ row }: { row: CommandObject }) {
         {triggered ? "Triggered" : trigger.isPending ? "Starting…" : "Run now"}
       </button>
       {triggered && (
-        <InlineMessage level="success" data-testid="command-run-done">Triggered — the run lands in the log a beat later.</InlineMessage>
+        <InlineMessage level="success" data-testid="command-run-done" className="mt-3.5 text-[13px] leading-[1.45]">Triggered — the run lands in the log a beat later.</InlineMessage>
       )}
       {trigger.isError && (
-        <InlineMessage level="error" data-testid="command-run-error">
+        <InlineMessage level="error" data-testid="command-run-error" className="mt-2 text-[12.5px] leading-[1.4]">
           {trigger.error instanceof Error ? trigger.error.message : "Couldn't trigger the job"}
         </InlineMessage>
       )}
@@ -184,7 +184,7 @@ export function CommandPane({ mode, workbench, onCreateTodo }: CommandPaneProps)
       {heading && <h2 className={TITLE}>{heading}</h2>}
       {object && <ObjectMeta row={object} live={workbench?.status} />}
       <CommandForm verb={verb} mode={mode} workbench={workbench} onCreateTodo={onCreateTodo} />
-      {workbench?.error && <InlineMessage level="error" data-testid="command-error">{workbench.error}</InlineMessage>}
+      {workbench?.error && <InlineMessage level="error" data-testid="command-error" className="mt-2 text-[12.5px] leading-[1.4]">{workbench.error}</InlineMessage>}
     </div>
   )
 }

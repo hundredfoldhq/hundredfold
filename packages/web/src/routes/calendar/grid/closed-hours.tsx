@@ -36,7 +36,7 @@ export function ClosedHours({ day, owner, sheet, style }: { day: string; owner: 
             <RotateCcw aria-hidden />
             Reset to normal hours
           </Button>
-          {write.error && <InlineMessage level="warning" role="alert" className="leading-[17px] text-[12.5px]">{write.error}</InlineMessage>}
+          {write.error && <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{write.error}</InlineMessage>}
         </div>
       )}
     </Anchored>
