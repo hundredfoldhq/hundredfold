@@ -1,6 +1,6 @@
 /* What has been typed into "New entry", kept outside the form: closing the panel, another tab in front, a reconnect or a
  * reload must not take it. Kept per viewer in this browser tab's storage, and dropped when it is added or cancelled. */
-import { useCallback, useState } from "react"
+import { useCallback, useMemo, useSyncExternalStore } from "react"
 import { gatewayTransport } from "@/lib/gateway-transport"
 import type { MemoryKind } from "@/lib/memory-api"
 
@@ -16,9 +16,27 @@ export const EMPTY_DRAFT: AddDraft = { store: null, text: "", kind: "fact" }
 /** Kept under the gateway it was written for, as chat drafts are: the native app opens several from one page. */
 const keyOf = (viewer: string) => `hundredfold-memory-draft:${gatewayTransport().profile.origin}:${viewer}`
 
-function stored(viewer: string): AddDraft {
+/** Drafts that storage refused (a private window, a full quota): held for as long as the page is. */
+const unkept = new Map<string, string>()
+const listeners = new Set<() => void>()
+
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => void listeners.delete(listener)
+}
+
+function read(viewer: string): string {
+  const key = keyOf(viewer)
   try {
-    const value = JSON.parse(sessionStorage.getItem(keyOf(viewer)) ?? "null") as Partial<AddDraft> | null
+    return unkept.get(key) ?? sessionStorage.getItem(key) ?? ""
+  } catch {
+    return unkept.get(key) ?? ""
+  }
+}
+
+function parse(raw: string): AddDraft {
+  try {
+    const value = JSON.parse(raw || "null") as Partial<AddDraft> | null
     if (!value || typeof value.text !== "string") return EMPTY_DRAFT
     return { store: typeof value.store === "string" ? value.store : null, text: value.text, kind: value.kind === "log" ? "log" : "fact" }
   } catch {
@@ -26,22 +44,24 @@ function stored(viewer: string): AddDraft {
   }
 }
 
-/** Storage that refuses (a private window, a full quota) leaves the draft in the page alone. */
 function keep(viewer: string, draft: AddDraft): void {
+  const key = keyOf(viewer)
+  const empty = !draft.text && !draft.store && draft.kind === "fact"
+  unkept.delete(key)
   try {
-    if (draft.text || draft.store || draft.kind !== "fact") sessionStorage.setItem(keyOf(viewer), JSON.stringify(draft))
-    else sessionStorage.removeItem(keyOf(viewer))
+    if (empty) sessionStorage.removeItem(key)
+    else sessionStorage.setItem(key, JSON.stringify(draft))
   } catch {
-    // The state below still holds it.
+    if (!empty) unkept.set(key, JSON.stringify(draft))
   }
+  for (const listener of listeners) listener()
 }
 
-export function useAddDraft(viewer: string): [AddDraft, (next: AddDraft) => void] {
-  const [held, setHeld] = useState(() => ({ viewer, draft: stored(viewer) }))
-  const draft = held.viewer === viewer ? held.draft : stored(viewer)
-  const set = useCallback((next: AddDraft) => {
-    keep(viewer, next)
-    setHeld({ viewer, draft: next })
-  }, [viewer])
-  return [draft, set]
+/** The draft, how to change it, and how to drop it once `sent` has been added: words typed since then stay. */
+export function useAddDraft(viewer: string): [AddDraft, (next: AddDraft) => void, (sent: string) => void] {
+  const raw = useSyncExternalStore(subscribe, () => read(viewer))
+  const draft = useMemo(() => parse(raw), [raw])
+  const set = useCallback((next: AddDraft) => keep(viewer, next), [viewer])
+  const drop = useCallback((sent: string) => { if (parse(read(viewer)).text === sent) keep(viewer, EMPTY_DRAFT) }, [viewer])
+  return [draft, set, drop]
 }

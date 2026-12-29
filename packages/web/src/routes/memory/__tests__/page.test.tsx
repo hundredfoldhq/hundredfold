@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { MemoryRouter, useLocation } from "react-router-dom"
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/lib/api"
 import type { MemoryEntryWire, MemoryListWire, MemoryStoreWire } from "@/lib/memory-api"
@@ -11,9 +11,13 @@ const who = vi.hoisted(() => ({ member: null as null | { user: { id: string } } 
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => who.member }))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 vi.mock("@/hooks/use-projects", () => ({ useProjectList: () => [] }))
+const device = vi.hoisted(() => ({ phone: false }))
+vi.mock("@/routes/todos/board/phone-board", async (original) => ({ ...(await original<object>()), useIsBoardMobile: () => device.phone }))
 
 import { appViewPushed } from "@/components/shell/tabs/app-tabs"
+import { refreshMemory } from "@/lib/memory-refresh"
 import MemoryPage from "../page"
+import { useMemoryAddress } from "../use-memory-address"
 
 const entry = (id: string, extra: Partial<MemoryEntryWire> = {}): MemoryEntryWire => ({
   id, store: "board:support", storeName: "Support", private: false, text: `fact ${id}`, kind: "fact",
@@ -28,16 +32,31 @@ const listed = (entries: MemoryEntryWire[], extra: Partial<MemoryListWire> = {})
 
 let client: QueryClient
 let address = ""
+let path = ""
+let go: NavigateFunction
 function Address() {
-  address = useLocation().search
+  const location = useLocation()
+  address = location.search
+  path = location.pathname
+  go = useNavigate()
   return null
 }
+const back = () => act(async () => { await go(-1) })
 
-function open(at = "/memory") {
+/** A promise settled by hand, for a request still on its way. */
+function held<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+const added = { id: "new", store: "board:support", storeName: "Support" }
+
+function open(at = "/memory", before: string[] = []) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[at]}><MemoryPage /><Address /></MemoryRouter>
+      <MemoryRouter initialEntries={[...before, at]}><MemoryPage /><Address /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -47,6 +66,7 @@ const textBox = () => screen.getByRole("textbox", { name: "Text" }) as HTMLTextA
 
 beforeEach(() => {
   who.member = null
+  device.phone = false
   sessionStorage.clear()
   vi.clearAllMocks()
   api.list.mockResolvedValue(listed([entry("one"), entry("two", { pinned: true }), entry("three", { strength: 0.1 })]))
@@ -201,6 +221,183 @@ describe("a new entry", () => {
     await screen.findByText("fact one")
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
     expect(screen.getByRole("link", { name: "Your boards" }).getAttribute("href")).toBe("/")
+  })
+})
+
+describe("words that are waiting", () => {
+  const supportClosed = [store("company", "Company"), store("board:support", "Support", { closed: true })]
+
+  it("stay with their store when more is typed after it has gone", async () => {
+    open("/memory?add=1&store=company")
+    fireEvent.click(await screen.findByRole("radio", { name: "Support" }))
+    fireEvent.change(textBox(), { target: { value: "Meant for Support" } })
+    api.stores.mockResolvedValue(supportClosed)
+    await act(() => client.invalidateQueries({ queryKey: ["memory"] }))
+    await waitFor(() => expect(screen.queryByRole("radio", { name: "Support" })).toBeNull())
+    fireEvent.change(textBox(), { target: { value: "Meant for Support!" } })
+    expect((screen.getByRole("radio", { name: "Company" }) as HTMLInputElement).checked).toBe(false)
+    fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
+    expect((await screen.findByRole("alert")).textContent).toBe("That store takes no new entries now. Pick another store.")
+    expect(api.add).not.toHaveBeenCalled()
+  })
+
+  it("wait for the stores to be read, and keep the store they were for", async () => {
+    const first = open("/memory?add=1")
+    fireEvent.click(await screen.findByRole("radio", { name: "Support" }))
+    fireEvent.change(textBox(), { target: { value: "Held" } })
+    first.unmount()
+    const stores = held<MemoryStoreWire[]>()
+    api.stores.mockReturnValue(stores.promise)
+    open("/memory?add=1&store=company")
+    expect(await screen.findByText("Loading stores…")).toBeTruthy()
+    expect(screen.queryByText("There is no store you can add to.")).toBeNull()
+    await act(async () => stores.resolve([store("company", "Company"), store("board:support", "Support")]))
+    await waitFor(() => expect(textBox().value).toBe("Held"))
+    fireEvent.change(textBox(), { target: { value: "Held still" } })
+    expect((screen.getByRole("radio", { name: "Support" }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it("says the stores could not be read, and reads them again", async () => {
+    api.stores.mockRejectedValueOnce(new Error("down"))
+    open("/memory?add=1")
+    expect((await screen.findByRole("alert")).textContent).toBe("The stores could not be read.")
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    expect(await screen.findByRole("radio", { name: "Company" })).toBeTruthy()
+  })
+})
+
+describe("leaving a new entry", () => {
+  it.each([["desktop", false], ["phone", true]])("takes one Back to leave the page after it was closed (%s)", async (_, phone) => {
+    device.phone = phone
+    open("/memory", ["/org"])
+    await screen.findByText("fact one")
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    fireEvent.click(await screen.findByRole("button", { name: phone ? "Back to Memory" : "Close" }))
+    await screen.findByText("fact one")
+    expect(address).toBe("")
+    await back()
+    expect(path).toBe("/org")
+  })
+
+  it("leaves a phone's view by the back button", async () => {
+    device.phone = true
+    open("/memory", ["/org"])
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    await screen.findByRole("textbox", { name: "Text" })
+    await back()
+    expect(path).toBe("/memory")
+    expect(address).toBe("")
+  })
+
+  it("keeps the search made while it was open", async () => {
+    open("/memory")
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search memory" }), { target: { value: "export" } })
+    await waitFor(() => expect(address).toBe("?add=1&q=export"))
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(address).toBe("?q=export")
+  })
+
+  it("is not opened a second time by Add", async () => {
+    open("/memory", ["/org"])
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    expect(address).toBe("")
+  })
+
+  it("is not left a second time by a late answer, which is still said", async () => {
+    device.phone = true
+    const answer = held<typeof added>()
+    api.add.mockReturnValue(answer.promise)
+    open("/memory?store=board%3Asupport", ["/org"])
+    await screen.findByText("fact one")
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    fireEvent.change(textBox(), { target: { value: "Slow one" } })
+    fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
+    await screen.findByRole("button", { name: "Adding…" })
+    fireEvent.click(screen.getByRole("button", { name: "Back to Memory" }))
+    await screen.findByText("fact one")
+    await act(async () => answer.resolve(added))
+    expect(await screen.findByText("Added to Support.")).toBeTruthy()
+    expect(path).toBe("/memory")
+    expect(sessionStorage.length).toBe(0)
+  })
+
+  it("is not sent twice from a form opened again, and keeps what that one was given since", async () => {
+    const answer = held<typeof added>()
+    api.add.mockReturnValue(answer.promise)
+    open("/memory?add=1&store=board%3Asupport")
+    await screen.findByRole("radio", { name: "Support" })
+    fireEvent.change(textBox(), { target: { value: "First" } })
+    fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
+    fireEvent.click(screen.getByRole("button", { name: "Close" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Adding…" }))
+    expect(api.add).toHaveBeenCalledTimes(1)
+    fireEvent.change(textBox(), { target: { value: "Second" } })
+    await act(async () => answer.resolve(added))
+    await screen.findByRole("button", { name: "Add entry" })
+    expect(textBox().value).toBe("Second")
+  })
+})
+
+describe("further entries that do not come", () => {
+  it("leave the found rows, say so and can be asked for again", async () => {
+    api.list.mockImplementation(async (query: URLSearchParams) => {
+      if (query.get("limit") === "100") throw new Error("500")
+      return listed([entry("one")], { total: 80 })
+    })
+    open("/memory?q=fact")
+    fireEvent.click(await screen.findByRole("button", { name: "Show more" }))
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not load more.")
+    expect(screen.getByText("1 shown")).toBeTruthy()
+    api.list.mockResolvedValue(listed([entry("one"), entry("two")], { total: 2 }))
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    // The search marks its words, so a row is counted and not read.
+    await waitFor(() => expect(within(screen.getByText(/two/).closest("ul")!).getAllByRole("listitem")).toHaveLength(2))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("say so under a list, too", async () => {
+    api.list.mockImplementation(async (query: URLSearchParams) => {
+      if (query.get("cursor")) throw new Error("500")
+      return listed([entry("one")], { total: 2, nextCursor: "after-one" })
+    })
+    open()
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }))
+    expect((await screen.findByRole("alert")).textContent).toBe("Could not load more.")
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy()
+    expect(screen.getByText("1 of 2 shown")).toBeTruthy()
+  })
+
+  it("still arrive when something is written while they are on the way", async () => {
+    const next = held<MemoryListWire>()
+    api.list.mockImplementation((query: URLSearchParams) =>
+      query.get("cursor") ? next.promise : Promise.resolve(listed([entry("one")], { total: 2, nextCursor: "after-one" })))
+    open()
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }))
+    await screen.findByRole("button", { name: "Loading…" })
+    const before = api.list.mock.calls.length
+    await act(async () => refreshMemory(client))
+    expect(api.list.mock.calls.length).toBe(before)
+    await act(async () => next.resolve(listed([entry("two")], { total: 2 })))
+    expect(await screen.findByText("fact two")).toBeTruthy()
+    // And the list is then read again, for what was written.
+    await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(before))
+  })
+})
+
+describe("the address", () => {
+  it("keeps a store picked and a search asked for before either shows", async () => {
+    let hook!: ReturnType<typeof useMemoryAddress>
+    function Probe() {
+      hook = useMemoryAddress(false)
+      return null
+    }
+    render(<MemoryRouter initialEntries={["/memory"]}><Probe /><Address /></MemoryRouter>)
+    await act(async () => { hook.patchFilters({ store: "board:support" }); hook.patchFilters({ q: "export" }) })
+    expect(address).toBe("?store=board%3Asupport&q=export")
   })
 })
 

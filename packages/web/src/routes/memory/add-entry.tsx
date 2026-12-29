@@ -1,17 +1,20 @@
 /* Adding an entry: a panel beside the list, and on a phone a view of its own with a way back. Not an overlay. */
 import { useId, useState } from "react"
-import { useMutation, useQueryClient } from "@tanstack/react-query"
+import { useIsMutating, useMutation, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
 import { ArrowLeft, Lock, X } from "@/components/ui/icon"
 import { OptionPills } from "@/components/ui/option-pills"
 import { Textarea } from "@/components/ui/textarea"
 import { ApiError } from "@/lib/api"
+import { refreshMemory } from "@/lib/memory-refresh"
 import { memoryApi, type MemoryStoreWire } from "@/lib/memory-api"
 import { EMPTY_DRAFT, type AddDraft } from "./add-draft"
 import { MEMORY_KEY } from "./use-memory"
 
 /** The gateway's limit, in characters. */
 const MAX_TEXT = 4000
+
+const ADD_KEY = [...MEMORY_KEY, "add"]
 
 const KINDS = [{ value: "fact", label: "Fact" }, { value: "log", label: "Log" }]
 
@@ -24,7 +27,12 @@ export interface AddEntryProps {
   onDraft: (next: AddDraft) => void
   /** The panel or view is left, the draft kept. */
   onClose: () => void
+  /** These words are in: the draft that holds them is done with. */
+  onSent: (text: string) => void
   onAdded: (storeName: string) => void
+  /** The stores are not read yet, or could not be: there is nothing to say about them. */
+  unread: "loading" | "failed" | null
+  onRetry: () => void
   phone: boolean
 }
 
@@ -35,13 +43,15 @@ function failure(error: unknown): string {
   return "The entry could not be added. Your text is still here; try again."
 }
 
-function useAdd({ onDraft, onAdded }: Pick<AddEntryProps, "onDraft" | "onAdded">) {
+function useAdd({ onSent, onAdded }: Pick<AddEntryProps, "onSent" | "onAdded">) {
   const client = useQueryClient()
   return useMutation({
+    mutationKey: ADD_KEY,
     mutationFn: memoryApi.add,
-    onSuccess: (added) => {
-      onDraft(EMPTY_DRAFT)
-      void client.invalidateQueries({ queryKey: MEMORY_KEY })
+    // Said and done with even if the form was left meanwhile. Closing is not: that is the form's own to do.
+    onSuccess: (added, sent) => {
+      onSent(sent.text)
+      refreshMemory(client)
       onAdded(added.storeName)
     },
     // A store closed or a role lowered under the form: the list of stores is read again.
@@ -114,8 +124,10 @@ function KindField({ kind, onKind, phone }: { kind: AddDraft["kind"]; onKind: (n
   )
 }
 
-function AddForm({ stores, current, draft, onDraft, onClose, onAdded, phone }: AddEntryProps) {
-  const add = useAdd({ onDraft, onAdded })
+function AddForm({ stores, current, draft, onDraft, onClose, onSent, onAdded, phone }: AddEntryProps) {
+  const add = useAdd({ onSent, onAdded })
+  // Also true of a form opened again while the last one's entry is still on its way, which must not be sent twice.
+  const sending = useIsMutating({ mutationKey: ADD_KEY }) > 0
   const [tried, setTried] = useState(false)
   const store = chosenStore(stores, draft.store, current)
   const problem = problemWith(store, draft.text, draft.store !== null)
@@ -124,30 +136,44 @@ function AddForm({ stores, current, draft, onDraft, onClose, onAdded, phone }: A
   const submit = (event: React.FormEvent) => {
     event.preventDefault()
     setTried(true)
-    if (!problem && !add.isPending) add.mutate({ store: store!, text: draft.text, kind: draft.kind })
+    // A callback given here is dropped with the form, so a late answer closes nothing.
+    if (!problem && !sending) add.mutate({ store: store!, text: draft.text, kind: draft.kind }, { onSuccess: onClose })
   }
   const discard = () => { onDraft(EMPTY_DRAFT); onClose() }
   return (
     <form className="mem-form" onSubmit={submit} noValidate>
       <StoreChoices stores={stores} chosen={store} onChoose={(next) => onDraft({ ...draft, store: next })} />
-      {/* Typing settles the store too: it does not move if the page behind turns to another. */}
-      <TextField text={draft.text} onText={(text) => onDraft({ ...draft, store, text })} />
+      {/* Typing settles the store too: it does not move if the page behind turns to another. A settled one stays
+          even when it is no longer offered, so the words never go to a store nobody picked. */}
+      <TextField text={draft.text} onText={(text) => onDraft({ ...draft, store: draft.store ?? store, text })} />
       <KindField kind={draft.kind} phone={phone} onKind={(kind) => onDraft({ ...draft, kind })} />
       {said && <p role="alert" className="mem-error">{said}</p>}
       <div className="mem-form__acts">
         <Button type="button" variant="secondary" onClick={discard}>Cancel</Button>
-        <Button type="submit" aria-disabled={add.isPending || undefined}>{add.isPending ? "Adding…" : "Add entry"}</Button>
+        <Button type="submit" aria-disabled={sending || undefined}>{sending ? "Adding…" : "Add entry"}</Button>
       </div>
     </form>
   )
 }
 
-export function AddEntry(props: AddEntryProps) {
-  const { onClose, phone, stores } = props
+function Body(props: AddEntryProps) {
+  const { stores, unread, onRetry, draft } = props
+  if (unread === "loading") return <p className="mem-fld__h" role="status">Loading stores…</p>
+  if (unread === "failed") {
+    return (
+      <div className="mem-fld">
+        <p className="mem-error" role="alert">The stores could not be read.</p>
+        <Button type="button" variant="secondary" onClick={onRetry}>Try again</Button>
+      </div>
+    )
+  }
   // With no store left to add to, the form stays while it holds words.
-  const form = stores.length > 0 || props.draft.text
-    ? <AddForm {...props} />
-    : <p className="mem-fld__h">There is no store you can add to.</p>
+  return stores.length > 0 || draft.text ? <AddForm {...props} /> : <p className="mem-fld__h">There is no store you can add to.</p>
+}
+
+export function AddEntry(props: AddEntryProps) {
+  const { onClose, phone } = props
+  const form = <Body {...props} />
   // Escape leaves, as it does anywhere; the draft is kept, so nothing is lost by it.
   const escape = (event: React.KeyboardEvent) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); onClose() } }
   if (phone) {

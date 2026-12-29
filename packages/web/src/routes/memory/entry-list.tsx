@@ -53,15 +53,22 @@ function Row({ entry, query, withStore, degraded }: RowProps) {
   )
 }
 
+function moreWord({ loadingMore, moreFailed, searching }: MemoryList): string {
+  if (loadingMore) return "Loading…"
+  if (moreFailed) return "Try again"
+  return searching ? "Show more" : "Load more"
+}
+
 function More({ list, onMore }: { list: MemoryList; onMore: () => void }) {
   const shown = list.entries.length.toLocaleString("en-GB")
   if (!list.hasMore) return null
   return (
     <div className="mem-more">
       <span>{list.total === null ? `${shown} shown` : `${shown} of ${list.total.toLocaleString("en-GB")} shown`}</span>
+      {list.moreFailed && !list.loadingMore && <span role="alert" className="mem-error">Could not load more.</span>}
       {/* Not `disabled` while it loads: a disabled button drops the focus it holds. */}
       <Button variant="secondary" aria-disabled={list.loadingMore || undefined} onClick={() => { if (!list.loadingMore) onMore() }}>
-        {list.loadingMore ? "Loading…" : list.searching ? "Show more" : "Load more"}
+        {moreWord(list)}
       </Button>
     </div>
   )

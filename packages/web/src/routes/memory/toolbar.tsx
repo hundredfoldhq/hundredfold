@@ -17,11 +17,11 @@ const PAUSE_MS = 300
 const SORT_WORD: Record<MemorySort, string> = { relevance: "Best match", newest: "Newest", strength: "Strongest" }
 
 /** The search box. What is in it is the operator's until the address says something else: a link or the back button. */
-function SearchBox({ filters, onChange, inputRef }: { filters: MemoryFilters; onChange: (next: MemoryFilters) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
+function SearchBox({ filters, onQuery, inputRef }: { filters: MemoryFilters; onQuery: (q: string) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
   const [text, setText] = useState(filters.q)
   const sent = useRef(filters.q)
-  const latest = useRef({ filters, onChange })
-  latest.current = { filters, onChange }
+  const latest = useRef(onQuery)
+  latest.current = onQuery
   useEffect(() => {
     if (filters.q === sent.current) return
     sent.current = filters.q
@@ -31,7 +31,7 @@ function SearchBox({ filters, onChange, inputRef }: { filters: MemoryFilters; on
     if (text === sent.current) return
     const timer = window.setTimeout(() => {
       sent.current = text
-      latest.current.onChange({ ...latest.current.filters, q: text })
+      latest.current(text)
     }, PAUSE_MS)
     return () => window.clearTimeout(timer)
   }, [text])
@@ -121,6 +121,8 @@ function FoldedFilters({ fields, count }: { fields: readonly FilterField[]; coun
 export interface ToolbarProps {
   filters: MemoryFilters
   onChange: (next: MemoryFilters) => void
+  /** The search alone, written over whatever else has just been picked. */
+  onQuery: (q: string) => void
   fields: readonly FilterField[]
   /** A list's true count, which a narrowed list says. A search has none. */
   total: number | null
@@ -137,14 +139,14 @@ function countLine({ filters, total, degraded }: ToolbarProps): string {
 }
 
 export function DesktopToolbar(props: ToolbarProps) {
-  const { filters, onChange, fields } = props
+  const { filters, onChange, onQuery, fields } = props
   const search = useRef<HTMLInputElement>(null)
   // The button goes with the last thing it clears, so the focus moves to the search first.
   const clearAll = () => { search.current?.focus(); onChange(cleared(filters)) }
   return (
     <div className="mem-tools" role="search" aria-label="Search and filters">
       <div className="mem-tools__row">
-        <SearchBox filters={filters} onChange={onChange} inputRef={search} />
+        <SearchBox filters={filters} onQuery={onQuery} inputRef={search} />
         <FoldedFilters fields={fields} count={filterCount(filters)} />
         <SortSelect filters={filters} onChange={onChange} />
       </div>
@@ -201,7 +203,7 @@ function FilterSheet({ filters, onChange, fields, total, onClose }: ToolbarProps
 
 /** The phone's controls: the search, one filter button and, beside them, whatever the page adds. */
 export function PhoneToolbar(props: ToolbarProps & { action: ReactNode }) {
-  const { filters, onChange, fields, action } = props
+  const { filters, onChange, onQuery, fields, action } = props
   const [open, setOpen] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const filter = useRef<HTMLButtonElement>(null)
@@ -209,7 +211,7 @@ export function PhoneToolbar(props: ToolbarProps & { action: ReactNode }) {
   return (
     <div className="mem-tools" role="search" aria-label="Search and filters">
       <div className="mem-tools__row">
-        <SearchBox filters={filters} onChange={onChange} inputRef={search} />
+        <SearchBox filters={filters} onQuery={onQuery} inputRef={search} />
         <button ref={filter} type="button" className="mem-filterbtn" aria-haspopup="dialog" aria-label={count ? `Filters, ${count} set` : "Filters"} onClick={() => setOpen(true)}>
           <Filter size={18} aria-hidden />
           {count > 0 && <span className="mem-badge" aria-hidden>{count}</span>}

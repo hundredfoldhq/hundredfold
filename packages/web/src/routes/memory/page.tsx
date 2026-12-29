@@ -118,19 +118,22 @@ function useReturnFocus(adding: boolean) {
   return button
 }
 
-function useMemoryPage() {
+function useMemoryPage(phone: boolean) {
   const member = useMember()
-  const address = useMemoryAddress()
+  const address = useMemoryAddress(phone)
   const { filters, setFilters, adding } = address
-  const stores = useMemoryStores().data ?? []
+  const read = useMemoryStores()
+  const stores = read.data ?? []
   const list = useMemoryList(filters)
   const seen = useSeenWriters(list.entries)
   const status = useMemoryStatus(!member).data
   const fields = useFilterFields({ filters, onChange: setFilters, stores, seen })
-  const [draft, setDraft] = useAddDraft(member?.user.id ?? "operator")
+  const [draft, setDraft, dropDraft] = useAddDraft(member?.user.id ?? "operator")
   const [added, setAdded] = useAdded(filters, adding)
   return {
-    ...address, member, stores, list, status, fields, draft, setDraft, added, setAdded,
+    ...address, member, stores, list, status, fields, draft, setDraft, dropDraft, added, setAdded,
+    unread: read.data ? null : read.isError ? "failed" as const : "loading" as const,
+    readStores: () => void read.refetch(),
     writable: stores.filter(takesEntries),
     addButton: useReturnFocus(adding),
   }
@@ -155,7 +158,7 @@ function AddButton({ page, phone }: { page: Page; phone: boolean }) {
 }
 
 function Controls({ page, phone }: { page: Page; phone: boolean }) {
-  const props: ToolbarProps = { filters: page.filters, onChange: page.setFilters, fields: page.fields, total: page.list.total, degraded: page.list.degraded }
+  const props: ToolbarProps = { filters: page.filters, onChange: page.setFilters, onQuery: (q) => page.patchFilters({ q }), fields: page.fields, total: page.list.total, degraded: page.list.degraded }
   return phone ? <PhoneToolbar {...props} action={<AddButton page={page} phone />} /> : <DesktopToolbar {...props} />
 }
 
@@ -164,7 +167,7 @@ function Header({ page, phone }: { page: Page; phone: boolean }) {
   return (
     <header className="mem-head">
       <h1>Memory</h1>
-      <Switcher stores={page.stores} store={page.filters.store} member={!!page.member} onPick={(store) => page.setFilters({ ...page.filters, store })} />
+      <Switcher stores={page.stores} store={page.filters.store} member={!!page.member} onPick={(store) => page.patchFilters({ store })} />
       {!phone && <><span className="mem-grow" /><AddButton page={page} phone={false} /></>}
     </header>
   )
@@ -194,11 +197,11 @@ function Frame({ page, phone, children }: { page: Page; phone: boolean; children
 
 export default function MemoryPage() {
   const phone = useIsBoardMobile()
-  const page = useMemoryPage()
+  const page = useMemoryPage(phone)
   const form = page.adding && (
     <AddEntry
       phone={phone} stores={page.writable} current={page.filters.store} draft={page.draft} onDraft={page.setDraft} onClose={page.closeAdd}
-      onAdded={(store) => { page.setAdded(store); page.closeAdd() }}
+      onSent={page.dropDraft} onAdded={page.setAdded} unread={page.unread} onRetry={page.readStores}
     />
   )
   // On a phone "New entry" is a view of its own, pushed over the list.

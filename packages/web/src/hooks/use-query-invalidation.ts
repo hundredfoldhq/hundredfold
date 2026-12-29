@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
+import { refreshMemory } from '@/lib/memory-refresh'
 import { detachReadsNaming, dropFromChildren } from '@/lib/session-detach-cache'
 import { patchSessionTagStatus, refreshSessionTagOn } from '@/lib/session-tag-query'
 import { patchSessionBackgroundActivity, removeFromSessionsCache } from '@/hooks/use-sessions'
@@ -56,6 +57,8 @@ function handleCompanyChanged(
     pending.add('projects')
     pending.add('todos')
     pending.add('todo-details')
+    // So does every memory row filed under one.
+    pending.add('memory')
   }
   // A department's definition or scope: the board switcher, the org tree and the panel all read it. Its private
   // setting and who is on it decide which Todos the viewer reads, so the Todo reads are refetched too.
@@ -189,7 +192,7 @@ export function useQueryInvalidation() {
             qc.invalidateQueries({ queryKey: ['departments'] })
             break
           case 'memory':
-            qc.invalidateQueries({ queryKey: ['memory'] })
+            refreshMemory(qc)
             break
           case 'engines':
             qc.invalidateQueries({ queryKey: queryKeys.engines.all })
