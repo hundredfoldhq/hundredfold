@@ -37,6 +37,8 @@ CPUQuota=400%:   os.availableParallelism() = 4      (os.cpus().length is still 6
 taskset 4 CPUs:  os.availableParallelism() = 4
 ```
 
+**Corrected on 2026-12-29**: this holds only when no slice above the scope has a limit. With one, Node reports the slice's (R6).
+
 Anything that sizes itself from `availableParallelism()` needs no flag under a capped grant. Tools that read `os.cpus()`
 or `nproc` still need to be told (`OMP_NUM_THREADS=4 nproc` prints 4).
 

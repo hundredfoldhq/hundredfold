@@ -123,13 +123,17 @@ their name, and no other gateway changes them.
 
 | Unit | Limit |
 |---|---|
-| `hundredfold-grants.slice` | grant budget |
+| `hundredfold-grants.slice` | none: it groups the grants, for measuring |
 | `hundredfold-sessions.slice` | session ceiling |
 | `hundredfold-session-<gateway>-<8 of session id>-<random>.scope` | session allowance |
 | `hundredfold-grant-<id>.scope` | the grant's CPUs, `RuntimeMaxSec` = run limit + 60 s, `TimeoutStopSec` = 4 s, `BindsTo` and `After` the caller's session scope when it has one |
 
-Before the work starts, the supervisor reads `cpu.max` of its own cgroup and of the slice. If either is missing or higher than the
-policy, it sets them again once, then fails with 69.
+The grants slice has **no limit of its own**. Together, grants keep to the budget because each scope is capped at its CPUs and admission only
+starts what fits. A limit on the slice would add nothing and would make Node report the slice's CPUs instead of the grant's (research R6).
+When the budget is lowered, running grants keep their size and new ones wait.
+
+Before the work starts, the supervisor reads `cpu.max` of its own cgroup. If it is missing or higher than the grant's CPUs, it sets it again
+once, then fails with 69. `sync` and `check` read back the sessions slice's limit and set it again if it is missing.
 
 The supervisor enforces the run limit itself, so it can record `timed-out`; `RuntimeMaxSec` is for a supervisor that is dead.
 
@@ -159,8 +163,8 @@ the reason "ended here, remote state unknown". A command that cannot be started 
 ## `sync`
 
 In: `{ gateway, policy | null, cursor, live: [session ids] }`. `policy: null` turns this gateway off on the host: its file is removed, its own
-session scopes lose their cap, its running grants lose theirs, and its waiting requests run without a grant and say so. The slices are
-then set again from the policies that are left. If none is left, both slices and every grant scope lose their limits and `session.env` is
+session scopes lose their cap, its running grants lose theirs, and its waiting requests run without a grant and say so. The sessions slice is
+then set again from the policies that are left. If none is left, it and every grant scope lose their limits and `session.env` is
 removed.
 
 Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cli, cursor, grants, load, uncovered }`
