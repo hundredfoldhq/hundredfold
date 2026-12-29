@@ -134,27 +134,33 @@ applies:
 It recalls from that store and the company store. To save something for everyone, an agent writes to `company` by name. It can
 name no other store, but which store is its own follows the work. Say support is an open department: a chat of its agent that
 was started on a Todo of another department's board gets that department's store, not support's. Delegating such a Todo into a
-chat later changes nothing.
+chat later never gives it another store.
 
 **Closed departments share the company store too.** Their agents recall it and can write to it.
 
 About the Todo rule:
 
 - It is the Todo the chat **started** on. Delegating another Todo into the same chat later, commenting, reviewing or the agent
-  starting a Todo itself changes nothing. A [cron job's](cron.md) Todo doesn't count.
+  starting a Todo itself never gives the chat another store. A [cron job's](cron.md) Todo doesn't count.
 - The board is the one the Todo was on as the chat's first turn started. Moving or deleting the Todo afterwards never gives the
   chat another store, whoever does it. A new chat on a moved Todo gets the new board.
-- Delegating a Todo that nobody has started can itself move it, to the department of the agent it is given to. The chat then
-  starts on that board.
-- If the Todo moves onto a private board, the chat has [no memory](#no-memory-on-private-boards).
+- Delegating a Todo can itself move it, to the department of the agent it is given to. The chat then starts on that board.
 - A chat whose first turn started while memory was off takes no store from its Todo, even once memory is on. Its agent's
   department applies, or else the company. A chat that started with memory on keeps its store when you turn memory off and on
   again.
 
+These rules say which store a chat has. Anything private takes its memory away altogether: see
+[No memory on private boards](#no-memory-on-private-boards).
+
 Each chat's instructions have a **Memory** section: the store it writes to and why, and what it recalls. That can change
-while the chat runs: a board is made private or opened again, the chat's Todo moves onto a private board, memory is turned off
-and on, the agent moves to another department, or a department is made dedicated. The next message to the chat then carries one
-line, starting `[Memory changed]`, that says what applies now.
+while the chat runs, for example when:
+
+- a board is made private or opened again, or the chat's Todo moves onto or off a private board;
+- the chat reads something private, or is given a private board's Todo;
+- memory is turned off and on;
+- the agent moves to another department, or a department is made dedicated.
+
+The next message to the chat then carries one line, starting `[Memory changed]`, that says what applies now.
 
 Some chats keep the instructions they started with, so that line is all they are told: a Claude Code chat while its process is
 running, and chats on opencode and other engines that read instructions only when a conversation starts. If such a Claude Code
@@ -165,10 +171,15 @@ A department's projects share its store. Recall prefers entries from the chat's 
 
 ### No memory on private boards
 
-Chats that work with a [private board](private-boards.md) have no memory at all. That covers a chat on a private board's Todo, one
-that started on a Todo which was on a private board then or is on one now, one that has read something private, a person's own
-agent, and any chat the rules above would file under a private board. Nobody can recall from, or write to, a private board's
-store, you included.
+Chats that work with a [private board](private-boards.md) have no memory at all. That covers:
+
+- a chat whose Todo is on a private board now, whether it started on that Todo or was given it later;
+- a chat whose starting board is private now, wherever its Todo has gone since;
+- a chat that has read something private;
+- a person's own agent;
+- any chat the rules above would file under a private board.
+
+Nobody can recall from, or write to, a private board's store, you included.
 
 Board members' own agents and calendar planning runs have no memory either, and neither does the
 [Claude apps connector](remote-mcp.md).
@@ -309,10 +320,9 @@ Memory's rules hold for agents that use the tool and the API, and for careless s
 - **An agent can work in another department.** An open department's agent that can create and delegate Todos can start a chat of
   its own on another open or scoped department's Todo, and that chat reads and writes that department's store. Only a dedicated
   department and a private board keep it out.
-- **Departments can ask each other, and read each other's chats.** An agent can ask another department's agent, by a Todo or a
-  message, and is told what that agent chooses to answer. An open department's agent doesn't have to ask: it can read other
-  departments' chats, a dedicated one's included, with what they recalled in them. Chats on a private board stay closed to
-  agents that aren't on it.
+- **An open department's agent can ask other departments, and read their chats.** It can ask another department's agent, by a Todo
+  or a message, and is told what that agent chooses to answer. It doesn't have to ask: it can read other departments' chats, a
+  dedicated one's included, with what they recalled in them. Chats on a private board stay closed to agents that aren't on it.
 - **The fence around notes has ways round.** It covers the note tools and the notes API, not file edits or shell commands. A call
   made with only the gateway's token counts as you. An agent's chat can also start one with no agent, which may write any note, or
   use an [app](apps.md) that is allowed to create notes.

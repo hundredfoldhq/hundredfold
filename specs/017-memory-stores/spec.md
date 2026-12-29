@@ -252,7 +252,7 @@ default, replacing state files read by hand.
   since anyone who can reach it could read every store.
 - **A caller sends only the gateway's bearer token.** It is refused: every session's shell holds
   that token, so it says nothing about who is asking.
-- **The session's Todo moves to another board.** Nothing changes for the session: it keeps the
+- **The session's Todo moves to another board.** The session never gets another store: it keeps the
   store of the board the Todo was on when the session started, whoever moved it. Otherwise a session
   could choose its own store by assigning its Todo to another department's agent. A new session on
   the Todo gets the new board. If the Todo's board is private now, or the one it started on is, the
