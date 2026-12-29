@@ -2,7 +2,7 @@
 import { departmentSlugs } from "../gateway/known-departments.js";
 import { json } from "../gateway/route-helpers.js";
 import { memoryOn } from "../shared/memory-config.js";
-import { personStoreRole } from "./access.js";
+import { isStoreClosed, personStoreRole } from "./access.js";
 import { presentRecalled } from "./present.js";
 import { checkedLimit } from "./recall.js";
 import { badRequest, forbidden, notAllowed, type Refused } from "./refusals.js";
@@ -12,7 +12,7 @@ import { sessionScope, type SessionScope } from "./scope.js";
 import { checkText } from "./service.js";
 import { departmentOfStore, namedStore, storeName } from "./store-names.js";
 import { namespaceOf } from "./stores.js";
-import { checkKind, type EntryKind, type StoreId } from "./types.js";
+import { checkKind, COMPANY_STORE, type EntryKind, type StoreId } from "./types.js";
 
 function sessionScopeOf(call: MemoryCall, only: string): SessionScope {
   if (!call.access.scope) throw notAllowed(only);
@@ -47,12 +47,20 @@ function isStore({ db, presenting }: MemoryCall, store: StoreId): boolean {
   return department === null || namespaceOf(db, store) !== null || departmentSlugs(presenting.config).includes(department);
 }
 
+/**
+ * Where a person's refusal over a named store is filed: under it only when there is such a store and it is open. A
+ * closed store's lines are shown to nobody, so filing there would tell its name apart from one that is no store; and a
+ * name is only ever a request's words.
+ */
+const filedUnder = (call: MemoryCall, store: StoreId | null): StoreId =>
+  (store && isStore(call, store) && !isStoreClosed(call.db, store) ? store : COMPANY_STORE);
+
 /** The store a person named, when it is one they may read, or for `write` one they may change. */
 export function namedByPerson(call: MemoryCall, userId: string | undefined, name: string, needs: "read" | "write" = "write"): StoreId {
   const store = namedStore(name);
   const role = store && isStore(call, store) ? personStoreRole(call.db, userId, store) : null;
   if (!store || role === null || (needs === "write" && role === "viewer")) {
-    throw forbidden("store_not_available", "That store is not available to you.", { target: name, store });
+    throw forbidden("store_not_available", "That store is not available to you.", { target: name, store: filedUnder(call, store) });
   }
   return store;
 }

@@ -43,10 +43,10 @@ function listed(call: MemoryCall, userId: string | undefined, query: PageQuery) 
   return { entries, nextCursor: page.nextCursor, total: page.total, degraded: false };
 }
 
-/** The matches of a search in the order asked. `relevance` is the order they were found in. */
+/** The matches of a search by newest or by strength. */
 function ordered(rows: EntryRow[], sort: PageQuery["sort"], now: Date): EntryRow[] {
   if (sort === "newest") return rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return sort === "strength" ? rows.sort((a, b) => strengthAt(b, now) - strengthAt(a, now)) : rows;
+  return rows.sort((a, b) => strengthAt(b, now) - strengthAt(a, now));
 }
 
 function searched(call: MemoryCall, userId: string | undefined, query: PageQuery, hits: FoundHit[] | null) {
@@ -54,11 +54,12 @@ function searched(call: MemoryCall, userId: string | undefined, query: PageQuery
   const now = new Date();
   const stores = askedStores(call, userId, query.stores);
   const condition = pageCondition({ db, viewer: call.presenting.viewer, stores, now: now.toISOString() }, query);
-  const found = db.transaction(() => searchPage(db, { stores, q: query.q!, condition, hits, now })).immediate();
+  const found = db.transaction(() => searchPage(db, { stores, q: query.q!, condition, hits, now, limit: query.limit })).immediate();
+  const page = query.sort === "relevance" ? found.best : ordered(found.all, query.sort, now).slice(0, query.limit);
   return {
-    entries: presentRows(call, ordered(found, query.sort, now).slice(0, query.limit), personStores(db, userId), now),
+    entries: presentRows(call, page, personStores(db, userId), now),
     nextCursor: null,
-    total: found.length,
+    total: found.all.length,
     // The index holds no archived entry, so their search is by words whatever state it is in.
     degraded: hits === null && query.state !== "archived",
   };
@@ -154,12 +155,14 @@ function activityQuery(call: MemoryCall, userId: string | undefined): ActivityQu
  * Lines of these stores, newest first. A move is a line on each side; where both sides are asked about, the `out` line
  * alone stands for it.
  */
-function activityRows({ db }: MemoryCall, { stores, actions, actor, before, limit }: ActivityQuery): ActivityRow[] {
+function activityRows({ db, presenting }: MemoryCall, { stores, actions, actor, before, limit }: ActivityQuery): ActivityRow[] {
+  // Lines with no id of an actor are asked for by its kind. An id picks lines out only for a viewer who is told it.
+  const named = actor !== undefined && presenting.viewer.toldAs(actor) === actor;
   const where = [
     "store IN (SELECT value FROM json_each(@stores))",
     "NOT (action = 'move' AND coalesce(json_extract(detail, '$.direction') = 'in' AND target IN (SELECT value FROM json_each(@stores)), 0))",
     ...(actions.length > 0 ? ["action IN (SELECT value FROM json_each(@actions))"] : []),
-    ...(actor === undefined ? [] : ["(actor = @actor OR (actor IS NULL AND actor_kind = @actor))"]),
+    ...(actor === undefined ? [] : [`(${named ? "actor = @actor OR " : ""}(actor IS NULL AND actor_kind = @actor))`]),
     ...(before === undefined ? [] : ["id < @before"]),
   ];
   return db.prepare(`SELECT * FROM memory_activity WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT @take`).all({

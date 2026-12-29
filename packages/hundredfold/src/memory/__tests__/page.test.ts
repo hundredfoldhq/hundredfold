@@ -163,7 +163,7 @@ describe("the project filter", () => {
     p.set(ids[1]!, { todo_id: unshown });
     const website = await p.project("support", "website", shown, unshown);
     const { pageCondition, readPageQuery } = await import("../page-query.js");
-    const viewer = { seesTodo: (id: string) => id !== unshown, seesSession: () => true, seesBoard: () => true };
+    const viewer = { seesTodo: (id: string) => id !== unshown, seesSession: () => true, seesBoard: () => true, toldAs: (id: string) => id };
     const { sql, params } = pageCondition({ db: w.h.db, viewer, stores: ["board:support"], now: new Date().toISOString() },
       readPageQuery(new URLSearchParams({ project: website.ref })));
     expect(w.h.db.prepare(`SELECT id FROM memory_entries WHERE ${sql}`).pluck().all(params)).toEqual([ids[0]]);

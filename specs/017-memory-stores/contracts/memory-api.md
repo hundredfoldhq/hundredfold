@@ -157,6 +157,11 @@ read as spec 018 reads a project filter), `state` (`live` default, `archived`, `
 holds the list still while entries are added, archived or moved, and strength is measured at the first page's time;
 one this list did not give is `400`.
 
+With `q`, entries holding every word of it come first, the index's best among them first; then what the index finds
+near the query, with room kept for entries holding only some of the words. The words are always searched, so an entry
+holding them is found however many neighbours the index has. **What is found, and so `total`, includes the index's
+nearest entries whether or not they hold a word of the query**: no score cuts them off.
+
 With `q` there is no cursor (`400` with one) and `nextCursor` is null. `total` is how many were found, **at most 200**,
 and `entries` holds the first `limit` of them, so more than `limit` found are reached only by a larger `limit`.
 `degraded` is true when the index could not answer and words alone were searched. The index holds no archived entry, so
@@ -201,6 +206,11 @@ They read the stores of the boards they have a grant on, never the company's. A 
 write or move into is `403 store_not_available`, and changing an entry `403 not_allowed`. A collaborator or owner
 writes, edits, archives, restores and pins, and moves between two stores they can write. Delete for good is `403
 not_allowed` for every member until private boards have their stores (FR-047).
+
+**A member is told of a person only when they share a board with them.** Any other writer or actor reads as
+`{ "kind": "person", "id": "member", "name": "A member" }`, and a writer's id that is no one they may be told of
+(a name from an adopted bank among them) as `agent` or `system`. The `writer` and `actor` filters match nothing for an
+id the member is not told.
 
 `todoId` and `project` are shown to a member as their own board routes would show them. **`sessionId` and
 `sessionTitle` are shown only for a chat of their own**: other sessions are not theirs to read, whatever board they

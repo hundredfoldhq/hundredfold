@@ -4,6 +4,7 @@
  */
 import type { Database } from "better-sqlite3";
 import { ownChatOf } from "../accounts/member-chat-access.js";
+import { memberWho, Viewer } from "../accounts/member-serialise.js";
 import { ownerVisibility } from "../accounts/member-visibility.js";
 import { isActiveOwner } from "../calendar/operator-mode.js";
 import { boardsOfSession } from "../calendar/privacy/marks.js";
@@ -16,6 +17,7 @@ import { sessionScopeDepartment } from "../sessions/session-scope.js";
 import type { Session } from "../shared/types.js";
 import { scopeDepartmentOfItem } from "../work-items/department-scope.js";
 import { memberIdentity } from "../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { isStoreClosed, type MemoryCaller } from "./access.js";
 import { boardStore } from "./types.js";
@@ -25,6 +27,8 @@ export interface ProvenanceViewer {
   seesSession(id: string): boolean;
   /** Whether the viewer may be told the names of a department's things, its projects among them. */
   seesBoard(department: string): boolean;
+  /** A writer's or actor's id as the viewer is told it. Theirs to filter by only when it comes back as it was. */
+  toldAs(identity: string): string;
 }
 
 /** A person is shown what the private boards let them read. A Todo or session that is gone is shown to nobody. */
@@ -35,6 +39,7 @@ function personViewer(db: Database, userId: string | undefined): ProvenanceViewe
     seesTodo: (id) => !!getWorkItem(id) && visibility.canReadTodo(id),
     seesSession: (id) => !!getSession(id) && mayNameSession(visibility, id),
     seesBoard: (department) => visibility.mayNameBoard(department),
+    toldAs: (identity) => identity,
   };
 }
 
@@ -44,10 +49,12 @@ function personViewer(db: Database, userId: string | undefined): ProvenanceViewe
  */
 function memberViewer(db: Database, userId: string): ProvenanceViewer {
   const visibility = ownerVisibility(db, memberIdentity(userId));
+  const reader = new Viewer(db, userId);
   return {
     seesTodo: (id) => !!getWorkItem(id) && visibility.canReadTodo(id),
     seesSession: (id) => !!ownChatOf(db, userId, id),
     seesBoard: (department) => visibility.mayNameBoard(department),
+    toldAs: (identity) => (identity === OPERATOR_ASSIGNEE ? identity : memberWho(identity, reader)),
   };
 }
 
@@ -73,6 +80,7 @@ function sessionViewer(db: Database, session: Session): ProvenanceViewer {
       return !!target && boardsOfSession(db, id).length === 0 && inReach(target) && mayNameSession(visibility, id);
     },
     seesBoard: (department) => !isStoreClosed(db, boardStore(department)) && inScope(department) && visibility.mayNameBoard(department),
+    toldAs: (identity) => identity,
   };
 }
 
@@ -86,7 +94,7 @@ function remembering(viewer: ProvenanceViewer): ProvenanceViewer {
       return answer;
     };
   };
-  return { seesTodo: once(viewer.seesTodo), seesSession: once(viewer.seesSession), seesBoard: once(viewer.seesBoard) };
+  return { seesTodo: once(viewer.seesTodo), seesSession: once(viewer.seesSession), seesBoard: once(viewer.seesBoard), toldAs: viewer.toldAs };
 }
 
 /** For one request: it keeps what it has answered, so it is not asked on both sides of an await. */

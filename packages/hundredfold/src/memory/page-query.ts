@@ -179,6 +179,9 @@ function provenanceTerms(match: Matching, query: PageQuery): Term[] {
     const todo = query.todo.toUpperCase();
     terms.push(isTodoId(todo) && viewer.seesTodo(todo) ? { sql: "todo_id = @todo", params: { todo } } : NOTHING);
   }
+  if (query.writer !== undefined) {
+    terms.push(viewer.toldAs(query.writer) === query.writer ? { sql: "writer = @writer", params: { writer: query.writer } } : NOTHING);
+  }
   if (query.session !== undefined) {
     terms.push(viewer.seesSession(query.session) ? { sql: "session_id = @session", params: { session: query.session } } : NOTHING);
   }
@@ -193,7 +196,6 @@ function provenanceTerms(match: Matching, query: PageQuery): Term[] {
 function fieldTerms(query: PageQuery, now: string): Term[] {
   const fields: Array<[string, unknown, string]> = [
     ["kind", query.kind, "kind = @kind"],
-    ["writer", query.writer, "writer = @writer"],
     ["from", query.from, "created_at >= @from"],
     ["until", query.until, "created_at < @until"],
     ["min", query.minStrength, `${STRENGTH_SQL} >= @min`],

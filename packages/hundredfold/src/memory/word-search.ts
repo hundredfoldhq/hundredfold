@@ -87,20 +87,43 @@ function placed(db: Database, search: WordSearch, rowids: readonly number[], lim
   ) as EntryRow[];
 }
 
+/** The tiers to take rows from, and the rows they are limited to; null when there is nothing to search. */
+function searched(db: Database, search: WordSearch): { tiers: number[][]; only: Set<number> | null } | null {
+  if (search.terms.length === 0 || search.stores.length === 0) return null;
+  const only = search.pendingOnly ? pendingRowids(db, search.stores) : null;
+  return only?.size === 0 ? null : { tiers: tiersOf(db, search.terms), only };
+}
+
+/** Rows of the tiers from those holding `most` terms down to those holding `least`, to the search's limit. */
+function fromTiers(db: Database, search: WordSearch, at: NonNullable<ReturnType<typeof searched>>, most: number, least: number): EntryRow[] {
+  const found: EntryRow[] = [];
+  for (let held = most; held >= least && found.length < search.limit; held -= 1) {
+    const tier = at.only ? at.tiers[held]!.filter((rowid) => at.only!.has(rowid)) : at.tiers[held]!;
+    if (tier.length > 0) found.push(...placed(db, search, tier, search.limit - found.length));
+  }
+  return found;
+}
+
 /**
  * Live entries holding any term: by how many different terms they hold, then the session's project, then newest.
  * FTS5's own score is never used, since it counts over the whole table and so over stores the caller cannot read
  * (plan M17).
  */
 export function wordSearch(db: Database, search: WordSearch): EntryRow[] {
-  if (search.terms.length === 0 || search.stores.length === 0) return [];
-  const only = search.pendingOnly ? pendingRowids(db, search.stores) : null;
-  if (only?.size === 0) return [];
-  const tiers = tiersOf(db, search.terms);
-  const found: EntryRow[] = [];
-  for (let held = search.terms.length; held > 0 && found.length < search.limit; held -= 1) {
-    const tier = only ? tiers[held]!.filter((rowid) => only.has(rowid)) : tiers[held]!;
-    if (tier.length > 0) found.push(...placed(db, search, tier, search.limit - found.length));
-  }
-  return found;
+  const at = searched(db, search);
+  return at ? fromTiers(db, search, at, search.terms.length, 1) : [];
+}
+
+/**
+ * The same, with those holding every term apart from those holding some, each to the limit. `holding` says which of
+ * `among` hold every term, however many others do.
+ */
+export function wordSearchApart(db: Database, search: WordSearch, among: readonly EntryRow[]) {
+  const at = searched(db, search);
+  if (!at) return { every: [] as EntryRow[], some: [] as EntryRow[], holding: new Set<string>() };
+  const all = search.terms.length;
+  const holding = new Set(db.prepare(
+    `SELECT id FROM memory_entries WHERE rowid IN (SELECT value FROM json_each(?)) AND id IN (SELECT value FROM json_each(?))`,
+  ).pluck().all(JSON.stringify(at.tiers[all]), JSON.stringify(among.map((row) => row.id))) as string[]);
+  return { every: fromTiers(db, search, at, all, all), some: fromTiers(db, search, at, all - 1, 1), holding };
 }

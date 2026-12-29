@@ -40,6 +40,13 @@ function writerName(as: Presenting, kind: string, id: string | null): string {
   return id ?? kind;
 }
 
+/** Who wrote an entry or did what a line says, as this viewer may be told: a board member is not told of strangers. */
+function shownWho(as: Presenting, kind: string, id: string | null): { kind: string; id: string | null; name: string } {
+  const told = id === null ? null : as.viewer.toldAs(id);
+  if (told === id) return { kind, id, name: writerName(as, kind, id) };
+  return { kind, id: told, name: told === "member" ? "A member" : told! };
+}
+
 /** The project of a Todo the viewer is shown, when they may be told its board's names. */
 function projectFor({ viewer }: Presenting, todoId: string | null): { ref: string; name: string } | null {
   const project = todoId === null ? null : projectOfTodo(todoId);
@@ -62,7 +69,7 @@ export function presentEntry(as: Presenting, entry: MemoryEntry) {
     private: false,
     text: entry.text,
     kind: entry.kind,
-    writer: { kind: writer.kind, id: writer.id, name: writerName(as, writer.kind, writer.id) },
+    writer: shownWho(as, writer.kind, writer.id),
     sessionId,
     sessionTitle: sessionId === null ? null : getSession(sessionId)?.title ?? null,
     todoId,
@@ -130,7 +137,7 @@ export function presentLine(as: Presenting, row: ActivityRow, readable: readonly
     entryId: shownEntry(as, row, readable),
     store: row.store,
     target: shownTarget(row.target, readable),
-    actor: row.actor_kind === null ? null : { kind: row.actor_kind, id: row.actor, name: writerName(as, row.actor_kind, row.actor) },
+    actor: row.actor_kind === null ? null : shownWho(as, row.actor_kind, row.actor),
     sessionId: shownSession(as, row.session_id),
     todoId: shownTodo(as, row.todo_id),
     rule: row.rule,

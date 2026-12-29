@@ -147,10 +147,11 @@ refusal's `entry_id` is null when that entry is now in a store the viewer may no
 move is two rows: one under the store it left (`detail.direction` `out`) and one under the store it reached
 (`in`), each with the other as `target`. An entry's history shows a viewer who may read both only the `out` row.
 
-**Refusals** are filed under the caller's write store, or for a person the store they named or the entry's.
-Where a session has no write store it may be shown, or carries private boards, the refusal is filed under the
-private board it carries (the first by name when there are several), or that its rule gives when it is not
-marked. Until K1 nobody is shown such a row (plan M14). `session_id` and `todo_id` in any row are null for a
+**Refusals** are filed under the caller's write store, or for a person the store they named or the entry's. A named
+store that is closed, or is no store, is not filed under: the company's readers see that refusal, so it reads the
+same whichever it was. Where a session has no write store it may be shown, or carries private boards, the refusal is
+filed under the private board it carries (the first by name when there are several), or that its rule gives when it
+is not marked. Until K1 nobody is shown such a row (plan M14). `session_id` and `todo_id` in any row are null for a
 viewer who may not read them.
 
 ## `session_memory_scope`

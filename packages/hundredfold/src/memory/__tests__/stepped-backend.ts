@@ -57,6 +57,10 @@ export class SteppedBackend extends InMemoryBackend {
     return this.step("replace", () => super.replace(ref, text));
   }
 
+  override search(namespace: string, query: string, limit: number): ReturnType<MemoryBackend["search"]> {
+    return this.step("search", () => super.search(namespace, query, limit));
+  }
+
   override remove(ref: string): Promise<void> {
     return this.step("remove", () => super.remove(ref));
   }

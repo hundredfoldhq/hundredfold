@@ -8,14 +8,14 @@ import { MEMORY_ROUTES, serveMemoryRoute, type MemoryRoute } from "../memory/rou
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import type { MemberRoute, MemberRouteContext } from "./member-context.js";
-import { getUserSession } from "./user-sessions.js";
+import { getUserSession, sessionLive } from "./user-sessions.js";
 import { getUserById } from "./users.js";
 
 /** Whether the sign-in that carried this request is still good: a body can outlast it. */
 function stillSignedIn({ principal, deps }: MemberRouteContext): boolean {
   const db = deps.accounts.getDb();
   const session = getUserSession(db, principal.sessionId);
-  return !!session && session.revokedAt === null && getUserById(db, principal.userId)?.status === "active";
+  return !!session && sessionLive(session, Date.now()) && getUserById(db, principal.userId)?.status === "active";
 }
 
 async function serve(ctx: MemberRouteContext, route: MemoryRoute): Promise<void> {
