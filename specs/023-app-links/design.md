@@ -64,7 +64,7 @@ readonly links?: {
 | Anything else | Stay, do nothing |
 
 The gateway is matched on its exact origin. Credentials in the address, another scheme, an encoded slash, backslash or dot, and a
-path that does not decode are refused.
+path that does not decode are never opened in the app: such an `https` link goes to the browser, and such an offered one is ignored.
 
 If the gateway does not answer or wants pairing, the pairing screen shows as now. The target is already the page's address, so the
 app opens on it once connected. Pairing or choosing a *different* gateway drops the target.

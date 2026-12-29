@@ -257,7 +257,7 @@ only holds the newest link (`src/deep_link.rs`) and tells the page it is waiting
 it does (`packages/web/src/lib/native-app-links.ts`). Its two commands are confined to the `main` window like the
 others, and the one that opens an address in the browser takes `https` only. A link is never logged.
 
-On Android the app handles links to its gateway's host, so an address for the browser is sent with a selector that
+On Android the app handles links to its gateway's host, so one it hands outside is sent with a selector that
 only browsers match (`BrowserHandOff.kt`), and an activity recreated or reopened from recents drops the link its first
 intent carried. To follow a link by hand on an emulator:
 

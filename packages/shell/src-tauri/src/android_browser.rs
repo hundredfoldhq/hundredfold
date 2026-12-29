@@ -1,5 +1,5 @@
-//! Android: hands an address to a browser, through the Kotlin `BrowserHandOff`. A plain VIEW intent for a host this
-//! app handles comes straight back to it, so Kotlin sends one that only browsers match.
+//! Android: hands an address outside the app, through the Kotlin `BrowserHandOff`. A plain VIEW intent for a host this
+//! app handles comes straight back to it, so Kotlin sends that one to a browser.
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -39,7 +39,7 @@ pub extern "system" fn Java_run_hundredfold_shell_BrowserHandOff_register(
     });
 }
 
-/// Opens `url` in a browser; an error when none took it.
+/// Opens `url` outside this app; an error when nothing took it.
 pub fn open(url: &str) -> Result<(), ()> {
     let hand_off = hand_off().ok_or(())?;
     let mut env = hand_off.vm.attach_current_thread_permanently().map_err(|_| ())?;

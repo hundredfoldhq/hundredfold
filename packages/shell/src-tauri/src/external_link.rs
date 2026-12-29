@@ -7,8 +7,8 @@
 //! X11, an `xdg-activation` token on Wayland) and hands it to the browser with the URL. macOS and
 //! Windows already bring the browser forward when they launch it, so they keep the plugin.
 //!
-//! On Android a plain request to open an address this app handles comes straight back to the app, so the
-//! link is handed to a browser by name (android_browser.rs).
+//! On Android a plain request to open an address this app handles comes straight back to the app, so that
+//! one is sent to a browser (android_browser.rs).
 
 use tauri::{AppHandle, Runtime, Url};
 #[cfg(not(target_os = "android"))]
