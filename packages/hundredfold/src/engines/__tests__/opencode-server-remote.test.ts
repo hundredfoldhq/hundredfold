@@ -424,7 +424,7 @@ describe("opencode server mode on a remote host", () => {
   it("names the session's id and capability on neither the server's command line nor the terminal view's", async () => {
     const { engine, pool } = setup();
     await engine.run(runOpts());
-    const view = new OpencodeInteractiveEngine(engine, pool, {});
+    const view = new OpencodeInteractiveEngine(engine, pool, { mode: () => "server" });
     (view as unknown as { spawnView: (id: string, server: unknown, engineSessionId: undefined) => unknown }).spawnView("sess-1", pool.get("sess-1"), undefined);
 
     const commandLines = [...hoisted.spawns.filter((s) => s.kind === "server").map((s) => s.args), ...hoisted.views].map((args) => args.join(" "));
