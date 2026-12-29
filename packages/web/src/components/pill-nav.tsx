@@ -280,7 +280,7 @@ export function NavRibbon({
 }) {
   const { data: features } = useFeatures()
   const calendarEnabled = features?.calendarEnabled === true
-  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled).sidebarItems
+  const navItems = useNavigation(features?.notesEnabled === true, calendarEnabled, features?.workGrantsEnabled === true).sidebarItems
   const pathname = useLocation().pathname
   const surface = useNavSurface()
   const openTodosTab = useOpenTodosTab()

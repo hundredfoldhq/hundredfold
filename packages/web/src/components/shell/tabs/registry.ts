@@ -53,7 +53,7 @@ export const NO_TAB_CONTEXT: TabContext = { session: () => undefined }
 /** The glyph a tab is drawn with; the shell maps each name to an icon. */
 export type TabIconName =
   | 'chat' | 'console' | 'new-chat' | 'file' | 'view' | 'todo' | 'todo-board' | 'board' | 'todos' | 'calendar' | 'subagent'
-  | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills' | 'custom-app'
+  | 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'work' | 'hooks' | 'logs' | 'skills' | 'custom-app'
 
 export interface TabLocation {
   pathname: string

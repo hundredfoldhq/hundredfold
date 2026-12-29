@@ -141,7 +141,7 @@ export default function MorePage() {
   const { data: features } = useFeatures()
   // Subscribed, not a module-time snapshot: this list is the phone's only route
   // to an overflow destination, so an app enabled after boot has to reach it.
-  const { moreItems } = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true)
+  const { moreItems } = useNavigation(features?.notesEnabled === true, features?.calendarEnabled === true, features?.workGrantsEnabled === true)
   // Settings sits with Appearance in the App group while it is last; ordered anywhere else, it stays where it was put.
   const last = moreItems.at(-1)
   const settings = last?.id === "settings" ? last : null
