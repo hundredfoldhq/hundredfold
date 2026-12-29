@@ -108,7 +108,7 @@ describe("session.env", () => {
     expect(sourced()).toEqual(["3", ""]);
   });
 
-  it("says no limit for a command host, a 0 allowance and two backends", () => {
+  it("says no limit for a command host and a 0 allowance", () => {
     const first = () => fs.readFileSync(sessionEnvPath(dir), "utf-8").split("\n")[0];
     writePolicy(dir, A, { ...enforced, backend: "command" });
     refreshSessionEnv(dir, 64, null);
@@ -116,10 +116,13 @@ describe("session.env", () => {
     writePolicy(dir, A, { ...enforced, sessionCpus: 0 });
     refreshSessionEnv(dir, 64, null);
     expect(first()).toBe("session_cpus=0");
+  });
+
+  it("keeps the enforced gateway's allowance when another sets a different backend", () => {
     writePolicy(dir, A, enforced);
-    writePolicy(dir, B, { ...enforced, backend: "command" });
+    writePolicy(dir, B, { ...enforced, backend: "command", sessionCpus: 1 });
     refreshSessionEnv(dir, 64, null);
-    expect(first()).toBe("session_cpus=0");
+    expect(fs.readFileSync(sessionEnvPath(dir), "utf-8")).toContain("session_cpus=3\n");
   });
 
   it("gives no allowance, and keeps none from before, while a policy cannot be read", () => {

@@ -14,7 +14,7 @@ import Database from "better-sqlite3";
 import { CODENAME } from "../shared/codename.js";
 import { assertLocalDatabasePath } from "../shared/local-db-guard.js";
 import { enforceOwnerOnlyDirectory } from "../shared/owner-only.js";
-import { effectivePolicy, parsePolicy, PolicyError } from "./policy.js";
+import { enforcedPolicy, parsePolicy, PolicyError } from "./policy.js";
 import type { GrantRow, HostHealth, HostPolicy } from "./types.js";
 
 /**
@@ -118,16 +118,6 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'\\''`)}'`;
 }
 
-function sessionAllowance(policies: Map<string, HostPolicy>, cpus: number): number {
-  try {
-    const policy = effectivePolicy(policies, cpus, null);
-    return policy?.backend === "enforced" ? (policy.sessionCpus ?? 0) : 0;
-  } catch (error) {
-    if (error instanceof PolicyError) return 0;
-    throw error;
-  }
-}
-
 /** The policies, or null when a file among them cannot be read as one. */
 function readablePolicies(dir: string): Map<string, HostPolicy> | null {
   try {
@@ -152,7 +142,7 @@ export function refreshSessionEnv(dir: string, cpus: number, binDir: string | nu
   }
   replaceFile(
     sessionEnvPath(ensureStateDir(dir)),
-    `session_cpus=${policies ? sessionAllowance(policies, cpus) : 0}\nbin_dir=${shellQuote(binDir ?? "")}\n`,
+    `session_cpus=${(policies && enforcedPolicy(policies, cpus)?.sessionCpus) ?? 0}\nbin_dir=${shellQuote(binDir ?? "")}\n`,
   );
 }
 
