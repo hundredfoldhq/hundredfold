@@ -2,7 +2,7 @@
 /**
  * One OpenCode 2 `run` turn with the company tools in its first model request
  * (started by Hundredfold in place of `opencode run`; see
- * docs/engines-opencode.md, "MCP tools in `run` mode").
+ * docs/internals/engines-opencode.md, "MCP tools in `run` mode").
  *
  *   node run-with-tools.mjs <servers JSON> <opencode> run ... --standalone ...
  *
@@ -18,6 +18,7 @@
  */
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
+import { realpathSync } from "node:fs";
 import { createServer } from "node:net";
 
 /** The longest a turn waits for its server and that server's MCP servers. */
@@ -85,21 +86,33 @@ async function get(url, authorization, route) {
 }
 
 /**
- * The folder the turn will work in, which MCP servers are connected for: a
- * resumed session's own, else the one `run` takes, `PWD` before the process's.
+ * The folder `run` takes, `PWD` before the process's. Without symlinks or a
+ * trailing slash, as `run` names it: early 2.x connects MCP servers for each
+ * spelling of a folder separately. One that is gone stays as it is written.
  */
+function ownDirectory() {
+  const named = process.env.PWD ?? process.cwd();
+  try {
+    return realpathSync(named);
+  } catch {
+    return named;
+  }
+}
+
+/** The folder the turn will work in, which MCP servers are connected for: a resumed session's own, else the one `run` takes. */
 async function turnDirectory(url, authorization) {
-  const own = process.env.PWD ?? process.cwd();
+  const own = ownDirectory();
   const flag = args.indexOf("-s");
   if (flag < 0) return own;
   const answer = await get(url, authorization, `/api/session/${encodeURIComponent(args[flag + 1])}`);
   return answer && (answer.data?.location?.directory ?? own);
 }
 
-/** The servers opencode lists for `directory`, by name; undefined while it does not say. */
+/** The servers opencode lists for `directory`, by name: none when it refuses (the folder is gone), undefined while it does not answer. */
 async function mcpStatus(url, authorization, directory) {
   const answer = await get(url, authorization, `/api/mcp?location%5Bdirectory%5D=${encodeURIComponent(directory)}`);
-  return Array.isArray(answer?.data) ? new Map(answer.data.map((server) => [server.name, server.status?.status])) : undefined;
+  if (!answer) return undefined;
+  return new Map(Array.isArray(answer.data) ? answer.data.map((server) => [server.name, server.status?.status]) : []);
 }
 
 /** Whether the server answered, having waited for its MCP servers as far as the bounds allow. */

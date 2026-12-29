@@ -138,16 +138,6 @@ describe.skipIf(!RUN)("opencode server mode on OpenCode 2", () => {
     expect(deltas.some((d) => d.type === "tool_result" && d.toolName === "hundredfold_echo" && d.content.includes("ECHO:staged-env"))).toBe(true);
   }, 120_000);
 
-  it("lists the session's MCP tools in a run-mode turn's first request, however slowly their server starts", async () => {
-    const before = mainRequests().length;
-    const resolvedMcp = { mcpServers: { hundredfold: { command: process.execPath, args: [MCP_STUB], env: { STUB_START_DELAY_MS: "2000" } } } };
-    const result = await new OpencodeEngine({ mode: () => "run" }).run({
-      prompt: "say hello", cwd: path.join(home, "work"), sessionId: `${sessionId}-run-mcp`, bin: BIN, model: "mock/m1", resolvedMcp,
-    });
-    expect(result.error).toBeUndefined();
-    expect(mainRequests()[before]!.tools).toContain("hundredfold_echo");
-  }, 120_000);
-
   // More than one turn: with its plugins cached, opencode boots a later one differently from the first.
   it("lists the session's MCP tools in every run-mode turn's first request, however slowly their server starts", async () => {
     const resolvedMcp = { mcpServers: { hundredfold: { command: process.execPath, args: [MCP_STUB], env: { STUB_START_DELAY_MS: "2000" } } } };

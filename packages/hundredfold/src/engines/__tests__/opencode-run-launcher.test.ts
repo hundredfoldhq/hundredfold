@@ -60,6 +60,7 @@ if (command === "serve") {
     const connected = Date.now() - started >= Number(process.env.MCP_AFTER_MS);
     const url = new URL(req.url, "http://fake");
     if (url.pathname === "/api/session/ses_old") return res.end(JSON.stringify({ data: { location: { directory: "/made/here" } } }));
+    if (process.env.MCP_REFUSED) { res.writeHead(400); return res.end("{}"); }
     if (connected) log({ answeredConnected: url.searchParams.get("location[directory]") });
     res.end(JSON.stringify({ data: [{ name: "hundredfold", status: { status: connected ? "connected" : "pending" } }] }));
   }).listen(Number(rest[rest.indexOf("--port") + 1]), "127.0.0.1");
@@ -86,7 +87,7 @@ describe.skipIf(process.platform === "win32")("run-with-tools.mjs", { timeout: 3
 
   function launch(env: Record<string, string>, more: string[] = []) {
     const args = [runLauncherSource(), JSON.stringify(["hundredfold"]), path.join(dir, "opencode"), "run", "--format", "json", "--standalone", "-m", "p/m", ...more];
-    const proc = spawn(process.execPath, args, { cwd: dir, env: { PATH: process.env.PATH!, FAKE_LOG: path.join(dir, "log"), MCP_AFTER_MS: "0", ...env } });
+    const proc = spawn(process.execPath, args, { cwd: dir, env: { PATH: process.env.PATH!, FAKE_LOG: path.join(dir, "log"), MCP_AFTER_MS: "0", ...env }, stdio: ["pipe", "pipe", "inherit"] });
     let stdout = "";
     proc.stdout.on("data", (chunk: Buffer) => { stdout += chunk.toString(); });
     proc.stdin.end("the prompt");
@@ -111,6 +112,24 @@ describe.skipIf(process.platform === "win32")("run-with-tools.mjs", { timeout: 3
     fs.rmSync(path.join(dir, "log"));
     await launch({ PWD: "/said/by/pwd" }, ["-s", "ses_old"]).done;
     expect(log().find((entry) => entry.answeredConnected)!.answeredConnected).toBe("/made/here");
+  });
+
+  it("names the folder as `run` does, not by a symlink or with a trailing slash", async () => {
+    const real = path.join(fs.realpathSync(dir), "work");
+    fs.mkdirSync(real);
+    fs.symlinkSync(real, path.join(dir, "link"));
+    for (const named of [path.join(dir, "link"), `${real}/`]) {
+      fs.rmSync(path.join(dir, "log"), { force: true });
+      await launch({ PWD: named }).done;
+      expect(log().find((entry) => entry.answeredConnected)!.answeredConnected).toBe(real);
+    }
+  });
+
+  it("does not hold the turn to the bound when opencode refuses the folder", async () => {
+    const started = Date.now();
+    await launch({ MCP_REFUSED: "1" }).done;
+    expect(Date.now() - started).toBeLessThan(15_000);
+    expect(log().find((entry) => entry.run)!.run).toContain("--server");
   });
 
   it("runs the command as it was when the server will not start", async () => {
