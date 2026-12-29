@@ -8,6 +8,8 @@ import type { WorkGrantsHistoryWindow, WorkGrantsHostReport, WorkGrantsSource } 
 import { LOCAL_HOST, workGrantsBackend, workGrantsHostKey, type WorkGrantsConfig } from "./config.js";
 import { withDockerStep } from "./docker-step.js";
 import { workGrantsGatewayId } from "./gateway-id.js";
+import type { HostWrapping } from "./claude-hook.js";
+import type { SessionGrants } from "./session-launch.js";
 import type { HostCall } from "./host-call.js";
 import { hostPolicy, hostSettings } from "./host-policy.js";
 import { workGrantsHosts } from "./hosts.js";
@@ -16,7 +18,7 @@ import {
   closeUnlisted, findGrant, latestLoad, loadBetween, openGrants, overlappingGrants, pruneWorkGrants, saveGrants, saveLoad,
   type LoadSample, type StoredGrant,
 } from "./gateway-store.js";
-import type { HostPolicy, SyncResponse } from "./types.js";
+import type { GrantRow, HostPolicy, SyncResponse } from "./types.js";
 import type { WorkGrant, WorkGrantsHostHistory } from "./wire.js";
 
 export const SYNC_EVERY_MS = 30_000;
@@ -31,6 +33,8 @@ export interface WorkGrantsServiceDeps {
   /** Sessions holding engine capacity now, on any host. */
   busy: () => readonly Session[];
   title: (sessionId: string) => string | null;
+  /** The Todo a session is working on. */
+  todoOf: (sessionId: string) => string | null;
   call: HostCall;
   changed: (host: string) => void;
   warn: (message: string) => void;
@@ -47,14 +51,14 @@ interface HostRuntime {
   activeAt?: number;
   /** The policy last asked of it, as JSON. */
   asked?: string;
-  reply?: Pick<SyncResponse, "state" | "reason" | "cpus" | "effective" | "gateways" | "containersLimited" | "uncovered">;
+  reply?: Pick<SyncResponse, "state" | "reason" | "cpus" | "effective" | "gateways" | "containersLimited" | "uncovered" | "cli">;
   /** Why the last call failed; unset after one that answered. */
   failed?: string;
   warned?: boolean;
 }
 
-/** `full` says the reply is every row the host has (contracts/host.md, "`sync`"). */
-type SyncReply = SyncResponse & { full?: boolean };
+/** What the reader of `session-launch.ts` answers with. */
+export type HostSessionGrants = SessionGrants & { wrap: HostWrapping | null };
 
 type Refusal = { ok: false; status: number; error: string };
 
@@ -183,29 +187,49 @@ export class WorkGrantsService implements WorkGrantsSource {
       if (policy) this.pushed((hosts) => hosts.add(host));
       const cursor = runtime.cursor;
       const reply = await this.deps.call.sync(host, { gateway: this.gateway, policy, cursor, live: this.busyByHost().get(host) ?? [] });
-      this.apply(host, runtime, { reply, cursor, policy });
+      this.apply(host, runtime, { reply, policy });
     } catch (error) {
       runtime.failed = message(error);
     }
     this.deps.changed(host);
   }
 
-  private apply(host: string, runtime: HostRuntime, call: { reply: SyncReply; cursor: string; policy: HostPolicy | null }): void {
-    const { reply, cursor, policy } = call;
+  private apply(host: string, runtime: HostRuntime, call: { reply: SyncResponse; policy: HostPolicy | null }): void {
+    const { reply, policy } = call;
     const { db } = this.deps;
     db.transaction(() => {
-      saveGrants(db, host, reply.grants);
+      saveGrants(db, host, reply.grants.map((row) => this.withTodo(host, row)));
       // Every row the host has, because we asked from the start or its database was made again: the rest are gone.
-      if (cursor === "" || reply.full) closeUnlisted(db, host, new Set(reply.grants.map((grant) => grant.id)), this.now());
+      if (reply.full) closeUnlisted(db, host, new Set(reply.grants.map((grant) => grant.id)), this.now());
       if (policy) saveLoad(db, host, reply.load);
       pruneWorkGrants(db, this.now());
     })();
-    const { state, reason, cpus, effective, gateways, containersLimited, uncovered } = reply;
-    runtime.reply = { state, reason, cpus, effective, gateways, containersLimited, uncovered };
+    const { state, reason, cpus, effective, gateways, containersLimited, uncovered, cli } = reply;
+    runtime.reply = { state, reason, cpus, effective, gateways, containersLimited, uncovered, cli };
     runtime.cursor = reply.cursor;
     runtime.failed = undefined;
     if (!policy) this.pushed((hosts) => hosts.delete(host));
     else this.warnOfReserve(host, runtime);
+  }
+
+  /** A host does not know the Todo, so ours are given the one their session was on when first seen, for good. */
+  private withTodo(host: string, row: GrantRow): GrantRow {
+    const held = findGrant(this.deps.db, host, row.id);
+    if (held) return { ...row, todo: held.todo ?? row.todo };
+    if (row.gateway !== this.gateway || !row.session) return row;
+    return { ...row, todo: this.deps.todoOf(row.session) };
+  }
+
+  /** What a session starting on `host` is told. From memory, since every start asks. */
+  sessionGrants(host: string): HostSessionGrants | null {
+    return this.guarded(() => {
+      const policy = hostPolicy(this.deps.config(), host);
+      if (!policy) return null;
+      const runtime = this.hosts.get(host);
+      // Commands are only rewritten for a host that last answered that it can run grants.
+      const ready = policy.wrap && this.health(runtime).state === "ready";
+      return { gateway: this.gateway, backend: policy.backend, wrap: ready ? { rules: policy.heavy, cli: runtime!.reply!.cli } : null };
+    }) ?? null;
   }
 
   /** Numbers that leave no reserve are accepted, and said once. */

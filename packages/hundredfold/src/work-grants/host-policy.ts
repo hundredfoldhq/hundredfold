@@ -1,6 +1,7 @@
 /** What this gateway asks of one host: its settings there as the policy `sync` carries (contracts/host.md, "State"). */
 import { workGrantsBackend, workGrantsWrapOn, type WorkGrantsConfig, type WorkGrantsHostConfig } from "./config.js";
-import { combineHeavy, DEFAULT_HEAVY_RULES } from "./heavy.js";
+import { combineHeavy } from "./heavy.js";
+import { DEFAULT_HEAVY_RULES } from "./heavy-defaults.js";
 import type { HeavyRule, HostPolicy } from "./types.js";
 
 export const HOST_NUMBER_NAMES = [
@@ -21,7 +22,7 @@ export const hostSettings = (config: { workGrants?: WorkGrantsConfig | null }, h
 export function hostPolicy(
   config: { workGrants?: WorkGrantsConfig | null },
   host: string,
-  defaults: readonly HeavyRule[] = DEFAULT_HEAVY_RULES ?? [],
+  defaults: readonly HeavyRule[] = DEFAULT_HEAVY_RULES,
 ): HostPolicy | null {
   const backend = workGrantsBackend(config, host);
   if (backend === "off") return null;

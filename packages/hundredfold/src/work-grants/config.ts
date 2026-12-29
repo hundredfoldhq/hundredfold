@@ -1,7 +1,8 @@
 /** The `workGrants` block of config.yaml (specs/021-work-grants/contracts/gateway.md): its shape, its checks and what it says about a host. */
 import { isRemoteTarget, sshDestination, validateDestination } from "../shared/remote-target.js";
 import type { RemoteTarget } from "../shared/types.js";
-import { DEFAULT_HEAVY_RULES, type HeavySettings } from "./heavy.js";
+import type { HeavySettings } from "./heavy.js";
+import { DEFAULT_HEAVY_RULES } from "./heavy-defaults.js";
 import type { GrantBackend, HeavyRule } from "./types.js";
 
 export type WorkGrantsBackend = "off" | GrantBackend;
@@ -137,15 +138,15 @@ function ruleProblems(item: unknown, path: string): string[] {
   ];
 }
 
-/** A `remove` name takes a default away by its exact `match`; with no list of defaults, no name can be called unknown. */
-function removeProblems(defaults: readonly HeavyRule[] | null): (item: unknown, path: string) => string[] {
+/** A `remove` name takes a default away by its exact `match`, so one that is no default is a mistake. */
+function removeProblems(defaults: readonly HeavyRule[]): (item: unknown, path: string) => string[] {
   return (item, path) => {
     if (!isText(item)) return textItem(item, path);
-    return !defaults || defaults.some((rule) => rule.match === item) ? [] : [`${path}: is no default command (got ${JSON.stringify(item)})`];
+    return defaults.some((rule) => rule.match === item) ? [] : [`${path}: is no default command (got ${JSON.stringify(item)})`];
   };
 }
 
-function heavyProblems(value: unknown, defaults: readonly HeavyRule[] | null): string[] {
+function heavyProblems(value: unknown, defaults: readonly HeavyRule[]): string[] {
   const { block, problems } = mapping("workGrants.heavy", value, ["add", "remove"]);
   return [
     ...problems,

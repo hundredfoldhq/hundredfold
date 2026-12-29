@@ -111,7 +111,7 @@ describe("the work grants of a board", () => {
     ]);
     context.getConfig = () => ({ ...config(), workGrants: { enabled: true, hosts: { local: { backend: "enforced" } } } });
     context.workGrants = new WorkGrantsService({
-      db, config: context.getConfig, employees: () => [], busy: () => [], title: () => null,
+      db, config: context.getConfig, employees: () => [], busy: () => [], title: () => null, todoOf: () => null,
       call: { sync: vi.fn(), check: vi.fn(), cancel: vi.fn() }, changed: () => {}, warn: () => {},
     });
     const read = async () => (await bodyOf("/api/work-grants")) + (await bodyOf("/api/work-grants/history?range=1h"));

@@ -6,7 +6,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { badRequest, json, matchRoute, notFound } from "../gateway/route-helpers.js";
 import type { Employee, HundredfoldConfig } from "../shared/types.js";
 import { workGrantsOn, workGrantsWrapOn, type WorkGrantsHostConfig } from "./config.js";
-import { DEFAULT_HEAVY_RULES, heavyRule } from "./heavy.js";
+import { heavyRule } from "./heavy.js";
+import { DEFAULT_HEAVY_RULES } from "./heavy-defaults.js";
 import { hostNumbers, hostSettings } from "./host-policy.js";
 import { workGrantsHosts, type WorkGrantsHost } from "./hosts.js";
 import type {
@@ -78,7 +79,7 @@ export function overview(deps: Pick<WorkGrantsApiDeps, "config" | "employees" | 
   return {
     enabled: workGrantsOn(config),
     wrap: workGrantsWrapOn(config),
-    heavy: { defaults: [...(DEFAULT_HEAVY_RULES ?? [])], add: (heavy?.add ?? []).map(heavyRule), remove: heavy?.remove ?? [] },
+    heavy: { defaults: [...DEFAULT_HEAVY_RULES], add: (heavy?.add ?? []).map(heavyRule), remove: heavy?.remove ?? [] },
     wrapsOn: WRAPS_ON,
     hosts: workGrantsHosts(config, deps.employees()).map((host) => hostWire(config, host, deps.source)),
   };

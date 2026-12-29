@@ -25,10 +25,9 @@ describe("the heavy commands a host is told", () => {
     expect(combineHeavy(DEFAULTS, undefined)).toEqual(DEFAULTS);
   });
 
-  it("names a removal that is no default, once there is a list to know them by", () => {
+  it("names a removal that is no default", () => {
     const workGrants = { heavy: { remove: ["pnpm build", "pnpm biuld"] } };
     expect(workGrantsConfigProblems(workGrants, DEFAULTS)).toEqual(['workGrants.heavy.remove[1]: is no default command (got "pnpm biuld")']);
-    expect(workGrantsConfigProblems(workGrants, null)).toEqual([]);
   });
 });
 

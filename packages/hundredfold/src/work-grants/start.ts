@@ -7,6 +7,7 @@ import { getSession, listSessions } from "../sessions/registry.js";
 import { overview } from "./api.js";
 import { createHostCall } from "./host-call.js";
 import { WorkGrantsService } from "./service.js";
+import { setSessionGrantsReader } from "./session-launch.js";
 import { onWorkGrantsSessionStart } from "./session-start.js";
 import { setWalkHostsReader, walkHosts } from "./walk-hosts.js";
 
@@ -25,11 +26,13 @@ export function startWorkGrants(deps: StartWorkGrantsDeps): WorkGrantsService {
     employees: deps.employees,
     busy: () => deps.holdingCapacity([...listSessions({ status: "running" }), ...listSessions({ status: "waiting" })]),
     title: (id) => getSession(id)?.title ?? null,
+    todoOf: (id) => getSession(id)?.workItemId ?? null,
     call: createHostCall(),
     changed: (host) => deps.emit("work-grants:changed", { host }),
     warn: (text) => logger.warn(text),
   });
   onWorkGrantsSessionStart((host) => service.sessionStarted(host));
+  setSessionGrantsReader((host) => service.sessionGrants(host));
   setWalkHostsReader((now) => walkHosts(overview({ config: deps.config, employees: deps.employees, source: service }).hosts, now));
   service.start();
   return service;

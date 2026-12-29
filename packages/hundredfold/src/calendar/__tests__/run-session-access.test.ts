@@ -57,7 +57,7 @@ beforeAll(async () => {
   const { WorkGrantsService } = await import("../../work-grants/service.js");
   context.workGrants = new WorkGrantsService({
     db: h.db, config: () => ({ workGrants: { enabled: true, hosts: { local: { backend: "enforced" } } } }), employees: () => [],
-    busy: () => [], title: () => null, call: { sync: vi.fn(), check: vi.fn(), cancel: vi.fn() }, changed: () => {}, warn: () => {},
+    busy: () => [], title: () => null, todoOf: () => null, call: { sync: vi.fn(), check: vi.fn(), cancel: vi.fn() }, changed: () => {}, warn: () => {},
   });
   const { createUser } = await import("../../accounts/users.js");
   const { upsertGrant } = await import("../../accounts/board-members.js");

@@ -30,7 +30,7 @@ function reply(request: SyncRequest, at: number, over: Partial<SyncResponse> = {
   };
   return {
     version: 1, state: "ready", reason: null, cpus: 64, effective: request.policy ? effective : null, gateways: request.policy ? 1 : 0,
-    containersLimited: null, cli: ["node", "hundredfold.js"], cursor: request.cursor || "aaaa:0", grants: [],
+    containersLimited: null, cli: ["node", "hundredfold.js"], cursor: request.cursor || "aaaa:0", full: request.cursor === "", grants: [],
     load: { at, cpus: 64, usedMs: { grants: 240_000, sessions: 60_000, containers: null, other: 30_000 }, intervalMs: 30_000, waiting: 7 },
     uncovered: 0, ...over,
   };
@@ -39,7 +39,7 @@ function reply(request: SyncRequest, at: number, over: Partial<SyncResponse> = {
 function harness(initial: WorkGrantsConfig | undefined, db = new Database(":memory:")) {
   db.exec(CREATE_META_TABLE);
   migrateWorkGrantsSchema(db);
-  const state = { now: START, config: initial, busy: [] as Session[], answers: {} as Record<string, Partial<SyncResponse> | Error> };
+  const state = { now: START, config: initial, busy: [] as Session[], todos: {} as Record<string, string>, answers: {} as Record<string, Partial<SyncResponse> | Error> };
   const calls: Array<{ host: string; request: SyncRequest }> = [];
   const warnings: string[] = [];
   const sync = vi.fn(async (host: string, request: SyncRequest): Promise<SyncResponse> => {
@@ -51,7 +51,7 @@ function harness(initial: WorkGrantsConfig | undefined, db = new Database(":memo
   const call: HostCall = { sync, check: vi.fn(), cancel: vi.fn(async () => {}) };
   const service = new WorkGrantsService({
     db, config: () => ({ workGrants: state.config }), employees: () => employees, busy: () => state.busy,
-    title: (id) => `title of ${id}`, call, changed: () => {}, warn: (message) => warnings.push(message), now: () => state.now,
+    title: (id) => `title of ${id}`, todoOf: (id) => state.todos[id] ?? null, call, changed: () => {}, warn: (message) => warnings.push(message), now: () => state.now,
   });
   const later = (ms: number) => { state.now += ms; return service.tick(); };
   return { db, state, calls, warnings, service, call, sync, later, hostsCalled: () => calls.map((each) => each.host) };
@@ -292,13 +292,76 @@ describe("what is kept and reported", () => {
     expect(h.calls.map((call) => call.request.cursor)).toEqual(["", "aaaa:900"]);
     expect(h.service.report("local")!.running).toHaveLength(1);
     // The database was made again, and the host says its reply is everything it has.
-    h.state.answers.local = { cursor: "bbbb:2", grants: [], full: true } as Partial<SyncResponse>;
+    h.state.answers.local = { cursor: "bbbb:2", grants: [], full: true };
     await h.service.sync("local");
     expect(h.service.report("local")!.running).toEqual([]);
     const [series] = h.service.history({ from: START - 1, to: START + 1, stepMs: 1 }, ["local"]);
     expect(series!.grants.map((grant) => grant.state)).toEqual(["lost"]);
     await h.service.sync("local");
     expect(h.calls[3]!.request.cursor).toBe("bbbb:2");
+  });
+
+  it("stops sampling a host once its database, made again, no longer has the grant that was open", async () => {
+    const h = harness(ON);
+    h.state.answers.local = { cursor: "aaaa:900", grants: [row("1")] };
+    await h.service.configChanged();
+    h.state.answers.local = { cursor: "bbbb:1", grants: [], full: true };
+    await h.later(SYNC_EVERY_MS);
+    await h.later(IDLE_AFTER_MS);
+    const before = h.calls.length;
+    await h.later(SYNC_EVERY_MS);
+    expect(h.calls).toHaveLength(before);
+  });
+
+  it("gives its own grants the Todo their session was on when first seen, and keeps it", async () => {
+    const h = harness(ON);
+    const own = () => h.calls[0]!.request.gateway;
+    h.state.todos = { "s-1": "ABC-1", "s-2": "ABC-2" };
+    await h.service.configChanged();
+    h.state.answers.local = { grants: [row("1", { gateway: own() }), row("2", { gateway: "00000000", session: "s-2" })] };
+    await h.service.sync("local");
+    h.state.todos = { "s-1": "ABC-9" };
+    h.state.answers.local = { grants: [row("1", { gateway: own(), cpus: 4 })] };
+    await h.service.sync("local");
+    expect(h.service.report("local")!.running.map((grant) => [grant.cpus, grant.todo])).toEqual([[4, "ABC-1"], [8, null]]);
+  });
+
+  it("takes rows it first hears of long after, with the times they happened", async () => {
+    const h = harness(ON);
+    const day = 86_400_000;
+    const times = { askedAt: START - 3 * day, startedAt: START - 3 * day + 1000, endedAt: START - 3 * day + 9000 };
+    h.state.answers.local = { grants: [row("1", { ...times, state: "finished", gateway: null, session: null })] };
+    h.state.busy = [session("s-1", "near")];
+    await h.later(SYNC_EVERY_MS);
+    const [series] = h.service.history({ from: START - 7 * day, to: START + day, stepMs: day }, ["local"]);
+    expect(series!.grants).toEqual([expect.objectContaining(times)]);
+  });
+
+  it("tells a session start its gateway and backend, and how to wrap once the host is ready", async () => {
+    const h = harness({ enabled: true, wrap: true, hosts: { local: { backend: "enforced" } } });
+    expect(h.service.sessionGrants("local")).toEqual({ gateway: expect.any(String), backend: "enforced", wrap: null });
+    await h.service.configChanged();
+    const told = h.service.sessionGrants("local")!;
+    expect(told.wrap!.cli).toEqual(["node", "hundredfold.js"]);
+    expect(told.wrap!.rules).toContainEqual({ match: "pnpm test", cpus: null, runMinutes: null });
+    expect(h.service.sessionGrants("elsewhere")).toBeNull();
+    h.state.config = { enabled: true, wrap: false, hosts: { local: { backend: "enforced" } } };
+    expect(h.service.sessionGrants("local")!.wrap).toBeNull();
+    h.state.config = { enabled: false, hosts: { local: { backend: "enforced" } } };
+    expect(h.service.sessionGrants("local")).toBeNull();
+  });
+
+  it("wraps nothing for a host that cannot run grants, or did not answer", async () => {
+    const h = harness(ON);
+    h.state.answers.local = { state: "not-working", reason: "no user manager" };
+    await h.service.configChanged();
+    expect(h.service.sessionGrants("local")!.wrap).toBeNull();
+    h.state.answers.local = {};
+    await h.service.sync("local");
+    expect(h.service.sessionGrants("local")!.wrap).not.toBeNull();
+    h.state.answers.local = new Error("no route to host");
+    await h.service.sync("local");
+    expect(h.service.sessionGrants("local")!.wrap).toBeNull();
   });
 
   it("warns once when the numbers leave no reserve, from what is set or what is in force", async () => {

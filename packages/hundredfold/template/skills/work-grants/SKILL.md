@@ -54,6 +54,8 @@ on standard error.
 - `hundredfold grant list`: what is running and waiting on this machine.
 - `hundredfold grant check`: what this machine can limit.
 
+A grant typed by hand on a machine with no agent session running shows in Hundredfold once a session next runs there.
+
 ## Rules
 
 - Do not go round the queue. Heavy work started another way, or left in the background, may be held to your session's

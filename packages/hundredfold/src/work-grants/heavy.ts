@@ -4,9 +4,6 @@
  */
 import type { HeavyRule } from "./types.js";
 
-/** Stands in for the export of `heavy-defaults.ts`: null until that list exists, so no `remove` name is called unknown. */
-export const DEFAULT_HEAVY_RULES: readonly HeavyRule[] | null = null;
-
 /** A rule as `config.yaml` writes it: its size and time may be left out. */
 export type HeavyRuleSetting = Pick<HeavyRule, "match"> & Partial<Omit<HeavyRule, "match">>;
 
