@@ -211,4 +211,5 @@ beside work that has no cap.
 
 Items: `linux-systemd`, `cgroup-v2`, `cpu-delegation`, `limits-hold` (starts a scope and reads it back), `lingering` (fix:
 `loginctl enable-linger`), `containers-limited` (fix: the administrator's Docker step; not being done does not make `ok` false), `command-found` (command
-backend). `ok` is false when any other item fails.
+backend). `ok` is false when any other item fails. Policies that cannot be used together (two backends on one host) are a failed
+`limits-hold` with the policy error as its detail, whatever the backend.
