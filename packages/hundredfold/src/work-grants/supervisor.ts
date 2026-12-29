@@ -12,7 +12,7 @@ import { isProcessAlive, parseProcessRef, type ProcessRef } from "./process-iden
 import { endGrant, ENGINE_ENDED, getGrant, touchGrant } from "./store.js";
 import { cgroupOf, cpuLimit, cpuUsageUs, processesIn, setCpuLimit } from "./systemd.js";
 import { GRANT_CPU_VARIABLES, GRANT_ENV, GRANT_EXIT, GRANT_MESSAGE_PREFIX, grantUnitNames, type GrantRow, type GrantState } from "./types.js";
-import { exitStatus, neverStarted, onEndSignals, signalsHandled, spawnWords, startFailureStatus, workWords, type EndRequest, type Work } from "./work.js";
+import { exitStatus, neverStarted, onEndSignals, sessionShell, signalsHandled, spawnWords, startFailureStatus, workWords, type EndRequest, type Work } from "./work.js";
 
 /** Starts the recorded reason of a grant this host could not run. */
 export const CANNOT_RUN = "cannot run grants: ";
@@ -143,7 +143,7 @@ async function runWork(database: Database.Database, spec: SuperviseSpec, scope: 
       resolve(null);
     };
   });
-  const child = spawnWords(workWords(spec, env), workEnv(spec, env), process.cwd());
+  const child = spawnWords(workWords(spec, sessionShell(env)), workEnv(spec, env), process.cwd());
   const release = onEndSignals((signal, childHasIt) => {
     // `INT` is the work's to answer; `TERM` and `HUP` end the grant, inside the time a stopping scope allows.
     if (signal !== "SIGINT") return end({ state: "cancelled", reason: "stopped", graceMs: 2_000 });
