@@ -4,7 +4,6 @@ import { json } from "../gateway/route-helpers.js";
 import { isDepartmentArchived } from "../work-items/department-archive.js";
 import { personStoreRole, personStores } from "./access.js";
 import { ACTIVITY_ACTIONS, type ActivityRow } from "./activity.js";
-import { activityId, activityRow } from "./activity-id.js";
 import { toEntry, type EntryRow } from "./entries.js";
 import type { FoundHit } from "./index-search.js";
 import { listPage, readCursor, type Page } from "./page-list.js";
@@ -127,14 +126,24 @@ interface ActivityQuery {
   limit: number;
 }
 
+/**
+ * Where the line a cursor names stands. Lines are never removed, so it holds its place even once the viewer may no
+ * longer read it, and what comes after it is whatever they may read now.
+ */
+function placeOf({ db, query }: MemoryCall): number | undefined {
+  const cursor = query.get("cursor") || undefined;
+  if (cursor === undefined) return undefined;
+  const place = db.prepare("SELECT id FROM memory_activity WHERE ref = ?").pluck().get(cursor) as number | undefined;
+  if (place === undefined) throw badRequest("cursor is not one this list gave");
+  return place;
+}
+
 function activityQuery(call: MemoryCall, userId: string | undefined): ActivityQuery {
   const actions = call.query.getAll("action").filter(Boolean);
   if (!actions.every((action) => (ACTIVITY_ACTIONS as readonly string[]).includes(action))) {
     throw badRequest(`action must be one of ${ACTIVITY_ACTIONS.join(", ")}`);
   }
-  const cursor = call.query.get("cursor") || undefined;
-  const before = cursor === undefined ? undefined : activityRow(cursor);
-  if (before === null) throw badRequest("cursor is not one this list gave");
+  const before = placeOf(call);
   const limit = pageLimit(call.query);
   const names = call.query.getAll("store").filter(Boolean);
   const stores = names.length > 0 ? askedStores(call, userId, names) : activityStores(call, userId);
@@ -166,6 +175,6 @@ export function listActivity(call: MemoryCall): void {
   const readable = activityStores(call, userId);
   json(call.res, {
     activity: rows.map((row) => presentLine(call.presenting, row, readable)),
-    nextCursor: found.length > query.limit ? String(activityId(rows.at(-1)!.id)) : null,
+    nextCursor: found.length > query.limit ? rows.at(-1)!.ref : null,
   });
 }

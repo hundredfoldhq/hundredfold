@@ -20,7 +20,7 @@ const fullEntry = (over: Record<string, unknown>) => ({
   text: "the build takes a while", kind: "fact",
   writer: { kind: "employee", id: "support-agent", name: "SUPPORT-AGENT" },
   sessionId: null, sessionTitle: null, todoId: null, project: null, deposited: false,
-  createdAt: AT, updatedAt: AT, version: 1, strength: expect.any(Number), recallCount: 0, lastUsedAt: AT,
+  createdAt: AT, updatedAt: AT, version: 1, strength: expect.any(Number), recallCount: 0, lastUsedAt: null,
   pinned: false, archivedAt: null, archivedReason: null, movedFrom: null, indexed: false, ...over,
 });
 
@@ -69,7 +69,7 @@ describe("each route, field by field", () => {
     const { session, todo, id } = await written();
     const entry = fullEntry({ sessionId: session.id, sessionTitle: session.title ?? null, todoId: todo });
     const line = {
-      id: expect.any(Number), at: AT, action: "write", entryId: id, store: "board:support", target: null,
+      id: expect.stringMatching(/^mac_[0-9a-f]{12}$/), at: AT, action: "write", entryId: id, store: "board:support", target: null,
       actor: { kind: "employee", id: "support-agent", name: "SUPPORT-AGENT" }, sessionId: session.id, todoId: todo, rule: "todo", detail: null,
     };
     const mine = await w.as(session.id, "GET", `/api/memory/entries/${id}`);
@@ -91,6 +91,11 @@ describe("each route, field by field", () => {
     expect(history.map((line: { action: string }) => line.action)).toEqual(["write", "edit", "archive", "restore"]);
     expect(history[1].detail).toEqual({ before: "the build takes a while", after: "the build is quick now" });
     expect(history[3].actor).toEqual({ kind: "person", id: "@operator", name: "Operator" });
+    // Each line answers with its own random id, the one kept with it, and never the row number.
+    const ids = history.map((line: { id: string }) => line.id);
+    expect(new Set(ids).size).toBe(4);
+    expect(ids).toEqual(w.h.db.prepare("SELECT ref FROM memory_activity WHERE entry_id = ? ORDER BY id").pluck().all(id));
+    for (const line of ids) expect(line).toMatch(/^mac_[0-9a-f]{12}$/);
   });
 
   it("answers status to a person and not to a session", async () => {

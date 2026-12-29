@@ -41,7 +41,7 @@ describe("GET /entries", () => {
       id: older, store: "board:support", storeName: "Support", private: false, text: "older", kind: "fact",
       writer: { kind: "person", id: expect.any(String), name: expect.any(String) },
       sessionId: null, sessionTitle: null, todoId: null, project: null, deposited: false,
-      createdAt: AT, updatedAt: AT, version: 1, strength: expect.any(Number), recallCount: 0, lastUsedAt: AT,
+      createdAt: AT, updatedAt: AT, version: 1, strength: expect.any(Number), recallCount: 0, lastUsedAt: null,
       pinned: false, archivedAt: null, archivedReason: null, movedFrom: null, indexed: false,
     });
   });
@@ -207,7 +207,7 @@ describe("GET /activity", () => {
     const { activity: lines, nextCursor } = await activity();
     expect(lines.map((line: { action: string }) => line.action)).toEqual(["move", "write"]);
     expect(lines[1]).toEqual({
-      id: expect.any(Number), at: AT, action: "write", entryId: id, store: "board:support", target: null,
+      id: expect.stringMatching(/^mac_[0-9a-f]{12}$/), at: AT, action: "write", entryId: id, store: "board:support", target: null,
       actor: { kind: "employee", id: "support-agent", name: "SUPPORT-AGENT" }, sessionId: session.id, todoId: todo, rule: "todo", detail: null,
     });
     expect(lines[0]).toMatchObject({ store: "board:support", target: "company", detail: { direction: "out" } });
@@ -224,7 +224,7 @@ describe("GET /activity", () => {
     const stays = await p.add("board:support", "stays");
     await w.person("POST", `/api/memory/entries/${id}/move`, { store: "vault", version: 1 });
     // A refused request filed under an open store, naming an entry of the other.
-    w.h.db.prepare("INSERT INTO memory_activity (at, action, entry_id, store, actor_kind, session_id, todo_id, rule) VALUES (?, 'refused', ?, 'board:support', 'session', ?, ?, 'not_found')")
+    w.h.db.prepare("INSERT INTO memory_activity (ref, at, action, entry_id, store, actor_kind, session_id, todo_id, rule) VALUES ('mac_refused', ?, 'refused', ?, 'board:support', 'session', ?, ?, 'not_found')")
       .run("2027-01-01T00:00:00.000Z", id, hidden.session.id, hidden.todo);
     await hide("vault", { personalOwner: "user:somebody" });
     const { activity: lines } = await activity();
@@ -248,14 +248,29 @@ describe("GET /activity", () => {
     await hide("vault");
     const first = await activity("limit=2");
     const second = await activity(`limit=2&cursor=${first.nextCursor}`);
-    const lines = [...first.activity, ...second.activity].filter((line: { action: string }) => line.action === "write");
+    const lines = [...first.activity, ...second.activity];
     expect(lines.map((line: { entryId: string }) => line.entryId)).toEqual([made[3], made[2], made[0]]);
     expect(second.nextCursor).toBeNull();
-    const numbers = lines.map((line: { id: number }) => line.id);
-    expect(numbers.every((id: number) => Number.isSafeInteger(id) && id > 1000)).toBe(true);
-    expect(new Set(numbers).size).toBe(3);
+    expect(first.nextCursor).toBe(first.activity[1].id);
     // The same line keeps its id, and an entry's history uses the same one.
-    expect((await w.person("GET", `/api/memory/entries/${made[3]}`)).body.history[0].id).toBe(numbers[0]);
-    for (const cursor of ["abc", "-1", "999999999999999999"]) expect((await w.person("GET", `/api/memory/activity?cursor=${cursor}`)).status).toBe(400);
+    expect((await w.person("GET", `/api/memory/entries/${made[3]}`)).body.history[0].id).toBe(lines[0].id);
+    for (const cursor of ["abc", "-1", "1", "mac_000000000000"]) expect((await w.person("GET", `/api/memory/activity?cursor=${cursor}`)).status).toBe(400);
+  });
+
+  it("gives lines ids in no order", async () => {
+    for (let line = 0; line < 12; line++) await p.add("board:support");
+    const refs = w.h.db.prepare("SELECT ref FROM memory_activity ORDER BY id").pluck().all() as string[];
+    expect(refs).toHaveLength(12);
+    for (const sorted of [[...refs].sort(), [...refs].sort().reverse()]) expect(refs).not.toEqual(sorted);
+  });
+
+  it("goes on from a cursor whose line the viewer may no longer read, skipping nothing", async () => {
+    const made = [await p.add("board:support"), await p.add("board:support"), await p.add("board:vault"), await p.add("board:support")];
+    const first = await activity("limit=2");
+    expect(first.activity.map((line: { entryId: string }) => line.entryId)).toEqual([made[3], made[2]]);
+    await hide("vault");
+    const reply = await w.person("GET", `/api/memory/activity?limit=2&cursor=${first.nextCursor}`);
+    expect(reply.status).toBe(200);
+    expect(reply.body.activity.map((line: { entryId: string }) => line.entryId)).toEqual([made[1], made[0]]);
   });
 });

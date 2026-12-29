@@ -21,6 +21,7 @@ export interface EntryRow {
   strength_base: number;
   strength_at: string;
   recall_count: number;
+  last_recalled_at: string | null;
   pinned_at: string | null;
   pinned_by: string | null;
   archived_at: string | null;
@@ -50,7 +51,7 @@ export function toEntry(row: EntryRow, stores: readonly StoreId[], now: Date): M
     version: row.version,
     strength: strengthAt(row, now),
     recallCount: row.recall_count,
-    lastUsedAt: row.strength_at,
+    lastUsedAt: row.last_recalled_at,
     pinned: row.pinned_at !== null,
     archivedAt: row.archived_at,
     archivedReason: row.archived_reason,

@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS memory_entries (
   strength_base   REAL NOT NULL CHECK (strength_base BETWEEN 0 AND 1),
   strength_at     TEXT NOT NULL,
   recall_count    INTEGER NOT NULL,
+  last_recalled_at TEXT,
   pinned_at       TEXT,
   pinned_by       TEXT,
   archived_at     TEXT,
@@ -65,6 +66,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_index_jobs_ref ON memory_index_jobs(ref);`
 export const MEMORY_ACTIVITY_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS memory_activity (
   id         INTEGER PRIMARY KEY,
+  ref        TEXT NOT NULL UNIQUE,
   at         TEXT NOT NULL,
   action     TEXT NOT NULL,
   entry_id   TEXT,

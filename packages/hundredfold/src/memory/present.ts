@@ -8,7 +8,6 @@ import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { projectOfTodo } from "../work-items/project-membership.js";
 import type { ActivityRow } from "./activity.js";
-import { activityId } from "./activity-id.js";
 import { findEntry } from "./entries.js";
 import type { ProvenanceViewer } from "./provenance.js";
 import { namedStore, storeName } from "./store-names.js";
@@ -125,7 +124,7 @@ function shownEntry({ db }: Presenting, row: ActivityRow, readable: readonly Sto
 /** One line filed under a store the viewer may read. `readable` is every store they may read. */
 export function presentLine(as: Presenting, row: ActivityRow, readable: readonly StoreId[]) {
   return {
-    id: activityId(row.id),
+    id: row.ref,
     at: row.at,
     action: row.action,
     entryId: shownEntry(as, row, readable),

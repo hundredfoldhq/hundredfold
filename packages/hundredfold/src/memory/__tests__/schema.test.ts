@@ -55,6 +55,40 @@ describe("the memory tables", () => {
     db.close();
   });
 
+  const columns = (db: import("better-sqlite3").Database, table: string) =>
+    (db.prepare("SELECT name FROM pragma_table_info(?)").pluck().all(table) as string[]).join(" ");
+
+  it("hold the columns they were released with, since another would need a migration", () => {
+    const db = fresh("columns.db");
+    expect(Object.fromEntries(schema.MEMORY_TABLES.map((table) => [table.name, columns(db, table.name)]))).toEqual({
+      memory_stores: "id namespace created_at indexed_on",
+      memory_entries: "id store text kind writer_kind writer session_id todo_id deposited created_at updated_at version "
+        + "strength_base strength_at recall_count last_recalled_at pinned_at pinned_by archived_at archived_reason moved_from index_ref index_state",
+      memory_index_jobs: "id entry_id op ref namespace attempts next_at last_error created_at",
+      memory_activity: "id ref at action entry_id store target actor_kind actor session_id todo_id rule detail",
+      session_memory_scope: "session_id todo_id pinned_at told",
+    });
+    db.close();
+  });
+
+  it("give one line of Activity per ref", () => {
+    const db = fresh("refs.db");
+    const insert = db.prepare("INSERT INTO memory_activity (ref, at, action) VALUES (?, 'then', 'write')");
+    insert.run("mac_1");
+    expect(() => insert.run("mac_1")).toThrow(/UNIQUE/);
+    expect(() => insert.run(null)).toThrow(/NOT NULL/);
+    db.close();
+  });
+
+  it("list the newest live entries of several stores without sorting them all", () => {
+    const db = fresh("newest.db");
+    const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT * FROM memory_entries WHERE archived_at IS NULL AND store IN ('company', 'board:support')
+      ORDER BY created_at DESC, id DESC LIMIT 50`).all() as Array<{ detail: string }>;
+    expect(plan.map((step) => step.detail).join("; ")).toMatch(/idx_memory_entries_newest/);
+    expect(plan.map((step) => step.detail).join("; ")).not.toMatch(/TEMP B-TREE/);
+    db.close();
+  });
+
   it("are added to a home that was released without them", () => {
     const file = path.join(tmp, "released.db");
     const released = new Database(file);
