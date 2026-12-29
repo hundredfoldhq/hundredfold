@@ -41,6 +41,8 @@ export interface FrameError {
 export type ToFrame =
   | { type: 'load'; appId: string; name: string; source: string; task: FrameTask; state: HostState; look: FrameLook }
   | { type: 'path'; path: string }
+  /** The focus that was taken from the frame is its own again: what had it in there may have it back. */
+  | { type: 'refocus' }
   | { type: 'look'; look: FrameLook }
   | { type: 'state'; state: HostState }
   | { type: 'event'; frame: HostEvent }

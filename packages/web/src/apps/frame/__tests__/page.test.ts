@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { showAssets } from '../runtime/assets'
 import type { FrameLink } from '../runtime/link'
-import { joinDashboard } from '../runtime/page'
+import { followFocus, joinDashboard } from '../runtime/page'
 import type { FromFrame } from '../protocol'
 
 const sent: FromFrame[] = []
@@ -58,6 +58,24 @@ describe('a press in a frame', () => {
     expect([press('pointerdown', 'touch'), press('click', 'touch')]).toEqual([0, 1])
     // A scroll, and then a click no touch made.
     expect([press('pointerdown', 'touch'), press('pointercancel', 'touch'), press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([0, 0, 1, 0])
+  })
+})
+
+describe('the focus the dashboard gives back', () => {
+  it('goes to what had it, unless that is gone or the app has moved it', () => {
+    const refocus = followFocus()
+    const [field, other] = [document.createElement('input'), document.createElement('input')]
+    document.body.append(field, other)
+    field.focus()
+    field.blur()
+    refocus()
+    expect(document.activeElement).toBe(field)
+    other.focus()
+    refocus()
+    expect(document.activeElement).toBe(other)
+    other.remove()
+    refocus()
+    expect(document.activeElement).toBe(document.body)
   })
 })
 

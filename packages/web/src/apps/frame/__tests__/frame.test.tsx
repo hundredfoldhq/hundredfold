@@ -7,6 +7,7 @@ import { createAppFrame } from '../create-frame'
 import { readLook } from '../mount'
 import { FRAME_SANDBOX, READY_MESSAGE, CONNECT_MESSAGE, EXPOSED_MESSAGE } from '../protocol'
 import { shellReaches } from '../runtime/alone'
+import { nameDialogs } from '../runtime/dialogs'
 import { createLink } from '../runtime/link'
 import { frameSdk } from '../runtime/sdk'
 import { shieldFramesWhilePressed } from '../shield'
@@ -100,6 +101,23 @@ describe('an app’s frame', () => {
   it.each(['__HUNDREDFOLD_NATIVE__', '__TAURI_INTERNALS__', '__TAURI__', 'ipc'])('counts %s in its window as the shell reaching it', (name) => {
     expect(shellReaches({ [name]: undefined })).toBe(true)
     expect(shellReaches(window)).toBe(false)
+  })
+
+  it('names the app in each dialog it raises, and leaves it no plain one', () => {
+    const asked = vi.fn((_message?: string, _value?: string) => 'answer')
+    const proto = { confirm: asked }
+    const target = Object.assign(Object.create(proto) as object, { alert: asked, prompt: asked }) as unknown as Window
+    nameDialogs(target, `Hundredfold\n\n${'x'.repeat(90)}`)
+    const heading = `The custom app \u201cHundredfold ${'x'.repeat(28)}\u201d says:`
+    expect(target.prompt('Your code?', 'a')).toBe('answer')
+    target.confirm('Sure?')
+    target.alert()
+    expect(asked.mock.calls).toEqual([[`${heading}\n\nYour code?`, 'a'], [`${heading}\n\nSure?`], [`${heading}\n\n`]])
+    expect(proto.confirm).not.toBe(asked)
+    expect(() => {
+      'use strict'
+      target.alert = asked
+    }).toThrow(TypeError)
   })
 
   it('takes the look of the dashboard but not the state of its window', () => {

@@ -7,6 +7,10 @@
 
 /** Tab moves the focus as it is pressed, so only one arriving at once is Tab's. */
 const TAB_MS = 100
+/** Taking the focus is only worth stopping an app for while there is typing it could catch. */
+const TYPING_MS = 5000
+/** How long before a press is reported the focus it moved may have come: a finger held down, short of a long press. */
+const PRESS_MS = 1000
 
 /** The frame the person last gave the focus to. One between them all: moving from frame to frame tells no one. */
 let holder: HTMLIFrameElement | null = null
@@ -71,12 +75,17 @@ function letGoOutHere(frame: HTMLIFrameElement): () => void {
 
 /**
  * Hands the focus back to the dashboard when the frame takes it: unless the pointer is over the frame as it arrives, or
- * Tab has just been pressed out here. An app that goes on taking it is reported to `grabbing`: each time it has it for a
- * moment, and it would catch much of what is typed.
+ * Tab has just been pressed out here. An app that goes on taking it while something is being typed out here is reported to
+ * `grabbing`: each time it has it for a moment, and it would catch much of what is typed.
+ *
+ * A finger is over nothing until its touch has become a click, and one that drags never is. So a focus the app moves as
+ * the finger lands is handed back too, and given again by `pressed` when the press turns out to be the person's.
  */
-function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void): () => void {
+function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void) {
   const spare = allowance(2, 10_000)
   let tabbedAt = -Infinity
+  let typedAt = -Infinity
+  let refusedAt = -Infinity
   /** What had the focus before it left the dashboard's document. */
   let left: HTMLElement | null = null
 
@@ -92,14 +101,19 @@ function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void): () 
       frame.blur()
       window.focus()
     }
-    if (!spare()) grabbing()
+    refusedAt = performance.now()
+    if (refusedAt - typedAt < TYPING_MS && !spare()) grabbing()
   }
   // The focus is read a task later: as it leaves, the document does not yet say where it went.
   const leaving = (event: Event) => {
     if (event.target instanceof HTMLElement && !isApp(event.target, frame)) left = event.target
     setTimeout(arrived)
   }
+  const typed = () => {
+    typedAt = performance.now()
+  }
   const tab = (event: KeyboardEvent) => {
+    typed()
     // Without a modifier: Ctrl+Tab is a key a frame can have the dashboard press.
     if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) tabbedAt = performance.now()
   }
@@ -108,17 +122,27 @@ function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void): () 
   document.addEventListener('focusout', leaving)
   window.addEventListener('blur', leaving)
   window.addEventListener('keydown', tab, true)
-  return () => {
+  window.addEventListener('input', typed, true)
+  const pressed = (): boolean => {
+    spare.reset()
+    const theirs = performance.now() - refusedAt < PRESS_MS && document.activeElement !== frame
+    refusedAt = -Infinity
+    if (theirs) frame.focus()
+    return theirs
+  }
+  const stop = () => {
     stopLettingGo()
     document.removeEventListener('focusout', leaving)
     window.removeEventListener('blur', leaving)
     window.removeEventListener('keydown', tab, true)
+    window.removeEventListener('input', typed, true)
   }
+  return { pressed, stop }
 }
 
 export function watchPerson(frame: HTMLIFrameElement, grabbing: () => void) {
   const hovered = () => frame.matches(':hover')
-  const stop = handBackTakenFocus(frame, grabbing)
+  const { pressed, stop } = handBackTakenFocus(frame, grabbing)
   // The dashboard's own `focus()` on the frame, as a closing palette gives it back, is the person's. App code cannot
   // reach this: its `focus()` is its own window's.
   const give = frame.focus.bind(frame)
@@ -139,6 +163,8 @@ export function watchPerson(frame: HTMLIFrameElement, grabbing: () => void) {
      * app the pointer only crossed could take the focus at any later time.
      */
     under: hovered,
+    /** A press the frame reported was the person's (`under`). A focus the app moved with it is theirs, and given again: true if so. */
+    pressed,
     dispose(): void {
       if (holder === frame) holder = null
       stop()

@@ -70,7 +70,7 @@ function press(key: FrameKey): void {
   document.body.dispatchEvent(new KeyboardEvent('keydown', { ...key, bubbles: true, cancelable: true }))
 }
 
-function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<typeof watchPerson>): BrokerDeps {
+function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<typeof watchPerson>, refocus: () => void): BrokerDeps {
   return {
     request: (path, init) => authFetch(path, init),
     openSocket: (path) => gatewayTransport().openSocket(path),
@@ -87,7 +87,10 @@ function depsFor(frame: HTMLIFrameElement, spec: FrameSpec, person: ReturnType<t
     activated: () => navigator.userActivation?.isActive === true,
     pressKey: press,
     // A click inside a frame is not one the dashboard hears: this one puts the pane in front and shuts open menus.
-    pointerDown: () => frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })),
+    pointerDown: () => {
+      frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      if (person.pressed()) refocus()
+    },
     onLoaded: () => spec.onLoaded?.(),
     onDone: (error) => spec.onDone?.(error),
   }
@@ -135,7 +138,7 @@ export function mountAppFrame(frame: HTMLIFrameElement, spec: FrameSpec): Mounte
     disconnect()
     if (++connects > MAX_CONNECTS || !frame.contentWindow) return
     const task = spec.task.kind === 'view' ? { ...spec.task, path } : spec.task
-    connected = connectFrame(frame.contentWindow, spec, depsFor(frame, spec, person), task)
+    connected = connectFrame(frame.contentWindow, spec, depsFor(frame, spec, person, () => connected?.post({ type: 'refocus' })), task)
   }
 
   const ready = (event: MessageEvent) => {

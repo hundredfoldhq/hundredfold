@@ -190,7 +190,7 @@ itself or another app's page. So a few things a page can do in the browser, it c
 Links you click open in your web browser, one every few seconds, and never to the gateway's own address. An app passes
 your keyboard shortcuts on to the installed app only if they open or move about, and not the two-key ones. It can't have the
 installed app reload or close the window, and it closes or opens at most one tab for each click or key press. An app that
-keeps taking the keyboard from the rest of the window is stopped.
+keeps taking the keyboard while you type elsewhere is stopped. A dialog an app opens says which app it is from.
 
 The frame protects the installed app from an app's page. It does not make an app safe to run: its server functions still have
 full authority on the gateway. The Mac, Windows, iPhone and iPad apps don't run custom apps yet.

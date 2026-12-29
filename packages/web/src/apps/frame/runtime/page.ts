@@ -74,6 +74,18 @@ function forwardKey(link: FrameLink, event: KeyboardEvent): void {
   link.send({ type: 'key', key, code, ctrlKey, metaKey, shiftKey, altKey })
 }
 
+/** Follows what has the focus in here, which the frame loses when the dashboard takes the focus back; returns what puts it back. */
+export function followFocus(): () => void {
+  let last: HTMLElement | null = null
+  document.addEventListener('focusin', (event) => {
+    last = event.target instanceof HTMLElement ? event.target : null
+  }, true)
+  return () => {
+    // Not if the app has moved it since.
+    if (last?.isConnected && (!document.activeElement || document.activeElement === document.body)) last.focus({ preventScroll: true })
+  }
+}
+
 export function joinDashboard(link: FrameLink, page: () => string): void {
   document.addEventListener('click', (event) => followClick(link, event, page()))
   followDetachedClicks(link, page)

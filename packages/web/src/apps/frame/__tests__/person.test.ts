@@ -108,12 +108,45 @@ describe('a frame taking the focus', () => {
     expect(document.activeElement).toBe(composer)
   })
 
-  it('reports an app that goes on taking it', () => {
+  it('reports an app that goes on taking it while something is typed', () => {
+    composer.dispatchEvent(new InputEvent('input', { bubbles: true }))
     takeFocus()
     takeFocus()
     expect(grabbing).not.toHaveBeenCalled()
     takeFocus()
     expect(grabbing).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('a touch in the frame, which is not over it until it is a click', () => {
+  it('gives the app the focus it moved as the finger landed', () => {
+    takeFocus()
+    expect(document.activeElement).toBe(composer)
+    under = true
+    expect(person.pressed()).toBe(true)
+    expect(document.activeElement).toBe(frame)
+    expect(person.holds()).toBe(true)
+  })
+
+  it('does not give it one it took at another time, or did not take', () => {
+    expect(person.pressed()).toBe(false)
+    expect(document.activeElement).toBe(composer)
+    takeFocus()
+    vi.advanceTimersByTime(1000)
+    person.pressed()
+    expect(document.activeElement).toBe(composer)
+  })
+
+  it('never stops the app for it, whether it taps or drags', () => {
+    for (let i = 0; i < 6; i += 1) takeFocus()
+    expect(document.activeElement).toBe(composer)
+    composer.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }))
+    for (let i = 0; i < 6; i += 1) {
+      takeFocus()
+      person.pressed()
+      composer.focus()
+    }
+    expect(grabbing).not.toHaveBeenCalled()
   })
 })
 

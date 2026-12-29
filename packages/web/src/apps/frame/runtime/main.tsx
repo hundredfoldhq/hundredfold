@@ -16,8 +16,9 @@ import { AppBody, findCommand, Notice } from '../../view-parts'
 import { CONNECT_MESSAGE, EXPOSED_MESSAGE, READY_MESSAGE, type ToFrame } from '../protocol'
 import { shellReaches } from './alone'
 import { showAssets } from './assets'
+import { nameDialogs } from './dialogs'
 import { createLink, type FrameLink } from './link'
-import { applyLook, joinDashboard } from './page'
+import { applyLook, followFocus, joinDashboard } from './page'
 import { frameSdk } from './sdk'
 
 type Load = Extract<ToFrame, { type: 'load' }>
@@ -90,12 +91,14 @@ function start(port: MessagePort): void {
   const handlers: { [Type in ToFrame['type']]: (message: Extract<ToFrame, { type: Type }>) => void } = {
     load: (message) => {
       appId = message.appId
+      nameDialogs(window, message.name)
       if (message.task.kind === 'view') path = message.task.path
       publishHostState(message.state)
       applyLook(message.look)
       void run(link, message)
     },
     path: (message) => setPath(message.path),
+    refocus: followFocus(),
     look: (message) => applyLook(message.look),
     state: (message) => publishHostState(message.state),
     event: (message) => dispatchHostEvent(message.frame),
@@ -105,8 +108,9 @@ function start(port: MessagePort): void {
   port.onmessage = (event: MessageEvent<ToFrame>) => (handlers[event.data.type] as (message: ToFrame) => void)(event.data)
 }
 
-// Outside a frame there is no dashboard to take orders from, and `window.parent` would be this window.
-if (window.parent !== window) {
+// Outside a frame there is no dashboard to take orders from, and `window.parent` would be this window. In a frame an app
+// made, the orders would be the app's.
+if (window.parent !== window && window.parent === window.top) {
   const connect = (event: MessageEvent) => {
     // Another app's frame can reach this window too: only the dashboard that framed it is heard, once.
     if (event.source !== window.parent || event.data?.type !== CONNECT_MESSAGE || !event.ports[0]) return
