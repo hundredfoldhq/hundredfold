@@ -3,7 +3,7 @@ import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { Check, Pin, Repeat, TriangleAlert, type IconComponent } from "@/components/ui/icon"
 import { boardLook, NO_BOARD, type BoardLook } from "../board"
 import { busyKindName, busyName, DEADLINE_STATE } from "../labels"
-import { chunkOf, isDone, type CalendarItem } from "../model"
+import { chunkOf, isDone, isEventDone, type CalendarItem } from "../model"
 
 /* What a card says and how it is drawn (CALENDAR-LOOK.md, rules 4, 6 and 9). The fill says what a thing is and the colour
  * whose board it is on, and neither says anything the words of its name do not. */
@@ -127,13 +127,9 @@ function busyText(busy: BusyWire): CardText {
 }
 
 const externalText = (external: ExternalWire): CardText => ({
-  title: external.title ?? "Busy", sub: [eventSub(external), external.todoId && (external.doneMin ?? 0) > 0 && "Done"].filter(Boolean).join(" · "), detail: "", tone: "event",
-  board: NO_BOARD, faint: external.ignored || external.busy === false, mark: doneEvent(external) ? Check : undefined,
+  title: external.title ?? "Busy", sub: [eventSub(external), external.todoId && (external.todoDone || (external.doneMin ?? 0) > 0) && "Done"].filter(Boolean).join(" · "), detail: "", tone: "event",
+  board: NO_BOARD, faint: external.ignored || external.busy === false, mark: isEventDone(external) ? Check : undefined,
 })
-
-/** The Todo an event was made into has had the whole of its time counted. */
-const doneEvent = (event: ExternalWire): boolean =>
-  Boolean(event.todoId) && (event.doneMin ?? 0) * 60_000 >= Date.parse(event.end) - Date.parse(event.start)
 
 /** The blocks that lie over time that is taken, which carry the At risk icon (the placer lists them as conflicts). */
 export const conflictsIn = (data: Pick<CalendarWire, "atRisk">): ReadonlySet<string> =>

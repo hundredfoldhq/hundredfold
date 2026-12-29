@@ -278,6 +278,24 @@ describe("bundled Tauri shell", () => {
     expect(readFileSync(resolve(here, "src-tauri/Cargo.toml"), "utf8")).toContain('name = "hundredfold-shell"')
   })
 
+  it("gives the Android bridge and IPC to the one origin the shell's pages are served from", () => {
+    // The generated web view class would give them to every frame, a custom app's included. That it calls these is
+    // checked on an emulator (emulator/run-app-frame-test.sh); here, that the three places still name the same thing.
+    const android = "src-tauri/gen/android/app/src/main/java/run/hundredfold/shell/OwnPage.kt"
+    const ownPage = readFileSync(resolve(here, android), "utf8")
+    const origin = /const val ORIGIN = "([^"]+)"/.exec(ownPage)?.[1]
+    expect(origin).toBe("http://tauri.localhost")
+    expect(readFileSync(resolve(here, "src-tauri/src/app_frame.rs"), "utf8")).toContain(`ANDROID_POLICY: &str = policy!("${origin}")`)
+    expect(ownPage).not.toContain('"*"')
+    const added = readFileSync(resolve(here, "src-tauri/.cargo/config.toml"), "utf8")
+    expect(added).toContain("WRY_RUSTWEBVIEW_CLASS_EXTENSION")
+    expect(added).toContain("OwnPage.addScript(view, script)")
+    expect(added).toContain("OwnPage.bindIpc(this, name, target)")
+    // Where later versions of wry add the IPC instead.
+    expect(added).toContain("WRY_IPC_CLASS_EXTENSION")
+    expect(added).toContain("OwnPage.listen(view, name, listener)")
+  })
+
   it("contains no generated remote-window configuration path", () => {
     const sources = ["package.json", "src-tauri/tauri.conf.json", "src-tauri/src/lib.rs"]
       .map((path) => readFileSync(resolve(here, path), "utf8"))

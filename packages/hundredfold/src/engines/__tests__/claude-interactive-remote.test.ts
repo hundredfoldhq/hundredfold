@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import fs from "node:fs";
 import path from "node:path";
+import { readLaunch } from "./helpers/read-launch.js";
 
 /**
  * The engine's remote branch.
@@ -160,7 +161,7 @@ function remoteCommandOf(args: string[]): string {
   // so a second one reached the remote shell as `-- cd …` and every spawn died
   // with `/bin/bash: --: invalid option`. The test was green while the feature
   // could not start a single session.
-  return args[args.length - 1];
+  return readLaunch(args[args.length - 1]!);
 }
 
 /** The value the remote `claude` receives for a flag, read out of the quoted
@@ -940,6 +941,6 @@ describe("ssh argv — option-terminator placement", () => {
     const destIndex = args.indexOf("builder@build-box");
     expect(args).toHaveLength(destIndex + 2);
     // Nothing between them, and the command is a real command — not `--`.
-    expect(args[destIndex + 1]).toMatch(/^cd '/);
+    expect(readLaunch(args[destIndex + 1]!)).toMatch(/^cd '/);
   });
 });

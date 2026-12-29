@@ -5,7 +5,9 @@ import * as app from '../../sdk/app'
 import { appsBlockedHere, appsRunInFrame } from '../../native-block'
 import { createAppFrame } from '../create-frame'
 import { readLook } from '../mount'
-import { FRAME_SANDBOX, READY_MESSAGE, CONNECT_MESSAGE } from '../protocol'
+import { FRAME_SANDBOX, READY_MESSAGE, CONNECT_MESSAGE, EXPOSED_MESSAGE } from '../protocol'
+import { shellReaches } from '../runtime/alone'
+import { nameDialogs } from '../runtime/dialogs'
 import { createLink } from '../runtime/link'
 import { frameSdk } from '../runtime/sdk'
 import { shieldFramesWhilePressed } from '../shield'
@@ -22,7 +24,10 @@ describe('where an app’s page runs', () => {
     ['a browser', undefined, false, false],
     ['a desktop shell that serves the frame', { platform: 'linux', appFrames: true }, true, false],
     ['a desktop shell that does not', { platform: 'windows' }, false, true],
-    ['a phone shell', { platform: 'android', appFrames: true }, false, true],
+    ['a phone shell that serves the frame', { platform: 'android', appFrames: true }, true, false],
+    ['an iPhone shell that serves the frame', { platform: 'ios', appFrames: true }, true, false],
+    ['a phone shell that does not', { platform: 'ios' }, false, true],
+    ['a phone whose web view cannot keep the bridge out of a frame', { platform: 'android', appFrames: false }, false, true],
   ])('in %s', (_name, value, framed, blocked) => {
     bridge.value = value
     expect([appsRunInFrame(), appsBlockedHere()]).toEqual([framed, blocked])
@@ -74,6 +79,72 @@ describe('an app’s frame', () => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: frame.element.contentWindow }))
     expect(posted).toHaveBeenCalledWith({ type: CONNECT_MESSAGE }, '*', [expect.anything()])
     frame.dispose()
+  })
+
+  it('is given no app, and is taken down, when it finds the shell in its window', () => {
+    const onStopped = vi.fn()
+    const onDone = vi.fn()
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'command', commandId: 'go' }, onStopped, onDone }, 'Meal prep')
+    const source = frame.element.contentWindow!
+    const posted = vi.spyOn(source, 'postMessage').mockImplementation(() => undefined)
+    window.dispatchEvent(new MessageEvent('message', { data: { type: EXPOSED_MESSAGE }, source: window }))
+    expect(onStopped).not.toHaveBeenCalled()
+    window.dispatchEvent(new MessageEvent('message', { data: { type: EXPOSED_MESSAGE }, source }))
+    expect(onStopped).toHaveBeenCalledWith('exposed')
+    expect(onDone).toHaveBeenCalledWith('this app cannot run it safely')
+    expect(document.querySelector('iframe')).toBeNull()
+    // A frame that has been taken down is not listened to.
+    window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source }))
+    expect(posted).not.toHaveBeenCalled()
+    frame.dispose()
+  })
+
+  it.each(['__HUNDREDFOLD_NATIVE__', '__TAURI_INTERNALS__', '__TAURI__', 'ipc'])('counts %s in its window as the shell reaching it', (name) => {
+    expect(shellReaches({ [name]: undefined })).toBe(true)
+    expect(shellReaches(window)).toBe(false)
+  })
+
+  it('names the app in each dialog it raises, and leaves it no plain one', () => {
+    const asked = vi.fn((_message?: string, _value?: string) => 'answer')
+    const proto = { confirm: asked }
+    const target = Object.assign(Object.create(proto) as object, { alert: asked, prompt: asked }) as unknown as Window
+    nameDialogs(target, `Hundredfold\n\n${'x'.repeat(90)}`)
+    const heading = `The custom app \u201cHundredfold ${'x'.repeat(28)}\u201d says:`
+    expect(target.prompt('Your code?', 'a')).toBe('answer')
+    target.confirm('Sure?')
+    target.alert()
+    expect(asked.mock.calls).toEqual([[`${heading}\n\nYour code?`, 'a'], [`${heading}\n\nSure?`], [`${heading}\n\n`]])
+    expect(proto.confirm).not.toBe(asked)
+    expect(() => {
+      'use strict'
+      target.alert = asked
+    }).toThrow(TypeError)
+  })
+
+  it('hands the app no plain dialog as one is raised, whatever it has replaced', () => {
+    // Not a mock, which uses what is replaced below.
+    let asked = ''
+    const plain = (message: string, value: string) => {
+      asked = `${message} [${value}]`
+    }
+    const target = { prompt: plain } as unknown as Window
+    nameDialogs(target, 'Meal prep')
+    const { call, apply, bind } = Function.prototype
+    const iterator = Array.prototype[Symbol.iterator]
+    const handed: unknown[] = []
+    const taking = function (this: unknown) {
+      handed.push(this)
+    }
+    try {
+      Object.assign(Function.prototype, { call: taking, apply: taking, bind: taking })
+      Array.prototype[Symbol.iterator] = taking as never
+      target.prompt('Your code?', 'a')
+    } finally {
+      Object.assign(Function.prototype, { call, apply, bind })
+      Array.prototype[Symbol.iterator] = iterator
+    }
+    expect(handed).not.toContain(plain)
+    expect(asked).toBe('The custom app \u201cMeal prep\u201d says:\n\nYour code? [a]')
   })
 
   it('takes the look of the dashboard but not the state of its window', () => {

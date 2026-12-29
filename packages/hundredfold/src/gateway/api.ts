@@ -288,6 +288,8 @@ import { TodoDepartmentNotAllowedError } from "../shared/todo-departments-config
 import { canBeDepartment } from "../work-items/departments.js";
 import { DepartmentArchivedError, isDepartmentArchived } from "../work-items/department-archive.js";
 import { DepartmentBoundaryError, scopedDepartmentOf } from "../work-items/department-scope.js";
+import { assertAgentlessMayTakeOn } from "../work-items/department-guard.js";
+import { scopeDepartmentOfTodo } from "./department-scope/gate.js";
 import { parseStatusUpdateFields } from "./work-item-status-fields.js";
 import { cascadeOverrideRefusal, cascadeOverrideShapeError } from "./work-item-cascade-guard.js";
 import { ancestorOwnerStanding, parentOwnerEventDetail, parentOwnerMoveOptions } from "./work-item-ancestor-close.js";
@@ -4266,6 +4268,8 @@ export async function handleApiRequest(
         // The assignment below moves the Todo to the delegate's board: not to one the caller is not on, which would hide it from them.
         const leaves = employeeName ? moveRefusal(initDb(), workItem, delegateEmployee?.department ?? null, requestVisibility(req, context), employeeName) : undefined;
         if (leaves) return json(res, { error: leaves.message, code: leaves.code, workItemId: workItem.id }, 409);
+        // A bare engine has no agent to assign, so the hold rule would never see it.
+        if (!employeeName) assertAgentlessMayTakeOn(workItem.id, scopeDepartmentOfTodo(workItem));
       } else {
         // A closed department policy classifies by work, not by who does it: leave it to the
         // store's default, except for a scoped delegate, whose Todo can only be in its department.
@@ -4289,6 +4293,7 @@ export async function handleApiRequest(
               ? `delegate:${callerRef}:idempotency:${idempotencyDigest}`
               : `delegate:${callerRef}:${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
             assignee: employeeName ?? null,
+            workedByNonMember: !employeeName,
             department: mintedIn,
             // Slice-5 decision 7: the DELEGATING caller is the creator — the
             // operator, or the delegating session's resolved employee slug
