@@ -436,7 +436,7 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
       gatewayPort: 0,
       reverseTunnel: false,
       remoteCwd: where.remoteCwd,
-      remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, HUNDREDFOLD_SESSION_ID: sessionId, ...remoteOpencodeProcessEnv(viewOptions) },
+      remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, ...remoteOpencodeProcessEnv(viewOptions) },
       // Carries OPENCODE_SERVER_PASSWORD, staged when the server started.
       envFile: where.staging.envFilePath,
       ...remoteScopedSshOptions(viewOptions),

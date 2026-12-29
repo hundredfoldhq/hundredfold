@@ -160,6 +160,8 @@ describe("a remote agent's turn", () => {
     expect(hoisted.prepareCalls[0]!.resolvedMcp).toBe(local);
     expect(sent("session/start")[0]!.config.mcpServers.hundredfold).toMatchObject({ transport: "stdio", command: "/remote/node", args: ["/remote/mcp/server-entry.js"], mode: "optional" });
     expect(sshCalls().flat().join(" ")).not.toContain(capability);
+    // Nor the session's own id and capability: the host gets both from the staged env file.
+    expect(sshCalls().flat().join(" ")).not.toContain("HUNDREDFOLD_SESSION_");
   });
 
   it("sends image attachments inline from the gateway and names the rest as the host sees them", async () => {

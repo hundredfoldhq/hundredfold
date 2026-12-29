@@ -230,6 +230,9 @@ longest case.
   in. On the gateway's host a shell can also read `config.yaml`, the database and the capability
   key. This is the standing boundary of spec 005; narrowing what the token may do is work of its
   own.
+- *Note writes through a session with no employee, or an app.* FR-034 holds an employee's session. That
+  session can start one with no employee, which may write any note, or call an app that has the
+  `notes.create` permission.
 - *mem0's copies.* mem0 writes the old text of an edited or deleted entry to its own history
   table, and logs the text on update (research R1). Archiving, moving or deleting here does not
   clear them. A copy left by a crash (data-model.md, "Order") stays there until a search meets it.

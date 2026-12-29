@@ -4,6 +4,7 @@ import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import * as data from "./data-v4.mjs";
 import { icon } from "./icons.mjs";
+import { screenIds as memoryScreens } from "../concepts/hero-plus/memory.mjs";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const SCREENS = ["chat", "chat-solo", "viewer", "console", "board", "todo", "calendar", "palette", "org", "utility", "limits", "settings",
@@ -11,7 +12,9 @@ export const SCREENS = ["chat", "chat-solo", "viewer", "console", "board", "todo
   // calendar states (spec 013) the first 18 screens do not draw
   "cal-side", "cal-risk", "cal-moved", "cal-google", "cal-series", "cal-dayoff", "board-private", "m-cal-home", "m-cal-sheet", "m-cal-risk",
   // projects (spec 018)
-  "proj-picker", "proj-filter", "proj-board", "proj-board-several", "proj-new", "proj-todo", "m-proj-picker", "m-proj-board"];
+  "proj-picker", "proj-filter", "proj-board", "proj-board-several", "proj-new", "proj-todo", "m-proj-picker", "m-proj-board",
+  // memory (spec 017)
+  ...memoryScreens];
 // A concept may draw its own set of screens (`screenLabels`) at its own sizes (`sizes`); the rest draw the ones above.
 export const screensOf = c => c.meta.screenLabels ? Object.keys(c.meta.screenLabels) : SCREENS;
 const isMobile = s => s.startsWith("m-");

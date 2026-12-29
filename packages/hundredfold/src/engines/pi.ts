@@ -26,6 +26,7 @@ import {
   type RemoteRun,
 } from "./remote-stage.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { envNamesFor } from "../shared/codename-env.js";
 import { extractToolImages } from "../shared/tool-images.js";
 
@@ -313,13 +314,11 @@ export class PiEngine implements InterruptibleEngine {
         // Points the extension's in-process hundredfold server at THIS session's staged
         // home — its own symlink farm over the mount, and its own gateway.json.
         HUNDREDFOLD_HOME: staging.sessionHome,
-        HUNDREDFOLD_SESSION_ID: trackingId,
       },
-      // The bearer, the gateway URL and this session's CAPABILITY, as a sourced
+      // The bearer, the gateway URL and this session's identity, as a sourced
       // 0600 file rather than argv: a remote command line is readable by every
       // process on that host, and the capability authorizes acting as this
-      // session. Staged by prepareRemoteSession, which reads the same
-      // piHundredfoldSessionEnv the local path passes straight into the child.
+      // session. Staged by prepareRemoteSession.
       envFile: staging.envFilePath,
       unsetRemoteEnv: PiEngine.REMOTE_ENV_DENY,
       // `pi` is an npm-installed CLI, so its shebang resolves `node` through
@@ -677,8 +676,7 @@ export class PiEngine implements InterruptibleEngine {
 
   private buildCleanEnv(sessionId?: string): Record<string, string> {
     const cleanEnv = buildEngineChildEnv(process.env, { scrubClaudeCode: true, scrubCodex: true });
-    if (sessionId) cleanEnv.HUNDREDFOLD_SESSION_ID = sessionId;
-    Object.assign(cleanEnv, employeeSessionEnv(sessionId));
+    Object.assign(cleanEnv, sessionIdentityEnv(sessionId), employeeSessionEnv(sessionId));
     return cleanEnv;
   }
 

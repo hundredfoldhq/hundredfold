@@ -1387,7 +1387,6 @@ export function remoteServeSshArgs(o: {
     remoteCwd: o.spec.remoteCwd!,
     remoteEnv: {
       HUNDREDFOLD_HOME: o.staging.sessionHome,
-      HUNDREDFOLD_SESSION_ID: o.sessionId,
       ...remoteOpencodeProcessEnv(o.processOptions),
       ...(o.staging.opencodeConfigPath ? { OPENCODE_CONFIG: o.staging.opencodeConfigPath } : {}),
     },

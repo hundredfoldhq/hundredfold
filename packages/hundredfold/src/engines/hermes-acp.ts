@@ -8,6 +8,7 @@ import { mapSessionUpdate, extractPromptText, reduceAgentText, isFinalMessageUpd
 import { buildPromptWithPlatformContext } from "./platform-context.js";
 import { buildAcpMcpServers } from "./hermes-mcp.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
 
 const TURN_TIMEOUT_MS = 14 * 24 * 60 * 60 * 1000;
@@ -57,7 +58,7 @@ export class HermesAcpEngine implements InterruptibleEngine {
       detached: process.platform !== "win32",
       env: {
         ...buildEngineChildEnv(inheritedEnv),
-        ...(hundredfoldSessionId ? { HUNDREDFOLD_SESSION_ID: hundredfoldSessionId } : {}),
+        ...sessionIdentityEnv(hundredfoldSessionId),
         ...employeeSessionEnv(hundredfoldSessionId),
         HERMES_YOLO_MODE: "1",
         HERMES_ACCEPT_HOOKS: "1",

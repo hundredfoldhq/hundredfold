@@ -10,13 +10,13 @@ Base `/api/memory`. JSON in and out. While memory is off every route answers `40
 | Person | signed-in cookie | the stores they may read, by role |
 | Bare bearer token, or an identity that does not verify | | `403 identify_session` |
 | Remote MCP connector | | `403`, as every route outside its profile |
-| Held session | spec 013 | `403`, as every route outside its list |
+| Held session | spec 013 | the held router's `404`, as every route outside its list |
 
 `403 identify_session`: "Memory needs to know which session is asking. Send
 x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID and x-hundredfold-session-capability:
 $HUNDREDFOLD_SESSION_CAPABILITY."
 
-Columns below: **S** session, **P** person, **O** operator only. `phase` is when the route or
+Columns below: **S** session, **P** person, **O** operator only, as FR-040 says who that is. `phase` is when the route or
 field ships.
 
 ## Errors
@@ -38,8 +38,9 @@ field ships.
 | 409 | `namespace_in_use` | see `POST /adopt` |
 | 413 | `too_long` | text over 4,000 characters |
 
-Every `403` is recorded in Activity, except `identify_session`, which is logged: nobody is known to
-have asked. A `404` is recorded when the entry exists in a store the caller may not use; the caller
+Every `403` memory gives is recorded in Activity, except `identify_session`, which is logged: nobody is known to
+have asked. A request another gate answers first (a held session's, or a scoped session's whose binding is lost)
+never reaches memory and is not recorded there. A `404` is recorded when the entry exists in a store the caller may not use; the caller
 is told nothing different.
 
 A store the caller may not read is never named in an answer. Where a session's own write store is one
@@ -63,7 +64,8 @@ content of more than one board, so it has nowhere to write."
 
 **One rule for every answer**, recall, history, activity, suggestions and live updates included: `sessionId`,
 `sessionTitle`, `todoId`, `project` and `movedFrom` are null when the viewer may not read what they name
-(`Visibility.canReadTodo`, and `mayNameBoard` for a project). A filter by one of them never matches an entry
+(`Visibility.canReadTodo`, and `mayNameBoard` for a project), and for a session also when they are on a private board whose mark it does
+not carry, member or not. A filter by one of them never matches an entry
 on which the viewer would see null, and `total` does not count it.
 
 ## Sessions
@@ -109,6 +111,7 @@ answer is sent; if the mark cannot be recorded the answer is `500` with no entri
 Request: `{ "text": "…", "kind"?: "fact", "store"?: "…" }`. A person must name a store.
 
 Answer `201`: `{ "id": "mem_…", "stored": true, "store": "board:support", "storeName": "Support", "rule": "todo" }`
+`rule` is as in `GET /scope`, or `named` when the request named the store, as a person's always does.
 
 A **deposit** (phase 3) answers `201` with exactly `{ "id": "mem_…", "stored": true }`. It is every
 write into a private store by a session that is not both marked with that store and a member of it:
@@ -127,7 +130,7 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 | `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store without `confirm`: `409 confirm_move` with `readers` (names of who will be able to read it) |
 | `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
 
-`can` is absent for sessions.
+`can` is absent for sessions. `history` holds changes only: refusals are in Activity.
 
 **By id, for a session.** It reaches entries of the stores it recalls by default (FR-008), and edits
 or archives those of its write store and company, pinned ones excepted (`403 not_allowed`). An entry in a private store is `404` on all of

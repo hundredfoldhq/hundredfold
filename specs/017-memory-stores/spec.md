@@ -380,7 +380,8 @@ default, replacing state files read by hand.
 - **FR-027**: Restore MUST bring an entry back with its id, history and store.
 - **FR-028**: An entry MUST keep its id for life: through edits, moves, archive and restore.
 - **FR-028a**: Where an entry was before it moved, and the Todo, session and project it came from, MUST be
-  shown only to those who may read them, in every answer. A filter or a count MUST treat what is hidden
+  shown only to those who may read them, in every answer. A session is shown what is on a private board
+  only when it already carries that board's mark: a recall that names no private store never marks one. A filter or a count MUST treat what is hidden
   as absent.
 - **FR-029**: Every change to an entry MUST be in its history, with who made it and the text
   before and after.
@@ -402,7 +403,9 @@ default, replacing state files read by hand.
 
 - **FR-034**: A session's note tools MUST refuse writes to another department's folder and to
   another employee's file, for open departments as already for scoped ones. Reading is
-  unchanged. A session with no employee keeps what it may write today. This applies only where
+  unchanged. An employee's files are `knowledge/employees/<name>.md` and the folder `<name>/` beside it; the
+  rest of `knowledge/employees/` is closed to other employees' sessions. A session with no employee, the
+  coordinator's chat among them, keeps what it may write today. This applies only where
   memory is on.
 - **FR-035**: In the last phase, pinned entries MUST be put in the instructions of sessions by
   scope, within a fixed size, with a note when some were left out.
@@ -426,7 +429,9 @@ default, replacing state files read by hand.
   a store is chosen for it, or it is kept where it is, and a bulk accept skips it and says so.
 - **FR-040**: The operator MUST see every store but other users' private ones. A personal store
   MUST be visible only to its owner. Other users MUST see the stores of the boards they belong
-  to and not the company store.
+  to and not the company store. For the company store and open boards, "the operator" here and in FR-047
+  is any active owner account, and a paired browser with no account: company powers go by the owner role
+  (spec 013, FR-080). A private or personal store never opens by that role.
 - **FR-041**: A board viewer reads its store; a collaborator also edits, archives, restores and
   pins; a move needs that right in both stores.
 - **FR-047**: An archived entry MUST be deletable for good, after a confirmation, by the operator for

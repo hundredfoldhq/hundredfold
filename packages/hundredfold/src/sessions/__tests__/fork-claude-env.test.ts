@@ -33,6 +33,7 @@ vi.mock("../../shared/resolve-bin.js", () => ({
 }));
 
 import { claudeProjectDir, forkClaudeSession } from "../fork.js";
+import { envNamesFor } from "../../shared/codename-env.js";
 import type { InteractiveClaudeEngine } from "../../engines/claude-interactive.js";
 
 let home: string;
@@ -78,5 +79,16 @@ describe.each<Mode>(["headless", "interactive"])("%s claude fork auto-compact wi
     const env = await forkEnv(mode, { PATH: "/usr/bin", CLAUDE_CODE_AUTO_COMPACT_WINDOW: "300000", SOME_SECRET: "x" }, true);
     expect(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBe("300000");
     expect(env.SOME_SECRET).toBeUndefined();
+  });
+});
+
+/** The duplicate is nobody's session yet: a gateway started from a session's shell must not lend it that session's identity. */
+describe.each<Mode>(["headless", "interactive"])("%s claude fork identity", (mode) => {
+  const inherited = envNamesFor(["SESSION_ID", "SESSION_CAPABILITY", "EMPLOYEE"]);
+
+  it.each([false, true])("inherits no session's id, capability or employee from the gateway (scoped: %s)", async (scoped) => {
+    const env = await forkEnv(mode, { PATH: "/usr/bin", ...Object.fromEntries(inherited.map((name) => [name, "outer"])) }, scoped);
+    for (const name of inherited) expect(env).not.toHaveProperty(name);
+    expect(env.PATH).toBe("/usr/bin");
   });
 });
