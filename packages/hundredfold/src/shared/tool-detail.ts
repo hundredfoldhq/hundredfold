@@ -66,7 +66,8 @@ export function redactedStart(text: string, max: number): string {
   if (text.length <= read) return redactLargeText(text).slice(0, max);
   // Redaction shortens what it reads, which can bring the end of the part read in among the first `max` characters.
   const safe = redactLargeText(text.slice(0, read));
-  return safe.slice(0, Math.max(0, Math.min(max, safe.length - CUT_CONTEXT)));
+  const kept = Math.max(0, Math.min(max, safe.length - CUT_CONTEXT));
+  return kept < max ? `${safe.slice(0, kept)}…` : safe.slice(0, max);
 }
 
 /** `redactedStart` of a call's input, serialised, for the short `input` a delta carries. */

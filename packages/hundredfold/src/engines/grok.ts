@@ -182,7 +182,7 @@ function textFromUnknown(value: unknown): string {
 }
 
 /** Far more than `compactText` keeps: it folds whitespace after, and marks what it cuts. */
-const REDACT_BEFORE_COMPACT = 200_000;
+const REDACT_BEFORE_COMPACT = 20_000;
 
 function toolResultTextFromGrokUpdate(update: Record<string, unknown>): string {
   const contentText = textFromUnknown(update.content);

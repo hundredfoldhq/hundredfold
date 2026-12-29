@@ -39,7 +39,7 @@ export function safeJsonSnippet(value: unknown, max = 200): string | undefined {
   if (value === undefined) return undefined;
   try {
     // Far more than is kept: `compactText` folds whitespace after, and marks what it cuts.
-    return compactText(redactedInputStart(value, 200_000), max);
+    return compactText(redactedInputStart(value, 20_000), max);
   } catch {
     return undefined;
   }

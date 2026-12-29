@@ -110,6 +110,10 @@ describe("redacting the start of a long text", () => {
     }
   });
 
+  it("marks an excerpt it had to shorten", () => {
+    expect(redactedStart(`out: ok\n--password ${"q".repeat(20_000)}\ndone`, 500)).toBe("…");
+  });
+
   it("still gives the whole length where little is hidden", () => {
     expect(redactedStart(`tool --password zz1secret ${"word ".repeat(10_000)}`, 500)).toHaveLength(500);
   });
@@ -152,6 +156,14 @@ describe("what an engine cuts short", () => {
     const use = toolUseDelta(entry, "t1");
     const result = toolResultDelta(entry, "t1", { visibleOutput: cutBeforeAt(500) }, "completed");
     expect(`${use.input}${result.content}`).not.toContain("zz1secret");
+  });
+
+  it("has Muse's input read by its keys too", () => {
+    for (const args of [{ auth: { user: "u", value: "zz1secret" } }, { headers: { Authorization: "zz1secret" } }, { clientSecretValue: "zz1secret" }]) {
+      const use = toolUseDelta({ name: "fetch", args: JSON.stringify(args) } as Parameters<typeof toolUseDelta>[0], "t1");
+      expect(use.input).toContain("[REDACTED]");
+      expect(use.input).not.toContain("zz1secret");
+    }
   });
 
   it("is redacted first for Grok's input and output", () => {
