@@ -177,7 +177,19 @@ Answer: `{ adopted, skipped, fading, rejected: [ { line, reason } ] }`. `fading`
 already under the archive floor, which the next sweep would archive; the dry run is where to see it. An id already present is skipped, and so is
 one that was deleted for good (its Activity line says so), so a run can be repeated and brings nothing back. Live entries are trusted to be in the backend under their id; archived ones
 are not looked for. Batches after the first must name the same namespace for the store
-(`409 namespace_in_use`, also when another store has that namespace).
+(`409 namespace_in_use`, also when another store has that namespace). The batch that gives the store
+its namespace also records the server in use as the one it is indexed on, so the next start does not
+index the bank again; later batches leave that alone.
+
+### `POST /reindex` (O, phase 1)
+
+For a server that lost its data at the same address, which the gateway cannot notice. (A changed address
+is reindexed without being asked.) Used by `hundredfold memory reindex [--store <store>]`, signed in as
+`adopt` is.
+
+Request: `{ "store"?: "company" }`; every store without it. Answer: `{ stores, queued }`, how many stores
+and entries. It sends nothing itself: it queues the live entries that have a copy in the index, and
+`GET /status` counts them down. Repeating it before they have run queues nothing twice.
 
 ### `POST /moves` (O, phase 4)
 
