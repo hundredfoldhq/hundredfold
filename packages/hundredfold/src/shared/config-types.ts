@@ -96,6 +96,8 @@ export interface HundredfoldConfig {
      * real client address. When set it is used instead of `X-Forwarded-For`. Ignored for an untrusted peer.
      */
     clientIpHeader?: string;
+    /** The apps `/.well-known` names, so a phone hands them this gateway's links (app-links-config.ts). */
+    appLinks?: import("./app-links-config.js").AppLinksConfig;
     /** Turn sign-in off. Refused on network binds unless insecureAllowUnauthenticatedNetwork is true. */
     authDisabled?: boolean;
     /** Explicit escape hatch for unauthenticated 0.0.0.0/LAN/Tailscale binds. */

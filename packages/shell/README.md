@@ -130,6 +130,17 @@ Initialization does not prove device execution: Apple device builds still need
 a development team, while Android requires a supported JDK/SDK/NDK toolchain
 and a real credential-store backend before release.
 
+## Links that open the app
+
+`pnpm --filter @hundredfold/shell links:set <host>...` makes the next iPhone or Android build take those gateways' `https` links
+([docs](../../docs/desktop-and-mobile.md#open-links-in-the-app)). It writes the git-ignored `src-tauri/tauri.ios.conf.json` and
+`tauri.android.conf.json`, which the Tauri CLI merges by itself, and the associated-domains entitlement, as
+`tauri-plugin-deep-link` would during the build, so that Xcode does not see it change. The entitlements edit is local: **do not
+commit it**. `links:set` with no host puts everything back.
+
+Do not pass `--config src-tauri/tauri.conf.json` to a phone build: it is merged after the platform file and replaces its list of
+hosts, and the app then opens no links.
+
 ## Starting the gateway on this computer
 
 When the desktop app opens and its saved gateway does not answer, it starts that gateway if it is on this
@@ -452,7 +463,7 @@ The build stages a fresh web bundle itself (`build:frontend`):
 
 ```sh
 cd packages/shell
-cargo tauri android build --debug --apk --target x86_64 --config src-tauri/tauri.conf.json --ci
+cargo tauri android build --debug --apk --target x86_64 --ci
 # -> src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
 

@@ -13,7 +13,8 @@
     "desktop:dev": "pnpm --filter @hundredfold/web build && pnpm run prepare:frontend && cargo tauri dev --config src-tauri/tauri.conf.json",
     "desktop:build": "node scripts/desktop-build.mjs",
     "ios:init": "cargo tauri ios init --ci --config src-tauri/tauri.conf.json",
-    "android:init": "cargo tauri android init --ci --config src-tauri/tauri.conf.json"
+    "android:init": "cargo tauri android init --ci --config src-tauri/tauri.conf.json",
+    "links:set": "node scripts/app-links.mjs"
   },
   "dependencies": {
     "@hundredfold/web": "workspace:*"
