@@ -11,6 +11,7 @@ import {
   readScheduleRow, updateBlock, writeBusy, writeOverride, writeScheduleRow,
   type BusyBlock, type BusyKind, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
+import { closedByMark } from "./mark-close.js";
 import { endOfLogAt, endOfSet, putPlanBack } from "./plan-back.js";
 import { addProgress } from "./progress.js";
 import { dropHeld, heldWords, liveWords, patchTo, PRIVATE_FIELDS, sameWords, type WordPatch, type WordSet } from "./privacy/words.js";
@@ -131,7 +132,7 @@ function progressOfBlock(block: CalendarChange | undefined, progress: CalendarCh
 }
 
 /** The change that takes this one back: the block's, for progress that came of marking one done. */
-function leadOf(db: DatabaseType, change: CalendarChange): CalendarChange {
+export function leadOf(db: DatabaseType, change: CalendarChange): CalendarChange {
   const block = change.entity === "todo_schedule" ? changeBefore(db, change) : undefined;
   return block && progressOfBlock(block, change) ? block : change;
 }
@@ -148,7 +149,9 @@ export const countsProgress = (db: DatabaseType, change: CalendarChange): boolea
 /** A block goes back only while its Todo is open and on this calendar. */
 function blockMayReturn(db: DatabaseType, change: CalendarChange): boolean {
   const item = getWorkItem(todoOfChange(change)!);
-  if (!item || item.status === "done" || item.status === "cancelled") return false;
+  if (!item || item.status === "cancelled") return false;
+  // The mark that closed its Todo can be taken back: the undo opens the Todo again first (change-routes.ts).
+  if (item.status === "done" && closedByMark(db, item.id, change.id) === undefined) return false;
   return scheduleOwnerOf(readScheduleFields(db, item.id), item) === change.owner;
 }
 

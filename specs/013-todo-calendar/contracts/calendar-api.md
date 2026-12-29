@@ -37,6 +37,8 @@ entry whose reason was a run's carry `reasonWithheld: true` in the same case. Th
 
 `blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, estimateMin, estimateKind,
 private, reason`. `estimateMin` and `estimateKind` are the Todo's own, so that a block on a guessed estimate can say so.
+`todoDone: true` is on a block, and on an event with a `todoId`, whose Todo is done: its work is done whatever
+`doneMin` says. The key is absent otherwise, and goes when the Todo is reopened.
 `lastRun`: `id, trigger, status, failReason, startedAt, endedAt, changeCount` of the last run that was not skipped, or
 `null`. `changeCount` counts its changes to Todos the viewer may read. None of a run's words are here.
 `nextRunAt`: when the calendar's next run is due, or `null`: the end of the quiet period of a change already made, else
@@ -168,7 +170,7 @@ reason, and nothing in a reply says more was kept. A title or reason sent back e
 | `PUT /api/calendar/overrides/:date` | `owner?, kind, ranges?, reason?` | FR-029a. `ranges` are `["HH:MM","HH:MM"]` pairs naming the parts of the day that stay **open** (a mask over every schedule): `start_later` takes one range ending `24:00`, `stop_early` one starting `00:00`, `off` none, `block` the open parts around what is blocked |
 | `DELETE /api/calendar/overrides/:date` | `owner?`, `reason?` (query or body) | reset the day; `404` when the date has none |
 | `POST /api/calendar/blocks` | `owner?, todoId, start, end, reason?` | a person-placed, pinned block |
-| `PATCH /api/calendar/blocks/:id` | `start?, end?, pinned?, doneMin?, reason?` | moving pins it unless `pinned: false` comes with it; `doneMin` moves the Todo's progress by the same amount. A `doneMin` of the block's whole length before its end cuts a block under way to now, and takes one not begun off the calendar (`removed: true`); the answer's `changeId` is what `POST /api/calendar/changes/:id/undo` takes back. A `fixed` block can only be marked done, never moved or unpinned (`409 calendar_fixed_block`) |
+| `PATCH /api/calendar/blocks/:id` | `start?, end?, pinned?, doneMin?, reason?` | moving pins it unless `pinned: false` comes with it; `doneMin` moves the Todo's progress by the same amount. A `doneMin` of the block's whole length before its end cuts a block under way to now, and takes one not begun off the calendar (`removed: true`); the answer's `changeId` is what `POST /api/calendar/changes/:id/undo` takes back. A `fixed` block can only be marked done, never moved or unpinned (`409 calendar_fixed_block`). A person's mark that finishes a block moves its Todo to `done` when no other block of the Todo is still to come unfinished and, for an auto-scheduled Todo, no estimated time is left to place: the answer has `todoClosed: true`, or `todoKept: <why>` where the Todo can't be closed (the mark stands). A session's mark never does. Undoing that change reopens the Todo in the status it was closed from |
 | `DELETE /api/calendar/blocks/:id` | | `409 calendar_fixed_block` for the block of the Todo's current fixed time; a leftover of a fixed time since cleared or moved can be removed |
 | `PUT /api/calendar/schedules/:id` | `name, timeZone?, weekly` | the calendar's settings, so written only by its owner or a session acting for them: `403 calendar_config_forbidden` to any other, a scheduler run included |
 | `DELETE /api/calendar/schedules/:id` | | `409` when Todos use it. Written as `PUT` is |

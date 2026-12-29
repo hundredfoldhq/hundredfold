@@ -36,5 +36,6 @@ async function unmark({ blockId, doneMin }: Markable, { changeId, removed }: Pat
 export async function markDone(write: ReturnType<typeof useCalendarWrite>, target: Markable, title: string): Promise<void> {
   const marked = (await patchBlock(target.blockId, { doneMin: target.length })) ?? {}
   const undo = () => write.run(() => told(unmark(target, marked), `Couldn't undo: ${title}`))
-  raiseNotice({ title: `Marked done: ${title}`, action: { label: "Undo", run: undo }, dismissAfterMs: UNDO_MS })
+  const description = marked.todoClosed ? "Its Todo is done too" : marked.todoKept && `Its Todo stays open: ${marked.todoKept}`
+  raiseNotice({ title: `Marked done: ${title}`, ...(description ? { description } : {}), action: { label: "Undo", run: undo }, dismissAfterMs: UNDO_MS })
 }

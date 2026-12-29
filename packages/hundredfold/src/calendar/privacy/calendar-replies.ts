@@ -95,7 +95,7 @@ const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
 function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number], heard: Set<string>) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
   if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, heard) };
-  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, ...busy } = marked as typeof marked & { preferredTime?: string };
+  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone, ...busy } = marked as typeof marked & { preferredTime?: string };
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
 }
@@ -141,12 +141,13 @@ function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarVi
  */
 function externalReply(db: DatabaseType, visibility: Visibility, owner: string, events: CalendarView["external"]) {
   const mine = events.length > 0 && readsExternalEvents(db, visibility.reader, owner);
-  return events.map(({ calendarId, eventId, title, todoId, blockId, doneMin, calendarIgnored, ...times }) => {
+  return events.map(({ calendarId, eventId, title, todoId, blockId, doneMin, todoDone, calendarIgnored, ...times }) => {
     if (!mine) return times;
     // A Todo made from it on a board the reader is not on carries its title.
     if (todoId && !visibility.canReadTodo(todoId)) return { ...times, calendarId, eventId, calendarIgnored };
     // Which block holds a linked Todo's time, and how much is done, go with the Todo's id and no further.
-    return { ...times, calendarId, eventId, calendarIgnored, title, ...(todoId ? { todoId, ...(blockId ? { blockId, doneMin } : {}) } : {}) };
+    const todo = todoId ? { todoId, ...(blockId ? { blockId, doneMin } : {}), ...(todoDone ? { todoDone } : {}) } : {};
+    return { ...times, calendarId, eventId, calendarIgnored, title, ...todo };
   });
 }
 

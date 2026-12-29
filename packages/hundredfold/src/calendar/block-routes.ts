@@ -5,6 +5,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import type { CalendarCaller } from "./caller.js";
 import { lastChangeOf } from "./change-log.js";
+import { closeForMark, ownClose, type Closed } from "./mark-close.js";
 import { commitChangeSet, type ChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
@@ -201,9 +202,17 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   });
   // Moved and not pinned: its new time was chosen, and the time it left is not for it to slide back into.
   if (stored.start !== block.start && !stored.pinned) r.deps.repair().settle(block.owner);
+  const closed = closeIfFinished(write, block, next, changeId);
   const item = delta === 0 ? undefined : getWorkItem(block.todoId);
   if (item) r.deps.announce(item);
-  json(r.res, { ...written(write, stored), changeId, ...(early === "gone" ? { removed: true } : {}) });
+  json(r.res, { ...written(write, stored), changeId, ...(early === "gone" ? { removed: true } : {}), ...closed });
+}
+
+/** A person's mark that finished the block closes the Todo where nothing of it is left (mark-close.ts). An agent's never does. */
+function closeIfFinished({ r, db, caller }: Write, before: WorkBlock, next: WorkBlock, changeId: string): Closed {
+  const finished = next.doneMin > before.doneMin && next.doneMin >= minutesBetween(next.start, next.end);
+  if (!finished || caller.kind !== "person") return {};
+  return closeForMark(db, r.deps.markClose ?? ownClose(caller.actor), { todoId: before.todoId, blockId: before.id, changeId, now: Date.now() });
 }
 
 async function removeBlock(r: CalendarRequest): Promise<void> {

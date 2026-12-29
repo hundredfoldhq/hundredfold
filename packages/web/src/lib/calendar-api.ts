@@ -75,6 +75,8 @@ export interface ExternalWire {
   /** With `todoId`: the block that holds the Todo's time, which the read leaves out as the same thing seen twice, and how much of it is done. */
   blockId?: string
   doneMin?: number
+  /** With `todoId`: that Todo is done, which makes the event's work done. Absent otherwise. */
+  todoDone?: true
 }
 
 export type EstimateKindWire = "confirmed" | "suggested" | "default"
@@ -105,6 +107,8 @@ export interface BlockWire {
   source: BlockSourceWire
   pinned: boolean
   doneMin: number
+  /** Its Todo is done, which makes the block done whatever time was counted on it. Absent otherwise. */
+  todoDone?: true
   deadlineState: DeadlineStateWire | null
   /** The Todo's own estimate; absent, like its title, for a viewer who may not read it. */
   estimateMin?: number | null
@@ -664,7 +668,14 @@ export const createBlock = (owner: string | undefined, todoId: string, start: st
   post("/api/calendar/blocks", owned(owner, { todoId, start, end }))
 /** What a write of a block answers, as far as it is used here: the change it was recorded as, which undoing takes back, and whether
  *  that took the block off the calendar, as marking one done before it began does. */
-export interface PatchedBlockWire { changeId?: string; removed?: boolean }
+export interface PatchedBlockWire {
+  changeId?: string
+  removed?: boolean
+  /** The mark finished the last of the Todo's work, which moved it to done. */
+  todoClosed?: true
+  /** It was the last of the work and the Todo could not be moved to done: why. */
+  todoKept?: string
+}
 export const patchBlock = (id: string, body: { start?: string; end?: string; pinned?: boolean; doneMin?: number }) =>
   patch<PatchedBlockWire | undefined>(`/api/calendar/blocks/${enc(id)}`, body)
 

@@ -267,6 +267,23 @@ describe("on a phone's Agenda", () => {
     expect((await card("Meeting m")).hasAttribute("data-swipe-complete")).toBe(false)
   })
 
+  it("draws the work of a done Todo as done, with no time counted on it", async () => {
+    await showAgenda({ blocks: [work("a", "13:00", "14:00", { todoDone: true })], external: [{ ...meeting, todoId: "TSK-m", todoDone: true }] })
+    fireEvent.click(screen.queryByRole("button", { name: /Earlier today/ }) ?? document.body)
+    for (const title of ["Todo a", "Meeting m"]) expect((await card(title)).hasAttribute("data-swipe-complete"), title).toBe(false)
+    expect((await card("Todo a")).getAttribute("aria-label")).toContain("Done")
+  })
+
+  it.each([
+    [{ todoClosed: true }, "Its Todo is done too"],
+    [{ todoKept: "it has open sub-Todos" }, "Its Todo stays open: it has open sub-Todos"],
+  ])("says what became of the Todo", async (reply, said) => {
+    calls.patchBlock.mockResolvedValue({ changeId: "chg_1", ...reply })
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
+    swipe(await card("Todo a"), [300, 300], [100, 300])
+    expect(await screen.findByText(said)).toBeTruthy()
+  })
+
   it("says why when the write is refused, and offers no Undo", async () => {
     await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     calls.patchBlock.mockRejectedValue(new ApiError(403, "Not yours to change"))
