@@ -329,7 +329,7 @@ Each machine takes:
 | `grantSize` | number | an eighth, at least 2 | CPUs one grant gets |
 | `sessionCpus` | number | a sixteenth, at least 1 | CPUs one session may use without a grant. `0` is no limit |
 | `sessionsCpus` | number | 3/16, at least 1 | The same for all sessions together. `0` is no limit |
-| `containerCpus` | number | 3/16, at least 1 | Used to work out what is kept free. It does not limit containers by itself |
+| `containerCpus` | number | 3/16, at least 1 | Used to work out what is kept free. `0` is no limit. It does not limit containers by itself |
 | `waitMinutes` | number | `25` | How long a request waits |
 | `runMinutes` | number | `60` | When a running command is stopped |
 

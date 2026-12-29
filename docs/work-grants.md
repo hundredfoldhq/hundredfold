@@ -51,6 +51,9 @@ loginctl enable-linger
 If the check says users are not given the CPU controller, it prints the administrator commands. Run them yourself; Hundredfold
 never does.
 
+Until the check passes, heavy commands are **not** wrapped, although `grant run` typed by hand still works. Everything in the
+check must pass except the containers line.
+
 Sessions that were already running are not limited until they next start. The machine's card says how many.
 
 ### Command: hand work to your own command
@@ -69,7 +72,7 @@ workGrants:
 
 `remote-run` stands for your own command; Hundredfold does not provide one. Each word is a list entry. Your command must:
 
-- take the work as its last arguments, run it and wait for it to end;
+- take the work as its last arguments, run it and wait for it to end (a wrapped command arrives as `bash -c '<line>'`);
 - pass the output and exit code back;
 - get your files to wherever the work runs;
 - stop that work when it is interrupted.
@@ -99,7 +102,7 @@ Set them on the machine's card, or beside `backend` in `config.yaml`. Leave one 
 | `runMinutes` | When a running command is stopped | 60 |
 | `atOnce` | Command kind only: grants running at once | no limit |
 
-The CPU settings apply to the enforced kind only. `0` means no limit for `sessionCpus`, `sessionsCpus` and `atOnce`. Whatever
+The CPU settings apply to the enforced kind only. `0` means no limit for `sessionCpus`, `sessionsCpus`, `containerCpus` and `atOnce`. Whatever
 is not given to grants, sessions and containers is kept free for Hundredfold and for you. If your numbers add up to more than
 the machine has, you get a warning, not an error.
 
@@ -164,7 +167,7 @@ hundredfold grant: started with 4 CPUs (dce288a85c4e511b)
 - An enforced grant tells the work its CPU count in `HUNDREDFOLD_GRANT_CPUS`, and sets the usual variables
   (`VITEST_MAX_WORKERS`, `CARGO_BUILD_JOBS`, `GOMAXPROCS`, `OMP_NUM_THREADS` and others) unless you have set them.
 
-The **Work** page in the sidebar shows each machine's CPU over the last hour, day or week, what is running, what is waiting and
+The **Work** page in the sidebar shows each machine's CPU over the last hour, day or week (not for command machines), what is running, what is waiting and
 its place in line, and what ended. Open a grant to see it or cancel it. A gap in a graph means nothing was measured, not zero.
 Measuring stops after 15 minutes with no agent or grant on a machine.
 
@@ -187,13 +190,18 @@ The step puts all containers under one shared ceiling. Before you choose it:
 
 ## Before you turn it on
 
-**Stopping a session ends everything it started.** On an enforced machine with a session limit, stopping or deleting
-a session ends all its processes, including a server the agent left running in the background. This does not happen with
-`sessionCpus: 0`, on a command machine, or while a turn you typed into the session's terminal is still open.
+**Stopping a session ends everything it started.** On an enforced machine with a session limit, stopping or deleting a
+session ends all its processes, including a server the agent left running in the background. So does `/new` in a connected
+chat, unless that chat is tied to a Todo. This does not happen with `sessionCpus: 0` or on a command machine. A stop (not a
+deletion) also leaves them while a turn you typed into the session's terminal is still open.
 
-**OpenCode: a new message can stop a granted command.** A message that is not queued stops the running reply, and with it a
-command that is waiting or running. Use **Queue** (the default in the [chat box](chats.md#send-a-message-while-the-agent-is-working)).
-Messages sent without that choice follow `sessions.interruptOnNewMessage`, which is on by default.
+**A message that interrupts stops a granted command.** It stops the running reply, and with it a command that is waiting or
+running. This matters most on OpenCode, and is true of Claude and other engines that can be interrupted. Use **Queue** (the
+default in the [chat box](chats.md#send-a-message-while-the-agent-is-working)). A message you send without that choice follows
+`sessions.interruptOnNewMessage`, which is on by default. Messages from connected chat apps always queue.
+
+**Nothing outlives its grant.** On an enforced machine, whatever a granted command leaves running is killed when the command
+ends, detached processes included. A `make` target that starts a server in the background will find it gone.
 
 **OpenCode 2.6 and later in server mode keeps its ten-minute limit on a command.** So a wait gives up after four minutes (the
 agent asks again and keeps its place), and work that needs more than the time left is cut off.
@@ -213,8 +221,6 @@ interrupt, then after 30 seconds a terminate, then after 5 more a kill. If the i
 - On both, stopping a session does not end what it left running.
 - On Windows, OpenCode does not wrap commands.
 - On Windows, a session that crashes is not noticed, so its grant can stay until the command ends or reaches its time limit.
-- On Windows, a `grant run` inside a script that is already under a grant may queue for a second grant instead of running at
-  once. With `atOnce: 1` it waits for itself until it gives up.
 
 **It guards against forgetting, not against a determined agent**, which can still start work outside its limit. Only CPU is
 limited, not memory or disk.
@@ -242,7 +248,8 @@ Hundredfold checks it again, usually within a minute while an agent is using it.
 
 - **A request still listed after it gave up:** it is holding your place, for up to ten minutes. It does not hold up others.
 - **"two gateways set different backends on this host":** two Hundredfold instances share the machine. Give them the same kind.
-  Where their numbers differ, the smallest applies.
+  Where their CPU numbers or `atOnce` differ, the smallest applies. Each keeps its own wait, time limit and command; a
+  command typed by hand gets the shortest wait and time limit.
 - **`hundredfold: command not found` in an agent:** install Hundredfold where that machine's `PATH` finds it.
 
 More settings: [Configuration](configuration.md#work-grants). Commands: [Command line](cli.md).
