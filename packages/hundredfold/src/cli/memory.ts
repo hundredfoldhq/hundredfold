@@ -35,8 +35,8 @@ interface Gateway {
   fetchImpl: typeof fetch;
 }
 
-function gatewayOf(deps: MemoryCliDeps): Gateway & { port: number; host?: string; home: string } {
-  if ((deps.env ?? process.env).HUNDREDFOLD_SESSION_ID) {
+function gatewayOf(deps: MemoryCliDeps, env: NodeJS.ProcessEnv = process.env): Gateway & { port: number; host?: string; home: string } {
+  if ((deps.env ?? env).HUNDREDFOLD_SESSION_ID) {
     throw new Error("This command is for the operator. Run it from your own terminal, not from inside a session.");
   }
   const home = deps.home ?? HUNDREDFOLD_HOME;
