@@ -85,6 +85,19 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     expect(containersItem(10, 32, paths).fix?.note).not.toContain("default share");
   });
 
+  it("cannot tell, rather than saying yes or no, where Docker's settings cannot be read", () => {
+    limited(true);
+    write(paths.daemonConfig, "{ not json");
+    expect(containersLimited(paths)).toBeNull();
+    expect(containersItem(4, 32, paths)).toMatchObject({ ok: false, detail: "whether containers are limited cannot be told", fix: { commands: [] } });
+  });
+
+  it("is not limited once Docker's settings no longer name the slice", () => {
+    limited(true);
+    write(paths.daemonConfig, "{}");
+    expect(containersLimited(paths)).toBe(false);
+  });
+
   it("says image builds are not limited while only Docker's own service is outside", () => {
     limited(false);
     expect(containersItem(4, 32, paths)).toMatchObject({ ok: false, detail: "containers share a CPU ceiling, but image builds are not limited" });

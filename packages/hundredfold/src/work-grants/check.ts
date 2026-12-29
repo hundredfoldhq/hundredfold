@@ -99,7 +99,8 @@ function ceilingFound(ceiling: ContainerCeiling & { cpus: number }): string {
 
 /** What was found, naming both numbers where the ceiling is not the one in force. */
 function containersDetail(ceiling: ContainerCeiling | null, containerCpus: number | null): string {
-  if (!ceiling || ceiling.cpus === null) return "containers are not limited";
+  if (!ceiling) return "whether containers are limited cannot be told";
+  if (ceiling.cpus === null) return "containers are not limited";
   const found = ceilingFound({ ...ceiling, cpus: ceiling.cpus });
   if (containerCpus === null || ceiling.cpus === containerCpus) return found;
   return `${found} (the ceiling is ${ceiling.cpus} CPUs, containerCpus in force is ${containerCpus})`;
@@ -107,10 +108,13 @@ function containersDetail(ceiling: ContainerCeiling | null, containerCpus: numbe
 
 /** The administrator's step where it can work, else what a person has to do. */
 function containersFix(ceiling: ContainerCeiling | null, containerCpus: number | null, hostCpus: number): NonNullable<CheckItem["fix"]> {
-  if (ceiling?.builds && ceiling.outside) {
+  if (!ceiling) {
+    return { admin: true, commands: [], note: "Docker's settings file is there but cannot be read, or is not JSON. Once it can be, check again." };
+  }
+  if (ceiling.builds && ceiling.outside) {
     return { admin: false, commands: [], note: "Restart the containers that were running before the ceiling was set." };
   }
-  if (ceiling?.slice && ceiling.slice !== DOCKER_SLICE) {
+  if (ceiling.slice && ceiling.slice !== DOCKER_SLICE) {
     const first = ceiling.cpus === null ? "give that slice a CPU ceiling and " : "";
     return { admin: true, commands: [], note: `Docker already puts its containers in ${ceiling.slice}. Its administrator has to ${first}move docker.service into it.` };
   }

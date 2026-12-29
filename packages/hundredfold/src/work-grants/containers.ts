@@ -22,13 +22,17 @@ export function hasDocker(paths: DockerPaths = DOCKER_PATHS): boolean {
   return fs.existsSync(paths.socket) || fs.existsSync(paths.daemonConfig);
 }
 
-/** The folder of the slice Docker puts containers in by default, when its configuration names one. */
-function parentSlice(paths: DockerPaths): string | null {
+/**
+ * The folder of the slice Docker puts containers in by default; null where its configuration names none, and
+ * undefined where there is a configuration that cannot be read.
+ */
+function parentSlice(paths: DockerPaths): string | null | undefined {
   try {
-    const parent = (JSON.parse(fs.readFileSync(paths.daemonConfig, "utf-8")) as Record<string, unknown>)["cgroup-parent"];
+    const text = fs.readFileSync(paths.daemonConfig, "utf-8");
+    const parent = text.trim() ? (JSON.parse(text) as Record<string, unknown>)["cgroup-parent"] : undefined;
     return typeof parent === "string" && /^[\w.-]+\.slice$/.test(parent) ? slicePath(paths.cgroupRoot, parent) : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "ENOENT" ? null : undefined;
   }
 }
 
@@ -47,6 +51,7 @@ export interface ContainerCeiling {
 export function containerCeiling(paths: DockerPaths = DOCKER_PATHS): ContainerCeiling | null {
   if (process.platform !== "linux" || !hasDocker(paths)) return null;
   const folder = parentSlice(paths);
+  if (folder === undefined) return null;
   const cpus = folder === null ? null : cpuLimit(folder);
   return {
     slice: folder === null ? null : path.basename(folder),
