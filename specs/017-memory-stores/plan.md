@@ -166,7 +166,8 @@ first copy anyway.
 | delegation or link with role `review` or `consult`, a comment that wakes someone included | no | rule 4 |
 | starting a Todo itself | no | rule 4 |
 | cron's own pre-made Todo (no `via`) | no | rule 4, or 5 for a job with no employee. These Todos carry no department, so rule 3 would file an employee's work under company |
-| a session older than the feature | its earliest `execute` link with a `via`, if before its first turn | as above |
+| dispatch or delegation after another link, even before its first turn (woken by a mention, then delegated to) | no | rule 4: it started on the first |
+| a session older than the feature | its first link of any kind, if that is a dispatch or delegation to execute from before its first answer | as above |
 
 ## 4. Constitution check
 
