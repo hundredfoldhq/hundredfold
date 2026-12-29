@@ -63,6 +63,7 @@ import {
   type ScopedOpencodeDirs,
 } from "./opencode-scoped.js";
 import { readBackScopedOpencode, type ScopedReadbackExpectation } from "./opencode-scoped-readback.js";
+import { serverWaitCap, sessionGrants, sessionLaunch } from "../work-grants/session-launch.js";
 
 /**
  * opencode server mode: one `opencode serve` per Hundredfold session.
@@ -1040,7 +1041,9 @@ export class OpencodeServerPool {
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
     const { configHandle, env, scoped, held } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
     logger.info(`opencode server starting for session ${sessionId}: ${bin} serve on 127.0.0.1:${port} (hundredfold tools: ${configHandle.staged ? "on" : "off"})`);
-    const proc = spawn(bin, buildOpencodeServeArgs(port), {
+    if (sessionGrants()) Object.assign(env, serverWaitCap(undefined, await localOpencodeVersion(bin)));
+    const launched = sessionLaunch(bin, buildOpencodeServeArgs(port), sessionId, env);
+    const proc = spawn(launched.bin, launched.args, {
       cwd: spec.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -1389,6 +1392,7 @@ export function remoteServeSshArgs(o: {
       HUNDREDFOLD_HOME: o.staging.sessionHome,
       HUNDREDFOLD_SESSION_ID: o.sessionId,
       ...remoteOpencodeProcessEnv(o.processOptions),
+      ...serverWaitCap(o.staging.destination, o.facts.opencodeVersion),
       ...(o.staging.opencodeConfigPath ? { OPENCODE_CONFIG: o.staging.opencodeConfigPath } : {}),
     },
     envFile: o.staging.envFilePath,

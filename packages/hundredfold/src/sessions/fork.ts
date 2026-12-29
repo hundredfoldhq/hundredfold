@@ -21,6 +21,7 @@ import { assertClaudeProfileDirExists } from "../engines/claude-profile-launch.j
 import { buildEngineChildEnv, isScopedSessionEnvName } from "../shared/child-env.js";
 import { claudeProjectSlug } from "../engines/claude-transcript-path.js";
 import { claudeAutoCompactWindow } from "../shared/claude-auto-compact.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 export interface ForkResult {
   engineSessionId: string;
@@ -153,7 +154,8 @@ async function forkClaudeSessionInteractive(
   applyClaudeProfileEnv(env, claudeProfile);
 
   logger.info(`Interactive fork: spawning ${bin} ${args.join(" ")}`);
-  const proc = pty.spawn(bin, args, {
+  const launched = sessionLaunch(bin, args, "fork", env);
+  const proc = pty.spawn(launched.bin, launched.args, {
     name: "xterm-256color",
     cols: 120,
     rows: 40,
@@ -310,11 +312,13 @@ export async function forkHermesSession(engineSessionId: string, cwd: string): P
   logger.info(`Forking Hermes session ${engineSessionId} in ${cwd}`);
 
   const bin = resolveBin("hermes");
-  const child: ChildProcess = spawn(bin, ["acp"], {
+  const env = { ...buildEngineChildEnv(process.env), HERMES_YOLO_MODE: "1", HERMES_ACCEPT_HOOKS: "1" };
+  const launched = sessionLaunch(bin, ["acp"], "fork", env);
+  const child: ChildProcess = spawn(launched.bin, launched.args, {
     stdio: ["pipe", "pipe", "ignore"],
     cwd,
     detached: process.platform !== "win32",
-    env: { ...buildEngineChildEnv(process.env), HERMES_YOLO_MODE: "1", HERMES_ACCEPT_HOOKS: "1" },
+    env,
   });
 
   const rpc = new HermesRpc(child.stdin!, child.stdout!);

@@ -36,6 +36,8 @@ import { readHostAsset, relayStampShellCheck } from "../shared/host-assets.js";
 import { NAMES, nameAliases } from "../shared/codename.js";
 import { FALLBACK_FACTS_SNIPPET, remoteFallbackSources } from "./opencode-internal-fallback-remote.js";
 import { recordRemoteInternalFallback } from "./opencode-internal-fallback.js";
+import { remoteSessionPrelude } from "../work-grants/session-launch.js";
+import { envName } from "../shared/codename-env.js";
 
 /**
  * Everything the gateway does to a remote host that is NOT the interactive
@@ -1937,9 +1939,11 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const recordPid = opts.pidFile
     ? `printf '%s\\n%s\\n' "$$" "$(ps -o lstart= -p $$ 2>/dev/null)" > ${shq(opts.pidFile)} && `
     : "";
+  // The session's CPU allowance, asked for by the shell before it becomes the agent; empty while work grants are off.
+  const allowance = remoteSessionPrelude(opts.destination, opts.remoteEnv[envName("SESSION_ID")]);
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
-  const launch = `${source}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
+  const launch = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
   // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
   const remoteCommand = opts.scopedLoginEnv
     ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
@@ -2105,6 +2109,18 @@ export async function killRemoteEngine(handle: RemoteEngineHandle): Promise<Remo
     `remote kill on ${handle.destination} did not complete (exit ${res.code}): ${res.stderr.trim() || res.stdout.trim() || "no output"}`,
   );
   return "unreachable";
+}
+
+/** Stops the user units `$1` names; a host with no systemd has none. */
+const STOP_UNITS_SCRIPT = `
+command -v systemctl >/dev/null 2>&1 || exit 0
+XDG_RUNTIME_DIR="\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}" systemctl --user stop "$1"
+`;
+
+/** Ends the systemd user units a pattern names on a host. Never throws: it runs on the way out of a session. */
+export async function stopRemoteUnits(destination: string, pattern: string): Promise<void> {
+  const res = await sshScript(destination, STOP_UNITS_SCRIPT, [pattern], { timeoutMs: REMOTE_KILL_TIMEOUT_MS, outliveGateway: true });
+  if (res.code !== 0) logger.warn(`could not stop ${pattern} on ${destination} (exit ${res.code}): ${res.stderr.trim()}`);
 }
 
 /**
