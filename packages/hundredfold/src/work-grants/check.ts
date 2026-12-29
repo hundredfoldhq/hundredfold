@@ -1,0 +1,152 @@
+/** `grant check`: what this host can enforce, what is missing, and the command that fixes it. */
+
+import { execFileSync } from "node:child_process";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { containersLimited, hasDocker } from "./containers.js";
+import { readPolicies, writeHostHealth } from "./host-state.js";
+import { bootId, type GrantHost } from "./host.js";
+import { effectivePolicy } from "./policy.js";
+import { systemdEnv, userCgroupRoot } from "./systemd.js";
+import { grantUnitNames, type CheckItem, type CheckReport, type EffectivePolicy, type HostHealth } from "./types.js";
+
+const item = (id: CheckItem["id"], ok: boolean, detail: string, fix: CheckItem["fix"] = null): CheckItem =>
+  ({ id, ok, detail, fix: ok ? null : fix });
+
+function run(command: string, args: string[], env: NodeJS.ProcessEnv): string {
+  return execFileSync(command, args, { encoding: "utf-8", env, stdio: ["ignore", "pipe", "pipe"], timeout: 10_000 }).trim();
+}
+
+function firstLine(error: unknown): string {
+  const { stderr, message } = error as { stderr?: string; message: string };
+  return (stderr?.trim() || message).split("\n")[0];
+}
+
+function systemdItem(host: GrantHost): { item: CheckItem; root: string | null } {
+  if (process.platform !== "linux") {
+    return { item: item("linux-systemd", false, "only Linux with systemd can enforce limits; use the command backend"), root: null };
+  }
+  try {
+    return { item: item("linux-systemd", true, "the systemd user manager answers"), root: userCgroupRoot(host.env) };
+  } catch (error) {
+    return { item: item("linux-systemd", false, `no systemd user manager: ${firstLine(error)}`), root: null };
+  }
+}
+
+function cgroupItem(): CheckItem {
+  return item("cgroup-v2", fs.existsSync("/sys/fs/cgroup/cgroup.controllers"), "control groups version 2");
+}
+
+const DELEGATE_CPU = [
+  "sudo mkdir -p /etc/systemd/system/user@.service.d",
+  "printf '[Service]\\nDelegate=cpu memory pids\\n' | sudo tee /etc/systemd/system/user@.service.d/delegate.conf",
+  "sudo systemctl daemon-reload",
+];
+
+function delegationItem(root: string | null): CheckItem {
+  let controllers = "";
+  try {
+    controllers = root ? fs.readFileSync(path.join(root, "cgroup.controllers"), "utf-8") : "";
+  } catch {
+    // Unreadable reads as not delegated.
+  }
+  const ok = controllers.split(/\s+/).includes("cpu");
+  return item("cpu-delegation", ok, ok ? "the CPU controller is delegated to users" : "users are not given the CPU controller", {
+    admin: true, commands: DELEGATE_CPU, note: "Log out of every session and in again afterwards.",
+  });
+}
+
+/** Starts a scope of one CPU and reads its limit back from inside. */
+function limitsItem(host: GrantHost): CheckItem {
+  const units = grantUnitNames(host.unitPrefix);
+  try {
+    const found = run("systemd-run", [
+      "--user", "--scope", "--quiet", "--collect", `--slice=${units.grantsSlice}`,
+      `--unit=${host.unitPrefix}-check-${crypto.randomBytes(4).toString("hex")}.scope`, "-p", "CPUQuota=100%",
+      "--", "sh", "-c", 'cat "/sys/fs/cgroup$(sed -n "s/^0:://p" /proc/self/cgroup)/cpu.max"',
+    ], systemdEnv(host.env));
+    const [quota, period] = found.split(" ");
+    const ok = quota !== "max" && Number(quota) <= Number(period);
+    return item("limits-hold", ok, ok ? "a scope's CPU limit is in force" : `a scope's CPU limit was not applied (cpu.max: ${found})`);
+  } catch (error) {
+    return item("limits-hold", false, `a scope could not be started: ${firstLine(error)}`);
+  }
+}
+
+function lingeringItem(host: GrantHost): CheckItem {
+  let linger = "";
+  try {
+    linger = run("loginctl", ["show-user", os.userInfo().username, "-p", "Linger", "--value"], systemdEnv(host.env));
+  } catch {
+    // A user with no login and no lingering is one logind does not know.
+  }
+  const ok = linger === "yes";
+  return item("lingering", ok, ok ? "user services outlive the last login" : "user services stop when the last login ends", {
+    admin: false, commands: ["loginctl enable-linger"], note: null,
+  });
+}
+
+function containersItem(): CheckItem {
+  if (!hasDocker()) return item("containers-limited", true, "no Docker on this host");
+  const ok = containersLimited() === true;
+  return item("containers-limited", ok, ok ? "containers share one CPU ceiling" : "containers are not limited", {
+    admin: true,
+    commands: [],
+    note: "An administrator has to put Docker's containers in a slice with a CPU ceiling; see the work grants documentation.",
+  });
+}
+
+function isRunnable(command: string, env: NodeJS.ProcessEnv): boolean {
+  const extensions = process.platform === "win32" ? ["", ...(env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
+  const folders = command.includes("/") || command.includes(path.sep) ? [""] : (env.PATH ?? "").split(path.delimiter);
+  return folders.some((folder) => extensions.some((extension) => {
+    try {
+      const file = path.join(folder, `${command}${extension}`);
+      fs.accessSync(file, fs.constants.X_OK);
+      return fs.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  }));
+}
+
+function commandItems(host: GrantHost, command: string[] | null): CheckItem[] {
+  if (!command) return [item("command-found", false, "no external command is set")];
+  const ok = isRunnable(command[0], host.env);
+  return [item("command-found", ok, ok ? `found ${command[0]}` : `${command[0]} was not found, or cannot be run`)];
+}
+
+function enforcedItems(host: GrantHost): CheckItem[] {
+  const systemd = systemdItem(host);
+  if (!systemd.root) return [systemd.item];
+  return [systemd.item, cgroupItem(), delegationItem(systemd.root), limitsItem(host), lingeringItem(host), containersItem()];
+}
+
+/** A host with no policy is checked for what it could enforce. */
+export function checkHost(host: GrantHost, policy: Pick<EffectivePolicy, "backend" | "command"> | null): CheckReport {
+  const backend = policy?.backend ?? "enforced";
+  const items = backend === "command" ? commandItems(host, policy?.command ?? null) : enforcedItems(host);
+  return { ok: items.every((found) => found.ok || found.id === "containers-limited"), backend, cpus: host.cpus, items };
+}
+
+/** What a check was made against: a different set of policies is checked again. */
+export function policyFingerprint(stateDir: string): string {
+  return crypto.createHash("sha256").update(JSON.stringify([...readPolicies(stateDir)])).digest("hex");
+}
+
+/** Checks the host against the policies on it and records the result. */
+export function checkAndRecord(host: GrantHost): { report: CheckReport; health: HostHealth } {
+  const report = checkHost(host, effectivePolicy(readPolicies(host.stateDir), host.cpus, null));
+  const failed = report.items.find((found) => !found.ok && found.id !== "containers-limited");
+  const health: HostHealth = {
+    state: report.ok ? "ready" : "not-working",
+    reason: failed?.detail ?? null,
+    checkedAt: Date.now(),
+    bootId: bootId(),
+    policy: policyFingerprint(host.stateDir),
+  };
+  writeHostHealth(host.stateDir, health);
+  return { report, health };
+}
