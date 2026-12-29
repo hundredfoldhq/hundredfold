@@ -33,7 +33,7 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
   it("stores the policy and answers with the numbers in force, the command line and a first load sample", async () => {
     const answer = await sync(commandPolicy({ atOnce: 3 }));
     expect(answer).toMatchObject({
-      version: 1, state: "ready", reason: null, gateways: 1, cursor: expect.stringMatching(/^[0-9a-f]{16}:0$/), grants: [], uncovered: 0,
+      version: 1, state: "ready", reason: null, gateways: 1, cursor: expect.stringMatching(/^[0-9a-f]{16}:0$/), full: true, grants: [], uncovered: 0,
       effective: { backend: "command", atOnce: 3 }, load: { intervalMs: 0, waiting: null },
     });
     expect(answer.effective).not.toHaveProperty("wrap");
@@ -51,11 +51,13 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
     const first = await sync(commandPolicy());
     expect(first.grants).toMatchObject([{ state: "finished", command: "true", gateway: host.gateway }]);
     expect(first.cursor.split(":")[1]).toBe(String(first.grants[0].revision));
-    expect((await sync(commandPolicy(), { cursor: first.cursor })).grants).toEqual([]);
+    expect(first.full).toBe(true);
+    expect(await sync(commandPolicy(), { cursor: first.cursor })).toMatchObject({ full: false, grants: [] });
     for (const file of fs.readdirSync(host.stateDir).filter((name) => name.startsWith("grants.db"))) fs.rmSync(path.join(host.stateDir, file));
     // As many changes as the old database had: only its id tells the two apart.
     await host.run({}, ["true"]).done;
     const again = await sync(commandPolicy(), { cursor: first.cursor });
+    expect(again.full).toBe(true);
     expect(again.grants).toHaveLength(1);
     expect(again.cursor.split(":")[1]).toBe(first.cursor.split(":")[1]);
   });

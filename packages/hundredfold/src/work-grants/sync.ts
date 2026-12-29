@@ -192,10 +192,14 @@ function applyNumbers(host: GrantHost, database: Database.Database, numbers: Num
 }
 
 function changedGrants(database: Database.Database, cursor: string) {
-  return database.transaction(() => ({
-    cursor: currentCursor(database),
-    grants: selectGrants(database, "WHERE revision > ? ORDER BY revision", revisionOf(database, cursor)),
-  }))();
+  return database.transaction(() => {
+    const from = revisionOf(database, cursor);
+    return {
+      cursor: currentCursor(database),
+      full: from === 0,
+      grants: selectGrants(database, "WHERE revision > ? ORDER BY revision", from),
+    };
+  })();
 }
 
 function uncoveredSessions(host: GrantHost, request: SyncRequest, effective: EffectivePolicy | null): number {
