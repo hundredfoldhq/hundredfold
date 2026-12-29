@@ -149,9 +149,12 @@ once, then fails with 69. `sync` and `check` read back the sessions slice's limi
 The supervisor enforces the run limit itself, so it can record `timed-out`; `RuntimeMaxSec` is for a supervisor that is dead.
 
 Session scopes also have `TimeoutStopSec` = 4 s. One is stopped by name in two places only: when a session is stopped, and when it is
-cleaned up or deleted. A stop first lets the interrupted turn settle, for five seconds at most, because an engine whose processes are killed
-while it answers the interrupt loses what the turn did; a message sent meanwhile starts after the scope has ended, never on a server about to
-die. Resetting a session, and `/new` in a chat tied to a Todo, leave the scope, as they leave detached processes today; its grants end with
+cleaned up or deleted. The unit names are taken when the stop is asked for, so a start made
+later is never ended by it. Every engine that starts a new process for a turn can go on at once, in a new scope. **OpenCode in server mode** is the exception:
+its server outlives the turn, and killed while it answers the interrupt it loses what the turn did. There the scope ends once the abort has settled,
+which has its own time limit. A message sent meanwhile never lands on that server: it waits until the server has stopped, 20 seconds at
+most, and then starts a new one, whatever the host said about the scope.
+Resetting a session, and `/new` in a chat tied to a Todo, leave the scope, as they leave detached processes today; its grants end with
 the engine. Closing an idle terminal does not stop it: detached children live on, still inside the allowance, and grants end
 because their engine has gone. Stopping it ends **everything** in it, including a server an agent detached, which today survives. The
 docs say so. Hundredfold's own daemon and restart helper, when started from inside a session or a grant, first move themselves to a scope of their own

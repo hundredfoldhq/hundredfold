@@ -46,14 +46,22 @@ A pure function in `G/work-grants/wrap.ts`, used by the Claude hook in the gatew
 puts no size in the line: `grant run` works that out on the host (host contract, "Size and time"), so a grant typed by hand is treated the same. Null also for a line that already uses
 `hundredfold grant`, that the parser cannot fully read, that holds an unquoted `**` (the shell that runs the line may match fewer files), that ends in `&`, that holds a server or a watch (below), or on a host that has no policy or, for an
 enforced one, whose last answer was not `ready`. Both sides decide from the host's **last answer**: a call that fails or times out changes
-nothing, because a busy host is the one most likely to miss it, and `--auto` runs the work anyway where a grant cannot be had. Nothing is wrapped on Windows in this version; the docs say so. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
+nothing, because a busy host is the one most likely to miss it, and `--auto` runs the work anyway where a grant cannot be had. That needs a
+`hundredfold` that starts: where a file the `cli` words name is gone (an upgrade moved it), the hook relay and the plugin, which run on that machine,
+leave the line as typed. Nothing is wrapped on Windows in this version; the docs say so. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
 
-**Servers and watches stay as typed.** They do not end, so a grant would hold its CPUs for nothing and then kill them. A line is left alone where
-a matched command has a watch flag (`--watch`, `--watchAll`, `-w` for `tsc`, `watch` as its subcommand) or names a target that serves (`dev`,
-`serve`, `start`, `up`, `bootRun`, `spring-boot:run`), or where any other command in the line is one (`pnpm build && pnpm start`). A flag
-that turns watching off (`--watch=false`, `--no-watch`) is not a watch. A rule the operator added that names such a word itself still wraps. The skill
-and the docs say: start a server in a call of its own.
+**Servers and watches stay as typed.** They do not end, so a grant would hold its CPUs for nothing and then kill them. A line is left alone where any
+command in it, matched or not, is one of these:
+
+- It serves: `dev`, `serve`, `start`, `up`, `bootRun` or `spring-boot:run` stands as the **script, target or subcommand** of a program that runs
+  such things: a package manager (with or without `run`), `make`, `turbo`, `nx`, `gradle`, `mvn`, `docker compose`, or the matched tool itself
+  (`webpack serve`), its options skipped. The word anywhere else means nothing: `git checkout dev && pnpm test` and
+  `systemctl start postgresql && make test` are wrapped. `docker compose up` with `-d`, `--detach` or `--wait` returns by itself, so it is no server.
+- It watches: `--watch`, `--watchAll`, `watch` as its subcommand, or `-w` for a tool where that means watch (`tsc`, `vue-tsc`, `rollup`, `webpack`,
+  `vite build`). `--watch=false`, `--watchAll=false` and `--no-watch` turn watching off.
+
+A rule the operator added that names such a word itself still wraps. The skill and the docs say: start a server in a call of its own.
 
 A plain `cd <directory> &&` at the start stays in front of the grant (`cd web && <cli> grant run --auto … --shell 'pnpm test'`), because an agent's
 shell keeps its directory between commands. A `cd` anywhere else outside a subshell: null. Only when `&&` and `|` alone join the rest: with `;`, `||` or
