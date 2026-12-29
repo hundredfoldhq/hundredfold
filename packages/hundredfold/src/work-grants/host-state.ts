@@ -11,6 +11,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
+import { runSqliteBusyRetry } from "../sessions/migrate.js";
 import { CODENAME } from "../shared/codename.js";
 import { assertLocalDatabasePath } from "../shared/local-db-guard.js";
 import { enforceOwnerOnlyDirectory } from "../shared/owner-only.js";
@@ -36,6 +37,9 @@ export function ensureStateDir(dir: string): string {
 export function hostCpus(): number {
   return Math.max(1, os.cpus().length);
 }
+
+/** Longer than the few calls to systemd that one holder makes, each of which gives up after ten seconds. */
+const POLICIES_LOCK_WAIT_MS = 60_000;
 
 const GATEWAY_ID = /^[0-9a-f]{8}$/;
 
@@ -65,6 +69,24 @@ function readIfThere(file: string): string | null {
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw error;
+  }
+}
+
+/**
+ * Runs `work` while no other process on the host changes a policy or anything set from the policies:
+ * `session.env`, the limits on the units, the result of a check. Without it, one that read the policies before another
+ * removed the last would put a limit back that nothing removes again. The lock is an open transaction on a
+ * file of its own, so it goes with its process, and the queue is not held up. It does not nest.
+ */
+export function withPoliciesLocked<T>(dir: string, work: () => T): T {
+  const file = path.join(ensureStateDir(dir), "policies.lock");
+  assertLocalDatabasePath(file);
+  const lock = new Database(file, { timeout: POLICIES_LOCK_WAIT_MS });
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+    return work();
+  } finally {
+    lock.close();
   }
 }
 
@@ -133,6 +155,7 @@ function readablePolicies(dir: string): Map<string, HostPolicy> | null {
  * be read means no allowance, so that an old limit never outlives the policy that set it. The session
  * prelude sources it with `.`, so it is two plain `sh` assignments:
  * `session_cpus` (0 = no limit) and `bin_dir`, the folder that holds the host's command (may be empty).
+ * Call it, and the policy change before it, inside one {@link withPoliciesLocked}.
  */
 export function refreshSessionEnv(dir: string, cpus: number, binDir: string | null): void {
   const policies = readablePolicies(dir);
@@ -214,20 +237,6 @@ CREATE INDEX IF NOT EXISTS idx_grants_revision ON grants (revision);
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value NOT NULL)
 `;
 
-/** SQLite answers a switch to WAL with "busy" at once, without its busy wait, while another process makes the file. */
-function useWal(database: Database.Database): void {
-  const until = performance.now() + 10_000;
-  for (;;) {
-    try {
-      database.pragma("journal_mode = WAL");
-      return;
-    } catch (error) {
-      if (!String((error as { code?: unknown }).code).startsWith("SQLITE_BUSY") || performance.now() > until) throw error;
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5 + Math.random() * 20);
-    }
-  }
-}
-
 /** The host's queue. It is local to the host and never opened from another one. */
 export function openGrantsDb(dir: string): Database.Database {
   const file = path.join(ensureStateDir(dir), "grants.db");
@@ -236,8 +245,11 @@ export function openGrantsDb(dir: string): Database.Database {
   const database = new Database(file);
   try {
     database.pragma("busy_timeout = 10000");
-    useWal(database);
-    database.transaction(() => database.exec(SCHEMA)).immediate();
+    runSqliteBusyRetry(() => database.pragma("journal_mode = WAL"));
+    database.transaction(() => {
+      database.exec(SCHEMA);
+      database.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('id', ?)").run(crypto.randomBytes(8).toString("hex"));
+    }).immediate();
   } catch (error) {
     database.close();
     throw error;
@@ -254,4 +266,17 @@ export function nextNumber(database: Database.Database, key: "seq" | "revision")
     .prepare("INSERT INTO meta (key, value) VALUES (?, 1) ON CONFLICT (key) DO UPDATE SET value = value + 1 RETURNING value")
     .get(key) as { value: number };
   return row.value;
+}
+
+/** Where a reader of the queue has got to: `<database id>:<revision>`. */
+export function currentCursor(database: Database.Database): string {
+  const read = (key: string) => (database.prepare("SELECT value FROM meta WHERE key = ?").get(key) as { value: unknown } | undefined)?.value;
+  return `${read("id")}:${read("revision") ?? 0}`;
+}
+
+/** The revision `cursor` stands at in this database; 0, before every row, for one that is another database's. */
+export function revisionOf(database: Database.Database, cursor: string): number {
+  const [id, revision] = currentCursor(database).split(":");
+  const [cursorId, seen] = cursor.split(":");
+  return cursorId === id && /^\d+$/.test(seen ?? "") && Number(seen) <= Number(revision) ? Number(seen) : 0;
 }

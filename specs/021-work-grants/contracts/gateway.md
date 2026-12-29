@@ -47,6 +47,26 @@ puts no size in the line: `grant run` works that out on the host (host contract,
 policy. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
 
+## Long waits
+
+A granted command may wait and then run for longer than an engine's own limit on a shell command. What was run on real engines is in
+`research/long-waits.md`. This holds for a grant typed by hand as well as a wrapped one.
+
+- **Claude Code** moves the command to the background at its limit and wakes the agent with the result. Hundredfold tracks a command moved
+  that way like one the agent put there.
+- **OpenCode 1.x and 2.0**, both modes: the command-timeout plugin sets the limit of a granted command, whatever the model asked for, to its longest wait plus its longest
+  run (`--wait` and `--time` where given) plus five minutes. Without that the command is killed and the work never runs.
+- **OpenCode 2.6 and later, run mode**: the engine moves any command to the background after ten minutes and the turn waits for it. The
+  command-timeout plugin leaves a granted one running.
+- **OpenCode 2.6 and later, server mode**: not supported for long work in this version. The turn would end while the work runs, and the
+  agent's answer to the result would not reach the chat. So the command-timeout plugin's ten-minute limit stays, for granted commands too, as
+  for every command there today. A granted command always gets the full ten minutes, also when the model asked for less. To leave the work time, a wait gives up after four minutes (75, "ask again", the place is kept): the gateway
+  sets `HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES=4` for such sessions, and `grant run` never waits longer than that, whatever `--wait` says.
+  The docs name the limit.
+
+Stopping the session ends its grants. So does stopping a turn that is waiting on the granted command. An interrupt that leaves background
+work running today still does.
+
 ## Command policy
 
 The policy that judges a shell command judges the command **inside** `hundredfold grant run`, in both forms, as if it had been typed
