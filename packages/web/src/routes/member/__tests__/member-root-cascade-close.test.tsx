@@ -1,6 +1,7 @@
 import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, screen } from "@testing-library/react"
+import { MemoryRouter } from "react-router-dom"
 import { describe, expect, it, vi } from "vitest"
 import { confirmCascadeClose } from "@/lib/cascade-close-confirm"
 import MemberRoot from "../member-root"
@@ -28,7 +29,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
 describe("MemberRoot", () => {
   it("mounts the cascade-close confirmation", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={client}><MemberRoot /></QueryClientProvider>)
+    render(<QueryClientProvider client={client}><MemoryRouter><MemberRoot /></MemoryRouter></QueryClientProvider>)
     await screen.findByTestId("member-routes")
 
     let answer!: Promise<boolean>
