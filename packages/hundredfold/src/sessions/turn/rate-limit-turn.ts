@@ -46,9 +46,9 @@ function describe(session: Session): string {
   return `Session ${session.id}${session.employee ? ` (${session.employee})` : ""}`;
 }
 
-/** As `settle.ts`: a notice the answering conversation was given counts once its turn settled without a failure. */
+/** As `settle.ts`: a notice the answering conversation was given counts once its turn settled without a failure. No `/compact` gets here. */
 function noteMemoryHeard(plan: TurnPlan, result: EngineResult, settled: boolean): void {
-  if (settled && !result.error) plan.memory?.heard(result.sessionId, result.compaction !== undefined);
+  if (settled && !result.error) plan.memory?.heard(result.sessionId);
 }
 
 /**
