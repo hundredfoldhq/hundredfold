@@ -3,6 +3,7 @@ import { QueryClient, QueryClientContext, useQuery } from "@tanstack/react-query
 import { appNavItems } from "@/apps/nav-items"
 import { useApps } from "@/apps/use-apps"
 import { api } from "./api"
+import { navCache, rememberNavigationOrder } from "./nav-cache"
 import { navigationFor, type Navigation } from "./nav"
 import { navigationOrderOf, type NavigationOrder } from "./nav-order"
 import { queryKeys } from "./query-keys"
@@ -17,7 +18,11 @@ function useNavigationOrder(): NavigationOrder | undefined {
   const { data } = useQuery(
     {
       queryKey: [...queryKeys.config, "navigation"],
-      queryFn: async () => navigationOrderOf((await api.getConfig()).config.navigation),
+      queryFn: async () => {
+        const order = navigationOrderOf((await api.getConfig()).config.navigation)
+        rememberNavigationOrder(order)
+        return order
+      },
       enabled: provided !== undefined,
       // The rail or the bar may mount after a change invalidated this while neither was on screen.
       refetchOnMount: true,
@@ -27,8 +32,11 @@ function useNavigationOrder(): NavigationOrder | undefined {
   return data
 }
 
-/** `navigationFor`, in the operator's order, with the apps the gateway lists. */
+/** `navigationFor`, in the operator's order, with the apps the gateway lists. Each is what it last was until the
+ *  gateway has answered (nav-cache.ts). */
 export function useNavigation(notesEnabled: boolean, calendarEnabled = false): Navigation {
   const { apps } = useApps()
-  return navigationFor(notesEnabled, calendarEnabled, useNavigationOrder(), appNavItems(apps))
+  const order = useNavigationOrder()
+  const cached = navCache()
+  return navigationFor(notesEnabled, calendarEnabled, order ?? cached.order, appNavItems(apps ?? cached.apps))
 }
