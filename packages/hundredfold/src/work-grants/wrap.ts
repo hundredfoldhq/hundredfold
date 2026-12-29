@@ -6,7 +6,7 @@
  * same rules with {@link heavyRulesIn} and {@link heavyRuleFor}.
  */
 import { grantAt } from "./grant-line.js";
-import { ASSIGNMENT, readShellLine, shellQuoteWord } from "./shell-line.js";
+import { ASSIGNMENT, hasRecursiveGlob, joinsOnlyByAndOrPipe, readShellLine, shellQuoteWord } from "./shell-line.js";
 
 import type { HeavyRule } from "./heavy-defaults.js";
 
@@ -14,60 +14,95 @@ export type { HeavyRule } from "./heavy-defaults.js";
 
 /** Shell builtins that share a name with a command: as typed, they are never heavy. */
 const BUILTINS: ReadonlySet<string> = new Set(["test", "[", "time"]);
-/** An invocation that only asks a tool about itself is not a run of it. */
-const ABOUT_ITSELF = /^(?:--help|--version|-h|-v|-V|help|version)$/;
+/** An invocation that only asks a tool about itself is not a run of it. `-v` is left out: it is often "verbose". */
+const ABOUT_ITSELF = /^(?:--help|--version|-h|help|version)$/;
 
 /** Words that only start another command, and the options of each that take a value. */
 const LAUNCHERS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ["npx", new Set(["-p", "--package", "-c", "--call"])],
+  ["bunx", new Set<string>()],
   ["yarn", new Set<string>()],
+  ["bun", new Set<string>()],
   ["nice", new Set(["-n", "--adjustment"])],
   ["time", new Set(["-f", "-o", "--format", "--output"])],
   ["env", new Set(["-u", "-C", "--unset", "--chdir"])],
   ["timeout", new Set(["-k", "-s", "--kill-after", "--signal"])],
 ]);
 
-interface ManagerOptions {
+/** A package manager's own way of running a program. */
+const RUNNERS: ReadonlySet<string> = new Set(["pnpm exec", "pnpm dlx", "npm exec", "npm x", "bun x"]);
+
+interface Options {
   flags: ReadonlySet<string>;
   values: ReadonlySet<string>;
 }
 
-const managerOptions = (flags: string, values: string): ManagerOptions => ({ flags: new Set(flags.split(" ")), values: new Set(values.split(" ")) });
+const options = (flags: string, values: string): Options => ({ flags: new Set(flags.split(" ")), values: new Set(values.split(" ")) });
 
 /** What each package manager takes before its command. One not listed could take the next word, so nothing is skipped past it. */
-const MANAGERS: ReadonlyMap<string, ManagerOptions> = new Map([
-  ["pnpm", managerOptions(
+const MANAGERS: ReadonlyMap<string, Options> = new Map([
+  ["pnpm", options(
     "-r --recursive -w --workspace-root -s --silent --if-present --parallel --no-bail --aggregate-output --stream --sequential --offline --prefer-offline --color --no-color",
     "-F --filter --filter-prod -C --dir --reporter --loglevel --workspace-concurrency --resume-from",
   )],
-  ["npm", managerOptions(
+  ["npm", options(
     "-s --silent -q --quiet -d --if-present -ws --workspaces --include-workspace-root --ignore-scripts --foreground-scripts --offline --prefer-offline --color --no-color",
     "-w --workspace -C --prefix --loglevel",
   )],
-  ["yarn", managerOptions("-s --silent --offline --prefer-offline --immutable", "--cwd")],
-  ["bun", managerOptions("-b --bun --silent --if-present --smol", "-F --filter --cwd")],
+  ["yarn", options("-s --silent -T --top-level --offline --prefer-offline --immutable", "--cwd")],
+  ["bun", options("-b --bun --silent --if-present --smol", "-F --filter --cwd")],
 ]);
 
-/** `words` without the options a package manager takes before its command; unchanged when one is not known. */
-function withoutManagerOptions(words: string[]): string[] {
-  const options = MANAGERS.get(fileName(words[0] ?? ""));
-  if (!options) return words;
-  let at = 1;
-  while (at < words.length && words[at]!.startsWith("-")) {
-    const [name, inline] = words[at]!.split("=", 2) as [string, string?];
-    if (options.values.has(name)) at += inline === undefined ? 2 : 1;
-    else if (options.flags.has(name) && inline === undefined) at += 1;
-    else return words;
-  }
-  return at === 1 ? words : [words[0]!, ...words.slice(at)];
-}
+/** What `yarn workspaces foreach` takes, its short flags often written as one word. */
+const FOREACH = options(
+  "--all --recursive --parallel --topological --topological-dev --verbose --interlaced --worktree --no-private --since",
+  "-j --jobs --include --exclude --from",
+);
+const FOREACH_SHORT_FLAGS = /^-[ARptivW]+$/;
 
 const fileName = (word: string): string => word.replace(/^.*\//, "");
+
+/** The index of the first word from `at` that is not an option of `known`; null at an option it does not have. */
+function pastOptions(words: readonly string[], at: number, known: Options, short?: RegExp): number | null {
+  while (at < words.length && words[at]!.startsWith("-")) {
+    const [name, inline] = words[at]!.split("=", 2) as [string, string?];
+    if (known.values.has(name)) at += inline === undefined ? 2 : 1;
+    else if (inline === undefined && (known.flags.has(name) || short?.test(name))) at += 1;
+    else return null;
+  }
+  return at;
+}
+
+/** `yarn workspace <name> …` and `yarn workspaces foreach … …` as the command they run in each. */
+function inWorkspace(command: string[]): string[] {
+  if (command[0] === "workspace") return command.slice(2);
+  if (command[0] !== "workspaces" || command[1] !== "foreach") return command;
+  const at = pastOptions(command, 2, FOREACH, FOREACH_SHORT_FLAGS);
+  return at === null ? command : command.slice(at);
+}
+
+/** `run` takes the manager's options too, before the name of the script. */
+function afterRun(command: string[], known: Options): string[] {
+  const at = command[0] === "run" ? pastOptions(command, 1, known) : null;
+  return at === null ? command : ["run", ...command.slice(at)];
+}
+
+/** `words` without what a package manager, or `cargo`'s toolchain, puts between the program and its command. */
+function withoutManagerOptions(words: string[]): string[] {
+  const name = fileName(words[0] ?? "");
+  if (name === "cargo") return words[1]?.startsWith("+") ? [words[0]!, ...words.slice(2)] : words;
+  const known = MANAGERS.get(name);
+  const at = known ? pastOptions(words, 1, known) : null;
+  if (!known || at === null) return words;
+  const command = words.slice(at);
+  return [words[0]!, ...afterRun(name === "yarn" ? inWorkspace(command) : command, known)];
+}
 
 /** `words` with one leading launcher, its options and its settings removed, or null when there is none. */
 function withoutLauncher(words: readonly string[]): string[] | null {
   const name = fileName(words[0] ?? "");
-  if (name === "pnpm" && words[1] === "exec") return words.slice(words[2] === "--" ? 3 : 2);
+  // `npm exec` and its like take `npx`'s options.
+  if (RUNNERS.has(`${name} ${words[1]}`)) return words.slice(1 + afterLauncherOptions(words.slice(1), LAUNCHERS.get("npx")!));
   const takesValue = LAUNCHERS.get(name);
   if (!takesValue) return null;
   const at = afterLauncherOptions(words, takesValue);
@@ -84,6 +119,7 @@ function afterLauncherOptions(words: readonly string[], takesValue: ReadonlySet<
 
 /** The rule with the most words that `words` begins with, its program compared by file name. */
 function longestMatch(words: readonly string[], rules: readonly HeavyRule[]): HeavyRule | undefined {
+  if (words.length === 0) return undefined;
   let best: { rule: HeavyRule; length: number } | undefined;
   for (const rule of rules) {
     const wanted = rule.match.trim().split(/\s+/);
@@ -97,8 +133,7 @@ function longestMatch(words: readonly string[], rules: readonly HeavyRule[]): He
 
 /** The longest match of one command, as typed or with its package manager's options skipped. */
 function matchCommand(command: string[], rules: readonly HeavyRule[]): HeavyRule | undefined {
-  const bare = withoutManagerOptions(command);
-  return longestMatch(command, rules) ?? (bare === command ? undefined : longestMatch(bare, rules));
+  return longestMatch(command, rules) ?? longestMatch(withoutManagerOptions(command), rules);
 }
 
 /** The rule one command, as its words, falls under. */
@@ -123,13 +158,38 @@ export function heavyRulesIn(line: string, rules: readonly HeavyRule[]): HeavyRu
   return (readShellLine(line) ?? []).flatMap((words) => heavyRuleFor(words, rules) ?? []);
 }
 
+/** `cd <directory> &&` at the very start, the directory one word however it is quoted. */
+const LEADING_CD = /^\s*cd[ \t]+(?:[^\s;&|<>()'"`\\-]|\\.|'[^']*'|"(?:[^"\\`]|\\.)*")(?:[^\s;&|<>()'"`\\]|\\.|'[^']*'|"(?:[^"\\`]|\\.)*")*[ \t]*&&\s*/;
+
+/** Whether one of a command's words moves the shell. */
+function changesDirectory(words: readonly string[]): boolean {
+  const command = words.filter((word) => !ASSIGNMENT.test(word));
+  return command[command[0] === "command" || command[0] === "builtin" ? 1 : 0] === "cd";
+}
+
+/**
+ * `line` as the part the agent's own shell keeps and the part to run through the grant. A shell keeps its
+ * directory between commands, so a leading `cd` stays in front; null when the line moves it anywhere else, or when
+ * anything after `;`, `||` or a new line would then be skipped with a `cd` that fails.
+ */
+function splitLeadingCd(line: string): { kept: string; run: string } | null {
+  const kept = LEADING_CD.exec(line)?.[0] ?? "";
+  const run = line.slice(kept.length);
+  const commands = readShellLine(run);
+  if (!commands || commands.some(changesDirectory)) return null;
+  return kept === "" || joinsOnlyByAndOrPipe(run) ? { kept, run } : null;
+}
+
 /**
  * The line that runs `line` through a grant, or null to leave it as typed: it is
- * not heavy, already asks for a grant, or is not one `sh -c` would run with the
- * same meaning. `cli` is the absolute words that start `hundredfold` on the host.
+ * not heavy, already asks for a grant, moves the shell's directory, or is not one
+ * a new shell would run with the same meaning. `cli` is the absolute words that
+ * start `hundredfold` on the host.
  */
 export function wrap(line: string, rules: readonly HeavyRule[], cli: readonly string[]): { line: string } | null {
-  const commands = readShellLine(line) ?? [];
-  if (cli.length === 0 || commands.some((words) => grantAt(words) >= 0) || heavyRulesIn(line, rules).length === 0) return null;
-  return { line: `${cli.map(shellQuoteWord).join(" ")} grant run --auto --shell ${shellQuoteWord(line)}` };
+  const commands = readShellLine(line);
+  if (cli.length === 0 || !commands || commands.some((words) => grantAt(words) >= 0)) return null;
+  const split = hasRecursiveGlob(line) ? null : splitLeadingCd(line);
+  if (!split || heavyRulesIn(split.run, rules).length === 0) return null;
+  return { line: `${split.kept}${cli.map(shellQuoteWord).join(" ")} grant run --auto --shell ${shellQuoteWord(split.run)}` };
 }

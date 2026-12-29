@@ -5,7 +5,10 @@
  * Called only for a command the policy has already allowed, and never made to wait: a hook that times out lets the
  * command run as typed.
  */
+import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
+import type { RemoteTarget } from "../shared/types.js";
 import type { HeavyRule } from "./heavy-defaults.js";
+import { sessionGrants } from "./session-launch.js";
 import { wrap } from "./wrap.js";
 
 /** How one host wraps: its rules, and the absolute words that start `hundredfold` there. */
@@ -29,4 +32,14 @@ export function grantHookOutput(hook: ClaudeToolHook, wrapping: HostWrapping | n
   if (!wrapped) return undefined;
   // `updatedInput` replaces the whole input, so what the model set beside the command is sent back with it.
   return { hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { ...input, command: wrapped.line } } };
+}
+
+/**
+ * {@link grantHookOutput} with what the gateway says of the host the session's employee runs on. A held session is
+ * confined to what it was given, and is not wrapped.
+ */
+export function sessionHookOutput(hook: ClaudeToolHook, employee: RemoteTarget | undefined, held: boolean): Record<string, unknown> | undefined {
+  if (held || hook.hook_event_name !== "PreToolUse") return undefined;
+  const host = isRemoteTarget(employee) ? sshDestination(employee) : undefined;
+  return grantHookOutput(hook, sessionGrants(host)?.wrap ?? null);
 }

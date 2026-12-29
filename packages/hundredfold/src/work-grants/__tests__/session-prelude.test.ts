@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { envName } from "../../shared/codename-env.js";
-import { sessionPrelude, sessionScopePattern } from "../session-prelude.js";
+import { sessionPrelude, sessionScopePattern, sessionUnit } from "../session-prelude.js";
 import type { GrantBackend } from "../types.js";
 
 const GATEWAY = "0a1b2c3d";
@@ -53,6 +53,22 @@ describe.skipIf(!posix)("the session prelude", () => {
     expect(seen[envName("SESSION_CPUS")]).toBeUndefined();
     expect(seen[envName("SESSION_UNIT")]).toBeUndefined();
     expect(seen.cgroup).not.toContain(PREFIX);
+  });
+
+  it("says where the state folder is and, where given them, what starts hundredfold", () => {
+    expect(run()[envName("GRANTS_STATE_DIR")]).toBe(dir);
+    expect(run({ [envName("GRANT_CLI")]: "from an outer session" })[envName("GRANT_CLI")]).toBeUndefined();
+    const cli = ["/opt/my app/node", "/opt/my app/it's.js"];
+    const script = `${sessionPrelude({ gateway: GATEWAY, backend: "command", sessionId: SESSION, stateDir: dir, cli })}\nexec "$@"`;
+    const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", `printf %s "$${envName("GRANT_CLI")}"`], { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+    expect(JSON.parse(out)).toEqual(cli);
+  });
+
+  it("leaves a session's own variables of the names session.env uses", () => {
+    sessionEnv("session_cpus=1\nbin_dir='/opt/app/bin'\n");
+    const script = `${sessionPrelude({ gateway: GATEWAY, backend: "command", sessionId: SESSION, stateDir: dir })}\nexec "$@"`;
+    const out = execFileSync("/bin/sh", ["-c", script, "sh", "/bin/sh", "-c", 'printf "%s %s" "$session_cpus" "$bin_dir"'], { encoding: "utf8", env: { ...process.env, session_cpus: "mine", bin_dir: "also mine" }, stdio: ["ignore", "pipe", "inherit"] });
+    expect(out).toBe("mine also mine");
   });
 
   it("adds the command's folder to the end of PATH", () => {
@@ -103,7 +119,10 @@ describe.skipIf(!posix)("the session prelude", () => {
     expect(seen[envName("GRANTS_GATEWAY")]).toBe(GATEWAY);
   });
 
-  it("names every start of a session in one pattern", () => {
+  it("names a start's unit after its gateway, its session and what it was given", () => {
+    const start = { gateway: GATEWAY, backend: "enforced" as const, sessionId: SESSION, unitPrefix: "x", random: "9a8b7c6d" };
+    expect(sessionUnit(start)).toBe(`x-session-${GATEWAY}-1f2e3d4c-9a8b7c6d.scope`);
+    expect(sessionPrelude(start)).toContain(sessionUnit(start));
     expect(sessionScopePattern(GATEWAY, SESSION, "x")).toBe(`x-session-${GATEWAY}-1f2e3d4c-*.scope`);
   });
 });

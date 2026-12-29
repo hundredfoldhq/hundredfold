@@ -1,5 +1,8 @@
-import { execFileSync } from "node:child_process";
-import { describe, expect, it } from "vitest";
+import { execFileSync, spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DEFAULT_HEAVY_RULES } from "../heavy-defaults.js";
 import { heavyRuleFor, heavyRulesIn, wrap, type HeavyRule } from "../wrap.js";
 
@@ -24,7 +27,6 @@ describe("wrap", () => {
     "timeout 600 npm test",
     "timeout -k 5 --signal=INT 10m pytest",
     "cargo test --workspace",
-    "cd web && pnpm test | tail -20",
     "pnpm test 2>&1 | tail -n 50",
     "pnpm build > build.log 2>&1",
     "pnpm test >>out.log",
@@ -45,6 +47,39 @@ describe("wrap", () => {
     "make -j8",
     "docker build -t app .",
     "./gradlew test",
+    "./gradlew clean build",
+    "./gradlew :app:test",
+    "mvn -B verify",
+    "mvn clean install",
+    "pnpm -w turbo run typecheck",
+    "pnpm vite build",
+    "pnpm oxlint -c x src",
+    "python -m mypy .",
+    "uv run mypy src",
+    "npm run type-check",
+    "pytest -v",
+    "go test -v ./...",
+    "ctest -V",
+    "npm run -w web test",
+    "npm run --workspace=web build",
+    "pnpm run -r build",
+    "pnpm run --filter web test",
+    "yarn run -T build",
+    "yarn workspace web test",
+    "yarn workspaces foreach -A run build",
+    "yarn workspaces foreach -Apt -j 4 run test",
+    "bun run --filter web test",
+    "cargo +nightly test",
+    "bunx vitest",
+    "bun x vitest",
+    "bun vitest",
+    "npm exec vitest",
+    "npm exec -- vitest",
+    "pnpm dlx vitest",
+    "echo 'done' && pnpm test",
+    "pnpm test -- --grep '{a,b}'",
+    "[ -v CI ] && pnpm test",
+    "export PATH+=:x && pnpm test",
   ])("runs %j through a grant, the line unchanged inside", (line) => {
     const out = wrapped(line);
     expect(out?.startsWith(PREFIX)).toBe(true);
@@ -62,6 +97,30 @@ describe("wrap", () => {
     "grep -rn 'pnpm test' docs",
     "vitest --version",
     "pnpm dev",
+    "turbo run dev",
+    "yarn workspaces foreach --unheard-of run build",
+    // Moves the shell anywhere but at the start.
+    "cd web; pnpm test",
+    "cd web\npnpm test",
+    "cd web >/dev/null && pnpm test",
+    "cd -P web && pnpm test",
+    "cd && pnpm test",
+    "cd web && cd app && pnpm test",
+    "pnpm build && cd web && pnpm test",
+    "FOO=1 cd web && pnpm test",
+    "command cd web && pnpm test",
+    "cd web && ls",
+    // What follows would be skipped with a `cd` that fails.
+    "cd web && pnpm test || true",
+    "cd web && pnpm test; echo next",
+    "cd web && pnpm test\necho next",
+    "cd web && pnpm test | tail && pnpm lint || echo fallback",
+    // The way out for a command that is a shell function.
+    "bash -ic 'pnpm test'",
+    "cd web && bash -ic 'make'",
+    // Already asks for a grant, however it is started.
+    "timeout -s INT 60 hundredfold grant run -- pnpm test && pnpm build",
+    "bun /opt/app/bin/hundredfold.js grant run --shell 'x' && pnpm test",
     "docker compose up -d",
     // An option the list does not know could take the next word.
     "pnpm --unknown test",
@@ -97,25 +156,49 @@ describe("wrap", () => {
     "pnpm test ; ; pnpm lint",
     "pnpm test >",
     // Means something else to sh.
-    "set -o pipefail; pnpm test | tee log",
-    "set -euo pipefail && pnpm test",
     "source .venv/bin/activate && pytest",
     ". ./env.sh; pnpm test",
     "[[ -f x ]] && pnpm test",
-    "[ $CI == 1 ] && pnpm test",
     "time pnpm test",
     "nvm use && pnpm test",
-    "eslint src/**/*.ts",
-    "vitest run src/{a,b}.test.ts",
     "pnpm test ${FILES[@]}",
     "pnpm test ${DIR/a/b}",
     "pnpm test $'a\\tb'",
-    "echo $RANDOM && pnpm test",
-    "echo -e 'a\\nb' && pnpm test",
-    "FILES+=x pnpm test",
     "pnpm test\r\n",
+    // A new shell finds fewer files by it.
+    'pnpm lint "src"/**/*.ts',
+    "eslint src/**/*.ts",
+    "make && ls src/** | wc -l",
   ])("leaves %j as typed", (line) => {
     expect(wrapped(line)).toBeNull();
+  });
+
+  // These mean something else to `sh`, and the line runs in the session's own shell.
+  it.each([
+    'rm -rf "$D"/{dist,build} && pnpm build',
+    "printf '%s ' 'x'{1,2} && pnpm test",
+    'echo "a\\tb" > .env && pnpm test',
+    "echo 'a\\nb' && pnpm test",
+    "echo -n -e x && pnpm test",
+    "set -o pipefail; pnpm test | tee log",
+    "set -euo pipefail && pnpm test",
+    "[ $CI == 1 ] && pnpm test",
+    "eslint 'src/**/*.ts' src/*/*.ts",
+    'eslint "src/**" \\*\\* *\\* "*"*',
+    "vitest run src/{a,b}.test.ts",
+    "echo $RANDOM && pnpm test",
+    "echo -e 'a\\nb' && pnpm test",
+  ])("wraps %j whole", (line) => {
+    expect(wrapped(line)).toBe(`${PREFIX}'${line.replace(/'/g, `'\\''`)}'`);
+  });
+
+  it.each([
+    ["cd web && pnpm test", "cd web && ", "pnpm test"],
+    ['  cd "my app" &&\n  pnpm test | tail -20', '  cd "my app" &&\n  ', "pnpm test | tail -20"],
+    ["cd ~/src/it\\ here && pnpm build && pnpm test", "cd ~/src/it\\ here && ", "pnpm build && pnpm test"],
+    ["cd \"$ROOT\"/web && pnpm test", 'cd "$ROOT"/web && ', "pnpm test"],
+  ])("keeps a leading cd of %j with the agent's shell", (line, kept, run) => {
+    expect(wrapped(line)).toBe(`${kept}${PREFIX}'${run}'`);
   });
 
   it("leaves a line as typed when the host gave no command to run", () => {
@@ -165,5 +248,44 @@ describe("heavy rules", () => {
   it("sizes a command given as words", () => {
     expect(heavyRuleFor(["A=1", "/usr/local/bin/cargo", "test"], DEFAULT_HEAVY_RULES)?.match).toBe("cargo test");
     expect(heavyRuleFor([], DEFAULT_HEAVY_RULES)).toBeUndefined();
+  });
+});
+
+// What a wrapped line does must be what the typed one does, whether or not its leading `cd` works.
+describe.skipIf(process.platform === "win32")("a wrapped line, run by bash", () => {
+  let root = "";
+
+  beforeAll(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "hf-wrap-"));
+    fs.mkdirSync(path.join(root, "web"));
+    fs.mkdirSync(path.join(root, "bin"));
+    fs.writeFileSync(path.join(root, "bin", "make"), "#!/bin/sh\necho \"made in ${PWD##*/}\"\nexit 3\n", { mode: 0o755 });
+    // Stands in for `hundredfold grant run --auto --shell <line>`: the line is its fifth argument.
+    fs.writeFileSync(path.join(root, "grant.sh"), 'exec bash -c "$5"\n');
+  });
+  afterAll(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const run = (line: string) => {
+    const env = { ...process.env, PATH: `${path.join(root, "bin")}${path.delimiter}${process.env.PATH}` };
+    const done = spawnSync("bash", ["-c", line], { cwd: root, env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+    return { status: done.status, stdout: done.stdout };
+  };
+
+  it.each([
+    ["make || true", false],
+    ["make || echo fallback", false],
+    ["make; echo next", false],
+    ["make\necho next", false],
+    ["make && echo next", true],
+    ["make | cat", true],
+    ["make |\n  cat && echo next", true],
+    ["make;", true],
+  ])("does the same as typed: cd and then %j", (rest, isWrapped) => {
+    for (const directory of ["web", "nowhere"]) {
+      const line = `cd ${directory} && ${rest}`;
+      const wrappedLine = wrap(line, DEFAULT_HEAVY_RULES, ["bash", path.join(root, "grant.sh")])?.line;
+      expect(wrappedLine !== undefined).toBe(isWrapped);
+      expect(run(wrappedLine ?? line)).toEqual(run(line));
+    }
   });
 });

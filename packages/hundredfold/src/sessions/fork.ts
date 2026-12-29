@@ -154,7 +154,7 @@ async function forkClaudeSessionInteractive(
   applyClaudeProfileEnv(env, claudeProfile);
 
   logger.info(`Interactive fork: spawning ${bin} ${args.join(" ")}`);
-  const launched = sessionLaunch(bin, args, "fork", env);
+  const launched = sessionLaunch(bin, args, undefined, env);
   const proc = pty.spawn(launched.bin, launched.args, {
     name: "xterm-256color",
     cols: 120,
@@ -313,7 +313,7 @@ export async function forkHermesSession(engineSessionId: string, cwd: string): P
 
   const bin = resolveBin("hermes");
   const env = { ...buildEngineChildEnv(process.env), HERMES_YOLO_MODE: "1", HERMES_ACCEPT_HOOKS: "1" };
-  const launched = sessionLaunch(bin, ["acp"], "fork", env);
+  const launched = sessionLaunch(bin, ["acp"], undefined, env);
   const child: ChildProcess = spawn(launched.bin, launched.args, {
     stdio: ["pipe", "pipe", "ignore"],
     cwd,

@@ -107,7 +107,7 @@ function endEngines(context: ApiContext, session: Session, turnRunning: boolean)
   const left = new Set(runningTasks.map((task) => task.id));
   const processLeftRunning = hasOpenTypedTurn(context, session);
   // Its scope goes too, unless a turn the operator is typing keeps a process in it.
-  if (!processLeftRunning) endSessionAllowance(session, () => context.getConfig());
+  if (!processLeftRunning) endSessionAllowance(session);
   return { endingTasks: held.filter((task) => !left.has(task.id)), runningTasks, processLeftRunning };
 }
 

@@ -1,12 +1,15 @@
 import { execFileSync, spawn } from "node:child_process";
 import { once } from "node:events";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildSshSpawnArgs, type SshSpawnOpts } from "../../engines/remote-stage.js";
 import { envName } from "../../shared/codename-env.js";
 import { formatProcessRef, processStartTime } from "../process-identity.js";
 import { remoteSessionPrelude, serverWaitCap, sessionLaunch, setSessionGrantsReader } from "../session-launch.js";
 
-const GRANTS = { gateway: "0a1b2c3d", backend: "enforced" } as const;
+const GRANTS = { gateway: "0a1b2c3d", backend: "enforced", wrap: null } as const;
 const args = ["--model", "a model", "it's"];
 
 const remote: SshSpawnOpts = {
@@ -41,19 +44,21 @@ describe("an engine start while work grants are off", () => {
 });
 
 describe("an engine start on a host with a backend", () => {
-  const on = (host: string): void => setSessionGrantsReader((asked) => (asked === host ? GRANTS : null));
+  // A start that is run here is given the `command` backend: it asks this machine for no unit, whatever is set up on it.
+  const on = (host: string, backend: "enforced" | "command" = "command"): void =>
+    setSessionGrantsReader((asked) => (asked === host ? { ...GRANTS, backend } : null));
 
   it.skipIf(process.platform === "win32")("goes through a shell that becomes the engine, with the same arguments", () => {
     on("local");
     const launch = sessionLaunch("/usr/bin/printf", ["%s|", ...args], "1f2e3d4c-0000");
-    expect(launch.bin).toBe("/bin/sh");
-    expect(launch.args.slice(2)).toEqual(["sh", "/usr/bin/printf", "%s|", ...args]);
+    expect(launch.bin).toMatch(/\/(bash|sh)$/);
+    expect(launch.args.slice(launch.args.indexOf("-c") + 2)).toEqual(["sh", "/usr/bin/printf", "%s|", ...args]);
     const out = execFileSync(launch.bin, launch.args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
     expect(out).toBe("--model|a model|it's|");
   });
 
   it.skipIf(process.platform === "win32")("names the engine as the host reads it", async () => {
-    setSessionGrantsReader(() => ({ gateway: GRANTS.gateway, backend: "command" }));
+    setSessionGrantsReader(() => ({ ...GRANTS, backend: "command" }));
     const launch = sessionLaunch("/bin/sh", ["-c", `echo "$${envName("ENGINE_PID")}"; read -r _`], "1f2e3d4c-0000");
     const child = spawn(launch.bin, launch.args, { stdio: ["pipe", "pipe", "ignore"] });
     const [said] = (await once(child.stdout, "data")) as [Buffer];
@@ -63,13 +68,37 @@ describe("an engine start on a host with a backend", () => {
     expect(said.toString().trim()).toBe(expected);
   });
 
+  it.skipIf(!fs.existsSync("/bin/bash"))("keeps environment names that are not shell names, and reads no start-up file", () => {
+    on("local");
+    const launch = sessionLaunch("/usr/bin/env", [], "1f2e3d4c-0000");
+    const env = { PATH: "/usr/bin:/bin", "a.b": "1", "BASH_FUNC_x%%": "() { :; }", BASH_ENV: "/nowhere/startup" };
+    const out = execFileSync(launch.bin, launch.args, { encoding: "utf8", env, stdio: ["ignore", "pipe", "inherit"] });
+    expect(out.split("\n")).toEqual(expect.arrayContaining(["a.b=1", "BASH_FUNC_x%%=() { :; }"]));
+  });
+
+  // Bash reads `~/.bashrc` for one command too when it is the first shell and its input is a socket, as Node's pipes are.
+  it.skipIf(!fs.existsSync("/bin/bash"))("does not run the user's .bashrc", async () => {
+    on("local");
+    const home = fs.mkdtempSync(path.join(os.tmpdir(), "hf-bashrc-"));
+    fs.writeFileSync(path.join(home, ".bashrc"), "echo printed\nexport LEAKED=1\n");
+    const launch = sessionLaunch("/usr/bin/env", [], "1f2e3d4c-0000");
+    const child = spawn(launch.bin, launch.args, { env: { PATH: "/usr/bin:/bin", HOME: home, SSH_CLIENT: "::1 1 22" }, stdio: ["pipe", "pipe", "inherit"] });
+    let out = "";
+    child.stdout.on("data", (chunk: Buffer) => { out += chunk.toString(); });
+    child.stdin.end();
+    await once(child, "close");
+    fs.rmSync(home, { recursive: true, force: true });
+    expect(out).toContain(`HOME=${home}`);
+    expect(out).not.toMatch(/printed|LEAKED/);
+  });
+
   it("leaves a missing engine to fail as a spawn", () => {
     on("local");
     expect(sessionLaunch("/nowhere/engine", args, "s1")).toEqual({ bin: "/nowhere/engine", args });
   });
 
   it("puts the allowance in front of a remote session's exec, and only there", () => {
-    on("agent@build-box");
+    on("agent@build-box", "enforced");
     const command = buildSshSpawnArgs(remote).at(-1)!;
     expect(command).toContain(`export ${envName("GRANTS_GATEWAY")}=0a1b2c3d`);
     expect(command.indexOf("StartTransientUnit")).toBeLessThan(command.lastIndexOf("exec env "));
@@ -77,12 +106,15 @@ describe("an engine start on a host with a backend", () => {
     expect(buildSshSpawnArgs({ ...remote, remoteEnv: {} }).at(-1)).not.toContain("StartTransientUnit");
   });
 
-  it.skipIf(process.platform === "win32")("leaves a remote command that sh can run", () => {
-    on("agent@build-box");
-    const command = buildSshSpawnArgs({ ...remote, remoteCwd: "/tmp", bin: "/usr/bin/printf", args: ["ran:%s", "it's"] }).at(-1)!;
-    // No bus to reach, so no scope is made: what is checked is that the whole line parses and reaches the engine.
-    const env = { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: "/nowhere" };
-    expect(execFileSync("/bin/sh", ["-c", command], { encoding: "utf8", env, stdio: ["ignore", "pipe", "inherit"] })).toBe("ran:it's");
+  it("tells a remote session what starts hundredfold there, on a host that is not ready or does not wrap too", () => {
+    const cli = ["/usr/bin/node", "/opt/app/bin/hundredfold.js"];
+    const told = `export ${envName("GRANT_CLI")}='${JSON.stringify(cli)}'`;
+    setSessionGrantsReader(() => ({ ...GRANTS, backend: "command", cli }));
+    expect(remoteSessionPrelude("agent@build-box", "s1")).toContain(told);
+    setSessionGrantsReader(() => ({ ...GRANTS, backend: "command", wrap: { rules: [], cli } }));
+    expect(remoteSessionPrelude("agent@build-box", "s1")).toContain(told);
+    setSessionGrantsReader(() => ({ ...GRANTS, backend: "command" }));
+    expect(remoteSessionPrelude("agent@build-box", "s1")).not.toContain(`export ${envName("GRANT_CLI")}`);
   });
 });
 

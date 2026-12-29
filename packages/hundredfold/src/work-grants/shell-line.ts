@@ -1,13 +1,13 @@
 /**
- * A reader for the shell lines that are safe to hand to `sh -c` whole.
+ * A reader for the shell lines that can be wrapped.
  *
- * Automatic wrapping runs an agent's line through `sh`, which on Linux is
- * usually `dash`, while the engine would have run it in `bash` or `zsh`. So this
- * reads only what means the same to all of them: simple commands joined by
- * `&&`, `||`, `;`, `|` or newlines, with quotes, escapes, comments, plain
- * redirections and plain variables. Anything else (heredocs, substitutions,
- * background jobs, groups, keywords, `bash` syntax) is not read, and the caller
- * leaves such a line as typed.
+ * A wrapped line is handed whole to a new shell: the session's own (`bash` or `zsh`; where it has neither, `bash`,
+ * then `sh`), or `bash` on a host with the `command` backend. What the agent's shell was given in its start-up files
+ * (options, functions, aliases) is not there. What this has to do is follow a line far enough to say which commands
+ * it runs and whether it moves or changes the agent's shell: simple commands joined by `&&`, `||`, `;`, `|` or newlines,
+ * with quotes, escapes, comments, plain redirections and plain variables. Anything else (heredocs, substitutions,
+ * background jobs, groups, keywords, builtins that act on the shell) is not read, and the caller leaves such a
+ * line as typed.
  */
 
 /** One simple command: its words with quoting removed, redirections left out. */
@@ -27,6 +27,9 @@ interface Scan {
   tokens: Token[];
   word: string | null;
   bare: boolean;
+  /** Where the last unquoted `*` stands, and whether two of them have stood side by side. */
+  star: number;
+  recursive: boolean;
 }
 
 /** Thrown for anything this reader does not take on. */
@@ -34,9 +37,7 @@ class Unread extends Error {}
 
 const BLANK = /[ \t]/;
 const OPERATOR_START = /[;&|<>()\n]/;
-/** Shell variables that only `bash` or `zsh` set. */
-const SHELL_ONLY_VARIABLE = /^(?:BASH.*|PIPESTATUS|FUNCNAME|RANDOM|SECONDS|EPOCH.*|OSTYPE|HOSTNAME|HOSTTYPE|MACHTYPE|UID|EUID|GROUPS|SHLVL|DIRSTACK|pipestatus)$/;
-/** `${NAME}` and the POSIX operators on it; `bash` has many more. */
+/** `${NAME}` and the POSIX operators on it. The many more `bash` has are not followed. */
 const BRACED_VARIABLE = /^\$\{(#?)([A-Za-z_]\w*|\d+|[?#$!@*-])((?::?[-=?+]|##?|%%?)[^{}`$'"\\]*)?\}/;
 const VARIABLE = /^\$([A-Za-z_]\w*)/;
 
@@ -55,12 +56,11 @@ function endWord(scan: Scan): void {
   scan.bare = true;
 }
 
-/** How much of `rest`, which starts with `$`, is an expansion that reads the same in every shell: 0 for none. */
+/** How much of `rest`, which starts with `$`, is an expansion this follows: 0 for none. */
 function variableLength(rest: string): number {
   const braced = BRACED_VARIABLE.exec(rest);
-  const [whole, name] = braced ? [braced[0], braced[2]] : (VARIABLE.exec(rest) ?? []);
+  const whole = (braced ?? VARIABLE.exec(rest))?.[0];
   if (whole === undefined) return /^\$[\d?#$!@*-]/.test(rest) ? 2 : 0;
-  if (SHELL_ONLY_VARIABLE.test(name!)) fail();
   return whole.length;
 }
 
@@ -129,7 +129,8 @@ function redirectAt(rest: string): { text: string; named: boolean } | undefined 
 
 /** A file descriptor number written against a redirection belongs to it, not to the command. */
 function dropDescriptor(scan: Scan): void {
-  if (scan.word !== null && scan.bare && /^\d+$/.test(scan.word)) scan.word = null;
+  if (scan.word === null || !scan.bare || !/^\d+$/.test(scan.word)) return;
+  scan.word = null;
 }
 
 /** The separator or redirection at `scan.at`. */
@@ -170,39 +171,44 @@ function readNext(scan: Scan): void {
   } else if (char === "#" && scan.word === null) readComment(scan);
   else if (OPERATOR_START.test(char)) readOperator(scan);
   else {
+    if (char === "*") {
+      scan.recursive ||= scan.star === scan.at - 1;
+      scan.star = scan.at;
+    }
     add(scan, char);
     scan.at += 1;
   }
 }
 
-function tokenize(line: string): Token[] {
-  const scan: Scan = { line, at: 0, tokens: [], word: null, bare: true };
+function scanned(line: string): Scan {
+  const scan: Scan = { line, at: 0, tokens: [], word: null, bare: true, star: -2, recursive: false };
   while (scan.at < line.length) readNext(scan);
   endWord(scan);
-  return scan.tokens;
+  return scan;
 }
 
-/** Brace expansion and recursive globs mean something else to `dash`. */
-const SHELL_ONLY_PATTERN = /\{[^}]*(?:,|\.\.)[^}]*\}|\*\*/;
-/** Command words that are keywords, or act on the engine's own shell, or that `sh` does not have. */
+const tokenize = (line: string): Token[] => scanned(line).tokens;
+
+/**
+ * Whether a line that {@link readShellLine} reads has an unquoted `**`. `zsh` matches folders of any depth by it;
+ * `bash` does so only with an option (`globstar`) that a new shell does not have, and quietly finds fewer files without.
+ */
+export const hasRecursiveGlob = (line: string): boolean => scanned(line).recursive;
+
+/** Command words that are keywords, act on the engine's own shell, or are its functions. */
 const NOT_A_SIMPLE_COMMAND: ReadonlySet<string> = new Set([
   "if", "then", "elif", "else", "fi", "for", "while", "until", "do", "done", "case", "esac", "function", "select", "coproc",
   "time", "!", "{", "}", "[[", "((", ".", "source", "eval", "exec", "shopt", "declare", "typeset", "local", "let", "pushd",
   "popd", "alias", "unalias", "builtin", "trap", "mapfile", "readarray", "disown", "nohup", "setsid", "wait", "fg", "bg",
   "jobs", "nvm", "conda",
 ]);
+
 /** `NAME=value` in front of a command. */
 export const ASSIGNMENT = /^[A-Za-z_]\w*=/;
 
-function meansTheSameInSh(words: readonly string[]): boolean {
-  const first = words.findIndex((word) => !ASSIGNMENT.test(word));
-  if (first < 0) return !words.some((word) => /^[A-Za-z_]\w*\+=/.test(word));
-  const [name, ...args] = words.slice(first) as [string, ...string[]];
-  if (NOT_A_SIMPLE_COMMAND.has(name) || /^[A-Za-z_]\w*\+=/.test(name)) return false;
-  if (name === "set") return !args.some((arg) => /^[-+][A-Za-z]*o/.test(arg));
-  if (name === "[" || name === "test") return !args.includes("==") && !args.includes("=~");
-  if (name === "echo") return !/^-[neE]*[eE]/.test(args[0] ?? "");
-  return true;
+function followed(words: readonly string[]): boolean {
+  const name = words.find((word) => !ASSIGNMENT.test(word));
+  return name === undefined || !NOT_A_SIMPLE_COMMAND.has(name);
 }
 
 interface Gathering {
@@ -231,7 +237,6 @@ function gather(gathering: Gathering, token: Token, next: Token | undefined): nu
     gathering.redirected = true;
     return next?.kind === "word" ? 2 : 0;
   }
-  if (token.bare && SHELL_ONLY_PATTERN.test(token.text)) return 0;
   gathering.words.push(token.text);
   gathering.open = false;
   return 1;
@@ -258,7 +263,25 @@ export function readShellLine(line: string): ShellCommand[] | null {
     throw error;
   }
   const commands = commandsOf(tokens);
-  return commands && commands.every(meansTheSameInSh) ? commands : null;
+  return commands && commands.every(followed) ? commands : null;
+}
+
+/**
+ * Whether `&&` and `|` alone join the commands of a line that {@link readShellLine} reads, as what comes after them
+ * is skipped with what comes before. A new line directly after one of them only carries the line on.
+ */
+export function joinsOnlyByAndOrPipe(line: string): boolean {
+  // True at the start: the line may itself follow a `&&`.
+  let carriesOn = true;
+  let ended = false;
+  for (const token of tokenize(line)) {
+    if (token.kind !== "separator") {
+      if (ended) return false;
+      carriesOn = false;
+    } else if (token.text === "&&" || token.text === "|") carriesOn = true;
+    else if (token.text !== "\n" || !carriesOn) ended = true;
+  }
+  return true;
 }
 
 /** `word` as one word of a POSIX shell line. */

@@ -4,6 +4,7 @@ import { logger } from "../../shared/logger.js";
 import { readSkill, SkillRefused } from "../../shared/skill-inspection.js";
 import type { InstructionsMode } from "../department-definition.js";
 import { departmentScopeParagraph } from "./scope-paragraph.js";
+import { withWorkGrantsSkill } from "../../work-grants/skill.js";
 
 /**
  * The content of a department's stage directory (FR-020, FR-029), as data. The generator
@@ -78,7 +79,7 @@ export function generateStageFileSet(input: StageInputs): StageFileSetResult {
   const files = new Map<string, StageFile>();
   const refused: StageFileSetResult["refused"] = [];
   files.set(STAGE_CLAUDE_MD, { content: Buffer.from(claudeMd(input), "utf-8"), executable: false });
-  for (const skill of input.definition?.skills ?? []) {
+  for (const skill of withWorkGrantsSkill(input.definition?.skills ?? [])) {
     try {
       for (const [relative, file] of readSkill(path.join(input.home, "skills", skill))) files.set(`${STAGE_SKILLS_DIR}/${skill}/${relative}`, file);
     } catch (err) {

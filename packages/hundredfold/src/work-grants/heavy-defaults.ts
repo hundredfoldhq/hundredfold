@@ -13,26 +13,31 @@ export interface HeavyRule {
 
 /** The package managers' own spellings of a script run. */
 const PACKAGE_RUNNERS = ["pnpm", "pnpm run", "yarn", "yarn run", "npm run", "bun run"];
-const PACKAGE_SCRIPTS = ["test", "build", "typecheck", "lint"];
+const PACKAGE_SCRIPTS = ["test", "build", "typecheck", "type-check", "lint"];
+
+/** JavaScript tools, matched by their own name and as `pnpm` runs them; `yarn`, `npx` and `pnpm exec` are skipped over. */
+const JS_TOOLS = [
+  "vitest", "jest", "mocha", "ava", "playwright test", "cypress run",
+  "tsc", "vue-tsc", "eslint", "oxlint", "biome check", "biome lint", "biome ci",
+  // Tasks by name: `turbo run` alone would take in a dev server.
+  "turbo run build", "turbo run test", "turbo run lint", "turbo run typecheck", "turbo run type-check",
+  "turbo build", "turbo test", "turbo lint", "turbo typecheck",
+  "nx test", "nx build", "nx lint", "nx run-many", "nx affected",
+  "next build", "next lint", "vite build", "webpack", "rollup", "tsup", "ng build", "ng test", "ng lint",
+];
 
 const DEFAULT_MATCHES = [
   ...PACKAGE_RUNNERS.flatMap((runner) => PACKAGE_SCRIPTS.map((script) => `${runner} ${script}`)),
   "npm test", "npm t", "pnpm t", "bun test", "node --test",
-  "vitest", "pnpm vitest", "jest", "pnpm jest", "mocha", "ava", "playwright test", "pnpm playwright test", "cypress run",
-  "tsc", "pnpm tsc", "vue-tsc", "eslint", "pnpm eslint", "oxlint", "biome check", "biome lint", "biome ci",
-  "turbo run", "turbo build", "turbo test", "turbo lint", "turbo typecheck",
-  "nx test", "nx build", "nx lint", "nx run-many", "nx affected",
-  "next build", "vite build", "webpack", "rollup", "tsup", "ng build", "ng test",
-  "pytest", "py.test", "python -m pytest", "python3 -m pytest", "python -m unittest", "python3 -m unittest",
-  "python -m build", "python3 -m build", "uv run pytest", "poetry run pytest", "tox", "nox", "mypy", "pyright",
-  "ruff check", "flake8", "pylint",
+  ...JS_TOOLS, ...JS_TOOLS.map((tool) => `pnpm ${tool}`),
+  "pytest", "py.test", "tox", "nox", "mypy", "pyright", "ruff check", "flake8", "pylint",
+  ...["python -m", "python3 -m"].flatMap((run) => ["pytest", "unittest", "build", "mypy", "ruff check"].map((tool) => `${run} ${tool}`)),
+  ...["uv run", "poetry run"].flatMap((run) => ["pytest", "mypy", "ruff check"].map((tool) => `${run} ${tool}`)),
   "go test", "go build", "go vet", "golangci-lint run",
   "cargo test", "cargo build", "cargo check", "cargo clippy", "cargo bench", "cargo nextest",
-  "make", "ninja", "cmake --build", "ctest",
-  "gradle build", "gradle test", "gradle check", "gradle assemble",
-  "gradlew build", "gradlew test", "gradlew check", "gradlew assemble",
-  "mvn compile", "mvn test", "mvn package", "mvn verify", "mvn install",
-  "mvnw compile", "mvnw test", "mvnw package", "mvnw verify", "mvnw install",
+  // Their targets and phases are the project's own, and come in any order.
+  "make", "ninja", "gradle", "gradlew", "mvn", "mvnw",
+  "cmake --build", "ctest",
   "docker build", "docker buildx build", "docker compose build",
 ];
 
