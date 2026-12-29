@@ -16,7 +16,8 @@ Tests that need systemd skip with a reason where there is none, and use units an
       cancelled before it starts does not run; exit codes; secret removal;
       nesting on both backends.
 - [ ] T013 (SC-006, with T014) Command backend, with the stand-in script tests: pass, fail, cancel, cannot start, ignores `INT`.
-- [ ] T014 Enforced backend: slices, scope, limit read-back, supervisor. Tests on real systemd: cap holds, two grants share the budget,
+- [ ] T014 Enforced backend: slices, scope, limit read-back, supervisor. Tests on real systemd: cap holds, grants together keep to the budget, Node inside a grant
+      reports the grant's CPUs,
       caller killed, engine killed with the caller alive (also with no allowance), session scope stopped, run limit, leftover children, dead supervisor, exit code.
 - [ ] T015 `sync`: load split from cgroup files and `/proc/stat`, cursor (also newer than the database), lost
       grants, turning off with and without another gateway's policy left.
