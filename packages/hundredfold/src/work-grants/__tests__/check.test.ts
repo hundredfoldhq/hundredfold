@@ -81,6 +81,8 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     expect(offered(10)).toMatch(/^sudo CEILING_CPUS=10 /);
     expect(offered(null)).toMatch(/^sudo CEILING_CPUS=6 /);
     expect(offered(null, 1)).toMatch(/^sudo CEILING_CPUS=1 /);
+    expect(containersItem(null, 32, paths).fix?.note).toContain("6 is the default share");
+    expect(containersItem(10, 32, paths).fix?.note).not.toContain("default share");
   });
 
   it("says image builds are not limited while only Docker's own service is outside", () => {

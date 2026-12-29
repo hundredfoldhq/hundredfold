@@ -106,7 +106,7 @@ function containersDetail(ceiling: ContainerCeiling | null, containerCpus: numbe
 }
 
 /** The administrator's step where it can work, else what a person has to do. */
-function containersFix(ceiling: ContainerCeiling | null, cpus: number): NonNullable<CheckItem["fix"]> {
+function containersFix(ceiling: ContainerCeiling | null, containerCpus: number | null, hostCpus: number): NonNullable<CheckItem["fix"]> {
   if (ceiling?.builds && ceiling.outside) {
     return { admin: false, commands: [], note: "Restart the containers that were running before the ceiling was set." };
   }
@@ -114,7 +114,7 @@ function containersFix(ceiling: ContainerCeiling | null, cpus: number): NonNulla
     const first = ceiling.cpus === null ? "give that slice a CPU ceiling and " : "";
     return { admin: true, commands: [], note: `Docker already puts its containers in ${ceiling.slice}. Its administrator has to ${first}move docker.service into it.` };
   }
-  return dockerFix(cpus);
+  return containerCpus ? dockerFix(containerCpus) : dockerFix(defaultContainerCpus(hostCpus), true);
 }
 
 /** `containerCpus` is the limit in force on containers; none means the step offers their default share. */
@@ -123,7 +123,7 @@ export function containersItem(containerCpus: number | null, hostCpus: number, p
   const ceiling = containerCeiling(paths);
   const ok = ceiling !== null && ceiling.builds && !ceiling.outside;
   return item("containers-limited", ok, containersDetail(ceiling, containerCpus),
-    containersFix(ceiling, containerCpus || defaultContainerCpus(hostCpus)));
+    containersFix(ceiling, containerCpus, hostCpus));
 }
 
 function commandItems(host: GrantHost, command: string[] | null): CheckItem[] {
