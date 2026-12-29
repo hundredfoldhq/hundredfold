@@ -289,7 +289,9 @@ describe("InteractiveClaudeEngine — remote branch", () => {
         expect(cmd, key).toContain(`'-u' '${key}'`);
       }
       expect(cmd).toContain(`HUNDREDFOLD_HOME='${REMOTE_HOME}'`);
-      expect(cmd).toContain(`HUNDREDFOLD_SESSION_ID='${SID}'`);
+      // The session's identity comes from the staged file the command sources, never on the line itself.
+      expect(cmd).toContain(`/tmp/session-env.sh'`);
+      expect(cmd).not.toContain("HUNDREDFOLD_SESSION_");
     });
 
     // The instance's own bin/ reaches a remote session only

@@ -24,6 +24,9 @@ const ENGINE_CHILD_ENV_DENY_EXACT: ReadonlySet<string> = new Set(envNamesFor([
   "TAKE_PORT",
   // Per session, set by the engine; a gateway started from inside an employee's session must not hand its employee to others.
   "EMPLOYEE",
+  // The same of the session's identity: the id and the proof of it, never one without the other.
+  "SESSION_ID",
+  "SESSION_CAPABILITY",
 ]));
 
 /** The key variables of the declared opencode accounts (engines.opencode.accounts.*.keyEnv). A key reaches only the opencode

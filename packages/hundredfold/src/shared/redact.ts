@@ -1,9 +1,9 @@
 import { ARGS_FIELD, curlListFirstSpans, curlListSpans, holdsPassword, namesCurl, redactCurlItems } from "./redact-curl-list.js";
 import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
-const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth)/i;
+const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|session[_-]?capability)/i;
 
-const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY/i;
+const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY|SESSION_?CAPABILITY/i;
 
 export function isSecretKey(key: string): boolean {
   return SECRET_KEY_RE.test(key);
@@ -40,7 +40,7 @@ function redactCurlArguments(fields: Record<string, unknown>): void {
  * A JSON key that names a secret by its last word: `token`, `access_token`, `clientSecret`, `api-key`.
  * Matched on the word's end, not inside it, so `author` and `tokens` (a count) stay as they are.
  */
-const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth)$/i;
+const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth|sessioncapability)$/i;
 
 function isSecretJsonKey(key: string): boolean {
   return SECRET_JSON_KEY_END.test(key.replace(/[_.-]/g, ""));
@@ -78,7 +78,7 @@ const INDENT = String.raw`\s*(?:\\+t\s*)*`;
  * hold a secret word, since a base64 value can end in one, with a closing quote after it. Its length is bounded, or one
  * long word would take quadratic time.
  */
-const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*:\s|\w{0,64}(?:token|secret|pass|pwd|_key)\w{0,64}\s*=(?:\s|\s*\\*["'])`;
+const NAMES_VALUE = String.raw`(?:\\*["'])?[\w.-]+(?:\\*["'])?\s*:\s|\w{0,64}(?:token|secret|pass|pwd|_key|session_capability)\w{0,64}\s*=(?:\s|\s*\\*["'])`;
 /**
  * Where a value can start on a continued line: past its indent, and not at an option or a name with a value of its
  * own. `mysql --password \` prompts for the password, and the line after it holds the next option.
@@ -89,7 +89,7 @@ const CONTINUATIONS = `(?:(?:${CONTINUATION}${INDENT})+${VALUE_START})?`;
 /** The space after a name, before its value: it may open with a continuation glued to the name, then an indent. */
 const SPACE = String.raw`(?:\s+${CONTINUATIONS}|${CONTINUATION}(?=\s|\\+t)${INDENT}${CONTINUATIONS}${VALUE_START})`;
 
-const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
+const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key|session-capability)";
 /** What stands between an option and its value: `=` or space, which a continuation may come before or after. */
 const OPTION_SEPARATOR = `(?:=${CONTINUATIONS}|${SPACE})`;
 
@@ -1434,7 +1434,9 @@ function outsidePairs(text: string, lines: Span[], pairs: Span[]): Span[] {
 const JOINED_BREAK = String.raw`(?=\r?\n)(?<=(?<!\\)(?:\\\\)*\\)\r?\n`;
 /** A word of the characters that `kind` matches, over the lines that it is continued on. */
 const joinedWord = (kind: string): string => `${kind}+(?:${JOINED_BREAK}${kind}+)*`;
-const API_KEY_HEADER = new RegExp(String.raw`\b(x-api-key\s*:\s*${CONTINUATIONS})[^\s'"]+`, "gi");
+/** The headers whose whole value is a credential: an API key's, and a session's capability, under any codename. */
+const KEY_HEADER = "(?:x-api-key|x-[a-z0-9]{1,32}-session-capability)";
+const API_KEY_HEADER = new RegExp(String.raw`\b(${KEY_HEADER}\s*:\s*${CONTINUATIONS})[^\s'"]+`, "gi");
 const PLAIN_OPTION_VALUE = new RegExp(String.raw`(${SECRET_OPTION_NAME}${OPTION_SEPARATOR})(?:"[^"]*(?<!\\)"|'[^']*'|[^\s"'\\]+)`, "gi");
 const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^":]*:[^"]*"|'[^':]*:[^']*'|[^\s"':]+:[^\s"']+)`, "g");
 const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})[^\s,;]+`, "gi");
@@ -1662,12 +1664,12 @@ const SPLIT_USER = new RegExp(
   "g",
 );
 /** A header given to curl as an unquoted word, up to its value: `-H x-api-key:`. */
-const HEADER_WORD = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)x-api-key:(?=\S)`, "gi");
+const HEADER_WORD = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)${KEY_HEADER}:(?=\S)`, "gi");
 /** The same with the header quoted, up to its value: the quote is captured. */
-const QUOTED_HEADER = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])x-api-key[ \t]*:[ \t]*`, "gi");
+const QUOTED_HEADER = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])${KEY_HEADER}[ \t]*:[ \t]*`, "gi");
 /** The same, also for an `Authorization` header's token. */
 const QUOTED_CREDENTIAL = new RegExp(
-  String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])(?:x-api-key[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
+  String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])(?:${KEY_HEADER}[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
   "gi",
 );
 

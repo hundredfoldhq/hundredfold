@@ -24,7 +24,7 @@ import { REMOTE_ENGINE_CLI, type RemoteEngineName } from "../shared/models.js";
 import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import { remapMcpConfigForRemote } from "../mcp/remote-config.js";
 import { confineMcpToDepartment } from "../gateway/department-scope/mcp-servers.js";
-import { piHundredfoldMcpAttachable, piHundredfoldSessionEnv, remotePiExtensionSource } from "./pi-mcp.js";
+import { piHundredfoldMcpAttachable, remotePiExtensionSource } from "./pi-mcp.js";
 import { buildOpencodeSessionConfigFor, serializeOpencodeSessionConfig } from "./opencode-mcp.js";
 import type { OpencodeAccountStaging } from "./opencode-accounts.js";
 import { opencodeApiOf } from "./opencode-version.js";
@@ -32,6 +32,7 @@ import { commandPolicyPluginEntry } from "./opencode-command-policy.js";
 import { commandTimeoutPluginEntry, remoteAssetsDir } from "./opencode-command-timeout.js";
 import { parseOpencodeVersion } from "../shared/opencode-bin-version.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { readHostAsset, relayStampShellCheck } from "../shared/host-assets.js";
 import { NAMES, nameAliases } from "../shared/codename.js";
 import { FALLBACK_FACTS_SNIPPET, remoteFallbackSources } from "./opencode-internal-fallback-remote.js";
@@ -1405,15 +1406,16 @@ export async function prepareRemoteSession(opts: PrepareRemoteSessionOpts): Prom
   const tunnelPort = await probeFreePort(destination, facts);
 
   await stageGatewayJson(destination, sessionHome, tunnelPort);
-  // The session identity pi's extension reads. Staged into the 0600 file rather
-  // than the remote command line for the same reason the bearer is.
+  // The session's identity, for its shell and for pi's extension. Staged into the 0600
+  // file rather than the remote command line for the same reason the bearer is.
   const envFilePath = await stageSessionEnvFile(
     destination,
     sessionHome,
     tunnelPort,
     {
-      ...(engine === "pi" ? piHundredfoldSessionEnv(resolvedMcp) : { ...opts.sessionEnv, ...remoteDepartmentEnv(department) }),
+      ...(engine === "pi" ? {} : { ...opts.sessionEnv, ...remoteDepartmentEnv(department) }),
       ...employeeSessionEnv(hundredfoldSessionId),
+      ...sessionIdentityEnv(hundredfoldSessionId),
     },
   );
   const base = { destination, tunnelPort, sessionHome, envFilePath };
@@ -1579,12 +1581,10 @@ async function stageSessionEnvFile(
   destination: string,
   sessionHome: string,
   tunnelPort: number,
-  /** Further exports for this session's identity. Pi's belt travels here rather
+  /** Further exports, the session's identity among them. That travels here rather
    *  than in the remote command, because `HUNDREDFOLD_SESSION_CAPABILITY` authorizes
    *  acting AS this session against the gateway and every remote command line is
-   *  readable in that host's process table. Claude's equivalent rides inside the
-   *  0600 staged mcp.json; this file is the same protection for an engine that
-   *  has no such file. */
+   *  readable in that host's process table. */
   extraExports: Record<string, string> = {},
 ): Promise<string> {
   const info = readGatewayInfo(GATEWAY_INFO_FILE);

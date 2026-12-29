@@ -16,9 +16,9 @@ import { resolveBin } from "../shared/resolve-bin.js";
 import { findCodexSessionFile } from "../engines/codex-rollout.js";
 import type { InteractiveClaudeEngine } from "../engines/claude-interactive.js";
 import { HermesRpc } from "../engines/hermes-jsonrpc.js";
-import { applyClaudeProfileEnv, claudeConfigDirFor, type ClaudeProfile } from "../shared/claude-profile.js";
+import { claudeConfigDirFor, type ClaudeProfile } from "../shared/claude-profile.js";
 import { assertClaudeProfileDirExists } from "../engines/claude-profile-launch.js";
-import { buildEngineChildEnv, isScopedSessionEnvName } from "../shared/child-env.js";
+import { buildEngineChildEnv } from "../shared/child-env.js";
 import { claudeProjectSlug } from "../engines/claude-transcript-path.js";
 import { claudeAutoCompactWindow } from "../shared/claude-auto-compact.js";
 
@@ -74,9 +74,7 @@ export async function forkClaudeSession(opts: ForkClaudeOpts, env: NodeJS.Proces
 
   logger.info(`Forking Claude session ${engineSessionId} in ${cwd} (headless)`);
 
-  const childEnv = scopedSession
-    ? buildEngineChildEnv(env, { claudeProfile, scopedSession })
-    : applyClaudeProfileEnv({ ...env } as Record<string, string>, claudeProfile);
+  const childEnv = buildEngineChildEnv(env, { claudeProfile, scopedSession });
   // A fork is a full copy only under the source's window: without this its first turn can compact it.
   childEnv.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeAutoCompactWindow(env);
 
@@ -142,15 +140,9 @@ async function forkClaudeSessionInteractive(
   ];
 
   // Clean env: drop CLAUDE_CODE_* / CLAUDECODE inherited from gateway, add NO_FLICKER and the auto-compact window.
-  const env: Record<string, string> = {};
-  for (const [k, v] of Object.entries(baseEnv)) {
-    if (k === "CLAUDECODE" || k.startsWith("CLAUDE_CODE_")) continue;
-    if (scopedSession && !isScopedSessionEnvName(k)) continue;
-    if (v !== undefined) env[k] = v;
-  }
+  const env = buildEngineChildEnv(baseEnv, { claudeProfile, scopedSession, scrubClaudeCode: true });
   env.CLAUDE_CODE_NO_FLICKER = "1";
   env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = claudeAutoCompactWindow(baseEnv);
-  applyClaudeProfileEnv(env, claudeProfile);
 
   logger.info(`Interactive fork: spawning ${bin} ${args.join(" ")}`);
   const proc = pty.spawn(bin, args, {

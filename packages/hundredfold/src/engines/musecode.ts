@@ -5,6 +5,7 @@ import { resolveBin } from "../shared/resolve-bin.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
 import { lostConversationFailure } from "../shared/process-start.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { envNamesFor } from "../shared/codename-env.js";
 import { type DeliveredAttachments, nameRemoteAttachments, withNotices } from "../shared/remote-attachments.js";
@@ -242,7 +243,7 @@ export class MusecodeEngine implements InterruptibleEngine {
       tunnelPort: staging.tunnelPort,
       gatewayPort,
       remoteCwd: opts.remoteCwd!,
-      remoteEnv: { HUNDREDFOLD_HOME: staging.sessionHome, HUNDREDFOLD_SESSION_ID: trackingId },
+      remoteEnv: { HUNDREDFOLD_HOME: staging.sessionHome },
       // The gateway URL, its bearer and the employee's session identity, from a 0600 file rather than a command line.
       envFile: staging.envFilePath,
       unsetRemoteEnv: MusecodeEngine.REMOTE_ENV_DENY,
@@ -307,8 +308,7 @@ export class MusecodeEngine implements InterruptibleEngine {
   private spawnHost(opts: EngineRunOpts, trackingId: string, live: LiveTurn): MspProcess {
     const bin = resolveBin("muse", opts.bin);
     const env = buildEngineChildEnv(process.env, { scrubClaudeCode: true, scrubCodex: true });
-    env.HUNDREDFOLD_SESSION_ID = trackingId;
-    Object.assign(env, employeeSessionEnv(trackingId));
+    Object.assign(env, sessionIdentityEnv(trackingId), employeeSessionEnv(trackingId));
     logger.info(`Muse Code engine starting: ${bin} ${describeMusecodeLaunch(opts)} (resume: ${opts.resumeSessionId || "none"})`);
     return this.attachHost(new MspProcess({ bin, args: buildMuseServeArgs(opts), cwd: opts.cwd, env }), live);
   }

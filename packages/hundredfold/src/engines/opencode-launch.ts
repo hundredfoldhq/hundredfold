@@ -32,6 +32,7 @@ import {
   type RemoteOpencodeStaging,
 } from "./remote-stage.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { departmentSessionEnv } from "../gateway/department-scope/session-env.js";
 import { SCOPED_DROPPED_CONFIG_ENV, scopedOpencodeEnv, type ScopedOpencodeDirs } from "./opencode-scoped.js";
 import { envNamesFor } from "../shared/codename-env.js";
@@ -191,8 +192,7 @@ const gatewayChildEnv = (denyExact: readonly string[] = [], scopedSession = fals
  *  the environment a `run` turn does. */
 export function cleanEnv(sessionId: string, opts: OpencodeProcessOptions): Record<string, string> {
   const env = gatewayChildEnv(opts.accounts?.scrub, Boolean(opts.scoped));
-  env.HUNDREDFOLD_SESSION_ID = sessionId;
-  Object.assign(env, employeeSessionEnv(sessionId));
+  Object.assign(env, sessionIdentityEnv(sessionId), employeeSessionEnv(sessionId));
   if (opts.scoped) {
     // Every process of a department-scoped session carries its marker (FR-028). The inline config is Hundredfold's own, built from no inherited value.
     Object.assign(env, departmentSessionEnv(sessionId));
@@ -210,8 +210,6 @@ export function cleanEnv(sessionId: string, opts: OpencodeProcessOptions): Recor
 export function opencodeDiscoveryEnv(config: HundredfoldConfig): Record<string, string> {
   // Discovery is no session's: it holds no account's key.
   const env = gatewayChildEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));
-  // A gateway started inside a session carries that session's id; discovery is no session's.
-  delete env.HUNDREDFOLD_SESSION_ID;
   return Object.assign(env, opencodeProcessEnv({ disableFff: config.engines.opencode?.disableFff !== false, disableSubagents: false }));
 }
 
@@ -267,7 +265,6 @@ export function localOpencodeLaunch(
  *  load-bearing; see `buildSshSpawnArgs` for the flags themselves. */
 function opencodeSshArgs(
   opts: EngineRunOpts,
-  trackingId: string,
   gatewayPort: number,
   host: OpencodeProcessOptions & { facts: RemoteFacts; staging: RemoteOpencodeStaging; remote: RemoteEngineHandle; run: OpencodeRunFlags },
 ): string[] {
@@ -282,7 +279,6 @@ function opencodeSshArgs(
       // farm over the mount, and its own gateway.json, which is where the
       // built-in hundredfold server resolves its bearer from.
       HUNDREDFOLD_HOME: staging.sessionHome,
-      HUNDREDFOLD_SESSION_ID: trackingId,
       ...opencodeProcessEnv(host),
       ...(staging.opencodeConfigPath ? { OPENCODE_CONFIG: staging.opencodeConfigPath } : {}),
     },
@@ -373,7 +369,7 @@ export async function remoteOpencodeLaunch(
 
   const remote = remoteHandle(facts, staging);
   await reapStaleRemoteEngine(remote, "opencode");
-  const args = opencodeSshArgs(opts, trackingId, ctx.gatewayPort, { ...ctx, facts, staging, remote, run: runFlagsFor(opencodeApiOf(facts.opencodeVersion)) });
+  const args = opencodeSshArgs(opts, ctx.gatewayPort, { ...ctx, facts, staging, remote, run: runFlagsFor(opencodeApiOf(facts.opencodeVersion)) });
 
   // Attachments named as the remote session's staged home sees them.
   const turn = nameRemoteAttachments(opts, staging.sessionHome, trackingId);

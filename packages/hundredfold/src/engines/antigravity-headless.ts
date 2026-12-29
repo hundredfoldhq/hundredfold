@@ -22,6 +22,7 @@ export {
 } from "./antigravity-headless-protocol.js";
 import { buildAntigravityHeadlessArgs } from "./antigravity-headless-protocol.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionIdentityEnv } from "../sessions/identity-env.js";
 
 function buildPrompt(opts: EngineRunOpts): string {
   let prompt = opts.prompt;
@@ -41,6 +42,7 @@ function spawnHeadless(opts: EngineRunOpts): ChildProcess {
     cwd: opts.cwd,
     env: {
       ...buildEngineChildEnv(process.env),
+      ...sessionIdentityEnv(opts.sessionId),
       ...employeeSessionEnv(opts.sessionId),
       ...antigravityHundredfoldSessionEnv(opts.resolvedMcp),
     },

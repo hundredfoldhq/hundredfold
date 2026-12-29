@@ -182,12 +182,13 @@ fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({ key: process.env.A
     }
   }, 20_000);
 
-  it("strips HUNDREDFOLD_GATEWAY_TOKEN from the child env, keeps everything else, propagates exit 0", async () => {
+  it("strips HUNDREDFOLD_GATEWAY_TOKEN and the session capability from the child env, keeps everything else, propagates exit 0", async () => {
     const outFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "scrub-")), "env.json");
     const dumpScript = path.join(path.dirname(outFile), "dump.mjs");
     fs.writeFileSync(dumpScript, `import fs from "node:fs";
 fs.writeFileSync(${JSON.stringify(outFile)}, JSON.stringify({
   hasToken: "HUNDREDFOLD_GATEWAY_TOKEN" in process.env,
+  hasCapability: "HUNDREDFOLD_SESSION_CAPABILITY" in process.env,
   url: process.env.HUNDREDFOLD_GATEWAY_URL ?? null,
   keep: process.env.SCRUB_KEEP_ME ?? null,
 }));
@@ -195,7 +196,7 @@ process.exit(0);`);
 
     const code = await new Promise<number>((resolve) => {
       const child = spawn(process.execPath, [DIST_SCRUB, process.execPath, dumpScript], {
-        env: { ...process.env, HUNDREDFOLD_GATEWAY_TOKEN: "should-vanish", HUNDREDFOLD_GATEWAY_URL: "http://keep", SCRUB_KEEP_ME: "yes" },
+        env: { ...process.env, HUNDREDFOLD_GATEWAY_TOKEN: "should-vanish", HUNDREDFOLD_SESSION_CAPABILITY: "should-vanish-too", HUNDREDFOLD_GATEWAY_URL: "http://keep", SCRUB_KEEP_ME: "yes" },
         stdio: "ignore",
       });
       child.on("exit", (c) => resolve(c ?? -1));
@@ -203,6 +204,7 @@ process.exit(0);`);
     expect(code).toBe(0);
     const dumped = JSON.parse(fs.readFileSync(outFile, "utf-8"));
     expect(dumped.hasToken).toBe(false);        // token stripped
+    expect(dumped.hasCapability).toBe(false);   // a third-party server makes no call as the session
     expect(dumped.url).toBe("http://keep");     // non-secret URL kept
     expect(dumped.keep).toBe("yes");            // unrelated env kept
   }, 20_000);

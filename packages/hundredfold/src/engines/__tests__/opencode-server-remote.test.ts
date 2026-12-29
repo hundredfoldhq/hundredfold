@@ -38,6 +38,15 @@ const hoisted = vi.hoisted(() => ({
   serverV2: false,
   /** Every server process spawned, to end on a signal. */
   serverProcs: [] as Array<{ close: (code: number) => void }>,
+  /** The argv of every terminal view's ssh. */
+  views: [] as string[][],
+}));
+
+vi.mock("node-pty", () => ({
+  spawn: vi.fn((_bin: string, args: string[]) => {
+    hoisted.views.push(args);
+    return { pid: 7004, onData: () => {}, onExit: () => {}, kill: () => {}, resize: () => {}, write: () => {} };
+  }),
 }));
 
 vi.mock("node:child_process", () => ({
@@ -129,6 +138,7 @@ vi.mock("../../shared/logger.js", () => ({
 }));
 
 import { OpencodeEngine } from "../opencode.js";
+import { OpencodeInteractiveEngine } from "../opencode-interactive.js";
 import { OpencodeServerPool } from "../opencode-server.js";
 import { forgetRemoteFacts } from "../remote-stage.js";
 import { deliverRemoteAttachments } from "../remote-scoped-attachments.js";
@@ -186,6 +196,7 @@ beforeEach(() => {
   hoisted.factsVersions = [];
   hoisted.serverV2 = false;
   hoisted.serverProcs = [];
+  hoisted.views = [];
   vi.mocked(forgetRemoteFacts).mockClear();
   // The engine signals local process GROUPS; never let a fake pid reach the OS.
   killSpy = vi.spyOn(process, "kill").mockImplementation((() => true) as typeof process.kill);
@@ -407,6 +418,21 @@ describe("opencode server mode on a remote host", () => {
     await expect(run).resolves.toMatchObject({ error: "Interrupted: stopped" });
     expect(hoisted.fetches.filter((f) => f.url.endsWith("/prompt_async"))).toEqual([]);
     expect(pool.holdCount("sess-1", "turn")).toBe(0);
+  });
+
+  // Both reach the host in the staged env file, so no ssh argv names either.
+  it("names the session's id and capability on neither the server's command line nor the terminal view's", async () => {
+    const { engine, pool } = setup();
+    await engine.run(runOpts());
+    const view = new OpencodeInteractiveEngine(engine, pool, { mode: () => "server" });
+    (view as unknown as { spawnView: (id: string, server: unknown, engineSessionId: undefined) => unknown }).spawnView("sess-1", pool.get("sess-1"), undefined);
+
+    const commandLines = [...hoisted.spawns.filter((s) => s.kind === "server").map((s) => s.args), ...hoisted.views].map((args) => args.join(" "));
+    expect(commandLines).toHaveLength(2);
+    for (const line of commandLines) {
+      expect(line).toContain(`. '${REMOTE_HOME}/tmp/session-env.sh'`);
+      expect(line).not.toContain("HUNDREDFOLD_SESSION_");
+    }
   });
 
   it("stages the password into the 0600 env file and never onto a command line", async () => {
