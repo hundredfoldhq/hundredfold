@@ -16,7 +16,7 @@ function fresh(): Database.Database {
 }
 
 const load = (at: number, grants = 30_000, waiting: number | null = 10) => ({
-  at, cpus: 8, intervalMs: 30_000, waiting: waiting as number, usedMs: { grants, sessions: 0, containers: null, other: 0 },
+  at, cpus: 8, intervalMs: 30_000, waiting, usedMs: { grants, sessions: 0, containers: null, other: 0 },
 });
 
 const grant = (id: string, askedAt: number, endedAt: number) => ({

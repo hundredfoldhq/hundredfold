@@ -137,7 +137,7 @@ function compactLoad(database: Database, before: number): void {
   for (const row of merged) {
     remove.run(row.host, row.minute * 60_000, (row.minute + 1) * 60_000);
     saveLoad(database, row.host, {
-      at: row.atMs, cpus: row.cpus, intervalMs: row.intervalMs, waiting: row.waiting as number,
+      at: row.atMs, cpus: row.cpus, intervalMs: row.intervalMs, waiting: row.waiting,
       usedMs: { grants: row.grantsMs, sessions: row.sessionsMs, containers: row.containersMs, other: row.otherMs },
     });
   }
