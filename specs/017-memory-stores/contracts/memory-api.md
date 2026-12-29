@@ -218,7 +218,8 @@ not_allowed` for every member until private boards have their stores (FR-047).
 **A member is told of a person only when they share a board with them.** Any other writer or actor reads as
 `{ "kind": "person", "id": "member", "name": "A member" }`, and a writer's id that is no one they may be told of
 (a name from an adopted bank among them) as `agent` or `system`. The `writer` and `actor` filters match nothing for an
-id the member is not told.
+id the member is not told, and answer exactly as for an id that is nobody's, so a filter says nothing of whether such a
+person is there.
 
 `todoId` and `project` are shown to a member as their own board routes would show them. **`sessionId` and
 `sessionTitle` are shown only for a chat of their own**: other sessions are not theirs to read, whatever board they

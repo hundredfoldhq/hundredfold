@@ -156,6 +156,16 @@ describe("what a board member is told of who", () => {
     expect([await acted(`user:${olga.id}`), await acted(`user:${zed.userId}`)]).toEqual([0, 0]);
     expect([await acted("%40operator"), await acted(`user:${kit.userId}`)]).toEqual([2, 1]);
 
+    // Asking by a stranger answers as asking by nobody at all, whatever else is asked.
+    const filtered = ["/api/memory/entries?writer=", "/api/memory/entries?state=archived&writer=", "/api/memory/entries?q=kit&writer=", "/api/memory/activity?actor="];
+    for (const path of filtered) {
+      const nobody = await ask("GET", `${path}user:00000000-nobody`);
+      for (const stranger of [`user:${olga.id}`, `user:${zed.userId}`]) {
+        const theirs = await ask("GET", `${path}${stranger}`);
+        expect([path, theirs.status, theirs.body]).toEqual([path, 200, nobody.body]);
+      }
+    }
+
     // An owner is told who each was, and may ask by it.
     const mine = (await asOlga("GET", `/api/memory/entries?writer=user:${olga.id}`)).body.entries;
     expect(mine).toMatchObject([{ id: theirs, writer: { id: `user:${olga.id}`, name: "olga" } }]);
