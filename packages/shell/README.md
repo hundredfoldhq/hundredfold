@@ -21,8 +21,9 @@ only: `pair`, `request`, `stream`, and `forget`. Those commands accept
 root-relative gateway paths, reject credential-bearing headers and redirects,
 and return no cookie or token to JavaScript.
 
-Custom apps run in a sandboxed frame of `app-frame.html` (`src/app_frame.rs`, Linux only), which has neither the
-bridge nor the IPC key. The isolation model is in `docs/internals/desktop-app-frames.md`.
+Custom apps run in a sandboxed frame of `app-frame.html` (`src/app_frame.rs`, Linux, Android and iOS), which has neither the
+bridge nor the IPC key. On Android that takes `src-tauri/.cargo/config.toml` and `OwnPage.kt`: the web view class wry
+generates would give both to every frame. The isolation model is in `docs/internals/app-frames.md`.
 
 Two more commands, `workspace_state_read` and `workspace_state_write`, keep the
 record of which gateways are paired and which one is active in a small file in the
@@ -48,7 +49,7 @@ External HTTP(S) links open in the system browser.
 
 ## Build
 
-Prerequisites are pnpm, Rust, and Tauri CLI 2 (`cargo install tauri-cli --version "^2" --locked`).
+Prerequisites are pnpm, Rust 1.94 or later, and Tauri CLI 2 (`cargo install tauri-cli --version "^2" --locked`).
 Every command below stages the production web output first, so run
 `pnpm --filter @hundredfold/web build` once before `test` in a fresh clone.
 
@@ -372,7 +373,7 @@ are present, for example in a container (this also covers the confinement tests 
 the voice commands, which run against a mock window):
 
 ```sh
-docker run --rm -v "$PWD/packages/shell:/shell" -e CARGO_TARGET_DIR=/target -w /shell/src-tauri rust:1-bookworm bash -c '
+docker run --rm -v "$PWD:/repo" -e CARGO_TARGET_DIR=/target -w /repo/packages/shell/src-tauri rust:1-bookworm bash -c '
   apt-get update -qq && apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev \
     librsvg2-dev libssl-dev pkg-config libayatana-appindicator3-dev libxdo-dev &&
   cargo test --workspace'
@@ -489,6 +490,15 @@ service and the socket stay up. It exits non-zero on the first failed check.
 
 ```sh
 EVIDENCE_DIR=./evidence APK=<path to the APK> packages/shell/emulator/run-back-test.sh
+```
+
+### Custom app frame check
+
+`emulator/run-app-frame-test.sh` checks that the frame custom apps run in has neither the bridge nor the IPC, and that the
+page still has both. It needs no gateway. Run it after any update of tauri, wry or `androidx.webkit`.
+
+```sh
+APK=<path to the APK> packages/shell/emulator/run-app-frame-test.sh
 ```
 
 ### Locked-screen run (spec quickstart §8)

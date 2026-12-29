@@ -258,6 +258,20 @@ describe('EdgeBackLayer', () => {
     expect(liveView().style.transform).toBe('')
   })
 
+  it('takes no drag from a press an app reports from its frame, wherever the next swipe is', async () => {
+    renderShell()
+    await goForward()
+    const frame = document.body.appendChild(document.createElement('iframe'))
+    await act(async () => {
+      frame.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+      window.dispatchEvent(new PointerEvent('pointerdown', { clientX: past(), clientY: 40 }))
+      window.dispatchEvent(new PointerEvent('pointermove', { clientX: past() + 40, clientY: 42, cancelable: true }))
+      window.dispatchEvent(new PointerEvent('pointerup', { clientX: past() + 40, clientY: 42 }))
+    })
+    frame.remove()
+    expect(screen.getByText('second view')).toBeTruthy()
+  })
+
   it('skips the drag animation under reduced motion, and still goes back', async () => {
     // jsdom ships no matchMedia at all, which is why the app calls it optionally.
     Object.defineProperty(window, 'matchMedia', {

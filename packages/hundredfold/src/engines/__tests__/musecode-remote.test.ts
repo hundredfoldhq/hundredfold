@@ -53,6 +53,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
 import { MusecodeEngine } from "../musecode.js";
 import type { EngineRunOpts, ResolvedMcpConfig } from "../../shared/types.js";
 import { FAKE, ctx, requests, sent, starts, useFakeMuse } from "./helpers/fake-muse-harness.js";
+import { readLaunch } from "./helpers/read-launch.js";
 
 const FAKE_SSH = path.join(path.dirname(FAKE), "fake-ssh.mjs");
 
@@ -113,7 +114,7 @@ describe("a remote agent's turn", () => {
     expect(argv).toBeDefined();
     expect(argv![0]).toBe("-T");
     expect(argv).toEqual(expect.arrayContaining(["-o", "BatchMode=yes", "-R", "41234:127.0.0.1:7777", "--", "builder@build-box"]));
-    const command = argv![argv!.length - 1]!;
+    const command = readLaunch(argv![argv!.length - 1]!);
     expect(command.startsWith(`cd '${remoteCwd}' && . '${hoisted.stage.envFilePath}' && printf `)).toBe(true);
     expect(command).toContain(`> '${path.join(hoisted.stage.sessionHome, "tmp", "engine.pid")}' && exec env '-u' 'CLAUDECODE'`);
     expect(command).toContain(`'${FAKE}' 'serve' '--disable-sandbox' '--trust-workspace'`);

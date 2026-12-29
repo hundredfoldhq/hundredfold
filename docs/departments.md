@@ -33,6 +33,11 @@ There are three levels:
 | **Scoped** | See only this department | Can read its Todos, comment on them and be assigned them |
 | **Dedicated** | See only this department | Can read and comment, but not be assigned its Todos |
 
+A bare engine with no agent is not one of a dedicated department's agents, so nothing puts it to work on that department's
+Todos: not another agent's delegation, not yours, and not a [cron job](cron.md). Delegate to one of the department's agents
+instead. **Dispatch** still works, because the Todo Dispatcher only hands the Todo to one of them. An `@mention` or a
+[board hook](board-hooks.md) can still bring an outsider in to read and comment.
+
 To change the level, open **Organization**, click the department's box, choose a **Scope** and press **Save scope**.
 
 The change is refused, with a list, if it would leave a Todo with an agent that may no longer hold it. Assign those Todos to somebody else

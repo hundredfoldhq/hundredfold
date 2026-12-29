@@ -75,7 +75,7 @@ function blockText(block: Row): string {
   if (!block.todoId) return `Busy ${tags("block")}`;
   return `${oneLine(block.title)} ${tags(
     `block ${block.id}`, String(block.todoId), block.source === "fixed" && "fixed time", block.source !== "fixed" && block.pinned === true && "pinned",
-    Number(block.doneMin) > 0 && `${minutesText(block.doneMin)} done`,
+    Number(block.doneMin) > 0 && `${minutesText(block.doneMin)} done`, block.todoDone === true && "Todo done",
     !!block.deadlineState && block.deadlineState !== "on_track" && stateText(block.deadlineState), block.private === true && "private",
   )}`;
 }
@@ -96,7 +96,7 @@ function busyText(busy: Row): string {
 function eventText(event: Row): string {
   return `${oneLine(event.title, "Busy")} ${tags(
     "event", !!event.eventId && `calendarId ${event.calendarId}`, !!event.eventId && `eventId ${event.eventId}`,
-    !!event.todoId && String(event.todoId), event.busy === false && "free", event.ignored === true && "ignored",
+    !!event.todoId && String(event.todoId), event.todoDone === true && "Todo done", event.busy === false && "free", event.ignored === true && "ignored",
   )}`;
 }
 

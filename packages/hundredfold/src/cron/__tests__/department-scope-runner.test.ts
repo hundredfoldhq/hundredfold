@@ -1,8 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runCronJob } from "../runner.js";
 import { appendRunLog } from "../jobs.js";
+import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import { refreshOrg } from "../../gateway/org-registry.js";
 import { resetDepartmentFixtures, writeDepartmentFile, writeEmployeeFile } from "../../gateway/__tests__/department-fixtures.js";
+import { listWorkItems } from "../../work-items/store.js";
 import type { CronJob, HundredfoldConfig } from "../../shared/types.js";
 
 /**
@@ -40,5 +44,22 @@ describe("runCronJob for a scoped agent", () => {
     const route = vi.fn().mockResolvedValue({ sessionId: "sess-1" });
     await runCronJob(job("eng-dev"), { route } as never, config, new Map(), {});
     expect(route).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("runCronJob when a run's Todo would land in a dedicated department", () => {
+  const file = path.join(HUNDREDFOLD_HOME, "config.yaml");
+  const policy = "engines:\n  default: claude\n  claude: {}\ngateway:\n  todoDepartments:\n    allowed: [other-side]\n    default: other-side\n";
+  afterEach(() => fs.rmSync(file, { force: true }));
+
+  it.each([undefined, "eng-dev"])("runs the job (agent: %s) and keeps no Todo for it", async (employee) => {
+    writeDepartmentFile("other-side", "name: other-side\nscope: dedicated\n");
+    refreshOrg(config);
+    fs.writeFileSync(file, policy);
+    const before = listWorkItems({}).length;
+    const route = vi.fn().mockResolvedValue({ sessionId: "sess-1" });
+    await runCronJob({ ...job("x"), id: `no-todo-${employee}`, employee }, { route } as never, config, new Map(), {});
+    expect(route).toHaveBeenCalledTimes(1);
+    expect(listWorkItems({}).length).toBe(before);
   });
 });

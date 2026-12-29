@@ -13,6 +13,7 @@ import { BUSY_ROUTES } from "./busy-routes.js";
 import { withBoards } from "./board-hues.js";
 import type { CalendarCaller } from "./caller.js";
 import { CHANGE_ROUTES } from "./change-routes.js";
+import type { MarkClose } from "./mark-close.js";
 import { EVENT_ROUTES } from "./google/event-routes.js";
 import { configPathOf } from "./config-path.js";
 import type { GoogleAuth } from "./google/oauth.js";
@@ -81,6 +82,8 @@ export interface CalendarApiDeps {
   visibility(): Visibility;
   /** The role rules of a caller that acts for a member, and only for one; absent for the person and for every other caller. */
   todoWrites?: TodoWriteRules;
+  /** How a person whose moves of a Todo are ruled closes one by marking its time done; absent for the operator. */
+  markClose?: MarkClose;
   /** True once a session detached from the Todo has been refused. */
   refuseDetached(todoId: string): boolean;
   /** Whether the caller may close a Todo they read. */

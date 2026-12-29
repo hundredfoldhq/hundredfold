@@ -131,7 +131,7 @@ function progressOfBlock(block: CalendarChange | undefined, progress: CalendarCh
 }
 
 /** The change that takes this one back: the block's, for progress that came of marking one done. */
-function leadOf(db: DatabaseType, change: CalendarChange): CalendarChange {
+export function leadOf(db: DatabaseType, change: CalendarChange): CalendarChange {
   const block = change.entity === "todo_schedule" ? changeBefore(db, change) : undefined;
   return block && progressOfBlock(block, change) ? block : change;
 }

@@ -34,6 +34,7 @@ import { personalBoardFor } from "../calendar/privacy/boards.js";
 import { dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
 import { isOwnEmployeeOf, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
+import type { MarkClose } from "../calendar/mark-close.js";
 import { assignWorkItem } from "../work-items/assignment.js";
 import { hasAttemptInFlight } from "../work-items/attempt-evidence.js";
 import { gatewayOwesTurn } from "../sessions/owed-turns.js";
@@ -265,7 +266,7 @@ function somethingRunsOn(id: string): boolean {
  * this one every Todo it finishes is stuck there. Only while nothing runs or waits on it, read in the transaction, since a running employee would go
  * on working on a Todo that has moved.
  */
-function takeBack(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: "backlog" | "done"): WorkItem {
+function takeBack(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: "backlog" | "done", move: typeof MEMBER_MOVE | { detail: Record<string, unknown> }): WorkItem {
   const personal = personalBoardFor(db, memberIdentity(ctx.principal.userId));
   if (personal === undefined || boardOfTodo(current) !== personal) {
     throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo or a skipped one of their own repeating Todos to backlog (this one is ${current.status})`);
@@ -276,19 +277,20 @@ function takeBack(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, 
   if (somethingRunsOn(current.id)) {
     throw new TransitionError("conflict", "This Todo is being worked on. Stop its agent in their chat first, then move it.");
   }
-  return transition(current.id, target, actorOf(ctx), MEMBER_MOVE).item;
+  return transition(current.id, target, actorOf(ctx), move).item;
 }
 
 /**
  * The moves a member makes: `backlog → done`; on their own personal board, from in progress or blocked to backlog or done, and from in review to
  * done, while nothing runs on it; and a reopening to backlog (which carries `human: true`, never `cascade`, `manual` or `bounce`). Each is marked as a member's move.
  */
-function moveStatus(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: string): WorkItem {
+function moveStatus(ctx: MemberRouteContext, db: DatabaseType, current: WorkItem, target: string, detail: Record<string, unknown> = {}): WorkItem {
   if (current.status === target) return current;
   const actor = actorOf(ctx);
-  if (current.status === "backlog" && target === "done") return transition(current.id, "done", actor, MEMBER_MOVE).item;
+  const move = { detail: { ...detail, ...MEMBER_MOVE.detail } };
+  if (current.status === "backlog" && target === "done") return transition(current.id, "done", actor, move).item;
   if (target === "backlog" && mayReopen(db, ctx.principal.userId, current)) return transition(current.id, "backlog", actor, { human: true, ...MEMBER_MOVE }).item;
-  if (TAKEN_BACK.has(current.status) && (target === "backlog" || target === "done")) return takeBack(ctx, db, current, target);
+  if (TAKEN_BACK.has(current.status) && (target === "backlog" || target === "done")) return takeBack(ctx, db, current, target, move);
   throw new TransitionError("illegal-edge", `Board members can only move a Todo from backlog to done, or reopen a done Todo or a skipped one of their own repeating Todos to backlog (this one is ${current.status})`);
 }
 
@@ -313,6 +315,27 @@ export async function setStatus(ctx: MemberRouteContext): Promise<void> {
   } catch (err) {
     if (!answerWriteError(ctx, err)) throw err;
   }
+}
+
+/**
+ * Closing a Todo by marking its time done on their calendar (calendar/mark-close.ts), and taking that back: by the same
+ * rules as the status route above. A refusal is answered in words, as the mark itself stands.
+ */
+export function memberMarkClose(ctx: MemberRouteContext): MarkClose {
+  const write = (todoId: string, move: (db: DatabaseType, current: WorkItem) => void): string | undefined => {
+    const db = initDb();
+    try {
+      holdLiveSignalsUntilCommit(() => db.transaction(() => move(db, assertWritableTodo(db, ctx.principal.userId, todoId))).immediate());
+      return undefined;
+    } catch (err) {
+      if (err instanceof TransitionError || err instanceof RoleRefusedError || err instanceof NotVisibleError || err instanceof NotMemberEditableError) return err.message;
+      throw err;
+    }
+  };
+  return {
+    close: (todoId, detail) => write(todoId, (db, current) => void moveStatus(ctx, db, current, "done", detail)),
+    reopen: (todoId, to) => write(todoId, (_db, current) => void transition(current.id, to, actorOf(ctx), { human: true, undoClose: true, ...MEMBER_MOVE })),
+  };
 }
 
 // ---- assign and start, on their own personal board, to their own employees ----------------------------------------------

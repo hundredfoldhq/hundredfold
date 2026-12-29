@@ -200,6 +200,10 @@ function missedAfterClearing({ todo }: Job, block: PlanBlock, now: number): bool
   return !todo.closed && !todo.fixed && block.end <= now && block.doneMin === 0
 }
 
+/** A finished Todo's time that was marked done as a whole stays where it is, though still ahead: it is what says it was done. */
+const recordOfDone = ({ todo }: Job, block: PlanBlock): boolean =>
+  todo.finished === true && block.doneMin >= block.end - block.start
+
 /** A fixed-time Todo has exactly one block, at its time (FR-012). */
 function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
   const { now } = state.calendar
@@ -208,7 +212,7 @@ function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
   for (const block of own.filter((other) => other !== current)) {
     // Other started blocks are history: kept even when the fixed time has since changed, unless the fixed time was cleared
     // and the block is over with no work on it: that is a missed slot the Todo no longer holds, not a record.
-    if (block.start < now && !missedAfterClearing(job, block, now)) keep(state, endedWithTodo(state, block, job))
+    if (recordOfDone(job, block) || (block.start < now && !missedAfterClearing(job, block, now))) keep(state, endedWithTodo(state, block, job))
     else release(state, block, goneReason(job))
   }
   if (!want) return
