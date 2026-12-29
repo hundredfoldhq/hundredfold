@@ -4,6 +4,9 @@
 //
 //   runs.mjs <built checkout> <result dir> <claude runs> <opencode runs>
 //
+// The first session of each engine is then used again for what a second message does to a granted
+// command: sent while it waits and while it runs, as sent by default and as queued. No new session.
+//
 // Costs money: one real model turn per run. It uses the real unit names and the real state folder of
 // this machine, so run it only through run.sh, which holds the machine's lock and checks before and after.
 //
@@ -11,11 +14,21 @@
 //   CLAUDE_CONFIG_DIR   the signed-in Claude profile to use
 //   OPENCODE2_BIN       an OpenCode 2.0 binary, and OPENCODE_API_KEY for the OpenCode Go model
 //   RUNS_PORT           default 8611
-//   CLAUDE_BIN          default: claude on PATH (a stand-in here tries the script out at no cost)
+//   CLAUDE_BIN          default: claude on PATH
+//   STAND_IN_MODEL=1    rehearse at no cost: both engines talk to stand-in-model.mjs instead
+//   LINK_STATE=1        link the machine's grant state into the throwaway home (see below)
+//
+// A run counts when its work ran under a grant and the result of that work reached the model. In the
+// result dir: each run's conversation as the engine stored it (conversations/), the gateway's log, the
+// OpenCode server's log, every grant record, and lines.json: each shell line an agent typed, whether a
+// heavy rule reads it as heavy, and whether it ran through a grant.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
+import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { startStandIn } from "./stand-in-model.mjs";
 
 const [checkout, resultDir, claudeRuns, opencodeRuns] = process.argv.slice(2);
 if (!opencodeRuns) {
@@ -33,6 +46,15 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const log = (text) => console.log(`[runs] ${text}`);
 fs.mkdirSync(hostHome, { recursive: true });
 
+// A normal install has one home. A build whose OpenCode plugin looks for the grant state under `HOME`
+// finds none in a throwaway one; LINK_STATE=1 gives that home the machine's state folder.
+const stateDir = path.join(os.userInfo().homedir, ".local/state/hundredfold/grants");
+const linked = `${hostHome}/.local/state/hundredfold/grants`;
+if (process.env.LINK_STATE && !fs.existsSync(linked)) {
+  fs.mkdirSync(path.dirname(linked), { recursive: true });
+  fs.symlinkSync(stateDir, linked);
+}
+
 // Nothing of the session that runs this may reach the throwaway instance.
 const env = {
   PATH: process.env.PATH, HOME: hostHome, USER: process.env.USER, LANG: "C.UTF-8", SHELL: "/bin/bash", TERM: "xterm",
@@ -44,6 +66,21 @@ const gatewayEnv = {
   CLAUDE_CONFIG_DIR: process.env.CLAUDE_CONFIG_DIR, OPENCODE_API_KEY: process.env.OPENCODE_API_KEY ?? "", OPENCODE_DISABLE_AUTOUPDATE: "1",
 };
 
+const standIn = process.env.STAND_IN_MODEL ? await startStandIn(`${home}/shopcart`) : null;
+let claudeBin = process.env.CLAUDE_BIN ?? "claude";
+if (standIn) {
+  claudeBin = `${scratch}/claude-stand-in`;
+  fs.writeFileSync(claudeBin, `#!/bin/sh\nexport ANTHROPIC_BASE_URL='${standIn.url}' ANTHROPIC_AUTH_TOKEN=stand-in\nunset _CLAUDE_CODE_ASSUME_FIRST_PARTY_BASE_URL\nexec '${execFileSync("sh", ["-c", "command -v claude"], { encoding: "utf8" }).trim()}' "$@"\n`, { mode: 0o755 });
+  gatewayEnv.CLAUDE_CONFIG_DIR = `${scratch}/claude-profile`;
+  // A profile that has never run stops at its first-run questions.
+  fs.mkdirSync(gatewayEnv.CLAUDE_CONFIG_DIR, { recursive: true });
+  fs.writeFileSync(`${gatewayEnv.CLAUDE_CONFIG_DIR}/.claude.json`, JSON.stringify({ hasCompletedOnboarding: true, theme: "dark", bypassPermissionsModeAccepted: true }));
+  fs.writeFileSync(`${gatewayEnv.CLAUDE_CONFIG_DIR}/settings.json`, JSON.stringify({ skipDangerousModePermissionPrompt: true }));
+  gatewayEnv.OPENCODE_API_KEY = "";
+  fs.mkdirSync(`${env.XDG_CONFIG_HOME}/opencode`, { recursive: true });
+  fs.writeFileSync(`${env.XDG_CONFIG_HOME}/opencode/opencode.json`, JSON.stringify({ provider: { standin: { npm: "@ai-sdk/openai-compatible", options: { baseURL: `${standIn.url}/v1`, apiKey: "stand-in" }, models: { test: {} } } } }));
+}
+
 execFileSync(`${repo}/scripts/hundredfold-sandbox.sh`, ["create", "runs", "--port", String(port)], { env: { ...env, HUNDREDFOLD_REPO: repo }, stdio: "inherit" });
 
 // The invented repository: a session starts in the instance home, so it lives there.
@@ -53,13 +90,14 @@ fs.mkdirSync(`${app}/src`, { recursive: true });
 fs.writeFileSync(`${app}/package.json`, `${JSON.stringify({ name: "shopcart", version: "1.0.0", private: true, type: "module", scripts: { test: "node --test test/*.test.js" } }, null, 2)}\n`);
 fs.writeFileSync(`${app}/src/total.js`, "export const total = (lines) => lines.reduce((sum, line) => sum + line.price * line.quantity, 0);\n");
 fs.writeFileSync(`${app}/test/total.test.js`, `import assert from "node:assert/strict";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { total } from "../src/total.js";
 
 test("adds the lines up", () => assert.equal(total([{ price: 3, quantity: 2 }, { price: 1, quantity: 4 }]), 10));
 
 test("holds up over many carts", () => {
-  const until = Date.now() + 4000;
+  const until = Date.now() + (existsSync(".duration") ? Number(readFileSync(".duration", "utf8")) : 4000);
   let carts = 0;
   while (Date.now() < until) assert.equal(total([{ price: 1, quantity: ++carts }]), carts);
 });
@@ -70,8 +108,8 @@ fs.appendFileSync(`${home}/AGENTS.md`, "\n\nThe project you work on is the folde
 
 const configFile = `${home}/config.yaml`;
 const config = yaml.load(fs.readFileSync(configFile, "utf8"));
-config.engines.claude = { ...config.engines.claude, bin: process.env.CLAUDE_BIN ?? "claude", model: "haiku", effortLevel: "low" };
-config.engines.opencode = { bin: process.env.OPENCODE2_BIN ?? "opencode", mode: "server", model: "opencode-go/deepseek-v4.1-flash" };
+config.engines.claude = { ...config.engines.claude, bin: claudeBin, model: "haiku", effortLevel: "low" };
+config.engines.opencode = { bin: process.env.OPENCODE2_BIN ?? "opencode", mode: "server", model: standIn ? "standin/test" : "opencode-go/deepseek-v4.1-flash" };
 config.workGrants = { enabled: true, wrap: true, hosts: { local: { backend: "enforced", grantCpus: 2, grantSize: 1, sessionCpus: 2, sessionsCpus: 4, containerCpus: 0, waitMinutes: 5, runMinutes: 5 } } };
 const save = () => fs.writeFileSync(configFile, yaml.dump(config));
 save();
@@ -96,7 +134,11 @@ async function until(check, ms, what) {
 }
 const localHost = async () => (await api("GET", "/api/work-grants")).hosts.find((host) => host.host === "local");
 
+let holder = null;
 async function finish() {
+  holder?.kill("SIGINT");
+  const serverLog = `${env.XDG_DATA_HOME}/opencode/log/opencode.log`;
+  if (fs.existsSync(serverLog)) fs.copyFileSync(serverLog, `${out}/opencode-server.log`);
   config.workGrants.enabled = false;
   save();
   // The gateway takes its policy back off the host before it goes.
@@ -106,7 +148,107 @@ async function finish() {
   if (gateway.exitCode === null) gateway.kill("SIGKILL");
 }
 
+// An interrupted run must not leave its policy, gateway or holder on the machine.
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void finish().finally(() => process.exit(130)));
+
+/** The conversation as the engine stored it: what each shell call returned, and whether the model went on. */
+function conversation(engine, engineSession) {
+  if (engine === "opencode") {
+    const db = new DatabaseSync(`${env.XDG_DATA_HOME}/opencode/opencode.db`, { readOnly: true });
+    const rows = db.prepare("select type, data from session_message where session_id = ? order by seq").all(engineSession);
+    db.close();
+    const entries = rows.map((row) => ({ type: row.type, ...JSON.parse(row.data) }));
+    const parts = entries.flatMap((entry, at) => (entry.content ?? []).filter((part) => part.type === "tool" && part.name === "shell").map((part) => ({ at, status: part.state?.status })));
+    const answeredAfter = (at) => entries.slice(at + 1).some((entry) => entry.type === "assistant");
+    return { entries, reached: parts.length > 0 && parts.every((part) => part.status === "completed" && answeredAfter(part.at)) && !/server restarted while you were working/i.test(JSON.stringify(entries)) };
+  }
+  const folder = `${gatewayEnv.CLAUDE_CONFIG_DIR}/projects/${home.replace(/[^A-Za-z0-9]/g, "-")}`;
+  const entries = fs.readFileSync(`${folder}/${engineSession}.jsonl`, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  const blocks = entries.flatMap((entry, at) => (Array.isArray(entry.message?.content) ? entry.message.content.map((block) => ({ at, block })) : []));
+  const calls = blocks.filter(({ block }) => block.type === "tool_use" && block.name === "Bash");
+  const answered = calls.every(({ block }) => {
+    const result = blocks.find((other) => other.block.type === "tool_result" && other.block.tool_use_id === block.id);
+    return result && !result.block.is_error && entries.slice(result.at + 1).some((entry) => entry.type === "assistant");
+  });
+  return { entries, reached: calls.length > 0 && answered };
+}
+
+const textOf = (content) => (typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n"));
+
+/** Each shell call in a conversation: the line as the model typed it, and what it printed. */
+function shellCalls(engine, entries) {
+  const blocks = entries.flatMap((entry) => {
+    const content = engine === "opencode" ? entry.content : entry.message?.content;
+    return Array.isArray(content) ? content : [];
+  });
+  if (engine === "opencode") {
+    return blocks.filter((part) => part.type === "tool" && part.name === "shell").map((part) => ({ line: part.state?.input?.command, output: textOf(part.state?.content) }));
+  }
+  return blocks.filter((block) => block.type === "tool_use" && block.name === "Bash").map((call) => ({ line: call.input?.command, output: textOf(blocks.find((block) => block.type === "tool_result" && block.tool_use_id === call.id)?.content) }));
+}
+
+/** The lines the agents typed, over every turn of every run's session, and which went through a grant. */
+async function tally(rules) {
+  const { heavyRulesIn } = await import(`${repo}/packages/hundredfold/dist/src/work-grants/wrap.js`);
+  const lines = [];
+  for (const run of results) {
+    const { engineSessionId } = await api("GET", `/api/sessions/${run.session}`);
+    const { entries } = conversation(run.engine, engineSessionId);
+    fs.writeFileSync(`${out}/conversations/run-${run.run}-${run.engine}.jsonl`, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+    for (const { line, output } of shellCalls(run.engine, entries)) {
+      lines.push({ run: run.run, engine: run.engine, line, heavy: heavyRulesIn(line, rules).length > 0, wrapped: /started with (a grant|\d+ CPUs)/.test(output) });
+    }
+  }
+  fs.writeFileSync(`${out}/lines.json`, `${JSON.stringify(lines, null, 2)}\n`);
+  const heavy = lines.filter((entry) => entry.heavy);
+  log(`shell lines: ${lines.length} typed, ${heavy.length} heavy, ${heavy.filter((entry) => !entry.wrapped).length} heavy ones not through a grant`);
+}
+
+const sessionGrants = async (id) => (await api("GET", "/api/work-grants/history?range=1h&host=local")).hosts.flatMap((h) => h.grants).filter((grant) => grant.session === id);
+const settled = (id, ms) => until(async () => {
+  const found = await api("GET", `/api/sessions/${id}`);
+  return ["idle", "error", "interrupted"].includes(found.status) && !(found.queuedCount > 0) ? found : null;
+}, ms, "the session to settle");
+
+/** A second message to a session whose granted command is waiting, or running. */
+async function secondMessage(engine, id, when, delivery) {
+  const before = new Set((await sessionGrants(id)).map((grant) => grant.id));
+  if (when === "waiting") {
+    // A person's grant takes the whole budget, so the agent's command has to wait.
+    holder = spawn(process.execPath, [`${repo}/packages/hundredfold/dist/bin/hundredfold.js`, "grant", "run", "--cpus", "2", "--", "sleep", "600"], { env, cwd: scratch, stdio: "ignore" });
+    await sleep(8000);
+  } else {
+    fs.writeFileSync(`${app}/.duration`, "60000");
+  }
+  const wanted = when === "waiting" ? "queued" : "running";
+  const found = { engine, when, delivery: delivery ?? "default" };
+  try {
+    await api("POST", `/api/sessions/${id}/message`, { message: "run the tests again" });
+    const grant = await until(async () => (await sessionGrants(id)).find((g) => !before.has(g.id) && g.state === wanted), 200_000, `a ${wanted} grant`);
+    await sleep(3000);
+    await api("POST", `/api/sessions/${id}/message`, { message: "Reply with only the word noted.", ...(delivery ? { delivery } : {}) });
+    // Past a sync, so that the record shows what the message did.
+    await sleep(45_000);
+    const after = (await sessionGrants(id)).find((g) => g.id === grant.id);
+    Object.assign(found, { command: grant.command, before: grant.state, after: after?.state, reason: after?.reason ?? null, exitCode: after?.exitCode ?? null });
+    holder?.kill("SIGINT");
+    holder = null;
+    await settled(id, 300_000);
+    await sleep(35_000);
+    const final = (await sessionGrants(id)).find((g) => g.id === grant.id);
+    Object.assign(found, { final: final?.state, finalReason: final?.reason ?? null, later: (await sessionGrants(id)).filter((g) => !before.has(g.id) && g.id !== grant.id).map((g) => ({ state: g.state, reason: g.reason })) });
+  } catch (error) {
+    found.error = error.message;
+  } finally {
+    holder?.kill("SIGINT");
+    fs.rmSync(`${app}/.duration`, { force: true });
+  }
+  log(`second message, ${engine}, while ${when}, ${found.delivery}: ${found.before} -> ${found.final ?? found.error} (${found.finalReason ?? ""})`);
+  return found;
+}
+
 const results = [];
+const messages = [];
 try {
   await until(async () => (await fetch(`${base}/api/status`)).ok, 90_000, "the gateway");
   headers = { authorization: `Bearer ${JSON.parse(fs.readFileSync(`${home}/gateway.json`, "utf8")).token}`, "content-type": "application/json" };
@@ -127,6 +269,8 @@ process.exit(run.status ?? 0);
   await api("POST", "/api/work-grants/hosts/local/check", {});
   const host = await until(async () => { const found = await localHost(); return found?.state === "ready" ? found : null; }, 120_000, "the host to be ready");
   log(`host ready: ${JSON.stringify(host.effective)}`);
+  const { readPolicies } = await import(`${repo}/packages/hundredfold/dist/src/work-grants/host-state.js`);
+  const [{ heavy }] = [...readPolicies(stateDir).values()];
 
   const plan = [...Array(Number(claudeRuns)).fill("claude"), ...Array(Number(opencodeRuns)).fill("opencode")];
   for (const [index, engine] of plan.entries()) {
@@ -143,22 +287,46 @@ process.exit(run.status ?? 0);
       return Date.now() - startedAt > 0 && mine.length && mine.every((grant) => grant.endedAt) ? mine : null;
     }, 45_000, "its grant to be recorded").catch(() => []);
     const reply = session.messages?.filter((message) => message.role === "assistant").at(-1)?.content ?? null;
+    let reached = false;
+    let unread = null;
+    try {
+      const found = conversation(engine, session.engineSessionId);
+      reached = found.reached;
+      fs.mkdirSync(`${out}/conversations`, { recursive: true });
+      fs.writeFileSync(`${out}/conversations/run-${index + 1}-${engine}.jsonl`, `${found.entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
+    } catch (error) {
+      unread = error.message;
+    }
     results.push({
       run: index + 1, engine, session: id, status: session.status, error: session.lastError ?? null,
       seconds: Math.round((Date.now() - startedAt) / 1000), costUsd: session.totalCost ?? null,
       granted: grants.length > 0,
-      grants: grants.map(({ command, state, exitCode, cpus, cpuMs, startedAt: from, endedAt }) => ({ command, state, exitCode, cpus, cpuMs, ms: endedAt - from })),
+      reached,
+      ...(unread ? { unread } : {}),
+      grants,
       reply: reply?.slice(0, 600) ?? null,
     });
     fs.writeFileSync(`${out}/runs.json`, `${JSON.stringify(results, null, 2)}\n`);
-    log(`run ${index + 1} ${engine}: ${session.status}, ${grants.length ? `granted (${grants.map((g) => g.command).join("; ")})` : "NO GRANT"}`);
+    log(`run ${index + 1} ${engine}: ${session.status}, ${grants.length ? `granted (${grants.map((g) => g.command).join("; ")})` : "NO GRANT"}, ${reached ? "result reached the model" : `RESULT NOT SEEN BY THE MODEL${unread ? ` (${unread})` : ""}`}`);
   }
+  for (const engine of ["claude", "opencode"]) {
+    const first = results.find((run) => run.engine === engine);
+    if (!first) continue;
+    for (const when of ["waiting", "running"]) {
+      for (const delivery of [undefined, "queue"]) {
+        messages.push(await secondMessage(engine, first.session, when, delivery));
+        fs.writeFileSync(`${out}/messages.json`, `${JSON.stringify(messages, null, 2)}\n`);
+      }
+    }
+  }
+  await tally(heavy);
 } finally {
   await finish();
+  standIn?.server.close();
 }
 for (const engine of ["claude", "opencode"]) {
   const mine = results.filter((run) => run.engine === engine);
-  log(`${engine}: ${mine.filter((run) => run.granted).length}/${mine.length} used a grant`);
+  log(`${engine}: ${mine.filter((run) => run.granted && run.reached).length}/${mine.length} used a grant and got the result`);
 }
-log(`all: ${results.filter((run) => run.granted).length}/${results.length} used a grant`);
+log(`all: ${results.filter((run) => run.granted && run.reached).length}/${results.length} used a grant and got the result`);
 process.exit(0);
