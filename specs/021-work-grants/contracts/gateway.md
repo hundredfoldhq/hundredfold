@@ -52,6 +52,13 @@ A plain `cd <directory> &&` at the start stays in front of the grant (`cd web &&
 shell keeps its directory between commands. A `cd` anywhere else outside a subshell: null. Only when `&&` and `|` alone join the rest: with `;`, `||` or
 a newline after it, the line would do something else when the directory is missing, so: null.
 
+**The user's own permission rules win.** An engine checks its rules against the rewritten line, where the command is one quoted argument, so a
+rule that denies `git push` would not see it in `pnpm test && git push`. Where the session's settings hold any deny or ask rule for shell
+commands, or should be readable and are not, every line stays as typed; the session allowance still holds. This is decided on the machine the
+engine runs on, because only there can the settings be read: for Claude in the hook relay, which drops the rewrite (managed, user, project and
+local settings, and what Hundredfold passes on the command line); for OpenCode in the plugin, from the resolved configuration, the agent's
+included. A missing file is no rule. The skill and the docs say it.
+
 A wrapped line runs without the functions and aliases of the agent's own shell. The skill and the docs say what to do for a command that is one:
 `bash -ic '<line>'`, which is not wrapped.
 
@@ -134,4 +141,4 @@ included. The skill ships in `template/skills/work-grants/` and is on disk only 
 ## Auto-Dispatch
 
 `CapacitySnapshot.hosts`: `[{ host, cpus, cpusBusy, grantsRunning, grantsWaiting, oldestWaitMinutes, sampledAt }]`, only while the feature
-is on. No refusal in code.
+is on, with `hostsNote` beside it: one line for the walk agent saying what `hosts` is. The shipped walk text does not mention work grants. No refusal in code.
