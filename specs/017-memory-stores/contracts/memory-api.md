@@ -215,6 +215,10 @@ A board member's sign-in reaches memory only under `/api/member/memory/`, with t
 
 There is no `scope`, `recall` or `status`. While memory is off all of them are `404`.
 
+`GET /api/features`, which a member's pages already ask, says `memoryEnabled` (2): true exactly while these routes
+answer, so false with memory off or unable to run, gateway sign-in off included. The operator's answer has the same
+field. The page, its nav item and a member's link are drawn only while it is true.
+
 They read the stores of the boards they have a grant on, never the company's. A viewer only reads: naming a store to
 write or move into is `403 store_not_available`, and changing an entry `403 not_allowed`. A collaborator or owner
 writes, edits, archives, restores and pins, and moves between two stores they can write. Delete for good is `403

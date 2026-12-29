@@ -11,6 +11,7 @@ import { splitSeriesRefs } from "../gateway/project-ref-request.js";
 import { json, matchRoute } from "../gateway/route-helpers.js";
 import { employeesOf } from "../gateway/todo-board-move.js";
 import { tapSuccess } from "../gateway/response-tap.js";
+import { memoryOn } from "../shared/memory-config.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -228,9 +229,11 @@ async function maySeries(ctx: MemberRouteContext): Promise<boolean> {
 const mayWrite = async (ctx: MemberRouteContext): Promise<boolean> =>
   (await mayRecordProgress(ctx)) && mayUndo(ctx) && (await maySeries(ctx));
 
-/** The one switch a member's pages ask about; notes and chat are not theirs. */
+/** The switches a member's pages ask about; notes and chat are not theirs. */
 function features(ctx: MemberRouteContext): void {
-  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(ctx.deps.getConfig()) });
+  const config = ctx.deps.getConfig();
+  // `memoryOn` is what their memory routes answer by, so the link is there exactly when those are.
+  json(ctx.res, { notesEnabled: false, calendarEnabled: calendarOn(config), memoryEnabled: memoryOn(config as HundredfoldConfig) });
 }
 
 export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolean> {
