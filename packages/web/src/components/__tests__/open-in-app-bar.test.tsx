@@ -41,7 +41,7 @@ describe("the Open in app bar", () => {
   })
 
   it("offers nothing on a plain http gateway, whose links the app refuses", () => {
-    vi.stubGlobal("location", new URL("http://192.168.1.10:7777/todos/abc-1"))
+    vi.stubGlobal("location", new URL("http://192.168.1.10:8443/todos/abc-1"))
     render(<OpenInAppBar router={routerAt("/todos/abc-1")} />)
     expect(offer()).toBeNull()
   })
