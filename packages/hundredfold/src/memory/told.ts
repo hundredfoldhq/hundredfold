@@ -97,7 +97,7 @@ export class TurnMemory {
     this.conversation = conversationId;
     const scope = toldScope(this.turn.config, this.turn.sessionId);
     const hash = scope ? scopeHash(scope) : undefined;
-    const known = conversationId && !startedByTurn ? readTold(this.turn.sessionId)[conversationId] : this.section;
+    const known = this.known(conversationId, startedByTurn);
     if (this.turn.command) {
       // It carries no notice and uses none up. A conversation that it moves to a new id, as `/clear` does, begins empty.
       this.carried = conversationId ? undefined : known;
@@ -107,6 +107,11 @@ export class TurnMemory {
     if (!scope || hash === known) return undefined;
     const introduce = known === undefined || known === NO_MEMORY_HASH;
     return memoryNotice(scope, introduce ? { attached: this.turn.attached } : undefined);
+  }
+
+  /** What the conversation last heard: its own record, or the section for one that has none yet. */
+  private known(conversationId: string | undefined, startedByTurn: boolean): string | undefined {
+    return conversationId && !startedByTurn ? readTold(this.turn.sessionId)[conversationId] : this.section;
   }
 
   /** `conversationId`: the one the engine answered on, when it says. `compacted`: the turn was a compaction of it. */
