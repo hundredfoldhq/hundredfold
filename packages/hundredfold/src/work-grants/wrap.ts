@@ -70,10 +70,16 @@ function withoutLauncher(words: readonly string[]): string[] | null {
   if (name === "pnpm" && words[1] === "exec") return words.slice(words[2] === "--" ? 3 : 2);
   const takesValue = LAUNCHERS.get(name);
   if (!takesValue) return null;
-  let at = 1;
-  while (at < words.length && (words[at]!.startsWith("-") || ASSIGNMENT.test(words[at]!))) at += takesValue.has(words[at]!) ? 2 : 1;
+  const at = afterLauncherOptions(words, takesValue);
   // `timeout` has its duration before the command.
   return words.slice(name === "timeout" ? at + 1 : at);
+}
+
+/** The index past a launcher's options and settings. */
+function afterLauncherOptions(words: readonly string[], takesValue: ReadonlySet<string>): number {
+  let at = 1;
+  while (at < words.length && (words[at]!.startsWith("-") || ASSIGNMENT.test(words[at]!))) at += takesValue.has(words[at]!) ? 2 : 1;
+  return at;
 }
 
 /** The rule with the most words that `words` begins with, its program compared by file name. */

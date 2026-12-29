@@ -355,7 +355,10 @@ function isReadOnlySegment(segment: string): boolean {
   const run = grantRunIn(commandWords(segment, true));
   // A `--shell` line is judged on its own; the `--` form reads as the command it runs.
   if (run?.script) return true;
-  const words = run?.command ?? segment.trim().split(/\s+/).filter(Boolean);
+  return isReadOnlyCommand(run?.command ?? segment.trim().split(/\s+/).filter(Boolean));
+}
+
+function isReadOnlyCommand(words: readonly string[]): boolean {
   const start = words.findIndex((word) => !ENV_ASSIGNMENT.test(word));
   if (start < 0) return false;
   const tool = words[start]!.replace(/^.*\//, "");
@@ -879,6 +882,11 @@ function evaluateAsTyped(command: string, opts: CommandPolicyOptions | undefined
   }
   const remote = remoteDatabaseReason(text, opts) ?? remoteContainmentReason(text, opts);
   if (remote) return { action: "block", reason: remote };
+  return evaluateGranted(text, opts, depth);
+}
+
+/** Each command `text` asks a grant to run, judged as if it had been typed alone. */
+function evaluateGranted(text: string, opts: CommandPolicyOptions | undefined, depth: number): CommandPolicyDecision {
   for (const inner of grantedCommands(text)) {
     if (depth === MAX_GRANT_DEPTH) return { action: "block", reason: "Refusing a command wrapped in this many grants" };
     const decision = evaluateAsTyped(inner, opts, depth + 1);

@@ -53,15 +53,24 @@ export interface GrantRun {
 export function grantRunIn(words: readonly string[]): GrantRun | undefined {
   const grant = grantAt(words);
   if (grant < 0 || unquote(words[grant + 1] ?? "") !== "run") return undefined;
+  return afterOptions(words, grant + 2);
+}
+
+/** `grant run`'s options from `at`, up to `--` or the first word of the command. */
+function afterOptions(words: readonly string[], at: number): GrantRun {
   let script: string | null = null;
-  let at = grant + 2;
   while (at < words.length) {
     const word = unquote(words[at]!);
     if (word === "--") return { command: words.slice(at + 1), script };
     if (!word.startsWith("-")) break;
-    if (word === "--shell") script = unquote(words[at + 1] ?? "");
-    else if (word.startsWith("--shell=")) script = word.slice("--shell=".length);
+    script = shellOption(word, words[at + 1]) ?? script;
     at += TAKES_VALUE.has(word) ? 2 : 1;
   }
   return { command: words.slice(at), script };
+}
+
+/** The line `--shell` names, in either spelling, or null for another option. */
+function shellOption(word: string, next: string | undefined): string | null {
+  if (word === "--shell") return unquote(next ?? "");
+  return word.startsWith("--shell=") ? word.slice("--shell=".length) : null;
 }

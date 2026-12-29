@@ -55,16 +55,22 @@ function endWord(scan: Scan): void {
   scan.bare = true;
 }
 
-/** A `$` expansion that reads the same in every shell, kept as written. */
+/** How much of `rest`, which starts with `$`, is an expansion that reads the same in every shell: 0 for none. */
+function variableLength(rest: string): number {
+  const braced = BRACED_VARIABLE.exec(rest);
+  const [whole, name] = braced ? [braced[0], braced[2]] : (VARIABLE.exec(rest) ?? []);
+  if (whole === undefined) return /^\$[\d?#$!@*-]/.test(rest) ? 2 : 0;
+  if (SHELL_ONLY_VARIABLE.test(name!)) fail();
+  return whole.length;
+}
+
+/** A `$` expansion, kept as written. */
 function readVariable(scan: Scan, quoted: boolean): void {
   const rest = scan.line.slice(scan.at);
-  const braced = BRACED_VARIABLE.exec(rest);
-  const named = VARIABLE.exec(rest);
-  const name = braced?.[2] ?? named?.[1];
-  if (name && SHELL_ONLY_VARIABLE.test(name)) fail();
-  const length = braced?.[0].length ?? named?.[0].length ?? (/^\$[\d?#$!@*-]/.test(rest) ? 2 : 0);
+  const length = variableLength(rest);
   // `$(`, `${x/a/b}`, `$'…'`, `$"…"` and `$[…]` are not taken on; a `$` alone is itself.
-  if (length === 0 && /^\$[({['"]/.test(rest) && !(quoted && rest[1] === '"')) fail();
+  const opens = /^\$[({['"]/.test(rest) && !(quoted && rest[1] === '"');
+  if (length === 0 && opens) fail();
   add(scan, rest.slice(0, length || 1), quoted);
   scan.at += length || 1;
 }
@@ -103,42 +109,66 @@ function readEscape(scan: Scan, escapable?: RegExp): void {
   scan.at += 2;
 }
 
+/** Heredocs, process substitution, `&>`, `|&`, `;;`, groups and `>&file` are not taken on. */
+const REFUSED_OPERATOR = /^(?:<<|[<>]\(|&>|\|&|;;|[()]|[<>]&(?![\d-]))/;
+
+/** `2>&1`, `>&-` and the like: they name no file. */
+function duplicateAt(rest: string): string | undefined {
+  const duplicate = /^[<>]&(?:\d+|-)(?=$|[\s;&|<>()])/.exec(rest)?.[0];
+  if (!duplicate && /^[<>]&/.test(rest)) fail();
+  return duplicate;
+}
+
+/** The redirection at the start of `rest`, if it is one, with whether it names a file. */
+function redirectAt(rest: string): { text: string; named: boolean } | undefined {
+  const duplicate = duplicateAt(rest);
+  if (duplicate) return { text: duplicate, named: false };
+  const text = /^(?:>>|>\||<>|>|<)/.exec(rest)?.[0];
+  return text ? { text, named: true } : undefined;
+}
+
+/** A file descriptor number written against a redirection belongs to it, not to the command. */
+function dropDescriptor(scan: Scan): void {
+  if (scan.word !== null && scan.bare && /^\d+$/.test(scan.word)) scan.word = null;
+}
+
 /** The separator or redirection at `scan.at`. */
 function readOperator(scan: Scan): void {
   const rest = scan.line.slice(scan.at);
-  // Heredocs, process substitution, `&>`, `|&`, `;;`, groups and `>&file` are not taken on.
-  if (/^(?:<<|[<>]\(|&>|\|&|;;|[()]|>&(?![\d-])|<&(?![\d-]))/.test(rest)) fail();
-  const duplicate = /^[<>]&(?:\d+|-)(?=$|[\s;&|<>()])/.exec(rest)?.[0];
-  if (!duplicate && /^[<>]&/.test(rest)) fail();
-  // A file descriptor number written against the operator belongs to it, not to the command.
-  const redirect = duplicate ?? /^(?:>>|>\||<>|>|<)/.exec(rest)?.[0];
-  if (redirect && scan.word !== null && scan.bare && /^\d+$/.test(scan.word)) scan.word = null;
+  if (REFUSED_OPERATOR.test(rest)) fail();
+  const redirect = redirectAt(rest);
+  if (redirect) dropDescriptor(scan);
   endWord(scan);
-  if (duplicate) {
-    scan.at += duplicate.length;
-    return;
-  }
-  const text = redirect ?? /^(?:&&|\|\||[;|\n])/.exec(rest)?.[0];
-  // A single `&` starts a background job.
-  if (!text) fail();
-  scan.tokens.push({ kind: redirect ? "redirect" : "separator", text, bare: true });
+  // A single `&` starts a background job, and matches nothing here.
+  const text = redirect?.text ?? /^(?:&&|\|\||[;|\n])/.exec(rest)?.[0] ?? fail();
+  if (!redirect || redirect.named) scan.tokens.push({ kind: redirect ? "redirect" : "separator", text, bare: true });
   scan.at += text.length;
+}
+
+/** What reads on from a character that is more than itself. */
+const READERS: ReadonlyMap<string, (scan: Scan) => void> = new Map([
+  ["'", readSingleQuoted],
+  ['"', readDoubleQuoted],
+  ["$", (scan: Scan) => readVariable(scan, false)],
+  ["\\", (scan: Scan) => readEscape(scan)],
+  ["`", () => fail()],
+  ["\r", () => fail()],
+]);
+
+function readComment(scan: Scan): void {
+  const end = scan.line.indexOf("\n", scan.at);
+  scan.at = end < 0 ? scan.line.length : end;
 }
 
 function readNext(scan: Scan): void {
   const char = scan.line[scan.at]!;
-  if (BLANK.test(char)) {
+  const reader = READERS.get(char);
+  if (reader) reader(scan);
+  else if (BLANK.test(char)) {
     endWord(scan);
     scan.at += 1;
-  } else if (char === "#" && scan.word === null) {
-    const end = scan.line.indexOf("\n", scan.at);
-    scan.at = end < 0 ? scan.line.length : end;
-  } else if (OPERATOR_START.test(char)) readOperator(scan);
-  else if (char === "'") readSingleQuoted(scan);
-  else if (char === '"') readDoubleQuoted(scan);
-  else if (char === "$") readVariable(scan, false);
-  else if (char === "\\") readEscape(scan);
-  else if (char === "`" || char === "\r") fail();
+  } else if (char === "#" && scan.word === null) readComment(scan);
+  else if (OPERATOR_START.test(char)) readOperator(scan);
   else {
     add(scan, char);
     scan.at += 1;
@@ -175,32 +205,47 @@ function meansTheSameInSh(words: readonly string[]): boolean {
   return true;
 }
 
-function commandsOf(tokens: readonly Token[]): ShellCommand[] | null {
-  const commands: ShellCommand[] = [];
-  let words: string[] = [];
-  let redirected = false;
+interface Gathering {
+  commands: ShellCommand[];
+  words: string[];
+  redirected: boolean;
   /** The last separator still wants a command after it. */
-  let open = false;
-  for (let i = 0; i < tokens.length; i++) {
-    const token = tokens[i]!;
-    if (token.kind === "word") {
-      if (token.bare && SHELL_ONLY_PATTERN.test(token.text)) return null;
-      words.push(token.text);
-      open = false;
-    } else if (token.kind === "redirect") {
-      if (tokens[i + 1]?.kind !== "word") return null;
-      redirected = true;
-      i += 1;
-    } else if (words.length === 0 && !redirected) {
-      // Blank lines, and a newline after `&&`, `||` or `|`, are nothing; any other empty command is a mistake.
-      if (token.text !== "\n") return null;
-    } else {
-      commands.push(words);
-      [words, redirected, open] = [[], false, token.text === "&&" || token.text === "||" || token.text === "|"];
-    }
+  open: boolean;
+}
+
+/** Ends the command in hand at a separator. False for an empty one that is not just a new line. */
+function endCommand(gathering: Gathering, separator: string): boolean {
+  // Blank lines, and a new line after `&&`, `||` or `|`, are nothing.
+  if (gathering.words.length === 0 && !gathering.redirected) return separator === "\n";
+  gathering.commands.push(gathering.words);
+  gathering.words = [];
+  gathering.redirected = false;
+  gathering.open = separator === "&&" || separator === "||" || separator === "|";
+  return true;
+}
+
+/** Adds `token` to the command in hand: how many tokens it used, or 0 when the line is not one to read. */
+function gather(gathering: Gathering, token: Token, next: Token | undefined): number {
+  if (token.kind === "separator") return endCommand(gathering, token.text) ? 1 : 0;
+  if (token.kind === "redirect") {
+    gathering.redirected = true;
+    return next?.kind === "word" ? 2 : 0;
   }
-  if (words.length > 0 || redirected) commands.push(words);
-  return open && words.length === 0 ? null : commands;
+  if (token.bare && SHELL_ONLY_PATTERN.test(token.text)) return 0;
+  gathering.words.push(token.text);
+  gathering.open = false;
+  return 1;
+}
+
+function commandsOf(tokens: readonly Token[]): ShellCommand[] | null {
+  const gathering: Gathering = { commands: [], words: [], redirected: false, open: false };
+  for (let at = 0; at < tokens.length; ) {
+    const used = gather(gathering, tokens[at]!, tokens[at + 1]);
+    if (used === 0) return null;
+    at += used;
+  }
+  if (gathering.words.length > 0 || gathering.redirected) gathering.commands.push(gathering.words);
+  return gathering.open && gathering.words.length === 0 ? null : gathering.commands;
 }
 
 /** The simple commands of `line`, or null when it is not one this reader takes on. */
