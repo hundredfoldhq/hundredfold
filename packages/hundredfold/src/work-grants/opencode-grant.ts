@@ -6,10 +6,7 @@
  * Loaded by the plugins inside OpenCode, from this install's `dist/`. A session is on such a host when
  * it was given the gateway's id.
  */
-import fs from "node:fs";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-import { grantAt, unquote } from "./grant-line.js";
+import { grantAt, roughCommands, unquote } from "./grant-line.js";
 import { grantsStateDir, readHostHealth, readPolicies } from "./host-state.js";
 import { readShellLine } from "./shell-line.js";
 import { GRANT_ENV, type HeavyRule, type HostPolicy } from "./types.js";
@@ -65,9 +62,9 @@ function grantRunCall(words: readonly string[]): GrantRunCall | null {
   return grant >= 0 && unquote(words[grant + 1] ?? "") === "run" ? optionsAndCommand(words, grant + 2) : null;
 }
 
-/** Every `grant run` in a line. A line too involved to read is split roughly: all that is wanted is to find them. */
+/** Every `grant run` in a line. A line the reader does not follow is cut roughly: all that is wanted is to find them. */
 function grantRunsIn(line: string): GrantRunCall[] {
-  const commands = readShellLine(line) ?? line.split(/[;&|\n]+/).map((part) => part.trim().split(/\s+/));
+  const commands = readShellLine(line) ?? roughCommands(line).map((words) => words.map(unquote));
   return commands.flatMap((words) => grantRunCall(words) ?? []);
 }
 
@@ -106,25 +103,18 @@ function grantedTimeoutMs(line: string, policy: HostPolicy | undefined, env: Nod
   return Math.round(calls.reduce((total, call) => total + waitAndRunMs(call, policy), MARGIN_MS));
 }
 
-/** The first `node` on the path: inside OpenCode, `process.execPath` is OpenCode's own binary. */
-function nodeOnPath(env: NodeJS.ProcessEnv): string | null {
-  for (const folder of (env.PATH ?? "").split(path.delimiter)) {
-    if (!path.isAbsolute(folder)) continue;
-    const file = path.join(folder, "node");
-    try {
-      fs.accessSync(file, fs.constants.X_OK);
-      return file;
-    } catch {
-      // Not here.
-    }
-  }
-  return null;
-}
-
-/** The words that start this install's `hundredfold`, or none where a line is not to be rewritten. */
+/**
+ * The words that start `hundredfold` here, as the session was given them: inside OpenCode neither
+ * `process.execPath` nor whatever `node` is first on the path is known to run it. None, and a line is not rewritten.
+ */
 function ownCli(env: NodeJS.ProcessEnv): string[] {
-  const node = process.platform === "win32" ? null : nodeOnPath(env);
-  return node ? [node, fileURLToPath(new URL("../../bin/hundredfold.js", import.meta.url))] : [];
+  if (process.platform === "win32") return [];
+  try {
+    const words = JSON.parse(env[GRANT_ENV.cli] ?? "[]") as unknown;
+    return Array.isArray(words) && words.every((word) => typeof word === "string") ? (words as string[]) : [];
+  } catch {
+    return [];
+  }
 }
 
 function policyOf(stateDir: string, gateway: string): HostPolicy | undefined {
@@ -145,8 +135,11 @@ function rewritten(line: string, policy: HostPolicy | undefined, env: NodeJS.Pro
   return wrap(line, policy.heavy, ownCli(env))?.line ?? line;
 }
 
-/** Rewrites one shell call's input in place. It is left as it is off a host with a backend. */
-export function applyGrant(input: ShellCallInput, env: NodeJS.ProcessEnv = process.env, stateDir: string = grantsStateDir()): void {
+/**
+ * Rewrites one shell call's input in place. It is left as it is off a host with a backend. The state folder is the
+ * one the prelude found: inside OpenCode, `os.userInfo()` gives `$HOME` for the account's home.
+ */
+export function applyGrant(input: ShellCallInput, env: NodeJS.ProcessEnv = process.env, stateDir: string = env[GRANT_ENV.stateDir] || grantsStateDir()): void {
   const gateway = env[GRANT_ENV.gateway];
   if (!gateway || typeof input.command !== "string") return;
   const policy = policyOf(stateDir, gateway);

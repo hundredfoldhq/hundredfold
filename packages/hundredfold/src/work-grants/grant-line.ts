@@ -87,3 +87,73 @@ function shellOption(word: string, next: string | undefined): string | null {
   if (word === "--shell") return unquote(next ?? "");
   return word.startsWith("--shell=") ? word.slice("--shell=".length) : null;
 }
+
+const CUTS: ReadonlySet<string> = new Set([";", "&", "|", "(", ")", "\n"]);
+const BEFORE_A_COMMAND: ReadonlySet<string> = new Set(["{", "}", "!", "if", "then", "elif", "else", "while", "until", "do", "time", "coproc"]);
+
+interface Cutting {
+  commands: string[][];
+  word: string;
+  /** The quote in hand, and those a substitution inside double quotes set aside. */
+  quote: string;
+  aside: string[];
+}
+
+function endWord(cutting: Cutting): void {
+  if (cutting.word) cutting.commands.at(-1)!.push(cutting.word);
+  cutting.word = "";
+}
+
+function cut(cutting: Cutting): void {
+  endWord(cutting);
+  cutting.commands.push([]);
+}
+
+/** Reads the character at `at`, and says where the next one is. */
+function cutAt(cutting: Cutting, line: string, at: number): number {
+  const char = line[at]!;
+  if (cutting.quote === "'") {
+    cutting.word += char;
+    if (char === "'") cutting.quote = "";
+  } else if (char === "\\") {
+    cutting.word += line.slice(at, at + 2);
+    return at + 2;
+  } else if (char === "$" && line[at + 1] === "(") {
+    cut(cutting);
+    cutting.aside.push(cutting.quote);
+    cutting.quote = "";
+    return at + 2;
+  } else if (char === "`") cut(cutting);
+  else if (cutting.quote === '"') {
+    cutting.word += char;
+    if (char === '"') cutting.quote = "";
+  } else unquotedAt(cutting, char);
+  return at + 1;
+}
+
+function unquotedAt(cutting: Cutting, char: string): void {
+  if (char === ")" && cutting.aside.length > 0) {
+    cut(cutting);
+    cutting.quote = cutting.aside.pop()!;
+  } else if (CUTS.has(char)) cut(cutting);
+  else if (char === " " || char === "\t") endWord(cutting);
+  else {
+    cutting.word += char;
+    if (char === "'" || char === '"') cutting.quote = char;
+  }
+}
+
+/**
+ * The commands of any shell line, cut roughly: at every separator, bracket and substitution outside single quotes,
+ * with the keywords in front of each dropped. Words are as written. Only for finding the grants in a line the reader
+ * does not follow, where finding one too many costs nothing.
+ */
+export function roughCommands(line: string): string[][] {
+  const cutting: Cutting = { commands: [[]], word: "", quote: "", aside: [] };
+  for (let at = 0; at < line.length; ) at = cutAt(cutting, line, at);
+  endWord(cutting);
+  return cutting.commands.map((words) => {
+    const start = words.findIndex((word) => !BEFORE_A_COMMAND.has(word));
+    return start < 0 ? [] : words.slice(start);
+  }).filter((words) => words.length > 0);
+}

@@ -6,6 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { envName } from "../shared/codename-env.js";
 import type { HostWrapping } from "./claude-hook.js";
 import { recordScoped } from "./scoped-sessions.js";
@@ -60,9 +61,12 @@ export interface EngineLaunch {
   args: string[];
 }
 
+/** What starts `hundredfold` on this machine: the Node the gateway runs on, and this install's script. */
+const ownCli = (): string[] => [process.execPath, fileURLToPath(new URL("../../bin/hundredfold.js", import.meta.url))];
+
 /** The prelude of one start, noting a session that is about to ask for a scope. */
-function preludeFor(host: string, sessionId: string, { gateway, backend }: SessionGrants): string {
-  const start = { gateway, backend, sessionId, random: newRandom() };
+function preludeFor(host: string, sessionId: string, { gateway, backend, wrap }: SessionGrants): string {
+  const start = { gateway, backend, sessionId, random: newRandom(), cli: host === LOCAL ? ownCli() : wrap?.cli };
   if (backend === "enforced") recordScoped(sessionId, host, sessionUnit(start));
   return sessionPrelude(start);
 }

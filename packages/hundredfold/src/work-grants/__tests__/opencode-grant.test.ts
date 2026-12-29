@@ -19,7 +19,8 @@ const policy = (over: Partial<HostPolicy> = {}): HostPolicy => ({
 
 describe.skipIf(process.platform === "win32")("a shell call of an OpenCode session on a host with work grants", () => {
   let dir: string;
-  const env = { [envName("GRANTS_GATEWAY")]: GATEWAY, PATH: path.dirname(process.execPath) };
+  const CLI = ["/opt/node24/bin/node", "/opt/app/bin/hundredfold.js"];
+  const env = { [envName("GRANTS_GATEWAY")]: GATEWAY, [envName("GRANT_CLI")]: JSON.stringify(CLI), PATH: path.dirname(process.execPath) };
 
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "hf-oc-grant-")); });
   afterEach(() => { fs.rmSync(dir, { recursive: true, force: true }); });
@@ -45,8 +46,7 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     ready();
     const input = call({ command: "pnpm test", timeout: 1000 });
     expect(input.command).toEqual(wrapped);
-    expect(input.command).toContain(`${path.join(path.dirname(process.execPath), "node")} `);
-    expect(input.command).toContain(`${path.sep}${path.join("bin", "hundredfold.js")} `);
+    expect(input.command).toBe(`${CLI.join(" ")} grant run --auto --shell 'pnpm test'`);
     expect(input.timeout).toBe((25 + 60 + 5) * MINUTE);
   });
 
@@ -67,6 +67,43 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     const input = call({ command, timeout: 1000 });
     expect(input.command).toBe(command);
     expect(input.timeout).toBe(timeout);
+  });
+
+  // The reader does not follow these, and each still waits for its grant.
+  it.each([
+    'out=$(hundredfold grant run -- pnpm test 2>&1); echo "$out" | tail',
+    'echo "$(hundredfold grant run -- pnpm test)"',
+    "echo `hundredfold grant run -- pnpm test`",
+    "(hundredfold grant run -- pnpm test)",
+    "{ hundredfold grant run -- pnpm test; }",
+    "if hundredfold grant run -- pnpm test; then echo ok; fi",
+    "for d in a b; do hundredfold grant run -- pnpm test; done",
+    "! hundredfold grant run -- pnpm test",
+  ])("gives the grant in %j its time", (command) => {
+    ready();
+    expect(call({ command, timeout: 1000 })).toEqual({ command, timeout: 90 * MINUTE });
+  });
+
+  it.each([
+    'echo "$(date) hundredfold grant run"',
+    "echo $(date) 'hundredfold grant run'",
+    "if true; then grep -r 'hundredfold grant run' .; fi",
+  ])("finds no grant in %j", (command) => {
+    expect(isGranted(command)).toBe(false);
+  });
+
+  it("does not rewrite without the words that start hundredfold here", () => {
+    ready();
+    for (const words of ["", "not json", "{}", "[1]"]) {
+      expect(call({ command: "pnpm test" }, { [envName("GRANT_CLI")]: words }).command, words).toBe("pnpm test");
+    }
+  });
+
+  it("reads the state folder the session was given, whatever the account's home looks like from in here", () => {
+    ready();
+    const input: ShellCallInput = { command: "pnpm test" };
+    applyGrant(input, { ...env, [envName("GRANTS_STATE_DIR")]: dir });
+    expect(input.command).toEqual(wrapped);
   });
 
   it("gives all of OpenCode's foreground time and no more where the gateway caps the wait", () => {
