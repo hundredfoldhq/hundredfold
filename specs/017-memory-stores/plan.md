@@ -291,5 +291,6 @@ bank cannot turn memory on without it.
 - **Q5, open.** May a connector message reach a person's own agent? `main` refuses it for every connector,
   so nothing that can read a personal store can be reached from a phone. *Recommendation*: allow it for the
   operator's own agents, in a one-to-one chat, from a sender the connector's settings name as its owner,
-  and nowhere else. **M waits for the answer**; without one it ships for the company's agents only.
+  and nowhere else. M ships for the company's agents
+  either way; the answer only adds this.
 - **Q4.** One store per department, projects included (FR-023a, M18).

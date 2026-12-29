@@ -80,7 +80,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 - [ ] T006 `G/memory/scope.ts`: rules 2 to 5, the pinned Todo (`session_memory_scope`) set at the first turn and backfilled from `session_linked`, its board read live. Tests per rule and for each link route: dispatch, delegation to a new and to an existing session, self-start, review role, cron with and without an employee, a Todo moved or deleted. The expected answers are plan §3.1's table, one test a row
 - [ ] T008 `G/memory/access.ts`: session, person, or refused; the bare bearer token is refused with `identify_session`. **Red test first**: bearer-only recall today would be `operator`. Roles for people; one text for a store that is not allowed or not there. A private board's store is closed to everyone, the operator and its members included (plan M14)
-- [ ] T009 `G/memory/routes.ts`: `scope`, `recall`, `entries` create, read, edit, archive, restore, `status`, as in contracts/memory-api.md; kind `memory` in `SCOPED_ROUTES`; refusals recorded without text. A `404` for an entry that exists is recorded too (FR-016). Plan M14 in full: a marked session, one whose rule gives a private board, and a person's own agent have no memory and never fall through to company. Held sessions refused (FR-015a). Tests: a store used while its board was open, then made private: every route by name and by id, for the operator, a member and a session; where its refusals are filed; an entry in an open store whose Todo moved to a private board shows and prints no Todo, session or project in recall
+- [ ] T009 `G/memory/routes.ts`: `scope`, `recall`, `entries` create, read, edit, archive, restore, `status`, as in contracts/memory-api.md; kind `memory` in `SCOPED_ROUTES`; refusals recorded without text. A `404` for an entry that exists is recorded too (FR-016). Plan M14 in full: a marked session, one whose rule gives a private board, and a person's own agent have no memory and never fall through to company. Held sessions refused (FR-015a). Tests: a store used while its board was open, then made private: every route by name and by id, for the operator, a member and a session; where its refusals are filed; an entry in an open store whose Todo moved to a private board shows and prints no Todo, session or project in recall; a scoped session recalling a company entry from another department's project sees no project (`mayNameBoard` alone answers yes for any open board, and the scoped redactor does not know project names)
 
 ### Stream B2: Shell identity
 
@@ -108,14 +108,14 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ### Stream G: Close of phase 1
 
-- [ ] T018 `docs/memory.md`: routing, the tool and HTTP, setting up mem0 with a key, adoption, what is enforced and what is not (all of plan §6, the bearer token and mem0's own copies included), backups; `T/` instructions point at it
+- [ ] T018 `docs/memory.md`: what to do before starting a copied instance home (memory off, or another server, in its config), routing, the tool and HTTP, setting up mem0 with a key, adoption, what is enforced and what is not (all of plan §6, the bearer token and mem0's own copies included), backups; `T/` instructions point at it
 - [ ] T019 Quickstart 1 to 7 on an ephemeral instance, with SC-007 measured, evidence on the phase's PR
 
 ## Phase 2
 
 - [ ] T020 [H] Hero mock-ups: list with filters, all-stores search, entry details with history, edit, move, Pinned, Archive, Activity with refusals, Review, a private store with the move-out confirmation, delete for good with its confirmation, the project on an entry and the project filter, empty, loading, backend down; desktop and phone, both themes; `check.mjs` clean
 - [ ] T021 [I] `GET /entries`, `/stores`, `/activity`, `PUT pin`, `POST move`, the project filter; live updates to readers only. No private board's store is listed or counted for anyone until K1, nor reached by move, pin or `/activity` (plan M14). Tests: the `project`, `todo` and `session` filters and `total` match nothing the viewer would see as null
-- [ ] T022 [I] Board members: their routes in `G/accounts/member-routes.ts`, by role (FR-040, FR-041). Tests per role, and that an unreadable store is never named or counted, `movedFrom`, `project` and `target` included
+- [ ] T022 [I] Board members: their routes in `G/accounts/member-routes.ts`, by role (FR-040, FR-041). Tests per role, and that an unreadable store is never named or counted, `movedFrom`, `project` and `target` included. Ask `MemberVisibility` (`G/accounts/member-visibility.ts`), not plain `Visibility`, which lets a member read any open board's Todo; test an entry whose Todo moved to an open board the member is not on, filters and `total` included
 - [ ] T022a [I] `DELETE /entries/:id` (FR-047, plan M19). Tests: live and pinned entries refused; no memory table holds the text after, the full-text index included (SC-010, the `_data` blocks read directly); a `put` or `delete` in flight; a private board's store closed (plan M14); the Activity line stays; a session refused
 - [ ] T023 [J] Page shell: route, nav item, app page, command, feature flag; store switcher and URL state
 - [ ] T024 [J] List, search and filters, paging
@@ -134,7 +134,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 - [ ] T034 [K2] Private lines of the section; the marked notice (plan M5). Tests: SC-003 byte for byte; a reply marks and tells its receiver on a claude and an opencode session, except for a person's own agent's own board, and one that is not a member is never told the store's name by section, scope, refusal, write result or notice
 - [ ] T035 [K2] `docs/memory.md`, `docs/private-boards.md` and `docs/internals/private-boards.md` brought together
 - [ ] T036 [L] Personal and private stores in the page; move-out confirmation naming readers; a link from the personal store to **Agents on this board**; tests that the operator sees no other user's private store
-- [ ] T037 [M] `@<employee>` and reply routing at `G/gateway/server.ts:838` with a session per employee and chat (Telegram first; the parsing is shared, the reply lookup per connector); unknown and scoped employees and a person's own agents answered; a connector already bound to an employee is unchanged; a person's own agents as plan Q5 is answered; behind the connector's `addressEmployees`, default off; `docs/`
+- [ ] T037 [M] `@<employee>` and reply routing at `G/gateway/server.ts:838` with a session per employee and chat (Telegram first; the parsing is shared, the reply lookup per connector); unknown and scoped employees answered; a connector already bound to an employee is unchanged; a person's own agents told they cannot be reached this way, unless plan Q5 is answered yes; behind the connector's `addressEmployees`, default off; `docs/`
 - [ ] T038 Principal: quickstart 9 and 10, phase 3 to main
 
 ## Phase 4
