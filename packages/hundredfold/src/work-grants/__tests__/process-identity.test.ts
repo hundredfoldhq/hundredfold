@@ -1,4 +1,4 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { formatProcessRef, isProcessAlive, parseProcessRef, processStartTime } from "../process-identity.js";
@@ -37,6 +37,18 @@ describe("process identity", () => {
       expect(isProcessAlive({ pid: process.pid, start })).toBe(true);
     } finally {
       read.mockRestore();
+    }
+  });
+
+  it.skipIf(!linux)("counts a process that ended and was never collected as gone", async () => {
+    // The shell becomes a `sleep`, which never collects the child it was left with.
+    const parent = spawn("sh", ["-c", "sleep 0.1 & echo $!; exec sleep 20"], { stdio: ["ignore", "pipe", "ignore"] });
+    try {
+      const pid = Number(await new Promise((resolve) => parent.stdout.once("data", resolve)));
+      await vi.waitFor(() => expect(fs.readFileSync(`/proc/${pid}/stat`, "utf-8")).toMatch(/\) Z /), 5_000);
+      expect(processStartTime(pid)).toBeNull();
+    } finally {
+      parent.kill("SIGKILL");
     }
   });
 
