@@ -139,7 +139,7 @@ first copy anyway.
 | M1 | The gateway's row is the record, the backend an index | above |
 | M2 | One backend namespace (mem0 `user_id`) per store | isolation in mem0 as well as in the gateway, and an adopted bank keeps its `user_id` as the company store. A move adds in the new namespace, then deletes from the old |
 | M3 | Raw add always (`infer: false`) | mem0's extraction reads and merges neighbouring entries, which a deposit forbids (FR-013), and spends on a model with no ceiling. Agents already write distilled facts |
-| M4 | Rule 3's Todo and the board it is on are pinned together at the session's first turn; no later move of the Todo changes them | later links cannot move a session's memory, and neither can a move: a session may reassign its own Todo, so a board read live would let it choose its store. Privacy alone is still read live, of both boards |
+| M4 | Rule 3's Todo and the board it is on are pinned together as the session's first turn starts, and only a pin made then gives the Todo's store; no later move changes it | later links cannot move a session's memory, and neither can a move: a session may reassign its own Todo, so a board read live would let it choose its store. Privacy alone is still read live, of both boards |
 | M5 | Memory's change-of-scope notice says when a session has been marked, in `promptForEngine` | spec 013 tells a session with each private answer, and has no notice for one marked by a reply. Every engine's prompt passes through here, and the two prompts built around it (retry and hop, §1) add the same notice |
 | M6 | One gated tool, `memory` | Footprint Ladder, §5 |
 | M7 | A bare bearer token is refused on memory routes; each session's shell is given that session's own capability | every shell holds the bearer, so trusting it would make the operator's view the default for a careless script. The capability adds no authority: it proves the identity the session has already. It is a guardrail, not a wall (§6). The one command that needs the operator, `memory adopt`, signs in by the pairing challenge and signs out after |
@@ -162,6 +162,14 @@ The session is pinned to the Todo and to the board that Todo is on then (`todo_b
 board's store from then on, whoever moves or deletes the Todo. The session has no memory while the board it
 started on is private, or the one its Todo is on now is, linked to the Todo or not.
 
+The turn runner makes the pin as the first turn starts, before the session can act, and says so
+(`todo_counts`). A session pinned any later or from anywhere else gets no store from its Todo, whether that
+Todo moved or not: rule 4 applies, else rule 5. That is a session that had a turn while memory was off or
+before the feature (it has answered, or a turn of it reached its engine), and one first asked about in the
+middle of a first turn that started with memory off. It may have moved its own Todo by then, and it cannot
+change its employee's department. Its Todo and that board are still recorded, so a private board gives it no
+memory. A session pinned properly keeps its pin when memory is turned off and on again.
+
 | The session got its Todo by | Counts | Otherwise |
 |---|---|---|
 | dispatch (`via: dispatch`, role `execute`) | yes | |
@@ -171,7 +179,7 @@ started on is private, or the one its Todo is on now is, linked to the Todo or n
 | starting a Todo itself | no | rule 4 |
 | cron's own pre-made Todo (no `via`) | no | rule 4, or 5 for a job with no employee. These Todos carry no department, so rule 3 would file an employee's work under company |
 | dispatch or delegation after another link, even before its first turn (woken by a mention, then delegated to) | no | rule 4: it started on the first |
-| a session older than the feature | its first link of any kind, if that is a dispatch or delegation to execute from before its first answer | as above |
+| a session older than the feature, or not pinned as its first turn started | no: its first link of any kind, if that is a dispatch or delegation to execute from before its first answer, is recorded for what a private board hides | rule 4, else 5 |
 
 ## 4. Constitution check
 
@@ -229,6 +237,10 @@ longest case.
 
 - *Asking another department.* An agent can still ask another department's agent, by a Todo or a
   message, and is told whatever that agent chooses to answer.
+- *Working in another open department.* Rule 3 lets an agent work in the store of the open board it is
+  given work on, and an agent can give itself such work: one that can make and delegate Todos can start a
+  session of its own on another open department's Todo, and that session reads and writes that department's
+  store. It opens no private board's store, and a scoped department's agents are held to their own Todos.
 - *What a marked session writes elsewhere.* It can still put what it read in a note, a comment or a
   message. Spec 013 dropped that check on purpose; its notice asks, and nothing checks.
 - *A session that sets out to get round it.* The bearer token in every session's shell, remote

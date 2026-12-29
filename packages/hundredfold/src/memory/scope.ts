@@ -41,10 +41,10 @@ interface Applying {
 }
 
 /** Rules 2 to 5. Rule 3's board is the one pinned, whatever has become of the Todo since. */
-function applyingRule(session: Session, { todoId, board }: Pinned): Applying {
+function applyingRule(session: Session, { counts, board }: Pinned): Applying {
   const scoped = sessionScopeDepartment(session);
   if (scoped) return { rule: "scope", department: scoped };
-  if (todoId) return { rule: "todo", department: board };
+  if (counts) return { rule: "todo", department: board };
   const own = session.employee ? employeeDepartment(session.employee) : undefined;
   return own ? { rule: "employee", department: own } : { rule: "default", department: null };
 }

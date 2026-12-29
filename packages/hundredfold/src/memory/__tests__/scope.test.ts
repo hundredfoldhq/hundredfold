@@ -19,6 +19,8 @@ beforeEach(() => w.reset());
 const scopeOf = (sessionId: string) => scope.sessionScope(w.h.db, registry.getSession(sessionId)!)!;
 const reply = (sessionId: string) => registry.insertMessage(sessionId, "assistant", "done");
 const writes = (sessionId: string) => [scopeOf(sessionId).rule, scopeOf(sessionId).writeStore];
+/** As the turn runner does when a session's first turn starts. */
+const start = async (sessionId: string) => (await import("../pin.js")).pinMemoryTodo(w.h.context.getConfig(), sessionId);
 
 describe("the first rule that applies", () => {
   it("is the department of a scoped session, ahead of its Todo", async () => {
@@ -64,12 +66,15 @@ describe("which Todo counts", () => {
     const todo = w.todo("platform");
     const started = await w.h.operator("POST", `/api/work-items/${todo}/dispatch`, {});
     expect(started.status, started.text).toBe(201);
+    // The harness runs no turns, so each route's session is started here as its runner would.
+    await start(started.body.sessionId);
     expect(writes(started.body.sessionId)).toEqual(["todo", "board:platform"]);
   });
 
   it("counts a delegation that started the session", async () => {
     const todo = w.todo("platform");
     const { sessionId } = await delegate({ employee: "support-agent", workItemId: todo });
+    await start(sessionId);
     // Delegating moves a Todo nobody had started to its delegate's department, before the session's first turn pins it.
     expect(writes(sessionId)).toEqual(["todo", `board:${store.getWorkItem(todo)!.department}`]);
   });
@@ -96,9 +101,12 @@ describe("which Todo counts", () => {
   });
 
   it("reads past a link event whose detail cannot be read, and finds a session's links by the index", async () => {
-    const { session, todo } = await w.working("support-agent", "platform");
+    const session = w.session("support-agent");
+    const todo = w.todo("platform");
+    store.linkSession(todo, session.id, "operator", "execute", { via: "dispatch" });
     w.h.db.prepare("INSERT INTO work_item_events (id, work_item_id, kind, detail, created_at) VALUES ('wie_unreadable', ?, 'session_linked', '{bad', '2020-01-01')").run(todo);
     try {
+      await start(session.id);
       expect(scopeOf(session.id)).toMatchObject({ rule: "todo", todoId: todo });
     } finally {
       w.h.db.prepare("DELETE FROM work_item_events WHERE id = 'wie_unreadable'").run();
@@ -194,14 +202,18 @@ describe("which Todo counts", () => {
     reply(session.id);
     await new Promise((resolve) => setTimeout(resolve, 5));
     store.linkSession(w.todo("walled"), session.id, "operator", "execute", { via: "delegation" });
-    expect(scopeOf(session.id).todoId).toBe(first);
+    await start(session.id);
+    // The Todo is known, for what a private board must hide, and gives no store: the session may have moved it.
+    expect(scopeOf(session.id)).toMatchObject({ todoId: first, rule: "employee", writeStore: "board:support" });
   });
 });
 
 describe("the pinned Todo", () => {
   it("is set as the session's first turn starts, and only while memory is on", async () => {
     const { pinMemoryTodo } = await import("../pin.js");
-    const { session, todo } = await w.working("support-agent", "platform");
+    const session = w.session("support-agent");
+    const todo = w.todo("platform");
+    store.linkSession(todo, session.id, "operator", "execute", { via: "dispatch" });
     const pinned = () => w.h.db.prepare("SELECT todo_id FROM session_memory_scope WHERE session_id = ?").get(session.id);
     pinMemoryTodo({ ...w.h.context.getConfig(), memory: { enabled: false } }, session.id);
     expect(pinned()).toBeUndefined();
@@ -213,8 +225,11 @@ describe("the pinned Todo", () => {
     const pinned = (id: string) => (scopeOf(id), w.h.db.prepare("SELECT todo_id, todo_board FROM session_memory_scope WHERE session_id = ?").get(id));
     const root = w.todo("platform");
     const child = w.todo(null, { parentId: root });
+    // A sub-Todo may carry another department than its board's, which is its root's.
+    w.h.db.prepare("UPDATE work_items SET department = 'support' WHERE id = ?").run(child);
     const session = w.session("support-agent");
     store.linkSession(child, session.id, "operator", "execute", { via: "dispatch" });
+    await start(session.id);
     expect(pinned(session.id)).toEqual({ todo_id: child, todo_board: "platform" });
     const company = await w.working("support-agent", null);
     expect(pinned(company.session.id)).toEqual({ todo_id: company.todo, todo_board: null });
@@ -281,6 +296,7 @@ describe("a Todo that moves to another board", () => {
     ok(await w.person("POST", `/api/work-items/${made.todo}/department`, { department: "platform", confirm: true }));
     const next = w.session("platform-agent");
     store.linkSession(made.todo, next.id, "operator", "execute", { via: "dispatch" });
+    await start(next.id);
     expect(writes(next.id)).toEqual(["todo", "board:platform"]);
   });
 
@@ -302,6 +318,19 @@ describe("a Todo that moves to another board", () => {
     const { session, todo } = await w.working("support-agent", "vault");
     expect(scopeOf(session.id).rule).toBe("unavailable");
     move(todo, "support");
+    unlink(session.id);
+    expect(scopeOf(session.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:vault" });
+  });
+
+  it("has none, scoped or not, when the board its Todo started on was private and the Todo has left it", async () => {
+    await privately("vault");
+    // A scoped session's rule gives its own department, so only the board recorded at the pin closes memory here.
+    const session = w.session("walled-agent");
+    const todo = w.todo("walled");
+    store.linkSession(todo, session.id, "operator", "execute", { via: "dispatch" });
+    move(todo, "vault");
+    await start(session.id);
+    move(todo, "walled");
     unlink(session.id);
     expect(scopeOf(session.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:vault" });
   });

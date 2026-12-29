@@ -258,6 +258,10 @@ default, replacing state files read by hand.
   the Todo gets the new board. If the Todo's board is private now, or the one it started on is, the
   session has no memory (a private store's rules once those are built).
 - **The Todo is deleted.** The session keeps the board it started on.
+- **The Todo moves while memory is off, or before the feature.** A session not pinned as its first
+  turn started takes no store from its Todo, moved or not: the next rule applies.
+- **The department a session started in is archived.** Its writes that name no store are refused until
+  a new session is started; it may still name `company`.
 - **A session carries marks of two private boards.** Its write goes to the one whose every reader
   may read the other too, and to the one it was marked with first when both fit. With no such store
   it has no write store: writes are refused, and recall
@@ -300,7 +304,8 @@ default, replacing state files read by hand.
   4. *employee*: it has an employee: their department's;
   5. *default*: company.
 - **FR-005**: The Todo of rule 3 MUST be the one the session started on. Todos linked later, by
-  any route, do not count. A Todo on the company board gives the company store. The plan states
+  any route, do not count, and a session not pinned as its first turn started takes no store from its
+  Todo at all. A Todo on the company board gives the company store. The plan states
   the answer for every way a Todo is linked (§3.1).
 - **FR-005a**: Where rule 3 or 4 gives a private store the session may not read, the rule does not
   apply and the next one is tried. Where rules 2 to 4 give a private store the session may read,
