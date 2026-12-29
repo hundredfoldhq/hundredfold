@@ -68,7 +68,9 @@ is fewer than asked or the backend is down, what the word search adds: entries w
 by how many different terms they have, then the session's own project first, then newest. An index hit of
 the session's own project has its score multiplied by 1.15 (plan M18). Entries still waiting to be indexed are always
 word-searched: when index hits already fill the answer, those that match take at most a quarter of its last
-places (rounded up), and at least one index hit stays. No score is returned.
+places (rounded up), and at least one index hit stays. The word search uses at most the 12
+longest different words of the query (in the query's order where they are equally long), which keeps a long
+query within SC-007. No score is returned.
 
 ## `memory_index_jobs`
 

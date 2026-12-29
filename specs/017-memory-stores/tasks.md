@@ -99,7 +99,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ### Stream E: Tool and adoption
 
-- [ ] T015 `G/mcp/memory-tools.ts` (contracts/mcp-memory.md); `memoryEnabled` in `buildTools`, default false; kept in the scoped profile, absent from a held session's list and the remote connector's; budget cases pinned to the measured totals, alone and with the calendar
+- [ ] T015 `G/mcp/memory-tools.ts` (contracts/mcp-memory.md); `memoryEnabled` in `buildTools`, default false, read with `memoryConfigured` and not `memoryOn` in a process the gateway starts, since the key's variable is withheld there; kept in the scoped profile, absent from a held session's list and the remote connector's; budget cases pinned to the measured totals, alone and with the calendar
 - [ ] T016 `POST /adopt` and `hundredfold memory adopt`: signing in by the pairing challenge and out again, batches, dry run with the fading count, repeatable, ids and strengths kept, archived rows, a store already in use moved to the bank's namespace. Tests: each; a run cut in half and repeated; a bad line reported by number; an id deleted for good is not brought back; a private board's store refused; the bare token refused
 
 ### Stream F: Note writes
