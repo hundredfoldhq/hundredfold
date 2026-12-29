@@ -63,3 +63,23 @@ export function recordRefusal(db: Database, refusal: Refusal, now: Date): void {
     detail: { kind: request.kind, ...(request.route ? { route: request.route } : {}) },
   }, now);
 }
+
+export interface ActivityRow {
+  id: number;
+  at: string;
+  action: ActivityAction;
+  entry_id: string | null;
+  store: StoreId | null;
+  target: string | null;
+  actor_kind: string | null;
+  actor: string | null;
+  session_id: string | null;
+  todo_id: string | null;
+  rule: string | null;
+  detail: string | null;
+}
+
+/** An entry's history, oldest first: every change made to it. A refused request changed nothing and is no part of it. */
+export function entryHistory(db: Database, entryId: string): ActivityRow[] {
+  return db.prepare("SELECT * FROM memory_activity WHERE entry_id = ? AND action <> 'refused' ORDER BY id").all(entryId) as ActivityRow[];
+}

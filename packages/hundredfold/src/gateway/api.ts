@@ -12,6 +12,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
 import { memoryOn } from "../shared/memory-config.js";
+import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
@@ -1660,6 +1661,9 @@ export async function handleApiRequest(
     const hundredfoldHome = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
 
     const identifiedCaller = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
+    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome };
+    // A memory route says how a session identifies itself where the gateway's own refusal would not (memory/routes.ts).
+    if (identifiedCaller && refuseUnverifiedMemoryCaller(req, res, { method, pathname }, memoryDeps)) return;
     if (identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) {
       return;
     }
@@ -1721,6 +1725,8 @@ export async function handleApiRequest(
     if ((pathname.startsWith("/api/calendar") || matchRoute("/api/work-items/:id/schedule", pathname)
       || matchRoute("/api/work-items/:id/deadline-fixes", pathname))
       && await handleCalendarApi(req, res, { method, pathname, url }, calendarDeps(req, res, context))) return;
+
+    if (await handleMemoryApi(req, res, { method, pathname }, memoryDeps)) return;
 
     if (method === "GET" && pathname === "/api/features") {
       const config = context.getConfig();

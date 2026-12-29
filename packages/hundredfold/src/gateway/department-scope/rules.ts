@@ -34,6 +34,8 @@ import { matchRoute } from "../route-helpers.js";
  *   org, org-employee, departments
  *                   only D's members, and only D (its projects too)
  *   knowledge       Notes and knowledge, rooted at D's folder (FR-028)
+ *   memory          unchanged: the memory routes hold a session to its own stores, which for a scoped one are D's
+ *                   and the company's (memory/scope.ts)
  *   pass            unchanged (the handler already confines the caller to itself, or the
  *                   route reveals nothing outside D)
  */
@@ -42,7 +44,7 @@ export type ScopedRouteKind =
   | "todo-sessions" | "todo-reparent" | "todo-assign" | "todo-dispatch" | "dispatch-config"
   | "delegation" | "spawn" | "decision-ask"
   | "sessions-list" | "session-search" | "message-search" | "session" | "session-children" | "session-message" | "own-session" | "own-scheduled-message"
-  | "org" | "org-employee" | "departments" | "knowledge" | "pass";
+  | "org" | "org-employee" | "departments" | "knowledge" | "memory" | "pass";
 
 export interface ScopedRoute {
   method: string;
@@ -101,6 +103,9 @@ export const SCOPED_ROUTES: readonly ScopedRoute[] = [
   ...rows("departments", ["GET"], "/api/departments", "/api/projects"),
   ...rows("knowledge", ["GET"], "/api/knowledge/search", "/api/knowledge/read", "/api/notes", "/api/notes/read"),
   ...rows("knowledge", ["POST", "PUT"], "/api/notes"),
+  ...rows("memory", ["GET"], "/api/memory/scope", "/api/memory/status", "/api/memory/entries/:id"),
+  ...rows("memory", ["POST"], "/api/memory/recall", "/api/memory/entries", "/api/memory/entries/:id/archive", "/api/memory/entries/:id/restore"),
+  ...rows("memory", ["PATCH"], "/api/memory/entries/:id"),
   // Existing labels can be applied; administration is refused (FR-014).
   ...rows("pass", ["GET"], "/api/labels"),
   // Self-only already: a compaction and a heartbeat act on the caller's own session.

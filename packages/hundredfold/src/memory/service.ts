@@ -78,7 +78,7 @@ const notFound = (): MemoryError => new MemoryError("not_found", "No such memory
 
 const notAvailable = (): MemoryError => new MemoryError("store_not_available", "That store is not available.");
 
-function checkText(text: unknown): asserts text is string {
+export function checkText(text: unknown): asserts text is string {
   if (typeof text !== "string" || text.trim() === "" || text.includes("\0")) throw new MemoryError("bad_request", "text is required");
   // Counted in characters, not UTF-16 units.
   if (text.length > MAX_TEXT_LENGTH && [...text].length > MAX_TEXT_LENGTH) {

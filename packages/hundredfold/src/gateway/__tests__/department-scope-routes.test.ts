@@ -25,7 +25,8 @@ function sourceFiles(dir: string): string[] {
 
 function routeLiterals(): Map<string, string> {
   const found = new Map<string, string>();
-  for (const file of sourceFiles(gatewayDir)) {
+  // The memory routes are served from their own module.
+  for (const file of [...sourceFiles(gatewayDir), ...sourceFiles(path.join(gatewayDir, "..", "memory"))]) {
     for (const match of fs.readFileSync(file, "utf-8").matchAll(/["'`](\/api\/[A-Za-z0-9_/:.*-]*)/g)) {
       found.set(match[1], path.relative(gatewayDir, file));
     }
