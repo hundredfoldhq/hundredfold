@@ -5,6 +5,7 @@ import { DocView } from '@/components/chat/doc-view'
 import { docViewTestId } from '@/components/chat/doc-view-test-id'
 import { FileLinkSessionContext } from '@/components/chat/file-link-session-context'
 import { sessionPath } from '@/components/chat/chat-route-helpers'
+import { appViewPushed } from '@/components/shell/tabs/app-tabs'
 import { tabPath, tabTitle } from '@/components/shell/tabs/registry'
 import { UnderStripContext } from '@/components/shell/tabs/under-strip'
 import { cn } from '@/lib/utils'
@@ -25,11 +26,12 @@ function isPushedView(doc: DocTabRef | null): boolean {
   return doc?.kind === 'file' || doc?.kind === 'view'
 }
 
-/** The tabs a phone's bottom bar stays up over: the bar's own destinations (the Todos board, the calendar, a page). */
-function keepsBottomBar(tabId: string | null): boolean {
+/** The tabs a phone's bottom bar stays up over: the bar's own destinations (the Todos board, the calendar, a page),
+ *  until a page pushes a view over itself. */
+function keepsBottomBar(tabId: string | null, state: unknown): boolean {
   if (!tabId) return false
   const kind = paneTabKind(tabId)
-  return kind === 'todos' || kind === 'calendar' || kind === 'app'
+  return kind === 'todos' || kind === 'calendar' || (kind === 'app' && !appViewPushed(tabId, state))
 }
 
 /** The calendar heads itself with its day, and its hours need the height of the page's bar (docs/design/hero-theme/CALENDAR-LOOK.md, rule 1). */
@@ -149,7 +151,7 @@ function phoneFront(mobile: boolean, onList: boolean, frontId: string | null, fr
     frontDoc: shown ? frontDoc : null,
     /** The tab in front is a new chat's composer: the one pane draws that composer. */
     frontNewChat: mobile ? newChat : null,
-    showsBottomBar: mobile && (onList || keepsBottomBar(frontId)),
+    showsBottomBar: mobile && (onList || keepsBottomBar(frontId, frontState)),
     /** The tab in front draws its own top: the page's bar stands down, and the strip of tabs alone stays over it. */
     ownsTop: ownsTop(shown, frontDoc),
     /** The header's title for a tab in front that is no chat; null for a chat, whose own title the page knows. */

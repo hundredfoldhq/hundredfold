@@ -12,6 +12,7 @@ vi.mock("@/hooks/use-principal", () => ({ useMember: () => who.member }))
 vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }))
 vi.mock("@/hooks/use-projects", () => ({ useProjectList: () => [] }))
 
+import { appViewPushed } from "@/components/shell/tabs/app-tabs"
 import MemoryPage from "../page"
 
 const entry = (id: string, extra: Partial<MemoryEntryWire> = {}): MemoryEntryWire => ({
@@ -178,5 +179,14 @@ describe("a new entry", () => {
     await screen.findByText("fact one")
     expect(screen.queryByRole("button", { name: "Add" })).toBeNull()
     expect(screen.getByRole("link", { name: "Your boards" }).getAttribute("href")).toBe("/")
+  })
+})
+
+describe("a pushed view in the page's tab", () => {
+  it("is told apart from the list, so a phone can give it the bottom bar's place", () => {
+    expect(appViewPushed("app:memory", { search: "?add=1" })).toBe(true)
+    expect(appViewPushed("app:memory", { search: "?q=a" })).toBe(false)
+    expect(appViewPushed("app:memory", undefined)).toBe(false)
+    expect(appViewPushed("app:cron", { search: "?add=1" })).toBe(false)
   })
 })
