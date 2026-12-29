@@ -1,0 +1,166 @@
+import { execFileSync } from "node:child_process";
+import { describe, expect, it } from "vitest";
+import { DEFAULT_HEAVY_RULES } from "../heavy-defaults.js";
+import { heavyRuleFor, heavyRulesIn, wrap, type HeavyRule } from "../wrap.js";
+
+const CLI = ["/usr/bin/node", "/opt/app/bin/hundredfold.js"];
+const PREFIX = "/usr/bin/node /opt/app/bin/hundredfold.js grant run --auto --shell ";
+const rule = (match: string, cpus: number | null = null): HeavyRule => ({ match, cpus, runMinutes: null });
+const wrapped = (line: string) => wrap(line, DEFAULT_HEAVY_RULES, CLI)?.line ?? null;
+
+describe("wrap", () => {
+  it.each([
+    "pnpm test",
+    "yarn test",
+    "npm run build",
+    "pnpm -r test",
+    "pnpm --filter web test",
+    "pnpm --filter=web -C app run lint",
+    "npm -w web test",
+    "yarn --cwd web vitest",
+    "timeout 600 npm test",
+    "timeout -k 5 --signal=INT 10m pytest",
+    "cargo test --workspace",
+    "cd web && pnpm test | tail -20",
+    "pnpm test 2>&1 | tail -n 50",
+    "pnpm build > build.log 2>&1",
+    "pnpm test >>out.log",
+    "pytest < cases.txt",
+    "CI=1 NODE_OPTIONS='--max-old-space-size=4096' pnpm test",
+    "export CI=1; pnpm test",
+    'pnpm test -- -t "it\'s quoted"',
+    "pnpm test -- -t 'a && b; c | d'",
+    'echo "start" && pnpm lint || echo "failed: $?"',
+    "set -e\npnpm typecheck\npnpm lint # then lint",
+    "pnpm test &&\n  pnpm build",
+    "npx vitest run src/one.test.ts",
+    "pnpm exec tsc --noEmit",
+    "nice -n 10 pnpm exec eslint .",
+    "env CI=1 pytest -q",
+    "./node_modules/.bin/vitest run",
+    'pytest "${TEST_DIR:-tests}"',
+    "make -j8",
+    "docker build -t app .",
+    "./gradlew test",
+  ])("runs %j through a grant, the line unchanged inside", (line) => {
+    const out = wrapped(line);
+    expect(out?.startsWith(PREFIX)).toBe(true);
+    const word = out!.slice(PREFIX.length);
+    expect(execFileSync("sh", ["-c", `printf %s ${word}`], { encoding: "utf8" })).toBe(line);
+  });
+
+  it.each([
+    // Not heavy.
+    "ls -la",
+    "git status && git diff",
+    "test -f package.json",
+    "[ -d dist ] && echo built",
+    "echo pnpm test",
+    "grep -rn 'pnpm test' docs",
+    "vitest --version",
+    "pnpm dev",
+    "docker compose up -d",
+    // An option the list does not know could take the next word.
+    "pnpm --unknown test",
+    "pnpm --filter test",
+    "timeout 600 ls",
+    // Already asks for a grant.
+    "hundredfold grant run -- pnpm test",
+    "pnpm lint && hundredfold grant run --shell 'pnpm test'",
+    "/usr/bin/node /opt/app/bin/hundredfold.js grant run -- pnpm test",
+    // Background jobs.
+    "pnpm test &",
+    "pnpm dev & sleep 2; pnpm test",
+    "nohup pnpm build",
+    // Heredocs, substitutions and anything else that is not read in full.
+    "cat <<EOF > x\npnpm test\nEOF\npnpm test",
+    "pytest <<< 'x'",
+    "pnpm test $(git diff --name-only)",
+    "pnpm test `cat files`",
+    'pnpm test "$(cat files)"',
+    "(cd web && pnpm test)",
+    "{ pnpm test; }",
+    "for d in a b; do pnpm test; done",
+    "if true; then pnpm test; fi",
+    "pnpm test &> log",
+    "pnpm test |& tail",
+    "pnpm test >& log",
+    "diff <(pnpm test) out",
+    "pnpm test 'unclosed",
+    'pnpm test "unclosed',
+    "pnpm test \\",
+    "pnpm test &&",
+    "&& pnpm test",
+    "pnpm test ; ; pnpm lint",
+    "pnpm test >",
+    // Means something else to sh.
+    "set -o pipefail; pnpm test | tee log",
+    "set -euo pipefail && pnpm test",
+    "source .venv/bin/activate && pytest",
+    ". ./env.sh; pnpm test",
+    "[[ -f x ]] && pnpm test",
+    "[ $CI == 1 ] && pnpm test",
+    "time pnpm test",
+    "nvm use && pnpm test",
+    "eslint src/**/*.ts",
+    "vitest run src/{a,b}.test.ts",
+    "pnpm test ${FILES[@]}",
+    "pnpm test ${DIR/a/b}",
+    "pnpm test $'a\\tb'",
+    "echo $RANDOM && pnpm test",
+    "echo -e 'a\\nb' && pnpm test",
+    "FILES+=x pnpm test",
+    "pnpm test\r\n",
+  ])("leaves %j as typed", (line) => {
+    expect(wrapped(line)).toBeNull();
+  });
+
+  it("leaves a line as typed when the host gave no command to run", () => {
+    expect(wrap("pnpm test", DEFAULT_HEAVY_RULES, [])).toBeNull();
+  });
+
+  it("quotes the words that start the command line", () => {
+    expect(wrap("pnpm test", DEFAULT_HEAVY_RULES, ["/opt/my app/node", "/opt/my app/it's.js"])!.line)
+      .toBe(`'/opt/my app/node' '/opt/my app/it'\\''s.js' grant run --auto --shell 'pnpm test'`);
+  });
+});
+
+describe("heavy rules", () => {
+  const matched = (line: string, rules: readonly HeavyRule[]) => heavyRulesIn(line, rules).map((r) => r.match);
+
+  it("takes the longest match", () => {
+    expect(matched("make release", [rule("make"), rule("make release", 16)])).toEqual(["make release"]);
+    expect(matched("make docs", [rule("make"), rule("make release", 16)])).toEqual(["make"]);
+  });
+
+  it("compares the words as typed before skipping a launcher", () => {
+    expect(matched("yarn test", [rule("test"), rule("yarn test")])).toEqual(["yarn test"]);
+    expect(matched("yarn test", [rule("test")])).toEqual(["test"]);
+    expect(matched("test -d x", [rule("test")])).toEqual([]);
+    expect(matched("time", [rule("time")])).toEqual([]);
+  });
+
+  it.each([
+    "npx --yes vitest run",
+    "npx -p vitest vitest",
+    "pnpm exec vitest",
+    "pnpm exec -- vitest",
+    "yarn vitest",
+    "nice -n10 vitest",
+    "nice -n 10 pnpm exec vitest",
+    "env -u CI A=1 vitest",
+  ])("skips what only starts the command in %j", (line) => {
+    expect(matched(line, [rule("vitest")])).toEqual(["vitest"]);
+  });
+
+  it("returns a rule for every heavy command of a line", () => {
+    const rules = [rule("pnpm build", 8), rule("pnpm test", 4)];
+    expect(heavyRulesIn("pnpm build && ls && pnpm test", rules)).toEqual(rules);
+    expect(heavyRulesIn("(pnpm build)", rules)).toEqual([]);
+  });
+
+  it("sizes a command given as words", () => {
+    expect(heavyRuleFor(["A=1", "/usr/local/bin/cargo", "test"], DEFAULT_HEAVY_RULES)?.match).toBe("cargo test");
+    expect(heavyRuleFor([], DEFAULT_HEAVY_RULES)).toBeUndefined();
+  });
+});
