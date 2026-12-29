@@ -139,6 +139,27 @@ describe("which Todo counts", () => {
     }
   });
 
+  it("does not count a delegation to a session a mention woke, though it has not had its first turn", async () => {
+    const routing = await import("../../gateway/todo-comment-routing.js");
+    const stop = routing.installTodoCommentRouting(w.h.context);
+    try {
+      const todo = w.todo("platform");
+      await w.person("POST", `/api/work-items/${todo}/comments`, { body: "@support-agent look at this" });
+      const woken = await vi.waitFor(() => {
+        const found = registry.listSessionsByWorkItem(todo).find((session) => session.employee === "support-agent");
+        if (!found) throw new Error("nobody woken yet");
+        return found;
+      });
+      const { sessionId } = await delegate({ employee: "support-agent", workItemId: todo });
+      expect(sessionId, "the brief landed in the woken session").toBe(woken.id);
+      expect(registry.getSession(woken.id)!.workItemRole).toBe("execute");
+      expect(registry.getMessages(woken.id).filter((message) => message.role === "assistant")).toEqual([]);
+      expect(writes(woken.id)).toEqual(["employee", "board:support"]);
+    } finally {
+      stop();
+    }
+  });
+
   it("does not count a Todo the session started itself", async () => {
     const session = w.session("support-agent");
     const todo = w.todo("platform", { assignee: "support-agent" });
