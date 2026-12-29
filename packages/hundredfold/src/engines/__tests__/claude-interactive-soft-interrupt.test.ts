@@ -507,6 +507,8 @@ describe("InteractiveClaudeEngine — soft interrupt", () => {
       const post = (response: Record<string, unknown>) => ({ hook_event_name: "PostToolUse", tool_name: "Bash", tool_input: { command: "make all", description: "Build" }, tool_response: response }) as any;
       expect(launchedBackgroundTask(post({ backgroundTaskId: "b1", backgroundedByUser: true }), 7)).toMatchObject({ kind: "process", id: "b1", command: "make all", description: "Build", startedAt: 7 });
       expect(launchedBackgroundTask(post({ backgroundTaskId: "b2", backgroundedByTurnAbort: true }), 7)).toMatchObject({ id: "b2" });
+      // Claude Code 2.1.358, a command whose timeout ran out: it keeps running, and the session waits on it.
+      expect(launchedBackgroundTask(post({ backgroundTaskId: "b3", backgroundOutputPath: "/tmp/b3.output", timedOutAfterMs: 120_000 }), 7)).toMatchObject({ kind: "process", id: "b3" });
       expect(launchedBackgroundTask(post({ backgroundTaskId: "b3", backgroundedToDeliverMessage: true }), 7)).toMatchObject({ id: "b3" });
       // A command that ran in the foreground to its end launched nothing, even with a stray id.
       expect(launchedBackgroundTask(post({ backgroundTaskId: "b4" }), 7)).toBeNull();
