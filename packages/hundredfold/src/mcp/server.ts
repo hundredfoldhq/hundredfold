@@ -20,7 +20,7 @@ import { buildHeartbeatTools } from "./heartbeat-tools.js";
 import { buildVoiceTools } from "./voice-tools.js";
 import { buildCalendarTools } from "./calendar-tools.js";
 import { buildMemoryTools } from "./memory-tools.js";
-import { memoryConfigured } from "../shared/memory-config.js";
+import { MEMORY_TOOL_ENV, memoryConfigured } from "../shared/memory-config.js";
 import { buildDecisionTools } from "./decision-tools.js";
 import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "./identity.js"; import { departmentBelt } from "./department-profile.js";
 import { toolsFor } from "./toolsets.js";
@@ -163,10 +163,12 @@ export function calendarEnabledFromConfig(): boolean {
 }
 
 /**
- * Read once at MCP startup, like {@link notesEnabledFromConfig}: whether the belt carries `memory`. What config.yaml
- * asks for, since this process is not given the backend's key and cannot tell whether it is there.
+ * Read once at MCP startup, like {@link notesEnabledFromConfig}: whether the belt carries `memory`. The gateway says so
+ * itself where there may be no config.yaml to read. Else it is what config.yaml asks for, since this process is not
+ * given the backend's key and cannot tell whether it is there.
  */
 export function memoryEnabledFromConfig(): boolean {
+  if (process.env[MEMORY_TOOL_ENV] === "1") return true;
   try {
     return memoryConfigured(loadConfig());
   } catch {

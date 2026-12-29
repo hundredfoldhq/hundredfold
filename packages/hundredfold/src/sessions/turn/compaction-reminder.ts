@@ -46,16 +46,20 @@ export interface SessionStartHookOutput {
 
 /**
  * The reply to a relayed hook: the reminder to print when the hook is the start
- * of a session after a compaction and the session has one, otherwise nothing.
+ * of a session after a compaction and the session has one, and `memory`, the line
+ * that says what applies to the session's memory (memory/told.ts), when it has
+ * that. Otherwise nothing.
  */
 export function compactionHookOutput(
   sessionId: string,
   hook: { hook_event_name?: unknown; source?: unknown },
+  memory: () => string | undefined = () => undefined,
 ): SessionStartHookOutput | undefined {
   if (hook.hook_event_name !== "SessionStart" || hook.source !== "compact") return undefined;
   const reminder = latest.get(sessionId);
-  if (!reminder) return undefined;
-  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: `${BOARD_REMINDER_LABEL} ${reminder}` } };
+  const lines = [reminder && `${BOARD_REMINDER_LABEL} ${reminder}`, memory()].filter(Boolean);
+  if (lines.length === 0) return undefined;
+  return { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: lines.join("\n") } };
 }
 
 export function resetCompactionRemindersForTests(): void {

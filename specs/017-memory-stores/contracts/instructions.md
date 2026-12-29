@@ -85,6 +85,10 @@ A board is named only when the session may read it; otherwise "a private board".
   that conversation was last told something else, so `told` is kept per engine conversation.
 - `told` is updated when the turn that carried the notice settles without a failure, so a turn the
   engine never saw does not lose it.
+- A compaction may leave out what the conversation was told. After one the gateway ran, or was asked for,
+  the next turn tells it again. After one Claude Code ran by itself, its `SessionStart` hook is answered
+  with the line, beside the board reminder. A compaction another engine runs by itself is not known of.
+- A conversation that a command moves to a new id (`/clear`) begins empty, so its next turn tells it.
 - A fresh engine conversation gets the section and no notice.
 - With memory off there is no notice, as before the feature.
 - A resumed conversation with nothing recorded for it (the session is from before the feature, memory was off, or the turn

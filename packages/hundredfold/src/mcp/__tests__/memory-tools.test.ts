@@ -1,7 +1,7 @@
 /** The `memory` tool against the real routes: what it calls, what it answers, and when it is on the belt. */
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { GATEWAY_TOKEN } from "../../accounts/__tests__/accounts-harness.js";
 import type { MemoryWorld } from "../../memory/__tests__/api-world.js";
 
@@ -137,6 +137,35 @@ describe("when the belt has it", () => {
     expect(scoped.map((each) => each.name)).toContain("memory");
     expect(toolsFor("held-chat", () => []).map((each) => each.name)).not.toContain("memory");
     expect(buildRemoteMcpTools(true, undefined, true).map((each) => each.name)).not.toContain("memory");
+  });
+
+  it("is on a scoped session's belt on a host with no config.yaml, since the gateway says memory is on", async () => {
+    const { resolveEngineRunMcp } = await import("../../sessions/engine-run-mcp.js");
+    const { remapMcpConfigForRemote } = await import("../remote-config.js");
+    const { MEMORY_TOOL_ENV } = await import("../../shared/memory-config.js");
+    (await import("../attachment.js")).setHundredfoldAttachGate({ ok: true });
+    const on = w.h.context.getConfig();
+    const serverEnv = (employee: string, config = on) => {
+      const { resolvedMcp } = resolveEngineRunMcp({ config, engine: "claude", sessionId: w.session(employee).id });
+      const remote = remapMcpConfigForRemote(resolvedMcp!, { remoteNode: "/usr/bin/node", remoteEntryDir: "/stage/mcp", remoteHome: "/stage/home", gatewayUrl: "http://127.0.0.1:2" });
+      return (Object.values(remote.mcpServers)[0] as { env: Record<string, string> }).env;
+    };
+    expect(serverEnv("walled-agent")).toMatchObject({ HUNDREDFOLD_DEPARTMENT: "walled", [MEMORY_TOOL_ENV]: "1" });
+    expect(serverEnv("walled-agent", { ...on, memory: { ...on.memory!, enabled: false } })).not.toHaveProperty(MEMORY_TOOL_ENV);
+    // Every other session's server reads the instance's config.yaml.
+    expect(serverEnv("support-agent")).not.toHaveProperty(MEMORY_TOOL_ENV);
+
+    const config = path.join(process.env.HUNDREDFOLD_HOME!, "config.yaml");
+    const kept = fs.existsSync(config) ? fs.readFileSync(config) : undefined;
+    fs.rmSync(config, { force: true });
+    try {
+      expect(tools.memoryEnabledFromConfig()).toBe(false);
+      vi.stubEnv(MEMORY_TOOL_ENV, "1");
+      expect(tools.memoryEnabledFromConfig()).toBe(true);
+    } finally {
+      vi.unstubAllEnvs();
+      if (kept) fs.writeFileSync(config, kept);
+    }
   });
 
   it.each([

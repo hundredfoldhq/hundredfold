@@ -48,7 +48,7 @@ function describe(session: Session): string {
 
 /** As `settle.ts`: a notice the answering conversation was given counts once its turn settled without a failure. */
 function noteMemoryHeard(plan: TurnPlan, result: EngineResult, settled: boolean): void {
-  if (settled && !result.error) plan.memory?.heard(result.sessionId);
+  if (settled && !result.error) plan.memory?.heard(result.sessionId, result.compaction !== undefined);
 }
 
 /**
