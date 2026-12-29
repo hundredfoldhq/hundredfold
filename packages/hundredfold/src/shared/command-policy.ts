@@ -154,8 +154,65 @@ function optionWidth(option: string, valueOptions: ReadonlySet<string>): number 
   return value === option.length - 1 ? 2 : 1;
 }
 
-/** One command's words, with any `VAR=value`, `sudo`/`env`/`timeout`… prefix and its own arguments removed. */
-function stripCommandPrefix(words: readonly string[]): { words: string[]; elevated: boolean } {
+/** Quoting in one word: `$'…'`, `'…'`, `"…"` (or `$"…"`) and a backslash escape, each with its inside captured. */
+const QUOTING = /\$'((?:\\[\s\S]|[^'\\])*)'?|'([^']*)'?|\$?"((?:\\[\s\S]|[^"\\])*)"?|\\([\s\S]?)/g;
+const ANSI_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r" };
+
+/** A word as the shell hands it to the command: its quotes and escapes removed. */
+function unquoted(word: string): string {
+  return word.replace(QUOTING, (_match, ansi?: string, single?: string, double?: string, escaped?: string) => {
+    if (ansi !== undefined) return ansi.replace(/\\([\s\S])/g, (_escape, letter: string) => ANSI_ESCAPES[letter] ?? letter);
+    if (single !== undefined) return single;
+    if (double !== undefined) return double.replace(/\\([$`"\\\n])/g, (_escape, letter: string) => (letter === "\n" ? "" : letter));
+    return escaped === "\n" ? "" : escaped!;
+  });
+}
+
+/** What `env -S` splits into a command line, if `words[i]` is that option. It is read as `env`'s own arguments, the words after it included. */
+function envSplitScript(words: readonly string[], i: number): string | undefined {
+  const option = unquoted(words[i]!);
+  const long = /^(--s[a-z-]*)(?:=([\s\S]*))?$/.exec(option);
+  const short = /^-[i0v]*S([\s\S]*)$/.exec(option);
+  if (!short && !(long && "--split-string".startsWith(long[1]!))) return undefined;
+  const attached = short ? short[1] : long![2];
+  const rest = words.slice(i + (attached ? 1 : 2));
+  return ["env", attached || unquoted(words[i + 1] ?? ""), ...rest].join(" ");
+}
+
+/** What `flock <file> -c '…'` hands to a shell, if `words[i]` is that `-c`. */
+function flockScript(words: readonly string[], i: number): string | undefined {
+  return words[i] === "-c" || words[i] === "--command" ? unquoted(words[i + 1] ?? "") : undefined;
+}
+
+/** Where the options of a prefix that start at `words[i]` end. */
+function afterOptions(words: readonly string[], i: number, valueOptions: ReadonlySet<string>): number {
+  while (i < words.length) {
+    const option = words[i]!.replace(/['"\\]/g, "");
+    if (!option.startsWith("-")) break;
+    i += optionWidth(option, valueOptions);
+  }
+  return i;
+}
+
+/** The script a prefix hands on: by `env -S` among its options (`words[from]` to `words[to]`), or `flock -c` after them. */
+function prefixScript(name: string, words: readonly string[], from: number, to: number): string | undefined {
+  if (name === "flock") return flockScript(words, to);
+  if (name !== "env") return undefined;
+  for (let i = from; i < Math.min(to, words.length); i++) {
+    const script = envSplitScript(words, i);
+    if (script !== undefined) return script;
+  }
+  return undefined;
+}
+
+/**
+ * One command's words, with any redirection, `VAR=value`, `sudo`/`env`/`timeout`…
+ * prefix and its own arguments removed, and the scripts a prefix hands on.
+ */
+function stripCommandPrefix(commandLine: readonly string[]): { words: string[]; elevated: boolean; scripts: string[] } {
+  // A redirection may stand anywhere, before the command too (`2>/dev/null rm …`).
+  const words = withoutRedirections(commandLine);
+  const scripts: string[] = [];
   let i = 0;
   let elevated = false;
   while (i < words.length) {
@@ -168,15 +225,16 @@ function stripCommandPrefix(words: readonly string[]): { words: string[]; elevat
     const prefix = COMMAND_PREFIXES.get(name);
     if (!prefix) break;
     if (ELEVATING_PREFIXES.has(name)) elevated = true;
-    i++;
-    while (i < words.length) {
-      const option = words[i]!.replace(/['"\\]/g, "");
-      if (!option.startsWith("-")) break;
-      i += optionWidth(option, prefix);
-    }
+    const from = i + 1;
+    i = afterOptions(words, from, prefix);
     if (PREFIXES_WITH_AN_OPERAND.has(name)) i++;
+    // The first script holds every word after it, so a later one is found inside
+    // it, and looking no further keeps a long line of them linear.
+    if (scripts.length > 0) continue;
+    const script = prefixScript(name, words, from, i);
+    if (script) scripts.push(script);
   }
-  return { words: words.slice(i), elevated };
+  return { words: words.slice(i), elevated, scripts };
 }
 
 /** What `rm`'s arguments ask for: whether it recurses, and the paths it names (`--` ends the options; GNU `rm` takes options after paths too). */
@@ -199,12 +257,15 @@ function parseRmArgs(args: readonly string[]): { recursive: boolean; operands: s
 /** A redirection operator written as a word of its own (`>`, `2>>`, `<`, `>|`, `&>`): the word after it is a file, not an argument. */
 const REDIRECTION = /^(?:\d*|&)(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
 
-/** `args` without redirection operators that stand alone and the file each names (`> /dev/null`). */
+/** A redirection written together with its file (`2>/dev/null`, `>&2`, `&>log`). */
+const JOINED_REDIRECTION = /^(?:\d+|\{[A-Za-z_]\w*\})?(?:&>|[<>])/;
+
+/** `args` without redirections: an operator and its file, as one word (`2>/dev/null`) or two (`> /dev/null`). */
 function withoutRedirections(args: readonly string[]): string[] {
   const kept: string[] = [];
   for (let i = 0; i < args.length; i++) {
     if (REDIRECTION.test(args[i]!)) i++;
-    else kept.push(args[i]!);
+    else if (!JOINED_REDIRECTION.test(args[i]!)) kept.push(args[i]!);
   }
   return kept;
 }
@@ -318,34 +379,118 @@ function withoutComment(segment: string): string {
 }
 
 /**
- * Every way the destructive rules read `text`, each a command's words. Both the
- * text's and the shell's reading are taken with every ending backslash joined,
- * and again joined as the shell joins. Over several lines the shell's reading is
- * also taken without comments (an apostrophe in one opens no string) and of each
- * line alone (nor does one in a heredoc swallow the rest). A removal that any
- * reading finds is refused, so a further reading can only refuse more.
+ * Every way the destructive rules read `text`. Both the text's and the shell's
+ * reading are taken with every ending backslash joined, and again joined as the
+ * shell joins. Over several lines the shell's reading is also taken without
+ * comments (an apostrophe in one opens no string) and of each line alone (nor
+ * does one in a heredoc swallow the rest). A removal that any reading finds is
+ * refused, so a further reading can only refuse more. `commands` are the words
+ * to judge; `segments` are the same commands as written, to find scripts in.
  */
-function destructiveReadings(text: string): string[][] {
+function destructiveReadings(text: string): { commands: string[][]; segments: Set<string> } {
   const shell = joinContinuedLines(text);
   const texts = shell === text ? [text] : [text, shell];
   const quoted = shell.includes("\n") ? [...texts, withoutComments(shell), ...shell.split("\n")] : texts;
-  return [
-    ...texts.flatMap((read) => commandSegments(read)).map((segment) => commandWords(segment, false)),
-    ...quoted.flatMap((read) => quotedCommandSegments(read)).map((segment) => commandWords(segment, true)),
-  ];
+  const asText = texts.flatMap((read) => commandSegments(read));
+  const asShell = quoted.flatMap((read) => quotedCommandSegments(read));
+  return {
+    commands: [...asText.map((segment) => commandWords(segment, false)), ...asShell.map((segment) => commandWords(segment, true))],
+    segments: new Set([...asText, ...asShell]),
+  };
 }
 
-/** The reason `text` is refused as a destructive command, if any of its commands is. */
+/** How many words after a shell option are its value: `-o pipefail`, `-euo pipefail`, `--rcfile x`. */
+function shellOptionValues(option: string): number {
+  if (option.startsWith("--")) return option === "--rcfile" || option === "--init-file" ? 1 : 0;
+  return option.match(/[oO]/g)?.length ?? 0;
+}
+
+/** The script a shell's arguments give it with `-c`: its first word that is not an option. */
+function commandString(args: readonly string[]): string | undefined {
+  let wanted = false;
+  let i = 0;
+  for (; i < args.length; i++) {
+    const arg = unquoted(args[i]!);
+    if (arg === "--" || arg === "-") {
+      i++;
+      break;
+    }
+    if (!/^[-+]./.test(arg)) break;
+    wanted ||= /^-[^-]*c/.test(arg);
+    i += shellOptionValues(arg);
+  }
+  return wanted ? unquoted(args[i] ?? "") : undefined;
+}
+
+/** The text of each here-string (`<<< '…'`) among `words`. */
+function hereStrings(words: readonly string[]): string[] {
+  return words.flatMap((word, i) => {
+    const match = /^\d*<<<([\s\S]*)$/.exec(word);
+    return match ? [unquoted(match[1] || (words[i + 1] ?? ""))] : [];
+  });
+}
+
+/** What `su -c '…'` hands to the user's shell. */
+function suScript(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const match = /^(?:-[flmpP]*c|--(?:session-)?command(?:=|$))([\s\S]*)$/.exec(unquoted(args[i]!));
+    if (match) return match[1] || unquoted(args[i + 1] ?? "");
+  }
+  return undefined;
+}
+
+/** The scripts one command hands to a shell as text, to be judged as if typed. */
+function handedScripts(commandLine: readonly string[]): { scripts: string[]; elevated: boolean } {
+  const { words, elevated, scripts } = stripCommandPrefix(commandLine);
+  const name = commandName(words[0] ?? "");
+  const args = words.slice(1);
+  // `eval` runs its arguments joined by spaces.
+  if (name === "eval") scripts.push((args[0] === "--" ? args.slice(1) : args).map(unquoted).join(" "));
+  else if (name === "su") scripts.push(suScript(args) ?? "");
+  else if (SHELLS.has(name)) scripts.push(commandString(args) ?? "", ...hereStrings(commandLine));
+  return { scripts: scripts.filter(Boolean), elevated };
+}
+
+/** The reason one command (its words) is refused as destructive, if it is. */
+function refusedCommandReason(commandLine: readonly string[], elevatedOutside: boolean): string | undefined {
+  const { words, elevated } = stripCommandPrefix(commandLine);
+  if (words.length === 0) return undefined;
+  const name = commandName(words[0]!);
+  const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), elevated || elevatedOutside) : undefined;
+  if (reason) return reason;
+  return DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" ")) ? DISK_REFUSAL : undefined;
+}
+
+/** The reason a command of this one script is refused; what the script hands on to a shell is added to `inner`. */
+function scriptReason(script: string, elevated: boolean, inner: Map<string, boolean>): string | undefined {
+  const { commands, segments } = destructiveReadings(script);
+  for (const command of commands) {
+    const reason = refusedCommandReason(command, elevated);
+    if (reason) return reason;
+  }
+  for (const segment of segments) {
+    const handed = handedScripts(commandWords(segment, true));
+    for (const next of handed.scripts) inner.set(next, elevated || handed.elevated || (inner.get(next) ?? false));
+  }
+  return undefined;
+}
+
+/**
+ * The reason `text` is refused as a destructive command, if any of its commands
+ * is, or any command of a script one of them hands to a shell (`bash -c`,
+ * `eval`…), {@link MAX_SCRIPT_DEPTH} deep. Each script is judged once however
+ * many readings find it, which keeps nesting from multiplying the work.
+ */
 function destructiveCommandReason(text: string): string | undefined {
-  for (const raw of destructiveReadings(text)) {
-    const { words, elevated } = stripCommandPrefix(raw);
-    if (words.length === 0) continue;
-    const name = commandName(words[0]!);
-    if (name === "rm") {
-      const reason = recursiveRemovalReason(words.slice(1), elevated);
+  // Each script with whether it runs under `sudo`.
+  let pending = new Map([[text, false]]);
+  for (let depth = 0; depth <= MAX_SCRIPT_DEPTH && pending.size > 0; depth++) {
+    const inner = new Map<string, boolean>();
+    for (const [script, elevated] of pending) {
+      const reason = scriptReason(script, elevated, inner);
       if (reason) return reason;
     }
-    if (DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" "))) return DISK_REFUSAL;
+    pending = inner;
   }
   return undefined;
 }

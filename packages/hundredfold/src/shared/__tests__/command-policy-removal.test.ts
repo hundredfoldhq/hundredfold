@@ -17,6 +17,18 @@ describe("destructive removal", () => {
     expect(evaluateCommandPolicy("rm -rf /").reason).toBe("Refusing destructive recursive removal of a home/root path");
     expect(evaluateCommandPolicy("sudo rm -rf /").reason).toBe("Refusing sudo destructive removal");
     expect(evaluateCommandPolicy("timeout 600 sudo rm -rf /").reason).toBe("Refusing sudo destructive removal");
+    expect(evaluateCommandPolicy("sudo bash -c 'rm -rf /'").reason).toBe("Refusing sudo destructive removal");
+    expect(evaluateCommandPolicy("bash -c 'sudo rm -rf /'").reason).toBe("Refusing sudo destructive removal");
+  });
+
+  it("follows scripts within scripts only so far, and quickly", () => {
+    const nested = (depth: number): string => (depth === 0 ? "rm -rf /" : `eval ${nested(depth - 1)}`);
+    expect(evaluateCommandPolicy(nested(5)).action).toBe("block");
+    expect(evaluateCommandPolicy(nested(6)).action).toBe("allow");
+    const long = `bash -c 'echo ok'\n`.repeat(5_000) + `${"eval ".repeat(5_000)}ls\n${"env -S a ".repeat(5_000)}ls`;
+    const started = performance.now();
+    expect(evaluateCommandPolicy(long).action).toBe("allow");
+    expect(performance.now() - started).toBeLessThan(5_000);
   });
 
   // Bash does not continue a comment: the line below one that ends in a backslash still runs.
