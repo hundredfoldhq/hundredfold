@@ -9,7 +9,8 @@ import { CalendarError } from "./request.js";
 
 /**
  * A done Todo opened again: the blocks it kept from before they began (done-ahead.ts) hold their time once more. One whose time
- * something else has taken since gives way to it, and its work is planned afresh.
+ * something else has taken since gives way to it, and its work is planned afresh. One with work marked done stays, as it does in
+ * any plan (placer/pass.ts): taking that mark back is what then says where it goes.
  */
 
 const KEPT_ON_SQL = `SELECT DISTINCT owner FROM calendar_work_blocks WHERE todo_id = ? AND "start" >= ?`;
@@ -47,7 +48,7 @@ export function settleKept(db: DatabaseType, reopened: Reopened, placing: Placin
   const owners = db.prepare(KEPT_ON_SQL).pluck().all(todoId, closedAt) as string[];
   for (const owner of owners) {
     listBlocks(db, owner)
-      .filter((block) => block.todoId === todoId && block.start >= closedAt && Date.parse(block.end) > placing.now)
+      .filter((block) => block.todoId === todoId && block.doneMin === 0 && block.start >= closedAt && Date.parse(block.end) > placing.now)
       .forEach((block) => giveWay(db, block, reopened, placing));
   }
   return owners;

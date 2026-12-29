@@ -5,7 +5,8 @@
  * Never moved: a block that has started (FR-031), a pinned block (FR-022,
  * SC-007), one with work marked done, and one whose Todo the snapshot does not
  * know. Two things still change what a person set: a fixed block follows its
- * Todo's fixed time, and a closed Todo loses its future blocks (FR-028).
+ * Todo's fixed time, and a closed Todo loses its future blocks (FR-028). Those a
+ * done one had before they began are not in the snapshot: they stay (done-ahead.ts).
  */
 
 import { ceilGrid, GRID_MIN, type Calendar } from "./free.js"
@@ -200,10 +201,6 @@ function missedAfterClearing({ todo }: Job, block: PlanBlock, now: number): bool
   return !todo.closed && !todo.fixed && block.end <= now && block.doneMin === 0
 }
 
-/** A finished Todo's time that was marked done as a whole stays where it is, though still ahead: it is what says it was done. */
-const recordOfDone = ({ todo }: Job, block: PlanBlock): boolean =>
-  todo.finished === true && block.doneMin >= block.end - block.start
-
 /** A fixed-time Todo has exactly one block, at its time (FR-012). */
 function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
   const { now } = state.calendar
@@ -212,7 +209,7 @@ function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
   for (const block of own.filter((other) => other !== current)) {
     // Other started blocks are history: kept even when the fixed time has since changed, unless the fixed time was cleared
     // and the block is over with no work on it: that is a missed slot the Todo no longer holds, not a record.
-    if (recordOfDone(job, block) || (block.start < now && !missedAfterClearing(job, block, now))) keep(state, endedWithTodo(state, block, job))
+    if (block.start < now && !missedAfterClearing(job, block, now)) keep(state, endedWithTodo(state, block, job))
     else release(state, block, goneReason(job))
   }
   if (!want) return

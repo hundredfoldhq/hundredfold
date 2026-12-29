@@ -63,18 +63,34 @@ describe("a block marked done by a person", () => {
     expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: blockId, doneMin: 0 })]);
   });
 
-  it("puts a block that had not begun back when the mark is undone", async () => {
+  it("leaves one that had not begun where it is, done, and Undo opens it again there", async () => {
     const { id, blockId } = await placed("Later", "14:00", "15:00");
 
     const reply = await mark(blockId, 60);
-    expect(reply).toMatchObject({ removed: true, todoClosed: true });
+    expect(reply).toMatchObject({ todoClosed: true });
+    expect(reply).not.toHaveProperty("removed");
+    vi.setSystemTime(new Date(at(MONDAY, "08:01")));
     await settle();
-    expect(await blocksOf(id)).toEqual([]);
+    expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: blockId, start: at(MONDAY, "14:00"), end: at(MONDAY, "15:00"), todoDone: true })]);
 
     await undo(reply.changeId);
     await settle();
     expect(status(id)).toBe("backlog");
     expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: blockId, start: at(MONDAY, "14:00"), doneMin: 0 })]);
+  });
+
+  it("takes back a mark whose time something else was put in since", async () => {
+    const { id, blockId } = await placed("Later", "14:00", "15:00");
+    const reply = await mark(blockId, 60);
+    vi.setSystemTime(new Date(at(MONDAY, "08:01")));
+    const other = await placed("Took its time", "14:30", "15:30");
+
+    await undo(reply.changeId);
+    await settle();
+    expect(status(id)).toBe("backlog");
+    expect(await progress(id)).toBe(0);
+    expect(await blocksOf(id)).toEqual([expect.objectContaining({ id: blockId, start: at(MONDAY, "14:00"), doneMin: 0 })]);
+    expect(await blocksOf(other.id)).toHaveLength(1);
   });
 
   it("puts a fixed time still ahead back when the mark is undone", async () => {
