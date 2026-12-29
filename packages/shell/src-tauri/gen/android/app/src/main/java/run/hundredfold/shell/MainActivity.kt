@@ -1,5 +1,6 @@
 package run.hundredfold.shell
 
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
@@ -57,6 +58,13 @@ class MainActivity : TauriActivity() {
         }
       },
     )
+  }
+
+  override fun onNewIntent(intent: Intent) {
+    // The plugin that reads links loads after the activity exists, and reads the activity's intent then. A link that
+    // arrives before that, as one does that reopens the app after its process was killed, is lost unless it is it.
+    setIntent(intent)
+    super.onNewIntent(intent)
   }
 
   /**
