@@ -197,7 +197,7 @@ having to choose.
 ## R13. A session enters its allowance from a shell prelude
 
 **Decision**: the engine is started through a few lines of `sh` that ask systemd to put the shell's own pid in a new scope,
-wait up to two seconds to see it there, then `exec` the engine. If any step fails the engine is `exec`ed anyway.
+wait up to a second to see it there, then `exec` the engine. If any step fails the engine is `exec`ed anyway, at once.
 
 **Why**: probed on 2026-12-29 (systemd 257, no root). The pid and arguments the gateway sees do not change, it works over ssh
 with a terminal, it added about 0.1 s, four busy loops in a 1-CPU session used 3093 ms in 3 s, Node reported one CPU, and with

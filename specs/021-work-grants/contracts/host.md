@@ -5,10 +5,11 @@
 | Command | Does |
 |---|---|
 | `hundredfold grant run [--cpus N] [--time 90m] [--wait 25m] -- <cmd> [args]` | waits, runs, returns the command's exit code |
-| `hundredfold grant run … --shell '<line>'` | the same, for one shell line (what automatic wrapping uses) |
+| `hundredfold grant run … --shell '<line>'` | the same, for one shell line |
+| `hundredfold grant run --auto …` | what automatic wrapping uses: as above, but where a grant cannot be given (69) it runs the work as typed, says so, and marks the host not working for the next `sync` |
 | `hundredfold grant list [--json]` | running and waiting on this host |
 | `hundredfold grant cancel <id>` | ends a waiting or running grant, recorded as cancelled by the operator |
-| `hundredfold grant check [--json]` | what this host can enforce, and what is missing, with the command to fix it |
+| `hundredfold grant check [--json]` | what this host can enforce, and what is missing, with the command to fix it (shape below) |
 | `hundredfold grant sync` | for the gateway: JSON on standard input, JSON on standard output (below) |
 
 All messages of our own go to standard error, prefixed `hundredfold grant:`. Standard output belongs to the work.
@@ -23,23 +24,43 @@ All messages of our own go to standard error, prefixed `hundredfold grant:`. Sta
 
 A command can itself exit with one of these codes, so the message on standard error is what tells them apart.
 
-With no policy on the host (the feature is off) `grant run` runs the command directly and says nothing.
+With no policy on the host, the feature is off there: `grant run` runs the command directly and prints one line saying that it ran without
+a grant. Work never runs without a grant unannounced.
+
+**The caller** is the `hundredfold grant run` process itself, by pid and start time, not the shell above it. `grant run … &` therefore
+outlives the shell that started it, until the engine or session ends.
+
+**Nested**: a `grant run` inside a grant runs its command at once, inside the outer grant. It makes no row, and `--cpus`, `--time` and
+`--wait` are ignored with a line saying so. "Inside" means the process's cgroup is a grant scope, or an ancestor process (pid and start
+time) is the caller of a running row. The second is the only test possible on a command host.
 
 ## Environment
 
-Given to the work: `HUNDREDFOLD_GRANT_ID`, `HUNDREDFOLD_GRANT_CPUS`, and, unless already set by the caller,
+Given to the work: `HUNDREDFOLD_GRANT_ID` and, on an enforced host only, `HUNDREDFOLD_GRANT_CPUS` and, unless already set by the caller,
 `CARGO_BUILD_JOBS`, `CMAKE_BUILD_PARALLEL_LEVEL`, `GOMAXPROCS`, `OMP_NUM_THREADS`, `PYTEST_XDIST_AUTO_NUM_WORKERS`,
-`VITEST_MAX_WORKERS`.
+`VITEST_MAX_WORKERS`. On a command host the CPU count of the remote machine is not known, so none of the CPU variables is set.
 
-Given to a session by the prelude, only once it is inside its allowance: `HUNDREDFOLD_SESSION_CPUS`,
-`HUNDREDFOLD_SESSION_UNIT`, `HUNDREDFOLD_ENGINE_PID` (`<pid>:<start time from /proc>`).
+Given to every session on a host with a backend, whether or not it has an allowance: `HUNDREDFOLD_ENGINE_PID`
+(`<pid>:<start time>`) and `HUNDREDFOLD_GRANTS_GATEWAY` (the gateway id, below). Only once it is inside its allowance:
+`HUNDREDFOLD_SESSION_CPUS` and `HUNDREDFOLD_SESSION_UNIT`. The directory of the host's `hundredfold` is added to the end of `PATH`.
+
+**Gateway id**: eight random hexadecimal characters, made once and kept in the gateway's session database. A request takes it from
+the environment. A person's request in a plain terminal has none.
 
 ## State
 
-`${XDG_STATE_HOME:-~/.local/state}/hundredfold/grants/`, mode 0700. Local to the host and never opened from another one.
+`.local/state/hundredfold/grants/` under the user's home **as the password database gives it**, mode 0700. `HOME` and `XDG_STATE_HOME` are
+ignored: some sessions are given their own, and one that looked elsewhere would find no policy. Local to the host and never opened from
+another one.
 
-- `policies/<gateway>.json`: one per gateway, replaced atomically. The effective policy takes the smaller of each number over all
-  of them; two different backends is an error that names both.
+- `policies/<gateway>.json`: one per gateway, replaced atomically (shape below).
+- The **effective policy** is worked out on the host from all of them. First each unset number gets its default from the host's CPU
+  count. Then `grantCpus`, `grantSize`, `sessionCpus`, `sessionsCpus`, `containerCpus` and `atOnce` each take the smallest value given.
+  For `sessionCpus`, `sessionsCpus`, `containerCpus` and `atOnce`, 0 or unset-without-a-default means "no limit" and is left out of the
+  minimum, so it never removes another gateway's limit. `grantCpus` and `grantSize` are at least 1. `waitMinutes`, `runMinutes`, `wrap`
+  and `heavy` do not merge: a request uses its own gateway's. A person's uses the smallest wait and run. Two different backends is
+  an error that names both gateways.
+- `session.env`: the effective `sessionCpus` and the path of the host's command line, written by `sync` for the prelude to read.
 - `grants.db`: WAL, one `grants` table.
 
 ```
@@ -48,39 +69,66 @@ cpus_asked, cpus, backend, state, asked_at, seen_at, started_at, ended_at,
 exit_code, cpu_ms, reason, caller_pid, caller_start, unit, boot_id, revision
 ```
 
+`id` is 16 random hexadecimal characters. `gateway` and `session` are null for a person.
+
 `request_key` = hash of session, directory and command. `command` is stored with secrets removed. `revision` rises on every change
 and is the cursor for `sync`. Ended rows are dropped after 7 days; the gateway keeps its own for 30.
 
-States: `queued → running → finished | failed | cancelled | timed-out`, `queued → gave-up | cancelled`, and `lost` for anything whose
-process, scope or boot is gone without an ending recorded.
+Policy, as the gateway sends it and the host stores it (`null` = unset):
+
+```
+{ version: 1, backend: "enforced"|"command", grantCpus, grantSize, sessionCpus, sessionsCpus, containerCpus, atOnce,
+  waitMinutes, runMinutes, command: [words] | null, wrap: bool,
+  heavy: [{ match, cpus: n|null, runMinutes: n|null }] }        // defaults and the operator's changes already combined
+```
+
+States: `queued → running → finished | failed | cancelled | timed-out`, `queued → gave-up | cancelled`, and `lost` for a running row that
+is no longer **held** and has no ending. A running row is held while its boot is the current one and either its caller is alive or its
+scope exists. Admission writes `running` before the scope is there, and the caller is alive for all of that time.
 
 ## Admission (pure, clock injected)
 
-Input: waiting rows, running rows, policy, now. Output: the row to start and its CPUs, or none.
+Input: waiting rows, running rows, effective policy, now. Output: the row to start and its CPUs, or none.
 
 1. A waiting row with no live caller, or not seen for ten seconds, is skipped. It keeps its `seq` for ten minutes, then becomes
-   `gave-up`.
-2. Order: rows that have waited ten minutes, by `seq`; then rows of sessions with nothing running, by `seq`; then the rest.
+   `gave-up`. A new request with the same key takes over such a row. It never takes over one whose caller is alive: that is a second
+   request, with a row of its own.
+2. Order: rows that have waited ten minutes, by `seq`; then rows of sessions with nothing running, by `seq`; then the rest. A
+   person's request counts as a session of its own.
 3. Only the first is considered. It starts if the free CPUs are at least half of what it asked for (at least 1), with
    `min(asked, free)`.
 4. `asked` is cut to the budget. For the command backend the unit is one grant, and the budget is how many may run at once
    (none set: no limit).
 
-A running row counts as held until its scope is gone, whatever its state says.
+CPUs in use are those of every held row (above), whatever its state says. Before the supervisor starts the work it claims its row again in a
+transaction. If the row is no longer `running` with this caller, it starts nothing and exits 69.
 
 ## Units (enforced)
 
-All are systemd **user** units. Names are ours alone.
+All are systemd **user** units. Names are ours alone. Slices and grant scopes belong to the host; session scopes belong to the gateway in
+their name, and no other gateway changes them.
 
 | Unit | Limit |
 |---|---|
 | `hundredfold-grants.slice` | grant budget |
 | `hundredfold-sessions.slice` | session ceiling |
-| `hundredfold-session-<8 of session id>-<random>.scope` | session allowance |
-| `hundredfold-grant-<id>.scope` | the grant's CPUs, `RuntimeMaxSec`, `BindsTo` and `After` the caller's session scope when it has one |
+| `hundredfold-session-<gateway>-<8 of session id>-<random>.scope` | session allowance |
+| `hundredfold-grant-<id>.scope` | the grant's CPUs, `RuntimeMaxSec` = run limit + 60 s, `TimeoutStopSec` = 4 s, `BindsTo` and `After` the caller's session scope when it has one |
 
 Before the work starts, the supervisor reads `cpu.max` of its own cgroup and of the slice. If either is missing or higher than the
 policy, it sets them again once, then fails with 69.
+
+The supervisor enforces the run limit itself, so it can record `timed-out`; `RuntimeMaxSec` is for a supervisor that is dead.
+
+Session scopes also have `TimeoutStopSec` = 4 s. One is stopped by name in two places only: when a session is stopped, and when it is
+cleaned up or deleted. Closing an idle terminal does not stop it: detached children live on, still inside the allowance, and grants end
+because their engine has gone. Stopping it ends **everything** in it, including a server an agent detached, which today survives. The
+docs say so. Hundredfold's own daemon and restart helper, when started from inside a session, first move themselves to a scope of their own
+(`hundredfold-daemon-<random>.scope`, no limit).
+
+**Prelude** (`sh`, in front of the engine's `exec`): export the two variables every session gets; read `session.env`; if it is missing, or
+`sessionCpus` is no limit, `exec`; ask systemd for the scope; if that call fails, `exec` at once; else look for the scope in
+`/proc/self/cgroup` for up to a second, export the other two variables if it is there, and `exec`.
 
 Supervisor: starts the work with the caller's input, output and terminal; passes signals on; once a second checks the caller and the
 engine by pid **and start time**; on any ending sends `TERM` to everything else in the scope, then `KILL` after three seconds; writes
@@ -94,10 +142,25 @@ the reason "ended here, remote state unknown". A command that cannot be started 
 
 ## `sync`
 
-In: `{ gateway, policy | null, cursor, live: [session ids] }`. `policy: null` turns this gateway off on the host.
+In: `{ gateway, policy | null, cursor, live: [session ids] }`. `policy: null` turns this gateway off on the host: its file is removed, its own
+session scopes lose their cap, and its waiting requests run.
 
-Out: `{ version, state, reason, cursor, grants: [rows changed since cursor], load, uncovered }`
+Out: `{ version, state, reason, cpus, effective, gateways, cli, cursor, grants, load, uncovered }`
+
+- `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, and after an `--auto` failure.
+- `effective`: the effective policy without `wrap` and `heavy`. `gateways`: how many policies it came from.
+- `cli`: the absolute words that start this host's `hundredfold` (`[node, script]`).
+- `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue.
 
 `load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. Used times are differences since the
 previous sample, which the host keeps, so one call never sleeps. `containers` is null where the host cannot tell. `uncovered` is the
-number of `live` sessions with no scope. A call also marks lost grants and clears dead scopes.
+number of `live` sessions with no scope. A call also marks lost grants, and stops a grant
+scope whose row has ended or whose caller and supervisor are both dead. It never stops a session scope.
+
+## `check --json`
+
+`{ ok, backend, cpus, items: [{ id, ok, detail, fix: { admin: bool, commands: [text], note } | null }] }`
+
+Items: `linux-systemd`, `cgroup-v2`, `cpu-delegation`, `limits-hold` (starts a scope and reads it back), `lingering` (fix:
+`loginctl enable-linger`), `containers-limited` (fix: the administrator's Docker step; not being done does not make `ok` false), `command-found` (command
+backend). `ok` is false when any other item fails.

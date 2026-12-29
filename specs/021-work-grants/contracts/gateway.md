@@ -10,8 +10,8 @@ workGrants:
       backend: enforced       # off | enforced | command
       grantCpus: 32           # all grants together
       grantSize: 8            # one grant, unless it or its command says otherwise
-      sessionCpus: 4          # one session without a grant; 0 = no allowance
-      sessionsCpus: 12        # all sessions together
+      sessionCpus: 4          # one session without a grant; 0 = no limit
+      sessionsCpus: 12        # all sessions together; 0 = no limit
       containerCpus: 12       # what the administrator's step was given; shown, and used in the sum check
       waitMinutes: 25
       runMinutes: 60
@@ -25,7 +25,11 @@ workGrants:
     remove: ["pnpm build"]
 ```
 
-Unset numbers follow the host's CPUs: half for grants, an eighth for one grant (at least 2), 3/16 each for all sessions and
+`match` is one or more words. It matches a command whose first words are the same, after any variable settings and a leading `npx`,
+`pnpm exec`, `yarn`, `nice`, `time` or `env` are skipped, comparing the program by its file name. The longest match wins. `remove` names a
+default by its exact `match`; a name that is no default is reported as a mistake.
+
+Unset numbers are worked out on the host (its CPU count is not known here) and come back in `effective`. They follow the host's CPUs: half for grants, an eighth for one grant (at least 2), 3/16 each for all sessions and
 containers, a sixteenth for one session (at least 1). On 64 CPUs these are the numbers above. The rest is the reserve.
 A mistake is reported by its path (`workGrants.hosts.build-box.grantCpus: …`), the same from the file and from Settings. A sum over
 the host's CPUs is a warning, not an error. Read live: no restart.
@@ -33,14 +37,20 @@ the host's CPUs is a warning, not an error. Read live: no restart.
 ## Heavy commands
 
 A pure function in `G/work-grants/wrap.ts`, used by the Claude hook in the gateway and by the OpenCode plugin on the host:
-`wrap(line, rules) → { line, cpus?, runMinutes? } | null`. Null means leave it alone. Null also for a line that already uses
+`wrap(line, rules, cli) → { line } | null`, where the new line is `<cli> grant run --auto … --shell '<line>'` with
+`cli` the absolute words from `sync` (on OpenCode, from the plugin's own install). Null means leave it alone. Null also for a line that already uses
 `hundredfold grant`, that the parser cannot fully read, that ends in `&`, or on a host that is not `ready` (enforced) or has no
 policy. Defaults cover test, build, typecheck and lint runs of the common JavaScript, Python, Go, Rust, make, CMake, Gradle and Maven
 tools, and `docker build`. A targeted run of one file is heavy too: size is not guessed.
 
+## Command policy
+
+The policy that judges a shell command judges the command **inside** `hundredfold grant run`, in both forms, as if it had been typed
+alone, on Claude and OpenCode. A grant is never a way past it.
+
 ## Tables (session database)
 
-- `work_grants`: the host row with `host`, unique on `(host, gateway, id)`, kept 30 days.
+- `work_grants`: the host row with `host`, unique on `(host, id)`, kept 30 days. Includes other gateways' and people's grants on that host.
 - `host_load`: `host, at_ms, cpus, grants_ms, sessions_ms, containers_ms, other_ms, interval_ms, waiting`. One row per sample for a day,
   then one a minute, dropped after 30 days, pruned on write at most once an hour.
 
@@ -50,17 +60,21 @@ Every 30 s per host with a backend, one call at a time, timeout 20 s: `hundredfo
 others. Only while that host has an agent session or a known grant, or had one in the last 15 minutes. It never wakes a host. A failure
 leaves a gap and sets `unreachable`.
 
+It also runs once, in the background, when the policy changes and when a session starts on a host that is due one. A session never waits
+for it. The first session on a new host therefore starts without an allowance, and is counted as uncovered.
+
 ## API (operator only; refused to members and scoped sessions)
 
 | Route | Returns |
 |---|---|
-| `GET /api/work-grants` | `{ enabled, hosts: [{ host, label, backend, state, reason, cpus, policy, containersLimited, uncovered, sampledAt, now, running: [grant], waiting: [grant] }] }` |
+| `GET /api/work-grants` | `{ enabled, wrap, heavy: { defaults: [rule], add, remove }, wrapsOn: [engine], hosts: [{ host, label, backend, state, reason, cpus, configured, effective, gateways, containersLimited, uncovered, sampledAt, now, running: [grant], waiting: [grant] }] }`. `configured` is what `config.yaml` says, unset as null |
 | `GET /api/work-grants/history?range=1h\|24h\|7d&host=` | `{ from, to, stepMs, hosts: [{ host, load: [{ at, grants, sessions, containers, other }], counts: [{ at, running, waiting }], grants: [grant] }] }`. CPUs, not ms. A gap is a missing point |
 | `POST /api/work-grants/:host/:id/cancel` | `{ ok }` or an error with the reason |
-| `POST /api/work-grants/hosts/:host/check` | the host's `grant check`, with the administrator's commands when needed |
+| `POST /api/work-grants/hosts/:host/check` | the host's `grant check --json` as it is |
 
-A grant on the wire: `{ id, host, command, cwd, session, sessionTitle, employee, todo, cpusAsked, cpus, backend, state, askedAt, startedAt,
-endedAt, exitCode, cpuMs, reason, place }`. A change is pushed on the existing event stream as `work-grants:changed` with the host.
+A grant on the wire: `{ id, host, mine, command, cwd, session, sessionTitle, employee, todo, cpusAsked, cpus, backend, state, askedAt, startedAt,
+endedAt, exitCode, cpuMs, reason, place }`. `mine` is false for another gateway's, and `session` is null for
+a person's. A change is pushed on the existing event stream as `work-grants:changed` with the host.
 
 `/api/features` gains `workGrantsEnabled`.
 

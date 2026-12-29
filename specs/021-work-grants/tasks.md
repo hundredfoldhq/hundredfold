@@ -8,12 +8,15 @@ Tests that need systemd skip with a reason where there is none, and use units an
 
 ## Stream A: grants on the host (US1, US3; FR-001, 002, 004–009, 014–018, 024)
 
-- [ ] T010 `host-state.ts`: state directory, policies (atomic write, effective policy), `grants.db` and its schema.
-- [ ] T011 `admission.ts`: the pure rules. Tests for each rule, the half-size start, ageing at ten minutes, a dead waiter, a kept place.
-- [ ] T012 `G/cli/grant.ts` and its registration: `run`, `list`, `cancel`, `check`, `sync`; exit codes; secret removal.
-- [ ] T013 Command backend, with the stand-in script tests: pass, fail, cancel, cannot start, ignores `INT`.
+- [ ] T010 `host-state.ts`: state directory, policies (atomic write, effective policy, 0 as no limit), `session.env`,
+      `grants.db` and its schema. The directory comes from the password database.
+- [ ] T011 `admission.ts`: the pure rules. Tests for each rule, the half-size start, ageing at ten minutes, a dead waiter, a kept place, a second identical
+      request, a person's request, and a request or `sync` arriving after admission but before the scope exists (nothing is given out twice).
+- [ ] T012 `G/cli/grant.ts` and its registration: `run`, `list`, `cancel`, `check` (lingering included), `sync`; `--auto`; exit codes; secret removal;
+      nesting on both backends.
+- [ ] T013 (SC-006, with T014) Command backend, with the stand-in script tests: pass, fail, cancel, cannot start, ignores `INT`.
 - [ ] T014 Enforced backend: slices, scope, limit read-back, supervisor. Tests on real systemd: cap holds, two grants share the budget,
-      caller killed, engine killed with the caller alive, session scope stopped, run limit, leftover children, exit code, nested grant.
+      caller killed, engine killed with the caller alive (also with no allowance), session scope stopped, run limit, leftover children, dead supervisor, exit code.
 - [ ] T015 `sync`: load split from cgroup files and `/proc/stat`, cursor, lost grants, turning off.
 - [ ] T016 `scripts/test-core-budget.mjs` steps aside under a grant or an allowance; vitest under a 4-CPU grant uses 4 workers or fewer.
 
@@ -25,8 +28,8 @@ Tests that need systemd skip with a reason where there is none, and use units an
 
 ## Stream C: gateway (US4, US5, US7; FR-010, 014, 020–025)
 
-- [ ] T030 Config type, validation by path, defaults by CPU count, live reload, `workGrantsEnabled` in features.
-- [ ] T031 Tables, host loop, policy push on change and before a session starts, idle stop, no wake.
+- [ ] T030 Config type, validation by path, the gateway id, live reload, `workGrantsEnabled` in features.
+- [ ] T031 Tables, host loop, policy push on change and in the background when a session starts (which never waits), idle stop, no wake.
 - [ ] T032 API routes, event, department-scope listing, cancel, host check with the administrator's steps from T020.
 - [ ] T035 Prompt line, platform snapshot, skill text and its on/off sync, scoped departments, remote sessions.
 - [ ] T036 Auto-Dispatch snapshot field and a line on it in the rules template's data description.
@@ -36,22 +39,28 @@ Tests that need systemd skip with a reason where there is none, and use units an
 - [ ] T033 `wrap.ts` with its defaults and tests (quotes, `&&`, pipes, redirects, `cd`, env prefixes, heredocs left alone), and the Claude hook reply.
       Prove a wait longer than the shell tool's limit does not fail the work.
 - [ ] T034 The same in both OpenCode plugins, with the command timeout not counting the wait.
+- [ ] T037 The command policy judges the command inside `grant run`, both forms, on Claude and both OpenCode plugins.
 - [ ] T040 The prelude and the one helper for every local engine start, and `remoteLaunchCommand`. Off gives byte-identical arguments.
-- [ ] T041 Stop and cleanup end the session's scope. Prove hooks, stop and terminal work at the allowance, and a killed engine's leftovers end.
+- [ ] T041 Stop and cleanup end the session's scope; closing an idle terminal does not. The daemon and restart helper leave it: a gateway
+      restarted from inside a session survives that session's stop, unlimited. Prove hooks, stop and terminal work at the allowance, and a killed engine's leftovers end.
 
 ## Stream E: web (US4, US5; FR-023)
 
-- [ ] T050 Work page as concept A, desktop and phone, light and dark, from the API contract with recorded sample replies until stream C lands.
-- [ ] T051 Settings › Work: switch, a card per host, numbers with the sum warning, state and reason, uncovered sessions, Docker step, wrap
+- [ ] T050 (SC-007) Work page as concept A, desktop and phone, light and dark, from the API contract with recorded sample replies until stream C lands.
+- [ ] T051 Settings › Work: switch, a card per host, numbers with the sum warning, the number in force when another gateway's is
+      smaller, state and reason, lingering, uncovered sessions, Docker step, wrap
       switch, heavy commands.
 - [ ] T052 Nav, tab, palette and phone entry, only while the feature is on.
 
 ## Integration (after A to E)
 
 - [ ] T042 Off is unchanged (SC-005): same launch arguments, prompt, skill list and units as `main`.
-- [ ] T060 Load test for SC-001 and SC-002, and fifty mixed endings for SC-003, on real hardware. Numbers in `research/load-test.md`.
+- [ ] T060 Load test for SC-001 and SC-002, and fifty mixed endings for SC-003, in a throwaway virtual machine
+      with the numbers scaled to it (it fills every CPU and restarts the host, so never on the build host). Numbers in `research/load-test.md`.
 - [ ] T061 Twenty agent runs for SC-004 across Claude and OpenCode.
-- [ ] T062 `docs/work-grants.md`, `docs/configuration.md`, `docs/cli.md`, engines covered by wrapping, screenshots on the pull request.
+- [ ] T062 `docs/work-grants.md`, `docs/configuration.md`, `docs/cli.md`, engines covered by wrapping,
+      what stopping a session now ends, screenshots on the pull request.
 - [ ] T063 One full suite, then the last review.
 
-Order: A, B, C, D and E start together against the contracts. D and C import A's `host-state.ts` once A's first push is up. Integration waits for all.
+Order: A, B, C, D and E start together against the contracts. A's first push is the types and
+`host-state.ts`, which C and D import. Integration waits for all.

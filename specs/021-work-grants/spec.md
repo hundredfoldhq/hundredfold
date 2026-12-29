@@ -243,7 +243,7 @@ so its reasons can mention them and the operator's own rules can refer to them.
   changed) with an exit code that means "still waiting" and nothing else. The same request (same session, directory
   and command) made again within ten minutes MUST keep its place. A place nobody is waiting in MUST be passed over, so it never
   holds up the queue.
-- **FR-007**: The granted work MUST be told its CPU count, in one documented variable and in the variables common tools read.
+- **FR-007**: The granted work MUST be told its CPU count, in one documented variable and in the variables common tools read, where the count is known (enforced hosts).
 - **FR-008**: Requests MUST start in the order they were made, except that a session already running a grant waits behind
   sessions that have none. A request that has waited ten minutes is next regardless. Nothing overtakes the next request, which
   may start with fewer CPUs than it asked for, down to half, and is told how many it got.

@@ -29,8 +29,9 @@ Lines verified at the merge of `origin/main` into this branch on 2026-12-29. `G/
 | `G/engines/pty-force-kill.ts:22` | walk down parent pids, local stop | kept, same addition |
 | `G/engines/remote-stage.ts:140` | `sshRun`, one connection per call | carries the periodic host call |
 | `G/engines/remote-stage.ts:455` | `assertRemoteVersion`: the host runs the gateway's version | the host's `hundredfold grant` can be relied on |
-| `G/engines/remote-stage.ts:969` | `remoteSessionBinDir`, on a remote session's `PATH` | where `hundredfold` must resolve for the rewritten command |
+| `G/engines/remote-stage.ts:969` | `remoteSessionBinDir`, the instance's own `bin/` on a remote session's `PATH` | rejected: `hundredfold` is not in it. Rewritten commands use the absolute path the host reports |
 | `G/gateway/hook-endpoint.ts:100` | `preToolUseRefusal`: every Claude shell command, before it runs | a rewrite is decided after the policy allows the command |
+| `G/sessions/fork.ts:156`, `:313` | short forks that start an engine | the same helper |
 | `P/assets/hook-relay.mjs:69` | prints `hookOutput` from the gateway's reply | **reused as is** to return `updatedInput` |
 | `P/assets/opencode/command-policy/v1.js`, `v2` | OpenCode plugin that sees each shell call and imports `dist/` | extended to rewrite; `command-timeout` must not cut a granted command short |
 | `G/engines/opencode-command-timeout.ts:34` | the ceiling on an OpenCode command | does not count the wait of a granted command |
@@ -63,17 +64,19 @@ Lines verified at the merge of `origin/main` into this branch on 2026-12-29. `G/
 
 1. **One code path for asking.** Hook, plugin, skill and person all end in `hundredfold grant run`. Nothing else admits work.
 2. **Policy is pushed, not asked for.** The gateway's periodic call carries the policy in and brings load and grants out. It also
-   runs at once on a config change and before a session starts on that host. A host with no policy file runs no grants.
+   runs in the background on a config change and when a session starts, and nothing waits for it. On a host with no policy file the feature
+   is off, and `grant run` runs the command and says it had no grant.
 3. **Prelude for sessions, `systemd-run` for grants.** A session must start even without its limit (FR-027). A grant must not run
    without its limit (FR-018).
 4. **The supervisor owns a grant's life** inside the scope: checks the limits in the cgroup files, starts the work, watches the
    caller and the engine, clears up, records the end.
-5. **Already under a grant is read from the process's cgroup**, never from the environment, which can be inherited or stale.
+5. **Already under a grant is read from the process's cgroup or its ancestors**, never from the environment, which can be stale.
 6. **Rewriting is conservative.** The whole command line goes through one `sh -c`. Anything the matcher does not fully parse is left
    as typed; the allowance covers it.
-7. **A host is `ready` only after a live check** that starts a scope and reads its limits back. Other states are `off`,
+7. **A grant's CPUs are held by its caller or its scope**, whichever is there, so there is no moment between the two when they look free.
+8. **A host is `ready` only after a live check** that starts a scope and reads its limits back. Other states are `off`,
    `not-working` (with the reason), `unreachable` and `unchecked`.
-8. **Turning off** removes that gateway's policy, sets the cap on its running scopes to none, and lets its waiting requests run.
+9. **Turning off** removes that gateway's policy, sets the cap on its running scopes to none, and lets its waiting requests run.
 
 ## Risks to prove, and where
 
