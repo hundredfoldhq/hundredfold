@@ -5,6 +5,7 @@ import { DIALOG_ACTION_CLASS, DIALOG_CANCEL_CLASS } from "@/components/ui/dialog
 import { Input } from "@/components/ui/input"
 import { boardApi } from "@/lib/board-api"
 import { useOpenOwnBoard } from "./own-boards"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const NAME_MAX = 80
 
@@ -33,9 +34,9 @@ export function NewBoardDialog({ onClose }: { onClose: () => void }) {
         <form onSubmit={submit} className="mt-4">
           <Input autoFocus value={name} maxLength={NAME_MAX} onChange={(event) => setName(event.target.value)} aria-label="Board name" placeholder="Board name" data-testid="new-board-name" />
           {create.isError && (
-            <div role="alert" data-testid="new-board-error" className="mt-3 text-[length:var(--text-footnote)] text-[var(--system-red)]">
+            <InlineMessage level="error" as="div" data-testid="new-board-error" className="mt-3">
               {create.error.message}
-            </div>
+            </InlineMessage>
           )}
           <div className="mt-4 flex justify-end gap-2">
             <button type="button" onClick={onClose} className={DIALOG_CANCEL_CLASS}>Cancel</button>

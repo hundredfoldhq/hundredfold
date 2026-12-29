@@ -7,6 +7,7 @@ import { useLabelRegistry } from "../use-todos"
 import type { PickerContentProps } from "./picker-contents"
 import { PickerNote, PickerRow } from "./picker-shell"
 import { LABEL_COLORS, labelChoices, normalizedLabelName } from "./label-names"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The labels picker: a multi-select over the shared registry that stays open while labels are ticked, and the one place in the
  * app a label is made. Typing a name no label has offers to create it. Creating is the operator's here, as it is the
@@ -223,7 +224,7 @@ export function LabelsPickerContent({ detail, commit, sheet, onCreating }: Omit<
       {registry.isError && <PickerNote>Couldn't load the labels.</PickerNote>}
       {note && <PickerNote>{note}</PickerNote>}
       {offerCreate && <CreateLabelRow name={name} color={color} setColor={setColor} pending={creating.has(name)} sheet={sheet} onCreate={() => { press.begin(); create() }} />}
-      {error && <p role="alert" data-testid="label-create-error" className="px-2.5 pb-1 text-[12px] leading-snug text-[var(--danger)]">{error}</p>}
+      {error && <InlineMessage level="error" size="caption" data-testid="label-create-error" className="px-2.5 pb-1 text-[12px] leading-snug">{error}</InlineMessage>}
     </>
   )
 }

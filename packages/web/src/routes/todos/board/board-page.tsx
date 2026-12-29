@@ -66,6 +66,7 @@ import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
 import { requestComposerFocus } from "../task-page/composer-focus"
 import { BoardCallout, canUndoDone, useBoardCallout } from "./board-callout"
+import { Banner } from "@/components/ui/banner"
 
 /* Todos v2 slice 6 — the board surface (design contract:
  * docs/superpowers/design/todos-v2-board — board.html is the visual truth).
@@ -817,9 +818,9 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
               {needs.isLoading ? (
                 <GroupSkeleton />
               ) : needs.isError ? (
-                <div className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-4 text-[length:var(--text-subheadline)] text-[var(--system-red)]">
+                <Banner level="error">
                   {operatorSafeTodoError(needs.error, "Failed to load your inbox")}
-                </div>
+                </Banner>
               ) : (
                 <LoadBoundary what="The Attention list" onFailed={NOOP}>
                   <Suspense fallback={<GroupSkeleton />}>

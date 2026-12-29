@@ -1,5 +1,6 @@
 import type { ReactNode } from "react"
 import { Search } from "@/components/ui/icon"
+import { Banner } from "@/components/ui/banner"
 
 /* The cards a board shows instead of columns when it has nothing to draw.
  *
@@ -63,9 +64,9 @@ export function UnavailableProjectsCard({ onClear, belowFilterBar = false }: { o
 /** Some of the Project filter's refs name nothing the reader may read: the rest shows, and this says so. */
 export function PartUnavailableNote() {
   return (
-    <p role="status" data-testid="board-part-unavailable" className="flex-none px-[var(--space-3)] pb-1 pt-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)] md:px-[var(--space-10)]">
+    <Banner level="warning" data-testid="board-part-unavailable" className="flex-none pb-1 pt-2 md:px-[var(--space-10)] mx-3 mt-2 md:mx-10">
       Part of this board is not available.
-    </p>
+    </Banner>
   )
 }
 

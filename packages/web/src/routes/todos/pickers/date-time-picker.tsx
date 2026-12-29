@@ -6,6 +6,7 @@ import { browserTimeZone } from "@/lib/todo-dates"
 import { dayText, inMonth, monthDays, partsOf, useCalendar, useTimeDraft, type TimeDraft, type View, type Ymd } from "./date-time-picker-model"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The calendar behind every date a Todo or a message can be set to. One component, two modes:
  *
@@ -225,9 +226,9 @@ function TimeRow({ testPrefix, sheet, draft, confirmLabel, showWhen, clock, zone
   return (
     <div className="px-1 pb-1.5 pt-1">
       <TimeInput testPrefix={testPrefix} sheet={sheet} draft={draft} onConfirm={onConfirm} autoFocus={autoFocus} />
-      <div role={flagged ? "alert" : undefined} data-testid={`${testPrefix}-note`} className={`min-h-[18px] pt-1 text-[12px] ${flagged ? "text-[var(--system-red)]" : "text-[var(--text-tertiary)]"}`}>
-        {note}
-      </div>
+      {flagged
+        ? <InlineMessage level="error" as="div" data-testid={`${testPrefix}-note`} className="min-h-[18px] pt-1 text-[12px]">{note}</InlineMessage>
+        : <div data-testid={`${testPrefix}-note`} className="min-h-[18px] pt-1 text-[12px] text-[var(--text-tertiary)]">{note}</div>}
       <div className="mt-1 flex items-center gap-2">
         {onCancel && (
           <Button type="button" variant="ghost" data-testid={`${testPrefix}-cancel`} className={sheet ? "h-11" : ""} onClick={onCancel}>

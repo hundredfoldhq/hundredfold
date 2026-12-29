@@ -2,6 +2,7 @@ import { CalendarRange, ChevronDown } from "@/components/ui/icon"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import type { SprintWire } from "@/lib/sprint-api"
 import { resolveSprintFilter, sprintDates, useSprints, useStartSprint, sprintErrorMessage } from "./use-sprints"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The line under the filter row while the board is scoped to a sprint: which
  * sprint, its dates and goal, how much of it is still open, and the one
@@ -55,9 +56,9 @@ export function SprintStrip({ filter, onManage, onComplete }: {
         onManage={onManage}
       />
       {start.isError && (
-        <span role="alert" className="basis-full text-[var(--system-red)]">
+        <InlineMessage level="error" size="caption" as="span" className="basis-full">
           {sprintErrorMessage(start.error, "Couldn't start the sprint")}
-        </span>
+        </InlineMessage>
       )}
     </div>
   )
