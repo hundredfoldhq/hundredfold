@@ -174,26 +174,28 @@ change. `hundredfold app list` shows every app, and `hundredfold app <id> help` 
 
 To move an app in the sidebar, on the phone's bottom bar or in **More**, use the navigation lists in [Settings](workspace.md).
 
-## In the desktop app
+## In the Linux and Android apps
 
-The Linux desktop app runs your apps like the browser does: the page, the panel, palette commands, shared data, timers,
-webhooks, background tasks and notifications. There, an app's page runs in a sandboxed frame that can't reach the desktop app
+The Linux and Android apps run your apps like the browser does: the page, the panel, palette commands, shared data, timers,
+webhooks, background tasks and notifications. There, an app's page runs in a sandboxed frame that can't reach the installed app
 itself or another app's page. So a few things a page can do in the browser, it can't do there:
 
 - `fetch` anything but its own server functions, or show an image from another website. Do that in a server function.
 - Keep things in `localStorage` or cookies. Use [shared data](apps-reference.md), which also follows you to other devices.
 - Draw a menu or dialog outside its own frame.
-- Save a file to your computer, or open a `mailto:` or `tel:` link. The app says so instead.
+- Save a file to your computer or phone, or open a `mailto:` or `tel:` link. The app says so instead.
 - Show a file from its `assets/` folder any other way than as an element's `src` or `poster`: not from a stylesheet, as a font
   or with `new Audio()`.
 
 Links you click open in your web browser, one every few seconds, and never to the gateway's own address. An app passes
-your keyboard shortcuts on to the desktop app only if they open or move about, and not the two-key ones. It can't have the
-desktop app reload or close the window, and it closes or opens at most one tab for each click or key press. An app that
+your keyboard shortcuts on to the installed app only if they open or move about, and not the two-key ones. It can't have the
+installed app reload or close the window, and it closes or opens at most one tab for each click or key press. An app that
 keeps taking the keyboard from the rest of the window is stopped.
 
-The frame protects the desktop app from an app's page. It does not make an app safe to run: its server functions still have
-full authority on the gateway. The Mac, Windows and phone apps don't run custom apps yet.
+The frame protects the installed app from an app's page. It does not make an app safe to run: its server functions still have
+full authority on the gateway. The Mac, Windows, iPhone and iPad apps don't run custom apps yet.
+
+On Android this needs an up-to-date **Android System WebView**. With an old one, apps offer **Open in the browser** instead.
 
 ## Turn an app off or remove it
 
@@ -204,7 +206,7 @@ remove the folder yourself.
 
 ## Limits
 
-- Apps run in a browser and in the Linux desktop app. In the Mac, Windows and phone apps, an app offers **Open in the browser**
+- Apps run in a browser and in the Linux and Android apps. In the Mac, Windows, iPhone and iPad apps, an app offers **Open in the browser**
   instead.
 - A server function has 30 seconds. Longer work goes in the app's [background task](apps-reference.md#background-task) or a
   [side session](apps-reference.md#side-sessions-and-messages). A timer has the same 30 seconds.

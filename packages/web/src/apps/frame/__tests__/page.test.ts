@@ -32,7 +32,7 @@ describe('a link in a frame', () => {
     expect(clicked({ href: '//example.com/' })).toEqual([{ type: 'open', url: 'https://example.com/' }])
   })
 
-  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which the desktop app can’t do', (attributes) => {
+  it.each<Record<string, string>>([{ href: 'blob:x', download: 'a.csv' }, { href: 'data:text/csv,a' }, { href: 'mailto:a@example.com' }, { href: 'tel:100' }])('says so for %j, which an installed app can’t do', (attributes) => {
     expect(clicked(attributes)).toEqual([expect.objectContaining({ type: 'notify' })])
   })
 
@@ -44,6 +44,21 @@ describe('a link in a frame', () => {
     expect(clicked({ href: 'javascript:void(0)' })).toEqual([])
   })
 
+})
+
+describe('a press in a frame', () => {
+  const press = (type: string, pointerType: string) => {
+    sent.length = 0
+    document.body.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType }))
+    return sent.length
+  }
+
+  it('is told of as a mouse goes down, and as a touch becomes a click, when the dashboard can tell the frame is under it', () => {
+    expect([press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([1, 0])
+    expect([press('pointerdown', 'touch'), press('click', 'touch')]).toEqual([0, 1])
+    // A scroll, and then a click no touch made.
+    expect([press('pointerdown', 'touch'), press('pointercancel', 'touch'), press('pointerdown', 'mouse'), press('click', 'mouse')]).toEqual([0, 0, 1, 0])
+  })
 })
 
 describe('an app’s asset in a frame', () => {

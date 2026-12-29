@@ -109,8 +109,8 @@ password store.
 
 ## Limits
 
-- [Custom apps](apps.md) run inside the Linux app, [with a few differences](apps.md#in-the-desktop-app). The Mac, Windows and phone
-  apps don't run them yet: **Open in the browser** takes you to them.
+- [Custom apps](apps.md) run inside the Linux and Android apps, [with a few differences](apps.md#in-the-linux-and-android-apps). The
+  Mac, Windows, iPhone and iPad apps don't run them yet: **Open in the browser** takes you to them.
 - Attachments are limited to 8 MB each. In a browser the limit is 50 MB.
 - The app doesn't update itself. Build it again after you upgrade the gateway.
 - There is no App Store or Google Play version.

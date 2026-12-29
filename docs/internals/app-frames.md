@@ -1,10 +1,11 @@
-# Custom apps in the desktop app: the isolation model
+# Custom apps in an installed app: the isolation model
 
-Contributor notes. For how to use this, see [Custom apps: In the desktop app](../apps.md#in-the-desktop-app).
+Contributor notes. For how to use this, see [Custom apps: In the Linux and Android apps](../apps.md#in-the-linux-and-android-apps).
 
-In a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. The installed desktop app
-cannot do the same: its dashboard holds the shell's bridge (the paired gateway's requests, saving to Downloads, starting a
-gateway). So there the page runs in a frame, and this is what holds it.
+In a browser an app's page runs in the dashboard's own realm, with the dashboard's authority. An installed app cannot do
+the same: its dashboard holds the shell's bridge (the paired gateway's requests; on a computer, saving to Downloads and
+starting a gateway; on a phone, native voice and notifications). So there the page runs in a frame, and this is what
+holds it. The Linux and Android apps share all of it but [how the shell is kept out of the frame](#platforms).
 
 ## What is protected, and what is not
 
@@ -34,14 +35,18 @@ Not protected, by design:
 - The `<iframe>` has `sandbox="allow-scripts allow-forms allow-modals"`, and the page's policy repeats it. Without
   `allow-same-origin` the frame has an opaque origin: no access to the parent, to storage or to cookies. Without
   `allow-top-navigation` and `allow-popups` it cannot move the window or open another. Its `allow` refuses the camera,
-  the microphone, screen capture and location: the shell answers a microphone request from its window with a yes
-  (`linux_media.rs`), and the request does not say which frame asked.
+  the microphone, screen capture and location: the Linux shell answers a microphone request from its window with a yes
+  (`linux_media.rs`), the Android one once voice mode was allowed it, and the request does not say which frame asked.
 - Its policy is `default-src 'none'` with `connect-src 'none'`: no `fetch`, XHR or WebSocket, to the gateway, to
   `ipc://` or anywhere. Scripts come from `app-frame.js` and `blob:` (the app's own code).
 - The dashboard's policy (`default-src 'self'`) keeps a frame from navigating away from the app's own pages.
 - A link an app opens goes to the browser, never into the window: `tauri.localhost`, which is the shell's own address
   on Windows and Android, is an ordinary web address to the Linux and macOS shell (`navigation.rs`).
-- The shell's scripts, the bridge and the IPC key included, are injected into the top frame only.
+- The shell's scripts, the bridge and the IPC key included, reach the shell's own page only. How depends on the
+  [platform](#platforms).
+- The frame looks for itself (`runtime/alone.ts`): before it takes a port or any app code it checks that its window has
+  neither the bridge, Tauri's internals nor an IPC object. If it finds one it says so and is taken down, and the app is
+  not run. This is for an update of a web view or of Tauri that changes what a frame is given.
 
 ## The only way out
 
@@ -60,7 +65,7 @@ and is made for one app id that no message can change. A message names an operat
 | `navigate` | a path inside the dashboard, at most twenty in ten seconds |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
 | `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
-| `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut |
+| `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut. A touch is reported when it becomes a click: before that the frame does not count as under it |
 
 The dashboard also loads the app's source, its icon and its row, as it does in the browser.
 
@@ -71,25 +76,39 @@ takes it a third time in ten seconds is taken down, with a notice naming the app
 
 ## Platforms
 
-**Linux only.** The model rests on the frame not having the bridge or the IPC key.
+Linux and Android. The model rests on the frame not having the bridge or the IPC key.
 
-- On Windows, WebView2 runs initialization scripts in every frame whatever is asked (wry documents it), and Tauri adds no
+- On **Linux** WebKitGTK injects the shell's scripts into the top frame only, as Tauri asks it to.
+- On **Android** the web view class that wry generates does not. It adds every script with a rule for any origin, whatever
+  Tauri asked, and it adds the IPC as a JavaScript interface, which Android puts in every frame. A frame with nothing but
+  the sandbox had the whole bridge, and could send the gateway requests with the paired credential. So
+  `src-tauri/.cargo/config.toml` adds two members to that class, through the hook wry has for it, and both call
+  `OwnPage.kt`: the scripts are added for the shell's own origin (`http://tauri.localhost`), and the IPC is a message
+  listener for that origin which also ignores anything but the top frame. A sandboxed frame's origin is opaque and matches
+  neither rule, nor does any frame it makes. So an Android frame has no IPC object to post to at all.
+  Where the web view is too old for either, the bridge says `appFrames: false`.
+  `packages/shell/emulator/run-app-frame-test.sh` checks this on an emulator: run it after any update of tauri, wry or
+  androidx.webkit.
+- On **Windows**, WebView2 runs initialization scripts in every frame whatever is asked (wry documents it), and Tauri adds no
   guard of its own, so a frame would hold both. The Windows app does not offer app frames.
-- macOS has not been run. The phone apps are out of scope.
+- **macOS, iPhone and iPad** have not been run. Their web view takes the same top-frame-only scripts as Linux's, so the
+  model should hold, but nothing has shown it, so they do not offer app frames.
 
-A shell offers frames by putting `appFrames: true` on its bridge; without it the dashboard shows "Open in the browser".
+A shell offers frames with `appFrames` on its bridge; without it the dashboard shows "Open in the browser".
 
 ## Residual risks
 
-- WebKitGTK registers its IPC message handler for every frame of a view. A frame can post to it; only the IPC key, which it
+- Linux: WebKitGTK registers its IPC message handler for every frame of a view. A frame can post to it; only the IPC key, which it
   does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
   frame cannot read that.
-- A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images.
+- A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images. On Android
+  a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
+- An app that sends its own frame to another address is refused, and on Android is left showing the web view's error page.
 - After a click in an app, that app chooses which `http(s)` address opens in the browser, and which of the listed shortcuts
   run, Close Tab among them.
 - The gateway's own address is refused as this computer knows it, loopback spellings included. It can still be reached by
   another name the gateway answers to, or by an address of the app's own that redirects there, and a signed-in browser then
   runs the app's page with full authority.
-- The focus check reads the pointer. An app under a resting pointer can take the keyboard, and any other can hold it for the
+- The focus check reads the pointer. On a phone that is the last place touched. An app under a resting pointer can take the keyboard, and any other can hold it for the
   moment before it is handed back, twice before it is taken down. Moving between two app frames tells the dashboard nothing, so one app can take the
   keyboard from another's frame.

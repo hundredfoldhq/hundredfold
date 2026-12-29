@@ -78,5 +78,15 @@ export function joinDashboard(link: FrameLink, page: () => string): void {
   document.addEventListener('click', (event) => followClick(link, event, page()))
   followDetachedClicks(link, page)
   window.addEventListener('keydown', (event) => forwardKey(link, event))
-  document.addEventListener('pointerdown', () => link.send({ type: 'pointer' }), true)
+  // The dashboard believes a press only from the frame the pointer is over, and a finger is over nothing until its touch
+  // has become a click. So a touch is told of then, before the app's own handlers hear it; one that scrolls is no press.
+  let touched = false
+  document.addEventListener('pointerdown', (event) => {
+    touched = event.pointerType === 'touch'
+    if (!touched) link.send({ type: 'pointer' })
+  }, true)
+  document.addEventListener('click', () => {
+    if (touched) link.send({ type: 'pointer' })
+    touched = false
+  }, true)
 }
