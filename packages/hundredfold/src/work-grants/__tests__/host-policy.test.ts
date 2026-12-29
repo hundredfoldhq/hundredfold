@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { workGrantsConfigProblems, type WorkGrantsConfig } from "../config.js";
+import { workGrantsConfigProblems, workGrantsConfigWarnings, type WorkGrantsConfig } from "../config.js";
 import { combineHeavy } from "../heavy.js";
 import { hostPolicy } from "../host-policy.js";
 import { parsePolicy } from "../policy.js";
@@ -25,9 +25,14 @@ describe("the heavy commands a host is told", () => {
     expect(combineHeavy(DEFAULTS, undefined)).toEqual(DEFAULTS);
   });
 
-  it("names a removal that is no default", () => {
-    const workGrants = { heavy: { remove: ["pnpm build", "pnpm biuld"] } };
-    expect(workGrantsConfigProblems(workGrants, DEFAULTS)).toEqual(['workGrants.heavy.remove[1]: is no default command (got "pnpm biuld")']);
+  it("takes a removal that is no default, warns of it by its path, and holds the rest of the list", () => {
+    const workGrants = { heavy: { remove: ["pnpm biuld", "pnpm build"] } };
+    expect(workGrantsConfigProblems(workGrants)).toEqual([]);
+    expect(workGrantsConfigWarnings(workGrants, DEFAULTS)).toEqual([
+      'workGrants.heavy.remove[0]: is no default command, so it removes nothing (got "pnpm biuld")',
+    ]);
+    expect(combineHeavy(DEFAULTS, workGrants.heavy).map((rule) => rule.match))
+      .toEqual(DEFAULTS.map((rule) => rule.match).filter((match) => match !== "pnpm build"));
   });
 });
 

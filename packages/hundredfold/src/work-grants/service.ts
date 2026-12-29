@@ -5,7 +5,7 @@
 import type { Database } from "better-sqlite3";
 import type { Employee, Session } from "../shared/types.js";
 import type { WorkGrantsHistoryWindow, WorkGrantsHostReport, WorkGrantsSource } from "./api.js";
-import { LOCAL_HOST, workGrantsBackend, workGrantsHostKey, type WorkGrantsConfig } from "./config.js";
+import { LOCAL_HOST, workGrantsBackend, workGrantsConfigWarnings, workGrantsHostKey, type WorkGrantsConfig } from "./config.js";
 import { withDockerStep } from "./docker-step.js";
 import { workGrantsGatewayId } from "./gateway-id.js";
 import type { SessionGrants } from "./session-launch.js";
@@ -70,6 +70,8 @@ function lastAnswer(reply: HostRuntime["reply"]): Pick<WorkGrantsHostReport, "cp
 
 export class WorkGrantsService implements WorkGrantsSource {
   private readonly hosts = new Map<string, HostRuntime>();
+  /** Settings already said to be ignored. */
+  private readonly ignored = new Set<string>();
   private readonly gateway: string;
   private readonly now: () => number;
   private timer?: ReturnType<typeof setInterval>;
@@ -101,7 +103,15 @@ export class WorkGrantsService implements WorkGrantsSource {
 
   /** Every host whose policy is not what it was last asked, and every host still to be told we are off. */
   configChanged(): Promise<unknown> {
+    this.guarded(() => this.warnOfIgnored());
     return this.guarded(() => this.syncStale()) ?? Promise.resolve();
+  }
+
+  private warnOfIgnored(): void {
+    for (const warning of workGrantsConfigWarnings(this.deps.config().workGrants)) {
+      if (!this.ignored.has(warning)) this.deps.warn(`Work grants: ${warning}`);
+      this.ignored.add(warning);
+    }
   }
 
   private syncStale(): Promise<unknown> {

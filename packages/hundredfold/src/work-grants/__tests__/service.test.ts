@@ -374,6 +374,14 @@ describe("what is kept and reported", () => {
     expect(h.service.sessionGrants("local")!.wrap).toBeNull();
   });
 
+  it("starts with a removal that is no default, and says so once", async () => {
+    const h = harness({ ...ON, heavy: { remove: ["no such default"] } });
+    h.service.start();
+    await h.service.configChanged();
+    h.service.stop();
+    expect(h.warnings).toEqual([expect.stringContaining("workGrants.heavy.remove[0]")]);
+  });
+
   it("warns once when the numbers leave no reserve, from what is set or what is in force", async () => {
     const h = harness({ enabled: true, hosts: { local: { backend: "enforced", grantCpus: 60 } } });
     await h.service.configChanged();

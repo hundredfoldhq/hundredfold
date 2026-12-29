@@ -3,7 +3,7 @@ import { isRemoteTarget, sshDestination, validateDestination } from "../shared/r
 import type { RemoteTarget } from "../shared/types.js";
 import type { HeavySettings } from "./heavy.js";
 import { DEFAULT_HEAVY_RULES } from "./heavy-defaults.js";
-import type { GrantBackend, HeavyRule } from "./types.js";
+import type { GrantBackend } from "./types.js";
 
 export type WorkGrantsBackend = "off" | GrantBackend;
 
@@ -138,25 +138,17 @@ function ruleProblems(item: unknown, path: string): string[] {
   ];
 }
 
-/** A `remove` name takes a default away by its exact `match`, so one that is no default is a mistake. */
-function removeProblems(defaults: readonly HeavyRule[]): (item: unknown, path: string) => string[] {
-  return (item, path) => {
-    if (!isText(item)) return textItem(item, path);
-    return defaults.some((rule) => rule.match === item) ? [] : [`${path}: is no default command (got ${JSON.stringify(item)})`];
-  };
-}
-
-function heavyProblems(value: unknown, defaults: readonly HeavyRule[]): string[] {
+function heavyProblems(value: unknown): string[] {
   const { block, problems } = mapping("workGrants.heavy", value, ["add", "remove"]);
   return [
     ...problems,
     ...list("workGrants.heavy.add", block.add, ruleProblems),
-    ...list("workGrants.heavy.remove", block.remove, removeProblems(defaults)),
+    ...list("workGrants.heavy.remove", block.remove, textItem),
   ];
 }
 
 /** What is wrong with the block, each problem named by its path. The same from the file and from Settings. */
-export function workGrantsConfigProblems(value: unknown, defaults = DEFAULT_HEAVY_RULES): string[] {
+export function workGrantsConfigProblems(value: unknown): string[] {
   const { block, problems } = mapping("workGrants", value, ["enabled", "hosts", "wrap", "heavy"]);
   const hosts = mapping("workGrants.hosts", block.hosts);
   return [
@@ -165,6 +157,16 @@ export function workGrantsConfigProblems(value: unknown, defaults = DEFAULT_HEAV
     ...check("workGrants.wrap", block.wrap, isBoolean, "true or false"),
     ...hosts.problems,
     ...Object.entries(hosts.block).flatMap(hostProblems),
-    ...heavyProblems(block.heavy, defaults),
+    ...heavyProblems(block.heavy),
   ];
+}
+
+/**
+ * What is accepted and ignored, each named by its path: a `remove` name that is no default. A later version may rename a
+ * default, and that must never keep a gateway from starting.
+ */
+export function workGrantsConfigWarnings(config: WorkGrantsConfig | null | undefined, defaults = DEFAULT_HEAVY_RULES): string[] {
+  return (config?.heavy?.remove ?? []).flatMap((name, index) => (defaults.some((rule) => rule.match === name) ? [] : [
+    `workGrants.heavy.remove[${index}]: is no default command, so it removes nothing (got ${JSON.stringify(name)})`,
+  ]));
 }
