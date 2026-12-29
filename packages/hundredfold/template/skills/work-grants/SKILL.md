@@ -23,6 +23,8 @@ files, `git` and one quick script are not heavy: run those as usual.
   `hundredfold grant:`.
 - A heavy command may be wrapped for you. If you see `hundredfold grant run --auto` in front of yours, it already asks:
   do not add a second one.
+- A grant does not have your shell's functions and aliases. If a command that normally works says `command not found`
+  when it runs through a grant, it is one of those: run it as `bash -ic '<line>'` instead.
 
 If the wait is interrupted, ask again at once in the same way, so your place is kept.
 
