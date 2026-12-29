@@ -51,3 +51,6 @@ export type CompanyChangedEvent =
   | { entity: "project"; action: string; id: string; department: string }
   /** One committed calendar change set: whose calendar, and what kind of thing changed. It names nothing on it. */
   | { entity: "calendar"; owner: string; kind: string; notice?: CalendarNotice }
+  /** A memory entry changed in a store the listener may read. It names the entry and that store, and never its text.
+   *  A move is one frame for each store, neither naming the other. */
+  | { entity: "memory"; action: string; id: string; store: string }

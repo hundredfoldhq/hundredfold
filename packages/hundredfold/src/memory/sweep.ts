@@ -3,13 +3,14 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { recordActivity } from "./activity.js";
 import { archiveRow, type EntryRow } from "./entries.js";
+import { announce } from "./live.js";
 import { ARCHIVE_FLOOR, STRENGTH_SQL } from "./strength.js";
 
 const SWEEP_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 /** Archive every live, unpinned entry that has faded below the floor. Answers how many. */
 export function sweepFaded(db: Database, now: Date): number {
-  return db.transaction((): number => {
+  const archived = db.transaction((): EntryRow[] => {
     const faded = db.prepare(
       `SELECT * FROM memory_entries WHERE archived_at IS NULL AND pinned_at IS NULL AND ${STRENGTH_SQL} < ${ARCHIVE_FLOOR}`,
     ).all({ now: now.toISOString() }) as EntryRow[];
@@ -17,8 +18,10 @@ export function sweepFaded(db: Database, now: Date): number {
       archiveRow(db, row, "faded", now);
       recordActivity(db, { action: "archive", entryId: row.id, store: row.store, by: { kind: "gateway" }, rule: "faded" }, now);
     }
-    return faded.length;
+    return faded;
   }).immediate();
+  for (const row of archived) announce("archived", row.id, row.store);
+  return archived.length;
 }
 
 /**

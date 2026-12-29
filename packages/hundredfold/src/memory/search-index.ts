@@ -16,3 +16,12 @@ export function migrateMemorySearchIndex(db: Database): void {
   healSearchIndexes(db, [{ table: "memory_entries_fts", statements: MEMORY_FTS_STATEMENTS }]);
   keepNoDeletedWords(db);
 }
+
+/**
+ * For a delete for good. `secure-delete` takes a word out of the index's data blocks, but a word that keyed one of its
+ * pages stays in `memory_entries_fts_idx`. Only building the index again drops it. Call in the transaction that deleted
+ * the row. It reads every entry, which a step this rare can afford.
+ */
+export function forgetDeletedWords(db: Database): void {
+  db.exec("INSERT INTO memory_entries_fts(memory_entries_fts) VALUES ('rebuild')");
+}

@@ -8,6 +8,8 @@ import { memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { projectOfTodo } from "../work-items/project-membership.js";
 import type { ActivityRow } from "./activity.js";
+import { activityId } from "./activity-id.js";
+import { findEntry } from "./entries.js";
 import type { ProvenanceViewer } from "./provenance.js";
 import { storeName } from "./store-names.js";
 import type { MemoryEntry, StoreId } from "./types.js";
@@ -24,9 +26,18 @@ function personName(db: Database, slot: string | null): string {
   return slot === OPERATOR_ASSIGNEE ? "Operator" : "A signed-in device";
 }
 
-function writerName({ db, config }: Presenting, kind: string, id: string | null): string {
-  if (kind === "person") return personName(db, id);
-  if (kind === "employee" && id !== null) return orgRegistry(config).get(id)?.displayName ?? id;
+/** Reading the org is a walk of its files, so one answer to a request reads it once. */
+const registries = new WeakMap<Presenting, ReturnType<typeof orgRegistry>>();
+
+function registryOf(as: Presenting): ReturnType<typeof orgRegistry> {
+  let registry = registries.get(as);
+  if (!registry) registries.set(as, registry = orgRegistry(as.config));
+  return registry;
+}
+
+function writerName(as: Presenting, kind: string, id: string | null): string {
+  if (kind === "person") return personName(as.db, id);
+  if (kind === "employee" && id !== null) return registryOf(as).get(id)?.displayName ?? id;
   return id ?? kind;
 }
 
@@ -95,27 +106,40 @@ const isSecondLine = (row: ActivityRow, detail: Record<string, unknown> | null, 
 const shownTarget = (target: string | null, readable: readonly StoreId[]): string | null =>
   target === null || readable.includes(target) ? target : "another store";
 
-function presentLine(as: Presenting, row: ActivityRow, detail: Record<string, unknown> | null, readable: readonly StoreId[]) {
+/**
+ * A refused request may name an entry of another store than the one it is filed under. Its readers are told which entry
+ * only when that entry is one of theirs to read.
+ */
+function shownEntry({ db }: Presenting, row: ActivityRow, readable: readonly StoreId[]): string | null {
+  if (row.action !== "refused" || row.entry_id === null) return row.entry_id;
+  const store = findEntry(db, row.entry_id)?.store;
+  return store !== undefined && readable.includes(store) ? row.entry_id : null;
+}
+
+/** One line filed under a store the viewer may read. `readable` is every store they may read. */
+export function presentLine(as: Presenting, row: ActivityRow, readable: readonly StoreId[]) {
   return {
-    id: row.id,
+    id: activityId(row.id),
     at: row.at,
     action: row.action,
-    entryId: row.entry_id,
+    entryId: shownEntry(as, row, readable),
     store: row.store,
     target: shownTarget(row.target, readable),
     actor: row.actor_kind === null ? null : { kind: row.actor_kind, id: row.actor, name: writerName(as, row.actor_kind, row.actor) },
     sessionId: shownSession(as, row.session_id),
     todoId: shownTodo(as, row.todo_id),
     rule: row.rule,
-    detail,
+    detail: detailOf(row),
   };
 }
+
+const detailOf = (row: ActivityRow): Record<string, unknown> | null =>
+  row.detail === null ? null : (JSON.parse(row.detail) as Record<string, unknown>);
 
 /** The lines filed under a store the viewer may read, and no others. */
 export function presentHistory(as: Presenting, rows: readonly ActivityRow[], readable: readonly StoreId[]) {
   return rows.flatMap((row) => {
     if (row.store === null || !readable.includes(row.store)) return [];
-    const detail = row.detail === null ? null : (JSON.parse(row.detail) as Record<string, unknown>);
-    return isSecondLine(row, detail, readable) ? [] : [presentLine(as, row, detail, readable)];
+    return isSecondLine(row, detailOf(row), readable) ? [] : [presentLine(as, row, readable)];
   });
 }

@@ -43,7 +43,7 @@ export function checkedLimit(input: Pick<RecallInput, "query" | "kind" | "limit"
  * What the index found, then what the word search adds. When the index alone would fill the answer, matching entries
  * still waiting to be indexed take at most a quarter of its last places (rounded up), and one index hit always stays.
  */
-function combine(indexed: readonly EntryRow[], words: readonly EntryRow[], limit: number): EntryRow[] {
+export function combine(indexed: readonly EntryRow[], words: readonly EntryRow[], limit: number): EntryRow[] {
   const full = indexed.length >= limit;
   const quota = full ? Math.min(Math.ceil(limit / 4), limit - 1) : 0;
   const head = indexed.slice(0, limit - quota);

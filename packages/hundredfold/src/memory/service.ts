@@ -9,8 +9,11 @@ import { initDb } from "../shared/db.js";
 import { recordActivity, recordRefusal, type ActivityRecord, type Refusal } from "./activity.js";
 import type { MemoryBackend } from "./backend/types.js";
 import { archiveRow, findEntry, toEntry, type EntryRow } from "./entries.js";
+import { searchIndex, type FoundHit } from "./index-search.js";
+import { announce, type MemoryChangeAction } from "./live.js";
 import { insertPut, queueDelete, queuePut } from "./outbox.js";
 import { recallEntries, type RecallInput, type RecallResult } from "./recall.js";
+import { forgetDeletedWords } from "./search-index.js";
 import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
 import { checkKind, MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
@@ -51,6 +54,7 @@ export type PinGuardedInput = ChangeInput & {
 
 export type EditInput = PinGuardedInput & { text?: string; kind?: EntryKind };
 export type MoveInput = ChangeInput & { to: StoreId };
+export type PinInput = Omit<ChangeInput, "version"> & { pinned: boolean };
 
 export interface MemoryService {
   write(input: WriteInput): MemoryEntry;
@@ -65,6 +69,12 @@ export interface MemoryService {
   restore(input: ChangeInput): MemoryEntry;
   /** Both the entry's store and `to` must be among `stores`. */
   move(input: MoveInput): MemoryEntry;
+  /** Only people pin, so a caller calls this for a person alone. The entry must be live. */
+  pin(input: PinInput): MemoryEntry;
+  /** Delete an archived entry for good: its text leaves the entry, its history and the word index. */
+  remove(input: ChangeInput): void;
+  /** What the index finds in these stores, or null when it cannot answer. It changes and strengthens nothing. */
+  search(input: { stores: readonly StoreId[]; query: string; limit: number }): Promise<FoundHit[] | null>;
   /** Put a refused request in Activity, under the store the caller names. */
   recordRefusal(refusal: Refusal): void;
 }
@@ -72,6 +82,8 @@ export interface MemoryService {
 interface Context {
   db: Database;
   now: Date;
+  /** What to announce once the change is committed. */
+  changed: Array<[MemoryChangeAction, string, StoreId]>;
 }
 
 const notFound = (): MemoryError => new MemoryError("not_found", "No such memory entry.");
@@ -132,6 +144,7 @@ function write(context: Context, input: WriteInput): MemoryEntry {
   ).run(id, input.store, input.text, kind, input.by.kind, input.by.id, input.by.sessionId ?? null, input.by.todoId ?? null, at, at, at);
   queuePut(db, id, now);
   log(context, { action: "write", entryId: id, store: input.store, by: input.by, rule: input.rule });
+  context.changed.push(["created", id, input.store]);
   return read(context, input.stores, id);
 }
 
@@ -157,6 +170,7 @@ function edit(context: Context, input: EditInput): MemoryEntry {
   if (reindex) queuePut(db, row.id, now);
   const detail = { before: row.text, after: text, ...(kind === row.kind ? {} : { kind: { before: row.kind, after: kind } }) };
   log(context, { action: "edit", entryId: row.id, store: row.store, by: input.by, detail });
+  context.changed.push(["updated", row.id, row.store]);
   return read(context, input.stores, row.id);
 }
 
@@ -166,6 +180,7 @@ function archive(context: Context, input: PinGuardedInput): MemoryEntry {
   archiveRow(context.db, row, input.by.kind === "person" ? "person" : "session", context.now);
   if (row.pinned_at !== null) log(context, { action: "unpin", entryId: row.id, store: row.store, by: input.by });
   log(context, { action: "archive", entryId: row.id, store: row.store, by: input.by });
+  context.changed.push(["archived", row.id, row.store]);
   return read(context, input.stores, row.id);
 }
 
@@ -180,6 +195,7 @@ function restore(context: Context, input: ChangeInput): MemoryEntry {
   ).run(at, at, row.id);
   queuePut(db, row.id, now);
   log(context, { action: "restore", entryId: row.id, store: row.store, by: input.by });
+  context.changed.push(["restored", row.id, row.store]);
   return read(context, input.stores, row.id);
 }
 
@@ -206,14 +222,50 @@ function move(context: Context, input: MoveInput): MemoryEntry {
   // A line for each side, so that each side's readers see the move and neither is told of a store it cannot read.
   log(context, { action: "move", entryId: row.id, store: row.store, target: input.to, by: input.by, detail: { direction: "out" } });
   log(context, { action: "move", entryId: row.id, store: input.to, target: row.store, by: input.by, detail: { direction: "in" } });
+  // One for each side, neither naming the other.
+  context.changed.push(["moved", row.id, row.store], ["moved", row.id, input.to]);
   return read(context, input.stores, row.id);
+}
+
+/** A pin leaves strength and version as they are: it changes no words, and a pinned entry is simply never faded. */
+function pin(context: Context, input: PinInput): MemoryEntry {
+  const { db, now } = context;
+  const row = reachable(db, input.stores, input.id);
+  if ((row.pinned_at !== null) === input.pinned) return toEntry(row, input.stores, now);
+  db.prepare("UPDATE memory_entries SET pinned_at = ?, pinned_by = ? WHERE id = ?")
+    .run(input.pinned ? now.toISOString() : null, input.pinned ? (input.by.id ?? input.by.kind) : null, row.id);
+  const action = input.pinned ? "pin" : "unpin";
+  log(context, { action, entryId: row.id, store: row.store, by: input.by });
+  context.changed.push([input.pinned ? "pinned" : "unpinned", row.id, row.store]);
+  return read(context, input.stores, row.id);
+}
+
+/**
+ * Nothing is queued: archiving queued the removal of the backend's copy, which carries its own ref, and a put still in
+ * flight queues the removal of what it made when it finds no row. The word index follows the row by trigger, and is then
+ * built again so that no word of it is left there. Activity keeps its lines, without the text.
+ */
+function remove(context: Context, input: ChangeInput): void {
+  const { db } = context;
+  const row = reachableAt(context, input);
+  if (row.archived_at === null) throw new MemoryError("not_archived", "Only an archived entry can be deleted for good.");
+  db.prepare("DELETE FROM memory_entries WHERE id = ?").run(row.id);
+  forgetDeletedWords(db);
+  db.prepare("UPDATE memory_activity SET detail = json_remove(detail, '$.before', '$.after') WHERE entry_id = ? AND detail IS NOT NULL")
+    .run(row.id);
+  // Suggestions about the entry, or that name it as their target, are cleared here once there are any (phase 4).
+  log(context, { action: "delete", entryId: row.id, store: row.store, by: input.by });
+  context.changed.push(["deleted", row.id, row.store]);
 }
 
 export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
   const now = deps.now ?? (() => new Date());
-  const inTransaction = <Input>(run: (context: Context, input: Input) => MemoryEntry) => (input: Input): MemoryEntry => {
+  const inTransaction = <Input, Answer>(run: (context: Context, input: Input) => Answer) => (input: Input): Answer => {
     const db = initDb();
-    return db.transaction(() => run({ db, now: now() }, input)).immediate();
+    const changed: Context["changed"] = [];
+    const answer = db.transaction(() => run({ db, now: now(), changed }, input)).immediate();
+    for (const change of changed) announce(...change);
+    return answer;
   };
   return {
     write: inTransaction(write),
@@ -224,6 +276,9 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
     archive: inTransaction(archive),
     restore: inTransaction(restore),
     move: inTransaction(move),
+    pin: inTransaction(pin),
+    remove: inTransaction(remove),
+    search: (input) => searchIndex(initDb(), deps.backend(), input),
     recordRefusal: (refusal) => recordRefusal(initDb(), refusal, now()),
   };
 }

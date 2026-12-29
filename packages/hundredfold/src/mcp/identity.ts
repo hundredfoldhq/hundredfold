@@ -153,6 +153,18 @@ function deriveSessionCapability(sessionId: string, key: Buffer): Buffer {
     .digest();
 }
 
+const instanceKeys = new Map<string, Buffer>();
+
+/**
+ * A key for one other purpose, derived from this instance's persisted key. `purpose` is a fixed name of the caller's,
+ * never a request's, so that nothing derived here can stand in for a session's capability.
+ */
+export function deriveInstanceKey(purpose: string, keyFile = resolveMcpSessionCapabilityKeyFile()): Buffer {
+  let key = instanceKeys.get(keyFile);
+  if (!key) instanceKeys.set(keyFile, key = ensureSessionCapabilityKey(keyFile));
+  return crypto.createHmac("sha256", key).update(purpose, "utf-8").digest();
+}
+
 /**
  * Return the gateway-side capability for a session. The per-instance key is
  * persisted, but never propagated to engine children; only the derived,

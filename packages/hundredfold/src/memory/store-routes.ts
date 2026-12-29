@@ -47,10 +47,11 @@ function isStore({ db, presenting }: MemoryCall, store: StoreId): boolean {
   return department === null || namespaceOf(db, store) !== null || departmentSlugs(presenting.config).includes(department);
 }
 
-function namedByPerson(call: MemoryCall, userId: string | undefined, name: string): StoreId {
+/** The store a person named, when it is one they may read, or for `write` one they may change. */
+export function namedByPerson(call: MemoryCall, userId: string | undefined, name: string, needs: "read" | "write" = "write"): StoreId {
   const store = namedStore(name);
   const role = store && isStore(call, store) ? personStoreRole(call.db, userId, store) : null;
-  if (!store || role === null || role === "viewer") {
+  if (!store || role === null || (needs === "write" && role === "viewer")) {
     throw forbidden("store_not_available", "That store is not available to you.", { target: name, store });
   }
   return store;

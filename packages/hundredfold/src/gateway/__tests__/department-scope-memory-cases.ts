@@ -43,6 +43,12 @@ const naming = (route: string, allowStatus: number, body: Record<string, unknown
   };
 };
 
+/** The page's lists are a person's: a session is refused each, whatever it asks. */
+const forPeople = (route: string): CaseBuilder => () => {
+  memoryOn();
+  return { allow: ["GET", route], allowStatus: 403, refuse: { kind: "forbidden", req: ["GET", route], reason: /for people/ } };
+};
+
 export const MEMORY_CASES: Record<string, CaseBuilder> = {
   "GET /api/memory/scope": () => {
     memoryOn();
@@ -63,4 +69,11 @@ export const MEMORY_CASES: Record<string, CaseBuilder> = {
   "POST /api/memory/entries/:id/archive": byId("POST", "/archive", 200, { version: 1 }),
   // Restoring is a person's, so a session is refused its own department's entry too.
   "POST /api/memory/entries/:id/restore": byId("POST", "/restore", 403, { version: 1 }),
+  "GET /api/memory/entries": forPeople("/api/memory/entries"),
+  "GET /api/memory/stores": forPeople("/api/memory/stores"),
+  "GET /api/memory/activity": forPeople("/api/memory/activity"),
+  // So are these.
+  "PUT /api/memory/entries/:id/pin": byId("PUT", "/pin", 403, { pinned: true }),
+  "POST /api/memory/entries/:id/move": byId("POST", "/move", 403, { store: "company", version: 1 }),
+  "DELETE /api/memory/entries/:id": byId("DELETE", "", 403, { version: 1, confirm: true }),
 };

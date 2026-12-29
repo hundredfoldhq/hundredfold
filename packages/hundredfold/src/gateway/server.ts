@@ -101,6 +101,7 @@ import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
+import { memoryMessages, setMemoryEmitter } from "../memory/live.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
@@ -877,11 +878,14 @@ export async function startGateway(
   let publishToMembers: (event: string, payload: unknown) => void = () => {};
   // Who is behind each operator socket, so a frame carrying a private board reaches only those on it.
   const socketReaders = new WeakMap<import("ws").WebSocket, ReturnType<typeof socketReader>>();
+  // What each socket was opened with, for what is asked of the sign-in behind it on every frame (memory/live.ts).
+  const socketHeaders = new WeakMap<import("ws").WebSocket, import("node:http").IncomingHttpHeaders>();
   const broadcast: GatewayEmit = (event, payload): void => {
     publishToMembers(event, payload);
-    const messageFor = operatorMessages(initDb, event, payload);
+    const memory = memoryMessages(initDb, HUNDREDFOLD_HOME, event, payload);
+    const messageFor = memory ? undefined : operatorMessages(initDb, event, payload);
     for (const client of wsClients) {
-      const message = messageFor(socketReaders.get(client));
+      const message = memory ? memory(socketHeaders.get(client)) : messageFor!(socketReaders.get(client));
       if (message !== null && client.readyState === 1) {
         try {
           client.send(message);
@@ -906,6 +910,7 @@ export async function startGateway(
   // In-process Todo writes (cron mints, session-lifecycle reconciles)
   // reach the dashboard through the same company:changed lane the routes use.
   setTodoLiveEmitter((event) => emit("company:changed", event));
+  setMemoryEmitter((change) => emit("company:changed", change));
   // A child's reply held while it waited on its own background work goes out
   // once its Todo leaves execution, even if a task it launched never ends.
   // The listener is a single slot: a second user takes `addTodoStatusChangeListener` instead.
@@ -1204,6 +1209,7 @@ export async function startGateway(
 
   wss.on("connection", (ws, req) => {
     socketReaders.set(ws, readerOfUpgrade(req));
+    socketHeaders.set(ws, req.headers);
     wsClients.add(ws);
     calendarNotices.plan();
     trackHeartbeat(ws);

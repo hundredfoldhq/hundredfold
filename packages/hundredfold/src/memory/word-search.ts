@@ -24,6 +24,8 @@ export interface WordSearch {
   /** Only the entries still waiting to be indexed. */
   pendingOnly: boolean;
   limit: number;
+  /** A condition over `memory_entries` that replaces "live, in these stores, of this kind", with its named values. */
+  where?: { sql: string; params: Record<string, unknown> };
 }
 
 /** Add one to the count of every rowid in a comma-separated list. */
@@ -69,16 +71,19 @@ function pendingRowids(db: Database, stores: readonly StoreId[]): Set<number> {
 
 /** The first of one tier's rows that are live and where they were asked for. */
 function placed(db: Database, search: WordSearch, rowids: readonly number[], limit: number): EntryRow[] {
+  const where = search.where?.sql
+    ?? `e.store IN (SELECT value FROM json_each(?)) AND e.archived_at IS NULL ${search.kind ? "AND e.kind = ?" : ""}`;
+  const asked = search.where ? [] : [JSON.stringify(search.stores), ...(search.kind ? [search.kind] : [])];
   const sql = `SELECT e.* FROM json_each(?) AS matched CROSS JOIN memory_entries e ON e.rowid = matched.value
-    WHERE e.store IN (SELECT value FROM json_each(?)) AND e.archived_at IS NULL ${search.kind ? "AND e.kind = ?" : ""}
+    WHERE ${where}
     ORDER BY coalesce(e.todo_id IN (SELECT value FROM json_each(?)), 0) DESC, e.created_at DESC, e.rowid DESC
     LIMIT ?`;
   return db.prepare(sql).all(
     JSON.stringify(rowids),
-    JSON.stringify(search.stores),
-    ...(search.kind ? [search.kind] : []),
+    ...asked,
     JSON.stringify(search.projectTodoIds),
     limit,
+    ...(search.where ? [search.where.params] : []),
   ) as EntryRow[];
 }
 
