@@ -104,8 +104,8 @@ pnpm --filter @hundredfold/shell links:set gateway.example.com
 
 Give host names alone, one or more, without `https://` or a port. Then build the app as above. Run it again after `ios:init` or
 `android:init`, and with no host to take it away. An Android build writes your hosts into
-`src-tauri/gen/android/app/src/main/AndroidManifest.xml`: don't commit that either. Don't add `--config src-tauri/tauri.conf.json` to the build command: it
-drops the hosts.
+`src-tauri/gen/android/app/src/main/AndroidManifest.xml`: don't commit that change. Don't add `--config src-tauri/tauri.conf.json` to
+the build command: it drops the hosts.
 
 ### On iPhone and iPad
 

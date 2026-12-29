@@ -90,13 +90,17 @@ gateway:
 | `GET /.well-known/apple-app-site-association` | 200 JSON: `applinks.details[0]` with `appIDs` and `components` for `/chat/*`, `/apps/*`, `/todos/*` | 404 |
 | `GET /.well-known/assetlinks.json` | 200 JSON: one `delegate_permission/common.handle_all_urls` statement per package | 404 |
 
+A malformed entry is warned about in the log and left out; the rest are served, and the gateway starts either way.
+
 Both answer `application/json`, without sign-in and without a redirect. They hold nothing but what the config names. Today both fall through
 to the dashboard's `index.html` with a 200, which a phone reads as a broken file.
 
 ## 4. Building an app that opens links directly
 
 `pnpm --filter @hundredfold/shell links:set <host>...` writes git-ignored `tauri.ios.conf.json` and `tauri.android.conf.json`, which
-the Tauri CLI merges by itself (an Xcode run included). With no host it removes them. A host never goes into a tracked file by hand.
+the Tauri CLI merges by itself (an Xcode run included). With no host it removes them. The hosts also land in two tracked files, the iPhone
+entitlements (written by `links:set`) and `AndroidManifest.xml` (written by an Android build). Neither edit is to be committed, and
+`links:set` with no host takes both back out.
 On iPhone the entitlement and URL type are in place before Xcode reads them, so the first build after setting a host is right.
 Without hosts a build is as it is today, and signs with a free Apple team.
 
@@ -108,7 +112,9 @@ entry, because merging replaces the list.
 
 On an iPhone, iPad or Android browser, on a linkable page, a bar offers **Open** and a dismiss that is remembered. It shows above the sign-in
 and pairing screens too, since a scanned link often lands in a browser that is not signed in. `/chat/<id>` becomes `/?session=<id>` once
-loaded; the bar offers the `/chat/<id>` form. It never shows in the app, in an installed web app, or on a computer, and it never opens
+loaded; the bar offers the `/chat/<id>` form. It shows on `https` pages
+only, since the app opens nothing else, and floats below the header, so the page does not move but its first lines are covered until the bar
+is dismissed. It never shows in the app, in an installed web app, or on a computer, and it never opens
 the app by itself: with no app installed that is an error on iPhone.
 
 ## Acceptance
