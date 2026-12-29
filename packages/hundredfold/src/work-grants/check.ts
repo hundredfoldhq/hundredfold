@@ -136,7 +136,7 @@ export function containersItem(containerCpus: number | null, hostCpus: number, p
   // With the step in place and Docker stopped, its service is not under the ceiling, and nothing needs setting up again.
   if (ceiling?.slice === DOCKER_SLICE && !dockerServiceRuns(DOCKER_SLICE, paths)) {
     return item("containers-limited", false, "Docker is not running",
-      { admin: true, commands: [], note: "Whether containers are limited can be told only while Docker runs. Start Docker, then check again." });
+      { admin: true, commands: [], note: "Whether containers are limited can be told only while Docker runs. Start Docker, then check again. If Docker does not start since the ceiling was set, see 'Undo it' in docs/work-grants.md." });
   }
   const ok = ceiling !== null && ceiling.builds && !ceiling.outside;
   return item("containers-limited", ok, containersDetail(ceiling, containerCpus),

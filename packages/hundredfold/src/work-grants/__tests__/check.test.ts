@@ -122,7 +122,7 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     stop();
     expect(containersItem(4, 32, paths)).toEqual({
       id: "containers-limited", ok: false, detail: "Docker is not running",
-      fix: { admin: true, commands: [], note: "Whether containers are limited can be told only while Docker runs. Start Docker, then check again." },
+      fix: { admin: true, commands: [], note: "Whether containers are limited can be told only while Docker runs. Start Docker, then check again. If Docker does not start since the ceiling was set, see 'Undo it' in docs/work-grants.md." },
     });
   });
 
