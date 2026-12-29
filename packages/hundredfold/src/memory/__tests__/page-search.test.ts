@@ -140,7 +140,9 @@ describe("a search of more stores than are asked at once", () => {
   it("gives up on them together when the time for one search is up, and begins no more", async () => {
     const { searchIndex, SEARCH_TIME_MS } = await import("../index-search.js");
     const { ensureStore } = await import("../stores.js");
-    for (const store of stores) ensureStore(w.h.db, store, new Date());
+    // More than are asked before the time is up, so that some are left to begin.
+    const many = Array.from({ length: 20 }, (_, at) => `board:team-${at}` as const);
+    for (const store of many) ensureStore(w.h.db, store, new Date());
     const each = SEARCH_TIME_MS * 0.4;
     let asked = 0;
     // Each answers well within the time, and all of them together do not.
@@ -151,20 +153,20 @@ describe("a search of more stores than are asked at once", () => {
     };
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
-      const soon = searchIndex(w.h.db, backend, { stores: stores.slice(0, 8), query: "heron", limit: 5 });
+      const soon = searchIndex(w.h.db, backend, { stores: many.slice(0, 8), query: "heron", limit: 5 });
       await vi.advanceTimersByTimeAsync(each * 2);
       expect([await soon, asked, vi.getTimerCount()]).toEqual([[], 8, 0]);
 
       asked = 0;
       let hits: unknown = "waiting";
-      void searchIndex(w.h.db, backend, { stores, query: "heron", limit: 5 }).then((answer) => (hits = answer));
+      void searchIndex(w.h.db, backend, { stores: many, query: "heron", limit: 5 }).then((answer) => (hits = answer));
       await vi.advanceTimersByTimeAsync(SEARCH_TIME_MS - 1);
       expect(hits).toBe("waiting");
       await vi.advanceTimersByTimeAsync(1);
       expect(hits).toBeNull();
-      const begun = asked;
+      expect(asked).toBe(12);
       await vi.advanceTimersByTimeAsync(SEARCH_TIME_MS);
-      expect(asked).toBe(begun);
+      expect(asked).toBe(12);
     } finally {
       vi.useRealTimers();
     }
