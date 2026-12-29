@@ -174,6 +174,16 @@ export function mayHaveTypedTurn(engine: Engine): engine is TypedTurnEngine {
   return typeof (engine as Partial<TypedTurnEngine>).hasOpenTypedTurn === "function";
 }
 
+/** An engine that may run a session's turns on a server that outlives them, in the session's scope. */
+export interface SessionServerEngine extends Engine {
+  /** Takes that server out of use after a stop. Resolves when its scope may be ended; null when it has none to wait for. */
+  retireServer(sessionId: string): Promise<void> | null;
+}
+
+export function mayHaveSessionServer(engine: Engine): engine is SessionServerEngine {
+  return typeof (engine as Partial<SessionServerEngine>).retireServer === "function";
+}
+
 /** Observable progress of an in-flight engine turn. Reported by engines that can
  *  distinguish "a turn exists" from "a turn is getting somewhere" — the gateway's
  *  turn heartbeat cannot, because it ticks for exactly as long as run() is pending

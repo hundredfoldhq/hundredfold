@@ -14,7 +14,8 @@ const ask = (host: string, question: UnitsQuestion, units: readonly string[]): P
   host === "local" ? askLocalUnits(question, units) : askRemoteUnits(host, question, units);
 
 /** Scopes that could not be ended stay noted, for the session's next stop. */
-async function endOn(sessionId: string, host: string, units: string[]): Promise<void> {
+async function endOn(sessionId: string, host: string, units: string[], after: Promise<void> | null): Promise<void> {
+  if (after) await after;
   if (await ask(host, "stop", units)) forgetScopes(sessionId, host, units);
 }
 
@@ -22,10 +23,13 @@ function warn(sessionId: string, error: unknown): void {
   logger.warn(`Could not end the scope of session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`);
 }
 
-/** Never fails and is not waited for: a stop or a deletion goes ahead whatever a host says. */
-export function endSessionAllowance(session: Session): void {
+/**
+ * Never fails and is not waited for: a stop or a deletion goes ahead whatever a host says. The scopes are the ones asked for
+ * by now, also where `after` has their end wait for an engine to finish: a start made meanwhile keeps its own.
+ */
+export function endSessionAllowance(session: Session, after: Promise<void> | null = null): void {
   for (const [host, units] of Object.entries(scopesOf(session.id))) {
-    endOn(session.id, host, units).catch((error: unknown) => warn(session.id, error));
+    endOn(session.id, host, units, after).catch((error: unknown) => warn(session.id, error));
   }
 }
 

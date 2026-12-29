@@ -173,6 +173,131 @@ describe("wrap", () => {
     expect(wrapped(line)).toBeNull();
   });
 
+  it.each([
+    // The word is a branch, a unit, a folder, a file or a package here.
+    "git checkout dev && pnpm test",
+    "systemctl start postgresql && make test",
+    "docker start db && pnpm test",
+    "mkdir -p watch && pnpm test",
+    "eslint dev",
+    "pytest start",
+    "vitest run dev",
+    // Behind an option, the word is its value.
+    "webpack --env dev --mode production",
+    "webpack --env dev",
+    "webpack --config-name dev",
+    "vitest -t watch",
+    "vitest --project dev run",
+    "vitest --coverage run dev",
+    "vite --mode dev build && vite build",
+    "nx --projects dev run-many -t build && nx build web",
+    "cargo --config watch build && cargo test",
+    "turbo run build --profile dev",
+    "mvn -gs dev package",
+    "jest watch",
+    "tox -e dev",
+    "make -C dev test",
+    "make -j 4 test MODE=dev",
+    "turbo run build --filter dev",
+    "turbo run test -- dev",
+    "nx build dev",
+    "nx run dev:build && nx build web",
+    "nx run-many -t build test --projects dev",
+    "mvn -P dev package",
+    "gradle -p dev build",
+    "pnpm --filter dev test",
+    "pnpm up && pnpm test",
+    "yarn up lodash && yarn build",
+    // It returns by itself.
+    "docker compose up -d && pnpm test",
+    "docker compose -f dev.yml up --detach db && pnpm test",
+    "docker compose up --wait && pnpm test",
+    "docker-compose up -d && pnpm test",
+    // Watching is off, or `-w` is something else.
+    "vitest run --watch=false",
+    "vitest --watch false",
+    "jest --watchAll=false",
+    "vitest --watch --no-watch",
+    "jest -w 4",
+    "jest --watchman=false",
+    "pnpm -w test",
+    "pnpm build -w",
+    "npm test -w web",
+  ])("queues %j, which ends", (line) => {
+    expect(wrapped(line)).toBe(`${PREFIX}'${line}'`);
+  });
+
+  it.each([
+    "make dev",
+    "make -j dev",
+    "make -j4 build watch",
+    "gmake -C web clean serve && make test",
+    "pnpm build && pnpm start",
+    "pnpm build && pnpm run --filter web dev",
+    "npm run build && npm start",
+    "yarn build && yarn workspace web start",
+    "bun run build && bun run --filter web dev",
+    "pnpm build && pnpm run up",
+    "webpack serve",
+    "npx webpack --config dev.js serve",
+    "webpack --color serve",
+    "webpack --env dev serve",
+    "webpack --no-color --mode=development serve",
+    "vitest --project dev watch",
+    "vitest --coverage watch",
+    "vite build && vite --mode dev serve",
+    "nx build web && nx --verbose serve web",
+    "cargo build && cargo -q watch",
+    "pnpm webpack serve",
+    "vite build && vite serve",
+    "next build && next start",
+    "ng build && ng serve",
+    "turbo run build dev",
+    "pnpm turbo run test --filter web && pnpm turbo dev",
+    "nx build web && nx serve web",
+    "nx run web:build && nx run web:serve:production",
+    "nx run-many -t build serve",
+    "nx affected --target=build,serve",
+    "./gradlew bootRun",
+    "gradle clean :app:bootRun",
+    "./mvnw -pl web spring-boot:run",
+    "docker compose build && docker compose up",
+    "docker compose build && docker compose -p x up web",
+    "docker compose build && docker compose watch",
+    "docker-compose up && pnpm test",
+    "tsc -w",
+    "tsc --watch",
+    "npx tsc -b -w",
+    "pnpm exec vue-tsc --noEmit --watch",
+    "pnpm tsc -w",
+    "rollup -w",
+    "rollup -c -w",
+    "webpack -w",
+    "vite build -w",
+    "pnpm vite build -w",
+    "pnpm vitest --watch",
+    "vitest -w",
+    "vitest watch",
+    "vitest dev",
+    "mocha --watch",
+    "jest --watchAll",
+    "pnpm test --watch",
+    "npm test -- --watch",
+    "vitest --watch=true",
+    "cargo build && cargo watch -x test",
+    "pnpm build && CI=1 nice -n 10 pnpm start",
+    "cd web && pnpm build && pnpm start",
+  ])("leaves %j as typed: it does not end", (line) => {
+    expect(wrapped(line)).toBeNull();
+  });
+
+  it("wraps a server or a watch that a rule of the operator's names", () => {
+    const rules = [...DEFAULT_HEAVY_RULES, rule("make dev"), rule("tsc --watch"), rule("docker compose up")];
+    const wrapsWith = (line: string) => wrap(line, rules, CLI)?.line ?? null;
+    for (const line of ["make dev", "tsc --watch --noEmit", "docker compose up web"]) expect(wrapsWith(line)).toBe(`${PREFIX}'${line}'`);
+    for (const line of ["make serve", "make dev && pnpm start", "tsc -w"]) expect(wrapsWith(line)).toBeNull();
+  });
+
   // These mean something else to `sh`, and the line runs in the session's own shell.
   it.each([
     'rm -rf "$D"/{dist,build} && pnpm build',

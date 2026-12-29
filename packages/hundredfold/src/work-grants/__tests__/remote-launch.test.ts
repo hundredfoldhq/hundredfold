@@ -10,7 +10,7 @@ import { setSessionGrantsReader } from "../session-launch.js";
 
 const HOST = "agent@build-box";
 /** What `fish` reads otherwise than `sh` inside single quotes, and what every shell would act on. */
-const ARGS = ["it's", "a\\b", "c\\\\d", "e\\'f", '"$HOME" `id` $(id)', "two\nlines", "", "*"];
+const ARGS = ["it's", "a\\b", "c\\\\d", "e\\'f", "g\\\\\\'''h", "end\\", "''\\''", '{"a":"\\n\\"\\\\"}', '"$HOME" `id` $(id)', "two\nlines", "", "*"];
 const FISH = ["/usr/bin/fish", "/usr/local/bin/fish", "/opt/homebrew/bin/fish"].find((file) => fs.existsSync(file));
 
 /** The line a remote login shell is handed on a host with a backend, run here by one shell or another. */
@@ -45,10 +45,26 @@ describe.skipIf(process.platform === "win32")("a remote engine start on a host w
   const given = (login: string): string =>
     execFileSync(login, ["-c", line("/usr/bin/printf", ["%s\\0", ...ARGS])], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir }, stdio: ["ignore", "pipe", "inherit"] });
 
-  it("is one quoted word to the login shell, with nothing in it that fish takes as an escape", () => {
-    const [, word] = /^cd '\/tmp' && exec sh -c ([\s\S]+)$/.exec(line("/usr/bin/engine", ARGS))!;
-    // Single quotes hold neither a quote nor a backslash; those stand in double quotes, where all shells agree on them.
-    expect(word).toMatch(/^(?:'[^'\\]*'|"'"|"\\\\")+$/);
+  it("is quoted words to the login shell, with nothing in them that fish takes as an escape", () => {
+    const [, words] = /^cd '\/tmp' && exec sh -c ([\s\S]+)$/.exec(line("/usr/bin/engine", ARGS))!;
+    // Inside single quotes no backslash stands before another, a quote or the end. Outside them each escapes one of those.
+    const word = String.raw`(?:'(?:[^'\\]|\\(?![\\']))*'|\\['\\])+`;
+    expect(words).toMatch(new RegExp(`^${word} sh(?: ${word})+$`));
+  });
+
+  it("is longer than with work grants off by the prelude alone, whatever is in the message", () => {
+    const longer = (message: string): number => {
+      const length = (): number => line("/usr/bin/engine", ["--", message]).length;
+      setSessionGrantsReader(null);
+      const off = length();
+      setSessionGrantsReader(() => ({ gateway: "0a1b2c3d", backend: "enforced", wrap: null }));
+      return length() - off;
+    };
+    const prelude = longer("");
+    expect(prelude).toBeLessThan(4_096);
+    for (const message of ["x".repeat(120_000), "it's ".repeat(8_000), "'".repeat(30_000), '{"line":"one\\ntwo \\"three\\""}'.repeat(1_000)]) {
+      expect(longer(message), message.slice(0, 20)).toBeLessThanOrEqual(prelude);
+    }
   });
 
   it.each(["/bin/sh", "/bin/bash", "/bin/zsh", FISH].filter((shell) => shell !== undefined && fs.existsSync(shell)))(

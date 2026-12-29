@@ -412,6 +412,12 @@ command is still left as typed, and does not queue:
 - In a Claude session that is not in bypass-permissions mode, for a message typed into Claude's
   [CLI view](cli-terminal.md), and in every Claude session while `engines.claude.autoApproveSafetyPrompts` is `false`.
 - On Windows.
+- In a Claude session with [Claude's sandbox](https://code.claude.com/docs/en/sandboxing) on. It goes by the command's name to
+  tell what to leave out, and a grant would hide that name.
+- When the line holds a server or a watch, such as `make dev`, `tsc --watch` or `pnpm build && pnpm start`. These do not
+  end, so agents are told to start a server in a call of its own. A heavy-command rule of yours that names one, such as
+  `make dev`, still wraps it.
+- When Hundredfold is no longer where the session was told it is, as after an upgrade that moved it.
 - When the line has an unquoted `**`, ends in `&`, or is too complex to read safely.
 - When the line changes directory, unless it starts with `cd <dir> &&` and has only `&&` and `|` after that. So
   `cd web && make test` is wrapped, and `cd web; make test` is not.
