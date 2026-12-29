@@ -176,7 +176,7 @@ function Notes({ read }: { read: WorkHost }) {
       {trouble ? <p className={WARNING}>{trouble}</p> : null}
       {read.uncovered ? <Uncovered count={read.uncovered} /> : null}
       {(read.gateways ?? 0) > 1 ? (
-        <p className="pb-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{read.gateways} gateways share this machine. {read.backend === "command" ? "The smallest limit on grants at once is in force." : "The smallest of each CPU number is in force."}</p>
+        <p className="pb-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{read.gateways} gateways share this machine. {read.backend === "command" ? "The smallest limit on grants at once is in force." : "The smallest of each CPU number is in force. For session and container CPUs, 0 means no limit and is not counted as the smallest."}</p>
       ) : null}
     </>
   )
