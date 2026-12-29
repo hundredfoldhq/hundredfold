@@ -320,6 +320,55 @@ describe.skipIf(!real)("grant sync on an enforced host", { timeout: 60_000 }, ()
     }
   });
 
+  it("puts a limit back while two gateways set different backends", async () => {
+    const live = ["sess0001-has-a-scope"];
+    const session = await startSession();
+    try {
+      await sync(numbers(), { live });
+      await sync(null);
+      await until(() => limit(session.dir).startsWith("max"), 3_000);
+      host.setPolicy(commandPolicy(), "0b0b0b0b");
+      const answer = await sync(numbers(), { live });
+      expect(answer).toMatchObject({ state: "not-working", uncovered: 0 });
+      expect(limit(session.dir)).toBe("100000 100000");
+    } finally {
+      session.stop();
+    }
+  });
+
+  it("answers whichever read of the user manager fails, and calls nothing covered that it left unlimited", async () => {
+    const live = ["sess0001-has-a-scope"];
+    const session = await startSession();
+    // A `systemctl` that fails one read of a control group, the FAIL_AT-th.
+    const shim = path.join(host.root, "shim");
+    const count = path.join(shim, "count");
+    fs.mkdirSync(shim);
+    const real = execFileSync("sh", ["-c", "command -v systemctl"], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+    fs.writeFileSync(path.join(shim, "systemctl"), `#!/bin/sh
+case "$*" in *ControlGroup*)
+  n=$(($(cat ${count} 2>/dev/null || echo 0) + 1)); echo $n >${count}
+  [ $n -ne "$FAIL_AT" ] || exit 1;;
+esac
+exec ${real} "$@"
+`, { mode: 0o755 });
+    try {
+      await sync(numbers());
+      let reads = 0;
+      for (let failAt = 1; failAt === 1 || failAt <= reads; failAt++) {
+        execFileSync("systemctl", ["--user", "set-property", "--runtime", session.unit, "CPUQuota="], { stdio: "ignore" });
+        await until(() => limit(session.dir).startsWith("max"), 3_000);
+        fs.rmSync(count, { force: true });
+        const env = { PATH: `${shim}${path.delimiter}${process.env.PATH}`, FAIL_AT: String(failAt) };
+        const { uncovered } = await sync(numbers(), { live, env });
+        if (limit(session.dir).startsWith("max")) expect(uncovered, `read ${failAt} failed`).toBe(1);
+        reads = Number(fs.readFileSync(count, "utf-8"));
+      }
+      expect(reads).toBeGreaterThan(1);
+    } finally {
+      session.stop();
+    }
+  });
+
   it("splits the load between grants and the rest", async () => {
     await sync(numbers());
     await host.run({ cpus: "1", time: "2s", shell: "while :; do :; done" }, []).done;

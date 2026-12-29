@@ -16,7 +16,7 @@ import { sampleLoad } from "./load.js";
 import { effectivePolicy, enforcedPolicy, parsePolicy, PolicyError } from "./policy.js";
 import { sweep } from "./queue.js";
 import { sessionScopePattern } from "./session-prelude.js";
-import { holdSessionsLimit, restoreSessionLimits, unlimitedSessions } from "./sessions-limit.js";
+import { holdSessionsLimit, restoreSessionLimits, unlimitedScopes } from "./sessions-limit.js";
 import { selectGrants } from "./store.js";
 import { stopStrayScopes } from "./strays.js";
 import { cpuLimit, populatedScopes, setCpuLimit, slicePath, userCgroupRoot } from "./systemd.js";
@@ -33,6 +33,8 @@ export function parseSyncRequest(value: unknown): SyncRequest {
 }
 
 interface Units {
+  /** The folder of the sessions' slice. */
+  sessionsDir: string;
   /** Populated session scopes of this gateway. */
   sessionScopes: string[];
   /** Every populated grant scope. */
@@ -44,8 +46,10 @@ function liveUnits(host: GrantHost, gateway: string): Units | null {
   try {
     const names = grantUnitNames(host.unitPrefix);
     const root = userCgroupRoot(host.env);
-    const sessions = populatedScopes(slicePath(root, names.sessionsSlice));
+    const sessionsDir = slicePath(root, names.sessionsSlice);
+    const sessions = populatedScopes(sessionsDir);
     return {
+      sessionsDir,
       sessionScopes: [...sessions].filter((unit) => unit.startsWith(`${host.unitPrefix}-session-${gateway}-`)),
       grantScopes: [...populatedScopes(slicePath(root, names.grantsSlice))],
     };
@@ -146,19 +150,24 @@ function currentHealth(host: GrantHost): HostHealth {
 
 interface Numbers {
   effective: EffectivePolicy | null;
+  /** The limit each of the asking gateway's sessions is to have here; null where its policy gives them none. */
+  sessionCpus: number | null;
   gateways: number;
   /** Set when the policies here cannot be used together. */
   problem: string | null;
 }
 
 function numbersInForce(host: GrantHost, gateway: string): Numbers {
+  let sessionCpus: number | null = null;
   try {
     const policies = readPolicies(host.stateDir);
+    // The enforced policies alone give sessions their limit, so it holds while two backends are set.
+    if (policies.get(gateway)?.backend === "enforced") sessionCpus = enforcedPolicy(policies, host.cpus)?.sessionCpus ?? null;
     const effective = effectivePolicy(policies, host.cpus, gateway) ?? effectivePolicy(policies, host.cpus, null);
-    return { effective, gateways: policies.size, problem: null };
+    return { effective, sessionCpus, gateways: policies.size, problem: null };
   } catch (error) {
     if (!(error instanceof PolicyError)) throw error;
-    return { effective: null, gateways: 0, problem: error.message };
+    return { effective: null, sessionCpus, gateways: 0, problem: error.message };
   }
 }
 
@@ -211,16 +220,12 @@ function changedGrants(database: Database.Database, cursor: string) {
   })();
 }
 
-/** The limit each of this gateway's sessions is to have here; null where its policy gives them none. */
-function sessionLimit(request: SyncRequest, effective: EffectivePolicy | null): number | null {
-  return request.policy && effective?.backend === "enforced" ? effective.sessionCpus : null;
-}
-
 /** A live session is not covered with no scope, or with one that has no limit. */
-function uncoveredSessions(host: GrantHost, request: SyncRequest, effective: EffectivePolicy | null): number {
-  if (sessionLimit(request, effective) === null) return 0;
-  const scopes = liveUnits(host, request.gateway)?.sessionScopes ?? [];
-  const unlimited = new Set(unlimitedSessions(host, scopes));
+function uncoveredSessions(host: GrantHost, request: SyncRequest, cpus: number | null): number {
+  if (cpus === null) return 0;
+  const units = liveUnits(host, request.gateway);
+  const scopes = units?.sessionScopes ?? [];
+  const unlimited = new Set(units ? unlimitedScopes(units.sessionsDir, scopes) : []);
   return request.live.filter((id) => {
     const [before] = sessionScopePattern(request.gateway, id, host.unitPrefix).split("*");
     const own = scopes.filter((unit) => unit.startsWith(before));
@@ -235,8 +240,8 @@ function applyPolicy(host: GrantHost, database: Database.Database, request: Sync
     const numbers = numbersInForce(host, request.gateway);
     const problem = applyNumbers(host, database, numbers);
     // Only its own: another gateway's scopes are never touched.
-    const cpus = sessionLimit(request, numbers.effective);
-    if (cpus !== null) restoreSessionLimits(host, liveUnits(host, request.gateway)?.sessionScopes ?? [], cpus);
+    const units = numbers.sessionCpus === null ? null : liveUnits(host, request.gateway);
+    if (units) restoreSessionLimits(host, units.sessionsDir, units.sessionScopes, numbers.sessionCpus!);
     refreshSessionEnv(host.stateDir, host.cpus, commandFolder(script, host.env));
     return { numbers, health: problem ? { state: "not-working" as const, reason: problem } : currentHealth(host) };
   });
@@ -262,7 +267,7 @@ export function syncHost(host: GrantHost, request: SyncRequest): SyncResponse {
       cli: [process.execPath, script],
       ...changedGrants(database, request.cursor),
       load: sampleLoad(host, database, request.gateway, now),
-      uncovered: uncoveredSessions(host, request, numbers.effective),
+      uncovered: uncoveredSessions(host, request, numbers.sessionCpus),
     };
   } finally {
     database.close();
