@@ -46,6 +46,8 @@ export const PROFILE_BOUND_KEYS = [
   "hundredfold-onboarded",
   // That this gateway's layout was left with no tab open: it goes with that layout.
   "hundredfold-workspace-empty",
+  // The apps, icons and order the navigation was last drawn from (nav-cache.ts).
+  "hundredfold-nav-cache",
 ] as const
 
 export const PROFILE_BOUND_PREFIXES = [

@@ -1,8 +1,9 @@
 import { createElement, useEffect, useSyncExternalStore, type ComponentType, type CSSProperties } from 'react'
 import { lookupIcon, Puzzle, type IconComponent } from '@/components/ui/icon'
 import { authFetch } from '@/lib/auth'
+import { cachedAppIcon, rememberAppIcon } from '@/lib/nav-cache'
 import { cn } from '@/lib/utils'
-import { appRow } from './directory'
+import { appRow, useAppRow } from './directory'
 import { iconImage, type IconImage } from './icon-image'
 import type { AppRow } from './types'
 
@@ -10,6 +11,8 @@ import type { AppRow } from './types'
  * An app's icon (FR-027): its own `icon.svg`, drawn as a picture, else the named icon from the dashboard's set, else a
  * puzzle piece. The file is fetched once per app and kept; a change to the app fetches it again. Only an app that is on
  * has its file asked for, so a folder nobody has turned on draws nothing of its own, and turning an app off drops it.
+ * The picture also outlives the page (nav-cache.ts): a cold start draws it at once and reads the file again once the
+ * app list has said the app is still on.
  */
 type Entry = { state: 'loading' } | { state: 'ready'; image: IconImage | null }
 
@@ -24,18 +27,32 @@ function settle(id: string, entry: Entry): void {
   for (const listener of [...listeners]) listener()
 }
 
+/** Null when the gateway has no file to serve; any other refusal throws, so it does not wipe a drawing already held. */
 async function fetchIcon(id: string): Promise<IconImage | null> {
   const response = await authFetch(`/api/apps/${encodeURIComponent(id)}/icon.svg`)
-  return response.ok ? iconImage(await response.text()) : null
+  if (response.status === 404) return null
+  if (!response.ok) throw new Error(`icon.svg answered ${response.status}`)
+  return iconImage(await response.text())
 }
 
 async function read(id: string): Promise<void> {
-  settle(id, { state: 'ready', image: await fetchIcon(id) })
+  const image = await fetchIcon(id)
+  rememberAppIcon(id, image)
+  const held = entries.get(id)
+  // The same picture again is left alone, so nothing is redrawn.
+  if (held?.state === 'ready' && held.image?.url === image?.url && held.image?.themed === image?.themed) return
+  settle(id, { state: 'ready', image })
 }
 
 /** Asks for the icon once; a second ask while it is loading or kept does nothing. */
 export function ensureAppIcon(id: string): void {
   if (entries.has(id)) return
+  const cached = cachedAppIcon(id)
+  if (cached) {
+    settle(id, { state: 'ready', image: cached })
+    void read(id).catch(() => undefined)
+    return
+  }
   settle(id, { state: 'loading' })
   void read(id).catch(() => settle(id, { state: 'ready', image: null }))
 }
@@ -57,6 +74,7 @@ export function refreshAllAppIcons(): void {
 }
 
 export function forgetAppIcon(id: string): void {
+  rememberAppIcon(id, null)
   if (entries.delete(id)) revision += 1
 }
 
@@ -68,12 +86,18 @@ function subscribe(listener: () => void): () => void {
 /** The app's picture, or null while there is none (loading, absent, or not drawable). */
 export function useAppIconImage(id: string, wanted: boolean): IconImage | null {
   useSyncExternalStore(subscribe, () => revision, () => 0)
+  const row = useAppRow(id)
   useEffect(() => {
-    if (wanted) ensureAppIcon(id)
-  }, [id, wanted])
+    if (!wanted) return
+    // A kept picture waits for the list, which may say the app has been turned off since. A row that says so
+    // already means this drawing is about to go.
+    if (row ? !(row.enabled && row.icon.svg) : cachedAppIcon(id) !== undefined) return
+    ensureAppIcon(id)
+  }, [id, wanted, row])
   if (!wanted) return null
   const entry = entries.get(id)
-  return entry?.state === 'ready' ? entry.image : null
+  if (!entry) return cachedAppIcon(id) ?? null
+  return entry.state === 'ready' ? entry.image : null
 }
 
 /** Test-only. */
