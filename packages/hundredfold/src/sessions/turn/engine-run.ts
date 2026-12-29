@@ -47,13 +47,14 @@ function filesForEngine(input: TurnInput, plan: TurnPlan): Pick<EngineRunOpts, "
 }
 
 /**
- * The prompt the engine is called with: the turn's message and the board reminder. If the engine
+ * The prompt the engine is called with: the turn's message, any notice of what changed (a pause, its memory) and the board reminder. If the engine
  * compacts the conversation during the turn, the reminder goes with it, so the reminder this
  * prompt carries (none, for an engine command) is noted for the hook relay to give back
  * (compaction-reminder.ts).
  */
 function promptForEngine(sessionId: string, plan: TurnPlan): string {
-  const message = withPauseNotice(plan.promptToRun, plan.pauseNotice);
+  const paused = withPauseNotice(plan.promptToRun, plan.pauseNotice);
+  const message = withPauseNotice(paused, plan.memory?.notice(plan.resumeSessionId));
   const prompt = withBoardReminder(message, plan.boardReminder);
   rememberCompactionReminder(sessionId, prompt === message ? undefined : plan.boardReminder);
   return prompt;
@@ -249,6 +250,8 @@ async function recoverLateTurn(args: {
     surface,
   });
   if (!recovered) return;
+  // It answered after all, so it did read what the prompt told it.
+  plan.memory?.heard(args.engineSid);
 
   insertMessage(sessionId, "assistant", args.lateText);
   recordReply(sessionId);

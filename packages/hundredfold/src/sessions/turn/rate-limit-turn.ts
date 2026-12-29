@@ -46,6 +46,11 @@ function describe(session: Session): string {
   return `Session ${session.id}${session.employee ? ` (${session.employee})` : ""}`;
 }
 
+/** As `settle.ts`: a notice the answering conversation was given counts once its turn settled without a failure. */
+function noteMemoryHeard(plan: TurnPlan, result: EngineResult, settled: boolean): void {
+  if (settled && !result.error) plan.memory?.heard(result.sessionId);
+}
+
 /**
  * Settle a turn the rate-limit branch recovered — on the fallback engine or on
  * the original one after the limit cleared. Either way it is a completed turn:
@@ -82,6 +87,7 @@ async function settleRecoveredTurn(
     afterLimit: true,
     surface: args.surface,
   });
+  noteMemoryHeard(args.plan, recovered, Boolean(settled));
   if (text) await args.surface.reply(text);
   return settled;
 }
@@ -341,18 +347,30 @@ function rateLimitHooks(args: RateLimitTurnArgs): RateLimitHandlerHooks {
 }
 
 /**
+ * The prompt a turn sends again after a usage limit, to the conversation it is to run on: the sender's text, the pause
+ * notice, what that conversation is owed about the session's memory, and the board reminder.
+ */
+function promptAgain(
+  input: TurnInput, plan: TurnPlan, pause: string | undefined, to: { conversationId: string | undefined; startedByTurn: boolean },
+): string {
+  const paused = withPauseNotice(input.prompt, pause);
+  return withBoardReminder(withPauseNotice(paused, plan.memory?.notice(to.conversationId, to.startedByTurn)), plan.boardReminder);
+}
+
+/**
  * The prompt a retry after the usage-limit wait sends: the same turn resuming,
  * so it takes the notice the wait stamped when the retry fires. The notice
  * covers the pause this turn already carried too (an attempt the limit refused
- * never showed it to the model), as one line. Built once, so a retry the limit
- * refuses again sends the same text.
+ * never showed it to the model), as one line. The pause is taken once, so a retry
+ * the limit refuses again sends the same text, unless its memory changed meanwhile.
  */
-function usageLimitRetryPrompt(input: TurnInput, plan: TurnPlan): () => string {
-  let built: string | undefined;
-  return () => built ??= withBoardReminder(
-    withPauseNotice(input.prompt, takeRetryPauseNotice(input.session.id, input.prompt, plan.pauseStamp)),
-    plan.boardReminder,
-  );
+function usageLimitRetryPrompt(input: TurnInput, plan: TurnPlan): (conversationId?: string) => string {
+  let taken: { notice: string | undefined } | undefined;
+  return (conversationId) => {
+    taken ??= { notice: takeRetryPauseNotice(input.session.id, input.prompt, plan.pauseStamp) };
+    // The retry runs on the session's own thread, which this turn started when it had none to resume.
+    return promptAgain(input, plan, taken.notice, { conversationId, startedByTurn: !plan.resumeSessionId });
+  };
 }
 
 /**
@@ -369,6 +387,10 @@ export async function runRateLimitTurn(args: RateLimitTurnArgs): Promise<Session
     attemptToken: input.attemptToken,
     prompt: withBoardReminder(withPauseNotice(input.prompt, plan.pauseNotice), plan.boardReminder),
     retryPrompt: usageLimitRetryPrompt(input, plan),
+    // A link can take up the thread this turn started: the same conversation, on another model.
+    promptOn: (conversationId) => promptAgain(input, plan, plan.pauseNotice, {
+      conversationId, startedByTurn: !plan.resumeSessionId && conversationId === args.originalResult.sessionId,
+    }),
     typedText: input.typedText,
     systemPrompt: args.systemPrompt,
     platformContextRefresh: args.platformContextRefresh,

@@ -146,6 +146,8 @@ export interface TurnPlan {
   boardReminder?: string;
   /** The one line telling a resumed session its Todos moved while it was paused (pause-notice.ts); appended after the prompt, before the reminder. */
   pauseNotice?: string;
+  /** What this turn tells its engine conversation of the session's memory (memory/told.ts); undefined while memory is off. */
+  memory?: import("../../memory/told.js").TurnMemory;
   /** The pause that notice was made from, kept so a retry or a re-run of this turn covers it again. */
   pauseStamp?: import("../pause-notice.js").PauseStamp;
   /** This turn is `/compact`: the engine's own compaction, not a prompt. */

@@ -58,7 +58,7 @@ differs from what it was last told (`session_memory_scope.told`). One paragraph,
 with a fixed label so a transcript sync removes it (as `withoutPauseNotice` does):
 
 ```text
-[Memory changed] You now write to Support, because this session's Todo moved to that board. You recall from Support and Company.
+[Memory changed] You now write to Support, because this session works on SUP-12 on that board. You recall from Support and Company.
 ```
 
 ```text
@@ -82,5 +82,14 @@ A board is named only when the session may read it; otherwise "a private board".
   engine never saw does not lose it.
 - A fresh engine conversation gets the section and no notice.
 - With memory off there is no notice, as before the feature.
+- A resumed conversation with nothing recorded for it (the session is from before the feature, memory was off, or the turn
+  that told it failed) has the notice end with how to reach memory: the tool, or the HTTP API where no hundredfold tools are
+  attached. The reason in a notice is the section's, by rule.
+- A scheduler run, which has only the calendar's tools, is told nothing.
+- A board's name goes into a prompt, so there it is kept to one line of at most 32 characters, without markup, a cut one
+  ending in "…". The API gives it whole. Other text an agent reads keeps it whole but on one line.
+- A conversation that last heard memory was not available is told how to reach it in the notice that gives it back.
+- A retry, or a fallback link, that takes up the conversation the turn itself started carries no notice unless the scope
+  changed meanwhile: the section told it.
 - A session that starts marked (dispatched on a private board's Todo, or a person's own agent) is told in
   its section and gets no notice.
