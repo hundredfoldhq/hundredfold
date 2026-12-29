@@ -126,7 +126,7 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
   it.each([
     ["kept up over the restart", ["system.slice"]],
     ["that names a parent of its own", ["app.slice", "app-tests.slice"]],
-    ["of a Docker that runs under a user's service", ["user.slice", "user@1000.service"]],
+    ["of a Docker that runs under a user's service", ["user.slice", "rootless.service"]],
   ])("is not ok while a container %s is outside", (_, slices) => {
     limited(true);
     write(path.join(slice(), "docker-held.scope", "cgroup.procs"), "1\n");
