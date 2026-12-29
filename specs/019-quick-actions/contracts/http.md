@@ -97,7 +97,7 @@ All take `{ place, revision, … }` and answer as the `GET`.
 |---|---|
 | `POST /api/quick-actions { action }` | Adds one at the end |
 | `PATCH /api/quick-actions { name, action, confirm? }` | Replaces that action's fields. A rename follows into `turnedOff` of the department's projects |
-| `DELETE /api/quick-actions { name }` | Removes it. Projects' `turnedOff` entries for it go too |
+| `DELETE /api/quick-actions { name }` | Removes it, with every person's approved form of it. Projects' `turnedOff` entries for it go too |
 | `PUT /api/quick-actions/order { names }` | The same names in another order |
 | `PUT /api/quick-actions/turned-off { name, turnedOff }` | A project alone, for one of its department's |
 

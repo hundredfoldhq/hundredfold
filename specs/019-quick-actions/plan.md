@@ -23,8 +23,11 @@ Checked on `main` at 9de1dc160. Paths are under `packages/`.
 | `hundredfold/src/gateway/web-session-dispatch.ts:138` | A turn starts for a queue row | One call beside it (R2) |
 | `hundredfold/src/sessions/steered-deliveries.ts:68` | A running turn took a message in, or the engine runs it after the turn | One call, told which |
 | `hundredfold/src/sessions/settled-listeners.ts:14` | A session settled, was stopped, or let a held reply go | One listener, registered before the archive's; it ignores the last |
-| `hundredfold/src/gateway/external-turns.ts:131`, `:403` | A Claude reply from outside a gateway turn, and how its prompt is read | One call, and the run's text read as the gateway's |
+| `hundredfold/src/gateway/external-turns.ts:131`, `:559` | How the prompt of a Claude turn outside the gateway is read, and what happens at its Stop | The run's text read as the gateway's, and one call |
 | `hundredfold/src/engines/claude-interactive.ts:4198` | Whether a turn in the terminal is working | Made public on `TypedTurnEngine`; asked by the sweep |
+| `hundredfold/src/gateway/web-session-dispatch.ts:92`, `callback-queue-recovery.ts:21`, `own-delivery.ts:65` | Drop a queued message or delivery that has gone stale | One reason more: its run has ended (R2) |
+| `hundredfold/src/sessions/login-stops.ts:177` | "Retry after signing in" puts a finished row back | Why those three ask, and an entry goes with its run |
+| `hundredfold/src/sessions/restart-resume-window.ts:88` | Whether a restart will carry a turn on | Asked by the sweep |
 | `hundredfold/src/gateway/callback-queue-recovery.ts:80` | A delivery's row is kept when its engine is gone | Why the sweep takes a row back (R2) |
 | `hundredfold/src/gateway/api.ts:2520`, `:2534`, `:2591`, `session-stop.ts:138` | Delete, archive, reset and stop a chat | One call each |
 | `hundredfold/src/sessions/turn/sync-transcript.ts:36` | Which notifications a chat that changes engine is told of | One kind more |
@@ -94,8 +97,10 @@ approved forms. **Testing**: vitest; Playwright for journeys in a sandbox instan
 | P11 | One action on one Todo has one unfinished run, by a unique index | "Used twice" holds across tabs and people |
 | P12 | "Try again" is a new run that asks | Part of the first may have been done |
 | P13 | Confirming cannot turn "ask first" off; only a save in Settings can | R5, FR-034: an agent could take the line out of the file, and "Deploy" is confirmed by habit |
-| P14 | A run ends only once its message can no longer run: the queue row is taken back first | R2: "Try again" would send it twice |
+| P14 | A message never runs after its run has ended: ending takes it back, and the places that start a turn refuse it | R2: "Try again" would send it twice |
 | P15 | A message an engine other than Claude runs after its turn ends the run as `not_followed` | R2: the gateway never gets that reply |
+| P16 | A signed-out login ends the run; signing in does not send the message | R2: that may be days later, or never |
+| P17 | In a terminal turn, only the Stop makes a run `replied` | R2: opening the chat stores half a reply |
 
 ## Order
 
@@ -110,7 +115,7 @@ A usable first version is units A to D with actions written in the file. Setting
 |---|---|
 | An agent gives itself the operator's word | Routes refuse every session; an action changed in the file asks; both are tested by every route (SC-004). An agent with a shell that sets out to pass as the operator is outside this, as spec 005 says |
 | One press too many now that nothing asks | One unfinished run for each action and Todo, a notice that opens the chat, and "ask first" for those that need it |
-| A run never ends on the card, or ends while the agent is at work | The sweep's table (R2), a test for each of its rows, and each ending in quickstart.md |
+| A run never ends on the card, or ends while the agent is at work | The sweep's table (R2), a test for each of its rows, and each ending in quickstart.md. R2 comes from reading the code, so unit B starts with a prototype of it (T009) |
 | A private name leaks through a surface nobody listed | Records hold references; SC-009's test walks the gateway's route table, as spec 018's does |
 | Moving the mention's chat rule breaks mentions | The move is its own commit with mention tests unchanged; SC-005's test compares the two over every combination |
 | Saving in Settings loses comments in a file | As saving a department does today. Settings says so beside the file's name |

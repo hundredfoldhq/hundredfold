@@ -29,7 +29,7 @@ This does not hand you the Todo or change what you may do with it.
 - **Two readers of rows have to know the kind.** `RELAYED_KINDS` (`sessions/turn/sync-transcript.ts:36`), so that a chat that changes engine is still told of the
   message, under a label of its own and not "MESSAGE FROM ANOTHER SESSION". And `readTranscriptEntry` (`gateway/external-turns.ts:131`), so that the text a
   `"next-turn"` leaves in Claude's transcript is read as the gateway's (`"framed"`) and is not stored a second time as typed by the operator. It
-  is known by its first fixed line, with the id of a run of that chat.
+  is known by its first fixed line, with the id of a run of that chat, wherever that line stands: a private board's notice or the skills come before it.
 
 **What the gateway puts before it**, as it does for a mention, outside what the operator was shown (FR-032):
 

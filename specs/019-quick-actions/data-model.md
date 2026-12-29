@@ -95,7 +95,6 @@ CREATE TABLE IF NOT EXISTS quick_action_runs (
   missed          INTEGER NOT NULL DEFAULT 0, -- sweeps in a row that found nothing to wait for
   state           TEXT NOT NULL CHECK (state IN ('waiting', 'working', 'replied', 'not_finished')),
   reason          TEXT,                 -- not_finished only
-  carry           INTEGER NOT NULL DEFAULT 0, -- its turn was cut off and the next one carries it on
   reply_message_id TEXT,
   closed_by       TEXT,                 -- who closed the Todo during the run, when it was not the operator
   created_at      TEXT NOT NULL,
@@ -138,8 +137,8 @@ A `working` run whose chat is waiting for a usage limit is shown as `waiting`. T
 
 | `reason` | From | Written by |
 |---|---|---|
-| `failed` | The turn ended with an error, one that could not begin among them. The error is shown, scrubbed as it is in the chat | The settle listener |
-| `stopped` | The turn or the chat was stopped | The settle listener for a running turn; `checkRuns` in the stop route for a message still waiting |
+| `failed` | The turn ended with an error, among them one that could not begin and a login that is signed out. The error is shown, scrubbed as it is in the chat | The settle listener |
+| `stopped` | The turn or the chat was stopped, or a restart cut the turn off and nothing carried it on | The settle listener for a running turn; `checkRuns` in the stop route for a message still waiting; the sweep after a restart |
 | `removed` | Its queue row was cancelled, or the chat was reset, archived or deleted before the reply | `checkRuns` in the reset, archive and delete routes; the sweep for any other |
 | `not_delivered` | The outbox gave up, the recipient is not allowed on the Todo any more, or the chat's engine is gone | The request itself when the start fails; the sweep for the rest |
 | `not_followed` | The message arrived as the turn ended, on an engine whose own turns the gateway cannot follow. The run says that it arrived but its answer cannot be shown | The call in `steered-deliveries.ts` |
@@ -148,7 +147,7 @@ A `working` run whose chat is waiting for a usage limit is shown as `waiting`. T
 `checkRuns(sessionId)` is the sweep for one chat, without the second look where the state is certain (research R2). Archiving a chat ends a run only when
 no turn of its own is under way and it has no receipt, so a merge that closed its Todo reads as `replied`.
 
-An end is written once: a run in `replied` or `not_finished` never changes state again. `closed_by` is set when the Todo's move to done names an actor that
+An end is written once: a run in `replied` or `not_finished` never changes state again, and its message is never run after that (research R2). `closed_by` is set when the Todo's move to done names an actor that
 is not the operator while a
 run is `working`.
 

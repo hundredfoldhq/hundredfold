@@ -24,7 +24,7 @@ In a sandbox instance (`scripts/hundredfold-sandbox.sh`) with a scripted engine,
 10. As Tomas's session during a run: `update_work_item { asOperator: true }`.
 
 **Endings** (FR-044): stop the turn; remove the message from the queue; restart the gateway while it waits and while it works; hit a usage limit
-and let it lift; make the engine fail; pause the queue and let it go on; take the engine out of the configuration while the message waits; send while the
+and let it lift; make the engine fail; sign the engine out, sign in and press the retry, which must not send it; pause the queue and let it go on; take the engine out of the configuration while the message waits; send while the
 agent writes its last words, so that the message runs after the turn, and let that take three minutes. Each ends as the table in data-model.md says, and the action can be used again.
 
 **Phone and keyboard** (US4): the same journey at 390×844, and with Shift+F10, the arrow keys, Enter and Escape alone.

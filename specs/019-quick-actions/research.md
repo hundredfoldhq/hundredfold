@@ -25,26 +25,32 @@ operator. It would stamp the turn as the operator's (R3).
 | A turn starts for a queue row | `gateway/web-session-dispatch.ts:138`, beside `recordTurnRequester` | Its turn. State `working` |
 | A running turn took it in (`"steered"`) | `sessions/steered-deliveries.ts:68` | The turn that was running. `working` |
 | The turn ended first and the engine runs it by itself (`"next-turn"`) | The same place | See below |
+| Such a turn stops | `createUnclaimedStopSync`, `gateway/external-turns.ts:559`, after its sync | `replied` |
 | A session settles, or a running one is stopped | `sessions/settled-listeners.ts:14` | `replied`, or `not_finished` with the reason |
 | A chat is stopped, reset, deleted or archived | `checkRuns(sessionId)`, the sweep for one chat, called in each route | `stopped` or `removed`, at once |
 
 **The settle listener** acts only when the session's attempt token is the run's, the session is not running or waiting, and its receipt has an
 outcome. `notifySessionSettled` also fires when a held reply is let go (`sessions/held-replies.ts:264`). That ends no turn, and may come while another runs.
 
-A turn that is cut off and carried on (a restart, a newer message, another engine) hands the run to the next turn of that chat. The test for
-that exists: `carriesOn` in `apps/side-session-hook.ts:52`. It moves to a shared module, since this is its second user.
+**A turn that is cut off** (a restart, a newer message, another engine) may be carried on by the next turn of that chat. So the listener leaves the run when
+`carriesOn` says so (`apps/side-session-hook.ts:52`; it moves to a shared module, since this is its second user), and a turn that starts takes over every
+`working` run of its chat that a turn had, by writing its own token on it. `carriesOn` is no evidence that such a turn is coming: it reads an error text that stays until
+the next one. Whether one is coming is the sweep's question.
 
 **`"next-turn"`**: the queue row is finished at once and no gateway turn has the message, so the chat looks at rest while the agent works.
 
-- *Claude* runs it as a turn in its terminal. The run stays `working`, with `follows = 'terminal'`, and ends as `replied` when that turn's reply is
-  stored (`gateway/external-turns.ts:403`, where a parent is woken for such a reply; the call stands beside it, for chats with no parent too). Until then the sweep asks
-  whether that turn is working, by the rule a stop uses: `typedTurnIsWorking` (`engines/claude-interactive.ts:4198`), made public on
-  `TypedTurnEngine`. It is true while there was output in the last 30 seconds or a request is in flight. **Not** `hasOpenTypedTurn`: a turn ended
-  with Esc sends no Stop, so that one stays true for as long as the process is up, and the run would not end.
+- *Claude* runs it as a turn in its terminal. The run stays `working`, with `follows = 'terminal'`. **Only the turn's Stop makes it `replied`**: the call stands in the
+  handler of such a Stop, after its sync and whatever that sync stored, and acts when `hasOpenTypedTurn` is false (the Stop of a background re-run leaves the
+  turn open). The reply is the newest assistant message since the run's. Storing a reply is no end: opening the chat stores what the agent has written
+  so far (`scheduleOnLoadTailSync`, `gateway/external-turns.ts:582`), in the middle of the turn, and may store the last of it before the Stop comes. Until the
+  Stop, the sweep asks whether that turn is working, by the rule a stop uses: `typedTurnIsWorking` (`engines/claude-interactive.ts:4198`), made public on
+  `TypedTurnEngine`. It is true while there was output in the last 30 seconds or a request is in flight. The sweep does **not** ask `hasOpenTypedTurn`: a turn
+  ended with Esc sends no Stop, so that one stays true for as long as the process is up, and the run would not end. The limit of this rule: a turn that
+  waits silently on a permission or safety question reads as not working after 30 seconds, so its run ends as `lost`, as does one whose Stop never came or had
+  no text. The run then offers the chat, and does not guess that what is there is the whole reply.
 - *OpenCode* also answers `"next-turn"` (`engines/opencode-v2-turn.ts:279`), but nothing stores the reply: `syncExternalTurn` returns early for every
   engine but Claude (`gateway/external-turns.ts:444`). The run ends at once as `not_finished` with the reason `not_followed`: the message
-  arrived, and its answer cannot be shown. The rule is general:
-  any engine that is not a `TypedTurnEngine`.
+  arrived, and its answer cannot be shown. The rule is general: any engine that is not a `TypedTurnEngine`.
 
 **The sweep** runs at boot, after the live queue is registered, and every minute while a run is unfinished. The first row that fits counts:
 
@@ -60,15 +66,30 @@ that exists: `carriesOn` in `apps/side-session-hook.ts:52`. It moves to a shared
 | The row is pending, nobody holds it, and the chat's engine is not available (`settleWithoutEngine`, `gateway/callback-queue-recovery.ts:80`) | Taken back, `not_delivered`, on the second look |
 | The row is pending, nobody holds it, and none of the above | Taken back, `lost`, on the second look |
 | Its turn is running, or waits for a usage limit | Left |
-| Its turn has a receipt the listener missed | As the listener would |
-| Its turn was cut off, and `carriesOn` or `gatewayOwesTurn` says the chat goes on | Left |
+| Its turn was cut off, and `awaitsRestartResume` (`sessions/restart-resume-window.ts:88`, limited in time) or `gatewayOwesTurn` says that another is coming | Left |
+| Its turn was cut off, and neither says so: resumes are off, or the chat was over their cap (`sessions/restart-resume.ts:35`) | `stopped`, on the second look, whatever `carriesOn` says |
+| Its turn has another receipt that the listener missed | As the listener would |
 | `follows = 'terminal'`, and that turn is working | Left |
 | Anything else | `lost`, on the second look |
 
-"Taken back" is `cancelQueueItem` in the transaction that ends the run. If a turn has just claimed the row, the cancel fails and the run is left. So a
-run never ends while its message can still run, and "Try again" cannot send it twice. `gatewayOwesTurn` alone would not do, since it says no for a
-paused lane; nor would a pending row alone, since some are stranded (`sessions/owed-turns.ts:47`). An outbox entry the operator puts back by hand
-after its run ended is delivered, and the record stays as it ended.
+**A message never runs after its run has ended**, or "Try again" would send it twice. Two things hold that:
+
+- *Ending takes the message back*, in the same transaction: `cancelQueueItem` for a pending row, and the row's entry in `login_stops`. If a turn has just
+  claimed the row, the cancel fails and the run is left.
+- *Whatever would run it asks first.* A row or delivery whose run has ended is dropped in the three places that already drop what has gone stale:
+  `dropWakeWithNothingToSay` (`gateway/web-session-dispatch.ts:92`), which every turn with a queue row passes first; `staleQueuedWake`
+  (`gateway/callback-queue-recovery.ts:21`), so that a replay does not mark the chat running for it; and `deliveryRefusal`
+  (`gateway/own-delivery.ts:65`), for an outbox entry somebody puts back by hand.
+
+The second does not depend on knowing each way back. The ways found are the replay at boot, a stranded row, a dead letter put back, and "Retry after signing in":
+`takeLoginStops` (`sessions/login-stops.ts:177`) sets a finished row to pending again.
+
+**A login that is signed out** ends the run as `failed`, with that as the error. "Try again" is there once somebody has signed in, and the retry in Settings no longer
+includes this message. Keeping the run waiting, as for a usage limit, was the alternative. A limit lifts by itself, while a sign-in may come days later or
+never (the retry skips a chat whose Todo is closed), and a "Deploy" that goes out then is nobody's wish of that day.
+
+`gatewayOwesTurn` alone would not do, since it says no for a paused lane; nor would a pending row alone, since some are stranded
+(`sessions/owed-turns.ts:47`).
 
 "The second look" is two sweeps in a row that see the same, so that a moment between two steps is not taken for an end. The minute is a judgement and has
 not been measured. The sweep is what makes FR-044 hold whatever path was missed.
@@ -130,6 +151,10 @@ is refused as `quick_action_changed`, and what is stored is the form that `shown
 **One exception**: when the stored form asks first and the file's no longer does, confirming stores the new form with `askFirst` still true. The
 action keeps asking, and says each time that the file no longer asks first, until it is saved in Settings. Somebody who confirms "Deploy" every day would
 click past one more line in a window they know. A save in Settings approves the form as saved, also when nothing was typed.
+
+An action renamed in the file has no stored form under its new name, so this does not cover it: it is a new action, and one confirmation approves it. The window
+says that it was not used before. Asking until a save for every new action would hold up everybody who writes actions in the file. Deleting an
+action in Settings deletes its stored forms, for every person, so the same action put back in the file asks.
 
 For a project, a second kind of row lists the department's actions it hides. Names are added whenever the gateway reads the file and finds them
 hidden. They leave it only by a save in Settings or a confirmation, so one that shows again after a file edit asks first. One

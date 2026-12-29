@@ -274,6 +274,8 @@ department and no project.
 - **The message is removed from the chat's queue, or the chat is stopped, archived, reset or deleted
   before the reply**: the run is "not finished" with that reason, and the action can be used again.
 - **The recipient closes the Todo and its chats are archived**, as a done Todo's are: the reply still opens.
+- **The agent's login is signed out**: the run is "not finished" with that reason. Signing in does not send the message later; "Try
+  again" does.
 - **The agent gets the message just as its turn ends**, and answers in a turn the gateway did not start: the run is
   "working" until that turn ends. Where the gateway cannot follow such a turn, the run is "not finished" at once, and says
   that the message arrived but its answer cannot be shown.
@@ -404,7 +406,7 @@ department and no project.
 - **FR-044**: Every run MUST end as *replied* or *not finished*. A run with no message waiting and no turn
   under way MUST NOT stay unfinished, including after a restart. One held by a usage limit, or in a chat whose
   queue is paused, has a message waiting. A run MUST NOT end while its message could still be delivered: the gateway
-  takes the message back first. *Not finished* MUST give the reason and offer "Try again", which is a new run and asks first.
+  takes the message back first, and MUST NOT run it afterwards. *Not finished* MUST give the reason and offer "Try again", which is a new run and asks first.
 - **FR-045**: The three drafts Settings offers MUST follow the defaults. "Merge PR" MUST ask the recipient to close the Todo only if they are allowed to.
 
 **Where it shows**
