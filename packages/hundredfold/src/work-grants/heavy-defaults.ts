@@ -1,6 +1,7 @@
 /**
  * The commands a host is told are heavy unless the operator says otherwise: test, build, typecheck and lint runs of the
- * common tools. `wrap.ts` holds how a command is matched against them.
+ * common tools. A rule matches a command whose first words are its `match`; the work grants gateway contract,
+ * "Heavy commands", says what is skipped on the way there. Nothing is imported here: an engine plugin loads this file.
  */
 
 export interface HeavyRule {
