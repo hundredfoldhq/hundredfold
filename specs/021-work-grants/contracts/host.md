@@ -71,10 +71,11 @@ another one.
   For `sessionCpus`, `sessionsCpus`, `containerCpus` and `atOnce`, 0 or unset-without-a-default means "no limit" and is left out of the
   minimum, so it never removes another gateway's limit. `grantCpus` and `grantSize` are at least 1. `waitMinutes`, `runMinutes`, `wrap`
   and `heavy` do not merge: a request uses its own gateway's. A person's uses the smallest wait and run. Two different backends is
-  an error that names both gateways.
-- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, which is "no limit" unless the backend is
-  `enforced`, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
-- `grants.db`: WAL, one `grants` table.
+  an error that names both gateways: the host is `not-working` for both, so no new grant starts. No limit is lifted for it: running
+  grants keep their caps, and `sessionCpus` and `sessionsCpus` stay as the `enforced` policies give them.
+- `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, worked out from the `enforced` policies only and
+  "no limit" when there are none, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
+- `grants.db`: WAL. A `grants` table, below, and a `meta` table with the counters behind `seq` and `revision` and the previous load sample.
 
 ```
 id, seq, gateway, session, employee, todo, cwd, command, request_key,
@@ -148,7 +149,8 @@ docs say so. Hundredfold's own daemon and restart helper, when started from insi
 (`hundredfold-daemon-<random>.scope`, no limit).
 
 **Prelude** (`sh`, in front of the engine's `exec`): export the two variables every session gets; read `session.env`, found through the
-password database (`~user`, not `$HOME`); if it is missing, or
+password database (`~user`, not `$HOME`); if it is missing, or this session's own gateway has the
+`command` backend here (the gateway leaves the rest out), or
 `sessionCpus` is no limit, `exec`; ask systemd for the scope; if that call fails, `exec` at once; else look for the scope in
 `/proc/self/cgroup` for up to a second, export the other two variables if it is there, and `exec`.
 Start times come from `/proc` on Linux and from `ps` on macOS. On Windows there is no prelude: the gateway sets
