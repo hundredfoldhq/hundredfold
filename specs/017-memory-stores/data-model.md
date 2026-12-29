@@ -44,6 +44,7 @@ belongs to one instance: a copied instance home must be given its own before mem
 | `strength_base` | REAL NOT NULL | 0 to 1 |
 | `strength_at` | TEXT NOT NULL | when `strength_base` was true |
 | `recall_count` | INTEGER NOT NULL | |
+| `last_recalled_at` | TEXT | when a session's recall last returned it, null when none has. The API's `lastUsedAt`. `strength_at` cannot say it: an edit, a restore and adoption set that too |
 | `pinned_at`, `pinned_by` | TEXT | both or neither |
 | `archived_at`, `archived_reason` | TEXT | `faded`, `person`, `session`, `import` |
 | `moved_from` | TEXT | the store it was first written to, set by its first move. Shown only to that store's readers |
@@ -51,18 +52,20 @@ belongs to one instance: a copied instance home must be given its own before mem
 | `index_state` | TEXT NOT NULL | `pending`, `indexed`, `none` (archived) |
 
 Indexes: `(store, archived_at, created_at)`, `index_ref`, `session_id`, `todo_id`,
-`(store, pinned_at)`. `memory_entries_fts` is FTS5 over `text` with external content.
+`(store, pinned_at)`, and `(archived_at, created_at, id, store)` for the page's newest-first list over several
+stores. `memory_entries_fts` is FTS5 over `text` with external content.
 
 A row with `pinned_at` has no `archived_at`. A person's archiving of a pinned entry takes the pin off and records
 both; a session may neither archive nor edit a pinned entry (plan M12).
 
 **Strength** now = `strength_base × 2^(−days since strength_at ÷ (H × min(1 + recall_count, 8)))`,
 `H` = 60 for facts, 14 for logs. A session's recall of an entry (returned to it, not merely
-matched) sets `base = 1`, `at = now`, `recall_count + 1`. An edit or restore sets `base = 1`,
+matched) sets `base = 1`, `at = now`, `recall_count + 1`, `last_recalled_at = now`. An edit or restore sets `base = 1`,
 `at = now`. The daily sweep archives unpinned entries under 0.05 with reason `faded`.
 
 Adoption sets `strength_base` to the given strength (1 when absent) and `strength_at` to the time of
-adoption, so nothing fades on arrival for being old. `lastRecalledAt` is kept as history only.
+adoption, so nothing fades on arrival for being old. `lastRecalledAt` becomes `last_recalled_at`, which
+strength does not read.
 
 **Recall order**: first what the index found, by its score × (0.7 + 0.3 × strength). Then, when that
 is fewer than asked or the backend is down, what the word search adds: entries with any query term,
@@ -118,7 +121,8 @@ Append-only. It is the Activity tab and each entry's history.
 
 | column | type | notes |
 |---|---|---|
-| `id` | INTEGER PK | |
+| `id` | INTEGER PK | the order of the rows. It never leaves the gateway |
+| `ref` | TEXT NOT NULL UNIQUE | `mac_<12 hex>`, random: the `id` the API answers. A row number would tell a reader how much goes on in stores they may not read |
 | `at` | TEXT NOT NULL | |
 | `action` | TEXT NOT NULL | `write`, `deposit`, `edit`, `move`, `archive`, `restore`, `pin`, `unpin`, `adopt`, `delete`, `refused` |
 | `entry_id` | TEXT | |

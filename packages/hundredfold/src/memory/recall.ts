@@ -58,9 +58,9 @@ function combine(indexed: readonly EntryRow[], words: readonly EntryRow[], limit
 /** A session's recall of an entry that was returned to it makes it strong again. */
 function strengthen(db: Database, rows: readonly EntryRow[], now: Date): void {
   db.prepare(
-    `UPDATE memory_entries SET strength_base = 1, strength_at = ?, recall_count = recall_count + 1
-      WHERE id IN (SELECT value FROM json_each(?))`,
-  ).run(now.toISOString(), JSON.stringify(rows.map((row) => row.id)));
+    `UPDATE memory_entries SET strength_base = 1, strength_at = @at, last_recalled_at = @at, recall_count = recall_count + 1
+      WHERE id IN (SELECT value FROM json_each(@ids))`,
+  ).run({ at: now.toISOString(), ids: JSON.stringify(rows.map((row) => row.id)) });
 }
 
 function answer(db: Database, input: RecallInput, hits: FoundHit[] | null, at: { limit: number; now: Date }): RecallResult {
