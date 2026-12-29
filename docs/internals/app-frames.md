@@ -120,13 +120,15 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
 - Linux, iPhone and iPad: WebKit registers the IPC message handler for every frame of a view. A frame can post to it; only the
   IPC key, which it does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
   frame cannot read that.
-- A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images. On Android
-  a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
+- A policy is not a network sandbox against every browser feature. It stops requests, sockets and remote images. On Android,
+  iPhone and iPad a page can still open a WebRTC connection, which speaks to other WebRTC peers and STUN or TURN servers, not to a gateway.
 - `alert`, `confirm` and `prompt` are the platform's dialogs, over the whole window. Android's say nothing of who asks, so the
   frame's script has them name the app before any app code runs (`runtime/dialogs.ts`), and keeps the plain ones where that code cannot get at them, and the script runs only in a frame
   the dashboard made. The app still writes the rest, and chooses its name.
 - iPhone and iPad: wry gives the web view no dialogs, so `alert` shows nothing and `confirm` answers no, in an app and in the
   dashboard alike.
+- iPhone and iPad before iOS 16.4 cannot say that a press just happened (`navigator.userActivation`), so an app's links and
+  shortcuts do nothing there.
 - An app that sends its own frame to another address is refused, and on Android is left showing the web view's error page.
 - After a click in an app, that app chooses which `http(s)` address opens in the browser, and which of the listed shortcuts
   run, Close Tab among them.

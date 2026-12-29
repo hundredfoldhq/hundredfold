@@ -198,7 +198,7 @@ full authority on the gateway. The Mac and Windows apps don't run custom apps ye
 On Android this needs an up-to-date **Android System WebView**. With an old one, apps offer **Open in the browser** instead.
 
 On iPhone and iPad this has not been tested on a device yet. There, an app's `alert`, `confirm` and `prompt` show nothing, and
-`confirm` always answers no, so ask in the app's own page instead.
+`confirm` always answers no, so ask in the app's own page instead. Links in an app need iOS 16.4 or later.
 
 ## Turn an app off or remove it
 
