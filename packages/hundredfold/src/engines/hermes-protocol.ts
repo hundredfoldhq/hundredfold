@@ -1,5 +1,6 @@
 // packages/hundredfold/src/engines/hermes-protocol.ts
 import type { ChatBlockStatus, JsonObject, StreamDelta } from "../shared/types.js";
+import { redactedInputStart } from "../shared/tool-detail.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { extractToolImages } from "../shared/tool-images.js";
 
@@ -107,7 +108,7 @@ export function mapSessionUpdate(update: Record<string, unknown>): HermesUpdate 
       const input = update.rawInput ?? update.input;
       deltas.push({
         type: "tool_use", content: name, toolId: id, toolName: name,
-        input: input !== undefined ? JSON.stringify(input).slice(0, 200) : undefined,
+        input: input !== undefined ? redactedInputStart(input, 200) : undefined,
       });
       return { deltas };
     }

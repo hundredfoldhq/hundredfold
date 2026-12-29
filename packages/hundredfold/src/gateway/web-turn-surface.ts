@@ -4,6 +4,7 @@ import type { CompactionStats } from "../shared/compaction-stats.js";
 import { logger } from "../shared/logger.js";
 import { getSession, insertMessage } from "../sessions/registry.js";
 import type { TurnReceipt, TurnSurface } from "../sessions/turn/types.js";
+import { redactToolDelta } from "../shared/tool-detail.js";
 import { deliverConnectorReply, deliverCronAnswer } from "./connector-reply.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 
@@ -76,7 +77,7 @@ export function createWebTurnSurface(options: WebTurnSurfaceOptions): TurnSurfac
     },
     delta(delta: StreamDelta) {
       try {
-        emit("session:delta", deltaPayload(sessionId, delta));
+        emit("session:delta", deltaPayload(sessionId, redactToolDelta(delta)));
       } catch (err) {
         logger.warn(`Failed to emit stream delta for session ${sessionId}: ${err instanceof Error ? err.message : String(err)}`);
       }

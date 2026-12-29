@@ -1,0 +1,152 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { describe, expect, it } from "vitest";
+import type { HundredfoldConfig, StreamDelta } from "../../shared/types.js";
+
+/**
+ * The text an engine builds from a tool call (its summary line, a short input, an excerpt of its output) and
+ * what is kept of a background task hold no secret, in the live event or in the database.
+ */
+
+// Isolate the DB: HUNDREDFOLD_HOME must be set before importing the registry.
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-redact-lines-"));
+const registry = await import("../../sessions/registry.js");
+const { createWebTurnSurface } = await import("../web-turn-surface.js");
+const { createPartialStreamWriter } = await import("../../sessions/partial-stream.js");
+const { OpencodeTurn } = await import("../../engines/opencode-turn.js");
+const { mapSessionUpdate } = await import("../../engines/hermes-protocol.js");
+const { toolUseDelta, toolResultDelta } = await import("../../engines/musecode-turn-text.js");
+const { parseGrokJsonLine } = await import("../../engines/grok.js");
+const { launchedBackgroundTask } = await import("../../engines/background-tasks.js");
+const { monitorEventNotices } = await import("../../engines/task-notifications.js");
+
+const COMMAND = "mysql --password zz1secret";
+
+/** A URL's password, placed so that a cut at `max` falls before the `@` that says it is one. */
+function cutBeforeAt(max: number): string {
+  const head = "postgres://admin:zz1secret";
+  return `${"x".repeat(max - head.length - 1)} ${head}@db.invalid/app`;
+}
+
+let sessions = 0;
+
+function liveSession() {
+  sessions += 1;
+  const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:redact-${sessions}` });
+  const emitted: unknown[] = [];
+  const surface = createWebTurnSurface({
+    sessionId: session.id,
+    emit: ((_event: string, payload: unknown) => { emitted.push(payload); }) as never,
+    connectors: new Map(),
+    getConfig: () => ({}) as HundredfoldConfig,
+  });
+  return { id: session.id, emitted, surface, writer: createPartialStreamWriter(session.id, "attempt") };
+}
+
+/** Sends deltas the way a turn does: stored first, and what the store hands back goes out. */
+function stream(deltas: StreamDelta[]) {
+  const live = liveSession();
+  for (const delta of deltas) live.surface.delta(live.writer.persist(delta));
+  live.writer.finish();
+  return { live: JSON.stringify(live.emitted), stored: JSON.stringify(registry.getMessages(live.id)) };
+}
+
+function opencodeDeltas(state: Record<string, unknown>, tool?: string): StreamDelta[] {
+  const deltas: StreamDelta[] = [];
+  const part = { type: "tool", callID: "call-1", ...(tool ? { tool } : {}), state };
+  new OpencodeTurn("").readLine(JSON.stringify({ type: "tool_use", sessionID: "ses_1", part }), (delta) => deltas.push(delta));
+  return deltas;
+}
+
+describe("an OpenCode call's summary line", () => {
+  it("holds no secret in the live event or the stored row", () => {
+    const { live, stored } = stream(opencodeDeltas({ status: "running", input: { command: COMMAND } }, "bash"));
+    expect(live).toContain("bash: mysql --password [REDACTED]");
+    expect(live).not.toContain("zz1secret");
+    expect(stored).not.toContain("zz1secret");
+  });
+
+  it("holds none where the line stands for the call's name", () => {
+    const { live, stored } = stream(opencodeDeltas({ status: "running", input: { command: COMMAND } }));
+    expect(live).not.toContain("zz1secret");
+    expect(stored).not.toContain("zz1secret");
+  });
+
+  it("has an excerpt of the output redacted before it is cut", () => {
+    const { live } = stream(opencodeDeltas({ status: "completed", input: {}, output: cutBeforeAt(500) }, "bash"));
+    expect(live).not.toContain("zz1secret");
+  });
+});
+
+describe("a tool delta that reaches the live view without the store, as on a retry", () => {
+  it("holds no secret", () => {
+    const { emitted, surface } = liveSession();
+    surface.delta({ type: "tool_use", content: `Running: ${COMMAND}`, toolName: "command_execution" });
+    surface.delta({ type: "tool_result", content: `${COMMAND} (exit 0): done` });
+    expect(JSON.stringify(emitted)).not.toContain("zz1secret");
+  });
+
+  it("leaves the answer's text as written", () => {
+    const { emitted, surface } = liveSession();
+    surface.delta({ type: "text", content: COMMAND });
+    expect(JSON.stringify(emitted)).toContain(COMMAND);
+  });
+});
+
+describe("what an engine cuts short", () => {
+  it("is redacted first for a Hermes call's input, and its title is redacted too", () => {
+    const { deltas } = mapSessionUpdate({
+      sessionUpdate: "tool_call", toolCallId: "t1", title: `terminal: ${COMMAND}`, rawInput: { command: cutBeforeAt(188) },
+    });
+    const { live, stored } = stream(deltas);
+    expect(live).not.toContain("zz1secret");
+    expect(stored).not.toContain("zz1secret");
+  });
+
+  it("is redacted first for Muse's input and output", () => {
+    const entry = { name: "shell", args: cutBeforeAt(200) } as Parameters<typeof toolUseDelta>[0];
+    const use = toolUseDelta(entry, "t1");
+    const result = toolResultDelta(entry, "t1", { visibleOutput: cutBeforeAt(500) }, "completed");
+    expect(`${use.input}${result.content}`).not.toContain("zz1secret");
+  });
+
+  it("is redacted first for Grok's input and output", () => {
+    const call = parseGrokJsonLine(JSON.stringify({
+      method: "session/update",
+      params: { update: { sessionUpdate: "tool_call", toolCallId: "t1", rawInput: { command: cutBeforeAt(186) } } },
+    }));
+    const done = parseGrokJsonLine(JSON.stringify({
+      method: "session/update",
+      params: { update: { sessionUpdate: "tool_call_update", toolCallId: "t1", status: "completed", content: cutBeforeAt(499) } },
+    }));
+    const deltas = [...call?.deltas ?? [], ...done?.deltas ?? []];
+    expect(deltas.map((d) => d.type)).toEqual(["tool_use", "tool_result"]);
+    expect(JSON.stringify(deltas)).not.toContain("zz1secret");
+  });
+});
+
+describe("a background task's record", () => {
+  const launch = (tool_name: string, tool_input: Record<string, unknown>, tool_response: Record<string, unknown>) =>
+    launchedBackgroundTask({ hook_event_name: "PostToolUse", tool_name, tool_input, tool_response }, 0);
+
+  it("holds no secret in the command or the description", () => {
+    const task = launch("Bash", { command: COMMAND, description: `Run ${COMMAND}`, run_in_background: true }, { backgroundTaskId: "b1" });
+    expect(task).toMatchObject({ command: "mysql --password [REDACTED]", description: "Run mysql --password [REDACTED]" });
+  });
+
+  it("is redacted before the command is cut", () => {
+    const task = launch("Bash", { command: cutBeforeAt(500), run_in_background: true }, { backgroundTaskId: "b1" });
+    expect(task?.command).not.toContain("zz1secret");
+  });
+
+  it("holds no secret in the address a Monitor watches", () => {
+    const task = launch("Monitor", { ws: { url: "wss://admin:zz1secret@db.invalid/feed" } }, { taskId: "m1" });
+    expect(task?.command).not.toContain("zz1secret");
+  });
+
+  it("is told a Monitor's line redacted before it is cut", () => {
+    const [notice] = monitorEventNotices(`<task-notification><task-id>m1</task-id><event>${cutBeforeAt(300)}</event></task-notification>`);
+    expect(notice.line).not.toContain("zz1secret");
+  });
+});

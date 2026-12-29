@@ -1,3 +1,5 @@
+import { redactedStart } from "../shared/tool-detail.js";
+
 /** The notification body without its `<event>` blocks: an event is a Monitor's command output, which can
  *  say anything, `<status>` included, so only the CLI's own tags may be read as an ending. */
 function withoutEvents(body: string): string {
@@ -41,7 +43,9 @@ export function monitorEventNotices(text: string): MonitorEventNotice[] {
     const taskId = /<task-id>([^<\s]+)<\/task-id>/.exec(body)?.[1];
     if (!taskId || /<status>[^<]+<\/status>/.test(withoutEvents(body))) continue;
     const event = [...body.matchAll(/<event>([\s\S]*?)<\/event>/g)].at(-1)?.[1] ?? "";
-    const line = event.split("\n").map((part) => part.trim()).filter(Boolean).at(-1)?.slice(0, EVENT_LINE_MAX) ?? null;
+    const last = event.split("\n").map((part) => part.trim()).filter(Boolean).at(-1);
+    // Redacted before the cut, as the line is shown in the session's waits.
+    const line = last === undefined ? null : redactedStart(last, EVENT_LINE_MAX);
     notices.push({ taskId, line, expired: line !== null && MONITOR_EXPIRED.test(line) });
   }
   return notices;

@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "./types.js";
+import type { JsonObject, JsonValue, StreamDelta } from "./types.js";
 import type { ToolImageRef } from "./tool-images.js";
 import { redactJson, redactLargeText, redactText } from "./redact.js";
 
@@ -56,6 +56,34 @@ const TOOL_FULL_DEPTH_MAX = 12;
 /** Successive limits tried until the input fits its budget: arrays shrink first, then strings. */
 const STRING_LIMITS = [TOOL_INPUT_STRING_MAX, 600, 300, 120];
 const ARRAY_LIMITS = [20, 8, 4, 3, 2, 1];
+
+/** How far past a cut the redactor reads, so that what the cut goes through is still seen whole. */
+const CUT_CONTEXT = 8_192;
+
+/** The first `max` characters of `text`, redacted. Redaction comes first: a cut can part a secret from what names it. */
+export function redactedStart(text: string, max: number): string {
+  return redactLargeText(text.slice(0, max + CUT_CONTEXT)).slice(0, max);
+}
+
+/** `redactedStart` of a call's input, serialised, for the short `input` a delta carries. */
+export function redactedInputStart(input: unknown, max: number): string {
+  return redactedStart(JSON.stringify(redactJson(input)), max);
+}
+
+const TOOL_DELTAS: ReadonlySet<StreamDelta["type"]> = new Set(["tool_use", "tool_update", "tool_result"]);
+
+/**
+ * A delta about a tool call with its text redacted: an engine builds the summary line, and some the call's name, from
+ * the raw command. A value an engine cuts short is redacted there as well, before the cut (`redactedStart`).
+ */
+export function redactToolDelta<T extends StreamDelta>(delta: T): T {
+  if (!TOOL_DELTAS.has(delta.type)) return delta;
+  const safe = { ...delta };
+  if (safe.content) safe.content = redactLargeText(safe.content);
+  if (safe.toolName) safe.toolName = redactLargeText(safe.toolName);
+  if (safe.input) safe.input = redactLargeText(safe.input);
+  return safe;
+}
 
 function clip(text: string, max: number): { text: string; cut: boolean } {
   return text.length > max ? { text: `${text.slice(0, max)}…`, cut: true } : { text, cut: false };

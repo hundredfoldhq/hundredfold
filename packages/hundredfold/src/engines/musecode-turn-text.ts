@@ -1,4 +1,5 @@
 import type { StreamDelta, TurnTokenUsage } from "../shared/types.js";
+import { redactedStart } from "../shared/tool-detail.js";
 import { mergeTokenUsage } from "../shared/turn-usage.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 
@@ -200,7 +201,7 @@ export function toolUseDelta(entry: ToolItem, toolId: string): StreamDelta {
     content: describeMuseToolCall(entry.name, entry.args),
     ...(entry.name ? { toolName: entry.name } : {}),
     toolId,
-    ...(entry.args ? { input: entry.args.slice(0, 200) } : {}),
+    ...(entry.args ? { input: redactedStart(entry.args, 200) } : {}),
   };
 }
 
@@ -228,7 +229,7 @@ export function toolResultDelta(entry: ToolItem, toolId: string, item: Record<st
   const activityReceiptId = extractActivityReceiptId(output, { isError: status !== "completed" });
   return {
     type: "tool_result",
-    content: output.slice(0, 500),
+    content: redactedStart(output, 500),
     ...(entry.name ? { toolName: entry.name } : {}),
     toolId,
     ...(activityReceiptId ? { activityReceiptId } : {}),
