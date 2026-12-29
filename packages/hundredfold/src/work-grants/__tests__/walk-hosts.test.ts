@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import { describe, expect, it } from "vitest";
 import { buildCapacitySnapshot, type SnapshotDeps } from "../../board-walk/snapshot.js";
 import type { HundredfoldConfig } from "../../shared/types.js";
@@ -32,10 +33,20 @@ describe("the board walk's view of hosts", () => {
     ]);
   });
 
-  it("is in the snapshot only while work grants are on", async () => {
+  it("is in the snapshot, with a line saying what it is, while work grants are on", async () => {
+    const snapshot = await buildCapacitySnapshot(deps(true, { hosts: () => walkHosts([host({})], NOW) }));
+    expect(snapshot.hosts).toHaveLength(1);
+    expect(snapshot.hostsNote).toBe("`hosts` is each machine's CPU load and work-grant queue.");
+  });
+
+  it("leaves the snapshot and the rules file's text as they were while off", async () => {
     const read = () => walkHosts([host({})], NOW);
-    expect((await buildCapacitySnapshot(deps(true, { hosts: read }))).hosts).toHaveLength(1);
-    expect(await buildCapacitySnapshot(deps(false, { hosts: read }))).not.toHaveProperty("hosts");
+    const never = deps(false, { config: { engines: { default: "claude" } } as unknown as HundredfoldConfig });
+    const off = await buildCapacitySnapshot(deps(false, { hosts: read }));
+    expect(JSON.stringify(off)).toBe(JSON.stringify(await buildCapacitySnapshot(never)));
+    expect(Object.keys(off).filter((key) => key.startsWith("hosts"))).toEqual([]);
+    const rules = fs.readFileSync(new URL("../../../template/board-walk.md", import.meta.url), "utf8");
+    expect(rules).not.toMatch(/work.?grants?|grant queue|`hosts`/i);
   });
 
   it("is read from the gateway when the walk brings no reader of its own", async () => {

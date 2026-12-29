@@ -34,8 +34,7 @@ actions:
 # Board walk
 
 Each tick you are handed this file and a capacity snapshot (usage readings, reset
-times, predictions, who is around, what is running and, with work grants on, each
-machine's CPU load and grant queue under `hosts`), and tools to read every open
+times, predictions, who is around, what is running), and tools to read every open
 Todo with its comments, relations, dates and linked pull requests. You go through
 the board one Todo at a time and decide two things: which Todos are ready, and
 whether to start any of them. The gateway carries out each decision as you make

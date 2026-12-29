@@ -86,6 +86,8 @@ export interface CapacitySnapshot {
   operator: OperatorSignals;
   /** Each host's load and grant queue, only while work grants are on. */
   hosts?: WalkHost[];
+  /** Says what `hosts` is. It is here because the rules file reads the same with work grants off. */
+  hostsNote?: string;
 }
 
 export interface SnapshotDeps {
@@ -268,7 +270,9 @@ function engineContext(deps: SnapshotDeps, holding: readonly Session[]): EngineC
 
 /** The accounts key only when there are accounts, so a single-account snapshot is byte-identical. */
 const withAccounts = (accounts: SnapshotAccount[] | undefined) => (accounts ? { accounts } : {});
-const withHosts = (deps: SnapshotDeps) => (workGrantsOn(deps.config) ? { hosts: (deps.hosts ?? readWalkHosts)(deps.now) } : {});
+const HOSTS_NOTE = "`hosts` is each machine's CPU load and work-grant queue.";
+const withHosts = (deps: SnapshotDeps) =>
+  workGrantsOn(deps.config) ? { hostsNote: HOSTS_NOTE, hosts: (deps.hosts ?? readWalkHosts)(deps.now) } : {};
 
 export async function buildCapacitySnapshot(deps: SnapshotDeps): Promise<CapacitySnapshot> {
   const limits = await (deps.collect ?? collectEngineLimits)(deps.config);
