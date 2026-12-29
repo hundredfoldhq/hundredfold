@@ -31,7 +31,7 @@ function Switches({ config, wrapsOn, onChange }: { config: WorkGrantsConfig; wra
         <ToggleSwitch ariaLabel="Work grants" checked={config.enabled === true} onChange={(value) => onChange(["workGrants", "enabled"], value)} />
       </FieldRow>
       {config.enabled ? (
-        <FieldRow label="Wrap heavy commands" hint={`A recognised command is rewritten to run under a grant${engines ? `, on ${engines}` : ""}.`}>
+        <FieldRow label="Wrap heavy commands" hint={`A recognised command is rewritten to run under a grant${engines ? `, on ${engines}` : ""}. A session with permission rules that may apply to shell commands, or one that asks before running them, keeps its commands as typed.`}>
           <ToggleSwitch ariaLabel="Wrap heavy commands" checked={config.wrap !== false} onChange={(value) => onChange(["workGrants", "wrap"], value)} />
         </FieldRow>
       ) : (
