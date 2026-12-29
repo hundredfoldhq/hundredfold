@@ -2209,7 +2209,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-say{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:.8125rem;line-height:1.45}
 .h-mem-say--q{color:var(--ink-2);font-size:var(--fs-xs)}
 .h-mem-props{display:flex;flex-direction:column;gap:2px}
-.h-mem-prop{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:8px;min-height:26px}
+.h-mem-prop{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px;min-height:26px}
 .h-mem-prop dt{font-size:var(--fs-xs);color:var(--ink-2)}
 .h-mem-prop dd{margin:0;font-size:.8125rem;font-weight:500}
 .h-mem-link{font-size:.8125rem}
@@ -2286,6 +2286,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-sug__t{line-height:1.45}
 .h-mem-sug__w{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--fs-xs)}
 .h-mem-sug__y{font-size:var(--fs-xs);color:var(--ink-2)}
+.h-mem-sug__f{display:flex;align-items:center;gap:5px;font-size:var(--fs-xs);font-weight:600;color:var(--warning-soft-foreground)}
+.h-mem-pick input.h-mem-mixed{appearance:none;border-radius:4px;background:linear-gradient(var(--accent-foreground),var(--accent-foreground)) center/8px 2px no-repeat,var(--accent)}
 .h-mem-sug__a{display:flex;flex-wrap:wrap;gap:6px}
 
 /* activity */
@@ -2321,6 +2323,13 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-board{display:flex;align-items:center;gap:8px;min-height:52px;padding:0 16px}
 .h-mem-board strong{flex:1}
 .h-mem-board span{font-size:.8125rem;color:var(--ink-2)}
+
+/* ============ focus ============ */
+/* These sit against the edge of a box that scrolls or clips, so their ring is drawn inside them. */
+.h-mr__main:focus-visible,.h-mem-board:focus-visible,.h-mf__boards .h-mf__pill:focus-visible,button.h-mem-opt:focus-visible:not(.button),button.h-mem-frow:focus-visible:not(.button),a.h-mem-frow:focus-visible,.h-mem-m .h-mback:focus-visible,.h-mem-m .h-mtab:focus-visible{outline-offset:-2px}
+.h-mem-tab:focus-visible{outline-offset:-3px}
+/* button rings are drawn 4px outside: bring a focused one far enough into view to show all of it */
+.h-mem-list,.h-mem-side__b,.h-mem-mmain,.h-mem-sheet__b,.h-mem-dlg{scroll-padding-block:8px}
 
 /* ============ phone ============ */
 .h-mem-m{grid-template-rows:auto minmax(0,1fr) auto;position:relative}
@@ -2398,6 +2407,9 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-sheet__h .button--icon-only{width:44px;min-width:44px;height:44px}
 .h-mem-sheet__b{min-height:0;overflow:auto;position:relative;padding:0 12px 16px}
 .h-mem-sheet .h-mem-opt{min-height:48px;font-size:var(--fs-sm)}
+.h-mem-sheet .search-field{width:100%}
+.h-mem-sheet .h-mem-find{padding-top:4px}
+.h-mem-sheet .search-field__group,.h-mem-sheet .search-field__input{min-height:44px}
 .h-mem-sheet .button{min-height:44px}
 .h-mem-sheet__a{display:flex;justify-content:flex-end;gap:8px;padding-top:12px}
 .h-mem-sheet__a .button{flex:1}
@@ -2418,7 +2430,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 <header class="h-mem-mhead"><div class="h-mem-mtitle"><h1 class="h-mtitle">Memory</h1><button class="button button--tertiary button--sm h-mem-storebtn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-label="Store: All stores. Switch store"><span class="h-filter__k">Store</span><span class="h-filter__v">All stores</span><svg class="ic ic-chevdown" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button></div><nav class="h-mem-tabs" aria-label="Memory sections"><a class="h-mem-tab " href="m-mem.html" ><span>Entries</span></a><a class="h-mem-tab " href="m-mem-pinned.html" ><span>Pinned</span></a><a class="h-mem-tab " href="m-mem-review.html" ><span>Review</span><span class="h-count">6</span></a><a class="h-mem-tab " href="m-mem-archive.html" ><span>Archive</span></a><a class="h-mem-tab is-on" href="m-mem-activity.html" aria-current="page"><span>Activity</span></a></nav></header>
 <main class="h-mem-mmain"><div class="h-mem-tools h-mem-tools--act" role="toolbar" aria-label="Activity filters"><div class="tabs  " data-orientation="horizontal"><div class="tabs__list-container"><div class="tabs__list" role="tablist" aria-label="Show" data-orientation="horizontal"><button class="tabs__tab" role="tab" type="button" data-selected="true" aria-selected="true"><span class="tabs__indicator"></span><span>All</span></button><button class="tabs__tab" role="tab" type="button" aria-selected="false" tabindex="-1"><span>Refused</span></button></div></div></div><button class="button button--tertiary button--sm h-filter" type="button" aria-haspopup="listbox"><span class="h-filter__k">Action</span><span class="h-filter__v">Any</span><svg class="ic ic-chevdown" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button><button class="button button--tertiary button--sm h-filter" type="button" aria-haspopup="listbox"><span class="h-filter__k">Who</span><span class="h-filter__v">Anyone</span><svg class="ic ic-chevdown" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button><span class="h-mem-hint">Refused text is never recorded.</span></div><section aria-label="Today"><h2 class="h-mem-day">Today</h2><ol class="h-mem-acts"><li class="h-mem-act h-mem-act--refused"><span class="h-mem-act__ic"><svg class="ic ic-alert" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 3 2.5 20h19Z"/><path d="M12 10v4.5M12 17.5v.01"/></svg></span><div class="h-mem-act__b">
 <p class="h-mem-act__t"><span class="h-mem-refused">Refused</span> <strong>Oskar Lindqvist</strong> tried to write to Company</p>
-<p class="h-mem-act__y">The session had read private content, so it may only write to that private store.</p>
+<p class="h-mem-act__y">This session had read something private, so it can only save to that private store, not to Company.</p>
 <p class="h-mem-act__w"><span>Session: Morning messages</span></p>
 </div><span class="h-when">11:42</span></li><li class="h-mem-act h-mem-act--write"><span class="h-mem-act__ic"><svg class="ic ic-plus" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg></span><div class="h-mem-act__b">
 <p class="h-mem-act__t"><strong>Kavya Nair</strong> wrote an entry in Platform</p>

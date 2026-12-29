@@ -348,14 +348,14 @@ The gateway archives an entry under 0.05, so "Nearly archived" covers 0.05 to 0.
 |---|---|---|
 | `mem-list` | `m-mem` | Entries of one store (phone: all stores), search and the six filters |
 | `mem-all` | `m-mem-search` | A search over all stores with filters set |
-| `mem-stores` | `m-mem-stores` | The store switcher: private, only you, read only |
-| `mem-filter-strength`, `mem-filter-project` | `m-mem-filters` | The strength and project filters (phone: the filter sheet) |
+| `mem-stores` | `m-mem-stores` | The store switcher: private, only you, no new entries |
+| `mem-filter-strength`, `mem-filter-project` | `m-mem-filters`, `m-mem-filter-project` | The strength and project filters (phone: the filter sheet, and the project picker) |
 | `mem-entry` | `m-mem-entry` | Text, actions, strength, where it came from, history |
 | `mem-edit`, `mem-conflict` | `m-mem-edit`, `m-mem-conflict` | Editing, and an edit that someone else saved first |
 | `mem-add` | `m-mem-add` | Adding an entry: the edit form plus the store, offering only stores the viewer may write to |
 | `mem-move` | `m-mem-move` | Choosing a store to move to |
 | `mem-pinned` | `m-mem-pinned` | Pinned tab |
-| `mem-review`, `mem-review-change`, `mem-review-skipped` | the same with `m-` | Bulk accept, change and reject, one that failed (desktop), and a "looks personal" suggestion with no store: it offers Choose store and Keep here, and a bulk accept skips it and says so |
+| `mem-review`, `mem-review-change`, `mem-review-skipped` | the same with `m-` | Bulk accept, change and reject; one not accepted (desktop), which stays listed and marked with the counts of what is left; and a "looks personal" suggestion with no store: it offers Choose store and Keep here, and a bulk accept skips it and says so |
 | `mem-archive`, `mem-delete` | `m-mem-archive`, `m-mem-archived`, `m-mem-delete` | Archive tab, restore, delete for good and its confirmation |
 | `mem-activity` | `m-mem-activity` | Activity, refused requests included, never their text |
 | `mem-private`, `mem-move-private` | `m-mem-private`, `m-mem-move-private` | A private store, and the confirmation that names who will be able to read a moved entry |
@@ -370,6 +370,13 @@ The gateway archives an entry under 0.05, so "Nearly archived" covers 0.05 to 0.
   anything is hidden.
 - The gateway's own automatic archiving has the actor kind `gateway` and is shown as "Hundredfold".
 - A "looks personal" suggestion with no target has no Accept. "Keep here" rejects it.
+- A moved entry says "First written in" and has a "moved it from X to Y" line in its history. A viewer who
+  cannot read the store it came from gets no "First written in" row, no line for the write, and the move reads
+  "from another store".
+- Delete for good does not promise the text is gone: the search server, backups and chats may still hold it,
+  and the dialog says to change a password or key.
+- A member's screens never link to the operator's.
+- A focus ring is drawn inside anything that sits against the edge of a box that scrolls or clips.
 - An archived department's store takes no new entry and no move into it, and is not offered by Add or Move. What
   it holds can still be changed.
 - On a phone the member header tightens its gaps so two boards, Calendar, Memory and the account fit 390px. More

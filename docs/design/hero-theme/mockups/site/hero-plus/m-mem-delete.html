@@ -2209,7 +2209,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-say{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:.8125rem;line-height:1.45}
 .h-mem-say--q{color:var(--ink-2);font-size:var(--fs-xs)}
 .h-mem-props{display:flex;flex-direction:column;gap:2px}
-.h-mem-prop{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:8px;min-height:26px}
+.h-mem-prop{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px;min-height:26px}
 .h-mem-prop dt{font-size:var(--fs-xs);color:var(--ink-2)}
 .h-mem-prop dd{margin:0;font-size:.8125rem;font-weight:500}
 .h-mem-link{font-size:.8125rem}
@@ -2286,6 +2286,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-sug__t{line-height:1.45}
 .h-mem-sug__w{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--fs-xs)}
 .h-mem-sug__y{font-size:var(--fs-xs);color:var(--ink-2)}
+.h-mem-sug__f{display:flex;align-items:center;gap:5px;font-size:var(--fs-xs);font-weight:600;color:var(--warning-soft-foreground)}
+.h-mem-pick input.h-mem-mixed{appearance:none;border-radius:4px;background:linear-gradient(var(--accent-foreground),var(--accent-foreground)) center/8px 2px no-repeat,var(--accent)}
 .h-mem-sug__a{display:flex;flex-wrap:wrap;gap:6px}
 
 /* activity */
@@ -2321,6 +2323,13 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-board{display:flex;align-items:center;gap:8px;min-height:52px;padding:0 16px}
 .h-mem-board strong{flex:1}
 .h-mem-board span{font-size:.8125rem;color:var(--ink-2)}
+
+/* ============ focus ============ */
+/* These sit against the edge of a box that scrolls or clips, so their ring is drawn inside them. */
+.h-mr__main:focus-visible,.h-mem-board:focus-visible,.h-mf__boards .h-mf__pill:focus-visible,button.h-mem-opt:focus-visible:not(.button),button.h-mem-frow:focus-visible:not(.button),a.h-mem-frow:focus-visible,.h-mem-m .h-mback:focus-visible,.h-mem-m .h-mtab:focus-visible{outline-offset:-2px}
+.h-mem-tab:focus-visible{outline-offset:-3px}
+/* button rings are drawn 4px outside: bring a focused one far enough into view to show all of it */
+.h-mem-list,.h-mem-side__b,.h-mem-mmain,.h-mem-sheet__b,.h-mem-dlg{scroll-padding-block:8px}
 
 /* ============ phone ============ */
 .h-mem-m{grid-template-rows:auto minmax(0,1fr) auto;position:relative}
@@ -2398,6 +2407,9 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-sheet__h .button--icon-only{width:44px;min-width:44px;height:44px}
 .h-mem-sheet__b{min-height:0;overflow:auto;position:relative;padding:0 12px 16px}
 .h-mem-sheet .h-mem-opt{min-height:48px;font-size:var(--fs-sm)}
+.h-mem-sheet .search-field{width:100%}
+.h-mem-sheet .h-mem-find{padding-top:4px}
+.h-mem-sheet .search-field__group,.h-mem-sheet .search-field__input{min-height:44px}
 .h-mem-sheet .button{min-height:44px}
 .h-mem-sheet__a{display:flex;justify-content:flex-end;gap:8px;padding-top:12px}
 .h-mem-sheet__a .button{flex:1}
@@ -2419,5 +2431,5 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 <main class="h-mem-mmain h-mem-mdetail"><div class="h-mem-chips"><span class="h-mem-store "><span>Platform</span></span><span class="h-mem-kind">Fact</span><span class="h-str h-str--arch"><svg class="ic ic-archive" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M10 13h4"/></svg><span>Archived</span></span></div><p class="h-mem-text">The export endpoint accepts at most 10,000 rows per request.</p>
 <section class="h-mem-sec" aria-label="Strength"><h3 class="h-mem-sec__h">Archived</h3><p class="h-mem-say"><span class="h-str h-str--arch"><svg class="ic ic-archive" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="3.5" y="4.5" width="17" height="4.5" rx="1.5"/><path d="M5.5 9v9a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V9M10 13h4"/></svg><span>Archived 10 Dec, by an agent</span></span></p><p class="h-mem-say">Agents do not recall archived entries. Restoring brings it back with the same history, at full strength.</p></section><section class="h-mem-sec" aria-label="Where it came from"><h3 class="h-mem-sec__h">Where it came from</h3><dl class="h-mem-props"><div class="h-mem-prop"><dt>Written by</dt><dd>Bram Holloway</dd></div><div class="h-mem-prop"><dt>Written</dt><dd>20 Sep</dd></div><div class="h-mem-prop"><dt>Session</dt><dd><a class="h-link h-mem-link" href="m-chat.html">Export limits</a></dd></div><div class="h-mem-prop"><dt>Store</dt><dd>Platform</dd></div></dl></section><section class="h-mem-sec" aria-label="History"><h3 class="h-mem-sec__h">History</h3><ol class="h-mem-hist"><li><p class="h-mem-hist__h"><span><strong>Bram Holloway</strong> archived it</span><span class="h-when">10 Dec, 09:02</span></p></li><li><p class="h-mem-hist__h"><span><strong>Bram Holloway</strong> wrote it in Platform</span><span class="h-when">20 Sep, 11:47</span></p></li></ol></section></main>
 <div class="h-mem-mfoot"><div class="h-mem-mactions" role="group" aria-label="Entry actions"><button class="button button--primary button--sm  " type="button"  ><svg class="ic ic-restore" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9"/><path d="M4.5 4.5V9H9"/></svg><span>Restore</span></button><button class="button button--danger-soft button--sm  " type="button"  ><svg class="ic ic-trash" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M4.5 7h15M10 4h4M6.5 7l1 13h9l1-13"/></svg><span>Delete for good…</span></button></div></div></div></div><div class="h-mem-sheetwrap"><div class="h-mem-scrim" aria-hidden="true"></div><section class="h-mem-sheet" role="dialog" aria-modal="true" aria-labelledby="mem-del-t"><span class="h-mem-grab" aria-hidden="true"></span><div class="h-mem-sheet__b h-mem-dlg--m"><h2 class="h-h3" id="mem-del-t">Delete this entry for good?</h2><div class="h-mem-dlg__b"><p class="h-mem-quote">The export endpoint accepts at most 10,000 rows per request.</p>
-<p>Its text is removed from the entry, its history, any suggestions about it and the search server. Activity keeps a line saying who deleted it and when.</p>
-<p class="h-sub">Chats that wrote or recalled it keep their own transcripts. <strong>This cannot be undone.</strong></p></div><footer class="h-mem-dlg__f"><button class="button button--tertiary button--sm  " type="button"  ><span>Cancel</span></button><button class="button button--danger button--sm  " type="button"  ><svg class="ic ic-trash" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M4.5 7h15M10 4h4M6.5 7l1 13h9l1-13"/></svg><span>Delete for good</span></button></footer></div></section></div></body></html>
+<p>The entry, its history and any suggestions about it are deleted, and agents and search no longer find it. Activity keeps a line saying who deleted it and when.</p>
+<p class="h-sub">The search server, backups and chats may still hold the old text. If it was a password or key, change it. <strong>This cannot be undone.</strong></p></div><footer class="h-mem-dlg__f"><button class="button button--tertiary button--sm  " type="button"  ><span>Cancel</span></button><button class="button button--danger button--sm  " type="button"  ><svg class="ic ic-trash" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M4.5 7h15M10 4h4M6.5 7l1 13h9l1-13"/></svg><span>Delete for good</span></button></footer></div></section></div></body></html>

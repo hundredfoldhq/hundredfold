@@ -41,7 +41,7 @@ const STORES = [
 const storeBy = id => STORES.find(s => s.id === id);
 
 const E = {
-  export: { id: "export", store: "platform", kind: "Fact", text: "Nightly export: tenants with more than 40,000 shipments time out unless rows are streamed in pages of 500.", writer: "Kavya Nair", date: "9 Dec", strength: .96, project: "Exports", todo: "PLT-214" },
+  export: { id: "export", store: "platform", kind: "Fact", text: "Nightly export: tenants with more than 40,000 shipments time out unless rows are streamed in pages of 500.", writer: "Kavya Nair", date: "9 Dec", strength: .96, project: "Exports", todo: "PLT-214", movedFrom: "company" },
   deploy: { id: "deploy", store: "platform", kind: "Fact", text: "Deploys go out from main after the smoke suite passes. Ask Tomas before a Friday deploy.", writer: "Tomas Reyes", date: "2 Dec", strength: 1, pinned: true },
   webhook: { id: "webhook", store: "platform", kind: "Fact", text: "The shipment webhook retries three times, ten minutes apart. Handlers must accept the same event twice.", writer: "Bram Holloway", date: "11 Dec", strength: .72, project: "Integrations", todo: "PLT-219" },
   repro: { id: "repro", store: "platform", kind: "Log", text: "Reproduced the export timeout with a 60,000-row fixture: 92 seconds before the change, 11 seconds after.", writer: "Kavya Nair", date: "28 Nov", strength: .41, project: "Exports", todo: "PLT-214.1" },
@@ -107,8 +107,12 @@ const rows = (ctx, entries, o = {}) => `<ul class="h-mrows">${entries.map(e => r
 
 // ---------------------------------------------------------------- header pieces
 const TABS = [["entries", "Entries", "mem-list"], ["pinned", "Pinned", "mem-pinned"], ["review", "Review", "mem-review"], ["archive", "Archive", "mem-archive"], ["activity", "Activity", "mem-activity"]];
-function memTabs(ctx, active, { review = 6, mobile = false } = {}) {
-  return `<nav class="h-mem-tabs" aria-label="Memory sections">${TABS.map(([id, label, screen]) => `<a class="h-mem-tab ${id === active ? "is-on" : ""}" href="${ctx.href((mobile ? "m-" : "") + (screen === "mem-list" && mobile ? "mem" : screen))}" ${id === active ? 'aria-current="page"' : ""}><span>${label}</span>${id === "review" && review ? `<span class="h-count">${review}</span>` : ""}</a>`).join("")}</nav>`;
+function memTabs(ctx, active, { review = 6, mobile = false, member = false } = {}) {
+  // A member's other sections are not drawn, so their tabs go nowhere rather than to the operator's pages.
+  const to = (id, screen) => member
+    ? (id === "entries" ? ctx.href(mobile ? "m-mem-member" : "mem-member") : "#")
+    : ctx.href(mobile ? (screen === "mem-list" ? "m-mem" : "m-" + screen) : screen);
+  return `<nav class="h-mem-tabs" aria-label="Memory sections">${TABS.map(([id, label, screen]) => `<a class="h-mem-tab ${id === active ? "is-on" : ""}" href="${to(id, screen)}" ${id === active ? 'aria-current="page"' : ""}><span>${label}</span>${id === "review" && review ? `<span class="h-count">${review}</span>` : ""}</a>`).join("")}</nav>`;
 }
 function storeButton(ctx, label, { open = false, lock = false } = {}) {
   const { ic } = helpers(ctx);
@@ -144,7 +148,7 @@ function notice(ctx, { tone = "warning", icon = "warn", title, text }) {
   return `<div class="h-mem-note h-mem-note--${tone}" role="status">${ic(icon, 16)}<p><strong>${title}</strong> ${text}</p></div>`;
 }
 const degraded = ctx => notice(ctx, { title: "Word search only.", text: `The search server is not answering, so search matches words, not meaning. Changes are saved and indexed when it is back. 4 changes are waiting, the oldest for 12 minutes.` });
-const privateNote = ctx => notice(ctx, { tone: "plain", icon: "lock", title: "Only you read this store.", text: "Your own agents read it too. Other agents can file things here without seeing what is in it." });
+const privateNote = ctx => notice(ctx, { tone: "plain", icon: "lock", title: "Only you and your own agents can read this store.", text: "Other agents can file things here without seeing what is in it." });
 
 function emptyState(ctx, { icon = "brain", title, text, action = "" }) {
   const { ic, btn } = helpers(ctx);
@@ -159,9 +163,12 @@ function skeleton(n) {
 const HISTORY = {
   export: [
     { who: "Kavya Nair", what: "edited the text", at: "12 Dec, 10:12", before: "… unless rows are streamed in pages of 1,000.", after: "… unless rows are streamed in pages of 500." },
-    { who: "Kavya Nair", what: "wrote it in Platform", at: "9 Dec, 14:31", note: "Platform was chosen by the Todo's board." },
+    { who: "Sam Okafor", what: "moved it from Company to Platform", at: "10 Dec, 09:20" },
+    { who: "Kavya Nair", what: "wrote it in Company", at: "9 Dec, 14:31" },
   ],
-  lanes: [{ who: "Elio Bianchi", what: "wrote it in Research", at: "22 Nov, 09:05", note: "Research was chosen by the Todo's board." }],
+  // Only the member draws this one: it was first written in a store they cannot read, so they get the move
+  // into Research with no name for the other store, and no line for the write.
+  lanes: [{ who: "Elio Bianchi", what: "moved it to Research from another store", at: "24 Nov, 10:30" }],
   dentist: [{ who: "Oskar Lindqvist", what: "filed it in Personal", at: "12 Dec, 16:40", note: "Filed without reading the store." }],
   rows: [
     { who: "Bram Holloway", what: "archived it", at: "10 Dec, 09:02" },
@@ -176,7 +183,7 @@ function provenance(ctx, e, { mobile = false, noSession = false } = {}) {
   const session = noSession ? null : SESSION_TITLE[e.id];
   const r = (k, v) => `<div class="h-mem-prop"><dt>${k}</dt><dd>${v}</dd></div>`;
   const link = (text, screen) => `<a class="h-link h-mem-link" href="${screen ? ctx.href(screen) : "#"}">${esc(text)}</a>`;
-  return `<dl class="h-mem-props">${r("Written by", esc(e.writer))}${r("Written", e.date)}${session ? r("Session", link(session, mobile ? "m-chat" : "chat")) : ""}${e.todo ? r("Todo", link(e.todo, e.todo === "PLT-214" ? (mobile ? "m-todo" : "todo") : "")) : ""}${e.project ? r("Project", esc(e.project)) : ""}${r("Store", esc(storeBy(e.store).name))}</dl>`;
+  return `<dl class="h-mem-props">${r("Written by", esc(e.writer))}${r("Written", e.date)}${session ? r("Session", link(session, mobile ? "m-chat" : "chat")) : ""}${e.todo ? r("Todo", link(e.todo, e.todo === "PLT-214" ? (mobile ? "m-todo" : "todo") : "")) : ""}${e.project ? r("Project", esc(e.project)) : ""}${r("Store", esc(storeBy(e.store).name))}${e.movedFrom ? r("First written in", esc(storeBy(e.movedFrom).name)) : ""}</dl>`;
 }
 function strengthBlock(ctx, e) {
   if (e.archived) return `<section class="h-mem-sec" aria-label="Strength"><h3 class="h-mem-sec__h">Archived</h3><p class="h-mem-say">${stateMark(ctx, e)}</p><p class="h-mem-say">Agents do not recall archived entries. Restoring brings it back with the same history, at full strength.</p></section>`;
@@ -285,11 +292,13 @@ function memFilterStrengthScreen(ctx) {
   return desktop(ctx, { store: "Platform", tools: toolbar(ctx, { set: { Strength: "Fading" }, open: "Strength", count: "2 entries" }), body: rows(ctx, list("repro", "staging"), { store: false, href: "mem-entry" }), pop: pop("Strength filter", "top:192px;left:330px;width:288px", html) });
 }
 const TICK = '<svg data-slot="checkbox-default-indicator--checkmark" viewBox="0 0 17 18" aria-hidden="true"><polyline fill="none" points="1 9 7 14 15 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
-function memFilterProjectScreen(ctx) {
+function projectPicker(ctx) {
   const { k } = helpers(ctx);
   const group = (dept, items) => `<p class="h-mem-lbl">${dept}</p><ul>${items.map(([n, on]) => `<li><label class="h-mem-opt checkbox" data-selected="${on}"><input class="h-sr" type="checkbox" ${on ? "checked" : ""}><span class="checkbox__control"><span class="checkbox__indicator">${on ? TICK : ""}</span></span><span class="h-mem-opt__t">${n}</span></label></li>`).join("")}</ul>`;
-  const html = `<div class="h-mem-find">${k.search("Search projects", { label: "Search projects" })}</div><div class="h-mem-scroll">${group("Platform", [["Integrations", false], ["Exports", true], ["Audit log", false]])}${group("Support", [["Macros", true]])}${group("Research", [["Route lanes", false]])}</div>`;
-  return desktop(ctx, { tools: toolbar(ctx, { set: { Project: "Exports +1" }, open: "Project", count: "5 entries in 2 stores" }), body: rows(ctx, list("export", "csv", "phone", "repro", "proxy"), { href: "mem-entry" }), pop: pop("Project filter", "top:192px;left:420px;width:272px", html) });
+  return `<div class="h-mem-find">${k.search("Search projects", { label: "Search projects" })}</div><div class="h-mem-scroll">${group("Platform", [["Integrations", false], ["Exports", true], ["Audit log", false]])}${group("Support", [["Macros", true]])}${group("Research", [["Route lanes", false]])}</div>`;
+}
+function memFilterProjectScreen(ctx) {
+  return desktop(ctx, { tools: toolbar(ctx, { set: { Project: "Exports +1" }, open: "Project", count: "5 entries in 2 stores" }), body: rows(ctx, list("export", "csv", "phone", "repro", "proxy"), { href: "mem-entry" }), pop: pop("Project filter", "top:192px;left:420px;width:272px", projectPicker(ctx)) });
 }
 
 // ---------------------------------------------------------------- details, edit, conflict, move
@@ -334,8 +343,8 @@ function memArchiveScreen(ctx) { return desktop(ctx, archivePage(ctx)); }
 function deleteDialog(ctx, behind, mobile = false) {
   const { btn } = helpers(ctx);
   return dialog(behind, { mobile, id: "mem-del-t", title: "Delete this entry for good?", body: `<p class="h-mem-quote">${esc(E.rows.text)}</p>
-<p>Its text is removed from the entry, its history, any suggestions about it and the search server. Activity keeps a line saying who deleted it and when.</p>
-<p class="h-sub">Chats that wrote or recalled it keep their own transcripts. <strong>This cannot be undone.</strong></p>`, footer: `${btn("Cancel", { v: "tertiary" })}${btn("Delete for good", { v: "danger", icon: "trash" })}` });
+<p>The entry, its history and any suggestions about it are deleted, and agents and search no longer find it. Activity keeps a line saying who deleted it and when.</p>
+<p class="h-sub">The search server, backups and chats may still hold the old text. If it was a password or key, change it. <strong>This cannot be undone.</strong></p>`, footer: `${btn("Cancel", { v: "tertiary" })}${btn("Delete for good", { v: "danger", icon: "trash" })}` });
 }
 function memDeleteScreen(ctx) { return deleteDialog(ctx, desktop(ctx, archivePage(ctx))); }
 
@@ -344,9 +353,9 @@ const SUGGESTIONS = [
   { kind: "move", on: true, from: "company", to: "support", text: "Refunds over £200 need a second approval from the support lead.", why: "Only Support sessions have used it.", source: "Gateway check" },
   { kind: "personal", on: true, from: "support", text: "Lena would rather not be called before 10:00.", why: "It names a person's preference.", source: "Gateway check" },
   { kind: "personal", on: true, from: "company", to: "personal", text: "Sam is away from 23 to 27 December and is not checking messages.", why: "It names a person's time off.", source: "Gateway check" },
-  { kind: "move", on: false, from: "company", to: "platform", text: "The export job sits behind the export.streaming feature flag.", why: "Suggested when the bank was imported.", source: "Import" },
+  { kind: "move", on: false, from: "company", to: "platform", text: "The export job sits behind the export.streaming feature flag.", why: "Suggested when older memories were imported.", source: "Import" },
   { kind: "duplicate", on: false, from: "platform", text: "The shipment webhook retries 3 times with a 10 minute gap.", keep: E.webhook.text, why: "Filed twice.", source: "Gateway check" },
-  { kind: "move", on: false, from: "platform", to: "research", text: "Carrier rate sheets are published on the first Monday of the month.", why: "It is about carriers, not the platform.", source: "Suggested by an agent" },
+  { kind: "move", on: false, from: "platform", to: "research", text: "Carrier rate sheets are published on the first Monday of the month.", why: "It is about carriers, not the platform.", source: "Suggested through the API" },
 ];
 const KIND = { move: ["moveTo", "Move"], personal: ["user", "Looks personal"], duplicate: ["copy", "Duplicate"] };
 function suggestion(ctx, s, i, { menu = false, mobile = false } = {}) {
@@ -362,7 +371,7 @@ function suggestion(ctx, s, i, { menu = false, mobile = false } = {}) {
     ? `<dl class="h-mem-diff"><div><dt>Stays</dt><dd>${esc(s.keep)}</dd></div><div><dt>Newer</dt><dd>${esc(s.text)}</dd></div></dl>`
     : `<p class="h-mem-sug__t">${esc(s.text)}</p>`;
   return `<li class="h-mem-sug ${s.on ? "is-on" : ""}"><label class="h-mem-pick"><input type="checkbox" ${s.on ? "checked" : ""} aria-label="Select suggestion ${i + 1}"></label>
-<div class="h-mem-sug__b"><p class="h-mem-sug__h">${head}<span class="h-mem-sug__src">${s.source}</span></p>${body}${what}<p class="h-mem-sug__y">${s.why}</p>
+<div class="h-mem-sug__b"><p class="h-mem-sug__h">${head}<span class="h-mem-sug__src">${s.source}</span></p>${s.failed ? `<p class="h-mem-sug__f">${ic("warn", 12)}<span>${s.failed}</span></p>` : ""}${body}${what}<p class="h-mem-sug__y">${s.why}</p>
 <div class="h-mem-sug__a">${nowhere ? `${btn("Choose store", { v: "secondary", icon: "moveTo" })}${btn("Keep here", { v: "tertiary" })}` : `${btn("Accept", { v: "secondary", icon: "check" })}${s.kind === "duplicate" ? "" : btn("Change…", { v: "tertiary" })}${btn("Reject", { v: "tertiary", icon: "x" })}`}</div>${menu ? pop("Move to another store instead", mobile ? "left:0;top:100%;width:260px" : "left:88px;top:calc(100% + 4px);width:260px", `<p class="h-mem-lbl">Move to instead</p>${storeChoices(ctx, { current: s.from, chosen: "", stores: MOVABLE })}`) : ""}</div></li>`;
 }
 function reviewFilter(ctx, [all, move, personal, duplicate] = [6, 3, 2, 1]) {
@@ -371,18 +380,20 @@ function reviewFilter(ctx, [all, move, personal, duplicate] = [6, 3, 2, 1]) {
 }
 function bulkBar(ctx, { mobile = false } = {}) {
   const { btn } = helpers(ctx);
-  return `<div class="h-mem-bulk" role="toolbar" aria-label="Selected suggestions"><label class="h-mem-pick"><input type="checkbox" aria-label="Select all 6"></label><p class="h-mem-bulk__n" role="status"><strong class="h-num">3 selected</strong><span>Accept skips 1 with no store</span></p><span class="h-grow"></span>${btn("Accept", { v: "primary", icon: "check" })}${btn(mobile ? "Change…" : "Change destination…", { v: "secondary" })}${btn("Reject", { v: "secondary", icon: "x" })}</div>`;
+  return `<div class="h-mem-bulk" role="toolbar" aria-label="Selected suggestions"><label class="h-mem-pick"><input type="checkbox" class="h-mem-mixed" aria-checked="mixed" aria-label="Select all 6"></label><p class="h-mem-bulk__n" role="status"><strong class="h-num">3 selected</strong><span>Accept skips 1 with no store</span></p><span class="h-grow"></span>${btn("Accept", { v: "primary", icon: "check" })}${btn(mobile ? "Change…" : "Change destination…", { v: "secondary" })}${btn("Reject", { v: "secondary", icon: "x" })}</div>`;
 }
 function memReviewScreen(ctx) {
   return desktop(ctx, { tab: "review", review: 6, tools: reviewFilter(ctx) + bulkBar(ctx), body: `<ul class="h-mem-sugs">${SUGGESTIONS.map((s, i) => suggestion(ctx, s, i)).join("")}</ul>` });
 }
 function memReviewChangeScreen(ctx) {
-  const after = `<div class="h-mem-note h-mem-note--warning" role="alert">${helpers(ctx).ic("warn", 16)}<p><strong>2 accepted, 1 not.</strong> “Ship labels print from the depot printer” was edited after you opened this list. Look again before accepting it.</p></div>`;
-  return desktop(ctx, { tab: "review", review: 6, tools: after + reviewFilter(ctx), body: `<ul class="h-mem-sugs">${[SUGGESTIONS[0], SUGGESTIONS[5]].map((s, i) => suggestion(ctx, { ...s, on: false }, i, { menu: i === 0 })).join("")}</ul>` });
+  const after = `<div class="h-mem-note h-mem-note--warning" role="alert">${helpers(ctx).ic("warn", 16)}<p><strong>2 accepted, 1 not.</strong> The one not accepted is marked below. Look at it again before accepting it.</p></div>`;
+  const changed = { ...SUGGESTIONS[3], on: false, failed: "Not accepted: edited after you opened this list", text: "The export job sits behind the export.streaming feature flag, which is now on by default." };
+  const left = [changed, ...[1, 4, 5].map(i => ({ ...SUGGESTIONS[i], on: false }))];
+  return desktop(ctx, { tab: "review", review: 4, tools: after + reviewFilter(ctx, [4, 2, 1, 1]), body: `<ul class="h-mem-sugs">${left.map((s, i) => suggestion(ctx, s, i, { menu: i === 0 })).join("")}</ul>` });
 }
 
 // After a bulk accept: the row with no suggested store was skipped, and the page says so.
-const LEFT = [1, 3, 4, 5].map(i => ({ ...SUGGESTIONS[i], on: i === 1 }));
+const LEFT = [1, 3, 4, 5].map(i => ({ ...SUGGESTIONS[i], on: false }));
 const skippedNote = ctx => notice(ctx, { tone: "plain", icon: "check", title: "2 accepted, 1 skipped.", text: "The one skipped has no suggested store. Choose one, or keep it here." });
 const leftList = ctx => `<ul class="h-mem-sugs">${LEFT.map((s, i) => suggestion(ctx, s, i)).join("")}</ul>`;
 function memReviewSkippedScreen(ctx) {
@@ -396,7 +407,7 @@ const ACT = {
 };
 const ACTIVITY = [
   { day: "Today", rows: [
-    { a: "refused", at: "11:42", who: "Oskar Lindqvist", text: "tried to write to Company", why: "The session had read private content, so it may only write to that private store.", where: "Session: Morning messages" },
+    { a: "refused", at: "11:42", who: "Oskar Lindqvist", text: "tried to write to Company", why: "This session had read something private, so it can only save to that private store, not to Company.", where: "Session: Morning messages" },
     { a: "write", at: "11:30", who: "Kavya Nair", text: "wrote an entry in Platform", why: "Platform was chosen by the Todo's board.", where: "PLT-214", link: true },
     { a: "refused", at: "11:02", who: "Elio Bianchi", text: "tried to recall from another store", why: "That store is not available to this session.", where: "Session: Lane comparison" },
     { a: "deposit", at: "10:15", who: "Iris Vandermeer", text: "filed an entry in Personal", why: "Filed without reading the store.", link: true },
@@ -453,20 +464,21 @@ const RORY = { id: "rory", store: "personal", kind: "Fact", text: "I work Tuesda
 const MEMBER = [E.csv, E.lanes, RORY, E.phone];
 // The member app has no rail: one header with their boards, Calendar, Memory and their account
 // (the product's member frame). Memory is a link beside Calendar; on a phone both are icons.
-function memberFrame(ctx, active = "memory") {
+function memberFrame(ctx, active = "memory", { mobile = false } = {}) {
   const { k, ic } = helpers(ctx);
+  const m = mobile ? "m-" : "";
   const pill = (label, icon, on, href) => `<a class="h-mf__pill h-mf__pill--ic ${on ? "is-on" : ""}" href="${href}" aria-label="${label}" ${on ? 'aria-current="page"' : ""}>${ic(icon, 16)}<span class="h-mf__l">${label}</span></a>`;
-  const home = ctx.href("mem-member-home");
+  const home = ctx.href(m + "mem-member-home");
   return `<header class="h-mf"><a class="h-mf__brand" href="${home}" aria-label="Your boards">${k.mark(26)}<span class="h-mf__l h-mf__word">${esc(ctx.data.brand.name)}</span></a>
 <nav class="h-mf__boards" aria-label="Boards">${["Support", "Research"].map(b => `<a class="h-mf__pill" href="#">${b}</a>`).join("")}</nav>
-${pill("Calendar", "calendar", false, "#")}${pill("Memory", "brain", active === "memory", ctx.href("mem-member"))}<button class="h-mf__me" type="button" aria-label="Account: Rory Bell"><span class="h-circle h-circle--person" aria-hidden="true">RB</span></button></header>`;
+${pill("Calendar", "calendar", false, "#")}${pill("Memory", "brain", active === "memory", ctx.href(m + "mem-member"))}<button class="h-mf__me" type="button" aria-label="Account: Rory Bell"><span class="h-circle h-circle--person" aria-hidden="true">RB</span></button></header>`;
 }
 function memberPage(ctx, { side = "", popover = "", open = "" } = {}) {
   const { ic } = helpers(ctx);
   return `<div class="h-mem-member">${memberFrame(ctx)}<main class="h-mem-member__p surface">
 <div class="h-page h-intab h-mem h-mem--member"><a class="h-mem-up" href="${ctx.href("mem-member-home")}">${ic("back", 16)}<span>Your boards</span></a>
 <header class="h-mem-head"><h1 class="h-h1">Memory</h1>${storeButton(ctx, "All your stores", { open: !!popover })}<span class="h-grow"></span>${addButton(ctx)}</header>
-${memTabs(ctx, "entries", { review: 1 })}
+${memTabs(ctx, "entries", { review: 1, member: true })}
 <div class="h-mem-body ${side ? "has-side" : ""}"><div class="h-mem-col">${toolbar(ctx, { folded: !!side })}<div class="h-mem-list">${rows(ctx, MEMBER, { href: "mem-member-entry", open })}${more(ctx, 4, 103)}</div></div>${side}</div>${popover}</div></main></div>`;
 }
 const BOARDS = [["Support", "Collaborator"], ["Research", "Viewer"]];
@@ -497,7 +509,7 @@ function mPage(ctx, { store = "All stores", lock = false, tab = "entries", top =
   const applied = n ? `<div class="h-mem-applied" aria-label="Filters set">${Object.entries(set).map(([a, b]) => `<button class="h-mem-fchip" type="button" aria-label="Remove filter ${a}: ${esc(b)}"><span>${a}: <strong>${esc(b)}</strong></span>${ic("x", 14)}</button>`).join("")}</div>` : "";
   const bar = member ? "" : k.tabBar("more").replace(c.href("m-console"), c.href("m-mem-more"));
   return `<div class="h-m h-mem-m">
-<header class="h-mem-mhead">${member ? `${memberFrame(c)}<a class="h-mem-up h-mem-up--m" href="${c.href("m-mem-member-home")}">${ic("back", 18)}<span>Your boards</span></a>` : ""}<div class="h-mem-mtitle"><h1 class="h-mtitle">Memory</h1>${storeButton(c, store, { lock })}</div>${memTabs(c, tab, { mobile: true, review })}</header>
+<header class="h-mem-mhead">${member ? `${memberFrame(c, "memory", { mobile: true })}<a class="h-mem-up h-mem-up--m" href="${c.href("m-mem-member-home")}">${ic("back", 18)}<span>Your boards</span></a>` : ""}<div class="h-mem-mtitle"><h1 class="h-mtitle">Memory</h1>${storeButton(c, store, { lock })}</div>${memTabs(c, tab, { mobile: true, review, member })}</header>
 <main class="h-mem-mmain">${top}${toolRow}${applied}${count ? `<p class="h-mem-count h-num" role="status">${count}</p>` : ""}${body}</main>
 <div class="h-mem-mfoot">${foot}${bar}</div>${sheet}
 </div>`;
@@ -518,6 +530,11 @@ function mFiltersScreen(ctx) {
   const html = `<ul class="h-mem-frows">${Object.entries({ ...FILTERS, ...set, Sort: "Newest" }).map(([k, v]) => `<li><button class="h-mem-frow" type="button" aria-haspopup="listbox"><span>${k}</span><span class="h-mem-frow__v ${set[k] ? "is-set" : ""}">${esc(v)}</span>${ic("chevron", 16)}</button></li>`).join("")}</ul><div class="h-mem-sheet__a">${btn("Clear all", { v: "tertiary" })}${btn("Show 2 entries", { v: "primary" })}</div>`;
   return mSheet(mListScreen(ctx), "Filters", "Filters", html, ctx);
 }
+function mFilterProjectScreen(ctx) {
+  const { btn } = helpers(ctx);
+  const behind = mPage(ctx, { set: { Project: "Exports +1" }, count: "5 entries in 2 stores", body: mRows(ctx, list("export", "csv", "phone", "repro", "proxy")) });
+  return mSheet(behind, "Project filter", "Project", `${projectPicker(ctx)}<div class="h-mem-sheet__a">${btn("Clear", { v: "tertiary" })}${btn("Show 5 entries", { v: "primary" })}</div>`, ctx);
+}
 function mMoreScreen(ctx) {
   const c = withRail(ctx);
   const { ic } = helpers(c);
@@ -529,14 +546,14 @@ function mMoreScreen(ctx) {
 // A pushed view: back, a title, the content and a foot bar. A member keeps their app's header above it.
 function mPushed(ctx, { title, body, foot = "", member = false }) {
   const { ic } = helpers(ctx);
-  return `<div class="h-m h-mem-m h-mem-m--entry"><div class="h-mem-mtop">${member ? memberFrame(ctx) : ""}
+  return `<div class="h-m h-mem-m h-mem-m--entry"><div class="h-mem-mtop">${member ? memberFrame(ctx, "memory", { mobile: true }) : ""}
 <header class="h-mnav h-mnav--todo"><a class="h-mback" href="${ctx.href(member ? "m-mem-member" : "m-mem")}" aria-label="Back to Memory">${ic("back", 22)}<span>Memory</span></a><span class="h-mnav__id">${title}</span><span class="h-mem-navgap" aria-hidden="true"></span></header></div>
 <main class="h-mem-mmain h-mem-mdetail">${body}</main>
 <div class="h-mem-mfoot">${foot}</div></div>`;
 }
 const mAddScreen = ctx => mPushed(ctx, { title: "New entry", body: addForm(ctx, { mobile: true }) });
 const mMemberAddScreen = ctx => mPushed(ctx, { title: "New entry", member: true, body: addForm(ctx, { mobile: true, stores: ADD_MEMBER, chosen: "support", text: NEW_MEMBER }) });
-const mMemberHomeScreen = ctx => `<div class="h-m h-mem-m h-mem-m--home"><div class="h-mem-mtop">${memberFrame(ctx, "home")}</div><main class="h-mem-mmain"><div class="h-mem-home"><h1 class="h-h2">Your boards</h1>${boardList(ctx)}</div></main><div></div></div>`;
+const mMemberHomeScreen = ctx => `<div class="h-m h-mem-m h-mem-m--home"><div class="h-mem-mtop">${memberFrame(ctx, "home", { mobile: true })}</div><main class="h-mem-mmain"><div class="h-mem-home"><h1 class="h-h2">Your boards</h1>${boardList(ctx)}</div></main><div></div></div>`;
 function mDetail(ctx, e, { mode = "view", can = CAN_ALL, readOnly = "", member = false, noSession = false } = {}) {
   const editing = mode !== "view";
   return mPushed(ctx, { title: editing ? "Edit entry" : "Entry", member, body: detail(ctx, e, { mode, can, readOnly, mobile: true, noSession }), foot: editing ? "" : actions(ctx, e, can, { mobile: true }) });
@@ -553,7 +570,7 @@ const mArchivedScreen = ctx => mDetail(ctx, E.rows, { can: ["restore", "delete"]
 const mDeleteScreen = ctx => deleteDialog(ctx, mArchivedScreen(ctx), true);
 const mReviewSkippedScreen = ctx => mPage(ctx, { tab: "review", review: 4, tools: skippedNote(ctx) + reviewFilter(ctx, [4, 2, 1, 1]), body: leftList(ctx) });
 const mReviewScreen = ctx => mPage(ctx, { tab: "review", tools: reviewFilter(ctx), body: `<ul class="h-mem-sugs">${SUGGESTIONS.map((s, i) => suggestion(ctx, s, i)).join("")}</ul>`, foot: bulkBar(ctx, { mobile: true }) });
-const mReviewChangeScreen = ctx => mSheet(mReviewScreen(ctx), "Change destination", "Move 3 entries to", `${storeChoices(ctx, { current: "company", chosen: "research", stores: MOVABLE })}<div class="h-mem-sheet__a">${helpers(ctx).btn("Cancel", { v: "tertiary" })}${helpers(ctx).btn("Move 3 to Research", { v: "primary" })}</div>`, ctx);
+const mReviewChangeScreen = ctx => mSheet(mReviewScreen(ctx), "Change destination", "Move 3 entries to", `${storeChoices(ctx, { current: "", chosen: "research", stores: MOVABLE })}<div class="h-mem-sheet__a">${helpers(ctx).btn("Cancel", { v: "tertiary" })}${helpers(ctx).btn("Move 3 to Research", { v: "primary" })}</div>`, ctx);
 const mActivityScreen = ctx => mPage(ctx, { tab: "activity", tools: activityTools(ctx), body: activityList(ctx, ACTIVITY, { mobile: true }) });
 const mEmptyScreen = ctx => mPage(ctx, { store: "Research", review: 0, body: emptyState(ctx, researchEmpty) });
 const mNoMatchScreen = ctx => mPage(ctx, { q: "forklift", set: { Kind: "Log", Written: "Today" }, count: "0 matches", body: emptyState(ctx, noMatch) });
@@ -646,7 +663,7 @@ const css = px(String.raw`
 .h-mem-say{display:flex;flex-wrap:wrap;gap:4px var(--s2);align-items:center;font-size:.8125rem;line-height:1.45}
 .h-mem-say--q{color:var(--ink-2);font-size:var(--fs-xs)}
 .h-mem-props{display:flex;flex-direction:column;gap:2px}
-.h-mem-prop{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:var(--s2);min-height:26px}
+.h-mem-prop{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:var(--s2);min-height:26px}
 .h-mem-prop dt{font-size:var(--fs-xs);color:var(--ink-2)}
 .h-mem-prop dd{margin:0;font-size:.8125rem;font-weight:500}
 .h-mem-link{font-size:.8125rem}
@@ -723,6 +740,8 @@ const css = px(String.raw`
 .h-mem-sug__t{line-height:1.45}
 .h-mem-sug__w{display:flex;align-items:center;flex-wrap:wrap;gap:var(--s2);font-size:var(--fs-xs)}
 .h-mem-sug__y{font-size:var(--fs-xs);color:var(--ink-2)}
+.h-mem-sug__f{display:flex;align-items:center;gap:5px;font-size:var(--fs-xs);font-weight:600;color:var(--warning-soft-foreground)}
+.h-mem-pick input.h-mem-mixed{appearance:none;border-radius:4px;background:linear-gradient(var(--accent-foreground),var(--accent-foreground)) center/8px 2px no-repeat,var(--accent)}
 .h-mem-sug__a{display:flex;flex-wrap:wrap;gap:6px}
 
 /* activity */
@@ -758,6 +777,13 @@ const css = px(String.raw`
 .h-mem-board{display:flex;align-items:center;gap:var(--s2);min-height:52px;padding:0 var(--s4)}
 .h-mem-board strong{flex:1}
 .h-mem-board span{font-size:.8125rem;color:var(--ink-2)}
+
+/* ============ focus ============ */
+/* These sit against the edge of a box that scrolls or clips, so their ring is drawn inside them. */
+.h-mr__main:focus-visible,.h-mem-board:focus-visible,.h-mf__boards .h-mf__pill:focus-visible,button.h-mem-opt:focus-visible:not(.button),button.h-mem-frow:focus-visible:not(.button),a.h-mem-frow:focus-visible,.h-mem-m .h-mback:focus-visible,.h-mem-m .h-mtab:focus-visible{outline-offset:-2px}
+.h-mem-tab:focus-visible{outline-offset:-3px}
+/* button rings are drawn 4px outside: bring a focused one far enough into view to show all of it */
+.h-mem-list,.h-mem-side__b,.h-mem-mmain,.h-mem-sheet__b,.h-mem-dlg{scroll-padding-block:8px}
 
 /* ============ phone ============ */
 .h-mem-m{grid-template-rows:auto minmax(0,1fr) auto;position:relative}
@@ -835,6 +861,9 @@ const css = px(String.raw`
 .h-mem-sheet__h .button--icon-only{width:44px;min-width:44px;height:44px}
 .h-mem-sheet__b{min-height:0;overflow:auto;position:relative;padding:0 var(--s3) var(--s4)}
 .h-mem-sheet .h-mem-opt{min-height:48px;font-size:var(--fs-sm)}
+.h-mem-sheet .search-field{width:100%}
+.h-mem-sheet .h-mem-find{padding-top:var(--s1)}
+.h-mem-sheet .search-field__group,.h-mem-sheet .search-field__input{min-height:44px}
 .h-mem-sheet .button{min-height:44px}
 .h-mem-sheet__a{display:flex;justify-content:flex-end;gap:var(--s2);padding-top:var(--s3)}
 .h-mem-sheet__a .button{flex:1}
@@ -888,6 +917,7 @@ const SCREENS = [
   ["m-mem-search", "Phone memory: search", mSearchScreen],
   ["m-mem-stores", "Phone memory: store switcher", mStoresScreen],
   ["m-mem-filters", "Phone memory: filters", mFiltersScreen],
+  ["m-mem-filter-project", "Phone memory: project filter", mFilterProjectScreen],
   ["m-mem-entry", "Phone memory: entry", mEntryScreen],
   ["m-mem-edit", "Phone memory: edit", mEditScreen],
   ["m-mem-conflict", "Phone memory: edit conflict", mConflictScreen],

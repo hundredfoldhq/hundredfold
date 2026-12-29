@@ -2209,7 +2209,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-say{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;font-size:.8125rem;line-height:1.45}
 .h-mem-say--q{color:var(--ink-2);font-size:var(--fs-xs)}
 .h-mem-props{display:flex;flex-direction:column;gap:2px}
-.h-mem-prop{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:8px;min-height:26px}
+.h-mem-prop{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px;min-height:26px}
 .h-mem-prop dt{font-size:var(--fs-xs);color:var(--ink-2)}
 .h-mem-prop dd{margin:0;font-size:.8125rem;font-weight:500}
 .h-mem-link{font-size:.8125rem}
@@ -2286,6 +2286,8 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-sug__t{line-height:1.45}
 .h-mem-sug__w{display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:var(--fs-xs)}
 .h-mem-sug__y{font-size:var(--fs-xs);color:var(--ink-2)}
+.h-mem-sug__f{display:flex;align-items:center;gap:5px;font-size:var(--fs-xs);font-weight:600;color:var(--warning-soft-foreground)}
+.h-mem-pick input.h-mem-mixed{appearance:none;border-radius:4px;background:linear-gradient(var(--accent-foreground),var(--accent-foreground)) center/8px 2px no-repeat,var(--accent)}
 .h-mem-sug__a{display:flex;flex-wrap:wrap;gap:6px}
 
 /* activity */
@@ -2321,6 +2323,13 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-board{display:flex;align-items:center;gap:8px;min-height:52px;padding:0 16px}
 .h-mem-board strong{flex:1}
 .h-mem-board span{font-size:.8125rem;color:var(--ink-2)}
+
+/* ============ focus ============ */
+/* These sit against the edge of a box that scrolls or clips, so their ring is drawn inside them. */
+.h-mr__main:focus-visible,.h-mem-board:focus-visible,.h-mf__boards .h-mf__pill:focus-visible,button.h-mem-opt:focus-visible:not(.button),button.h-mem-frow:focus-visible:not(.button),a.h-mem-frow:focus-visible,.h-mem-m .h-mback:focus-visible,.h-mem-m .h-mtab:focus-visible{outline-offset:-2px}
+.h-mem-tab:focus-visible{outline-offset:-3px}
+/* button rings are drawn 4px outside: bring a focused one far enough into view to show all of it */
+.h-mem-list,.h-mem-side__b,.h-mem-mmain,.h-mem-sheet__b,.h-mem-dlg{scroll-padding-block:8px}
 
 /* ============ phone ============ */
 .h-mem-m{grid-template-rows:auto minmax(0,1fr) auto;position:relative}
@@ -2398,6 +2407,9 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 .h-mem-sheet__h .button--icon-only{width:44px;min-width:44px;height:44px}
 .h-mem-sheet__b{min-height:0;overflow:auto;position:relative;padding:0 12px 16px}
 .h-mem-sheet .h-mem-opt{min-height:48px;font-size:var(--fs-sm)}
+.h-mem-sheet .search-field{width:100%}
+.h-mem-sheet .h-mem-find{padding-top:4px}
+.h-mem-sheet .search-field__group,.h-mem-sheet .search-field__input{min-height:44px}
 .h-mem-sheet .button{min-height:44px}
 .h-mem-sheet__a{display:flex;justify-content:flex-end;gap:8px;padding-top:12px}
 .h-mem-sheet__a .button{flex:1}
@@ -2419,7 +2431,7 @@ window.addEventListener("message",function(e){if(e.data&&e.data.theme){document.
 <a class="h-mf__pill h-mf__pill--ic " href="#" aria-label="Calendar" ><svg class="ic ic-calendar" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><rect x="4" y="5.5" width="16" height="14.5" rx="3"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg><span class="h-mf__l">Calendar</span></a><a class="h-mf__pill h-mf__pill--ic is-on" href="mem-member.html" aria-label="Memory" aria-current="page"><svg class="ic ic-brain" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M9 4a3 3 0 0 0-3 3 3 3 0 0 0-2 5 3 3 0 0 0 2 5 3 3 0 0 0 6 1V5a2 2 0 0 0-3-1Z"/><path d="M15 4a3 3 0 0 1 3 3 3 3 0 0 1 2 5 3 3 0 0 1-2 5 3 3 0 0 1-6 1"/></svg><span class="h-mf__l">Memory</span></a><button class="h-mf__me" type="button" aria-label="Account: Rory Bell"><span class="h-circle h-circle--person" aria-hidden="true">RB</span></button></header><main class="h-mem-member__p surface">
 <div class="h-page h-intab h-mem h-mem--member"><a class="h-mem-up" href="mem-member-home.html"><svg class="ic ic-back" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m15 6-6 6 6 6"/></svg><span>Your boards</span></a>
 <header class="h-mem-head"><h1 class="h-h1">Memory</h1><button class="button button--tertiary button--sm h-mem-storebtn" type="button" aria-haspopup="listbox" aria-expanded="true" aria-label="Store: All your stores. Switch store"><span class="h-filter__k">Store</span><span class="h-filter__v">All your stores</span><svg class="ic ic-chevdown" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="m6 9 6 6 6-6"/></svg></button><span class="h-grow"></span><button class="button button--primary button--sm  " type="button"  ><svg class="ic ic-plus" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><path d="M12 5v14M5 12h14"/></svg><span>Add</span></button></header>
-<nav class="h-mem-tabs" aria-label="Memory sections"><a class="h-mem-tab is-on" href="mem-list.html" aria-current="page"><span>Entries</span></a><a class="h-mem-tab " href="mem-pinned.html" ><span>Pinned</span></a><a class="h-mem-tab " href="mem-review.html" ><span>Review</span><span class="h-count">1</span></a><a class="h-mem-tab " href="mem-archive.html" ><span>Archive</span></a><a class="h-mem-tab " href="mem-activity.html" ><span>Activity</span></a></nav>
+<nav class="h-mem-tabs" aria-label="Memory sections"><a class="h-mem-tab is-on" href="mem-member.html" aria-current="page"><span>Entries</span></a><a class="h-mem-tab " href="#" ><span>Pinned</span></a><a class="h-mem-tab " href="#" ><span>Review</span><span class="h-count">1</span></a><a class="h-mem-tab " href="#" ><span>Archive</span></a><a class="h-mem-tab " href="#" ><span>Activity</span></a></nav>
 <div class="h-mem-body "><div class="h-mem-col"><div class="h-mem-tools" role="toolbar" aria-label="Search and filters">
 <div class="h-mem-tools__s"><div class="search-field search-field--secondary h-mem-search"><div class="search-field__group">
 <span class="search-field__search-icon" data-slot="search-field-search-icon"><svg class="ic ic-search" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" ><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span>
