@@ -313,7 +313,7 @@ In the file only. More: [Remote hosts](remote-execution.md) and [Terminals](term
 | Key | Type | Default | What it does |
 |---|---|---|---|
 | `workGrants.enabled` | true/false | `false` | Make heavy commands take turns |
-| `workGrants.wrap` | true/false | `true` | Run recognised heavy commands under a grant, on Claude and OpenCode |
+| `workGrants.wrap` | true/false | `true` | Run recognised heavy commands under a grant, on Claude and OpenCode (not OpenCode on Windows) |
 | `workGrants.heavy.add` | list | none | More heavy commands, each with `match`, and optionally `cpus` and `runMinutes` |
 | `workGrants.heavy.remove` | list | none | Default heavy commands to leave alone, by their exact words |
 | `workGrants.hosts.<name>` | mapping | none | One machine: `local`, or `host` or `user@host` for a remote one. A machine not listed is off |
@@ -331,7 +331,7 @@ Each machine takes:
 | `sessionsCpus` | number | 3/16, at least 1 | The same for all sessions together. `0` is no limit |
 | `containerCpus` | number | 3/16, at least 1 | Used to work out what is kept free. `0` is no limit. It does not limit containers by itself |
 | `waitMinutes` | number | `25` | How long a request waits |
-| `runMinutes` | number | `60` | When a running command is stopped |
+| `runMinutes` | number | `60` | Time limit for a grant: when a running command is stopped, unless `--time` or its entry in the heavy list says otherwise |
 
 ## Apps, hooks and spending
 

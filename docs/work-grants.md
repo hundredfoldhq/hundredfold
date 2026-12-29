@@ -99,7 +99,7 @@ Set them on the machine's card, or beside `backend` in `config.yaml`. Leave one 
 | `sessionsCpus` | CPUs all sessions together may use without grants | 3/16, at least 1 |
 | `containerCpus` | CPUs meant for containers. **This limits nothing by itself**: see [Containers](#containers-the-administrators-step) | 3/16, at least 1 |
 | `waitMinutes` | How long a request waits before it gives up | 25 |
-| `runMinutes` | When a running command is stopped | 60 |
+| `runMinutes` | **Time limit for a grant** in Settings: when a running command is stopped, unless `--time` or its entry in the heavy list says otherwise | 60 |
 | `atOnce` | Command kind only: grants running at once | no limit |
 
 The CPU settings apply to the enforced kind only. `0` means no limit for `sessionCpus`, `sessionsCpus`, `containerCpus` and `atOnce`. Whatever
@@ -196,12 +196,14 @@ chat, unless that chat is tied to a Todo. This does not happen with `sessionCpus
 deletion) also leaves them while a turn you typed into the session's terminal is still open.
 
 **A message that interrupts stops a granted command.** It stops the running reply, and with it a command that is waiting or
-running. This is so on OpenCode, Claude and other engines that can be interrupted. Use **Queue** (the
+running. This happens on every engine that can be interrupted, Claude and OpenCode included. Use **Queue** (the
 default in the [chat box](chats.md#send-a-message-while-the-agent-is-working)). A message you send without that choice follows
 `sessions.interruptOnNewMessage`, which is on by default. Messages from connected chat apps always queue.
 
 **Nothing outlives its grant.** On an enforced machine, whatever a granted command leaves running is killed when the command
-ends, detached processes included ([containers](#containers-the-administrators-step) are separate and stay). A `make` target that starts a server in the background will find it gone.
+ends, detached processes included. [Containers](#containers-the-administrators-step) are separate: one started with
+`docker run -d` stays, but one left attached, as with `docker run … &`, usually stops too. A `make` target that starts a
+server in the background will find it gone.
 
 **OpenCode 2.6 and later in server mode keeps its ten-minute limit on a command.** So a wait gives up after four minutes (the
 agent asks again and keeps its place), and work that needs more than the time left is cut off.
