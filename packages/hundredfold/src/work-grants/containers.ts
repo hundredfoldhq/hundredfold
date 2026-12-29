@@ -43,7 +43,7 @@ export interface ContainerCeiling {
   cpus: number | null;
   /** Whether Docker's own service, which does the work of an image build, is under the ceiling too. */
   builds: boolean;
-  /** Whether containers still run where Docker puts them without a slice, as those kept up over a restart do. */
+  /** Whether a container runs outside that slice: one kept up over a restart, or one that names its own parent. */
   outside: boolean;
 }
 
@@ -57,8 +57,15 @@ export function containerCeiling(paths: DockerPaths = DOCKER_PATHS): ContainerCe
     slice: folder === null ? null : path.basename(folder),
     cpus,
     builds: folder !== null && cpus !== null && fs.existsSync(path.join(folder, "docker.service")),
-    outside: containerScopes(path.join(paths.cgroupRoot, "system.slice")).length > 0,
+    outside: folder !== null && runsOutside(paths.cgroupRoot, folder),
   };
+}
+
+/** Whether any container's scope is under `dir` but not under `ceiling`. Under systemd a scope is only ever in a slice. */
+function runsOutside(dir: string, ceiling: string): boolean {
+  if (dir === ceiling) return false;
+  if (containerScopes(dir).length > 0) return true;
+  return folders(dir).some((name) => name.endsWith(".slice") && runsOutside(path.join(dir, name), ceiling));
 }
 
 /** True only when the ceiling holds image builds and no container is left outside it; null where it cannot be told. */
@@ -67,13 +74,15 @@ export function containersLimited(paths: DockerPaths = DOCKER_PATHS): boolean | 
   return ceiling ? ceiling.builds && !ceiling.outside : null;
 }
 
-function containerScopes(systemSlice: string): string[] {
+function folders(dir: string): string[] {
   try {
-    return fs.readdirSync(systemSlice).filter((name) => name.startsWith("docker-") && name.endsWith(".scope"));
+    return fs.readdirSync(dir);
   } catch {
     return [];
   }
 }
+
+const containerScopes = (slice: string): string[] => folders(slice).filter((name) => name.startsWith("docker-") && name.endsWith(".scope"));
 
 /**
  * CPU milliseconds used so far by containers, by the group they are counted in: the parent slice where

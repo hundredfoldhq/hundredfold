@@ -116,12 +116,17 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     });
   });
 
-  it("is not ok while a container is left outside, and asks for it to be restarted", () => {
+  it.each([
+    ["kept up over the restart", ["system.slice"]],
+    ["that names a parent of its own", ["app.slice", "app-tests.slice"]],
+  ])("is not ok while a container %s is outside", (_, slices) => {
     limited(true);
-    write(path.join(paths.cgroupRoot, "system.slice", "docker-abc.scope", "cgroup.procs"), "1\n");
+    write(path.join(slice(), "docker-held.scope", "cgroup.procs"), "1\n");
+    expect(containersLimited(paths)).toBe(true);
+    write(path.join(paths.cgroupRoot, ...slices, "docker-abc.scope", "cgroup.procs"), "1\n");
     expect(containersLimited(paths)).toBe(false);
     expect(containersItem(4, 32, paths)).toMatchObject({
-      ok: false, detail: expect.stringContaining("outside it and must be restarted"), fix: { admin: false, commands: [] },
+      ok: false, detail: expect.stringContaining("some running containers are outside it"), fix: { admin: false, commands: [] },
     });
   });
 

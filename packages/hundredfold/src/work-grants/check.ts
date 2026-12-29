@@ -93,7 +93,7 @@ function lingeringItem(host: GrantHost): CheckItem {
 
 function ceilingFound(ceiling: ContainerCeiling & { cpus: number }): string {
   if (!ceiling.builds) return "containers share a CPU ceiling, but image builds are not limited";
-  if (ceiling.outside) return "containers share a CPU ceiling, but some running containers are outside it and must be restarted";
+  if (ceiling.outside) return "containers share a CPU ceiling, but some running containers are outside it";
   return "containers share one CPU ceiling";
 }
 
@@ -112,7 +112,7 @@ function containersFix(ceiling: ContainerCeiling | null, containerCpus: number |
     return { admin: true, commands: [], note: "Docker's settings file is there but cannot be read, or is not JSON. Once it can be, check again." };
   }
   if (ceiling.builds && ceiling.outside) {
-    return { admin: false, commands: [], note: "Restart the containers that were running before the ceiling was set." };
+    return { admin: false, commands: [], note: "Restart each container that is outside the ceiling. One that names its own parent stays outside." };
   }
   if (ceiling.slice && ceiling.slice !== DOCKER_SLICE) {
     const first = ceiling.cpus === null ? "give that slice a CPU ceiling and " : "";
