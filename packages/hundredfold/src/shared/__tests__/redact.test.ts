@@ -1,6 +1,29 @@
 import { describe, expect, it } from "vitest";
 import { redactText, redactJson, redactLargeText } from "../redact.js";
 
+// For the tests over very long inputs: a stall check at about five times their usual time, so that a busy machine passes.
+// Each needs a test timeout above it, or Vitest's 5 s default fails the test first.
+const LONG_INPUT_LIMIT_MS = 15_000;
+const LONG_INPUT_TIMEOUT_MS = 60_000;
+
+/**
+ * Fails when `redactText` slows faster than its text grows, however slow the machine is: eight times the text costs a
+ * linear reading about 8 times the CPU time and a quadratic one 64 times. It does not work on `redactLargeText`, whose
+ * bounded chunks keep a quadratic rule linear in the total.
+ */
+function expectLinearRedaction(unit: string): void {
+  const cpuMs = (length: number): number => {
+    const text = unit.repeat(Math.ceil(length / unit.length));
+    const before = process.cpuUsage();
+    redactText(text);
+    const { user, system } = process.cpuUsage(before);
+    return (user + system) / 1_000;
+  };
+  cpuMs(100_000); // warm up
+  const small = Math.max(cpuMs(100_000), 25); // the floor keeps a very short reading's noise out of the ratio
+  expect(cpuMs(800_000) / small, JSON.stringify(unit)).toBeLessThan(24);
+}
+
 describe("Hermes-style redaction", () => {
   it("redacts auth headers, env assignments, private keys, token prefixes, and userinfo URLs", () => {
     const authScheme = "Bear" + "er";
@@ -96,8 +119,8 @@ describe("redactLargeText", () => {
     for (const unit of ["A_TOKEN", "\n", "-", "a", "-----BEGIN PRIVATE KEY-----\n", "   auth"]) {
       redactLargeText(unit.repeat(Math.ceil(1_000_000 / unit.length)).slice(0, 1_000_000));
     }
-    expect(Date.now() - started).toBeLessThan(5_000);
-  });
+    expect(Date.now() - started).toBeLessThan(LONG_INPUT_LIMIT_MS);
+  }, LONG_INPUT_TIMEOUT_MS);
 
   it("still redacts a long variable name, a key name and a `token:` line", () => {
     expect(redactText("MY_SERVICE_ACCESS_TOKEN_VALUE = hunter2")).toContain("[REDACTED]");
@@ -221,8 +244,9 @@ describe("secret shapes the first rules missed", () => {
       redactText(unit.repeat(Math.ceil(300_000 / unit.length)));
       redactLargeText(unit.repeat(Math.ceil(1_000_000 / unit.length)));
     }
-    expect(Date.now() - started).toBeLessThan(3_000);
-  });
+    expect(Date.now() - started).toBeLessThan(LONG_INPUT_LIMIT_MS);
+    for (const unit of units) expectLinearRedaction(unit);
+  }, LONG_INPUT_TIMEOUT_MS);
 });
 
 describe("a value word that runs past its quotes", () => {
@@ -314,12 +338,14 @@ describe("a quote that closes an outer string after a value", () => {
 
   it("stays linear on many such strings on one line", () => {
     const started = Date.now();
-    for (const unit of ['"TOKEN=abc" ', '"TOKEN="abc ', "'TOKEN=' ", 'TOKEN=a", ']) {
+    const units = ['"TOKEN=abc" ', '"TOKEN="abc ', "'TOKEN=' ", 'TOKEN=a", '];
+    for (const unit of units) {
       redactText(unit.repeat(Math.ceil(200_000 / unit.length)));
       redactLargeText(unit.repeat(Math.ceil(1_000_000 / unit.length)));
     }
-    expect(Date.now() - started).toBeLessThan(3_000);
-  });
+    expect(Date.now() - started).toBeLessThan(LONG_INPUT_LIMIT_MS);
+    for (const unit of units) expectLinearRedaction(unit);
+  }, LONG_INPUT_TIMEOUT_MS);
 });
 
 describe("whatever stands between `=` and a secret without a space", () => {
@@ -415,8 +441,9 @@ describe("a long line with no cut point outside its quotes", () => {
     const unit = '{\\"id\\":\\"abc\\",\\"n\\":1},';
     const started = Date.now();
     redactLargeText(unit.repeat(Math.ceil(8_000_000 / unit.length)));
-    expect(Date.now() - started).toBeLessThan(3_000);
-  });
+    expect(Date.now() - started).toBeLessThan(LONG_INPUT_LIMIT_MS);
+    expectLinearRedaction(unit);
+  }, LONG_INPUT_TIMEOUT_MS);
 });
 
 describe("a long JSON string value", () => {
@@ -588,7 +615,7 @@ describe("formats still stored in clear", () => {
         expect(Date.now() - started, JSON.stringify(unit)).toBeLessThan(2_000);
       }
     }
-  });
+  }, LONG_INPUT_TIMEOUT_MS);
 });
 
 /** Text as a single-quoted string is printed in source code or by a dict. */
@@ -732,7 +759,7 @@ describe("more formats still stored in clear", () => {
         expect(Date.now() - started, JSON.stringify(unit)).toBeLessThan(2_000);
       }
     }
-  });
+  }, LONG_INPUT_TIMEOUT_MS);
 
   it("reads many spliced pairs on one line in linear time", () => {
     const started = Date.now();

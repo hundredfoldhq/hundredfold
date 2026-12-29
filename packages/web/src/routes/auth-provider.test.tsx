@@ -26,6 +26,7 @@ vi.mock("@/lib/auth", () => ({
 
 import { useEffect, useRef } from "react"
 import { AuthGate, AuthProvider, useAuth } from "./auth-provider"
+import { NAV_CACHE_KEY } from "@/lib/nav-cache"
 
 beforeEach(() => {
   getAuthState.mockReset()
@@ -41,6 +42,28 @@ beforeEach(() => {
 })
 
 describe("AuthProvider/AuthGate", () => {
+  it.each([
+    ["signed out", { authRequired: true, authenticated: false, canBootstrapLocal: false }, null],
+    ["a member's", { authRequired: true, authenticated: true, principal: { kind: "member", user: { id: "u1" } } }, null],
+    ["the operator's", { authRequired: true, authenticated: true }, "{}"],
+  ])("keeps what the navigation was drawn from only for the operator: the browser is %s", async (_who, state, kept) => {
+    localStorage.setItem(NAV_CACHE_KEY, "{}")
+    getAuthState.mockResolvedValue(state)
+    function Status() {
+      return <p>status {useAuth().status}</p>
+    }
+
+    render(
+      <AuthProvider>
+        <Status />
+      </AuthProvider>,
+    )
+
+    await screen.findByText(/status (paired|pairing-required)/)
+    expect(localStorage.getItem(NAV_CACHE_KEY)).toBe(kept)
+    localStorage.removeItem(NAV_CACHE_KEY)
+  })
+
   it("renders the app immediately when auth is not required", async () => {
     getAuthState.mockResolvedValue({ authRequired: false, authenticated: true })
     takeWorkspacePairingCode.mockReturnValueOnce("UNNEEDED-CODE")
