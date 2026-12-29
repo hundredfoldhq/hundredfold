@@ -150,7 +150,7 @@ The supervisor enforces the run limit itself, so it can record `timed-out`; `Run
 
 Session scopes also have `TimeoutStopSec` = 4 s. One is stopped by name in two places only: when a session is stopped, and when it is
 cleaned up or deleted. The unit names are taken when the stop is asked for, so a start made
-later is never ended by it. Every engine that starts a new process for a turn can go on at once, in a new scope. **OpenCode in server mode** is the exception:
+later is never ended by it. Muse Code, which asks its process to stop and waits, is cut short by this; accepted in this version. Every engine that starts a new process for a turn can go on at once, in a new scope. **OpenCode in server mode** is the exception:
 its server outlives the turn, and killed while it answers the interrupt it loses what the turn did. There the scope ends once the abort has settled,
 which has its own time limit. A message sent meanwhile never lands on that server: it waits until the server has stopped, 20 seconds at
 most, and then starts a new one, whatever the host said about the scope.

@@ -57,7 +57,9 @@ command in it, matched or not, is one of these:
 - It serves: `dev`, `serve`, `start`, `up`, `bootRun` or `spring-boot:run` stands as the **script, target or subcommand** of a program that runs
   such things: a package manager (with or without `run`), `make`, `turbo`, `nx`, `gradle`, `mvn`, `docker compose`, or the matched tool itself
   (`webpack serve`), its options skipped. The word anywhere else means nothing: `git checkout dev && pnpm test` and
-  `systemctl start postgresql && make test` are wrapped. `docker compose up` with `-d`, `--detach` or `--wait` returns by itself, so it is no server.
+  `systemctl start postgresql && make test` are wrapped. `docker compose up` with `-d`, `--detach` or `--wait` returns by itself, so it is no server;
+  `pnpm up`, `npm up` and `yarn up` update packages. Other forms that do end (`docker compose start`, `up --abort-on-container-exit`,
+  `gh pr checks --watch`) are left as typed all the same: that is the safe side, and the list stays short.
 - It watches: `--watch`, `--watchAll`, `watch` as its subcommand, or `-w` for a tool where that means watch (`tsc`, `vue-tsc`, `rollup`, `webpack`,
   `vite build`). `--watch=false`, `--watchAll=false` and `--no-watch` turn watching off.
 
