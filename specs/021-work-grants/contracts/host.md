@@ -155,7 +155,9 @@ docs say so. Hundredfold's own daemon and restart helper, when started from insi
 (`hundredfold-daemon-<random>.scope`, no limit).
 
 **Prelude** (`sh` syntax, in front of the engine's `exec`; a local start runs it with bash where there is one, because dash drops environment
-variables whose names are not shell names): export the two variables every session gets; read `session.env`, found through the
+variables whose names are not shell names): export the two variables every session gets, and three that only Hundredfold's own hook and
+plugin read: `HUNDREDFOLD_GRANTS_STATE_DIR` (this account's state folder), `HUNDREDFOLD_GRANT_CLI` (the `cli` words, where the gateway knows
+them) and `HUNDREDFOLD_GRANT_COMMAND_LINE` (what the engine's command line says about permission rules, no more); read `session.env`, found through the
 password database (`~user`, not `$HOME`); if it is missing, or this session's own gateway has the
 `command` backend here (the gateway leaves the rest out), or
 `sessionCpus` is no limit, `exec`; ask systemd for the scope; if that call fails, `exec` at once; else look for the scope in
@@ -170,7 +172,9 @@ engine by pid **and start time**; on any ending sends `TERM` to everything else 
 ## Command backend
 
 `command` is a list of words. The work is appended: its own words, or `bash -c <line>` (`sh` where this host has no bash) for `--shell`. Run in the same directory with the
-same input and output. Ending it: `INT`, thirty seconds, `TERM`, five seconds, `KILL`. If `INT` was not enough the ending is recorded with
+same input and output. So a line typed in zsh follows bash's rules there (an unquoted `$NAME` splits, `echo` keeps `\t`, a pattern that matches
+nothing stays as it is). This is accepted: leaving such lines as typed would run the heavy work on the agent's own machine. The docs say it.
+Ending it: `INT`, thirty seconds, `TERM`, five seconds, `KILL`. If `INT` was not enough the ending is recorded with
 the reason "ended here, remote state unknown". A command that cannot be started is 69.
 
 ## `sync`
