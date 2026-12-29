@@ -6,6 +6,7 @@ import { parseLogLine } from "@/components/activity/log-browser"
 import type { ParsedLogEntry } from "@/components/activity/log-browser"
 import { onOpenLiveStream } from "@/lib/live-stream-event"
 import { copyText } from "@/platform"
+import { Banner } from "@/components/ui/banner"
 
 /* ── Constants ────────────────────────────────────────────────── */
 
@@ -247,9 +248,9 @@ export function LiveStreamWidget({ initialOpen = false }: { initialOpen?: boolea
 
       {/* Error banner */}
       {error && (
-        <div role="alert" className="px-4 py-2 border-b border-[var(--separator)] bg-danger-soft text-[length:var(--text-caption2)] text-danger-soft-foreground shrink-0">
+        <Banner level="error" className="shrink-0 rounded-none py-2">
           {error}
-        </div>
+        </Banner>
       )}
 
       {/* Log area */}

@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import { Unlink, X } from '@/components/ui/icon'
 import { TreeGuides, treeRowPadding } from '@/components/chat/session-tree-row'
 import { detachedSentence, type DetachState } from '@/components/chat/session-detach-state'
+import { Banner } from '@/components/ui/banner'
 
 /* What a tree row says under itself: that its parent stopped listening, or why a detach did not happen. */
 
@@ -58,17 +59,23 @@ export function DetachRefusal({ message, depth, variant = 'desktop', onDismiss }
   return (
     <div className="relative pb-1.5 pr-2" style={{ paddingLeft: treeRowPadding(depth, variant) + TO_AVATAR[variant] }}>
       <TreeGuides depth={depth} variant={variant} />
-      <div role="alert" data-detach-refusal className="flex items-start gap-1 rounded-[var(--radius-sm)] bg-[var(--danger-fill)] py-1.5 pl-2 pr-1 text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">
-        <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{message}</span>
-        <button
-          type="button"
-          aria-label="Dismiss message"
-          onClick={(event) => { focusRow(event); onDismiss() }}
-          className="-my-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border-0 bg-transparent text-inherit max-md:-my-1.5 max-md:size-11"
+      <Banner
+        level="error"
+        data-detach-refusal
+        className="flex-nowrap items-start gap-x-1 rounded-[var(--radius-sm)] py-1.5 pl-2 pr-1 text-[length:var(--text-caption1)] [overflow-wrap:anywhere] [&>div]:basis-0"
+        action={
+          <button
+            type="button"
+            aria-label="Dismiss message"
+            onClick={(event) => { focusRow(event); onDismiss() }}
+            className="-my-1 flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-[var(--radius-sm)] border-0 bg-transparent text-inherit max-md:-my-1.5 max-md:size-11"
         >
-          <X aria-hidden className="size-3" />
-        </button>
-      </div>
+            <X aria-hidden className="size-3" />
+          </button>
+        }
+      >
+        {message}
+      </Banner>
     </div>
   )
 }
