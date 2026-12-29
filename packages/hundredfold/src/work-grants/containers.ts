@@ -61,11 +61,10 @@ export function containerCeiling(paths: DockerPaths = DOCKER_PATHS): ContainerCe
   };
 }
 
-/** Whether any container's scope is under `dir` but not under `ceiling`. Under systemd a scope is only ever in a slice. */
+/** Whether any container's scope is under `dir` but not under `ceiling`, wherever it was put. */
 function runsOutside(dir: string, ceiling: string): boolean {
   if (dir === ceiling) return false;
-  if (containerScopes(dir).length > 0) return true;
-  return folders(dir).some((name) => name.endsWith(".slice") && runsOutside(path.join(dir, name), ceiling));
+  return containerScopes(dir).length > 0 || folders(dir).some((name) => runsOutside(path.join(dir, name), ceiling));
 }
 
 /** True only when the ceiling holds image builds and no container is left outside it; null where it cannot be told. */
@@ -76,7 +75,7 @@ export function containersLimited(paths: DockerPaths = DOCKER_PATHS): boolean | 
 
 function folders(dir: string): string[] {
   try {
-    return fs.readdirSync(dir);
+    return fs.readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => entry.name);
   } catch {
     return [];
   }

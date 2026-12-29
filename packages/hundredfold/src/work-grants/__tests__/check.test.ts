@@ -81,9 +81,10 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     expect(offered(10)).toMatch(/^sudo CEILING_CPUS=10 /);
     expect(offered(null)).toMatch(/^sudo CEILING_CPUS=6 /);
     expect(offered(null, 2)).toMatch(/^sudo CEILING_CPUS=1 /);
-    for (const [given, hostCpus] of [[32, 32], [40, 32], [null, 1]] as const) {
-      expect(containersItem(given, hostCpus, paths).fix).toMatchObject({ commands: [], note: expect.stringContaining(`below the ${hostCpus} CPUs`) });
+    for (const given of [32, 40]) {
+      expect(containersItem(given, 32, paths).fix).toMatchObject({ commands: [], note: expect.stringContaining("below the 32 CPUs") });
     }
+    expect(containersItem(null, 1, paths).fix).toMatchObject({ commands: [], note: expect.stringContaining("one CPU cannot use this step") });
     expect(containersItem(null, 32, paths).fix?.note).toContain("6 is the default share");
     expect(containersItem(10, 32, paths).fix?.note).not.toContain("default share");
   });
@@ -125,6 +126,7 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
   it.each([
     ["kept up over the restart", ["system.slice"]],
     ["that names a parent of its own", ["app.slice", "app-tests.slice"]],
+    ["of a Docker that runs under a user's service", ["user.slice", "user@1000.service"]],
   ])("is not ok while a container %s is outside", (_, slices) => {
     limited(true);
     write(path.join(slice(), "docker-held.scope", "cgroup.procs"), "1\n");

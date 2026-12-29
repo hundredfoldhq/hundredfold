@@ -120,6 +120,9 @@ function containersFix(ceiling: ContainerCeiling | null, containerCpus: number |
   }
   const given = containerCpus || defaultContainerCpus(hostCpus);
   // The step refuses a ceiling that is not below the machine's CPUs.
+  if (hostCpus < 2) {
+    return { admin: true, commands: [], note: "A ceiling for containers has to be below the machine's CPUs, so a machine with one CPU cannot use this step." };
+  }
   if (given >= hostCpus) {
     return { admin: true, commands: [], note: `A ceiling for containers has to be below the ${hostCpus} CPUs of this machine, and they are given ${given}. Set containerCpus lower, then check again.` };
   }
