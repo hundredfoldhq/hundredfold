@@ -276,14 +276,25 @@ describe("a compaction, which may leave out what the conversation was told", () 
   it("gives Claude Code the line back after one of its own, as things stand", async () => {
     const { memoryAfterCompaction } = await import("../told.js");
     const config = w.h.context.getConfig();
-    const { session } = driver.working("claude");
-    // Never told of memory: a quick side session, or one whose first turn has not settled.
-    expect(memoryAfterCompaction(config, session)).toBeUndefined();
-    await driver.turn(session, "start the work");
+    const { session } = await started("claude");
     expect(memoryAfterCompaction(config, session)).toMatch(TOLD_AGAIN);
     driver.move("platform");
     expect(memoryAfterCompaction(config, session)).toContain("You now write to Platform");
     expect(memoryAfterCompaction({ ...config, memory: { ...config.memory!, enabled: false } }, session)).toBeUndefined();
+  });
+
+  it("gives the line back in the very turn that first told the conversation, which has no record yet", async () => {
+    const { memoryAfterCompaction } = await import("../told.js");
+    const { session } = await started("claude");
+    w.h.db.prepare("UPDATE session_memory_scope SET told = NULL WHERE session_id = ?").run(session);
+    let line: string | undefined;
+    const { prompt } = await driver.turn(session, "carry on", () => {
+      line = memoryAfterCompaction(w.h.context.getConfig(), session);
+      return {};
+    });
+    expect(notice(prompt)).toMatch(TOLD_AGAIN);
+    expect(line).toMatch(TOLD_AGAIN);
+    expect(await next(session)).toBeUndefined();
   });
 });
 
@@ -294,5 +305,7 @@ describe("a quick side session", () => {
     const second = await driver.turn(made.session, "and another");
     expect([second.quick, second.resumeSessionId]).toEqual([true, "claude-conversation"]);
     expect([first.prompt, second.prompt].map(notice)).toEqual([undefined, undefined]);
+    const { memoryAfterCompaction } = await import("../told.js");
+    expect(memoryAfterCompaction(w.h.context.getConfig(), made.session)).toBeUndefined();
   });
 });

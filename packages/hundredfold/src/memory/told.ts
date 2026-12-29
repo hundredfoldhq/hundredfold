@@ -4,6 +4,8 @@
  * since a fallback hop or an engine switch can resume one that last heard something else.
  */
 import { createHash } from "node:crypto";
+import { isQuickSession } from "../sessions/quick-preset.js";
+import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -48,10 +50,13 @@ export function forgetMemoryTold(sessionId: string, conversationIds: ReadonlyArr
 
 /**
  * What Claude Code is given back after a compaction of its own, which only its hook tells of (compaction-reminder.ts):
- * the line that says what applies now and how to reach memory. Nothing for a session that was never told of memory.
+ * the line that says what applies now and how to reach memory. It does not wait for the record of what the session was
+ * told, which is written as a turn settles: the turn that first tells it can be the one compacted. Nothing for a quick
+ * side session, which is told nothing of memory.
  */
 export function memoryAfterCompaction(config: HundredfoldConfig, sessionId: string): string | undefined {
-  if (Object.keys(readTold(sessionId)).length === 0) return undefined;
+  const session = getSession(sessionId);
+  if (!session || isQuickSession(session)) return undefined;
   const scope = toldScope(config, sessionId);
   return scope ? memoryNotice(scope, { attached: true }) : undefined;
 }
