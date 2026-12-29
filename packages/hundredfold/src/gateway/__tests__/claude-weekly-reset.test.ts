@@ -70,6 +70,32 @@ beforeEach(() => {
   fs.rmSync(CLAUDE_WEEKLY_RESET_LEDGER_FILE, { force: true });
 });
 
+describe("what Claude Code did in place of the weekly reset", () => {
+  beforeEach(() => setWeeklyResetOptIn("claude", true));
+
+  it("offered a one-off reset: says so with its kind and date, leaves it, and does not try again", async () => {
+    const useBy = Date.now() + 30 * HOUR;
+    const { service, deps, notices } = world({ press: pressing({ kind: "one-off", entered: true, offer: { kind: "fable", useBy } }) });
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect([outcomes(), vi.mocked(deps.press).mock.calls.length, vi.mocked(deps.cleared).mock.calls.length]).toEqual([["needs-person"], 1, 0]);
+    expect(notices).toEqual([expect.stringMatching(/^Claude Code offered a one-off reset \(a Fable reset, use by .+\) .+ It was left unused/)]);
+  });
+
+  it("offered one that could not be read: says so without a kind or date", async () => {
+    const { service, notices } = world({ press: pressing({ kind: "one-off", entered: true }) });
+    await service.evaluate(config);
+    expect(notices).toEqual([expect.stringMatching(/^Claude Code offered a one-off reset on the Claude account/)]);
+  });
+
+  it("worded the command otherwise: says it was not recognised, not that it is missing", async () => {
+    const { service, notices } = world({ press: pressing({ kind: "unrecognised", entered: false }) });
+    await service.evaluate(config);
+    expect(outcomes()).toEqual(["unrecognised"]);
+    expect(notices).toEqual([expect.stringContaining("wording for /limit-reset was not recognised")]);
+  });
+});
+
 describe("off by default", () => {
   it("reads nothing and starts nothing until an account is switched on", async () => {
     const { service, deps } = world();

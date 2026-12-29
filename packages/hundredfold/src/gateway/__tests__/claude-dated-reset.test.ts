@@ -1,0 +1,316 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { pressDatedReset } from "../../engines/claude-limit-reset-press.js";
+import {
+  answeredWith, confirmation, fakeCli, MENU, NO_MATCH, ONE_OFF_MENU, TEST_TIMINGS, USED,
+} from "../../engines/__tests__/fake-limit-reset-cli.js";
+import { newReset } from "../../shared/claude-dated-reset-rules.js";
+import { changeDatedResets, readDatedResets, type DatedReset, type DatedResetKind } from "../../shared/claude-dated-reset-store.js";
+import { claudeProfileFromDir } from "../../shared/claude-profile.js";
+import { CLAUDE_DATED_RESET_FILE } from "../../shared/paths.js";
+import { recordClaudeRateLimit } from "../../shared/usageAwareness.js";
+import type { HundredfoldConfig } from "../../shared/types.js";
+import { ClaudeDatedResets, type DatedResetDeps } from "../claude-dated-reset.js";
+
+/** Never the real CLI: the reading is a stand-in, and the press runs against a fake terminal. */
+
+const HOUR = 3_600_000;
+const dirs = ["work", "twin"].map((name) => fs.mkdtempSync(path.join(os.tmpdir(), `hf-dated-${name}-`)));
+const [workKey, twinKey] = dirs.map((dir) => `claude:${claudeProfileFromDir(dir).key}`);
+const config = { engines: { claude: { bin: "/nonexistent/claude", accounts: { work: { configDir: dirs[0] }, twin: { configDir: dirs[1] } } } } } as unknown as HundredfoldConfig;
+
+/** A minute on the clock, so that the screen can state it exactly. */
+const soon = (hours: number) => new Date(Date.now() + hours * HOUR).setSeconds(0, 0);
+const iso = (ms: number) => new Date(ms).toISOString();
+
+interface Levels { five?: number; week?: number; fable?: number }
+
+const reading = ({ five = 40, week = 40, fable = 40 }: Levels = {}) => ({
+  five_hour: { utilization: five, resets_at: iso(soon(3)) },
+  seven_day: { utilization: week, resets_at: iso(soon(70)) },
+  limits: [{ kind: "weekly_scoped", percent: fable, resets_at: iso(soon(70)), scope: { model: { display_name: "Fable" } } }],
+});
+
+type Screens = Parameters<typeof fakeCli>[0];
+
+/** A login whose command asks about a Fable reset, and takes it on Yes. */
+const offering = (useBy: number, over: Screens = {}): Screens =>
+  ({ typed: () => ONE_OFF_MENU, entered: confirmation("Fable", useBy), confirmed: USED, ...over });
+
+interface World {
+  screens: Screens;
+  before?: Levels;
+  after?: Levels;
+  over?: Partial<DatedResetDeps>;
+}
+
+/** Readings: `before` until Yes has been said, then `after`. */
+function world({ screens, before = { fable: 80 }, after = { fable: 0, five: 0 }, over = {} }: World) {
+  const terminals: Array<ReturnType<typeof fakeCli>> = [];
+  const notices: string[] = [];
+  const said = () => terminals.some((cli) => cli.log.filter((key) => key === "\r").length > 1);
+  const deps: Partial<DatedResetDeps> = {
+    identity: (profile) => profile?.dir ?? "default",
+    fetchedAt: () => Date.now() + 60_000,
+    usageCopyMs: 5,
+    readUsage: vi.fn(async () => reading(said() ? after : before)),
+    press: vi.fn(async (_config, _profile, input) => {
+      const cli = fakeCli(screens);
+      terminals.push(cli);
+      return pressDatedReset({ bin: "claude", cwd: ".", env: {}, timings: TEST_TIMINGS, spawn: cli.spawn, ...input });
+    }),
+    cleared: vi.fn(async () => {}),
+    notify: (message, done) => { notices.push(message); done(true); },
+    sample: () => undefined,
+    proofDelaysMs: [0],
+    ...over,
+  };
+  const service = new ClaudeDatedResets(deps);
+  const yes = () => terminals.reduce((total, cli) => total + Math.max(0, cli.log.filter((key) => key === "\r").length - 1), 0);
+  return { service, deps: deps as Required<Pick<DatedResetDeps, "readUsage" | "press" | "cleared">>, notices, terminals, yes };
+}
+
+function hold(kind: DatedResetKind, useBy: number, account = "claude", over: Partial<DatedReset> = {}): string {
+  const reset = { ...newReset({ account, kind, useBy: iso(useBy), source: "entered" }, Date.now()), ...over };
+  changeDatedResets((record) => { record.resets.push(reset); });
+  return reset.id;
+}
+const autoUse = (account = "claude", enabled = true) => changeDatedResets((record) => { record.accounts[account] = { ...record.accounts[account], autoUse: enabled }; });
+/** Lets the next look open a terminal again, as a day later would. */
+const aDayOn = () => changeDatedResets((record) => { for (const account of Object.values(record.accounts)) delete account.ranAt; });
+const stored = () => readDatedResets()!;
+const states = () => stored().resets.map((reset) => reset.state);
+const outcomes = () => stored().attempts.map((attempt) => attempt.outcome);
+const told = (notices: string[], part: string) => notices.filter((notice) => notice.includes(part)).length;
+
+beforeEach(() => fs.rmSync(CLAUDE_DATED_RESET_FILE, { recursive: true, force: true }));
+
+describe("off or empty", () => {
+  it("does nothing at all with nothing held and nothing switched on", async () => {
+    const { service, deps, notices } = world({ screens: {} });
+    await service.evaluate(config);
+    expect([vi.mocked(deps.readUsage).mock.calls.length, vi.mocked(deps.press).mock.calls.length, notices]).toEqual([0, 0, []]);
+    expect(fs.existsSync(CLAUDE_DATED_RESET_FILE)).toBe(false);
+  });
+
+  it("only reminds of a due reset when automatic use is off", async () => {
+    hold("fable", soon(1));
+    const { service, deps, notices } = world({ screens: offering(soon(1)) });
+    await service.evaluate(config);
+    expect([vi.mocked(deps.readUsage).mock.calls.length, vi.mocked(deps.press).mock.calls.length]).toEqual([0, 0]);
+    expect(told(notices, "must be used by")).toBe(1);
+  });
+});
+
+describe("a use", () => {
+  const useBy = soon(1);
+  beforeEach(() => { autoUse(); hold("fable", useBy); });
+
+  it("says Yes once, is proven by a later reading, told once and clears the limit", async () => {
+    const screens = offering(useBy);
+    const { service, deps, notices, yes } = world({ screens });
+    await service.evaluate(config);
+    screens.entered = answeredWith("Reset used · no resets left");
+    aDayOn();
+    await service.evaluate(config);
+    expect([states(), outcomes(), yes()]).toEqual([["used"], ["used"], 1]);
+    expect([told(notices, "Used the Fable limit reset"), vi.mocked(deps.cleared).mock.calls.length]).toEqual([1, 1]);
+    expect(stored().accounts.claude).toMatchObject({ offered: "yes", checkedAt: expect.any(String) });
+  });
+
+  it("records the attempt before Yes is said", async () => {
+    const seen: string[][] = [];
+    let enters = 0;
+    const { service } = world({ screens: offering(useBy, { onEnter: () => { if (++enters === 2) seen.push(outcomes()); } }) });
+    await service.evaluate(config);
+    expect(seen).toEqual([["submitting"]]);
+  });
+
+  it.each<[string, Levels]>([
+    ["nothing refilled", { fable: 80 }],
+    ["only the 5-hour window moved", { fable: 80, five: 0 }],
+  ])("is uncertain with %s afterwards, told once, and never tried again", async (_name, after) => {
+    const { service, deps, notices, yes } = world({ screens: offering(useBy), after });
+    await service.evaluate(config);
+    aDayOn();
+    await service.evaluate(config);
+    expect([states(), outcomes(), yes()]).toEqual([["uncertain"], ["uncertain"], 1]);
+    expect([told(notices, "could not confirm it"), vi.mocked(deps.cleared).mock.calls.length]).toEqual([1, 0]);
+  });
+
+  it.each<[string, Screens]>([
+    ["a reset of another kind", { typed: () => ONE_OFF_MENU, entered: confirmation("weekly", useBy) }],
+    ["a reset for another day", { typed: () => ONE_OFF_MENU, entered: confirmation("Fable", useBy + 3 * 24 * HOUR) }],
+    ["a question it does not know", { typed: () => ONE_OFF_MENU, entered: confirmation("monthly", useBy) }],
+  ])("leaves %s to a person, with no Yes", async (_name, screens) => {
+    const { service, notices, yes, terminals } = world({ screens });
+    await service.evaluate(config);
+    expect([states()[0], outcomes(), yes()]).toEqual(["needs-person", [], 0]);
+    expect(terminals[0].log).toContain("\x1b");
+    expect(told(notices, "did not offer it as expected")).toBe(1);
+  });
+
+  it("corrects the date instead when Claude Code states a later time the same day than the last stretch", async () => {
+    const later = new Date(useBy).setHours(23, 59, 0, 0);
+    const { service, yes } = world({ screens: offering(later) });
+    await service.evaluate(config);
+    const due = later - Date.now() < 2 * HOUR;
+    expect([states(), stored().resets[0].useBy, yes()]).toEqual(due ? [["used"], iso(later), 1] : [["held"], iso(later), 0]);
+  });
+
+  it("does not say Yes when the record cannot be written", async () => {
+    const blocker = `${CLAUDE_DATED_RESET_FILE}.${process.pid}.tmp`;
+    let enters = 0;
+    const { service, yes } = world({ screens: offering(useBy, { onEnter: () => { if (++enters === 1) fs.mkdirSync(blocker); } }) });
+    await service.evaluate(config);
+    fs.rmdirSync(blocker);
+    expect([states(), outcomes(), yes()]).toEqual([["held"], [], 0]);
+  });
+
+  it.each<[string, () => void]>([
+    ["automatic use is switched off", () => { autoUse("claude", false); }],
+    ["a turn finds the account limited", () => recordClaudeRateLimit(Math.floor((Date.now() + 3 * HOUR) / 1000), "claude")],
+  ])("sends no Enter when %s while the CLI starts", async (_name, happen) => {
+    const { service, terminals } = world({ screens: offering(useBy, { typed: () => { happen(); return ONE_OFF_MENU; } }) });
+    await service.evaluate(config);
+    expect([terminals[0].log.filter((key) => key === "\r"), states(), outcomes()]).toEqual([[], ["held"], []]);
+  });
+
+  it("opens no terminal with the 5-hour window at its limit", async () => {
+    const { service, deps } = world({ screens: offering(useBy), before: { five: 100, fable: 100 } });
+    await service.evaluate(config);
+    expect(vi.mocked(deps.press).mock.calls.length).toBe(0);
+  });
+
+  it("opens no terminal on a reading that was never newly fetched", async () => {
+    const { service, deps } = world({ screens: offering(useBy), over: { fetchedAt: () => 0 } });
+    await service.evaluate(config);
+    expect([vi.mocked(deps.readUsage).mock.calls.length, vi.mocked(deps.press).mock.calls.length]).toEqual([2, 0]);
+  });
+});
+
+describe("after a stop mid-attempt", () => {
+  it("is uncertain, told once, and not tried again", async () => {
+    const useBy = soon(1);
+    autoUse();
+    const id = hold("fable", useBy);
+    changeDatedResets((record) => { record.attempts.push({ account: "claude", identity: "default", resetId: id, kind: "fable", useBy: iso(useBy), at: iso(Date.now()), outcome: "submitting" }); });
+    const { service, notices, yes } = world({ screens: offering(useBy) });
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect([states(), outcomes(), yes(), told(notices, "could not confirm it")]).toEqual([["uncertain"], ["uncertain"], 0, 1]);
+  });
+});
+
+describe("two profiles on one Claude account", () => {
+  it("share attempts: one that could not be confirmed is not tried from the other", async () => {
+    const useBy = soon(1);
+    for (const key of [workKey, twinKey]) { autoUse(key); hold("fable", useBy, key); }
+    const { service, yes } = world({ screens: offering(useBy), after: { fable: 80 }, over: { identity: () => "one-account" } });
+    await service.evaluate(config);
+    expect([yes(), states()]).toEqual([1, ["uncertain", "held"]]);
+  });
+});
+
+describe("looking for resets", () => {
+  const useBy = soon(30);
+  beforeEach(() => autoUse());
+
+  it("records what Claude Code offers, leaves it with Esc, and looks at most once a day", async () => {
+    const { service, deps, terminals, yes } = world({ screens: offering(useBy) });
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect(stored().resets).toEqual([expect.objectContaining({ kind: "fable", useBy: iso(useBy), source: "claude", state: "held" })]);
+    expect([vi.mocked(deps.press).mock.calls.length, yes(), terminals[0].log.includes("\x1b")]).toEqual([1, 0, true]);
+    aDayOn();
+    await service.evaluate(config);
+    expect([stored().resets.length, vi.mocked(deps.press).mock.calls.length]).toEqual([1, 2]);
+  });
+
+  it.each<[string, Screens, "yes" | "no" | undefined]>([
+    ["only the weekly wording", { typed: () => MENU }, "no"],
+    ["no command", { typed: () => NO_MATCH }, "no"],
+    ["nothing to use", { typed: () => ONE_OFF_MENU, entered: answeredWith("No reset to use · you're not at a usage limit right now") }, "yes"],
+  ])("with %s records no reset", async (_name, screens, offered) => {
+    const { service } = world({ screens });
+    await service.evaluate(config);
+    expect([stored().resets, stored().accounts.claude.offered]).toEqual([[], offered]);
+  });
+
+  it("marks the one reset held for the stated day as needing a limit, and then leaves it alone", async () => {
+    const near = soon(1);
+    hold("fable", near);
+    const day = new Date(near);
+    const answer = `You have a reset saved for when you reach a usage limit · 1 reset left · use by ${day.toLocaleString("en-US", { month: "short" })} ${day.getDate()}`;
+    const { service, deps } = world({ screens: { typed: () => ONE_OFF_MENU, entered: answeredWith(answer) } });
+    await service.evaluate(config);
+    expect(stored().resets[0]).toMatchObject({ needsLimit: true, state: "held" });
+    aDayOn();
+    await service.evaluate(config);
+    // Only the daily look: nothing is due.
+    expect(vi.mocked(deps.press).mock.calls[1][2].confirm).toBeUndefined();
+  });
+});
+
+describe("reminders", () => {
+  it("are sent once across a restart, and only the latest one after time away", async () => {
+    hold("fable", soon(2));
+    const first = world({ screens: {} });
+    await first.service.evaluate(config);
+    await first.service.evaluate(config);
+    const second = world({ screens: {} });
+    await second.service.evaluate(config);
+    expect([first.notices.length, second.notices.length, stored().resets[0].reminded]).toEqual([1, 0, ["3d", "24h", "3h"]]);
+  });
+
+  it("are not marked until delivered", async () => {
+    hold("fable", soon(2));
+    let delivered = false;
+    const sent: string[] = [];
+    const { service } = world({ screens: {}, over: { notify: (message, done) => { sent.push(message); done(delivered); } } });
+    await service.evaluate(config);
+    expect(stored().resets[0].reminded).toEqual([]);
+    delivered = true;
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect([sent.length, stored().resets[0].reminded.length]).toEqual([2, 3]);
+  });
+
+  it("say which account, kind and use-by, and link to the usage settings", async () => {
+    hold("fable", soon(2), workKey);
+    const { service, notices } = world({ screens: {} });
+    await service.evaluate(config);
+    expect(notices[0]).toMatch(/^The Fable limit reset on the Claude account "work" must be used by .+\. Use it at https:\/\/claude\.ai\/settings\/usage\.$/);
+  });
+
+  it("come once per window when a limit the reset gives back is reached", async () => {
+    hold("weekly", soon(100));
+    const resetsAt = Math.floor(soon(50) / 1000);
+    const { service, notices } = world({ screens: {}, over: { sample: () => ({ at: Date.now(), windows: [{ name: "7d", usedPercent: 100, resetsAt }] }) } });
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect(told(notices, "has reached a limit")).toBe(1);
+  });
+
+  it("mark a passed reset expired, and send nothing for it", async () => {
+    hold("fable", soon(-1));
+    const { service, notices } = world({ screens: {} });
+    await service.evaluate(config);
+    expect([states(), notices]).toEqual([["expired"], []]);
+  });
+});
+
+describe("a record that cannot be read", () => {
+  it("is left as it is, means nothing is done, and is told once", async () => {
+    fs.mkdirSync(path.dirname(CLAUDE_DATED_RESET_FILE), { recursive: true });
+    fs.writeFileSync(CLAUDE_DATED_RESET_FILE, "{ not json");
+    const { service, deps, notices } = world({ screens: offering(soon(1)) });
+    await service.evaluate(config);
+    await service.evaluate(config);
+    expect([vi.mocked(deps.readUsage).mock.calls.length, vi.mocked(deps.press).mock.calls.length, notices.length]).toEqual([0, 0, 1]);
+    expect(changeDatedResets(() => {})).toBe(false);
+    expect(fs.readFileSync(CLAUDE_DATED_RESET_FILE, "utf-8")).toBe("{ not json");
+  });
+});

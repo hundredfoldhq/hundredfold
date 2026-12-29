@@ -73,14 +73,16 @@ It takes a new reading and uses the reset only if all of these are true:
 If anything is missing or unreadable, it does nothing.
 
 To use it, Hundredfold opens Claude Code in a terminal of its own, with hooks, plugins and MCP servers off, types
-`/limit-reset`, and presses Enter once, only if the menu offers exactly that command. It never answers a question Claude Code
-asks. About two minutes later, once no older reading is still in use, it reads your usage again. Only that reading counts as
+`/limit-reset`, and presses Enter once, only if the menu offers exactly that command, described in one of the two ways
+Claude Code words it (the second is used where [one-off resets](#claudes-one-off-limit-resets) are switched on). It never
+answers a question Claude Code asks: if Claude Code offers a one-off reset instead, that is left unused and you are told its
+kind and use-by date. About two minutes later, once no older reading is still in use, it reads your usage again. Only that reading counts as
 proof. Waiting chats carry on as they do after any reset.
 
 ### What you are told
 
 You get a [notification](alerts.md) when the reset is used, when an attempt could not be confirmed or stopped at a question,
-and, at most once a week, when the command is not offered. An attempt that could not be confirmed is not repeated in that
+and, at most once a week, when the command is not offered or is worded in a way Hundredfold does not know. An attempt that could not be confirmed is not repeated in that
 5-hour window.
 
 The card and `hundredfold limits` show the last thing that happened. Neither says that a reset is available, because that
@@ -93,6 +95,66 @@ cannot be read.
 - Two profiles signed in to one Claude account share one reset, and it is tried once for both.
 - The record of attempts is `state/claude-weekly-reset-ledger.json` in the instance home. If it cannot be read, nothing is
   used until you move it aside.
+
+## Claude's one-off limit resets
+
+Anthropic sometimes gives an account a reset with a use-by date: of the 5-hour limit, the weekly limit, the week's Fable usage,
+or everything ([what is a limit reset](https://support.claude.com/en/articles/17007452-what-is-a-limit-reset)). You can use one
+under **Settings > Usage** on claude.ai. Hundredfold keeps track of them, reminds you before they expire and, if you switch it
+on, can use them at the last minute.
+
+### What you enter
+
+On the account's card under **Engines**, use **Add a reset** to record its kind and use-by date. The date and time are read in
+your browser's time zone. You can mark one as used, or delete it. Several of one kind can be held. Only the operator can
+change any of this.
+
+### Reminders
+
+A held reset is always reminded of, by [notification](alerts.md):
+
+- 3 days, 24 hours and 3 hours before its use-by date. After time switched off, only the latest of these that is due is sent.
+- once per window when a limit it gives back reaches 100%, which is when using it gives back the most.
+
+Hundredfold checks after each reading of your limits, about every 15 minutes. A reminder counts as sent only once it is
+delivered.
+
+### Automatic use
+
+**Off** until you switch on **Use one-off resets automatically** on the card. **A use cannot be undone.** It depends on
+Anthropic having switched one-off resets on for the account's `/limit-reset` command; the card says whether they are offered.
+Without that, you are only reminded.
+
+With it on, Hundredfold opens Claude Code at most once a day to read which reset it offers, and records it. It only ever shows
+one. A held reset is used only when either of these is true on a newly taken reading:
+
+- a limit it gives back is at 100% and would not reopen by itself before the use-by date, so waiting gains nothing
+- the use-by date is less than 2 hours and more than 10 minutes away, and some of a limit it gives back is used
+
+It is never used while the 5-hour limit is at 100%, because there Claude Code can spend the weekly reset without asking. So a
+reset of the 5-hour limit is only used automatically in its last 2 hours.
+
+To use one, Hundredfold types `/limit-reset`, and answers Claude Code's confirmation only if the kind and use-by date on screen
+are the ones due. It records the attempt first and answers once. A later usage reading is the proof: the limit has dropped, and
+not because it reopened by itself. An attempt that cannot be confirmed is not repeated, and you are told to check. A screen
+Hundredfold does not recognise, or a different reset from the one due, is left for you.
+
+The record is `state/claude-dated-resets.json` in the instance home. If it cannot be read, nothing is tracked, reminded of or
+used until you move it aside.
+
+### API
+
+Each local Claude account on `GET /api/engine-limits` carries `datedResets`: `autoUse`, `offered` (`unknown`, `yes` or `no`),
+`checkedAt` and `resets`. Every write is operator only and answers with the account's `datedResets`.
+
+| Request | Body |
+|---|---|
+| `POST /api/engine-limits/dated-resets` | `{ account, kind, useBy }`: `kind` is `five_hour`, `weekly`, `fable` or `full`; `useBy` is ISO |
+| `PATCH /api/engine-limits/dated-resets/:id` | `{ state }`: `used` or `held` |
+| `DELETE /api/engine-limits/dated-resets/:id` | |
+| `PUT /api/engine-limits/dated-resets/auto-use` | `{ account, enabled }` |
+
+`hundredfold limits` prints one line per held reset.
 
 ## Check from a terminal
 
