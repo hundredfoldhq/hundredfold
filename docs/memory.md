@@ -142,15 +142,17 @@ About the Todo rule:
 
 - It is the Todo the chat **started** on. Delegating another Todo into the same chat later, commenting, reviewing or the agent
   starting a Todo itself changes nothing. A [cron job's](cron.md) Todo doesn't count.
-- The board is the one the Todo was on as the chat's first turn started. Moving or deleting the Todo afterwards changes nothing
-  for that chat, whoever does it. A new chat on a moved Todo gets the new board.
-- A chat that was already under way when memory was turned on takes no store from its Todo. Its agent's department applies, or
-  else the company. The same goes for a chat that had a turn while memory was off.
+- The board is the one the Todo was on as the chat's first turn started. Moving or deleting the Todo afterwards never gives the
+  chat another store, whoever does it. A new chat on a moved Todo gets the new board.
+- If the Todo moves onto a private board, the chat has [no memory](#no-memory-on-private-boards).
+- A chat whose first turn started while memory was off takes no store from its Todo, even once memory is on. Its agent's
+  department applies, or else the company. A chat that started with memory on keeps its store when you turn memory off and on
+  again.
 
-Each chat's instructions have a **Memory** section: the store it writes to and why, and what it recalls. Moving a Todo changes
-none of this, but other things can: a board is made private or opened again, memory is turned off and on, the agent moves to
-another department, or a department is made dedicated. The next message to the chat then carries one line, starting
-`[Memory changed]`, that says what applies now.
+Each chat's instructions have a **Memory** section: the store it writes to and why, and what it recalls. That can change
+while the chat runs: a board is made private or opened again, the chat's Todo moves onto a private board, memory is turned off
+and on, the agent moves to another department, or a department is made dedicated. The next message to the chat then carries one
+line, starting `[Memory changed]`, that says what applies now.
 
 Some chats keep the instructions they started with, so that line is all they are told: a Claude Code chat while its process is
 running, and chats on opencode and other engines that read instructions only when a conversation starts. If such a Claude Code

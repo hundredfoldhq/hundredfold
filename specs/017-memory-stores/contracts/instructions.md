@@ -56,8 +56,9 @@ within 6,000 characters, then "N more pinned entries were left out; recall them.
 
 Added to the turn's message by `promptForEngine`, after the sender's text, when the session's scope
 differs from what it was last told (`session_memory_scope.told`): its board turning private or open
-again, memory off and on again, or its employee changing department. A Todo that moves changes
-nothing. One paragraph, one line, starting with a fixed label so a transcript sync removes it (as
+again, its Todo moving onto a private board, memory off and on again, its employee changing
+department, or a department being made dedicated. A Todo that moves to any other board changes nothing.
+One paragraph, one line, starting with a fixed label so a transcript sync removes it (as
 `withoutPauseNotice` does):
 
 ```text
