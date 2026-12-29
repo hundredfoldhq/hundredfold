@@ -139,7 +139,11 @@ take it, which stops running containers unless live restore is on. Containers th
 - *Watching for new containers and capping them* (`docker update` needs no root). Nothing says which grant a container belongs to,
   and it acts after the start. Kept in mind as a fallback if the administrator's step is refused.
 
-**Open, for the plan**: proof on a host where the step was done, for `docker run`, Compose, the API and image builds. Builds
+**Settled later** (`research/docker-ceiling.md`): the default parent alone lets a default `docker build` escape, so the step also puts Docker's
+own service in the slice, with a high weight so it keeps answering. The ceiling must be below the machine's CPU count, so a machine with one
+CPU cannot use the step.
+
+**Was open, for the plan**: proof on a host where the step was done, for `docker run`, Compose, the API and image builds. Builds
 are the
 least certain.
 
