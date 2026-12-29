@@ -196,8 +196,8 @@
 }
 
 /* ── Focus ─────────────────────────────────────────────────────────────────── */
-/* HeroUI's buttons and the select's trigger draw their own ring. */
-[class*="mem-"]:focus-visible:not(.button, .select__trigger, .input, .textarea), .mem-applied button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+/* HeroUI's buttons and the select's trigger draw their own ring. `:where` keeps this lighter than the exceptions below. */
+[class*="mem-"]:focus-visible:not(:where(.button, .select__trigger, .input, .textarea)), .mem-applied button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mem-empty button:focus-visible { outline-offset: 2px; }
 /* These sit against the edge of a box that scrolls or clips, so their ring is drawn inside them. */
 .mem-list:focus-visible, .mem-side:focus-visible, .mem-push:focus-visible, .mem-row:focus-visible, .mem-opt:focus-visible, .mem-menu__row:focus-visible, .mem-menu__back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
