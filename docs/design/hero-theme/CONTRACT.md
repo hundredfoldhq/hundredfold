@@ -323,3 +323,41 @@ pane 1 tab strip, which no longer has the Calendar icon at the front (nothing be
 8. *Phone View all:* opens the week view (not drawn as its own screen); the home opens at the top of the day, with
    the lists below the fold, so the check renders a tall copy as evidence.
 
+
+## 10. Memory page (spec 017)
+
+An app page at `/memory`: a rail item after Limits on desktop, under More on the phone. It opens as a tab
+like Cron and Limits, has no section sidebar, and keeps its store switcher and filters inside the page. On
+desktop an entry opens in a side panel inside the tab; on the phone it is a pushed view with a back control,
+following the Todo detail. Drawn in `concepts/hero-plus/memory.mjs`. The Memory app tab and rail item appear
+on these screens only, so the earlier screens are unchanged. Every field drawn is one in
+`specs/017-memory-stores/contracts/memory-api.md`.
+
+**Strength in words.** The number is never shown. A word always carries the state; the three bars only repeat it.
+
+| Word | Strength | Said in the details |
+|---|---|---|
+| Strong | 0.5 and over | Used or changed recently. |
+| Fading | 0.15 to 0.5 | Not used for a while. It is archived if this goes on. |
+| Nearly archived | under 0.15 | It will be archived soon unless an agent uses it, or you edit or pin it. |
+| Pinned | pinned | It never fades or gets archived. |
+
+The gateway archives an entry under 0.05, so "Nearly archived" covers 0.05 to 0.15.
+
+| Desktop | Phone | Shows |
+|---|---|---|
+| `mem-list` | `m-mem` | Entries of one store (phone: all stores), search and the six filters |
+| `mem-all` | `m-mem-search` | A search over all stores with filters set |
+| `mem-stores` | `m-mem-stores` | The store switcher: private, only you, read only |
+| `mem-filter-strength`, `mem-filter-project` | `m-mem-filters` | The strength and project filters (phone: the filter sheet) |
+| `mem-entry` | `m-mem-entry` | Text, actions, strength, where it came from, history |
+| `mem-edit`, `mem-conflict` | `m-mem-edit`, `m-mem-conflict` | Editing, and an edit that someone else saved first |
+| `mem-move` | `m-mem-move` | Choosing a store to move to |
+| `mem-pinned` | `m-mem-pinned` | Pinned tab |
+| `mem-review`, `mem-review-change` | `m-mem-review`, `m-mem-review-change` | Bulk accept, change and reject; on desktop also one that failed |
+| `mem-archive`, `mem-delete` | `m-mem-archive`, `m-mem-archived`, `m-mem-delete` | Archive tab, restore, delete for good and its confirmation |
+| `mem-activity` | `m-mem-activity` | Activity, refused requests included, never their text |
+| `mem-private`, `mem-move-private` | `m-mem-private`, `m-mem-move-private` | A private store, and the confirmation that names who will be able to read a moved entry |
+| `mem-member`, `mem-member-entry` | `m-mem-member`, `m-mem-member-stores`, `m-mem-member-entry` | A board member: their boards' stores and their own, and a store they can only read |
+| `mem-empty`, `mem-nomatch`, `mem-loading`, `mem-degraded` | the same with `m-` | Empty store, nothing matching, loading, memory backend down (word search only) |
+| | `m-mem-more` | Memory under More |

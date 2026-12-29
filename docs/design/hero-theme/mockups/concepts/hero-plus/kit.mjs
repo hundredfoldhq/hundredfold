@@ -158,7 +158,7 @@ ${hideLabel ? "" : `<span class="label" data-slot="label">${esc(label)}</span><s
   const mark = (size = 32) => `<svg class="h-mark" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="10" fill="var(--accent)"/><path d="M11 9v14M21 9v14M11 16h10" stroke="var(--accent-foreground)" stroke-width="2.8" stroke-linecap="round" fill="none"/></svg>`;
 
   // ---- the 56px rail (product order) ----
-  const RAILICON = { chat: "chat", consoles: "terminal", calendar: "calendar", todos: "listChecks", notes: "notes", org: "org", cron: "cron", limits: "limits", dispatch: "route", hooks: "hook", activity: "pulse", skills: "skills", settings: "settings" };
+  const RAILICON = { chat: "chat", consoles: "terminal", calendar: "calendar", todos: "listChecks", notes: "notes", org: "org", cron: "cron", limits: "limits", memory: "brain", dispatch: "route", hooks: "hook", activity: "pulse", skills: "skills", settings: "settings" };
   const rail = (active, { chat = false } = {}) => `<nav class="h-rail" aria-label="Main">
 <a class="h-rail__brand" href="${ctx.href("chat")}" aria-label="${chat ? "Hide chats" : data.brand.name}">${mark(32)}<span class="h-rail__pill" aria-hidden="true">${chat ? "Hide chats" : data.brand.name}</span></a>
 <ul class="h-rail__list">${data.railV4.map(r => `<li><a class="h-rail__item ${active === r.id ? "is-active" : ""}" href="${r.screen ? ctx.href(r.screen) : "#"}" aria-label="${r.label}" ${active === r.id ? 'aria-current="page"' : ""}>${ic(RAILICON[r.id], 20)}<span class="h-rail__pill" aria-hidden="true">${r.label}</span></a></li>`).join("")}</ul>
