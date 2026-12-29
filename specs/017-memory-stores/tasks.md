@@ -88,8 +88,8 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ### Stream C: mem0
 
-- [ ] T010 `G/memory/backend/mem0.ts` (contracts/backend.md), tested against a local HTTP double that checks every request body, and once against a real mem0 server started for the run (evidence on the PR). `open` sends nothing. No text or key in any log line
-- [ ] T011 `G/memory/indexer.ts`: the outbox with at most 4 at a time, backoff, start-up resume, orphan clean-up, move as put then delete. Tests, one per rule under "Order" in data-model.md: archive then restore with the delete backing off; an edit, an archive, a move and a namespace change each while a `put` is in flight; a search that meets the new copy before it is recorded; a crash at each step (plan R-c); down for an hour, then SC-006
+- [x] T010 `G/memory/backend/mem0.ts` (contracts/backend.md), tested against a local HTTP double that checks every request body, and once against a real mem0 server started for the run (evidence on the PR). `open` sends nothing. No text or key in any log line
+- [x] T011 `G/memory/indexer.ts`: the outbox with at most 4 at a time, backoff, start-up resume, orphan clean-up, move as put then delete. Tests, one per rule under "Order" in data-model.md: archive then restore with the delete backing off; an edit, an archive, a move and a namespace change each while a `put` is in flight; a search that meets the new copy before it is recorded; a crash at each step (plan R-c); down for an hour, then SC-006
 
 ### Stream D: Instructions
 
