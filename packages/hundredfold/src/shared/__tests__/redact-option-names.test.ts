@@ -145,6 +145,14 @@ describe.each(NAMES)("a value of %s, quoted as a shell quotes any text", (name) 
     }
   });
 
+  it.each(['# say "hi\n', "# it's 'x\n", "echo 'a\n", "# 5\" disk\n", "# don't\n"])("ends with its own string after a quote left open on an earlier line: %j", (before) => {
+    for (const quote of ['"', "'"]) {
+      const list = (value: string): string => `${before}run([Qtool", "${name}=${value}Q, Q--hostQ, QdbQ]);\nnext(QthenQ);`.replaceAll('"', "Q").replaceAll("Q", quote);
+      const word = (value: string): string => `${before}x = Qtool ${name} ${value}Q; y = QthenQ`.replaceAll("Q", quote);
+      for (const text of [list, word]) expect(redactText(text("zz1")).slice(before.length)).toBe(text("[REDACTED]").slice(before.length));
+    }
+  });
+
   it("does not run past the string that the option stands in", () => {
     const text = JSON.stringify([{ a: `x ${name} '` }, { b: "it's", c: `x ${name} '\\''` }, { d: "'\\''" }]);
     expect(JSON.parse(redactText(text))).toMatchObject([{}, { b: "it's" }, {}]);

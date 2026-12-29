@@ -2568,6 +2568,9 @@ const UNCLOSED_REST = /[^\s"'\\]+/y;
 /** After a quote that ends the string which the option ends in: `"x --oauth2-bearer "`. */
 const PAST_A_STRING = /[\s;&,)\]}:"'\\`]|[|.](?![\w.+/~|=-])|$/y;
 
+/** The strings of both readings can end a word, whichever is taken for the ones around it. */
+const OTHER_READING: Record<keyof Around, keyof Around> = { line: "overLines", overLines: "line" };
+
 /** The values of the late options, each read as the shell reads a word, or as the next item of a list. */
 function lateOptionSpans(text: string): Span[] {
   if (!HAS_LATE_OPTION.test(text)) return [];
@@ -2589,7 +2592,7 @@ function lateWordSpans(text: string, option: RegExp, reading: keyof Around): Spa
   const spans: Span[] = [];
   const closeOf = closeFinder(text);
   const strings = readAround(text, []);
-  const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings.overLines(at), closeOf, wider: true, literal: { found: false } });
+  const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings[OTHER_READING[reading]](at), closeOf, wider: true, literal: { found: false } });
   const options = [...text.matchAll(option)].filter((m) => !endsItem(text, m));
   let read = 0;
   for (const [i, m] of options.entries()) {
@@ -2629,7 +2632,7 @@ function overLinesSpans(text: string, reading: keyof Around): Span[] {
   const closeOf: CloseFinder = (from, opening, around) =>
     isContraction(text, opening.end - 1 - opening.backslashes) ? undefined : closeOnAnyLine(from, opening, around);
   const strings = readAround(text, []);
-  const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings.overLines(at), closeOf, wider: true, literal: { found: false } });
+  const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings[OTHER_READING[reading]](at), closeOf, wider: true, literal: { found: false } });
   let read = 0;
   for (const m of text.matchAll(LATE_OPTION)) {
     const from = m.index + m[0].length;
@@ -2713,8 +2716,12 @@ interface ValueStrings {
   both: readonly string[];
 }
 
-/** Whether `token` ends the string that the option stands in: `{"a":"x --db-password ","b":1}`. */
-function endsOptionsString(text: string, token: Quote, { line, overLines }: ValueStrings): boolean {
+/**
+ * Whether `token` ends the string that the option stands in: `{"a":"x --db-password ","b":1}`. After a value that had
+ * no quotes so far (`bare`), either of the two readings is enough.
+ */
+function endsOptionsString(text: string, token: Quote, { line, overLines }: ValueStrings, bare = false): boolean {
+  if (bare && line.includes(token.key) && standsFrom(PAST_A_STRING, text, token.end)) return true;
   // From its line's start, the quote that ends a string of the lines before reads as opening one.
   return overLines.includes(token.key) && standsFrom(line.includes(token.key) ? PAST_A_STRING : SURELY_PAST_A_STRING, text, token.end);
 }
@@ -2728,8 +2735,8 @@ function splicePieceEnd(text: string, at: number, splice: string, strings: Value
 }
 
 /** Where what the quote `token` opens in a value ends, on any line. One that is `first` can be what is left of a string that is cut off. */
-function quotedPieceEnd(text: string, token: Quote, first: boolean, strings: ValueStrings, closeOf: CloseFinder): number | undefined {
-  if (endsOptionsString(text, token, strings)) return undefined;
+function quotedPieceEnd(text: string, token: Quote, { first, bare }: PiecePlace, strings: ValueStrings, closeOf: CloseFinder): number | undefined {
+  if (endsOptionsString(text, token, strings, bare && !first)) return undefined;
   if (!first && isContraction(text, token.end - 1 - token.backslashes)) return undefined;
   const close = closeOf(token.end, token, strings.both);
   if (!close || (first && /[\s,:}\])]/.test(text.charAt(token.end)) && !mayFollowString(text, close.end))) return undefined;
@@ -2738,10 +2745,11 @@ function quotedPieceEnd(text: string, token: Quote, first: boolean, strings: Val
 
 const AT_BACKSLASHES = /\\+/y;
 
-/** Where one piece of a value ends, and whether a piece of it so far stood in splices. */
+/** Where one piece of a value ends, and what it tells of the next. */
 interface Piece {
   end: number | undefined;
   inSplices: boolean;
+  bare: boolean;
 }
 
 /** Where the piece at `at` ends that stands in splices, or, among those, is a backslash and the quote after it, itself a splice. */
@@ -2756,18 +2764,21 @@ function splicedPieceEnd(text: string, at: number, { first, inSplices }: PiecePl
 /** What is known of a piece from those before it. */
 interface PiecePlace {
   first: boolean;
+  /** One of them stood in splices. */
   inSplices: boolean;
+  /** None of them had quotes. */
+  bare: boolean;
 }
 
 /** The piece of a value at `at`: a quoted run, a quote that is only a character, or what is not quoted, up to a space. */
 function valuePiece(text: string, at: number, place: PiecePlace, strings: ValueStrings, closeOf: CloseFinder): Piece {
-  const { first, inSplices } = place;
+  const { first, inSplices, bare } = place;
   const spliced = splicedPieceEnd(text, at, place, strings);
-  if (spliced !== undefined) return { end: spliced, inSplices: true };
+  if (spliced !== undefined) return { end: spliced, inSplices: true, bare: false };
   const token = readQuote(text, at);
-  if (!token.quote) return { end: endOf(UNCLOSED_REST, text, at), inSplices };
-  if (token.quote === "'" && token.backslashes > 0) return { end: first ? undefined : token.end, inSplices };
-  return { end: quotedPieceEnd(text, token, first, strings, closeOf), inSplices };
+  if (!token.quote) return { end: endOf(UNCLOSED_REST, text, at), inSplices, bare };
+  if (token.quote === "'" && token.backslashes > 0) return { end: first ? undefined : token.end, inSplices, bare };
+  return { end: quotedPieceEnd(text, token, place, strings, closeOf), inSplices, bare: false };
 }
 
 /**
@@ -2776,10 +2787,10 @@ function valuePiece(text: string, at: number, place: PiecePlace, strings: ValueS
  */
 function wholeValueEnd(text: string, from: number, strings: ValueStrings, closeOf: CloseFinder): number {
   let at = from;
-  let piece = valuePiece(text, at, { first: true, inSplices: false }, strings, closeOf);
+  let piece = valuePiece(text, at, { first: true, inSplices: false, bare: true }, strings, closeOf);
   while (piece.end !== undefined) {
     at = piece.end;
-    piece = valuePiece(text, at, { first: false, inSplices: piece.inSplices }, strings, closeOf);
+    piece = valuePiece(text, at, { first: false, inSplices: piece.inSplices, bare: piece.bare }, strings, closeOf);
   }
   return at;
 }

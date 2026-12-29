@@ -236,6 +236,14 @@ describe("a Monitor's last line", () => {
     expect(lineOf(event)).toContain("[REDACTED");
   });
 
+  it("is still told as a timeout after a line that would hide it", () => {
+    const notice = "[Monitor expired after 600000ms]";
+    for (const before of ["-----BEGIN PRIVATE KEY-----\nzz1secret", 'tool --db-password "one', "mysql --password \\"]) {
+      const event = `${before}\n${notice}`;
+      expect(monitorEventNotices(`<task-notification><task-id>m1</task-id><event>${event}</event></task-notification>`)).toEqual([{ taskId: "m1", line: notice, expired: true }]);
+    }
+  });
+
   it("is still the last line that is not empty", () => {
     expect(lineOf("one\n  two  \n\n")).toBe("two");
     expect(lineOf("\n \n")).toBeNull();
