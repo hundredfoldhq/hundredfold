@@ -59,7 +59,7 @@ function launchedEnv(envFile: string, scopedLoginEnv: boolean): Record<string, s
     destination: "box", tunnelPort: 40123, gatewayPort: 40123, remoteCwd: path.join(tmp, "root", "work"),
     remoteEnv: {}, envFile, bin: "env", args: [], scopedLoginEnv,
   });
-  const output = execFileSync("sh", ["-c", args.at(-1)!], { encoding: "utf-8", env: { PATH: process.env.PATH ?? "" } });
+  const output = execFileSync("sh", ["-c", args.at(-1)!], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH ?? "" } });
   return Object.fromEntries(output.split("\n").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
 }
 
