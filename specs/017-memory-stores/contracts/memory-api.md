@@ -63,7 +63,8 @@ content of more than one board, so it has nowhere to write."
 
 **One rule for every answer**, recall, history, activity, suggestions and live updates included: `sessionId`,
 `sessionTitle`, `todoId`, `project` and `movedFrom` are null when the viewer may not read what they name
-(`Visibility.canReadTodo`, and `mayNameBoard` for a project). A filter by one of them never matches an entry
+(`Visibility.canReadTodo`, and `mayNameBoard` for a project), and for a session also when they are on a private board whose mark it does
+not carry, member or not. A filter by one of them never matches an entry
 on which the viewer would see null, and `total` does not count it.
 
 ## Sessions

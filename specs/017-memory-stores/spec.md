@@ -380,7 +380,8 @@ default, replacing state files read by hand.
 - **FR-027**: Restore MUST bring an entry back with its id, history and store.
 - **FR-028**: An entry MUST keep its id for life: through edits, moves, archive and restore.
 - **FR-028a**: Where an entry was before it moved, and the Todo, session and project it came from, MUST be
-  shown only to those who may read them, in every answer. A filter or a count MUST treat what is hidden
+  shown only to those who may read them, in every answer. A session is shown what is on a private board
+  only when it already carries that board's mark: a recall that names no private store never marks one. A filter or a count MUST treat what is hidden
   as absent.
 - **FR-029**: Every change to an entry MUST be in its history, with who made it and the text
   before and after.
