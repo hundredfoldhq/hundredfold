@@ -23,8 +23,12 @@ import { createServer } from "node:net";
 
 /** The longest a turn waits for its server and that server's MCP servers. */
 const TIMEOUT_MS = Number(process.env.HUNDREDFOLD_OPENCODE_MCP_TIMEOUT_MS) || 30_000;
-/** A name opencode does not list by now is not one it is going to connect. */
-const UNLISTED_MS = Math.min(5_000, TIMEOUT_MS);
+/** A name opencode does not list this long after its first answer is not one it is going to connect: a list starts out empty, for 5 s on a busy machine. */
+const UNLISTED_MS = 15_000;
+/** The same for a folder it refuses to list: it is gone, and the run will say so. */
+const REFUSED_MS = 5_000;
+/** One server can lose to another: starting together in a new home, they race to create its database. */
+const SERVER_ATTEMPTS = 2;
 /** `connected` comes a moment before the tools are registered (as in server mode). */
 const SETTLE_MS = 1_000;
 const POLL_MS = 100;
@@ -73,11 +77,12 @@ function freePort() {
   });
 }
 
-/** The server's answer to a GET, unwrapped; `{}` for a refusal and undefined while it does not answer. */
+/** The server's answer to a GET, unwrapped; `{ refused }` for a 4xx, and undefined while it does not answer, which a 5xx says too (503 while it boots). */
 async function get(url, authorization, route) {
   try {
     const response = await fetch(`${url}${route}`, { headers: { authorization }, signal: AbortSignal.timeout(2_000) });
-    if (!response.ok) return {};
+    if (response.status >= 500) return undefined;
+    if (!response.ok) return { refused: true };
     const body = await response.json();
     return { data: body?.data ?? body };
   } catch {
@@ -108,24 +113,26 @@ async function turnDirectory(url, authorization) {
   return answer && (answer.data?.location?.directory ?? own);
 }
 
-/** The servers opencode lists for `directory`, by name: none when it refuses (the folder is gone), undefined while it does not answer. */
-async function mcpStatus(url, authorization, directory) {
+/** The servers opencode lists for `directory`, by name, and how long to wait for one it does not; undefined while it does not answer. */
+async function mcpServers(url, authorization, directory) {
   const answer = await get(url, authorization, `/api/mcp?location%5Bdirectory%5D=${encodeURIComponent(directory)}`);
   if (!answer) return undefined;
-  return new Map(Array.isArray(answer.data) ? answer.data.map((server) => [server.name, server.status?.status]) : []);
+  const status = new Map(Array.isArray(answer.data) ? answer.data.map((server) => [server.name, server.status?.status]) : []);
+  return { status, unlistedMs: answer.refused ? REFUSED_MS : UNLISTED_MS };
 }
 
 /** Whether the server answered, having waited for its MCP servers as far as the bounds allow. */
 async function ready(server, url, authorization) {
   const started = Date.now();
-  let answered = false;
+  let answeredAt;
   let directory;
   while (Date.now() - started < TIMEOUT_MS && children.has(server) && !stopping) {
     directory ??= await turnDirectory(url, authorization);
-    const status = directory && (await mcpStatus(url, authorization, directory));
-    if (status) {
-      answered = true;
-      const unlisted = Date.now() - started < UNLISTED_MS && names.some((name) => !status.has(name));
+    const listed = directory && (await mcpServers(url, authorization, directory));
+    if (listed) {
+      const { status, unlistedMs } = listed;
+      answeredAt ??= Date.now();
+      const unlisted = Date.now() - answeredAt < unlistedMs && names.some((name) => !status.has(name));
       if (!unlisted && !names.some((name) => status.get(name) === "pending")) {
         if (names.some((name) => status.get(name) === "connected")) await sleep(SETTLE_MS);
         return true;
@@ -133,11 +140,11 @@ async function ready(server, url, authorization) {
     }
     await sleep(POLL_MS);
   }
-  return answered && children.has(server);
+  return answeredAt !== undefined && children.has(server);
 }
 
-/** The command on a server of its own that is ready for it; undefined when there is no such server. */
-async function onReadyServer() {
+/** The command on a server of its own that is ready for it; undefined when there is no such server. One that exits by itself is started again. */
+async function onReadyServer(attempt = 1) {
   const port = await freePort();
   const password = randomBytes(24).toString("hex");
   const env = { ...process.env, OPENCODE_SERVER_PASSWORD: password };
@@ -147,8 +154,9 @@ async function onReadyServer() {
   server.stderr?.resume();
   const url = `http://127.0.0.1:${port}`;
   if (!(await ready(server, url, `Basic ${Buffer.from(`opencode:${password}`).toString("base64")}`))) {
+    const exited = !children.has(server);
     await stop(server);
-    return undefined;
+    return exited && !stopping && attempt < SERVER_ATTEMPTS ? onReadyServer(attempt + 1) : undefined;
   }
   return { server, env, args: args.flatMap((arg) => (arg === "--standalone" ? ["--server", url] : [arg])) };
 }

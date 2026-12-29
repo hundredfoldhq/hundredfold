@@ -44,7 +44,10 @@ describe("which turns go through the run launcher", () => {
   });
 });
 
-/** A stand-in opencode. `serve` answers `/api/mcp`, `pending` for MCP_AFTER_MS; `run` reports how it was run. */
+/**
+ * A stand-in opencode. `serve` answers `/api/mcp`, `pending` for MCP_AFTER_MS; `run` reports how it was run.
+ * As the real one boots: BOOTS_FOR_MS of 503 from the first request, and a list that is empty for LISTED_AFTER_MS from its first answer.
+ */
 const FAKE = `#!/usr/bin/env node
 const fs = require("node:fs");
 const http = require("node:http");
@@ -52,18 +55,25 @@ const [command, ...rest] = process.argv.slice(2);
 const log = (entry) => fs.appendFileSync(process.env.FAKE_LOG, JSON.stringify(entry) + "\\n");
 if (command === "serve") {
   if (process.env.SERVE_FAILS) process.exit(1);
+  if (process.env.SERVE_FAILS_ONCE && !fs.existsSync(process.env.FAKE_LOG)) { log({ serveFailed: true }); process.exit(1); }
   const started = Date.now();
   process.on("SIGTERM", () => { log({ serveStopped: true }); process.exit(0); });
-  http.createServer((req, res) => {
+  let asked, listed;
+  const server = http.createServer((req, res) => {
     const auth = "Basic " + Buffer.from("opencode:" + process.env.OPENCODE_SERVER_PASSWORD).toString("base64");
     if (req.headers.authorization !== auth) { res.writeHead(401); return res.end(); }
+    asked ??= Date.now();
+    if (Date.now() - asked < Number(process.env.BOOTS_FOR_MS || 0)) { res.writeHead(503); return res.end(JSON.stringify({ code: "service_starting" })); }
     const connected = Date.now() - started >= Number(process.env.MCP_AFTER_MS);
     const url = new URL(req.url, "http://fake");
     if (url.pathname === "/api/session/ses_old") return res.end(JSON.stringify({ data: { location: { directory: "/made/here" } } }));
     if (process.env.MCP_REFUSED) { res.writeHead(400); return res.end("{}"); }
+    listed ??= Date.now();
+    if (Date.now() - listed < Number(process.env.LISTED_AFTER_MS || 0)) return res.end(JSON.stringify({ data: [] }));
     if (connected) log({ answeredConnected: url.searchParams.get("location[directory]") });
     res.end(JSON.stringify({ data: [{ name: "hundredfold", status: { status: connected ? "connected" : "pending" } }] }));
-  }).listen(Number(rest[rest.indexOf("--port") + 1]), "127.0.0.1");
+  });
+  setTimeout(() => server.listen(Number(rest[rest.indexOf("--port") + 1]), "127.0.0.1"), Number(process.env.LISTENS_AFTER_MS || 0));
 } else {
   log({ run: rest, password: Boolean(process.env.OPENCODE_SERVER_PASSWORD), stdin: fs.readFileSync(0, "utf8") });
   console.log("the run's own output");
@@ -72,7 +82,7 @@ if (command === "serve") {
 }
 `;
 
-interface Entry { run?: string[]; password?: boolean; stdin?: string; answeredConnected?: string; serveStopped?: boolean }
+interface Entry { run?: string[]; password?: boolean; stdin?: string; answeredConnected?: string; serveFailed?: boolean; serveStopped?: boolean }
 
 describe.skipIf(process.platform === "win32")("run-with-tools.mjs", { timeout: 30_000 }, () => {
   let dir: string;
@@ -123,6 +133,24 @@ describe.skipIf(process.platform === "win32")("run-with-tools.mjs", { timeout: 3
       await launch({ PWD: named }).done;
       expect(log().find((entry) => entry.answeredConnected)!.answeredConnected).toBe(real);
     }
+  });
+
+  it("asks a server that is still booting again for the resumed session's folder", async () => {
+    await launch({ PWD: "/said/by/pwd", BOOTS_FOR_MS: "700" }, ["-s", "ses_old"]).done;
+    expect(log().find((entry) => entry.answeredConnected)!.answeredConnected).toBe("/made/here");
+  });
+
+  it("waits for a server that is slow to answer and then lists nothing at first", async () => {
+    await launch({ LISTENS_AFTER_MS: "5500", LISTED_AFTER_MS: "1000" }).done;
+    const entries = log();
+    expect(entries.slice(0, entries.findIndex((entry) => entry.run)).some((entry) => entry.answeredConnected)).toBe(true);
+  });
+
+  it("starts its server again when that exits before it answers", async () => {
+    await launch({ SERVE_FAILS_ONCE: "1" }).done;
+    const entries = log();
+    expect(entries[0]).toEqual({ serveFailed: true });
+    expect(entries.find((entry) => entry.run)!.run).toContain("--server");
   });
 
   it("does not hold the turn to the bound when opencode refuses the folder", async () => {

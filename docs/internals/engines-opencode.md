@@ -457,7 +457,10 @@ MCP servers are even registered. So the gateway starts such a turn through `asse
 4. stops the server.
 
 A warm turn takes about a second longer for it. A server that fails to connect costs its tools; one still `pending` after 30
-seconds no longer holds the turn. If `opencode serve` itself does not answer, the command runs as before, with `--standalone`.
+seconds no longer holds the turn, nor does one that is still not listed 15 seconds after the server's first answer (its list starts
+out empty). A 5xx is a server still booting; a 4xx for the folder means it is gone. A server that exits before it is ready is
+started once more: several starting together in a new home race to create the database, and the losers exit. If `opencode serve`
+still does not answer, the command runs as before, with `--standalone`.
 The password is in the environment of the turn's own shell tool and of MCP servers that opencode launches from its own config, as
 in server mode. A remote host is sent its own copy of the script, so its `hundredfold` install does not matter.
 
