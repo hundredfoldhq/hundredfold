@@ -190,7 +190,7 @@ hundredfold grant run --cpus 4 -- pnpm test
 | `--cpus <n>` | Ask for this many CPUs |
 | `--time <duration>` | Stop the command after this long, such as `90m` |
 | `--wait <duration>` | Give up waiting for a turn sooner, such as `10m`. It only shortens the wait: this machine's own limit still applies |
-| `--shell '<line>'` | Run one shell line instead of a command. It runs in your own shell if that is bash or zsh, otherwise in bash, or `sh` where there is no bash. A line handed to an external command never uses zsh |
+| `--shell '<line>'` | Run one shell line instead of a command. It runs in your own shell if that is bash or zsh, otherwise in bash, or `sh` where there is no bash. A line handed to an external command never uses zsh, so one written for zsh follows bash's rules there: an unquoted `$NAME` splits, and a pattern that matches nothing stays as it is |
 | `--auto` | Run the command without a grant if this machine can't run grants |
 
 If its turn doesn't come in time, `grant run` exits with 75 and nothing has run. Ask again within ten minutes to keep the place in line.
