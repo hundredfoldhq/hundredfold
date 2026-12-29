@@ -1,0 +1,211 @@
+/* The Memory page, after the Hero mock-ups (docs/design/hero-theme, CONTRACT.md section 10). Hero tokens only. Loaded with
+ * the page's own chunk and unlayered, so nothing here needs to win against a utility. Popovers and sheets are drawn outside
+ * the page's box, so the classes are not scoped under it. */
+
+.mem {
+  container: mem / inline-size;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 16px 24px 0;
+  color: var(--foreground);
+}
+.mem h1 { font-size: 1.375rem; font-weight: 600; line-height: 1.75rem; letter-spacing: -0.015em; }
+.mem-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 36px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+.mem-grow { flex: 1; }
+.mem-up { display: inline-flex; flex: none; align-items: center; align-self: flex-start; gap: 4px; min-height: 28px; font-size: 0.75rem; font-weight: 500; color: var(--accent-soft-foreground); }
+
+.mem-body { display: grid; flex: 1; min-height: 0; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+.mem-body.has-side { grid-template-columns: minmax(0, 1fr) 372px; column-gap: 12px; }
+.mem-col { container: mem-col / inline-size; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.mem-col > * { flex: none; }
+.mem-col > .mem-list { position: relative; flex: 1; min-height: 0; overflow: auto; padding-bottom: 24px; }
+
+/* ── Controls ──────────────────────────────────────────────────────────────── */
+.mem-tools { display: flex; flex-direction: column; gap: 8px; padding: 12px 0 8px; }
+.mem-tools__row { display: flex; align-items: center; gap: 8px; }
+.mem-search { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 34px; padding: 0 12px; border-radius: 12px; background: var(--default); color: var(--muted); }
+.mem-search:focus-within { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.mem-search > svg { flex: none; }
+.mem-search input { flex: 1; min-width: 0; height: 100%; border: 0; outline: none; background: none; font-size: 0.8125rem; color: var(--foreground); }
+.mem-search input::placeholder { color: var(--muted); }
+.mem-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.mem-chip { display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 6px; width: auto; max-width: 100%; min-height: 30px; height: 30px; padding: 0 12px; border: 0; border-radius: 15px; background: var(--default); color: var(--default-foreground); font-size: 0.8125rem; font-weight: 500; white-space: nowrap; cursor: pointer; box-shadow: none; }
+.mem-chip:hover { background: var(--default-hover); }
+.mem-chip.is-set { background: var(--accent-soft); color: var(--accent-soft-foreground); }
+.mem-chip.is-set .mem-chip__k { color: var(--accent-soft-foreground); }
+.mem-chip__k { font-weight: 400; color: var(--muted); }
+.mem-chip__v { overflow: hidden; max-width: 14rem; text-overflow: ellipsis; white-space: nowrap; }
+.mem-chip > svg { flex: none; }
+.mem-folded { display: none; flex: none; }
+.mem-link { min-height: 30px; padding: 0 8px; border: 0; border-radius: 8px; background: none; font-size: 0.8125rem; font-weight: 500; color: var(--accent-soft-foreground); cursor: pointer; }
+.mem-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mem-count { font-size: 0.75rem; color: var(--muted); }
+.mem-count:empty { display: none; }
+.mem-store-select { min-width: 0; max-width: 100%; }
+.mem-store-select .select { width: auto; max-width: 100%; }
+.mem-store-select .mem-chip__v { max-width: 18rem; }
+@container mem-col (max-width: 640px) {
+  .mem-tools .mem-chips { display: none; }
+  .mem-folded { display: block; }
+}
+/* With the panel beside it there is no room for six chips. */
+.mem-body.has-side .mem-chips { display: none; }
+.mem-body.has-side .mem-folded { display: block; }
+
+/* ── Rows ──────────────────────────────────────────────────────────────────── */
+.mem-rows { display: flex; flex-direction: column; }
+.mem-row { padding: 10px 8px; border-bottom: 1px solid var(--separator); }
+.mem-row__t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 0.875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.mem-row__m { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: 0.75rem; line-height: 1.25rem; color: var(--muted); }
+.mem-row__who { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.mem-row__proj { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
+.mem-row__proj > svg { flex: none; }
+.mem-row__proj > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-row__date { font-variant-numeric: tabular-nums; }
+.mem-store { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--default); color: var(--default-foreground); font-weight: 500; }
+.mem-store > svg { flex: none; }
+.mem-store > span { overflow: hidden; max-width: 14rem; text-overflow: ellipsis; white-space: nowrap; }
+.mem-hl { padding: 0 1px; border-radius: 3px; background: var(--warning-soft); color: var(--foreground); }
+.mem-row--loading { display: flex; flex-direction: column; gap: 8px; padding: 14px 8px; }
+.mem-more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 12px; padding-top: 12px; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* Strength and state: a word always, the bars only repeat it. */
+.mem-str { display: inline-flex; align-items: center; gap: 5px; font-weight: 500; color: var(--foreground); }
+.mem-str > svg { flex: none; }
+.mem-str[data-bars="1"] { color: var(--danger-soft-foreground); }
+.mem-str[data-bars="2"] { color: var(--warning-soft-foreground); }
+.mem-str--archived { font-weight: 400; color: var(--muted); }
+.mem-bars { display: inline-flex; gap: 2px; }
+.mem-bars i { width: 5px; height: 8px; border-radius: 2px; background: color-mix(in oklab, var(--foreground) 18%, transparent); }
+.mem-bars[data-bars="3"] i, .mem-bars[data-bars="2"] i:nth-child(-n + 2), .mem-bars[data-bars="1"] i:nth-child(1) { background: currentColor; }
+
+/* ── Notices and empty states ──────────────────────────────────────────────── */
+.mem-note { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; padding: 10px 12px; border-radius: 12px; background: var(--surface-secondary); font-size: 0.8125rem; line-height: 1.45; }
+.mem-note > svg { flex: none; margin-top: 2px; }
+.mem-note--warning { background: var(--warning-soft); }
+.mem-note--warning > svg { color: var(--warning-soft-foreground); }
+.mem-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 380px; margin: 0 auto; padding: 56px 16px; text-align: center; overflow-wrap: anywhere; }
+.mem-empty__ic { display: flex; width: 48px; height: 48px; align-items: center; justify-content: center; border-radius: 16px; background: var(--default); color: var(--muted); }
+.mem-empty h2 { font-size: 1rem; font-weight: 600; }
+.mem-empty p { font-size: 0.875rem; line-height: 1.25rem; color: var(--muted); }
+.mem-empty .button { margin-top: 8px; }
+
+/* ── The panel beside the list, and the pushed view ────────────────────────── */
+.mem-side { display: flex; flex-direction: column; min-width: 0; min-height: 0; margin: 12px 0; border-radius: 16px; background: var(--surface-secondary); }
+.mem-side__h { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 4px 16px; }
+.mem-side h2 { font-size: 1rem; font-weight: 600; }
+.mem-side__b { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 16px; }
+.mem-side .textarea, .mem-side .input, .mem-side .button--secondary { background: var(--surface); }
+.mem-form { display: flex; flex-direction: column; gap: 16px; }
+.mem-fld { display: flex; flex-direction: column; gap: 6px; min-width: 0; border: 0; }
+.mem-fld > legend, .mem-fld > label, .mem-fld > span { margin-bottom: 4px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.mem-fld > label, .mem-fld > span { margin-bottom: 0; }
+.mem-fld__h { display: flex; justify-content: space-between; gap: 12px; font-size: 0.75rem; line-height: 1.45; color: var(--muted); }
+.mem-fld textarea { width: 100%; line-height: 1.5; }
+.mem-over, .mem-error { color: var(--danger-soft-foreground); }
+.mem-error { font-size: 0.8125rem; line-height: 1.45; }
+.mem-stores-choice { display: flex; flex-direction: column; gap: 1px; }
+.mem-form__acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+/* A pane too narrow for the list and a panel gives the panel all of it, as a phone does. */
+@container mem (max-width: 760px) {
+  .mem-body.has-side { grid-template-columns: minmax(0, 1fr); }
+  .mem-body.has-side > .mem-col { display: none; }
+}
+
+/* ── Choices: the panels of the filters and the switcher ───────────────────── */
+.mem-pop { display: flex; flex-direction: column; width: min(300px, calc(100vw - 16px)); max-height: min(440px, calc(100vh - 96px)); overflow: auto; padding: 8px; }
+.mem-pick, .mem-menu { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.mem-pick__list { display: flex; flex-direction: column; gap: 1px; }
+.mem-pick__head { padding: 6px 8px 2px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.mem-pick__none { padding: 10px 8px; font-size: 0.8125rem; color: var(--muted); }
+.mem-pick__acts { display: flex; justify-content: flex-end; gap: 8px; }
+.mem-opt { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; font-size: 0.8125rem; text-align: left; color: var(--foreground); cursor: pointer; }
+.mem-opt:hover { background: var(--default-hover); }
+.mem-opt:has(input:checked), .mem-opt[aria-pressed="true"] { background: var(--accent-soft); }
+.mem-opt:has(input:checked) :is(.mem-opt__s, .mem-opt__note, .mem-opt__num), .mem-opt[aria-pressed="true"] :is(.mem-opt__s, .mem-opt__note, .mem-opt__num) { color: var(--foreground); }
+.mem-opt__check { display: inline-flex; flex: none; width: 16px; color: var(--accent-soft-foreground); }
+.mem-opt__t { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.mem-opt__n { display: flex; align-items: center; gap: 6px; font-weight: 500; overflow-wrap: anywhere; }
+.mem-opt__n > svg, .mem-opt__n > .mem-bars { flex: none; }
+.mem-opt__s { font-size: 0.75rem; line-height: 1.35; color: var(--muted); }
+.mem-opt__note { flex: none; font-size: 0.75rem; color: var(--muted); white-space: nowrap; }
+.mem-opt__num { flex: none; min-width: 28px; font-size: 0.75rem; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mem-radio { appearance: none; flex: none; width: 16px; height: 16px; margin: 0; border: 1.5px solid var(--muted); border-radius: 50%; background: var(--surface); cursor: pointer; }
+.mem-radio:checked { border: 5px solid var(--accent); }
+@media (forced-colors: active) { .mem-radio { appearance: auto; } }
+.mem-stores { width: min(340px, calc(100vw - 16px)); }
+.mem-stores__item { align-items: center; }
+.mem-stores__seen { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; }
+.mem-menu__row { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; font-size: 0.8125rem; text-align: left; color: var(--foreground); cursor: pointer; }
+.mem-menu__row:hover, .mem-menu__back:hover { background: var(--default-hover); }
+.mem-menu__value { flex: 1; min-width: 0; overflow: hidden; text-align: right; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.mem-menu__value.is-set { font-weight: 600; color: var(--accent-soft-foreground); }
+.mem-menu__row > svg { flex: none; color: var(--muted); }
+.mem-menu__back { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 8px; border: 0; border-radius: 8px; background: none; font-size: 0.8125rem; font-weight: 600; color: var(--foreground); cursor: pointer; }
+
+/* ── The phone ─────────────────────────────────────────────────────────────── */
+.mem[data-phone] { padding: 0; }
+/* In a tab, the workspace fades what runs under its header; this header does not scroll, so it stands above the fade. */
+.mem[data-phone] > .mem-up, .mem[data-phone] > .mem-head, .mem[data-phone] .mem-push__h { position: relative; z-index: 6; }
+.mem[data-phone] > .mem-up { min-height: 44px; margin-left: 12px; font-size: 0.875rem; }
+.mem[data-phone] .mem-head { justify-content: space-between; padding: 8px 16px; }
+.mem[data-phone] .mem-col > .mem-note { margin-left: 16px; margin-right: 16px; }
+.mem[data-phone] .mem-tools { padding: 12px 16px 8px; }
+.mem[data-phone] .mem-search { height: 44px; }
+.mem[data-phone] .mem-search input { font-size: 1rem; }
+.mem[data-phone] .mem-col > .mem-list { padding: 0 8px 16px; }
+.mem[data-phone] .mem-row { min-height: 44px; padding: 12px 8px; }
+.mem[data-phone] .mem-row__t { -webkit-line-clamp: 3; font-size: 1rem; }
+.mem[data-phone] .button { min-height: 44px; }
+.mem[data-phone] .mem-form__acts .button { flex: 1; }
+.mem[data-phone] .mem-opt { min-height: 48px; font-size: 0.875rem; }
+.mem[data-phone] .textarea { font-size: 1rem; }
+.mem-chip--touch { height: 44px; border-radius: 22px; }
+.mem-filterbtn { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 44px; padding: 0 10px; border: 0; border-radius: 22px; background: var(--default); color: var(--default-foreground); cursor: pointer; }
+.mem-badge { font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mem-add-touch.button { flex: none; min-height: 44px; }
+.mem-applied { display: flex; flex-wrap: wrap; gap: 0 6px; }
+/* The target is 44px; the pill drawn inside it is shorter. */
+.mem-applied button { position: relative; z-index: 0; display: inline-flex; align-items: center; gap: 6px; max-width: 100%; min-height: 44px; padding: 0 12px; border: 0; border-radius: 14px; background: none; font-size: 0.75rem; text-align: left; color: var(--accent-soft-foreground); overflow-wrap: anywhere; cursor: pointer; }
+.mem-applied button::before { content: ""; position: absolute; z-index: -1; inset: 8px 0; border-radius: 14px; background: var(--accent-soft); }
+.mem-applied button > svg { flex: none; }
+.mem-sheet { gap: 8px; max-height: 92dvh; overflow: hidden; }
+.mem-sheet__h { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 8px; }
+.mem-sheet__x { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 44px; height: 44px; border: 0; border-radius: 22px; background: var(--default); color: var(--default-foreground); cursor: pointer; }
+.mem-sheet__body { min-height: 0; overflow: auto; padding: 2px; }
+.mem-sheet .mem-opt, .mem-sheet .mem-menu__row, .mem-sheet .mem-menu__back { min-height: 48px; font-size: 0.875rem; }
+.mem-sheet .input, .mem-sheet .button { min-height: 44px; }
+.mem-sheet__acts { display: flex; gap: 8px; padding-top: 12px; }
+.mem-sheet__acts .button { flex: 1; }
+.mem-push { display: flex; flex-direction: column; height: 100%; min-height: 0; }
+.mem-push__h { display: grid; flex: none; grid-template-columns: minmax(44px, 1fr) auto minmax(44px, 1fr); align-items: center; gap: 8px; padding: 4px 8px; border-bottom: 1px solid var(--separator); }
+.mem-push__h h1 { font-size: 1rem; line-height: 1.5rem; }
+.mem-back { display: inline-flex; align-items: center; justify-self: start; gap: 4px; min-width: 44px; min-height: 44px; padding: 0 8px; border: 0; border-radius: 12px; background: none; font-size: 0.875rem; font-weight: 500; color: var(--accent-soft-foreground); cursor: pointer; }
+.mem-push__b { position: relative; flex: 1; min-height: 0; overflow: auto; padding: 16px 16px calc(24px + var(--keyboard-inset, 0px)); }
+
+/* A short window scrolls the page whole, rather than leaving the rows a slit under the controls. */
+@media (max-height: 560px) {
+  .mem { overflow: auto; }
+  .mem-body { flex: none; grid-template-rows: auto; }
+  .mem-col > .mem-list { flex: none; overflow: visible; }
+  .mem-side { align-self: start; }
+  .mem-push { overflow: auto; }
+  .mem-push__b { flex: none; overflow: visible; }
+}
+
+/* ── Focus ─────────────────────────────────────────────────────────────────── */
+/* HeroUI's buttons and the select's trigger draw their own ring. `:where` keeps this lighter than the exceptions below. */
+[class*="mem-"]:focus-visible:not(:where(.button, .select__trigger, .input, .textarea)), .mem-applied button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.mem-empty button:focus-visible { outline-offset: 2px; }
+/* These sit against the edge of a box that scrolls or clips, so their ring is drawn inside them. */
+.mem-list:focus-visible, .mem-side:focus-visible, .mem-push:focus-visible, .mem-row:focus-visible, .mem-opt:focus-visible, .mem-menu__row:focus-visible, .mem-menu__back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mem-opt:has(.mem-radio:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mem-opt .mem-radio:focus-visible { outline: none; }
+/* A button's ring is drawn outside it: a focused one is brought far enough into view to show all of it. */
+.mem-list, .mem-side__b, .mem-push__b, .mem-pop, .mem-sheet__body { scroll-padding-block: 8px; }
+
+.mem-added { padding: 0 8px 4px; font-size: 0.75rem; font-weight: 500; }
+.mem-added:empty { display: none; }
+.mem[data-phone] .mem-added { padding: 0 16px 4px; }

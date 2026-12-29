@@ -19,6 +19,7 @@ export const NotesPage = lazyRoute(() => import('@/routes/notes/page'), 'notes')
 export const CalendarPage = lazyRoute(() => import('@/routes/calendar/calendar-page'), 'calendar')
 export const LogsPage = lazyRoute(() => import('@/routes/logs/page'), 'logs')
 export const LimitsPage = lazyRoute(() => import('@/routes/limits/page'), 'limits')
+export const MemoryPage = lazyRoute(() => import('@/routes/memory/page'), 'memory')
 export const StatisticsPage = lazyRoute(() => import('@/routes/statistics/page'), 'statistics')
 export const AutoDispatchPage = lazyRoute(() => import('@/routes/auto-dispatch/page'), 'auto-dispatch')
 export const HooksPage = lazyRoute(() => import('@/routes/hooks/page'), 'hooks')
@@ -35,6 +36,13 @@ function NotesFeatureRoute() {
   const { data: features, isPending } = useFeatures()
   if (isPending) return <RouteLoading />
   return features?.notesEnabled === true ? <NotesPage /> : <Navigate to="/" replace />
+}
+
+/** The Memory page, only where memory is on: otherwise its address goes home. */
+export function MemoryFeatureRoute() {
+  const { data: features, isPending } = useFeatures()
+  if (isPending) return <RouteLoading />
+  return features?.memoryEnabled === true ? <MemoryPage /> : <Navigate to="/" replace />
 }
 
 /** Every page route's element by its id. The chat route is the workspace's and has none here. */
@@ -56,6 +64,7 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   'kanban-redirect': <Navigate to="/todos" replace />,
   logs: <LogsPage />,
   limits: <LimitsPage />,
+  memory: <MemoryFeatureRoute />,
   statistics: <StatisticsPage />,
   'auto-dispatch': <AutoDispatchPage />,
   hooks: <HooksPage />,

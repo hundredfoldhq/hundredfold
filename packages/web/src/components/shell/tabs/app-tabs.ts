@@ -6,7 +6,7 @@ import type { TabIconName } from './registry'
  * state, so the tab stays one while its URL still deep-links.
  */
 
-export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills'
+export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'memory' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills'
 
 export type AppTabRef = { page: AppPageId }
 
@@ -80,6 +80,7 @@ export const APP_PAGES: readonly AppPage[] = [
   plainPage('org', 'Org', 'org', '/org'),
   pageWithChild({ id: 'cron', title: 'Cron', icon: 'cron', base: '/cron', key: 'jobId' }),
   plainPage('limits', 'Engines', 'limits', '/limits'),
+  plainPage('memory', 'Memory', 'memory', '/memory'),
   plainPage('statistics', 'Statistics', 'statistics', '/statistics'),
   notesPage,
   plainPage('auto-dispatch', 'Auto-Dispatch', 'auto-dispatch', '/auto-dispatch'),
@@ -103,4 +104,16 @@ export function parseAppTabId(tabId: string): AppTabRef | null {
 /** The page behind an app tab ref. */
 export function appPage(ref: AppTabRef): AppPage {
   return APP_PAGES.find((page) => page.id === ref.page)!
+}
+
+/** The query parameters under which a page shows a view pushed over itself. */
+const PUSHED_VIEWS: Partial<Record<AppPageId, readonly string[]>> = { memory: ['add'] }
+
+/** Whether a page's tab is showing a pushed view, which on a phone takes the bottom bar's place, as a Todo's page does. */
+export function appViewPushed(tabId: string, state: unknown): boolean {
+  const ref = parseAppTabId(tabId)
+  const search = (state as { search?: unknown } | undefined)?.search
+  if (!ref || typeof search !== 'string') return false
+  const params = new URLSearchParams(search)
+  return (PUSHED_VIEWS[ref.page] ?? []).some((name) => params.has(name))
 }

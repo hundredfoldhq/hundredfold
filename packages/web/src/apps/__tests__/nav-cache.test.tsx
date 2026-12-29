@@ -12,6 +12,7 @@ const gateway = vi.hoisted(() => ({
   rows: [] as unknown[],
   navigation: undefined as unknown,
   calendar: true,
+  memory: false,
   listStatus: 200,
   iconStatus: 200,
   icon: "",
@@ -35,7 +36,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       ...actual.api,
       getConfig: () => read(() => ({ config: { navigation: gateway.navigation }, revision: "1" })),
-      getFeatures: () => read(() => ({ notesEnabled: false, calendarEnabled: gateway.calendar })),
+      getFeatures: () => read(() => ({ notesEnabled: false, calendarEnabled: gateway.calendar, memoryEnabled: gateway.memory })),
     },
   }
 })
@@ -97,6 +98,7 @@ beforeEach(() => {
     rows: [MEAL, JOURNAL],
     navigation: { bottomBar: ["app:meal-prep", "chat", "app:journal", "calendar"] },
     calendar: true,
+    memory: false,
     listStatus: 200,
     iconStatus: 200,
     icon: svg("red"),
@@ -219,6 +221,55 @@ describe("a cold start", () => {
 
     await waitFor(() => expect(picture()).toBeUndefined())
     expect(navCache().icons).toEqual({})
+  })
+})
+
+describe("the Memory item", () => {
+  /** One run with memory on and the operator's bar naming it, then the page ends. */
+  async function runWithMemory() {
+    Object.assign(gateway, { memory: true, rows: [], navigation: { bottomBar: ["memory", "chat"] } })
+    open()
+    await waitFor(() => expect(tabs()).toEqual(["Memory", "Chat", "More"]))
+    await settled()
+    quit()
+  }
+
+  it("is there on the first frame when memory was on last time", async () => {
+    await runWithMemory()
+    gateway.answers = false
+
+    open()
+
+    expect(tabs()).toEqual(["Memory", "Chat", "More"])
+  })
+
+  it("goes once the gateway says memory is off, and stays gone", async () => {
+    await runWithMemory()
+    gateway.memory = false
+
+    open()
+
+    await waitFor(() => expect(tabs()).toEqual(["Chat", "More"]))
+    quit()
+    gateway.answers = false
+    open()
+    expect(tabs()).toEqual(["Chat", "More"])
+  })
+
+  it("is off in a copy kept before there was a switch for it", () => {
+    localStorage.setItem(NAV_CACHE_KEY, JSON.stringify({ features: { notesEnabled: false, calendarEnabled: true } }))
+    expect(navCache().features).toEqual({ notesEnabled: false, calendarEnabled: true, memoryEnabled: false })
+  })
+
+  // Sign-out and another person's sign-in both clear the copy (routes/auth-provider.tsx).
+  it("is not kept for whoever uses the browser next", async () => {
+    await runWithMemory()
+    clearNavCache()
+    gateway.answers = false
+
+    open()
+
+    expect(tabs()).not.toContain("Memory")
   })
 })
 

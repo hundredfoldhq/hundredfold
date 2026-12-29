@@ -54,6 +54,7 @@ export type CommandId =
   | 'focus-pane-right'
   | 'toggle-sidebar'
   | 'open-todos'
+  | 'open-memory'
   | 'open-settings'
   | 'open-statistics'
   | 'statistics-7d'

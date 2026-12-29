@@ -193,7 +193,7 @@ export function NavigationSection({ navigation, onChange }: {
   if (!features) return null
 
   const order = navigationOrderOf(navigation)
-  const { sidebarItems, pinnedItems, moreItems, items } = navigationFor(features.notesEnabled, features.calendarEnabled, order, appNavItems(apps))
+  const { sidebarItems, pinnedItems, moreItems, items } = navigationFor(features.notesEnabled, features.calendarEnabled, order, appNavItems(apps), features.memoryEnabled)
   const write = (list: NavigationList, ids: string[] | null) => onChange(["navigation", list], ids)
   const pinned = pinnedItems
 

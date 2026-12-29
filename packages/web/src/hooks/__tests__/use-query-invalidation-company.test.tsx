@@ -57,6 +57,13 @@ describe('company + session:created invalidation', () => {
     expect(calledWithKey(invalidate, ['work-item'])).toBe(true)
   })
 
+  it('reads memory again when a project changes, since rows name theirs', async () => {
+    const { invalidate } = setup()
+    act(() => listener?.('company:changed', { entity: 'project', action: 'changed', id: 'support:renewals' }))
+    await act(async () => vi.advanceTimersByTimeAsync(1_000))
+    expect(calledWithKey(invalidate, ['memory'])).toBe(true)
+  })
+
   it('refetches the department list and every open department when a department changes', async () => {
     const { invalidate } = setup()
     act(() => listener?.('company:changed', { entity: 'department', action: 'changed', id: 'side-project' }))

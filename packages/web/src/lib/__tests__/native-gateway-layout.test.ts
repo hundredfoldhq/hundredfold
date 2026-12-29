@@ -221,6 +221,8 @@ describe("what the app really writes", () => {
       "hundredfold-command-mru",
       // Drafts are kept under the origin of the gateway they were written for.
       "hundredfold-chat-draft:",
+      // A memory entry half typed, kept the same way.
+      "hundredfold-memory-draft:",
       "hundredfold:chunk-retry:",
       "hundredfold:menu-shortcut",
       "hundredfold.native.gateway-profiles.v1",

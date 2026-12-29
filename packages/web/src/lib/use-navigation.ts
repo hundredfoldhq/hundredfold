@@ -34,9 +34,9 @@ function useNavigationOrder(): NavigationOrder | undefined {
 
 /** `navigationFor`, in the operator's order, with the apps the gateway lists. Each is what it last was until the
  *  gateway has answered (nav-cache.ts). */
-export function useNavigation(notesEnabled: boolean, calendarEnabled = false): Navigation {
+export function useNavigation(notesEnabled: boolean, calendarEnabled = false, memoryEnabled = false): Navigation {
   const { apps } = useApps()
   const order = useNavigationOrder()
   const cached = navCache()
-  return navigationFor(notesEnabled, calendarEnabled, order ?? cached.order, appNavItems(apps ?? cached.apps))
+  return navigationFor(notesEnabled, calendarEnabled, order ?? cached.order, appNavItems(apps ?? cached.apps), memoryEnabled)
 }

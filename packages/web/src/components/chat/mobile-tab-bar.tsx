@@ -53,7 +53,7 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
   const openTodosTab = useOpenTodosTab()
   const showChatFromLink = useShowChatFromLink()
   const features = useNavigationFeatures()
-  const navigation = useNavigation(features.notesEnabled, features.calendarEnabled)
+  const navigation = useNavigation(features.notesEnabled, features.calendarEnabled, features.memoryEnabled)
   useCalendarWarmAfterLoad(navigation.mobileItems.some((item) => item.href === CALENDAR_NAV_ITEM.href))
 
   return (

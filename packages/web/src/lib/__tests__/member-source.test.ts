@@ -45,6 +45,24 @@ describe("member request source", () => {
     ])
   })
 
+  it("sends the memory page's calls to the member's own memory routes, and nothing else of memory", async () => {
+    await source("/api/memory/entries?q=a&store=board%3Asupport", { method: "GET" })
+    await source("/api/memory/stores", { method: "GET" })
+    await source("/api/memory/activity?limit=5", { method: "GET" })
+    await source("/api/memory/entries", { method: "POST", ...json, body: JSON.stringify({ store: "support", text: "a" }) })
+    await source("/api/memory/entries/mem_1/pin", { method: "PUT", ...json, body: JSON.stringify({ pinned: true }) })
+    expect(calls().map((call) => `${call.method} ${call.path}`)).toEqual([
+      "GET /api/member/memory/entries?q=a&store=board%3Asupport",
+      "GET /api/member/memory/stores",
+      "GET /api/member/memory/activity?limit=5",
+      "POST /api/member/memory/entries",
+      "PUT /api/member/memory/entries/mem_1/pin",
+    ])
+    for (const path of ["/api/memory/status", "/api/memory/scope", "/api/memory/recall", "/api/memory/adopt"]) {
+      expect((await source(path, { method: "GET" })).status, path).toBe(403)
+    }
+  })
+
   it("asks for a board of the member's own, and its private setting, on the member's routes", async () => {
     await source("/api/boards/personal", { method: "GET" })
     await source("/api/boards", { method: "POST", ...json, body: JSON.stringify({ name: "Side" }) })

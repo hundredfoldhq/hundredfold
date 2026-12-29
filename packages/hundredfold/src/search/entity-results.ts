@@ -169,6 +169,7 @@ const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: st
   { id: "page-todos", title: "Todos", url: "/todos", keywords: "todos work items board kanban ledger" },
   { id: "page-calendar", title: "Calendar", url: "/calendar", keywords: "calendar schedule day week plan deadlines" },
   { id: "page-notes", title: "Notes", url: "/notes", keywords: "notes knowledge documents" },
+  { id: "page-memory", title: "Memory", url: "/memory", keywords: "memory remember entries stores facts" },
   { id: "page-org", title: "Organization", url: "/org", keywords: "org agents employees roster people departments" },
   { id: "page-cron", title: "Cron", url: "/cron", keywords: "cron schedule jobs" },
   { id: "page-limits", title: "Engines", url: "/limits", keywords: "engines limits usage quota" },
@@ -178,8 +179,8 @@ const NAV_PAGES: readonly { id: string; title: string; url: string; keywords: st
   { id: "page-settings", title: "Settings", url: "/settings", keywords: "settings configuration preferences" },
 ];
 
-export function pageCandidates(notesEnabled: boolean, calendarEnabled: boolean): Candidate[] {
-  const off = [...(notesEnabled ? [] : ["page-notes"]), ...(calendarEnabled ? [] : ["page-calendar"])];
+export function pageCandidates(notesEnabled: boolean, calendarEnabled: boolean, memoryEnabled = false): Candidate[] {
+  const off = [...(notesEnabled ? [] : ["page-notes"]), ...(calendarEnabled ? [] : ["page-calendar"]), ...(memoryEnabled ? [] : ["page-memory"])];
   return NAV_PAGES.filter((page) => !off.includes(page.id)).map((page) => ({
     id: page.id,
     title: page.title,

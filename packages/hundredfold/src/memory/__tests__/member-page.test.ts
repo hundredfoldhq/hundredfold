@@ -69,6 +69,38 @@ describe("a board member's stores", () => {
   });
 });
 
+describe("what a board member's pages are told of memory", () => {
+  const asked = async () => [
+    (await w.h.as(pat, "GET", "/api/features")).body.memoryEnabled,
+    (await ask("GET", "/api/memory/stores")).status,
+  ];
+
+  it("is on exactly while their memory routes answer", async () => {
+    const config = w.h.context.config;
+    const { memory, gateway } = config;
+    try {
+      expect(await asked()).toEqual([true, 200]);
+      config.memory = { ...memory, enabled: false };
+      expect(await asked()).toEqual([false, 404]);
+      // Asked for and unable to run: memory needs sign-in.
+      config.memory = memory;
+      config.gateway = { ...gateway, host: "127.0.0.1", authDisabled: true, insecureAllowUnauthenticatedNetwork: true };
+      expect((await asked())[0]).toBe(false);
+    } finally {
+      config.memory = memory;
+      config.gateway = gateway;
+    }
+  });
+
+  it("offers the Memory page to the operator's search, and to no member or session", async () => {
+    const url = "/api/search/global?q=memory&scope=page";
+    const pages = (body: { results: Array<{ id: string }> }) => body.results.map((result) => result.id);
+    expect(pages((await w.person("GET", url)).body)).toContain("page-memory");
+    expect(pages((await w.as(w.session("support-agent").id, "GET", url)).body)).not.toContain("page-memory");
+    expect((await w.h.as(pat, "GET", url)).status).toBe(403);
+  });
+});
+
 describe("a board member's role", () => {
   it("lets a viewer read and change nothing", async () => {
     const id = await p.add("board:support", "read me");

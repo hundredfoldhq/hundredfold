@@ -43,6 +43,8 @@ const enc = encodeURIComponent
 const ID = "([^/?#]+)"
 const re = (tail: string) => new RegExp(`^/api/work-items${tail}(?:\\?.*)?$`)
 
+// Memory's routes for a person, which a member has under their own prefix. There is no status of theirs.
+const MEMORY = /^\/api\/memory\/(entries(?:\/[^?]*)?|stores|activity)(\?.*)?$/
 // The member's own zone, which their dates are read and shown in.
 const TIME_ZONE = /^\/api\/account\/time-zone$/
 const LIST = re("")
@@ -123,9 +125,9 @@ async function orgStub(): Promise<Response> {
   })
 }
 
-const NO_FEATURES = { notesEnabled: false, calendarEnabled: false }
+const NO_FEATURES = { notesEnabled: false, calendarEnabled: false, memoryEnabled: false }
 
-/** The gateway says whether the calendar is on; anything it will not say is off. */
+/** The gateway says whether the calendar and memory are on; anything it will not say is off. */
 async function featuresStub(): Promise<Response> {
   const res = await gatewayTransport().request("/api/features", { method: "GET" })
   // A 401 is the session ending, which the source reports.
@@ -317,6 +319,7 @@ const RULES: Rule[] = [
   { pattern: PERSON, verbs: ["PUT"], handle: (m, _p, init) => forward(mine(m[1], "/person"), init) },
   { pattern: SCHEDULE, verbs: ["GET", "PATCH"], handle: (m, _p, init) => forward(mine(m[1], "/schedule"), init) },
   { pattern: DEADLINE_FIXES, verbs: ["GET", "POST"], handle: (m, _p, init) => forward(mine(m[1], "/deadline-fixes"), init) },
+  { pattern: MEMORY, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (m, _p, init) => forward(`/api/member/memory/${m[1]}${m[2] ?? ""}`, init) },
   { pattern: CALENDAR, verbs: ["GET", "POST", "PATCH", "PUT", "DELETE"], handle: (_m, path, init) => forward(path, init) },
   { pattern: CALENDAR_GOOGLE, verbs: ["GET", "POST", "PATCH"], handle: (_m, path, init) => forward(path, init) },
   // The Todo page asks for the session list, and for the session tree with `?tree=1`: a member has no sessions in either.

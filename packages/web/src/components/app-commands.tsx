@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react"
 import { useInRouterContext, useLocation, useNavigate } from "react-router-dom"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
+import { useFeatures } from "@/hooks/use-features"
 import { openSearchResult } from "@/components/global-search/static-pages"
 import { closeShortcutOverlay, toggleShortcutOverlay, useShortcutOverlayOpen } from "@/lib/shortcut-overlay-store"
 import { useAvailableCommands, useRegisterCommands } from "@/lib/commands"
@@ -63,6 +64,7 @@ function RoutedCommands() {
   const location = useLocation()
   const openTodosTab = useOpenTodosTab()
   const shell = useShellSection()
+  const memory = useFeatures().data?.memoryEnabled === true
   const openStatistics = (range: "7d" | "30d" | "90d" | null) => {
     const here = location.pathname === STATISTICS_PATH
     void navigate(statisticsAddress(here ? location.pathname + location.search : (shell?.addressOf(STATISTICS_PATH) ?? STATISTICS_PATH), range))
@@ -75,6 +77,8 @@ function RoutedCommands() {
     'statistics-7d': { run: () => openStatistics("7d") },
     'statistics-30d': { run: () => openStatistics("30d") },
     'statistics-90d': { run: () => openStatistics("90d") },
+    // Only where memory is on: the page is not there otherwise.
+    ...(memory ? { 'open-memory': { run: () => openSearchResult("/memory", { openTodosTab, navigate }) } } : {}),
   })
   return null
 }

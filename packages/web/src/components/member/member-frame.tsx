@@ -1,7 +1,7 @@
 import type { ReactNode } from "react"
 import { Link, NavLink } from "react-router-dom"
 import { useFeatures } from "@/hooks/use-features"
-import { CalendarDays } from "@/components/ui/icon"
+import { Brain, CalendarDays, type IconComponent } from "@/components/ui/icon"
 import { BrandMark } from "@/components/brand-mark-image"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { boardPath } from "@/routes/todos/board/board-route"
@@ -14,12 +14,21 @@ const pill = ({ isActive }: { isActive: boolean }) =>
     isActive ? "bg-[var(--fill-tertiary)] text-[var(--text-primary)]" : "text-[var(--text-tertiary)] hover:bg-[var(--fill-quaternary)]"
   }`
 
-/** Their calendar, beside the boards and outside their scroller, so many boards never push it off a phone. */
-function CalendarLink() {
+/** The calendar and memory, where each is on. */
+function usePlaces(): { to: string; label: string; icon: IconComponent; testId: string }[] {
+  const features = useFeatures().data
+  return [
+    ...(features?.calendarEnabled === true ? [{ to: "/calendar", label: "Calendar", icon: CalendarDays, testId: "member-calendar" }] : []),
+    ...(features?.memoryEnabled === true ? [{ to: "/memory", label: "Memory", icon: Brain, testId: "member-memory" }] : []),
+  ]
+}
+
+/** They sit beside the boards and outside their scroller, so many boards never push one off a phone. */
+function PlaceLink({ to, label, icon: Icon, testId }: ReturnType<typeof usePlaces>[number]) {
   return (
-    <NavLink to="/calendar" data-testid="member-calendar" aria-label="Calendar" className={(state) => `${pill(state)} justify-center gap-1.5 max-sm:size-11 max-sm:p-0`}>
-      <CalendarDays size={16} aria-hidden />
-      <span className="hidden sm:inline">Calendar</span>
+    <NavLink to={to} data-testid={testId} aria-label={label} className={(state) => `${pill(state)} justify-center gap-1.5 max-sm:size-11 max-sm:p-0`}>
+      <Icon size={16} aria-hidden />
+      <span className="hidden sm:inline">{label}</span>
     </NavLink>
   )
 }
@@ -29,7 +38,7 @@ function CalendarLink() {
 export function MemberFrame({ children }: { children: ReactNode }) {
   const member = useMember()
   const boards = useMemberBoards()
-  const calendar = useFeatures().data?.calendarEnabled === true
+  const places = usePlaces()
   const list = boards.data ?? member?.boards.map((grant) => ({ ...grant, displayName: null })) ?? []
   return (
     <div data-shell="root" data-member-shell className="flex h-dvh flex-col overflow-hidden bg-background">
@@ -40,7 +49,7 @@ export function MemberFrame({ children }: { children: ReactNode }) {
         </Link>
         <nav aria-label="Boards" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {/* One board needs no switcher, until there is somewhere else to come back from. */}
-          {(list.length > 1 || calendar) && list.map((board) => (
+          {(list.length > 1 || places.length > 0) && list.map((board) => (
             <NavLink
               key={board.department}
               to={boardPath({ kind: "department", slug: board.department })}
@@ -50,7 +59,7 @@ export function MemberFrame({ children }: { children: ReactNode }) {
             </NavLink>
           ))}
         </nav>
-        {calendar && <CalendarLink />}
+        {places.map((place) => <PlaceLink key={place.to} {...place} />)}
         <AccountMenu />
       </header>
       <main data-shell="sheet" className="relative flex min-h-0 flex-1 flex-col overflow-hidden">

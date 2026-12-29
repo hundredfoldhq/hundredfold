@@ -13,6 +13,7 @@ export const NAV_CACHE_KEY = "hundredfold-nav-cache"
 export interface NavFeatures {
   notesEnabled: boolean
   calendarEnabled: boolean
+  memoryEnabled: boolean
 }
 
 export interface NavCache {
@@ -47,8 +48,13 @@ function parse(raw: string): NavCache {
   return {
     apps: Array.isArray(stored.apps) ? stored.apps.filter(isRow) : undefined,
     order: stored.order ? navigationOrderOf(stored.order) : undefined,
+    // A switch an older version did not keep reads as off.
     features: features
-      ? { notesEnabled: features.notesEnabled === true, calendarEnabled: features.calendarEnabled === true }
+      ? {
+          notesEnabled: features.notesEnabled === true,
+          calendarEnabled: features.calendarEnabled === true,
+          memoryEnabled: features.memoryEnabled === true,
+        }
       : undefined,
     icons: Object.fromEntries(Object.entries((stored.icons ?? {}) as object).filter(([, icon]) => isIcon(icon))),
   }
@@ -88,8 +94,8 @@ export function rememberNavigationOrder(order: NavigationOrder): void {
 }
 
 export function rememberNavFeatures(features: NavFeatures): void {
-  const { notesEnabled, calendarEnabled } = features
-  write({ ...navCache(), features: { notesEnabled, calendarEnabled } })
+  const { notesEnabled, calendarEnabled, memoryEnabled } = features
+  write({ ...navCache(), features: { notesEnabled, calendarEnabled, memoryEnabled } })
 }
 
 export function cachedAppIcon(id: string): IconImage | undefined {
