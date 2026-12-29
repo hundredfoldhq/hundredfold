@@ -77,6 +77,7 @@ function Legend() {
           </li>
         ))}
         <li>A gap means no reading: asleep, or idle so long that measuring stopped. Never zero.</li>
+        <li>A grant typed by hand on an idle machine shows once an agent session next runs there.</li>
       </ul>
     </div>
   )

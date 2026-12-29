@@ -117,6 +117,11 @@ describe("the Work page", () => {
     expect(within(host("atlas-2")).queryByText("Waiting for CPU")).toBeNull()
   })
 
+  it("says why a grant typed by hand may not be here yet", async () => {
+    await renderPage()
+    expect(screen.getByText("A grant typed by hand on an idle machine shows once an agent session next runs there.")).toBeTruthy()
+  })
+
   it("says whether containers are limited", async () => {
     await renderPage()
     expect(within(host("atlas-1")).getByText("Containers share 12 CPUs")).toBeTruthy()
