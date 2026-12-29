@@ -73,6 +73,31 @@ function letGoOutHere(frame: HTMLIFrameElement): () => void {
   }
 }
 
+function handBack(frame: HTMLIFrameElement, left: HTMLElement | null): void {
+  if (left?.isConnected) left.focus({ preventScroll: true })
+  // What had the focus may be gone, or hidden.
+  if (document.activeElement === frame) {
+    frame.blur()
+    window.focus()
+  }
+}
+
+/** Whether something is being typed in the dashboard, which hears nothing of what is typed in a frame. */
+function watchTyping() {
+  let typedAt = -Infinity
+  const typed = () => {
+    typedAt = performance.now()
+  }
+  const types = ['keydown', 'input']
+  for (const type of types) window.addEventListener(type, typed, true)
+  return {
+    lately: () => performance.now() - typedAt < TYPING_MS,
+    stop: () => {
+      for (const type of types) window.removeEventListener(type, typed, true)
+    },
+  }
+}
+
 /**
  * Hands the focus back to the dashboard when the frame takes it: unless the pointer is over the frame as it arrives, or
  * Tab has just been pressed out here. An app that goes on taking it while something is being typed out here is reported to
@@ -84,7 +109,7 @@ function letGoOutHere(frame: HTMLIFrameElement): () => void {
 function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void) {
   const spare = allowance(2, 10_000)
   let tabbedAt = -Infinity
-  let typedAt = -Infinity
+  const typing = watchTyping()
   let refusedAt = -Infinity
   /** What had the focus before it left the dashboard's document. */
   let left: HTMLElement | null = null
@@ -95,25 +120,16 @@ function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void) {
       holder = frame
       return
     }
-    if (left?.isConnected) left.focus({ preventScroll: true })
-    // What had the focus may be gone, or hidden.
-    if (document.activeElement === frame) {
-      frame.blur()
-      window.focus()
-    }
+    handBack(frame, left)
     refusedAt = performance.now()
-    if (refusedAt - typedAt < TYPING_MS && !spare()) grabbing()
+    if (typing.lately() && !spare()) grabbing()
   }
   // The focus is read a task later: as it leaves, the document does not yet say where it went.
   const leaving = (event: Event) => {
     if (event.target instanceof HTMLElement && !isApp(event.target, frame)) left = event.target
     setTimeout(arrived)
   }
-  const typed = () => {
-    typedAt = performance.now()
-  }
   const tab = (event: KeyboardEvent) => {
-    typed()
     // Without a modifier: Ctrl+Tab is a key a frame can have the dashboard press.
     if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) tabbedAt = performance.now()
   }
@@ -122,7 +138,6 @@ function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void) {
   document.addEventListener('focusout', leaving)
   window.addEventListener('blur', leaving)
   window.addEventListener('keydown', tab, true)
-  window.addEventListener('input', typed, true)
   const pressed = (): boolean => {
     spare.reset()
     const theirs = performance.now() - refusedAt < PRESS_MS && document.activeElement !== frame
@@ -135,7 +150,7 @@ function handBackTakenFocus(frame: HTMLIFrameElement, grabbing: () => void) {
     document.removeEventListener('focusout', leaving)
     window.removeEventListener('blur', leaving)
     window.removeEventListener('keydown', tab, true)
-    window.removeEventListener('input', typed, true)
+    typing.stop()
   }
   return { pressed, stop }
 }
