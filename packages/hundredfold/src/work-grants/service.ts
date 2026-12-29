@@ -201,7 +201,8 @@ export class WorkGrantsService implements WorkGrantsSource {
       pruneWorkGrants(db, this.now());
     })();
     const { state, reason, cpus, effective, gateways, containersLimited, uncovered, cli } = reply;
-    runtime.reply = { state, reason, cpus, effective, gateways, containersLimited, uncovered, cli };
+    // What a host answers when told we are off says nothing of it once we are on again: it is unchecked until it answers that.
+    runtime.reply = policy ? { state, reason, cpus, effective, gateways, containersLimited, uncovered, cli } : undefined;
     runtime.cursor = reply.cursor;
     runtime.failed = undefined;
     if (!policy) this.pushed((hosts) => hosts.delete(host));

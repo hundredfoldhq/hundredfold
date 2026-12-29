@@ -351,6 +351,16 @@ describe("what is kept and reported", () => {
     expect(h.service.sessionGrants("local")).toBeNull();
   });
 
+  it("knows nothing of a host switched on again until it has answered the new policy", async () => {
+    const h = harness(ON);
+    await h.service.configChanged();
+    h.state.config = { ...ON, enabled: false };
+    await h.service.configChanged();
+    h.state.config = ON;
+    expect(h.service.report("local")!.state).toBe("unchecked");
+    expect(h.service.sessionGrants("local")!.wrap).toBeNull();
+  });
+
   it("wraps nothing for a host that cannot run grants, or did not answer", async () => {
     const h = harness(ON);
     h.state.answers.local = { state: "not-working", reason: "no user manager" };
