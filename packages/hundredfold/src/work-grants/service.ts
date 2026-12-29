@@ -358,9 +358,14 @@ export class WorkGrantsService implements WorkGrantsSource {
     return { ok: true };
   }
 
+  /** What the host last said containers get, or the settings before it has said; null where neither sets a limit. */
+  private containerCpus(host: string): number | null {
+    return this.hosts.get(host)?.reply?.effective?.containerCpus ?? (hostSettings(this.deps.config(), host)?.containerCpus || null);
+  }
+
   async check(host: string): ReturnType<WorkGrantsSource["check"]> {
     try {
-      return { ok: true, check: withDockerStep(await this.deps.call.check(host)) };
+      return { ok: true, check: withDockerStep(await this.deps.call.check(host), this.containerCpus(host)) };
     } catch (error) {
       return { ok: false, status: 502, error: message(error) };
     }

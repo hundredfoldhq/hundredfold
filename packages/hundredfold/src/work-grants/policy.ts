@@ -82,6 +82,9 @@ export function parsePolicy(value: unknown): HostPolicy {
 export const DEFAULT_WAIT_MINUTES = 25;
 export const DEFAULT_RUN_MINUTES = 60;
 
+/** The CPUs containers are given when a policy says nothing of them. */
+export const defaultContainerCpus = (cpus: number): number => Math.max(1, Math.floor(cpus * (3 / 16)));
+
 /** A policy with every number set. 0 still means "no limit" where the contract says so. */
 function filled(policy: HostPolicy, cpus: number): EffectivePolicy {
   const share = (fraction: number, least: number) => Math.max(least, Math.floor(cpus * fraction));
@@ -92,7 +95,7 @@ function filled(policy: HostPolicy, cpus: number): EffectivePolicy {
     grantSize: Math.max(1, policy.grantSize ?? share(1 / 8, 2)),
     sessionCpus: policy.sessionCpus ?? share(1 / 16, 1),
     sessionsCpus: policy.sessionsCpus ?? share(3 / 16, 1),
-    containerCpus: policy.containerCpus ?? share(3 / 16, 1),
+    containerCpus: policy.containerCpus ?? defaultContainerCpus(cpus),
     atOnce: policy.atOnce,
     waitMinutes: policy.waitMinutes ?? DEFAULT_WAIT_MINUTES,
     runMinutes: Math.max(1, policy.runMinutes ?? DEFAULT_RUN_MINUTES),

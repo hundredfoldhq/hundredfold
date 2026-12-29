@@ -418,11 +418,18 @@ describe("what is kept and reported", () => {
     expect(h.calls).toHaveLength(2);
   });
 
-  it("offers no Docker commands until they are written", async () => {
+  it("offers the Docker step with the number of CPUs the host's containers get", async () => {
     const h = harness(ON);
-    const fix = { admin: true, commands: ["an unproven step"], note: null };
-    vi.mocked(h.call.check).mockResolvedValue({ ok: true, backend: "enforced", cpus: 8, items: [{ id: "containers-limited", ok: false, detail: "no", fix }] });
-    const checked = await h.service.check("local");
-    expect(checked.ok && checked.check.items[0]!.fix!.commands).toEqual([]);
+    const fix = { admin: true, commands: [], note: "see the documentation" };
+    vi.mocked(h.call.check).mockResolvedValue({ ok: true, backend: "enforced", cpus: 32, items: [{ id: "containers-limited", ok: false, detail: "no", fix }] });
+    const first = async () => {
+      const checked = await h.service.check("local");
+      return checked.ok ? checked.check.items[0]!.fix!.commands[0]! : "";
+    };
+    // Before the host has said anything, and with nothing set: the default share of its CPUs.
+    expect(await first()).toMatch(/^sudo CEILING_CPUS=6 sh -eu <<'CEILING'\n/);
+    h.state.answers.local = { effective: { containerCpus: 12 } as never };
+    await h.service.configChanged();
+    expect(await first()).toMatch(/^sudo CEILING_CPUS=12 /);
   });
 });
