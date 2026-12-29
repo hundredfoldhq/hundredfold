@@ -71,5 +71,7 @@ A grant typed by hand on a machine with no agent session running shows in Hundre
 - Do not go round the queue. Heavy work started another way, or left in the background, may be held to your session's
   small share of the machine, where it is very slow.
 - No watch modes or servers under a grant: it holds its CPUs until the command ends.
+- Start a server or a watch in a call of its own. A line that holds one is not wrapped, so a build in the same line does
+  not queue.
 - Do not start more workers than you were given. Where the limit is enforced, `HUNDREDFOLD_GRANT_CPUS` is the number.
 - Never cancel another session's grant.

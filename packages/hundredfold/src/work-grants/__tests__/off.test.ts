@@ -14,7 +14,7 @@ vi.mock("node:child_process", async (original) => ({
 }));
 
 const { buildSshSpawnArgs } = await import("../../engines/remote-stage.js");
-const { sessionHookOutput } = await import("../claude-hook.js");
+const { sessionHookReply } = await import("../claude-hook.js");
 const { endSessionAllowance } = await import("../end-session.js");
 const { remoteSessionPrelude, serverWaitCap, sessionLaunch } = await import("../session-launch.js");
 const { leaveSessionScope } = await import("../session-scope.js");
@@ -40,7 +40,7 @@ describe("with no grants reader", () => {
   });
 
   it("answers no hook, asks no host and runs nothing when a session is stopped or a gateway starts", async () => {
-    expect(sessionHookOutput({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "pnpm test" } }, remote, { id: session.id, held: false, engine: undefined })).toBeUndefined();
+    expect(sessionHookReply({ hook_event_name: "PreToolUse", tool_name: "Bash", tool_input: { command: "pnpm test" } }, remote, { id: session.id, held: false, engine: undefined })).toBeUndefined();
     endSessionAllowance(session);
     await new Promise((resolve) => setImmediate(resolve));
     leaveSessionScope("off-test-units", { PATH: "/usr/bin" });

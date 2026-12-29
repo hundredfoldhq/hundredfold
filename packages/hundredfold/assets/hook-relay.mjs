@@ -37,7 +37,8 @@ function logBestEffort(err) {
 // beside the engine, can the session's settings be read: with any such rule in any of them, or with one of them there and
 // unreadable, the command runs as typed. The exceptions are tools that have nothing to do with a shell command.
 // The rewrite also allows the command it gives, so it is for a session that asks about none: with bypassing forbidden by
-// a policy, or another mode chosen, it would skip the question.
+// a policy, or another mode chosen, it would skip the question. With Claude's sandbox on, what the sandbox leaves out is
+// told by the command's name, which the rewrite hides, so there too the command runs as typed.
 const MANAGED_DIR = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
 const MISSING = new Set(["ENOENT", "ENOTDIR"]);
 
@@ -46,7 +47,9 @@ const HARMLESS = /^(?:mcp__[^(]*|WebSearch|Skill|Agent|Task)(?:\(|$)/;
 function restricts(source) {
   try {
     const text = source.trimStart().startsWith("{") ? source : fs.readFileSync(source, "utf-8");
-    const { deny, ask } = JSON.parse(text).permissions ?? {};
+    const { permissions, sandbox } = JSON.parse(text);
+    if (sandbox?.enabled) return true;
+    const { deny, ask } = permissions ?? {};
     return [deny, ask].some((list) => list !== undefined && (!Array.isArray(list) || list.some((rule) => !HARMLESS.test(rule))));
   } catch (err) {
     return !MISSING.has(err?.code);
@@ -84,6 +87,11 @@ function managedElsewhere() {
   if (process.platform !== "darwin") return false;
   const preferences = "/Library/Managed Preferences";
   return ["", os.userInfo().username].some((user) => fs.existsSync(path.join(preferences, user, "com.anthropic.claudecode.plist")));
+}
+
+/** Whether what starts `hundredfold` in a rewritten command is still on this machine: an upgrade may have moved it. */
+function starts(cli) {
+  return Array.isArray(cli) && cli.length > 0 && cli.every((word) => typeof word === "string" && fs.existsSync(word));
 }
 
 function userRulesHold(payload) {
@@ -145,7 +153,8 @@ async function main() {
   if (response && response.ok) {
     const reply = await response.json().catch(() => undefined);
     const output = reply && typeof reply.hookOutput === "object" ? reply.hookOutput : null;
-    if (output && !(output.hookSpecificOutput?.updatedInput && userRulesHold(payload))) process.stdout.write(JSON.stringify(output));
+    const rewrites = Boolean(output?.hookSpecificOutput?.updatedInput);
+    if (output && !(rewrites && (!starts(reply.grantCli) || userRulesHold(payload)))) process.stdout.write(JSON.stringify(output));
   }
   if (response && response.status === 451) {
     const text = await response.text().catch(() => "Command blocked by Hundredfold security policy");

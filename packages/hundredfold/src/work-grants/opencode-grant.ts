@@ -9,6 +9,7 @@
 import fs from "node:fs";
 import { grantAt, roughCommands, unquote } from "./grant-line.js";
 import { grantsStateDir, readHostHealth, readPolicies } from "./host-state.js";
+import { DEFAULT_RUN_MINUTES, DEFAULT_WAIT_MINUTES } from "./policy.js";
 import { readShellLine } from "./shell-line.js";
 import { GRANT_ENV, type HeavyRule, type HostPolicy } from "./types.js";
 import { heavyRuleFor, heavyRulesIn, wrap } from "./wrap.js";
@@ -21,8 +22,6 @@ export interface ShellCallInput {
 }
 
 const MINUTE_MS = 60_000;
-const DEFAULT_WAIT_MINUTES = 25;
-const DEFAULT_RUN_MINUTES = 60;
 const MARGIN_MS = 5 * MINUTE_MS;
 /** The longest OpenCode 2.6 and later keeps a command in the foreground. */
 const LONGEST_FOREGROUND_MS = 10 * MINUTE_MS;

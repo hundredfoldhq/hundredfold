@@ -10,7 +10,7 @@ import { withdrawPendingQueueItemsForStop } from "../sessions/queue-stop.js";
 import { clearSessionStopped, hasStoppedMark, isStoppedByUser, markSessionStopped } from "../sessions/stopped-marker.js";
 import { getSession, listReleasableParentCompletionQueuesForSource, RESTART_RESUME_META_KEY, RESTART_RESUME_REASON_META_KEY, updateSession } from "../sessions/registry.js";
 import { removePendingSwitch } from "../sessions/pending-switch.js";
-import { hasOpenTypedTurn, interruptSessionTurn, killSessionEngines, sessionBackgroundTasks } from "./session-interrupt.js";
+import { hasOpenTypedTurn, interruptSessionTurn, killSessionEngines, sessionBackgroundTasks, sessionServerSettled } from "./session-interrupt.js";
 import { endSessionAllowance } from "../work-grants/end-session.js";
 import type { ApiContext } from "./api.js";
 import { announceRemovedMessages } from "./announce-withdrawn.js";
@@ -107,7 +107,7 @@ function endEngines(context: ApiContext, session: Session, turnRunning: boolean)
   const left = new Set(runningTasks.map((task) => task.id));
   const processLeftRunning = hasOpenTypedTurn(context, session);
   // Its scope goes too, unless a turn the operator is typing keeps a process in it.
-  if (!processLeftRunning) endSessionAllowance(session);
+  if (!processLeftRunning) endSessionAllowance(session, sessionServerSettled(context, session));
   return { endingTasks: held.filter((task) => !left.has(task.id)), runningTasks, processLeftRunning };
 }
 

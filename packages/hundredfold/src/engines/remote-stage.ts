@@ -88,11 +88,13 @@ export function shq(value: string): string {
 }
 
 /**
- * {@link shq} for a word a login shell reads, `fish` included: it takes `\\\\` and `\\'` as escapes inside single
- * quotes, so neither character may stand there.
+ * {@link shq} for a word a login shell reads, `fish` included: there a backslash inside single quotes escapes a quote or
+ * another backslash, and stands for itself before anything else. So quotes, and the backslashes that would escape
+ * something, stand outside the quotes, each behind a backslash, which every shell reads alike. No longer than `shq`
+ * but for backslashes in a row, or before a quote or the end.
  */
 export function shqAnyShell(value: string): string {
-  return `'${value.replace(/[\\']/g, (c) => (c === "'" ? `'"'"'` : `'"\\\\"'`))}'`;
+  return `'${value.replace(/(?:'|\\(?=[\\']|$)|(?<=\\)\\)+/g, (run) => `'${run.replace(/./g, "\\$&")}'`)}'`;
 }
 
 /** ssh options shared by every control invocation.
@@ -1929,13 +1931,15 @@ export function scopedLoginEnvCapture(): string {
 }
 
 /**
- * What reads a launch line in place of the login shell, which may be one, such as `fish`, that cannot. `bash` where the
- * host has it, as for a local start: `dash`, which `sh` often is, drops what is not a shell name from the environment,
- * a function the login shell exported among it.
+ * `script`, which ends in `"$@"`, read in place of the login shell, which may be one, such as `fish`, that cannot. `bash`
+ * where the host has it, as for a local start: `dash`, which `sh` often is, drops what is not a shell name from the
+ * environment, a function the login shell exported among it. The engine's own words are arguments of that shell and so
+ * quoted once: a message near the longest a command line may be still fits.
  */
-function readBySh(destination: string, line: string): string {
+function readBySh(destination: string, script: string, engine: readonly string[]): string {
   const bash = cachedRemoteFacts(destination)?.bashBin;
-  return `exec ${bash ? `${shqAnyShell(bash)} ${BASH_FLAGS.join(" ")}` : "sh -c"} ${shqAnyShell(line)}`;
+  const shell = bash ? `${shqAnyShell(bash)} ${BASH_FLAGS.join(" ")}` : "sh -c";
+  return `exec ${shell} ${shqAnyShell(script)} sh ${engine.map(shqAnyShell).join(" ")}`;
 }
 
 /** The command the remote shell runs: into the working directory, the session files sourced, the agent exec'd with its environment. */
@@ -1952,7 +1956,7 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const env = Object.entries(opts.remoteEnv)
     .map(([key, value]) => `${key}=${shq(value)}`)
     .join(" ");
-  const agent = [opts.bin, ...opts.args].map(shq).join(" ");
+  const engine = [opts.bin, ...opts.args];
   // Sourced BEFORE `env`, so the exported values are inherited through it while
   // `env -u` still strips the billing-critical names from the login profile.
   const source = [opts.envFile, opts.extraEnvFile].filter((file): file is string => file !== undefined).map((file) => `. ${shq(file)} && `).join("");
@@ -1966,11 +1970,13 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const allowance = remoteSessionPrelude(opts.destination, opts.remoteEnv[envName("SESSION_ID")], opts.args);
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
-  const launch = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
+  const start = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} `;
+  if (allowance && !opts.scopedLoginEnv) return `cd ${shq(opts.remoteCwd)} && ${readBySh(opts.destination, `${start}"$@"`, engine)}`;
+  const launch = `${start}${engine.map(shq).join(" ")}`;
   // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
   const remoteCommand = opts.scopedLoginEnv
     ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
-    : `cd ${shq(opts.remoteCwd)} && ${allowance ? readBySh(opts.destination, launch) : launch}`;
+    : `cd ${shq(opts.remoteCwd)} && ${launch}`;
   return remoteCommand;
 }
 

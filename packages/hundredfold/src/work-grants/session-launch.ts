@@ -88,12 +88,13 @@ function listAfter(args: readonly string[], at: number): string[] {
   return args.slice(at + 1, end < 0 ? args.length : end);
 }
 
-/** Settings as passed: the file they name, or, written out, their permission rules alone. The rest may hold a key. */
+/** Settings as passed: the file they name, or, written out, what keeps a command as typed alone. The rest may hold a key. */
 function rulesOf(settings: string): string {
   if (!settings.trimStart().startsWith("{")) return settings;
   try {
-    const { deny, ask } = (JSON.parse(settings) as { permissions?: { deny?: unknown; ask?: unknown } }).permissions ?? {};
-    return JSON.stringify({ permissions: { deny, ask } });
+    const { permissions, sandbox } = JSON.parse(settings) as { permissions?: { deny?: unknown; ask?: unknown }; sandbox?: { enabled?: unknown } };
+    const { deny, ask } = permissions ?? {};
+    return JSON.stringify({ permissions: { deny, ask }, ...(sandbox?.enabled ? { sandbox: { enabled: true } } : {}) });
   } catch {
     // Not to be read by the relay either, which then leaves commands as typed.
     return "{";
@@ -101,8 +102,8 @@ function rulesOf(settings: string): string {
 }
 
 /**
- * What an engine's command line says about the user's permission rules, which the hook relay cannot see: the settings
- * it passes, and whether it denies anything a shell command may be held to. Words after `--` are the message.
+ * What an engine's command line says about the user's permission rules and Claude's sandbox, which the hook relay
+ * cannot see: the settings it passes, and whether it denies anything a shell command may be held to. Words after `--` are the message.
  */
 export function commandLineRules(args: readonly string[]): { settings: string[]; denies: boolean } {
   const end = args.indexOf("--");
@@ -136,6 +137,11 @@ function preludeFor(host: string, sessionId: string | undefined, args: readonly 
   };
   if (backend === "enforced" && sessionId) note(sessionId, host, sessionUnit(start));
   return sessionPrelude(start);
+}
+
+/** Whether a session's start on `host` made now asks for a scope of its own, which a stop of the session then ends. */
+export function startsInScope(host: string = LOCAL): boolean {
+  return sessionGrants(host)?.backend === "enforced" && !(host === LOCAL && process.platform === "win32");
 }
 
 /** Whether spawning `bin` with `env` would find something to run. */

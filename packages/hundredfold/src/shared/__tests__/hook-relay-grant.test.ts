@@ -24,6 +24,7 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
   let dir: string;
   let server: http.Server;
   let hookOutput: unknown;
+  let grantCli: unknown;
 
   const write = (file: string, content: unknown): string => {
     const full = path.join(dir, file);
@@ -37,9 +38,10 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
     write("relay.mjs", readHostAsset(RELAY));
     fs.mkdirSync(path.join(dir, "project"));
     hookOutput = REWRITE;
+    grantCli = [process.execPath, write("bin/hundredfold.js", "")];
     server = http.createServer((req, res) => {
       req.resume();
-      req.on("end", () => res.end(JSON.stringify({ message: "ok", hookOutput })));
+      req.on("end", () => res.end(JSON.stringify({ message: "ok", hookOutput, grantCli })));
     });
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     write("gateway.json", { port: (server.address() as { port: number }).port, secret: "s3cret" });
@@ -92,6 +94,24 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
 
   it.each(["default", "acceptEdits", "plan", "auto", ""])("drops it in a session that may be asked about a command: mode %j", async (mode) => {
     expect(await relayed(NONE, undefined, {}, mode)).toBeNull();
+  });
+
+  it("drops it with Claude's sandbox on, in a file or on the command line, and not with it off", async () => {
+    const passed = (settings: object) => relayed(JSON.stringify(commandLineRules(["--settings", JSON.stringify(settings)])));
+    expect(await passed({ sandbox: { enabled: true, excludedCommands: ["docker"] } })).toBeNull();
+    expect(await passed({ sandbox: { enabled: false } })).toEqual(REWRITE);
+    expect(JSON.stringify(commandLineRules(["--settings", JSON.stringify({ sandbox: { enabled: true, network: { allowedDomains: ["example.com"] } } })]))).not.toMatch(/network|example/);
+    write("project/.claude/settings.local.json", { sandbox: { enabled: false } });
+    expect(await relayed()).toEqual(REWRITE);
+    write("project/.claude/settings.local.json", { sandbox: { enabled: true } });
+    expect(await relayed()).toBeNull();
+  });
+
+  it("drops it where what starts hundredfold is gone from this machine, or was not said", async () => {
+    for (const cli of [[process.execPath, path.join(dir, "bin", "moved.js")], [path.join(dir, "old-node"), path.join(dir, "bin", "hundredfold.js")], [], undefined]) {
+      grantCli = cli;
+      expect(await relayed(), JSON.stringify(cli)).toBeNull();
+    }
   });
 
   it("reads the folder CLAUDE_CONFIG_DIR names in place of the home's", async () => {

@@ -71,6 +71,20 @@ describe.skipIf(process.platform === "win32")("ending a session's allowance", ()
     expect(stoppedHere()).toEqual([stopped, next]);
   });
 
+  it("waits for an engine that has to finish first, and still names no start made since", async () => {
+    connect();
+    const stopped = start();
+    let finish!: () => void;
+    endSessionAllowance(session, new Promise<void>((resolve) => { finish = resolve; }));
+    const next = start();
+    await settle();
+    expect(local).not.toHaveBeenCalled();
+    finish();
+    await settle();
+    expect(stoppedHere()).toEqual([stopped]);
+    expect(JSON.parse(fs.readFileSync(path.join(scopes, `${session.id}.json`), "utf8"))).toEqual({ local: [next] });
+  });
+
   it("stops them on the host each was started on, even after work grants were switched off", async () => {
     connect();
     const there = start("agent@build-box");
