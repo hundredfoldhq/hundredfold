@@ -178,13 +178,15 @@ grants keep their cap until they end, because they share the machine with that g
 then set again from the policies that are left. If none is left, it and every grant scope lose their limits and `session.env` is
 removed.
 
-Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cli, cursor, grants, load, uncovered }`
+Out: `{ version, state, reason, cpus, effective, gateways, containersLimited, cli, cursor, full, grants, load, uncovered }`
 
 - `state`: `ready | not-working`, from the last check, which `sync` repeats when the policy changes, after a boot, and after an `--auto` failure.
 - `effective`: the effective policy without `wrap` and `heavy`. `gateways`: how many policies it came from.
 - `cli`: the absolute words that start this host's `hundredfold` (`[node, script]`).
 - `grants`: rows changed since the cursor, **of every gateway and of people**, because they share one queue. The cursor is
-  `<database id>:<revision>`. One with another id (the database was made again) returns every row.
+  `<database id>:<revision>`, and `""` on the first call. `""`, or one with another id (the database was made again), returns every row.
+- `full`: true when `grants` is every row the host has. The caller then ends, as `lost`, each grant of this host it still holds as open and that is
+  not in the list.
 - `containersLimited`: true, false, or null where it cannot be told.
 
 `load` = `{ at, cpus, usedMs: { grants, sessions, containers, other }, intervalMs, waiting }`. `waiting` is the percentage of the interval in which some work on the
