@@ -1,6 +1,10 @@
-/** Started by `grant run` as the first process of a grant's scope: `node supervise-main.js <grant id> <spec>`. */
+/** Started by `grant run` as the first process of a grant's scope: `node supervise-main.js <grant id>`, with what to do on fd 3. */
 
+import fs from "node:fs";
 import { supervise, type SuperviseSpec } from "./supervisor.js";
+import { endRequest } from "./work.js";
 
-const spec = JSON.parse(Buffer.from(process.argv[3] ?? "", "base64").toString("utf-8")) as SuperviseSpec;
-process.exit(await supervise(spec));
+// Before anything that takes time: a signal from here on is an ending to record, not a death.
+const stop = endRequest();
+
+process.exit(await supervise(JSON.parse(fs.readFileSync(3, "utf-8")) as SuperviseSpec, stop));

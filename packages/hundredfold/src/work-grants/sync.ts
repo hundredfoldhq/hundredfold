@@ -125,14 +125,22 @@ export function commandFolder(script: string, env: NodeJS.ProcessEnv): string | 
 
 const cliScript = (): string => fileURLToPath(new URL("../../bin/hundredfold.js", import.meta.url));
 
-/** The last check, made again when the policies changed, after a boot and after an `--auto` failure. */
+/** A failed check is made again after this, so that one slow moment does not switch a host off. */
+export const FAILED_CHECK_KEPT_MS = 5 * 60_000;
+
+function isStale(recorded: HostHealth, policy: string, now: number): boolean {
+  if (recorded.bootId !== bootId() || recorded.policy !== policy) return true;
+  return recorded.state === "not-working" && now - recorded.checkedAt >= FAILED_CHECK_KEPT_MS;
+}
+
+/** The last check, made again when the policies changed, after a boot, after an `--auto` failure and when a failed one is old. */
 function currentHealth(host: GrantHost): HostHealth {
   const recorded = readHostHealth(host.stateDir);
   if (readPolicies(host.stateDir).size === 0) {
     return { state: "ready", reason: null, checkedAt: Date.now(), bootId: bootId(), policy: "" };
   }
-  const stale = !recorded || recorded.bootId !== bootId() || recorded.policy !== policyFingerprint(host.stateDir);
-  return stale ? checkAndRecord(host).health : recorded;
+  const current = recorded && !isStale(recorded, policyFingerprint(host.stateDir), Date.now());
+  return current ? recorded : checkAndRecord(host).health;
 }
 
 interface Numbers {

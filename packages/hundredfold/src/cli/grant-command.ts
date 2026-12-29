@@ -1,9 +1,22 @@
 import type { Command } from "commander";
+import { commandIndex } from "./app-argv.js";
 
 const exit = async (status: number | Promise<number>) => {
   process.exitCode = await status;
 };
 const grants = () => import("../work-grants/cli.js");
+
+/**
+ * `grant run` with a command and no `--` before it. Refused before anything is parsed: the command's own options
+ * would be read as ours, so that `grant run node --version` prints our version.
+ */
+export function grantRunLacksSeparator(argv: readonly string[]): boolean {
+  const at = commandIndex(argv);
+  if (argv[at] !== "grant" || argv[at + 1] !== "run") return false;
+  const words = argv.slice(at + 2);
+  if (words.includes("--") || words.some((word) => word === "--shell" || word.startsWith("--shell="))) return false;
+  return !["-h", "--help"].includes(words[0] ?? "");
+}
 
 /** `grant run|list|cancel|check|sync`: heavy commands take turns on this machine (work grants). */
 export function registerGrantCommand(program: Command): void {

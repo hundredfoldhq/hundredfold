@@ -89,6 +89,24 @@ function parentOf(pid: number): number {
   return Number(ps("ppid=", pid));
 }
 
+/**
+ * Whether this process is in its terminal's foreground group, which a Ctrl-C reaches as a whole. Standard
+ * input does not tell: it may be a file or a pipe while the terminal is still there.
+ */
+export function inForeground(): boolean {
+  try {
+    if (process.platform === "linux") {
+      const stat = fs.readFileSync("/proc/self/stat", "utf-8");
+      const [, , group, , terminal, foreground] = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+      return terminal !== "0" && group === foreground;
+    }
+    if (process.platform !== "win32") return ps("stat=", process.pid).includes("+");
+  } catch {
+    // Cannot be read: go by the streams.
+  }
+  return [process.stdin, process.stdout, process.stderr].some((stream) => stream.isTTY);
+}
+
 /** The processes above `pid`, nearest first. Only the direct parent on Windows. */
 export function ancestorsOf(pid: number): ProcessRef[] {
   const found: ProcessRef[] = [];

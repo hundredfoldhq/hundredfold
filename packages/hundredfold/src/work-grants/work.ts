@@ -1,9 +1,12 @@
 /** Starting the work itself, and passing on what its caller is told. */
 
 import { spawn, type ChildProcess } from "node:child_process";
+import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { spawnableCommand } from "../shared/windows-spawn.js";
+import { inForeground } from "./process-identity.js";
 
 /** The work as typed: its own words, or one shell line. */
 export interface Work {
@@ -11,8 +14,25 @@ export interface Work {
   shell: string | null;
 }
 
-export function workWords(work: Work): string[] {
-  return work.shell === null ? work.words : ["sh", "-c", work.shell];
+/** Whether `command`, a path or a name to look for on `PATH`, is a file that can be run. */
+export function isRunnable(command: string, env: NodeJS.ProcessEnv): boolean {
+  const extensions = process.platform === "win32" ? ["", ...(env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
+  const folders = command.includes("/") || command.includes(path.sep) ? [""] : (env.PATH ?? "").split(path.delimiter);
+  return folders.some((folder) => extensions.some((extension) => {
+    try {
+      const file = path.join(folder, `${command}${extension}`);
+      fs.accessSync(file, fs.constants.X_OK);
+      return fs.statSync(file).isFile();
+    } catch {
+      return false;
+    }
+  }));
+}
+
+/** A shell line runs in bash where there is one, as an agent's own shell does. Not on Windows, where `bash` may be another system's. */
+export function workWords(work: Work, env: NodeJS.ProcessEnv): string[] {
+  if (work.shell === null) return work.words;
+  return [process.platform !== "win32" && isRunnable("bash", env) ? "bash" : "sh", "-c", work.shell];
 }
 
 /** A command's status as a shell gives it. */
@@ -38,20 +58,39 @@ const FORWARDED = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 /**
  * Listens for the signals a caller is ended with, so this process outlives them. Returns how to stop
  * listening. `fromTerminal` says the signal reached the whole foreground group, the work included.
+ * A `kill -INT` of one process in the foreground cannot be told from a Ctrl-C, and is taken for one.
  */
 export function onEndSignals(handler: (signal: NodeJS.Signals, fromTerminal: boolean) => void): () => void {
   const listeners = FORWARDED.map((signal) => {
-    const listener = () => handler(signal, signal === "SIGINT" && process.stdin.isTTY === true);
+    const listener = () => handler(signal, signal === "SIGINT" && inForeground());
     process.on(signal, listener);
     return [signal, listener] as const;
   });
   return () => listeners.forEach(([signal, listener]) => process.removeListener(signal, listener));
 }
 
+/** Whether this process has been told to end since it began to listen. */
+export interface EndRequest {
+  readonly told: boolean;
+  release(): void;
+}
+
+/** Listens from the start, so that a signal between two steps is neither lost nor deadly. */
+export function endRequest(): EndRequest {
+  let told = false;
+  const release = onEndSignals(() => {
+    told = true;
+  });
+  return { get told() { return told; }, release };
+}
+
+/** Whether an `error` of `child` says it never started. After the start it is a signal that could not be sent. */
+export const neverStarted = (child: ChildProcess): boolean => child.pid === undefined;
+
 /** Runs the work with no grant: what an off host, a nested run and `--auto`'s fallback do. */
 export function runDirect(work: Work, env: NodeJS.ProcessEnv, cwd: string, say: (message: string) => void): Promise<number> {
   return new Promise((resolve) => {
-    const child = spawnWords(workWords(work), env, cwd);
+    const child = spawnWords(workWords(work, env), env, cwd);
     const release = onEndSignals((signal, fromTerminal) => {
       if (!fromTerminal) child.kill(signal);
     });
@@ -60,6 +99,7 @@ export function runDirect(work: Work, env: NodeJS.ProcessEnv, cwd: string, say: 
       resolve(status);
     };
     child.on("error", (error) => {
+      if (!neverStarted(child)) return;
       say(`could not start the command: ${error.message}`);
       done(startFailureStatus(error));
     });

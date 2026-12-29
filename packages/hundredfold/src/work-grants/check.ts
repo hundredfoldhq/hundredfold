@@ -12,6 +12,7 @@ import { effectivePolicy } from "./policy.js";
 import { holdSessionsLimit } from "./sessions-limit.js";
 import { systemdEnv, userCgroupRoot } from "./systemd.js";
 import { grantUnitNames, type CheckItem, type CheckReport, type EffectivePolicy, type HostHealth } from "./types.js";
+import { isRunnable } from "./work.js";
 
 const item = (id: CheckItem["id"], ok: boolean, detail: string, fix: CheckItem["fix"] = null): CheckItem =>
   ({ id, ok, detail, fix: ok ? null : fix });
@@ -99,20 +100,6 @@ function containersItem(): CheckItem {
   });
 }
 
-function isRunnable(command: string, env: NodeJS.ProcessEnv): boolean {
-  const extensions = process.platform === "win32" ? ["", ...(env.PATHEXT ?? ".COM;.EXE;.BAT;.CMD").split(";")] : [""];
-  const folders = command.includes("/") || command.includes(path.sep) ? [""] : (env.PATH ?? "").split(path.delimiter);
-  return folders.some((folder) => extensions.some((extension) => {
-    try {
-      const file = path.join(folder, `${command}${extension}`);
-      fs.accessSync(file, fs.constants.X_OK);
-      return fs.statSync(file).isFile();
-    } catch {
-      return false;
-    }
-  }));
-}
-
 function commandItems(host: GrantHost, command: string[] | null): CheckItem[] {
   if (!command) return [item("command-found", false, "no external command is set")];
   const ok = isRunnable(command[0], host.env);
@@ -146,6 +133,13 @@ export function checkHost(
   const backend = policy?.backend ?? "enforced";
   const items = backend === "command" ? commandItems(host, policy?.command ?? null) : enforcedItems(host, policy?.sessionsCpus ?? null);
   return { ok: items.every((found) => found.ok || found.id === "containers-limited"), backend, cpus: host.cpus, items };
+}
+
+/** The check of a host whose policies cannot be used: whatever it could enforce, no grant can start. */
+export function checkUnusable(host: GrantHost, reason: string): CheckReport {
+  const report = checkHost(host, null);
+  const others = report.items.filter((found) => found.id !== "limits-hold");
+  return { ...report, ok: false, items: [...others, item("limits-hold", false, reason)] };
 }
 
 /** What a check was made against: a different set of policies is checked again. */

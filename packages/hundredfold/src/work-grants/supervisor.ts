@@ -12,7 +12,7 @@ import { isProcessAlive, parseProcessRef, type ProcessRef } from "./process-iden
 import { endGrant, getGrant, touchGrant } from "./store.js";
 import { cgroupOf, cpuLimit, cpuUsageUs, processesIn, setCpuLimit } from "./systemd.js";
 import { GRANT_CPU_VARIABLES, GRANT_ENV, GRANT_EXIT, GRANT_MESSAGE_PREFIX, grantUnitNames, type GrantRow, type GrantState } from "./types.js";
-import { exitStatus, onEndSignals, spawnWords, startFailureStatus, workWords, type Work } from "./work.js";
+import { exitStatus, neverStarted, onEndSignals, spawnWords, startFailureStatus, workWords, type EndRequest, type Work } from "./work.js";
 
 /** Starts the recorded reason of a grant this host could not run. */
 export const CANNOT_RUN = "cannot run grants: ";
@@ -49,16 +49,25 @@ async function checkLimits(spec: SuperviseSpec, scope: string, env: NodeJS.Proce
   }
 }
 
-/** Null when the row is still ours to start; otherwise the status to exit with. */
-function claim(database: Database.Database, spec: SuperviseSpec): number | null {
+/**
+ * Null when the row is still ours to start; otherwise the status to exit with. `problem` is why this host
+ * cannot run it, recorded only on a row that is still ours: one cancelled meanwhile stays cancelled.
+ */
+function claim(database: Database.Database, spec: SuperviseSpec, problem: string | null, told: boolean): number | null {
   return database.transaction(() => {
     const row = getGrant(database, spec.grantId);
     const ours = row?.callerPid === spec.caller.pid && row.callerStart === spec.caller.start;
-    if (row?.state === "running" && ours) {
-      touchGrant(database, spec.grantId, Date.now());
-      return null;
+    if (row?.state !== "running" || !ours) return row?.state === "cancelled" ? GRANT_EXIT.cancelled : GRANT_EXIT.unavailable;
+    if (told) {
+      endGrant(database, spec.grantId, { state: "cancelled", reason: "stopped", exitCode: GRANT_EXIT.cancelled }, Date.now());
+      return GRANT_EXIT.cancelled;
     }
-    return row?.state === "cancelled" ? GRANT_EXIT.cancelled : GRANT_EXIT.unavailable;
+    if (problem) {
+      endGrant(database, spec.grantId, { state: "failed", reason: `${CANNOT_RUN}${problem}`, exitCode: GRANT_EXIT.unavailable }, Date.now());
+      return GRANT_EXIT.unavailable;
+    }
+    touchGrant(database, spec.grantId, Date.now());
+    return null;
   }).immediate();
 }
 
@@ -114,6 +123,7 @@ function workEnded(child: ChildProcess): Promise<Finished> {
   return new Promise((resolve) => {
     child.on("exit", (code, signal) => resolve({ status: exitStatus(code, signal), signal }));
     child.on("error", (error) => {
+      if (!neverStarted(child)) return;
       say(`could not start the command: ${error.message}`);
       resolve({ status: startFailureStatus(error), signal: null });
     });
@@ -133,7 +143,7 @@ async function runWork(database: Database.Database, spec: SuperviseSpec, scope: 
       resolve(null);
     };
   });
-  const child = spawnWords(workWords(spec), workEnv(spec, env), process.cwd());
+  const child = spawnWords(workWords(spec, env), workEnv(spec, env), process.cwd());
   const release = onEndSignals((signal, fromTerminal) => {
     // `INT` is the work's to answer; `TERM` and `HUP` end the grant, inside the time a stopping scope allows.
     if (signal !== "SIGINT") return end({ state: "cancelled", reason: "stopped", graceMs: 2_000 });
@@ -194,17 +204,14 @@ function announceStart(): void {
   }
 }
 
-export async function supervise(spec: SuperviseSpec, env: NodeJS.ProcessEnv = process.env): Promise<number> {
+/** `stop` has listened since this process began; from the claim to the work's own listeners nothing waits, so no signal is missed. */
+export async function supervise(spec: SuperviseSpec, stop: EndRequest, env: NodeJS.ProcessEnv = process.env): Promise<number> {
   const database = openGrantsDb(spec.stateDir);
   try {
     const scope = cgroupOf("self");
     const problem = scope ? await checkLimits(spec, scope, env) : "this process has no control group";
-    if (!scope || problem) {
-      endGrant(database, spec.grantId, { state: "failed", reason: `${CANNOT_RUN}${problem}` }, Date.now());
-      return GRANT_EXIT.unavailable;
-    }
-    const lost = claim(database, spec);
-    if (lost !== null) return lost;
+    const lost = claim(database, spec, problem, stop.told);
+    if (!scope || lost !== null) return lost ?? GRANT_EXIT.unavailable;
     announceStart();
     return recordEnd(database, spec, scope, await runWork(database, spec, scope, env));
   } finally {

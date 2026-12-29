@@ -3,7 +3,7 @@
 import { grantHost, type GrantHost } from "./host.js";
 import { readPolicies, withPoliciesLocked } from "./host-state.js";
 import { PolicyError } from "./policy.js";
-import { checkAndRecord, checkHost } from "./check.js";
+import { checkAndRecord, checkHost, checkUnusable } from "./check.js";
 import { cancelGrant, describeGrants, listGrants } from "./manage.js";
 import { runGrant, type RunOptions } from "./run.js";
 import { parseSyncRequest, syncHost } from "./sync.js";
@@ -94,7 +94,7 @@ function reportFor(host: GrantHost): CheckReport {
   } catch (error) {
     if (!(error instanceof PolicyError)) throw error;
     host.say(error.message);
-    return checkHost(host, null);
+    return checkUnusable(host, error.message);
   }
 }
 

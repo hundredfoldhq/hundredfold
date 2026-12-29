@@ -4,7 +4,7 @@ import type Database from "better-sqlite3";
 import { envName } from "../shared/codename-env.js";
 import { redactLargeText } from "../shared/redact.js";
 import { CommandNotStarted, runCommandGrant } from "./command-backend.js";
-import { assertEnforceable, runInScope, stopGrantScope } from "./enforced.js";
+import { assertEnforceable, runInScope, ScopeNotStarted, stopGrantScope, type ScopeResult } from "./enforced.js";
 import { isGatewayId, openGrantsDb, readPolicies, writeHostHealth } from "./host-state.js";
 import { bootId, hostProbe, type GrantHost } from "./host.js";
 import { age } from "./manage.js";
@@ -16,7 +16,7 @@ import { endGrant, getGrant, type NewGrant } from "./store.js";
 import { stopStrayScopes } from "./strays.js";
 import { CANNOT_RUN } from "./supervisor.js";
 import { GRANT_ENV, GRANT_EXIT, grantUnitNames, type EffectivePolicy, type GrantRow, type HeavyRule } from "./types.js";
-import { onEndSignals, runDirect, type Work } from "./work.js";
+import { endRequest, onEndSignals, runDirect, type EndRequest, type Work } from "./work.js";
 import { heavyRuleFor, heavyRulesIn } from "./wrap.js";
 
 export interface RunOptions extends Work {
@@ -39,6 +39,9 @@ function askerOf(env: NodeJS.ProcessEnv): Asker {
   if (!isGatewayId(gateway)) return { gateway: null, session: null, employee: null };
   return { gateway, session: env[envName("SESSION_ID")] ?? null, employee: env[envName("EMPLOYEE")] ?? null };
 }
+
+/** The recorded reason of a request that was told to end before its work began. */
+const STOPPED_FIRST = "stopped before it started";
 
 /** This host cannot run grants, and no work ran: the only thing `--auto` falls back on. */
 class Unavailable extends Error {}
@@ -66,6 +69,7 @@ interface Request {
   policy: EffectivePolicy;
   cpus: number;
   runMs: number;
+  stop: EndRequest;
 }
 
 /** The heavy rules this work falls under, of its own gateway: a person has none. */
@@ -85,7 +89,7 @@ function ruled(rules: HeavyRule[], policy: EffectivePolicy): { cpus: number; min
   };
 }
 
-function sizeRequest(host: GrantHost, options: RunOptions, asker: Asker, policy: EffectivePolicy): Request {
+function sizeRequest(host: GrantHost, options: RunOptions, asker: Asker, policy: EffectivePolicy): Omit<Request, "stop"> {
   const found = ruled(rulesFor(host, options, asker), policy);
   let cpus = Math.max(1, options.cpus ?? found.cpus);
   if (policy.backend === "enforced" && cpus > policy.grantCpus) {
@@ -95,8 +99,8 @@ function sizeRequest(host: GrantHost, options: RunOptions, asker: Asker, policy:
   return { host, options, asker, policy, cpus, runMs: options.runMs ?? Math.max(1, found.minutes) * 60_000 };
 }
 
-/** Checks the backend can take work at all, before anything is queued. */
-function assertBackend({ host, policy }: Request): void {
+/** Checks the backend can take work at all: before anything is queued, and again when it is this request's turn. */
+function assertBackend(host: GrantHost, policy: EffectivePolicy): void {
   if (policy.backend === "command") {
     if (!policy.command) throw new Unavailable("no external command is set for the command backend");
     return;
@@ -148,7 +152,8 @@ function waitingMessage(turn: Extract<Turn, { kind: "wait" }>, budget: Budget): 
 }
 
 type Waited =
-  | { kind: "start"; row: GrantRow }
+  /** With the policy that let it start, which may not be the one it asked under. */
+  | { kind: "start"; row: GrantRow; policy: EffectivePolicy }
   | { kind: "off" }
   | { kind: "stop"; status: number };
 
@@ -172,9 +177,9 @@ function lookOnce(request: Request, database: Database.Database, probe: Probe, i
   }
   const budget = budgetOf(policy);
   const scope = policy.backend === "enforced" ? grantUnitNames(host.unitPrefix).grantScope(id) : null;
-  const claim = () => ({ unit: scope, bootId: probe.bootId });
+  const claim = () => ({ unit: scope, bootId: probe.bootId, backend: policy.backend });
   const turn = takeTurn(database, { id, budget, probe, claim, now: Date.now() });
-  if (turn.kind === "start") return { kind: "start", row: turn.row };
+  if (turn.kind === "start") return { kind: "start", row: turn.row, policy };
   if (turn.kind === "gone") return leftQueue(host, turn.row);
   report(waitingMessage(turn, budget));
   return null;
@@ -189,7 +194,7 @@ export function waitLimitMs(asked: number | null, policyMinutes: number, env: No
 
 /** Looks at the queue until this row starts, leaves it, or the wait limit passes. */
 async function waitForTurn(request: Request, database: Database.Database, id: string): Promise<Waited> {
-  const { host, options, policy } = request;
+  const { host, options, policy, stop } = request;
   const probe = hostProbe(host);
   const waitMs = waitLimitMs(options.waitMs, policy.waitMinutes, host.env);
   const deadline = Date.now() + waitMs;
@@ -198,14 +203,10 @@ async function waitForTurn(request: Request, database: Database.Database, id: st
     if (message !== said) host.say(message);
     said = message;
   };
-  let interrupted = false;
   let wake = () => {};
-  const release = onEndSignals(() => {
-    interrupted = true;
-    wake();
-  });
+  const release = onEndSignals(() => wake());
   try {
-    while (!interrupted) {
+    while (!stop.told) {
       const waited = lookOnce(request, database, probe, id, report);
       if (waited) return waited;
       if (Date.now() >= deadline) {
@@ -228,19 +229,25 @@ async function waitForTurn(request: Request, database: Database.Database, id: st
   }
 }
 
-/** The scope ended without the supervisor saying the work started: why, from the row. */
-function neverStarted(database: Database.Database, id: string, status: number): number {
+/** The scope ended without the supervisor saying the work started: why, from the row and from who was told to stop. */
+function didNotStart({ host, stop }: Request, database: Database.Database, id: string, { status, killed }: ScopeResult): number {
   const row = getGrant(database, id) as GrantRow;
-  if (row.state === "cancelled") return GRANT_EXIT.cancelled;
+  if (row.state === "cancelled" || stop.told || killed) {
+    const reason = (row.state === "cancelled" && row.reason) || STOPPED_FIRST;
+    endGrant(database, id, { state: "cancelled", reason, exitCode: GRANT_EXIT.cancelled }, Date.now());
+    host.say(`cancelled: ${reason}. No work ran.`);
+    return GRANT_EXIT.cancelled;
+  }
   if (row.reason?.startsWith(CANNOT_RUN)) throw new Unavailable(row.reason.slice(CANNOT_RUN.length));
   // A supervisor that lost its claim says so by its status, and records nothing.
-  if (status === GRANT_EXIT.unavailable) return status;
-  throw new Unavailable("systemd could not start the grant's scope");
+  if (status !== GRANT_EXIT.unavailable) throw new Unavailable("systemd could not start the grant's scope");
+  host.say("this grant is no longer this request's to start. No work ran; ask again.");
+  return status;
 }
 
 async function runEnforced(request: Request, database: Database.Database, row: GrantRow): Promise<number> {
   const { host, options, runMs } = request;
-  const { started, status } = await runInScope(host, {
+  const result = await runInScope(host, {
     stateDir: host.stateDir,
     unitPrefix: host.unitPrefix,
     grantId: row.id,
@@ -250,7 +257,8 @@ async function runEnforced(request: Request, database: Database.Database, row: G
     words: options.words,
     shell: options.shell,
   });
-  if (!started) return neverStarted(database, row.id, status);
+  if (!result.started) return didNotStart(request, database, row.id, result);
+  const { status } = result;
   const after = getGrant(database, row.id) as GrantRow;
   if (after.endedAt !== null) return after.state === "lost" ? status : (after.exitCode ?? status);
   // The supervisor died with the grant open: what is left in its scope has no one watching it.
@@ -260,34 +268,55 @@ async function runEnforced(request: Request, database: Database.Database, row: G
   return status;
 }
 
-async function runBackend(request: Request, database: Database.Database, row: GrantRow): Promise<number> {
-  const { host, options, policy, runMs } = request;
+async function runBackend(request: Request, database: Database.Database, { row, policy }: Extract<Waited, { kind: "start" }>): Promise<number> {
+  const { host, options, runMs } = request;
+  await beforeWork(() => assertBackend(host, policy));
   host.say(`started with ${row.cpus === null ? "a grant" : `${row.cpus} CPUs`} (${row.id})`);
-  if (policy.backend === "enforced") return runEnforced(request, database, row);
   try {
+    if (policy.backend === "enforced") return await runEnforced(request, database, row);
     return await runCommandGrant(host, database, { row, command: policy.command as string[], work: options, runMs });
   } catch (error) {
-    throw error instanceof CommandNotStarted ? new Unavailable(error.message) : error;
+    throw error instanceof CommandNotStarted || error instanceof ScopeNotStarted ? new Unavailable(error.message) : error;
+  }
+}
+
+/** How a row ends that a failure left open. One that never started can only be cancelled. */
+function endingFor(row: GrantRow, error: Error, told: boolean): Parameters<typeof endGrant>[2] {
+  if (told) return { state: "cancelled", reason: STOPPED_FIRST, exitCode: GRANT_EXIT.cancelled };
+  if (!(error instanceof Unavailable)) return { state: "lost", reason: `lost track of the grant: ${error.message}` };
+  const reason = `${CANNOT_RUN}${error.message}`;
+  if (row.startedAt === null || row.state === "cancelled") return { state: "cancelled", reason };
+  return { state: "failed", reason, exitCode: GRANT_EXIT.unavailable };
+}
+
+/** Nobody else ends a row whose request failed: until it is, it shows as waiting or running. */
+function endFailed(database: Database.Database, id: string, error: Error, told: boolean): void {
+  try {
+    const row = getGrant(database, id);
+    if (row && row.endedAt === null) endGrant(database, id, endingFor(row, error, told), Date.now());
+  } catch {
+    // The queue itself may be what failed.
   }
 }
 
 /** Waits for a turn and runs; null when the feature was turned off while waiting. */
+async function waitAndRun(request: Request, database: Database.Database, id: string): Promise<number | null> {
+  // A scope nobody is watching any more counts as held until a request like this one stops it.
+  await beforeWork(() => stopStrayScopes(request.host, database, Date.now()));
+  const waited = await beforeWork(() => waitForTurn(request, database, id));
+  if (waited.kind === "off") return null;
+  return waited.kind === "stop" ? waited.status : runBackend(request, database, waited);
+}
+
 async function runQueued(request: Request): Promise<number | null> {
   const { host } = request;
   const database = await beforeWork(() => openGrantsDb(host.stateDir));
   try {
     const row = await beforeWork(() => enterQueue(database, newRow(request, Date.now()), hostProbe(host), Date.now()));
-    // A scope nobody is watching any more counts as held until a request like this one stops it.
-    await beforeWork(() => stopStrayScopes(host, database, Date.now()));
-    const waited = await beforeWork(() => waitForTurn(request, database, row.id));
-    if (waited.kind === "off") return null;
-    if (waited.kind === "stop") return waited.status;
     try {
-      return await runBackend(request, database, waited.row);
+      return await waitAndRun(request, database, row.id);
     } catch (error) {
-      if (error instanceof Unavailable) {
-        endGrant(database, row.id, { state: "failed", reason: `${CANNOT_RUN}${error.message}`, exitCode: GRANT_EXIT.unavailable }, Date.now());
-      }
+      endFailed(database, row.id, error as Error, request.stop.told);
       throw error;
     }
   } finally {
@@ -295,16 +324,25 @@ async function runQueued(request: Request): Promise<number | null> {
   }
 }
 
-function runNested(host: GrantHost, options: RunOptions): Promise<number> {
+/** Runs the work with no grant, unless this process was told to end first. */
+async function runWithout(host: GrantHost, options: RunOptions, stop: EndRequest): Promise<number> {
+  // One turn of the event loop, for a signal that has arrived and not been handled yet.
+  await new Promise((resolve) => setImmediate(resolve));
+  if (!stop.told) return runDirect(options, host.env, host.cwd, host.say);
+  host.say(`cancelled: ${STOPPED_FIRST}. No work ran.`);
+  return GRANT_EXIT.cancelled;
+}
+
+function runNested(host: GrantHost, options: RunOptions, stop: EndRequest): Promise<number> {
   if (options.cpus !== null || options.runMs !== null || options.waitMs !== null) {
     host.say("already inside a grant: --cpus, --time and --wait are ignored");
   }
-  return runDirect(options, host.env, host.cwd, host.say);
+  return runWithout(host, options, stop);
 }
 
-function runUngranted(host: GrantHost, options: RunOptions, why: string): Promise<number> {
+function runUngranted(host: GrantHost, options: RunOptions, stop: EndRequest, why: string): Promise<number> {
   host.say(`${why}: running without a grant`);
-  return runDirect(options, host.env, host.cwd, host.say);
+  return runWithout(host, options, stop);
 }
 
 /** The host is shown as not working until it is checked again. */
@@ -316,33 +354,36 @@ function markNotWorking(host: GrantHost, reason: string): void {
   }
 }
 
-async function runGranted(host: GrantHost, options: RunOptions): Promise<number> {
+async function runGranted(host: GrantHost, options: RunOptions, stop: EndRequest): Promise<number> {
   const asker = askerOf(host.env);
   const policy = await beforeWork(() => policyFor(host, asker.gateway));
-  const off = () => runUngranted(host, options, "work grants are off here");
+  const off = () => runUngranted(host, options, stop, "work grants are off here");
   if (!policy) return off();
-  const request = await beforeWork(() => sizeRequest(host, options, asker, policy));
-  await beforeWork(() => assertBackend(request));
+  const request = { ...(await beforeWork(() => sizeRequest(host, options, asker, policy))), stop };
+  await beforeWork(() => assertBackend(host, policy));
   return (await runQueued(request)) ?? off();
 }
 
-function cannotRun(host: GrantHost, options: RunOptions, reason: string): Promise<number> | number {
+async function cannotRun(host: GrantHost, options: RunOptions, stop: EndRequest, reason: string): Promise<number> {
   if (!options.auto) {
     host.say(`cannot run grants: ${reason}. No work ran.`);
     return GRANT_EXIT.unavailable;
   }
   markNotWorking(host, reason);
-  return runUngranted(host, options, `cannot run grants here (${reason})`);
+  return runUngranted(host, options, stop, `cannot run grants here (${reason})`);
 }
 
 export async function runGrant(host: GrantHost, options: RunOptions): Promise<number> {
+  const stop = endRequest();
   try {
-    if (await beforeWork(() => insideGrant(host))) return await runNested(host, options);
-    return await runGranted(host, options);
+    if (await beforeWork(() => insideGrant(host))) return await runNested(host, options, stop);
+    return await runGranted(host, options, stop);
   } catch (error) {
-    if (error instanceof Unavailable) return cannotRun(host, options, error.message);
+    if (error instanceof Unavailable) return await cannotRun(host, options, stop, error.message);
     // The work may have run: never run it again.
     host.say(`lost track of the grant: ${(error as Error).message}`);
     return 1;
+  } finally {
+    stop.release();
   }
 }

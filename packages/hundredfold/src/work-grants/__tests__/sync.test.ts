@@ -4,8 +4,10 @@ import fs from "node:fs";
 import path from "node:path";
 import Database from "better-sqlite3";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { sessionEnvPath } from "../host-state.js";
-import type { HostPolicy, SyncResponse } from "../types.js";
+import { policyFingerprint } from "../check.js";
+import { sessionEnvPath, writeHostHealth } from "../host-state.js";
+import { bootId } from "../host.js";
+import type { CheckReport, HostPolicy, SyncResponse } from "../types.js";
 import { commandPolicy, policy, TestHost, until } from "./grant-helpers.js";
 import { inSession, removeUnits, sliceDir, whyNoSystemd } from "./systemd-helpers.js";
 
@@ -110,6 +112,22 @@ describe.skipIf(!posix)("grant sync", { timeout: 30_000 }, () => {
     const answer = await sync(commandPolicy());
     expect(answer).toMatchObject({ state: "not-working", effective: null });
     expect(answer.reason).toContain("different backends");
+    const check = await host.start(["check"]).done;
+    expect(check.status).toBe(1);
+    const report = JSON.parse(check.stdout) as CheckReport;
+    expect(report.ok).toBe(false);
+    expect(report.items.find((item) => item.id === "limits-hold")).toMatchObject({ ok: false, detail: expect.stringContaining("different backends") });
+  });
+
+  it("makes a failed check again once it is five minutes old", async () => {
+    await sync(commandPolicy());
+    const failedAgo = (ms: number) => writeHostHealth(host.stateDir, {
+      state: "not-working", reason: "one slow moment", checkedAt: Date.now() - ms, bootId: bootId(), policy: policyFingerprint(host.stateDir),
+    });
+    failedAgo(4 * 60_000);
+    expect(await sync(commandPolicy())).toMatchObject({ state: "not-working", reason: "one slow moment" });
+    failedAgo(5 * 60_000);
+    expect(await sync(commandPolicy())).toMatchObject({ state: "ready", reason: null });
   });
 
   it("refuses a request it cannot read", async () => {

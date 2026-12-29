@@ -6,7 +6,7 @@ import type { GrantHost } from "./host.js";
 import { isProcessAlive, parseProcessRef, type ProcessRef } from "./process-identity.js";
 import { endGrant, getGrant } from "./store.js";
 import { GRANT_ENV, GRANT_EXIT, type GrantRow, type GrantState } from "./types.js";
-import { exitStatus, onEndSignals, spawnWords, workWords, type Work } from "./work.js";
+import { exitStatus, neverStarted, onEndSignals, spawnWords, workWords, type Work } from "./work.js";
 
 /** Recorded when `INT` alone did not end the external command, so what runs elsewhere may still be running. */
 export const REMOTE_UNKNOWN = "ended here, remote state unknown";
@@ -72,13 +72,24 @@ function record(host: GrantHost, database: Database.Database, id: string, { stat
   return exitCode;
 }
 
+const notStarted = (error: unknown) => new CommandNotStarted(`the external command could not be started: ${(error as Error).message}`);
+
+function startCommand(words: string[], env: NodeJS.ProcessEnv, cwd: string): ChildProcess {
+  try {
+    return spawnWords(words, env, cwd);
+  } catch (error) {
+    // Too long a command line, for one, is thrown at once.
+    throw notStarted(error);
+  }
+}
+
 /** Runs the grant; rejects with {@link CommandNotStarted} when the external command cannot be started. */
 export function runCommandGrant(host: GrantHost, database: Database.Database, grant: CommandGrant): Promise<number> {
   const engine = parseProcessRef(host.env[GRANT_ENV.enginePid]);
   const deadline = Date.now() + grant.runMs;
   return new Promise<number>((resolve, reject) => {
     const env = { ...host.env, [GRANT_ENV.grantId]: grant.row.id };
-    const child = spawnWords([...grant.command, ...workWords(grant.work)], env, host.cwd);
+    const child = startCommand([...grant.command, ...workWords(grant.work, host.env)], env, host.cwd);
     let ending: Ending | null = null;
     let stopping: ReturnType<typeof endCommand> | null = null;
     const end = (found: Ending, alreadyInterrupted = false) => {
@@ -96,15 +107,10 @@ export function runCommandGrant(host: GrantHost, database: Database.Database, gr
       stopping?.clear();
       release();
     };
-    let spawned = false;
-    child.on("spawn", () => {
-      spawned = true;
-    });
     child.on("error", (error) => {
-      // After the start an `error` is a signal that could not be sent: the exit still comes.
-      if (spawned) return;
+      if (!neverStarted(child)) return;
       settle();
-      reject(new CommandNotStarted(`the external command could not be started: ${error.message}`));
+      reject(notStarted(error));
     });
     child.on("exit", (code, signal) => {
       const unsure = stopping?.escalated() ?? false;

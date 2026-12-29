@@ -2,7 +2,7 @@
  * The enforced backend on real user units: unit names, a state folder and small CPU numbers of the
  * tests' own. Skipped, with the reason, where there is no systemd user manager. Needs `dist/`.
  */
-import { execFileSync, type ChildProcess } from "node:child_process";
+import { execFileSync, spawnSync, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { openGrantsDb } from "../host-state.js";
 import { insertGrant } from "../store.js";
 import type { GrantRow } from "../types.js";
-import { mark, marks, policy, TestHost, until } from "./grant-helpers.js";
+import { commandPolicy, mark, marks, policy, TestHost, until } from "./grant-helpers.js";
 import { commandLine, engine, inSession, pidsIn, removeUnits, scopeDir, sliceDir, stopNamed, whyNoSystemd } from "./systemd-helpers.js";
 
 const skipped = whyNoSystemd();
@@ -83,7 +83,7 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     const second = host.run({ cpus: "2", shell: BUSY }, []);
     const rows = await running(2);
     expect(rows.map((row) => row.cpus)).toEqual([2, 1]);
-    for (const row of rows) await working(row, "sh");
+    for (const row of rows) await working(row, "bash");
     const slice = sliceDir(host.unitPrefix, "grantsSlice");
     const from = { at: Date.now(), used: cpuUsage(slice) };
     await new Promise((resolve) => setTimeout(resolve, 2_000));
@@ -251,7 +251,10 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     expect(marks(file)).toBe(1);
   });
 
-  it("starts nothing when the grant was cancelled before the supervisor claimed it", async () => {
+  it.each([
+    ["cancelled before the supervisor claimed it", true],
+    ["cancelled while its limits were being checked, and they do not hold", false],
+  ])("starts nothing, and stays cancelled, when the grant was %s", async (_when, inItsScope) => {
     const file = path.join(host.root, "marks");
     const database = openGrantsDb(host.stateDir);
     const row = insertGrant(database, {
@@ -261,23 +264,72 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
       callerStart: "0", unit: null, bootId: null,
     });
     database.close();
-    const spec = {
+    const spec = path.join(host.root, "spec");
+    fs.writeFileSync(spec, JSON.stringify({
       stateDir: host.stateDir, unitPrefix: host.unitPrefix, grantId: row.id, caller: { pid: process.pid, start: "0" },
-      cpus: 1, budget: 4, runMs: 30_000, words: [], shell: mark(file),
-    };
+      cpus: 1, runMs: 30_000, words: [], shell: mark(file),
+    }));
     const supervisor = new URL("../../../dist/src/work-grants/supervise-main.js", import.meta.url).pathname;
-    const unit = `${host.unitPrefix}-grant-${row.id}.scope`;
-    let status = 0;
-    try {
-      execFileSync("systemd-run", [
-        "--user", "--scope", "--quiet", "--collect", `--slice=${host.unitPrefix}-grants.slice`, `--unit=${unit}`,
-        "-p", "CPUQuota=100%", "--", process.execPath, supervisor, row.id, Buffer.from(JSON.stringify(spec)).toString("base64"),
-      ], { stdio: "pipe" });
-    } catch (error) {
-      status = (error as { status: number }).status;
-    }
-    expect(status).toBe(130);
+    const unit = `${host.unitPrefix}-grant-${inItsScope ? row.id : "other"}.scope`;
+    const found = spawnSync("sh", [
+      "-c", 'exec 3<"$0"; exec "$@"', spec, "systemd-run",
+      "--user", "--scope", "--quiet", "--collect", `--slice=${host.unitPrefix}-grants.slice`, `--unit=${unit}`,
+      "-p", "CPUQuota=100%", "--", process.execPath, supervisor, row.id,
+    ], { stdio: "pipe" });
+    expect(found.status, String(found.stderr)).toBe(130);
     expect(marks(file)).toBe(0);
+    expect((await host.rows())[0]).toMatchObject({ state: "cancelled", reason: null });
+  });
+
+  it.each(["SIGTERM", "SIGINT"] as const)("never runs work told to stop by %s as it starts, --auto included", async (signal) => {
+    const stopped = async (delay: number) => {
+      const caller = host.run({ auto: true, cpus: "1", shell: "exec sleep 20" }, []);
+      await until(() => caller.stderr().includes("started with"));
+      await new Promise((resolve) => setTimeout(resolve, delay));
+      caller.child.kill(signal);
+      return caller.done;
+    };
+    for (const delays of [[0, 20, 40, 60], [90, 120, 160, 250]]) {
+      for (const found of await Promise.all(delays.map(stopped))) {
+        expect(found.status, found.stderr).toBe(130);
+        expect(found.stderr).toContain("cancelled: ");
+        expect(found.stderr).not.toContain("without a grant");
+      }
+    }
+    for (const row of await host.rows()) expect(row).toMatchObject({ state: "cancelled", exitCode: 130 });
+  });
+
+  it("runs a shell line too long for one argument of a second command", async () => {
+    const found = await host.run({ shell: `echo ran # ${"x".repeat(100_000)}` }, []).done;
+    expect(found).toMatchObject({ status: 0, stdout: "ran\n" });
+  });
+
+  it("falls back, and ends the row, when systemd-run cannot be started", async () => {
+    const bin = path.join(host.root, "bin");
+    fs.mkdirSync(bin);
+    for (const name of ["systemctl", "sh"]) fs.symlinkSync(execFileSync("sh", ["-c", `command -v ${name}`], { encoding: "utf-8", stdio: "pipe" }).trim(), path.join(bin, name));
+    const typed = await host.run({ shell: "exit 4" }, [], { env: { PATH: bin } }).done;
+    expect(typed.status).toBe(69);
+    expect(typed.stderr).toContain("systemd-run could not be started");
+    expect((await host.run({ auto: true, shell: "exit 4" }, [], { env: { PATH: bin } }).done).status).toBe(4);
+    for (const row of await host.rows()) expect(row).toMatchObject({ state: "failed", endedAt: expect.any(Number) });
+  });
+
+  it.each(["command", "enforced"] as const)("runs on the backend that let it start, when that became %s while it waited", async (backend) => {
+    const other = { command: policy({ grantCpus: 1, grantSize: 1 }), enforced: commandPolicy({ atOnce: 1 }) }[backend];
+    host.setPolicy(other);
+    const holder = host.run({ shell: "exec sleep 20" }, []);
+    await running();
+    const log = path.join(host.root, "stand-in");
+    const second = host.run({ shell: 'echo "cpus=$HUNDREDFOLD_GRANT_CPUS"' }, [], { env: { STAND_IN_LOG: log } });
+    await until(async () => (await host.rows()).some((row) => row.state === "queued"));
+    host.setPolicy(backend === "command" ? commandPolicy({ atOnce: 2 }) : policy({ grantCpus: 4, grantSize: 1 }));
+    const found = await second.done;
+    expect(found, found.stderr).toMatchObject({ status: 0, stdout: backend === "command" ? "cpus=\n" : expect.stringMatching(/^cpus=\d\n$/) });
+    expect(fs.existsSync(log)).toBe(backend === "command");
+    expect((await host.rows())[1]).toMatchObject({ backend, state: "finished" });
+    holder.child.kill("SIGTERM");
+    await holder.done;
   });
 
   it("keeps vitest to 4 workers or fewer under a 4-CPU grant", async () => {

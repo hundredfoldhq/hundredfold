@@ -1,6 +1,7 @@
 /** The enforced backend, seen from the caller: start the supervisor in a scope of its own and wait. */
 
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import type { Duplex } from "node:stream";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -8,8 +9,8 @@ import { CODENAME } from "../shared/codename.js";
 import { bootId, type GrantHost } from "./host.js";
 import type { SuperviseSpec } from "./supervisor.js";
 import { cgroupOf, stopUnit, systemdEnv, userCgroupRoot } from "./systemd.js";
-import { grantUnitNames, GRANT_EXIT } from "./types.js";
-import { exitStatus, onEndSignals } from "./work.js";
+import { grantUnitNames } from "./types.js";
+import { exitStatus, neverStarted, onEndSignals } from "./work.js";
 
 /** Throws when this host cannot enforce anything at all; the limits themselves are read back inside each grant. */
 export function assertEnforceable(host: GrantHost): void {
@@ -46,7 +47,8 @@ function scopeArguments(spec: SuperviseSpec): string[] {
     `--slice=${units.grantsSlice}`,
     ...properties.flatMap((property) => ["-p", property]),
     "--", process.execPath, fileURLToPath(new URL("./supervise-main.js", import.meta.url)),
-    spec.grantId, Buffer.from(JSON.stringify(spec)).toString("base64"),
+    // Only the id: the rest goes down the pipe, where it has no length limit and no process list shows it.
+    spec.grantId,
   ];
 }
 
@@ -54,29 +56,52 @@ export interface ScopeResult {
   /** Whether the supervisor got as far as starting the work. */
   started: boolean;
   status: number;
+  /** Ended by a signal: somebody stopped it, which says nothing about what this host can do. */
+  killed: boolean;
 }
 
-export function runInScope(host: GrantHost, spec: SuperviseSpec): Promise<ScopeResult> {
-  return new Promise((resolve) => {
-    const child = spawn("systemd-run", scopeArguments(spec), {
+/** `systemd-run` itself could not be started: nothing ran. */
+export class ScopeNotStarted extends Error {}
+
+const notStarted = (error: unknown) => new ScopeNotStarted(`systemd-run could not be started: ${(error as Error).message}`);
+
+function startScope(host: GrantHost, spec: SuperviseSpec): ChildProcess {
+  try {
+    return spawn("systemd-run", scopeArguments(spec), {
       stdio: ["inherit", "inherit", "inherit", "pipe"],
       env: systemdEnv(host.env),
       cwd: host.cwd,
     });
+  } catch (error) {
+    throw notStarted(error);
+  }
+}
+
+/** Rejects with {@link ScopeNotStarted} when there is no `systemd-run` to start. */
+export function runInScope(host: GrantHost, spec: SuperviseSpec): Promise<ScopeResult> {
+  return new Promise((resolve, reject) => {
+    const child = startScope(host, spec);
     let started = false;
-    child.stdio[3]?.on("data", () => {
+    const pipe = child.stdio[3] as Duplex;
+    pipe.on("data", () => {
       started = true;
     });
+    // It ended before it read what to do: its status says so.
+    pipe.on("error", () => {});
+    pipe.end(JSON.stringify(spec));
     const release = onEndSignals((signal, fromTerminal) => {
       if (!fromTerminal) child.kill(signal);
     });
-    const done = (status: number) => {
+    child.on("error", (error) => {
+      if (!neverStarted(child)) return;
       release();
-      resolve({ started, status });
-    };
-    child.on("error", () => done(GRANT_EXIT.unavailable));
+      reject(notStarted(error));
+    });
     // `close`, not `exit`: the word that the work started may still be in the pipe.
-    child.on("close", (code, signal) => done(exitStatus(code, signal)));
+    child.on("close", (code, signal) => {
+      release();
+      resolve({ started, status: exitStatus(code, signal), killed: signal !== null });
+    });
   });
 }
 
