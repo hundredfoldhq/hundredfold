@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { envName } from "../../shared/codename-env.js";
 import { DEFAULT_HEAVY_RULES } from "../heavy-defaults.js";
 import { writeHostHealth, writePolicy } from "../host-state.js";
@@ -19,7 +19,11 @@ const policy = (over: Partial<HostPolicy> = {}): HostPolicy => ({
 
 describe.skipIf(process.platform === "win32")("a shell call of an OpenCode session on a host with work grants", () => {
   let dir: string;
-  const CLI = ["/opt/node24/bin/node", "/opt/app/bin/hundredfold.js"];
+  // Both are there, as the words a session is given are.
+  const install = fs.mkdtempSync(path.join(os.tmpdir(), "hf-oc-cli-"));
+  const CLI = [process.execPath, path.join(install, "hundredfold.js")];
+  fs.writeFileSync(CLI[1]!, "");
+  afterAll(() => { fs.rmSync(install, { recursive: true, force: true }); });
   const env = { [envName("GRANTS_GATEWAY")]: GATEWAY, [envName("GRANT_CLI")]: JSON.stringify(CLI), PATH: path.dirname(process.execPath) };
 
   beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), "hf-oc-grant-")); });
@@ -80,6 +84,9 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     "if hundredfold grant run -- pnpm test; then echo ok; fi",
     "for d in a b; do hundredfold grant run -- pnpm test; done",
     "! hundredfold grant run -- pnpm test",
+    "cat > n.md <<'EOF'\nit's done\nEOF\nhundredfold grant run -- pnpm test",
+    "# it's slow\nif true; then\nhundredfold grant run -- pnpm test\nfi",
+    "if true; then hundredfold grant run --shell 'pnpm test\ntail log'; fi",
   ])("gives the grant in %j its time", async (command) => {
     ready();
     expect(await call({ command, timeout: 1000 })).toEqual({ command, timeout: 90 * MINUTE });
@@ -95,7 +102,8 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
 
   it("does not rewrite without the words that start hundredfold here", async () => {
     ready();
-    for (const words of ["", "not json", "{}", "[1]"]) {
+    const gone = JSON.stringify(["/nowhere/node", CLI[1]]);
+    for (const words of ["", "not json", "{}", "[1]", gone, JSON.stringify([CLI[0], "/nowhere/hundredfold.js"])]) {
       expect((await call({ command: "pnpm test" }, { [envName("GRANT_CLI")]: words })).command, words).toBe("pnpm test");
     }
   });
@@ -143,6 +151,7 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     ["a 1.x ask on every tool", [{ permission: "*", pattern: "*", action: "ask" }]],
     ["a 2.x deny on the shell", [{ action: "shell", resource: "git push *", effect: "deny" }]],
     ["a 2.x ask on a tool pattern", [{ action: "*", resource: "rm *", effect: "allow" }, { action: "sh*", resource: "rm *", effect: "ask" }]],
+    ["a 1.x deny on files outside the project", [{ permission: "external_directory", pattern: "*", action: "deny" }]],
     ["a rule it cannot read", [{ resource: "*" }]],
     ["no list of rules", undefined],
   ])("leaves a heavy line as typed with %s, and times a grant typed by hand all the same", async (_what, rules) => {
@@ -156,6 +165,8 @@ describe.skipIf(process.platform === "win32")("a shell call of an OpenCode sessi
     expect((await call({ command: "pnpm test" }, {}, async () => { throw new Error("no server"); })).command).toBe("pnpm test");
     const elsewhere = [
       { action: "*", resource: "*", effect: "allow" }, { action: "read", resource: "*.txt", effect: "ask" },
+      // OpenCode's own rule for files outside the project.
+      { permission: "external_directory", pattern: "*", action: "ask" },
       { permission: "*", pattern: "*", action: "allow" }, { permission: "question", pattern: "*", action: "deny" },
     ];
     expect((await call({ command: "pnpm test" }, {}, async () => elsewhere)).command).toEqual(wrapped);

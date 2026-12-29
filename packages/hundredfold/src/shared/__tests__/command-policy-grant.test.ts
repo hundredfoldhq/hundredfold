@@ -24,6 +24,10 @@ function underGrant(inner: string): string[] {
     `npx -p hundredfold hundredfold grant run --shell ${quoted}`,
     `pnpm -C packages/hundredfold exec hundredfold grant run --shell ${quoted}`,
     `npx hundredfold@latest grant run --shell ${quoted}`,
+    // The same behind the keywords that say when it runs.
+    `if stdbuf -o L hundredfold grant run --shell ${quoted}; then echo ok; fi`,
+    `while ! timeout -k 5 600 hundredfold grant run --shell ${quoted}; do sleep 1; done`,
+    `{ time -p stdbuf -o L hundredfold grant run --shell ${quoted}; }`,
   ];
 }
 

@@ -88,12 +88,15 @@ describe("an engine start on a host with a backend", () => {
     expect(buildSshSpawnArgs({ ...remote, remoteEnv: {} }).at(-1)).not.toContain("StartTransientUnit");
   });
 
-  it.skipIf(process.platform === "win32")("leaves a remote command that sh can run", () => {
-    on("agent@build-box", "enforced");
-    const command = buildSshSpawnArgs({ ...remote, remoteCwd: "/tmp", bin: "/usr/bin/printf", args: ["ran:%s", "it's"] }).at(-1)!;
-    // No bus to reach, so no scope is made: what is checked is that the whole line parses and reaches the engine.
-    const env = { PATH: "/usr/bin:/bin", XDG_RUNTIME_DIR: "/nowhere" };
-    expect(execFileSync("/bin/sh", ["-c", command], { encoding: "utf8", env, stdio: ["ignore", "pipe", "inherit"] })).toBe("ran:it's");
+  it("tells a remote session what starts hundredfold there, on a host that is not ready or does not wrap too", () => {
+    const cli = ["/usr/bin/node", "/opt/app/bin/hundredfold.js"];
+    const told = `export ${envName("GRANT_CLI")}='${JSON.stringify(cli)}'`;
+    setSessionGrantsReader(() => ({ ...GRANTS, backend: "command", cli }));
+    expect(remoteSessionPrelude("agent@build-box", "s1")).toContain(told);
+    setSessionGrantsReader(() => ({ ...GRANTS, backend: "command", wrap: { rules: [], cli } }));
+    expect(remoteSessionPrelude("agent@build-box", "s1")).toContain(told);
+    setSessionGrantsReader(() => ({ ...GRANTS, backend: "command" }));
+    expect(remoteSessionPrelude("agent@build-box", "s1")).not.toContain(`export ${envName("GRANT_CLI")}`);
   });
 });
 

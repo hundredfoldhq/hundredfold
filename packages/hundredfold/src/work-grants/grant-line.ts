@@ -89,7 +89,13 @@ function shellOption(word: string, next: string | undefined): string | null {
 }
 
 const CUTS: ReadonlySet<string> = new Set([";", "&", "|", "(", ")", "\n"]);
-const BEFORE_A_COMMAND: ReadonlySet<string> = new Set(["{", "}", "!", "if", "then", "elif", "else", "while", "until", "do", "time", "coproc"]);
+const BEFORE_A_COMMAND: ReadonlySet<string> = new Set(["{", "}", "!", "if", "then", "elif", "else", "while", "until", "do", "coproc"]);
+
+/** `words` without the shell keywords in front, which say when a command runs and not what it is. */
+export function pastKeywords(words: readonly string[]): string[] {
+  const start = words.findIndex((word) => !BEFORE_A_COMMAND.has(word));
+  return start < 0 ? [] : words.slice(start);
+}
 
 interface Cutting {
   commands: string[][];
@@ -152,8 +158,5 @@ export function roughCommands(line: string): string[][] {
   const cutting: Cutting = { commands: [[]], word: "", quote: "", aside: [] };
   for (let at = 0; at < line.length; ) at = cutAt(cutting, line, at);
   endWord(cutting);
-  return cutting.commands.map((words) => {
-    const start = words.findIndex((word) => !BEFORE_A_COMMAND.has(word));
-    return start < 0 ? [] : words.slice(start);
-  }).filter((words) => words.length > 0);
+  return cutting.commands.map(pastKeywords).filter((words) => words.length > 0);
 }

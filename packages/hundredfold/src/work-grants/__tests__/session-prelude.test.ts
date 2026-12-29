@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { envName } from "../../shared/codename-env.js";
-import { sessionPrelude, sessionUnit } from "../session-prelude.js";
+import { sessionPrelude, sessionScopePattern, sessionUnit } from "../session-prelude.js";
 import type { GrantBackend } from "../types.js";
 
 const GATEWAY = "0a1b2c3d";
@@ -123,5 +123,6 @@ describe.skipIf(!posix)("the session prelude", () => {
     const start = { gateway: GATEWAY, backend: "enforced" as const, sessionId: SESSION, unitPrefix: "x", random: "9a8b7c6d" };
     expect(sessionUnit(start)).toBe(`x-session-${GATEWAY}-1f2e3d4c-9a8b7c6d.scope`);
     expect(sessionPrelude(start)).toContain(sessionUnit(start));
+    expect(sessionScopePattern(GATEWAY, SESSION, "x")).toBe(`x-session-${GATEWAY}-1f2e3d4c-*.scope`);
   });
 });

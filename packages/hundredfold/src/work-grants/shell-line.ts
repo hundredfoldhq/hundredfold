@@ -1,9 +1,10 @@
 /**
  * A reader for the shell lines that can be wrapped.
  *
- * A wrapped line is handed whole to the session's own shell (`bash` or `zsh`; where it has neither, `bash`, then
- * `sh`), so it runs as typed there. What this has to do is follow a line far enough to say which commands it runs
- * and whether it moves or changes the agent's shell: simple commands joined by `&&`, `||`, `;`, `|` or newlines,
+ * A wrapped line is handed whole to a new shell: the session's own (`bash` or `zsh`; where it has neither, `bash`,
+ * then `sh`), or `bash` on a host with the `command` backend. What the agent's shell was given in its start-up files
+ * (options, functions, aliases) is not there. What this has to do is follow a line far enough to say which commands
+ * it runs and whether it moves or changes the agent's shell: simple commands joined by `&&`, `||`, `;`, `|` or newlines,
  * with quotes, escapes, comments, plain redirections and plain variables. Anything else (heredocs, substitutions,
  * background jobs, groups, keywords, builtins that act on the shell) is not read, and the caller leaves such a
  * line as typed.
@@ -26,6 +27,9 @@ interface Scan {
   tokens: Token[];
   word: string | null;
   bare: boolean;
+  /** Where the last unquoted `*` stands, and whether two of them have stood side by side. */
+  star: number;
+  recursive: boolean;
 }
 
 /** Thrown for anything this reader does not take on. */
@@ -167,17 +171,29 @@ function readNext(scan: Scan): void {
   } else if (char === "#" && scan.word === null) readComment(scan);
   else if (OPERATOR_START.test(char)) readOperator(scan);
   else {
+    if (char === "*") {
+      scan.recursive ||= scan.star === scan.at - 1;
+      scan.star = scan.at;
+    }
     add(scan, char);
     scan.at += 1;
   }
 }
 
-function tokenize(line: string): Token[] {
-  const scan: Scan = { line, at: 0, tokens: [], word: null, bare: true };
+function scanned(line: string): Scan {
+  const scan: Scan = { line, at: 0, tokens: [], word: null, bare: true, star: -2, recursive: false };
   while (scan.at < line.length) readNext(scan);
   endWord(scan);
-  return scan.tokens;
+  return scan;
 }
+
+const tokenize = (line: string): Token[] => scanned(line).tokens;
+
+/**
+ * Whether a line that {@link readShellLine} reads has an unquoted `**`. `zsh` matches folders of any depth by it;
+ * `bash` does so only with an option (`globstar`) that a new shell does not have, and quietly finds fewer files without.
+ */
+export const hasRecursiveGlob = (line: string): boolean => scanned(line).recursive;
 
 /** Command words that are keywords, act on the engine's own shell, or are its functions. */
 const NOT_A_SIMPLE_COMMAND: ReadonlySet<string> = new Set([

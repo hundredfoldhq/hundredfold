@@ -165,6 +165,10 @@ describe("wrap", () => {
     "pnpm test ${DIR/a/b}",
     "pnpm test $'a\\tb'",
     "pnpm test\r\n",
+    // A new shell finds fewer files by it.
+    'pnpm lint "src"/**/*.ts',
+    "eslint src/**/*.ts",
+    "make && ls src/** | wc -l",
   ])("leaves %j as typed", (line) => {
     expect(wrapped(line)).toBeNull();
   });
@@ -173,14 +177,14 @@ describe("wrap", () => {
   it.each([
     'rm -rf "$D"/{dist,build} && pnpm build',
     "printf '%s ' 'x'{1,2} && pnpm test",
-    'pnpm lint "src"/**/*.ts',
     'echo "a\\tb" > .env && pnpm test',
     "echo 'a\\nb' && pnpm test",
     "echo -n -e x && pnpm test",
     "set -o pipefail; pnpm test | tee log",
     "set -euo pipefail && pnpm test",
     "[ $CI == 1 ] && pnpm test",
-    "eslint src/**/*.ts",
+    "eslint 'src/**/*.ts' src/*/*.ts",
+    'eslint "src/**" \\*\\* *\\* "*"*',
     "vitest run src/{a,b}.test.ts",
     "echo $RANDOM && pnpm test",
     "echo -e 'a\\nb' && pnpm test",

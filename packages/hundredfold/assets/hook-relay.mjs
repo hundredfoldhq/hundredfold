@@ -33,23 +33,25 @@ function logBestEffort(err) {
 }
 
 // Work grants. A rewritten command is one quoted argument, so a deny or ask rule of the user's would not see what is in
-// it. Only here, beside the engine, can the session's settings be read: with such a rule for Bash in any of them, or
-// with one of them there and unreadable, the command runs as typed.
+// it. Claude Code holds a shell command to the rules for Bash, and to what Read and Edit are denied, for the files it
+// names. Only here, beside the engine, can the session's settings be read: with such a rule in any of them, or with one
+// of them there and unreadable, the command runs as typed.
 const MANAGED_DIR = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
 const MISSING = new Set(["ENOENT", "ENOTDIR"]);
 
 /** A rule's tool is its name up to `(`, and may be a glob: `*` is every tool. */
-function namesShell(rule) {
+function names(rule, tools) {
   if (typeof rule !== "string") return true;
   const tool = rule.split("(")[0].trim().replace(/[.+^${}|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
-  return new RegExp(`^${tool}$`).test("Bash");
+  return tools.some((name) => new RegExp(`^${tool}$`).test(name));
 }
 
 function restricts(source) {
   try {
     const text = source.trimStart().startsWith("{") ? source : fs.readFileSync(source, "utf-8");
     const { deny, ask } = JSON.parse(text).permissions ?? {};
-    return [deny, ask].some((list) => list !== undefined && (!Array.isArray(list) || list.some(namesShell)));
+    const holds = (list, tools) => list !== undefined && (!Array.isArray(list) || list.some((rule) => names(rule, tools)));
+    return holds(deny, ["Bash", "Read", "Edit"]) || holds(ask, ["Bash"]);
   } catch (err) {
     return !MISSING.has(err?.code);
   }

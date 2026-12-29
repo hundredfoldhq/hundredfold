@@ -11,7 +11,8 @@ import { readHostAsset } from "../host-assets.js";
 
 /**
  * A rewritten command is one quoted argument, so the user's deny and ask rules would not see inside it. The relay
- * runs beside the engine, where the session's settings are, and drops the rewrite when any of them restricts Bash.
+ * runs beside the engine, where the session's settings are, and drops the rewrite when any of them restricts Bash, or denies
+ * the files that Claude Code keeps from a shell command too.
  * The gateway here stands for one that cannot see those files at all, as for a session on another host.
  */
 const RELAY = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "assets", "hook-relay.mjs");
@@ -64,7 +65,8 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
   }
 
   it("prints the rewrite where no settings restrict the shell", async () => {
-    write("home/.claude/settings.json", { permissions: { allow: ["Bash(git push:*)"], deny: ["Read(./notes.txt)", "BashOutput"], ask: [] } });
+    const permissions = { allow: ["Bash(git push:*)", "Read(./notes.txt)"], deny: ["Write(./notes.txt)", "WebFetch", "BashOutput"], ask: ["Read(./notes.txt)", "Edit"] };
+    write("home/.claude/settings.json", { permissions });
     write("project/.claude/settings.json", { model: "x" });
     expect(await relayed()).toEqual(REWRITE);
   });
@@ -75,6 +77,8 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
     ["the user's cached managed", "home/.claude/remote-settings.json", { ask: ["Bash(make clean)"] }],
     ["the project's", "project/.claude/settings.json", { ask: ["Bash(git clean *)"] }],
     ["the project's local", "project/.claude/settings.local.json", { deny: ["*"] }],
+    ["the user's, for a file it may not read,", "home/.claude/settings.json", { deny: ["Read(./notes.txt)"] }],
+    ["the project's, for a file it may not change,", "project/.claude/settings.json", { deny: ["WebFetch", "Edit(/etc/**)"] }],
     ["a parent folder's", ".claude/settings.local.json", { deny: ["Bash(git push:*)"] }],
   ])("drops it for a rule in %s settings", async (_whose, file, permissions) => {
     write(file, { permissions });
@@ -95,10 +99,10 @@ describe.skipIf(process.platform === "win32")("the hook relay and a rewritten co
   it("drops it for a rule passed on the command line", async () => {
     const file = write("passed.json", { permissions: { deny: ["Bash(git push:*)"] } });
     const inline = JSON.stringify({ permissions: { ask: ["Bash"] } });
-    for (const args of [["--settings", file], ["--settings", inline], [`--settings=${file}`], ["--disallowedTools", "Edit", "Bash(git push:*)"], ["--disallowed-tools=Read,Bash"]]) {
+    for (const args of [["--settings", file], ["--settings", inline], [`--settings=${file}`], ["--disallowedTools", "Write", "Bash(git push:*)"], ["--disallowed-tools=Write,Bash"], ["--disallowedTools", "Read(./notes.txt)"], ["--disallowedTools=Edit"]]) {
       expect(await relayed(JSON.stringify(commandLineRules(args))), args.join(" ")).toBeNull();
     }
-    expect(await relayed(JSON.stringify(commandLineRules(["--disallowedTools", "AskUserQuestion", "BashOutput", "--", "--disallowedTools", "Bash"])))).toEqual(REWRITE);
+    expect(await relayed(JSON.stringify(commandLineRules(["--disallowedTools", "AskUserQuestion", "BashOutput", "Write", "NotebookEdit", "--", "--disallowedTools", "Bash"])))).toEqual(REWRITE);
   });
 
   it.each([

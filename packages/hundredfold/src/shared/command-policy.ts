@@ -1,7 +1,7 @@
 import path from "node:path";
 import { isUnderRoot, LEGACY_REMOTE_STAGE_DIR_NAME, REMOTE_STAGE_DIR_NAME } from "./remote-target.js";
 import { nameAliases } from "./codename.js";
-import { grantRunIn } from "../work-grants/grant-line.js";
+import { grantRunIn, pastKeywords } from "../work-grants/grant-line.js";
 
 export type CommandPolicyAction = "allow" | "block";
 
@@ -659,7 +659,7 @@ function grantedWords(words: string[]): string[] {
 
 /** The `grant run` one command is, however it is started. Every part of the policy that looks for one asks here. */
 function grantRunOf(segment: string): ReturnType<typeof grantRunIn> {
-  return grantRunIn(commandWords(segment, true)) ?? grantRunIn(launchedWords(segment));
+  return grantRunIn(pastKeywords(commandWords(segment, true))) ?? grantRunIn(launchedWords(segment));
 }
 
 /**

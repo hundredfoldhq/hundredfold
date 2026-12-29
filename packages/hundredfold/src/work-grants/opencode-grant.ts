@@ -6,6 +6,7 @@
  * Loaded by the plugins inside OpenCode, from this install's `dist/`. A session is on such a host when
  * it was given the gateway's id.
  */
+import fs from "node:fs";
 import { grantAt, roughCommands, unquote } from "./grant-line.js";
 import { grantsStateDir, readHostHealth, readPolicies } from "./host-state.js";
 import { readShellLine } from "./shell-line.js";
@@ -62,10 +63,20 @@ function grantRunCall(words: readonly string[]): GrantRunCall | null {
   return grant >= 0 && unquote(words[grant + 1] ?? "") === "run" ? optionsAndCommand(words, grant + 2) : null;
 }
 
-/** Every `grant run` in a line. A line the reader does not follow is cut roughly: all that is wanted is to find them. */
+const callsIn = (commands: readonly string[][]): GrantRunCall[] => commands.flatMap((words) => grantRunCall(words) ?? []);
+const roughCallsIn = (line: string): GrantRunCall[] => callsIn(roughCommands(line).map((words) => words.map(unquote)));
+
+/**
+ * Every `grant run` in a line. A line the reader does not follow is cut roughly: all that is wanted is to find them.
+ * An apostrophe in a comment or a heredoc reads as a quote there and hides what follows, so where its lines on their
+ * own show more grants, those count.
+ */
 function grantRunsIn(line: string): GrantRunCall[] {
-  const commands = readShellLine(line) ?? roughCommands(line).map((words) => words.map(unquote));
-  return commands.flatMap((words) => grantRunCall(words) ?? []);
+  const commands = readShellLine(line);
+  if (commands) return callsIn(commands);
+  const whole = roughCallsIn(line);
+  const byLine = line.split("\n").flatMap(roughCallsIn);
+  return byLine.length > whole.length ? byLine : whole;
 }
 
 export const isGranted = (line: unknown): boolean => typeof line === "string" && grantRunsIn(line).length > 0;
@@ -105,13 +116,14 @@ function grantedTimeoutMs(line: string, policy: HostPolicy | undefined, env: Nod
 
 /**
  * The words that start `hundredfold` here, as the session was given them: inside OpenCode neither
- * `process.execPath` nor whatever `node` is first on the path is known to run it. None, and a line is not rewritten.
+ * `process.execPath` nor whatever `node` is first on the path is known to run it. None, and a line is not rewritten;
+ * nor is it when one has gone since the session started, as after an upgrade of Node.
  */
 function ownCli(env: NodeJS.ProcessEnv): string[] {
   if (process.platform === "win32") return [];
   try {
     const words = JSON.parse(env[GRANT_ENV.cli] ?? "[]") as unknown;
-    return Array.isArray(words) && words.every((word) => typeof word === "string") ? (words as string[]) : [];
+    return Array.isArray(words) && words.every((word) => typeof word === "string" && fs.existsSync(word)) ? (words as string[]) : [];
   } catch {
     return [];
   }
@@ -131,20 +143,22 @@ const wraps = (policy: HostPolicy, stateDir: string): boolean =>
 
 /** OpenCode's shell tool, `bash` in 1.x and `shell` after. */
 const SHELL_TOOLS = ["bash", "shell"];
-const named = (pattern: string): boolean => {
+/** What 1.x also holds a shell command to: the files it names outside the project. Its own rules ask about most. */
+const OUTSIDE = ["external_directory"];
+const names = (pattern: string, tools: readonly string[]): boolean => {
   const glob = new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`);
-  return SHELL_TOOLS.some((tool) => glob.test(tool));
+  return tools.some((tool) => glob.test(tool));
 };
 
 /** One resolved rule: `{permission, pattern, action}` in 1.x, `{action, resource, effect}` after. */
 function restricts(rule: Record<string, unknown> | null): boolean {
   const [tool, effect] = rule?.effect === undefined ? [rule?.permission, rule?.action] : [rule.action, rule.effect];
   if (typeof tool !== "string" || typeof effect !== "string") return true;
-  return effect !== "allow" && named(tool);
+  return (effect !== "allow" && names(tool, SHELL_TOOLS)) || (effect === "deny" && names(tool, OUTSIDE));
 }
 
 /**
- * Whether the rules in force deny or ask about any shell command, or cannot be read. A wrapped command is one quoted
+ * Whether the rules in force deny or ask about any shell command, or deny files outside the project, or cannot be read. A wrapped command is one quoted
  * argument, so such a rule would not see what is in it, and the line is left as typed.
  */
 async function userRulesHold(rules: () => Promise<unknown>): Promise<boolean> {

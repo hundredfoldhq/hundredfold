@@ -194,9 +194,9 @@ describe("the plugins on a host with work grants", () => {
       atOnce: null, waitMinutes: null, runMinutes: null, command: ["env"], wrap: true, heavy: [{ match: "pnpm test", cpus: null, runMinutes: null }],
     });
     vi.stubEnv("HUNDREDFOLD_GRANTS_STATE_DIR", state);
-    vi.stubEnv("HUNDREDFOLD_GRANT_CLI", JSON.stringify(["hundredfold"]));
+    vi.stubEnv("HUNDREDFOLD_GRANT_CLI", JSON.stringify([process.execPath]));
   }
-  const WRAPPED = "hundredfold grant run --auto --shell 'pnpm test'";
+  const WRAPPED = `${process.execPath} grant run --auto --shell 'pnpm test'`;
 
   it.skipIf(process.platform === "win32").each([["allow", WRAPPED], ["deny", "pnpm test"]])("on 1.x asks for the rules of the session's agent: %s", async (effect, expected) => {
     wrappingHost();

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { newRandom, sessionPrelude, sessionUnit } from "../session-prelude.js";
-import { scopeToLeave, stopSessionScopes } from "../session-scope.js";
+import { askLocalUnits, scopeToLeave, UNITS_SCRIPT, unitsSaid } from "../session-scope.js";
 
 const GATEWAY = "0a1b2c3d";
 /** Units of this run alone, never the real ones. */
@@ -20,6 +20,33 @@ describe("the scope a gateway started here must leave", () => {
     expect(at("x-daemon-9a8b7c6d.scope")).toBeNull();
     expect(at("session-12.scope")).toBeNull();
     expect(scopeToLeave("", "x")).toBeNull();
+  });
+});
+
+describe.skipIf(process.platform === "win32")("asking about units", () => {
+  const units = ["x-session-0a1b2c3d-1f2e3d4c-00000001.scope"];
+  /** Runs the script with a `systemctl` that is `body`, or with none. */
+  const asked = (question: string, body?: string) => {
+    const bin = fs.mkdtempSync(path.join(os.tmpdir(), "hf-units-"));
+    for (const tool of ["cut", "id"]) fs.symlinkSync(`/usr/bin/${tool}`, path.join(bin, tool));
+    if (body) fs.writeFileSync(path.join(bin, "systemctl"), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
+    const done = spawnSync("/bin/sh", ["-c", UNITS_SCRIPT, "sh", question, ...units], { encoding: "utf8", env: { PATH: bin }, stdio: ["ignore", "pipe", "pipe"] });
+    fs.rmSync(bin, { recursive: true, force: true });
+    return { status: done.status, said: unitsSaid(done.stdout) };
+  };
+  const has = `case "$*" in *list-units*) echo "${units[0]} loaded active running x" ;; esac`;
+
+  it("fails where the user's systemd cannot be reached, and where a unit cannot be stopped", () => {
+    expect(asked("stop", "echo 'Failed to connect to bus' >&2; exit 1").status).toBe(1);
+    expect(asked("list", "exit 1").status).toBe(1);
+    expect(asked("stop", `case "$*" in *" stop "*) exit 1 ;; esac; ${has}`).status).toBe(1);
+  });
+
+  it("says which are loaded, and that a host with no systemd has none", () => {
+    expect(asked("stop", has)).toEqual({ status: 0, said: units });
+    expect(asked("list", `case "$*" in *" stop "*) exit 1 ;; esac; ${has}`)).toEqual({ status: 0, said: units });
+    expect(asked("stop", ":")).toEqual({ status: 0, said: [] });
+    expect(asked("stop")).toEqual({ status: 0, said: [] });
   });
 });
 
@@ -61,28 +88,32 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
     const theirs = startSession("bbbbbbbb-0000", "sleep 30");
     expect([alive(mine.pid), alive(theirs.pid)]).toEqual([true, true]);
 
-    await stopSessionScopes([mine.unit]);
+    await askLocalUnits("stop", [mine.unit]);
     await until(() => !alive(mine.pid));
     expect([alive(mine.pid), alive(theirs.pid)]).toEqual([false, true]);
-    await stopSessionScopes([theirs.unit]);
+    await askLocalUnits("stop", [theirs.unit]);
   });
 
   it("leaves a later start of the same session alone, however late the stop comes", async () => {
     const stopped = startSession("dddddddd-0000", "sleep 30");
     const next = startSession("dddddddd-0000", "sleep 30");
 
-    await stopSessionScopes([stopped.unit]);
+    await askLocalUnits("stop", [stopped.unit]);
     await until(() => !alive(stopped.pid));
     expect([alive(stopped.pid), alive(next.pid)]).toEqual([false, true]);
-    await stopSessionScopes([next.unit]);
+    await askLocalUnits("stop", [next.unit]);
   });
 
-  it("ends the others when one of the named units has already gone", async () => {
+  it("ends the others when one of the named units has already gone, and says which it still had", async () => {
     const left = startSession("eeeeeeee-0000", "sleep 30");
+    const named = [`${PREFIX}-session-${GATEWAY}-eeeeeeee-00000000.scope`, left.unit];
 
-    await stopSessionScopes([`${PREFIX}-session-${GATEWAY}-eeeeeeee-00000000.scope`, left.unit]);
+    expect(await askLocalUnits("list", named)).toEqual([left.unit]);
+    expect(alive(left.pid)).toBe(true);
+    expect(await askLocalUnits("stop", named)).toEqual([left.unit]);
     await until(() => !alive(left.pid));
     expect(alive(left.pid)).toBe(false);
+    expect(await askLocalUnits("stop", named)).toEqual([]);
   });
 
   // Runs the built module in a process of its own, as the daemon's entry does; `pnpm test` builds first.
@@ -107,7 +138,7 @@ describe.skipIf(!userSystemd)("stopping a session's scope", () => {
     expect(seen.problem).toBeNull();
     expect(seen.cgroup).toContain(`${PREFIX}-daemon-`);
 
-    await stopSessionScopes([unit]);
+    await askLocalUnits("stop", [unit]);
     await new Promise((r) => setTimeout(r, 500));
     expect(alive(seen.pid)).toBe(true);
     process.kill(seen.pid, "SIGKILL");

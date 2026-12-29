@@ -8,8 +8,9 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { envName } from "../shared/codename-env.js";
+import { logger } from "../shared/logger.js";
 import type { HostWrapping } from "./claude-hook.js";
-import { recordScoped } from "./scoped-sessions.js";
+import { noteScope } from "./scoped-sessions.js";
 import { newRandom, sessionPrelude, sessionUnit } from "./session-prelude.js";
 import { GRANT_ENV, type GrantBackend } from "./types.js";
 
@@ -21,6 +22,11 @@ export interface SessionGrants {
   backend: GrantBackend;
   /** What a heavy command there is rewritten with: null while wrapping is off or the host is not ready. */
   wrap: HostWrapping | null;
+  /**
+   * The absolute words that start `hundredfold` on a remote host, once it has said them, whether or not it is ready or
+   * wraps now: a session outlives both. The gateway knows its own machine's.
+   */
+  cli?: readonly string[];
 }
 
 const LOCAL = "local";
@@ -64,8 +70,8 @@ export interface EngineLaunch {
 /** What starts `hundredfold` on this machine: the Node the gateway runs on, and this install's script. */
 const ownCli = (): string[] => [process.execPath, fileURLToPath(new URL("../../bin/hundredfold.js", import.meta.url))];
 
-/** A tool list that names the shell: `Bash`, `Bash(…)`, or `*`, which is every tool. */
-const NAMES_SHELL = /(?:^|[\s,])(?:Bash|\*)(?=$|[\s,(])/;
+/** A tool list with a rule that a shell command is held to: `Bash`, `Read`, `Edit`, or `*`, which is every tool. */
+const HOLDS_SHELL = /(?:^|[\s,])(?:Bash|Read|Edit|\*)(?=$|[\s,(])/;
 const SETTINGS_FLAG = /^--settings(?:=([\s\S]*))?$/;
 const DENIES_FLAG = /^--disallowed(?:Tools|-tools)(?:=([\s\S]*))?$/;
 
@@ -77,7 +83,7 @@ function listAfter(args: readonly string[], at: number): string[] {
 
 /**
  * What an engine's command line says about the user's permission rules, which the hook relay cannot see: the settings
- * it passes, and whether it denies the shell anything. Words after `--` are the message.
+ * it passes, and whether it denies anything a shell command is held to (`assets/hook-relay.mjs` says what). Words after `--` are the message.
  */
 export function commandLineRules(args: readonly string[]): { settings: string[]; denies: boolean } {
   const end = args.indexOf("--");
@@ -88,15 +94,28 @@ export function commandLineRules(args: readonly string[]): { settings: string[];
     const passed = SETTINGS_FLAG.exec(arg);
     if (passed) settings.push(passed[1] ?? flags[at + 1] ?? "");
     const denied = DENIES_FLAG.exec(arg);
-    if (denied) denies ||= (denied[1] === undefined ? listAfter(flags, at) : [denied[1]]).some((list) => NAMES_SHELL.test(list));
+    if (denied) denies ||= (denied[1] === undefined ? listAfter(flags, at) : [denied[1]]).some((list) => HOLDS_SHELL.test(list));
   });
   return { settings, denies };
 }
 
-/** The prelude of one start, noting a session that is about to ask for a scope. */
-function preludeFor(host: string, sessionId: string, args: readonly string[], { gateway, backend, wrap }: SessionGrants): string {
-  const start = { gateway, backend, sessionId, random: newRandom(), cli: host === LOCAL ? ownCli() : wrap?.cli, commandLine: commandLineRules(args) };
-  if (backend === "enforced") recordScoped(sessionId, host, sessionUnit(start));
+/** Notes the scope a start is about to ask for, and now and then drops those that have ended. */
+function note(sessionId: string, host: string, unit: string): void {
+  const older = noteScope(sessionId, host, unit);
+  if (older.length === 0) return;
+  // Loaded only here: it reaches the remote hosts, whose module imports this one.
+  import("./end-session.js").then(({ forgetEnded }) => forgetEnded(sessionId, host, older)).catch((error: unknown) => {
+    logger.warn(`Could not look for ended scopes of session ${sessionId}: ${error instanceof Error ? error.message : String(error)}`);
+  });
+}
+
+/** The prelude of one start. One that belongs to no session, as a fork, is nobody's to stop: its scope ends with it. */
+function preludeFor(host: string, sessionId: string | undefined, args: readonly string[], { gateway, backend, wrap, cli }: SessionGrants): string {
+  const start = {
+    gateway, backend, sessionId: sessionId ?? "none", random: newRandom(),
+    cli: host === LOCAL ? ownCli() : cli ?? wrap?.cli, commandLine: commandLineRules(args),
+  };
+  if (backend === "enforced" && sessionId) note(sessionId, host, sessionUnit(start));
   return sessionPrelude(start);
 }
 
@@ -120,7 +139,7 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
   }
   // A missing engine must still fail as a spawn does, not as a shell that could not find it.
   if (!found(bin, env)) return { bin, args };
-  const script = `${preludeFor(LOCAL, sessionId ?? "", args, grants)}\nexec "$@"`;
+  const script = `${preludeFor(LOCAL, sessionId, args, grants)}\nexec "$@"`;
   const { bin: run, flags } = shell();
   return { bin: run, args: [...flags, script, "sh", bin, ...args] };
 }
@@ -128,7 +147,7 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
 /** `sh` statements ending `&& `, to put in front of a remote engine's `exec`, or nothing. */
 export function remoteSessionPrelude(host: string, sessionId: string | undefined, args: readonly string[] = []): string {
   const grants = sessionId ? sessionGrants(host) : null;
-  return grants ? `{ ${preludeFor(host, sessionId!, args, grants)}\n} && ` : "";
+  return grants ? `{ ${preludeFor(host, sessionId, args, grants)}\n} && ` : "";
 }
 
 /**

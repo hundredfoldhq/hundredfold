@@ -6,7 +6,7 @@
  * same rules with {@link heavyRulesIn} and {@link heavyRuleFor}.
  */
 import { grantAt } from "./grant-line.js";
-import { ASSIGNMENT, joinsOnlyByAndOrPipe, readShellLine, shellQuoteWord } from "./shell-line.js";
+import { ASSIGNMENT, hasRecursiveGlob, joinsOnlyByAndOrPipe, readShellLine, shellQuoteWord } from "./shell-line.js";
 
 import type { HeavyRule } from "./heavy-defaults.js";
 
@@ -183,13 +183,13 @@ function splitLeadingCd(line: string): { kept: string; run: string } | null {
 /**
  * The line that runs `line` through a grant, or null to leave it as typed: it is
  * not heavy, already asks for a grant, moves the shell's directory, or is not one
- * another shell would run with the same meaning. `cli` is the absolute words that
+ * a new shell would run with the same meaning. `cli` is the absolute words that
  * start `hundredfold` on the host.
  */
 export function wrap(line: string, rules: readonly HeavyRule[], cli: readonly string[]): { line: string } | null {
   const commands = readShellLine(line);
   if (cli.length === 0 || !commands || commands.some((words) => grantAt(words) >= 0)) return null;
-  const split = splitLeadingCd(line);
+  const split = hasRecursiveGlob(line) ? null : splitLeadingCd(line);
   if (!split || heavyRulesIn(split.run, rules).length === 0) return null;
   return { line: `${split.kept}${cli.map(shellQuoteWord).join(" ")} grant run --auto --shell ${shellQuoteWord(split.run)}` };
 }

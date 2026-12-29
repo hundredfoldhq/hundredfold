@@ -82,6 +82,11 @@ export function sessionUnit({ gateway, sessionId, random, unitPrefix }: SessionP
   return grantUnitNames(unitPrefix).sessionScope(gateway, sessionId, random);
 }
 
+/** The names of every start of one session, as a `systemctl` pattern: `sync` counts the sessions that have a scope by it. */
+export function sessionScopePattern(gateway: string, sessionId: string, unitPrefix: string = CODENAME): string {
+  return grantUnitNames(unitPrefix).sessionScope(gateway, sessionId, "*");
+}
+
 function allowanceStep(opts: SessionPrelude): string[] {
   if (opts.backend === "command") return [];
   const unit = sessionUnit({ ...opts, random: opts.random ?? newRandom() });
