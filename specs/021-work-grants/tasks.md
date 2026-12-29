@@ -11,16 +11,18 @@ Tests that need systemd skip with a reason where there is none, and use units an
 - [ ] T010 `host-state.ts`: state directory, policies (atomic write, effective policy, 0 as no limit), `session.env`,
       `grants.db` and its schema. The directory comes from the password database.
 - [ ] T011 `admission.ts`: the pure rules. Tests for each rule, the half-size start, ageing at ten minutes, a dead waiter, a kept place, a second identical
-      request, a person's request, and a request or `sync` arriving after admission but before the scope exists (nothing is given out twice).
+      request, a person's request, and a request or `sync` arriving after admission but before the scope exists, and live scopes with no row (nothing is given out twice).
 - [ ] T012 `G/cli/grant.ts` and its registration: `run`, `list`, `cancel`, `check` (lingering included), `sync`; `--auto`, with tests that work exiting 69 runs once and that a grant
       cancelled before it starts does not run; exit codes; secret removal;
       nesting on both backends.
 - [ ] T013 (SC-006, with T014) Command backend, with the stand-in script tests: pass, fail, cancel, cannot start, ignores `INT`.
 - [ ] T014 Enforced backend: slices, scope, limit read-back, supervisor. Tests on real systemd: cap holds, grants together keep to the budget, Node inside a grant
       reports the grant's CPUs,
-      caller killed, engine killed with the caller alive (also with no allowance), session scope stopped, run limit, leftover children, dead supervisor, exit code.
+      caller killed, engine killed with the caller alive (also with no allowance), session scope stopped, run limit, leftover children, dead supervisor, a scope that is stopping but still
+      busy counts as held, exit code.
 - [ ] T015 `sync`: load split from cgroup files and `/proc/stat`, cursor (also newer than the database), lost
-      grants, turning off with and without another gateway's policy left.
+      grants, turning off with and without another gateway's policy left (its running grants keep
+      or lose their cap), off and on again with grants running, a cap removed part-way is put back.
 - [ ] T016 `scripts/test-core-budget.mjs` steps aside under a grant or an allowance; vitest under a 4-CPU grant uses 4 workers or fewer.
 
 ## Stream B: Docker proof (US6; FR-019)
