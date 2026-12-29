@@ -33,6 +33,15 @@ describe("the dashboard's own questions", () => {
     await expect(answer).resolves.toBe(false)
   })
 
+  it("keeps the question on an Escape that ends an input method's composition", async () => {
+    renderAskHost()
+    const answer = asked(rename)
+    const field = within(await findAsk()).getByRole("textbox")
+    fireEvent.keyDown(field, { key: "Escape", isComposing: true })
+    await answerAsk("Rename", "New name")
+    await expect(answer).resolves.toBe("New name")
+  })
+
   it("answers the question it replaces with no", async () => {
     renderAskHost()
     const first = asked(remove)

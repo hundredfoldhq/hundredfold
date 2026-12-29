@@ -4,7 +4,8 @@ import { useSyncExternalStore } from "react"
  * of the Apple shells implements none of the browser's dialog callbacks, so there those show nothing and answer
  * no (`alert` shows nothing either; use `raiseNotice`). One question at a time, drawn by `AskHost`, which is
  * mounted once per app. Unlike the browser's, these do not stop the page while they wait, so what that stop did
- * is done by hand: the command dispatcher holds the app's shortcuts, and a change of address answers no. */
+ * is done by hand: the command dispatcher holds the app's shortcuts, and a change of address answers no. So does
+ * a press or a key before the box has been drawn, or it would open under someone typing and take a space as yes. */
 
 /** A text field under the title. `readOnly` shows text for the person to copy by hand. */
 export interface AskField {
@@ -28,6 +29,8 @@ export interface AskRequest extends AskOptions {
 }
 
 let pending: AskRequest | null = null
+/** The last question whose box reached the page. */
+let drawnId = 0
 let nextId = 0
 const listeners = new Set<() => void>()
 const emit = () => listeners.forEach((listener) => listener())
@@ -35,6 +38,16 @@ const emit = () => listeners.forEach((listener) => listener())
 /** Answers the open question no, for when what it was asked about may no longer be on screen. */
 export function cancelAsk(): void {
   pending?.settle(false)
+}
+
+/** Called by the box once it is on the page. */
+export function markAskDrawn(id: number): void {
+  drawnId = id
+}
+
+/** Answers the open question no if its box is not on the page yet (its code is still loading). */
+export function cancelUndrawnAsk(): void {
+  if (pending && pending.id !== drawnId) cancelAsk()
 }
 
 /** Resolves the field's text (empty with no field) on yes, and `null` on Cancel, Escape or a newer question. */

@@ -1,9 +1,9 @@
-import { useState, type FormEvent } from "react"
+import { useLayoutEffect, useState, type FormEvent } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { usePendingAsk, type AskRequest } from "@/lib/ask"
+import { markAskDrawn, usePendingAsk, type AskRequest } from "@/lib/ask"
 
 function Field({ request, value, onChange }: { request: AskRequest; value: string; onChange: (value: string) => void }) {
   if (!request.field) return null
@@ -16,6 +16,7 @@ function Field({ request, value, onChange }: { request: AskRequest; value: strin
 function AskForm({ request }: { request: AskRequest }) {
   const [value, setValue] = useState(request.field?.value ?? "")
   const readOnly = request.field?.readOnly === true
+  useLayoutEffect(() => markAskDrawn(request.id), [request.id])
   const blank = request.field !== undefined && !readOnly && value.trim() === ""
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -54,6 +55,8 @@ export default function AskDialog() {
         showCloseButton={false}
         role="alertdialog"
         dismissable={false}
+        // An Escape that ends an input method's composition is not a Cancel.
+        onEscapeKeyDown={(event) => { if (event.isComposing) event.preventDefault() }}
         data-testid="ask-dialog"
       >
         {shown ? <AskForm key={shown.id} request={shown} /> : null}
