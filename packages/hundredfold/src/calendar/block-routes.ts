@@ -211,7 +211,9 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
 /** A person's mark that finished the block closes the Todo where nothing of it is left (mark-close.ts). An agent's never does. */
 function closeIfFinished({ r, db, caller }: Write, before: WorkBlock, next: WorkBlock, changeId: string): Closed {
   const finished = next.doneMin > before.doneMin && next.doneMin >= minutesBetween(next.start, next.end);
-  if (!finished || caller.kind !== "person") return {};
+  // A write that also moves the block is saying where the work goes, which is not saying that it is over.
+  const moved = next.start !== before.start || next.end !== before.end;
+  if (!finished || moved || caller.kind !== "person") return {};
   return closeForMark(db, r.deps.markClose ?? ownClose(caller.actor), { todoId: before.todoId, blockId: before.id, changeId, now: Date.now() });
 }
 

@@ -1,5 +1,7 @@
 import { json } from "../gateway/route-helpers.js";
+import type { Database as DatabaseType } from "better-sqlite3";
 import { initDb } from "../shared/db.js";
+import { holdLiveSignalsUntilCommit } from "../work-items/live-events.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import type { CalendarCaller } from "./caller.js";
 import { readChange } from "./change-log.js";
@@ -54,11 +56,7 @@ function undo(r: CalendarRequest): void {
   if (!ownerFor(r, caller, change.owner)) return;
   const todoId = todoOfChange(change);
   if (todoId !== undefined && r.deps.refuseDetached(todoId)) return;
-  const reopened = reopenForUndo(r, caller, todoId, leadOf(db, change));
-  const { item, fills } = undoChange(db, change, {
-    author: authorOf(caller, change.owner), actor: caller.actor, placing: { config: r.deps.getConfig(), now: Date.now() },
-    schedule: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version),
-  });
+  const { item, fills, reopened } = takeBack(r, db, caller, change, todoId);
   // An undo mostly says where work goes, and the time it gives up is not filled again.
   if (fills) r.deps.repair().run(change.owner);
   else r.deps.repair().settle(change.owner);
@@ -66,9 +64,21 @@ function undo(r: CalendarRequest): void {
   json(r.res, { undone: true, id: change.id, entity: change.entity, entityId: change.entityId });
 }
 
+/** Take the change back, opening its Todo again where it was the mark that closed it, as one: refused, both stay as they were. */
+function takeBack(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, change: CalendarChange, todoId: string | undefined) {
+  return holdLiveSignalsUntilCommit(() => db.transaction(() => {
+    const reopened = reopenForUndo(r, caller, todoId, leadOf(db, change));
+    const undone = undoChange(db, change, {
+      author: authorOf(caller, change.owner), actor: caller.actor, placing: { config: r.deps.getConfig(), now: Date.now() },
+      schedule: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version),
+    });
+    return { ...undone, reopened };
+  }).immediate());
+}
+
 /**
- * Taking back the mark that closed a Todo opens it again first, so that its time has somewhere to go back to: what the
- * close took off the calendar is put back before the mark itself is.
+ * Open the Todo the change's mark closed, before the mark is taken back, so that its time has somewhere to go back to. What
+ * else the close took off the calendar is put back by the repair that follows.
  */
 function reopenForUndo(r: CalendarRequest, caller: CalendarCaller, todoId: string | undefined, change: CalendarChange): string | undefined {
   if (todoId === undefined || caller.kind !== "person") return undefined;
@@ -76,7 +86,6 @@ function reopenForUndo(r: CalendarRequest, caller: CalendarCaller, todoId: strin
   if (from === undefined) return undefined;
   const kept = (r.deps.markClose ?? ownClose(caller.actor)).reopen(todoId, from);
   if (kept !== undefined) throw new CalendarError(409, "calendar_todo_closed", kept);
-  r.deps.repair().settle(change.owner);
   return todoId;
 }
 

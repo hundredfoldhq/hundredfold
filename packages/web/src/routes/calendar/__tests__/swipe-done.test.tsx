@@ -284,6 +284,16 @@ describe("on a phone's Agenda", () => {
     expect(await screen.findByText(said)).toBeTruthy()
   })
 
+  it("says why a mark that closed its Todo can't be undone, and does not part-undo it", async () => {
+    calls.patchBlock.mockResolvedValue({ changeId: "chg_1", todoClosed: true })
+    calls.undoChange.mockRejectedValue(new ApiError(409, "What it changed has moved on since"))
+    await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
+    swipe(await card("Todo a"), [300, 300], [100, 300])
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }))
+    expect(await screen.findByText("Couldn't undo: Todo a")).toBeTruthy()
+    expect(calls.patchBlock).toHaveBeenCalledTimes(1)
+  })
+
   it("says why when the write is refused, and offers no Undo", async () => {
     await showAgenda({ blocks: [work("a", "13:00", "14:00")] })
     calls.patchBlock.mockRejectedValue(new ApiError(403, "Not yours to change"))
