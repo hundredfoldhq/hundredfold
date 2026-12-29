@@ -72,7 +72,7 @@ workGrants:
 
 `remote-run` stands for your own command; Hundredfold does not provide one. Each word is a list entry. Your command must:
 
-- take the work as its last arguments, run it and wait for it to end (a wrapped command arrives as `bash -c '<line>'`, or `sh -c` without bash and on Windows);
+- take the work as its last arguments, run it and wait for it to end (a shell line arrives as `bash -c '<line>'`, or as `sh -c` on Windows and where there is no bash);
 - pass the output and exit code back;
 - get your files to wherever the work runs;
 - stop that work when it is interrupted.
@@ -166,6 +166,9 @@ A grant does not have your shell's functions and aliases. For a function, load i
 hundredfold grant run --shell 'source ./functions.sh; my_tests'
 ```
 
+Without such a file, run `bash -ic '<line>'` with no grant: it does not queue. **Never put `bash -ic` inside a grant**: after a
+cancel it goes on with the next step.
+
 Output and the exit code are the command's own. Hundredfold's own messages start with `hundredfold grant:`:
 
 ```text
@@ -206,8 +209,8 @@ Docker, Docker Desktop or the snap package.
 ### Set the ceiling
 
 Change the `2` on the first line to your `containerCpus`: a whole number, lower than the machine's CPU count.
-`hundredfold grant check` prints the same commands with the number filled in. Run them in a real terminal, where `sudo` can ask
-for your password.
+`hundredfold grant check` prints the same commands with the number filled in, and the undo commented out. Run them in a real
+terminal, where `sudo` can ask for your password.
 
 ```bash
 sudo CEILING_CPUS=2 sh -eu <<'CEILING'
@@ -376,6 +379,7 @@ CEILING
 - A container or build that names its own parent group.
 - A container that uses realtime scheduling, which needs `--cap-add SYS_NICE` or `--privileged`.
 - Pulling and unpacking images.
+- Containers that Docker did not start, such as Podman's.
 - With `live-restore`, containers that were already running, until each is restarted.
 
 ## Before you turn it on
@@ -408,7 +412,9 @@ command is still left as typed, and does not queue:
 - In a Claude session that is not in bypass-permissions mode, for a message typed into Claude's
   [CLI view](cli-terminal.md), and in every Claude session while `engines.claude.autoApproveSafetyPrompts` is `false`.
 - On Windows.
-- When the line has an unquoted `**`, ends in `&`, changes directory partway through, or is too complex to read safely.
+- When the line has an unquoted `**`, ends in `&`, or is too complex to read safely.
+- When the line changes directory, unless it starts with `cd <dir> &&` and has only `&&` and `|` after that. So
+  `cd web && make test` is wrapped, and `cd web; make test` is not.
 
 An agent can still ask for a grant itself. On the enforced kind, heavy work run without one is held to the session's small
 share: slow for that agent, but it does not take the granted CPUs.
