@@ -147,7 +147,7 @@ describe("moving a card on a phone", () => {
     tap(screen.getByRole("menuitemradio", { name: "In review" }))
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "in_review"))
-    // Optimistic: the card is in In review at once, on top; the callout names the move once the gateway agrees.
+    // Optimistic: the card is in In review at once, on top; a notice names the move once the gateway agrees.
     const review = screen.getByTestId("board-column-in_review")
     await waitFor(() => expect(review.contains(screen.getByTestId("board-card-TSK-3"))).toBe(true))
     expect(screen.getByTestId("board-column-in_review").querySelectorAll("[data-board-card]")[0]?.getAttribute("data-board-card")).toBe("TSK-3")

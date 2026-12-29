@@ -311,7 +311,7 @@ describe("the board card's menu", () => {
     await waitFor(() => expect(screen.getByTestId("board-card-auto-dispatch").textContent).toBe("Turn auto-dispatch on"))
   })
 
-  it("opens from the keyboard on a card with the row in it, and shows a refusal in the board's callout", async () => {
+  it("opens from the keyboard on a card with the row in it, and shows a refusal in a notice", async () => {
     authFetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: "no" }) })
     renderBoard()
     const card = await screen.findByTestId("board-card-TSK-2")

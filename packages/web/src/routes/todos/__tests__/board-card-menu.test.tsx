@@ -674,7 +674,7 @@ describe("Dispatch on a card's menu", () => {
     expect(screen.queryByTestId("board-card-dispatch")).toBeNull()
   })
 
-  it("shows the gateway's refusal in the board's callout and leaves the card where it is", async () => {
+  it("shows the gateway's refusal in a notice and leaves the card where it is", async () => {
     dispatchTodo.mockRejectedValue(new ApiError(409, "Todo TSK-1 is already being worked by someone"))
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-1"))
