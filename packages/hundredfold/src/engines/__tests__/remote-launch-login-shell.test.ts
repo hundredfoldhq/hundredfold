@@ -21,7 +21,7 @@ vi.mock("node:child_process", async (importOriginal) => {
   };
 });
 
-const { buildSshSpawnArgs, buildExportsFile, gatherFacts, clearRemoteStagingCache, forgetRemoteFacts, shqAnyShell } = await import("../remote-stage.js");
+const { buildSshSpawnArgs, buildExportsFile, gatherFacts, clearRemoteFactsCache, forgetRemoteFacts, shqAnyShell } = await import("../remote-stage.js");
 const { getPackageVersion } = await import("../../shared/version.js");
 
 function which(name: string): string | undefined {
@@ -77,6 +77,8 @@ describe.skipIf(isWindows)("the remote launch under the host's login shell", { t
   let tmp: string;
   let cwd: string;
   let agent: string;
+  /** How a launch has to start on the host last set up: every launch checks it, so no case runs under the other shell. */
+  let wrapper: string;
 
   beforeAll(() => {
     tmp = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "launch-shell-")));
@@ -86,10 +88,11 @@ describe.skipIf(isWindows)("the remote launch under the host's login shell", { t
     // Node, not a shell script: a shell would drop the odd names before they could be looked at.
     fs.writeFileSync(agent, `#!${process.execPath}\nprocess.stdout.write(JSON.stringify({ argv: process.argv.slice(2), env: process.env, cwd: process.cwd() }));\n`, { mode: 0o755 });
   });
-  afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); clearRemoteStagingCache(); });
+  afterAll(() => { fs.rmSync(tmp, { recursive: true, force: true }); clearRemoteFactsCache(); });
 
   async function hostWith(bash: string | undefined): Promise<void> {
-    clearRemoteStagingCache();
+    clearRemoteFactsCache();
+    wrapper = bash ? `exec '${bash}' --norc -p -c ` : "exec sh -c ";
     hoisted.facts = [`home=${tmp}`, `node=${process.execPath}`, `hundredfoldversion=${getPackageVersion()}`, `entrydir=${tmp}`, ...(bash ? [`bash=${bash}`] : [])].join("\n");
     await gatherFacts("box");
   }
@@ -106,6 +109,7 @@ describe.skipIf(isWindows)("the remote launch under the host's login shell", { t
       remoteEnv: Object.fromEntries(NASTY.map((value, i) => [`INLINE_${i}`, value])),
       unsetRemoteEnv: ["CLAUDECODE"], pathPrepend: ["/opt/it's\\bin"], allocateTty: false, scopedLoginEnv: scoped,
     }).at(-1)!;
+    expect(command.slice(0, wrapper.length), shell.name).toBe(wrapper);
     // `fish` sets USER from the password file, and bash rewrites a function in its own form: both given as the shells write them.
     const login = { PATH: process.env.PATH ?? "", HOME: tmp, USER: os.userInfo().username, LANG: "C", CLAUDECODE: "1", "A.B": "dotted", "BASH_FUNC_fn%%": "() {  :\n}" };
     const res = spawnSync(shell.bin, [...shell.flags, command], { encoding: "utf8", env: login, cwd: tmp, stdio: ["ignore", "pipe", "pipe"] });
@@ -121,7 +125,7 @@ describe.skipIf(isWindows)("the remote launch under the host's login shell", { t
   }
 
   const cases = [
-    { host: "with bash", bash: BASH, scoped: false }, { host: "with bash", bash: BASH, scoped: true },
+    ...(BASH ? [{ host: "with bash", bash: BASH, scoped: false }, { host: "with bash", bash: BASH, scoped: true }] : []),
     { host: "without bash", bash: undefined, scoped: false }, { host: "without bash", bash: undefined, scoped: true },
   ];
 
@@ -129,7 +133,7 @@ describe.skipIf(isWindows)("the remote launch under the host's login shell", { t
     await hostWith("/opt/bin/bash");
     forgetRemoteFacts("box");
     const command = buildSshSpawnArgs({ destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: cwd, remoteEnv: {}, bin: agent, args: [] }).at(-1)!;
-    expect(command.startsWith("exec '/opt/bin/bash' --norc -p -c ")).toBe(true);
+    expect(command.slice(0, wrapper.length)).toBe(wrapper);
   });
 
   it.each(cases)("gives the agent exactly its argv and variables on a host $host (scoped: $scoped)", async ({ bash, scoped }) => {
