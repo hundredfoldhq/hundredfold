@@ -14,8 +14,9 @@ Memory is off by default. While it is off, agents get no memory tool and are tol
   [log](logs.md) says why.
 - **There is no page for memory yet.** You can't browse or search what is stored. You ask an agent, which sees only what its chat
   may recall.
-- **It keeps departments apart. It does not stop an agent that sets out to get round it.** Read
-  [What it does not stop](#what-it-does-not-stop).
+- **A chat's memory follows its work.** An agent of an open department that works on another department's Todo reads and writes
+  that department's memory. Only [closed departments](departments.md#close-a-department-off) are always held to their own.
+- **It does not stop an agent that sets out to get round it.** Read [What it does not stop](#what-it-does-not-stop).
 
 > **Copying an instance?** Before you start a copy of a home folder, including a backup restored on a second machine, turn memory
 > off in the copy's `config.yaml`, or point it at a different mem0 server. The copy remembers which entries on the server are
@@ -100,7 +101,8 @@ If you see something else, this is what it means:
 | `memory is off because of problems: …` | Fix what it names, such as a missing address, a variable that is not set, or sign-in turned off |
 | `the backend is open` | The server answers without a key, so Hundredfold sends it nothing. Set `AUTH_DISABLED=false` |
 | `the backend is unauthorised` | The server refused your key |
-| `the backend is down` | The server can't be reached at that address |
+| `the backend is down` | The server can't be reached at that address, or what is there answers unexpectedly, such as with a `404` |
+| `a put job failed and is retried in …` | An entry could not be sent. Check mem0's own log, for example for a wrong `OPENAI_API_KEY` |
 
 Then try it. In a **new** chat, say:
 
@@ -108,8 +110,11 @@ Then try it. In a **new** chat, say:
 
 The agent names the store it saved to. In another new chat of the same department, ask when the release day is.
 
-A chat that was already open may not have the tool: it gets it when its engine next starts, which for Claude Code can be a long
-time. Start a new chat.
+The `backend is ok` line does not try the embedding model, and recall by words can answer this question without it. After
+saving, check the log for `a put job failed`.
+
+A chat that was already open is told about memory with its next message, including how to reach it while it has no tool for it.
+The tool itself joins the chat when its engine next starts, which for Claude Code can be a long time.
 
 ## Where an agent writes
 
@@ -124,7 +129,8 @@ applies:
 | is anything else | the company |
 
 It recalls from that store and the company store. To save something for everyone, an agent writes to `company` by name. It can
-name no other store, so one department's agent can't read or write another's.
+name no other store. A support agent sent to work on a Todo of another department's board therefore gets that department's store,
+not support's.
 
 **This includes closed departments.** Their agents recall the company store and can write to it.
 
@@ -190,9 +196,12 @@ that was refused. Nothing in the app shows that record yet.
 
 ## Notes are fenced too
 
-While memory is on, an agent can't create or change a [note](notes.md) in another department's folder
-(`knowledge/departments/<name>/`) or in another agent's file (`knowledge/employees/<name>.md` and the folder `<name>/` beside it).
-It can still read them. Chats with no agent, and you, can write anywhere.
+While memory is on, an agent can't use the [note](notes.md) tools, or the notes API as itself, to create or change a note in
+another department's folder (`knowledge/departments/<name>/`) or in another agent's file (`knowledge/employees/<name>.md` and the
+folder `<name>/` beside it). It can still read them. Chats with no agent, and you, can write anywhere.
+
+This does not hold file edits. An agent with a file editor or a shell can change the files directly, and with Notes off, as they
+are by default, that is how agents write them.
 
 ## From a script
 
@@ -231,11 +240,11 @@ again. Hundredfold does not export the bank for you. Write a file with one JSON 
 
 | Field | What it is |
 |---|---|
-| `id` | **The entry's id on the mem0 server.** Required. With any other id, recall finds it only by matching words, and `memory reindex` may fail on it again and again |
+| `id` | **The entry's id on the mem0 server.** Required. Export the server's own ids: with any other, the entry is found by words only until `hundredfold memory reindex` gives it a copy on the server |
 | `text` | The entry. Required, up to 4,000 characters |
 | `kind` | `fact` (default) or `log` |
 | `writer`, `sessionId` | Who wrote it and in which chat |
-| `createdAt`, `lastRecalledAt`, `archivedAt` | A date, or a time with its zone |
+| `createdAt`, `lastRecalledAt`, `archivedAt` | A date, or a time with its zone. `archivedAt` only with `archived: true`, or the line is rejected |
 | `strength` | 0 to 1. Default 1. Below 0.05 it is archived at the next daily sweep |
 | `recallCount` | How often it has been recalled |
 | `archived` | `true` for an entry that should not be recalled |
@@ -283,8 +292,9 @@ Memory's rules hold for agents that use the tool and the API, and for careless s
 - **An agent that sets out to get round them can.** Every agent's shell holds the gateway's token, on a remote machine too, and
   elsewhere in the API that token is you. With it an agent can start a chat that acts for you and read it, or invite an account
   that can sign in. On the gateway's machine a shell can also read `config.yaml`, the database and Hundredfold's secrets.
-- **The fence around notes has ways round.** It holds an agent's own chats. Such a chat can start one with no agent, which may
-  write any note, or use an [app](apps.md) that is allowed to create notes.
+- **The fence around notes has ways round.** It covers the note tools and the notes API, not file edits or shell commands. A call
+  made with only the gateway's token counts as you. An agent's chat can also start one with no agent, which may write any note, or
+  use an [app](apps.md) that is allowed to create notes.
 - **Company memory reaches everyone who can talk to an agent**, board members included.
 - **Nothing is deleted for good.** An archived entry stays in the database, and so does the old text of an edited one. If a
   secret is saved by mistake, change the secret.

@@ -54,7 +54,8 @@ editor, and [backups](backups.md) include them.
 - There is no history of earlier versions. Keep the folder in git if you want one.
 - You can't delete or move a note in the app. Delete or move its file.
 - Agents in a [closed department](departments.md) have notes of their own and can't read the rest. This works even when Notes are off.
-- While [memory](memory.md) is on, an agent can't write in another department's folder or another agent's file.
+- While [memory](memory.md) is on, the note tools refuse an agent's writes to another department's folder or another agent's file.
+  Editing the files directly is not refused.
 
 ## Related
 
