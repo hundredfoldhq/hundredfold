@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { containerCeiling, DOCKER_PATHS, hasDocker, type ContainerCeiling, type DockerPaths } from "./containers.js";
+import { containerCeiling, DOCKER_PATHS, dockerServiceRuns, hasDocker, type ContainerCeiling, type DockerPaths } from "./containers.js";
 import { DOCKER_SLICE, dockerFix } from "./docker-step.js";
 import { readPolicies, writeHostHealth } from "./host-state.js";
 import { bootId, type GrantHost } from "./host.js";
@@ -133,6 +133,11 @@ function containersFix(ceiling: ContainerCeiling | null, containerCpus: number |
 export function containersItem(containerCpus: number | null, hostCpus: number, paths: DockerPaths = DOCKER_PATHS): CheckItem {
   if (!hasDocker(paths)) return item("containers-limited", true, "no Docker on this host");
   const ceiling = containerCeiling(paths);
+  // With the step in place and Docker stopped, its service is not under the ceiling, and nothing needs setting up again.
+  if (ceiling?.slice === DOCKER_SLICE && !dockerServiceRuns(paths)) {
+    return item("containers-limited", false, "Docker is not running",
+      { admin: true, commands: [], note: "Whether containers are limited can be told only while Docker runs. Start Docker, then check again." });
+  }
   const ok = ceiling !== null && ceiling.builds && !ceiling.outside;
   return item("containers-limited", ok, containersDetail(ceiling, containerCpus),
     containersFix(ceiling, containerCpus, hostCpus));

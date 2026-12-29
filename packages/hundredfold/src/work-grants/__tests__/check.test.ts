@@ -68,7 +68,9 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     write(paths.socket, "");
     write(paths.daemonConfig, JSON.stringify({ "cgroup-parent": name }));
     write(path.join(slice(), "cpu.max"), `${quota}\n`);
-    if (builds) write(path.join(slice(), "docker.service", "cgroup.procs"), "1\n");
+    // A running Docker whose own service is not under the ceiling is in the system's slice.
+    const service = builds ? slice() : path.join(paths.cgroupRoot, "system.slice");
+    write(path.join(service, "docker.service", "cgroup.procs"), "1\n");
   }
 
   it("has nothing to limit without Docker", () => {
@@ -106,6 +108,18 @@ describe.skipIf(process.platform !== "linux")("grant check of a host's container
     expect(containersLimited(paths)).toBe(true);
     spoil();
     expect(containersLimited(paths)).toBe(false);
+  });
+
+  it.each([
+    ["the slice is still up", () => fs.rmSync(path.join(slice(), "docker.service"), { recursive: true })],
+    ["the slice is gone too", () => fs.rmSync(paths.cgroupRoot, { recursive: true })],
+  ])("says Docker is not running, and offers no commands, with the step in place and %s", (_, stop) => {
+    limited(true);
+    stop();
+    expect(containersItem(4, 32, paths)).toEqual({
+      id: "containers-limited", ok: false, detail: "Docker is not running",
+      fix: { admin: true, commands: [], note: "Whether containers are limited can be told only while Docker runs. Start Docker, then check again." },
+    });
   });
 
   it("says image builds are not limited while only Docker's own service is outside", () => {

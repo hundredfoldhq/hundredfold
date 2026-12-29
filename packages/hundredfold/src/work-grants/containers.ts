@@ -61,6 +61,12 @@ export function containerCeiling(paths: DockerPaths = DOCKER_PATHS): ContainerCe
   };
 }
 
+/** Whether Docker's own service has a group anywhere, as it does while it runs. */
+export function dockerServiceRuns(paths: DockerPaths = DOCKER_PATHS): boolean {
+  const found = (dir: string): boolean => folders(dir).some((name) => name === "docker.service" || found(path.join(dir, name)));
+  return found(paths.cgroupRoot);
+}
+
 /** Whether any container's scope is under `dir` but not under `ceiling`, wherever it was put. */
 function runsOutside(dir: string, ceiling: string): boolean {
   if (dir === ceiling) return false;

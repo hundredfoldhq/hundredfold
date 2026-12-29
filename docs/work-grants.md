@@ -464,5 +464,6 @@ Hundredfold checks it again, usually within a minute while an agent is using it.
   Where their CPU numbers or `atOnce` differ, the smallest applies. Each keeps its own wait, time limit and command; a
   command typed by hand gets the shortest wait and time limit.
 - **`hundredfold: command not found` in an agent:** install Hundredfold where that machine's `PATH` finds it.
+- **`unknown command 'grant'` in an agent:** that machine has an older Hundredfold. Upgrade it there.
 
 More settings: [Configuration](configuration.md#work-grants). Commands: [Command line](cli.md).
