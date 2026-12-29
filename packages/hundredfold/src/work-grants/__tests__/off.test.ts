@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
+import { readLaunch } from "../../engines/__tests__/helpers/read-launch.js";
 import { envName } from "../../shared/codename-env.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import type { Session } from "../../shared/types.js";
@@ -36,7 +37,7 @@ describe("with no grants reader", () => {
       destination: "agent@build-box", tunnelPort: 40000, gatewayPort: 7000, remoteCwd: "/srv/work",
       remoteEnv: { [envName("SESSION_ID")]: session.id }, bin: "/usr/bin/engine", args: [],
     });
-    expect(ssh.at(-1)).toBe(`cd '/srv/work' && exec env ${envName("SESSION_ID")}='${session.id}' '/usr/bin/engine'`);
+    expect(readLaunch(ssh.at(-1)!)).toBe(`cd '/srv/work' && exec env ${envName("SESSION_ID")}='${session.id}' '/usr/bin/engine'`);
   });
 
   it("answers no hook, asks no host and runs nothing when a session is stopped or a gateway starts", async () => {

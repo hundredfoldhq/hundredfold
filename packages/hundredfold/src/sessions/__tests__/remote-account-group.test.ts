@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { connectorMessage, connectorStub, eventually, scriptedEngine } from "./helpers/turn-parity-harness.js";
 import { HOUR, MINUTE, START, answer, fallbackConfig, fallbackExpiryHarness, limitedUntil } from "./helpers/fallback-expiry-harness.js";
 import type { Employee, EngineResult, EngineRunOpts } from "../../shared/types.js";
+import { readLaunch } from "../../engines/__tests__/helpers/read-launch.js";
 
 /**
  * A remote employee's new sessions are balanced across the group at the head of its chain, the way a gateway session's are:
@@ -102,7 +103,7 @@ function remoteClaude(script: EngineResult[]) {
         child.on("error", reject);
         child.on("close", () => resolve(out));
       });
-      launches.push({ dir, command: args.join(" "), hostSaw, ...(opts.resumeSessionId ? { resume: opts.resumeSessionId } : {}) });
+      launches.push({ dir, command: readLaunch(args.join(" ")), hostSaw, ...(opts.resumeSessionId ? { resume: opts.resumeSessionId } : {}) });
       return queue.length > 1 ? queue.shift()! : queue[0]!;
     },
     isAlive: () => false, kill: () => {}, killAll: () => {},

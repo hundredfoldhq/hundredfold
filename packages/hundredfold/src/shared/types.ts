@@ -1167,6 +1167,10 @@ export interface EngineLimitEngineSnapshot {
   stale?: boolean;
   /** The provider's own usage for the engine's default model's provider (opencode's built-in OpenCode Go provider), when no declared account covers it. */
   providerUsage?: ProviderUsage;
+  /** A local Claude account's weekly 5-hour limit reset: its switch and the last thing known of it. */
+  weeklyReset?: import("./claude-weekly-reset-rules.js").WeeklyResetView;
+  /** A local Claude account's one-off resets with a use-by date. */
+  datedResets?: import("./claude-dated-reset-rules.js").DatedResetsView;
 }
 
 export interface EngineLimitsResponse {

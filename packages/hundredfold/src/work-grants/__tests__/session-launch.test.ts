@@ -4,6 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readLaunch } from "../../engines/__tests__/helpers/read-launch.js";
 import { buildSshSpawnArgs, type SshSpawnOpts } from "../../engines/remote-stage.js";
 import { envName } from "../../shared/codename-env.js";
 import { formatProcessRef, processStartTime } from "../process-identity.js";
@@ -53,7 +54,7 @@ describe("an engine start while work grants are off", () => {
   it("is the remote command it was", () => {
     expect(remoteSessionPrelude("agent@build-box", "s1")).toBe("");
     const off = buildSshSpawnArgs(remote);
-    expect(off.at(-1)).toBe(`cd '/srv/work' && exec env ${envName("SESSION_ID")}='1f2e3d4c-0000' '/usr/bin/claude' '--model' 'a model' 'it'\\''s'`);
+    expect(readLaunch(off.at(-1)!)).toBe(`cd '/srv/work' && exec env ${envName("SESSION_ID")}='1f2e3d4c-0000' '/usr/bin/claude' '--model' 'a model' 'it'\\''s'`);
   });
 });
 

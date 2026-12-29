@@ -36,7 +36,7 @@ import { readHostAsset, relayStampShellCheck } from "../shared/host-assets.js";
 import { NAMES, nameAliases } from "../shared/codename.js";
 import { FALLBACK_FACTS_SNIPPET, remoteFallbackSources } from "./opencode-internal-fallback-remote.js";
 import { recordRemoteInternalFallback } from "./opencode-internal-fallback.js";
-import { BASH_FLAGS, remoteSessionPrelude } from "../work-grants/session-launch.js";
+import { remoteSessionPrelude } from "../work-grants/session-launch.js";
 import { UNITS_SCRIPT, unitsSaid, type UnitsQuestion } from "../work-grants/session-scope.js";
 import { envName } from "../shared/codename-env.js";
 
@@ -87,14 +87,10 @@ export function shq(value: string): string {
   return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
-/**
- * {@link shq} for a word a login shell reads, `fish` included: there a backslash inside single quotes escapes a quote or
- * another backslash, and stands for itself before anything else. So quotes, and the backslashes that would escape
- * something, stand outside the quotes, each behind a backslash, which every shell reads alike. No longer than `shq`
- * but for backslashes in a row, or before a quote or the end.
- */
+/** {@link shq} for a word a login shell reads, `fish` included. fish takes `\\` and `\'` as escapes inside single
+ *  quotes, so each run of quotes and backslashes is written in double quotes, which every such shell reads alike. */
 export function shqAnyShell(value: string): string {
-  return `'${value.replace(/(?:'|\\(?=[\\']|$)|(?<=\\)\\)+/g, (run) => `'${run.replace(/./g, "\\$&")}'`)}'`;
+  return `'${value.replace(/[\\']+/g, (run) => `'"${run.replace(/\\/g, "\\\\")}"'`)}'`;
 }
 
 /** ssh options shared by every control invocation.
@@ -259,8 +255,6 @@ export interface RemoteFacts {
   museBin?: string;
   /** What that opencode's `--version` said: which config shape it reads. */
   opencodeVersion?: string;
-  /** Where `bash` is, on a host that has it. */
-  bashBin?: string;
   hundredfoldVersion: string;
   /** Directory holding the remote install's `server-entry.js` / `scrub-entry.js`. */
   entryDir: string;
@@ -303,8 +297,8 @@ if ! command -v node >/dev/null 2>&1; then
 fi
 export PATH
 printf 'home=%s\\n' "$HOME"
-printf 'bash=%s\\n' "$(command -v bash 2>/dev/null || true)"
 printf 'node=%s\\n' "$(command -v node 2>/dev/null || true)"
+printf 'bash=%s\\n' "$(command -v bash 2>/dev/null || true)"
 printf 'claude=%s\\n' "$(command -v claude 2>/dev/null || true)"
 printf 'pi=%s\\n' "$(command -v pi 2>/dev/null || true)"
 printf 'opencode=%s\\n' "$(command -v opencode 2>/dev/null || true)"
@@ -334,10 +328,14 @@ function parseKeyValues(stdout: string): Record<string, string> {
  *  gateway process. The mount sentinel is deliberately NOT cached — it is the
  *  one fact that can go stale while the gateway keeps running. */
 const factsCache = new Map<string, RemoteFacts>();
+/** Where each host's `bash` was last seen. Kept when its facts are forgotten: a session already staged there may still be
+ *  about to build its launch. */
+const bashBins = new Map<string, string>();
 
 /** Exported for tests: drop cached host facts. */
 export function clearRemoteFactsCache(): void {
   factsCache.clear();
+  bashBins.clear();
 }
 
 /** Drop one host's cached facts: what was installed there has changed (an
@@ -521,11 +519,12 @@ export async function gatherFacts(destination: string, timeoutMs?: number): Prom
     stageDir: path.posix.join(kv.home, REMOTE_STAGE_DIR),
     nodeBin: kv.node,
     ...engineFacts(kv),
-    ...(kv.bash ? { bashBin: kv.bash } : {}),
     hundredfoldVersion: remoteVersion,
     entryDir: kv.entrydir,
   };
   factsCache.set(destination, facts);
+  if (kv.bash) bashBins.set(destination, kv.bash);
+  else bashBins.delete(destination);
   return facts;
 }
 
@@ -1931,15 +1930,14 @@ export function scopedLoginEnvCapture(): string {
 }
 
 /**
- * `script`, which ends in `"$@"`, read in place of the login shell, which may be one, such as `fish`, that cannot. `bash`
- * where the host has it, as for a local start: `dash`, which `sh` often is, drops what is not a shell name from the
- * environment, a function the login shell exported among it. The engine's own words are arguments of that shell and so
- * quoted once: a message near the longest a command line may be still fits.
+ * `line`, which is POSIX shell, handed whole to a shell that reads it as such. The login shell ssh runs it through may
+ * not, as `fish` does not: its quoting, `$$`, the sourced session files and the scoped capture. `bash` where the host has
+ * it: `dash`, which `sh` often is, drops from the environment whatever is not a shell name, an exported function among
+ * it. `--norc -p` keeps that `bash` from reading a start-up file or function a second time.
  */
-function readBySh(destination: string, script: string, engine: readonly string[]): string {
-  const bash = cachedRemoteFacts(destination)?.bashBin;
-  const shell = bash ? `${shqAnyShell(bash)} ${BASH_FLAGS.join(" ")}` : "sh -c";
-  return `exec ${shell} ${shqAnyShell(script)} sh ${engine.map(shqAnyShell).join(" ")}`;
+function readByPosixShell(destination: string, line: string): string {
+  const bash = bashBins.get(destination);
+  return `exec ${bash ? `${shqAnyShell(bash)} --norc -p -c` : "sh -c"} ${shqAnyShell(line)}`;
 }
 
 /** The command the remote shell runs: into the working directory, the session files sourced, the agent exec'd with its environment. */
@@ -1956,7 +1954,7 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const env = Object.entries(opts.remoteEnv)
     .map(([key, value]) => `${key}=${shq(value)}`)
     .join(" ");
-  const engine = [opts.bin, ...opts.args];
+  const agent = [opts.bin, ...opts.args].map(shq).join(" ");
   // Sourced BEFORE `env`, so the exported values are inherited through it while
   // `env -u` still strips the billing-critical names from the login profile.
   const source = [opts.envFile, opts.extraEnvFile].filter((file): file is string => file !== undefined).map((file) => `. ${shq(file)} && `).join("");
@@ -1970,14 +1968,12 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const allowance = remoteSessionPrelude(opts.destination, opts.remoteEnv[envName("SESSION_ID")], opts.args);
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
-  const start = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} `;
-  if (allowance && !opts.scopedLoginEnv) return `cd ${shq(opts.remoteCwd)} && ${readBySh(opts.destination, `${start}"$@"`, engine)}`;
-  const launch = `${start}${engine.map(shq).join(" ")}`;
+  const launch = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
   // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
-  const remoteCommand = opts.scopedLoginEnv
+  const line = opts.scopedLoginEnv
     ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
     : `cd ${shq(opts.remoteCwd)} && ${launch}`;
-  return remoteCommand;
+  return readByPosixShell(opts.destination, line);
 }
 
 /**

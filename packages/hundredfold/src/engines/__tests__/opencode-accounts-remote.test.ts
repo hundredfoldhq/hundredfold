@@ -4,6 +4,7 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RemoteExecutionConfig } from "../../shared/config-types.js";
 import type { OpencodeCloneModel } from "../../shared/opencode-clone.js";
+import { readLaunch } from "./helpers/read-launch.js";
 
 /**
  * The accounts of `engines.opencode.accounts` on a remote host (design,
@@ -183,7 +184,7 @@ describe.skipIf(process.platform === "win32")("a remote run turn's launch plan",
       sessionIds.at(-1)!,
       { remote, gatewayPort: 40123, disableFff: true, accounts: staging() },
     );
-    const argv = plan.args.join("\u0000");
+    const argv = readLaunch(plan.args.join("\u0000"));
     expect(argv).toContain("OPENCODE_CONFIG");
     expect(argv).toContain("session-env.sh");
     // The run command sources the keys file after the session-env file.
@@ -203,7 +204,7 @@ describe.skipIf(process.platform === "win32")("a remote run turn's launch plan",
       sessionIds.at(-1)!,
       { remote, gatewayPort: 40123, disableFff: true, accounts: twoAccounts(["go-b"]) },
     );
-    const argv = plan.args.join("\u0000");
+    const argv = readLaunch(plan.args.join("\u0000"));
     expect(argv).toContain("HUNDREDFOLD_SCRUB_ENV='GO_A_KEY,GO_B_KEY'");
     expect(argv).not.toContain(SENTINEL);
     expect(argv).not.toContain(KEY_A);

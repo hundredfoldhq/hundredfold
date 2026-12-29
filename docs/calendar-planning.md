@@ -61,6 +61,17 @@ so. A Todo has a fixed time or a preferred time, never both.
 - **Mark work done on a phone:** in Agenda, or in Month's list for a day, swipe its row left or right, and let go once the space behind it
   turns green. The notice that follows has **Undo**. It works on events you turned into a Todo too. In Day, a swipe changes the day.
 
+### Done on the calendar and done on the board
+
+The two go together:
+
+- **Close a Todo** and its blocks and events on the calendar read as done. Reopen it and they are open again. Time
+  that has not started is still given back to the calendar.
+- **Mark the last of a Todo's work done** and the Todo moves to done. The last means that no other block of it is still
+  to come, and, for an auto-scheduled Todo, no estimated time is left to place. **Undo** opens the Todo again.
+- The Todo stays where it is if it cannot be closed, for example while it has open sub-Todos, and the notice says why.
+  A block marked done by an agent never closes a Todo.
+
 A block you place or move is **pinned**: nothing moves it until you press **Unpin**. To pin a block where it is, press **Pin here**.
 
 If a block passes and you did not mark it done, it does not count as progress. The work is planned again.

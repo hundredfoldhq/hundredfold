@@ -1,11 +1,10 @@
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { buildSshSpawnArgs, clearRemoteFactsCache, gatherFacts } from "../../engines/remote-stage.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildSshSpawnArgs } from "../../engines/remote-stage.js";
 import { envName } from "../../shared/codename-env.js";
-import { getPackageVersion } from "../../shared/version.js";
 import { setSessionGrantsReader } from "../session-launch.js";
 
 const HOST = "agent@build-box";
@@ -24,33 +23,14 @@ describe.skipIf(process.platform === "win32")("a remote engine start on a host w
   });
   afterEach(() => {
     setSessionGrantsReader(null);
-    clearRemoteFactsCache();
-    vi.unstubAllEnvs();
     fs.rmSync(dir, { recursive: true, force: true });
   });
-
-  /** Has the gateway probe a host that answers with these facts, through an `ssh` of ours. */
-  async function probed(facts: Record<string, string>): Promise<void> {
-    const said = { home: "/home/agent", node: "/usr/bin/node", hundredfoldversion: getPackageVersion(), entrydir: "/opt/app/src/mcp", ...facts };
-    const answer = Object.entries(said).map(([key, value]) => `${key}=${value}\n`).join("");
-    fs.writeFileSync(path.join(dir, "answer"), answer);
-    fs.writeFileSync(path.join(dir, "ssh"), `#!/bin/sh\ncat >/dev/null\ncat '${dir}/answer'\n`, { mode: 0o755 });
-    vi.stubEnv("PATH", `${dir}${path.delimiter}${process.env.PATH}`);
-    await gatherFacts(HOST);
-  }
 
   const line = (bin: string, args: string[]): string =>
     buildSshSpawnArgs({ destination: HOST, tunnelPort: 40000, gatewayPort: 7000, remoteCwd: "/tmp", remoteEnv: { [envName("SESSION_ID")]: "s1" }, bin, args }).at(-1)!;
   /** What the engine is given, one argument a line, when `login` reads the line. */
   const given = (login: string): string =>
     execFileSync(login, ["-c", line("/usr/bin/printf", ["%s\\0", ...ARGS])], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir }, stdio: ["ignore", "pipe", "inherit"] });
-
-  it("is quoted words to the login shell, with nothing in them that fish takes as an escape", () => {
-    const [, words] = /^cd '\/tmp' && exec sh -c ([\s\S]+)$/.exec(line("/usr/bin/engine", ARGS))!;
-    // Inside single quotes no backslash stands before another, a quote or the end. Outside them each escapes one of those.
-    const word = String.raw`(?:'(?:[^'\\]|\\(?![\\']))*'|\\['\\])+`;
-    expect(words).toMatch(new RegExp(`^${word} sh(?: ${word})+$`));
-  });
 
   it("is longer than with work grants off by the prelude alone, whatever is in the message", () => {
     const longer = (message: string): number => {
@@ -73,24 +53,4 @@ describe.skipIf(process.platform === "win32")("a remote engine start on a host w
       expect(given(login!)).toBe(ARGS.map((arg) => `${arg}\0`).join(""));
     },
   );
-
-  it.skipIf(!fs.existsSync("/bin/bash"))("keeps a function the login shell exported, on a host that has bash", async () => {
-    await probed({ bash: "/bin/bash" });
-    const command = line("/bin/bash", ["-c", "greet"]);
-    const login = spawnSync("/bin/bash", ["-c", `greet() { echo hello; }; export -f greet; ${command}`], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir }, stdio: ["ignore", "pipe", "pipe"] });
-    expect(login.stdout).toBe("hello\n");
-  });
-
-  it.skipIf(!fs.existsSync("/bin/bash"))("does not run the user's .bashrc, which bash reads for a command sent over ssh", async () => {
-    await probed({ bash: "/bin/bash" });
-    fs.writeFileSync(path.join(dir, ".bashrc"), "echo printed\nexport LEAKED=1\n");
-    const out = execFileSync("/bin/sh", ["-c", line("/usr/bin/env", [])], { encoding: "utf8", env: { PATH: "/usr/bin:/bin", HOME: dir, SSH_CLIENT: "::1 1 22" }, stdio: ["ignore", "pipe", "inherit"] });
-    expect(out).toContain(`HOME=${dir}`);
-    expect(out).not.toMatch(/printed|LEAKED/);
-  });
-
-  it("is read by sh on a host that has no bash", async () => {
-    await probed({ bash: "" });
-    expect(line("/usr/bin/engine", [])).toContain("exec sh -c ");
-  });
 });

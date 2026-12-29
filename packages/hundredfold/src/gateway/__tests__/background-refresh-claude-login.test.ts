@@ -16,7 +16,11 @@ vi.mock("../org-registry.js", () => ({ orgRegistry: () => new Map() }));
 vi.mock("../engine-limits-feed.js", () => ({ engineLimitsFeed: { warm: async () => undefined } }));
 vi.mock("../../sessions/login-watch.js", () => ({ checkEngineLogins: async () => undefined }));
 vi.mock("../../sessions/claude-auth-watch.js", () => ({ observeClaudeCredentialsValid }));
-vi.mock("../../shared/claude-cli-usage.js", () => ({ readClaudeCliUsage }));
+vi.mock("../../shared/claude-cli-usage.js", async (importOriginal) => ({
+  // Only the constant is real: nothing here may start the CLI.
+  CLAUDE_USAGE_TTL_MS: (await importOriginal<typeof import("../../shared/claude-cli-usage.js")>()).CLAUDE_USAGE_TTL_MS,
+  readClaudeCliUsage,
+}));
 vi.mock("../../shared/opencode-catalogue.js", () => ({ onLateOpencodeDetails: () => () => undefined }));
 vi.mock("../../engines/opencode-launch.js", () => ({ opencodeDiscoveryEnv: () => ({}) }));
 vi.mock("../../shared/resolve-bin.js", () => ({ resolveBin: (_name: string, override?: string) => override ?? "claude" }));

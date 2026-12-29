@@ -24,6 +24,7 @@ import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { isExecutionAttempt } from "../work-items/link-role.js";
 import { holdLiveSignalsUntilCommit } from "../work-items/live-events.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
+import { mayAgentlessTakeOn, scopeDepartmentOfItem } from "../work-items/department-scope.js";
 import { parentOwnerSession } from "../work-items/todo-owner-session.js";
 import { isDetachedFromTodoOrAncestor } from "../work-items/todo-detachments.js";
 import { transition, TransitionError } from "../work-items/transitions.js";
@@ -479,6 +480,12 @@ export function answerDecision(id: string, caller: DecisionAnswerCaller, body: R
 /** The session a wake told. One that was silenced may not be told, so nobody has the answer yet. */
 const toldSession = (woke: { session: Session; silenced?: true }): string | undefined => (woke.silenced ? undefined : woke.session.id);
 
+/** What the session woken with an answer is told about the Todo. The root has no agent, so a dedicated department's is not its own. */
+function wakeNote(item: WorkItem, employee: Employee | undefined): string {
+  if (employee || mayAgentlessTakeOn(scopeDepartmentOfItem(item, getWorkItem))) return `You own ${item.id}; its asker session is gone.`;
+  return `The asker session on ${item.id} is gone. Only its department's own members can work on it: delegate to one of them.`;
+}
+
 /**
  * Deliver an answered Todo decision to the Todo's owner when its asker could not take it (D2): the owner's live
  * session, else a new one linked to the Todo, else the org root's. Safe to repeat: the delivery's attempt key is
@@ -488,6 +495,8 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: 
   const item = row.workItemId ? getWorkItem(row.workItemId) : undefined;
   if (!item || row.state !== "answered" || row.answerSurface === null) return undefined;
   const view = textViewOf(row);
+  const employee = ownerEmployee(context, item);
+  const ownerNote = wakeNote(item, employee);
   const input = {
     workItemId: item.id,
     role: "execute" as const,
@@ -495,13 +504,12 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: 
     title: `Decision on ${item.id}: ${item.title}`,
     sourceAttempt: `decision:${row.id}`,
     deliveryKind: "decision-answer",
-    message: answerDeliveryMessage(view, row.id, row.answerSurface, view.answeredBy, `You own ${item.id}; its asker session is gone.`),
+    message: answerDeliveryMessage(view, row.id, row.answerSurface, view.answeredBy, ownerNote),
     displayMessage: `Decision answered: ${answerPhrase(view)}`,
     reachRunningTurn: true as const,
     by,
     behind: saidOrUnknown(behind),
   };
-  const employee = ownerEmployee(context, item);
   let sessionId: string | undefined;
   try {
     const woke = employee ? wakeEmployeeOnTodo(context, { ...input, employee }) : wakeRootOnTodo(context, input);

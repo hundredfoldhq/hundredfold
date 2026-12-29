@@ -24,7 +24,7 @@ use std::{
 
 use crate::{
     commands::NativeError,
-    voice::{platform_capture, platform_event, AudioPlatform, PlatformCommand},
+    voice::{permission_answer, platform_capture, platform_event, AudioPlatform, PlatformCommand},
 };
 
 /// Time allowed for the user to answer the permission prompts.
@@ -139,10 +139,7 @@ impl AudioPlatform for AndroidPlatform {
         let (guard, _) = condvar
             .wait_timeout_while(guard, PERMISSION_TIMEOUT, |answer| answer.is_none())
             .map_err(|_| NativeError::transport())?;
-        match *guard {
-            Some(true) => Ok(()),
-            _ => Err(NativeError::permission_denied()),
-        }
+        permission_answer(*guard)
     }
 
     fn start(&self, mode: Mode) -> Result<(), NativeError> {

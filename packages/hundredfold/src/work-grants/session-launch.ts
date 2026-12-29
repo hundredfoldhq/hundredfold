@@ -57,7 +57,7 @@ export function sessionGrants(host: string = LOCAL): SessionGrants | null {
  * otherwise reads even for one command when it is the first shell and its input is a socket, as Node's pipes are, or came
  * over `ssh`: what that file exports or prints is not the session's.
  */
-export const BASH_FLAGS: readonly string[] = ["--norc", "-p", "-c"];
+const BASH_FLAGS: readonly string[] = ["--norc", "-p", "-c"];
 const BASH = ["/bin/bash", "/usr/bin/bash", "/usr/local/bin/bash"];
 
 let localShell: { bin: string; flags: readonly string[] } | undefined;
