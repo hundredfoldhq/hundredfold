@@ -1,6 +1,7 @@
 /* What has been typed into "New entry", kept outside the form: closing the panel, another tab in front, a reconnect or a
  * reload must not take it. Kept per viewer in this browser tab's storage, and dropped when it is added or cancelled. */
 import { useCallback, useState } from "react"
+import { gatewayTransport } from "@/lib/gateway-transport"
 import type { MemoryKind } from "@/lib/memory-api"
 
 export interface AddDraft {
@@ -12,7 +13,8 @@ export interface AddDraft {
 
 export const EMPTY_DRAFT: AddDraft = { store: null, text: "", kind: "fact" }
 
-const keyOf = (viewer: string) => `hundredfold-memory-draft:${viewer}`
+/** Kept under the gateway it was written for, as chat drafts are: the native app opens several from one page. */
+const keyOf = (viewer: string) => `hundredfold-memory-draft:${gatewayTransport().profile.origin}:${viewer}`
 
 function stored(viewer: string): AddDraft {
   try {
