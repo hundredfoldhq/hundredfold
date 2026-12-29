@@ -1,7 +1,9 @@
-// SC-003: fifty grants ended in mixed ways. None may stay held, none may leave work running, and none
+// SC-003: fifty grants and more ended in mixed ways. None may stay held, none may leave work running, and none
 // may be missing from the record, the host's and the gateway's.
 //
-//   node endings.mjs run <ledger.json>            finished, failed, caller killed, agent stopped, gateway restarted
+//   node endings.mjs run <ledger.json>            finished, failed, caller killed, agent stopped, gateway restarted,
+//                                                 and stopped as it starts
+//   node endings.mjs starting <ledger.json>       only the last of those
 //   node endings.mjs before-restart <ledger.json> leaves grants running and waiting: restart the machine now
 //   node endings.mjs after-restart <ledger.json>
 //   node endings.mjs verdict <ledger.json>        waits out the kept places, then checks every one of them
@@ -131,6 +133,131 @@ async function agentStopped() {
   }
 }
 
+/** A person's request whose first words from `grant run` are wanted: its grant's id, as soon as it says it started. */
+function starting({ words }, asGiven = false) {
+  // A process group of its own, as a command at a terminal has: Ctrl-C goes to the whole group.
+  const child = run(hundredfold, ["grant", "run", ...(asGiven ? words : ["--", ...words])], { detached: true, stdio: ["ignore", "ignore", "pipe"] });
+  const ended = new Promise((resolve) => child.on("exit", (status, signal) => resolve(status ?? signal)));
+  const started = new Promise((resolve) => {
+    let said = "";
+    child.stderr.on("data", (data) => {
+      said += data;
+      const found = /started with .*\(([0-9a-f]+)\)/.exec(said);
+      if (found) resolve(found[1]);
+    });
+    child.on("exit", () => resolve(null));
+  });
+  return { child, ended, started };
+}
+
+const cancel = (id) => new Promise((resolve) => run(hundredfold, ["grant", "cancel", id]).on("exit", resolve));
+
+/** After a stop sent as the work started: the caller has gone, nothing runs, and the record says cancelled. */
+async function stoppedThen(made, { child, ended }, id) {
+  const entry = ledger.entries.find((found) => found.tag === made.tag);
+  const status = await Promise.race([ended, sleep(60_000).then(() => "still there")]);
+  entry.callerStatus = status;
+  await cleared(made.tag);
+  const state = rowOf(made.tag)?.state;
+  if (status === "still there" || state !== "cancelled") {
+    note(`${made.tag} (${entry.how}): the caller: ${status}; the record: ${state}`);
+    // So that it does not hold the CPU the cases after it need.
+    if (id) await cancel(id);
+    try {
+      process.kill(-child.pid, "SIGKILL");
+    } catch {
+      // It has gone.
+    }
+    await sleep(3000);
+  }
+  save();
+}
+
+/** A request's words as a shell line, which `grant run` hands to a shell of its own. */
+const asShell = ({ words }) => ["--shell", words.join(" ")];
+
+/** The work itself, not the `grant run` that asked for it. */
+const atWork = (tag) => processesWith(`work.mjs ${tag} `).filter(({ line }) => !line.includes(" grant run "));
+
+/** Milliseconds from `grant run` saying it started to its work appearing, on this machine as it is now. */
+async function startTakes(shell) {
+  const made = request("stopped as it starts", "how long a start takes", { seconds: 2 });
+  const job = starting(shell ? { words: asShell(made) } : made, shell);
+  await job.started;
+  const from = performance.now();
+  await until(() => atWork(made.tag).length, 30_000, "the work to appear", 10);
+  const took = Math.round(performance.now() - from);
+  await job.ended;
+  await cleared(made.tag);
+  return took;
+}
+
+/** Ctrl-C typed at a real terminal, at moments from well before the work appears to just after. */
+async function typedAsItStarts() {
+  for (const shell of [false, true]) {
+    const takes = await startTakes(shell);
+    ledger.startTakesMs = { ...ledger.startTakesMs, [shell ? "shell" : "words"]: takes };
+    log(`a start takes ${takes} ms (${shell ? "--shell" : "words"})`);
+    for (let delay = Math.max(0, takes - 600); delay <= takes + 150; delay += 25) {
+      const made = request("stopped as it starts", `Ctrl-C at a terminal, ${shell ? "--shell, " : ""}${delay} ms after it said it started`);
+      const entry = ledger.entries.at(-1);
+      const args = [`${GUEST}/term.py`, String(delay), hundredfold, "grant", "run", ...(shell ? asShell(made) : ["--", ...made.words])];
+      entry.callerStatus = await new Promise((resolve) => {
+        let said = "";
+        const child = run("python3", args, { stdio: ["ignore", "pipe", "inherit"] });
+        child.stdout.on("data", (data) => { said += data; });
+        child.on("close", () => resolve(said.trim()));
+      });
+      await cleared(made.tag);
+      const state = rowOf(made.tag)?.state;
+      if (entry.callerStatus === "still there" || state !== "cancelled") {
+        note(`${made.tag} (${entry.how}): the caller: ${entry.callerStatus}; the record: ${state}`);
+        const id = rowOf(made.tag)?.id;
+        if (id && ["queued", "running"].includes(state)) await cancel(id);
+        await sleep(3000);
+      }
+      save();
+    }
+  }
+}
+
+async function stoppedAsItStarts() {
+  log("stopped as it starts");
+  await typedAsItStarts();
+  for (const how of ["Ctrl-C", "cancel"]) {
+    for (const delay of [0, 10, 30, 60, 100, 200, 400, 800]) {
+      const made = request("stopped as it starts", `${how} ${delay} ms after it said it started`);
+      const job = starting(made);
+      const id = await job.started;
+      await sleep(delay);
+      // `grant cancel` is a program of its own, so it lands later than the delay by the time that takes to start.
+      if (how === "cancel") await cancel(id);
+      else {
+        try {
+          process.kill(-job.child.pid, "SIGINT");
+        } catch {
+          note(`${made.tag}: gone before Ctrl-C could be sent`);
+        }
+      }
+      await stoppedThen(made, job, id);
+    }
+  }
+  // A waiting request cancelled just as the grants in its way end, so that the cancel and its turn meet.
+  for (let at = 0; at < 4; at++) {
+    const holders = [request("stopped as it starts", "a holder, killed", { seconds: 600 }), request("stopped as it starts", "a holder, killed", { seconds: 600 })].map((made) => ({ made, ...person(made) }));
+    for (const { made } of holders) await inState(made.tag, "running");
+    const made = request("stopped as it starts", "cancel of a waiting request as its turn comes");
+    const job = starting(made);
+    await inState(made.tag, "queued");
+    const cancelled = cancel(rowOf(made.tag).id);
+    await sleep(at * 250);
+    for (const { child } of holders) child.kill("SIGKILL");
+    await cancelled;
+    await stoppedThen(made, job, rowOf(made.tag).id);
+    for (const holder of holders) await cleared(holder.made.tag);
+  }
+}
+
 async function gatewayRestarted() {
   log("gateway restarted");
   for (const [round, how] of ["stop and start", "killed and started"].entries()) {
@@ -219,6 +346,12 @@ if (step === "run") {
   await callerKilled();
   await agentStopped();
   await gatewayRestarted();
+  await stoppedAsItStarts();
+} else if (step === "starting") {
+  setupGateway();
+  await startGateway();
+  await setGrants(NUMBERS);
+  await stoppedAsItStarts();
 } else if (step === "before-restart") {
   await beforeRestart();
 } else if (step === "after-restart") {

@@ -81,6 +81,12 @@ if (standIn) {
   fs.writeFileSync(`${env.XDG_CONFIG_HOME}/opencode/opencode.json`, JSON.stringify({ provider: { standin: { npm: "@ai-sdk/openai-compatible", options: { baseURL: `${standIn.url}/v1`, apiKey: "stand-in" }, models: { test: {} } } } }));
 }
 
+// An agent that types `hundredfold` must get the build under test, as on a normal install, and not
+// whatever else this machine has on its PATH.
+fs.mkdirSync(`${scratch}/bin`, { recursive: true });
+fs.writeFileSync(`${scratch}/bin/hundredfold`, `#!/bin/sh\nexec '${process.execPath}' '${repo}/packages/hundredfold/dist/bin/hundredfold.js' "$@"\n`, { mode: 0o755 });
+env.PATH = gatewayEnv.PATH = `${scratch}/bin:${process.env.PATH}`;
+
 execFileSync(`${repo}/scripts/hundredfold-sandbox.sh`, ["create", "runs", "--port", String(port)], { env: { ...env, HUNDREDFOLD_REPO: repo }, stdio: "inherit" });
 
 // The invented repository: a session starts in the instance home, so it lives there.
@@ -151,26 +157,26 @@ async function finish() {
 // An interrupted run must not leave its policy, gateway or holder on the machine.
 for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void finish().finally(() => process.exit(130)));
 
-/** The conversation as the engine stored it: what each shell call returned, and whether the model went on. */
+/** What only the test run itself prints. */
+const TEST_OUTPUT = /holds up over many carts|\bpass 2\b/;
+
+/** The conversation as the engine stored it, and whether the tests' output reached the model and it went on. */
 function conversation(engine, engineSession) {
   if (engine === "opencode") {
     const db = new DatabaseSync(`${env.XDG_DATA_HOME}/opencode/opencode.db`, { readOnly: true });
     const rows = db.prepare("select type, data from session_message where session_id = ? order by seq").all(engineSession);
     db.close();
     const entries = rows.map((row) => ({ type: row.type, ...JSON.parse(row.data) }));
-    const parts = entries.flatMap((entry, at) => (entry.content ?? []).filter((part) => part.type === "tool" && part.name === "shell").map((part) => ({ at, status: part.state?.status })));
     const answeredAfter = (at) => entries.slice(at + 1).some((entry) => entry.type === "assistant");
-    return { entries, reached: parts.length > 0 && parts.every((part) => part.status === "completed" && answeredAfter(part.at)) && !/server restarted while you were working/i.test(JSON.stringify(entries)) };
+    const reached = entries.some((entry, at) => (entry.content ?? []).some((part) => part.type === "tool" && part.state?.status === "completed" && TEST_OUTPUT.test(textOf(part.state.content))) && answeredAfter(at));
+    return { entries, reached: reached && !/server restarted while you were working/i.test(JSON.stringify(entries)) };
   }
   const folder = `${gatewayEnv.CLAUDE_CONFIG_DIR}/projects/${home.replace(/[^A-Za-z0-9]/g, "-")}`;
   const entries = fs.readFileSync(`${folder}/${engineSession}.jsonl`, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  const blocks = entries.flatMap((entry, at) => (Array.isArray(entry.message?.content) ? entry.message.content.map((block) => ({ at, block })) : []));
-  const calls = blocks.filter(({ block }) => block.type === "tool_use" && block.name === "Bash");
-  const answered = calls.every(({ block }) => {
-    const result = blocks.find((other) => other.block.type === "tool_result" && other.block.tool_use_id === block.id);
-    return result && !result.block.is_error && entries.slice(result.at + 1).some((entry) => entry.type === "assistant");
-  });
-  return { entries, reached: calls.length > 0 && answered };
+  const reached = entries.some((entry, at) => Array.isArray(entry.message?.content)
+    && entry.message.content.some((block) => block.type === "tool_result" && TEST_OUTPUT.test(textOf(block.content)))
+    && entries.slice(at + 1).some((later) => later.type === "assistant"));
+  return { entries, reached };
 }
 
 const textOf = (content) => (typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n"));

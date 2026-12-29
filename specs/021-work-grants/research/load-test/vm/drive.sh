@@ -2,7 +2,7 @@
 # The whole load test: boots the throwaway machine, puts the build in it, runs the load and the mixed
 # endings (with a clean reboot and a pulled plug among them), brings the results out and takes it down.
 #
-#   VM_IMAGE=<cloud image> drive.sh <vm dir> <built checkout> <result dir> [load|endings|all]
+#   VM_IMAGE=<cloud image> drive.sh <vm dir> <built checkout> <result dir> [load|endings|starting|all]
 #
 # KEEP=1 leaves the machine up afterwards, to look around in it.
 set -euo pipefail
@@ -61,6 +61,11 @@ if [ "$what" = endings ] || [ "$what" = all ]; then
     step "after the machine restarted ($how)" "endings.mjs after-restart \$HOME/ledger.json" endings
   done
   step "verdict" "endings.mjs verdict \$HOME/ledger.json" endings
+  in_vm cat ledger.json > "$out/ledger.json"
+fi
+# Only the stops sent as the work starts, which the endings include.
+if [ "$what" = starting ]; then
+  step "stopped as it starts" "endings.mjs starting \$HOME/ledger.json" endings
   in_vm cat ledger.json > "$out/ledger.json"
 fi
 say "done"
