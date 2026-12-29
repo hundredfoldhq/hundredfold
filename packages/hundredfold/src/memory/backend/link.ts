@@ -34,6 +34,8 @@ export class BackendLink {
   constructor(
     private readonly backend: MemoryBackend,
     private readonly deps: LinkDeps,
+    /** The key of the server `backend` speaks to (`serverKey`): made with it, so the two cannot differ. */
+    readonly server: string,
   ) {
     this.gated = {
       check: () => backend.check(),

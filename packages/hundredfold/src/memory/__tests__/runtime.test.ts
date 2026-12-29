@@ -8,6 +8,7 @@ import { logger } from "../../shared/logger.js";
 import { BackendLink } from "../backend/link.js";
 import { Mem0Backend } from "../backend/mem0.js";
 import { MemoryBackendError, type MemoryBackend } from "../backend/types.js";
+import { indexedOn, serverKey } from "../reindex.js";
 import { memoryService, memoryStatus, startMemoryRuntime, type MemoryRuntime, type MemoryRuntimeDeps } from "../runtime.js";
 import { InMemoryBackend } from "../test-support/in-memory-backend.js";
 import { agent, at, setup, stores, support, type Harness } from "./harness.js";
@@ -389,6 +390,61 @@ describe("a changed server", () => {
   });
 });
 
+describe("a config that reads differently once", () => {
+  const [usual, odd] = ["http://usual.test", "http://odd.test"];
+
+  /**
+   * Index one entry, then write another, the config naming another server on its `nth` read after that and on no other.
+   * Returns every put made under a key that is not its server's, and every entry not left indexed on the usual one.
+   */
+  async function oddAt(nth: number): Promise<string[]> {
+    const servers = new Map([usual, odd].map((url) => [url, new InMemoryBackend(url)]));
+    const wrong: string[] = [];
+    let reads = -1_000_000;
+    let armed = false;
+    runtime = startMemoryRuntime({
+      getConfig: () => {
+        reads += 1;
+        return configured(armed && reads === nth ? odd : usual);
+      },
+      now,
+      createBackend: ({ url }) => {
+        const server = servers.get(url)!;
+        const backend = new InMemoryBackend();
+        backend.put = async (namespace, entryId, text) => {
+          const store = h.db.prepare("SELECT id FROM memory_stores WHERE namespace = ?").pluck().get(namespace) as string;
+          if (indexedOn(h.db, store) !== serverKey(url)) wrong.push(`a put to ${url} under another server's key`);
+          return server.put(namespace, entryId, text);
+        };
+        backend.replace = (ref, text) => server.replace(ref, text);
+        return backend;
+      },
+    });
+    await runtime.settle();
+    write("the blue door");
+    await tick();
+    write("the red door");
+    [reads, armed] = [0, true];
+    await pass(5);
+
+    const rows = h.db.prepare("SELECT text, index_ref, index_state FROM memory_entries").all() as
+      Array<{ text: string; index_ref: string; index_state: string }>;
+    for (const row of rows) {
+      if (row.index_state !== "indexed" || servers.get(usual)!.copies.get(row.index_ref)?.text !== row.text) {
+        wrong.push(`"${row.text}" is not indexed on the usual server`);
+      }
+    }
+    await runtime.stop();
+    for (const table of ["memory_stores", "memory_entries", "memory_index_jobs"]) h.db.exec(`DELETE FROM ${table}`);
+    return wrong;
+  }
+
+  // The reads the second put makes, and a few after it: each in turn is the odd one.
+  it.each(Array.from({ length: 12 }, (_, i) => i + 1))("never stamps one server's key for another's backend: read %i", async (nth) => {
+    expect(await oddAt(nth)).toEqual([]);
+  });
+});
+
 describe("status", () => {
   it("counts the jobs waiting and says since when the oldest has", async () => {
     expect(memoryStatus()).toMatchObject({ pendingJobs: 0, oldestPendingAt: null });
@@ -463,7 +519,7 @@ describe("a check begun before a failure", () => {
     const answers: Array<(result: { state: "ok" | "down" }) => void> = [];
     backend.check = () => new Promise((resolve) => answers.push(resolve));
     backend.put = () => Promise.reject(new MemoryBackendError("unreachable", "no answer"));
-    const link = new BackendLink(backend as MemoryBackend, { now, current: () => true, ready: () => {} });
+    const link = new BackendLink(backend as MemoryBackend, { now, current: () => true, ready: () => {} }, "server-a");
 
     const first = link.check();
     answers.shift()!({ state: "ok" });

@@ -357,6 +357,29 @@ describe("a reindex asked for", () => {
   });
 });
 
+describe("a reindex asked for twice", () => {
+  it("queues nothing twice before the first has run", async () => {
+    await indexed("blue door");
+    const moved = await indexed("red door");
+    // Its put has run and the removal of its old copy still waits, so the entry's last job is a delete.
+    move(moved, platform);
+    const held = backend.hold("remove");
+    indexer.pump();
+    await flush();
+    reindexStore(h.db, support, h.clock.now());
+    reindexStore(h.db, platform, h.clock.now());
+    const queued = h.jobs();
+    reindexStore(h.db, support, h.clock.now());
+    reindexStore(h.db, platform, h.clock.now());
+    expect(h.jobs()).toEqual(queued);
+    expect(queued.filter((job) => job.op === "put")).toHaveLength(2);
+    held.release();
+    await indexer.settle();
+    await run();
+    expect(h.jobs()).toEqual([]);
+  });
+});
+
 describe("puts and removals", () => {
   it("does nothing for a put whose row is gone", async () => {
     const id = write("blue door");

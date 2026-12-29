@@ -50,7 +50,7 @@ const sameTarget = (a: Target | null, b: Target | null): boolean => a?.url === b
 
 class Runtime {
   readonly indexer: Indexer;
-  private link: { to: BackendLink; target: Target; server: string } | null = null;
+  private link: { to: BackendLink; target: Target } | null = null;
   private stopped = false;
   readonly now: () => Date;
 
@@ -63,14 +63,14 @@ class Runtime {
   follow(): BackendLink | null {
     const target = this.stopped ? null : targetOf(this.deps.getConfig());
     if (!sameTarget(target, this.link?.target ?? null)) {
-      this.link = target ? { to: this.connect(target), target, server: serverKey(target.url) } : null;
+      this.link = target ? { to: this.connect(target), target } : null;
     }
     return this.link?.to ?? null;
   }
 
   served(): ServedBackend | null {
     const link = this.follow();
-    return link?.open ? { backend: link.gated, server: this.link!.server } : null;
+    return link?.open ? { backend: link.gated, server: link.server } : null;
   }
 
   tick(): void {
@@ -98,15 +98,17 @@ class Runtime {
 
   private connect(target: Target): BackendLink {
     const create = this.deps.createBackend ?? ((to: Target) => new Mem0Backend(to));
-    return new BackendLink(create(target), {
+    const server = serverKey(target.url);
+    const deps = {
       now: this.now,
-      current: (link) => this.follow() === link,
+      current: (link: BackendLink) => this.follow() === link,
       ready: () => {
-        followServerInAll(initDb(), serverKey(target.url), this.now());
+        followServerInAll(initDb(), server, this.now());
         this.indexer.release();
         this.indexer.pump();
       },
-    });
+    };
+    return new BackendLink(create(target), deps, server);
   }
 }
 

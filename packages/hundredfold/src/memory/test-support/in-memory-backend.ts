@@ -15,6 +15,9 @@ export class InMemoryBackend implements MemoryBackend {
   lies: MemoryHit[] = [];
   private refs = 0;
 
+  /** `refPrefix` keeps two servers' refs apart, as a real server's random ids would be. */
+  constructor(private readonly refPrefix = "ref") {}
+
   private async call(method: keyof MemoryBackend, args: unknown[]): Promise<void> {
     this.calls.push({ method, args });
     if (this.delayMs > 0) await new Promise((resolve) => setTimeout(resolve, this.delayMs));
@@ -29,7 +32,7 @@ export class InMemoryBackend implements MemoryBackend {
   async put(namespace: string, entryId: string, text: string): Promise<string> {
     await this.call("put", [namespace, entryId, text]);
     this.refs += 1;
-    const ref = `ref-${this.refs}`;
+    const ref = `${this.refPrefix}-${this.refs}`;
     this.copies.set(ref, { namespace, entryId, text });
     return ref;
   }
