@@ -1,9 +1,11 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { evaluateCommandPolicy } from "../../shared/command-policy.js";
+import { writePolicy } from "../../work-grants/host-state.js";
 import { ALLOWED_REMOVALS, REFUSED_DISK_COMMANDS, REFUSED_REMOVALS } from "../../shared/__tests__/command-policy-removals.js";
 import { commandPolicyPluginEntry, localCommandPolicyPlugins, localOpencodePlugins } from "../opencode-command-policy.js";
 import { localAssetsDir } from "../opencode-command-timeout.js";
@@ -182,5 +184,43 @@ describe("the plugins on a host with work grants", () => {
     const event = { tool: "shell", input: { command: typed, timeout: 1000 } as Record<string, unknown> };
     await hook!(event);
     expect(event.input.timeout).toBe(7 * 60_000);
+  });
+
+  /** A host that wraps `pnpm test`, as the session's prelude would have told the plugin. */
+  function wrappingHost(): void {
+    const state = fs.mkdtempSync(path.join(os.tmpdir(), "hf-oc-rules-"));
+    writePolicy(state, "f0f0f0f0", {
+      version: 1, backend: "command", grantCpus: null, grantSize: null, sessionCpus: null, sessionsCpus: null, containerCpus: null,
+      atOnce: null, waitMinutes: null, runMinutes: null, command: ["env"], wrap: true, heavy: [{ match: "pnpm test", cpus: null, runMinutes: null }],
+    });
+    vi.stubEnv("HUNDREDFOLD_GRANTS_STATE_DIR", state);
+    vi.stubEnv("HUNDREDFOLD_GRANT_CLI", JSON.stringify(["hundredfold"]));
+  }
+  const WRAPPED = "hundredfold grant run --auto --shell 'pnpm test'";
+
+  it.skipIf(process.platform === "win32").each([["allow", WRAPPED], ["deny", "pnpm test"]])("on 1.x asks for the rules of the session's agent: %s", async (effect, expected) => {
+    wrappingHost();
+    const client = {
+      session: { get: async () => ({ data: { agent: "build", permission: [] } }) },
+      app: { agents: async () => ({ data: [{ name: "build", permission: [{ permission: "bash", pattern: "git *", action: effect }] }] }) },
+    };
+    const hooks = await (Object.values(await v1Module())[0] as (ctx: unknown) => Promise<Record<string, (i: unknown, o: { args: Record<string, unknown> }) => Promise<void>>>)({ client });
+    const output = { args: { command: "pnpm test" } as Record<string, unknown> };
+    await hooks["tool.execute.before"]!({ tool: "bash", sessionID: "s1" }, output);
+    expect(output.args.command).toBe(expected);
+  });
+
+  it.skipIf(process.platform === "win32").each([["allow", "build", WRAPPED], ["ask", "build", "pnpm test"], ["allow", "gone", "pnpm test"]])("on 2.x asks for the rules of the calling agent: %s, %s", async (effect, agent, expected) => {
+    wrappingHost();
+    let hook: ((event: Record<string, unknown> & { input: Record<string, unknown> }) => Promise<void>) | undefined;
+    const plugin = (await v2Module()).default as { setup: (ctx: unknown) => Promise<void> };
+    await plugin.setup({
+      tool: { hook: async (_name: string, fn: typeof hook) => { hook = fn; } },
+      agent: { list: async () => ({ data: [{ id: "build", permissions: [{ action: "shell", resource: "git *", effect }] }] }) },
+      session: { get: async () => ({ id: "s1" }) },
+    });
+    const event = { tool: "shell", agent, sessionID: "s1", input: { command: "pnpm test" } as Record<string, unknown> };
+    await hook!(event);
+    expect(event.input.command).toBe(expected);
   });
 });

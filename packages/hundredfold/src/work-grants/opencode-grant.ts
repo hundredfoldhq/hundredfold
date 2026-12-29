@@ -129,21 +129,55 @@ function policyOf(stateDir: string, gateway: string): HostPolicy | undefined {
 const wraps = (policy: HostPolicy, stateDir: string): boolean =>
   policy.wrap && (policy.backend === "command" || readHostHealth(stateDir)?.state === "ready");
 
-/** The line to run in place of `line`: through a grant where it is heavy and this host takes it. */
-function rewritten(line: string, policy: HostPolicy | undefined, env: NodeJS.ProcessEnv, stateDir: string): string {
+/** OpenCode's shell tool, `bash` in 1.x and `shell` after. */
+const SHELL_TOOLS = ["bash", "shell"];
+const named = (pattern: string): boolean => {
+  const glob = new RegExp(`^${pattern.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".")}$`);
+  return SHELL_TOOLS.some((tool) => glob.test(tool));
+};
+
+/** One resolved rule: `{permission, pattern, action}` in 1.x, `{action, resource, effect}` after. */
+function restricts(rule: Record<string, unknown> | null): boolean {
+  const [tool, effect] = rule?.effect === undefined ? [rule?.permission, rule?.action] : [rule.action, rule.effect];
+  if (typeof tool !== "string" || typeof effect !== "string") return true;
+  return effect !== "allow" && named(tool);
+}
+
+/**
+ * Whether the rules in force deny or ask about any shell command, or cannot be read. A wrapped command is one quoted
+ * argument, so such a rule would not see what is in it, and the line is left as typed.
+ */
+async function userRulesHold(rules: () => Promise<unknown>): Promise<boolean> {
+  try {
+    const list = await rules();
+    return !Array.isArray(list) || list.some((rule) => restricts(rule as Record<string, unknown> | null));
+  } catch {
+    return true;
+  }
+}
+
+/** The line to run in place of `line`: through a grant where it is heavy, this host takes it, and no rule forbids. */
+async function rewritten(line: string, rules: () => Promise<unknown>, policy: HostPolicy | undefined, env: NodeJS.ProcessEnv, stateDir: string): Promise<string> {
   if (!policy || !wraps(policy, stateDir)) return line;
-  return wrap(line, policy.heavy, ownCli(env))?.line ?? line;
+  const wrapped = wrap(line, policy.heavy, ownCli(env));
+  return !wrapped || (await userRulesHold(rules)) ? line : wrapped.line;
 }
 
 /**
  * Rewrites one shell call's input in place. It is left as it is off a host with a backend. The state folder is the
- * one the prelude found: inside OpenCode, `os.userInfo()` gives `$HOME` for the account's home.
+ * one the prelude found: inside OpenCode, `os.userInfo()` gives `$HOME` for the account's home. `rules` gives the
+ * resolved permission rules of the session and the agent that made the call.
  */
-export function applyGrant(input: ShellCallInput, env: NodeJS.ProcessEnv = process.env, stateDir: string = env[GRANT_ENV.stateDir] || grantsStateDir()): void {
+export async function applyGrant(
+  input: ShellCallInput,
+  rules: () => Promise<unknown>,
+  env: NodeJS.ProcessEnv = process.env,
+  stateDir: string = env[GRANT_ENV.stateDir] || grantsStateDir(),
+): Promise<void> {
   const gateway = env[GRANT_ENV.gateway];
   if (!gateway || typeof input.command !== "string") return;
   const policy = policyOf(stateDir, gateway);
-  const line = rewritten(input.command, policy, env, stateDir);
+  const line = await rewritten(input.command, rules, policy, env, stateDir);
   input.command = line;
   // A background command holds no turn, and has no timeout to run out.
   if (input.background === true) return;

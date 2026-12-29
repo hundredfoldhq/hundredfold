@@ -184,6 +184,8 @@ export const GRANT_ENV = {
   gateway: envName("GRANTS_GATEWAY"),
   /** Given by the prelude, for code inside an engine that cannot find the state folder as `grant run` does. */
   stateDir: envName("GRANTS_STATE_DIR"),
+  /** What the engine's command line says about permission rules, as JSON, for the hook relay. */
+  commandLine: envName("GRANT_COMMAND_LINE"),
   /** The words that start `hundredfold` on the host, as JSON, for the OpenCode plugin. */
   cli: envName("GRANT_CLI"),
   /** Given to some sessions by the gateway: the longest `grant run` waits there, whatever it was asked. */

@@ -64,9 +64,38 @@ export interface EngineLaunch {
 /** What starts `hundredfold` on this machine: the Node the gateway runs on, and this install's script. */
 const ownCli = (): string[] => [process.execPath, fileURLToPath(new URL("../../bin/hundredfold.js", import.meta.url))];
 
+/** A tool list that names the shell: `Bash`, `Bash(…)`, or `*`, which is every tool. */
+const NAMES_SHELL = /(?:^|[\s,])(?:Bash|\*)(?=$|[\s,(])/;
+const SETTINGS_FLAG = /^--settings(?:=([\s\S]*))?$/;
+const DENIES_FLAG = /^--disallowed(?:Tools|-tools)(?:=([\s\S]*))?$/;
+
+/** The words after a flag that takes a list, up to the next flag. */
+function listAfter(args: readonly string[], at: number): string[] {
+  const end = args.findIndex((arg, i) => i > at && arg.startsWith("--"));
+  return args.slice(at + 1, end < 0 ? args.length : end);
+}
+
+/**
+ * What an engine's command line says about the user's permission rules, which the hook relay cannot see: the settings
+ * it passes, and whether it denies the shell anything. Words after `--` are the message.
+ */
+export function commandLineRules(args: readonly string[]): { settings: string[]; denies: boolean } {
+  const end = args.indexOf("--");
+  const flags = end < 0 ? args : args.slice(0, end);
+  const settings: string[] = [];
+  let denies = false;
+  flags.forEach((arg, at) => {
+    const passed = SETTINGS_FLAG.exec(arg);
+    if (passed) settings.push(passed[1] ?? flags[at + 1] ?? "");
+    const denied = DENIES_FLAG.exec(arg);
+    if (denied) denies ||= (denied[1] === undefined ? listAfter(flags, at) : [denied[1]]).some((list) => NAMES_SHELL.test(list));
+  });
+  return { settings, denies };
+}
+
 /** The prelude of one start, noting a session that is about to ask for a scope. */
-function preludeFor(host: string, sessionId: string, { gateway, backend, wrap }: SessionGrants): string {
-  const start = { gateway, backend, sessionId, random: newRandom(), cli: host === LOCAL ? ownCli() : wrap?.cli };
+function preludeFor(host: string, sessionId: string, args: readonly string[], { gateway, backend, wrap }: SessionGrants): string {
+  const start = { gateway, backend, sessionId, random: newRandom(), cli: host === LOCAL ? ownCli() : wrap?.cli, commandLine: commandLineRules(args) };
   if (backend === "enforced") recordScoped(sessionId, host, sessionUnit(start));
   return sessionPrelude(start);
 }
@@ -91,15 +120,15 @@ export function sessionLaunch(bin: string, args: string[], sessionId: string | u
   }
   // A missing engine must still fail as a spawn does, not as a shell that could not find it.
   if (!found(bin, env ?? process.env)) return { bin, args };
-  const script = `${preludeFor(LOCAL, sessionId ?? "", grants)}\nexec "$@"`;
+  const script = `${preludeFor(LOCAL, sessionId ?? "", args, grants)}\nexec "$@"`;
   const { bin: run, flags } = shell();
   return { bin: run, args: [...flags, script, "sh", bin, ...args] };
 }
 
 /** `sh` statements ending `&& `, to put in front of a remote engine's `exec`, or nothing. */
-export function remoteSessionPrelude(host: string, sessionId: string | undefined): string {
+export function remoteSessionPrelude(host: string, sessionId: string | undefined, args: readonly string[] = []): string {
   const grants = sessionId ? sessionGrants(host) : null;
-  return grants ? `{ ${preludeFor(host, sessionId!, grants)}\n} && ` : "";
+  return grants ? `{ ${preludeFor(host, sessionId!, args, grants)}\n} && ` : "";
 }
 
 /**

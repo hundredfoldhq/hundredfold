@@ -21,7 +21,7 @@
  * LOADER CONSTRAINT: opencode 1.x calls every export of a plugin module as a
  * plugin, so this file exports exactly one thing.
  */
-export const HundredfoldCommandPolicy = async () => {
+export const HundredfoldCommandPolicy = async (plugin) => {
   const url = process.env.HUNDREDFOLD_COMMAND_POLICY_MODULE || new URL("../../../dist/src/shared/command-policy.js", import.meta.url).href;
   let evaluateCommandPolicy;
   let unavailable;
@@ -41,6 +41,13 @@ export const HundredfoldCommandPolicy = async () => {
       console.error(`hundredfold: work grants unavailable: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
+  // The rules in force for the session's agent, which OpenCode gives merged with the configuration's own.
+  const rulesFor = async (sessionID) => {
+    const session = (await plugin.client.session.get({ path: { id: sessionID } })).data;
+    const agents = (await plugin.client.app.agents()).data;
+    const agent = agents.find((one) => one.name === session.agent);
+    return agent && [...agent.permission, ...(session.permission ?? [])];
+  };
   return {
     "tool.execute.before": async (input, output) => {
       if (input.tool !== "bash") return;
@@ -50,7 +57,7 @@ export const HundredfoldCommandPolicy = async () => {
       const decision = evaluateCommandPolicy(command);
       if (decision.action === "block") throw new Error(decision.reason || "Command blocked by Hundredfold security policy");
       try {
-        applyGrant?.(output.args);
+        await applyGrant?.(output.args, () => rulesFor(input.sessionID));
       } catch (error) {
         console.error(`hundredfold: command left as asked: ${error instanceof Error ? error.message : String(error)}`);
       }

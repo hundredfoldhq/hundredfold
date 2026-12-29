@@ -1948,7 +1948,7 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
     ? `printf '%s\\n%s\\n' "$$" "$(ps -o lstart= -p $$ 2>/dev/null)" > ${shq(opts.pidFile)} && `
     : "";
   // The session's CPU allowance, asked for by the shell before it becomes the agent; empty while work grants are off.
-  const allowance = remoteSessionPrelude(opts.destination, opts.remoteEnv[envName("SESSION_ID")]);
+  const allowance = remoteSessionPrelude(opts.destination, opts.remoteEnv[envName("SESSION_ID")], opts.args);
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
   const launch = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;

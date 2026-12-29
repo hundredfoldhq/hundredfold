@@ -25,13 +25,15 @@ export interface SessionPrelude {
   random?: string;
   /** The words that start `hundredfold` on the host, where they are known. */
   cli?: readonly string[];
+  /** What the engine's command line says about permission rules, where it is known. */
+  commandLine?: { settings: readonly string[]; denies: boolean };
   /** The first part of every unit name. A test passes its own, so it never touches the real ones. */
   unitPrefix?: string;
   /** The folder that holds `session.env`. A test passes its own; otherwise it is found through the password database. */
   stateDir?: string;
 }
 
-const { enginePid: ENGINE_PID, gateway: GATEWAY, sessionCpus: SESSION_CPUS, sessionUnit: SESSION_UNIT, stateDir: STATE_DIR, cli: CLI } = GRANT_ENV;
+const { enginePid: ENGINE_PID, gateway: GATEWAY, sessionCpus: SESSION_CPUS, sessionUnit: SESSION_UNIT, stateDir: STATE_DIR, cli: CLI, commandLine: COMMAND_LINE } = GRANT_ENV;
 
 /** `$HOME` is not used: some sessions are given their own, and one that looked there would find nothing. */
 const FIND_STATE_DIR = `_hf_user=$(id -un 2>/dev/null)
@@ -91,11 +93,12 @@ export const newRandom = (): string => crypto.randomBytes(4).toString("hex");
 /** The prelude as `sh` statements, ending true, to put in front of an `exec`. */
 export function sessionPrelude(opts: SessionPrelude): string {
   return [
-    `unset ${SESSION_CPUS} ${SESSION_UNIT} ${STATE_DIR} ${CLI}`,
+    `unset ${SESSION_CPUS} ${SESSION_UNIT} ${STATE_DIR} ${CLI} ${COMMAND_LINE}`,
     `export ${GATEWAY}=${shellQuoteWord(opts.gateway)}`,
     opts.stateDir === undefined ? FIND_STATE_DIR : `_hf_state=${shellQuoteWord(opts.stateDir)}`,
     `if [ -n "$_hf_state" ]; then export ${STATE_DIR}="$_hf_state"; fi`,
     ...(opts.cli ? [`export ${CLI}=${shellQuoteWord(JSON.stringify(opts.cli))}`] : []),
+    ...(opts.commandLine ? [`export ${COMMAND_LINE}=${shellQuoteWord(JSON.stringify(opts.commandLine))}`] : []),
     EXPORT_IDENTITY,
     READ_SESSION_ENV,
     ...allowanceStep(opts),

@@ -32,6 +32,85 @@ function logBestEffort(err) {
   } catch {}
 }
 
+// Work grants. A rewritten command is one quoted argument, so a deny or ask rule of the user's would not see what is in
+// it. Only here, beside the engine, can the session's settings be read: with such a rule for Bash in any of them, or
+// with one of them there and unreadable, the command runs as typed.
+const MANAGED_DIR = process.platform === "darwin" ? "/Library/Application Support/ClaudeCode" : "/etc/claude-code";
+const MISSING = new Set(["ENOENT", "ENOTDIR"]);
+
+/** A rule's tool is its name up to `(`, and may be a glob: `*` is every tool. */
+function namesShell(rule) {
+  if (typeof rule !== "string") return true;
+  const tool = rule.split("(")[0].trim().replace(/[.+^${}|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".");
+  return new RegExp(`^${tool}$`).test("Bash");
+}
+
+function restricts(source) {
+  try {
+    const text = source.trimStart().startsWith("{") ? source : fs.readFileSync(source, "utf-8");
+    const { deny, ask } = JSON.parse(text).permissions ?? {};
+    return [deny, ask].some((list) => list !== undefined && (!Array.isArray(list) || list.some(namesShell)));
+  } catch (err) {
+    return !MISSING.has(err?.code);
+  }
+}
+
+function dropIns(dir) {
+  try {
+    return fs.readdirSync(dir).filter((name) => name.endsWith(".json") && !name.startsWith(".")).map((name) => path.join(dir, name));
+  } catch (err) {
+    if (MISSING.has(err?.code)) return [];
+    throw err;
+  }
+}
+
+/** The main checkout of a worktree, where Claude Code keeps its local settings. */
+function mainCheckout(dir) {
+  try {
+    const found = /^gitdir: (.+)[\\/]\.git[\\/]worktrees[\\/]/.exec(fs.readFileSync(path.join(dir, ".git"), "utf-8"));
+    return found ? [path.resolve(dir, found[1])] : [];
+  } catch {
+    return [];
+  }
+}
+
+/** The project's settings files, from `start` up: more than Claude Code reads, never fewer. */
+function projectSettings(start) {
+  const dirs = [];
+  for (let dir = start && path.resolve(start); dir; dir = path.dirname(dir) === dir ? "" : path.dirname(dir)) dirs.push(dir, ...mainCheckout(dir));
+  return dirs.flatMap((dir) => ["settings.json", "settings.local.json"].map((name) => path.join(dir, ".claude", name)));
+}
+
+/** A policy a device manager put where this does not read it. */
+function managedElsewhere() {
+  if (process.platform !== "darwin") return false;
+  const preferences = "/Library/Managed Preferences";
+  return ["", os.userInfo().username].some((user) => fs.existsSync(path.join(preferences, user, "com.anthropic.claudecode.plist")));
+}
+
+function userRulesHold(payload) {
+  try {
+    // Windows keeps a policy in its registry, which is not read here.
+    if (process.platform === "win32" || managedElsewhere()) return true;
+    // What the engine's command line says, from the start that made this session. Unsaid, it cannot be read.
+    const commandLine = JSON.parse(env("GRANT_COMMAND_LINE"));
+    if (commandLine.denies) return true;
+    const userDir = process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude");
+    return [
+      path.join(MANAGED_DIR, "managed-settings.json"),
+      ...dropIns(path.join(MANAGED_DIR, "managed-settings.d")),
+      path.join(userDir, "settings.json"),
+      path.join(userDir, "remote-settings.json"),
+      ...projectSettings(process.env.CLAUDE_PROJECT_DIR),
+      ...projectSettings(payload.cwd),
+      ...commandLine.settings,
+    ].some(restricts);
+  } catch (err) {
+    logBestEffort(err);
+    return true;
+  }
+}
+
 function refuse(reason) {
   process.stderr.write(`Held: the message was not sent (${reason}).`);
   process.exitCode = 2;
@@ -66,7 +145,8 @@ async function main() {
   // Claude Code adds what a SessionStart hook prints to the conversation.
   if (response && response.ok) {
     const reply = await response.json().catch(() => undefined);
-    if (reply && typeof reply.hookOutput === "object" && reply.hookOutput) process.stdout.write(JSON.stringify(reply.hookOutput));
+    const output = reply && typeof reply.hookOutput === "object" ? reply.hookOutput : null;
+    if (output && !(output.hookSpecificOutput?.updatedInput && userRulesHold(payload))) process.stdout.write(JSON.stringify(output));
   }
   if (response && response.status === 451) {
     const text = await response.text().catch(() => "Command blocked by Hundredfold security policy");

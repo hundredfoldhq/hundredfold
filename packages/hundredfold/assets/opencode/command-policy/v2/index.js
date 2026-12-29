@@ -40,6 +40,12 @@ export default {
         console.error(`hundredfold: work grants unavailable: ${error instanceof Error ? error.message : String(error)}`);
       }
     }
+    // The rules of the agent that made the call, which OpenCode gives merged with the configuration's own.
+    const rulesFor = async (agentID, sessionID) => {
+      const agent = (await ctx.agent.list()).data.find((one) => one.id === agentID);
+      const session = await ctx.session.get({ sessionID });
+      return agent && [...agent.permissions, ...((session.data ?? session).permissions ?? [])];
+    };
     await ctx.tool.hook("execute.before", async (event) => {
       const input = event.input;
       if (event.tool !== "shell" || !input || typeof input !== "object") return;
@@ -48,7 +54,7 @@ export default {
       const decision = evaluateCommandPolicy(input.command);
       if (decision.action === "block") throw new Error(decision.reason || "Command blocked by Hundredfold security policy");
       try {
-        applyGrant?.(input);
+        await applyGrant?.(input, () => rulesFor(event.agent, event.sessionID));
       } catch (error) {
         console.error(`hundredfold: command left as asked: ${error instanceof Error ? error.message : String(error)}`);
       }
