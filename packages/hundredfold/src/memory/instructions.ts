@@ -42,7 +42,7 @@ const recalls = (scope: SessionScope): string => scope.recall.map(storeName).joi
 /** Without the tool, the way in is the API, with the identity the session's shell holds (contracts/mcp-memory.md). */
 const HTTP_HOW = [
   "Long-term memory is kept by the gateway. With no tool for it here, use its API:",
-  'curl "$HUNDREDFOLD_GATEWAY_URL/api/memory/recall" -H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" -H "x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID" -H "x-hundredfold-session-capability: $HUNDREDFOLD_SESSION_CAPABILITY" -H "Content-Type: application/json" -d \'{"query":"…"}\'',
+  'curl -s "$HUNDREDFOLD_GATEWAY_URL/api/memory/recall" -H "Authorization: Bearer $HUNDREDFOLD_GATEWAY_TOKEN" -H "x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID" -H "x-hundredfold-session-capability: $HUNDREDFOLD_SESSION_CAPABILITY" -H "Content-Type: application/json" -d \'{"query":"…"}\'',
   'To save, send `{"text":"…"}` to `/api/memory/entries` likewise.',
 ].join("\n");
 
