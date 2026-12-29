@@ -59,9 +59,12 @@ typed, and only the session allowance holds, where the session's settings hold a
 readable and are not.
 
 - Claude: any deny or ask rule counts, for whatever tool (`Bash`, `Read`, `Edit`, `Write`, a name not known here), except one for a tool that
-  has nothing to do with a shell line: `mcp__*`, `WebSearch`, `Skill`, `Agent` or `Task`.
+  has nothing to do with a shell line: `mcp__*`, `WebSearch`, `Skill`, `Agent` or `Task`. The tools Hundredfold itself takes from every session
+  on the command line (`AskUserQuestion`, `ExitPlanMode`, `Workflow`) are no rule of the user's either.
 - OpenCode: a deny or ask rule for the shell or for files outside the project, and any other rule that version checks a shell line against. A
   built-in default that Hundredfold's way of running the engine approves by itself is no such rule: with it, nothing differs.
+
+A Claude session that is not in bypass mode is never wrapped: the rewrite would skip the approval it asks for.
 
 This is decided on the machine the engine runs on, because only there can the settings be read: for Claude in the hook relay, which drops the
 rewrite (managed, user, project and local settings, and what Hundredfold passes on the command line); for OpenCode in the plugin, from the
