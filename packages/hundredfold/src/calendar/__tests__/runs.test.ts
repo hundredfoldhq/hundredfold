@@ -602,6 +602,22 @@ describe("undoing a run", () => {
     expect(spans(await blocksOf(todo))).toEqual(["04 11:00-12:00"]);
   });
 
+  it("leaves the time of a Todo done since where the run put it", async () => {
+    const todo = await placedTodo("x");
+    const [block] = await blocksOf(todo);
+    const run = await fireRun(h);
+    await submitAs(run.sessionId, report([
+      { op: "remove", todoId: todo, blockId: block!.id, why: "Later" },
+      { op: "place", todoId: todo, start: at(MONDAY, "16:00"), end: at(MONDAY, "17:00"), why: "Quieter" },
+    ]));
+    expect(spans(await blocksOf(todo))).toEqual(["04 16:00-17:00"]);
+    (await import("../../work-items/transitions.js")).transition(todo, "done", "operator", { human: true, manual: true });
+    const done = await undo(run.runId);
+    expect(done.restored).toEqual([]);
+    expect(done.notRestored).toContainEqual(expect.objectContaining({ op: "place", reason: "The Todo is closed" }));
+    expect(spans(await blocksOf(todo))).toEqual(["04 16:00-17:00"]);
+  });
+
   it("takes back only the last applied run, and none while one is running", async () => {
     const todo = await placedTodo("x");
     const first = await appliedMove(todo);
