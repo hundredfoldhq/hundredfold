@@ -1,0 +1,381 @@
+import { pressDatedReset, type DatedPressInput, type DatedPressResult } from "../engines/claude-limit-reset-press.js";
+import { savedForALimitDay, type ResetOffer } from "../engines/claude-limit-reset-screen.js";
+import { notifyOperatorChannel } from "../sessions/operator-notification.js";
+import {
+  attemptedBefore, datedUsage, dueUse, expireResets, fiveHourOpen, KIND_LABELS, mergeFound, provesUse, sameDay, sameReset, useByText,
+  type Baseline, type DatedUsage,
+} from "../shared/claude-dated-reset-rules.js";
+import {
+  changeDatedResets, readDatedResets, type DatedAccount, type DatedReset, type DatedResetRecord,
+} from "../shared/claude-dated-reset-store.js";
+import { claudeProfileDirExists, type ClaudeProfile } from "../shared/claude-profile.js";
+import { claudeIdentity, weeklyResetAccounts, type ResetAccount } from "../shared/claude-weekly-reset-accounts.js";
+import type { JsonRecord } from "../shared/engine-limits-util.js";
+import { logger } from "../shared/logger.js";
+import type { HundredfoldConfig } from "../shared/types.js";
+import { readClaudeUsageState } from "../shared/usageAwareness.js";
+import { CLAUDE_USAGE_SETTINGS_URL, DatedResetReminders, latestSample, type ReminderDeps } from "./claude-dated-reset-reminders.js";
+import { oneResetRun } from "./claude-limit-reset-lock.js";
+import { CLI_USAGE_COPY_MS, clearLimitRecords, PROOF_AFTER_MS, readUsageNow, resetTerminal, usageFetchedAt } from "./claude-weekly-reset.js";
+
+/**
+ * One-off limit resets with a use-by date (docs/usage-limits.md): reminding of the ones held, and, for accounts the
+ * operator switched it on for, finding them in Claude Code and using them at the last minute.
+ *
+ * It runs after the limits refresh and when a turn finds an account at its limit; it has no timer of its own. The
+ * command is opened only on a newly fetched reading with the 5-hour window under its limit.
+ */
+
+export interface DatedResetDeps extends ReminderDeps {
+  identity: typeof claudeIdentity;
+  readUsage: typeof readUsageNow;
+  fetchedAt: typeof usageFetchedAt;
+  /** How long to wait out a copy the CLI answered from. */
+  usageCopyMs: number;
+  press: (config: HundredfoldConfig, profile: ClaudeProfile, input: Pick<DatedPressInput, "mayOpen" | "confirm">) => Promise<DatedPressResult>;
+  cleared: typeof clearLimitRecords;
+  /** Waits before each reading taken to prove a use. */
+  proofDelaysMs: readonly number[];
+}
+
+const DEFAULT_DEPS: DatedResetDeps = {
+  now: Date.now,
+  identity: claudeIdentity,
+  readUsage: readUsageNow,
+  fetchedAt: usageFetchedAt,
+  usageCopyMs: CLI_USAGE_COPY_MS,
+  press: (config, profile, input) => pressDatedReset({ ...resetTerminal(config, profile), ...input }),
+  cleared: clearLimitRecords,
+  notify: (message, onResult) => notifyOperatorChannel(message, onResult),
+  sample: latestSample,
+  proofDelaysMs: [PROOF_AFTER_MS, 20_000, 30_000],
+};
+
+/** The command is opened to look for resets at most this often, and for one that is due no more often than the second. */
+const FIND_EVERY_MS = 24 * 60 * 60_000;
+const BETWEEN_RUNS_MS = 10 * 60_000;
+const NEVER = "1970-01-01T00:00:00.000Z";
+/** A reading older than this no longer says the 5-hour window is open. */
+const READING_GOOD_FOR_MS = 2 * 60_000;
+
+interface Reading {
+  usage: DatedUsage;
+  askedAt: number;
+}
+
+/** One account's run of the command. */
+interface Run {
+  config: HundredfoldConfig;
+  account: ResetAccount;
+  identity: string;
+  reading: Reading;
+  /** The held resets this reading calls for using. */
+  due: DatedReset[];
+  /** The one the confirmation on screen is for, and its limits as they stood. */
+  picked?: { reset: DatedReset; before: Baseline[] };
+  /** When the attempt on record was made. */
+  attemptedAt?: string;
+}
+
+type Notice = "used" | "uncertain" | "needs-person";
+
+const notice: Record<Notice, (reset: string, account: string) => string> = {
+  used: (reset, account) => `Used the ${reset} on the Claude account "${account}".`,
+  uncertain: (reset, account) => `Tried to use the ${reset} on the Claude account "${account}" and could not confirm it. It may or may not have been used, and it will not be tried again. Check ${CLAUDE_USAGE_SETTINGS_URL}.`,
+  "needs-person": (reset, account) => `The ${reset} on the Claude account "${account}" is due, and Claude Code did not offer it as expected. Nothing was used. Use it at ${CLAUDE_USAGE_SETTINGS_URL}.`,
+};
+
+const described = (reset: DatedReset): string => `${KIND_LABELS[reset.kind]} limit reset (use by ${useByText(Date.parse(reset.useBy))})`;
+
+const heldOn = (record: DatedResetRecord, account: string): DatedReset[] =>
+  record.resets.filter((reset) => reset.account === account && reset.state === "held");
+
+export class ClaudeDatedResets {
+  private readonly deps: DatedResetDeps;
+  private readonly reminders: DatedResetReminders;
+  private running: Promise<void> | undefined;
+  private again = false;
+  private recovered = false;
+  private toldUnreadable = false;
+  /** The gateway is stopping: nothing further is used, as its proof would never be read. */
+  private stopped = false;
+
+  constructor(deps: Partial<DatedResetDeps> = {}) {
+    this.deps = { ...DEFAULT_DEPS, ...deps };
+    this.reminders = new DatedResetReminders(this.deps);
+  }
+
+  start(): void {
+    this.stopped = false;
+  }
+
+  stop(): void {
+    this.stopped = true;
+  }
+
+  /** Sends what is due to be told. Opens nothing. */
+  remind(config: HundredfoldConfig): void {
+    this.reminders.send(config);
+  }
+
+  /** A call made while a run is out gets one more look after it, never a second run. */
+  evaluate(config: HundredfoldConfig): Promise<void> {
+    if (this.running) {
+      this.again = true;
+      return this.running;
+    }
+    this.running = this.sweep(config).finally(() => { this.running = undefined; });
+    return this.running;
+  }
+
+  private async sweep(config: HundredfoldConfig): Promise<void> {
+    if (this.stopped) return;
+    if (!readDatedResets()) return this.tellUnreadable();
+    if (!this.recovered) this.recover(config);
+    do {
+      this.again = false;
+      changeDatedResets((record) => expireResets(record, this.deps.now()));
+      this.remind(config);
+      for (const account of weeklyResetAccounts(config).filter((entry) => readDatedResets()?.accounts[entry.key]?.autoUse)) {
+        if (this.stopped) return;
+        await oneResetRun(() => this.consider(config, account)).catch((error: unknown) => {
+          logger.warn(`Claude one-off reset on ${account.label} failed: ${error instanceof Error ? error.message : String(error)}`);
+        });
+      }
+    } while (this.again);
+  }
+
+  private tellUnreadable(): void {
+    const message = "Claude one-off resets: the record cannot be read, so none are tracked, reminded of or used. See docs/usage-limits.md.";
+    logger.warn(message);
+    if (this.toldUnreadable) return;
+    this.toldUnreadable = true;
+    this.deps.notify(message, (sent) => { this.toldUnreadable = sent; });
+  }
+
+  /**
+   * An attempt still marked as going in, when nothing here is pressing, was cut off by a stop: whether it went in is
+   * not known. Run before this process's first look, which is after boot, when the operator can be told.
+   */
+  private recover(config: HundredfoldConfig): void {
+    this.recovered = true;
+    const lost: DatedReset[] = [];
+    changeDatedResets((record) => {
+      const cut = record.attempts.filter((attempt) => attempt.outcome === "submitting");
+      for (const attempt of cut) {
+        attempt.outcome = "uncertain";
+        const reset = record.resets.find((each) => each.id === attempt.resetId);
+        if (!reset) continue;
+        reset.state = "uncertain";
+        lost.push(reset);
+      }
+      return cut.length > 0;
+    });
+    const labels = new Map(weeklyResetAccounts(config).map((account) => [account.key, account.label]));
+    for (const reset of lost) this.tell("uncertain", reset, labels.get(reset.account) ?? reset.account);
+  }
+
+  /** What is worth opening the command for now: a look for resets, or held ones that may be due. */
+  private wanted(account: ResetAccount, now: number): { find: boolean; use: boolean } | undefined {
+    const record = readDatedResets();
+    const settings = record?.accounts[account.key];
+    if (!record || !settings?.autoUse) return undefined;
+    const sinceRun = now - Date.parse(settings.ranAt ?? NEVER);
+    const find = sinceRun >= FIND_EVERY_MS;
+    const use = sinceRun >= BETWEEN_RUNS_MS && heldOn(record, account.key).length > 0;
+    return find || use ? { find, use } : undefined;
+  }
+
+  private dueNow(account: ResetAccount, identity: string, usage: DatedUsage): DatedReset[] {
+    const record = readDatedResets();
+    const now = this.deps.now();
+    if (!record) return [];
+    return heldOn(record, account.key).filter((reset) => dueUse(reset, usage, now).length > 0 && !attemptedBefore(record.attempts, identity, reset));
+  }
+
+  private async consider(config: HundredfoldConfig, account: ResetAccount): Promise<void> {
+    // A named profile whose directory is gone is never created by looking at it.
+    if (account.profile && !claudeProfileDirExists(account.profile)) return;
+    const wanted = this.wanted(account, this.deps.now());
+    const identity = wanted && this.deps.identity(account.profile);
+    if (!wanted || !identity) return;
+    const worthIt = (usage: DatedUsage): boolean => fiveHourOpen(usage) && (wanted.find || (wanted.use && this.dueNow(account, identity, usage).length > 0));
+    const reading = await this.fetchedReading(config, account, identity, worthIt);
+    if (!reading) return;
+    const due = wanted.use ? this.dueNow(account, identity, reading.usage) : [];
+    await this.run({ config, account, identity, reading, due });
+  }
+
+  private async newReading(config: HundredfoldConfig, account: ResetAccount, identity: string): Promise<{ reading?: Reading; fetched: boolean }> {
+    const askedAt = this.deps.now();
+    const usage = datedUsage(await this.deps.readUsage(config, account.profile));
+    const fetchedAt = this.deps.fetchedAt(account.profile, identity);
+    return { ...(usage ? { reading: { usage, askedAt } } : {}), fetched: fetchedAt !== undefined && fetchedAt >= askedAt };
+  }
+
+  /** A reading fetched for this very question, when the first one gives reason to wait for it. */
+  private async fetchedReading(
+    config: HundredfoldConfig, account: ResetAccount, identity: string, worthIt: (usage: DatedUsage) => boolean,
+  ): Promise<Reading | undefined> {
+    let answer = await this.newReading(config, account, identity);
+    if (!answer.reading || !worthIt(answer.reading.usage)) return undefined;
+    if (!answer.fetched) {
+      await new Promise((resolve) => setTimeout(resolve, this.deps.usageCopyMs));
+      answer = await this.newReading(config, account, identity);
+    }
+    return answer.fetched && answer.reading && worthIt(answer.reading.usage) ? answer.reading : undefined;
+  }
+
+  private note(account: string, change: Partial<DatedAccount>): boolean {
+    return changeDatedResets((record) => { record.accounts[account] = { ...record.accounts[account], ...change }; });
+  }
+
+  private async run(run: Run): Promise<void> {
+    // On record before the terminal opens, so that nothing that goes wrong opens one again at once.
+    if (this.stopped || !this.note(run.account.key, { ranAt: new Date(this.deps.now()).toISOString() })) return;
+    const result = await this.deps.press(run.config, run.account.profile, {
+      mayOpen: () => this.mayOpen(run),
+      ...(run.due.length > 0 ? { confirm: { accepts: (offer) => this.accepts(run, offer), commit: (offer) => this.commit(run, offer) } } : {}),
+    });
+    logger.info(`Claude one-off reset on ${run.account.label}: ${result.kind}`);
+    if (!result.entered && run.attemptedAt) this.withdraw(run);
+    await this.settle(run, result);
+  }
+
+  /** Whether the 5-hour window can still be taken to be open. */
+  private mayOpen({ account, identity, reading }: Run): boolean {
+    if (this.stopped || !readDatedResets()?.accounts[account.key]?.autoUse) return false;
+    if (this.deps.identity(account.profile) !== identity || this.deps.now() - reading.askedAt > READING_GOOD_FOR_MS) return false;
+    const limitedAt = readClaudeUsageState(account.key).lastRateLimitAt;
+    return fiveHourOpen(reading.usage) && (limitedAt === undefined || Date.parse(limitedAt) < reading.askedAt);
+  }
+
+  /** The reset on screen is one that is due, and still is by the time Claude Code states for it. */
+  private accepts(run: Run, offer: ResetOffer): boolean {
+    for (const reset of run.due.filter((each) => sameReset(each, offer))) {
+      const stated = { ...reset, useBy: new Date(offer.useBy).toISOString(), needsLimit: false };
+      const before = dueUse(stated, run.reading.usage, this.deps.now());
+      if (before.length === 0) continue;
+      run.picked = { reset: stated, before };
+      return true;
+    }
+    return false;
+  }
+
+  /** Puts the attempt on disk. Anything that changed since the reading, or a write that fails, means no use. */
+  private commit(run: Run, offer: ResetOffer): boolean {
+    const picked = run.picked;
+    if (!picked || !this.mayOpen(run)) return false;
+    const at = new Date(this.deps.now()).toISOString();
+    const { account, identity } = run;
+    const written = changeDatedResets((record) => {
+      const held = record.resets.find((reset) => reset.id === picked.reset.id);
+      if (held?.state !== "held" || attemptedBefore(record.attempts, identity, held)) return false;
+      record.attempts.push({
+        account: account.key, identity, resetId: held.id, kind: offer.kind, useBy: picked.reset.useBy, at, outcome: "submitting",
+      });
+    });
+    if (written) run.attemptedAt = at;
+    return written;
+  }
+
+  /** The run ended between the record and the key: nothing was sent, so the record goes too. */
+  private withdraw(run: Run): void {
+    changeDatedResets((record) => {
+      record.attempts = record.attempts.filter((attempt) => !(attempt.account === run.account.key && attempt.at === run.attemptedAt));
+    });
+  }
+
+  /** The command was there with one-off resets switched on; `offer` is what it asked about, when it did. */
+  private sawOffered(run: Run, offer?: ResetOffer): void {
+    const now = this.deps.now();
+    changeDatedResets((record) => {
+      record.accounts[run.account.key] = { ...record.accounts[run.account.key], offered: "yes", checkedAt: new Date(now).toISOString() };
+      if (offer) mergeFound(record, run.account.key, offer, now);
+    });
+  }
+
+  private async settle(run: Run, result: DatedPressResult): Promise<void> {
+    switch (result.kind) {
+      case "offered":
+        return this.sawOffered(run, result.offer);
+      case "mismatch":
+        this.sawOffered(run, result.offer);
+        // The same reset at another time was only corrected; anything else leaves the due ones to a person.
+        if (!run.due.some((reset) => sameReset(reset, result.offer))) this.leaveToAPerson(run);
+        return;
+      case "entered":
+        this.sawOffered(run, result.offer);
+        return this.prove(run);
+      case "answered":
+        this.sawOffered(run);
+        return this.noteNeedsLimit(run, result.answer);
+      case "needs-person":
+        logger.warn(`Claude one-off reset on ${run.account.label}: stopped at a screen that was not recognised`);
+        return this.leaveToAPerson(run);
+      case "not-offered":
+        this.note(run.account.key, { offered: "no", checkedAt: new Date(this.deps.now()).toISOString() });
+        return;
+      case "unrecognised":
+        logger.warn(`Claude one-off reset on ${run.account.label}: Claude Code's wording for /limit-reset was not recognised`);
+    }
+  }
+
+  private leaveToAPerson(run: Run): void {
+    const left: DatedReset[] = [];
+    changeDatedResets((record) => {
+      for (const reset of record.resets.filter((each) => each.state === "held" && run.due.some((due) => due.id === each.id))) {
+        reset.state = "needs-person";
+        left.push(reset);
+      }
+      return left.length > 0;
+    });
+    for (const reset of left) this.tell("needs-person", reset, run.account.label);
+  }
+
+  /** `saved for when you reach a usage limit` names a day and no kind, so it marks only the one reset held for that day. */
+  private noteNeedsLimit(run: Run, answer: string): void {
+    const day = savedForALimitDay(answer, this.deps.now());
+    if (day === undefined) return;
+    changeDatedResets((record) => {
+      const held = record.resets.filter((reset) => reset.account === run.account.key && reset.state === "held" && sameDay(Date.parse(reset.useBy), day));
+      if (held.length !== 1) return false;
+      held[0].needsLimit = true;
+    });
+  }
+
+  /** The first reading after the use that shows it, if any of a few does, and when it was asked for. */
+  private async provingReading(run: Run, before: Baseline[]): Promise<{ rateLimits: JsonRecord; askedAt: number } | undefined> {
+    for (const wait of this.deps.proofDelaysMs) {
+      await new Promise((resolve) => setTimeout(resolve, wait));
+      const askedAt = this.deps.now();
+      const rateLimits = await this.deps.readUsage(run.config, run.account.profile).catch(() => undefined);
+      // Signed in to another Claude account since: what it reads says nothing of the one used.
+      if (this.deps.identity(run.account.profile) !== run.identity) continue;
+      if (rateLimits && provesUse(datedUsage(rateLimits), before, askedAt)) return { rateLimits, askedAt };
+    }
+    return undefined;
+  }
+
+  private async prove(run: Run): Promise<void> {
+    const { reset, before } = run.picked!;
+    const proof = await this.provingReading(run, before);
+    const outcome = proof ? "used" : "uncertain";
+    changeDatedResets((record) => this.conclude(record, run, outcome));
+    this.tell(proof ? "used" : "uncertain", reset, run.account.label);
+    if (proof) await this.deps.cleared(run.config, run.account, proof.rateLimits, proof.askedAt);
+  }
+
+  private conclude(record: DatedResetRecord, run: Run, outcome: "used" | "uncertain"): void {
+    const attempt = record.attempts.find((each) => each.account === run.account.key && each.at === run.attemptedAt);
+    if (attempt) attempt.outcome = outcome;
+    const reset = record.resets.find((each) => each.id === run.picked!.reset.id);
+    if (reset) reset.state = outcome;
+  }
+
+  private tell(kind: Notice, reset: DatedReset, label: string): void {
+    this.deps.notify(notice[kind](described(reset), label), () => {});
+  }
+}
+
+export const claudeDatedResets = new ClaudeDatedResets();

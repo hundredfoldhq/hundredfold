@@ -23,7 +23,7 @@ export const RESET_MOVED_TOLERANCE_MS = 60_000;
 /** When the CLI states no date, a used reset is taken to be back this long after. */
 export const NEXT_AVAILABLE_DEFAULT_MS = 7 * 86_400_000;
 
-interface WindowReading {
+export interface WindowReading {
   percents: number[];
   resets: number[];
 }
@@ -45,7 +45,7 @@ function anotherWindowSpent(rateLimits: JsonRecord): boolean {
 }
 
 /** One statement of a window (`utilization` or `percent`, with `resets_at`) added to the reading; false when it is malformed. */
-function addStatement(into: WindowReading, percent: unknown, resetsAt: unknown): boolean {
+export function addStatement(into: WindowReading, percent: unknown, resetsAt: unknown): boolean {
   const value = num(percent);
   if (value === undefined || value < 0) return false;
   into.percents.push(value);
@@ -56,7 +56,7 @@ function addStatement(into: WindowReading, percent: unknown, resetsAt: unknown):
   return true;
 }
 
-function addNamed(into: WindowReading, value: unknown): boolean {
+export function addNamed(into: WindowReading, value: unknown): boolean {
   if (value === undefined || value === null) return true;
   return isRecord(value) && addStatement(into, value.utilization, value.resets_at);
 }
@@ -140,7 +140,7 @@ export function provesReset(usage: UsageForReset | undefined, windowResetsAt: nu
   return percents.every((p) => p < FIVE_HOUR_SPENT_PERCENT) && resets.every((at) => Math.abs(at - windowResetsAt) > RESET_MOVED_TOLERANCE_MS);
 }
 
-export type WeeklyResetState = "unknown" | "used" | "not-offered" | "needs-person" | "uncertain";
+export type WeeklyResetState = "unknown" | "used" | "not-offered" | "unrecognised" | "needs-person" | "uncertain";
 
 /** What `GET /api/engine-limits` says of one local Claude account. It never says a reset is available: that cannot be read. */
 export interface WeeklyResetView {

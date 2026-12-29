@@ -46,9 +46,30 @@ export interface ProviderCredit {
 export interface WeeklyResetView {
   enabled: boolean
   /** `unknown` includes "nothing tried yet": whether a reset is available cannot be read. */
-  state: "unknown" | "used" | "not-offered" | "needs-person" | "uncertain"
+  state: "unknown" | "used" | "not-offered" | "unrecognised" | "needs-person" | "uncertain"
   lastUsedAt?: string
   nextAvailableAt?: string
+}
+
+export type DatedResetKind = "five_hour" | "weekly" | "fable" | "full"
+
+/** One one-off limit reset with a use-by date. */
+export interface DatedReset {
+  id: string
+  kind: DatedResetKind
+  /** ISO. */
+  useBy: string
+  source: "entered" | "claude"
+  needsLimit?: boolean
+  state: "held" | "used" | "expired" | "uncertain" | "needs-person"
+}
+
+/** A local Claude account's one-off resets. Mirrors the gateway's `DatedResetsView`. */
+export interface DatedResetsView {
+  autoUse: boolean
+  offered: "unknown" | "yes" | "no"
+  checkedAt?: string
+  resets: DatedReset[]
 }
 
 /**

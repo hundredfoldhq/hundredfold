@@ -11,6 +11,7 @@ import { stoppedSessionsByLogin, type StoppedSession } from "./login-retry-sessi
 import { orgRegistry } from "./org-registry.js";
 import { badRequest, json, type ParsedRoute } from "./route-helpers.js";
 import { handleAccountBoostApi } from "./account-boost-api.js";
+import { handleClaudeDatedResetApi, withDatedResets } from "./claude-dated-reset-api.js";
 import { handleClaudeWeeklyResetApi, withWeeklyReset } from "./claude-weekly-reset-api.js";
 
 /**
@@ -24,6 +25,7 @@ import { handleClaudeWeeklyResetApi, withWeeklyReset } from "./claude-weekly-res
  *                                         stopped (operator only). Answers at once; the GET carries the run as it goes.
  *   GET|PUT|DELETE /api/engine-limits/boost  the temporary account boost (account-boost-api.ts)
  *   PUT  /api/engine-limits/weekly-reset  the weekly 5-hour limit reset's switch (claude-weekly-reset-api.ts)
+ *   POST|PATCH|PUT|DELETE /api/engine-limits/dated-resets…  one-off resets with a use-by date (claude-dated-reset-api.ts)
  *
  * A session the reader may not open (a private board's) is never named in any of the three. The retry restarts it with the
  * rest, which tells them nothing of it, and the row says only that there are some.
@@ -140,9 +142,10 @@ async function handleRetry(req: HttpRequest, res: ServerResponse, context: ApiCo
   json(res, { key, retry: retryFor(loginRetries.start(login, context), reads()) }, 202);
 }
 
-/** The account boost and the weekly limit reset: the operator's per-account controls under this path. */
+/** The account boost and the limit resets: the operator's per-account controls under this path. */
 async function handleAccountControls(req: HttpRequest, res: ServerResponse, route: ParsedRoute, context: ApiContext): Promise<boolean> {
-  return (await handleAccountBoostApi(req, res, route, context)) || handleClaudeWeeklyResetApi(req, res, route, context);
+  return (await handleAccountBoostApi(req, res, route, context)) || (await handleClaudeWeeklyResetApi(req, res, route, context))
+    || handleClaudeDatedResetApi(req, res, route, context);
 }
 
 export async function handleEngineLimitsApi(
@@ -156,7 +159,7 @@ export async function handleEngineLimitsApi(
   const engine = url.searchParams.get("engine") || undefined;
   const config = context.getConfig();
   const options = { engine, employees: orgRegistry(config).values() };
-  const limits = withWeeklyReset(read ? engineLimitsFeed.read(config, options) : engineLimitsFeed.refresh(config, options), config);
+  const limits = withDatedResets(withWeeklyReset(read ? engineLimitsFeed.read(config, options) : engineLimitsFeed.refresh(config, options), config), config);
   json(res, withStoppedSessions(limits, context, engine, reads()));
   return true;
 }

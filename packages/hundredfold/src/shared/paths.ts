@@ -81,6 +81,8 @@ export const ACCOUNT_BOOST_FILE = path.join(HUNDREDFOLD_HOME, "state", "account-
 /** The accounts the weekly 5-hour limit reset is switched on for, and the record of every attempt (shared/claude-weekly-reset-store.ts). */
 export const CLAUDE_WEEKLY_RESET_FILE = path.join(HUNDREDFOLD_HOME, "state", "claude-weekly-reset.json");
 export const CLAUDE_WEEKLY_RESET_LEDGER_FILE = path.join(HUNDREDFOLD_HOME, "state", "claude-weekly-reset-ledger.json");
+/** One-off limit resets with a use-by date: what is held, and every attempt to use one (shared/claude-dated-reset-store.ts). */
+export const CLAUDE_DATED_RESET_FILE = path.join(HUNDREDFOLD_HOME, "state", "claude-dated-resets.json");
 /** The working directory of the short-lived CLI that presses it. */
 export const CLAUDE_WEEKLY_RESET_DIR = path.join(HUNDREDFOLD_HOME, "state", "claude-weekly-reset");
 export const ENGINE_LIMITS_DIR = path.join(TMP_DIR, "engine-limits");
