@@ -19,6 +19,7 @@ import { answerMemberDecision } from "./member-decisions.js";
 import { shareRoutes } from "./member-share.js";
 import { MEMBER_CHAT_ROUTES } from "./member-chat-routes.js";
 import { MEMBER_EMPLOYEE_ROUTES } from "./member-employees-routes.js";
+import { memberMemoryRoutes } from "./member-memory.js";
 import { privateBoardRoutes } from "./member-private-boards.js";
 import { currentPasswordRight } from "./routes-account.js";
 import { hashOrBusy, readObjectBody } from "./routes-common.js";
@@ -112,6 +113,7 @@ export const MEMBER_ROUTES: readonly MemberRoute[] = [
   { method: "POST", pattern: "/api/member/decisions/:id/answer", run: answerMemberDecision },
   ...MEMBER_CHAT_ROUTES,
   ...MEMBER_EMPLOYEE_ROUTES,
+  ...memberMemoryRoutes(),
   { method: "GET", pattern: "/api/member/todos/:id/comments", run: listTodoComments },
   { method: "POST", pattern: "/api/member/todos/:id/comments", run: addTodoComment },
   { method: "PATCH", pattern: "/api/member/todos/:id/comments/:cid", run: editTodoComment },

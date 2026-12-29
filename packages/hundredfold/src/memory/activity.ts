@@ -2,8 +2,11 @@ import crypto from "node:crypto";
 import type { Database } from "better-sqlite3";
 import type { StoreId } from "./types.js";
 
-export type ActivityAction =
-  | "write" | "deposit" | "edit" | "move" | "archive" | "restore" | "pin" | "unpin" | "adopt" | "delete" | "refused";
+export const ACTIVITY_ACTIONS = [
+  "write", "deposit", "edit", "move", "archive", "restore", "pin", "unpin", "adopt", "delete", "refused",
+] as const;
+
+export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 
 export interface ActivityRecord {
   action: ActivityAction;

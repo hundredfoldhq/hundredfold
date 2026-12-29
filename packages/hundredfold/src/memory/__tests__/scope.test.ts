@@ -287,6 +287,14 @@ describe("an open department's agent giving itself work in another department", 
     });
     expect(writes(outsider)).toEqual(["todo", "board:walled"]);
   });
+
+  it("is told of the private board, not the dedicated department, when it is both", async () => {
+    const outsider = (await w.working("support-agent", "walled")).session.id;
+    (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, "walled");
+    await scoped("dedicated", async () => {
+      expect(scopeOf(outsider)).toMatchObject({ writeStore: null, noMemory: "private", because: "this session works with a private board" });
+    });
+  });
 });
 
 describe("a pin that is not a first turn's start", () => {

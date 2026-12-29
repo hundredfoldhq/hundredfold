@@ -18,6 +18,7 @@ export class SteppedBackend extends InMemoryBackend {
   /** Methods that throw, as a backend that answers its check but not them. */
   readonly failing = new Set<Method>();
   private readonly holds = new Map<string, () => Promise<void>>();
+  private readonly releases: Array<() => void> = [];
 
   hold(method: Method, when: When = "before"): Hold {
     const held: Array<() => void> = [];
@@ -27,14 +28,17 @@ export class SteppedBackend extends InMemoryBackend {
       arrived += 1;
       return new Promise<void>((resolve) => held.push(resolve));
     });
-    return {
-      arrived: () => arrived,
-      releaseOne: () => held.shift()?.(),
-      release: () => {
-        this.holds.delete(key);
-        while (held.length > 0) held.shift()!();
-      },
+    const release = (): void => {
+      this.holds.delete(key);
+      while (held.length > 0) held.shift()!();
     };
+    this.releases.push(release);
+    return { arrived: () => arrived, releaseOne: () => held.shift()?.(), release };
+  }
+
+  /** Let everything held go on, as a test that failed midway must before anything waits for it to end. */
+  releaseAll(): void {
+    for (const release of this.releases.splice(0)) release();
   }
 
   private async step<T>(method: Method, act: () => Promise<T>): Promise<T> {
@@ -51,6 +55,10 @@ export class SteppedBackend extends InMemoryBackend {
 
   override replace(ref: string, text: string): Promise<boolean> {
     return this.step("replace", () => super.replace(ref, text));
+  }
+
+  override search(namespace: string, query: string, limit: number): ReturnType<MemoryBackend["search"]> {
+    return this.step("search", () => super.search(namespace, query, limit));
   }
 
   override remove(ref: string): Promise<void> {

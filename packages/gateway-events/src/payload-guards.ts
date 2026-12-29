@@ -94,13 +94,15 @@ function isTodoChange(value: WireRecord): boolean {
     && (value.fromDepartment === undefined || isNullableString(value.fromDepartment))
 }
 
-function isProjectChange(value: WireRecord): boolean {
-  return isString(value.action) && isString(value.id) && isString(value.department)
+/** A project's change, which names its department, or a memory store's, which may name no one entry. */
+function isPlacedChange(value: WireRecord): boolean {
+  if (!isString(value.action)) return false
+  if (value.entity === "project") return isString(value.id) && isString(value.department)
+  return value.entity === "memory" && isNullableString(value.id) && isString(value.store)
 }
 
 function isCompanyChangedEvent(value: unknown): value is CompanyChangedEvent {
   if (!isRecord(value)) return false
-  if (value.entity === "project") return isProjectChange(value)
   switch (value.entity) {
     case "todo":
       return isTodoChange(value)
@@ -110,7 +112,7 @@ function isCompanyChangedEvent(value: unknown): value is CompanyChangedEvent {
     case "calendar":
       return isString(value.owner) && isString(value.kind)
     default:
-      return false
+      return isPlacedChange(value)
   }
 }
 
