@@ -118,7 +118,7 @@ const COMMAND_PREFIXES: ReadonlyMap<string, ReadonlySet<string>> = new Map(Objec
     "--host", "--prompt", "--role", "--chroot", "--type", "--other-user", "--command-timeout",
   ]),
   doas: new Set(["-u", "-C", "-a"]),
-  env: new Set(["-u", "-C", "-a", "--unset", "--chdir", "--argv0"]),
+  env: new Set(["-u", "-C", "-S", "-a", "--unset", "--chdir", "--argv0"]),
   nice: new Set(["-n", "--adjustment"]),
   ionice: new Set(["-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"]),
   time: new Set(["-f", "-o", "--format", "--output"]),
@@ -149,7 +149,8 @@ function optionWidth(option: string, valueOptions: ReadonlySet<string>): number 
   // GNU tools take any unambiguous prefix of a long option; `--name=value` is one word, and `--` ends the options.
   if (option.startsWith("--")) return option.length > 2 && [...valueOptions].some((name) => name.startsWith(option)) ? 2 : 1;
   // In a cluster (`-vk 5`), the first letter that takes a value takes the rest of the word, or else the next one.
-  const value = [...option].findIndex((letter, i) => i > 0 && valueOptions.has(`-${letter}`));
+  // Not `S` there: what `env -iS` splits is the command itself.
+  const value = [...option].findIndex((letter, i) => i > 0 && (letter !== "S" || option === "-S") && valueOptions.has(`-${letter}`));
   return value === option.length - 1 ? 2 : 1;
 }
 
@@ -231,22 +232,24 @@ function withoutComments(text: string): string {
 }
 
 /**
- * `text` with its continued lines joined, as the shell joins them: a line that
- * ends in an odd number of backslashes runs into the next one. A comment is
- * never continued, so a line ending in one stays apart from the line below. A
- * comment is looked for across the whole text and in the line alone, and either
- * finding one is enough: an apostrophe in a heredoc cannot then hide it.
+ * `text` with its continued lines joined only where the shell joins them: a line
+ * that ends in an odd number of backslashes runs into the next one, unless it
+ * ends in a comment. Any other backslash ending a line is set off from the
+ * newline, so that no later reading joins there. A comment is looked for across
+ * the whole text and in the line alone, and either finding one is enough: an
+ * apostrophe in a heredoc cannot then hide it.
  */
 function joinContinuedLines(text: string): string {
   if (!text.includes("\\\n")) return text;
   const ends = new Set(commentEnds(text));
   // The lookbehind starts a match only at the head of a run, which keeps a long run linear.
   return text.replace(/(?<!\\)\\+\n/g, (run: string, offset: number) => {
-    if (run.length % 2 === 1) return run; // An even number of backslashes: they escape each other.
+    // An even number of backslashes: they escape each other, and continue nothing.
+    if (run.length % 2 === 1) return `${run.slice(0, -1)} \n`;
     const newline = offset + run.length - 1;
     const line = text.slice(text.lastIndexOf("\n", newline - 1) + 1, newline);
     const comment = ends.has(newline) || commentEnds(line).length > 0;
-    return run.slice(0, -2) + (comment ? "\n" : " ");
+    return run.slice(0, -2) + (comment ? " \n" : " ");
   });
 }
 
@@ -259,7 +262,7 @@ function joinContinuedLines(text: string): string {
  * side of a layer that cannot tell a heredoc fed to `cat` from one fed to `sh`.
  */
 function commandSegments(text: string): string[] {
-  return joinContinuedLines(text).split(/[;&|\n`()]/);
+  return text.replace(/\\\n/g, " ").split(/[;&|\n`()]/);
 }
 
 /**
@@ -285,7 +288,7 @@ function quotedCommandSegments(text: string): string[] {
  *  first) and the offset where it starts once `\`-continued lines are joined. */
 function separatedCommands(text: string): { segment: string; separator: string; start: number }[] {
   const commands = [{ segment: "", separator: "", start: 0 }];
-  for (const { 0: piece, 1: separator, index } of joinContinuedLines(text).matchAll(SEPARATOR_SCAN)) {
+  for (const { 0: piece, 1: separator, index } of text.replace(/\\\n/g, " ").matchAll(SEPARATOR_SCAN)) {
     if (separator) commands.push({ segment: "", separator, start: index });
     else commands[commands.length - 1]!.segment += piece;
   }
@@ -315,19 +318,26 @@ function withoutComment(segment: string): string {
 }
 
 /**
- * The reason `text` is refused as a destructive command, if any of its commands
- * is. The shell's reading is taken three ways when there are several lines: of
- * the text as typed, of it without comments (an apostrophe in one opens no
- * string), and of each line alone (nor does one in a heredoc swallow the rest).
+ * Every way the destructive rules read `text`, each a command's words. Both the
+ * text's and the shell's reading are taken with every ending backslash joined,
+ * and again joined as the shell joins. Over several lines the shell's reading is
+ * also taken without comments (an apostrophe in one opens no string) and of each
+ * line alone (nor does one in a heredoc swallow the rest). A removal that any
+ * reading finds is refused, so a further reading can only refuse more.
  */
-function destructiveCommandReason(text: string): string | undefined {
-  const lines = joinContinuedLines(text).split("\n");
-  const quoted = lines.length > 1 ? [text, withoutComments(text), ...lines] : [text];
-  const readings = [
-    ...commandSegments(text).map((segment) => commandWords(segment, false)),
-    ...quoted.flatMap(quotedCommandSegments).map((segment) => commandWords(segment, true)),
+function destructiveReadings(text: string): string[][] {
+  const shell = joinContinuedLines(text);
+  const texts = shell === text ? [text] : [text, shell];
+  const quoted = shell.includes("\n") ? [...texts, withoutComments(shell), ...shell.split("\n")] : texts;
+  return [
+    ...texts.flatMap((read) => commandSegments(read)).map((segment) => commandWords(segment, false)),
+    ...quoted.flatMap((read) => quotedCommandSegments(read)).map((segment) => commandWords(segment, true)),
   ];
-  for (const raw of readings) {
+}
+
+/** The reason `text` is refused as a destructive command, if any of its commands is. */
+function destructiveCommandReason(text: string): string | undefined {
+  for (const raw of destructiveReadings(text)) {
     const { words, elevated } = stripCommandPrefix(raw);
     if (words.length === 0) continue;
     const name = commandName(words[0]!);

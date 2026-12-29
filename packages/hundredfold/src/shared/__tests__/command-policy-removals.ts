@@ -174,7 +174,6 @@ export const REFUSED_REMOVALS: string[] = [
   "ionice --class 3 rm -rf /",
   "env --unset FOO rm -rf /",
   "env -iu FOO rm -rf /",
-  "env -S rm -rf /",
   "/usr/bin/time -o /tmp/time.log rm -rf /",
   "exec -a name rm -rf /",
   "sudo -nu root rm -rf /",

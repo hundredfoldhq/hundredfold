@@ -34,6 +34,8 @@ describe("destructive removal", () => {
       "cat <<'EOF'\nit's\nEOF\nrm -rf \"a;b\" /",
       // Two backslashes are one literal backslash, which continues nothing.
       "echo a\\\\\nrm -rf /",
+      // A `#` in a string that opened on an earlier line is no comment, and the line after it still continues.
+      'rm -rf "a\nb # x" \\\n/',
     ]) expect(evaluateCommandPolicy(command).action, command).toBe("block");
   });
 
