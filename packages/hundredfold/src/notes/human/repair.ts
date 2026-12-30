@@ -151,12 +151,26 @@ function claim({ blocks, wanted, reached, dropped }: Walk, from: string): void {
   }
 }
 
+/** A block of the loop that `start` hangs from, found by going up until a block comes round again. */
+function loopAbove(blocks: Blocks, start: string): string {
+  const parents = parentsOf(blocks)
+  const seen = new Set<string>()
+  let current = start
+  while (!seen.has(current)) {
+    seen.add(current)
+    current = (parents.get(current) as string[])[0]
+  }
+  return current
+}
+
 /** A block cut off from the page: a note or surface first, then the top of a loose branch, then one in a loop. */
 function nextLoose(blocks: Blocks, reached: Set<string>): string {
   const loose = [...blocks.keys()].filter((id) => !reached.has(id)).sort()
   const listed = new Set(loose.flatMap((id) => childList(blocks, id)?.toArray() ?? []))
   return (
-    loose.find((id) => isPageLevel(flavourOf(blocks.get(id)))) ?? loose.find((id) => !listed.has(id)) ?? loose[0]
+    loose.find((id) => isPageLevel(flavourOf(blocks.get(id)))) ??
+    loose.find((id) => !listed.has(id)) ??
+    loopAbove(blocks, loose[0])
   )
 }
 

@@ -32,6 +32,10 @@ export interface Store {
   deleteBlock(model: Model, options?: { bringChildrenTo?: Model; deleteChildren?: boolean }): void
   moveBlocks(models: Model[], parent: Model, sibling?: Model | null, before?: boolean): void
   updateBlock(model: Model, props: object): void
+  /** The editor's own undo. */
+  undo(): void
+  captureSync(): void
+  history: { undoManager: Y.UndoManager }
   getBlock(id: string): { model: Model } | undefined
   getParent(model: Model): Model | null
   /** Ends the workspace, which otherwise keeps a timer and everything in it. */

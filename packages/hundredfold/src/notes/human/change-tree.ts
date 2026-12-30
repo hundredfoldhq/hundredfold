@@ -1,7 +1,7 @@
 /** The block tree of a note: a map of blocks, each with a list of its children's ids. */
 import * as Y from "yjs"
 import type { Place, UnitId } from "./change-types.js"
-import { live, units, type Sequence } from "./change-values.js"
+import { append, live, units, type Sequence } from "./change-values.js"
 
 export type Blocks = Y.Map<Y.Map<unknown>>
 
@@ -51,7 +51,7 @@ export function isWithin(blocks: Blocks, id: string, ancestor: string): boolean 
     if (next === id) return true
     if (seen.has(next)) continue
     seen.add(next)
-    queue.push(...(childList(blocks, next)?.toArray() ?? []))
+    append(queue, childList(blocks, next)?.toArray() ?? [])
   }
   return false
 }

@@ -19,6 +19,7 @@ import {
   type Sequence,
 } from "./change-values.js"
 import type { Found, UndoContext } from "./change-context.js"
+import { edited, unbroken } from "./change-match.js"
 
 interface Spot {
   seq: Sequence
@@ -41,7 +42,7 @@ export function current(context: UndoContext, block: string): (id: UnitId, run: 
       if (!context.typed.has(unitKey(id))) context.leave(block, "gone")
       return null
     }
-    const copy = context.find(context.follow(id)) ?? atStart
+    const copy = context.copyOf(id) ?? atStart
     const items = typeof copy.value === "string" ? copy.value : [snapshot(copy.value, live)]
     return [id[0], id[1], items, copy.attributes]
   }
@@ -114,6 +115,62 @@ function restoreCut(context: UndoContext, cut: Cut): void {
   else if (items.some((item) => !context.typed.has(unitKey(item.id)))) context.leave(cut.path[0], "gone")
 }
 
+/** The characters of a cut that would be lost if there were nowhere to put them back. */
+const losable = (context: UndoContext, { runs }: Cut): string[] =>
+  unitsIn({ kind: "text", runs }).flatMap(({ id, value }) => {
+    const key = unitKey(id)
+    const elsewhere = context.passed.has(key) || context.typed.has(key) || context.copiedByChange.has(key)
+    return typeof value === "string" && !elsewhere ? [value] : []
+  })
+
+/** What the change put into texts that are still there, one run of neighbours at a time. */
+function putRuns(context: UndoContext): { ids: UnitId[]; chars: string[]; block: string }[] {
+  const puts = context.record.steps.flatMap((step) => spanIds(step.puts))
+  const own = puts.filter((id) => !context.movedByChange.has(unitKey(id)) && !context.stayed.has(unitKey(id)))
+  const found = context.locate(own.map((id) => context.follow(id)))
+  const there = own
+    .flatMap((id) => {
+      const at = found.get(unitKey(context.follow(id)))
+      return at && at.seq instanceof Y.Text && typeof at.value === "string" ? [{ id, at }] : []
+    })
+    .sort((a, b) => a.at.index - b.at.index)
+  const runs = new Map<Sequence, { ids: UnitId[]; chars: string[]; block: string; end: number }[]>()
+  for (const { id, at } of there) {
+    const list = runs.get(at.seq) ?? []
+    runs.set(at.seq, list)
+    let run = list.at(-1)
+    if (run?.end !== at.index) {
+      run = { ids: [], chars: [], block: context.blockOf(at.seq as Y.AbstractType<unknown>), end: at.index }
+      list.push(run)
+    }
+    run.ids.push(id)
+    run.chars.push(at.value as string)
+    run.end++
+  }
+  return [...runs.values()].flat()
+}
+
+/**
+ * Text the change took out, whose old home is gone, may be what it put elsewhere without that being known:
+ * edits made at once can hide where a copy was taken from. There it stays.
+ */
+export function keepStranded(context: UndoContext): void {
+  const cuts = context.record.steps.flatMap((step) => step.cuts)
+  const lost = cuts.filter((cut) => cut.kind === "text" && !spotFor(context, cut)).map((cut) => losable(context, cut))
+  if (!lost.some((chars) => chars.length)) return
+  const runs = putRuns(context)
+  for (const chars of lost.filter((one) => one.length)) {
+    for (const run of runs) {
+      const whole = unbroken(chars, run.chars)
+      const pairs = whole.length ? whole : edited(chars, run.chars)
+      if (!pairs.length) continue
+      for (const [, at] of pairs) context.stayed.add(unitKey(run.ids[at]))
+      context.leave(run.block, "kept")
+      break
+    }
+  }
+}
+
 /** Neighbouring indexes in one sequence, as ranges, last first. */
 function ranges(found: Iterable<Found>): Map<Sequence, [number, number][]> {
   const indexes = new Map<Sequence, number[]>()
@@ -152,15 +209,13 @@ function removePuts(context: UndoContext, step: Step): void {
   )
   const ids = own.map((id) => context.follow(id))
   removeUnits(context, ids.filter((id) => !elements.has(unitKey(id))))
-  const whole = ids.filter((id) => {
-    const snap = elements.get(unitKey(id))
-    const found = snap && context.find(id)
-    if (!found) return false
-    if (untouched(found.value, snap)) return true
-    context.leave(context.blockOf(found.seq as Y.AbstractType<unknown>), "kept")
-    return false
-  })
-  removeUnits(context, whole)
+  // Innermost first, which was put in last: an entry goes only once what the change put in it has gone.
+  for (const id of ids.filter((one) => elements.has(unitKey(one))).reverse()) {
+    const found = context.find(id)
+    if (!found) continue
+    if (untouched(found.value, elements.get(unitKey(id)) as Snap)) removeUnits(context, [id])
+    else context.leave(context.blockOf(found.seq as Y.AbstractType<unknown>), "kept")
+  }
 }
 
 const same = (a: Snap | undefined, b: Snap | undefined): boolean =>
@@ -189,9 +244,9 @@ function revertValue(context: UndoContext, change: ValueChange): void {
   if (!(map instanceof Y.Map)) return
   const now = map.has(change.key) ? snapshot(map.get(change.key), live) : undefined
   if (same(now, change.after)) return setBack(context, map, change)
-  if (putOldWords(context, map.get(change.key), change)) return
-  // Somebody set it since. There is nothing left to do if they set it to what it was.
-  if (!same(now, change.before)) context.leave(change.path[0], "setting")
+  // Somebody has set it to what it was.
+  if (same(now, change.before)) return
+  if (!putOldWords(context, map.get(change.key), change)) context.leave(change.path[0], "setting")
 }
 
 /** What the whole change did to one character's formatting. */

@@ -1,9 +1,11 @@
 /** Reads what one closing transaction did to a note. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Cut, Mark, Path, Place, Run, Step, UnitId } from "./change-types.js"
+import type { Cut, Mark, Path, Place, Snap, Step, UnitId } from "./change-types.js"
 import {
   addSpan,
+  append,
+  contentIds,
   createdBefore,
   entry,
   idsIn,
@@ -23,8 +25,9 @@ import type { Blocks, ChildRef } from "./change-tree.js"
 
 /** A run of text that went or came, which may be one end of a copy. */
 export interface Candidate {
-  /** One entry for each character, with its formatting. */
+  /** One entry for each character, without its formatting, which can be changed on the way. */
   signature: string[]
+  formats: Record<string, unknown>[]
   ids: UnitId[]
   /** A whole block's text, removed with it or made with it. Otherwise the end of a text. */
   whole: boolean
@@ -72,14 +75,11 @@ const emptyStep = (): Step => ({
   marks: [],
 })
 
-export function signatureOf(value: unknown, attributes: unknown): string {
-  return JSON.stringify([value, Object.entries(attributes as object).sort(([a], [b]) => a.localeCompare(b))])
-}
-
 function candidate(list: Unit[], of: Sequence, block: string): Candidate | null {
   if (!list.length || list.some((unit) => typeof unit.value !== "string")) return null
   return {
-    signature: list.map((unit) => signatureOf(unit.value, unit.attributes)),
+    signature: list.map((unit) => JSON.stringify(unit.value)),
+    formats: list.map((unit) => unit.attributes),
     ids: list.map(idOf),
     whole: false,
     of: of as Y.AbstractType<unknown>,
@@ -121,7 +121,8 @@ function readBlockKeys(blocks: Blocks, keys: Set<string | null>, context: Contex
     if (!now) continue
     const snap = snapshot(itemValue(now), live)
     reading.step.added.push({ id, snap })
-    notePuts(reading.step, idsIn(snap))
+    notePuts(reading.step, contentIds(snap))
+    noteElements(reading.step, snap)
   }
 }
 
@@ -133,7 +134,10 @@ function readMapKeys(map: Y.Map<unknown>, path: Path, keys: Set<string | null>, 
     if (old === now) continue
     const before = old ? snapshot(itemValue(old), was) : undefined
     const after = now ? snapshot(itemValue(now), live) : undefined
-    if (after) notePuts(reading.step, idsIn(after))
+    if (after && key !== "sys:children") {
+      notePuts(reading.step, idsIn(after))
+      noteElements(reading.step, after)
+    }
     reading.step.values.push({ path, key, before, after })
   }
 }
@@ -187,10 +191,12 @@ function diffSequence(type: Sequence, was: Visible, own: Set<string>): SequenceD
   let last: UnitId | undefined
   let open: SequenceDiff["cuts"][number] | undefined
   let unanchored: SequenceDiff["cuts"] = []
+  let ending: SequenceDiff["cuts"] = []
   for (const { old, now } of bothViews(type, was)) {
     if (old && now) {
       open = undefined
-      for (const cut of diff.cuts) cut.atEnd = false
+      ending.forEach((cut) => (cut.atEnd = false))
+      ending = []
       if (!own.has(unitKey(idOf(now)))) {
         last = idOf(now)
         unanchored.forEach((cut) => (cut.right = last))
@@ -203,6 +209,7 @@ function diffSequence(type: Sequence, was: Visible, own: Set<string>): SequenceD
         open = { units: [], left: last, atEnd: true }
         diff.cuts.push(open)
         unanchored.push(open)
+        ending.push(open)
       }
       open.units.push(old)
     } else if (now) {
@@ -220,7 +227,8 @@ function addMark(marks: Map<string, Mark>, unit: Unit, key: string, before: unkn
   addSpan(mark.spans, idOf(unit))
 }
 
-function marksOf(kept: SequenceDiff["kept"]): Mark[] {
+/** The formatting that differs between each character as it was and as it is, told of it as it is now. */
+export function marksOf(kept: SequenceDiff["kept"]): Mark[] {
   const marks = new Map<string, Mark>()
   for (const { old, now } of kept) {
     if (old.attributes === now.attributes) continue
@@ -234,10 +242,13 @@ function marksOf(kept: SequenceDiff["kept"]): Mark[] {
 }
 
 /** List entries that are themselves maps or text, so that undo can tell whether somebody changed one. */
-function noteElements(step: Step, runs: Run[]): void {
-  for (const unit of unitsIn({ kind: "list", runs })) {
-    const value = unit.value
-    if (typeof value !== "string" && value.kind !== "json") step.elements.push([unit.id[0], unit.id[1], value])
+function noteElements(step: Step, snap: Snap): void {
+  if (snap.kind === "map") return snap.entries.forEach(([, value]) => noteElements(step, value))
+  if (snap.kind === "json") return
+  for (const { id, value } of unitsIn(snap)) {
+    if (typeof value === "string" || value.kind === "json") continue
+    if (snap.kind === "list") step.elements.push([id[0], id[1], value])
+    noteElements(step, value)
   }
 }
 
@@ -261,12 +272,12 @@ function readSequence(type: Sequence, path: Path, context: Context): void {
   const isText = type instanceof Y.Text
   const diff = diffSequence(type, was, own)
   readCuts(diff.cuts, type, path, context)
-  const runs = runsOf(diff.puts, isText, live)
-  notePuts(reading.step, idsIn({ kind: isText ? "text" : "list", runs }))
-  if (!isText) noteElements(reading.step, runs)
+  const put: Snap = { kind: isText ? "text" : "list", runs: runsOf(diff.puts, isText, live) }
+  notePuts(reading.step, idsIn(put))
+  noteElements(reading.step, put)
   const tail = isBody(type, path) ? candidate(diff.tail, type, path[0]) : null
   if (tail) reading.come.push(tail)
-  reading.step.marks.push(...marksOf(diff.kept))
+  append(reading.step.marks, marksOf(diff.kept))
 }
 
 function refsIn(list: Sequence, visible: Visible): ChildRef[] {

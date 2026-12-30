@@ -26,6 +26,8 @@ export interface Note {
 export type Op =
   | { kind: "add"; id: string; parent: string; index: number; flavour: string; text: string }
   | { kind: "delete"; id: string }
+  /** Removed, then taken back with the editor's own undo, which leaves the note as it was. */
+  | { kind: "regret"; id: string }
   | { kind: "move"; id: string; parent: string; index: number }
   | { kind: "nest"; id: string }
   | { kind: "unnest"; id: string }
@@ -105,6 +107,7 @@ const edits: { [K in Op["kind"]]: Apply<K> } = {
     take(note, id)
     place(note, id, grand, (note.blocks.get(grand) as Block).children.indexOf(parent) + 1)
   },
+  regret() {},
   split(note, { id, at, newId }) {
     const block = note.blocks.get(id) as Block
     const parent = parentOf(note, id) as string
@@ -281,10 +284,17 @@ interface Placement {
   index: number
 }
 
+/** What a block was called before anybody changed its kind. */
+function was({ renamed }: Undo, id: string): string {
+  let current = id
+  for (const [old, made] of [...renamed].reverse()) if (made === current) current = old
+  return current
+}
+
 /** The nearest block above `id` as it was that is there to take it back. */
 function homeFor(undo: Undo, id: string): string {
   const chain: string[] = []
-  for (let up = parentOf(undo.before, id); up; up = parentOf(undo.before, up)) chain.push(follow(undo, up))
+  for (let up = parentOf(undo.before, was(undo, id)); up; up = parentOf(undo.before, up)) chain.push(follow(undo, up))
   return chain.find((parent) => undo.result.blocks.has(parent)) ?? "note"
 }
 
@@ -295,8 +305,10 @@ function stillMoved(undo: Undo): string[] {
     const set = changed.blocks.get(id)
     const parent = parentOf(before, id)
     if (!set || !parent || set.stamp === old.stamp) return []
-    const there = result.blocks.has(id) && now.blocks.get(id)?.stamp === set.stamp
-    return there && result.blocks.has(follow(undo, parent)) ? [id] : []
+    // A block somebody has since changed the kind of is still that block.
+    const called = follow(undo, id)
+    const there = result.blocks.has(called) && now.blocks.get(called)?.stamp === set.stamp
+    return there && result.blocks.has(follow(undo, parent)) ? [called] : []
   })
 }
 
@@ -324,8 +336,8 @@ function liftMoved(undo: Undo, restored: string[]): Placement[] {
   }
   return moved.filter((id) => going.has(id)).map((id) => {
     take(result, id)
-    const parent = parentOf(before, id) as string
-    return { id, index: (before.blocks.get(parent) as Block).children.indexOf(id) }
+    const parent = parentOf(before, was(undo, id)) as string
+    return { id, index: (before.blocks.get(parent) as Block).children.indexOf(was(undo, id)) }
   })
 }
 
@@ -334,12 +346,13 @@ function putBack(undo: Undo, id: string): void {
   const home = homeFor(undo, id)
   if (within(result, home, id)) return
   const { children } = result.blocks.get(home) as Block
-  const siblings = (before.blocks.get(parentOf(before, id) as string) as Block).children
-  const at = siblings.indexOf(id)
+  const parent = parentOf(before, was(undo, id)) as string
+  const siblings = (before.blocks.get(parent) as Block).children
+  const at = siblings.indexOf(was(undo, id))
   const earlier = siblings.slice(0, at).reverse().find((sibling) => children.includes(sibling))
   const later = siblings.slice(at + 1).find((sibling) => children.includes(sibling))
   let index = children.length
-  if (home === follow(undo, parentOf(before, id) as string)) {
+  if (home === follow(undo, parent)) {
     if (earlier) index = children.indexOf(earlier) + 1
     else if (later) index = children.indexOf(later)
     else if (at === 0) index = 0

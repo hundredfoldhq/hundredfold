@@ -1,9 +1,11 @@
 /** Builds a change record, one transaction at a time. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import type * as Y from "yjs"
-import type { Added, ChangeRecord, Copy, Move, Place, Removed, Snap, Step, UnitId } from "./change-types.js"
-import { addCopy, addSpan, spanIds, unitKey, unitsIn } from "./change-values.js"
-import { readTransaction, signatureOf, type Candidate, type Reading } from "./change-diff.js"
+import type { Added, ChangeRecord, Copy, Mark, Move, Place, Removed, Snap, Step, UnitId } from "./change-types.js"
+import { addCopy, addSpan, append, spanIds, unitKey, unitsIn, without } from "./change-values.js"
+import { marksOf, readTransaction, type Candidate, type Reading } from "./change-diff.js"
+import { edited, unbroken, type Align, type Pair } from "./change-match.js"
+import { takenBack, type Item } from "./change-readded.js"
 import {
   blocksOf,
   childList,
@@ -35,8 +37,8 @@ function textUnits(snap: Snap) {
   return text ? unitsIn(text) : []
 }
 
-const textSignature = (snap: Snap): string[] =>
-  textUnits(snap).map((unit) => signatureOf(unit.value, unit.attributes))
+/** The characters with their formatting, to tell whether two texts are the same. */
+const textSignature = (snap: Snap): unknown[] => textUnits(snap).map((unit) => [unit.value, unit.attributes])
 
 /** The child lists of blocks that came or went count as references made or lost. */
 function readBlockLists(reading: Reading): void {
@@ -99,9 +101,20 @@ function fromTheStart(reading: Reading, first: Map<string, ChildRef[]>): void {
   }
 }
 
+const characters = (items: Item[]): Pick<Candidate, "signature" | "formats" | "ids"> => ({
+  signature: items.map((item) => JSON.stringify(item.value)),
+  formats: items.map((item) => item.attributes),
+  ids: items.map((item) => item.id),
+})
+
+/** The end of a block's own text, as something a copy may have been made from or to. */
+function endOf(items: Item[], block: string): Candidate | null {
+  if (!items.length || items.some((item) => typeof item.value !== "string")) return null
+  return { ...characters(items), whole: false, block }
+}
+
 const wholeText = ({ id, snap }: Removed | Added, place: Place | undefined): Candidate => ({
-  signature: textSignature(snap),
-  ids: textUnits(snap).map((unit) => unit.id),
+  ...characters(textUnits(snap)),
   whole: true,
   block: id,
   place,
@@ -143,26 +156,42 @@ function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildR
   return atRemoval
 }
 
-/** Split, clone and join copy text: the end of one text, or a whole block's, turns up as another's. */
-function copied(gone: Candidate, come: Candidate): boolean {
-  if (!gone.whole && !come.whole) return false
-  const from = gone.signature.length - come.signature.length
-  if (from < 0 || (from > 0 && (gone.whole || !come.whole))) return false
-  return come.signature.every((unit, i) => unit === gone.signature[from + i])
-}
+/**
+ * The nearest sibling that says where a block stands. One transaction can add and remove several blocks, and
+ * those say nothing, except `wanted` itself.
+ */
+const nearest = (siblings: string[], wanted: string, churned: Set<string>): string | undefined =>
+  siblings.find((id) => id === wanted || !churned.has(id))
 
 /** The new block went in just before the old one, or into the gap the old one left. */
-function tookPlace(gone: string, place: Place, at: Place | undefined): boolean {
-  if (place.next[0] === gone) return true
-  return !!at && at.parent === place.parent && at.prev[0] === place.prev[0] && at.next[0] === place.next[0]
+function tookPlace(gone: string, place: Place, at: Place | undefined, churned: Set<string>): boolean {
+  if (nearest(place.next, gone, churned) === gone) return true
+  if (!at || at.parent !== place.parent) return false
+  const same = (a: string[], b: string[]) => nearest(a, gone, churned) === nearest(b, gone, churned)
+  return same(at.prev, place.prev) && same(at.next, place.next)
 }
 
 /** A join appends to the last block inside the one before, a split puts the new one directly after. */
-function follows(blocks: Blocks, place: Place, whole: string, other: string, joined: boolean): boolean {
+function follows(
+  blocks: Blocks,
+  { gone, come }: { gone: Candidate; come: Candidate },
+  churned: Set<string>,
+): boolean {
+  const whole = gone.whole ? gone : come
+  const other = gone.whole ? come.block : gone.block
+  const place = gone.whole ? gone.place : (come.place ?? listing(blocks, come.block))
+  if (!place) return false
   // Edits made at once can leave a block listed twice, and so among its own earlier siblings.
-  const before = place.prev.find((id) => id !== whole)
+  const before = place.prev.find((id) => id !== whole.block && (id === other || !churned.has(id)))
   if (!before) return place.parent === other
-  return joined ? isWithin(blocks, other, before) : before === other
+  return gone.whole ? isWithin(blocks, other, before) : before === other
+}
+
+/** A block joined to another that was split afterwards, in one go, turns up in the block split off. */
+function passedOn(blocks: Blocks, gone: Candidate, come: Candidate, churned: Set<string>): boolean {
+  if (!come.place) return false
+  const through = come.place.prev.find((id) => !churned.has(id)) ?? come.place.parent
+  return follows(blocks, { gone, come: { ...come, block: through, whole: false } }, churned)
 }
 
 /**
@@ -170,12 +199,19 @@ function follows(blocks: Blocks, place: Place, whole: string, other: string, joi
  * old one or first inside it, a join takes the block that follows or is first inside, and a change of kind
  * puts one block in another's place. Text that only happens to be the same is left where it is.
  */
-function shaped(blocks: Blocks, gone: Candidate, come: Candidate): boolean {
-  if (gone.whole && come.whole) return !!come.place && tookPlace(gone.block, come.place, gone.place)
-  const whole = gone.whole ? gone : come
-  const other = gone.whole ? come.block : gone.block
-  const place = gone.whole ? gone.place : (come.place ?? listing(blocks, come.block))
-  return !!place && follows(blocks, place, whole.block, other, gone.whole)
+function shaped(blocks: Blocks, gone: Candidate, come: Candidate, churned: Set<string>): boolean {
+  if (!gone.whole && !come.whole) return false
+  if (!gone.whole || !come.whole) return follows(blocks, { gone, come }, churned)
+  if (come.place && tookPlace(gone.block, come.place, gone.place, churned)) return true
+  return passedOn(blocks, gone, come, churned)
+}
+
+/** The candidate without the characters that have been matched. */
+function rest(candidate: Candidate, matched: number[]): Candidate {
+  const taken = new Set(matched)
+  const keep = <T>(list: T[]): T[] => list.filter((_, i) => !taken.has(i))
+  const { signature, formats, ids } = candidate
+  return { ...candidate, signature: keep(signature), formats: keep(formats), ids: keep(ids) }
 }
 
 /** Where a block stands that was listed before it was there, as one brought back after edits made at once. */
@@ -186,15 +222,25 @@ function listing(blocks: Blocks, id: string): Place | undefined {
   return placeOf(parent, refs, refs.findIndex((entry) => entry.child === id))
 }
 
+/** Formatting changed on the way from one text to the other, in the same transaction. */
+function reformatted(gone: Candidate, come: Candidate, pairs: Pair[]): Mark[] {
+  const unit = ({ ids, formats }: Candidate, i: number) => {
+    const [client, clock] = ids[i]
+    return { client, clock, value: null, attributes: formats[i] }
+  }
+  return marksOf(pairs.map(([from, to]) => ({ old: unit(gone, from), now: unit(come, to) })))
+}
+
 /** A new block in another's place, with its text and another kind. */
-function replaces(gone: Removed, came: Added, at: Place | undefined): boolean {
+function replaces(gone: Removed, came: Added, at: Place | undefined, churned: Set<string>): boolean {
   if (!gone.place || !came.place || gone.place.parent !== came.place.parent) return false
   // A numbered list made from a bulleted one is a new block of the same flavour.
   const kind = (snap: Snap) => [entryOf(snap, "sys:flavour"), entryOf(snap, "prop:type")]
   if (isDeepStrictEqual(kind(gone.snap), kind(came.snap))) return false
   // An empty block taken away beside a new one that holds no text at all is two edits, not one conversion.
   if (!entryOf(gone.snap, "prop:text") !== !entryOf(came.snap, "prop:text")) return false
-  return isDeepStrictEqual(textSignature(gone.snap), textSignature(came.snap)) && tookPlace(gone.id, came.place, at)
+  const same = isDeepStrictEqual(textSignature(gone.snap), textSignature(came.snap))
+  return same && tookPlace(gone.id, came.place, at, churned)
 }
 
 const onlyCharacters = (step: Step): boolean =>
@@ -205,18 +251,22 @@ const isEmpty = (step: Step): boolean =>
 
 /** Typing is one transaction for each key, so steps that only touch characters are joined. */
 function join(into: Step, step: Step): void {
-  into.cuts.push(...step.cuts)
-  into.marks.push(...step.marks)
-  into.elements.push(...step.elements)
+  append(into.cuts, step.cuts)
+  append(into.marks, step.marks)
+  append(into.elements, step.elements)
   for (const id of spanIds(step.puts)) addSpan(into.puts, id)
 }
 
 /** Where a copied character started, and what it has been called since. */
 interface Trail {
   was: UnitId[]
-  from?: Candidate["of"]
-  at?: Candidate["of"]
+  /** The text it was taken from and the one it is in, where they are a block's own. */
+  from?: unknown
+  at?: unknown
 }
+
+/** What one transaction added and removed, which says nothing about where its other blocks stand. */
+const churnIn = (step: Step): Set<string> => new Set([...step.removed, ...step.added].map((block) => block.id))
 
 /**
  * Records one change: hand it every transaction of that change, from the document's `afterTransaction`
@@ -244,6 +294,7 @@ export class ChangeRecorder {
     for (const [id, place] of placeBlocks(blocks, reading, this.lists)) this.atRemoval.set(id, place)
     if (isEmpty(reading.step)) return
     for (const id of spanIds(reading.step.puts)) this.own.add(unitKey(id))
+    this.takeBack(reading)
     this.matchText(blocks, reading)
     this.matchBlocks(reading.step)
     const last = this.steps.at(-1)
@@ -266,46 +317,121 @@ export class ChangeRecorder {
     return returned
   }
 
+  /**
+   * A block taken out and put back within the change, as the editor's own undo does, was never gone: its
+   * characters and listings have new ids, and at most it has moved.
+   */
+  private takeBack({ step, gone, come }: Reading): void {
+    const ends: { gone: Candidate[]; come: Candidate[] } = { gone: [], come: [] }
+    const earlier = [step, ...this.steps]
+    step.added = step.added.filter((came) => {
+      const from = earlier.find((one) => one.removed.some((block) => block.id === came.id))
+      if (!from) return true
+      const [removed] = from.removed.splice(from.removed.findIndex((block) => block.id === came.id), 1)
+      this.takeContent(step, removed, came, ends)
+      this.relist(step, removed, came)
+      return false
+    })
+    const back = new Set(step.added.map((block) => block.id))
+    const still = (candidate: Candidate) => !candidate.whole || back.has(candidate.block)
+    // Whole texts of blocks put back are not copies to be matched with anything.
+    const removedNow = new Set(earlier.flatMap((one) => one.removed.map((block) => block.id)))
+    this.gone = this.gone.filter((candidate) => !candidate.whole || removedNow.has(candidate.block))
+    gone.splice(0, gone.length, ...gone.filter((candidate) => !candidate.whole || removedNow.has(candidate.block)))
+    come.splice(0, come.length, ...come.filter(still))
+    append(gone, ends.gone)
+    append(come, ends.come)
+  }
+
+  /** Where the block put back is listed now, and its children. */
+  private relist(step: Step, removed: Removed, came: Added): void {
+    const fresh = new Map(childrenIn(came.snap).map((entry) => [entry.child, entry.ref]))
+    for (const { child, ref } of childrenIn(removed.snap)) {
+      const to = fresh.get(child)
+      if (to) addCopy(this.copies, ref, to)
+    }
+    // Against where it stood when it went, which the change's earlier moves of others may have shifted.
+    const [at, to] = [this.atRemoval.get(came.id), came.place]
+    if (!at || !to) return
+    addCopy(this.copies, at.ref, to.ref)
+    const churned = churnIn(step)
+    const before = (place: Place) => place.prev.find((id) => !churned.has(id))
+    if (at.parent === to.parent && before(at) === before(to)) return
+    const { place: from, up } = removed
+    if (from) step.moves.push({ id: came.id, from, up, to: { parent: to.parent, ref: to.ref } })
+  }
+
+  private takeContent(step: Step, removed: Removed, came: Added, found: Record<"gone" | "come", Candidate[]>): void {
+    const ends = (went: Item[], arrived: Item[]) => {
+      found.gone.push(...[endOf(went, came.id)].flatMap((end) => end ?? []))
+      found.come.push(...[endOf(arrived, came.id)].flatMap((end) => end ?? []))
+    }
+    const renamed = takenBack(came.id, removed.snap, came.snap, { step, ends })
+    step.puts = without(step.puts, renamed)
+    for (const key of renamed.keys()) this.own.delete(key)
+    for (const [old, fresh] of renamed.values()) this.rename(old, fresh)
+  }
+
+  /** `old` is called `fresh` now, and nothing else about it has changed. */
+  private rename(old: UnitId, fresh: UnitId): void {
+    addCopy(this.copies, old, fresh)
+    const key = unitKey(old)
+    if (this.own.has(key)) this.own.add(unitKey(fresh))
+    const trail = this.trails.get(key)
+    if (!trail) return
+    this.trails.delete(key)
+    this.trails.set(unitKey(fresh), { ...trail, id: fresh, was: [...trail.was, old] })
+  }
+
   private matchText(blocks: Blocks, reading: Reading): void {
     // Text that has itself gone since is no place for a copy: without this, typing and deleting within one
     // change would read as text copied onto itself, or back onto where it came from.
     const removed = new Set(reading.gone.flatMap((gone) => gone.ids.map(unitKey)))
-    this.come = this.come.filter((come) => !come.ids.some((id) => removed.has(unitKey(id))))
-    this.gone.push(...reading.gone)
-    this.come.push(...reading.come.filter((come) => !come.ids.some((id) => removed.has(unitKey(id)))))
-    this.come = this.come.filter((come) => {
-      const index = this.gone.findIndex((gone) => copied(gone, come) && shaped(blocks, gone, come))
-      if (index < 0) return true
-      this.link(this.gone[index], come)
-      this.gone.splice(index, 1)
-      return false
-    })
-    this.gone = this.gone.slice(-WINDOW)
-    this.come = this.come.slice(-WINDOW)
+    const still = (come: Candidate) => !come.ids.some((id) => removed.has(unitKey(id)))
+    this.come = this.come.filter(still)
+    append(this.gone, reading.gone)
+    append(this.come, reading.come.filter(still))
+    const churned = churnIn(reading.step)
+    // What stands unbroken is taken first, so that edited text is matched only with what is left over.
+    for (const align of [unbroken, edited]) this.matchWith(align, blocks, churned, reading.step)
+    this.gone = this.gone.filter((gone) => gone.ids.length).slice(-WINDOW)
+    this.come = this.come.filter((come) => come.ids.length).slice(-WINDOW)
   }
 
-  private link(gone: Candidate, come: Candidate): void {
-    const offset = gone.ids.length - come.ids.length
-    come.ids.forEach((id: UnitId, i) => {
-      const old = gone.ids[offset + i]
-      addCopy(this.copies, old, id)
-      const key = unitKey(old)
-      // A copy of older text is older text, and can anchor what is later taken from beside it.
-      if (this.own.has(key)) return
-      this.own.delete(unitKey(id))
-      const trail = this.trails.get(key)
-      this.trails.delete(key)
-      const was = [...(trail?.was ?? []), old]
-      this.trails.set(unitKey(id), { id, was, from: trail ? trail.from : gone.of, at: come.of })
-    })
+  private matchWith(align: Align, blocks: Blocks, churned: Set<string>, step: Step): void {
+    for (let c = 0; c < this.come.length; c++) {
+      for (let g = 0; g < this.gone.length && this.come[c].ids.length; g++) {
+        const [gone, come] = [this.gone[g], this.come[c]]
+        if (!gone.ids.length || !shaped(blocks, gone, come, churned)) continue
+        const pairs = align(gone.signature, come.signature)
+        for (const [from, to] of pairs) this.link(gone.ids[from], come.ids[to], gone.of, come.of)
+        append(step.marks, reformatted(gone, come, pairs))
+        this.gone[g] = rest(gone, pairs.map(([from]) => from))
+        this.come[c] = rest(come, pairs.map(([, to]) => to))
+      }
+    }
+  }
+
+  /** The character `old` is now called `fresh`, having gone from the text `from` to the text `at`. */
+  private link(old: UnitId, fresh: UnitId, from: unknown, at: unknown): void {
+    addCopy(this.copies, old, fresh)
+    const key = unitKey(old)
+    // A copy of older text is older text, and can anchor what is later taken from beside it.
+    if (this.own.has(key)) return
+    this.own.delete(unitKey(fresh))
+    const trail = this.trails.get(key)
+    this.trails.delete(key)
+    const was = [...(trail?.was ?? []), old]
+    this.trails.set(unitKey(fresh), { id: fresh, was, from: trail ? trail.from : from, at })
   }
 
   /** A change of kind is two transactions, one after the other: a block in and a block out. */
   private matchBlocks(step: Step): void {
     if (onlyCharacters(step)) return
+    const churned = churnIn(step)
     const removed = [...this.removed, ...step.removed]
     const added = [...this.added, ...step.added].filter((came) => {
-      const index = removed.findIndex((gone) => replaces(gone, came, this.atRemoval.get(gone.id)))
+      const index = removed.findIndex((gone) => replaces(gone, came, this.atRemoval.get(gone.id), churned))
       if (index < 0) return true
       this.replace(removed[index], came)
       removed.splice(index, 1)
@@ -317,6 +443,8 @@ export class ChangeRecorder {
 
   private replace(gone: Removed, came: Added): void {
     this.replaced.push([gone.id, came.id])
+    // The new block is where the old one was listed, so that a move made of it can still be told and undone.
+    if (gone.place && came.place) addCopy(this.copies, gone.place.ref, came.place.ref)
     const fresh = new Map(childrenIn(came.snap).map((entry) => [entry.child, entry.ref]))
     for (const { child, ref } of childrenIn(gone.snap)) {
       const to = fresh.get(child)

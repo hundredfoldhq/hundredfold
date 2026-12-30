@@ -1,7 +1,7 @@
 /** What one undo knows as it goes: where things are now, and what it has put back under new ids. */
 import * as Y from "yjs"
 import type { ChangeRecord, Copy, Left, Path, UnitId } from "./change-types.js"
-import { addCopy, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
+import { addCopy, append, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
 
 export interface Found {
@@ -10,6 +10,8 @@ export interface Found {
   value: unknown
   attributes: Record<string, unknown>
 }
+
+const idOfKey = (key: string): UnitId => key.split(":").map(Number) as UnitId
 
 function expand(copies: Copy[], into: Map<string, UnitId>): void {
   for (const [client, clock, toClient, toClock, length] of copies) {
@@ -44,6 +46,7 @@ export class UndoContext {
   /** By the id something had, the one this undo put it back under. */
   readonly back = new Map<string, UnitId>()
   private readonly copies = new Map<string, UnitId>()
+  private copiesNow?: Map<string, Found>
   /**
    * For every unit the change copied: the copy as it was before the undo started, or null if somebody
    * has removed it since. Such a unit comes back only as its copy is now.
@@ -181,6 +184,16 @@ export class UndoContext {
     return this.locate([id]).get(unitKey(id))
   }
 
+  /**
+   * The copy of `id` as it is once formatting has gone back, or nothing if this undo has moved it on since.
+   * All copies are found at the first asking: one search for each character would take a long text's length
+   * squared.
+   */
+  copyOf(id: UnitId): Found | undefined {
+    this.copiesNow ??= this.locate([...this.copiedByChange.keys()].map((key) => this.follow(idOfKey(key))))
+    return this.copiesNow.get(unitKey(this.follow(id)))
+  }
+
   /** What `path` names now. */
   resolve(path: Path): unknown {
     let node: unknown = this.blocks.get(this.block(path[0]))
@@ -208,7 +221,7 @@ export class UndoContext {
   private rememberCopies(taken: Set<string>): void {
     const originals: UnitId[] = []
     for (const [client, clock, , , length] of this.record.copies) {
-      originals.push(...spanIds([[client, clock, length]]))
+      append(originals, spanIds([[client, clock, length]]))
     }
     const found = this.locate(originals.map((id) => this.follow(id)))
     for (const id of originals) {

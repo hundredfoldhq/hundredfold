@@ -12,8 +12,16 @@ export type Kind =
   | "turn"
   | "prop"
   | "text"
+  | "regret"
 
+/** The kinds of edit anybody makes. */
 export const KINDS: Kind[] = ["add", "delete", "move", "nest", "unnest", "split", "join", "turn", "prop", "text"]
+
+/**
+ * Kinds only the change to be undone makes. Text somebody else brings back with their editor's undo is new text
+ * to the module, so there is nothing for the model to say about it.
+ */
+export const OWN_KINDS: Kind[] = [...KINDS, "regret"]
 
 export interface Random {
   below(n: number): number
@@ -89,6 +97,10 @@ const makers: Record<Kind, Make> = {
   delete(note, rng, near) {
     const id = choose(rng, content(note), near)
     return id ? { kind: "delete", id } : null
+  },
+  regret(note, rng, near) {
+    const id = choose(rng, content(note), near)
+    return id ? { kind: "regret", id } : null
   },
   move(note, rng, near) {
     const id = choose(rng, content(note), near)

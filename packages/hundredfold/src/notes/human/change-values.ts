@@ -61,7 +61,8 @@ export function runsOf(list: Iterable<Unit>, isText: boolean, visible: Visible):
     const items = asText ? (unit.value as string) : [snapshot(unit.value, visible)]
     const last = runs.at(-1)
     if (last && extendsRun(last, unit, asText)) {
-      last[2] = (asText ? (last[2] as string) + (items as string) : [...(last[2] as Snap[]), ...(items as Snap[])])
+      if (asText) last[2] = (last[2] as string) + (items as string)
+      else append(last[2] as Snap[], items as Snap[])
     } else {
       const run: Run = [unit.client, unit.clock, items]
       if (Object.keys(unit.attributes).length) run[3] = unit.attributes
@@ -118,6 +119,20 @@ export function idsIn(snap: Snap): UnitId[] {
   )
 }
 
+/**
+ * Every unit id of a block's own content. Its list of children is not content: where a child is listed is a
+ * matter for the block tree, and an undo takes nothing out of it as typing.
+ */
+export function contentIds(snap: Snap): UnitId[] {
+  if (snap.kind !== "map") return idsIn(snap)
+  return snap.entries.flatMap(([key, value]) => (key === "sys:children" ? [] : idsIn(value)))
+}
+
+/** Like `push(...from)`, which runs out of stack on a long text. */
+export function append<T>(into: T[], from: Iterable<T>): void {
+  for (const one of from) into.push(one)
+}
+
 export function addSpan(spans: Span[], [client, clock]: UnitId, length = 1): void {
   const last = spans.at(-1)
   if (last && last[0] === client && last[1] + last[2] === clock) last[2] += length
@@ -128,6 +143,13 @@ export function spanIds(spans: Span[]): UnitId[] {
   return spans.flatMap(([client, clock, length]) =>
     Array.from({ length }, (_, i) => [client, clock + i] as UnitId),
   )
+}
+
+/** `spans` without the ids that are keys of `ids`. */
+export function without(spans: Span[], ids: Map<string, unknown>): Span[] {
+  const left: Span[] = []
+  for (const id of spanIds(spans)) if (!ids.has(unitKey(id))) addSpan(left, id)
+  return left
 }
 
 export function addCopy(copies: Copy[], from: UnitId, to: UnitId): void {

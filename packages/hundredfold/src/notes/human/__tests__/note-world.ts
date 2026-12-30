@@ -41,6 +41,8 @@ function send(world: World, person: Person): void {
 function open(world: World, person: Person): void {
   const store = world.library.createStore()
   store.spaceDoc.clientID = world.client()
+  // The editor's undo follows the client id it was made with.
+  store.history.undoManager.trackedOrigins.add(store.spaceDoc.clientID)
   person.store = store
   person.stale = false
   store.spaceDoc.on("update", (update: Uint8Array, origin: unknown) => {
@@ -111,6 +113,12 @@ type Run<K extends Op["kind"]> = (store: Store, op: Extract<Op, { kind: K }>, wo
 const runs: { [K in Op["kind"]]: Run<K> } = {
   add: (store, op, world) => addTo(world, store, op),
   delete: (store, { id }) => store.deleteBlock(model(store, id)),
+  regret(store, { id }) {
+    store.captureSync()
+    store.deleteBlock(model(store, id))
+    store.captureSync()
+    store.undo()
+  },
   move(store, { id, parent: to, index }) {
     const block = model(store, id)
     const siblings = model(store, to).children.filter((child) => child.id !== id)
@@ -165,8 +173,10 @@ export function recording(world: World, person: Person, work: () => void): Chang
   return JSON.parse(JSON.stringify(recorder.record())) as ChangeRecord
 }
 
-export function flush(world: World, person: Person): void {
+/** Sends what a person has held back: each transaction on its own, or merged into one update. */
+export function flush(world: World, person: Person, merged = false): void {
   person.offline = false
+  if (merged && person.held.length > 1) person.held = [Y.mergeUpdates(person.held)]
   send(world, person)
 }
 

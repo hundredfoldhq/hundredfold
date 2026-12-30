@@ -1,6 +1,7 @@
 /**
  * Random rounds for every kind of change. One person's change is undone after two others have edited, and the
- * result is compared with a plain model of the rules.
+ * result is compared with a plain model of the rules. Edits reach the gateway one transaction at a time, or
+ * each person's as one update, as they do from a page that has been offline.
  *
  * HUNDREDFOLD_NOTES_UNDO_ROUNDS sets how many rounds each kind of change gets (2000 for the long run).
  * HUNDREDFOLD_NOTES_UNDO_SEED replays one round, by the seed a failure printed.
@@ -9,7 +10,7 @@ import { beforeAll, describe, expect, it } from "vitest"
 import { findBreaks, repairTree, undoChange, type ChangeRecord } from "../changes.js"
 import { loadBlockSuite, type BlockSuite } from "./blocksuite.js"
 import { applyOp, charsOf, clone, undoModel, type Note, type Op, type Renamed } from "./note-model.js"
-import { around, KINDS, makeOp, random, seedOps, type Kind, type Random } from "./note-random.js"
+import { around, KINDS, makeOp, OWN_KINDS, random, seedOps, type Kind, type Random } from "./note-random.js"
 import {
   closeWorld,
   flush,
@@ -94,19 +95,34 @@ interface Round {
   changed: Note
   ops: Op[]
   record: ChangeRecord
+  merged: boolean
 }
 
 /** Several edits of any kind, as a person's change is when it is grouped by time. */
 type Change = Kind | "mixed"
-const CHANGES: Change[] = [...KINDS, "mixed"]
+const CHANGES: Change[] = [...OWN_KINDS, "mixed"]
 
 const opsIn = (kind: Change, rng: Random): number => {
   if (kind === "mixed") return 2 + rng.below(4)
   return kind === "text" ? 1 + rng.below(4) : 1
 }
 
+/** Runs `work` as one change by `person`, sent one transaction at a time or all as one update. */
+function sent(world: World, person: Person, merged: boolean, work: () => void): ChangeRecord {
+  return recording(world, person, () => {
+    person.offline = merged
+    work()
+    if (merged) flush(world, person, true)
+  })
+}
+
+interface How {
+  allowed?: Kind[]
+  merged?: boolean
+}
+
 /** The agent makes one change, and every transaction of it is recorded. */
-function begin(kind: Change, salt: number, rng: Random, allowed: Kind[] = KINDS): Round | null {
+function begin(kind: Change, salt: number, rng: Random, { allowed = OWN_KINDS, merged = false }: How = {}) {
   const seed = seedOps(rng)
   const before = seeded(seed)
   const changed = clone(before)
@@ -120,11 +136,11 @@ function begin(kind: Change, salt: number, rng: Random, allowed: Kind[] = KINDS)
   if (!ops.length) return null
   const world = openWorld(library, seed, salt)
   const agent = world.people[0]
-  const record = recording(world, agent, () => {
+  const record = sent(world, agent, merged, () => {
     for (const op of ops) run(world, agent, op)
   })
   expect(comparable(read(world.server)), "the store and the model disagree on the change").toEqual(comparable(changed))
-  return { world, rng, before, changed, ops, record }
+  return { world, rng, before, changed, ops, record, merged }
 }
 
 interface Others {
@@ -134,7 +150,7 @@ interface Others {
 }
 
 /** Two others edit, each seeing all that came before. */
-function othersEdit({ world, rng, changed, ops }: Round, count: number): Others {
+function othersEdit({ world, rng, changed, ops, merged }: Round, count: number): Others {
   const now = clone(changed)
   const later: ChangeRecord[] = []
   const renamed: Renamed = new Map()
@@ -144,7 +160,7 @@ function othersEdit({ world, rng, changed, ops }: Round, count: number): Others 
     if (!op) continue
     const person = world.people[1 + rng.below(2)]
     receive(world, person)
-    later.push(recording(world, person, () => run(world, person, op)))
+    later.push(sent(world, person, merged, () => run(world, person, op)))
     applyOp(now, op)
     if (op.kind === "turn") renamed.set(op.id, op.newId)
   }
@@ -166,10 +182,11 @@ function assertExact({ world, before, changed, record }: Round): void {
  * The model says what a mixed change should leave only when none of it changed a block's kind, so kind changes
  * are mixed in only where nobody else edits.
  */
-function sequentialRound(kind: Change, seed: number): boolean {
+function sequentialRound(kind: Change, seed: number, merged = false): boolean {
   const rng = random(seed)
   const alone = rng.chance(0.15)
-  const round = begin(kind, seed, rng, alone ? KINDS : KINDS.filter((other) => other !== "turn"))
+  const allowed = alone ? OWN_KINDS : OWN_KINDS.filter((other) => other !== "turn")
+  const round = begin(kind, seed, rng, { allowed, merged })
   if (!round) return false
   const { world, before, changed, ops, record } = round
   try {
@@ -191,7 +208,8 @@ function sequentialRound(kind: Change, seed: number): boolean {
 }
 
 /** Two others edit at the same time, without seeing each other's work, and then both arrive. */
-function othersEditAtOnce({ world, rng, changed, ops }: Round): ChangeRecord[] {
+function othersEditAtOnce({ world, rng, changed, ops }: Round) {
+  let copied = false
   const near = new Set(ops.flatMap((op) => [...around(changed, op)]))
   const work = world.people.slice(1).map((person) => {
     receive(world, person)
@@ -202,10 +220,12 @@ function othersEditAtOnce({ world, rng, changed, ops }: Round): ChangeRecord[] {
       if (!op) continue
       run(world, person, op)
       applyOp(view, op)
+      copied ||= op.kind === "split" || op.kind === "join" || op.kind === "turn"
     }
     return person
   })
-  return work.map((person) => recording(world, person, () => flush(world, person)))
+  const later = work.map((person) => recording(world, person, () => flush(world, person, rng.chance(0.5))))
+  return { later, copied }
 }
 
 const typed = (note: Note): string[] => [...charsOf(note).keys()]
@@ -216,11 +236,11 @@ const typed = (note: Note): string[] => [...charsOf(note).keys()]
  */
 function concurrentRound(kind: Change, seed: number): boolean {
   const rng = random(seed)
-  const round = begin(kind, seed, rng)
+  const round = begin(kind, seed, rng, { merged: rng.chance(0.5) })
   if (!round) return false
   const { world, before, changed, record } = round
   try {
-    const later = othersEditAtOnce(round)
+    const { later, copied } = othersEditAtOnce(round)
     if (rng.chance(0.5)) later.push(repairTree(world.server))
     if (rng.chance(0.3)) reload(world)
     const own = new Set([...typed(before), ...typed(changed)])
@@ -234,6 +254,9 @@ function concurrentRound(kind: Change, seed: number): boolean {
     const left = new Set(typed(got))
     expect(theirs.filter((c) => !left.has(c)), "others' text is gone").toEqual([])
     expect(added.filter((id) => !got.blocks.has(id)), "others' blocks are gone").toEqual([])
+    // What the change typed has gone, unless somebody else copied text about while not seeing it.
+    const typedByChange = typed(changed).filter((c) => !typed(before).includes(c))
+    if (!copied) expect(typedByChange.filter((c) => left.has(c)), "the change is not undone").toEqual([])
     return true
   } finally {
     closeWorld(world)
@@ -317,7 +340,7 @@ function anyOrderRound(seed: number): boolean {
     for (let i = 3 + rng.below(4); i > 0; i--) {
       const person = rng.pick(world.people)
       const change = edits(world, person, rng, KINDS)
-      history.push({ record: recording(world, person, change.work), own: change.own, open: true })
+      history.push({ record: sent(world, person, rng.chance(0.3), change.work), own: change.own, open: true })
     }
     for (let i = 2 + rng.below(4); i > 0; i--) {
       undoOne(world, rng, history)
@@ -364,6 +387,13 @@ describe("undoing a change after others edited", () => {
   )
 
   it.each(CHANGES.map((kind, index) => [kind, index] as const))(
+    "%s, each person's edits sent as one update: the note is as the rules say",
+    (kind, index) =>
+      rounds(`${kind} (merged)`, (seed) => sequentialRound(kind, seed, true), ROUNDS, (index + 60) * 1e6),
+    TIMEOUT,
+  )
+
+  it.each(CHANGES.map((kind, index) => [kind, index] as const))(
     "%s: after edits made at once, the tree is sound and nothing is lost",
     (kind, index) =>
       rounds(`${kind} (concurrent)`, (seed) => concurrentRound(kind, seed), Math.ceil(ROUNDS / 2), (index + 20) * 1e6),
@@ -372,7 +402,7 @@ describe("undoing a change after others edited", () => {
 
   it(
     "changes undone in any order: nobody else's text goes, and the tree can always be mended",
-    () => rounds("any order", anyOrderRound, ROUNDS, 40 * 1e6),
+    () => rounds("any order", anyOrderRound, ROUNDS, 80 * 1e6),
     TIMEOUT,
   )
 })

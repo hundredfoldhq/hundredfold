@@ -221,6 +221,16 @@ describe("blocks", () => {
     })
   })
 
+  it("looks for that parent where the change found the block, not where its own moves had left it", () => {
+    const seed = [paragraph("a", "1"), paragraph("b", "2", "a"), paragraph("c", "3", "b")]
+    on(seed, ({ world, agent, ben }) => {
+      const record = change(world, agent, { kind: "unnest", id: "b" }, { kind: "delete", id: "c" })
+      const later = [change(world, ben, { kind: "delete", id: "b" })]
+      undo(world, record, later)
+      expect(childrenOf(world.server, "a")).toEqual(["c"])
+    })
+  })
+
   it("brings a block back under the nearest parent left", () => {
     on([paragraph("a", "1"), paragraph("b", "2", "a")], ({ world, agent, ben }) => {
       const record = change(world, agent, { kind: "delete", id: "b" })
@@ -345,6 +355,228 @@ describe("words typed into a block while another person changes it", () => {
       expect(words(world.server)).toContain("23")
     })
   })
+})
+
+/** The same edits, sent as a page sends them after being offline or for one action: as a single update. */
+function merged(world: World, person: Person, ...ops: Op[]): ChangeRecord {
+  receive(world, person)
+  person.offline = true
+  ops.forEach((op) => run(world, person, op))
+  return recording(world, person, () => flush(world, person, true))
+}
+
+describe("edits that arrive as one update", () => {
+  it("leaves the children of a new block to whoever is working in them", () => {
+    on([], ({ world, agent, ben }) => {
+      const record = merged(world, agent, paragraph("p", ""), paragraph("c", "x", "p"))
+      const later = [change(world, ben, { kind: "type", id: "c", at: 1, text: "ben" })]
+      expect(undo(world, record, later).left).toEqual(
+        expect.arrayContaining([
+          { block: "c", what: "kept" },
+          { block: "p", what: "kept" },
+        ]),
+      )
+      expect([childrenOf(world.server, "note"), childrenOf(world.server, "p"), textOf(world.server, "c")]).toEqual([
+        ["p"],
+        ["c"],
+        "ben",
+      ])
+    })
+  })
+
+  it("moves the children back after a split", () => {
+    on([paragraph("a", "one two"), paragraph("k", "under", "a")], ({ world, agent, ben }) => {
+      const record = merged(world, agent, { kind: "split", id: "a", at: 4, newId: "b" })
+      const later = [change(world, ben, { kind: "type", id: "k", at: 5, text: "!" })]
+      expect(undo(world, record, later).left).toEqual([])
+      expect([childrenOf(world.server, "note"), childrenOf(world.server, "a")]).toEqual([["a"], ["k"]])
+      expect([textOf(world.server, "a"), textOf(world.server, "k")]).toEqual(["one two", "under!"])
+    })
+  })
+
+  const typedAndSplit: Op[] = [
+    { kind: "type", id: "a", at: 11, text: "!" },
+    { kind: "split", id: "a", at: 6, newId: "b" },
+  ]
+
+  it("undoes typing and a split made together", () => {
+    on([paragraph("a", "hello world")], ({ world, agent }) => {
+      expect(undo(world, merged(world, agent, ...typedAndSplit)).left).toEqual([])
+      expect([childrenOf(world.server, "note"), textOf(world.server, "a")]).toEqual([["a"], "hello world"])
+    })
+  })
+
+  it("keeps split text whose old block is gone, even when more was typed into it", () => {
+    on([paragraph("a", "hello world")], ({ world, agent, ben }) => {
+      const record = merged(world, agent, ...typedAndSplit)
+      const later = [change(world, ben, { kind: "delete", id: "a" })]
+      undo(world, record, later)
+      expect(textOf(world.server, "b")).toBe("world")
+    })
+  })
+
+  const seeds = [paragraph("a", "one "), paragraph("b", "two ", "note", 1), paragraph("c", "three", "note", 2)]
+  const twoJoins: Op[] = [
+    { kind: "join", id: "b" },
+    { kind: "join", id: "c" },
+  ]
+
+  it("undoes two joins made together, and leaves deleted what others deleted since", () => {
+    on(seeds, ({ world, agent }) => {
+      expect(undo(world, merged(world, agent, ...twoJoins)).left).toEqual([])
+      expect(["a", "b", "c"].map((id) => textOf(world.server, id))).toEqual(["one ", "two ", "three"])
+    })
+    on(seeds, ({ world, agent, ben }) => {
+      const record = merged(world, agent, ...twoJoins)
+      const later = [change(world, ben, { kind: "delete", id: "a" })]
+      undo(world, record, later)
+      expect(["b", "c"].map((id) => textOf(world.server, id))).toEqual(["", ""])
+    })
+  })
+
+  it("follows text joined to a block that was then split, in one update", () => {
+    const seed = [paragraph("a", "abc"), paragraph("b", "de", "note", 1)]
+    on(seed, ({ world, agent, ben }) => {
+      const record = merged(world, agent, { kind: "join", id: "b" }, { kind: "split", id: "a", at: 1, newId: "c" })
+      const later = [change(world, ben, { kind: "delete", id: "c" })]
+      undo(world, record, later)
+      expect(textOf(world.server, "b")).toBe("")
+    })
+  })
+
+  it("follows a copy that was formatted on the way", () => {
+    const seed = [paragraph("a", "one "), paragraph("b", "two", "note", 1)]
+    const work: Op[] = [
+      { kind: "join", id: "b" },
+      { kind: "bold", id: "a", at: 4, length: 1, on: true },
+    ]
+    on(seed, ({ world, agent }) => {
+      expect(undo(world, merged(world, agent, ...work)).left).toEqual([])
+      expect(read(world.server).blocks.get("b")?.text).toEqual([..."two"].map((c) => ({ c, bold: false })))
+    })
+    on(seed, ({ world, agent, ben }) => {
+      const record = merged(world, agent, ...work)
+      const later = [change(world, ben, { kind: "delete", id: "a" })]
+      undo(world, record, later)
+      expect(textOf(world.server, "b")).toBe("")
+    })
+  })
+
+  it("keeps split text that could not be followed once its old block is gone", () => {
+    on([paragraph("a", "one two"), paragraph("x", "other", "note", 1)], ({ world, agent, ben }) => {
+      const splitting = offline(world, agent, { kind: "split", id: "a", at: 4, newId: "b" })
+      // Moved away while the split is on its way, so the new block does not arrive beside it.
+      change(world, ben, { kind: "move", id: "a", parent: "x", index: 0 })
+      const record = splitting.send()
+      const later = [change(world, ben, { kind: "delete", id: "a" })]
+      expect(undo(world, record, later).left).toContainEqual({ block: "b", what: "kept" })
+      expect(textOf(world.server, "b")).toBe("two")
+    })
+  })
+
+  it("follows both halves of a text split twice", () => {
+    const twice: Op[] = [
+      { kind: "split", id: "a", at: 4, newId: "b" },
+      { kind: "split", id: "a", at: 2, newId: "c" },
+    ]
+    on([paragraph("a", "abcdef")], ({ world, agent, ben }) => {
+      const record = merged(world, agent, ...twice)
+      const later = [change(world, ben, { kind: "delete", id: "a" })]
+      undo(world, record, later)
+      expect([textOf(world.server, "c"), textOf(world.server, "b")]).toEqual(["cd", "ef"])
+    })
+  })
+})
+
+describe("a block removed and taken back within one change", () => {
+  const cases: { what: string; seed: Op[] }[] = [
+    { what: "an empty paragraph", seed: [paragraph("a", "")] },
+    { what: "a paragraph with words", seed: [paragraph("a", "words")] },
+    { what: "a divider", seed: [{ ...paragraph("a", ""), flavour: "affine:divider" }] },
+    { what: "a block with another under it", seed: [paragraph("a", "up"), paragraph("k", "under", "a")] },
+  ]
+
+  it.each(cases)("is left alone by undo: $what", ({ seed }) => {
+    on(seed, ({ world, agent }) => {
+      const before = read(world.server)
+      const record = change(world, agent, { kind: "regret", id: "a" })
+      expect(undo(world, record).left).toEqual([])
+      expect([...read(world.server).blocks.keys()].sort()).toEqual([...before.blocks.keys()].sort())
+      for (const id of before.blocks.keys()) {
+        expect([textOf(world.server, id), childrenOf(world.server, id)]).toEqual([
+          (before.blocks.get(id)?.text ?? []).map((char) => char.c).join(""),
+          before.blocks.get(id)?.children,
+        ])
+      }
+    })
+  })
+
+  it("has what was edited after it undone, when all of it arrives as one update", () => {
+    on([list("a", "abc")], ({ world, agent }) => {
+      const record = merged(
+        world,
+        agent,
+        { kind: "regret", id: "a" },
+        { kind: "type", id: "a", at: 3, text: "more" },
+        { kind: "erase", id: "a", at: 0, length: 1 },
+        { kind: "prop", id: "a", key: "type", value: "todo" },
+      )
+      expect(undo(world, record).left).toEqual([])
+      expect([textOf(world.server, "a"), read(world.server).blocks.get("a")?.type]).toEqual(["abc", "bulleted"])
+    })
+  })
+
+  it("does not stop the rest of the change being undone", () => {
+    on([paragraph("a", "abc"), paragraph("m", "moved", "note", 1)], ({ world, agent }) => {
+      const record = change(
+        world,
+        agent,
+        { kind: "type", id: "a", at: 3, text: "typed" },
+        { kind: "move", id: "m", parent: "a", index: 0 },
+        { kind: "regret", id: "a" },
+        { kind: "erase", id: "a", at: 0, length: 1 },
+      )
+      expect(undo(world, record).left).toEqual([])
+      expect([childrenOf(world.server, "note"), textOf(world.server, "a"), textOf(world.server, "m")]).toEqual([
+        ["a", "m"],
+        "abc",
+        "moved",
+      ])
+    })
+  })
+})
+
+describe("a block somebody else has changed the kind of", () => {
+  it("stays, and is reported, when the change added it", () => {
+    on([], ({ world, agent, ben }) => {
+      const record = change(world, agent, paragraph("a", "mine"))
+      const later = [change(world, ben, { kind: "turn", id: "a", newId: "n" })]
+      expect(undo(world, record, later).left).toEqual([{ block: "n", what: "kept" }])
+      expect([childrenOf(world.server, "note"), textOf(world.server, "n")]).toEqual([["n"], ""])
+    })
+  })
+
+  it("still goes back where it was when the change moved it", () => {
+    on([paragraph("a", "1"), paragraph("b", "2", "note", 1)], ({ world, agent, ben }) => {
+      const record = change(world, agent, { kind: "move", id: "a", parent: "b", index: 0 })
+      const later = [change(world, ben, { kind: "turn", id: "a", newId: "n" })]
+      expect(undo(world, record, later).left).toEqual([])
+      expect([childrenOf(world.server, "note"), childrenOf(world.server, "b")]).toEqual([["n", "b"], []])
+    })
+  })
+})
+
+describe("long text", () => {
+  it("is split and put back without stalling", () => {
+    // Longer than a function call can be given arguments, and long enough that work for each pair of characters shows.
+    const long = "word ".repeat(30_000)
+    on([paragraph("a", long)], ({ world, agent, ben }) => {
+      const record = change(world, agent, { kind: "split", id: "a", at: 10, newId: "b" })
+      const later = [change(world, ben, { kind: "type", id: "b", at: 0, text: "!" })]
+      expect(undo(world, record, later).left).toEqual([{ block: "b", what: "kept" }])
+      expect([textOf(world.server, "a"), textOf(world.server, "b")]).toEqual([long, "!"])
+    })
+  }, 60_000)
 })
 
 describe("repair", () => {
@@ -516,5 +748,59 @@ describe("canvas elements", () => {
       dropped: { type: "shape", xywh: "[2,2,1,1]" },
       theirs: { type: "shape", xywh: "[4,4,1,1]" },
     })
+  })
+})
+
+/** Records what `work` does to a hand-made document as one change. */
+function recorded(doc: Y.Doc, work: () => void): ChangeRecord {
+  const recorder = new ChangeRecorder()
+  const listen = (tr: Y.Transaction) => tr.origin === "agent" && recorder.add(tr)
+  doc.on("afterTransaction", listen)
+  doc.transact(work, "agent")
+  doc.off("afterTransaction", listen)
+  return recorder.record()
+}
+
+describe("hand-made shapes", () => {
+  const blockIn = (doc: Y.Doc, id: string) => doc.getMap("blocks").get(id) as Y.Map<unknown>
+
+  it("hangs a loop back without taking apart what hangs from it", () => {
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note"),
+      block("affine:paragraph", "yA", ["yB"]),
+      block("affine:paragraph", "yB", ["yA", "aC"]),
+      block("affine:paragraph", "aC"),
+    )
+    repairTree(doc)
+    expect(findBreaks(doc)).toEqual([])
+    expect([listed(doc, "note"), listed(doc, "yB")]).toEqual([["yB"], ["yA", "aC"]])
+  })
+
+  it("does not put old words back twice over a text somebody has set back", () => {
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note", ["a"]),
+      block("affine:paragraph", "a", [], { text: new Y.Text("old") }),
+    )
+    const record = recorded(doc, () => blockIn(doc, "a").set("prop:text", new Y.Text("new")))
+    blockIn(doc, "a").set("prop:text", new Y.Text("old"))
+    expect(undoChange(doc, record, [], {}).left).toEqual([])
+    expect(String(blockIn(doc, "a").get("prop:text"))).toBe("old")
+  })
+
+  it("keeps a list entry of an added block that somebody has typed in", () => {
+    const doc = handMade(block("affine:page", "page", ["note"]), block("affine:note", "note"))
+    const record = recorded(doc, () => {
+      const column = new Y.Map<unknown>([["name", new Y.Text("made")]])
+      const [id, map] = block("affine:database", "table", [], { columns: Y.Array.from([column]) })
+      doc.getMap("blocks").set(id, map)
+      ;(blockIn(doc, "note").get("sys:children") as Y.Array<string>).push([id])
+    })
+    const columns = blockIn(doc, "table").get("prop:columns") as Y.Array<Y.Map<Y.Text>>
+    columns.get(0).get("name")?.insert(4, " theirs")
+    expect(undoChange(doc, record, [], {}).left).toEqual([{ block: "table", what: "kept" }])
+    expect(columns.length).toBe(1)
+    expect(String(columns.get(0).get("name"))).toBe(" theirs")
   })
 })

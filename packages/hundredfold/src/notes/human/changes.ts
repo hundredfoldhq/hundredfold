@@ -16,19 +16,26 @@
  *   which, so an undo is given the records made after it and follows them. A character the change copied
  *   comes back only if its copy is still there, so what others deleted from the copy stays deleted. The copy
  *   goes only once the original is back: if its old home is gone, the text stays where it is.
+ * - One update can hold a whole run of edits, as from a page that was offline, and does not say what was copied
+ *   from where. Copies are then recognised by their characters and by where the blocks stand. That can miss
+ *   one, so where the old home of text the change took out is gone, the same text is not removed from where
+ *   the change put it.
  * - Text the change took out of a block and ended by putting back into it, as a split and a join do, has not
  *   moved: it is neither brought back nor taken out, and whoever moved it since keeps it where they put it.
  * - Formatting and settings go back only where they are still as the change left them. One the change set
  *   more than once goes back to what it was before the change, and only from what the change left it at.
  *
  * Blocks
+ * - A block the change took out and put back, as the editor's own undo does, was never gone: what was done to
+ *   it on the way counts, and nothing else.
  * - A block the change added is removed only if it then holds nothing: no text, no child, and every setting
  *   as the change made it. Otherwise it stays with what others put in it, set as the change left it.
  * - A block the change removed comes back, unless a block with its id is there again. If its parent is gone,
  *   it goes to the nearest parent above that is left, at the end. A parent whose kind has been changed since
  *   is not gone: its replacement is the parent.
  * - A block the change moved goes back only if it is still where the change put it. If somebody else moved or
- *   removed it, or its old parent is gone, or going back would put it inside itself, it stays.
+ *   removed it, or its old parent is gone, or going back would put it inside itself, it stays. A block somebody
+ *   has since changed the kind of is still that block: its replacement goes back.
  * - A restored or returned block goes after the nearest earlier sibling it had that is there, else before the
  *   nearest later one, else first or last as it was.
  * - An undo repairs the tree only if it was sound before. What was broken is repaired by the gateway once it
@@ -51,8 +58,8 @@
  * a new block with nothing taken from anywhere, so undoing it takes the new block and its copied text away:
  * the other person's removal stands.
  *
- * Not followed: text a person brings back with their editor's own undo is new text to this module, so an
- * undo leaves it.
+ * Not followed: text somebody else brings back with their editor's own undo is new text to this module, so
+ * undoing an earlier change leaves it.
  */
 import type * as Y from "yjs"
 import type { ChangeRecord, Left } from "./change-types.js"
@@ -61,6 +68,7 @@ import { ChangeRecorder } from "./change-record.js"
 import { findBreaks, repairTree } from "./repair.js"
 import { removeAdded, undoKindChanges, undoTree } from "./change-undo-blocks.js"
 import {
+  keepStranded,
   noteReformatting,
   reformatRestored,
   removeCopies,
@@ -78,6 +86,7 @@ function apply(context: UndoContext): void {
   const swapped = undoKindChanges(context)
   undoTree(context, swapped)
   const settled = revertSettings(context)
+  keepStranded(context)
   for (const step of [...context.record.steps].reverse()) undoContent(context, step, settled)
   reformatRestored(context)
   removeCopies(context)
