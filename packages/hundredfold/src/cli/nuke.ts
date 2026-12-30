@@ -1,7 +1,12 @@
 import fs from "node:fs";
+import path from "node:path";
 import readline from "node:readline";
 import { loadInstances, saveInstances } from "./instances.js";
+import { readGatewayInfo } from "../gateway/gateway-info.js";
+import { isGatewayCommandLine, psField, recordsListener } from "../gateway/port-holder.js";
+import { readProcessHundredfoldHome } from "../gateway/process-home.js";
 import { NAMES, isDefaultInstanceName, sameInstanceName } from "../shared/codename.js";
+import { resolveHomeIdentity } from "../shared/paths.js";
 
 const RED = "\x1b[31m";
 const YELLOW = "\x1b[33m";
@@ -31,6 +36,73 @@ async function waitForPidExit(pid: number, timeoutMs = 10_000): Promise<boolean>
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
   return false;
+}
+
+/** The pid in the home's PID file, when some process has that number now. */
+function livePidFromFile(home: string): number | undefined {
+  try {
+    const pid = parseInt(fs.readFileSync(path.join(home, "gateway.pid"), "utf-8").trim(), 10);
+    // 0 and below name process groups, this command's own included.
+    if (!(pid > 0)) return undefined;
+    process.kill(pid, 0);
+    return pid;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Whether `pid` is shown to be the gateway of the instance at `home`. The number alone is not:
+ * the PID file outlives a crash, and after a reboot it belongs to whatever started since.
+ */
+async function isGatewayOfHome(pid: number, home: string): Promise<boolean> {
+  const env = readProcessHundredfoldHome(pid);
+  if (env.status === "found") {
+    if (env.identity !== resolveHomeIdentity(home)) return false;
+    // Everything the instance's agents start inherits its home, so the command has to agree.
+    if (isGatewayCommandLine(psField(pid, "command"))) return true;
+  }
+  // Where the environment or command line cannot be read (Windows), or names no home: the
+  // gateway's own record has to name this pid, and this pid has to hold the recorded port.
+  const info = readGatewayInfo(path.join(home, "gateway.json"));
+  if (!info || !recordsListener(home, { pid, port: info.port })) return false;
+  const { lookupPidOnPort } = await import("../gateway/lifecycle.js");
+  const owner = lookupPidOnPort(info.port, info.host);
+  return owner.status === "found" && owner.pid === pid;
+}
+
+/** Stops the instance's gateway, if its PID file names it. Exits when it will not stop. */
+async function stopInstanceGateway(name: string, home: string): Promise<void> {
+  const pid = livePidFromFile(home);
+  if (pid === undefined || !(await isGatewayOfHome(pid, home))) return;
+
+  console.log(`\n${YELLOW}Instance "${name}" is running. Stopping it first...${RESET}`);
+  try {
+    process.kill(pid, "SIGTERM");
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+  }
+  // Wait until the process is actually dead — deleting the home directory
+  // while the gateway is still shutting down would rip files out from
+  // under it mid-write.
+  const stopped = await waitForPidExit(pid);
+  if (!stopped) {
+    console.error(`${RED}Error:${RESET} Gateway process ${pid} is still running after 10s. Aborting — nothing was deleted. Stop it manually, then retry.`);
+    process.exit(1);
+  }
+  console.log(`  Stopped.`);
+}
+
+/** Says, before the user confirms, what confirming will do to the process in the PID file. */
+async function describeRunningProcess(name: string, home: string): Promise<void> {
+  const pid = livePidFromFile(home);
+  if (pid === undefined) return;
+  if (await isGatewayOfHome(pid, home)) {
+    console.log(`  ${YELLOW}Instance "${name}" is running and will be stopped first.${RESET}\n`);
+  } else {
+    console.log(`  ${YELLOW}gateway.pid names process ${pid}, which is not shown to be this instance's gateway, so it will not be stopped.${RESET}`);
+    console.log(`  ${YELLOW}If the instance is still running, stop it before you confirm.${RESET}\n`);
+  }
 }
 
 export async function runNuke(name?: string): Promise<void> {
@@ -78,38 +150,13 @@ export async function runNuke(name?: string): Promise<void> {
   const instance = allInstances[index];
   const homeDisplay = instance.home.replace(process.env.HOME || process.env.USERPROFILE || "", "~");
 
-  // Check if running and stop it
-  const pidFile = `${instance.home}/gateway.pid`;
-  if (fs.existsSync(pidFile)) {
-    const pid = parseInt(fs.readFileSync(pidFile, "utf-8").trim(), 10);
-    let alive = false;
-    try {
-      process.kill(pid, 0);
-      alive = true;
-    } catch {
-      // Process not alive, continue
-    }
-    if (alive) {
-      console.log(`\n${YELLOW}Instance "${name}" is running. Stopping it first...${RESET}`);
-      process.kill(pid, "SIGTERM");
-      // Wait until the process is actually dead — deleting the home directory
-      // while the gateway is still shutting down would rip files out from
-      // under it mid-write.
-      const stopped = await waitForPidExit(pid);
-      if (!stopped) {
-        console.error(`${RED}Error:${RESET} Gateway process ${pid} is still running after 10s. Aborting — nothing was deleted. Stop it manually, then retry.`);
-        process.exit(1);
-      }
-      console.log(`  Stopped.`);
-    }
-  }
-
   // Show warning
   console.log(`\n${RED}${BOLD}⚠  WARNING: THIS ACTION CANNOT BE UNDONE${RESET}\n`);
   console.log(`  This will permanently delete:`);
   console.log(`    • Instance "${name}" from the registry`);
   console.log(`    • All data in ${DIM}${homeDisplay}${RESET}`);
   console.log(`      ${DIM}(config, sessions, skills, org, logs — everything)${RESET}\n`);
+  await describeRunningProcess(name, instance.home);
 
   const confirmation = await ask(`Type "${BOLD}${name}${RESET}" to confirm: `);
 
@@ -117,6 +164,9 @@ export async function runNuke(name?: string): Promise<void> {
     console.log("\nAborted. Nothing was deleted.");
     return;
   }
+
+  // Looked at again: the prompt may have waited a long time.
+  await stopInstanceGateway(name, instance.home);
 
   // Remove from registry
   allInstances.splice(index, 1);

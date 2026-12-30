@@ -30,7 +30,7 @@ export interface HolderProbes {
   processName: (pid: number) => string;
 }
 
-function psField(pid: number, field: "command" | "comm"): string {
+export function psField(pid: number, field: "command" | "comm"): string {
   if (process.platform === "win32") return "";
   try {
     return execFileSync("ps", ["-p", String(pid), "-o", `${field}=`], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -63,7 +63,7 @@ export function isGatewayCommandLine(command: string): boolean {
 }
 
 /** Whether `home`'s own gateway.json says this listener is its gateway. */
-function recordsListener(home: string, { pid, port }: ListenerEvidence): boolean {
+export function recordsListener(home: string, { pid, port }: Pick<ListenerEvidence, "pid" | "port">): boolean {
   const info = readGatewayInfo(path.join(home, "gateway.json"));
   if (info?.pid !== pid || info.port !== port) return false;
   return typeof info.home !== "string" || info.home === resolveHomeIdentity(home);
