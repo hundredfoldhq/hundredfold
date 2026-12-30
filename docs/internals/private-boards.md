@@ -281,7 +281,7 @@ nobody can schedule one to a member's scheduler run.
 **A question an agent asks belongs to what it is asked on.** One on a private board's Todo, with its
 options and its answer, is read and answered by the board's members alone, in the app or on a voice
 call; to anyone else it does not exist. A session may not
-ask in its own chat if the operator cannot open that chat, since nobody else answers there. An
+ask in its own chat if neither the operator nor any other instance owner can open that chat, since nobody else answers there. An
 agent that has left the board by the time of the answer is not told it: the answer goes to the
 Todo's owner, if the board is open to them.
 
