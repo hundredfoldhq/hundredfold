@@ -52,7 +52,7 @@ describe("the tables of human notes", () => {
   it("are added to an existing database without touching what it already holds", () => {
     const file = databaseWithoutNotes();
     const before = new Database(file);
-    before.exec("INSERT INTO departments (slug, created_at, updated_at) VALUES ('ops', 'x', 'x')");
+    before.exec("INSERT INTO departments (slug, prefix, created_at) VALUES ('ops', 'OPS', 'x')");
     const had = objects(before);
     before.close();
 
