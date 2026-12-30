@@ -12,8 +12,9 @@ vi.mock("../../engines/engine-version.js", async (original) => ({ ...await origi
 /**
  * The privacy sweep (specs/024-calendar-order, T072 and FR-045). An earlier Todo and an earlier repeat, on a board that no
  * reader here can open once it is closed off. The Todo has a title, a block and a due date of its own, both moved after
- * that. Every reply, frame and message that carries an order is read as each kind of reader, and none of them may be in
- * it. Names are invented.
+ * that. A second earlier repeat's day is skipped before then, and a later day with it. Every reply, frame and message
+ * that carries an order, or what a day was skipped for, is read as each kind of reader, and none of them may be in it.
+ * Names are invented.
  */
 
 const SECRET = "Zebrafish ledger";
@@ -41,6 +42,8 @@ let miaBoard: string;
 let crypt: string;
 let chats: { agent: string; own: string; department: string };
 const ids = {} as Record<"secret" | "earlierOnly" | "late" | "linked" | "mias" | "side" | "series" | "miasSeries" | "run" | "miasRun", string>;
+/** Today's Todo of each earlier repeat that was skipped, and of each later one that was skipped with it. */
+const skips = {} as Record<"drill" | "dropped" | "sideDropped" | "miasDrill" | "miasDropped", string>;
 /** What each reader was told while they could still open the earlier Todo. */
 const before: Record<string, string> = {};
 
@@ -85,6 +88,27 @@ async function repeat(title: string, by: By): Promise<string> {
   return id;
 }
 
+async function todayOf(seriesId: string, by: By): Promise<string> {
+  const { series } = await ok(by("GET", "/api/calendar/series"));
+  return (series as Row[]).find((row) => row.id === seriesId)!.occurrences[0].todoId as string;
+}
+
+/** Skip today's day of an earlier repeat on the private board, and with it each later one's: those Todos, the earlier first. */
+async function droppedWith(by: By, ...laters: Array<[title: string, board: string]>): Promise<string[]> {
+  const earlier = await newRepeat(`${SECRET} drill`, by, crypt);
+  const later: string[] = [];
+  for (const [title, board] of laters) {
+    const id = await newRepeat(title, by, board);
+    await ok(by("PATCH", `/api/calendar/series/${id}`, after(earlier)));
+    later.push(await todayOf(id, by));
+  }
+  // Only a skip made after the order takes a day with it.
+  await new Promise((resolve) => setTimeout(resolve, 5));
+  const todoId = await todayOf(earlier, by);
+  await ok(by("POST", `/api/calendar/occurrences/${todoId}/skip`, {}));
+  return [todoId, ...later];
+}
+
 /** A run's record that names the earlier Todo, as one kept from before the board was closed off would. */
 function runRecord(id: string, calendar: string, later: string): string {
   const atRisk = [{ kind: "out_of_order", todoId: later, blockId: null, earlier: ids.secret }, { kind: "held", todoId: later, earlier: ids.secret }];
@@ -127,6 +151,7 @@ const READERS: Record<string, () => Promise<Said>> = {
       ["schedule write", h.operator("PATCH", `/api/work-items/${ids.late}/schedule`, { expectedVersion: await version(ids.late), progressMin: 5 })],
       ["Todo and its history", get(`/api/work-items/${ids.late}`)],
       ["linked Todo and its history", get(`/api/work-items/${ids.linked}`)],
+      ["skipped Todo and its history", get(`/api/work-items/${skips.dropped}`)],
       ["repeats", get("/api/calendar/series")],
       ["repeat write", h.operator("PATCH", `/api/calendar/series/${ids.series}`, { paused: false })],
       ["changes", get("/api/calendar/changes")],
@@ -146,6 +171,7 @@ const READERS: Record<string, () => Promise<Said>> = {
       ["schedule write", h.as(mia, "PATCH", `/api/member/todos/${ids.mias}/schedule`, { expectedVersion: await version(ids.mias), progressMin: 5 })],
       ["Todo and its history", get(`/api/member/todos/${ids.mias}`)],
       ["board", get("/api/member/boards/ops/todos")],
+      ["skipped Todo and its history", get(`/api/member/todos/${skips.miasDropped}`)],
       ["repeats", get("/api/calendar/series")],
       ["repeat write", h.as(mia, "PATCH", `/api/calendar/series/${ids.miasSeries}`, { paused: false })],
       ["changes", get("/api/calendar/changes")],
@@ -164,6 +190,8 @@ const READERS: Record<string, () => Promise<Said>> = {
       ["Todo and its history", get(`/api/member/todos/${ids.late}`)],
       ["linked Todo and its history", get(`/api/member/todos/${ids.linked}`)],
       ["board", get("/api/member/boards/ops/todos")],
+      ["skipped Todo and its history", get(`/api/member/todos/${skips.dropped}`)],
+      ["skipped Todo of a member's", get(`/api/member/todos/${skips.miasDropped}`)],
       ["repeats", get("/api/calendar/series")],
       ["calendar", get(`/api/calendar?${range()}`)],
     ]);
@@ -175,6 +203,7 @@ const READERS: Record<string, () => Promise<Said>> = {
         ["calendar", get(`/api/calendar?owner=@operator&${range()}`)],
         ["schedule", get(`/api/work-items/${ids.late}/schedule`)],
         ["Todo and its history", get(`/api/work-items/${ids.linked}`)],
+        ["skipped Todo and its history", get(`/api/work-items/${skips.dropped}`)],
         ["repeats", get("/api/calendar/series?owner=@operator")],
         ["changes", get("/api/calendar/changes?owner=@operator")],
         ["runs", get("/api/calendar/runs?owner=@operator")],
@@ -195,6 +224,7 @@ const READERS: Record<string, () => Promise<Said>> = {
     const get = (url: string) => session(chats.own, "GET", url);
     return told([
       ["calendar", get(`/api/calendar?owner=user:${mia.userId}&${range()}`)],
+      ["skipped Todo and its history", get(`/api/work-items/${skips.miasDropped}`)],
       ["repeats", get(`/api/calendar/series?owner=user:${mia.userId}`)],
       ["changes", get(`/api/calendar/changes?owner=user:${mia.userId}`)],
     ]);
@@ -205,6 +235,7 @@ const READERS: Record<string, () => Promise<Said>> = {
       ...await told([
         ["schedule", get(`/api/work-items/${ids.side}/schedule`)],
         ["Todo and its history", get(`/api/work-items/${ids.side}`)],
+        ["skipped Todo and its history", get(`/api/work-items/${skips.sideDropped}`)],
         ["another department's", get(`/api/work-items/${ids.late}/schedule`)],
         ["calendar", get(`/api/calendar?owner=@operator&${range()}`)],
         ["repeats", get("/api/calendar/series?owner=@operator")],
@@ -223,7 +254,7 @@ const HISTORY = /changes/;
 /** What must not be in anything a reader is told: its title, its id, its block and its due date. */
 const needles = (label: string): Array<[string, RegExp]> => [
   ["title", /zebrafish/i],
-  ["id", new RegExp(`(?<![A-Za-z0-9-])${ids.secret}(?![0-9])`)],
+  ...[ids.secret, skips.drill, skips.miasDrill].map((id): [string, RegExp] => ["id", new RegExp(`(?<![A-Za-z0-9-])${id}(?![0-9])`)]),
   ["its block", at(FIXED_AT)],
   ...(HISTORY.test(label) ? [] : [["the date it was due", at(DUE_AT)] as [string, RegExp]]),
   ...[MOVED, AGAIN].flatMap((moved): Array<[string, RegExp]> => [["where its block went", at(moved.at)], ["where its due date went", at(moved.due)]]),
@@ -294,6 +325,8 @@ beforeAll(async () => {
   await ok(h.as(mia, "PATCH", `/api/member/todos/${ids.mias}/schedule`, { expectedVersion: await version(ids.mias), ...after(ids.secret) }));
   ids.series = await repeat("Rehearse", (method, url, body) => h.operator(method, url, body));
   ids.miasSeries = await repeat("Practise", (method, url, body) => h.as(mia, method, url, body));
+  [skips.drill, skips.dropped, skips.sideDropped] = await droppedWith((method, url, body) => h.operator(method, url, body), ["Cool down", "ops"], ["Restock", "side"]) as [string, string, string];
+  [skips.miasDrill, skips.miasDropped] = await droppedWith((method, url, body) => h.as(mia, method, url, body), ["Wind down", "ops"]) as [string, string];
   ids.run = runRecord("run_sweep", "@operator", ids.late);
   ids.miasRun = runRecord("run_sweep_mia", `user:${mia.userId}`, ids.mias);
 
@@ -340,6 +373,24 @@ describe("the sweep", () => {
       expect(before[name], name).toMatch(/zebrafish/i);
     }
     for (const name of ["the owner", "a member", "an agent"]) expect(before[name], name).toContain(`${SECRET} rehearsal`);
+  });
+
+  it("says a day was skipped for a Todo they can't open, to each who was told which", async () => {
+    const lists: Record<string, string> = { "the owner": skips.drill, "a member": skips.miasDrill, "a person granted the board": skips.drill, "an agent": skips.drill };
+    for (const [name, drill] of Object.entries(lists)) {
+      expect(before[name], name).toContain(`"skippedFor":"${drill}"`);
+      // The granted person has no list of another's repeats, so only the history tells them.
+      if (name !== "a person granted the board") expect(before[name], name).toContain(`"skippedFor":{"type":"todo","id":"${drill}"`);
+    }
+    for (const name of Object.keys(READERS)) {
+      const said = await READERS[name]!();
+      const carried = said.filter(([label, status]) => status === 200 && (label.startsWith("skipped Todo") || (label === "repeats" && name in lists && name !== "a person granted the board")));
+      expect(carried.length, name).toBeGreaterThan(0);
+      for (const [label, , text] of carried) {
+        const found = [...text.matchAll(/"skippedFor":(null|"|\{)/g)].map((match) => match[1]);
+        expect([name, label, [...new Set(found)]]).toEqual([name, label, ["null"]]);
+      }
+    }
   });
 
   it("finds the Todo named as one that can't be opened", async () => {

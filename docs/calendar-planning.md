@@ -101,12 +101,15 @@ while it has none. Between two repeats it depends on the setting:
 With **Comes after**, the later one goes ahead.
 
 With **Must come after** between two repeats, the later one for that day is skipped too, and says **Skipped because … was skipped**.
-Other days don't change. A later one that somebody is working on, is in review or has open sub-Todos stays open, and so do those of a
-paused repeat. Reopen the earlier one and the later one comes back, at its old time if that is still free. It stays skipped if
-something else it must come after is still cancelled, or if it is **Skippable** and its day is over.
+Other days don't change. A later one that somebody is working on, or that is in review, stays open. So does one with open
+sub-Todos, while it has them, and a paused repeat's, until you resume it.
 
-An order acts only on what is skipped after you set it. If today's earlier one is already skipped when you set **Must come after**,
-today's later one goes ahead.
+Reopen the earlier one and the later one comes back, at its old time if that is still free. It stays skipped if something else it
+must come after is still cancelled, or if it is **Skippable** and its day is over. Removing the order or setting it aside doesn't
+bring it back by itself, but you can open the skipped Todo yourself, and it then stays open.
+
+An order skips nothing by itself when you set it, change it to **Must come after** or press **Count again**: it acts only on what
+is skipped from then on. If today's earlier one is already skipped, today's later one goes ahead.
 
 Anything else that must come after something cancelled stays open and waits for you. It loses its planned time, apart from blocks
 you placed by hand, and is listed under **At risk**. Choose one:
