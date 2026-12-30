@@ -18,17 +18,20 @@
 //   STAND_IN_MODEL=1    rehearse at no cost: both engines talk to stand-in-model.mjs instead
 //   NO_MESSAGES=1       the runs only, without the second messages
 //   LINK_STATE=1        link the machine's grant state into the throwaway home (see below)
+//   STOPS=<n>           no runs: n rounds of stopping an OpenCode session while its command waits and while
+//                       it runs, with and without a new message right behind the stop (stops.json)
 //
-// A run counts when its work ran under a grant and the result of that work reached the model. In the
-// result dir: each run's conversation as the engine stored it (conversations/), the gateway's log, the
-// OpenCode server's log, every grant record, and lines.json: each shell line an agent typed, whether it
-// asked for a grant itself, whether a heavy rule reads it as heavy, and whether a grant started for it.
+// A run counts when its grant finished with 0 and the passing tests of a command that went through a grant
+// reached the model (score.mjs). In the result dir: each run's conversation as the engine stored it
+// (conversations/), the gateway's log, the OpenCode server's log, every grant record, and lines.json: each
+// line an agent typed to run the tests, whether it asked for a grant itself and whether one started.
 import { execFileSync, spawn } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { grantedAndPassed, reachedUnderGrant, tallyOf, testLines } from "./score.mjs";
 import { startStandIn } from "./stand-in-model.mjs";
 
 const [checkout, resultDir, claudeRuns, opencodeRuns] = process.argv.slice(2);
@@ -122,7 +125,8 @@ const save = () => fs.writeFileSync(configFile, yaml.dump(config));
 save();
 
 const gatewayLog = fs.openSync(`${out}/gateway.log`, "a");
-const gateway = spawn(process.execPath, [`${repo}/packages/hundredfold/dist/bin/hundredfold.js`, "start", "--port", String(port)], { env: gatewayEnv, cwd: scratch, stdio: ["ignore", gatewayLog, gatewayLog] });
+// A process group of its own: Ctrl-C here must not stop the gateway before it has taken its policy back.
+const gateway = spawn(process.execPath, [`${repo}/packages/hundredfold/dist/bin/hundredfold.js`, "start", "--port", String(port)], { env: gatewayEnv, cwd: scratch, stdio: ["ignore", gatewayLog, gatewayLog], detached: true });
 
 const base = `http://127.0.0.1:${port}`;
 let headers;
@@ -156,62 +160,33 @@ async function finish() {
 }
 
 // An interrupted run must not leave its policy, gateway or holder on the machine.
-for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => void finish().finally(() => process.exit(130)));
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.once(signal, () => void finish().finally(() => process.exit(130)));
 
-/** What only the test run itself prints. */
-const TEST_OUTPUT = /holds up over many carts|\bpass 2\b/;
-
-/** The conversation as the engine stored it, and whether the tests' output reached the model and it went on. */
+/** The conversation as the engine stored it, and whether passing tests under a grant reached the model. */
 function conversation(engine, engineSession) {
   if (engine === "opencode") {
     const db = new DatabaseSync(`${env.XDG_DATA_HOME}/opencode/opencode.db`, { readOnly: true });
     const rows = db.prepare("select type, data from session_message where session_id = ? order by seq").all(engineSession);
     db.close();
     const entries = rows.map((row) => ({ type: row.type, ...JSON.parse(row.data) }));
-    const answeredAfter = (at) => entries.slice(at + 1).some((entry) => entry.type === "assistant");
-    const reached = entries.some((entry, at) => (entry.content ?? []).some((part) => part.type === "tool" && part.state?.status === "completed" && TEST_OUTPUT.test(textOf(part.state.content))) && answeredAfter(at));
-    return { entries, reached: reached && !/server restarted while you were working/i.test(JSON.stringify(entries)) };
+    return { entries, reached: reachedUnderGrant(engine, entries) };
   }
   const folder = `${gatewayEnv.CLAUDE_CONFIG_DIR}/projects/${home.replace(/[^A-Za-z0-9]/g, "-")}`;
   const entries = fs.readFileSync(`${folder}/${engineSession}.jsonl`, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  const reached = entries.some((entry, at) => Array.isArray(entry.message?.content)
-    && entry.message.content.some((block) => block.type === "tool_result" && TEST_OUTPUT.test(textOf(block.content)))
-    && entries.slice(at + 1).some((later) => later.type === "assistant"));
-  return { entries, reached };
+  return { entries, reached: reachedUnderGrant(engine, entries) };
 }
 
-const textOf = (content) => (typeof content === "string" ? content : (content ?? []).map((part) => part.text ?? "").join("\n"));
-
-/** Each shell call in a conversation: the line as the model typed it, and what it printed. */
-function shellCalls(engine, entries) {
-  const blocks = entries.flatMap((entry) => {
-    const content = engine === "opencode" ? entry.content : entry.message?.content;
-    return Array.isArray(content) ? content : [];
-  });
-  if (engine === "opencode") {
-    return blocks.filter((part) => part.type === "tool" && part.name === "shell").map((part) => ({ line: part.state?.input?.command, output: textOf(part.state?.content) }));
-  }
-  return blocks.filter((block) => block.type === "tool_use" && block.name === "Bash").map((call) => ({ line: call.input?.command, output: textOf(blocks.find((block) => block.type === "tool_result" && block.tool_use_id === call.id)?.content) }));
-}
-
-/** The lines the agents typed, over every turn of every run's session, and which went through a grant. */
-async function tally(rules) {
-  const { heavyRulesIn } = await import(`${repo}/packages/hundredfold/dist/src/work-grants/wrap.js`);
+/** The lines the agents typed to run the tests, over every turn of every run's session. */
+async function tally() {
   const lines = [];
   for (const run of results) {
     const { engineSessionId } = await api("GET", `/api/sessions/${run.session}`);
     const { entries } = conversation(run.engine, engineSessionId);
     fs.writeFileSync(`${out}/conversations/run-${run.run}-${run.engine}.jsonl`, `${entries.map((entry) => JSON.stringify(entry)).join("\n")}\n`);
-    for (const { line, output } of shellCalls(run.engine, entries)) {
-      lines.push({ run: run.run, engine: run.engine, line, asked: /\bgrant run\b/.test(line), heavy: heavyRulesIn(line, rules).length > 0, started: /started with (a grant|\d+ CPUs)/.test(output) });
-    }
+    lines.push(...testLines(run.engine, entries).map((entry) => ({ run: run.run, engine: run.engine, ...entry })));
   }
   fs.writeFileSync(`${out}/lines.json`, `${JSON.stringify(lines, null, 2)}\n`);
-  for (const engine of ["claude", "opencode"]) {
-    const tests = lines.filter((entry) => entry.engine === engine && (entry.asked || entry.heavy));
-    const left = tests.filter((entry) => !entry.asked);
-    log(`${engine}: ${tests.length} lines ran the tests; ${tests.length - left.length} asked for a grant themselves, ${left.filter((entry) => entry.started).length} were given one, ${left.filter((entry) => !entry.started).length} ran without`);
-  }
+  for (const text of tallyOf(lines)) log(text);
 }
 
 const sessionGrants = async (id) => (await api("GET", "/api/work-grants/history?range=1h&host=local")).hosts.flatMap((h) => h.grants).filter((grant) => grant.session === id);
@@ -257,6 +232,77 @@ async function secondMessage(engine, id, when, delivery) {
   return found;
 }
 
+/** The processes a session started: those with its id in their environment, or working in the invented repository. */
+function processesOf(id) {
+  return fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name) && Number(name) !== process.pid).flatMap((pid) => {
+    try {
+      const mine = fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`HUNDREDFOLD_SESSION_ID=${id}`);
+      const cwd = fs.readlinkSync(`/proc/${pid}/cwd`);
+      if (!mine && cwd !== app && !cwd.startsWith(`${app}/`)) return [];
+      return [{ pid: Number(pid), line: fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim() }];
+    } catch {
+      return [];
+    }
+  });
+}
+const serverOf = (id) => processesOf(id).find((found) => /\bserve\b/.test(found.line))?.pid ?? null;
+const testsOf = (id) => processesOf(id).filter((found) => /node .*--test|npm test/.test(found.line) && !/\bgrant run\b/.test(found.line));
+
+/** A stop of an OpenCode session whose command waits or runs, and what is left of it. */
+async function stopCase(when, message) {
+  const found = { when, messageBehindTheStop: message, problems: [] };
+  fs.writeFileSync(`${app}/.duration`, "120000");
+  if (when === "waiting") {
+    holder = spawn(process.execPath, [`${repo}/packages/hundredfold/dist/bin/hundredfold.js`, "grant", "run", "--cpus", "2", "--", "sleep", "600"], { env, cwd: scratch, stdio: "ignore" });
+    await sleep(8000);
+  }
+  try {
+    const { id } = await api("POST", "/api/sessions", { engine: "opencode", prompt: "run the tests" });
+    const wanted = when === "waiting" ? "queued" : "running";
+    const grant = await until(async () => (await sessionGrants(id)).find((g) => g.state === wanted), 200_000, `a ${wanted} grant`);
+    await sleep(3000);
+    const server = serverOf(id);
+    if (!server) found.problems.push("no server process seen before the stop");
+    if (when === "running" && !testsOf(id).length) found.problems.push("the tests were not running before the stop");
+    const stoppedAt = Date.now();
+    await api("POST", `/api/sessions/${id}/stop`, {});
+    if (message) await api("POST", `/api/sessions/${id}/message`, { message: "Reply with only the word noted." });
+    await until(async () => !testsOf(id).length, 60_000, "the tests to be gone").catch(() => found.problems.push(`still running: ${testsOf(id).map((p) => p.line).join(" | ")}`));
+    found.testsGoneSeconds = Math.round((Date.now() - stoppedAt) / 100) / 10;
+    await until(async () => server === null || !fs.existsSync(`/proc/${server}`), 60_000, "the server to be gone").catch(() => found.problems.push("the stopped server is still there"));
+    found.serverGoneSeconds = Math.round((Date.now() - stoppedAt) / 100) / 10;
+    if (message) {
+      const session = await until(async () => {
+        const got = await api("GET", `/api/sessions/${id}`);
+        const reply = got.messages?.filter((m) => m.role === "assistant").at(-1)?.content;
+        return got.status === "idle" && /noted/i.test(reply ?? "") ? got : null;
+      }, 180_000, "the answer to the new message").catch(() => null);
+      if (!session) found.problems.push(`no answer: ${(await api("GET", `/api/sessions/${id}`)).status}`);
+      found.newServer = serverOf(id) !== null && serverOf(id) !== server;
+      if (!found.newServer) found.problems.push("no new server for the new message");
+    }
+    // Past a sync, so that the gateway's record shows how it ended.
+    await sleep(35_000);
+    const grants = await sessionGrants(id);
+    const after = grants.find((g) => g.id === grant.id);
+    Object.assign(found, { command: grant.command, state: after?.state, reason: after?.reason ?? null, exitCode: after?.exitCode ?? null });
+    if (after?.state !== "cancelled") found.problems.push(`the grant ended as ${after?.state}`);
+    if (grants.some((g) => !g.endedAt)) found.problems.push("a grant of the session's is still open");
+    await api("POST", `/api/sessions/${id}/stop`, {});
+    await api("DELETE", `/api/sessions/${id}`);
+    await until(async () => !processesOf(id).length, 60_000, "the session's processes to be gone").catch(() => found.problems.push(`left behind: ${processesOf(id).map((p) => p.line).join(" | ")}`));
+  } catch (error) {
+    found.problems.push(error.message);
+  } finally {
+    holder?.kill("SIGINT");
+    holder = null;
+    fs.rmSync(`${app}/.duration`, { force: true });
+    await sleep(5000);
+  }
+  log(`stop while ${when}${message ? ", a message behind it" : ""}: ${found.state}, ${found.reason}; tests gone ${found.testsGoneSeconds} s, server ${found.serverGoneSeconds} s; ${found.problems.length ? `PROBLEMS: ${found.problems.join("; ")}` : "nothing held or left"}`);
+  return found;
+}
+
 const results = [];
 const messages = [];
 try {
@@ -279,8 +325,6 @@ process.exit(run.status ?? 0);
   await api("POST", "/api/work-grants/hosts/local/check", {});
   const host = await until(async () => { const found = await localHost(); return found?.state === "ready" ? found : null; }, 120_000, "the host to be ready");
   log(`host ready: ${JSON.stringify(host.effective)}`);
-  const { readPolicies } = await import(`${repo}/packages/hundredfold/dist/src/work-grants/host-state.js`);
-  const [{ heavy }] = [...readPolicies(stateDir).values()];
 
   const plan = [...Array(Number(claudeRuns)).fill("claude"), ...Array(Number(opencodeRuns)).fill("opencode")];
   for (const [index, engine] of plan.entries()) {
@@ -310,7 +354,7 @@ process.exit(run.status ?? 0);
     results.push({
       run: index + 1, engine, session: id, status: session.status, error: session.lastError ?? null,
       seconds: Math.round((Date.now() - startedAt) / 1000), costUsd: session.totalCost ?? null,
-      granted: grants.length > 0,
+      granted: grantedAndPassed(grants),
       reached,
       ...(unread ? { unread } : {}),
       grants,
@@ -329,7 +373,20 @@ process.exit(run.status ?? 0);
       }
     }
   }
-  await tally(heavy);
+  const stops = [];
+  for (let round = 0; round < Number(process.env.STOPS ?? 0); round++) {
+    for (const when of ["running", "waiting"]) {
+      for (const message of [false, true]) {
+        stops.push(await stopCase(when, message));
+        fs.writeFileSync(`${out}/stops.json`, `${JSON.stringify(stops, null, 2)}\n`);
+      }
+    }
+  }
+  if (stops.length) {
+    const scopes = execFileSync("systemctl", ["--user", "list-units", "--type=scope", "--no-legend", "hundredfold-*"], { env, encoding: "utf8" }).trim();
+    log(`stops: ${stops.filter((stop) => !stop.problems.length).length}/${stops.length} left nothing; scopes still listed: ${scopes || "none"}`);
+  }
+  if (results.length) await tally();
 } finally {
   await finish();
   standIn?.server.close();

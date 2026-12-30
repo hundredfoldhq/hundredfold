@@ -46,14 +46,47 @@ const rowOf = (tag) => hostRows().find((row) => row.command.includes(`${tag} `))
 const inState = (tag, ...states) => until(() => states.includes(rowOf(tag)?.state), 180_000, `${tag} to be ${states.join(" or ")}`);
 const working = (tag) => processesWith(`work.mjs ${tag} `).concat(processesWith(`left-by-${tag}`));
 
-/** Within five seconds of an ending nothing it started is left; how long it took, or what stayed. */
-async function cleared(tag) {
-  const from = Date.now();
-  while (working(tag).length && Date.now() - from < 15_000) await sleep(250);
-  const took = (Date.now() - from) / 1000;
+/**
+ * Watches for the request's work from now on; the answer is when it was last seen, or `since` if it never was.
+ * For endings asked for by a command, whose own start and exit are not part of the time the work took to go.
+ */
+function watching(tag, since) {
+  let last = since;
+  let on = true;
+  const loop = (async () => {
+    while (on) {
+      if (atWork(tag).length) last = performance.now();
+      await sleep(50);
+    }
+  })();
+  return async () => {
+    on = false;
+    await loop;
+    return last;
+  };
+}
+
+/**
+ * Within five seconds of an ending nothing the request started is left (spec, user story 1). `since` is when
+ * the ending was asked for, or, for a command that ended by itself, when the record showed it. `timed` is
+ * false where there was no such moment to count from, as after a restart of the machine.
+ * With `seen`, the time runs to when the work was last seen, not to when this got round to looking.
+ */
+async function cleared(tag, since = performance.now(), timed = true, seen = null) {
+  while (working(tag).length && performance.now() - since < 15_000) await sleep(250);
+  const took = Math.round((seen ? await seen() : performance.now()) - since) / 1000;
   const entry = ledger.entries.find((found) => found.tag === tag);
-  entry.clearedSeconds = took;
+  if (timed) entry.clearedSeconds = took;
   if (working(tag).length) note(`${tag} (${entry.how}): still running after ${took} s: ${working(tag).map((p) => p.line).join(" | ")}`);
+  else if (timed && took > 5) note(`${tag} (${entry.how}): cleared only after ${took} s`);
+}
+
+/** The record says "running" before the work is there: an ending sent then would end nothing. */
+const appeared = (tag) => until(() => atWork(tag).length, 120_000, "the work to appear", 100)
+  .catch(() => note(`${tag}: its work never appeared, so nothing was ended`));
+async function underWay(tag) {
+  await inState(tag, "running");
+  await appeared(tag);
 }
 
 async function finishedAndFailed() {
@@ -81,16 +114,25 @@ async function callerKilled() {
   log("caller killed");
   for (let wave = 0; wave < 3; wave++) {
     const running = [request("caller killed", "running"), request("caller killed", "running")].map((made) => ({ made, ...person(made) }));
-    for (const { made } of running) await inState(made.tag, "running");
+    for (const { made } of running) await underWay(made.tag);
     const made = request("caller killed", "waiting");
     const waiting = { made, ...person(made) };
     await inState(made.tag, "queued");
     await sleep(2000);
+    const since = performance.now();
     waiting.child.kill("SIGKILL");
     for (const { child } of running) child.kill("SIGKILL");
-    for (const { made: killed } of running) await cleared(killed.tag);
-    await cleared(made.tag);
+    await Promise.all([...running, waiting].map(({ made: killed }) => cleared(killed.tag, since)));
   }
+}
+
+/** Stops each session and times its request from that moment, all watched at once. */
+async function stopAndClear(sessions, made) {
+  await Promise.all(sessions.map(async ({ id }, at) => {
+    const since = performance.now();
+    await stopSession(id);
+    await cleared(made[at].tag, since);
+  }));
 }
 
 async function agentStopped() {
@@ -100,35 +142,33 @@ async function agentStopped() {
   let made = holders();
   let sessions = [];
   for (const one of made) sessions.push(await startSession(one.tag, one.line));
-  for (const one of made) await inState(one.tag, "running");
+  for (const one of made) await underWay(one.tag);
   const waiter = request("agent stopped", "stopped while waiting");
   const behind = await startSession(waiter.tag, waiter.line);
   await inState(waiter.tag, "queued");
-  await stopSession(behind.id);
-  for (const { id } of sessions) await stopSession(id);
-  for (const one of [...made, waiter]) await cleared(one.tag);
+  await stopAndClear([behind, ...sessions], [waiter, ...made]);
   // One more in the foreground, and one waiting whose holders go on.
   made = holders();
   sessions = [];
   for (const one of made) sessions.push(await startSession(one.tag, one.line));
-  for (const one of made) await inState(one.tag, "running");
-  for (const { id } of sessions) await stopSession(id);
-  for (const one of made) await cleared(one.tag);
+  for (const one of made) await underWay(one.tag);
+  await stopAndClear(sessions, made);
   // In the background of a shell that waits, then the session is stopped.
   for (let at = 0; at < 2; at++) {
     const one = request("agent stopped", "stopped, grant in the background");
     const session = await startSession(one.tag, `nohup ${one.line} >/dev/null 2>&1 &\nsleep 600`);
-    await inState(one.tag, "running");
-    await stopSession(session.id);
-    await cleared(one.tag);
+    await underWay(one.tag);
+    await stopAndClear([session], [one]);
   }
   // The engine crashes and leaves its background shell behind.
   for (let at = 0; at < 2; at++) {
     const one = request("agent stopped", "engine killed, grant in the background");
     const session = await startSession(one.tag, `nohup ${one.line} >/dev/null 2>&1 &\nsleep 600`);
-    await inState(one.tag, "running");
-    process.kill(await enginePid(session), "SIGKILL");
-    await cleared(one.tag);
+    await underWay(one.tag);
+    const engine = await enginePid(session);
+    const since = performance.now();
+    process.kill(engine, "SIGKILL");
+    await cleared(one.tag, since);
     await stopSession(session.id);
   }
 }
@@ -153,12 +193,15 @@ function starting({ words }, asGiven = false) {
 const cancel = (id) => new Promise((resolve) => run(hundredfold, ["grant", "cancel", id]).on("exit", resolve));
 
 /** After a stop sent as the work started: the caller has gone, nothing runs, and the record says cancelled. */
-async function stoppedThen(made, { child, ended }, id) {
+async function stoppedThen(made, { child, ended }, id, since, seen) {
   const entry = ledger.entries.find((found) => found.tag === made.tag);
   const status = await Promise.race([ended, sleep(60_000).then(() => "still there")]);
   entry.callerStatus = status;
-  await cleared(made.tag);
-  const state = rowOf(made.tag)?.state;
+  entry.returnedSeconds = Math.round(performance.now() - since) / 1000;
+  await cleared(made.tag, since, true, seen);
+  const row = rowOf(made.tag);
+  if (row?.ended_at) entry.recordedEndedSeconds = Math.round(row.ended_at - (performance.timeOrigin + since)) / 1000;
+  const state = row?.state;
   if (status === "still there" || state !== "cancelled") {
     note(`${made.tag} (${entry.how}): the caller: ${status}; the record: ${state}`);
     // So that it does not hold the CPU the cases after it need.
@@ -208,7 +251,10 @@ async function typedAsItStarts() {
         child.stdout.on("data", (data) => { said += data; });
         child.on("close", () => resolve(said.trim()));
       });
-      await cleared(made.tag);
+      // From the Ctrl-C itself, which was typed before the command ended.
+      const [, status, ago] = /^(-?\d+) ([\d.e-]+)$/.exec(entry.callerStatus) ?? [];
+      entry.callerStatus = status ?? entry.callerStatus;
+      await cleared(made.tag, performance.now() - Number(ago ?? 0) * 1000);
       const state = rowOf(made.tag)?.state;
       if (entry.callerStatus === "still there" || state !== "cancelled") {
         note(`${made.tag} (${entry.how}): the caller: ${entry.callerStatus}; the record: ${state}`);
@@ -230,6 +276,8 @@ async function stoppedAsItStarts() {
       const job = starting(made);
       const id = await job.started;
       await sleep(delay);
+      const since = performance.now();
+      const seen = watching(made.tag, since);
       // `grant cancel` is a program of its own, so it lands later than the delay by the time that takes to start.
       if (how === "cancel") await cancel(id);
       else {
@@ -239,7 +287,7 @@ async function stoppedAsItStarts() {
           note(`${made.tag}: gone before Ctrl-C could be sent`);
         }
       }
-      await stoppedThen(made, job, id);
+      await stoppedThen(made, job, id, since, seen);
     }
   }
   // A waiting request cancelled just as the grants in its way end, so that the cancel and its turn meet.
@@ -249,11 +297,13 @@ async function stoppedAsItStarts() {
     const made = request("stopped as it starts", "cancel of a waiting request as its turn comes");
     const job = starting(made);
     await inState(made.tag, "queued");
+    const since = performance.now();
+    const seen = watching(made.tag, since);
     const cancelled = cancel(rowOf(made.tag).id);
     await sleep(at * 250);
     for (const { child } of holders) child.kill("SIGKILL");
     await cancelled;
-    await stoppedThen(made, job, rowOf(made.tag).id);
+    await stoppedThen(made, job, rowOf(made.tag).id, since, seen);
     for (const holder of holders) await cleared(holder.made.tag);
   }
 }
@@ -263,15 +313,16 @@ async function gatewayRestarted() {
   for (const [round, how] of ["stop and start", "killed and started"].entries()) {
     const sessions = [];
     const make = async (label, wrapLine) => {
-      const one = request("gateway restarted", `${how}: ${label}`, { seconds: 45 });
+      // Long enough to be still at work when the gateway has gone and come back.
+      const one = request("gateway restarted", `${how}: ${label}`, { seconds: label === "session, waiting" ? 45 : 240 });
       sessions.push(await startSession(one.tag, wrapLine(one.line)));
       return one;
     };
     const running = await make("session, running", (line) => line);
-    await inState(running.tag, "running");
-    const own = request("gateway restarted", `${how}: a person's, running`, { seconds: 45 });
+    await underWay(running.tag);
+    const own = request("gateway restarted", `${how}: a person's, running`, { seconds: 240 });
     person(own);
-    await inState(own.tag, "running");
+    await underWay(own.tag);
     const waiting = await make("session, waiting", (line) => line);
     await inState(waiting.tag, "queued");
     const ownWaiting = request("gateway restarted", `${how}: a person's, waiting`, { seconds: 5 });
@@ -282,10 +333,13 @@ async function gatewayRestarted() {
     await sleep(5000);
     ledger.entries.find((e) => e.tag === running.tag).whileDown = rowOf(running.tag)?.state;
     ledger.entries.find((e) => e.tag === waiting.tag).whileDown = rowOf(waiting.tag)?.state;
+    for (const one of [running, own]) {
+      if (!atWork(one.tag).length) note(`${one.tag}: its work was not running while the gateway was down (${rowOf(one.tag)?.state})`);
+    }
     await startGateway();
     for (const one of [running, own, waiting, ownWaiting]) {
-      await until(() => ["finished", "failed", "cancelled", "lost", "timed-out", "gave-up"].includes(rowOf(one.tag)?.state), 400_000, `${one.tag} to end`)
-        .catch(() => note(`${one.tag}: not ended 400 s after the gateway restarted: ${rowOf(one.tag)?.state}`));
+      await until(() => ["finished", "failed", "cancelled", "lost", "timed-out", "gave-up"].includes(rowOf(one.tag)?.state), 900_000, `${one.tag} to end`)
+        .catch(() => note(`${one.tag}: not ended 900 s after the gateway restarted: ${rowOf(one.tag)?.state}`));
       await cleared(one.tag);
     }
     for (const { id } of sessions) await stopSession(id);
@@ -297,10 +351,10 @@ async function beforeRestart() {
   const label = `before restart ${ledger.entries.filter((e) => e.kind === "machine restarted").length / 3 + 1}`;
   const first = request("machine restarted", `${label}: session, running`);
   await startSession(first.tag, first.line);
-  await inState(first.tag, "running");
+  await underWay(first.tag);
   const second = request("machine restarted", `${label}: a person's, running`);
   run("systemd-run", ["--user", "--quiet", "--collect", "--", hundredfold, "grant", "run", "--", ...second.words]);
-  await inState(second.tag, "running");
+  await underWay(second.tag);
   const third = request("machine restarted", `${label}: waiting`);
   run("systemd-run", ["--user", "--quiet", "--collect", "--", hundredfold, "grant", "run", "--", ...third.words]);
   await inState(third.tag, "queued");
@@ -357,7 +411,7 @@ if (step === "run") {
 } else if (step === "after-restart") {
   // Before the gateway is back, so that whatever is found running came through the restart.
   const restarted = ledger.entries.filter((e) => e.kind === "machine restarted" && !e.afterRestart);
-  for (const entry of restarted) await cleared(entry.tag);
+  for (const entry of restarted) await cleared(entry.tag, performance.now(), false);
   await startGateway();
   await sleep(45_000);
   for (const entry of restarted) {

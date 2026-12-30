@@ -179,9 +179,11 @@ gateway.kill("SIGINT");
 try { execFileSync(process.execPath, [`${PACKAGE}/dist/bin/hundredfold.js`, "stop", "--port", String(PORT)], { env: cliEnv, stdio: "ignore", timeout: 20_000 }); } catch { /* already down */ }
 await sleep(2000);
 
-/** `strace -tt` starts each line with the UTC time of day. */
+/** `strace -tt` starts each line with the local time of day. */
 function clockOf(ms) {
-  return ms ? new Date(ms).toISOString().slice(11, 23) : "";
+  if (!ms) return "";
+  const at = new Date(ms);
+  return new Date(ms - at.getTimezoneOffset() * 60_000).toISOString().slice(11, 23);
 }
 const TEXT = /\.(md|ya?ml|json|txt|toml|js|mjs|sh|env)$/;
 const SKIP = /(^|\/)(logs|sessions|tmp|run|cache|node_modules)\/|\.db(-wal|-shm)?$|\.log$|gateway\.json$|\.pid$/;

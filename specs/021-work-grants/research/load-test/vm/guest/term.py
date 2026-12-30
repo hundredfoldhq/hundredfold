@@ -1,5 +1,5 @@
 # Runs a command in a terminal of its own and types Ctrl-C a given time after it says its grant started,
-# as a person would. Prints the command's exit status, or "still there".
+# as a person would. Prints the command's exit status and the seconds from the Ctrl-C to its exit, or "still there".
 #
 #   term.py <milliseconds> <command...>
 import os
@@ -16,6 +16,7 @@ if pid == 0:
 said = b""
 press_at = None
 pressed = False
+pressed_at = None
 deadline = time.time() + 90
 while time.time() < deadline:
     if press_at is None and b"started with" in said:
@@ -23,6 +24,7 @@ while time.time() < deadline:
     if press_at is not None and not pressed and time.time() >= press_at:
         os.write(terminal, b"\x03")
         pressed = True
+        pressed_at = time.time()
     wait = 0.05 if press_at is None or pressed else max(0.0, min(0.05, press_at - time.time()))
     try:
         if select.select([terminal], [], [], wait)[0]:
@@ -31,7 +33,7 @@ while time.time() < deadline:
         time.sleep(0.01)
     done, status = os.waitpid(pid, os.WNOHANG)
     if done:
-        print(os.waitstatus_to_exitcode(status))
+        print(os.waitstatus_to_exitcode(status), time.time() - pressed_at if pressed_at else 0)
         sys.exit(0)
 os.killpg(pid, signal.SIGKILL)
 print("still there")

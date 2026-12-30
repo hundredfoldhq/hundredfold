@@ -5,13 +5,17 @@
 // four commands that each want the whole machine ask for grants (twice as many as fit); one asks for 2.
 // CPU is read from each control group's cpu.stat once a second.
 //
+// The gateway and the one-CPU command each sit in a scope of their own in the slice where the load without
+// the feature goes. That is where they have to hold their own: a login session's scope, outside the user
+// manager, is kept its share however many threads run inside it, with the feature or without.
+//
 //   node load.mjs <result.json>
 import { execFile } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import { promisify } from "node:util";
 import {
-  api, ENV, GUEST, log, LT, populated, run, scopesIn, scriptDone, setGrants, setupGateway, sleep, sliceDir, startGateway,
+  api, ENV, GUEST, HOME_DIR, log, LT, populated, run, scopesIn, scriptDone, setGrants, setupGateway, sleep, sliceDir, startGateway,
   startSession, stopGateway, stopSession, usageUs, userRoot,
 } from "./lib.mjs";
 
@@ -27,7 +31,13 @@ const exec = promisify(execFile);
 const result = { cpus: THREADS, numbers: NUMBERS, commandSeconds: COMMAND_SECONDS };
 const save = () => fs.writeFileSync(out, `${JSON.stringify(result, null, 1)}\n`);
 
-const fixed = async (rounds) => Number((await exec(node, [`${GUEST}/fixed.mjs`, String(rounds)], { env: ENV })).stdout);
+const BESIDE = ["--user", "--scope", "--quiet", "--collect", "--slice=without.slice", "--"];
+const fixed = async (rounds) => Number((await exec("systemd-run", [...BESIDE, node, `${GUEST}/fixed.mjs`, String(rounds)], { env: ENV })).stdout);
+/** The control group a command started that way finds itself in, and the gateway's. */
+const placed = async () => ({
+  probe: (await exec("systemd-run", [...BESIDE, "cat", "/proc/self/cgroup"], { env: ENV })).stdout.trim(),
+  gateway: fs.readFileSync(`/proc/${JSON.parse(fs.readFileSync(`${HOME_DIR}/gateway.pid`, "utf8"))}/cgroup`, "utf8").trim(),
+});
 const times = async (n, make) => {
   const found = [];
   for (let at = 0; at < n; at++) found.push(await make());
@@ -42,8 +52,8 @@ async function statusMs() {
 }
 
 /** How long a session that does nothing heavy takes to start a small program. */
-async function idleSession() {
-  const session = await startSession("idle", `${node} ${GUEST}/small.mjs 10 > "$0.json"`);
+async function idleSession(wrap = (words) => words) {
+  const session = await startSession("idle", `${wrap(`${node} ${GUEST}/small.mjs 10`)} > "$0.json"`);
   await scriptDone(session, 600_000);
   return JSON.parse(fs.readFileSync(`${session.file}.json`, "utf8"));
 }
@@ -123,25 +133,53 @@ async function loaded(granted, root, rounds) {
   });
   await sleep(20_000);
   log("under load: the reserve, the status request, the idle session");
-  const status = [];
-  const polling = setInterval(() => statusMs().then((ms) => status.push(ms), () => status.push(-1)), 2000);
+  const asked = [];
+  const polling = setInterval(() => asked.push(statusMs().catch(() => -1)), 2000);
   const reserve = await times(RESERVE_RUNS, () => fixed(rounds));
-  const idle = await idleSession();
+  const where = await placed();
+  const idle = await idleSession(granted ? undefined : (words) => inGroup(`idle-${stamp}`, words));
   const ended = await Promise.all(commands);
   clearInterval(polling);
+  // Those still waiting for an answer count too: theirs are the slow ones.
+  const status = await Promise.all(asked);
   sampling.stop();
   for (const { id } of sessions) await stopSession(id);
   await sleep(10_000);
   return {
-    windows: windows(sampling.samples), reserveMs: reserve, statusMs: status, idleSessionMs: idle, commands: ended,
+    windows: windows(sampling.samples), reserveMs: reserve, statusMs: status, idleSessionMs: idle, commands: ended, placed: where,
     said: granted ? [0, 1, 2, 3].map((at) => fs.readFileSync(`${LT}/run/command-${at}.err`, "utf8").trim()) : undefined,
     samples: sampling.samples,
   };
 }
 
+// Two limits the load does not press: a grant of 2 CPUs with the machine to itself, and one session
+// with more allowed to all sessions together than to it.
+const ALONE_SECONDS = 45;
+const loose = { grantCpus: 2, grantSize: 1, sessionCpus: 1, sessionsCpus: 2 };
+const wants = (tag) => [node, `${GUEST}/burn.mjs`, String(THREADS), String(ALONE_SECONDS), tag];
+
+/** Runs one thing alone and keeps what the group it ran in used. */
+async function alone(root, prefix, start) {
+  const sampling = sampler(root);
+  await start();
+  sampling.stop();
+  const [group, most] = Object.entries(windows(sampling.samples)).filter(([name]) => name.startsWith(prefix)).sort((a, b) => b[1] - a[1])[0] ?? [null, 0];
+  return { group, most, samples: sampling.samples };
+}
+const exited = (child) => new Promise((resolve) => child.on("exit", resolve));
+const bigGrant = (granted, root) => alone(root, granted ? "grants/" : "plain/big-", () => exited(granted
+  ? run(`${LT}/bin/hundredfold`, ["grant", "run", "--cpus", "2", "--", ...wants("big")])
+  : run("systemd-run", [...BESIDE.slice(0, -1), `--unit=big-${Date.now().toString(36)}`, "--", ...wants("big")])));
+const oneSession = (granted, root) => alone(root, granted ? "sessions/" : "plain/onesession-", async () => {
+  const work = wants("one-session").join(" ");
+  const session = await startSession("alone", granted ? work : `systemd-run ${BESIDE.slice(0, -1).join(" ")} --unit=onesession-${Date.now().toString(36)} -- ${work}`);
+  await scriptDone(session, 600_000);
+  await stopSession(session.id);
+});
+
 fs.mkdirSync(`${LT}/run`, { recursive: true });
 setupGateway();
-await startGateway();
+await startGateway(["systemd-run", ...BESIDE]);
 const root = userRoot();
 
 log("off: the idle machine");
@@ -158,6 +196,10 @@ result.soloWithout = await solo(false, root);
 log("off: the whole load");
 result.without = await loaded(false, root, rounds);
 save();
+log("off: the two limits the load does not press");
+result.big = { without: await bigGrant(false, root) };
+result.oneSession = { without: await oneSession(false, root) };
+save();
 
 log("on");
 result.effective = (await setGrants(NUMBERS)).effective;
@@ -167,6 +209,13 @@ result.soloWith = await solo(true, root);
 save();
 log("on: the whole load");
 result.with = await loaded(true, root, rounds);
+save();
+log("on: the two limits the load does not press");
+result.big.with = await bigGrant(true, root);
+save();
+await setGrants(loose);
+result.loose = loose;
+result.oneSession.with = await oneSession(true, root);
 save();
 await setGrants(null);
 stopGateway();

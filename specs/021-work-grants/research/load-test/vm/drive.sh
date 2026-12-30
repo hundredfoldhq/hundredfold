@@ -56,6 +56,8 @@ if [ "$what" = load ] || [ "$what" = all ]; then
 fi
 
 if [ "$what" = endings ] || [ "$what" = all ]; then
+  # A kept machine still has the last run's record, which this one would add to.
+  in_vm 'rm -f ledger.json'
   step "endings" "endings.mjs run \$HOME/ledger.json" endings
   for how in reboot reset; do
     step "before the machine restarts ($how)" "endings.mjs before-restart \$HOME/ledger.json" endings
@@ -71,6 +73,7 @@ if [ "$what" = endings ] || [ "$what" = all ]; then
 fi
 # Only the stops sent as the work starts, which the endings include.
 if [ "$what" = starting ]; then
+  in_vm 'rm -f ledger.json'
   step "stopped as it starts" "endings.mjs starting \$HOME/ledger.json" endings
   in_vm cat ledger.json > "$out/ledger.json"
 fi

@@ -68,6 +68,8 @@ const headers = () => ({ authorization: `Bearer ${JSON.parse(fs.readFileSync(`${
 export async function api(method, route, body, timeoutMs = 60_000) {
   const response = await fetch(`http://127.0.0.1:${PORT}${route}`, { method, headers: headers(), body: body && JSON.stringify(body), signal: AbortSignal.timeout(timeoutMs) });
   const text = await response.text();
+  // A refused or failed request is not an answered one.
+  if (!response.ok) throw new Error(`${method} ${route}: ${response.status} ${text.slice(0, 200)}`);
   try {
     return JSON.parse(text);
   } catch {
@@ -75,10 +77,12 @@ export async function api(method, route, body, timeoutMs = 60_000) {
   }
 }
 
-export async function startGateway() {
+/** `inside`: words to start the gateway under, such as a `systemd-run` that puts it in a group of its own. */
+export async function startGateway(inside = []) {
   // One left running by the test before this one will do.
   if (await fetch(`http://127.0.0.1:${PORT}/api/status`).then((response) => response.ok, () => false)) return;
-  cli("start", "--daemon", "--no-wait", "--port", String(PORT));
+  const [command, ...args] = [...inside, `${LT}/bin/hundredfold`, "start", "--daemon", "--no-wait", "--port", String(PORT)];
+  execFileSync(command, args, { env: ENV, stdio: "ignore" });
   await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/status`)).ok, 900_000, "the gateway");
 }
 

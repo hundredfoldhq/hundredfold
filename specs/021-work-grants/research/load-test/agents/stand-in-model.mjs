@@ -12,7 +12,9 @@ const textOf = (content) => (typeof content === "string" ? content : (content ??
 function decide(last, toolNames) {
   const shell = toolNames.find((name) => /^(bash|shell)$/i.test(name));
   const answersTool = last?.role === "tool" || (Array.isArray(last?.content) && last.content.some((part) => part.type === "tool_result"));
-  if (!answersTool && shell && /run the tests/i.test(textOf(last?.content))) {
+  // A message sent after a stop quotes the request that was stopped, "run the tests" and all.
+  const said = textOf(last?.content);
+  if (!answersTool && shell && /run the tests/i.test(said) && !/only the word noted/i.test(said)) {
     return { tool: shell, input: { command, description: "Run the tests" } };
   }
   return { text: answersTool ? "The tests ran." : "noted" };
