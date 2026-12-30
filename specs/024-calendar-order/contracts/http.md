@@ -65,13 +65,14 @@ Who may write is what those routes ask today, of the later one. The earlier one 
 - a block has `after`: the earlier ones that set where it is, as `earlier` above, only when there are any;
 - a block has `outOfOrder: true` when its order with another block is not kept: both blocks do (FR-042);
 - `unscheduled[].reason` may be `waiting_for_order`, with `waitsFor` as `earlier` above;
-- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above: one entry for each order, on the later one, naming both;
+- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above: one entry for each two Todos out of order, on the later one, naming both;
 - a block the reader may not open has none of these.
 
 `planned` for a Todo: `not_scheduled` with `why: "waiting_for_order"` and `text: "waiting for ACM-12 Write"`, or
 `"waiting for a Todo you can't open"`. It is one of the reasons told only to a reader of the calendar.
 
-`GET` and `POST /api/work-items/:id/deadline-fixes`: a fix may be `{ "kind": "set_aside_order", "orderId": "ord_1" }`.
+`GET` and `POST /api/work-items/:id/deadline-fixes`: a fix may be `{ "kind": "set_aside_order", "orderIds": ["ord_1"] }`. It
+holds every order between the two, a "Blocked by" link with a setting included: setting one of them aside would change nothing.
 
 `PATCH /api/calendar/blocks/:id` answers `changeId` for a move, as it does for marking done, so that the notice can offer **Undo**.
 
