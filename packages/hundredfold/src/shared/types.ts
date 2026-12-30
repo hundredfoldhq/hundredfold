@@ -561,8 +561,10 @@ export interface IncomingMessage {
   answersEmployee?: string;
   /** The words of that message, which the session that gets the reply may never have seen. */
   answeredText?: string;
-  /** Put ahead of `text` for the session: those words, once it is known who gets them. */
-  quote?: string;
+  /** The private boards that message carries content of. Null or absent: not known, so its words are not passed on. */
+  answeredBoards?: string[] | null;
+  /** Put ahead of `text` for the session: those words, once it is known who gets them, and the boards that then mark it. */
+  quote?: { text: string; boards: string[] };
   /** Who the replied-to message is from could not be looked up. */
   lookupFailed?: boolean;
   /** The album this message is a part of, so what is said about an album is said once. */
@@ -580,13 +582,19 @@ export interface Attachment {
   localPath?: string;
 }
 
+export interface MessageSender {
+  employee: string;
+  /** The session whose words these are, which says what private content they carry. Null: the gateway's own words. */
+  session: string | null;
+}
+
 export interface Target {
   channel: string;
   thread?: string;
   messageTs?: string;
   replyContext?: ReplyContext;
-  /** The employee whose message is being sent, so a reply to it can go back to them. */
-  sentBy?: string;
+  /** Whose message is being sent, so a reply to it can go back to them. */
+  sentBy?: MessageSender;
   /** The employee's display name, to head the message with where the connector labels answers. */
   label?: string;
 }

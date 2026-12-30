@@ -38,7 +38,7 @@ async function open(extra: Partial<TelegramConnectorConfig> = { addressEmployees
 }
 
 const record = (id: string, channel = "42") => senderOf({ connector: "telegram", bot: "999", channel }, id);
-const to = (label?: string) => ({ channel: "42", sentBy: "dev", ...(label ? { label } : {}) });
+const to = (label?: string) => ({ channel: "42", sentBy: { employee: "dev", session: "s" }, ...(label ? { label } : {}) });
 /** Lines that fill several messages, with nothing Markdown would change. */
 const long = Array.from({ length: 300 }, (_, line) => `line ${line} ${"x".repeat(40)}`).join("\n");
 
@@ -53,8 +53,8 @@ describe("Telegram: the name heading an employee's answer", () => {
     expect(posted.slice(1).some((message) => message.text.startsWith("Dev\n"))).toBe(false);
     for (const message of posted) expect(message.text.length).toBeLessThanOrEqual(4096);
     expect(posted.map((message) => message.text).join("\n")).toBe(`Dev\n${long}`);
-    expect(record(String(first))).toEqual({ employee: "dev", labelled: true });
-    expect(record(String(first + 1))).toEqual({ employee: "dev", labelled: false });
+    expect(record(String(first))).toEqual({ employee: "dev", labelled: true, boards: [] });
+    expect(record(String(first + 1))).toEqual({ employee: "dev", labelled: false, boards: [] });
   });
 
   it("leaves an answer just under the limit whole, over two messages once the name is added", async () => {
@@ -90,7 +90,7 @@ describe("Telegram: the name heading an employee's answer", () => {
     refuseMarkdown = true;
     const id = await connector.sendMessage(to("Dev_[QA] *1*"), "**done**");
     expect(posted[1]).toEqual({ text: "Dev_[QA] *1*\ndone", markdown: false });
-    expect(record(id!)).toEqual({ employee: "dev", labelled: true });
+    expect(record(id!)).toEqual({ employee: "dev", labelled: true, boards: [] });
   });
 
   it("stays on a message that is edited", async () => {
@@ -125,7 +125,7 @@ describe("Telegram: the name heading an employee's answer", () => {
 
   it("records the chat Telegram names, when a channel is asked for by its public name", async () => {
     const connector = await open();
-    const id = await connector.sendMessage({ channel: "@news", sentBy: "dev" }, "posted");
+    const id = await connector.sendMessage({ channel: "@news", sentBy: { employee: "dev", session: "s" } }, "posted");
     expect(record(id!, "-100")?.employee).toBe("dev");
   });
 });

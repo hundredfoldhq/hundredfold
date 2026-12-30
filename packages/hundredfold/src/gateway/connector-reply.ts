@@ -23,7 +23,7 @@ function targetOf(connector: Connector, session: Speaking & { replyContext: Sess
  * swallowed so delivery failure never breaks completion.
  */
 export async function deliverConnectorReply(
-  session: Pick<Session, "source" | "connector" | "replyContext"> & { id?: string; employee?: string | null; sourceRef?: string },
+  session: Pick<Session, "id" | "source" | "connector" | "replyContext"> & { employee?: string | null; sourceRef?: string },
   text: string,
   connectors: Map<string, Connector>,
 ): Promise<void> {
@@ -31,14 +31,14 @@ export async function deliverConnectorReply(
   if (!session.connector || !session.replyContext) return;
   const connector = connectors.get(session.connector);
   if (!connector) {
-    logger.warn(`Connector reply dropped for session ${session.id ?? "?"}: no connector registered as "${session.connector}"`);
+    logger.warn(`Connector reply dropped for session ${session.id}: no connector registered as "${session.connector}"`);
     return;
   }
   try {
     await connector.replyMessage(targetOf(connector, session), text);
   } catch (err) {
     logger.warn(
-      `Connector reply delivery failed for session ${session.id ?? "?"}: ${err instanceof Error ? err.message : String(err)}`,
+      `Connector reply delivery failed for session ${session.id}: ${err instanceof Error ? err.message : String(err)}`,
     );
   }
 }
@@ -53,7 +53,7 @@ export async function deliverCronAnswer(session: Pick<Session, "id" | "transport
   const cron = new CronConnector(connectors, { connector, channel });
   try {
     const target = cron.reconstructTarget({ ...session.replyContext, channel });
-    if (session.employee) target.sentBy = session.employee;
+    if (session.employee) target.sentBy = { employee: session.employee, session: session.id };
     await cron.replyMessage(target, text);
   } catch (err) {
     logger.warn(`Scheduled answer not delivered for session ${session.id}: ${err instanceof Error ? err.message : String(err)}`);

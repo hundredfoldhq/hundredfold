@@ -16,7 +16,7 @@ import type {
 import { deriveSessionKey, buildReplyContext, isOldTelegramMessage } from "./threads.js";
 import { escapeTelegramMarkdown, formatResponse, stripTelegramMarkdown } from "./format.js";
 import { AlbumGate, type Album, type Lookup } from "./album.js";
-import { recordSender, senderOf, type BotChat } from "../shared/sent-by.js";
+import { boardsSentWith, recordSender, senderOf, type BotChat, type SentMessage } from "../shared/sent-by.js";
 import { ChatTyping, TurnTyping, type Typing } from "./typing.js";
 import { addressesEmployees, leadingAddress } from "../shared/address.js";
 import { logger } from "../../shared/logger.js";
@@ -151,6 +151,7 @@ export class TelegramConnector implements Connector {
       let addressText: string | undefined;
       let answersEmployee: string | undefined;
       let answeredText: string | undefined;
+      let answeredBoards: string[] | null | undefined;
       let lookup: Lookup | undefined;
       let album: Promise<Album> | undefined;
       let albumKey: string | undefined;
@@ -163,6 +164,7 @@ export class TelegramConnector implements Connector {
             const answered = this.answered(String(telegramMsg.chat.id), repliedTo);
             answersEmployee = answered?.employee;
             answeredText = answered?.text;
+            answeredBoards = answered?.boards;
             lookup = "done";
           } catch (err) {
             logger.error(`[telegram] Could not look up who sent message ${repliedTo.message_id}: ${err instanceof Error ? err.message : err}`);
@@ -397,6 +399,7 @@ export class TelegramConnector implements Connector {
           addressText: whole?.addressText ?? addressText,
           answersEmployee: whole?.answers ?? answersEmployee,
           answeredText,
+          answeredBoards,
           lookupFailed: (whole ?? { lookup }).lookup === "failed",
           album: albumKey,
         } : {}),
@@ -444,14 +447,14 @@ export class TelegramConnector implements Connector {
     return this.botId === undefined ? undefined : { connector: this.id, bot: String(this.botId), channel };
   }
 
-  /** The employee whose message is replied to, and its words without the name that heads it. */
-  private answered(channel: string, original: any): { employee: string; text?: string } | undefined {
+  /** The employee whose message is replied to, its words without the name that heads it, and the private boards they carry. */
+  private answered(channel: string, original: any): { employee: string; text?: string; boards: string[] | null } | undefined {
     const chat = this.botChat(channel);
     const sender = chat && senderOf(chat, String(original.message_id));
     if (!sender) return undefined;
     const words = messageTextFromTelegram(original);
     const headed = sender.labelled ? words.indexOf("\n") + 1 : 0;
-    return { employee: sender.employee, text: (sender.labelled && !headed ? "" : words.slice(headed)) || undefined };
+    return { employee: sender.employee, text: (sender.labelled && !headed ? "" : words.slice(headed)) || undefined, boards: sender.boards };
   }
 
   /** The label a target's messages are headed with, on a connector that addresses employees. */
@@ -463,15 +466,16 @@ export class TelegramConnector implements Connector {
     chatId: string,
     text: string,
     opts: SendMessageOptions = {},
-    from: { sentBy?: string; label?: string } = {},
+    label?: string,
+    from?: Omit<SentMessage, "labelled">,
   ): Promise<string | undefined> {
-    const head = heading(from.label);
+    const head = heading(label);
     // Each chunk of a long answer is a message of its own, and a reply may be to any of them. The chat is the one
     // Telegram names, since a channel may be asked for by its public name.
     const landed = (result: { message_id: number; chat?: { id: number } }): string => {
       const id = String(result.message_id);
-      const chat = this.addressEmployees && from.sentBy ? this.botChat(String(result.chat?.id ?? chatId)) : undefined;
-      if (chat) recordSender(chat, id, from.sentBy!, Boolean(from.label));
+      const chat = from ? this.botChat(String(result.chat?.id ?? chatId)) : undefined;
+      if (chat) recordSender(chat, id, { ...from!, labelled: Boolean(label) });
       return id;
     };
     try {
@@ -502,10 +506,12 @@ export class TelegramConnector implements Connector {
   /** Send `text` in as many messages as it takes, the first headed by the target's label. */
   private async sendChunks(target: Target, text: string, opts: SendMessageOptions = {}): Promise<string | undefined> {
     let label = this.labelOf(target);
+    const { sentBy } = target;
+    const from = this.addressEmployees && sentBy ? { employee: sentBy.employee, boards: boardsSentWith(sentBy) } : undefined;
     let lastMessageId: string | undefined;
     for (const chunk of formatResponse(text, heading(label).markdown.length)) {
       if (!chunk.trim()) continue;
-      const id = await this.safeSend(target.channel, chunk, opts, { sentBy: target.sentBy, label });
+      const id = await this.safeSend(target.channel, chunk, opts, label, from);
       if (id) lastMessageId = id;
       label = undefined;
     }

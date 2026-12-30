@@ -47,9 +47,10 @@ export function addressedTo(msg: IncomingMessage, roster: ReadonlyMap<string, Em
 function forEmployee(msg: IncomingMessage, employee: Employee, own: number): IncomingMessage {
   const cut = (text: string): string => (text.slice(own).trim() ? text.slice(own) : text);
   const words = cut(msg.text);
-  // A command is matched on the whole text, so nothing is quoted ahead of one.
-  const quote = msg.answeredText && !isCommand(words)
-    ? `[In reply to this message from ${msg.answersEmployee}: "${msg.answeredText}"]\n\n`
+  // A command is matched on the whole text, so nothing is quoted ahead of one. Nor is anything
+  // that may be private when it is not known to whom.
+  const quote = msg.answeredText && msg.answeredBoards && !isCommand(words)
+    ? { text: `[In reply to this message from ${msg.answersEmployee}: "${msg.answeredText}"]\n\n`, boards: msg.answeredBoards }
     : undefined;
   return {
     ...msg,

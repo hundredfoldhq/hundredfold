@@ -154,7 +154,7 @@ export class SessionManager {
     if (await this.handleCommand(msg, connector, opts.employee)) return;
     // After the commands, which match on exactly what the sender wrote.
     const written = msg.text;
-    msg = withQuote(noteAttachments(msg));
+    msg = noteAttachments(msg);
     if (refusePersonalEmployeeSession(msg, opts.employee?.name, connector)) return;
 
     let session = getSessionBySessionKey(msg.sessionKey);
@@ -193,6 +193,8 @@ export class SessionManager {
       // Whoever wrote this message is behind the session; one that names nobody counts as somebody else. A new session's row already says so.
       recordWriters(initDb(), session.id, opts.behind);
     }
+
+    msg = withQuote(msg, session.id);
 
     // Only a session this source opened: a connector message reaching a cron or board-walk session does not adopt it.
     if (session.source === msg.source) recordRequester(initDb(), session.id, opts.requester);
@@ -331,10 +333,13 @@ export class SessionManager {
     const text = msg.text.trim();
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
-    markSender(target, { employee: employee?.name, sourceRef: msg.sessionKey, source: msg.source }, employee?.displayName);
+    const speaking = { employee: employee?.name, sourceRef: msg.sessionKey, source: msg.source };
+    markSender(target, { ...speaking, id: getSessionBySessionKey(msg.sessionKey)?.id ?? null }, employee?.displayName);
 
     if (text === "/new" || text.startsWith("/new ")) {
       this.resetSession(msg.sessionKey);
+      // Nothing of the chat that has just ended is in the answer, so a reply to it starts the next one unmarked.
+      markSender(target, { ...speaking, id: null }, employee?.displayName);
       await connector.replyMessage(target, "Session reset. Starting fresh.");
       logger.info(`Session reset for ${msg.sessionKey}`);
       return true;

@@ -31,7 +31,7 @@ describe("the table of who sent each message", () => {
     const db = new Database(path.join(tmp, "fresh.db"));
     migrate.migrateWorkItemsSchema(db, "absent");
     expect(shape(storedSql(db))).toBe(shape(schema.CONNECTOR_SENT_MESSAGES_TABLE_DDL));
-    expect(columns(db)).toBe("connector bot channel message_id employee labelled sent_at");
+    expect(columns(db)).toBe("connector bot channel message_id employee labelled boards sent_at");
     expect(() => migrate.verifyCurrentWorkItemSchema(db)).not.toThrow();
     db.close();
   });
@@ -54,13 +54,23 @@ describe("the table of who sent each message", () => {
 describe("recordSender and senderOf", () => {
   it("keep a message's sender apart by connector, bot and chat", () => {
     const chat = { connector: "telegram", bot: "1", channel: "1" };
-    sentBy.recordSender(chat, "7", "dev", true);
-    sentBy.recordSender({ ...chat, channel: "2" }, "7", "writer");
+    sentBy.recordSender(chat, "7", { employee: "dev", labelled: true, boards: ["vault"] });
+    sentBy.recordSender({ ...chat, channel: "2" }, "7", { employee: "writer", labelled: false, boards: [] });
 
-    expect(sentBy.senderOf(chat, "7")).toEqual({ employee: "dev", labelled: true });
-    expect(sentBy.senderOf({ ...chat, channel: "2" }, "7")).toEqual({ employee: "writer", labelled: false });
+    expect(sentBy.senderOf(chat, "7")).toEqual({ employee: "dev", labelled: true, boards: ["vault"] });
+    expect(sentBy.senderOf({ ...chat, channel: "2" }, "7")).toEqual({ employee: "writer", labelled: false, boards: [] });
     expect(sentBy.senderOf({ ...chat, connector: "telegram-two" }, "7")).toBeUndefined();
     expect(sentBy.senderOf({ ...chat, bot: "2" }, "7")).toBeUndefined();
     expect(sentBy.senderOf(chat, "8")).toBeUndefined();
+  });
+
+  it("say that the boards are not known, never that there are none, of a row that does not say", async () => {
+    const chat = { connector: "telegram", bot: "1", channel: "3" };
+    const { initDb } = await import("../../../shared/db.js");
+    for (const stored of [null, "", "{}", "[1]", "vault"]) {
+      sentBy.recordSender(chat, "7", { employee: "dev", labelled: false, boards: null });
+      if (stored !== null) initDb().prepare("UPDATE connector_sent_messages SET boards = ? WHERE channel = '3'").run(stored);
+      expect(sentBy.senderOf(chat, "7")).toEqual({ employee: "dev", labelled: false, boards: null });
+    }
   });
 });
