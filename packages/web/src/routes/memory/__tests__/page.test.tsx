@@ -366,6 +366,15 @@ describe("leaving a new entry", () => {
   })
 })
 
+describe("a search's words in a row", () => {
+  it("are marked whole, as the search matches them, and not inside other words", async () => {
+    api.list.mockResolvedValue(listed([entry("one", { text: "Customers are told to export reports, not exports. To: finance." })]))
+    open(`/memory?q=${encodeURIComponent("to export, finance?")}`)
+    await waitFor(() => expect([...document.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["to", "export", "To", "finance"]))
+    expect(document.querySelector(".mem-row__t")!.textContent).toBe("Customers are told to export reports, not exports. To: finance.")
+  })
+})
+
 describe("further entries that do not come", () => {
   it("leave the found rows, say so and can be asked for again", async () => {
     api.list.mockImplementation(async (query: URLSearchParams) => {
