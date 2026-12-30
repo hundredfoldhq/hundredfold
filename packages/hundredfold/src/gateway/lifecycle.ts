@@ -579,7 +579,8 @@ export function selectNetstatPortOwnerPid(output: string, host: string, port: nu
   return readAnyRow ? { status: "none" } : { status: "unknown" };
 }
 
-export function lookupPidOnPort(port: number): PortOwnerLookup {
+/** `host` is this home's configured one unless the caller is asking about another instance's gateway. */
+export function lookupPidOnPort(port: number, host = resolveHost()): PortOwnerLookup {
   try {
     if (process.platform === "win32") {
       // No shell: the port went straight into a `netstat | findstr` command
@@ -598,11 +599,10 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
         windowsHide: true,
       }).trim();
       if (!output) return { status: "unknown" }; // netstat always prints a header
-      return selectNetstatPortOwnerPid(output, resolveHost(), port);
+      return selectNetstatPortOwnerPid(output, host, port);
     } else if (process.platform === "linux") {
-      return lookupPidInProc(port);
+      return lookupPidInProc(port, host);
     } else {
-      const host = resolveHost();
       const output = execFileSync(
         process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof",
         ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpn"],
@@ -618,8 +618,7 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
   }
 }
 
-function lookupPidInProc(port: number): PortOwnerLookup {
-  const host = resolveHost();
+function lookupPidInProc(port: number, host: string): PortOwnerLookup {
   const listeners = readProcListeners(port).filter((listener) => listenerOverlapsHost(listener.host, host));
   if (listeners.length === 0) return { status: "none" };
   const pid = selectPortOwnerPid(pidsHoldingSockets(listeners.map((listener) => listener.inode)));
