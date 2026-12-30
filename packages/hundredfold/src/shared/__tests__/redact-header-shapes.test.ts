@@ -43,6 +43,50 @@ describe("a credential header after a written line break", () => {
       expect(redactText(dump(VALUE))).toBe(dump("[REDACTED]"));
     }
   });
+
+  it("is hidden where the value of the header before it runs into its name", () => {
+    const firsts = ["Authorization: Bearer ", "Authorization: Basic ", "x-api-key: ", ...OWN_HEADERS.map((name) => `${name}: `)];
+    for (const first of firsts) {
+      for (const second of HEADERS) {
+        for (const lineBreak of ["\n", "\r\n"]) expectHidden(`${first}aaaa1111bbbb${lineBreak}${second}${VALUE}`);
+      }
+    }
+  });
+
+  it("is hidden under a bootstrap grant's name as a key", () => {
+    for (const name of ["bootstrapGrant", "bootstrap_grant", "bootstrap-grant"]) expectHidden(`ok\n${name}: ${VALUE}`);
+  });
+});
+
+describe("a header of the gateway's own with no value", () => {
+  /* It must not take the name that another rule finds the secret after it by. */
+  const EMPTY = OWN_HEADERS.flatMap((name) => [`${name}:`, `${name}: `, `curl -H ${name}:`, `curl -H "${name}: "`]);
+  const BETWEEN = ["\n", "\n  ", "\r\n", " ", " \\\n  "];
+  const SECRETS = [
+    "Authorization: Bearer ",
+    "password: ",
+    "  clientSecret: ",
+    "API_TOKEN=",
+    "--token ",
+    "--password=",
+    "--oauth2-bearer ",
+    "curl -u me:",
+    "curl -U me:",
+  ];
+
+  it("leaves what follows it hidden", () => {
+    const forms = [(text: string) => text, (text: string) => JSON.stringify({ out: text })];
+    const lines = BETWEEN.flatMap((between) => SECRETS.map((secret) => `${between}${secret}${VALUE} http://h.test`));
+    // What is hidden with the line alone is what is asked for with the header there.
+    const hidden = forms.flatMap((form) => lines.filter((line) => !redactText(form(`true${line}`)).includes(VALUE)).map((line) => ({ form, line })));
+    expect(hidden.length).toBeGreaterThan(60);
+    for (const header of EMPTY) {
+      for (const { form, line } of hidden) {
+        const text = form(`${header}${line}`);
+        expect(redactText(text), text).not.toContain(VALUE);
+      }
+    }
+  });
 });
 
 describe("the gateway's own credential headers", () => {
@@ -98,7 +142,7 @@ describe("a header that is quoted or escaped in part", () => {
   });
 
   it("stays linear on a long line", () => {
-    for (const unit of ['", "', '-H", "x-api-key: ', ' -H "x-api-key":', "x-api-key\\\\\\:", "Authorization:\\ Bearer\\ $(", " -vvvvvvvvvvvvvvvvH ", "x-hundredfold-hook-secret: a\\n\\n\\n"]) {
+    for (const unit of ['", "', '-H", "x-api-key: ', ' -H "x-api-key":', "x-api-key\\\\\\:", "Authorization:\\ Bearer\\ $(", " -vvvvvvvvvvvvvvvvH ", "x-hundredfold-hook-secret: a\\n\\n\\n", "x-api-key: a\\n", "Authorization: Bearer a\\nx-api-key:\\n"]) {
       const text = unit.repeat(Math.ceil(100_000 / unit.length));
       const started = performance.now();
       redactLargeText(text);
