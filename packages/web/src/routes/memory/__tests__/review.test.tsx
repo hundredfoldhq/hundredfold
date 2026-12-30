@@ -429,6 +429,51 @@ describe("a yes covers what was shown", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Move and let them read it" }))
     await waitFor(() => expect(sent()).toHaveLength(2))
     expect(sent()[1]).toEqual([[sent()[0]![0][1]], true])
+    await waitFor(() => expect(said()).toContain("1 accepted, 1 skipped."))
+    expect(said()).toContain("One is in a store you can no longer read")
+  })
+
+  const without = (...ids: string[]) => api.stores.mockResolvedValue(STORES.filter((each) => !ids.includes(each.id)))
+  const yes = () => fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move and let them read it" }))
+
+  it("counts what a yes left out, its store lost since the question", async () => {
+    nowPrivate("board:support")
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"]))
+    await ask()
+    api.stores.mockResolvedValue(STORES.filter((each) => each.id !== "board:personal").map((each) => (each.id === "board:support" ? { ...each, private: true } : each)))
+    yes()
+    await waitFor(() => expect(said()).toContain("1 accepted, 1 skipped."))
+    expect(said()).toContain("One is in a store you can no longer read")
+    expect(sent()[1]).toEqual([[sent()[0]![0][1]], true])
+  })
+
+  it("says nothing was decided where a yes has nothing left to send", async () => {
+    listed = [diary("one")]
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"]))
+    open()
+    await screen.findByText("the dentist is on Friday")
+    await waitFor(() => expect(row("the dentist is on Friday").getByRole("button", { name: "Accept" })).toBeTruthy())
+    fireEvent.click(row("the dentist is on Friday").getByRole("button", { name: "Accept" }))
+    await screen.findByRole("dialog")
+    without("board:personal")
+    yes()
+    await waitFor(() => expect(said()).toContain("Nothing was decided: none of this is in a store you can still read."))
+    expect(said()).not.toContain("accepted")
+    expect(sent()).toHaveLength(1)
+  })
+
+  it("says the same of a late question with nothing left in it", async () => {
+    listed = [diary("one")]
+    const answer = held<never>()
+    api.decide.mockReturnValueOnce(answer.promise)
+    open()
+    await screen.findByText("the dentist is on Friday")
+    await waitFor(() => expect(row("the dentist is on Friday").getByRole("button", { name: "Accept" })).toBeTruthy())
+    fireEvent.click(row("the dentist is on Friday").getByRole("button", { name: "Accept" }))
+    without("board:personal")
+    await act(async () => answer.reject(confirmMove(["Ada"])))
+    await waitFor(() => expect(said()).toContain("none of this is in a store you can still read."))
+    expect(screen.queryByRole("dialog")).toBeNull()
   })
 
   it("asks nothing where all that would move is in a store lost meanwhile", async () => {

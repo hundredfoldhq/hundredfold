@@ -92,21 +92,24 @@ async function succeeded(client: QueryClient, viewer: string, made: Sent, result
   refreshMemory(client)
 }
 
-/** The stores could not be read before a yes was sent, so nothing was. */
-class Unchecked extends Error {}
+/** Why nothing was sent, or nothing put as a question, in the words to say it. */
+class Unsent extends Error {}
+
+const UNCHECKED = "Nothing was decided: what would move could not be checked. Try again."
+const ALL_LOST = "Nothing was decided: none of this is in a store you can still read."
 
 /** Refusals that come before any decision. The rest can arrive with some of them made: they are applied in batches. */
 const BEFORE_ANY = new Set(["bad_request", "too_long"])
 
 function failedWords(error: unknown): string {
-  if (error instanceof Unchecked) return "Nothing was decided: what would move could not be checked. Try again."
+  if (error instanceof Unsent) return error.message
   if (error instanceof MemoryApiError && BEFORE_ANY.has(error.code ?? "")) return `Nothing was decided. ${error.message}`
   return "The gateway did not answer for all of this, so some of it may not have been done. Look at the list before trying again."
 }
 
 /**
  * The plan as the stores stand now: what is in a private one is marked so, whatever it was when the list was read, and
- * what is in one the viewer has lost since is left out, to be neither quoted nor sent.
+ * what is in one the viewer has lost since is left out, to be neither quoted nor sent, and counted as skipped.
  */
 async function asNow(made: Sent): Promise<Sent> {
   const listed = new Map((await memoryApi.stores()).map((store) => [store.id, store]))
@@ -115,7 +118,8 @@ async function asNow(made: Sent): Promise<Sent> {
     if (!store) return []
     return [{ row: store.private ? { ...row, entry: { ...row.entry, private: true } } : row, decision: made.decisions[at]! }]
   })
-  return { ...made, sent: kept.map((each) => each.row), decisions: kept.map((each) => each.decision) }
+  const skipped = { ...made.skipped, lost: made.skipped.lost + made.sent.length - kept.length }
+  return { ...made, skipped, sent: kept.map((each) => each.row), decisions: kept.map((each) => each.decision) }
 }
 
 type Results = readonly { id: string; ok: boolean; code?: string }[]
@@ -126,8 +130,15 @@ async function question(sending: Sent, refusal: MemoryApiError, changed: boolean
   // Where the stores cannot be read now, the yes reads them.
   const asked = await asNow(sending).catch(() => sending)
   // All that would have moved is in a store lost meanwhile, so there is nothing to put a question about.
-  if (asked.sent.length < sending.sent.length && leavingPrivate(asked).length === 0) throw new Unchecked()
+  const lost = asked.skipped.lost > sending.skipped.lost
+  if (lost && leavingPrivate(asked).length === 0) throw new Unsent(asked.decisions.length > 0 ? UNCHECKED : ALL_LOST)
   return { ...asked, readers: refusal.readers ?? [], otherReaders: refusal.otherReaders ?? 0, changed }
+}
+
+/** Nothing is left to send: all of it was skipped, or some of it is in stores lost since it was chosen. */
+function nothingSent(made: Sent): Answer {
+  if (made.skipped.lost > 0) throw new Unsent(ALL_LOST)
+  return { made, results: [] }
 }
 
 /**
@@ -138,12 +149,11 @@ async function carryOut(made: Sent, yes: boolean): Promise<Answer> {
   let sending = made
   let confirm: true | undefined
   if (yes) {
-    sending = await asNow(made).catch(() => { throw new Unchecked() })
+    sending = await asNow(made).catch(() => { throw new Unsent(UNCHECKED) })
     const quoted = new Set(leavingPrivate(made).map(({ row }) => row.id))
     if (leavingPrivate(sending).every(({ row }) => quoted.has(row.id))) confirm = true
   }
-  // All skipped: there is nothing to ask.
-  if (sending.decisions.length === 0) return { made: sending, results: [] }
+  if (sending.decisions.length === 0) return nothingSent(sending)
   try {
     return { made: sending, results: (await memoryApi.decide(sending.decisions, confirm)).results }
   } catch (error) {

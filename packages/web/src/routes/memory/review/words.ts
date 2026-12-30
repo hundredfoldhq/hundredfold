@@ -18,6 +18,8 @@ export interface Skipped {
   duplicate: number
   /** Changing to the store the entry is in. */
   there: number
+  /** Left out when it came to be sent: its store is no longer the viewer's to read. */
+  lost: number
 }
 
 export interface Plan {
@@ -39,7 +41,7 @@ const skips = (verb: Verb, row: MemorySuggestionWire, target?: string): keyof Sk
 }
 
 export function plan(verb: Verb, rows: readonly MemorySuggestionWire[], target?: string): Plan {
-  const made: Plan = { verb, target, decisions: [], sent: [], skipped: { noStore: 0, duplicate: 0, there: 0 }, of: rows.map((row) => row.id) }
+  const made: Plan = { verb, target, decisions: [], sent: [], skipped: { noStore: 0, duplicate: 0, there: 0, lost: 0 }, of: rows.map((row) => row.id) }
   for (const row of rows) {
     const skip = skips(verb, row, target)
     if (skip) {
@@ -62,7 +64,7 @@ export function leavingPrivate({ verb, target, sent }: Plan): Array<{ row: Memor
   })
 }
 
-export const skippedCount = ({ noStore, duplicate, there }: Skipped): number => noStore + duplicate + there
+export const skippedCount = ({ noStore, duplicate, there, lost }: Skipped): number => noStore + duplicate + there + lost
 
 const DONE: Record<Verb, string> = { accept: "accepted", change: "moved", reject: "rejected", keep: "kept where it is" }
 const NOT: Record<Verb, string> = { accept: "Not accepted", change: "Not moved", reject: "Not rejected", keep: "Not kept" }
@@ -113,12 +115,13 @@ const one = (count: number, single: string, several: string): string | null => (
 
 /** What there is to do about the ones that were not decided. */
 export function detail({ verb, missed, skipped, target }: Tally): string {
-  const { noStore, duplicate, there } = skipped
+  const { noStore, duplicate, there, lost } = skipped
   const not = NOT[verb].toLowerCase()
   return [
     one(noStore, "The one skipped has no suggested store. Choose one, or keep it here.", `${many(noStore)} have no suggested store. Choose one for each, or keep them here.`),
     one(duplicate, "A duplicate was skipped: it has no destination.", `${many(duplicate)} duplicates were skipped: they have no destination.`),
     one(there, `One was in ${target ?? "that store"} already.`, `${many(there)} were in ${target ?? "that store"} already.`),
+    one(lost, "One is in a store you can no longer read, and was not decided.", `${many(lost)} are in stores you can no longer read, and were not decided.`),
     one(missed, `The one ${not} is marked below.`, `The ${many(missed)} ${not} are marked below.`),
   ].filter(Boolean).join(" ")
 }
