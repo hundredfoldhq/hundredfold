@@ -500,8 +500,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   as "07:00 daily" follow the new zone from then on.
 - **Daylight-saving changes.** A daily 07:00 fixed time stays at 07:00 local across the
   change. An hour that does not exist (spring forward) shifts to the next valid time.
-- **A Todo closed early.** When a Todo is done or cancelled, its future work blocks are
-  removed and the time is freed at the next run.
+- **A Todo closed early.** When a Todo is cancelled, its future work blocks are removed. When it is
+  done they stay where they are, shown as done. Either way the time is freed at the next run.
 - **A Todo reopened.** Its remaining work is placed again by the next run, if it is
   auto-scheduled.
 - **Overlapping fixed times.** Two fixed-time Todos may overlap. Both are kept and both are
@@ -633,8 +633,9 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   are at risk; then deadline, soonest first; then priority; then age. The session may change
   this order only within the limits of FR-021 to FR-026, and the record of the run MUST say
   when it did.
-- **FR-028**: Done or cancelled Todos MUST have their future work blocks removed at the next
-  run, or straight away when closed from the calendar.
+- **FR-028**: Cancelled Todos MUST have their future work blocks removed at the next run, or
+  straight away when closed from the calendar. A done Todo's MUST stay at their date and time,
+  shown as done, and hold no time: other work may be planned there (plan call C102).
 - **FR-029**: Placement MUST be in whole 5-minute steps.
 - **FR-029a**: The operator MUST be able to override a single day's hours without editing
   a schedule ("start later today", "stop early today", "block 13:00 to 15:00", "no tasks

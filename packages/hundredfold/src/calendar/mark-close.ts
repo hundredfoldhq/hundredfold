@@ -35,26 +35,33 @@ export const ownClose = (actor: string): MarkClose => ({
   reopen: (todoId, to) => whyNot(() => void transition(todoId, to, actor, { human: true, undoClose: true })),
 });
 
+/** The block a person marked done, and when. */
+interface Marked { todoId: string; blockId: string; now: number }
+
 /**
  * Whether the Todo still has work on a calendar besides this block: another block not over and not done, or time the
- * placer has yet to give an auto-scheduled Todo. A fixed time's Todo is given no more than its own block.
+ * placer has yet to give an auto-scheduled Todo. A fixed time's Todo is given no more than its own block. `counted` is
+ * what is about to be added to its progress.
  */
-function workLeft(db: DatabaseType, todoId: string, blockId: string, now: number): boolean {
+function workLeft(db: DatabaseType, { todoId, blockId, now }: Marked, counted = 0): boolean {
   const others = db.prepare(`SELECT start, "end", done_min AS doneMin FROM calendar_work_blocks WHERE todo_id = ? AND id <> ?`)
     .all(todoId, blockId) as Array<{ start: string; end: string; doneMin: number }>;
   if (others.some(({ start, end, doneMin }) => Date.parse(end) > now && doneMin < (Date.parse(end) - Date.parse(start)) / MINUTE_MS)) return true;
   const fields = readScheduleFields(db, todoId);
-  return fields.autoSchedule && fields.fixedStart === null && (remainingMinutes(fields) ?? 0) > 0;
+  return fields.autoSchedule && fields.fixedStart === null && (remainingMinutes({ ...fields, progressMin: fields.progressMin + counted }) ?? 0) > 0;
 }
+
+/** Whether marking the block done, which counts `counted` more minutes, finishes the Todo: its time then stays, as what was done. */
+export const finishesTodo = (db: DatabaseType, marked: Marked, counted: number): boolean => !workLeft(db, marked, counted);
 
 export type Closed = { todoClosed: true } | { todoKept: string } | Record<string, never>;
 
 /** A block of `todoId` was just marked done by a person: close the Todo where that was the last of its work. */
 export function closeForMark(
-  db: DatabaseType, way: MarkClose, mark: { todoId: string; blockId: string; changeId: string; now: number },
+  db: DatabaseType, way: MarkClose, mark: Marked & { changeId: string },
 ): Closed {
   const item = getWorkItem(mark.todoId);
-  if (!item || item.status === "done" || item.status === "cancelled" || workLeft(db, item.id, mark.blockId, mark.now)) return {};
+  if (!item || item.status === "done" || item.status === "cancelled" || workLeft(db, mark)) return {};
   const kept = way.close(item.id, { calendarChange: mark.changeId });
   return kept === undefined ? { todoClosed: true } : { todoKept: kept };
 }

@@ -8,6 +8,7 @@ import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { onCalendarChanges } from "./changes.js";
+import { doneAhead } from "./done-ahead.js";
 import { personSlots, Visibility } from "./privacy/readable.js";
 import { listBusy, readOverride } from "./placement-store.js";
 import { intersect, merge, subtract, type Span } from "./placer/intervals.js";
@@ -226,7 +227,8 @@ export class CalendarNotices {
   private blockCandidates(db: DatabaseType, owner: string, zone: string, leadMin: number, now: number): Candidate[] {
     const rows = db.prepare(
       `SELECT todo_id AS todoId, "start" AS start, "end" AS "end" FROM calendar_work_blocks
-        WHERE owner = ? AND "start" > ? AND done_min = 0 ORDER BY "start" LIMIT ?`,
+        WHERE owner = ? AND "start" > ? AND done_min = 0
+          AND NOT EXISTS (SELECT 1 FROM work_items w WHERE w.id = todo_id AND w.status = 'done') ORDER BY "start" LIMIT ?`,
     ).all(owner, new Date(now - START_GRACE_MS).toISOString(), BLOCKS_AHEAD) as Array<{ todoId: string; start: string; end: string }>;
     const seen = new Set<string>();
     return rows.flatMap((row) => {
@@ -281,11 +283,12 @@ export class CalendarNotices {
 
   private planNotice(db: DatabaseType, owner: string, zone: string, date: string, at: number): ReturnType<Candidate["build"]> {
     const day = { start: zonedInstant(date, "00:00", zone), end: zonedInstant(addDays(date, 1), "00:00", zone) };
+    const free = new Set(doneAhead(db, owner, this.now()).map(({ id }) => id));
     const rows = (db.prepare(
-      `SELECT todo_id AS todoId, "start" AS start, "end" AS "end" FROM calendar_work_blocks
+      `SELECT id, todo_id AS todoId, "start" AS start, "end" AS "end" FROM calendar_work_blocks
         WHERE owner = ? AND "start" >= ? AND "start" < ? ORDER BY "start"`,
-    ).all(owner, new Date(day.start).toISOString(), new Date(day.end).toISOString()) as Array<{ todoId: string; start: string; end: string }>)
-      .flatMap((row) => { const item = openTodo(row.todoId); return item ? [{ ...row, title: item.title }] : []; });
+    ).all(owner, new Date(day.start).toISOString(), new Date(day.end).toISOString()) as Array<{ id: string; todoId: string; start: string; end: string }>)
+      .filter((row) => !free.has(row.id)).flatMap((row) => { const item = openTodo(row.todoId); return item ? [{ ...row, title: item.title }] : []; });
     const visibility = new Visibility(db, { kind: "person", slots: slotsOf(db, owner) });
     const lines = rows.slice(0, PLAN_LINES).map((row) => {
       const title = visibility.canReadTodo(row.todoId) ? row.title : "Busy";

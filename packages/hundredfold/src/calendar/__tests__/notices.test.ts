@@ -215,6 +215,20 @@ describe("a block start", () => {
     expect(told).toEqual([]);
   });
 
+  it("is told of the next block however many of Todos done early come before it", () => {
+    calendarOf("@operator", "UTC", ON);
+    for (let index = 0; index < 45; index++) {
+      const done = todo(`Done ${index}`);
+      place("@operator", done.id, "2027-01-04T09:01:00.000Z", "2027-01-04T09:02:00.000Z");
+      db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(done.id);
+    }
+    place("@operator", todo("Next").id, "2027-01-04T09:03:00.000Z", "2027-01-04T09:33:00.000Z");
+    const notice = make();
+    notice.plan();
+    notice.tick();
+    expect(told.map((entry) => entry.title)).toEqual(["Starting at 09:03: Next"]);
+  });
+
   it("goes to a member's own sockets and never through the operator's connector", () => {
     calendarOf("user:ada", "UTC", ON);
     db.prepare("INSERT OR IGNORE INTO users (id, email, display_name, instance_role, status, created_at, created_by, updated_at) VALUES ('ada', 'ada@example.com', 'Ada', 'member', 'active', ?, '@operator', ?)").run("2027-01-01T00:00:00.000Z", "2027-01-01T00:00:00.000Z");
@@ -290,6 +304,15 @@ describe("the daily plan", () => {
     told.length = 0;
     make().tick();
     expect(told.map((entry) => entry.title)).toEqual(["Today's plan: nothing planned"]);
+  });
+
+  it("leaves out work already marked done, whose time is free", () => {
+    calendarOf("@operator", "UTC", PLAN);
+    const early = place("@operator", todo("Done early").id, "2027-01-04T14:00:00.000Z", "2027-01-04T15:00:00.000Z");
+    db.prepare("UPDATE calendar_work_blocks SET done_min = 60 WHERE id = ?").run(early);
+    place("@operator", todo("Still to do").id, "2027-01-04T15:00:00.000Z", "2027-01-04T16:00:00.000Z");
+    make().tick();
+    expect(told).toEqual([expect.objectContaining({ title: "Today's plan: 1 block", body: "15:00–16:00 Still to do" })]);
   });
 
   it("goes out once a day, late by up to an hour after a restart and not after that, and not on a day with no hours", () => {

@@ -18,6 +18,7 @@ import {
   writeOpencodeSessionConfig,
   type OpencodeConfigHandle,
 } from "./opencode-mcp.js";
+import { localRunLauncher, runFolderEnv, throughRunLauncher } from "./opencode-run-launcher.js";
 import {
   buildSshSpawnArgs,
   ensureRemoteReady,
@@ -245,10 +246,10 @@ export function localOpencodeLaunch(
 
   const baseEnv = cleanEnv(trackingId, ctx);
   return {
-    bin,
-    args: buildOpencodeArgs(opts, runFlagsFor(api)),
+    ...throughRunLauncher({ bin, args: buildOpencodeArgs(opts, runFlagsFor(api)) }, localRunLauncher(api, opts.resolvedMcp)),
     env: {
       ...baseEnv,
+      ...runFolderEnv(api, opts.cwd),
       // Each account's key variable, set explicitly: the staged config names it as `{env:<keyEnv>}`. The cost read below
       // runs on `baseEnv` alone: it reads opencode's own store and needs no key.
       ...(ctx.accounts?.env ?? {}),
@@ -272,6 +273,8 @@ function opencodeSshArgs(
   host: OpencodeProcessOptions & { facts: RemoteFacts; staging: RemoteOpencodeStaging; remote: RemoteEngineHandle; run: OpencodeRunFlags },
 ): string[] {
   const { facts, staging, remote } = host;
+  const launcher = staging.opencodeRunLauncher ? { node: facts.nodeBin, ...staging.opencodeRunLauncher } : undefined;
+  const command = throughRunLauncher({ bin: remote.bin, args: buildOpencodeArgs(opts, host.run) }, launcher);
   return buildSshSpawnArgs({
     destination: staging.destination,
     tunnelPort: staging.tunnelPort,
@@ -296,8 +299,8 @@ function opencodeSshArgs(
     // tools the operating instructions name bare resolve here exactly as they
     // do for a Claude or Pi session.
     pathPrepend: [remoteNodeDir(facts), remoteSessionBinDir(staging.sessionHome)],
-    bin: remote.bin,
-    args: buildOpencodeArgs(opts, host.run),
+    bin: command.bin,
+    args: command.args,
     // No remote tty: opencode's stdout is a JSON stream the engine parses line
     // by line, and a tty would interleave the remote stderr into it.
     allocateTty: false,
@@ -332,6 +335,8 @@ function remoteStagingOpts(
     gatewayPort: ctx.gatewayPort,
     ...(opts.resolvedMcp ? { resolvedMcp: opts.resolvedMcp } : {}),
     opencodeCommandTimeout: Boolean(ctx.commandTimeoutMs),
+    // Every turn staged here is a `run` turn: the server pool stages its own.
+    opencodeRunTurn: true,
     ...(ctx.accounts ? { opencodeAccounts: ctx.accounts } : {}),
   };
 }

@@ -108,6 +108,7 @@
 .cal-due[data-late], button.cal-due[data-late]:hover { background: color-mix(in oklab, var(--danger) 14%, var(--surface)); color: var(--danger-soft-foreground); }
 .cal-any { border: 1px dashed color-mix(in oklab, var(--b) 70%, var(--surface)); color: var(--cal-tint-ink); }
 .cal-any[data-real] { border: 0; background: var(--b); font-weight: 500; color: #fff; }
+.cal-any[data-real][data-done] { background: var(--cal-tint); color: var(--cal-tint-ink); }
 .cal-any[data-event] { border: 1px solid color-mix(in oklab, var(--foreground) 34%, var(--surface)); color: var(--foreground); }
 
 .cal-scroll { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overflow-anchor: none; border-top: 1px solid var(--cal-rule2); scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--cal-rule2) transparent; }

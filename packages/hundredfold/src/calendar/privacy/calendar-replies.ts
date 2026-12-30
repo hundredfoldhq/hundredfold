@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
+import { doneAhead } from "../done-ahead.js";
 import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
@@ -199,7 +200,9 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   const heard = new Set<string>();
-  const blocks = view.blocks.map((block) => blockReply(db, visibility, block, heard));
+  // Time that was done before it began is free, so to a reader who may not know what it was it is not there.
+  const free = new Set(doneAhead(db, calendar.owner, Date.now()).map(({ id }) => id));
+  const blocks = view.blocks.filter((block) => readable(block) || !free.has(block.id)).map((block) => blockReply(db, visibility, block, heard));
   const changedSinceSeen = view.changedSinceSeen.filter(readable).map((entry) => {
     const runId = entry.reason && entry.actor.startsWith(RUN_ACTOR) ? entry.actor.slice(RUN_ACTOR.length) : undefined;
     return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard)

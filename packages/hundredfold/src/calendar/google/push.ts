@@ -3,7 +3,8 @@ import { deleteSyncRow, listSyncRows, saveSyncRow, type SyncRow } from "./events
 import { GoogleError } from "./http.js";
 import { ownEventId, sameShape, type EventShape } from "./shape.js";
 import type { SyncContext } from "./context.js";
-import { LOOK_BACK_MS, wantedEvents, wantedKey, type Wanted } from "./wanted.js";
+import { LOOK_BACK_MS } from "../time.js";
+import { wantedEvents, wantedKey, type Wanted } from "./wanted.js";
 
 /**
  * Bring Hundredfold's own calendar in Google to what it should hold (FR-061, FR-065). Only what Hundredfold has

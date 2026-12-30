@@ -2,7 +2,9 @@
  *  headless stream, the PTY transcript, the on-disk session files — carries the
  *  same shapes with optional, renamed and nested fields, so pulling a value out
  *  of one is its own concern, kept apart from deciding what a line MEANS.
- *  Extracted from grok.ts; the bodies are unchanged. */
+ *  Extracted from grok.ts. */
+
+import { redactedInputStart } from "../shared/tool-detail.js";
 
 export function asRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === "object" && !Array.isArray(value)
@@ -36,7 +38,8 @@ export function compactText(text: string, max = 500): string {
 export function safeJsonSnippet(value: unknown, max = 200): string | undefined {
   if (value === undefined) return undefined;
   try {
-    return compactText(JSON.stringify(value), max);
+    // Far more than is kept: `compactText` folds whitespace after, and marks what it cuts.
+    return compactText(redactedInputStart(value, 20_000), max);
   } catch {
     return undefined;
   }

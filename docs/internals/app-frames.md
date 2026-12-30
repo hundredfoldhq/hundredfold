@@ -33,7 +33,8 @@ Not protected, by design:
 (`packages/shell/src-tauri/src/app_frame.rs`); every other page keeps the dashboard's.
 
 - The `<iframe>` has `sandbox="allow-scripts allow-forms allow-modals"`, and the page's policy repeats it. Without
-  `allow-same-origin` the frame has an opaque origin: no access to the parent, to storage or to cookies. Without
+  `allow-same-origin` the frame has an opaque origin: no access to the parent, to storage or to cookies
+  ([what an app gets instead](#storage)). Without
   `allow-top-navigation` and `allow-popups` it cannot move the window or open another. Its `allow` refuses the camera,
   the microphone, screen capture and location: the Linux shell answers a microphone request from its window with a yes
   (`linux_media.rs`), the phone ones once voice mode was allowed it, and the request does not say which frame asked.
@@ -60,9 +61,10 @@ and is made for one app id that no message can change. A message names an operat
 | `asset` | `GET /api/apps/<this app>/assets/<path>`; no part of the path may be `.`, `..` or hold a slash |
 | `socket` | opens or closes `GET /api/apps/<this app>/shared`, at most four |
 | `verb` | one of the SDK's host verbs, from a fixed table, each argument rebuilt from the declared fields |
+| `storage` | keeps a write to this app's own `localStorage` or `sessionStorage` ([below](#storage)) |
 | `listen` | forwards a gateway event type, as `host.onEvent` does in the web UI |
 | `notify` | a notice |
-| `navigate` | a path inside the dashboard, at most twenty in ten seconds |
+| `navigate` | a path inside the dashboard of at most 2,000 characters (it is remembered), at most twenty in ten seconds |
 | `open` | an `http(s)` link: from the frame the person is using, right after a press, at most one in five seconds, and never the gateway's own address |
 | `key` | a shortcut from a fixed list (`forwarded-keys.ts`), from the frame the person is using, right after a press; one that closes, opens or splits at most once in five seconds |
 | `pointer` | a press, from the frame under the pointer: its pane comes forward and open menus shut. A touch is reported when it becomes a click: before that the frame does not count as under it |
@@ -84,6 +86,25 @@ moved in one is not given again.
 
 The press is replayed on the `<iframe>` element, without a place. No real press is ever heard there, so a gesture that reads
 where a press was (`use-edge-back-gesture.ts`) leaves those alone.
+
+## Storage
+
+In a frame with an opaque origin the browser's `localStorage`, `sessionStorage` and `document.cookie` throw a `SecurityError` on the
+first touch, `typeof localStorage` included, and WebKit words it only as "The operation is insecure." So an app that keeps a
+setting while it draws would not draw at all. Before any app code runs, `runtime/storage.ts` puts a copy in their place:
+
+- The dashboard sends what the app has stored with its source, so a read answers at once. A write changes the copy and is
+  sent on, and `app-storage.ts` keeps it. The app's other open frames get it with a `storage` event.
+- An app's `localStorage` is one entry of the dashboard's, `hundredfold.app-storage:<app>@<gateway>`, and the message cannot
+  say which: a key an app names is a key inside that entry. `sessionStorage` is held in memory until the page starts again.
+- The entry has the gateway in its name, so opening another gateway leaves it where it is. It must not join
+  `PROFILE_BOUND_PREFIXES`: those are packed into one value on a switch, and a full app in there could push out the open tabs
+  and unsaved note drafts. Forgetting a gateway deletes its apps' entries.
+- Each is limited to 256 Ki characters an app, checked in the frame, where the app gets a `QuotaExceededError`, and again by the
+  dashboard. The dashboard also limits an entry as written, and all entries on all gateways together to 1 Mi characters, so
+  that what apps store always leaves it most of the web view's storage. A write over either of those is not kept, with a warning on
+  the console; the app is not told, and has it until its frame closes.
+- `document.cookie` reads as empty and ignores a write. IndexedDB, the Cache API and service workers still refuse.
 
 ## Platforms
 
@@ -108,7 +129,8 @@ Linux, Android, iPhone and iPad. The model rests on the frame not having the bri
 - On **iPhone and iPad** wry asks WebKit for the same thing as on Linux: each of the shell's scripts is a `WKUserScript` for the
   main frame only, and the check that honours it (`LocalFrame::injectUserScriptImmediately`) is code the two web views share.
   The pages are on `tauri://localhost` there too, so the frame's policy is Linux's. This rests on the source of both, and the
-  Rust is type-checked for iOS; **it has not been run on a device**. Should it not hold, the frame finds the bridge in its own
+  Rust is type-checked for iOS. On an iPhone the frame's own check has passed and app code has run; **typing, timers, links and
+  the back swipe have not been checked on a device**. Should it not hold, the frame finds the bridge in its own
   window and no app runs. A tap is a pointer move, then a press, so the pointer is over the frame before a tap moves the
   focus.
 - **macOS** has not been run, and does not offer app frames.
@@ -117,6 +139,7 @@ A shell offers frames with `appFrames` on its bridge; without it the dashboard s
 
 ## Residual risks
 
+- The room for what apps store is shared: an app that fills it leaves none for the others.
 - Linux, iPhone and iPad: WebKit registers the IPC message handler for every frame of a view. A frame can post to it; only the
   IPC key, which it does not have, stops the command. Tauri writes a rejected attempt, with the expected key, to the app's error output. A
   frame cannot read that.

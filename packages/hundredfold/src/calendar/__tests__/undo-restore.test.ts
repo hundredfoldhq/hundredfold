@@ -504,6 +504,16 @@ describe("a scheduler run undone", () => {
     expect(spans(await blocksOf(todoId))).toEqual(["04 14:00-15:00"]);
   });
 
+  it("leaves the block the calendar gave a Todo after it, once that Todo is done", async () => {
+    const { todoId, block } = await afternoon();
+    const run = await applied([{ op: "remove", todoId, blockId: block.id, why: "Not today" }]);
+    const [again] = await blocksOf(todoId);
+    expect(again!.id).not.toBe(block.id);
+    (await import("../../work-items/transitions.js")).transition(todoId, "done", "operator", { human: true, manual: true });
+    expect((await undoRun(run)).notRestored).toEqual([expect.objectContaining({ op: "remove", reason: "The Todo is closed" })]);
+    expect((await blocksOf(todoId)).map(({ id }) => id)).toEqual([again!.id]);
+  });
+
   it("does not put a block back at a time that has passed since", async () => {
     const { todoId, block } = await afternoon();
     const run = await applied([{ op: "remove", todoId, blockId: block.id, why: "Not today" }]);
