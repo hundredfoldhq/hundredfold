@@ -2,16 +2,16 @@
  * (hooks/use-query-invalidation.ts). */
 import { useMemo, useRef, useState } from "react"
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
-import { ApiError } from "@/lib/api"
 import { memoryApi, type MemoryEntryWire, type MemoryListWire, type MemoryWho } from "@/lib/memory-api"
-import { reread } from "@/lib/memory-refresh"
+import { refused, REPEATS, reread } from "@/lib/memory-refresh"
 import { isMasked } from "./labels"
 import { listQuery, MAX_FOUND, PAGE_SIZE, searchText, type MemoryFilters, type MemoryState } from "./filters"
 
 export const MEMORY_KEY = ["memory"] as const
 
-/** A return to the page reads it again: what agents remember changes while nobody is looking. */
-export const FRESH = { staleTime: 10_000, refetchOnMount: true } as const
+/** A return to the page reads it again: what agents remember changes while nobody is looking. A refused read is not
+ *  repeated (lib/memory-refresh.ts). */
+export const FRESH = { staleTime: 10_000, refetchOnMount: true, ...REPEATS } as const
 
 /**
  * Why there is nothing to show, for as long as that is so. The library forgets it while the read is tried again, which
@@ -146,8 +146,6 @@ function useSearchedList({ filters, state, key }: Asked, enabled: boolean): Memo
 /** Whether asking for more would bring more. */
 const canReach = (data: MemoryListWire | undefined, limit: number): boolean => !!data && limit < MAX_FOUND && data.total > data.entries.length
 
-export const refused = (error: unknown): boolean => error instanceof ApiError && (error.status === 403 || error.status === 404)
-
 /** The entries these filters name: pages of a list by cursor, or a search that reaches further by asking for more. */
 export function useMemoryList(filters: MemoryFilters, state: MemoryState = "live", enabled = true): MemoryList {
   const searching = searchText(filters) !== ""
@@ -177,6 +175,6 @@ export function useMemoryStatus(enabled: boolean) {
     queryFn: memoryApi.status,
     enabled,
     ...FRESH,
-    refetchInterval: (query) => (query.state.data && query.state.data.backend.state !== "ok" ? 30_000 : false),
+    refetchInterval: (query) => (!refused(query.state.error) && query.state.data && query.state.data.backend.state !== "ok" ? 30_000 : false),
   })
 }

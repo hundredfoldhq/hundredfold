@@ -14,6 +14,9 @@ export interface AddDraft {
   failed?: string | null
 }
 
+/** Said of words whose fate is not known: no answer came back, or the gateway failed part way. */
+export const UNCONFIRMED = "The gateway did not confirm it, so it may have been added. Look in the list before you try again. Your text is still here."
+
 /** What was sent to be added. */
 export type Added = Required<Pick<AddDraft, "text" | "kind">> & { store: string }
 
@@ -53,7 +56,7 @@ export function useAddDraft(viewer: string) {
       const store = now.store === done.store ? null : now.store
       keep(viewer, { text: "", store, kind: now.kind === done.kind ? "fact" : now.kind })
     },
-    /** What was sent was not added, which is nothing to say if it was thrown away meanwhile. */
+    /** What was sent did not go in, or may not have, which is nothing to say if it was thrown away meanwhile. */
     refused: (why: string) => {
       const now = parse(read(viewer))
       if (now.sent) keep(viewer, { ...now, sent: false, failed: why })

@@ -31,6 +31,9 @@ const MASKED = new Set(["member", "agent", "system"])
 
 export const isMasked = (id: string | null): boolean => id !== null && MASKED.has(id)
 
+/** What a writer the address names is called while nothing loaded says. */
+export const unseenWriter = (id: string): string => (id === "@operator" ? "Operator" : "Another writer")
+
 export const whoName = (who: MemoryWho): string => (who.name === who.kind ? UNNAMED[who.kind] ?? who.name : who.name)
 
 /** "9 Dec", with the year once it is not this one. */

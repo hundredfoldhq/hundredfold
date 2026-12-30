@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { ArrowLeft, Plus } from "@/components/ui/icon"
 import { useMember, usePrincipal } from "@/hooks/use-principal"
 import { useIsBoardMobile } from "@/routes/todos/board/phone-board"
-import { useAddDraft } from "./add-draft"
+import { UNCONFIRMED, useAddDraft } from "./add-draft"
 import { AddEntry } from "./add-entry"
 import { ActivityList, Degraded, EntriesList, Notices } from "./column"
 import { EntryPanel } from "./entry-panel"
@@ -117,7 +117,7 @@ function AddButton({ page, phone }: { page: Page; phone: boolean }) {
 
 function Controls({ page, phone }: { page: Page; phone: boolean }) {
   const props: ToolbarProps = {
-    filters: page.filters, onChange: page.setFilters, onQuery: (q) => page.patchFilters({ q }), fields: page.fields,
+    filters: page.filters, onChange: page.setFilters, onQuery: (q) => page.patchFilters({ q }), onTyping: page.setTyping, fields: page.fields,
     total: page.list.total, degraded: page.list.degraded, state: STATE[page.tab],
   }
   return phone ? <PhoneToolbar {...props} action={<AddButton page={page} phone />} /> : <DesktopToolbar {...props} />
@@ -159,12 +159,17 @@ function Section({ page, phone }: { page: Page; phone: boolean }) {
   )
 }
 
+/** Said once the form is closed, and no more than is known. */
+const notAdded = (why: string): string => (why === UNCONFIRMED
+  ? "Your entry may not have been added. Look in the list before adding it again. Its text is kept in New entry."
+  : "Your entry was not added. Its text is kept in New entry.")
+
 function Column({ page, phone }: { page: Page; phone: boolean }) {
   return (
     <div className="mem-col">
       {(page.tab === "entries" || page.tab === "pinned") && <Degraded status={page.status} degraded={page.list.degraded} />}
       <p className="mem-added" role="status">{page.added && `Added to ${page.added}.`}</p>
-      {page.words.draft.failed && !page.adding && <p className="mem-added mem-error" role="alert">Your entry was not added. Its text is kept in New entry.</p>}
+      {page.words.draft.failed && !page.adding && <p className="mem-added mem-error" role="alert">{notAdded(page.words.draft.failed)}</p>}
       <Notices viewer={page.viewer} outcomes={page.outcomes} open={page.entry} onOpen={page.openEntry} />
       <Section page={page} phone={phone} />
     </div>
