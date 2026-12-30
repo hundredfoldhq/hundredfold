@@ -1988,14 +1988,6 @@ Apache License
 
 ### MIT
 
-- @hundredfold/notes-editor-theme@0.1.1
-
-```text
-@hundredfold/notes-editor-theme ships no licence file; its package.json declares the MIT licence.
-```
-
-### MIT
-
 - @jridgewell/gen-mapping@0.3.13
 - @jridgewell/sourcemap-codec@1.5.5
 - @jridgewell/trace-mapping@0.3.31

@@ -110,3 +110,18 @@ test("the closure is the same with the platform packages absent as with them pre
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("a dependency linked to a directory of this repository is our own code", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "notices-linked-"));
+  try {
+    install(root, { app: { dependencies: { theme: "1.0.0" } } });
+    const ours = path.join(root, "src", "theme");
+    fs.mkdirSync(ours, { recursive: true });
+    fs.writeFileSync(path.join(ours, "package.json"), JSON.stringify({ name: "ours", version: "1.0.0" }));
+    fs.symlinkSync(ours, path.join(root, "node_modules", "theme"), "junction");
+    const names = collectClosure([{ dir: path.join(root, "node_modules", "app") }]).map(({ manifest }) => manifest.name);
+    assert.deepEqual(names, ["app"]);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
