@@ -328,7 +328,7 @@ hundredfold memory adopt bank.jsonl --namespace team --dry-run
 hundredfold memory adopt bank.jsonl --namespace team
 ```
 
-It goes into the company store unless you add `--store <department>`. It lists the lines it rejects. You can run it again: what
+It goes into the company store unless you add `--store <department>`. A bank can't be adopted into a private store. It lists the lines it rejects. You can run it again: what
 was adopted is skipped. One bank goes into one store, and only one instance may use it.
 
 The file is sent in batches of 500. A dry run counts an id that appears in two batches as two entries. The real run adopts it

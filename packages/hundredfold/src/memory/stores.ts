@@ -3,8 +3,9 @@ import type { Database } from "better-sqlite3";
 import { isDepartmentArchived } from "../work-items/department-archive.js";
 import { MemoryError, type StoreId } from "./types.js";
 
-/** Random, so that two instances using one backend server never share a namespace. */
-const defaultNamespace = (store: StoreId): string => `hundredfold:${crypto.randomBytes(4).toString("hex")}:${store}`;
+/** Random, so that two instances using one backend server never share a namespace, and so that nobody can guess a private
+ *  store's from what `adopt` says is in use. */
+const defaultNamespace = (store: StoreId): string => `hundredfold:${crypto.randomBytes(16).toString("hex")}:${store}`;
 
 /** The backend's separation key of a store, or null for a store never used. */
 export function namespaceOf(db: Database, store: StoreId): string | null {

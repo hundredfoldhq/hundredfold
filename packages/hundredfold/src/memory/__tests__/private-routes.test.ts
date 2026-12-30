@@ -118,6 +118,30 @@ describe("to someone who is no member, a private store", () => {
   });
 });
 
+describe("what a bank adopted before a store was private says of it", () => {
+  const adopt = (store: string, namespace: string, ...ids: string[]) =>
+    w.person("POST", "/api/memory/adopt", { store, namespace, entries: ids.map((id) => ({ id, text: TEXT })) });
+
+  it("is that its namespace is in use, in the words an open store's gets, once the board is made private", async () => {
+    expect((await adopt("support", "first-bank", "bank-1")).body).toMatchObject({ adopted: 1 });
+    expect((await adopt("ops", "second-bank", "bank-2")).body).toMatchObject({ adopted: 1 });
+    p.hideFromAll("support");
+    for (const namespace of ["first-bank", "second-bank"]) {
+      const reply = await adopt("company", namespace);
+      expect([namespace, reply.status, reply.body]).toEqual([namespace, 409, { error: "That namespace is in use.", code: "namespace_in_use" }]);
+    }
+  });
+
+  it("is that an id is in use, in the words an open store's gets, once its entry has moved into a private one", async () => {
+    expect((await adopt("support", "first-bank", "bank-1", "bank-2")).body).toMatchObject({ adopted: 2 });
+    p.hide("platform");
+    const moved = await w.person("POST", "/api/memory/entries/bank-1/move", { store: "platform", version: 1 });
+    expect(moved.body.entry).toMatchObject({ store: "board:platform", private: true });
+    const reply = await adopt("company", "third-bank", "bank-1", "bank-2");
+    expect(reply.body).toMatchObject({ adopted: 0, rejected: [{ line: 1, reason: "this id is in use" }, { line: 2, reason: "this id is in use" }] });
+  });
+});
+
 describe("a private board's members, by their role", () => {
   const listed = async (ask: ReturnType<typeof asMember>) =>
     ((await ask("GET", "/api/memory/stores")).body.stores as Array<{ id: string; role: string; private: boolean }>).find((store) => store.id === "board:ops");

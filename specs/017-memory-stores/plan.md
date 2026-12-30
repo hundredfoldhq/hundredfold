@@ -272,6 +272,10 @@ longest case.
   clear them. A copy left by a crash (data-model.md, "Order") stays there until a search meets it.
 - *The database file.* Deleting for good clears the memory tables and the search index. SQLite may keep the
   old text in freed pages until it writes over them, so the file is not promised clean.
+- *A bank and a private store.* A bank can't be adopted into a private store. A namespace or ids chosen for an open
+  store can still end up in a private one: its board is made private later, or an adopted entry is moved into a
+  private store. `adopt` then answers that they are in use, in the same words as for any store. Whoever adopted them
+  knew them already.
 - *Backups* contain the database, so they contain personal entries.
 - *Company memory through an agent.* A member does not see the company store on the page, but an
   agent they talk to recalls it.

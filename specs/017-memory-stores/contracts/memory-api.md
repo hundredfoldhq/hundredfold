@@ -275,16 +275,16 @@ cuts the file at line feeds only. `line` counts from 1 within
 the request; the command turns it into the file's line. A row's `id` is 1 to 128 of `A-Z a-z 0-9 . _ : -`, starting
 with a letter or digit; `writer` and `sessionId` at most 128 characters; times are ISO 8601, with a zone unless they are
 a date alone; `archivedAt` only with `archived: true`; `null` is the same as absent, and other fields are ignored. An id
-that belongs to an entry of another store, or is the index copy of another entry, is rejected. The command will not run
+that belongs to an entry of another store, or is the index copy of another entry, is rejected as `this id is in use`. The command will not run
 inside a session. It exits 1 when rows were rejected, and 130 when interrupted.
 
 A store has been given its bank once an entry was adopted into it: a batch with nothing to adopt leaves the namespace
 alone. Batches after the first must name the same namespace for the store
-(`409 namespace_in_use`, also when another store has that namespace). The batch that gives the store
+(`409 namespace_in_use`, also when the namespace is in use already). The batch that gives the store
 its namespace also records the server in use as the one it is indexed on, so the next start does not
 index the bank again; later batches leave that alone.
 
-A private store takes no bank: naming one is `store_not_available`, for its members too. Its namespace and its
+Neither refusal says which store has the id or the namespace. A private store takes no bank: naming one is `store_not_available`, for its members too. Its namespace and its
 entries' ids would otherwise be words somebody chose, which `namespace_in_use` and the reason for a rejected id could
 then confirm to somebody who guessed them.
 

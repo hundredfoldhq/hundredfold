@@ -122,7 +122,7 @@ describe("adopt", () => {
     w.h.db.prepare("UPDATE memory_entries SET store = 'board:platform', index_ref = NULL WHERE id = 'a1'").run();
     expect((await adopt({ entries: [row("a1")] })).body).toEqual(answer({ adopted: 0, skipped: 1 }));
     const other = await adopt({ store: "support", namespace: "another-bank", entries: [row("a1")] });
-    expect(other.body).toMatchObject({ adopted: 0, rejected: [{ line: 1, reason: "this id belongs to an entry in another store" }] });
+    expect(other.body).toMatchObject({ adopted: 0, rejected: [{ line: 1, reason: "this id is in use" }] });
     // Nothing adoptable, so the store is not given the namespace.
     expect(storeRow("board:support")).toBeUndefined();
   });

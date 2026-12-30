@@ -18,7 +18,7 @@ A store's privacy is never stored here: it is the board's, read from spec 013's 
 | column | type | notes |
 |---|---|---|
 | `id` | TEXT PK | store id |
-| `namespace` | TEXT UNIQUE NOT NULL | the backend's separation key. Default `hundredfold:<8 random hex>:<id>`, made with the row, so two instances on one server never share one; an adopted bank's own for the store it was adopted into |
+| `namespace` | TEXT UNIQUE NOT NULL | the backend's separation key. Default `hundredfold:<32 random hex>:<id>`, made with the row, so two instances on one server never share one; an adopted bank's own for the store it was adopted into |
 | `created_at` | TEXT NOT NULL | |
 | `indexed_on` | TEXT | a hash of the url of the server the store's entries are put on, never the url; null before the first put (contracts/backend.md, "A changed server") |
 
