@@ -29,7 +29,8 @@ and a private board the member is not on.
 **A fixed later one, and lead times** (US1)
 
 11a. Give Practice a fixed time of 12:00 and Warm-up no preferred time. On every coming day Warm-up is before 12:00 where there is room.
-11b. Make Practice weekly with 14 days' lead and Warm-up daily with none. Only the matched Warm-ups are made early.
+11b. Make Practice weekly with 14 days' lead and Warm-up a daily must-do with no lead and a stack limit of 1. Only the matched Warm-ups are
+     made early, and every nearer day's Warm-up is still made on its day.
 11c. Re-plan from now, then let a repair run: nothing changes, and no coming Practice is before its Warm-up.
 
 **When it cannot be kept** (US4)

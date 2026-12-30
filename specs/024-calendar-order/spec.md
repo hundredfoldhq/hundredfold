@@ -209,6 +209,8 @@ pages and the At risk list.
   while that period is running. Once the period is over, an open one is overdue and is planned as any overdue one is.
 - **The earlier repeat will make that day's Todo, but has not yet** (too many of its Todos are open, or the day has not begun where
   its owner is). The Todo counts as open with no planned time, due at the end of its day or period, so FR-016 applies.
+- **An earlier day's Todo is made early, because the later one is.** Where the earlier repeat is a must-do, it does not count towards the
+  limit on its open Todos until the day it would have been made anyway. It never stands in the way of a nearer day.
 - **A repeat with an order is later set to start an agent.** It no longer takes time on the calendar, so its orders are set aside,
   and both ends say so. They count again if it takes time again.
 - **A one-off Todo that follows one day's Todo of a repeat.** This is an order between two Todos. If that day's Todo is skipped,
@@ -285,6 +287,8 @@ pages and the At risk list.
 - **FR-031**: Under "Must come after" between two repeats, when the earlier one of a pair is skipped or cancelled, by a person or
   by the calendar, the later one of that pair MUST be skipped with a reason that names it. Other days MUST NOT change. One that is
   being worked on, is in review or has open sub-Todos MUST stay open.
+  Whatever the skip sets off MUST be what it would set off had whoever skipped the earlier one skipped this one too: a board member's
+  skip starts and wakes no agent. The same goes for FR-032.
 - **FR-032**: Reopening the earlier one MUST bring back a later one that was skipped only because of it, as it was before the skip:
   its status, and its planned time where that is still free. The calendar MUST still skip it as usual later on. One whose own period
   is over, and which the calendar would therefore skip again at once, stays skipped.
@@ -346,8 +350,8 @@ pages and the At risk list.
   Todo between columns.
 - **A2.** Existing "Blocked by" links start to count at release. An automatically scheduled Todo with an open blocker may move, and
   one whose blocker has neither a planned time nor a due date still to come loses its time and says what it is waiting for. The
-  recent-changes list shows both. One with a due date that it will now miss is warned of like any other deadline, in the one message
-  the calendar sends for all of them. Blockers cancelled before release change nothing (FR-037).
+  recent-changes list shows both. One with a due date that it will now miss is warned of like any other deadline, in messages that
+  name up to 20 at a time. Blockers cancelled before release change nothing (FR-037).
 - **A3.** The later one starts after all of the earlier one's work, not after its first block.
 - **A4.** The usual break and buffer between blocks still applies, and no further gap is added.
 - **A5.** Repeats that start an agent take no time on the calendar, so in this version they cannot be either end of an order.

@@ -90,13 +90,14 @@ journeys in a sandbox instance. **Performance**: SC-005. **Scale**: 200 open Tod
 | P4 | What is broken as it stands is let go first, and a pass that still finds an order broken runs again with only those blocks let go | R3: a calendar in order is never touched, no order is broken after one repair, and repeated repairs settle |
 | P5 | "Had its turn" is written down when the time has passed | R5: a block that ended unworked is let go once its work is placed again |
 | P6 | Whether an order counts is worked out, never stored, except what a person set aside | A loop that goes, a reopened Todo and a repeat that takes time again count again by themselves |
-| P7 | A later repeat's Todo has its matched earlier day made first, and no other day | R4: otherwise a real Todo would wait for a day that is only a preview, which a read of the calendar does not plan |
+| P7 | A later repeat's Todo has its matched earlier day made first, and no other day; it does not count towards a must-do's stack before its time | R4: otherwise a real Todo would wait for a day that is only a preview, which a read of the calendar does not plan |
 | P8 | A pair's skip keeps what it took from the Todo, and only the calendar can take it back, without `reopened_at` | R6: nothing takes back a move into `cancelled` today, and that mark would stop the calendar ever skipping it again |
 | P9 | Orders are read and changed through the two routes that change a Todo's schedule and a repeat, as operations | R7: their access rules cover the later one, and a list sent whole would drop an order its sender cannot see |
 | P10 | Nothing stored names the earlier one in words | FR-045: a block's stored reason says "after what it comes after", and the name is added for each reader |
 | P11 | One function, required by every writer, says whether a caller may read an earlier end | R7: those routes check only the Todo in the path, and nothing there knows of departments |
 | P12 | The calendar never adds a "Blocked by" link | R7: it would give members a power they do not have |
 | P13 | An order's change is a row of its own in the change log, and is not undone from there | R10: in the same image, it would break Undo for the fields saved with it |
+| P14 | A pair's later one is moved in the name of whoever moved the earlier one | R6: moved as the calendar, a member's skip would start agents a member may not start |
 
 ## Order of work
 

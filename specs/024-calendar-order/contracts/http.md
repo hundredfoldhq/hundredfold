@@ -21,7 +21,8 @@ It is a list of 1 to 20 operations, done in turn, all or none, with the rest of 
 | `{ "do": "replace", "order": <ref>, "earlier": "ACM-30" }` | "Wait for another Todo": sets it aside and adds one of the same kind, or `must_after` when it is a "Blocked by" link |
 
 `<ref>` is the order's `id` as the reply gave it, or the id of its earlier one if the caller may read that. A link's `id` is `link:` and its
-earlier Todo's id. When the reader may not open that Todo, it is `link:at:` and the moment the link was made. Doing again what is already so changes nothing and succeeds.
+earlier Todo's id. When the reader may not open that Todo, it is `link:at:` and the moment the link was made. If two such links were made at that same moment, naming one is refused as not
+clear (400), and nothing changes. Doing again what is already so changes nothing and succeeds.
 
 | Refused with | When |
 | --- | --- |

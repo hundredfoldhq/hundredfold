@@ -38,7 +38,7 @@ Worked out each time, in this sequence. The first that holds is the order's `sta
 | `gone` | An end no longer exists, or the earlier repeat was deleted | None; the later one says so |
 | `set_aside` | A person set it aside | None |
 | `takes_no_time` | Either end is a repeat that starts an agent | None |
-| `above_or_below` | Two Todos, one above the other | None. Only an existing link can be this |
+| `above_or_below` | Two Todos, one above the other: a link, or an order whose Todo was moved under the other later | None; it says so |
 | `done` | The earlier Todo is done | None |
 | `before_orders` | A link whose earlier Todo was cancelled before `calendar_orders_since` | None |
 | `not_planned` | A link whose later Todo is not scheduled automatically, has no planned time and has no row in `calendar_orders` (FR-038) | None |
@@ -116,4 +116,5 @@ A later one from a repeat, while its period is running, is placed no later than 
 | `FixKind` | `set_aside_order`, with the order's id |
 | Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo |
 | Event of the move back | `undoneClose`, as an undo of a close has |
+| Both events | The actor, `actorSessionId`, `actorEmployee` and `onBehalfOf` of the earlier Todo's move |
 | Change log | A row of its own for each order changed, with no earlier id (research R10) |

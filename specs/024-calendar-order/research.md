@@ -27,7 +27,8 @@ A repair keeps every block that is still valid, and places the rest. Where an ea
 which is after the later one's blocks were kept.
 
 **Decision**: first let go what is broken as it stands: blocks the placer may move that start before their earlier one's standing blocks
-end. This settles the common case, an order added to a finished plan, in one pass. Then run the pass, and compare each later one's
+end. Every later one is judged against the blocks as they stood, and then all of them are let go together. Taken one at a time, letting go
+of the second in a chain would hide that the third is broken, and a chain of 10 would take 4 passes, not 2. This settles the common case, an order added to a finished plan, in one pass. Then run the pass, and compare each later one's
 blocks with where its earlier ones ended up. If any starts too soon, or it must now have no time, run the pass again with those blocks
 let go before anything is filled. Repeat until nothing is broken. The set only grows, and it cannot be larger than the later ones there are, so it ends. A calendar that is in order
 is placed in one pass, exactly as it would be without this.
@@ -44,7 +45,9 @@ passed up a chain less the work of each one between.
 **What it promises**: after one repair no order is broken, other than where FR-012 allows, and repeated repairs settle. It does not promise
 that a second repair changes nothing. A later one with a preferred time may see a nearer place only once an earlier one has slid up,
 which happens at the end of a pass, and the next repair moves it. The placer does the same today without orders. A prototype placed
-833 calendars with 3,653 orders added: no order was left broken, there were at most 4 passes, and nothing went round in circles.
+833 calendars with 3,653 orders added: no order was left broken, and there were at most 4 passes. With the floors below, 1,339 calendars
+with 5,841 orders and 3,198 cases of an earlier one done early settled in at most 7 repairs, but for one whose
+plan came back to an earlier one on the way. It does the same without orders.
 
 **Time an order kept empty counts as freed.** The placer slides work only into time that was not open at the last placement
 (`freed.ts`), and time in front of a waiting Todo was open all along. So `OpenTime` also carries each later one's floor. When that floor
@@ -57,10 +60,12 @@ from such a Todo to a preview:
 
 1. the calendar is placed once without the previews that wait for it;
 2. the blocks this gives the earlier Todo are handed to the preview placement as standing;
-3. the previews are planned and reserved, and the calendar is placed.
+3. the previews are planned and reserved, and the calendar is placed with those same blocks of the earlier Todo standing.
 
-The reserved time is after the earlier Todo's, so it does not push that Todo out. What a person is shown is always planned from the
-blocks as they are, so a preview is never shown before its earlier Todo even if step 3 moves that Todo.
+Placed afresh in step 3, the earlier Todo could lose its place to work that the new reserved time pushes out: a simulation moved it in 6 of
+347 re-plans, and in none with its blocks standing. What a person is shown is always planned from the blocks as they are, and no
+preview was shown before its earlier Todo either way. A repair after a re-plan still changed 2 of those plans, against 4 with no orders
+at all, so "nothing changes" is tested on worked cases, and P4's promise on random ones.
 
 **Rejected**: placing later ones in a second sweep over the finished calendar. The time they leave would stay empty until the next
 repair, and an earlier one could not use it.
@@ -80,6 +85,13 @@ A repeat that makes no Todos now gives no days beyond the rows it has: one that 
 **A real Todo does not wait for a preview**: before the sweep makes a later repeat's Todo, it makes the matched earlier day's, up the
 chain, and only that day. Saving an order does the same for the later repeat's open Todos. It uses the earlier repeat's own
 `createOccurrence`, after its own owed days, while its stack has room, and only when both are on one person's calendar.
+
+**A day made early does not count towards a must-do's stack** until its own time to be made has come: its period's start less the repeat's
+own lead. `materialise` stops at the stack limit whichever days are open, so without this one day made for the 14th would stop a stack
+of 1 from making tomorrow's. The count is one function, used by `materialise`, by `unmade` in the previews, where such a day takes its
+place in the line when its turn comes, and by the "stack is full" notice. It leaves days out only for a repeat that something waits for, so
+one with no orders is counted as today. When its turn comes with the stack already full, there is one more open than the limit, and none
+are made until there is room.
 
 **One rule for a matched day that still has no Todo** (its stack is full, it is on another person's calendar, or its day has not begun in
 its owner's time zone): it counts as open with no planned time, due at the end of its period.
@@ -120,6 +132,13 @@ open the Todo again.
   the blocks back as it does for an undone close.
 
 A person's own way back does not change: they open a skipped Todo again. No "undo the skip" is added.
+
+**Whose move it is**: that of whoever moved the earlier one, as a cascade's is. `settlePairs` reads the earlier Todo's latest move and passes
+on its actor, and in the detail its `actorSessionId`, `actorEmployee` and `onBehalfOf`. Every rule about members reads these: `transition()`
+starts no automation and queues no parent wake for one (`transitions.ts:312`, `:332`), and a board hook counts a member's employee as the
+member (`board-hooks/actor.ts:48`). A chain inherits them step by step. Moved as the calendar, a member's skip would start agents that a
+member may not start. A skip by the calendar itself is the calendar's, as today. The change log's row stays the calendar's, and
+`skippedFor` says why the Todo moved.
 
 **When it runs**: `settlePairs`, in `orders/skips.ts`, compares what is stored with what should be. It runs at the end of `sweepSeries`, and
 of `sweepOneSeries` for the repeats that wait for that one. A close by a person reaches it through `occurrenceChanged`. A skip by the
@@ -180,14 +199,15 @@ nothing to a connector: a cancelled Todo is no emergency.
 
 **Deadline warnings are not changed.** A Todo that an order leaves without time, held or waiting, and that will miss its deadline for it, is
 warned of as any other, and the warning says it comes after another Todo. That includes the first repair after the upgrade. The
-calendar already puts all new ones in one message, with a limit on how many it names (`warnings.ts`).
+calendar already gathers new ones into one message that names up to 20, and sends the rest after later repairs (`warnings.ts:26`).
 
 ## R9. Speed
 
 A snapshot reads all orders and the open links once, and keeps those reachable from the calendar's own Todos and repeats. A second pass
 runs only when an order is broken by the placement itself, as what is broken from the start is let go first (R3).
 
-An untuned prototype took 1.3 times as long with 50 orders kept and 1.7 times with one broken; SC-005 allows 1.5. So unit B times it, before
+An untuned prototype took 1.3 times as long with 50 orders kept. With one broken it took 1.7 times, and 1.1 once what was broken was let go
+first. The host was busy and the spread is as large as some of these differences. SC-005 allows 1.5. So unit B times it, before
 anything is built on the design. If it cannot be met there, unit C does not start until the design or the limit is settled.
 
 ## R10. The change log, and undo
