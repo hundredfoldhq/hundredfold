@@ -35,11 +35,21 @@ again with those blocks let go before anything is filled. Repeat until nothing i
 
 **A pass finds a whole chain.** A later one's blocks are compared at its own turn as well as at the end of the pass, as by then its earlier
 ones are settled. If they start too soon they are let go there and it is placed again at once, so what comes after it is compared with
-where it now goes. Compared only at the end, each pass finds one more link: a meeting on the first of 10 Todos planned back to back took 9
-passes and 6.5 times as long, and of 20, 19 passes and 14 times. What was let go at a turn counts as found, so the pass is run again with
+where it now goes. Those behind it are let go with it when they start before it could end at the soonest: its floor and the work it has left,
+passed on from one to the next. Otherwise, in a full calendar, the ones behind hold the very time it needs, it finds none, and they
+do not read as broken. One with enough of a gap in front of it stays.
+
+Compared only at the end, each pass finds one more link: a meeting on the first of 10 Todos planned back to back took 9 passes and 6.5
+times as long, and of 20, 19 passes and 14 times. What was let go at a turn counts as found, so the pass is run again with
 all of it let go from the start, and the time it leaves is offered to everything. A pass that let any go at a turn is run again whatever
-its end shows, so its own last steps (sliding, and what the next repair compares with) are left out. The set only grows, and it cannot be larger
-than the later ones there are, so it ends. A calendar that is in order is placed in one pass, exactly as it would be without this.
+its end shows, so its own last steps (sliding, and what the next repair compares with) are left out.
+
+The set found only grows, and it cannot be larger than the blocks the later ones have, so this ends. A calendar that is in order is placed in
+one pass, exactly as it would be without this.
+
+`releaseLate` counts the time of blocks let go for an order as taken, other than the job's own. That time is wanted by the ones let go, and
+taking it for free let go of a late block of an unrelated Todo, which then went 8 days further out. Where it does stay free, the next repair
+moves the late block.
 
 Within a pass, a job's order gives it an earliest start, or says it gets no time. `keepPreviewTime`, `reconsiderAway` and `fillJob` ask at
 the job's own turn, when all of its earlier ones are settled, and `slideOne` asks when it moves a block. `releaseLate` runs for every
@@ -230,7 +240,8 @@ Unit B timed the real one: 1.1 to 1.2 times with every order kept, with one brok
 1.9 when only the placement breaks one, as the calendar is then placed twice. Placing is more than half of a repair, so that case cannot come
 under 1.5 while R3 holds. It is 17 ms more.
 
-**Decision**: the limit is 1.5 where one placement is enough, and 2.5 where a second is needed, for a chain of any length (SC-005).
+**Decision**: the limit is 1.5 where one placement is enough, and 3 where the plan has to be made again, with a chain of up to 20 (SC-005).
+A long chain that moves can push another order's Todo out of place, which takes a third placement: about 30 ms more than with no orders.
 
 **Rejected**: letting go at the later one's turn with no second placement (1.25 times). The time it leaves is then offered to work that had
 its turn before it only by sliding, so work with no time could stay without it until the next repair.
