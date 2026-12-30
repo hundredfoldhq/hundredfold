@@ -14,6 +14,9 @@ export interface AddDraft {
   failed?: string | null
 }
 
+/** What was sent to be added. */
+export type Added = Required<Pick<AddDraft, "text" | "kind">> & { store: string }
+
 export const EMPTY_DRAFT: AddDraft = { store: null, text: "", kind: "fact" }
 
 function parse(raw: string): AddDraft {
@@ -43,8 +46,13 @@ export function useAddDraft(viewer: string) {
     /** Words all taken out are done with, and so is whatever was to be said of them. */
     change: (next: AddDraft) => keep(viewer, next.text ? next : { ...next, sent: false, failed: null }),
     sending: () => keep(viewer, { ...parse(read(viewer)), sent: true, failed: null }),
-    /** `text` has been added: words typed since then stay. */
-    added: (text: string) => { if (parse(read(viewer)).text === text) keep(viewer, EMPTY_DRAFT) },
+    /** It has been added. Words typed since then stay, as do a store and a Kind picked since. */
+    added: (done: Added) => {
+      const now = parse(read(viewer))
+      if (now.text !== done.text) return
+      const store = now.store === done.store ? null : now.store
+      keep(viewer, { text: "", store, kind: now.kind === done.kind ? "fact" : now.kind })
+    },
     /** What was sent was not added, which is nothing to say if it was thrown away meanwhile. */
     refused: (why: string) => {
       const now = parse(read(viewer))

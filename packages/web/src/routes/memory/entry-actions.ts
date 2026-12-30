@@ -8,7 +8,7 @@ import {
   memoryApi, MemoryApiError, type MemoryDetailWire, type MemoryEntryWire, type MemoryKind, type MemoryListWire,
 } from "@/lib/memory-api"
 import { refreshMemory } from "@/lib/memory-refresh"
-import { keepEdit, settleEdit } from "./edit-draft"
+import { keepEdit, markUnsettled, settleEdit, settleFailedEdit } from "./edit-draft"
 import { forget, record } from "./outcomes"
 
 export type EntryAction =
@@ -48,13 +48,16 @@ export function successWords(action: EntryAction): string {
   return `${word[0]!.toUpperCase()}${word.slice(1)}.`
 }
 
+/** The gateway answered that it did not do it. Anything else leaves open whether it did. */
+const refused = (error: unknown): error is MemoryApiError => error instanceof MemoryApiError && error.status < 500
+
 /** Why it did not happen, or that nobody can say whether it did. */
 export function failureWords(action: EntryAction, error: unknown): string {
   const kept = action.type === "save" ? " Your text is still here." : ""
   if (error instanceof MemoryApiError && error.code === "version_conflict") {
     return `It was not ${done(action)}: the entry changed after you read it.${kept}`
   }
-  if (error instanceof MemoryApiError && error.status < 500) return `It was not ${done(action)}. ${error.message}${kept}`
+  if (refused(error)) return `It was not ${done(action)}. ${error.message}${kept}`
   return `The gateway did not answer, so it may not have been ${done(action)}.${kept}`
 }
 
@@ -100,12 +103,26 @@ interface Sent {
   about?: string
 }
 
+/** A save that was not made leaves nothing in the draft that only says what the entry does. */
+async function settleUnsaved(client: QueryClient, viewer: string, id: string, error: unknown): Promise<void> {
+  if (refused(error)) {
+    const now = error.current ?? client.getQueryData<MemoryDetailWire>(entryKey(id))?.entry
+    if (now) settleFailedEdit(viewer, id, now)
+    return
+  }
+  // It may have been made all the same, which the next read says (use-entry.ts). One is asked for before the save counts
+  // as answered, so no other is sent meanwhile.
+  markUnsettled(viewer, id, true)
+  await client.refetchQueries({ queryKey: entryKey(id), exact: true })
+}
+
 async function failed(client: QueryClient, { viewer, id, action, about }: Sent, error: unknown): Promise<void> {
   const current = error instanceof MemoryApiError ? error.current : undefined
   if (current) {
     await client.cancelQueries({ queryKey: entryKey(id), exact: true })
     client.setQueryData<MemoryDetailWire>(entryKey(id), (old) => old && patched(old, current))
   }
+  if (action.type === "save") await settleUnsaved(client, viewer, id, error)
   record(viewer, { entryId: id, ok: false, words: failureWords(action, error), about })
   // The entry, or what may be done to it, is not what the page thought.
   refreshMemory(client)
@@ -117,6 +134,7 @@ export function sendAction(client: QueryClient, sent: Sent): Promise<boolean> | 
   const mutationKey = actionKey(id)
   if (client.isMutating({ mutationKey, exact: true }) > 0) return null
   forget(viewer, id)
+  if (action.type === "save") markUnsettled(viewer, id, false)
   // A read on its way could be answered "no such entry" while the delete is still to be.
   if (action.type === "delete") void client.cancelQueries({ queryKey: entryKey(id), exact: true })
   const mutation = client.getMutationCache().build<Answer, unknown, EntryAction, unknown>(client, {

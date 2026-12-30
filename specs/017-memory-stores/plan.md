@@ -166,8 +166,9 @@ A copy of a session follows the same Todo by the same rules: it holds what its s
 of its own to tell it by.
 
 A session from outside a dedicated department that started on one of its Todos has no memory either, whenever it
-was pinned (FR-005c). The hold rule keeps such Todos from other departments' agents, but a delegation that names
-an engine and no employee passes it.
+was pinned (FR-005c). The hold rule keeps such Todos from other departments' agents, and a session with no
+employee is refused there too (409 `department-boundary`), so this covers the sessions started before the
+department was made dedicated, and those of an agent that has since left it.
 
 The turn runner makes the pin as the first turn starts, before the session can act, and says so
 (`todo_counts`). A session pinned any later or from anywhere else gets no store from its Todo, whether that

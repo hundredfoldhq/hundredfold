@@ -366,6 +366,23 @@ describe("leaving a new entry", () => {
   })
 })
 
+describe("a search's words in a row", () => {
+  it("are marked whole, as the search matches them, and not inside other words", async () => {
+    api.list.mockResolvedValue(listed([entry("one", { text: "Customers are told to export reports, not exports. To: finance." })]))
+    open(`/memory?q=${encodeURIComponent("to export, finance?")}`)
+    await waitFor(() => expect([...document.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["to", "export", "To", "finance"]))
+    expect(document.querySelector(".mem-row__t")!.textContent).toBe("Customers are told to export reports, not exports. To: finance.")
+  })
+
+  it("leave what lies between them as one piece, so a long row costs no more to draw", async () => {
+    api.list.mockResolvedValue(listed([entry("one", { text: "export the monthly reports for every finance team, then export again" })]))
+    open("/memory?q=export")
+    await waitFor(() => expect(document.querySelectorAll("mark")).toHaveLength(2))
+    // Mark, the words between, mark, the rest.
+    expect(document.querySelector(".mem-row__t")!.childNodes).toHaveLength(4)
+  })
+})
+
 describe("further entries that do not come", () => {
   it("leave the found rows, say so and can be asked for again", async () => {
     api.list.mockImplementation(async (query: URLSearchParams) => {
@@ -418,7 +435,9 @@ describe("a slow add", () => {
     const answer = held<typeof added>()
     api.add.mockReturnValue(answer.promise)
     open(at)
-    await screen.findByRole("radio", { name: "Support" })
+    // With no store in the address, none is offered first: there are two to pick from.
+    const support = await screen.findByRole("radio", { name: "Support" })
+    if (!at.includes("store=")) fireEvent.click(support)
     fireEvent.change(textBox(), { target: { value: "Slow one" } })
     fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
     await screen.findByRole("button", { name: "Adding…" })
@@ -435,6 +454,33 @@ describe("a slow add", () => {
     expect(search().value).toBe("export")
     expect(await screen.findByText("Added to Support.")).toBeTruthy()
     expect(document.activeElement).toBe(search())
+  })
+
+  const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLElement
+  const reopen = async () => {
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Add entry" })).toBeNull())
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    await screen.findByRole("button", { name: "Add entry" })
+  }
+
+  it("keeps a store and a Kind picked while it was on its way", async () => {
+    const answer = await sent()
+    fireEvent.click(radio("Company"))
+    fireEvent.click(radio("Log"))
+    await act(async () => answer.resolve(added))
+    await reopen()
+    expect(textBox().value).toBe("")
+    expect((radio("Company") as HTMLInputElement).checked).toBe(true)
+    expect(radio("Log").getAttribute("aria-checked")).toBe("true")
+  })
+
+  it("keeps a Kind picked meanwhile, without holding on to the store it was sent to", async () => {
+    const answer = await sent("/memory?add=1")
+    fireEvent.click(radio("Log"))
+    await act(async () => answer.resolve(added))
+    await reopen()
+    expect(radio("Log").getAttribute("aria-checked")).toBe("true")
+    expect((radio("Support") as HTMLInputElement).checked).toBe(false)
   })
 
   it("that fails once the form is closed says so, and again in the form", async () => {

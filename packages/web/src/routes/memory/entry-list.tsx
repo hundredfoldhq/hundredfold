@@ -8,15 +8,23 @@ import { KIND_WORD, shortDate, whoName } from "./labels"
 import { StateMark } from "./state-mark"
 import type { MemoryList } from "./use-memory"
 
-const escaped = (word: string) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+/** A word as the gateway's search takes one. Split on it, and the odd parts are the words. */
+const WORD = /([\p{L}\p{N}\p{M}]+)/u
 
-/** The text with the search's words marked. A word of one letter would mark half the page. */
+/** The text with the search's words marked, whole words only, as the search matches them: "to" is not in "told".
+ *  A word of one letter would mark half the page. */
 export function Marked({ text, query }: { text: string; query: string }) {
-  const words = query.split(/\s+/).filter((word) => word.length > 1).map(escaped)
-  if (words.length === 0) return <>{text}</>
-  // Split on a capturing group: the odd parts are the matches.
-  const parts = text.split(new RegExp(`(${words.join("|")})`, "gi"))
-  return <>{parts.map((part, index) => (index % 2 ? <mark key={index} className="mem-hl">{part}</mark> : part))}</>
+  const words = new Set(query.toLowerCase().split(WORD).filter((word, index) => index % 2 === 1 && word.length > 1))
+  if (words.size === 0) return <>{text}</>
+  // What lies between two marks is one piece: a node for every word of a long row makes opening one slow.
+  const pieces: ReactNode[] = []
+  let plain = ""
+  text.split(WORD).forEach((part, index) => {
+    if (!words.has(part.toLowerCase())) return void (plain += part)
+    pieces.push(plain, <mark key={index} className="mem-hl">{part}</mark>)
+    plain = ""
+  })
+  return <>{[...pieces, plain].filter((piece) => piece !== "")}</>
 }
 
 interface RowProps {

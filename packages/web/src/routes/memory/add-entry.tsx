@@ -7,7 +7,7 @@ import { OptionPills } from "@/components/ui/option-pills"
 import { ApiError } from "@/lib/api"
 import { refreshMemory } from "@/lib/memory-refresh"
 import { memoryApi, type MemoryStoreWire } from "@/lib/memory-api"
-import { EMPTY_DRAFT, type AddDraft } from "./add-draft"
+import { EMPTY_DRAFT, type AddDraft, type Added } from "./add-draft"
 import { MEMORY_KEY } from "./use-memory"
 import { Pane } from "./pane"
 import { KINDS, TextField, textProblem } from "./text-field"
@@ -25,7 +25,7 @@ export interface AddEntryProps {
   onClose: () => void
   onSending: () => void
   /** These words are in: the draft that holds them is done with. */
-  onSent: (text: string) => void
+  onSent: (sent: Added) => void
   onAdded: (storeName: string) => void
   /** They are not, and why. */
   onRefused: (why: string) => void
@@ -50,7 +50,7 @@ function useAdd({ onSent, onAdded, onRefused }: Pick<AddEntryProps, "onSent" | "
     mutationFn: memoryApi.add,
     // Said and done with even if the form was left meanwhile. Closing is not: that is the form's own to do.
     onSuccess: (added, sent) => {
-      onSent(sent.text)
+      onSent(sent)
       refreshMemory(client)
       onAdded(added.storeName)
     },
