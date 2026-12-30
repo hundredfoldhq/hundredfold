@@ -223,3 +223,67 @@ with came from the sample data. Two browsers and the scripted agent were live. U
   compared or merged, and that is a test in T041.
 
 **Not tried**: phones, a name that is too long, more than three people, HTML, footnotes, maths, pictures, labels on arrows.
+
+## 7. The editor in the web build
+
+Built and measured on the branch that added it (T002, T003).
+
+**Size**, gzip at level 6:
+
+| | Raw | Gzip |
+| --- | --- | --- |
+| Downloaded to open the editor: four script files and one small stylesheet | 4.58 MB | 1.27 MB |
+| Of that, the editor's one main file | 4.45 MB | 1.23 MB |
+| Fetched only when used: 240 files, most of them one code language each, with PDF export and copy-as-picture | 8.15 MB | 1.54 MB |
+| `packages/web/out` before | 11.0 MB | 4.7 MB |
+| `packages/web/out` after | 23.6 MB | 7.5 MB |
+
+The published package grows by the last two rows' difference. Nothing has been trimmed yet: databases, data views and
+PDF export are not registered, but the editor's own imports still bring their code.
+
+**Start-up download** (FR-022, SC-005), the build before the editor against the build with it:
+
+| | Before | After |
+| --- | --- | --- |
+| Service worker list | 18 entries | the same 18 |
+| Preloaded by `index.html` | the same files | |
+| Main script | 244,944 bytes (82,315 gzip) | 244,996 bytes (82,345 gzip) |
+| Stylesheet, vendor scripts, fonts, icons, manifest | | the same size, byte for byte |
+
+The 52 bytes are one more file name in the bundler's table of files to fetch for a lazy screen: code highlighting that
+the app and the editor share now has a file of its own. No code was added to the start.
+
+Getting there took three things in `vite.config.ts`: the editor is told to the bundler as loading after the app, so
+that what both use stays in the app's files; its files that would be called `index-*`, which the service worker
+downloads, are named `editor-index-*`; and three small lodash packages it brings no longer pull a `global` shim into the
+React file.
+
+**What it needed besides**
+
+- `@toeverything/theme` is overridden to a module of ours (`packages/web/src/lib/notes-editor/theme`). A test reads the
+  installed editor's sources and fails on a name the module does not define. The canvas stores plain colours, so it
+  gets hex values that mirror the app's tokens; the stylesheet names the tokens themselves.
+- `engine-strict` is off: `@blocksuite/icons` declares `node <23` in every release, and pnpm checks that before any
+  hook can change it.
+- The packages are TypeScript source. Their files are compiled with class fields assigned as they expect, and
+  `pnpm typecheck` drops the errors tsc reports inside them, keeping every error reported anywhere else.
+- Parts that are left out are still named by parts that are in: formats for maths, references, footnotes and mentions,
+  the canvas text tool's shortcut, and toolbar actions for groups, linked documents, databases and link cards. Each has a
+  stand-in or an override in `left-out.ts`.
+- Pasting HTML or Markdown that names a web picture made the editor fetch it at once, first through an image proxy run by
+  the editor's authors. It now fetches nothing from another site, and the picture is left out until T031 adds loading
+  on a click. The package's image proxy and link preview service are not used either, and a note that already holds a
+  link or a web picture asks nobody for anything when opened.
+- The package's list of canvas faces is fetched from two other hosts. Every face name it can ask for is given the app's
+  own Inter instead, and the choice of face is taken off the shape and connector toolbars.
+- An unmounted editor left undo managers on the note (the store's, and one for each table cell and code block). They are
+  destroyed from outside. One belonging to text that was removed while the editor was open is not found, and stays with
+  the document until the document goes; a patch to `affine-rich-text` would close that.
+
+**For later tasks**
+
+- T004: one of the app's utility classes, `.border`, matched a class of the editor's and framed its cards. One rule undoes
+  it. Scoping the editor's styles does not stop the app's from reaching in, so the pages need looking at both ways.
+- T025: pictures and files stay in memory, with the document, until the gateway stores them.
+- The editor is opened for tests and pictures by a page of its own: `pnpm --filter @hundredfold/web run notes-editor`,
+  then `/dev/notes-editor.html`. It is in no shipped build.
