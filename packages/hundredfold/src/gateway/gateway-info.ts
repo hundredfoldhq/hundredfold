@@ -1,6 +1,4 @@
 import fs from "node:fs";
-import crypto from "node:crypto";
-import { readProcessIdentity } from "./recorded-process.js";
 
 export interface GatewayInfo {
   port: number;
@@ -50,40 +48,6 @@ export function recordedByAnotherHome(info: Partial<GatewayInfo> | null | undefi
   return typeof info?.home === "string" && info.home !== identity;
 }
 
-export function writeGatewayInfo(
-  file: string,
-  opts: { port: number; host?: string; pid: number; secret?: string; token?: string; home?: string },
-): GatewayInfo {
-  const previous = readGatewayInfo(file);
-  const host = opts.host ?? previous?.host;
-  const info: GatewayInfo = {
-    port: opts.port,
-    host,
-    // Keep the URL for the container healthcheck; it is descriptive output,
-    // never authority used by local CLI commands.
-    url: gatewayBaseUrl({ port: opts.port, host }),
-    pid: opts.pid,
-    secret: opts.secret ?? previous?.secret ?? crypto.randomBytes(24).toString("hex"),
-    token: opts.token ?? previous?.token,
-    ptyPids: [],
-    identities: identitiesOf([opts.pid]),
-    ...(opts.home ? { home: opts.home } : {}),
-  };
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(info, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  fs.chmodSync(file, 0o600);
-  return info;
-}
-
-/** A pid already in `recorded` keeps the identity it was recorded with: whoever has the number now may be another. */
-function identitiesOf(pids: number[], recorded: Record<string, string> = {}): Record<string, string> {
-  return Object.fromEntries(pids.flatMap((pid) => {
-    const identity = recorded[pid] ?? readProcessIdentity(pid);
-    return identity ? [[String(pid), identity]] : [];
-  }));
-}
-
 export function readGatewayInfo(file: string): GatewayInfo | null {
   try {
     return JSON.parse(fs.readFileSync(file, "utf-8")) as GatewayInfo;
@@ -108,15 +72,4 @@ export function gatewayBaseUrl(
     ? (isWildcardHost(fallbackHost) ? "127.0.0.1" : fallbackHost!)
     : info.host!;
   return `http://${formatHttpHost(host)}:${info.port}`;
-}
-
-export function updateGatewayPtyPids(file: string, ptyPids: number[]): void {
-  const info = readGatewayInfo(file);
-  if (!info) return;
-  info.identities = identitiesOf([info.pid, ...ptyPids], info.identities);
-  info.ptyPids = ptyPids;
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(info, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  fs.chmodSync(file, 0o600);
 }

@@ -3,7 +3,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isOwnPidOrThread, readProcessIdentity } from "../recorded-process.js";
-import { readGatewayInfo, updateGatewayPtyPids, writeGatewayInfo } from "../gateway-info.js";
+import { readGatewayInfo } from "../gateway-info.js";
+import { updateGatewayPtyPids, writeGatewayInfo } from "../gateway-info-writer.js";
 
 const itNeedsIdentity = it.skipIf(process.platform === "win32");
 const itNeedsProc = it.skipIf(process.platform !== "linux");

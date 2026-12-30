@@ -22,7 +22,8 @@ engines:
 const { assertPortTakeoverAllowed, getStatus, portOwnedByThisInstance, stop } = await import("../lifecycle.js");
 const { PID_FILE, GATEWAY_INFO_FILE, HUNDREDFOLD_HOME_IDENTITY } = await import("../../shared/paths.js");
 const { pidBelongsToAnotherHome, readProcessHundredfoldHome, reapableGatewayPids } = await import("../process-home.js");
-const { readGatewayInfo, writeGatewayInfo } = await import("../gateway-info.js");
+const { readGatewayInfo } = await import("../gateway-info.js");
+const { writeGatewayInfo } = await import("../gateway-info-writer.js");
 const { readProcessIdentity } = await import("../recorded-process.js");
 
 // Every port lookup walks the whole process table (lsof on macOS, /proc on Linux): up to a
