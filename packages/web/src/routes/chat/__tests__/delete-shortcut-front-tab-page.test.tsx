@@ -100,8 +100,10 @@ describe.each([['wide', 1440], ['narrow', 720]])('the delete shortcut in a %s wi
       },
       focusedGroupId: 'g2', focusHistory: ['a', 'app:settings'], nextId: 9,
     })
-    renderRoute('/?session=a')
+    // The page's own address keeps its pane focused; the chat's address would move the focus to the chat.
+    renderRoute('/settings')
     await settle()
+    expect(loadSplitLayout(localStorage).focusedGroupId).toBe('g2')
 
     expect(await press('Backspace')).toBe(false)
     await answerAsk('Delete')
