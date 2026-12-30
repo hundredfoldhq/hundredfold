@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { themeStyleSheet } from '../theme'
 import { EDITOR_KEYFRAMES, holdCss } from './hold'
+import { EDITOR_ROOTS } from './roots'
 
 /** One short root, so that what is expected can be read. */
 const roots = ['.r']
@@ -134,6 +135,14 @@ describe('in the browser, where what is unknown is left out', () => {
     })
     expect(css).toBe(`a${W} { x: 1 } @media print { p${W} { x: 3 } }`)
     expect(errors).toHaveLength(2)
+  })
+})
+
+describe('the roots', () => {
+  // Chromium styles everything under an element again whenever such a value of it changes: 100 ms for a long note,
+  // on any class the app toggles above it.
+  it('select by no part of a class or style value', () => {
+    expect(EDITOR_ROOTS.filter((root) => /\[\s*(class|style)\b/.test(root))).toEqual([])
   })
 })
 

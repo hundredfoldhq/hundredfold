@@ -296,6 +296,12 @@ test('each thing on a canvas can be made, one for each action', async ({ page })
 
   await tool('n')
   await page.mouse.click(150, 550)
+  // The new card puts the caret in itself a frame or more after the click. A letter typed before then is not text but
+  // the canvas's key for a tool.
+  await page.waitForFunction(() => {
+    const at = document.getSelection()?.anchorNode
+    return !!(at instanceof Element ? at : at?.parentElement)?.closest('rich-text')
+  })
   await type(page, 'a card')
   await expect.poll(async () => (await blocks(page)).filter((block) => block === 'note')).toHaveLength(2)
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('a card')
@@ -920,6 +926,17 @@ test('every menu, pop-up and tip of a page opens inside the places the styles re
     await expect(page.locator('affine-menu')).toHaveCount(0)
   }
 
+  // The tip the table puts on the body while rows are dragged out.
+  await open(page)
+  await page.locator('affine-table-cell').last().hover()
+  const addRow = (await page.getByTestId('add-row-button').boundingBox())!
+  await page.mouse.move(addRow.x + addRow.width / 2, addRow.y + addRow.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(addRow.x + addRow.width / 2, addRow.y + addRow.height / 2 + 5)
+  await expect(page.locator('.notes-editor-float')).toBeVisible()
+  await expectThemed(page.locator('.notes-editor-float'))
+  await page.mouse.up()
+
   // A picture's toolbar, and the line its caption is written in.
   await open(page)
   await page.locator('affine-image img').click()
@@ -1053,9 +1070,13 @@ const editorStyles = (page: Page) =>
 /** Takes everything but the variables out of the app's stylesheet: its colours and faces, and none of its rules. */
 const leaveOnlyVariables = (page: Page) =>
   page.evaluate(() => {
+    const bare = (rule: CSSRule) => {
+      if (!(rule instanceof CSSStyleRule)) return
+      for (const name of [...rule.style].filter((name) => !name.startsWith('--'))) rule.style.removeProperty(name)
+    }
     const strip = (rules: CSSRuleList) => {
       for (const rule of rules) {
-        if (rule instanceof CSSStyleRule) for (const name of [...rule.style]) if (!name.startsWith('--')) rule.style.removeProperty(name)
+        bare(rule)
         const nested = (rule as { cssRules?: CSSRuleList }).cssRules
         if (nested && !(rule instanceof CSSKeyframesRule)) strip(nested)
       }
@@ -1087,6 +1108,18 @@ function meant(property: string, tag: string, style: Record<string, string>): bo
   return property === 'box-sizing'
 }
 
+type Read = Awaited<ReturnType<typeof editorStyles>>
+
+/** What differs between the editor in the app and alone that the app is not meant to change, each said once. */
+function unmeant(withApp: Read, alone: Read): string[] {
+  const lines = withApp.flatMap(({ name, tag, style }, index) =>
+    Object.entries(style)
+      .filter(([property, value]) => value !== alone[index].style[property] && !meant(property, tag, style))
+      .map(([property, value]) => `${name} { ${property}: ${alone[index].style[property]} -> ${value} }`),
+  )
+  return [...new Set(lines)]
+}
+
 test('the app\u2019s global styles change the editor only as meant', async ({ page }) => {
   for (const query of ['', '?dark=1', '?mode=canvas', '?mode=canvas&dark=1']) {
     await open(page, query)
@@ -1097,13 +1130,6 @@ test('the app\u2019s global styles change the editor only as meant', async ({ pa
     await leaveOnlyVariables(page)
     const alone = await editorStyles(page)
     expect(alone.map((one) => one.name)).toEqual(withApp.map((one) => one.name))
-    const unmeant = new Set<string>()
-    withApp.forEach(({ name, tag, style }, index) => {
-      for (const [property, value] of Object.entries(style)) {
-        const without = alone[index].style[property]
-        if (value !== without && !meant(property, tag, style)) unmeant.add(`${name} { ${property}: ${without} -> ${value} }`)
-      }
-    })
-    expect([...unmeant]).toEqual([])
+    expect(unmeant(withApp, alone)).toEqual([])
   }
 })

@@ -49,38 +49,37 @@ function computedStyles(roots) {
     for (let at = element; at.parentElement; at = at.parentElement) steps.push(`${at.localName}:${[...at.parentElement.children].indexOf(at) + 1}`)
     return steps.reverse().join('>') || element.localName
   }
+  const named = (element) => {
+    const first = typeof element.className === 'string' ? element.className.trim().split(/\s+/)[0] : ''
+    return `${where(element)} ${element.localName}${first ? `.${first}` : ''}`
+  }
   const read = (style) => Object.fromEntries([...style].sort().map((name) => [name, style.getPropertyValue(name)]))
-  const found = {}
-  for (const element of [document.documentElement, ...document.querySelectorAll('body, body *')]) {
-    if (element.matches('script, style, link') || element.closest('#notes-editor-overlay') || element.closest(roots)) continue
+  const stylesOf = (element) => {
     const styles = { '': read(getComputedStyle(element)) }
     for (const pseudo of ['::before', '::after']) {
       const style = getComputedStyle(element, pseudo)
       if (style.content !== 'none' && style.content !== 'normal') styles[pseudo] = read(style)
     }
     if (element.matches('input, textarea')) styles['::placeholder'] = read(getComputedStyle(element, '::placeholder'))
-    const at = `${where(element)} ${element.localName}${typeof element.className === 'string' && element.className ? `.${element.className.trim().split(/\s+/)[0]}` : ''}`
-    found[at] = styles
+    return styles
   }
-  return found
+  const app = [document.documentElement, ...document.querySelectorAll('body, body *')].filter(
+    (element) => !element.matches('script, style, link') && !element.closest('#notes-editor-overlay') && !element.closest(roots),
+  )
+  return Object.fromEntries(app.map((element) => [named(element), stylesOf(element)]))
 }
+
+/** The properties of one element, or of one of its pseudo-elements, that two readings give differently. */
+const changed = (at, was, is) =>
+  [...new Set([...Object.keys(was), ...Object.keys(is)])].filter((name) => was[name] !== is[name]).map((name) => `${at} { ${name}: ${was[name]} -> ${is[name]} }`)
 
 /** What differs between two readings, one line for each element and property. */
 function differences(before, after) {
-  const lines = []
-  for (const at of new Set([...Object.keys(before), ...Object.keys(after)])) {
-    if (!before[at] || !after[at]) {
-      lines.push(`${before[at] ? 'gone' : 'new'}: ${at}`)
-      continue
-    }
-    for (const part of new Set([...Object.keys(before[at]), ...Object.keys(after[at])])) {
-      const [was, is] = [before[at][part] ?? {}, after[at][part] ?? {}]
-      for (const name of new Set([...Object.keys(was), ...Object.keys(is)])) {
-        if (was[name] !== is[name]) lines.push(`${at}${part} { ${name}: ${was[name]} -> ${is[name]} }`)
-      }
-    }
-  }
-  return lines
+  return [...new Set([...Object.keys(before), ...Object.keys(after)])].flatMap((at) => {
+    if (!before[at] || !after[at]) return [`${before[at] ? 'gone' : 'new'}: ${at}`]
+    const parts = [...new Set([...Object.keys(before[at]), ...Object.keys(after[at])])]
+    return parts.flatMap((part) => changed(`${at}${part}`, before[at][part] ?? {}, after[at][part] ?? {}))
+  })
 }
 
 const roots = EDITOR_ROOTS.join(', ')
@@ -93,14 +92,16 @@ const failures = []
 const hold = (page) =>
   page.evaluate(() => {
     for (const animation of document.getAnimations()) {
-      if (animation instanceof CSSTransition) animation.finish()
-      else {
-        animation.pause()
-        // One driven by scrolling has no time to set, and stands where the scroll is.
-        if (animation.timeline instanceof DocumentTimeline) animation.currentTime = 0
+      if (animation instanceof CSSTransition) {
+        animation.finish()
+        continue
       }
+      animation.pause()
+      // One driven by scrolling has no time to set, and stands where the scroll is.
+      if (animation.timeline instanceof DocumentTimeline) animation.currentTime = 0
     }
   })
+
 /**
  * Lays the whole page out again, by making it a pixel narrower and then as it was. WebKit can keep a box a few pixels
  * short of where a fresh layout puts it until something else moves it, which would be read as the editor's doing.
@@ -115,10 +116,23 @@ const layOutAgain = (page) =>
     root.style.width = was
     await frame()
   })
-const reading = async (page) => {
+
+async function reading(page) {
   await layOutAgain(page)
   await hold(page)
   return page.evaluate(computedStyles, roots)
+}
+
+/** The first reading, taken once the screen has stopped changing by itself: two in a row that agree. */
+async function settled(page) {
+  let last = await reading(page)
+  for (let tries = 0; tries < 20; tries++) {
+    await page.waitForTimeout(500)
+    const next = await reading(page)
+    if (differences(last, next).length === 0) return next
+    last = next
+  }
+  throw new Error('the screen never stops changing by itself')
 }
 
 function report(label, found) {
@@ -126,6 +140,47 @@ function report(label, found) {
   failures.push(`${label}: ${found.length}`)
   console.log(`${label}: ${found.length} differences`)
   for (const line of found.slice(0, 12)) console.log(`  ${line.length > 400 ? `…${line.slice(-400)}` : line}`)
+}
+
+/** The screen as `screens.mjs` shows it, with the editor fetched and not yet open. */
+async function show(page, screen, viewport) {
+  if (screen.setup) await screen.setup(page)
+  await page.route('**/__notes-editor/**', (route) => route.fulfill({ path: path.join(built, new URL(route.request().url()).pathname.replace('/__notes-editor/', '')) }))
+  await page.goto(baseUrl + screen.url(fixtures), { waitUntil: screen.waitUntil ?? 'networkidle' })
+  const ready = screen.readyLocator ? screen.readyLocator(page) : page.getByText(screen.ready, { exact: false }).locator('visible=true').first()
+  await ready.waitFor({ timeout: 15_000 })
+  await page.evaluate(() => document.fonts.ready)
+  if (screen.prepare) await screen.prepare(page)
+  await page.addScriptTag({ url: '/__notes-editor/overlay.js', type: 'module' })
+  await page.waitForFunction(() => window.notesOverlay !== undefined)
+  await page.waitForLoadState('networkidle')
+  // Off whatever was last clicked, which the editor would cover, and so take the pointer's tint from.
+  await page.mouse.move(1, viewport.height - 1)
+}
+
+async function openEditor(page, mode) {
+  await page.evaluate((mode) => window.notesOverlay.open(mode), mode)
+  await page.locator(mode === 'page' ? '#notes-editor-overlay affine-table' : '#notes-editor-overlay affine-frame-title').first().waitFor()
+  await page.evaluate(() => document.fonts.ready)
+}
+
+/** The screen read with a page open over it, then a canvas, then neither, each against the first reading. */
+async function check(page, label) {
+  const without = await settled(page)
+  for (const mode of ['page', 'canvas']) {
+    await openEditor(page, mode)
+    report(`${label}, ${mode} open`, differences(without, await reading(page)))
+    if (mode === 'page') await page.screenshot({ path: path.join(outDir, `${label}-beside.png`) })
+    await page.evaluate(() => window.notesOverlay.close())
+  }
+  report(`${label}, editor gone`, differences(without, await reading(page)))
+
+  // The check must be able to fail: the same reading with one bare rule let onto the page with the editor's.
+  await openEditor(page, 'page')
+  await page.evaluate(() => window.notesOverlay.letThrough('input, button { border: 3px solid red }'))
+  const seen = differences(without, await reading(page)).length
+  if (seen === 0) failures.push(`${label}: a bare rule let through was not noticed`)
+  else console.log(`${label}: the same with a bare rule let through: ${seen} differences, as it should`)
 }
 
 async function compare(screen, theme, viewport) {
@@ -146,53 +201,8 @@ async function compare(screen, theme, viewport) {
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('console', (message) => message.type() === 'error' && message.text().includes('notes editor') && errors.push(message.text()))
   try {
-    if (screen.setup) await screen.setup(page)
-    await page.route('**/__notes-editor/**', (route) => {
-      const file = path.join(built, new URL(route.request().url()).pathname.replace('/__notes-editor/', ''))
-      return route.fulfill({ path: file })
-    })
-    await page.goto(baseUrl + screen.url(fixtures), { waitUntil: screen.waitUntil ?? 'networkidle' })
-    const ready = screen.readyLocator ? screen.readyLocator(page) : page.getByText(screen.ready, { exact: false }).locator('visible=true').first()
-    await ready.waitFor({ timeout: 15_000 })
-    await page.evaluate(() => document.fonts.ready)
-    await page.waitForTimeout(400)
-    if (screen.prepare) await screen.prepare(page)
-    await page.addScriptTag({ url: '/__notes-editor/overlay.js', type: 'module' })
-    await page.waitForFunction(() => window.notesOverlay !== undefined)
-    await page.waitForLoadState('networkidle')
-    // Off whatever was last clicked, which the editor would cover, and so take the pointer's tint from.
-    await page.mouse.move(1, viewport.height - 1)
-    // The first reading is taken once the screen has stopped changing by itself: two in a row that agree.
-    let without = await reading(page)
-    for (let tries = 0; ; tries++) {
-      await page.waitForTimeout(500)
-      const next = await reading(page)
-      const changing = differences(without, next)
-      without = next
-      if (changing.length === 0) break
-      if (tries === 20) throw new Error(`the screen never stops changing: ${changing[0]}`)
-    }
-    const open = async (mode) => {
-      await page.evaluate((mode) => window.notesOverlay.open(mode), mode)
-      await page.locator(mode === 'page' ? '#notes-editor-overlay affine-table' : '#notes-editor-overlay affine-frame-title').first().waitFor()
-      await page.evaluate(() => document.fonts.ready)
-      await page.waitForTimeout(600)
-    }
-    const close = () => page.evaluate(() => window.notesOverlay.close())
-    for (const mode of ['page', 'canvas']) {
-      await open(mode)
-      report(`${label}, ${mode} open`, differences(without, await reading(page)))
-      if (mode === 'page') await page.screenshot({ path: path.join(outDir, `${label}-beside.png`) })
-      await close()
-    }
-    report(`${label}, editor gone`, differences(without, await reading(page)))
-
-    // The check must be able to fail: the same reading with one bare rule let onto the page with the editor's.
-    await open('page')
-    await page.evaluate(() => window.notesOverlay.letThrough('input, button { border: 3px solid red }'))
-    const seen = differences(without, await reading(page)).length
-    if (seen === 0) failures.push(`${label}: a bare rule let through was not noticed`)
-    else console.log(`${label}: the same with a bare rule let through: ${seen} differences, as it should`)
+    await show(page, screen, viewport)
+    await check(page, label)
     if (errors.length) failures.push(`${label}: ${errors[0]}`)
   } catch (error) {
     failures.push(`${label}: ${error.message.split('\n')[0]}`)

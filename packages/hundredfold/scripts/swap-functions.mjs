@@ -5,6 +5,10 @@
  * The build fails when a function cannot be found, and when a copy of its file was bundled without the swap, so a new
  * version of a package cannot bring an original back unnoticed. Web workers are bundled by a build of their own,
  * which needs the plugin too.
+ *
+ * Two swaps are for another reason, holding the notes editor's styles inside the editor: its components put theirs on
+ * the page as they are defined, and are made to hand them to the code that holds them; and the one element it puts on
+ * the page with nothing to know it by is given a class.
  */
 import fs from "node:fs";
 
@@ -268,6 +272,17 @@ export const SWAPS = [
     closing: "\n    });\n",
     module: "held-lit-styles.ts",
     ours: (from) => ({ import: `import { addLitStyle } from ${from};`, body: "    elementStyles.forEach(addLitStyle);\n" }),
+  },
+  // The tip a table puts on the body while rows or columns are dragged out, which its styles must reach.
+  {
+    package: "affine-block-table",
+    file: "add-button",
+    name: "popCellCountTips",
+    oneLine: true,
+    declaration: "    tip.classList.add(cellCountTipsStyle);",
+    closing: "\n",
+    module: "float-class.ts",
+    ours: (from) => ({ import: `import { FLOAT_CLASS } from ${from};`, body: "    tip.classList.add(cellCountTipsStyle, FLOAT_CLASS);\n" }),
   },
   ...LEFT_OUT,
 ];
