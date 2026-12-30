@@ -78,6 +78,18 @@ TinyColor: affine-components/src/color-picker/utils.ts
 https://github.com/bgrins/TinyColor
 Copyright (c), Brian Grinstead
 
+filenamify, with trim-repeated, escape-string-regexp and filename-reserved-regex: affine-block-surface/src/extensions/export-manager/file-exporter.ts
+https://github.com/sindresorhus/filenamify
+Copyright (c) Sindre Sorhus
+
+Gooey Checkbox, the splash of a ticked box: affine-components/src/icons/list.ts
+https://codepen.io/andreasstorm/pen/LYEobqZ (a public Pen, which CodePen licenses as MIT)
+Copyright (c) Andreas Storm
+
+Full screen request: affine-block-frame/src/edgeless-toolbar/presentation-toolbar.ts
+https://davidwalsh.name/fullscreen
+Copyright (c) David Walsh
+
 egui's rectangle methods: global/src/gfx/model/point.ts
 https://github.com/emilk/egui
 Copyright (c) 2018-2021 Emil Ernerfeldt
