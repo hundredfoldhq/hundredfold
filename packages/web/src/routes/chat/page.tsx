@@ -888,12 +888,15 @@ function ChatPage() {
     const timer = setTimeout(requestGatewaySwitcher, LIST_UNFOLD_MS)
     return () => clearTimeout(timer)
   }, [listOpen])
+  // The delete keys are for the chat in front. A new chat, a page or a document over it hides it, and the
+  // focused session is then only the last chat shown.
+  const deletableId = focusedTabId && !isChatTabId(focusedTabId) ? null : focusedSessionId
   const deleteSession = {
     run: () => {
-      if (!focusedSessionId) return
-      void askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true }).then((yes) => { if (yes) void handleDeleteSession(focusedSessionId) })
+      if (!deletableId) return
+      void askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true }).then((yes) => { if (yes) void handleDeleteSession(deletableId) })
     },
-    enabled: !!focusedSessionId,
+    enabled: !!deletableId,
   }
   useRegisterCommands({
     'new-chat': { run: handleNewChat },
