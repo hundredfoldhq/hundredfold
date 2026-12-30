@@ -3044,9 +3044,9 @@ function earlyHeaderSpans(text: string): Span[] {
 const COOKIE_GAP = String.raw`(?:\\{0,16}[ \t]|\\{1,16}t|${CONTINUATION})`;
 /**
  * A request's cookie header, or with `set-` a response's, up to its first pair. A word of its own, so that
- * `parseCookie:` is none; the letter of a written break before it is no part of it.
+ * `parseCookie:` is none; the letter of a written break before it is no part of it, nor is curl's `-H` glued to it.
  */
-const COOKIE_NAMED = String.raw`(?:(?<![a-z])|(?<=\\[nrt]))(set-)?cookie${COOKIE_GAP}{0,8}\\{0,16}:`;
+const COOKIE_NAMED = String.raw`(?:(?<![a-z])|(?<=\\[nrt])|(?<=(?:(?<![\w-])|(?<=\\[nrt]))${GLUED_HEADER_FLAG}))(set-)?cookie${COOKIE_GAP}{0,8}\\{0,16}:`;
 const COOKIE_HEADER = new RegExp(COOKIE_NAMED, "gi");
 /** A cookie's name, its `=`, and a quote that opens its value. Servers take more in a name than the standard does. */
 const COOKIE_NAME = new RegExp(String.raw`${COOKIE_GAP}{0,8}[^\s;=,"'\\(){}<>]{1,256}=(\\{0,7}["'])?`, "y");
