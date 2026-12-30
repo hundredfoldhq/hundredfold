@@ -119,6 +119,12 @@ export function idsIn(snap: Snap): UnitId[] {
   )
 }
 
+/** The characters of every text in `snap`, however deep. */
+export function charsIn(snap: Snap): { id: UnitId; value: string }[] {
+  if (snap.kind === "map") return snap.entries.flatMap(([, value]) => charsIn(value))
+  return unitsIn(snap).flatMap(({ id, value }) => (typeof value === "string" ? [{ id, value }] : charsIn(value)))
+}
+
 /**
  * Every unit id of a block's own content. Its list of children is not content: where a child is listed is a
  * matter for the block tree, and an undo takes nothing out of it as typing.

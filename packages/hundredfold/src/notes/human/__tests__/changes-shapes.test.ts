@@ -349,6 +349,142 @@ describe("a mark on an update that holds more than one action", () => {
   })
 })
 
+describe("a text replaced by code", () => {
+  const seed = [add("a", "old words"), add("z", "end", 1)]
+  const out: Op[] = [{ kind: "extract", id: "a", newId: "x" }]
+
+  it.each([
+    { sent: "as one action", merged: false },
+    { sent: "unmarked", merged: true },
+  ])("keeps the old words where the change put them once their block is deleted, sent $sent", ({ merged }) => {
+    on(seed, {}, ({ world, agent, ben }) => {
+      const record = written(world, agent, out, merged)
+      const later = [written(world, ben, [{ kind: "delete", id: "a" }], false)]
+      const { left } = undoChange(world.server, record, later, {})
+      expect(texts(world)).toEqual({ x: "old words", z: "end" })
+      expect(left).toEqual([
+        { block: "x", what: "kept" },
+        { block: "a", what: "gone" },
+      ])
+    })
+  })
+
+  const replaced: Op = { kind: "replace", id: "a", text: "xyz" }
+
+  it("puts the old words back when the change's copy of them has been joined into their place", () => {
+    on(seed, {}, ({ world, agent, ben }) => {
+      const record = written(world, agent, out, false)
+      const later = [written(world, ben, [{ kind: "join", id: "x" }], false)]
+      undoChange(world.server, record, later, {})
+      expect(texts(world)).toEqual({ a: "old words", z: "end" })
+    })
+  })
+
+  it("keeps words that somebody else has written the same as the change's", () => {
+    on(seed, {}, ({ world, agent, ben }) => {
+      const record = written(world, agent, [replaced], false)
+      const later = [written(world, ben, [replaced], false)]
+      undoChange(world.server, record, later, {})
+      expect(texts(world).a).toContain("xyz")
+      expect(texts(world).a).toContain("old words")
+    })
+  })
+
+  it("keeps words written into a replaced text whose old block is deleted, with the old words in front", () => {
+    on([add("a", "old words"), add("b", "notes ", 1)], {}, ({ world, agent, ben }) => {
+      const moved: Op[] = [
+        { kind: "replace", id: "b", text: "new " },
+        { kind: "drag", id: "a", at: 0, length: 4, to: "b", index: 4 },
+      ]
+      const record = written(world, agent, moved, true)
+      const later = [written(world, ben, [{ kind: "delete", id: "a" }], false)]
+      undoChange(world.server, record, later, {})
+      expect(texts(world)).toEqual({ b: "notes new old " })
+    })
+  })
+
+  it.each([
+    { does: "moves a block's words to a new one", work: out },
+    {
+      does: "turns a block into a list item and replaces its text",
+      work: [
+        { kind: "turn", id: "a", newId: "n" },
+        { kind: "replace", id: "n", text: "xyz" },
+      ] satisfies Op[],
+    },
+    {
+      does: "turns a block twice, replacing its text each time",
+      work: [
+        { kind: "turn", id: "a", newId: "n" },
+        { kind: "replace", id: "n", text: "xyz" },
+        { kind: "turn", id: "n", newId: "m" },
+        { kind: "replace", id: "m", text: "uvw" },
+      ] satisfies Op[],
+    },
+    {
+      does: "splits a block and replaces the new one's text",
+      work: [
+        { kind: "split", id: "a", at: 4, newId: "n" },
+        { kind: "replace", id: "n", text: "xyz" },
+      ] satisfies Op[],
+    },
+    {
+      does: "joins two blocks and replaces the text",
+      work: [
+        { kind: "join", id: "z" },
+        { kind: "replace", id: "a", text: "xyz" },
+      ] satisfies Op[],
+    },
+  ])("undoes exactly a change that $does", ({ work }) => {
+    on(seed, {}, ({ world, agent }) => {
+      const record = written(world, agent, work, false)
+      expect(undoChange(world.server, record, [], {}).left).toEqual([])
+      expect(texts(world)).toEqual({ a: "old words", z: "end" })
+    })
+  })
+})
+
+describe("words of the change's own that may be what is left of lost ones", () => {
+  const seed = [add("a", "Plan for the party"), add("b", "Notes: ", 1)]
+  /** A sentence typed into one block and Enter pressed in it, after words are erased in another. */
+  const work: Op[] = [
+    { kind: "erase", id: "a", at: 4, length: 14 },
+    { kind: "type", id: "b", at: 7, text: "call the bank then book a room" },
+    { kind: "split", id: "b", at: 20, newId: "n" },
+  ]
+  const deleted = (stage: Stage, record: ChangeRecord) => {
+    const later = [written(stage.world, stage.ben, [{ kind: "delete", id: "a" }], false)]
+    undoChange(stage.world.server, record, later, {})
+    return texts(stage.world)
+  }
+
+  it("go with the change when its actions are apart from the one that erased", () => {
+    on(seed, {}, (stage) => {
+      expect(deleted(stage, written(stage.world, stage.agent, work, false))).toEqual({ b: "Notes: " })
+    })
+  })
+
+  it("stay whole, each once, when nothing says what the actions were", () => {
+    on(seed, {}, (stage) => {
+      const record = written(stage.world, stage.agent, work, true)
+      expect(deleted(stage, record)).toEqual({ b: "Notes: call the bank", n: " then book a room" })
+    })
+  })
+
+  it("are kept once when typed and then split off within one action", () => {
+    on([add("a", "abcdef rest"), add("b", "xx", 1)], {}, (stage) => {
+      const typedThenSplit: Op[] = [
+        { kind: "drag", id: "a", at: 0, length: 6, to: "b", index: 1 },
+        { kind: "type", id: "b", at: 6, text: "ZYWVUT" },
+        { kind: "split", id: "b", at: 4, newId: "n" },
+      ]
+      // The second "x" is older text, which goes home.
+      const record = written(stage.world, stage.agent, typedThenSplit, false)
+      expect(deleted(stage, record)).toEqual({ b: "xxabc", n: "deZYWVUTf" })
+    })
+  })
+})
+
 describe("lost text with nowhere to go back to", () => {
   const seed = [add("a", "Plan for the summer party"), add("m", "middle", 1), add("z", "end", 2)]
   const work: Op[] = [

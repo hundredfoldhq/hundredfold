@@ -71,11 +71,17 @@ export function addRef(blocks: Blocks, parent: string, child: string, index?: nu
   return childRefs(list)[at].ref
 }
 
-export function removeRefs(blocks: Blocks, child: string): void {
-  for (const parent of parentsOf(blocks).get(child) ?? []) {
+/**
+ * Takes `child` out of every block that lists it. Finding those reads the whole tree, so a caller taking out
+ * many blocks gives them.
+ */
+export function removeRefs(blocks: Blocks, child: string, parents = parentsOf(blocks).get(child)): void {
+  for (const parent of parents ?? []) {
     const list = childList(blocks, parent) as Y.Array<string>
-    for (let i = list.length - 1; i >= 0; i--) {
-      if (list.get(i) === child) list.delete(i, 1)
+    // All read at once: Yjs walks the list for each one asked for.
+    const ids = list.toArray()
+    for (let i = ids.length - 1; i >= 0; i--) {
+      if (ids[i] === child) list.delete(i, 1)
     }
   }
 }

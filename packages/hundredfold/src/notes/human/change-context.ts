@@ -1,6 +1,6 @@
 /** What one undo knows as it goes: where things are now, and what it has put back under new ids. */
 import * as Y from "yjs"
-import type { ChangeRecord, Copy, Left, Path, UnitId } from "./change-types.js"
+import type { ChangeRecord, Copy, Left, Path, Snap, UnitId } from "./change-types.js"
 import { addCopy, append, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
 
@@ -42,8 +42,15 @@ export class UndoContext {
   readonly passed: Set<string>
   /** What the change itself typed: losing it is not losing anything that was there before. */
   readonly typed: Set<string>
-  /** Everything the change itself removed. */
+  /** Everything the change itself removed, or replaced along with the text that held it. */
   readonly taken: Set<string>
+  /**
+   * What the change put in and did not move, one entry for each character: by what it is called before this undo
+   * touches anything, every id it was put in under. Typed and then split off, it has two.
+   */
+  readonly own: ReadonlyMap<string, UnitId[]>
+  /** Ids of characters of the change's own that stay where they are, so that nothing brings them back elsewhere. */
+  readonly kept = new Set<string>()
   private readonly unfinished = new Map<string, Left>()
   /** Blocks the change made. One that stays keeps the settings the change left it with. */
   readonly added: Set<string>
@@ -73,11 +80,24 @@ export class UndoContext {
     this.taken = takenBy(record)
     this.rememberCopies(this.taken)
     this.rememberMoves(this.taken)
-    const puts = record.steps.flatMap((step) => spanIds(step.puts).map(unitKey))
-    this.typed = new Set(puts.filter((key) => !this.movedByChange.has(key) && !this.stayed.has(key)))
+    const puts = record.steps.flatMap((step) => spanIds(step.puts))
+    const own = puts.filter((id) => !this.movedByChange.has(unitKey(id)) && !this.stayed.has(unitKey(id)))
+    this.typed = new Set(own.map(unitKey))
+    this.own = this.byWhatTheyAreNow(own)
     for (const step of record.steps) {
       for (const { kind, runs } of step.cuts) this.willRestore(idsIn({ kind, runs }))
     }
+  }
+
+  private byWhatTheyAreNow(ids: UnitId[]): Map<string, UnitId[]> {
+    const chars = new Map<string, UnitId[]>()
+    for (const id of ids) {
+      const now = unitKey(this.follow(id))
+      const under = chars.get(now)
+      if (under) under.push(id)
+      else chars.set(now, [id])
+    }
+    return chars
   }
 
   /** Notes that part of the change in `block` stays undone. */
@@ -252,11 +272,14 @@ export class UndoContext {
 /** Everything the change removed from a sequence, whether by itself or with its block. */
 function takenBy(record: ChangeRecord): Set<string> {
   const taken = new Set<string>()
+  const take = (snap: Snap): void => {
+    for (const id of idsIn(snap)) taken.add(unitKey(id))
+  }
   for (const step of record.steps) {
-    for (const { kind, runs } of step.cuts) {
-      for (const id of idsIn({ kind, runs })) taken.add(unitKey(id))
-    }
-    for (const { snap } of step.removed) for (const id of idsIn(snap)) taken.add(unitKey(id))
+    for (const { kind, runs } of step.cuts) take({ kind, runs })
+    for (const { snap } of step.removed) take(snap)
+    // A copy that went with the text it was in was not deleted by somebody else.
+    for (const { before } of step.values) if (before) take(before)
   }
   return taken
 }

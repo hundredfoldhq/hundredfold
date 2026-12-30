@@ -840,6 +840,43 @@ describe("a long change", () => {
     ids.map((id, i) => block("affine:paragraph", id, [], { text: new Y.Text(words.slice(i, i + 1000)) }))
 
   // The bounds are loose, for a busy machine. Work that grew with a text's length squared would pass neither.
+  it.each(["the same words", "words of its own"])(
+    "is recorded and undone in time when a thousand blocks, each with %s, are made list items at once",
+    (words) => {
+      const ids = Array.from({ length: 1000 }, (_, i) => i)
+      const textIn = (i: number) => new Y.Text(words === "the same words" ? "todo" : `item ${i}`)
+      const make = (flavour: string, name: string) =>
+        ids.map((i) => block(flavour, `${name}${i}`, [], { text: textIn(i) }))
+      const doc = handMade(
+        block("affine:page", "page", ["note"]),
+        block("affine:note", "note", ids.map((i) => `o${i}`)),
+        ...make("affine:paragraph", "o"),
+      )
+      const blocks = doc.getMap<Y.Map<unknown>>("blocks")
+      const recorder = new ChangeRecorder()
+      let recording = 0
+      doc.on("afterTransaction", (tr) => {
+        if (tr.origin !== "agent") return
+        const from = performance.now()
+        recorder.add(tr, { oneAction: true })
+        recording += performance.now() - from
+      })
+      doc.transact(() => {
+        const children = blocks.get("note")!.get("sys:children") as Y.Array<string>
+        children.delete(0, children.length)
+        for (const i of ids) blocks.delete(`o${i}`)
+        for (const [id, one] of make("affine:list", "n")) blocks.set(id, one as Y.Map<unknown>)
+        children.push(ids.map((i) => `n${i}`))
+      }, "agent")
+      const record = recorder.record()
+      const from = performance.now()
+      expect(undoChange(doc, record, [], {}).left).toEqual([])
+      expect(performance.now() - from).toBeLessThan(15_000)
+      expect(recording).toBeLessThan(5_000)
+    },
+    60_000,
+  )
+
   it("is recorded and undone in time when fifty blocks of a thousand characters are replaced", () => {
     const words = "the plan is to send a report on every order that came in this week ".repeat(40)
     const old = Array.from({ length: 50 }, (_, i) => `o${i}`)

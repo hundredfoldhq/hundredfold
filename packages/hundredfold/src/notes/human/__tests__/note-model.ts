@@ -40,6 +40,12 @@ export type Op =
   | { kind: "type"; id: string; at: number; text: string }
   | { kind: "erase"; id: string; at: number; length: number }
   | { kind: "bold"; id: string; at: number; length: number; on: boolean }
+  /** The three below are writes from code, which no page makes. A block's text is replaced by a new one. */
+  | { kind: "replace"; id: string; text: string }
+  /** A block's words are written into a new paragraph after it, and its own text is replaced by an empty one. */
+  | { kind: "extract"; id: string; newId: string }
+  /** Words are taken out of one block and written into another. */
+  | { kind: "drag"; id: string; at: number; length: number; to: string; index: number }
 
 let stamps = 0
 let typedSoFar = 0
@@ -151,6 +157,21 @@ const edits: { [K in Op["kind"]]: Apply<K> } = {
   },
   bold(note, { id, at, length, on }) {
     for (const char of (note.blocks.get(id) as Block).text?.slice(at, at + length) ?? []) char.bold = on
+  },
+  replace(note, { id, text }) {
+    ;(note.blocks.get(id) as Block).text = plainChars(text)
+  },
+  extract(note, { id, newId }) {
+    const block = note.blocks.get(id) as Block
+    const siblings = (note.blocks.get(parentOf(note, id) as string) as Block).children
+    note.blocks.set(newId, fresh("affine:paragraph", block.text!.map((char) => char.c).join("")))
+    siblings.splice(siblings.indexOf(id) + 1, 0, newId)
+    block.text = []
+  },
+  drag(note, { id, at, length, to, index }) {
+    const taken = (note.blocks.get(id) as Block).text!.splice(at, length)
+    const words = taken.map((char) => char.c).join("")
+    ;(note.blocks.get(to) as Block).text!.splice(index, 0, ...plainChars(words))
   },
 }
 

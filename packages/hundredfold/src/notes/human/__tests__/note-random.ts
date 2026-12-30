@@ -13,8 +13,14 @@ export type Kind =
   | "prop"
   | "text"
   | "regret"
+  | "replace"
+  | "extract"
+  | "drag"
 
-/** The kinds of edit anybody makes. */
+/** The writes from code. */
+export const WRITES: Kind[] = ["replace", "extract", "drag"]
+
+/** The kinds of edit anybody makes on a page. */
 export const KINDS: Kind[] = ["add", "delete", "move", "nest", "unnest", "split", "join", "turn", "prop", "text"]
 
 /**
@@ -87,6 +93,9 @@ function choose(rng: Random, from: string[], near: Set<string>): string | undefi
 }
 
 type Make = (note: Note, rng: Random, near: Set<string>) => Op | null
+
+/** Blocks with words in them. */
+const written = (note: Note): string[] => texts(note).filter((id) => note.blocks.get(id)!.text!.length)
 
 function typing(note: Note, rng: Random, near: Set<string>): Op | null {
   const id = choose(rng, texts(note), near)
@@ -171,6 +180,23 @@ const makers: Record<Kind, Make> = {
     return { kind: "prop", id, key: "type", value: rng.pick(types.filter((type) => type !== block.type)) }
   },
   text: typing,
+  replace(note, rng, near) {
+    const id = choose(rng, texts(note), near)
+    return id ? { kind: "replace", id, text: rng.text(rng.below(3)) } : null
+  },
+  extract(note, rng, near) {
+    const id = choose(rng, written(note), near)
+    return id ? { kind: "extract", id, newId: rng.id() } : null
+  },
+  drag(note, rng, near) {
+    const id = choose(rng, written(note), near)
+    const to = id && choose(rng, texts(note).filter((other) => other !== id), near)
+    if (!id || !to) return null
+    const length = note.blocks.get(id)!.text!.length
+    const at = rng.below(length)
+    const index = rng.below(note.blocks.get(to)!.text!.length + 1)
+    return { kind: "drag", id, at, length: 1 + rng.below(length - at), to, index }
+  },
 }
 
 export const makeOp = (kind: Kind, note: Note, rng: Random, near: Set<string> = new Set()): Op | null =>

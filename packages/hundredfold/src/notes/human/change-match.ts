@@ -71,7 +71,13 @@ const prop = ({ snap }: Block, key: string): unknown => {
   return value && plain(value)
 }
 
-export const kindOf = (block: Block): string => `${prop(block, "sys:flavour")} ${prop(block, "prop:type") ?? ""}`
+const kinds = new WeakMap<Block, string>()
+
+export function kindOf(block: Block): string {
+  let kind = kinds.get(block)
+  if (kind === undefined) kinds.set(block, (kind = `${prop(block, "sys:flavour")} ${prop(block, "prop:type") ?? ""}`))
+  return kind
+}
 
 const withText = (list: Block[]): (Block & { run: TextRun })[] =>
   list.filter((block): block is Block & { run: TextRun } => !!block.run?.text)
@@ -142,17 +148,74 @@ const shortcut = (gone: Block, came: Block, start: string): boolean =>
   prop(gone, "sys:flavour") === "affine:paragraph" &&
   SHORTCUTS.some(([kind, typed]) => kindOf(came) === kind && typed.test(start))
 
-/** A block turned into another kind is a new block in its place, without any shortcut that was typed for it. */
-const turned: Shape = ({ removed, added, churned }) =>
-  withText(removed).flatMap((gone) =>
-    withText(added).flatMap((came) => {
-      const { text } = gone.run
-      if (!came.place || !text.endsWith(came.run.text) || kindOf(gone) === kindOf(came)) return []
-      const start = text.slice(0, text.length - came.run.text.length)
-      if (start && !shortcut(gone, came, start)) return []
-      return tookPlace(gone.id, came.place, gone.place, churned) ? fromEnd(gone.run, came.run) : []
-    }),
-  )
+/** As much of a text as is read for a typed shortcut: a number of eleven digits is one still. */
+const TYPED = 12
+
+/** What could be left of `text` once a shortcut typed at its start has gone, the whole of it first. */
+const leftOf = (text: string): string[] => [
+  text,
+  ...Array.from({ length: Math.min(text.length, TYPED) }, (_, i) => i + 1)
+    .filter((at) => SHORTCUTS.some(([, typed]) => typed.test(text.slice(0, at))))
+    .map((at) => text.slice(at)),
+]
+
+/** No more than two of those that pass: two are enough to know that there is no single one. */
+export function firstTwo<T>(list: Iterable<T>, test: (one: T) => boolean): T[] {
+  const found: T[] = []
+  for (const one of list) if (test(one) && found.push(one) === 2) break
+  return found
+}
+
+export function groupBy<T>(list: T[], keys: (one: T) => string[]): Map<string, T[]> {
+  const groups = new Map<string, T[]>()
+  for (const one of list) {
+    for (const key of keys(one)) {
+      const group = groups.get(key)
+      if (group) group.push(one)
+      else groups.set(key, [one])
+    }
+  }
+  return groups
+}
+
+function* under<T>(groups: Map<string, T[]>, keys: string[]): Generator<T> {
+  for (const key of keys) yield* groups.get(key) ?? []
+}
+
+type Texted = Block & { run: TextRun }
+
+/** Whether `came` could be what `gone` was turned into: in its place, of another kind, with what was left of it. */
+function turnedInto(gone: Texted, came: Texted, churned: Set<string>): boolean {
+  const { text } = gone.run
+  if (!came.place || !text.endsWith(came.run.text) || kindOf(gone) === kindOf(came)) return false
+  const start = text.slice(0, text.length - came.run.text.length)
+  if (start && !shortcut(gone, came, start)) return false
+  return tookPlace(gone.id, came.place, gone.place, churned)
+}
+
+/**
+ * A block turned into another kind is a new block in its place, without any shortcut that was typed for it.
+ * Blocks are looked for by their text and no further than a second one, from either side: a thousand with the
+ * same words turned at once would otherwise be a million pairs.
+ */
+const turned: Shape = ({ removed, added, churned }) => {
+  const [gones, cames] = [withText(removed), withText(added)]
+  const gonesBy = groupBy(gones, (gone) => leftOf(gone.run.text))
+  const camesBy = groupBy(cames, (came) => [came.run.text])
+  const fits = (gone: Texted, came: Texted) => turnedInto(gone, came, churned)
+  return [
+    ...gones.flatMap((gone) =>
+      firstTwo(under(camesBy, leftOf(gone.run.text)), (came) => fits(gone, came)).flatMap((came) =>
+        fromEnd(gone.run, came.run),
+      ),
+    ),
+    ...cames.flatMap((came) =>
+      firstTwo(under(gonesBy, [came.run.text]), (gone) => fits(gone, came)).flatMap((gone) =>
+        fromEnd(gone.run, came.run),
+      ),
+    ),
+  ]
+}
 
 /**
  * "```" and a language typed at the start of a paragraph: a code block takes its place, and the rest of the
@@ -185,13 +248,11 @@ function tally<T, K>(list: T[], key: (one: T) => K): Map<K, number> {
 
 /** The copies of one transaction. Where two could be made of the same text, or from it, neither is. */
 export function linksIn(facts: Facts): Link[] {
-  const found: Link[] = []
-  for (const link of SHAPES.flatMap((shape) => shape(facts))) {
-    // Two shapes can name the same copy.
-    if (!found.some((one) => one.from === link.from && one.to === link.to && one.fromAt === link.fromAt)) {
-      found.push(link)
-    }
-  }
+  // Two shapes can name the same copy. By key: where many blocks hold the same text, every pair of them can fit.
+  const named = SHAPES.flatMap((shape) => shape(facts)).map(
+    (link) => [`${link.from.ids[0]} ${link.to.ids[0]} ${link.fromAt}`, link] as const,
+  )
+  const found = [...new Map(named).values()]
   const sources = tally(found, (link) => link.from)
   const targets = tally(found, (link) => link.to)
   return found.filter((link) => sources.get(link.from) === 1 && targets.get(link.to) === 1)

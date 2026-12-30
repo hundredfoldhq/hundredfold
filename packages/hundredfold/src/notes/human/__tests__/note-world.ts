@@ -166,6 +166,20 @@ const runs: { [K in Op["kind"]]: Run<K> } = {
   type: (store, { id, at, text }) => model(store, id).text?.insert(text, at, {}),
   erase: (store, { id, at, length }) => model(store, id).text?.delete(at, length),
   bold: (store, { id, at, length, on }) => model(store, id).text?.format(at, length, { bold: on || null }),
+  replace: (store, { id, text }, world) => store.updateBlock(model(store, id), { text: world.library.text(text) }),
+  extract(store, { id, newId }, world) {
+    const block = model(store, id)
+    const above = parent(store, id)
+    const text = world.library.text(String(block.text))
+    store.addBlock("affine:paragraph", { id: newId, text }, above, above.children.indexOf(block) + 1)
+    store.updateBlock(block, { text: world.library.text("") })
+  },
+  drag(store, { id, at, length, to, index }) {
+    const from = model(store, id).text!
+    const words = String(from).slice(at, at + length)
+    from.delete(at, length)
+    model(store, to).text?.insert(words, index, {})
+  },
 }
 
 /** Runs `work` so that all it does goes out as one update, as the page sends what a person does. */

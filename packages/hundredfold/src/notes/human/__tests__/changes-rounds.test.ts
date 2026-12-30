@@ -3,7 +3,9 @@
  * each thing a person does reaches the gateway as one update marked as that, as the page sends it, the result
  * is compared with a plain model of the rules. Without the mark, however the change arrives, and where an
  * update is marked that holds several things, the undo only has to lose nothing. A round's seed also picks what
- * is typed: characters that are all different, ordinary words, or two letters and a space.
+ * is typed: characters that are all different, ordinary words, or two letters and a space. Writes from code,
+ * which replace texts and move words about, are not modelled: an undo of them alone is exact, and otherwise it
+ * only has to lose nothing.
  *
  * HUNDREDFOLD_NOTES_UNDO_ROUNDS sets how many rounds each kind of change gets (2000 for the long run).
  * HUNDREDFOLD_NOTES_UNDO_SEED replays one round, by the seed a failure printed.
@@ -20,6 +22,7 @@ import {
   random,
   rewriteOps,
   seedOps,
+  WRITES,
   type Alphabet,
   type Kind,
   type Random,
@@ -99,6 +102,45 @@ function assertKept(got: Note, before: Note, changed: Note, now: Note, excused =
   expect(added.filter((id) => !got.blocks.has(id)), "others' blocks are gone").toEqual([])
 }
 
+/** Characters that stand for more than one that was typed: somebody typed or wrote them again. */
+function retyped(notes: Note[]): Set<string> {
+  const ids = new Map<string, Set<number>>()
+  for (const note of notes) {
+    for (const [id, { char }] of charsOf(note)) ids.set(char.c, (ids.get(char.c) ?? new Set()).add(id))
+  }
+  return new Set([...ids].filter(([, of]) => of.size > 1).map(([c]) => c))
+}
+
+/** The stretches of `text` that are all of `of`. */
+const stretchesOf = (text: string[], of: Set<string>): string[][] =>
+  text
+    .map((c) => (of.has(c) ? c : " "))
+    .join("")
+    .split(" ")
+    .filter(Boolean)
+    .map((stretch) => [...stretch])
+
+/**
+ * With characters that are all different: what was there before the change and still is after the others has
+ * not gone. Where the copies are all known, of the change's own words, where lost text leaves some standing,
+ * each run also stays whole or goes whole, and nothing is there twice.
+ */
+function assertWhole(got: Note, { before, changed }: Round, { now, excused }: Others, known: boolean): void {
+  const held = tally(typed(got))
+  const old = new Set(typed(before))
+  const gone = [...charsOf(now)].filter(([id, { char }]) => old.has(char.c) && !excused.has(id) && !held.has(char.c))
+  expect(gone.map(([, { char }]) => char.c), "old text is gone").toEqual([])
+  if (!known) return
+  const again = retyped([before, changed, now])
+  expect([...held].filter(([c, count]) => count > 1 && !again.has(c)), "there twice").toEqual([])
+  const own = new Set(typed(changed).filter((c) => !old.has(c)))
+  for (const { text } of now.blocks.values()) {
+    for (const run of stretchesOf((text ?? []).map((char) => char.c), own)) {
+      expect([0, run.length], `${run.join("")} is cut up`).toContain(run.filter((c) => held.has(c)).length)
+    }
+  }
+}
+
 /** Whether `part` is in `whole` in order. */
 function inOrder(part: string[], whole: string[]): boolean {
   let at = 0
@@ -156,14 +198,12 @@ interface Round {
   sent: Sent
 }
 
-/** Several edits of any kind, as a person's change is when it is grouped by time, or one that rewrites. */
-type Change = Kind | "mixed" | "rewrite"
-const CHANGES: Change[] = [...OWN_KINDS, "mixed", "rewrite"]
-
-const opsIn = (kind: Change, rng: Random): number => {
-  if (kind === "mixed") return 2 + rng.below(4)
-  return kind === "text" ? 1 + rng.below(4) : 1
-}
+/**
+ * Several edits of any kind, as a person's change is when it is grouped by time, one that rewrites, or one with
+ * writes from code among its edits.
+ */
+type Change = Kind | "mixed" | "rewrite" | "code"
+const CHANGES: Change[] = [...OWN_KINDS, "mixed", "rewrite", "code"]
 
 const ALPHABETS: Alphabet[] = ["unique", "words", "letters"]
 
@@ -196,11 +236,22 @@ function looksLikeTurn(before: Note, ops: Op[]): boolean {
   })
 }
 
+/** The kinds of the edits one change is made of. */
+function kindsIn(kind: Change, rng: Random, allowed: Kind[]): Kind[] {
+  if (kind === "code") {
+    const kinds = Array.from({ length: rng.below(4) }, () => rng.pick([...allowed, ...WRITES]))
+    kinds.splice(rng.below(kinds.length + 1), 0, rng.pick(WRITES))
+    return kinds
+  }
+  if (kind === "mixed") return Array.from({ length: 2 + rng.below(4) }, () => rng.pick(allowed))
+  return Array.from({ length: kind === "text" ? 1 + rng.below(4) : 1 }, () => kind as Kind)
+}
+
 function changeOps(kind: Change, rng: Random, changed: Note, allowed: Kind[]): Op[] {
   if (kind === "rewrite") return rewriteOps(changed, rng, (op) => applyOp(changed, op))
   const ops: Op[] = []
-  for (let i = opsIn(kind, rng); i > 0; i--) {
-    const op = makeOp(kind === "mixed" ? rng.pick(allowed) : kind, changed, rng)
+  for (const one of kindsIn(kind, rng, allowed)) {
+    const op = makeOp(one, changed, rng)
     if (!op) continue
     ops.push(op)
     applyOp(changed, op)
@@ -238,11 +289,11 @@ interface Others {
 }
 
 /** One thing somebody does, or a rewrite, or several things, applied to `now`. */
-function theirOps(rng: Random, now: Note, near: Set<string>, several: boolean): Op[] {
+function theirOps(rng: Random, now: Note, near: Set<string>, { several = false, kinds = KINDS }): Op[] {
   if (rng.chance(0.3)) return rewriteOps(now, rng, (op) => applyOp(now, op), near)
   const ops: Op[] = []
   for (let i = several ? 2 + rng.below(3) : 1; i > 0; i--) {
-    const op = makeOp(rng.pick(KINDS), now, rng, near)
+    const op = makeOp(rng.pick(kinds), now, rng, near)
     if (!op) continue
     ops.push(op)
     applyOp(now, op)
@@ -254,7 +305,8 @@ function theirOps(rng: Random, now: Note, near: Set<string>, several: boolean): 
  * Two others edit, each seeing all that came before. Some of their changes remove text and write beside it.
  * With a `claimant`, that one of them sends several things as one update and marks it as one.
  */
-function othersEdit({ world, rng, changed, ops, sent }: Round, count: number, claimant?: Person): Others {
+function othersEdit({ world, rng, changed, ops, sent }: Round, how: How & { count: number; claimant?: Person }): Others {
+  const { count, claimant, allowed: kinds } = how
   const now = clone(changed)
   const later: ChangeRecord[] = []
   const renamed: Renamed = new Map()
@@ -264,11 +316,11 @@ function othersEdit({ world, rng, changed, ops, sent }: Round, count: number, cl
     const person = world.people[1 + rng.below(2)]
     receive(world, person)
     const held = new Set(charsOf(now).keys())
-    const theirs = theirOps(rng, now, near, person === claimant)
+    const theirs = theirOps(rng, now, near, { several: person === claimant, kinds })
     if (!theirs.length) continue
     // A round whose change is the claimant's has the others send what they do as the page does.
-    const how = person === claimant ? "claimed" : sent === "claimed" ? "action" : sent
-    later.push(send(world, person, how, (apart) => theirs.forEach((op) => run(world, person, op, apart))))
+    const way = person === claimant ? "claimed" : sent === "claimed" ? "action" : sent
+    later.push(send(world, person, way, (apart) => theirs.forEach((op) => run(world, person, op, apart))))
     const fresh = person === claimant ? [...charsOf(now).keys()].filter((id) => !held.has(id)) : []
     for (const id of fresh) excused.add(id)
     for (const op of theirs) if (op.kind === "turn") renamed.set(op.id, op.newId)
@@ -287,34 +339,45 @@ function assertExact({ world, before, changed, record }: Round): void {
   expect(comparable(assertCopiesAgree(world))).toEqual(comparable(changed))
 }
 
+/** What an undo after others' edits has to have left, by how the round's edits were sent. */
+function judge(round: Round, { kind, sent, unique }: { kind: Change; sent: Sent; unique: boolean }, others: Others): void {
+  const { world, before, changed, ops } = round
+  const { now, renamed, excused } = others
+  const got = assertCopiesAgree(world)
+  assertSound(got)
+  assertKept(got, before, changed, now, excused)
+  if (unique && (sent === "action" || kind === "code")) assertWhole(got, round, others, sent === "action")
+  if (sent !== "action" || kind === "code") return
+  const want = undoModel(before, ops, changed, now, renamed)
+  if (!want.stranded) assertMatches(got, want.result, before, changed, now)
+}
+
 /**
  * The model says what a mixed change should leave only when none of it changed a block's kind, so kind changes
  * are mixed in only where nobody else edits.
  */
 function sequentialRound(kind: Change, seed: number, sent: Sent): boolean {
-  const rng = random(seed, ALPHABETS[seed % ALPHABETS.length])
+  const alphabet = ALPHABETS[seed % ALPHABETS.length]
+  const rng = random(seed, alphabet)
   const alone = sent === "action" && rng.chance(0.15)
   const allowed = alone ? OWN_KINDS : OWN_KINDS.filter((other) => other !== "turn")
   // Whose false claim it is: that of the change to be undone, or of one of those who edit after it.
   const theirClaim = sent === "claimed" && rng.chance(0.6)
   const round = begin(kind, seed, rng, { allowed, sent: theirClaim ? "action" : sent })
   if (!round) return false
-  const { world, before, changed, ops, record } = round
+  const { world, record } = round
   try {
     if (rng.chance(0.3)) reload(world)
     if (alone) {
       assertExact(round)
       return true
     }
-    const { now, later, renamed, excused } = othersEdit(round, 1 + rng.below(5), theirClaim ? world.people[1] : undefined)
+    const claimant = theirClaim ? world.people[1] : undefined
+    const theirs = kind === "code" ? [...KINDS, ...WRITES] : KINDS
+    const others = othersEdit(round, { count: 1 + rng.below(5), claimant, allowed: theirs })
     if (rng.chance(0.3)) reload(world)
-    undoChange(world.server, record, later, {})
-    const got = assertCopiesAgree(world)
-    assertSound(got)
-    assertKept(got, before, changed, now, excused)
-    if (sent !== "action") return true
-    const want = undoModel(before, ops, changed, now, renamed)
-    if (!want.stranded) assertMatches(got, want.result, before, changed, now)
+    undoChange(world.server, record, others.later, {})
+    judge(round, { kind, sent, unique: alphabet === "unique" }, others)
     return true
   } finally {
     closeWorld(world)
@@ -373,9 +436,10 @@ function concurrentRound(kind: Change, seed: number): boolean {
     const left = new Set(typed(got))
     expect(theirs.filter((c) => !left.has(c)), "others' text is gone").toEqual([])
     expect(added.filter((id) => !got.blocks.has(id)), "others' blocks are gone").toEqual([])
-    // What the change typed has gone, unless somebody else copied text about while not seeing it.
+    // What the change typed has gone, unless somebody else copied text about while not seeing it. A text the
+    // change put in place of another stays where somebody has typed in it.
     const typedByChange = typed(changed).filter((c) => !typed(before).includes(c))
-    if (!copied) expect(typedByChange.filter((c) => left.has(c)), "the change is not undone").toEqual([])
+    if (!copied && kind !== "code") expect(typedByChange.filter((c) => left.has(c)), "the change is not undone").toEqual([])
     return true
   } finally {
     closeWorld(world)
@@ -410,7 +474,7 @@ function edits(world: World, person: Person, rng: Random, kinds: Kind[]) {
     ops.push(op)
     for (const c of copiedBy(view, op)) copied.add(c)
     applyOp(view, op)
-    if (op.kind === "add" || op.kind === "type") for (const c of op.text) own.add(c)
+    if (op.kind === "add" || op.kind === "type" || op.kind === "replace") for (const c of op.text) own.add(c)
   }
   return { own, copied, work: (apart = false) => ops.forEach((op) => run(world, person, op, apart)) }
 }
@@ -460,14 +524,14 @@ function undoOne(world: World, rng: Random, history: Entry[]): void {
 }
 
 /** Several changes by three people, undone in any order, undos among them. */
-function anyOrderRound(seed: number): boolean {
+function anyOrderRound(seed: number, kinds: Kind[] = KINDS): boolean {
   const rng = random(seed)
   const world = openWorld(library, seedOps(rng), seed)
   const history: Entry[] = []
   try {
     for (let i = 3 + rng.below(4); i > 0; i--) {
       const person = rng.pick(world.people)
-      const change = edits(world, person, rng, KINDS)
+      const change = edits(world, person, rng, kinds)
       const how = rng.pick<Sent>(["action", "action", "unmarked", "change"])
       history.push({ record: send(world, person, how, change.work), own: change.own, open: true })
     }
@@ -535,10 +599,16 @@ describe("undoing a change after others edited", () => {
 
   it(
     "changes undone in any order: nobody else's text goes, and the tree can always be mended",
-    () => rounds("any order", anyOrderRound, ROUNDS, 80 * 1e6),
+    () => rounds("any order", (seed) => anyOrderRound(seed), ROUNDS, 80 * 1e6),
+    TIMEOUT,
+  )
+
+  it(
+    "changes undone in any order, writes from code among them: nobody else's text goes",
+    () => rounds("any order, code", (seed) => anyOrderRound(seed, [...KINDS, ...WRITES]), ROUNDS, 81 * 1e6),
     TIMEOUT,
   )
 
   // Text copied several times over and moved about, then an undo of an undo whose target is gone.
-  it("keeps others' text in rounds that once lost some", () => expect([80000691].map(anyOrderRound)).toEqual([true]))
+  it("keeps others' text in rounds that once lost some", () => expect(anyOrderRound(80000691)).toBe(true))
 })

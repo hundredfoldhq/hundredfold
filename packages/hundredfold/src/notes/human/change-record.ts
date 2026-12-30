@@ -4,7 +4,7 @@ import type * as Y from "yjs"
 import type { Added, ChangeRecord, Copy, Mark, Move, Place, Removed, Snap, Step, UnitId } from "./change-types.js"
 import { addCopy, addSpan, append, spanIds, unitKey, unitsIn, without } from "./change-values.js"
 import { marksOf, readTransaction, type Reading } from "./change-diff.js"
-import { linksIn, type Block, type Facts, type Link, type TextRun } from "./change-match.js"
+import { firstTwo, groupBy, linksIn, type Block, type Facts, type Link, type TextRun } from "./change-match.js"
 import { takenBack } from "./change-readded.js"
 import { tookPlace } from "./change-shape.js"
 import { blocksOf, parentsOf, placeOf, type Blocks, type ChildRef } from "./change-tree.js"
@@ -25,6 +25,13 @@ function textUnits(snap: Snap) {
   const text = entryOf(snap, "prop:text")
   return text ? unitsIn(text) : []
 }
+
+/** A block's text, to find others that could hold the same. */
+const textKey = ({ snap }: Removed | Added): [string] => [
+  textUnits(snap)
+    .map(({ value }) => (typeof value === "string" ? value : " "))
+    .join(""),
+]
 
 /** The characters with their formatting, to tell whether two texts are the same. */
 const textSignature = (snap: Snap): unknown[] => textUnits(snap).map((unit) => [unit.value, unit.attributes])
@@ -146,9 +153,11 @@ const factsOf = (blocks: Blocks, { step, cuts, tails }: Reading, atRemoval: Map<
 function partners({ removed, added }: Facts, links: Link[]) {
   const gone = new Map<string, string | undefined>()
   const came = new Map<string, string | undefined>()
+  const holding = (blocks: Block[]) => new Map(blocks.map((block) => [block.run, block.id]))
+  const [sources, targets] = [holding(removed), holding(added)]
   for (const { from, to } of links) {
-    const source = removed.find((block) => block.run === from)?.id
-    const target = added.find((block) => block.run === to)?.id
+    const source = sources.get(from)
+    const target = targets.get(to)
     if (source) gone.set(source, target)
     if (target) came.set(target, source)
   }
@@ -179,9 +188,11 @@ function replaces(gone: Removed, came: Added, at: Place | undefined, churned: Se
   if (isDeepStrictEqual(kind(gone.snap), kind(came.snap))) return false
   // An empty block taken away beside a new one that holds no text at all is two edits, not one conversion.
   if (!entryOf(gone.snap, "prop:text") !== !entryOf(came.snap, "prop:text")) return false
-  const same = isDeepStrictEqual(textSignature(gone.snap), textSignature(came.snap))
-  return same && tookPlace(gone.id, came.place, at, churned)
+  // The texts last: comparing them costs the most.
+  return tookPlace(gone.id, came.place, at, churned) && sameText(gone.snap, came.snap)
 }
+
+const sameText = (a: Snap, b: Snap): boolean => isDeepStrictEqual(textSignature(a), textSignature(b))
 
 const onlyCharacters = (step: Step): boolean =>
   !step.added.length && !step.removed.length && !step.moves.length && !step.values.length
@@ -189,7 +200,17 @@ const onlyCharacters = (step: Step): boolean =>
 const isEmpty = (step: Step): boolean =>
   onlyCharacters(step) && !step.cuts.length && !step.puts.length && !step.marks.length
 
-/** Typing is one transaction for each key, so steps that only touch characters are joined. */
+/**
+ * Typing is one transaction for each key, so steps that only touch characters are joined. One that took text out
+ * is not joined with one that put text in: a step holds both only if one transaction did both, which says where
+ * lost text can be.
+ */
+const joinable = (into: Step, step: Step): boolean =>
+  onlyCharacters(into) &&
+  onlyCharacters(step) &&
+  !(into.cuts.length && step.puts.length) &&
+  !(into.puts.length && step.cuts.length)
+
 function join(into: Step, step: Step): void {
   into.oneAction &&= step.oneAction
   append(into.cuts, step.cuts)
@@ -216,8 +237,8 @@ const churnIn = (step: Step): Set<string> => new Set([...step.removed, ...step.a
 export interface Stated {
   copies: Copy[]
   /**
-   * Blocks put in place of others: old id, new id. The record keeps those that are still a change of kind when
-   * the transaction ends: the same text, in the same place, another kind.
+   * Blocks put in place of others: old id, new id, all there when the transaction ends. The record keeps those
+   * that are a change of kind then: the same text, in the same place, another kind.
    */
   replaced: [string, string][]
 }
@@ -258,15 +279,13 @@ export class ChangeRecorder {
     reading.step.oneAction = oneAction || !!this.stated
     this.findCopies(reading.step, () => factsOf(blocks, reading, atRemoval), oneAction)
     const last = this.steps.at(-1)
-    if (last && onlyCharacters(last) && onlyCharacters(reading.step)) join(last, reading.step)
+    if (last && joinable(last, reading.step)) join(last, reading.step)
     else this.steps.push(reading.step)
   }
 
   record(): ChangeRecord {
-    const { steps, stated } = this
-    const copies = [...this.copies, ...(stated?.copies ?? [])]
-    const said = (one: [string, string]) => stated?.replaced.some(([old, fresh]) => old === one[0] && fresh === one[1])
-    const replaced = stated ? this.replaced.filter(said) : this.replaced
+    const { steps, replaced } = this
+    const copies = [...this.copies, ...(this.stated?.copies ?? [])]
     return structuredClone({ version: 1, steps, copies, replaced, returned: this.returned() })
   }
 
@@ -334,10 +353,20 @@ export class ChangeRecorder {
 
   private findCopies(step: Step, facts: () => Facts, oneAction: boolean): void {
     // Stated copies need no looking for, only which stated blocks are still a change of kind.
-    if (this.stated) return this.matchKinds(step, facts(), [])
+    if (this.stated) return this.matchStated(step, this.stated.replaced)
     if (oneAction) return this.match(step, facts())
     // Nor can it be half of a change of kind with the transaction before.
     this.forgetHalves()
+  }
+
+  private matchStated(step: Step, replaced: [string, string][]): void {
+    const removed = new Map(step.removed.map((block) => [block.id, block]))
+    const added = new Map(step.added.map((block) => [block.id, block]))
+    const churned = churnIn(step)
+    for (const [old, fresh] of replaced) {
+      const [gone, came] = [removed.get(old), added.get(fresh)]
+      if (gone && came && replaces(gone, came, this.atRemoval.get(old), churned)) this.replace(gone, came)
+    }
   }
 
   /** What one transaction copied. Nothing left over is carried to the next, but for a change of kind. */
@@ -381,9 +410,12 @@ export class ChangeRecorder {
       free(went.gone, gone.id, came.id) &&
       free(went.came, came.id, gone.id) &&
       replaces(gone, came, this.atRemoval.get(gone.id), facts.churned)
+    // Only blocks with the same text can be the two halves.
+    const [gones, cames] = [groupBy(removed, textKey), groupBy(added, textKey)]
+    const alike = <T>(groups: Map<string, T[]>, block: Removed | Added): T[] => groups.get(textKey(block)[0]) ?? []
     for (const gone of removed) {
-      const [came, another] = added.filter((one) => fits(gone, one))
-      if (!came || another || removed.filter((one) => fits(one, came)).length > 1) continue
+      const [came, another] = firstTwo(alike(cames, gone), (one) => fits(gone, one))
+      if (!came || another || firstTwo(alike(gones, came), (one) => fits(one, came)).length > 1) continue
       this.replace(gone, came)
       if (this.removed.includes(gone) || this.added.includes(came)) this.linkWhole(gone, came)
     }

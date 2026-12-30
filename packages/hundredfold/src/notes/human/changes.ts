@@ -18,8 +18,10 @@
  *   goes only once the original is back: if its old home is gone, the text stays where it is.
  * - Text the change took out of a block and ended by putting back into it, as a split and a join do, has not
  *   moved: it is neither brought back nor taken out, and whoever moved it since keeps it where they put it.
- * - Where text the change took out has nowhere to go back to, a run of the change's own text that could be
- *   what is left of it stays, all of it.
+ * - A text the change replaced with another goes back while the new one is as the change left it, in its words
+ *   and its characters. Otherwise the old words go back in front, and what is there stays.
+ * - Where text the change took out, or replaced, has nowhere to go back to, a run of the change's own text
+ *   that could be what is left of it stays, all of it, and nothing brings any of it back a second time.
  * - Formatting and settings go back only where they are still as the change left them. One the change set
  *   more than once goes back to what it was before the change, and only from what the change left it at.
  *
@@ -43,7 +45,8 @@
  * - A block the change took out and put back, as the editor's own undo does, was never gone: what was done to
  *   it on the way counts, and nothing else.
  * - A block the change added is removed only if it then holds nothing: no text, no child, and every setting
- *   as the change made it. Otherwise it stays with what others put in it, set as the change left it.
+ *   as the change made it. Otherwise it stays with what others put in it, set as the change left it. One that
+ *   only took another's place, in a change of kind, is that block still: a text replaced in it goes back.
  * - A block the change removed comes back, unless a block with its id is there again. If its parent is gone,
  *   it goes to the nearest parent above that is left, at the end, the children of one old parent together and
  *   in the order they stood in. A parent whose kind has been changed since is not gone: its replacement is the
