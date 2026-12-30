@@ -142,8 +142,8 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ## Phase 4
 
-- [ ] T039 [N] Table `memory_suggestions`, cleared by deleting for good; `POST /moves` with dry run, resumable, archived included, `moved_from`
-- [ ] T040 [N] Suggestions API, refused to a marked session outside its private store; the personal-looking check (research R7, precision on a fixture set) and the duplicate-deposit check (R8), both in the background
+- [x] T039 [N] Table `memory_suggestions`, cleared by deleting for good; `POST /moves` with dry run, resumable, archived included, `moved_from`
+- [x] T040 [N] Suggestions API, refused to a marked session outside its private store; the personal-looking check (research R7, precision on a fixture set) and the duplicate-deposit check (R8), both in the background
 - [ ] T041 [O] Review tab: kinds, bulk accept, change and reject, confirmation out of private stores
 - [ ] T042 Principal: bulk move of 5,000 entries on the sandbox, phase 4 to main
 

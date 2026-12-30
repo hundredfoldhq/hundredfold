@@ -3,12 +3,13 @@ import { json } from "../gateway/route-helpers.js";
 import { memoryOn } from "../shared/memory-config.js";
 import { isPrivateStore, personStores } from "./access.js";
 import { MAX_BATCH } from "./adopt.js";
-import { badRequest, forbidden, notAllowed } from "./refusals.js";
+import { badRequest, forbidden, notAllowed, Refused } from "./refusals.js";
 import { serverKey } from "./reindex.js";
 import type { MemoryCall } from "./request.js";
 import { memoryStatus } from "./runtime.js";
 import { namedByPerson, optionalStore } from "./store-routes.js";
 import { storesInUse } from "./stores.js";
+import type { StoreId } from "./types.js";
 
 /** A whole batch of entries at their longest, every character escaped. */
 export const ADOPT_BODY_BYTES = MAX_BATCH * 32 * 1024 + 64 * 1024;
@@ -16,7 +17,7 @@ export const ADOPT_BODY_BYTES = MAX_BATCH * 32 * 1024 + 64 * 1024;
 const MAX_NAMESPACE_LENGTH = 256;
 
 /** For whoever runs the company: a person, and never a session. Answers the account, undefined for a paired device. */
-function operator(call: MemoryCall, only: string): string | undefined {
+export function operator(call: MemoryCall, only: string): string | undefined {
   if (call.caller.kind !== "person") throw notAllowed(only);
   return call.caller.userId;
 }
@@ -55,7 +56,15 @@ export function adopt(call: MemoryCall): void {
   // A private store never takes a bank: its namespace and entry ids would be words somebody chose, and so guessable.
   if (isPrivateStore(call.db, store)) throw forbidden("store_not_available", "That store is not available to you.", { unnamed: true });
   const server = serverKey(call.presenting.config.memory!.backend!.url!);
-  json(call.res, call.service.adopt({ store, namespace, server, entries, dryRun: dryRun === true, by: call.access.by }));
+  const suggestible = (suggested: string): StoreId | null => {
+    try {
+      return namedByPerson(call, userId, suggested, "read");
+    } catch (error) {
+      if (error instanceof Refused) return null;
+      throw error;
+    }
+  };
+  json(call.res, call.service.adopt({ store, namespace, server, entries, dryRun: dryRun === true, by: call.access.by, suggestible }));
 }
 
 export function reindex(call: MemoryCall): void {

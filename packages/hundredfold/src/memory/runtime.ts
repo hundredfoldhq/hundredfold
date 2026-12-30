@@ -9,6 +9,7 @@ import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/config-types.js";
 import { BackendLink } from "./backend/link.js";
 import { Mem0Backend } from "./backend/mem0.js";
+import { Checker } from "./checks.js";
 import type { MemoryBackend, MemoryBackendState } from "./backend/types.js";
 import { Indexer, type ServedBackend } from "./indexer.js";
 import { followServerInAll, serverKey } from "./reindex.js";
@@ -34,7 +35,7 @@ export interface MemoryRuntimeDeps {
 export interface MemoryRuntime {
   /** What the timer runs. */
   tick(): void;
-  /** Resolves when no check and no job is in progress. */
+  /** Resolves when no check of the backend, no job and no check of entries is in progress. */
   settle(): Promise<void>;
   /** Start nothing more. What is in progress ends and records its result. */
   stop(): Promise<void>;
@@ -51,6 +52,7 @@ const sameTarget = (a: Target | null, b: Target | null): boolean => a?.url === b
 
 class Runtime {
   readonly indexer: Indexer;
+  private readonly checker: Checker;
   private link: { to: BackendLink; target: Target } | null = null;
   private stopped = false;
   readonly now: () => Date;
@@ -58,6 +60,7 @@ class Runtime {
   constructor(private readonly deps: MemoryRuntimeDeps) {
     this.now = deps.now ?? (() => new Date());
     this.indexer = new Indexer({ backend: () => this.served(), now: this.now });
+    this.checker = new Checker({ backend: () => this.served()?.backend ?? null, now: this.now });
   }
 
   /** The link to the backend the config names now. */
@@ -80,6 +83,7 @@ class Runtime {
       if (!link) return;
       link.checkIfDue();
       this.indexer.pump();
+      this.checker.pump();
     } catch (error) {
       logger.warn(`memory: the backend could not be run: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -88,13 +92,14 @@ class Runtime {
   async settle(): Promise<void> {
     await this.link?.to.checking;
     await this.indexer.settle();
+    await this.checker.settle();
     if (this.link?.to.checking) await this.settle();
   }
 
   stop(): Promise<void> {
     this.stopped = true;
     this.link = null;
-    return this.indexer.stop();
+    return Promise.all([this.indexer.stop(), this.checker.stop()]).then(() => undefined);
   }
 
   private connect(target: Target): BackendLink {

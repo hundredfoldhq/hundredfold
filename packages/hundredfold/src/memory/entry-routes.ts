@@ -1,8 +1,9 @@
 /** The routes about one entry, by its id: read, edit, archive, restore, pin, move and delete for good. */
 import { json } from "../gateway/route-helpers.js";
-import { isPrivateStore, personEntryCan, storeReaders } from "./access.js";
+import { isPrivateStore, personEntryCan } from "./access.js";
+import { confirmMoveBody } from "./confirm-move.js";
 import { entryHistory } from "./activity.js";
-import { personName, presentEntry, presentHistory } from "./present.js";
+import { presentEntry, presentHistory } from "./present.js";
 import { badRequest, noSuchEntry, notAllowed, privateMark } from "./refusals.js";
 import { checkText } from "./service.js";
 import { personOnly, type MemoryCall } from "./request.js";
@@ -13,13 +14,13 @@ import { checkKind, type EntryKind, type MemoryEntry, type StoreId } from "./typ
  * The entry, when the caller may read it. One that is not there and one they may not read answer the same, and leave the
  * same line in Activity (FR-016).
  */
-function reach({ access, service }: MemoryCall, id: string): MemoryEntry {
+export function reach({ access, service }: MemoryCall, id: string): MemoryEntry {
   const store = service.storeOf(id);
   if (store === null || !access.read.includes(store)) throw noSuchEntry({ record: true, unnamed: true });
   return service.get({ stores: access.read, id });
 }
 
-function mustChange({ access }: MemoryCall, entry: MemoryEntry): void {
+export function mustChange({ access }: MemoryCall, entry: MemoryEntry): void {
   if (access.change.includes(entry.store)) return;
   const about = { entryId: entry.id, store: entry.store, target: entry.store };
   if (access.scope?.marked) throw privateMark(access.scope, about);
@@ -94,22 +95,6 @@ export function pinEntry(call: MemoryCall): void {
   answerEntry(call, call.service.pin({ stores: call.access.change, id: call.id, pinned, by: call.access.by }));
 }
 
-/**
- * A move out of a private store shows the entry to the readers of where it goes, so it is asked for twice. They are named
- * as far as the mover may be told of them, and the rest are counted.
- */
-function askToConfirm(call: MemoryCall, to: StoreId): void {
-  const all = storeReaders(call.db, to);
-  const told = all.filter((identity) => call.presenting.viewer.toldAs(identity) === identity);
-  const others = all.length - told.length;
-  json(call.res, {
-    error: "Moving this entry out of a private store lets everyone who reads the target store read it. Send confirm: true to move it.",
-    code: "confirm_move",
-    readers: told.map((identity) => personName(call.db, identity)).sort(),
-    ...(others > 0 ? { otherReaders: others } : {}),
-  }, 409);
-}
-
 export function moveEntry(call: MemoryCall): void {
   const at = version(call.input);
   const { store, confirm } = call.input;
@@ -119,7 +104,10 @@ export function moveEntry(call: MemoryCall): void {
   const userId = personOnly(call, "Only a person may move an entry.", { entryId: found.id });
   mustChange(call, found);
   const to = namedByPerson(call, userId, store);
-  if (to !== found.store && confirm !== true && isPrivateStore(call.db, found.store)) return askToConfirm(call, to);
+  if (to !== found.store && confirm !== true && isPrivateStore(call.db, found.store)) {
+    json(call.res, confirmMoveBody(call, [to], { moving: "this entry", them: "it" }), 409);
+    return;
+  }
   // The right to change both stores is settled above; `read` lets the answer name where the entry has been.
   const stores = [...new Set([...call.access.read, to])];
   answerEntry(call, call.service.move({ stores, id: call.id, version: at, to, by: call.access.by }));

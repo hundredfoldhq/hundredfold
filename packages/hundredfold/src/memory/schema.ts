@@ -94,6 +94,39 @@ CREATE TABLE IF NOT EXISTS session_memory_scope (
   told       TEXT
 )`;
 
+/**
+ * A proposed move, a flag or a duplicate pair, and what became of it. `text_hash` is the entry's text when it was raised:
+ * a rejected one is not raised again while the text is the same.
+ */
+export const MEMORY_SUGGESTIONS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS memory_suggestions (
+  id         TEXT PRIMARY KEY,
+  entry_id   TEXT NOT NULL,
+  kind       TEXT NOT NULL CHECK (kind IN ('move', 'personal', 'duplicate')),
+  target     TEXT,
+  source     TEXT NOT NULL CHECK (source IN ('import', 'api', 'check')),
+  note       TEXT,
+  state      TEXT NOT NULL CHECK (state IN ('open', 'accepted', 'changed', 'rejected', 'stale')),
+  decided_by TEXT,
+  decided_at TEXT,
+  created_at TEXT NOT NULL,
+  text_hash  TEXT NOT NULL
+)`;
+
+const MEMORY_SUGGESTIONS_INDEX_DDL = `
+CREATE UNIQUE INDEX IF NOT EXISTS idx_memory_suggestions_open ON memory_suggestions(entry_id, kind, coalesce(target, '')) WHERE state = 'open';
+CREATE INDEX IF NOT EXISTS idx_memory_suggestions_entry ON memory_suggestions(entry_id);
+CREATE INDEX IF NOT EXISTS idx_memory_suggestions_target ON memory_suggestions(target);
+CREATE INDEX IF NOT EXISTS idx_memory_suggestions_newest ON memory_suggestions(state, created_at, id);`;
+
+/** Which version of each entry the background checks have looked at, so that a change is looked at again. */
+export const MEMORY_CHECKS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS memory_checks (
+  entry_id          TEXT PRIMARY KEY,
+  personal_version  INTEGER,
+  duplicate_version INTEGER
+)`;
+
 /** In creation order. Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
 export const MEMORY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   { name: "memory_stores", tableDdl: MEMORY_STORES_TABLE_DDL, ddl: `${MEMORY_STORES_TABLE_DDL};` },
@@ -101,6 +134,8 @@ export const MEMORY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl:
   { name: "memory_index_jobs", tableDdl: MEMORY_INDEX_JOBS_TABLE_DDL, ddl: `${MEMORY_INDEX_JOBS_TABLE_DDL};${MEMORY_INDEX_JOBS_INDEX_DDL}` },
   { name: "memory_activity", tableDdl: MEMORY_ACTIVITY_TABLE_DDL, ddl: `${MEMORY_ACTIVITY_TABLE_DDL};${MEMORY_ACTIVITY_INDEX_DDL}` },
   { name: "session_memory_scope", tableDdl: SESSION_MEMORY_SCOPE_TABLE_DDL, ddl: `${SESSION_MEMORY_SCOPE_TABLE_DDL};` },
+  { name: "memory_suggestions", tableDdl: MEMORY_SUGGESTIONS_TABLE_DDL, ddl: `${MEMORY_SUGGESTIONS_TABLE_DDL};${MEMORY_SUGGESTIONS_INDEX_DDL}` },
+  { name: "memory_checks", tableDdl: MEMORY_CHECKS_TABLE_DDL, ddl: `${MEMORY_CHECKS_TABLE_DDL};` },
 ];
 
 /** Word search over entry text: FTS5 with external content, kept current by triggers (the `work_items_fts` pattern). */

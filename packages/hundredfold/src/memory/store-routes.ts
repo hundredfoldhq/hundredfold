@@ -85,6 +85,17 @@ function namedAmong(asked: SessionCall, name: string, allowed: readonly (StoreId
   return store;
 }
 
+/**
+ * The store a session suggests an entry for: any it may name, `personal` included. One it may not name is refused in the
+ * same words as one there is none of.
+ */
+export function suggestedBySession(call: MemoryCall, name: string): StoreId {
+  const asked = sessionCall(call, "Memory is not available to this session.");
+  const { scope } = asked;
+  const own = scope.writeHidden ? null : scope.writeStore;
+  return namedAmong(asked, name, [...sessionReads(scope), own, storeNamed(asked, PERSONAL)]);
+}
+
 /** The store a person named, when it is one they may read, or for `write` one they may change. */
 export function namedByPerson(call: MemoryCall, userId: string | undefined, name: string, needs: "read" | "write" = "write"): StoreId {
   const store = namedStore(name);

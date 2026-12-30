@@ -118,6 +118,15 @@ describe("memory adopt", () => {
     expect(fs.readdirSync(w.h.home).filter((name) => name.startsWith("pair-challenge-"))).toEqual([]);
   });
 
+  it("sends a row's suggested store, which is filed and moves nothing", async () => {
+    w.h.db.exec("DELETE FROM memory_suggestions");
+    const file = bank([line("s1", { suggest: { store: "support", note: "the desk's" } })]);
+    await cli.runMemoryAdopt(file, { namespace: "old-bank" }, deps());
+    expect(printed).toEqual(["Adopted 1, skipped 0, rejected 0."]);
+    expect(w.h.db.prepare("SELECT entry_id, target, note, source FROM memory_suggestions").all())
+      .toEqual([{ entry_id: "s1", target: "board:support", note: "the desk's", source: "import" }]);
+  });
+
   it("says what a dry run would do and writes nothing", async () => {
     await cli.runMemoryAdopt(bank([line("a1", { strength: 0.01 })]), { namespace: "old-bank", dryRun: true }, deps());
     expect(printed).toEqual([

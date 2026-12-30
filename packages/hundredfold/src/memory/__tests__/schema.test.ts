@@ -42,9 +42,10 @@ function fresh(name: string): import("better-sqlite3").Database {
 }
 
 describe("the memory tables", () => {
-  it("are the five of the data model", () => {
+  it("are the seven of the data model", () => {
     expect(schema.MEMORY_TABLES.map((table) => table.name))
-      .toEqual(["memory_stores", "memory_entries", "memory_index_jobs", "memory_activity", "session_memory_scope"]);
+      .toEqual(["memory_stores", "memory_entries", "memory_index_jobs", "memory_activity", "session_memory_scope",
+        "memory_suggestions", "memory_checks"]);
   });
 
   it("are created on a fresh database at their frozen shape, empty, and verify", () => {
@@ -69,6 +70,8 @@ describe("the memory tables", () => {
       memory_index_jobs: "id entry_id op ref namespace attempts next_at last_error created_at",
       memory_activity: "id ref at action entry_id store target actor_kind actor session_id todo_id rule detail",
       session_memory_scope: "session_id todo_id todo_board todo_counts pinned_at told",
+      memory_suggestions: "id entry_id kind target source note state decided_by decided_at created_at text_hash",
+      memory_checks: "entry_id personal_version duplicate_version",
     });
     db.close();
   });

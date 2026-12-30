@@ -186,15 +186,29 @@ on a Todo that row is written with memory off too, since nothing could tell it l
 | `id` | TEXT PK | `mss_<12 hex>` |
 | `entry_id` | TEXT NOT NULL | |
 | `kind` | TEXT NOT NULL | `move`, `personal`, `duplicate` |
-| `target` | TEXT | suggested store, or the entry it duplicates |
+| `target` | TEXT | suggested store, or the entry it duplicates; null for `personal` |
 | `source` | TEXT NOT NULL | `import`, `api`, `check` |
-| `note` | TEXT | why, at most 280 characters |
+| `note` | TEXT | why, at most 280 characters. A check's never quotes the entry |
 | `state` | TEXT NOT NULL | `open`, `accepted`, `changed`, `rejected`, `stale` |
 | `decided_by`, `decided_at` | TEXT | |
+| `created_at` | TEXT NOT NULL | the review list's order |
+| `text_hash` | TEXT NOT NULL | of the entry's text when raised |
 
-One open suggestion per entry and kind. A rejected one is not raised again unless the entry's text
-changes. It is stale when the entry is archived or moved by someone else. A suggestion whose
-`target` the viewer may not read is not listed to them.
+One open suggestion per entry, kind **and target**. A rejected one is not raised again while the entry's text has the same
+hash. An edit, a move or an archive of the entry, by anyone or the sweep, marks its open suggestions `stale` in the same
+transaction, and so a duplicate whose other entry changed. A suggestion whose `target` store the viewer may not read is not
+listed to them. Deleting an entry for good deletes its rows, and those naming it as a duplicate.
+
+## `memory_checks` (phase 4)
+
+| column | type | notes |
+|---|---|---|
+| `entry_id` | TEXT PK | |
+| `personal_version` | INTEGER | the entry's `version` the personal-looking check last looked at |
+| `duplicate_version` | INTEGER | the same for the duplicate check |
+
+A check's work is the live entries whose `version` differs, so it resumes after a restart, covers entries from before this
+table and adopted ones, and looks again after a change. It is cleared with the entry.
 
 ## Configuration
 
