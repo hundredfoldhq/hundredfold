@@ -442,7 +442,7 @@ A suggestion moves nothing until you accept it. There are three ways to make one
 - **The checks**, while memory is on. They run in the background and change nothing:
   - An entry in a shared store that **looks personal** is flagged. It is a fixed list of patterns, not a model: "my" with a
     word about family, health, money, home or birthdays, and phone, bank-card and identity numbers. It is sometimes wrong,
-    for example about a company phone number.
+    for example about a company phone number. A private store's entry is looked at only once that store is shared.
   - When an agent [files something into a private store without reading it](#filing-something-without-reading), and an older entry there already says it, the new
     one is listed as a **duplicate**. The agent is told nothing, and only the store's readers see it.
 
@@ -468,6 +468,8 @@ and the store it suggests.
 
 A result of `stale` means there is nothing left to decide: the entry was edited, moved or archived since, or it was already
 decided. Accepting a move out of a private store needs `"confirm": true`, sent beside `decisions`.
+
+A flag or a duplicate that you accepted or changed is not raised again by the checks while the entry's text stays the same.
 
 A board member can list, suggest and decide for their own boards at `/api/member/memory/`. A viewer can only list.
 

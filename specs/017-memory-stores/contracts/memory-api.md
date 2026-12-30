@@ -377,7 +377,9 @@ When any `accept` or `change` would move an entry out of a private store and the
 `409 confirm_move` and nothing is done, rejections included. `readers` and `otherReaders` are those of every target such a
 move goes to, each person once.
 
-A rejected suggestion is not raised again, by a check, a file or the API, unless the entry's text changes. Decisions are
+A rejected suggestion is not raised again, by a check, a file or the API, unless the entry's text changes. Nor does a check
+raise again one that was accepted or changed: a flag filed into another store, or a duplicate restored on purpose, is dealt
+with. Decisions are
 applied in batches, as `POST /moves` is, and announced as one frame for each store with `id: null`.
 
 #### `POST /suggestions` (S, P)
@@ -386,8 +388,9 @@ applied in batches, as `POST /moves` is, and announced as one frame for each sto
 characters (`413 too_long`).
 
 A session may suggest only for entries its scope covers (`404`), a marked one only in its private store
-(`403 private_mark`), and names as `target` a store it may name; any other is `403 store_not_available` in the same words as
-none. A person needs the right to change the entry (`403 not_allowed`) and may name any store they can read. An archived
+(`403 private_mark`), and names as `target` a store it may read or writes to; any other is `403 store_not_available` in the
+same words as none. That includes `personal` and a private store's slug for a session that may only deposit there: a
+suggestion is not a deposit, and its answer must not say whether the store exists. A person needs the right to change the entry (`403 not_allowed`) and may name any store they can read. An archived
 entry is `403 not_allowed`, and the entry's own store `400`. The same suggestion again, open or rejected for the same text,
 answers that one's id and changes nothing.
 
@@ -397,11 +400,15 @@ While memory is on, the gateway looks at entries a batch at a time and raises su
 Activity line and sends no live update, so whoever saved an entry learns nothing from it.
 
 - **Looks personal** (research R7): live entries of shared stores, against a fixed list of patterns. No model is called.
+  An entry of a private store is not read; it is looked at once the store is shared.
 - **Duplicate deposit** (R8): a live deposit against older entries of its store: the same words, or, once the deposit is
   indexed, a backend score of at least 0.95 of the score the deposit gets against its own text in the same search. A share,
   because a backend's score has no fixed scale: mem0 adds a keyword score to the likeness and divides, so identical text
   can score 0.5. The entry's text goes to the memory backend and nowhere else. While the backend is down only the same
   words are found, and the rest is compared when it is back.
+  A deposit stays due, behind those not yet tried, while it is not indexed, while nothing is found and an older entry of
+  its store is not indexed, when the search does not answer with its own copy, and when the search fails. One that changes
+  or restores the older entry of a pair has the newer compared again.
 
 ## Live updates
 

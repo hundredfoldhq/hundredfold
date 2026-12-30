@@ -196,20 +196,24 @@ on a Todo that row is written with memory off too, since nothing could tell it l
 | `text_hash` | TEXT NOT NULL | of the entry's text when raised |
 
 One open suggestion per entry, kind **and target**. A rejected one is not raised again while the entry's text has the same
-hash. An edit, a move or an archive of the entry, by anyone or the sweep, marks its open suggestions `stale` in the same
+hash; a check's that was accepted or changed is not either. An edit, a move or an archive of the entry, by anyone or the sweep, marks its open suggestions `stale` in the same
 transaction, and so a duplicate whose other entry changed. A suggestion whose `target` store the viewer may not read is not
 listed to them. Deleting an entry for good deletes its rows, and those naming it as a duplicate.
 
 ## `memory_checks` (phase 4)
 
+What the background checks have still to look at. Triggers on `memory_entries` keep it: a new entry, and every new
+`version` of one, is due again, and a deleted one has no row. Entries saved before the table was made are queued when it is.
+
 | column | type | notes |
 |---|---|---|
 | `entry_id` | TEXT PK | |
-| `personal_version` | INTEGER | the entry's `version` the personal-looking check last looked at |
-| `duplicate_version` | INTEGER | the same for the duplicate check |
+| `store` | TEXT NOT NULL | the entry's |
+| `personal_due` | INTEGER NOT NULL | the personal-looking check has this version to read. A private store's entry stays due, unread, until the store is shared |
+| `duplicate_due` | INTEGER NOT NULL | the same for the duplicate check: live deposits, and those whose older match changed |
+| `duplicate_tried` | INTEGER | null until a compare had to wait; then its place behind the others |
 
-A check's work is the live entries whose `version` differs, so it resumes after a restart, covers entries from before this
-table and adopted ones, and looks again after a change. It is cleared with the entry.
+Two partial indexes hold the due rows alone, so a pass with nothing to do reads no entry.
 
 ## Configuration
 
