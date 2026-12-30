@@ -5,7 +5,7 @@
  * so the draft keeps what it sent until the entry is read again. */
 import { useMemo } from "react"
 import type { MemoryEntryWire, MemoryKind } from "@/lib/memory-api"
-import { draftKey, keepDraft, readDraft, useDraftText } from "./draft-storage"
+import { draftKey, draftKeys, keepDraft, readDraft, useDraftText } from "./draft-storage"
 
 export interface EditDraft {
   /** The text typed, and the entry's text it was typed over. */
@@ -14,6 +14,13 @@ export interface EditDraft {
   /** The fields of a save that is not answered for: the entry may say them or not, until it is read by someone who began
    *  after that save did. `token` says which save. */
   owed?: { token: string; text: boolean; kind: boolean }
+  /** The store the entry was last read in. Its words are that store's, and go when the viewer may no longer read it. */
+  from?: EditFrom
+}
+
+export interface EditFrom {
+  store: string
+  private: boolean
 }
 
 export const NO_CHANGE: EditDraft = { text: null, kind: null }
@@ -78,7 +85,7 @@ function parse(raw: string): EditDraft | null {
     const value = JSON.parse(raw || "null") as Partial<EditDraft> | null
     if (!value) return null
     const text = typeof value.text?.was === "string" && typeof value.text.now === "string" ? value.text : null
-    return { text, kind: value.kind === "fact" || value.kind === "log" ? value.kind : null, owed: owedIn(value) }
+    return { text, kind: value.kind === "fact" || value.kind === "log" ? value.kind : null, owed: owedIn(value), from: value.from }
   } catch {
     return null
   }
@@ -88,9 +95,24 @@ const keyOf = (viewer: string, id: string) => draftKey(viewer, id)
 
 export const readEdit = (viewer: string, id: string): EditDraft | null => parse(readDraft(keyOf(viewer, id)))
 
-/** Null forgets it, and with it that the entry was being edited. */
+/** Null forgets it, and with it that the entry was being edited. A draft that does not say where its entry is keeps
+ *  what was said before. */
 export const keepEdit = (viewer: string, id: string, draft: EditDraft | null): void =>
-  keepDraft(keyOf(viewer, id), draft && JSON.stringify(draft))
+  keepDraft(keyOf(viewer, id), draft && JSON.stringify({ ...draft, from: draft.from ?? readEdit(viewer, id)?.from }))
+
+/** The entry was read here: its draft, if there is one, belongs to this store now. */
+export function placeEdit(viewer: string, id: string, { store, private: hidden }: EditFrom): void {
+  const draft = readEdit(viewer, id)
+  if (draft && (draft.from?.store !== store || draft.from.private !== hidden)) keepEdit(viewer, id, { ...draft, from: { store, private: hidden } })
+}
+
+/** Forgets every edit of an entry in a store the viewer has lost. */
+export function dropEdits(viewer: string, lost: (store: string) => boolean): void {
+  for (const key of draftKeys(`${draftKey(viewer)}:`)) {
+    const from = parse(readDraft(key))?.from
+    if (from && lost(from.store)) keepDraft(key, null)
+  }
+}
 
 /** The drafts with a save on its way, which no read settles. Not kept: a page loaded again has sent none. */
 const onTheWay = new Set<string>()

@@ -2,6 +2,17 @@
  * has closed, or the page has been left, and it is still said. */
 import { useSyncExternalStore } from "react"
 
+/** A move out of a private store that waits for a yes: where to, and who would be able to read it there. */
+export interface MoveAsk {
+  store: string
+  storeName: string
+  /** The store it is leaving, as it was named when the question was asked. */
+  fromName: string
+  readers: string[]
+  /** How many more will be able to read it, whom the mover is not told of. */
+  otherReaders: number
+}
+
 export interface Outcome {
   entryId: string
   ok: boolean
@@ -10,6 +21,9 @@ export interface Outcome {
   about?: string
   /** The entry is gone for good: whatever shows it closes. */
   deleted?: boolean
+  /** The store the entry was in: its words go when that store is no longer the viewer's to read. */
+  store?: string
+  ask?: MoveAsk
 }
 
 const byViewer = new Map<string, readonly Outcome[]>()
@@ -48,6 +62,17 @@ export function forgetDone(viewer: string): void {
   write(viewer, now.flatMap((each) => {
     if (!each.ok) return [each]
     return each.deleted ? [{ ...each, words: "" }] : []
+  }))
+}
+
+/** Drops the words of every entry in a store the viewer has lost. That one is deleted stays. */
+export function dropOutcomes(viewer: string, lost: (store: string) => boolean): void {
+  const now = read(viewer)
+  const gone = (each: Outcome) => each.store !== undefined && lost(each.store)
+  if (!now.some(gone)) return
+  write(viewer, now.flatMap((each) => {
+    if (!gone(each)) return [each]
+    return each.deleted ? [{ entryId: each.entryId, ok: true, words: "", deleted: true }] : []
   }))
 }
 

@@ -135,7 +135,7 @@ Open an entry to read it, see where it came from and every change made to it, an
 | Action | What it does |
 |---|---|
 | **Edit** | Change the text, or whether it is a `fact` or a `log`. If somebody else saved first, you see their text beside yours and choose. Unsaved words are kept in that browser tab |
-| **Move** | Put it in another store. It keeps its history |
+| **Move** | Put it in another store. It keeps its history. Moving it out of a [private store](#private-stores-on-the-page) asks first |
 | **Archive** and **Restore** | Take it out of recall, and bring it back at full strength |
 | **Pin** | Stop it fading. Only people can pin |
 | **Delete for good** | Archived entries only. The text leaves the entry, its history and search, and Activity keeps a line saying who deleted it. This cannot be undone, and copies may remain on the mem0 server, in [backups](backups.md) and in chats, and traces of the text in unused space in the database file until it is overwritten, so change a password or key that was saved by mistake. On a large store it takes some seconds, and the gateway answers nothing else meanwhile |
@@ -148,16 +148,32 @@ agent recalls it, or when you edit or restore it. Reading it on the page doesn't
 While the mem0 server can't be used, the page still lists and edits everything, and says that search matches words only. It
 tells the operator why.
 
+### Private stores on the page
+
+The page shows a [private store](#private-and-personal-stores) with a lock, and only to the board's members. That includes your
+personal board's store; owner accounts that share the operator share that board and its store. The operator sees nobody else's:
+not the store, its entries or counts, nor what Activity says happened in it.
+
+Each private store says on the page who reads it, agents among them, and your personal store links to **Agents on this board**,
+which lists the agents on your personal board.
+
+Moving an entry out of a private store shows it to whoever reads the store it goes to, so the page names those people first and
+moves it only when you confirm. People you share no board with are counted rather than named. Moving an entry into a private
+store asks nothing, and moving between two private stores is a move out of one.
+
+If you lose access to a store, what you have open from it goes, and so do your unsaved edits of its entries.
+
 ### What a board member sees
 
-A board member sees the stores of the boards they are on, never the company's.
+A board member sees the stores of the boards they are on, their personal board's among them, never the company's.
 
 | Role on the board | On that board's store |
 |---|---|
 | Viewer | Reads |
 | Collaborator or owner | Also adds, edits, moves between two stores they can write to, archives, restores and pins |
 
-Deleting for good is the operator's. A member is told the names of the people they share a board with, and everyone else is
+Deleting for good is the operator's in the company store and open boards. In a private store it is for the board's owner, and
+in a personal store for the person whose store it is. A member is told the names of the people they share a board with, and everyone else is
 "A member".
 
 ## Where an agent writes

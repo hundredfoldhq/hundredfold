@@ -15,28 +15,34 @@ function preload(): void {
   void load().catch(() => {})
 }
 
-export type ShareBoardButtonProps = Omit<BoardShareDialogProps, "open" | "onClose"> & { className?: string }
+export type ShareBoardButtonProps = Omit<BoardShareDialogProps, "open" | "onClose"> & {
+  className?: string
+  /** Drawn as its own words, for a place that points to the dialog from a sentence rather than a board's header. */
+  asText?: boolean
+}
 
 /** The Share control for one department board: the operator renders it on the board's header, a board owner in the member shell. */
-export function ShareBoardButton({ className, ...dialog }: ShareBoardButtonProps) {
+export function ShareBoardButton({ className, asText, ...dialog }: ShareBoardButtonProps) {
   const [open, setOpen] = useState(false)
   const label = dialog.people === false ? "Agents on this board" : "Share board"
+  const pressed = { onClick: () => setOpen(true), onPointerEnter: preload, onFocus: preload, onTouchStart: preload }
   return (
     <>
-      <Button
-        variant="secondary"
-        size="icon"
-        data-testid="board-share"
-        aria-label={label}
-        title={label === "Share board" ? "Share this board" : label}
-        onClick={() => setOpen(true)}
-        onPointerEnter={preload}
-        onFocus={preload}
-        onTouchStart={preload}
-        className={className ?? "size-10 rounded-full"}
-      >
-        <Users className="size-4" aria-hidden />
-      </Button>
+      {asText ? (
+        <button type="button" data-testid="board-share" aria-haspopup="dialog" className={className} {...pressed}>{label}</button>
+      ) : (
+        <Button
+          variant="secondary"
+          size="icon"
+          data-testid="board-share"
+          aria-label={label}
+          title={label === "Share board" ? "Share this board" : label}
+          {...pressed}
+          className={className ?? "size-10 rounded-full"}
+        >
+          <Users className="size-4" aria-hidden />
+        </Button>
+      )}
       {open && (
         <LoadBoundary what="The share dialog" onFailed={() => setOpen(false)}>
           <Suspense fallback={<LoadingScrim testId="board-share-loading" />}>

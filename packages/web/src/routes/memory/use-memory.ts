@@ -30,6 +30,8 @@ export function useMemoryStores() {
   return {
     stores: read.data ?? [],
     unread: read.data ? null : failed ? "failed" as const : "loading" as const,
+    /** The latest read to be answered was answered with the stores. A list kept from an earlier one is not that. */
+    answered: read.isSuccess,
     retrying: read.isFetching,
     retry: () => void read.refetch(),
   }
