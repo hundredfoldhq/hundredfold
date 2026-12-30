@@ -291,6 +291,79 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
     });
   });
 
+  describe("a run's words", () => {
+    /** A scheduler run on the operator's calendar whose session is marked, with a block and a recorded change it gave a reason for. */
+    async function markedRun(noteId: string) {
+      const n = Math.random().toString(36).slice(2, 10);
+      const run = { id: `run_note_${n}`, block: `blk_note_${n}`, session: marked(noteId), owner: "@operator" };
+      const at = new Date().toISOString();
+      db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id) VALUES (?, ?, 'manual', 'applied', 'f', ?, ?)")
+        .run(run.id, run.owner, at, run.session);
+      db.prepare(`INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, run_id, reason, created_at, updated_at)
+        VALUES (?, 'OPS-1', ?, '2027-01-04T09:00:00.000Z', '2027-01-04T10:00:00.000Z', 'run', ?, 'quokka reason', ?, ?)`).run(run.block, run.owner, run.id, at, at);
+      db.prepare("INSERT INTO calendar_changes (id, owner, at, actor, source, entity, entity_id, reason) VALUES (?, ?, ?, ?, 'run', 'config', 'config', 'quokka reason')")
+        .run(`chg_note_${n}`, run.owner, at, `run:${run.id}`);
+      return run;
+    }
+
+    const modules = async () => ({
+      replies: await import("../../calendar/privacy/calendar-replies.js"),
+      recent: await import("../../calendar/recent-changes.js"),
+      routes: await import("../../calendar/runs/routes.js"),
+      earlier: await import("../../calendar/runs/earlier-words.js"),
+      readable: await import("../../calendar/privacy/readable.js"),
+    });
+
+    /** Each place that hands a run's words to a reader, with what it gave. */
+    async function wordsFor(run: Awaited<ReturnType<typeof markedRun>>, reader: import("../../calendar/privacy/readable.js").Reader) {
+      const { replies, recent, routes, readable } = await modules();
+      const visibility = new readable.Visibility(db, reader);
+      const record = { id: run.id, sessionId: run.session, summary: "quokka summary", changes: [], rejected: [], atRisk: [] };
+      return {
+        block: replies.blockReason(db, visibility, run.block, "quokka reason", new Set()).reason,
+        change: recent.recentChanges(db, visibility, { owner: run.owner, limit: 200, since: null, source: null }, new Set())
+          .find((change) => change.actor === `run:${run.id}`)?.reason,
+        record: routes.runView(visibility, record as never, new Set()).summary,
+      };
+    }
+
+    const APP = { kind: "person" as const, slots: ["@operator"], owner: true };
+
+    it("go to nobody who may not read the note its session is marked with", async () => {
+      const run = await markedRun(makeNote(db, { owner: OTHER }));
+      expect(await wordsFor(run, APP)).toEqual({ block: "", change: null, record: null });
+      const agent = chat();
+      expect(await wordsFor(run, { kind: "session", sessionId: agent, employee: "insider" })).toEqual({ block: "", change: null, record: null });
+      expect(notesOf(db, agent)).toEqual([]);
+    });
+
+    it("go to the note's reader, and mark a chat that is given them", async () => {
+      const note = makeNote(db);
+      const run = await markedRun(note);
+      const words = { block: "quokka reason", change: "quokka reason", record: "quokka summary" };
+      expect(await wordsFor(run, APP)).toEqual(words);
+      const reader = chatOf("@operator");
+      expect(await wordsFor(run, { kind: "session", sessionId: reader, employee: "insider" })).toEqual(words);
+      expect(notesOf(db, reader)).toEqual([note]);
+    });
+
+    it("reach a later run only where the calendar's owner may read the note, and mark that run", async () => {
+      const { earlier, readable } = await modules();
+      const visibility = () => new readable.Visibility(db, APP);
+      const given = async (noteId: string) => {
+        const from = await markedRun(noteId);
+        // With a private board, a run with nothing recorded as shown to it is not known, and its words go to no later run.
+        (await import("../../calendar/runs/store.js")).recordRunTodos(db, from.id, ["OPS-1"]);
+        const to = { runId: (await markedRun(noteId)).id, sessionId: chat() };
+        const reason = earlier.earlierReasons(db, visibility(), to)({ runId: from.id, reason: "quokka reason" }).reason;
+        return { reason, marks: notesOf(db, to.sessionId) };
+      };
+      const mine = makeNote(db);
+      expect(await given(mine)).toEqual({ reason: "quokka reason", marks: [mine] });
+      expect(await given(makeNote(db, { owner: OTHER }))).toEqual({ reason: "", marks: [] });
+    });
+  });
+
   describe("a connector's one lasting chat", () => {
     const START = Date.parse("2027-01-04T09:00:00.000Z");
     afterEach(() => { vi.useRealTimers(); });

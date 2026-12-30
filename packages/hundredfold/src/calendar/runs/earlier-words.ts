@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { hearRunSession, type Withheld } from "../privacy/calendar-replies.js";
-import { notesCarried, privateBoardsCarried } from "../privacy/detect.js";
-import { recordMarks, recordNoteMarks } from "../privacy/marks.js";
+import { privateBoardsCarried } from "../privacy/detect.js";
+import { markedNotes, recordMarks, recordNoteMarks } from "../privacy/marks.js";
 import type { Visibility } from "../privacy/readable.js";
 import { readRun, recordWordsGiven, runWordsReader } from "./store.js";
 
@@ -54,9 +54,8 @@ export function earlierReasons(db: DatabaseType, visibility: Visibility, to: { r
     const from = readRun(db, runId)?.sessionId;
     if (!readsAll(runId) || !hearRunSession(db, visibility, from, new Set())) return false;
     recordWordsGiven(db, runId, to.runId);
-    const carried = { sessions: from ? [{ id: from }] : [] };
-    recordMarks(db, to.sessionId, privateBoardsCarried(db, carried));
-    recordNoteMarks(db, to.sessionId, notesCarried(db, carried));
+    recordMarks(db, to.sessionId, privateBoardsCarried(db, { sessions: from ? [{ id: from }] : [] }));
+    if (visibility.noteMarked && from) recordNoteMarks(db, to.sessionId, markedNotes(db, [from]));
     return true;
   });
   return ({ runId, reason }: { runId: string | null; reason: string }): { reason: string } & Withheld =>
