@@ -3,7 +3,8 @@ import { once } from "node:events";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { setEnv } from "../../../shared/codename-env.js";
+import { LEGACY_NAMES } from "../../../shared/codename.js";
+import { envName, setEnv } from "../../../shared/codename-env.js";
 import { resolveHomeIdentity } from "../../../shared/home.js";
 
 const IDLE = "setInterval(() => {}, 1000);";
@@ -16,14 +17,18 @@ async function start(args: string[], env: NodeJS.ProcessEnv): Promise<number> {
   return child.pid!;
 }
 
+function scriptNamed(name: string): string {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "stand-in-")), name);
+  fs.writeFileSync(file, IDLE);
+  return file;
+}
+
 /** A live process that passes for the daemon of `home`: its command runs a daemon-entry.js and its environment names the home. */
 export function startStandInGateway(home: string): Promise<number> {
-  const entry = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "stand-in-")), "daemon-entry.js");
-  fs.writeFileSync(entry, IDLE);
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "" };
   setEnv(env, "HOME", home);
   setEnv(env, "HOME_IDENTITY", resolveHomeIdentity(home));
-  return start([entry], env);
+  return start([scriptNamed("daemon-entry.js")], env);
 }
 
 /**
@@ -31,11 +36,42 @@ export function startStandInGateway(home: string): Promise<number> {
  * shell's, which names `shellHome` whichever home the command serves.
  */
 export function startStandInForeground(shellHome: string): Promise<number> {
-  const entry = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "stand-in-")), "hundredfold.js");
-  fs.writeFileSync(entry, IDLE);
   const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "" };
   setEnv(env, "HOME", shellHome);
-  return start([entry, "-i", "other", "start"], env);
+  return start([scriptNamed("hundredfold.js"), "-i", "other", "start"], env);
+}
+
+/** A foreground gateway started by the older command name: npm and pnpm shims run the forwarder's own path. */
+export function startStandInForwarder(): Promise<number> {
+  return start([scriptNamed("legacy-forwarder.js"), "start"], { PATH: process.env.PATH ?? "" });
+}
+
+/** The daemon an older build started from inside a session of `sessionHome`: it sets its own names and inherits the current ones. */
+export function startStandInOlderDaemon(home: string, sessionHome: string): Promise<number> {
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "" };
+  env[envName("HOME")] = sessionHome;
+  env[envName("HOME_IDENTITY")] = resolveHomeIdentity(sessionHome);
+  env[envName("HOME", LEGACY_NAMES)] = home;
+  return start([scriptNamed("daemon-entry.js")], env);
+}
+
+/** A child that has ended under a parent that never collects it. */
+export async function startZombie(): Promise<number> {
+  const child = spawn("sh", ["-c", "sleep 0 & echo $!; exec sleep 600"], { stdio: ["ignore", "pipe", "ignore"] });
+  children.push(child);
+  const [printed] = await once(child.stdout, "data");
+  const pid = Number(String(printed));
+  while (!fs.readFileSync(`/proc/${pid}/stat`, "utf-8").includes(") Z ")) await new Promise((resolve) => setTimeout(resolve, 10));
+  return pid;
+}
+
+/** A live process that listens on a port of its own and whose command says nothing of a gateway. */
+export async function startListener(): Promise<{ pid: number; port: number }> {
+  const code = 'require("node:net").createServer().listen(0, "127.0.0.1", function () { console.log(this.address().port); });';
+  const child = spawn(process.execPath, ["-e", code], { env: { PATH: process.env.PATH ?? "" }, stdio: ["ignore", "pipe", "ignore"] });
+  children.push(child);
+  const [printed] = await once(child.stdout, "data");
+  return { pid: child.pid!, port: Number(String(printed)) };
 }
 
 /** A live process that is no gateway: what holds a dead gateway's number after a reboot. */

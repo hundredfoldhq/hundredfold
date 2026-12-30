@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startStandInForeground, startStandInGateway, startStranger, stopStandIns } from "./helpers/stand-in-gateway.js";
+import { startListener, startStandInForeground, startStandInForwarder, startStandInGateway, startStandInOlderDaemon, startStranger, startZombie, stopStandIns } from "./helpers/stand-in-gateway.js";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "home-gateway-")));
 const home = path.join(root, "home");
@@ -23,11 +23,14 @@ const NO_SUCH_PID = 2 ** 30;
 /** A port nothing listens on, so status has only the PID file to go by. */
 const PORT = 1;
 const NAME = "other-instance";
+const itReadsCommands = it.skipIf(process.platform === "win32");
 const itNeedsProc = it.skipIf(process.platform !== "linux");
 
 const recordFile = path.join(home, "gateway.json");
 const writePidFile = (pid: number): void => fs.writeFileSync(path.join(home, "gateway.pid"), String(pid));
 const writeRecord = (record: object): void => fs.writeFileSync(recordFile, JSON.stringify({ port: PORT, secret: "s", ...record }));
+/** Older than a gateway takes to start. */
+const ageRecord = (): void => fs.utimesSync(recordFile, new Date(0), new Date(0));
 /** What a crash leaves: a record that kept an identity for a process of an earlier boot. */
 const writeCrashRecord = (pid: number): void => writeRecord({ pid, identities: { [pid]: "an earlier boot:1" } });
 
@@ -85,14 +88,15 @@ describe.each([
   });
 });
 
-describe.each([
+const runningBeside: Array<[string, (pid: number) => void]> = [
   ["its own record", (pid: number) => { writeGatewayInfo(recordFile, { port: PORT, pid }); }],
   ["no record yet", () => {}],
   ["a crash record naming another pid", () => writeCrashRecord(NO_SUCH_PID)],
   ["a record without identities", (pid: number) => writeRecord({ pid })],
-  // A daemon given the dead one's number after a reboot, before it has written its own record.
-  ["a crash record naming its own pid", (pid: number) => writeCrashRecord(pid)],
-])("a running gateway with %s", (_name, seed) => {
+  // A daemon given the dead one's number after a reboot, before it has written its own record. Windows records no identity to disown it by.
+  ...(process.platform === "win32" ? [] : [["a crash record naming its own pid", (pid: number) => writeCrashRecord(pid)] satisfies [string, (pid: number) => void]]),
+];
+describe.each(runningBeside)("a running gateway with %s", (_name, seed) => {
   let pid: number;
   beforeEach(async () => {
     pid = await startStandInGateway(home);
@@ -115,6 +119,46 @@ describe("a gateway with no PID file", () => {
 
     expect(await listedStatus()).toBe("running");
     expect(await removed()).toBe(false);
+  });
+});
+
+/** What every release so far wrote: the record of a gateway already running as this build is installed names no identity. */
+describe("a gateway whose record holds no identity", () => {
+  const isRunning = async (pid: number, port = PORT): Promise<void> => {
+    writeRecord({ pid, port });
+    ageRecord();
+    expect(await listedStatus()).toBe("running");
+    expect(await removed()).toBe(false);
+  };
+
+  itReadsCommands("is seen when it was started by the older command name", async () => {
+    await isRunning(await startStandInForwarder());
+  });
+
+  itNeedsProc("is seen when an older build's daemon inherited another home from the session that started it", async () => {
+    await isRunning(await startStandInOlderDaemon(home, path.join(root, "session-home")));
+  });
+
+  it("is seen by the port it holds when its command is not one we know", async () => {
+    const { pid, port } = await startListener();
+    await isRunning(pid, port);
+  });
+
+  itReadsCommands("is seen by a caller that deletes the home when it is another user's", async () => {
+    const gateway = await startStandInForwarder();
+    const stranger = await startStranger();
+    vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error("not permitted"), { code: "EPERM" }); });
+
+    expect(isGatewayPidOfHome(home, gateway, { ifUnreadable: true })).toBe(true);
+    expect(isGatewayPidOfHome(home, stranger, { ifUnreadable: true })).toBe(false);
+  });
+
+  itNeedsProc("is not a process that has ended and is not yet collected", async () => {
+    const pid = await startZombie();
+    writeRecord({ pid });
+    writePidFile(pid);
+
+    expect(isHomeGatewayRunning(home, { ifUnreadable: true })).toBe(false);
   });
 });
 

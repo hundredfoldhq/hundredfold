@@ -41,17 +41,28 @@ export function readProcListeners(port: number): ProcListener[] {
   return [...ipv4, ...parseProcListeners(ipv6, port)];
 }
 
+function socketLinks(inodes: string[]): Set<string> {
+  return new Set(inodes.map((inode) => `socket:[${inode}]`));
+}
+
+/** Throws where the process's descriptors cannot be read: it has ended, or is another user's. */
+function holdsSocket(pid: number, links: Set<string>): boolean {
+  const dir = path.join("/proc", String(pid), "fd");
+  return fs.readdirSync(dir).some((fd) => {
+    try { return links.has(fs.readlinkSync(path.join(dir, fd))); } catch { return false; }
+  });
+}
+
+/** Whether `pid` itself listens on `port`. Throws where that cannot be read. */
+export function procPidListensOn(pid: number, port: number): boolean {
+  const listeners = readProcListeners(port);
+  return listeners.length > 0 && holdsSocket(pid, socketLinks(listeners.map((listener) => listener.inode)));
+}
+
 /** Processes holding one of these sockets open. Another user's process cannot be read, so it is not among them. */
 export function pidsHoldingSockets(inodes: string[]): number[] {
-  const links = new Set(inodes.map((inode) => `socket:[${inode}]`));
+  const links = socketLinks(inodes);
   return fs.readdirSync("/proc").filter((name) => /^\d+$/.test(name)).map(Number).filter((pid) => {
-    const dir = path.join("/proc", String(pid), "fd");
-    try {
-      return fs.readdirSync(dir).some((fd) => {
-        try { return links.has(fs.readlinkSync(path.join(dir, fd))); } catch { return false; }
-      });
-    } catch {
-      return false;
-    }
+    try { return holdsSocket(pid, links); } catch { return false; }
   });
 }
