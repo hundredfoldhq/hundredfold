@@ -1,10 +1,16 @@
 import { whenHover } from '@blocksuite/affine/components/hover'
 import { toast } from '@blocksuite/affine/components/toast'
-import { getBezierCurveBoundingBox } from '@blocksuite/affine/global/gfx'
+import { getBezierCurveBoundingBox, lineEllipseIntersects } from '@blocksuite/affine/global/gfx'
+import { createRequire } from 'node:module'
+import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { markupToNode } from './markup-to-node'
+import { toRoman } from './roman-numeral'
+import { segmentEllipsePoints } from './segment-ellipse'
 import { segmentsCross } from './segments-cross'
 
+vi.mock('./roman-numeral', () => ({ toRoman: vi.fn(() => 'ours') }))
+vi.mock('./segment-ellipse', () => ({ segmentEllipsePoints: vi.fn(() => [[5, 6]]) }))
 vi.mock('./bezier-bounds', () => ({ bezierBounds: () => ({ x: 1, y: 2, w: 3, h: 4 }) }))
 vi.mock('./segments-cross', () => ({ segmentsCross: vi.fn(() => false) }))
 vi.mock('./markup-to-node', () => ({ markupToNode: vi.fn(() => document.createElement('div')) }))
@@ -34,5 +40,20 @@ describe("the editor's packages", () => {
     Element.prototype.animate ??= () => ({ finished: Promise.resolve() }) as never
     toast({ store: {}, std: {} } as never, 'Saved')
     expect(markupToNode).toHaveBeenCalled()
+  })
+
+  it('ask our module where a line meets an ellipse', () => {
+    const [point] = lineEllipseIntersects([0, 0], [10, 0], [0, 0], 5, 5)!
+    expect(segmentEllipsePoints).toHaveBeenCalled()
+    expect([point[0], point[1]]).toEqual([5, 6])
+  })
+
+  it('ask our module for the numeral of a numbered item', async () => {
+    // The list package does not export this, so it is reached by the path of the file it is in.
+    const list = createRequire(createRequire(import.meta.url).resolve('@blocksuite/affine/blocks/list'))
+    const file = path.join(path.dirname(list.resolve('@blocksuite/affine-block-list')), 'utils/get-number-prefix.ts')
+    const { getNumberPrefix } = await import(/* @vite-ignore */ file)
+    expect(getNumberPrefix(4, 2)).toBe('ours.')
+    expect(toRoman).toHaveBeenCalledWith(4)
   })
 })

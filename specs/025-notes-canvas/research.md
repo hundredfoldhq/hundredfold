@@ -312,28 +312,30 @@ This finds code that says where it came from. Code copied without a word about i
 
 **What was found.** Every item, its holder and its licence are in
 `packages/web/src/lib/notes-editor-notices/NOTICE.md`, which the notices script copies into the shipped notices. All are MIT
-or BSD-3-Clause, with three exceptions below. The `@blocksuite/*` npm packages carry no licence file, so the same file holds
+BSD-3-Clause or Apache-2.0, with five exceptions below. The `@blocksuite/*` npm packages carry no licence file, so the same file holds
 AFFiNE's MIT notice. `@blocksuite/icons` has its own.
 
-- **Three functions from Stack Overflow.** Answers there are under CC BY-SA, which is not a permissive licence, so none of
-  these is shipped:
+- **Five functions we may not ship.** Answers on Stack Overflow are under CC BY-SA, which is not a permissive licence, and a
+  blog or gist that states no licence gives no permission.
 
-  | Function | In | Answer it copies |
+  | Function | In | Source |
   | --- | --- | --- |
-  | `getBezierCurveBoundingBox`, used by connectors | `global/src/gfx/curve.ts` | [14429749](https://stackoverflow.com/a/14429749), CC BY-SA 4.0, which names earlier work as its source |
-  | `hasIntersection`, used when the pointer moves to a popup | `affine-components/src/hover/middlewares/safe-area.ts` | [24392281](https://stackoverflow.com/a/24392281), CC BY-SA 4.0 |
-  | `htmlToElement`, used by toasts | `affine-components/src/toast/html-to-element.ts` | [35385518](https://stackoverflow.com/a/35385518), an earlier revision, CC BY-SA |
+  | `getBezierCurveBoundingBox`, used by connectors | `global/src/gfx/curve.ts` | [answer 14429749](https://stackoverflow.com/a/14429749), CC BY-SA 4.0 |
+  | `hasIntersection`, used when the pointer moves to a popup | `affine-components/src/hover/middlewares/safe-area.ts` | [answer 24392281](https://stackoverflow.com/a/24392281), CC BY-SA 4.0 |
+  | `htmlToElement`, used by toasts | `affine-components/src/toast/html-to-element.ts` | [answer 35385518](https://stackoverflow.com/a/35385518), an earlier revision, CC BY-SA |
+  | `lineEllipseIntersects`, used by ellipses | `global/src/gfx/math.ts` | [an article](https://raw.org/math/computer-graphics/line-segment-ellipse-intersection/) with no licence, which the code calls its reference |
+  | `number2roman`, used by numbered lists | `affine-block-list/src/utils/get-number-prefix.ts` | [a gist](https://gist.github.com/imilu/00f32c61e50b7ca296f91e9d96d8e976) with no licence |
 
   Ours are in `packages/web/src/lib/notes-editor-patches/`, each written from a description of what it must do, by somebody
-  who had seen neither the package nor the answer. A Vite plugin (`packages/hundredfold/scripts/swap-functions.mjs`) puts
+  who had seen neither the package nor the source. A Vite plugin (`packages/hundredfold/scripts/swap-functions.mjs`) puts
   them in the old ones' places as the files are loaded, in the app's build and its web workers', because a patch would
   quote what it removes. The build fails if a function is not where the plugin looks, or if a copy of its file is bundled
-  unswapped. Nothing specific to the old functions survives minifying, so the check is on the swap.
+  unswapped. Nothing specific to the old functions survives minifying, so the check is on the swap. The toast's parser is
+  given only its own constant markup: a toast's message is set as text.
 - **The other Stack Overflow links** were each compared with the answer or, for a question, its answers. They point at a
   browser quirk or a single standard call (`offsetParent`, `matches(':hover')`, an Android `beforeinput` workaround, a CSS
   `overflow` rule, a TypeScript typing trick), with no code of the answer's beyond that. The wheel function that links
-  answer 13650579 is Excalidraw's, not the answer's. `number2roman` cites a gist with no licence: it is the usual greedy
-  table, which there is no other way to write.
+  answer 13650579 is Excalidraw's, not the answer's.
 - **tldraw's vector maths** (`global/src/gfx/model/vec.ts`) names commit
   [`24cad6959f59`](https://github.com/tldraw/tldraw/tree/24cad6959f59f93e20e556d018c391fd89d4ecca) of 3 December 2022. At that
   commit `LICENSE.md` is the MIT licence, and `packages/vec/package.json` (version 1.8.0) declares `MIT`. tldraw's later
@@ -358,6 +360,108 @@ holds AFFiNE's name, a logo file or one of those logo drawings, or an address of
 under another name would pass. Proven on 2026-12-30 by planting in the real build a file under `packages/backend/server`, a
 `@toeverything/theme` file, a logo file and AFFiNE's name: each failed it, and the first real build failed on the logo
 drawings and the worker address.
+
+### The sweep of every comment
+
+The reading above missed copies, so every comment was also listed by a script, to be run again when the version changes. It
+takes every `@blocksuite/*` package in the lockfile, parses each source file under `src/`, and keeps each comment that holds
+a web address or one of the words in `WORDS`, including comments inside stylesheets written as template strings. No other
+package by the editor's authors is installed: their theme is replaced by ours and was not opened.
+
+On 0.22.4: 70 packages, 2,460 files, 3,227 comments, 326 hits, 112 of them with an address. 28 hits point at somebody
+else's code, all of it treated as shipped (below). The other 298 are documentation, standards and issue links, or the words
+used in their ordinary sense.
+
+| File | Source | Licence | What we did |
+| --- | --- | --- | --- |
+| `curve.ts` (bounding box), `safe-area.ts` (segments), `html-to-element.ts`, `math.ts` (ellipse), `get-number-prefix.ts` | the five above | not permissive | replaced by ours |
+| `affine-block-latex/src/adapters/markdown/preprocessor.ts` | LibreChat, by way of an issue comment | MIT | notice |
+| `affine-shared/src/utils/file/filesys.ts` | web.dev code sample | Apache-2.0 | notice |
+| `safe-area.ts`, `affine-components/src/toolbar/tooltip.ts` | Floating UI | MIT | notice |
+| `affine-block-surface/src/utils/index.ts`, `global/src/gfx/math.ts` (hit test) | Excalidraw | MIT | notice |
+| `affine-model/src/elements/shape/api/ellipse.ts` | Excalidraw; the method is 0xfaded's | MIT | notice |
+| `global/src/gfx/curve.ts` (roots) | bezier.js | MIT | notice |
+| `global/src/gfx/model/vec.ts` | tldraw at `24cad6959f59` | MIT | notice |
+| `global/src/di/stable-hash.ts`, `container.ts` | stable-hash, core-js | MIT | notice |
+| `global/src/lit/signal-watcher.ts`, `watch.ts` | Lit | BSD-3-Clause | notice |
+| `affine-shared/src/adapters/markdown/gfm.ts` | mdast-util-gfm-autolink-literal | MIT | notice |
+| `store/src/adapter/base.ts` | estree-walker | MIT | notice |
+| `affine-block-code/src/code-block-service.ts` | Shiki | MIT | notice |
+| `affine-shared/src/utils/figma-squircle/` | figma-squircle, after MartinRGB | MIT | notice |
+| `data-view/src/core/utils/utils.ts` | jQuery | MIT | notice |
+| `affine-block-surface/src/utils/points-on-curve/` | points-on-curve, a whole library in a directory, as are rough and perfect-freehand | MIT | notice |
+
+Looked at and not counted as copies: a CSS triangle's generated values (apps.eky.hk), a two-line scribble workaround
+(mikepk.com), the constant from a paper in `shape/rect.ts`, a top-level-domain list and pattern, and links beside single
+standard calls.
+
+**What it cannot find**: code copied without a comment, or whose comment has neither an address nor one of the words. A
+copy that dropped its source cannot be told from the authors' own work by searching.
+
+To run it: `node sweep.mjs <repository> <directory with typescript@5 installed>`, after `pnpm install`. The repository's own
+TypeScript has no parser to call.
+
+```js
+// node sweep.mjs <repository root> <directory with typescript@5 installed>: every comment in the editor packages' sources holding an address or a word of attribution.
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+
+const root = path.resolve(process.argv[2])
+// TypeScript 5, for its parser: the repository's own version has none to call.
+const ts = createRequire(path.resolve(process.argv[3], 'package.json'))('typescript')
+const store = path.join(root, 'node_modules/.pnpm')
+const lock = fs.readFileSync(path.join(root, 'pnpm-lock.yaml'), 'utf8')
+const names = [...new Set([...lock.matchAll(/^  '(@blocksuite\/[^@']+)@([^'(]+)':/gm)].map((m) => `${m[1]}@${m[2]}`))]
+const WORDS = /\b(from|based on|adapted|copied|copy of|borrowed|stolen|taken|inspired|credits?|port(ed)? (of|from)|see|ref|licen[cs]ed?|copyright|author)\b|©/i
+const ADDRESS = /\b(https?:\/\/|www\.|github\.com|stackoverflow\.com)[^\s)>\]'"`]*/gi
+
+function comments(file, text) {
+  if (file.endsWith('.css')) return [...text.matchAll(/\/\*[\s\S]*?\*\//g)].map((m) => [m.index, m[0]])
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+  const found = new Map()
+  const add = (ranges) => ranges?.forEach((r) => found.set(r.pos, text.slice(r.pos, r.end)))
+  const walk = (node) => {
+    add(ts.getLeadingCommentRanges(text, node.pos))
+    add(ts.getTrailingCommentRanges(text, node.end))
+    // A stylesheet written as a template string has comments of its own.
+    if (ts.isTemplateLiteral(node)) for (const m of node.getText().matchAll(/\/\*[\s\S]*?\*\//g)) found.set(node.getStart() + m.index, m[0])
+    node.getChildren().forEach(walk)
+  }
+  walk(source)
+  // Neighbouring line comments are one comment.
+  const merged = []
+  for (const [pos, body] of [...found].sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1)
+    if (last && body.startsWith('//') && last[1].startsWith('//') && /^\s*$/.test(text.slice(last[0] + last[1].length, pos))) last[1] = text.slice(last[0], pos + body.length)
+    else merged.push([pos, body])
+  }
+  return merged
+}
+
+let files = 0
+let total = 0
+const hits = []
+for (const id of names) {
+  const [, name, version] = id.match(/^(.+)@([^@]+)$/)
+  const dir = fs.readdirSync(store).filter((d) => d === `${name.replace('/', '+')}@${version}` || d.startsWith(`${name.replace('/', '+')}@${version}_`)).sort()[0]
+  if (!dir) throw new Error(`not installed: ${id}`)
+  const source = path.join(store, dir, 'node_modules', name, 'src')
+  for (const entry of fs.readdirSync(source, { recursive: true })) {
+    if (!/\.(ts|tsx|js|mjs|css)$/.test(entry)) continue
+    const file = path.join(source, entry)
+    const text = fs.readFileSync(file, 'utf8')
+    files++
+    for (const [pos, body] of comments(file, text)) {
+      total++
+      const addresses = body.match(ADDRESS) ?? []
+      if (!addresses.length && !WORDS.test(body)) continue
+      hits.push({ file: `${name.replace('@blocksuite/', '')}/src/${entry}`, line: text.slice(0, pos).split('\n').length, addresses, body: body.replace(/\s*\n\s*(\*|\/\/)?\s*/g, ' ').slice(0, 300) })
+    }
+  }
+}
+console.log(JSON.stringify({ packages: names.length, files, comments: total, hits }))
+```
 
 ## 9. Security fixes in `blocksuite/` since 0.22.4
 

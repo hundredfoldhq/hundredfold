@@ -49,6 +49,40 @@ export const SWAPS = [
     module: "markup-to-node.ts",
     ours: (from) => ({ import: "", body: `export { markupToNode as htmlToElement } from ${from};\n` }),
   },
+  {
+    package: "global",
+    file: "gfx/math",
+    name: "lineEllipseIntersects",
+    declaration: "export function lineEllipseIntersects(",
+    closing: "\n}\n",
+    module: "segment-ellipse.ts",
+    // What the package does with the points once it has them stays as it was.
+    ours: (from) => ({
+      import: `import { segmentEllipsePoints } from ${from};`,
+      body: [
+        "export function lineEllipseIntersects(A: IVec, B: IVec, C: IVec, rx: number, ry: number, rad = 0) {",
+        "  const points = segmentEllipsePoints(A, B, C, rx, ry, rad);",
+        "  if (points.length === 0) return null;",
+        "  return points.map(point => {",
+        "    const location = new PointLocation(point);",
+        "    const normal = Vec.uni(Vec.divV(Vec.sub(point, C), [rx ** 4, ry ** 4]));",
+        "    location.tangent = [-normal[1], normal[0]];",
+        "    return location;",
+        "  });",
+        "}",
+        "",
+      ].join("\n"),
+    }),
+  },
+  {
+    package: "affine-block-list",
+    file: "utils/get-number-prefix",
+    name: "number2roman",
+    declaration: "export function number2roman(",
+    closing: "\n}\n",
+    module: "roman-numeral.ts",
+    ours: (from) => ({ import: `import { toRoman as number2roman } from ${from};`, body: "export { number2roman };\n" }),
+  },
 ];
 
 const pathOf = (swap, built, extension) =>
