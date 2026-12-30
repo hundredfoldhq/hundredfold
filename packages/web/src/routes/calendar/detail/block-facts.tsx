@@ -1,6 +1,7 @@
 import { Fragment } from "react"
 import { useQuery } from "@tanstack/react-query"
 import type { BlockWire, CalendarWire } from "@/lib/calendar-api"
+import { AFTER_FACT, endNames, OUT_OF_ORDER, shouldFollow, skippedBecause } from "@/lib/orders"
 import { preferredWords } from "@/lib/preferred-time"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
 import { getTodoSchedule, type TodoScheduleWire } from "@/lib/todo-schedule-api"
@@ -11,6 +12,7 @@ import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { DEADLINE_STATE, when } from "../labels"
 import { chunkOf } from "../model"
 import { dueLabel } from "../time"
+import { useOccurrences } from "../use-series"
 import type { BlockActions } from "./use-block-actions"
 
 export function useBlockSchedule(todoId: string) {
@@ -70,11 +72,34 @@ function TodoFacts({ todoId, data, rows }: { todoId: string; data: CalendarWire;
   )
 }
 
+/** Which two of the calendar's out-of-order entries are this block's, as the later one or as the earlier. */
+const brokenBy = (block: BlockWire, data: CalendarWire): string[] => data.atRisk.flatMap((item) => (
+  item.kind === "out_of_order" && (item.todoId === block.todoId || item.earlier?.id === block.todoId)
+    ? shouldFollow([item.todoId, item.title].filter(Boolean).join(" "), item.earlier) : []
+))
+
+/** That its order with another block is not kept, in words, and with which where the calendar says (FR-042). */
+export function OutOfOrder({ block, data }: { block: BlockWire; data: CalendarWire }) {
+  if (!block.outOfOrder) return null
+  const said = brokenBy(block, data)
+  return (
+    <p className="text-[12.5px] text-[var(--text-primary)]" data-testid="block-out-of-order">
+      <span className="font-semibold">{OUT_OF_ORDER}</span>{said.length > 0 && `: ${said.join(". ")}`}
+    </p>
+  )
+}
+
+/** What a skipped Todo was skipped for, where it was dropped with the one it must come after. */
+export function DroppedFor({ todoId, owner }: { todoId: string; owner: string | undefined }) {
+  const skippedFor = useOccurrences(owner).get(todoId)?.occurrence.skippedFor
+  return skippedFor === undefined ? null : <p className="cal-said2">{skippedBecause(skippedFor)}</p>
+}
+
 /** When it is planned, which part of its Todo it is, and what it was planned from. */
 export function BlockFacts({ block, data }: { block: BlockWire; data: CalendarWire }) {
   const zone = useTimeZone()
   const chunk = chunkOf(data.blocks, block)
-  const rows: Row[] = [["Planned", `${when(block, zone)}${held(block)}`], ["Part", chunk ? `${chunk.index} of ${chunk.of}` : ""]]
+  const rows: Row[] = [["Planned", `${when(block, zone)}${held(block)}`], ["Part", chunk ? `${chunk.index} of ${chunk.of}` : ""], [AFTER_FACT, block.after ? endNames(block.after) : ""]]
   return block.todoId ? <TodoFacts todoId={block.todoId} data={data} rows={rows} /> : <Facts rows={rows} />
 }
 

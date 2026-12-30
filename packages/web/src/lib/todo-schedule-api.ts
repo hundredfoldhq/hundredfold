@@ -21,7 +21,7 @@ export interface PlannedBlockWire {
 /** The reasons a Todo has no time on the calendar; the gateway has the words, and sends them with each. */
 export type NotScheduledWhy =
   | "auto_off" | "calendar_off" | "sprint_not_started" | "needs_estimate" | "no_free_time" | "beyond_horizon"
-  | "no_schedule" | "no_single_slot" | "waiting"
+  | "no_schedule" | "no_single_slot" | "waiting_for_order" | "waiting"
 
 /**
  * Whether and when the Todo is on the calendar (plan call C62). Null where there is nothing to say: a Todo that is closed,

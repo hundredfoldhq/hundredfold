@@ -8,54 +8,82 @@ import { Anchored } from "../detail/anchored"
 import { useBlockSchedule } from "../detail/block-facts"
 import { QuickFixes } from "../detail/quick-fixes"
 import { riskLine } from "../labels"
+import { cancelledWords } from "@/lib/orders"
 import { useEditor } from "../editors/editor-host"
 import { SeriesEditor } from "../series/series-editor"
 import { seriesTitle } from "../series/series-text"
 import { todayIn } from "../time"
 import { useToday } from "../use-calendar"
+import { useMayOrder } from "../use-may-order"
+import { HeldSeries, HeldTodo } from "./held-detail"
+import { riskRows, type RiskRow } from "./risk-rows"
 
-const RANK: Record<AtRiskWire["kind"], number> = { deadline: 0, conflict: 1, unplaced: 2, needs_estimate: 3 }
+type RowProps = React.ComponentProps<"button"> & { row: RiskRow; calendarZone: string; board: BoardLook }
 
-/** One row a Todo: its most pressing entry, a deadline first. */
-export function byTodo(items: AtRiskWire[]): AtRiskWire[] {
-  const rows = new Map<string, AtRiskWire>()
-  for (const item of [...items].sort((a, b) => RANK[a.kind] - RANK[b.kind])) {
-    if (!rows.has(item.todoId)) rows.set(item.todoId, item)
-  }
-  return [...rows.values()]
+/** What a row or its detail says of it. A held one's line names all it waits on. */
+function useRiskWords({ item, ends }: RiskRow, calendarZone: string): { state: string; detail: string } {
+  const mine = useMayOrder(item.board)
+  const line = riskLine(item, useTimeZone(), calendarZone, mine)
+  return item.kind === "held" ? { state: line.state, detail: cancelledWords(ends) } : line
 }
 
-type RowProps = React.ComponentProps<"button"> & { item: AtRiskWire; calendarZone: string; board: BoardLook }
+const titleOf = (item: AtRiskWire): string => item.title ?? item.todoId ?? "Repeating Todo"
 
-const Row = forwardRef<HTMLButtonElement, RowProps>(function Row({ item, calendarZone, board, ...props }, ref) {
-  const { state, detail } = riskLine(item, useTimeZone(), calendarZone)
+const Row = forwardRef<HTMLButtonElement, RowProps>(function Row({ row, calendarZone, board, ...props }, ref) {
+  const { state, detail } = useRiskWords(row, calendarZone)
+  const { item } = row
   return (
     <button ref={ref} type="button" className="cal-li" title={item.todoId} {...props}>
       <b className="cal-dot" {...boardProps(board)} aria-hidden />
-      <span className="cal-li__t">{item.title}<span className="sr-only"> {item.todoId}</span><small>{[board.project && board.said, state, detail].filter(Boolean).join(". ")}</small></span>
+      <span className="cal-li__t">{titleOf(item)}{item.todoId && <span className="sr-only"> {item.todoId}</span>}<small>{[board.project && board.said, state, detail].filter(Boolean).join(". ")}</small></span>
     </button>
   )
 })
 
-/** Why a Todo is at risk and the ways out (FR-032, FR-033). */
-function RiskDetail({ item, calendarZone, onClose }: { item: AtRiskWire; calendarZone: string; onClose: () => void }) {
-  const zone = useTimeZone()
-  const navigate = useNavigate()
-  const line = riskLine(item, zone, calendarZone)
-  const view = useBlockSchedule(item.todoId).data
-  const why = view?.riskReason
+interface DetailProps { row: RiskRow; calendarZone: string; sheet: boolean; owner: string | undefined; onClose: () => void }
+
+/** Why a Todo at risk of its deadline is, and the ways out (FR-032, FR-033). */
+function Why({ item }: { item: AtRiskWire & { todoId: string } }) {
+  const why = useBlockSchedule(item.todoId).data?.riskReason
+  const mine = useMayOrder(item.board)
   return (
-    <div className="cal cal-pop" data-testid="risk-detail">
-      <div>
-        <div className="cal-pop__h"><h3>{item.title}</h3></div>
-        <p className="cal-said2">{item.todoId}</p>
-        <p className="text-[13px]"><span className="font-semibold">{line.state}</span>{line.detail && ` · ${line.detail}`}</p>
-      </div>
+    <>
       {why && <p className="cal-said2"><span className="font-semibold text-[var(--text-primary)]">Why: </span>{why}</p>}
-      {item.kind === "deadline" && <QuickFixes todoId={item.todoId} />}
+      {item.kind === "deadline" && <QuickFixes todoId={item.todoId} mayOrder={mine} />}
+    </>
+  )
+}
+
+/** What there is to do about it: the choices a held one waits for, or the way to its Todo. */
+function Ways({ row, sheet, owner, onClose }: Omit<DetailProps, "calendarZone">) {
+  const navigate = useNavigate()
+  const { item, ends } = row
+  if (item.kind === "held") {
+    return item.todoId === undefined
+      ? <HeldSeries item={item} ends={ends} sheet={sheet} owner={owner} onClose={onClose} />
+      : <HeldTodo item={item} ends={ends} sheet={sheet} onClose={onClose} />
+  }
+  return (
+    <>
+      <Why item={item} />
       <div className="cal-pop__f">
         <button type="button" className="cal-bt cal-bt--soft max-[700px]:!h-11 max-[700px]:flex-1" onClick={() => { onClose(); void navigate(`/todos/${encodeURIComponent(item.todoId)}`) }}>Open Todo</button>
       </div>
+    </>
+  )
+}
+
+/** Why it is at risk and what there is to do. */
+function RiskDetail({ row, calendarZone, ...props }: DetailProps) {
+  const line = useRiskWords(row, calendarZone)
+  return (
+    <div className="cal cal-pop" data-testid="risk-detail">
+      <div>
+        <div className="cal-pop__h"><h3>{titleOf(row.item)}</h3></div>
+        <p className="cal-said2">{row.item.todoId ?? "Repeating Todo"}</p>
+        <p className="text-[13px]"><span className="font-semibold">{line.state}</span>{line.detail && ` · ${line.detail}`}</p>
+      </div>
+      <Ways row={row} {...props} />
     </div>
   )
 }
@@ -89,10 +117,10 @@ export function AtRiskList({ data, series, owner, sheet }: ListProps) {
   return (
     <ul className="cal-list">
       {series.map((one) => <StackRow key={one.id} series={one} onOpen={() => open(one)} />)}
-      {byTodo(data.atRisk).map((item) => (
-        <li key={item.todoId}>
-          <Anchored sheet={sheet} label={`${item.title ?? item.todoId}: at risk`} trigger={<Row item={item} calendarZone={data.timeZone} board={boardLook(data, item.board, item.project)} />}>
-            {(close) => <RiskDetail item={item} calendarZone={data.timeZone} onClose={close} />}
+      {riskRows(data.atRisk).map((row) => (
+        <li key={row.key}>
+          <Anchored sheet={sheet} label={`${titleOf(row.item)}: at risk`} trigger={<Row row={row} calendarZone={data.timeZone} board={boardLook(data, row.item.board, row.item.project)} />}>
+            {(close) => <RiskDetail row={row} calendarZone={data.timeZone} sheet={sheet} owner={owner} onClose={close} />}
           </Anchored>
         </li>
       ))}

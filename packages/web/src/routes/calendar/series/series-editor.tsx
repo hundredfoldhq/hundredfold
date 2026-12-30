@@ -1,4 +1,4 @@
-import { useState } from "react"
+import { useEffect, useState } from "react"
 import { createSeries, deleteSeries, patchSeries, type SeriesWire } from "@/lib/calendar-api"
 import { Button } from "@/components/ui/button"
 import { draftedRows } from "@/lib/orders"
@@ -99,6 +99,8 @@ interface EditorProps {
   owner: string | undefined
   sheet: boolean
   onClose: () => void
+  /** Opened to end it: the delete question is asked at once. */
+  ending?: boolean
 }
 
 /**
@@ -131,11 +133,15 @@ const ownTodos = (series: SeriesWire | undefined): ReadonlySet<string> => (serie
 const boardOf = (form: SeriesForm, boards: BoardOption[]): string => form.board || (form.parentId ? "" : boards[0]?.value) || ""
 
 /** Whether the delete question is open. Asked from the rail ("End the repeat"), the focus goes to its first answer. */
-function useDeleteAsk() {
-  const [asking, setAsking] = useState(false)
+function useDeleteAsk(ending = false) {
+  const [asking, setAsking] = useState(ending)
+  const focusFirst = () => window.setTimeout(() => document.querySelector<HTMLElement>("[data-delete-first]")?.focus(), 0)
+  useEffect(() => {
+    if (ending) focusFirst()
+  }, [ending])
   const fromRail = () => {
     setAsking(true)
-    window.setTimeout(() => document.querySelector<HTMLElement>("[data-delete-first]")?.focus(), 0)
+    focusFirst()
   }
   return { asking, setAsking, fromRail }
 }
@@ -182,13 +188,13 @@ function Foot({ series, saving, pickerOpen, ask, onClose, onSave }: { series: Se
   )
 }
 
-function Editor({ series, parent, day, owner, sheet, onClose, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
+function Editor({ series, parent, day, owner, sheet, onClose, ending, seed, onAnother }: EditorProps & { seed?: SeriesForm; onAnother: (form: SeriesForm) => void }) {
   const boards = useSeriesBoards(owner)
   const isDark = useIsDark()
   const { form, change, changed } = useSeriesForm(series, day, seed, parent)
   const saving = useSeriesSave(series, owner, onClose)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const ask = useDeleteAsk()
+  const ask = useDeleteAsk(ending)
   if (saving.left > 0) return <LeftOpen left={saving.left} sheet={sheet} onClose={onClose} />
   const placed = { ...takeTyped(form), board: boardOf(form, boards) }
   const save = () => { if (!saving.pending && !pickerOpen) saving.save(placed) }
