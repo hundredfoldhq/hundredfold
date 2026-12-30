@@ -10,6 +10,8 @@ export interface RiskRow {
   item: AtRiskWire
   /** For a held one: every earlier one it waits on. */
   ends: (OrderEnd | null)[]
+  /** For a held one that is also late: its one row says that too (FR-044). */
+  deadline?: Extract<AtRiskWire, { kind: "deadline" }>
 }
 
 /** Which Todo or repeat a row is about. */
@@ -17,7 +19,8 @@ const about = (item: AtRiskWire): string => (item.todoId ?? item.seriesId)!
 
 /**
  * One row for each held Todo or repeat, naming all it waits on, and one for each two that are out of order. Of the rest one
- * a Todo, its most pressing, a deadline first; none for a Todo that is held, which is what there is to put right.
+ * a Todo, its most pressing, a deadline first; none for a Todo that is held, which is what there is to put right, though
+ * its row keeps what there is to say of its deadline.
  */
 export function riskRows(items: readonly AtRiskWire[]): RiskRow[] {
   const rows = new Map<string, RiskRow>()
@@ -33,7 +36,9 @@ export function riskRows(items: readonly AtRiskWire[]): RiskRow[] {
       // Two that may not be opened are two rows all the same.
       const key = `order ${id} ${item.earlier?.id ?? index}`
       rows.set(key, { key, item, ends: [item.earlier] })
-    } else if (!held.has(id) && !rows.has(id)) {
+    } else if (held.has(id)) {
+      if (item.kind === "deadline") rows.get(`held ${id}`)!.deadline = item
+    } else if (!rows.has(id)) {
       rows.set(id, { key: id, item, ends: [] })
     }
   }

@@ -21,20 +21,21 @@ import { AtRiskList } from "../lists/at-risk-list"
 import { riskRows } from "../lists/risk-rows"
 import { UnscheduledList } from "../lists/unscheduled-list"
 import { dayModel, monthGrid } from "../model"
+import { leftText } from "../runs/run-text"
 import { monthCells } from "../month/month-model"
 import { calendarFixture } from "./fixtures"
 import { seriesFixture } from "./series-fixtures"
 
 const calls = vi.hoisted(() => ({
   getCalendar: vi.fn(), getSeries: vi.fn(), patchSeries: vi.fn(), undoChange: vi.fn(), getDeadlineFixes: vi.fn(), applyDeadlineFix: vi.fn(),
-  getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(), setStatus: vi.fn(), member: vi.fn(), patch: vi.fn(), patchBlock: vi.fn(),
+  getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(), setStatus: vi.fn(), member: vi.fn(), patch: vi.fn(), patchBlock: vi.fn(), tree: vi.fn(),
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/calendar-api")>()), ...calls }))
 vi.mock("@/lib/todo-schedule-api", () => ({ getTodoSchedule: calls.getTodoSchedule, patchTodoSchedule: calls.patchTodoSchedule, getCalendarSchedules: async () => [] }))
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>()
-  return { ...actual, patch: calls.patch, api: { ...actual.api, setWorkItemStatus: calls.setStatus, searchWorkItems: async () => ({ workItems: [] }) } }
+  return { ...actual, patch: calls.patch, api: { ...actual.api, setWorkItemStatus: calls.setStatus, getWorkItemTree: calls.tree, searchWorkItems: async () => ({ workItems: [] }) } }
 })
 vi.mock("@/lib/todo-preview", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/todo-preview")>()), useTodoPreview: () => ({ data: undefined }) }))
 vi.mock("@/hooks/use-time-zone", () => ({ useTimeZone: () => "UTC" }))
@@ -57,6 +58,7 @@ const series = (patch: Partial<SeriesWire> = {}) => seriesFixture({ id: "ser_pra
 
 const client = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
 const show = (node: React.ReactNode) => render(<QueryClientProvider client={client()}><MemoryRouter><EditorHost>{node}</EditorHost></MemoryRouter></QueryClientProvider>)
+const tree = (...children: string[]) => ({ tree: { root: { id: "TSK-9", status: "backlog", children: children.map((status) => ({ status, children: [] })) } } })
 const viewer = () => ({ kind: "member", user: { id: "mia1" }, boards: [{ department: "ops", role: "viewer" }] })
 
 beforeEach(() => {
@@ -65,6 +67,7 @@ beforeEach(() => {
   calls.getTodoSchedule.mockResolvedValue(schedule())
   calls.patchTodoSchedule.mockResolvedValue(schedule())
   calls.member.mockReturnValue(null)
+  calls.tree.mockResolvedValue(tree())
 })
 afterEach(() => clearNoticeSink())
 
@@ -129,7 +132,7 @@ describe("At risk", () => {
     expect(riskRows(risk).map((row) => row.item.kind)).toEqual(["held", "held", "out_of_order", "out_of_order"])
     list()
     expect(rows()).toEqual([
-      "Pay TSK-9Waiting for your choice. TSK-7 Write was cancelled",
+      "Pay TSK-9Waiting for your choice. TSK-7 Write was cancelled. Missed · Short by 30m",
       "PracticeWaiting for your choice. TSK-7 Write was cancelled",
       "Send TSK-8Out of order. TSK-8 Send comes after TSK-7 Write",
       "Send TSK-8Out of order. TSK-8 Send comes after a Todo you can't open",
@@ -144,6 +147,39 @@ describe("At risk", () => {
     expect(within(choices).getAllByRole("button").map((button) => button.textContent)).toEqual(["Go ahead anyway", "Wait for another Todo", "Cancel this one too"])
     fireEvent.click(within(choices).getByRole("button", { name: "Go ahead anyway" }))
     await waitFor(() => expect(calls.patchTodoSchedule).toHaveBeenCalledWith("TSK-9", { orders: [{ do: "set_aside", order: "ord_2" }], expectedVersion: 4 }))
+  })
+
+  it("waits to cancel a held Todo where its own page does, over an open sub-Todo", async () => {
+    calls.getTodoSchedule.mockResolvedValue(schedule({ todoId: "TSK-9", orders: orders([held]) }))
+    calls.tree.mockResolvedValue(tree("backlog", "done"))
+    list()
+    fireEvent.click(screen.getByRole("button", { name: /^Pay/ }))
+    expect(await screen.findByText("1 sub-Todo still open")).toBeTruthy()
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Cancel this one too" }).disabled).toBe(true)
+  })
+
+  it("cancels one with no open sub-Todo", async () => {
+    calls.getTodoSchedule.mockResolvedValue(schedule({ todoId: "TSK-9", orders: orders([held]) }))
+    calls.setStatus.mockResolvedValue({})
+    list()
+    fireEvent.click(screen.getByRole("button", { name: /^Pay/ }))
+    const cancel = () => screen.getByRole<HTMLButtonElement>("button", { name: "Cancel this one too" })
+    await screen.findByTestId("order-held")
+    await waitFor(() => expect(cancel().disabled).toBe(false))
+    fireEvent.click(cancel())
+    await waitFor(() => expect(calls.setStatus).toHaveBeenCalled())
+  })
+
+  it("says on a held one's row and in its detail that its deadline is at risk", async () => {
+    show(<AtRiskList data={calendarFixture({ atRisk: [
+      { kind: "deadline", todoId: "TSK-9", title: "Pay", state: "will_miss", shortfallMin: 0, dueAt: "2026-03-13T00:00:00.000Z" },
+      { kind: "held", todoId: "TSK-9", title: "Pay", earlier: CANCELLED },
+    ] })} series={[]} owner={undefined} sheet={false} />)
+    const said = "TSK-7 Write was cancelled. Will miss · due Thu 12"
+    expect(rows()).toHaveLength(1)
+    expect(rows()[0]).toContain(`Waiting for your choice. ${said}`)
+    fireEvent.click(screen.getByRole("button", { name: /^Pay/ }))
+    expect((await screen.findByTestId("risk-detail")).textContent).toContain(`Waiting for your choice · ${said}`)
   })
 
   it("asks of a whole repeat on the repeat, and ends it where asked", async () => {
@@ -174,6 +210,14 @@ describe("At risk", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Pay/ }))
     expect(await screen.findByText("“Write” was cancelled, so this is waiting for a choice.")).toBeTruthy()
     expect(screen.queryByTestId("order-held")).toBeNull()
+  })
+})
+
+describe("what a run left at risk", () => {
+  it("names the earlier one by the id it is told, and only null as one the reader can't open", () => {
+    const item = { kind: "out_of_order", todoId: "TSK-2", title: null, blockId: "wb_1" } as const
+    expect(leftText({ ...item, earlier: "TSK-1" }, "UTC")).toBe("Out of order · TSK-2 comes after TSK-1")
+    expect(leftText({ ...item, earlier: null }, "UTC")).toBe("Out of order · TSK-2 comes after a Todo you can't open")
   })
 })
 

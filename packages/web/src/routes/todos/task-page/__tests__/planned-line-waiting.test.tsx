@@ -34,3 +34,23 @@ describe("a Planned line that is waiting", () => {
     expect(screen.getByRole("link", { name: "Open TSK-7 Write" }).getAttribute("href")).toBe("/todos/TSK-7")
   })
 })
+
+describe("a Planned line that names one Todo inside another's name", () => {
+  const todo = (id: string, title: string): OrderEnd => ({ type: "todo", id, title, status: "backlog" })
+  const links = () => screen.queryAllByRole("link").map((link) => link.textContent)
+  const waiting = (text: string, list: Array<[OrderEnd, string]>) => {
+    const after = list.map(([earlier, state], index) => ({ id: `ord_${index}`, kind: "after", state, earlier }))
+    const view = { owner: "@operator", planned: { state: "not_scheduled", why: "waiting_for_order", text }, orders: { after, before: [], held: false } }
+    render(<MemoryRouter><PlannedLine view={view as unknown as TodoScheduleWire} schedule={{ undo: null, saving: false, save: vi.fn() } as never} editable={false} /></MemoryRouter>)
+  }
+
+  it("has the way to the longer one only", () => {
+    waiting("waiting for TSK-7 Report draft", [[{ type: "series", id: "ser_report", title: "Report" }, "counts"], [todo("TSK-7", "Report draft"), "counts"]])
+    expect(links()).toEqual(["Open TSK-7"])
+  })
+
+  it("has none to one that nothing waits for any more", () => {
+    waiting("waiting for TSK-7 Write", [[todo("TSK-7", "Write"), "counts"], [{ type: "series", id: "ser_w", title: "Write" }, "set_aside"]])
+    expect(links()).toEqual(["Open TSK-7"])
+  })
+})

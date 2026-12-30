@@ -1,4 +1,4 @@
-import type { AtRiskWire, BlockChangeWire, BusyKindWire, BusyWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
+import type { AtRiskWire, RunRiskWire, BlockChangeWire, BusyKindWire, BusyWire, DeadlineStateWire, DeadlineWire, FixWire, UnplacedWhy } from "@/lib/calendar-api"
 import { cancelledWords, EVERY_DAY, heldState, OUT_OF_ORDER, setAsideWords, shouldFollow, type OrderEnd } from "@/lib/orders"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { clock, clockRange, dayMonth, dayShort, dueLabel, todayIn, weekdayShort, zoned } from "./time"
@@ -58,7 +58,7 @@ const CONFLICT_WITH = { todo: "another block", busy: "busy time", external: "a m
 
 type RiskWords = { state: string; detail: string }
 
-type OrderRisk = Extract<AtRiskWire, { kind: "held" | "out_of_order" }>
+type OrderRisk = Extract<AtRiskWire | RunRiskWire, { kind: "held" | "out_of_order" }>
 
 function orderRiskLine(item: OrderRisk, mine: boolean): RiskWords {
   if (item.kind === "held") return { state: heldState(mine), detail: cancelledWords([item.earlier]) }
@@ -66,7 +66,7 @@ function orderRiskLine(item: OrderRisk, mine: boolean): RiskWords {
 }
 
 /** `mine`: whoever reads it may make the choice a held one waits for. */
-export function riskLine(item: AtRiskWire, zone: string, calendarZone: string, mine = true): RiskWords {
+export function riskLine(item: AtRiskWire | RunRiskWire, zone: string, calendarZone: string, mine = true): RiskWords {
   if (item.kind === "held" || item.kind === "out_of_order") return orderRiskLine(item, mine)
   if (item.kind === "needs_estimate") return { state: "Needs an estimate", detail: "" }
   if (item.kind === "unplaced") return { state: "Not placed", detail: `${UNPLACED_WHY[item.why]} · ${formatMinutes(item.min)} left` }

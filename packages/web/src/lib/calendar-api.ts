@@ -202,6 +202,11 @@ type AtRiskKind =
   | { kind: "out_of_order"; todoId: string; title: string | null; blockId: string | null; earlier: OrderEnd | null }
   | HeldRiskWire
 
+/** The same as a run tells it: an earlier one is only its id, or null where the reader may not open it. */
+export type RunRiskWire =
+  | Exclude<AtRiskWire, { kind: "held" | "out_of_order" }>
+  | { kind: "out_of_order"; todoId: string; title: string | null; blockId: string | null; earlier: string | null }
+
 /** One that waits for a choice, its earlier one cancelled. Exactly one of the two ids, which is how a repeat is told from a Todo. */
 export type HeldRiskWire = { board?: string; project?: CalendarProjectWire; kind: "held"; title: string | null; earlier: OrderEnd | null }
   & ({ todoId: string; seriesId?: never } | { seriesId: string; todoId?: never })
@@ -251,7 +256,7 @@ export interface RunWire extends Omit<LastRunWire, "changeCount"> {
   changes: RunChangeWire[]
   rejected: Array<{ todoId?: string; title?: string | null; change: { op: RunOpWire; todoId: string }; reason: string }>
   /** A run is told of nothing that is held. */
-  atRisk: Exclude<AtRiskWire, { kind: "held" }>[]
+  atRisk: RunRiskWire[]
   reasonWithheld?: true
 }
 

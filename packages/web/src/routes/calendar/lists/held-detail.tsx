@@ -5,6 +5,8 @@ import { draftOps, heldBy, heldQuestion, writeSeriesOrders, writeTodoOrders, typ
 import { raiseNotice } from "@/lib/notices"
 import { useMember } from "@/hooks/use-principal"
 import { useSetWorkItemStatus } from "@/routes/todos/use-todos"
+import { useCloseGate } from "@/routes/todos/pickers/close-gate"
+import { cancelChoice } from "@/routes/todos/task-page/use-task-relations"
 import { invalidateTodoCaches } from "@/routes/todos/todo-edit-request"
 import { latestTodoVersion } from "@/routes/todos/task-page/todo-write-queue"
 import { useBlockSchedule } from "../detail/block-facts"
@@ -30,6 +32,18 @@ const OPEN = "cal-bt cal-bt--soft max-[700px]:!h-11 max-[700px]:flex-1"
 /** The orders of its own that hold it, once they have been read; none while there is nothing to choose from. */
 const choosable = (orders: OrdersWire | undefined) => (orders ? heldBy(orders) : [])
 
+/**
+ * "Cancel this one too", which is the operator's alone, as on the Todo's own page, and waits where the page's does: over
+ * open sub-Todos, and until they have been counted.
+ */
+function useCancelDrop(todoId: string, offered: boolean, run: () => void) {
+  const gate = useCloseGate(todoId, offered)
+  if (!offered) return undefined
+  const unread = gate.failed ? "Couldn't check its sub-Todos" : gate.pending ? "Checking sub-Todos…" : undefined
+  const choice = cancelChoice(gate.counts.openChildren, run)!
+  return { label: "Cancel this one too", run, blocked: unread ?? choice.blocked }
+}
+
 /** A day's Todo, or a Todo of no repeat. */
 export function HeldTodo({ item, ends, sheet, onClose }: DetailProps) {
   const todoId = item.todoId!
@@ -47,15 +61,15 @@ export function HeldTodo({ item, ends, sheet, onClose }: DetailProps) {
       await invalidateTodoCaches(qc, todoId)
     }
   }
-  // Cancelling is the operator's alone, as on the Todo's own page. Over open sub-Todos the gateway refuses, and says so.
   const cancel = () => status.mutate(
     { id: todoId, status: "cancelled" },
     { onError: (cause) => raiseNotice({ level: "error", title: `Couldn't cancel ${todoId}`, description: writeError(cause) }) },
   )
+  const drop = useCancelDrop(todoId, !member && held.length > 0, cancel)
   return (
     <>
       {held.length > 0
-        ? <HeldChoices held={held} later="todo" exclude={new Set([todoId])} sheet={sheet} apply={apply} drop={member ? undefined : { label: "Cancel this one too", run: cancel }} />
+        ? <HeldChoices held={held} later="todo" exclude={new Set([todoId])} sheet={sheet} apply={apply} drop={drop} />
         : <p className={QUESTION}>{heldQuestion(ends, "todo", mine)}</p>}
       <div className="cal-pop__f">
         <button type="button" className={OPEN} onClick={() => { onClose(); void navigate(`/todos/${encodeURIComponent(todoId)}`) }}>Open Todo</button>

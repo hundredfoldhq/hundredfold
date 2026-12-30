@@ -132,7 +132,8 @@ export const endNames = (ends: readonly (OrderEnd | null)[]): string => listed(e
 export const waitingFor = (ends: readonly (OrderEnd | null)[]): string => `Waiting for ${ends.length > 0 ? endNames(ends) : "another Todo"}`
 
 /** Of the two that are out of order, the one that should come second is said first, as the order reads. */
-export const shouldFollow = (later: string, earlier: OrderEnd | null): string => `${later} comes after ${endName(earlier)}`
+export const shouldFollow = (later: string, earlier: OrderEnd | string | null): string =>
+  `${later} comes after ${typeof earlier === "string" ? earlier : endName(earlier)}`
 
 /** The way to the one being waited for, and its whole name for who cannot see which row it is on. */
 export const openWords = (end: OrderEnd): { said: string; name: string } =>

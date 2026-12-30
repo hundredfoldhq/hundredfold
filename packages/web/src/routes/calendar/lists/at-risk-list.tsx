@@ -20,11 +20,14 @@ import { riskRows, type RiskRow } from "./risk-rows"
 
 type RowProps = React.ComponentProps<"button"> & { row: RiskRow; calendarZone: string; board: BoardLook }
 
-/** What a row or its detail says of it. A held one's line names all it waits on. */
-function useRiskWords({ item, ends }: RiskRow, calendarZone: string): { state: string; detail: string } {
+/** What a row or its detail says of it. A held one's line names all it waits on, and its deadline where that is at risk. */
+function useRiskWords({ item, ends, deadline }: RiskRow, calendarZone: string): { state: string; detail: string } {
   const mine = useMayOrder(item.board)
-  const line = riskLine(item, useTimeZone(), calendarZone, mine)
-  return item.kind === "held" ? { state: line.state, detail: cancelledWords(ends) } : line
+  const zone = useTimeZone()
+  const line = riskLine(item, zone, calendarZone, mine)
+  if (item.kind !== "held") return line
+  const late = deadline && riskLine(deadline, zone, calendarZone)
+  return { state: line.state, detail: [cancelledWords(ends), late && [late.state, late.detail].filter(Boolean).join(" · ")].filter(Boolean).join(". ") }
 }
 
 const titleOf = (item: AtRiskWire): string => item.title ?? item.todoId ?? "Repeating Todo"

@@ -2,7 +2,7 @@ import { useState } from "react"
 import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { Ban } from "@/components/ui/icon"
-import { endName, openWords, type OrderEnd } from "@/lib/orders"
+import { endName, openWords, type OrderEnd, type OrderState } from "@/lib/orders"
 import { CALENDAR_TAB_HREF } from "@/lib/todos-tab-entry"
 import type { PlannedWire, TodoScheduleWire } from "@/lib/todo-schedule-api"
 import { boardLook, boardProps, NO_BOARD } from "@/routes/calendar/board"
@@ -70,10 +70,23 @@ function Blocks({ view, planned }: { view: TodoScheduleWire; planned: PlannedBlo
   )
 }
 
-/** Those of what it comes after that the line says it waits for: it names them as `endName` does. */
+/** The orders something can still be waiting for. */
+const WAITED: ReadonlySet<OrderState> = new Set(["counts", "held", "not_planned"])
+
+/**
+ * Those of what it comes after that the line says it waits for: it names them as `endName` does. The longest name is
+ * looked for first and taken out of the text, so that a name inside another one is not found there.
+ */
 function awaited(view: TodoScheduleWire, text: string): OrderEnd[] {
-  const named = (view.orders?.after ?? []).flatMap(({ earlier }) => (earlier && text.includes(endName(earlier)) ? [earlier] : []))
-  return [...new Map(named.map((end) => [end.id, end])).values()]
+  const ends = (view.orders?.after ?? []).flatMap(({ earlier, state }) => (earlier && WAITED.has(state) ? [earlier] : []))
+  let rest = text
+  const named = new Set<string>()
+  for (const end of [...ends].sort((a, b) => endName(b).length - endName(a).length)) {
+    if (!rest.includes(endName(end))) continue
+    named.add(end.id)
+    rest = rest.split(endName(end)).join("\n")
+  }
+  return [...new Map(ends.filter((end) => named.has(end.id)).map((end) => [end.id, end])).values()]
 }
 
 const OPEN = "focus-outline mr-3 inline-flex min-h-6 w-fit items-center rounded-sm text-[12px] font-semibold text-[var(--accent)] outline-none hover:underline max-[700px]:min-h-11"
