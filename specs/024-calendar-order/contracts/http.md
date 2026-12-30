@@ -65,7 +65,8 @@ Who may write is what those routes ask today, of the later one. The earlier one 
 - it is there only where the day's Todo is cancelled now and its latest move is a skip for its pair (research R6): absent on
   every other one, so gone again once it is brought back, and after any later move;
 - its value is the earlier Todo as `earlier` is told above, `{ "type": "todo", "id", "title", "status" }`, or `null` for a
-  reader who may not open it. `null` is a day dropped for a Todo they can't open, so the field is not left out there;
+  reader who may not open it, or may not read the repeat it is a day of, as for `earlier`. `null` is a day dropped for a
+  Todo that is not theirs to be told of, so the field is not left out there;
 - it is on the days that are listed anyway, the open ones and those closed in the last 14 days, and is read for all of a
   repeat's at once. A repeat whose owner lost its board lists none.
 

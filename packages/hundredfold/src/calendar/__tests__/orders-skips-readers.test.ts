@@ -8,7 +8,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { at, call, createTodo, expectStatus, settle, startCalendar, stopCalendar } from "./placement-harness.js";
 import { sessionHeaders, writeScopedOrg } from "../../gateway/__tests__/department-scope-harness.js";
 import { clean, repeat, repeatOrder, quiet } from "../orders/__tests__/harness.js";
-import { clearPrivacy, makePrivate } from "./private-boards-fixture.js";
+import { CALLER_SESSION_HEADER } from "../../mcp/identity.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
 type Harness = Awaited<ReturnType<typeof startCalendar>>;
 let harness: Harness;
@@ -98,6 +99,14 @@ describe("what a day was skipped for", () => {
   });
 });
 
+describe("a history whose reader may be told of the earlier Todo but not see it", () => {
+  it("still says null, and not nothing, on the move", async () => {
+    const { visibleEvents } = await import("../../gateway/work-item-payload.js");
+    const event = { toStatus: "cancelled", detail: { skippedFor: "PLA-1", skipped: true } } as never;
+    expect(visibleEvents([event], () => false)[0]!.detail).toEqual({ skippedFor: null, skipped: true });
+  });
+});
+
 describe("what a listed day was dropped for", () => {
   type Listed = { todoId: string; skippedFor?: unknown };
   type Row = { template: { title: string }; occurrences: Listed[] };
@@ -123,6 +132,32 @@ describe("what a listed day was dropped for", () => {
   it("is null for a reader who may not open the earlier one", async () => {
     const { E, L } = await skippedPair("platform", "engineering");
     const agent = await sessionOf("eng-dev");
+    expect((await listed(L, agent)).skippedFor).toEqual(dropped(E));
+    makePrivate(db, "platform");
+    expect(await listed(L, agent)).toHaveProperty("skippedFor", null);
+  });
+
+  it("marks the agent it names a private board's Todo to, where nothing else in the list says anything of that board", async () => {
+    const { E, L } = await skippedPair("platform", "engineering");
+    makePrivate(db, "platform");
+    grantEmployee(db, "platform", "eng-dev");
+    db.prepare("DELETE FROM calendar_orders").run();
+    const agent = await sessionOf("eng-dev");
+    const sessionId = agent[CALLER_SESSION_HEADER]!;
+    const marks = () => db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(sessionId);
+    expect(marks()).toEqual([]);
+    // Asked of the viewer itself: over HTTP the gateway also marks a session from the ids in any reply.
+    const { ordersViewer } = await import("../orders/view.js");
+    const viewer = ordersViewer({ db, config: harness.context.getConfig(), now: Date.now(), reads: () => true, sessionId });
+    expect(viewer.ofDays([{ todoId: L, status: "cancelled" }])[0]!.skippedFor).toEqual(dropped(E));
+    expect(marks()).toEqual(["platform"]);
+    expect((await listed(L, agent)).skippedFor).toEqual(dropped(E));
+  });
+
+  it("is null for an earlier Todo moved to a private board, though its repeat is still on an open one", async () => {
+    const { E, L } = await skippedPair("engineering", "engineering");
+    const agent = await sessionOf("eng-dev");
+    db.prepare("UPDATE work_items SET department = 'platform' WHERE id = ?").run(E);
     expect((await listed(L, agent)).skippedFor).toEqual(dropped(E));
     makePrivate(db, "platform");
     expect(await listed(L, agent)).toHaveProperty("skippedFor", null);

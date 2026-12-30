@@ -236,6 +236,24 @@ describe("what is left alone", () => {
   });
 });
 
+describe("what a member's list of repeats says of an earlier one on a calendar that is not theirs", () => {
+  it("is null, though they may open that day's Todo", async () => {
+    const earlier = await s.repeat("Warm-up");
+    const after = await s.repeat("Practice", "member");
+    s.orderRow(after, earlier);
+    await s.quiet();
+    const [E, L] = [s.today(earlier), s.today(after)];
+    await skip(E);
+    const { series } = await s.ok(s.h.as(s.mia, "GET", "/api/calendar/series"));
+    const day = (series as Array<{ occurrences: Array<{ todoId: string }> }>).flatMap((row) => row.occurrences).find((one) => one.todoId === L);
+    expect(day).toHaveProperty("skippedFor", null);
+    // The Todo itself is theirs to open, and its history says so.
+    const { events } = await s.ok(s.h.as(s.mia, "GET", `/api/member/todos/${L}`));
+    expect((events as Array<{ toStatus: string | null; detail: Record<string, unknown> }>).find((event) => event.toStatus === "cancelled")!.detail)
+      .toHaveProperty("skippedFor", E);
+  });
+});
+
 describe("what the later one's skip says of who did it", () => {
   it("passes on the employee a move was made by and for", async () => {
     const { E, L } = await pair();
