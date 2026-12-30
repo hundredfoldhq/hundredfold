@@ -10,6 +10,10 @@ import { holdRefusal } from "../work-items/department-scope.js";
 import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, MAX_SUBTASK_DEPTH, type WorkItem } from "../work-items/store.js";
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { parseOrderOps, type OrderOp } from "./orders/ops.js";
+import { markHeard, ownerReadsEndOf, readsEndOf } from "./orders/readers.js";
+import { announceOrderEnds, applyOrders, OrderRefusal, recordOrderChanges, type OrderChange } from "./orders/store.js";
+import { NO_ORDERS, ordersViewer, type OrdersViewer } from "./orders/view.js";
 import { PERSONAL_BOARD_CODE, reachRefusalFor } from "./privacy/dispatch-refusal.js";
 import { starterOfReader, type Visibility } from "./privacy/readable.js";
 import { personalBoardFor } from "./privacy/boards.js";
@@ -28,7 +32,7 @@ import {
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
-import { commitChangeSet } from "./changes.js";
+import { changeVersion, commitChangeSet, type ChangeSet } from "./changes.js";
 import { ownsSchedule, ownerTimeZone, readCalendarOwner } from "./store.js";
 import { ANY_TIME_CLOCK, ANY_TIME_FLEX, DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
 import { addDays, GRID_MIN, localDate } from "./time.js";
@@ -252,15 +256,57 @@ function namedSeries(write: Write): Named | undefined {
   return ownerFor(write.r, write.caller, series.owner) ? { series, readable } : undefined;
 }
 
+/** When a reply's series are told, with the orders as its caller is told them, read once for all of them. */
+interface Telling { now: number; orders: OrdersViewer }
+
+function tellingAt(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, now: number): Telling {
+  const reads = readsEndOf(db, caller, r.deps.visibility());
+  return { now, orders: ordersViewer({ db, config: r.deps.getConfig(), now, reads, sessionId: caller.kind === "session" ? caller.sessionId : undefined }) };
+}
+
 /** A series as this caller is answered it. */
-function viewFor(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, series: Series, now: number) {
+function viewFor(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, series: Series, { now, orders }: Telling) {
   const view = seriesView(db, series, r.deps.getConfig(), now);
   const visibility = r.deps.visibility();
   if (!readsBoardOf(r, db, caller, series)) {
     // A repeat under a Todo goes where that Todo goes, which can be a board this caller is not told of.
-    return { ...withheldSeries(view), board: visibility.mayNameBoard(series.board) ? series.board : "", project: null };
+    return { ...withheldSeries(view), board: visibility.mayNameBoard(series.board) ? series.board : "", project: null, orders: NO_ORDERS };
   }
-  return { ...view, project: toldSeriesProject(db, series, visibility) };
+  return { ...view, project: toldSeriesProject(db, series, visibility), orders: orders.ofSeries(series) };
+}
+
+/* ── Orders ─────────────────────────────────────────────────────────────────── */
+
+/** The body's order operations; a new repeat has none to take away. */
+function readOrders(body: Body, making: boolean): OrderOp[] {
+  if (body.orders === undefined) return [];
+  const ops = parseOrderOps(body.orders);
+  if (typeof ops === "string") throw invalid(ops);
+  if (making && ops.some((op) => op.do !== "set")) throw invalid("orders: a new repeating Todo takes set alone");
+  return ops;
+}
+
+/** Do them on a series and record each, inside the change set of the save they came with. */
+function orderSeries(write: Write, series: Series, ops: readonly OrderOp[], set: ChangeSet): OrderChange[] {
+  if (ops.length === 0) return [];
+  const changes = applyOrders(write.db, {
+    actor: set.actor,
+    reads: readsEndOf(write.db, write.caller, write.r.deps.visibility()),
+    ownerReads: ownerReadsEndOf(write.db, series.owner),
+    invalidCode: "calendar_invalid",
+  }, series.id, ops);
+  recordOrderChanges(set, { entity: "series", id: series.id, board: series.board }, changes);
+  return changes;
+}
+
+/** Save a series' change set, and tell of what its orders changed. A refused order leaves all of it undone. */
+function saveSeries(write: Write, owner: string, save: (set: ChangeSet) => OrderChange[]): void {
+  try {
+    announceOrderEnds(commitChangeSet(write.db, owner, author(write, owner), save));
+  } catch (error) {
+    if (error instanceof OrderRefusal && write.caller.kind === "session") markHeard(write.db, write.caller.sessionId, error.boards);
+    throw error;
+  }
 }
 
 interface FieldContext {
@@ -450,8 +496,9 @@ async function createSeries(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const owner = write && ownerFor(r, write.caller, write.body.owner);
   if (!write || !owner) return;
-  onlyFields(write.body, SERIES_FIELDS);
+  onlyFields(write.body, [...SERIES_FIELDS, "orders"]);
   requireFields(write.body);
+  const ops = readOrders(write.body, true);
   const config = r.deps.getConfig();
   if (readCalendarOwner(write.db, owner)?.enabled !== true) {
     throw new CalendarError(409, "calendar_owner_off", "Turn that calendar on before it repeats Todos");
@@ -466,9 +513,13 @@ async function createSeries(r: CalendarRequest): Promise<void> {
   };
   const filled = applyBody(write, blank, now);
   const series = { ...filled, owedFrom: runningPeriodStart(filled.rule, filled.startsOn, localDate(now, zone)) };
-  const version = commitChangeSet(write.db, owner, author(write, owner), (set) => writeSeries(write.db, set, series));
+  saveSeries(write, owner, (set) => {
+    writeSeries(write.db, set, series);
+    return orderSeries(write, series, ops, set);
+  });
+  const version = changeVersion(write.db, "series", series.id);
   sweepOneSeries({ db: write.db, config, now }, series.id);
-  json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version }, 201);
+  json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, tellingAt(r, write.db, write.caller, now)), version }, 201);
 }
 
 /**
@@ -491,24 +542,39 @@ function checkBoardMove(write: Write, { series, readable }: Named, to: string): 
   if (refused) throw new CalendarError(refused.status, refused.body.code, refused.body.error);
 }
 
+/** Whether a body changes the series itself, and not its orders alone. */
+const editsSeries = (body: Body): boolean => body.orders === undefined || SERIES_FIELDS.some((field) => field !== "owner" && body[field] !== undefined);
+
+/** The series as a body's fields leave it, held to what moving it takes. */
+function changedSeries(write: Write, named: Named, now: number): Series {
+  const { series, readable } = named;
+  const changed = applyBody(write, series, now, readable ? series.template : undefined);
+  checkBoardMove(write, named, changed.board);
+  const today = localDate(now, ownerTimeZone(write.db, series.owner, write.r.deps.getConfig()));
+  return { ...changed, owedFrom: owedFromAfter(write.db, series, changed, today) };
+}
+
 async function patchSeries(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const named = write && namedSeries(write);
   if (!write || !named) return;
   const { series, readable } = named;
-  onlyFields(write.body, [...SERIES_FIELDS, "reason", "confirm"]);
+  onlyFields(write.body, [...SERIES_FIELDS, "orders", "reason", "confirm"]);
   if (!readable) checkUnreadableChange(write.body, series);
   if (write.body.owner !== undefined && write.body.owner !== series.owner) throw invalid("A repeating Todo stays on its calendar: leave owner out");
+  const ops = readOrders(write.body, false);
   const now = Date.now();
-  const changed = applyBody(write, series, now, readable ? series.template : undefined);
-  checkBoardMove(write, named, changed.board);
-  const today = localDate(now, ownerTimeZone(write.db, series.owner, r.deps.getConfig()));
-  const next = { ...changed, owedFrom: owedFromAfter(write.db, series, changed, today) };
-  const version = commitChangeSet(write.db, series.owner, author(write, series.owner), (set) => writeSeries(write.db, set, next));
+  const next = editsSeries(write.body) ? changedSeries(write, named, now) : undefined;
+  saveSeries(write, series.owner, (set) => {
+    if (next) writeSeries(write.db, set, next);
+    // Judged on the series as this save leaves it: one that now starts an agent takes no order.
+    return orderSeries(write, next ?? series, ops, set);
+  });
+  const version = changeVersion(write.db, "series", series.id);
   const ctx = { db: write.db, config: r.deps.getConfig(), now };
-  rearmAfterChange(ctx, series, readSeries(write.db, series.id)!);
+  if (next) rearmAfterChange(ctx, series, readSeries(write.db, series.id)!);
   sweepOneSeries({ ...ctx, afterSave: true }, series.id);
-  json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version });
+  json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, tellingAt(r, write.db, write.caller, now)), version });
 }
 
 async function removeSeries(r: CalendarRequest): Promise<void> {
@@ -536,12 +602,12 @@ function listOwnSeries(r: CalendarRequest): void {
   // A session is shown a private board's series only when it names the board. A person is asked only for their own, and
   // sees that one on a board they lost is there, without its words, so they can move or delete it.
   const hidden = new Set(caller.kind === "session" ? visibility.hiddenBoards(board ? new Set([board]) : new Set()) : []);
-  const now = Date.now();
+  const telling = tellingAt(r, db, caller, Date.now());
   const asked = seriesProjectAsked(r.route.url);
   const series = (parent === null ? listSeries(db, owner) : listSeriesUnder(db, owner, parent))
     // Asking for a board that is not named to the caller would say which repeats are on it.
     .filter((row) => !hidden.has(row.board) && (board === null || (row.board === board && visibility.mayNameBoard(board))))
-    .map((row) => viewFor(r, db, caller, row, now))
+    .map((row) => viewFor(r, db, caller, row, telling))
     // A ref asks for one project's repeats, or with a dash for those in none; a withheld one says neither.
     .filter((view) => !asked || (!view.private && (view.project?.id ?? null) === asked.projectId));
   // For a person's picker: a session names its board.

@@ -16,6 +16,7 @@ import { deferReply } from "./privacy/calendar-replies.js";
 import {
   authorOf, CalendarError, causeOf, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
+import { readsEndOf } from "./orders/readers.js";
 import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
 import { buildSnapshot } from "./snapshot.js";
 import { ownerTimeZone } from "./store.js";
@@ -126,6 +127,7 @@ function editSchedule({ db, item, r, caller, owner }: FixWrite, fields: Body): v
   const written = writeSchedule(db, item.id, parsed.patch, {
     expectedVersion: item.version, actor: caller.actor, person: true,
     zone: () => ownerTimeZone(db, owner, r.deps.getConfig()), mayChooseOwner: () => false, self: caller.kind === "person" ? caller.slot : undefined,
+    readsEnd: readsEndOf(db, caller, r.deps.visibility()),
   });
   if (!written.ok) throw new CalendarError(written.status, written.code, written.error);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);

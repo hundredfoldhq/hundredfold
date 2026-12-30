@@ -274,7 +274,7 @@ function scheduleReply(r: CalendarRequest, db: DatabaseType, caller: CalendarCal
 
 /** How this caller writes a Todo's scheduling fields: the way of its kind, and the role rule of a caller that acts for a member, read inside the write. */
 function scheduleContext(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, expectedVersion: number) {
-  const base = scheduleWriteFor(db, r.deps.getConfig(), caller, expectedVersion);
+  const base = scheduleWriteFor(db, r.deps.getConfig(), caller, expectedVersion, r.deps.visibility());
   return { ...base, refuse: (current: WorkItem) => base.refuse?.(current) ?? r.deps.todoWrites?.fields(current) };
 }
 
