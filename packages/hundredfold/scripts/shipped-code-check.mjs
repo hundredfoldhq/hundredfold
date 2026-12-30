@@ -10,7 +10,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-/** Where a module came from, matched against its path with forward slashes. */
+/**
+ * Where a module came from, matched against its path with forward slashes.
+ * @type {Array<[RegExp, string]>}
+ */
 const FORBIDDEN_SOURCES = [
   [/\/packages\/(backend\/server|backend\/native|common\/native)\//, "AFFiNE's commercially licensed source"],
   // Everything under AFFiNE's own npm scope is its app, server or native code, never the editor.
@@ -87,7 +90,7 @@ export function shippedCodeCheck() {
   let outDir;
   return {
     name: "hundredfold:shipped-code-check",
-    apply: "build",
+    apply: /** @type {const} */ ("build"),
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
     },
@@ -98,7 +101,7 @@ export function shippedCodeCheck() {
       if (found.length > 0) this.error(report(found));
     },
     closeBundle: {
-      order: "post",
+      order: /** @type {const} */ ("post"),
       sequential: true,
       handler() {
         if (!outDir || !fs.existsSync(outDir)) return;
@@ -117,7 +120,7 @@ export function shippedCodeCheck() {
 export function blankAffineLogos() {
   return {
     name: "hundredfold:blank-affine-logos",
-    enforce: "pre",
+    enforce: /** @type {const} */ ("pre"),
     transform(code, id) {
       if (!/[\\/]@blocksuite[\\/]icons[\\/]dist[\\/](lit|rc)\.mjs$/.test(id.split("?")[0])) return undefined;
       return { code: blankLogos(code), map: null };

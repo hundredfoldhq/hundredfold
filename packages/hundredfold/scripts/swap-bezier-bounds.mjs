@@ -32,7 +32,7 @@ export function swapBezierBounds(replacement) {
   const swapped = new Set();
   return {
     name: "hundredfold:swap-bezier-bounds",
-    enforce: "pre",
+    enforce: /** @type {const} */ ("pre"),
     config: () => ({
       optimizeDeps: {
         // The dev server pre-bundles dependencies with esbuild, which runs no Vite transform.
