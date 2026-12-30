@@ -23,6 +23,7 @@ import { matchScopedRoute, refusedReason, type ScopedRoute, type ScopedRouteKind
 import { handleSessionKind, SESSION_KINDS } from "./session-routes.js";
 import { handleKnowledgeRoute } from "./knowledge-routes.js";
 import { unknownTodoLike } from "../unknown-todo.js";
+import { withWorkGrantsSkill } from "../../work-grants/skill.js";
 
 /**
  * The scoped-caller gate (FR-010 to FR-019). One call in `handleApiRequest`, beside the
@@ -203,7 +204,7 @@ async function dispatchConfigInDepartment(g: GateRequest): Promise<boolean> {
   const body = await peekJsonObject(g.req, g.res);
   if (body === null) return true;
   if (!body) return false;
-  const allowed = new Set(departmentRecord(g.caller.department).definition?.skills ?? []);
+  const allowed = new Set(withWorkGrantsSkill(departmentRecord(g.caller.department).definition?.skills ?? []));
   const skills = Array.isArray(body.skills) ? body.skills : [];
   const refused = skills.filter((skill) => typeof skill === "string" && !allowed.has(skill));
   if (refused.length === 0) return false;

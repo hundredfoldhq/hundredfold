@@ -42,7 +42,7 @@ const sha256 = (text: string): string => crypto.createHash("sha256").update(text
  *  these scripts and files spell (the kill script names none, so its hash is the original), except `factsScript`: the facts
  *  probe has since learned to read the host's `opencode --version` (OpenCode 2
  *  support), to look for an opencode internal fallback (a read-only probe) and to
- *  look for Muse Code's `muse` (Muse runs remotely too), deliberate changes for
+ *  look for Muse Code's `muse` (Muse runs remotely too) and for `bash` (which reads the launch line where work grants are on), deliberate changes for
  *  every session, scoped or not. `prepareCommands` was
  *  re-pinned when staging learned to ask `claude --version`, for the hooks the host's build knows. `farmScript` was
  *  re-pinned when the farm stopped linking copies of the session database. `prepareCommands` is taken with the folder of
@@ -66,7 +66,7 @@ const FIXED_FACTS = {
 
 function spawnArgv(): string[] {
   return buildSshSpawnArgs({
-    destination: "builder@build-box", tunnelPort: 44321, gatewayPort: 8722, remoteCwd: "/srv/root/work",
+    destination: "builder@build-box", tunnelPort: 44321, gatewayPort: 8722, remoteCwd: "/srv/root/work", sessionId: "sess-1",
     remoteEnv: { HUNDREDFOLD_HOME: "/mnt/hundredfold-home/.hundredfold-remote-stage", HUNDREDFOLD_SESSION_ID: "sess-1", CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: "1" },
     unsetRemoteEnv: ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "CLAUDECODE"],
     bin: "/usr/local/bin/claude",

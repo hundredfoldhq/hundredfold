@@ -30,6 +30,7 @@ import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { envNamesFor } from "../shared/codename-env.js";
 import { extractToolImages } from "../shared/tool-images.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 interface LiveProcess extends RemoteRun {
   proc: ChildProcess;
@@ -311,6 +312,7 @@ export class PiEngine implements InterruptibleEngine {
       tunnelPort: staging.tunnelPort,
       gatewayPort: this.readGatewayPort(),
       remoteCwd: opts.remoteCwd!,
+      sessionId: trackingId,
       remoteEnv: {
         // Points the extension's in-process hundredfold server at THIS session's staged
         // home — its own symlink farm over the mount, and its own gateway.json.
@@ -384,7 +386,9 @@ export class PiEngine implements InterruptibleEngine {
   }): Promise<EngineResult> {
     const { trackingId, bin, args, prompt, onStream } = params;
     return new Promise((resolve, reject) => {
-      const proc = spawn(bin, args, {
+      // A remote turn spawns ssh: its allowance is asked for on the other host.
+      const launched = params.remote ? { bin, args } : sessionLaunch(bin, args, trackingId, params.env);
+      const proc = spawn(launched.bin, launched.args, {
         cwd: params.cwd,
         env: params.env,
         stdio: ["pipe", "pipe", "pipe"],

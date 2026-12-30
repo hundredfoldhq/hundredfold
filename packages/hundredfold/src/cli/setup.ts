@@ -37,6 +37,7 @@ import { settleGatewayPort } from "./setup-port.js";
 import { addTeam, askForTeam, teamOptionProblem } from "./setup-team.js";
 import type { StarterTeamId } from "../teams/starter-teams.js";
 import { NAMES } from "../shared/codename.js";
+import { WORK_GRANTS_SKILL } from "../work-grants/skill.js";
 
 const GREEN = "\x1b[32m";
 const YELLOW = "\x1b[33m";
@@ -103,6 +104,8 @@ function copyTemplateDir(
   srcDir: string,
   destDir: string,
   materialization?: TemplateMaterializationInputs,
+  /** A top-level entry not to copy. */
+  leftOut?: string,
 ): string[] {
   const created: string[] = [];
   if (!fs.existsSync(srcDir)) return created;
@@ -110,7 +113,7 @@ function copyTemplateDir(
   fs.mkdirSync(destDir, { recursive: true });
 
   const entries = fs.readdirSync(srcDir, { withFileTypes: true });
-  for (const entry of entries) {
+  for (const entry of entries.filter((each) => each.name !== leftOut)) {
     const srcPath = path.join(srcDir, entry.name);
     const destPath = path.join(destDir, entry.name);
 
@@ -542,7 +545,8 @@ export async function runSetup(opts?: { force?: boolean; port?: number; team?: s
 
   // Copy template contents for docs, skills, org, and scripts (skips existing files)
   created.push(...copyTemplateDir(path.join(TEMPLATE_DIR, "docs"), DOCS_DIR, templateMaterialization));
-  created.push(...copyTemplateDir(path.join(TEMPLATE_DIR, "skills"), SKILLS_DIR, templateMaterialization));
+  // A switched-off feature's skill is left out: the gateway adds it when the feature is switched on.
+  created.push(...copyTemplateDir(path.join(TEMPLATE_DIR, "skills"), SKILLS_DIR, templateMaterialization, WORK_GRANTS_SKILL));
   const seededAgents = copyTemplateDir(path.join(TEMPLATE_DIR, "org"), ORG_DIR, templateMaterialization);
   created.push(...seededAgents);
   if (isFreshSetup) {

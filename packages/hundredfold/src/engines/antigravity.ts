@@ -30,6 +30,7 @@ import {
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { sessionIdentityEnv } from "../sessions/identity-env.js";
 import { findBuiltinMcp } from "../mcp/builtin-name.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 /**
  * Antigravity (`agy`) interactive PTY adapter, modeled on InteractiveClaudeEngine.
@@ -340,12 +341,14 @@ export class AntigravityEngine implements InterruptibleEngine, PtyViewEngine {
     logger.info(`AntigravityEngine spawning ${bin} (resume: ${resumeConvId || "none"}, geom: ${geom ? `${geom.cols}×${geom.rows}` : "default"})`);
     let proc: pty.IPty;
     try {
-      proc = pty.spawn(bin, args, {
+      const env = this.buildPtyEnv(hundredfoldSessionId, opts.resolvedMcp);
+      const launched = sessionLaunch(bin, args, hundredfoldSessionId, env);
+      proc = pty.spawn(launched.bin, launched.args, {
         name: "xterm-256color",
         cols: geom?.cols ?? 120,
         rows: geom?.rows ?? 40,
         cwd,
-        env: this.buildPtyEnv(hundredfoldSessionId, opts.resolvedMcp),
+        env,
       });
     } catch (err) {
       cleanupAntigravityHundredfoldMcpConfig(mcpConfig);
@@ -489,12 +492,14 @@ export class AntigravityEngine implements InterruptibleEngine, PtyViewEngine {
     const rows = opts.rows ?? this.lastGeom.get(hundredfoldSessionId)?.rows ?? 40;
     if (opts.cols && opts.rows) setCapped(this.lastGeom, hundredfoldSessionId, { cols: opts.cols, rows: opts.rows });
     logger.info(`AntigravityEngine ensureIdleSpawn for session ${hundredfoldSessionId} (resume ${opts.engineSessionId || "none — fresh"}, geom ${cols}×${rows})`);
-    const proc = pty.spawn(bin, args, {
+    const env = this.buildPtyEnv(hundredfoldSessionId);
+    const launched = sessionLaunch(bin, args, hundredfoldSessionId, env);
+    const proc = pty.spawn(launched.bin, launched.args, {
       name: "xterm-256color",
       cols,
       rows,
       cwd,
-      env: this.buildPtyEnv(hundredfoldSessionId),
+      env,
     });
     this.spawnParams.set(hundredfoldSessionId, {
       resumeSessionId: opts.engineSessionId,

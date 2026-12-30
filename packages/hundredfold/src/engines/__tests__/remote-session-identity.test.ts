@@ -32,6 +32,8 @@ const { prepareRemoteSession, clearRemoteStagingCache, buildSshSpawnArgs } = awa
 const { createSession, deleteSession } = await import("../../sessions/registry.js");
 const { ensureSessionCapability, verifySessionCapability } = await import("../../mcp/identity.js");
 
+const { setSessionGrantsReader } = await import("../../work-grants/session-launch.js");
+
 const ENGINES = ["claude", "pi", "opencode", "musecode"] as const;
 type Engine = (typeof ENGINES)[number];
 
@@ -54,11 +56,12 @@ const stage = (engine: Engine, hundredfoldSessionId: string) => prepareRemoteSes
 } as never);
 
 /** What the launch of `staging`'s agent gives its process, run here in place of the host's shell. */
-function launchedEnv(envFile: string, scopedLoginEnv: boolean): Record<string, string> {
+function launchedEnv(sessionId: string, envFile: string, scopedLoginEnv: boolean): Record<string, string> {
   const args = buildSshSpawnArgs({
     destination: "box", tunnelPort: 40123, gatewayPort: 40123, remoteCwd: path.join(tmp, "root", "work"),
-    remoteEnv: {}, envFile, bin: "env", args: [], scopedLoginEnv,
+    sessionId, remoteEnv: {}, envFile, bin: "env", args: [], scopedLoginEnv,
   });
+  hoisted.commandLines.push(args.join(" "));
   const output = execFileSync("sh", ["-c", args.at(-1)!], { encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"], env: { PATH: process.env.PATH ?? "" } });
   return Object.fromEntries(output.split("\n").filter(Boolean).map((line) => [line.slice(0, line.indexOf("=")), line.slice(line.indexOf("=") + 1)]));
 }
@@ -80,20 +83,24 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  setSessionGrantsReader(null);
   for (const id of sessionIds.splice(0)) deleteSession(id);
   fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 describe.skipIf(process.platform === "win32")("a remote session's identity", { timeout: 60_000 }, () => {
-  for (const engine of ENGINES) {
-    it(`${engine}: the launched process gets its own id and capability, from a file only its user can read`, async () => {
+  for (const [engine, grants] of ENGINES.flatMap((name) => [[name, false], [name, true]] as const)) {
+    it(`${engine}, work grants ${grants ? "on" : "off"}: the launched process gets its own id and capability, from a file only its user can read`, async () => {
+      // `command`: the launch is run on this machine, which is asked for no unit.
+      if (grants) setSessionGrantsReader(() => ({ gateway: "0a1b2c3d", backend: "command", wrap: null }));
       const [first, second] = [session(engine), session(engine)];
       const [a, b] = [await stage(engine, first), await stage(engine, second)];
 
       for (const [staging, sessionId, other] of [[a, first, second], [b, second, first]] as const) {
         for (const scoped of [false, true]) {
-          const env = launchedEnv(staging.envFilePath, scoped);
+          const env = launchedEnv(sessionId, staging.envFilePath, scoped);
           expect(env.HUNDREDFOLD_SESSION_ID).toBe(sessionId);
+          expect(env.HUNDREDFOLD_GRANTS_GATEWAY).toBe(grants ? "0a1b2c3d" : undefined);
           expect(verifySessionCapability(sessionId, env.HUNDREDFOLD_SESSION_CAPABILITY ?? "")).toBe(true);
         }
         expect(fs.readFileSync(staging.envFilePath, "utf-8")).not.toContain(ensureSessionCapability(other));
@@ -102,9 +109,9 @@ describe.skipIf(process.platform === "win32")("a remote session's identity", { t
       }
     });
 
-    it(`${engine}: a held session is staged with its id and no capability`, async () => {
+    if (!grants) it(`${engine}: a held session is staged with its id and no capability`, async () => {
       const held = session(engine, true);
-      const env = launchedEnv((await stage(engine, held)).envFilePath, false);
+      const env = launchedEnv(held, (await stage(engine, held)).envFilePath, false);
       expect(env.HUNDREDFOLD_SESSION_ID).toBe(held);
       expect(env).not.toHaveProperty("HUNDREDFOLD_SESSION_CAPABILITY");
     });

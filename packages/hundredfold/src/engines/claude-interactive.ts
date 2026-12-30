@@ -74,6 +74,7 @@ import { announcesTools } from "../mcp/held-handover.js";
 import { heldEvents } from "../sessions/held/events.js";
 import type { HeldViolation } from "../sessions/held/failure.js";
 import type { HeldTurn } from "../sessions/held/turn.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 export type { PtyControlEvent } from "./pty-view-engine.js";
 
@@ -1973,7 +1974,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
    *  `engines.claude.autoApproveSafetyPrompts: false` to leave them for a human
    *  in the CLI/xterm view instead — the turn then fails via the stall backstop
    *  rather than hanging, which is the other half of this fix. */
-  private autoApproveSafetyPrompts: boolean;
+  readonly autoApproveSafetyPrompts: boolean;
 
   /** Live readers rather than captured values: config.yaml hot-reloads, and a
    *  remote block edited while the daemon runs must take effect on the next
@@ -2785,6 +2786,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
           reverseTunnel: false,
           allocateTty: false,
           remoteCwd: opts.remoteCwd!,
+          sessionId: null,
           remoteEnv: claudeConfigDir ? { CLAUDE_CONFIG_DIR: claudeConfigDir } : {},
           unsetRemoteEnv: InteractiveClaudeEngine.remoteEnvDeny(claudeConfigDir),
           pathPrepend: [remoteNodeDir(facts)],
@@ -3822,6 +3824,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
       tunnelPort: staging.tunnelPort,
       gatewayPort: this.readGatewayPort(),
       remoteCwd: opts.remoteCwd!,
+      sessionId: hundredfoldSessionId,
       remoteEnv: this.buildRemoteEnv(staging, claudeConfigDir),
       envFile: staging.envFilePath,
       unsetRemoteEnv: InteractiveClaudeEngine.remoteEnvDeny(claudeConfigDir),
@@ -3912,7 +3915,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
     // tools catches up (tool search); one confined to the gateway's is held at its UserPromptSubmit hook until it has them.
     if (confined) beginHandover(hundredfoldSessionId);
     logger.info(`InteractiveClaudeEngine spawning ${bin} (resume: ${opts.resumeSessionId || "none"}, geom: ${geom ? `${geom.cols}×${geom.rows}` : "default"}, sseProxy: ${port || "off"}, mcp: ${opts.mcpConfigPath ? "on" : "off"})`);
-    const proc = pty.spawn(bin, args, {
+    const launched = sessionLaunch(bin, args, hundredfoldSessionId, env);
+    const proc = pty.spawn(launched.bin, launched.args, {
       name: "xterm-256color",
       cols: geom?.cols ?? 120,
       rows: geom?.rows ?? 40,
@@ -3996,6 +4000,7 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
             tunnelPort: staging.tunnelPort,
             gatewayPort: this.readGatewayPort(),
             remoteCwd: remoteTarget.remoteCwd!,
+            sessionId: hundredfoldSessionId,
             remoteEnv: this.buildRemoteEnv(staging, claudeConfigDir),
             envFile: staging.envFilePath,
             unsetRemoteEnv: InteractiveClaudeEngine.remoteEnvDeny(claudeConfigDir),
@@ -4027,7 +4032,8 @@ export class InteractiveClaudeEngine implements InterruptibleEngine, BoundaryInt
         const env = this.buildPtyEnv(hundredfoldSessionId, { proxyPort: port || undefined, claudeProfile: opts.claudeProfile });
         ensureClaudeProfileTrust(opts.claudeProfile, opts.cwd || HUNDREDFOLD_HOME);
         logger.info(`InteractiveClaudeEngine ensureIdleSpawn for session ${hundredfoldSessionId} (resume ${opts.engineSessionId || "none — fresh"}, geom ${cols}×${rows}, sseProxy: ${port || "off"})`);
-        const proc = pty.spawn(bin, args, {
+        const launched = sessionLaunch(bin, args, hundredfoldSessionId, env);
+        const proc = pty.spawn(launched.bin, launched.args, {
           name: "xterm-256color",
           cols,
           rows,

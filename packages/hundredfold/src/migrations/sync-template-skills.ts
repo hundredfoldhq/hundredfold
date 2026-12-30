@@ -9,6 +9,7 @@ import {
 import { matchesReceiptlessRetiredSkill, receiptlessRetiredSkillNames } from "./receiptless-retired-skills.js"
 import { stampVersionInYaml } from "./version-marker.js"
 import { writeConfigFile } from "../shared/config-document.js"
+import { offeredTemplateSkills } from "../work-grants/skill.js"
 import { LEGACY_RECEIPT_FILE, RECEIPT_FILE } from "./receipt-names.js"
 
 /** The names Hundredfold shipped the last time it synced. The template alone says which
@@ -67,12 +68,14 @@ export function syncTemplateSkills(options: {
   packageVersion: string
 }): TemplateSkillSync {
   const home = fs.realpathSync(options.instanceHome)
+  const config = readInstanceConfig(home)
   const context: PlanContext = {
     skillsRoot: path.join(home, "skills"),
     templateSkillsRoot: path.join(options.templateDir, "skills"),
-    inputs: deriveTemplateMaterializationInputs(readInstanceConfig(home)),
+    inputs: deriveTemplateMaterializationInputs(config),
   }
-  const shipped = shippedSkillNames(options.templateDir)
+  // A skill of a switched-off feature is left out of the receipt too, so switching it off removes it.
+  const shipped = offeredTemplateSkills(shippedSkillNames(options.templateDir), config)
 
   const plan: SyncPlan = { writes: [], deletions: [], retiredDirs: [], added: [], updated: [], removed: [] }
   for (const name of shipped) planShippedSkill(plan, context, name)
@@ -92,7 +95,7 @@ export function syncTemplateSkills(options: {
   return { added: plan.added, updated: plan.updated, removed: plan.removed, backupDir: backup.directory() }
 }
 
-/** The skills every start brings back to the template's bytes, which is what makes one "shipped". */
+/** The names Hundredfold ships. Every start brings them back to the template's bytes, except one whose feature is off. */
 export function shippedSkillNames(templateDir: string): string[] {
   return listDirectories(path.join(templateDir, "skills"))
 }
@@ -242,14 +245,16 @@ function backupWriter(home: string, packageVersion: string) {
 
 const timestamp = () => new Date().toISOString().replace(/[:.]/g, "-")
 
-function readInstanceConfig(home: string): { portal?: { portalName?: string } } | null {
+type InstanceConfig = { portal?: { portalName?: string }; workGrants?: { enabled?: unknown } | null }
+
+function readInstanceConfig(home: string): InstanceConfig | null {
   const configPath = path.join(home, "config.yaml")
   if (!fs.existsSync(configPath)) return null
   let parsed: unknown
   try { parsed = yaml.load(fs.readFileSync(configPath, "utf8")) } catch (error) {
     throw new Error(`config.yaml is not valid YAML: ${error instanceof Error ? error.message : String(error)}`)
   }
-  return parsed && typeof parsed === "object" ? parsed as { portal?: { portalName?: string } } : null
+  return parsed && typeof parsed === "object" ? parsed as InstanceConfig : null
 }
 
 /** The template's index is empty; the instance's records what the user has installed.
