@@ -3591,7 +3591,7 @@ function writtenHeaderSpans(text: string): Span[] {
 /** A line break as a string writes it. Matched from the first backslash of its run, or a long run would be quadratic. */
 const WRITTEN_LINE_BREAK = /(?<!\\)\\+(?:r\\+)?n/g;
 /** A name that the rules for an assignment take a value after. */
-const ASSIGNED_NAME = String.raw`(?:token|secret|pass|pwd|_key)\w{0,64}`;
+const ASSIGNED_NAME = String.raw`(?:token|secret|pass|pwd|_key|session_?capability)\w{0,64}`;
 /** A space, or a tab as a string writes it. */
 const SPACE_OR_TAB = String.raw`(?:\s|\\{1,16}t)`;
 /** Curl's `-u` and `-U`, also behind other flags: `-vu`. */
