@@ -38,7 +38,7 @@ test("a copy that was not swapped stops the build", () => {
   for (const swap of SWAPS) {
     const plugin = swapFunctions("/repo/ours");
     const file = fileOf(swap);
-    const own = new RegExp(`own ${swap.name}`);
+    const own = new RegExp(`own .*${swap.name}`);
     assert.throws(() => plugin.buildEnd.call(context([file])), own);
     assert.throws(() => plugin.buildEnd.call(context([file.replace("/src/", "/dist/").replace(/\.ts$/, ".js")])), own);
     plugin.transform(fileWith(swap), file);

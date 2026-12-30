@@ -155,8 +155,8 @@ export function swapFunctions(directory) {
       if (error) return;
       for (const id of this.getModuleIds()) {
         const file = id.split("?")[0];
-        const swap = SWAPS.find((each) => compiledOf(each).test(file) || (sourceOf(each).test(file) && !swapped.has(file)));
-        if (swap) this.error(`The web build holds @blocksuite/${swap.package}'s own ${swap.name}: ${file}`);
+        const held = SWAPS.filter((each) => compiledOf(each).test(file) || (sourceOf(each).test(file) && !swapped.has(file)));
+        if (held.length > 0) this.error(`The web build holds @blocksuite/${held[0].package}'s own ${held.map((each) => each.name).join(" and ")}: ${file}`);
       }
     },
   };
