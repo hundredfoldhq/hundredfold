@@ -376,7 +376,7 @@ kill -INT $$
     const found = await host.run({ shell: "exit 4" }, [], { env: { PATH: `${bin}:${process.env.PATH}` } }).done;
     expect(found.status, found.stderr).toBe(130);
     const unit = fs.readFileSync(made, "utf-8").trim();
-    await until(() => spawnSync("systemctl", ["--user", "is-active", "--quiet", unit]).status !== 0, 5_000);
+    await until(() => spawnSync("systemctl", ["--user", "is-active", "--quiet", unit], { stdio: "ignore" }).status !== 0, 5_000);
     expect((await host.rows())[0]).toMatchObject({ state: "cancelled", exitCode: 130 });
   });
 
