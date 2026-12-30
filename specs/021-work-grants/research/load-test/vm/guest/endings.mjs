@@ -4,15 +4,20 @@
 //   node endings.mjs run <ledger.json>            finished, failed, caller killed, agent stopped, gateway restarted,
 //                                                 and stopped as it starts
 //   node endings.mjs starting <ledger.json>       only the last of those
-//   node endings.mjs before-restart <ledger.json> leaves grants running and waiting: restart the machine now
+//   node endings.mjs ready <ledger.json>          none of those: only the gateway, for the resets by themselves
+//   node endings.mjs before-reboot <ledger.json>  leaves grants running and waiting: reboot the machine now
+//   node endings.mjs before-reset <ledger.json>   the same, but prints `PULL <ledger>` the moment the last request is in
+//                                                 the record, and waits for the plug. The ledger goes out that way since
+//                                                 a file written here may not outlast the reset
 //   node endings.mjs after-restart <ledger.json>
 //   node endings.mjs verdict <ledger.json>        waits out the kept places, then checks every one of them
 //
 // Each request's command carries a tag of its own, which is how it is found in both records. How it has to end is
 // written down when it is made, and report.mjs holds it to that.
+import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import {
-  api, enginePid, ENV, GUEST, grantList, hostRows, log, LT, populated, PORT, processesWith, run, scopesIn, setGrants,
+  api, enginePid, ENV, GUEST, grantList, hostRows, log, LT, populated, PORT, processesWith, run, scopesIn, scriptDone, setGrants,
   setupGateway, sleep, sliceDir, startGateway, startSession, stopSession, until, userRoot,
 } from "./lib.mjs";
 
@@ -437,22 +442,34 @@ async function gatewayRestarted() {
   }
 }
 
-async function beforeRestart() {
-  log("machine restart: leaving two running and one waiting");
-  const label = `before restart ${ledger.entries.filter((e) => e.kind === "machine restarted").length / 3 + 1}`;
+const RESTARTS = ["machine rebooted", "machine reset"];
+
+async function beforeRestart(kind) {
+  log(`${kind}: leaving two running and one waiting`);
+  const label = `${kind} ${ledger.entries.filter((e) => e.kind === kind).length / 3 + 1}`;
   // A clean reboot tells them to end; after a reset there is nobody left to say how they ended.
-  const expect = ["cancelled", "lost"];
-  const first = request("machine restarted", `${label}: session, running`, { expect });
+  const reset = kind === "machine reset";
+  const expect = reset ? ["lost"] : ["cancelled", "lost"];
+  const first = request(kind, `${label}: session, running`, { expect });
   await startSession(first.tag, first.line);
   await underWay(first.tag);
-  const second = request("machine restarted", `${label}: a person's, running`, { expect });
+  const second = request(kind, `${label}: a person's, running`, { expect });
   run("systemd-run", ["--user", "--quiet", "--collect", "--", hundredfold, "grant", "run", "--", ...second.words]);
   await underWay(second.tag);
-  const third = request("machine restarted", `${label}: waiting`, { expect: ["cancelled", "gave-up"] });
+  const third = request(kind, `${label}: waiting`, { expect: reset ? ["gave-up"] : ["cancelled", "gave-up"] });
   run("systemd-run", ["--user", "--quiet", "--collect", "--", hundredfold, "grant", "run", "--", ...third.words]);
-  await inState(third.tag, "queued");
-  // Let the gateway hear of them.
-  await sleep(40_000);
+  if (!reset) {
+    await inState(third.tag, "queued");
+    // Let the gateway hear of them.
+    await sleep(40_000);
+    return;
+  }
+  // Straight away, and with nothing flushed from here: that could take the record to the disk along with it.
+  await until(() => rowOf(third.tag)?.state === "queued", 180_000, `${third.tag} to be queued`, 20);
+  for (const { tag } of [first, second, third]) entryOf(tag).askedBeforeSeconds = Math.round(Date.now() - rowOf(tag).asked_at) / 1000;
+  process.stdout.write(`PULL ${JSON.stringify(ledger)}\n`);
+  await sleep(120_000);
+  throw new Error("the plug was not pulled");
 }
 
 async function verdict() {
@@ -486,7 +503,7 @@ async function verdict() {
 }
 
 // Tags start again at 1 with every ledger, and the record keeps its rows for days: an old row could pass for a new one.
-if (["run", "starting"].includes(step) && hostRows().some(({ command }) => /\bend-\d+-x /.test(command))) {
+if (["run", "starting", "ready"].includes(step) && hostRows().some(({ command }) => /\bend-\d+-x /.test(command))) {
   throw new Error("this machine's record already has endings from an earlier run: use a fresh one");
 }
 fs.mkdirSync(`${LT}/run`, { recursive: true });
@@ -506,11 +523,23 @@ if (step === "run") {
   await setGrants(NUMBERS);
   await watchSees();
   await stoppedAsItStarts();
-} else if (step === "before-restart") {
-  await beforeRestart();
+} else if (step === "ready") {
+  setupGateway();
+  await startGateway();
+  await setGrants(NUMBERS);
+  // The first session makes the gateway's session key. On a machine this new a pulled plug would take that along, and
+  // no session would run again: so it is flushed here, before any request is made.
+  const session = await startSession("first", "true");
+  await scriptDone(session, 120_000);
+  await stopSession(session.id);
+  execFileSync("sync");
+} else if (step === "before-reboot") {
+  await beforeRestart("machine rebooted");
+} else if (step === "before-reset") {
+  await beforeRestart("machine reset");
 } else if (step === "after-restart") {
   // Before the gateway is back, so that whatever is found running came through the restart.
-  const restarted = ledger.entries.filter((e) => e.kind === "machine restarted" && !e.afterRestart);
+  const restarted = ledger.entries.filter((e) => RESTARTS.includes(e.kind) && !e.afterRestart);
   for (const entry of restarted) await cleared(entry.tag, { timed: false });
   await startGateway();
   await sleep(45_000);
@@ -519,7 +548,7 @@ if (step === "run") {
     // A request that was waiting keeps its place for ten minutes; the verdict sees it end.
     if (entry.afterRestart === "running") note(`${entry.tag} (${entry.how}): still running after the restart`);
   }
-  log(`after the restart: ${grantList().length} listed`);
+  log(`after the restart: ${grantList().length} listed; in the record: ${restarted.map((entry) => `${entry.tag} ${entry.afterRestart}`).join(", ")}`);
 } else if (step === "verdict") {
   await verdict();
 }

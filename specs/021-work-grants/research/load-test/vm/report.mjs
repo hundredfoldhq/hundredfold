@@ -190,7 +190,7 @@ const ended = [...withIt.commands, ...without.commands];
 console.log(`- all eight ended with 0: ${verdict(ended.length === 8 && ended.every(({ code }) => code === 0))}`);
 
 // How many requests of each kind the endings make, at the least.
-const KINDS = { finished: 9, failed: 9, "caller killed": 9, "agent stopped": 9, "gateway restarted": 8, "stopped as it starts": 80, "machine restarted": 6 };
+const KINDS = { finished: 9, failed: 9, "caller killed": 9, "agent stopped": 9, "gateway restarted": 8, "stopped as it starts": 80, "machine rebooted": 3, "machine reset": 9 };
 if (!process.argv[3]) console.log(`\n### SC-003\n\nNot checked (no ledger.json): ${verdict(false)}`);
 else {
   const ledger = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
@@ -217,6 +217,9 @@ else {
     console.log(`\n\`grant list\`: ${JSON.stringify(end.listed)}`);
     for (const text of notes) console.log(`- ${text}`);
   }
+  // A reset long after a request was made finds it on the disk whether it was flushed there or not, and shows nothing.
+  const newest = entries.filter((e) => e.kind === "machine reset" && e.how.endsWith("waiting")).map((e) => e.askedBeforeSeconds ?? NaN);
+  console.log(`\nThe plug was pulled ${newest.length} times, this long after the newest request was made: ${newest.join(", ")} s (at most 5): ${verdict(newest.length >= 3 && newest.every((seconds) => seconds <= 5))}`);
   const { aliveSeconds = 0, seenSeconds = 0 } = ledger.control ?? {};
   console.log(`\nControl: a process left behind for ${aliveSeconds} s was seen for ${seenSeconds} s: ${verdict(aliveSeconds > 0 && seenSeconds >= aliveSeconds - 0.5)}`);
   // The five seconds of user story 1, apart from the above: a request can end late and still end.
@@ -224,7 +227,7 @@ else {
   const late = (e) => !(e.clearedSeconds <= 5 && e.freeSeconds <= 5);
   const slow = times.filter(late);
   // Only a restart of the machine leaves no moment to count from.
-  const untimed = entries.filter((e) => e.clearedSeconds === undefined && e.kind !== "machine restarted");
+  const untimed = entries.filter((e) => e.clearedSeconds === undefined && !["machine rebooted", "machine reset"].includes(e.kind));
   console.log(`\nNot timed, though they should be: ${untimed.length}: ${verdict(!untimed.length)}`);
   console.log(`\nNothing left and its CPUs free within 5 s: ${times.length - slow.length} of ${times.length}: ${verdict(times.length > 0 && !slow.length)}`);
   const ways = [["`grant cancel`", /^cancel/], ["Ctrl-C to the process group", /^Ctrl-C \d/], ["Ctrl-C at a terminal", /^Ctrl-C at a terminal/]];
