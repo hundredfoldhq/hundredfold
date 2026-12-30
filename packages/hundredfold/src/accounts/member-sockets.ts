@@ -117,6 +117,12 @@ function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId
   return (userId) => frameFor(deps, userId, offer);
 }
 
+/** The frame telling one member that their access changed. It names no board. */
+function accessFramesOf(deps: RegistryDeps, userId: string): (other: string) => string | undefined {
+  const frame = JSON.stringify({ event: "company:changed", payload: { entity: "access" }, ts: (deps.now ?? Date.now)() });
+  return (other) => (other === userId ? frame : undefined);
+}
+
 function bell(): { ring(): void; on(listener: () => void): () => void } {
   const listeners = new Set<() => void>();
   return {
@@ -157,9 +163,7 @@ export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegi
       closeSocket(socket);
     }
   };
-  const sendAll = (frameOf: (userId: string) => string | undefined): void => {
-    for (const [socket, sessionId] of [...sockets]) deliver(socket, sessionId, frameOf);
-  };
+  const sendAll = (frameOf: (userId: string) => string | undefined): void => sockets.forEach((sessionId, socket) => deliver(socket, sessionId, frameOf));
   return {
     add: (socket, sessionId) => { sockets.set(socket, sessionId); joined.ring(); },
     reaches: (userId) => [...sockets].some(([socket, sessionId]) => socket.readyState === 1 && validUser(deps, sessionId) === userId),
@@ -178,10 +182,7 @@ export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegi
       const frameOf = framesOf(deps, event, payload);
       if (frameOf) sendAll(frameOf);
     },
-    accessChanged(userId) {
-      const frame = JSON.stringify({ event: "company:changed", payload: { entity: "access" }, ts: (deps.now ?? Date.now)() });
-      sendAll((other) => (other === userId ? frame : undefined));
-    },
+    accessChanged: (userId) => sendAll(accessFramesOf(deps, userId)),
     closeAll() {
       const all = [...sockets.keys(), ...guarded.keys()];
       for (const socket of all) closeSocket(socket);
