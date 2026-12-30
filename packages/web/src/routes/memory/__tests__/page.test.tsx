@@ -53,7 +53,8 @@ function held<T>() {
 const added = { id: "new", store: "board:support", storeName: "Support" }
 
 function open(at = "/memory", before: string[] = []) {
-  client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  // The page's reads are tried twice, as in the app; with no wait in between.
+  client = new QueryClient({ defaultOptions: { queries: { retry: false, retryDelay: 0 } } })
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[...before, at]}><MemoryPage /><Address /></MemoryRouter>
@@ -282,11 +283,62 @@ describe("words that are waiting", () => {
   })
 
   it("says the stores could not be read, and reads them again", async () => {
-    api.stores.mockRejectedValueOnce(new Error("down"))
+    api.stores.mockRejectedValueOnce(new Error("down")).mockRejectedValueOnce(new Error("down"))
     open("/memory?add=1")
     expect((await screen.findByRole("alert")).textContent).toBe("The stores could not be read.")
     fireEvent.click(screen.getByRole("button", { name: "Try again" }))
     expect(await screen.findByRole("radio", { name: "Company" })).toBeTruthy()
+  })
+})
+
+describe("an add whose answer is lost", () => {
+  const UNSURE = "The gateway did not confirm it, so it may have been added. Look in the list before you try again. Your text is still here."
+
+  it.each([["no answer", new TypeError("Failed to fetch")], ["a 5xx", new ApiError(502, "bad gateway")]])(
+    "is said to have perhaps gone in after %s, keeps the words and reads the list again", async (_name, error) => {
+      api.add.mockRejectedValue(error)
+      open("/memory?add=1&store=board%3Asupport")
+      await screen.findByRole("radio", { name: "Support" })
+      await screen.findByText("fact one")
+      fireEvent.change(textBox(), { target: { value: "Ring before ten." } })
+      const reads = api.list.mock.calls.length
+      fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
+      expect((await screen.findByRole("alert")).textContent).toBe(UNSURE)
+      expect(textBox().value).toBe("Ring before ten.")
+      await waitFor(() => expect(api.list.mock.calls.length).toBeGreaterThan(reads))
+      fireEvent.click(screen.getByRole("button", { name: "Close" }))
+      expect((await screen.findByRole("alert")).textContent)
+        .toBe("Your entry may not have been added. Look in the list before adding it again. Its text is kept in New entry.")
+    })
+})
+
+describe("words typed just before a view is pushed", () => {
+  it.each([
+    ["an entry", () => fireEvent.click(rowOf("fact one")), "entry=one"],
+    ["New entry", () => fireEvent.click(screen.getByRole("button", { name: "Add" })), "add=1"],
+  ])("are still searched for on the way back from %s", async (_name, push, pushed) => {
+    device.phone = true
+    open("/memory", ["/org"])
+    await screen.findByText("fact one")
+    await screen.findByRole("button", { name: "Add" })
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search memory" }), { target: { value: "export" } })
+    push()
+    expect(address).toBe(`?q=export&${pushed}`)
+    await back()
+    expect(address).toBe("?q=export")
+    expect((screen.getByRole("searchbox", { name: "Search memory" }) as HTMLInputElement).value).toBe("export")
+    await back()
+    expect(path).toBe("/org")
+  })
+
+  it("leaves nothing behind for a later view once they are cleared", async () => {
+    device.phone = true
+    open("/memory?q=export")
+    await screen.findByText("fact one")
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search memory" }), { target: { value: "exports" } })
+    await act(async () => { await go("/memory?kind=fact") })
+    fireEvent.click((await screen.findByText("fact one")).closest("button")!)
+    expect(address).toBe("?kind=fact&entry=one")
   })
 })
 
@@ -486,7 +538,7 @@ describe("a slow add", () => {
   it("that fails once the form is closed says so, and again in the form", async () => {
     const answer = await sent()
     fireEvent.click(screen.getByRole("button", { name: "Close" }))
-    await act(async () => answer.reject(new Error("down")))
+    await act(async () => answer.reject(new ApiError(400, "no")))
     expect((await screen.findByRole("alert")).textContent).toBe("Your entry was not added. Its text is kept in New entry.")
     fireEvent.click(screen.getByRole("button", { name: "Add" }))
     expect((await screen.findByRole("alert")).textContent).toBe("The entry could not be added. Your text is still here; try again.")
@@ -540,7 +592,7 @@ describe("words that were refused", () => {
   it("are said on coming back, if the page was left before the answer", async () => {
     const { page, answer } = await sent()
     page.unmount()
-    await act(async () => answer.reject(new Error("down")))
+    await act(async () => answer.reject(new ApiError(400, "no")))
     open("/memory")
     expect((await screen.findByRole("alert")).textContent).toBe("Your entry was not added. Its text is kept in New entry.")
   })
@@ -636,17 +688,17 @@ describe("the focus, in use elsewhere", () => {
 
 describe("trying again", () => {
   it("keeps the button and its focus while the stores still cannot be read, and the panel's Escape after", async () => {
-    api.stores.mockRejectedValueOnce(new Error("down"))
+    api.stores.mockRejectedValueOnce(new Error("down")).mockRejectedValueOnce(new Error("down"))
     open("/memory?add=1")
     const again = await screen.findByRole("button", { name: "Try again" })
     const second = held<MemoryStoreWire[]>()
     const third = held<MemoryStoreWire[]>()
-    api.stores.mockReturnValueOnce(second.promise).mockReturnValueOnce(third.promise)
+    api.stores.mockReturnValueOnce(second.promise).mockRejectedValueOnce(new Error("down")).mockReturnValueOnce(third.promise)
     again.focus()
     fireEvent.click(again)
     expect(await screen.findByRole("button", { name: "Trying again…" })).toBe(again)
     fireEvent.click(again)
-    expect(api.stores).toHaveBeenCalledTimes(2)
+    expect(api.stores).toHaveBeenCalledTimes(3)
     await act(async () => second.reject(new Error("down")))
     await screen.findByRole("button", { name: "Try again" })
     expect(document.activeElement).toBe(again)
@@ -660,7 +712,7 @@ describe("trying again", () => {
   })
 
   it("keeps the list's button and its focus until the list answers", async () => {
-    api.list.mockRejectedValueOnce(new Error("down"))
+    api.list.mockRejectedValueOnce(new Error("down")).mockRejectedValueOnce(new Error("down"))
     open()
     const again = await screen.findByRole("button", { name: "Try again" })
     const second = held<MemoryListWire>()

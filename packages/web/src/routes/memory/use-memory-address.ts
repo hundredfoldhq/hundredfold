@@ -74,11 +74,17 @@ function useWrite(phone: boolean) {
  * place the back button leaves; beside the list it is a panel, and replacing leaves one Back to leave the page by.
  */
 function useViews(phone: boolean, { asked, seen, now, change }: ReturnType<typeof useWrite>) {
+  // Search words still waiting for the typing to pause (toolbar.tsx).
+  const typing = useRef<string | null>(null)
+  const setTyping = useCallback((q: string | null) => { typing.current = q }, [])
   // The address that going back was asked from. It is still the address until that happens.
   const left = useRef<URLSearchParams | null>(null)
   const show = useCallback((set: { add: string | null; entry: string | null }) => {
-    const open = asked.current.has(ADD) || asked.current.has(ENTRY)
-    change((current) => withParams(current, set), phone && !open)
+    const push = phone && !asked.current.has(ADD) && !asked.current.has(ENTRY)
+    // Back returns to the list's own address, so what was typed a moment ago is written there first.
+    const q = typing.current
+    if (push && q !== null) change((current) => writeFilters({ ...readFilters(current), q }, current))
+    change((current) => withParams(current, set), push)
   }, [asked, change, phone])
   const openAdd = useCallback(() => { if (asked.current.get(ADD) !== "1") show({ add: "1", entry: null }) }, [asked, show])
   const openEntry = useCallback((id: string) => { if (asked.current.get(ENTRY) !== id) show({ add: null, entry: id }) }, [asked, show])
@@ -93,7 +99,7 @@ function useViews(phone: boolean, { asked, seen, now, change }: ReturnType<typeo
   const closeAdd = useCallback(() => { if (asked.current.has(ADD)) close() }, [asked, close])
   /** Only while it is still that entry: an answer about another one closes nothing. */
   const closeEntry = useCallback((id: string) => { if (asked.current.get(ENTRY) === id) close() }, [asked, close])
-  return { openAdd, openEntry, closeAdd, closeEntry }
+  return { openAdd, openEntry, closeAdd, closeEntry, setTyping }
 }
 
 export function useMemoryAddress(phone: boolean) {

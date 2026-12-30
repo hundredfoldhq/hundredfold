@@ -1,10 +1,11 @@
 /* Activity: what was done in the stores the viewer may read, refused requests among it, newest first. */
 import { useMemo, useState } from "react"
 import { memoryApi, type MemoryLineWire } from "@/lib/memory-api"
+import { refused } from "@/lib/memory-refresh"
 import type { ActivityFilters } from "./use-memory-address"
 import { PAGE_SIZE } from "./filters"
 import { isMasked, whoName } from "./labels"
-import { refused, useCursorPages } from "./use-memory"
+import { useCursorPages } from "./use-memory"
 
 export function activityQuery({ store, action, actor }: ActivityFilters & { store: string | null }, cursor?: string): URLSearchParams {
   const params = new URLSearchParams()

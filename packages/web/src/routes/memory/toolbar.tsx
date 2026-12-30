@@ -17,7 +17,7 @@ const PAUSE_MS = 300
 const SORT_WORD: Record<MemorySort, string> = { relevance: "Best match", newest: "Newest", strength: "Strongest" }
 
 /** The search box. What is in it is the operator's until the address says something else: a link or the back button. */
-function SearchBox({ filters, onQuery, inputRef }: { filters: MemoryFilters; onQuery: (q: string) => void; inputRef: React.RefObject<HTMLInputElement | null> }) {
+function SearchBox({ filters, onQuery, onTyping, inputRef }: Pick<ToolbarProps, "filters" | "onQuery" | "onTyping"> & { inputRef: React.RefObject<HTMLInputElement | null> }) {
   const [text, setText] = useState(filters.q)
   const sent = useRef(filters.q)
   const latest = useRef(onQuery)
@@ -29,12 +29,14 @@ function SearchBox({ filters, onQuery, inputRef }: { filters: MemoryFilters; onQ
   }, [filters.q])
   useEffect(() => {
     if (text === sent.current) return
+    onTyping(text)
     const timer = window.setTimeout(() => {
       sent.current = text
+      onTyping(null)
       latest.current(text)
     }, PAUSE_MS)
-    return () => window.clearTimeout(timer)
-  }, [text])
+    return () => { window.clearTimeout(timer); onTyping(null) }
+  }, [text, onTyping])
   return (
     <div className="mem-search">
       <Search size={16} aria-hidden />
@@ -123,6 +125,8 @@ export interface ToolbarProps {
   onChange: (next: MemoryFilters) => void
   /** The search alone, written over whatever else has just been picked. */
   onQuery: (q: string) => void
+  /** The words still waiting for the typing to pause, or null. */
+  onTyping: (q: string | null) => void
   fields: readonly FilterField[]
   /** A list's true count, which a narrowed list says. A search has none. */
   total: number | null
@@ -143,14 +147,14 @@ function countLine({ filters, total, degraded, state }: ToolbarProps): string {
 }
 
 export function DesktopToolbar(props: ToolbarProps) {
-  const { filters, onChange, onQuery, fields } = props
+  const { filters, onChange, onQuery, onTyping, fields } = props
   const search = useRef<HTMLInputElement>(null)
   // The button goes with the last thing it clears, so the focus moves to the search first.
   const clearAll = () => { search.current?.focus(); onChange(cleared(filters)) }
   return (
     <div className="mem-tools" role="search" aria-label="Search and filters">
       <div className="mem-tools__row">
-        <SearchBox filters={filters} onQuery={onQuery} inputRef={search} />
+        <SearchBox filters={filters} onQuery={onQuery} onTyping={onTyping} inputRef={search} />
         <FoldedFilters fields={fields} count={filterCount(filters)} />
         <SortSelect filters={filters} onChange={onChange} />
       </div>
@@ -207,7 +211,7 @@ function FilterSheet({ filters, onChange, fields, total, onClose }: ToolbarProps
 
 /** The phone's controls: the search, one filter button and, beside them, whatever the page adds. */
 export function PhoneToolbar(props: ToolbarProps & { action: ReactNode }) {
-  const { filters, onChange, onQuery, fields, action } = props
+  const { filters, onChange, onQuery, onTyping, fields, action } = props
   const [open, setOpen] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   const filter = useRef<HTMLButtonElement>(null)
@@ -215,7 +219,7 @@ export function PhoneToolbar(props: ToolbarProps & { action: ReactNode }) {
   return (
     <div className="mem-tools" role="search" aria-label="Search and filters">
       <div className="mem-tools__row">
-        <SearchBox filters={filters} onQuery={onQuery} inputRef={search} />
+        <SearchBox filters={filters} onQuery={onQuery} onTyping={onTyping} inputRef={search} />
         <button ref={filter} type="button" className="mem-filterbtn" aria-haspopup="dialog" aria-label={count ? `Filters, ${count} set` : "Filters"} onClick={() => setOpen(true)}>
           <Filter size={18} aria-hidden />
           {count > 0 && <span className="mem-badge" aria-hidden>{count}</span>}

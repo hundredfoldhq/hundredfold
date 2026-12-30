@@ -7,7 +7,7 @@ import { OptionPills } from "@/components/ui/option-pills"
 import { ApiError } from "@/lib/api"
 import { refreshMemory } from "@/lib/memory-refresh"
 import { memoryApi, type MemoryStoreWire } from "@/lib/memory-api"
-import { EMPTY_DRAFT, type AddDraft, type Added } from "./add-draft"
+import { EMPTY_DRAFT, UNCONFIRMED, type AddDraft, type Added } from "./add-draft"
 import { MEMORY_KEY } from "./use-memory"
 import { Pane } from "./pane"
 import { KINDS, TextField, textProblem } from "./text-field"
@@ -27,7 +27,7 @@ export interface AddEntryProps {
   /** These words are in: the draft that holds them is done with. */
   onSent: (sent: Added) => void
   onAdded: (storeName: string) => void
-  /** They are not, and why. */
+  /** They are not, or may not be, and why. */
   onRefused: (why: string) => void
   /** The stores are not read yet, or could not be: there is nothing to say about them. */
   unread: "loading" | "failed" | null
@@ -36,8 +36,12 @@ export interface AddEntryProps {
   phone: boolean
 }
 
+/** Only a refusal says it was not added. */
+const unconfirmed = (error: unknown): boolean => !(error instanceof ApiError) || error.status >= 500
+
 /** Why it was not added, in words the person can act on. Their text stays where it is whatever this says. */
 function failure(error: unknown): string {
+  if (unconfirmed(error)) return UNCONFIRMED
   if (error instanceof ApiError && error.status === 409) return CLOSED
   if (error instanceof ApiError && (error.status === 403 || error.status === 404 || error.status === 413)) return error.message
   return "The entry could not be added. Your text is still here; try again."
@@ -54,10 +58,12 @@ function useAdd({ onSent, onAdded, onRefused }: Pick<AddEntryProps, "onSent" | "
       refreshMemory(client)
       onAdded(added.storeName)
     },
-    // A store closed or a role lowered under the form: the list of stores is read again.
+    // Where it may have gone in, the list is read again to say so. Where it was refused, a store may have closed or a
+    // role been lowered under the form: the list of stores is.
     onError: (error) => {
       onRefused(failure(error))
-      void client.invalidateQueries({ queryKey: [...MEMORY_KEY, "stores"] })
+      if (unconfirmed(error)) refreshMemory(client)
+      else void client.invalidateQueries({ queryKey: [...MEMORY_KEY, "stores"] })
     },
   })
 }

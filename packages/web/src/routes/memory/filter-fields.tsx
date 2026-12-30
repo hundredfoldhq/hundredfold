@@ -6,7 +6,7 @@ import { parseDateRange } from "@/lib/todo-filter-params"
 import { LazyDatePanel } from "@/routes/todos/filter-panels-lazy"
 import { WRITTEN_CHOICES, type MemoryFilters } from "./filters"
 import { KindPanel, ProjectPanel, SourcePanel, StrengthPanel, WriterPanel, type PanelProps } from "./filter-panels"
-import { KIND_WORD, shortDate, STRENGTH, whoName } from "./labels"
+import { KIND_WORD, shortDate, STRENGTH, unseenWriter, whoName } from "./labels"
 
 export type FieldId = "kind" | "writer" | "written" | "strength" | "project" | "source"
 
@@ -53,7 +53,7 @@ export function useFilterFields({ filters, onChange, stores, seen }: Context): F
     },
     {
       id: "writer", label: "Writer", unset: "Anyone", clear: { ...filters, writer: null },
-      value: filters.writer && (writer ? whoName(writer) : "Another writer"),
+      value: filters.writer && (writer ? whoName(writer) : unseenWriter(filters.writer)),
       panel: () => <WriterPanel {...panel} seen={seen} />,
     },
     {

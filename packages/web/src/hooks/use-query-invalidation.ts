@@ -66,7 +66,7 @@ function handleCompanyChanged(
     pending.add('projects')
     pending.add('departments')
     // Each department is a memory store, and who may read it follows its setting.
-    pending.add('memory')
+    pending.add('memory-access')
     pending.add('todos')
     pending.add('todo-details')
   }
@@ -192,7 +192,11 @@ export function useQueryInvalidation() {
             qc.invalidateQueries({ queryKey: ['departments'] })
             break
           case 'memory':
-            refreshMemory(qc)
+            // 'memory-access' in the same flush reads everything this would.
+            if (!pendingRef.current.has('memory-access')) refreshMemory(qc)
+            break
+          case 'memory-access':
+            refreshMemory(qc, true)
             break
           case 'engines':
             qc.invalidateQueries({ queryKey: queryKeys.engines.all })
