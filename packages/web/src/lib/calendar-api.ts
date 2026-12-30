@@ -1,6 +1,7 @@
 import type { WorkItemProjectWire } from "./api"
 import { ApiError, del, get, patch, post, put } from "./api"
 import { authFetch } from "./auth"
+import type { OrderOp, OrdersWire } from "./orders"
 
 /* The calendar's HTTP surface as the views read it (specs/013-todo-calendar/contracts/calendar-api.md). The
  * routes answer only while the calendar is enabled. A request with no owner is about the caller's own calendar:
@@ -478,6 +479,8 @@ export interface SeriesWire {
   nextPeriod: string | null
   /** The open ones, and the ones closed in the last two weeks, so a skipped one can be shown faded on its day. */
   occurrences: OccurrenceWire[]
+  /** What it comes after and before; absent from a gateway that does not send it. */
+  orders?: OrdersWire
   version: number
 }
 
@@ -494,6 +497,8 @@ export interface SeriesInput {
   startsOn: string
   endsOn: string | null
   paused?: boolean
+  /** Changes to what it comes after; a new repeat takes `set` alone. */
+  orders?: OrderOp[]
 }
 
 const query = (params: Record<string, string | undefined>): string => {

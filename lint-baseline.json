@@ -759,9 +759,6 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/routes/todos/task-page/relations.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/routes/todos/task-page/subtasks.tsx": [
       "complexity",
       "max-lines-per-function"

@@ -22,6 +22,7 @@ import { FieldRow } from "@/routes/todos/task-page/schedule/field-row"
 import { repeatFields, type ScheduleField } from "@/routes/todos/task-page/schedule/fields"
 import { useCalendarSchedules } from "@/routes/todos/task-page/schedule/use-todo-schedule"
 import { useTodoById } from "@/routes/todos/use-todos"
+import { SeriesOrderGroup } from "../orders/series-order-group"
 import { useToday } from "../use-calendar"
 import { DayEditor, FixedTimeOfDay, RuleEditor } from "./rule-editor"
 import { laterTime, onBoard, ruleOf, takeTyped, typedIn, type SeriesForm } from "./series-form"
@@ -55,6 +56,8 @@ export interface SeriesRailProps {
   onAnother: () => void
   /** Told whether a row's picker is open, as the editor's own Save is not the one to press while it is. */
   onPickerOpen?: (open: boolean) => void
+  /** Asks to delete it, as a held one may choose to; absent for one that does not exist yet. */
+  onEnd?: () => void
 }
 
 type Rows = (id: string) => RowState
@@ -347,6 +350,12 @@ export function SeriesRail(props: SeriesRailProps) {
       <PriorityRow {...group} />
       <AgentRow {...group} />
       <RepeatGroup {...group} />
+      {!props.series?.private && (
+        <SeriesOrderGroup
+          series={props.series} drafts={props.form.orders} change={(orders) => props.change({ orders })} owner={props.owner}
+          startsAgent={props.form.start} own={props.own} row={group.row} onEnd={props.onEnd}
+        />
+      )}
       <DispatchGroup {...group} />
       <ScheduleRows {...group} />
       <DetailsGroup {...group} />

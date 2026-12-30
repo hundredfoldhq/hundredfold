@@ -88,11 +88,11 @@ All of it is pure: fixtures in `placer/__tests__/`, no tables.
 
 **Independent test**: SC-002, timed, on a desktop and a phone.
 
-- [ ] T050 `web/src/lib/orders.ts`: the types and calls of contracts/http.md, and the words for each `state`. Used by units E and F.
-- [ ] T051 [US1] An **Order** group in a repeat's settings (`web/src/routes/calendar/series/series-rail.tsx:341`): the orders it has, adding one by choosing the setting and then a repeat or a Todo, removing, setting aside and counting again. Saved with the rest of the editor, for a new repeat too. A refusal keeps what was typed and names the loop.
-- [ ] T052 [US2] [US3] On a Todo's page, **Comes after** and **Must come after** beside the links (`web/src/routes/todos/task-page/relations.tsx:22`), and **Comes before** to read; a day's Todo shows its repeat's orders and opens the repeat to change them. Shown only while the calendar is on and to who may edit its schedule.
-- [ ] T053 [US3] The three choices for a held Todo or repeat, in one component, on the Todo's page and in the repeat's editor. "End the repeat" is the delete there is today, with its question.
-- [ ] T054 [US2] A "Blocked by" row says when the calendar has set it aside, and can make it count again.
+- [x] T050 `web/src/lib/orders.ts`: the types and calls of contracts/http.md, and the words for each `state`. Used by units E and F.
+- [x] T051 [US1] An **Order** group in a repeat's settings (`web/src/routes/calendar/series/series-rail.tsx:341`): the orders it has, adding one by choosing the setting and then a repeat or a Todo, removing, setting aside and counting again. Saved with the rest of the editor, for a new repeat too. A refusal keeps what was typed and names the loop.
+- [x] T052 [US2] [US3] On a Todo's page, **Comes after** and **Must come after** beside the links (`web/src/routes/todos/task-page/relations.tsx:22`), and **Comes before** to read; a day's Todo shows its repeat's orders and opens the repeat to change them. Shown only while the calendar is on, to whoever may read its schedule; adding, removing, setting aside, counting again and the held choices are for who may edit it.
+- [x] T053 [US3] The three choices for a held Todo or repeat, in one component, on the Todo's page and in the repeat's editor. "End the repeat" is the delete there is today, with its question.
+- [x] T054 [US2] A "Blocked by" row says when the calendar has set it aside, and can make it count again.
 
 ## Phase 5: User Story 4 (P2), the calendar says so (unit F)
 
