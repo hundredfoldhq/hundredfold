@@ -10,6 +10,8 @@ import { useCalendarWrite, useToday, writeError } from "../use-calendar"
 import { automaticWho, changeWords, namedWho, recentRows, setText, whyNotUndoable } from "./change-text"
 import { ChangeLines } from "./change-row"
 import { useChanges } from "./use-changes"
+import { InlineMessage } from "@/components/ui/inline-message"
+import { Banner } from "@/components/ui/banner"
 
 type ByName = ReturnType<typeof useEmployeesByName>
 
@@ -58,8 +60,8 @@ function Undo({ change }: { change: RecentChangeWire }) {
   const viewer = useViewer()
   const write = useCalendarWrite(change.todoId)
   const [undone, setUndone] = useState(false)
-  if (undone) return <p role="status" className="pt-1 font-semibold">Undone.</p>
-  const refused = write.error && <p role="alert" className="pt-1">Not undone. {sentence(write.error)}</p>
+  if (undone) return <InlineMessage level="success" className="pt-1 font-semibold">Undone.</InlineMessage>
+  const refused = write.error && <InlineMessage level="warning" role="alert" className="pt-1">Not undone. {sentence(write.error)}</InlineMessage>
   if (!change.undoable && !write.pending) return refused || <p className="pt-1 text-[var(--text-secondary)]">{whyNotUndoable(change, viewer)}</p>
   return (
     <>
@@ -120,10 +122,9 @@ export function RecentChanges({ owner, timeZone, onOpenRun }: { owner: string | 
   const byName = useEmployeesByName(useOrg().data?.employees)
   if (read.isError && !read.data) {
     return (
-      <div role="alert" className="flex flex-col items-start gap-2 text-[13px] text-[var(--text-primary)]">
-        <p>Couldn&apos;t load the changes. {writeError(read.error)}</p>
-        <Button variant="secondary" onClick={() => void read.refetch()}>Try again</Button>
-      </div>
+      <Banner level="warning" role="alert" action={<Button variant="secondary" onClick={() => void read.refetch()}>Try again</Button>}>
+        Couldn&apos;t load the changes. {writeError(read.error)}
+      </Banner>
     )
   }
   if (!read.data) return <p role="status" className="text-[13px] text-[var(--text-secondary)]">Loading the changes…</p>

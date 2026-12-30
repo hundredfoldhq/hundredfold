@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react"
-import { X } from "@/components/ui/icon"
 import { useWorkspaces } from "@/hooks/use-workspaces"
 import { nativeGatewayProfiles } from "@/lib/native-gateway-bootstrap"
 import { nativeBridge } from "@/platform/native-bridge"
+import { Banner } from "@/components/ui/banner"
 
 const noSubscription = () => () => {}
 const noSnapshot = () => undefined
@@ -63,20 +63,8 @@ function WorkspaceName({ name }: { name?: string }) {
 
 function Notice({ message, onDismiss }: { message: string; onDismiss: () => void }) {
   return (
-    <div
-      role="status"
-      data-testid="workspace-notice"
-      className="mb-2 flex items-start gap-2 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] px-3 py-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
-    >
-      <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{message}</span>
-      <button
-        type="button"
-        aria-label="Dismiss"
-        onClick={onDismiss}
-        className="-mr-1 -mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-full text-[var(--text-tertiary)] active:bg-[var(--fill-secondary)]"
-      >
-        <X size={14} aria-hidden />
-      </button>
-    </div>
+    <Banner level="info" data-testid="workspace-notice" onDismiss={onDismiss} className="mb-2 flex-nowrap px-3 py-2 [overflow-wrap:anywhere] [&>div]:basis-0">
+      {message}
+    </Banner>
   )
 }

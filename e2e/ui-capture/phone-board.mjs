@@ -105,7 +105,7 @@ async function moveCard(page, id, to) {
   await moveTrigger(page, id).tap()
   await page.getByRole('menu').waitFor({ timeout: 5_000 })
   await page.getByRole('menuitemradio', { name: to }).tap()
-  await page.getByTestId('board-callout').waitFor({ timeout: 5_000 })
+  await page.locator('[data-notice]').first().waitFor({ timeout: 5_000 })
 }
 
 console.log(`phone board checks (${isChromium ? 'Chromium' : 'Firefox'}, ${VIEWPORT.width}x${VIEWPORT.height}, touch)`)
@@ -252,7 +252,7 @@ for (const [label, viewport, touch] of BOARDS) {
   await page.getByRole('menu').waitFor()
   await page.waitForTimeout(1300)
   await page.getByRole('menuitemradio', { name: 'In progress' }).tap()
-  await page.getByTestId('board-callout').waitFor()
+  await page.locator('[data-notice]').first().waitFor()
   await page.waitForTimeout(1600)
   await page.getByTestId('board-column-executing').scrollIntoViewIfNeeded()
   await settled(page)

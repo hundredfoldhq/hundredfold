@@ -1,3 +1,5 @@
+import { latestNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -84,6 +86,7 @@ function renderBoard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={["/todos/b/platform"]}>
         <Routes>
           <Route path="/todos/b/:board" element={<TodoBoardPage />} />
@@ -268,7 +271,7 @@ describe("the Todo list", () => {
     await menuOf()
     fireEvent.click(screen.getByTestId("board-card-auto-dispatch"))
 
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-1: you can't change auto-dispatch for this Todo"))
+    await waitFor(() => expect(latestNotice()).toBe("TSK-1: you can't change auto-dispatch for this Todo"))
     expect(listMarks().queryByTestId("auto-dispatch-off-TSK-1")).toBeNull()
   })
 
@@ -278,7 +281,7 @@ describe("the Todo list", () => {
     rightClick(screen.getByTestId("todo-list-row-TSK-1"))
     await menuOf()
     fireEvent.click(screen.getByTestId("board-card-auto-dispatch"))
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-1: couldn't change auto-dispatch"))
+    await waitFor(() => expect(latestNotice()).toBe("TSK-1: couldn't change auto-dispatch"))
   })
 
   it("has no row menu for a board member, who cannot change a Todo's dispatch config", async () => {
@@ -308,7 +311,7 @@ describe("the board card's menu", () => {
     await waitFor(() => expect(screen.getByTestId("board-card-auto-dispatch").textContent).toBe("Turn auto-dispatch on"))
   })
 
-  it("opens from the keyboard on a card with the row in it, and shows a refusal in the board's callout", async () => {
+  it("opens from the keyboard on a card with the row in it, and shows a refusal in a notice", async () => {
     authFetch.mockResolvedValue({ ok: false, status: 403, json: async () => ({ error: "no" }) })
     renderBoard()
     const card = await screen.findByTestId("board-card-TSK-2")
@@ -317,7 +320,7 @@ describe("the board card's menu", () => {
     await menuOf()
     expect(screen.getByTestId("board-card-auto-dispatch").textContent).toBe("Turn auto-dispatch on")
     fireEvent.click(screen.getByTestId("board-card-auto-dispatch"))
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/you can't change auto-dispatch/))
+    await waitFor(() => expect(latestNotice()).toMatch(/you can't change auto-dispatch/))
   })
 
   it("marks the cards that opted out, like the list's rows, and leaves the rest and the ones the walk never starts", async () => {

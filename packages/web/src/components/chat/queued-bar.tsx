@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { CHAT_COMPOSER_MEASURE } from './chat-composer-presentation'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 /* The strip above the composer while messages are parked: how many, and the
  * one action that sends them all now, in order. A failed force-send says so
@@ -22,9 +23,9 @@ export function QueuedBar({ count, onSendAllNow }: QueuedBarProps) {
   return (
     <div className="relative z-[12] mb-[var(--composer-overlap,0px)] shrink-0" data-queued-bar>
       <div className={`flex items-center justify-between gap-[var(--space-3)] py-[var(--space-2)] ${CHAT_COMPOSER_MEASURE}`}>
-        <span role={error ? 'alert' : undefined} className={`text-[length:var(--text-caption1)] ${error ? 'text-[var(--system-red)]' : 'text-[var(--text-tertiary)]'}`}>
-          {error ?? `${count} queued, sending after this reply in order`}
-        </span>
+        {error
+          ? <InlineMessage level="error" size="caption" as="span">{error}</InlineMessage>
+          : <span className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{`${count} queued, sending after this reply in order`}</span>}
         <button
           type="button"
           onClick={() => {

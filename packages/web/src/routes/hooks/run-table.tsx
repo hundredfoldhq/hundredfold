@@ -10,6 +10,7 @@ import { agoLabel } from "@/lib/cron-utils"
 import { todoPath } from "@/lib/todo-id"
 import { outcomeBadgeVariant } from "./format"
 import { useHookRun } from "./use-hooks"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** The run log's table: one row per action of a firing, newest first, each row
  *  openable onto the full payload and the command's output. */
@@ -66,7 +67,7 @@ function RunDetail({ runId, detailId, colSpan }: { runId: string; detailId: stri
             )}
           </div>
         ) : (
-          <p className="text-[length:var(--text-footnote)] text-[var(--system-red)]">Could not read this run.</p>
+          <InlineMessage level="error">Could not read this run.</InlineMessage>
         )}
       </td>
     </tr>

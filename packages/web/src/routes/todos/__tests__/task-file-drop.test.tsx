@@ -1,3 +1,5 @@
+import { findNotice, noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -125,6 +127,7 @@ function renderTask() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={["/todos/TSK-12"]}>
         <Routes>
           <Route path="/todos/:todoId" element={<TaskPage />} />
@@ -219,9 +222,7 @@ describe("dropping files on the Todo detail view", () => {
     fireDrag(surface, "drop", fileTransfer([pdf("a.pdf"), pdf("b.pdf"), pdf("c.pdf")]))
 
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledTimes(3))
-    const callouts = await screen.findAllByTestId("task-callout")
-    expect(callouts).toHaveLength(1)
-    expect(callouts[0].textContent).toBe("Couldn't attach b.pdf")
+    await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't attach b.pdf"]))
   })
 
   it("takes a drop on another tab, Activity, and on the properties rail", async () => {
@@ -253,9 +254,7 @@ describe("the paperclip picker", () => {
     })
 
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledTimes(3))
-    const callouts = await screen.findAllByTestId("task-callout")
-    expect(callouts).toHaveLength(1)
-    expect(callouts[0].textContent).toBe("Couldn't attach b.pdf")
+    await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't attach b.pdf"]))
   })
 })
 
@@ -276,10 +275,9 @@ describe("a file over the native app's upload cap on the Todo detail view", () =
 
     await waitFor(() => expect(uploadWorkItemAttachment).toHaveBeenCalledTimes(1))
     expect((uploadWorkItemAttachment.mock.calls[0][1] as File).name).toBe("small.pdf")
-    const callouts = await screen.findAllByTestId("task-callout")
-    expect(callouts.map((callout) => callout.textContent)).toEqual([
+    await waitFor(() => expect(noticeTitles()).toEqual([
       "big.pdf (10 MB) is too large to attach in the app, which sends files up to 8 MB.",
-    ])
+    ]))
   })
 
   it("is refused from the paperclip picker too", async () => {
@@ -288,7 +286,7 @@ describe("a file over the native app's upload cap on the Todo detail view", () =
 
     fireEvent.change(screen.getByTestId("attachment-file-input"), { target: { files: [bigPdf("big.pdf", 12 * MiB)] } })
 
-    expect((await screen.findByTestId("task-callout")).textContent).toContain("big.pdf (12 MB) is too large to attach in the app")
+    expect(await findNotice()).toContain("big.pdf (12 MB) is too large to attach in the app")
     expect(uploadWorkItemAttachment).not.toHaveBeenCalled()
   })
 
@@ -299,7 +297,7 @@ describe("a file over the native app's upload cap on the Todo detail view", () =
 
     fireEvent.change(await screen.findByTestId("composer-file-input"), { target: { files: [bigPdf("big.pdf", 9 * MiB)] } })
 
-    expect((await screen.findByTestId("task-callout")).textContent).toBe(
+    expect(await findNotice()).toBe(
       "big.pdf (9 MB) is too large to attach in the app, which sends files up to 8 MB.",
     )
     expect(screen.queryByTestId("composer-pending")).toBeNull()

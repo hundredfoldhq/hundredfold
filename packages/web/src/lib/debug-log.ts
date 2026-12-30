@@ -47,7 +47,7 @@ export async function shareDebugLog(): Promise<void> {
 
   const copied = await copyText(payload);
   if (copied.status === "performed") {
-    raiseNotice({ title: `Debug log copied to clipboard (${buf.length} entries)` });
+    raiseNotice({ level: "success", title: `Debug log copied to clipboard (${buf.length} entries)` });
     return;
   }
   // Last resort: show it in a text box to copy by hand.

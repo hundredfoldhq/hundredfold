@@ -23,6 +23,7 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatWhen } from "@/lib/schedule-time"
 import { invalidateTodoCaches } from "../todo-edit-request"
 import { BOARD_STATUS_ORDER, CLOSED_STATUSES, isClosedStatus, isColumnInStatusFilter, PIPELINE_STATUSES } from "./status-scope"
+import { raiseNotice } from "@/lib/notices"
 
 /* Todos v2 slice 6 — the board data layer (design-doc §11 queries).
  * One infinite query per status column, scoped per board:
@@ -353,13 +354,13 @@ export function useBoardRank() {
 }
 
 /** Put a Todo on Home, or take it off. Invalidates every Todo query
- *  (unkeeping removes the card) and announces a refusal — nothing else shows one. */
-export function useKeepWorkItem(announce: (message: string) => void) {
+ *  (unkeeping removes the card) and says a refusal in a notice — nothing else shows one. */
+export function useKeepWorkItem() {
   const qc = useQueryClient()
   return useMutation({
     mutationKey: TODO_WRITE_KEY,
     mutationFn: ({ id, kept }: { id: string; kept: boolean }) => api.setWorkItemKept(id, kept),
-    onError: (error) => announce(operatorSafeTodoError(error, "The gateway refused to change what Home keeps")),
+    onError: (error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, "The gateway refused to change what Home keeps") }),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["work-items"] })
     },
@@ -367,9 +368,9 @@ export function useKeepWorkItem(announce: (message: string) => void) {
 }
 
 /** Dispatch a Todo from the board: the Todo page's own call (`api.dispatchTodo`), with the gateway's refusal shown in the
- *  board's callout. A Todo already being dispatched is not dispatched again: the guard is a ref, so two presses in the
+ *  board's notice. A Todo already being dispatched is not dispatched again: the guard is a ref, so two presses in the
  *  same tick (a double click, Enter twice) find it set before React has re-rendered. `pending` lists the Todos in flight. */
-export function useDispatchWorkItem(announce: (message: string) => void) {
+export function useDispatchWorkItem() {
   const qc = useQueryClient()
   const member = useViewer() === "member"
   const inFlight = useRef(new Set<string>())
@@ -379,8 +380,10 @@ export function useDispatchWorkItem(announce: (message: string) => void) {
   const mutation = useMutation({
     mutationKey: TODO_WRITE_KEY,
     mutationFn: (id: string) => api.dispatchTodo(id),
-    onSuccess: (result, id) => announce(member ? `${id}: Started` : result.reused ? `${id}: Dispatcher is already working` : `${id}: Dispatcher started`),
-    onError: (error) => announce(member && error instanceof ApiError ? error.message : operatorSafeTodoError(error, error instanceof ApiError ? error.message : member ? "Couldn't start it" : "Couldn't start the Dispatcher")),
+    onSuccess: (result, id) => raiseNotice(!member && result.reused
+      ? { level: "info", title: `${id}: Dispatcher is already working` }
+      : { level: "success", title: member ? `${id}: Started` : `${id}: Dispatcher started` }),
+    onError: (error) => raiseNotice({ level: "error", title: member && error instanceof ApiError ? error.message : operatorSafeTodoError(error, error instanceof ApiError ? error.message : member ? "Couldn't start it" : "Couldn't start the Dispatcher") }),
     onSettled: async (_data, _error, id) => {
       inFlight.current.delete(id)
       setPending(new Set(inFlight.current))
@@ -401,16 +404,16 @@ export function useDispatchWorkItem(announce: (message: string) => void) {
   return { dispatch, pending }
 }
 
-/** Dispatch later from a card's menu: the Todo page's own write (`api.scheduleDispatch`), the answer announced in the board's words.
+/** Dispatch later from a card's menu: the Todo page's own write (`api.scheduleDispatch`), the answer said in the board's words.
  *  The clock is told as the Todo page tells it, so the card and the page agree on when. */
-export function useScheduleDispatchWorkItem(announce: (message: string) => void) {
+export function useScheduleDispatchWorkItem() {
   const qc = useQueryClient()
   const zone = useTimeZone()
   const mutation = useMutation({
     mutationKey: TODO_WRITE_KEY,
     mutationFn: ({ id, at }: { id: string; at: string }) => api.scheduleDispatch(id, at),
-    onSuccess: (_result, { id, at }) => announce(`${id}: dispatch scheduled for ${formatWhen(at, new Date(), zone)}`),
-    onError: (error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")),
+    onSuccess: (_result, { id, at }) => raiseNotice({ level: "success", title: `${id}: dispatch scheduled for ${formatWhen(at, new Date(), zone)}` }),
+    onError: (error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch") }),
     onSettled: (_data, _error, { id }) => invalidateTodoCaches(qc, id),
   })
   const { mutate } = mutation

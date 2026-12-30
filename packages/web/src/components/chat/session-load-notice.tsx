@@ -1,3 +1,4 @@
+import { Banner } from "@/components/ui/banner"
 /**
  * Says so when a conversation could not be fetched, instead of leaving a blank
  * transcript that reads as "this chat has no history". It sits above the
@@ -8,19 +9,15 @@
  */
 export function SessionLoadNotice({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
   return (
-    <div
-      role="alert"
+    <Banner
+      level="error"
       data-testid="session-load-notice"
-      className="flex shrink-0 items-center justify-center gap-3 px-[var(--space-4)] py-2 text-[length:var(--text-caption1)] text-[var(--text-secondary)]"
+      className="shrink-0 rounded-none py-2"
+      action={<button type="button" onClick={onRetry} className="underline underline-offset-2">Retry now</button>}
     >
-      <span>
-        {retrying
-          ? "Couldn't refresh this conversation. Retrying."
-          : "Couldn't load this conversation."}
-      </span>
-      <button type="button" onClick={onRetry} className="underline underline-offset-2 text-[var(--text-primary)]">
-        Retry now
-      </button>
-    </div>
+      {retrying
+        ? "Couldn't refresh this conversation. Retrying."
+        : "Couldn't load this conversation."}
+    </Banner>
   )
 }

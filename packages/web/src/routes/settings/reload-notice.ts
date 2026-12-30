@@ -1,19 +1,35 @@
-import { raiseNotice } from "@/lib/notices"
+import { raiseNotice, type NoticeLevel } from "@/lib/notices"
 
 /** Longer than a notice usually stays: it can list several connectors and why each failed. */
-const READ_MS = 15_000
+const LIST_READ_MS = 15_000
 
-export function announceReload({ stopped, started, errors }: { stopped: string[]; started: string[]; errors: string[] }): void {
+interface Reload {
+  stopped: string[]
+  started: string[]
+  errors: string[]
+}
+
+function levelOf({ stopped, started, errors }: Reload): NoticeLevel {
+  if (errors.length) return stopped.length || started.length ? "warning" : "error"
+  return stopped.length || started.length ? "success" : "info"
+}
+
+function titleOf({ stopped, started, errors }: Reload): string {
+  if (errors.length) return "Connector reload reported errors"
+  return stopped.length || started.length ? "Connectors reloaded" : "No connector instances to reload"
+}
+
+export function announceReload(result: Reload): void {
+  const { stopped, started, errors } = result
   const lines = [
     stopped.length ? `Stopped: ${stopped.join(", ")}` : "",
     started.length ? `Started: ${started.join(", ")}` : "",
     errors.length ? `Errors: ${errors.join(", ")}` : "",
   ].filter(Boolean)
-  const done = lines.length ? "Connectors reloaded" : "No connector instances to reload"
   raiseNotice({
-    level: errors.length ? "error" : "info",
-    title: errors.length ? "Connector reload reported errors" : done,
-    description: lines.length ? lines.join("\n") : undefined,
-    dismissAfterMs: READ_MS,
+    level: levelOf(result),
+    title: titleOf(result),
+    ...(lines.length ? { description: lines.join("\n") } : {}),
+    ...(lines.length ? { dismissAfterMs: LIST_READ_MS } : {}),
   })
 }

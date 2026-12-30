@@ -1,3 +1,5 @@
+import { findNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -58,6 +60,7 @@ function renderBoard(path: string, host: BoardTabHost | null = null) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={[path]}>
         <Address />
         <BoardTabHostContext.Provider value={host}>
@@ -113,7 +116,7 @@ describe("a department's board with another department's project remembered", ()
     await openBoardMenu()
     fireEvent.click(await screen.findByTestId("board-copy-link"))
     expect(copied()).toBe("/todos/b/platform?label=bug")
-    expect((await screen.findByTestId("board-callout")).textContent).toBe("Link copied")
+    expect(await findNotice()).toBe("Link copied")
   })
 
   it("still has it on Everything afterwards", async () => {
@@ -153,7 +156,7 @@ describe("the controls", () => {
     renderBoard("/todos/b/everything")
     fireEvent.click(await screen.findByTestId("board-copy-link"))
     expect(copied()).toBe("/todos/b/everything")
-    expect((await screen.findByTestId("board-callout")).textContent).toBe("Couldn't copy the link")
+    expect(await findNotice()).toBe("Couldn't copy the link")
     // Outside the chat layout there is no tab to open.
     expect(screen.queryByTestId("board-open-tab")).toBeNull()
     expect(screen.queryByTestId("department-board-menu")).toBeNull()

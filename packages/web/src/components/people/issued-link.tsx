@@ -3,6 +3,7 @@ import { copyText } from "@/platform"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { formatWhen } from "./errors"
+import { Banner } from "@/components/ui/banner"
 
 interface IssuedLinkProps {
   /** Null when the gateway could not build one (it could not tell which address people reach it by). */
@@ -24,14 +25,15 @@ export function IssuedLink(props: IssuedLinkProps) {
 
 function LinkUnavailable({ onDismiss, testId }: { onDismiss: () => void; testId: string }) {
   return (
-    <div role="alert" data-testid={`${testId}-unavailable`} className="mt-3 flex items-center gap-2 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] p-3">
-      <p className="min-w-0 flex-1 text-[length:var(--text-footnote)] text-[var(--system-orange)]">
-        Couldn&rsquo;t build the link; open this page from the address people will use.
-      </p>
-      <Button variant="ghost" size="sm" onClick={onDismiss} data-testid={`${testId}-dismiss`}>
-        Done
-      </Button>
-    </div>
+    <Banner
+      level="warning"
+      role="alert"
+      data-testid={`${testId}-unavailable`}
+      className="mt-3"
+      action={<Button variant="ghost" size="sm" onClick={onDismiss} data-testid={`${testId}-dismiss`}>Done</Button>}
+    >
+      Couldn&rsquo;t build the link; open this page from the address people will use.
+    </Banner>
   )
 }
 

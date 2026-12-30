@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { DateTimePicker } from '@/routes/todos/pickers/date-time-picker'
 import { PickerSheet, usePickerArrows } from '@/routes/todos/pickers/picker-shell'
+import { Banner } from '@/components/ui/banner'
 
 /* What the composer opens for Schedule message, split out of chat-input so the calendar and the picker load the first time
  * one is opened rather than with every chat. Both draw on the app's own surfaces: the popover (pointer) is the app's
@@ -13,7 +14,7 @@ function ScheduleBody({ sheet, error, onPick, onClose }: { sheet: boolean; error
   return (
     <>
       <p className="m-0 px-1 pb-2 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">Sent at the time you pick. If a reply is running then, it queues.</p>
-      {error && <div role="alert" data-testid="schedule-error" className="mx-1 mb-1.5 rounded-[var(--radius-md)] bg-[var(--danger-soft)] px-2.5 py-1.5 text-[calc(12px*var(--text-scale))] leading-snug text-[var(--danger-soft-foreground)]">{error}</div>}
+      {error && <Banner level="error" data-testid="schedule-error" className="mx-1 mb-1.5 px-2.5 py-1.5 leading-snug">{error}</Banner>}
       <DateTimePicker
         value={null}
         onCommit={(at) => { if (at) onPick(at) }}

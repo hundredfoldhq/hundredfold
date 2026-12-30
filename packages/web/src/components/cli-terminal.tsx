@@ -24,6 +24,7 @@ import {
   gatewayTransport,
   type GatewaySocketConnection,
 } from "../lib/gateway-transport";
+import { Banner } from "@/components/ui/banner";
 
 /**
  * Theme-aware xterm color palettes. The app exposes exactly two visual themes
@@ -737,15 +738,15 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
         </div>
       )}
       {terminalState.status === "error" && (
-        <div
-          role="alert"
+        <Banner
+          level="error"
+          // Opaque under the soft ground, so the terminal never shows through the words.
+          className="flex-nowrap bg-overlay bg-[linear-gradient(var(--danger-soft),var(--danger-soft))] py-2 pl-3 pr-2 shadow-overlay [&>div]:basis-auto"
           style={{
             position: "absolute",
             top: `calc(${TOP_INSET} - 0.25rem)`,
             left: "50%",
             transform: "translateX(-50%)",
-            display: "flex",
-            alignItems: "center",
             // A shrink-to-fit box centred with left:50% only gets half the pane
             // as available width, so on a narrow screen the card collapsed to
             // ~195px and squeezed the message while the button overhung it.
@@ -754,21 +755,13 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
             // is too tight. Desktop is unchanged — both items still fit one row.
             width: "max-content",
             flexWrap: "wrap",
-            gap: "0.65rem",
             maxWidth: "calc(100% - 1.5rem)",
-            padding: "0.5rem 0.6rem 0.5rem 0.8rem",
-            borderRadius: 10,
-            background: "var(--bg-secondary, rgba(20,19,15,0.92))",
-            boxShadow: "0 8px 24px rgba(0,0,0,0.16), 0 1px 2px rgba(0,0,0,0.12)",
-            color: "var(--text-secondary)",
             fontFamily: "var(--font-code)",
             fontSize: 12,
             textWrap: "pretty",
             zIndex: 2,
           }}
-        >
-          <span>{terminalState.message}</span>
-          {terminalState.recoverable && (
+          action={terminalState.recoverable ? (
             <button
               type="button"
               onClick={restartTerminal}
@@ -783,8 +776,10 @@ export const CliTerminal = forwardRef<CliTerminalHandle, CliTerminalProps>(funct
             >
               Restart terminal
             </button>
-          )}
-        </div>
+          ) : undefined}
+        >
+          {terminalState.message}
+        </Banner>
       )}
     </div>
   );

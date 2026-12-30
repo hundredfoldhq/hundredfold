@@ -64,7 +64,7 @@ function renderThread(
             path="*"
             element={
               <SessionDirectoryProvider directory={directory}>
-                <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
+                <CommentsSection detail={detail} byName={new Map()} mobile={false} />
                 <Where />
               </SessionDirectoryProvider>
             }

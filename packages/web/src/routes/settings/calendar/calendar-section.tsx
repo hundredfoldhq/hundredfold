@@ -7,6 +7,7 @@ import { OperatorAccountSection } from "./operator-account"
 import { TodoRules, type BoardOption } from "./todo-rules"
 import { useGoogleCalendar } from "./use-google-calendar"
 import { YourCalendar } from "./your-calendar"
+import { Banner } from "@/components/ui/banner"
 
 interface Props {
   /** The instance's OAuth client and how to save it: the operator's alone. A member's page names neither. */
@@ -19,12 +20,6 @@ interface Props {
   /** The boards new Todos may go to, when the caller has its own list of them (a member's boards). */
   boards?: BoardOption[]
 }
-
-const Note = ({ children }: { children: React.ReactNode }) => (
-  <p className="mb-[var(--space-4)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]" role="alert">
-    {children}
-  </p>
-)
 
 /** Settings → Calendar: the Google connection and what it reads and writes. */
 export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards, children }: Props) {
@@ -40,17 +35,16 @@ export function CalendarSettingsSection({ client, onSaveClient, savedKey, boards
       )
     }
     return (
-      <>
-        <Note>Calendar settings could not be read: {loadError}</Note>
-        <Button variant="secondary" onClick={() => void reload()}>Try again</Button>
-      </>
+      <Banner level="error" action={<Button variant="secondary" onClick={() => void reload()}>Try again</Button>}>
+        Calendar settings could not be read: {loadError}
+      </Banner>
     )
   }
   const { settings, status } = data
   const canSetUpClient = client !== undefined && onSaveClient !== undefined
   return (
     <>
-      {actionError && <Note>{actionError}</Note>}
+      {actionError && <Banner level="error" className="mb-[var(--space-4)]">{actionError}</Banner>}
       <YourCalendar enabled={settings.enabled} actions={actions} error={actionError} />
       <OperatorAccountSection asked={client !== undefined} />
       <ConnectionCard status={status} actions={actions} canSetUpClient={canSetUpClient} />
