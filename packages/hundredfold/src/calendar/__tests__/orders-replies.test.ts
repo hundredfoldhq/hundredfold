@@ -103,3 +103,19 @@ describe("a held Todo", () => {
     expect(risks(view, "out_of_order")).toEqual([]);
   });
 });
+
+describe("a session that may use the calendar", () => {
+  it("is told the same of each earlier one as its owner", async () => {
+    const write_ = await todo("Write");
+    const send = await scheduled("Send");
+    await order(send, write_, "must_after");
+    const owners = (await read()).unscheduled as Row[];
+    const registry = await import("../../sessions/registry.js");
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:order-reader", employee: "route-worker" } as never).id;
+    const { asSession } = await import("./runs-harness.js");
+    const view = await expectStatus(call("GET", "/api/calendar?from=2027-01-04&to=2027-01-17&owner=@operator", undefined, await asSession(session)), 200);
+    const rowOf = (rows: Row[]) => rows.find((row) => row.todoId === send);
+    expect(rowOf(view.unscheduled)).toMatchObject({ reason: "waiting_for_order", waitsFor: [refTo(write_, "Write")] });
+    expect(rowOf(view.unscheduled)!.waitsFor).toEqual(rowOf(owners)!.waitsFor);
+  });
+});

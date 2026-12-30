@@ -116,7 +116,9 @@ describe("the matched earlier day", () => {
     const ordered = await played(true);
     expect(ordered.early.length).toBeGreaterThan(0);
     // What is open on each day is the same: the days made early take no nearer day's place.
-    const nearer = (lines: string[]) => lines.map((line) => ordered.early.reduce((open, date) => open.replace(`,${date}`, ""), line.split(" then ")[0]!));
+    // Both halves of each line, what is open and what is shown or made beyond it, less the days that were made early.
+    const nearer = (lines: string[]) => lines.map((line) => line
+      .split(/: open | then /).map((part, i) => (i === 0 ? part : part.split(",").filter((day) => !ordered.early.includes(day)).join(","))).join(" | "));
     expect(nearer(ordered.seen)).toEqual(nearer(plain.seen));
   });
 

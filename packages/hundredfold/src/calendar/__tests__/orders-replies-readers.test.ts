@@ -16,6 +16,7 @@ vi.mock("../../engines/engine-version.js", async (original) => ({ ...await origi
 
 let h: BoardHarness;
 let mia: Member;
+let vic: Member;
 let registry: typeof import("../../sessions/registry.js");
 let identity: typeof import("../../mcp/identity.js");
 let standing: typeof import("../../sessions/held/standing.js");
@@ -29,6 +30,7 @@ beforeAll(async () => {
   h = await world.startWorld();
   await personal.seedPersonal(h, await world.seedWorld(h));
   mia = await h.join("mia@example.test", "collaborator", "ops", "Mia");
+  vic = await h.join("vic@example.test", "viewer", "ops", "Vic");
   (await import("../../sessions/held/version-gate.js")).writeGate("claude", "9.9.9", "passed");
   miaBoard = (await h.as(mia, "GET", "/api/member/boards/personal")).body.department as string;
   await personal.makePersonalEmployee(h, miaBoard, `user:${mia.userId}`, AGENT);
@@ -152,5 +154,17 @@ describe("the Planned line, for one who may not open the earlier Todo", () => {
     expect(dated.status, dated.text).toBe(200);
     const after = (await asMia()).view;
     expect([after.blocks, after.unscheduled]).toEqual([before.blocks, before.unscheduled]);
+  });
+});
+
+describe("a person granted the board but not the calendar", () => {
+  it("is shown the orders of a Todo, and nothing of why the calendar gives it no time", async () => {
+    const { write, send, titles } = await pair();
+    await h.operator("PATCH", `/api/work-items/${write}/schedule`, { expectedVersion: await version(write), autoSchedule: false });
+    const reply = await h.as(vic, "GET", `/api/member/todos/${send}/schedule`);
+    expect(reply.status, reply.text).toBe(200);
+    expect(reply.body.orders.after).toEqual([expect.objectContaining({ kind: "must_after", earlier: { type: "todo", id: write, title: titles.write, status: "backlog" } })]);
+    expect(reply.body.planned).toBeNull();
+    expect(reply.text).not.toContain("waiting for");
   });
 });
