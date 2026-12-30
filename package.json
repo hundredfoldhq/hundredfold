@@ -43,6 +43,9 @@
     ],
     "patchedDependencies": {
       "@tanstack/virtual-core@3.14.0": "patches/tanstack-virtual-core-3.14.0.patch"
+    },
+    "overrides": {
+      "@toeverything/theme": "link:./packages/web/src/lib/notes-editor/theme"
     }
   },
   "devDependencies": {

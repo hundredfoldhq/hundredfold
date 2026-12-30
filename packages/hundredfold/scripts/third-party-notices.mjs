@@ -38,6 +38,7 @@ export const PERMISSIVE_LICENSES = new Set([
   "MIT",
   "Python-2.0",
   "Unlicense",
+  "Zlib",
 ]);
 
 /** The Workbox modules the generated service worker carries, reached through
