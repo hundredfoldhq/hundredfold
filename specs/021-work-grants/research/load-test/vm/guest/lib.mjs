@@ -77,14 +77,30 @@ export async function api(method, route, body, timeoutMs = 60_000) {
   }
 }
 
-/** `inside`: words to start the gateway under, such as a `systemd-run` that puts it in a group of its own. */
+/**
+ * `inside`: words to start the gateway under, such as a `systemd-run` that puts it in a group of its own.
+ * Returns how many starts it took, 0 for one that was running. After a reset a start can end at once: it signals the
+ * process ids the last gateway wrote down, and one of those can by now be a thread of its own. That is no fault of
+ * the grants, so it is started again, and the report says how often.
+ */
 export async function startGateway(inside = []) {
+  const answers = () => fetch(`http://127.0.0.1:${PORT}/api/status`).then((response) => response.ok, () => false);
   // One left running by the test before this one will do.
-  if (await fetch(`http://127.0.0.1:${PORT}/api/status`).then((response) => response.ok, () => false)) return;
+  if (await answers()) return 0;
+  for (let starts = 1; ; starts++) {
+    await launchGateway(inside);
+    const pid = Number(fs.readFileSync(`${HOME_DIR}/gateway.pid`, "utf8"));
+    const up = await until(async () => ((await answers()) ? "up" : !fs.existsSync(`/proc/${pid}`) && "ended"), 900_000, "the gateway");
+    if (up === "up") return starts;
+    log(`the gateway ended as it started (start ${starts})`);
+    if (starts === 3) throw new Error("the gateway ended as it started, three times");
+  }
+}
+
+async function launchGateway(inside) {
   const [command, ...args] = [...inside, `${LT}/bin/hundredfold`, "start", "--daemon", "--no-wait", "--port", String(PORT)];
   const status = await new Promise((resolve) => run(command, args).on("exit", resolve));
   if (status !== 0) throw new Error(`the gateway's start ended with ${status}`);
-  await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/status`)).ok, 900_000, "the gateway");
 }
 
 export const stopGateway = () => cli("stop", "--port", String(PORT));

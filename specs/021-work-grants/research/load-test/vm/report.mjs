@@ -217,6 +217,10 @@ else {
     console.log(`\n\`grant list\`: ${JSON.stringify(end.listed)}`);
     for (const text of notes) console.log(`- ${text}`);
   }
+  // Counted apart, since they hold no CPUs: the product and the times above go by what is in a scope.
+  const empty = ledger.emptyScopes;
+  console.log(`\nScopes left behind with nothing in them: ${empty?.length ?? "not looked for"}: ${verdict(empty?.length === 0)}`);
+  console.log(`\nTimes the gateway ended as it started, and was started again: ${ledger.gatewayEndedAsItStarted ?? "not recorded"}`);
   // A reset long after a request was made finds it on the disk whether it was flushed there or not, and shows nothing.
   // Its age is in two parts: the guest's, until it asked for the plug, and the host's, until the plug was out.
   const newest = entries.filter((e) => e.kind === "machine reset" && e.how.endsWith("waiting")).map((e) => e.askedBeforeSeconds ?? NaN);

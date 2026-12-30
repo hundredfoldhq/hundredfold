@@ -67,7 +67,8 @@ const working = (tag) => processesWith(`work.mjs ${tag} `).concat(leftBy(tag));
  *   all   none of its processes, the `grant run` that asked for it included
  *   work  neither the work nor what it left behind
  *   free  its CPUs free. The product counts them as held while there is anything in its scope, and while it has
- *         started, has no recorded end and its caller is there. Here the scope only has to exist, which ends later
+ *         started, has no recorded end and its caller is there. A scope left behind with nothing in it holds none:
+ *         those are counted apart, as `emptyScopes`
  * These are stamped after the look, so they are at most one look late and never early. It also keeps whether
  * the process that the work leaves behind, and the scope, were ever seen: a watch that cannot see them would
  * find everything clear at once.
@@ -97,6 +98,7 @@ function look() {
     return;
   }
   const scopes = new Set(scopesIn(GRANTS));
+  const holding = new Set([...scopes].filter((scope) => populated(`${GRANTS}/${scope}`)));
   const processes = processesWith("");
   const now = performance.now();
   for (const [tag, watch] of watches) {
@@ -105,7 +107,7 @@ function look() {
     const all = work || processes.some(({ line }) => line.includes(`work.mjs ${tag} `));
     const row = rows.findLast((found) => found.command.includes(`${tag} `));
     const scope = Boolean(row) && scopes.has(`hundredfold-grant-${row.id}.scope`);
-    const held = Boolean(row) && (scope
+    const held = Boolean(row) && (holding.has(`hundredfold-grant-${row.id}.scope`)
       || (row.started_at !== null && row.ended_at === null && processes.some(({ pid }) => pid === row.caller_pid)));
     if (left) watch.leftBehindSeen = true;
     if (scope) watch.scopeSeen = true;
@@ -432,7 +434,7 @@ async function gatewayRestarted() {
       if (!right) note(`${one.tag} (${entry.how}): while the gateway was down the record said ${state}, its work was ${busy ? "" : "not "}running and ${left ? "something" : "nothing"} of it was there`);
       if (!one.goesOn) await cleared(one.tag, { since });
     }
-    await startGateway();
+    await gatewayUp();
     for (const one of made.filter((found) => found.goesOn)) {
       await until(() => rowOf(one.tag)?.ended_at, 900_000, `${one.tag} to end`)
         .catch(() => note(`${one.tag}: not ended 900 s after the gateway restarted: ${rowOf(one.tag)?.state}`));
@@ -502,6 +504,18 @@ async function verdict() {
   };
 }
 
+async function gatewayUp() {
+  const starts = await startGateway();
+  ledger.gatewayEndedAsItStarted = (ledger.gatewayEndedAsItStarted ?? 0) + Math.max(0, starts - 1);
+}
+
+/** Units with nothing in them, looked at before a restart of the machine takes them: every request has long ended. */
+async function countEmptyScopes() {
+  await sleep(5000);
+  ledger.emptyScopes = scopesIn(GRANTS).filter((scope) => !populated(`${GRANTS}/${scope}`));
+  log(`grant scopes left with nothing in them: ${ledger.emptyScopes.length}`);
+}
+
 // Tags start again at 1 with every ledger, and the record keeps its rows for days: an old row could pass for a new one.
 if (["run", "starting", "ready"].includes(step) && hostRows().some(({ command }) => /\bend-\d+-x /.test(command))) {
   throw new Error("this machine's record already has endings from an earlier run: use a fresh one");
@@ -509,7 +523,7 @@ if (["run", "starting", "ready"].includes(step) && hostRows().some(({ command })
 fs.mkdirSync(`${LT}/run`, { recursive: true });
 if (step === "run") {
   setupGateway();
-  await startGateway();
+  await gatewayUp();
   await setGrants(NUMBERS);
   await watchSees();
   await finishedAndFailed();
@@ -517,15 +531,17 @@ if (step === "run") {
   await agentStopped();
   await gatewayRestarted();
   await stoppedAsItStarts();
+  await countEmptyScopes();
 } else if (step === "starting") {
   setupGateway();
-  await startGateway();
+  await gatewayUp();
   await setGrants(NUMBERS);
   await watchSees();
   await stoppedAsItStarts();
+  await countEmptyScopes();
 } else if (step === "ready") {
   setupGateway();
-  await startGateway();
+  await gatewayUp();
   await setGrants(NUMBERS);
   // The first session makes the gateway's session key. On a machine this new a pulled plug would take that along, and
   // no session would run again: so it is flushed here, before any request is made.
@@ -541,7 +557,7 @@ if (step === "run") {
   // Before the gateway is back, so that whatever is found running came through the restart.
   const restarted = ledger.entries.filter((e) => RESTARTS.includes(e.kind) && !e.afterRestart);
   for (const entry of restarted) await cleared(entry.tag, { timed: false });
-  await startGateway();
+  await gatewayUp();
   await sleep(45_000);
   for (const entry of restarted) {
     entry.afterRestart = rowOf(entry.tag)?.state ?? "missing";
