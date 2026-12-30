@@ -131,6 +131,21 @@ Initialization does not prove device execution: Apple device builds still need
 a development team, while Android requires a supported JDK/SDK/NDK toolchain
 and a real credential-store backend before release.
 
+## Links that open the app
+
+`pnpm --filter @hundredfold/shell links:set <host>...` makes the next iPhone or Android build take those gateways' `https` links
+([docs](../../docs/desktop-and-mobile.md#open-links-in-the-app)). It writes the git-ignored `src-tauri/tauri.ios.conf.json` and
+`tauri.android.conf.json`, which the Tauri CLI merges by itself, and the hosts into two tracked files: the associated-domains
+entitlement and the deep-link block of `AndroidManifest.xml`. **Commit neither.** `links:set` with no host puts everything back.
+
+`tauri-plugin-deep-link` writes those two during a build as well, with the same bytes. That alone would not do: Xcode fails a build
+whose entitlements change under it, and cargo runs the plugin's build script again only when its config has changed, so a manifest
+restored in between would keep no links at all. If a new version of the plugin writes them differently, a build leaves the tree
+changed: bring `scripts/app-links.mjs` and the committed manifest in line.
+
+Do not pass `--config src-tauri/tauri.conf.json` to a phone build: it is merged after the platform file and replaces its list of
+hosts, and the app then opens no links.
+
 ## Starting the gateway on this computer
 
 When the desktop app opens and its saved gateway does not answer, it starts that gateway if it is on this
@@ -238,6 +253,21 @@ Differences from macOS to know about:
   `name (1).ext`; the name is cleaned (one path segment, no reserved characters or device names) and the bytes land
   under a `.part` name (hidden on macOS and Linux by its leading dot), so a failed or cancelled save leaves nothing behind; only a process killed outright can leave an empty claimed name and its `.part`. A shell that predates the command keeps the share sheet (the page checks for it). Why not a save dialog: it needs a window-modal
   OS prompt per file, which a Save on a chat card should not interrupt with, and Downloads is where a browser puts it.
+
+## Links that open the app
+
+A dashboard link can open the app on that page, on any paired gateway (`specs/023-app-links/design.md`). The shell
+only holds the newest link (`src/deep_link.rs`) and tells the page it is waiting; the page takes it and decides what
+it does (`packages/web/src/lib/native-app-links.ts`). Its two commands are confined to the `main` window like the
+others, and the one that opens an address in the browser takes `https` only. A link is never logged.
+
+On Android the app handles links to its gateway's host, so one it hands outside is sent with a selector that
+only browsers match (`BrowserHandOff.kt`), and an activity recreated or reopened from recents drops the link its first
+intent carried. To follow a link by hand on an emulator:
+
+```sh
+adb shell am start -a android.intent.action.VIEW -d 'hundredfold://org' run.hundredfold.shell
+```
 
 ## Android system bars
 
@@ -453,12 +483,11 @@ The build stages a fresh web bundle itself (`build:frontend`):
 
 ```sh
 cd packages/shell
-cargo tauri android build --debug --apk --target x86_64 --config src-tauri/tauri.conf.json --ci
+cargo tauri android build --debug --apk --target x86_64 --ci
 # -> src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
 ```
 
-The build also rewrites the deep-link block in `AndroidManifest.xml`; that edit is
-generated and is not committed.
+The build leaves `AndroidManifest.xml` as it is, unless `links:set` was given a host.
 
 ## Android emulator under Docker
 

@@ -128,6 +128,9 @@ impl NativeError {
     fn pair_rejected() -> Self {
         Self::new("pair-rejected", "The pairing code is invalid or expired")
     }
+    pub(crate) fn open_failed() -> Self {
+        Self::new("open-failed", "No browser could open the link")
+    }
     pub(crate) fn redirect_denied() -> Self {
         Self::new("redirect-denied", "Gateway redirects are not followed")
     }

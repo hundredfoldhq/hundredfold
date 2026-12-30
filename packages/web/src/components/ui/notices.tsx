@@ -45,6 +45,8 @@ interface Notice {
   level: NoticeLevel
   source: Source
   action?: AppNotice['action']
+  onDismiss?: AppNotice['onDismiss']
+  replaceKey?: AppNotice['replaceKey']
 }
 
 /** The oldest of a source falls off once it has more than its share on screen. */
@@ -53,6 +55,12 @@ function capSource(notices: readonly Notice[], source: Source): readonly Notice[
   if (mine.length <= MAX_VISIBLE_PER_SOURCE) return notices
   const dropped = new Set(mine.slice(0, mine.length - MAX_VISIBLE_PER_SOURCE))
   return notices.filter((notice) => !dropped.has(notice))
+}
+
+/** The stack without the notice `next` takes the place of. */
+function withoutReplaced(notices: readonly Notice[], next: Omit<Notice, 'id'>): readonly Notice[] {
+  if (!next.replaceKey) return notices
+  return notices.filter((notice) => notice.source !== next.source || notice.replaceKey !== next.replaceKey)
 }
 
 /** The stack and its timers, fed by both sinks for as long as it is mounted. */
@@ -65,7 +73,7 @@ function useNoticeStack() {
     const pending = timers.current
     const show = ({ dismissAfterMs, ...notice }: Omit<Notice, 'id'> & { dismissAfterMs?: number }) => {
       const id = (nextId.current += 1)
-      setNotices((current) => capSource([...current, { ...notice, id }], notice.source))
+      setNotices((current) => capSource([...withoutReplaced(current, notice), { ...notice, id }], notice.source))
       // Per notice rather than one clock for the stack: a notice that arrives
       // while an older one is on screen has its own full reading time.
       const timer = setTimeout(() => {
@@ -108,7 +116,10 @@ export function Notices() {
         <NoticeCard
           key={notice.id}
           notice={notice}
-          onDismiss={() => setNotices((current) => current.filter((entry) => entry.id !== notice.id))}
+          onDismiss={() => {
+            notice.onDismiss?.()
+            setNotices((current) => current.filter((entry) => entry.id !== notice.id))
+          }}
         />
       ))}
     </div>
