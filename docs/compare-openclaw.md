@@ -62,7 +62,7 @@ Agents in both can run commands on your machine. Hundredfold has no sandbox for 
   camera, screen or location when you allow it. Hundredfold's web app works on a phone, but you
   [build its apps from source](desktop-and-mobile.md), and they don't do this.
 - **Memory that builds up.** OpenClaw [writes down what it learns](https://docs.openclaw.ai/concepts/memory) about you and your work, and looks it up
-  later. In Hundredfold you can turn on [notes](notes.md), which you and your agents share, and each engine has whatever memory it comes with.
+  later. Hundredfold has [notes](notes.md), which you and your agents share, and each engine has whatever memory it comes with.
 - **Sandboxes.** Tools can run in [a container or on another machine](https://docs.openclaw.ai/gateway/sandboxing), with different rules for each
   agent. Hundredfold's [Docker image](docker.md) puts all of the agents in one container.
 - **Roles for a team that shares it.** [Named roles](https://docs.openclaw.ai/start/multiplayer) limit what each person can do, and you can invite

@@ -77,8 +77,8 @@ it is enforced, not aspirational:
 - Same file `:58-60` — the attested measurements: `rpc: 4996`, `pi: 5472`, `openai: 5189`.
   **Pi sits five tokens under the ceiling.** A verbose description on a new tool does not get
   a warning; it turns the suite red.
-- A default install ships **65** of the 69: Notes is off out of the box
-  (`packages/hundredfold/src/cli/setup.ts:239`, `notesEnabled: false`).
+- A default install ships all **69**: Notes is on unless `gateway.notesEnabled` is `false`
+  (`packages/hundredfold/src/shared/notes-config.ts`).
 
 So: climb from the bottom. Take the lowest rung that actually solves the problem.
 
@@ -95,11 +95,11 @@ A skill is a Markdown file at `packages/hundredfold/template/skills/<name>/SKILL
 runtime and no loader: the engine reads the file when it needs it, so an unused skill costs
 nothing.
 
-**Rung 3 — a gated MCP tool.** Ships only when something turns it on. The precedent is a config key:
+**Rung 3 — a gated MCP tool.** Ships only while something has it on. The precedent is a config key:
 
-- *Config key.* `packages/hundredfold/src/mcp/server.ts:125` — `notesEnabled ? buildNoteTools() : []`,
-  resolved at startup by `notesEnabledFromConfig` (`:139`), typed at
-  `packages/hundredfold/src/shared/types.ts:911`.
+- *Config key.* `packages/hundredfold/src/mcp/server.ts:128` — `notesEnabled ? buildNoteTools() : []`,
+  resolved at startup by `notesEnabledFromConfig` (`:143`), typed at
+  `packages/hundredfold/src/shared/config-types.ts:84`.
 
 **Rung 4 — a custom, out-of-process MCP server.** Declared under `mcp.custom` in the instance
 `config.yaml` and scoped per agent by the persona's `mcp` field

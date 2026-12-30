@@ -70,7 +70,7 @@ Now ask: "What is waiting for me in Hundredfold?"
 - Read Todos, chats, agents, cron jobs, spending and shared files, and search your knowledge.
 - Create, edit, comment on, assign, move, close and archive Todos.
 - Hand work to an agent, which starts it, and send a message to a chat.
-- Read and change your [calendar](calendar.md) and [Notes](notes.md), if you have turned those on.
+- Read and change your [calendar](calendar.md) and [Notes](notes.md), unless you have turned those off.
 
 It can't change settings, edit cron jobs or run commands on your machine itself. The agents it starts can, as always.
 

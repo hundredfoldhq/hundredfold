@@ -72,12 +72,6 @@ write(path.join(sandboxHome, 'knowledge', 'company-heron-plan.md'), ['# Company 
 const linked = path.join(sandboxHome, 'skills', 'linked-skill')
 write(path.join(linked, 'SKILL.md'), ['---', 'name: linked-skill', 'description: A skill that contains a symlink.', '---'])
 fs.symlinkSync(path.join(sandboxHome, 'CLAUDE.md'), path.join(linked, 'company.md'))
-// Notes are off by default; the operator's Notes page is part of the evidence.
-const configFile = path.join(sandboxHome, 'config.yaml')
-const config = fs.readFileSync(configFile, 'utf8')
-fs.writeFileSync(configFile, /^\s+notesEnabled:/m.test(config)
-  ? config.replace(/^(\s+)notesEnabled:.*$/m, '$1notesEnabled: true')
-  : config.replace(/^gateway:\s*$/m, 'gateway:\n  notesEnabled: true'))
 
 // dedicated.
 write(path.join(org, 'friend-lab', 'department.yaml'), [
