@@ -174,3 +174,72 @@ describe("an owner's live socket when who is on a private board changes", () => 
     expect(await during(() => remove(mel))).toEqual({ ada: [], ben: [], cat: [], mel: [MEMBER_REFRESH] });
   });
 });
+
+describe("the operator's live socket when who owns a member's private board changes", () => {
+  const LET = "otter-lease";
+  let nia: Person;
+  let ove: Person;
+  let theirs: string;
+
+  /**
+   * As `during`, keeping of the operator's frames the department ones alone: they are on the company's calendar and, once
+   * on the board, hear of its Todos too. The other owners are compared on everything.
+   */
+  const ofAccess = async (act: () => Promise<unknown>) => {
+    const heard = await during(act);
+    return { ...heard, ada: heard.ada.filter((frame: any) => frame.payload.entity === "department") };
+  };
+  const addToTheirs = (person: Person, role: string) => as(ada, "POST", `/api/boards/${LET}/invites`, { email: person.email, role });
+  const instanceRole = (person: Person, value: string) => as(ada, "PATCH", `/api/people/${person.id}`, { instanceRole: value });
+
+  beforeAll(async () => {
+    nia = await join("nia@example.test", { role: "viewer" }, "/api/boards/ops/invites");
+    ove = await join("ove@example.test", { role: "viewer" }, "/api/boards/ops/invites");
+    await as(nia, "POST", "/api/member/boards", { name: LET });
+    theirs = (await as(nia, "POST", `/api/member/boards/${LET}/todos`, { title: "Theirs alone" })).workItem.id;
+    await listen(ove);
+  }, 30_000);
+  afterAll(() => { ove?.socket?.close(); });
+
+  it("is told to read again when the only member owning the board is deleted", async () => {
+    expect(await todoIds(ada)).not.toContain(theirs);
+
+    const deleted = await ofAccess(() => as(ada, "DELETE", `/api/people/${nia.id}`));
+
+    expect(deleted).toEqual({ ada: [REFRESH], ben: [], cat: [], mel: [] });
+    expect(await todoIds(ada)).toContain(theirs);
+    expect(await todoIds(cat)).not.toContain(theirs);
+  });
+
+  it("is told to read again when a member is made the board's owner", async () => {
+    ove.heard.length = 0;
+
+    const made = await ofAccess(() => addToTheirs(ove, "owner"));
+
+    expect(made).toEqual({ ada: [REFRESH], ben: [], cat: [], mel: [] });
+    expect(changesHeard(ove)).toEqual([MEMBER_REFRESH]);
+    expect(await todoIds(ada)).not.toContain(theirs);
+  });
+
+  it("hears nothing of a change that leaves the operator where they were", async () => {
+    // The operator is off the board now, so its sharing is closed to them: the member who owns it makes these.
+    const asOve = (method: string, url: string, body?: unknown) => as(ove, method, `/api/member/boards/${LET}${url}`, body);
+    const heard = await ofAccess(async () => {
+      await asOve("POST", "/invites", { email: mel.email, role: "viewer" });
+      await asOve("PATCH", `/members/${mel.id}`, { role: "collaborator" });
+      await asOve("DELETE", `/members/${mel.id}`);
+    });
+
+    expect(heard).toMatchObject({ ada: [], ben: [], cat: [] });
+  });
+
+  it("is told to read again when the board's owner is made an instance owner, and when that is undone", async () => {
+    const promoted = await ofAccess(() => instanceRole(ove, "owner"));
+    expect(promoted).toEqual({ ada: [REFRESH], ben: [], cat: [], mel: [] });
+    expect(await todoIds(ada)).toContain(theirs);
+
+    const demoted = await ofAccess(() => instanceRole(ove, "member"));
+    expect(demoted).toEqual({ ada: [REFRESH], ben: [], cat: [], mel: [] });
+    expect(await todoIds(ada)).not.toContain(theirs);
+  });
+});

@@ -98,7 +98,7 @@ import { createGatewayRequestHandler } from "./request-handler.js";
 import { sessionCommGuards, LATERAL_MAX_HOPS } from "./session-comm-guards.js";
 import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedUpgradeCaller } from "./upgrade-guards.js";
 import { requestPerson } from "../accounts/request-account.js";
-import { isReadBy, operatorMessages, ownerAccessMessages, socketReader } from "../calendar/privacy/feed.js";
+import { isReadBy, operatorMessages, ownerAccessMessages, socketReader, watchOperatorBoards } from "../calendar/privacy/feed.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, prepareSessionCapabilityKey, TOOL_CALL_HEADER } from "../mcp/identity.js";
@@ -132,6 +132,7 @@ import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js"
 import { createAccountsRuntime } from "../accounts/runtime.js";
 import { isKnownDepartmentSlug } from "./departments-api.js";
 import { onBoardGrantChanged } from "../accounts/board-members.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { routeMemberUpgrade, startMemberSocketSweep } from "../accounts/member-upgrade.js";
 import { retirePlugins } from "../shared/retired-plugins.js";
 import { stopAppRuntime } from "../apps/runtime.js";
@@ -993,7 +994,8 @@ export async function startGateway(
   });
   publishToMembers = (event, payload) => accounts.memberSockets.publish(event, payload);
   // An owner listens on an operator socket, which the accounts runtime does not hold: it tells members' sockets alone.
-  const stopOwnerAccess = onBoardGrantChanged((userId) => sendToOperatorSockets(ownerAccessMessages(userId)));
+  const stopOwnerAccess = onBoardGrantChanged((userId) => sendToOperatorSockets(ownerAccessMessages(`user:${userId}`)));
+  const stopOperatorBoards = watchOperatorBoards(() => sendToOperatorSockets(ownerAccessMessages(OPERATOR_ASSIGNEE)));
 
   // API context
   const apiContext: ApiContext = {
@@ -1579,6 +1581,7 @@ export async function startGateway(
     voice?.shutdown();
     shutdownTts();
     stopOwnerAccess();
+    stopOperatorBoards();
     accounts.dispose();
     for (const client of memberWss.clients) client.terminate();
 
