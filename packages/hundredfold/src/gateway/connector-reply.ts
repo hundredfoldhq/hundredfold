@@ -1,10 +1,16 @@
 import { CronConnector } from "../connectors/cron/index.js";
-import type { Connector, Session } from "../shared/types.js";
+import type { Connector, Session, Target } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 
 /** Sources whose turns have no originating chat channel to relay back into. `talk` is for stored
  *  rows: sessions the retired voice assistant opened keep that source. `app` is a custom app's side session. */
 const NON_CONNECTOR_SOURCES = new Set(["web", "talk", "cron", "app"]);
+
+/** Where a session's answer goes, marked as its employee's so that a reply to it can go back to them. */
+function targetOf(connector: Connector, session: { replyContext: Session["replyContext"]; employee?: string | null }): Target {
+  const target = connector.reconstructTarget(session.replyContext!);
+  return session.employee ? { ...target, sentBy: session.employee } : target;
+}
 
 /**
  * Relay a completed turn's assistant text back to the connector channel that
@@ -27,9 +33,7 @@ export async function deliverConnectorReply(
     return;
   }
   try {
-    const target = connector.reconstructTarget(session.replyContext);
-    if (session.employee) target.sentBy = session.employee;
-    await connector.replyMessage(target, text);
+    await connector.replyMessage(targetOf(connector, session), text);
   } catch (err) {
     logger.warn(
       `Connector reply delivery failed for session ${session.id ?? "?"}: ${err instanceof Error ? err.message : String(err)}`,

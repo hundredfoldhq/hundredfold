@@ -24,7 +24,7 @@ describe("AlbumGate", () => {
     const gate = new AlbumGate(1_000);
     const later = gate.join("1:a", { messageId: 12, addressText: "@two" });
     const plain = gate.join("1:a", { messageId: 10, addressText: "holiday" });
-    gate.join("1:a", { messageId: 11, addressText: "@one", answers: "dev" });
+    void gate.join("1:a", { messageId: 11, addressText: "@one", answers: "dev" });
     await vi.advanceTimersByTimeAsync(1_000);
 
     expect(await plain).toEqual({ first: true, addressText: "@one", answers: "dev" });
