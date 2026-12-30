@@ -1030,19 +1030,39 @@ function grantRunOf(commandLine: readonly string[]): ReturnType<typeof grantRunI
   return grantRunIn(pastKeywords(words)) ?? grantRunIn(stripCommandPrefix(words).words);
 }
 
+/** What one command asks `grant run` to run: the `--shell` line, and the words of the `--` form. */
+function grantedBy(segment: string): string[] {
+  const run = grantRunOf(commandWords(segment, true));
+  return run ? [run.script ?? "", run.command.join(" ")].filter(Boolean) : [];
+}
+
+/**
+ * What the text's reading leaves of a granted `ssh` in `segment` (one command as
+ * the shell reads it) after cutting inside its quotes: `ssh host "a; b"` down to
+ * `ssh host "a`. Judged alone, that unclosed quote would make it a local command,
+ * which the whole one, judged too, is not. One holding a backtick keeps that half:
+ * in the ssh's double quotes it runs on this host, and only `$( )` is read there.
+ */
+function cutShort(segment: string, granted: readonly string[]): string[] {
+  const whole = granted.filter((command) => !command.includes("`") && runsOverSsh(command));
+  if (whole.length === 0) return [];
+  return commandSegments(segment).flatMap(grantedBy)
+    .filter((part) => !QUOTES_CLOSED.test(part) && whole.some((command) => command.startsWith(part)));
+}
+
 /**
  * The commands `text` asks `hundredfold grant run` to run, from both readings of
  * it. A grant is never a way past this policy, so each is judged on its own, as
- * if it had been typed alone. With `ansi` only the shell's reading is taken: the
- * text's cuts inside quotes, and what it leaves of an `ssh` would be judged as local.
+ * if it had been typed alone, save what {@link cutShort} finds. With `ansi` only
+ * the shell's reading is taken: the text's cuts inside quotes, and what it leaves
+ * of an `ssh` would be judged as local.
  */
 function grantedCommands(text: string, ansi = false): string[] {
-  const segments = ansi ? quotedCommandSegments(withPlainStrings(text)) : [...commandSegments(text), ...quotedCommandSegments(text)];
-  const commands = segments.flatMap((segment) => {
-    const run = grantRunOf(commandWords(segment, true));
-    return run ? [run.script ?? "", run.command.join(" ")] : [];
-  });
-  return [...new Set(commands.filter(Boolean))];
+  if (ansi) return [...new Set(quotedCommandSegments(withPlainStrings(text)).flatMap(grantedBy))];
+  const asShell = quotedCommandSegments(text).map((segment) => ({ segment, granted: grantedBy(segment) }));
+  const cut = new Set(asShell.flatMap(({ segment, granted }) => cutShort(segment, granted)));
+  const asText = commandSegments(text).flatMap(grantedBy).filter((command) => !cut.has(command));
+  return [...new Set([...asText, ...asShell.flatMap(({ granted }) => granted)])];
 }
 
 /** Where `word` leads: the one place it names, or one from each directory the command may be in. */

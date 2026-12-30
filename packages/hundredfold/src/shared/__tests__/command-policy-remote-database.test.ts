@@ -252,6 +252,41 @@ describe("remote live-database refusal", () => {
     expect(Date.now() - startedAt).toBeLessThan(2_000);
   });
 
+  const QUERY = `sqlite3 ${GATEWAY_HOME}/sessions/registry.db .tables`;
+
+  // Read as text, the line is cut at a separator inside the ssh's quotes.
+  it.each([
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"`,
+    `hundredfold grant run -- ssh gateway '${QUERY} && date'`,
+    `hundredfold grant run -- ssh gateway "${QUERY} | head"`,
+    `hundredfold grant run -- ssh gateway "${QUERY}\ndate"`,
+    `true; 2>&1 hundredfold grant run -- ssh gateway "${QUERY}; date"`,
+    `rows=$(hundredfold grant run -- ssh gateway "${QUERY}; date")`,
+    `hundredfold grant run --cpus 2 --time 5m -- ssh gateway "${QUERY}; date" 2>&1 | head`,
+    `bash <<'EOF'\nhundredfold grant run -- ssh gateway "${QUERY}; date"\nEOF`,
+  ])("allows a granted ssh whose script holds a second command: %s", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; sqlite3 ${DB}`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date" >${DB}`,
+    `hundredfold grant run -- ssh gateway >${DB} "true; date"`,
+    `hundredfold grant run -- ssh gateway "$(sqlite3 ${DB}); date"`,
+    // Backticks in the ssh's double quotes run on this host, and nothing else reads them.
+    `hundredfold grant run -- ssh gateway "${QUERY} \`sqlite3 ${DB}\`; date"`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date \`true <${DB}\`"`,
+    // The quote never closes, so it may have swallowed local lines.
+    `hundredfold grant run -- ssh gateway "${QUERY}; date`,
+    // Only an ssh is read whole: these all run on this host.
+    `hundredfold grant run -- sqlite3 ${DB} "select 1; select 2"`,
+    `echo "$(hundredfold grant run -- sqlite3 ${DB} "select 1; select 2")"`,
+    `bash -c "hundredfold grant run -- sqlite3 ${DB}; date"`,
+    `bash <<'EOF'\nhundredfold grant run -- sqlite3 ${DB}\nEOF`,
+  ])("still refuses a local open beside a grant: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
   it("still refuses a mount path in a command beside an ssh one", () => {
     expect(actionOf(`ssh gateway true && sqlite3 ${DB}`)).toBe("block");
   });
