@@ -80,7 +80,7 @@ export interface HundredfoldConfig {
   gateway: {
     port: number;
     host: string;
-    /** Expose the editable Notes feature. Defaults to false while the implementation stays dormant. */
+    /** The editable Notes feature: the web page, the notes API and the MCP note tools. On unless `false`. */
     notesEnabled?: boolean;
     /** Opt-in unsafe local convenience: allow POST /api/files to write a custom managed path. Default false. */
     allowFileCustomPaths?: boolean;
