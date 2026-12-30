@@ -3,6 +3,7 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ensureDefaultInstance, loadInstances, saveInstances, type InstanceInput } from "./directory.js";
+import { readProcessIdentity } from "../gateway/recorded-process.js";
 
 const DEAD_PID = 2 ** 30;
 let root: string;
@@ -27,7 +28,7 @@ function register(entry: Partial<InstanceInput> = {}): void {
 function configure(yaml: string, at = home): void {
   fs.writeFileSync(path.join(at, "config.yaml"), yaml);
 }
-function recordGateway(record: { port: number; pid: number; home?: string }): void {
+function recordGateway(record: { port: number; pid: number; home?: string; identities?: Record<string, string> }): void {
   fs.writeFileSync(path.join(home, "gateway.json"), JSON.stringify({ secret: "s", home, ...record }));
 }
 const loadedPort = () => loadInstances(options)[0].port;
@@ -67,6 +68,16 @@ describe("the port of a registered instance", () => {
     expect(loadedPort()).toBe(7850);
 
     recordGateway({ port: 7850, pid: DEAD_PID });
+    expect(loadedPort()).toBe(7900);
+  });
+
+  it.skipIf(process.platform === "win32")("takes the record's port only while its pid is still the process recorded", () => {
+    register();
+    configure("gateway:\n  port: 7900\n");
+    recordGateway({ port: 7850, pid: process.pid, identities: { [process.pid]: readProcessIdentity(process.pid)! } });
+    expect(loadedPort()).toBe(7850);
+
+    recordGateway({ port: 7850, pid: process.pid, identities: { [process.pid]: "an earlier boot" } });
     expect(loadedPort()).toBe(7900);
   });
 

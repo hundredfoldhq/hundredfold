@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react"
+import { lazy, Suspense, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react"
 import { NavRibbon } from "./pill-nav"
 import { MobileTabBar } from "./chat/mobile-tab-bar"
 import { StatusBar } from "./status-bar"
@@ -7,22 +7,56 @@ import { useCoarsePointer } from "./edge-back/use-coarse-pointer"
 import { cn } from "@/lib/utils"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { runAfterLoad, useLoadDeferredMount } from "@/hooks/use-idle-mount"
+import { reportLoadFailure } from "@/lib/report-load-failure"
 import { onOpenLiveStream } from "@/lib/live-stream-event"
 import { SearchOverlayProvider, useSearchOverlay, type SearchOverlayRequest } from "./search-overlay-context"
 import { CommandDispatcher } from "./command-dispatcher"
 import { AppCommands } from "./app-commands"
 import { useMember } from "@/hooks/use-principal"
 import { useInTab } from "./shell/in-tab"
+/** A lazy part of the shell whose chunk may not arrive (a stale tab after a deploy, or offline): `standIn` takes
+ *  its place, so the page stays. Only the fetch is caught, not an error the part throws itself. */
+function lazyOr<P extends object>(load: () => Promise<ComponentType<P>>, standIn: ComponentType<P>) {
+  return lazy(() => load().then(part => ({ default: part }), () => ({ default: standIn })))
+}
+
+/** No panel, and nothing to say until it is asked for: already (`initialOpen`), or from now on. */
+function LiveStreamUnavailable({ initialOpen }: { initialOpen?: boolean }) {
+  const askedFirst = useRef(initialOpen)
+  useEffect(() => {
+    const report = () => reportLoadFailure("The live log panel")
+    if (askedFirst.current) report()
+    return onOpenLiveStream(report)
+  }, [])
+  return null
+}
+
+/** Nobody presses for the wizard, but without a word a new instance would look set up. */
+function OnboardingUnavailable() {
+  useEffect(() => reportLoadFailure("The setup wizard"), [])
+  return null
+}
+
+/** A member's page without the frame around it. */
+function BareMemberFrame({ children }: { children: ReactNode }) {
+  useEffect(() => reportLoadFailure("The navigation bar"), [])
+  return (
+    <div data-shell="root" className="flex h-dvh flex-col overflow-hidden bg-background">
+      <main data-shell="sheet" className="relative flex min-h-0 flex-1 flex-col overflow-hidden">{children}</main>
+    </div>
+  )
+}
+
 // A board member's frame is its own chunk: the operator never loads it.
-const MemberFrame = lazy(() => import("./member/member-frame").then((m) => ({ default: m.MemberFrame })))
+const MemberFrame = lazyOr(() => import("./member/member-frame").then(m => m.MemberFrame), BareMemberFrame)
 
 const loadGlobalSearch = () => import("./global-search")
 const loadLiveStreamWidget = () => import("./live-stream-widget")
 const loadOnboardingWizard = () => import("./onboarding-wizard")
 
 const GlobalSearch = lazy(() => loadGlobalSearch().then(m => ({ default: m.GlobalSearch })))
-const LiveStreamWidget = lazy(() => loadLiveStreamWidget().then(m => ({ default: m.LiveStreamWidget })))
-const OnboardingWizard = lazy(() => loadOnboardingWizard().then(m => ({ default: m.OnboardingWizard })))
+const LiveStreamWidget = lazyOr(() => loadLiveStreamWidget().then(m => m.LiveStreamWidget), LiveStreamUnavailable)
+const OnboardingWizard = lazyOr(() => loadOnboardingWizard().then(m => m.OnboardingWizard), OnboardingUnavailable)
 // Coarse-pointer only, so a mouse never downloads the gesture or its saved views.
 const EdgeBackLayer = lazy(() => import("./edge-back/edge-back-layer").then(m => ({ default: m.EdgeBackLayer })))
 

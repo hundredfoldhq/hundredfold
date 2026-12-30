@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -19,6 +20,7 @@ fs.mkdirSync(process.env.HUNDREDFOLD_HOME!, { recursive: true });
 
 const { CONFIG_PATH, GATEWAY_INFO_FILE } = await import("../../shared/paths.js");
 const { settleGatewayPort } = await import("../setup-port.js");
+const { readProcessIdentity } = await import("../../gateway/recorded-process.js");
 
 afterAll(() => {
   for (const key of Object.keys(process.env)) if (!(key in previous)) delete process.env[key];
@@ -223,6 +225,38 @@ describe("settleGatewayPort", () => {
     }
 
     expect(printed()).toContain(`Port ${busy} is already in use on this machine`);
+  });
+
+  /** Whether setup warns about a port this process holds, given what gateway.json says of it. */
+  async function warnsAboutPortRecordedAs(identities: (pid: number) => Record<string, string> | undefined): Promise<boolean> {
+    // Stands for the gateway: a process of its own, because this one's start environment names another home.
+    const gateway = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"], { env: {}, stdio: "ignore" });
+    const pid = gateway.pid!;
+    const holder = net.createServer();
+    await new Promise<void>((resolve) => holder.listen(0, "127.0.0.1", () => resolve()));
+    const address = holder.address();
+    const busy = typeof address === "object" && address ? address.port : 0;
+    fs.writeFileSync(GATEWAY_INFO_FILE, JSON.stringify({ port: busy, pid, secret: "s", identities: identities(pid) }));
+    try {
+      await settleGatewayPort(busy, { report });
+    } finally {
+      await new Promise<void>((resolve) => holder.close(() => resolve()));
+      fs.rmSync(GATEWAY_INFO_FILE, { force: true });
+      gateway.kill("SIGKILL");
+    }
+    return printed().includes(`Port ${busy} is already in use on this machine`);
+  }
+
+  it.skipIf(process.platform === "win32")("does not warn about the port of this home's own running gateway", async () => {
+    expect(await warnsAboutPortRecordedAs((pid) => ({ [pid]: readProcessIdentity(pid)! }))).toBe(false);
+  });
+
+  it("does not warn about it for a record without identities", async () => {
+    expect(await warnsAboutPortRecordedAs(() => undefined)).toBe(false);
+  });
+
+  it.skipIf(process.platform === "win32")("warns when the recorded pid is now another process's", async () => {
+    expect(await warnsAboutPortRecordedAs((pid) => ({ [pid]: "an earlier boot" }))).toBe(true);
   });
 
   it("still warns for a home copied from the instance holding the port", async () => {

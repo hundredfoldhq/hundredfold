@@ -183,6 +183,8 @@ describe('ChatMessages older history loading', () => {
     Object.defineProperty(scroller, 'scrollHeight', { value: 2400, configurable: true })
     Object.defineProperty(scroller, 'clientHeight', { value: 700, configurable: true })
 
+    fireEvent.wheel(scroller, { deltaY: -100 })
+
     fireEvent.scroll(scroller)
 
     expect(onLoadOlderMessages).toHaveBeenCalledTimes(1)
@@ -226,6 +228,8 @@ describe('ChatMessages older history loading', () => {
     Object.defineProperty(scroller, 'scrollTop', { value: 120, writable: true, configurable: true })
     Object.defineProperty(scroller, 'scrollHeight', { value: 2000, writable: true, configurable: true })
     Object.defineProperty(scroller, 'clientHeight', { value: 700, configurable: true })
+
+    fireEvent.wheel(scroller, { deltaY: -100 })
 
     fireEvent.scroll(scroller)
 

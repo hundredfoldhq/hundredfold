@@ -19,7 +19,10 @@ beforeAll(async () => {
 });
 
 afterAll(stopCalendar);
-beforeEach(() => clean(db));
+beforeEach(() => {
+  clean(db);
+  for (const table of ["calendar_run_todos", "session_private_marks"]) db.exec(`DELETE FROM ${table}`);
+});
 
 const told = () => context.runContext({
   db, owner: "@operator", runId: "run_1", sessionId: "session-1", config: harness.context.getConfig(), now: Date.now(),
@@ -54,6 +57,20 @@ describe("what a run is told", () => {
     const run = told();
     expect(JSON.stringify(run)).not.toContain(secret);
     expect(run.proposal.unplaced).toEqual([expect.objectContaining({ todoId: send, why: "waiting_for_order", waitsFor: [] })]);
+  });
+});
+
+describe("an earlier one on no calendar", () => {
+  it("is recorded as told to the run, and its private board is the session's to keep", async () => {
+    const board = (await (await import("../../gateway/__tests__/todo-route-harness.js")).call("POST", "/api/boards", { name: "Attic" })).body.department;
+    const { todo } = await import("../orders/__tests__/harness.js");
+    const [write, send] = [await todo("Write", { department: board, dueAt: at(MONDAY, "12:00") }), await todoOf("Send")];
+    await order(send, write);
+    const { makePrivate } = await import("./private-boards-fixture.js");
+    makePrivate(db, board, { personalOwner: "@operator" });
+    expect(told().proposal.orders).toEqual([{ todoId: send, comesAfter: write }]);
+    expect(db.prepare("SELECT todo_id FROM calendar_run_todos WHERE run_id = 'run_1'").pluck().all()).toContain(write);
+    expect(db.prepare("SELECT department FROM session_private_marks WHERE session_id = 'session-1'").pluck().all()).toContain(board);
   });
 });
 

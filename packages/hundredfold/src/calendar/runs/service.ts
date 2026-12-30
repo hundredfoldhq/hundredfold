@@ -36,6 +36,7 @@ import { movedAwaySince, MOVED_AWAY } from "../bring-over-record.js";
 import { ownerSettings } from "./config.js";
 import { isCalendarRunSession, RUN_SESSION_KEY_PREFIX } from "./confine.js";
 import { runContext, runReader } from "./context.js";
+import { earlierReasons } from "./earlier-words.js";
 import { fingerprintOf } from "./fingerprint.js";
 import {
   checkConfig, dailyLimit, DEFAULT_CONCURRENCY, DEFAULT_DEADLINE_MIN, monthlyLimit, overCap, periodStarts, resolveRunner,
@@ -48,7 +49,7 @@ import {
   runsOfSession, setRunRequested, skippedSince, updateRun, type CalendarRun, type StoredFailReason, type ProposedChange,
   type RunPatch, type RunTrigger, type SkipReason,
 } from "./store.js";
-import { applyRunChanges } from "./submit.js";
+import { applyRunChanges, isBlockImage } from "./submit.js";
 import type { Placing } from "../put-back.js";
 import { previewUndo, undoRun, type Undone } from "./undo.js";
 import { checkChanges } from "./validate.js";
@@ -691,8 +692,11 @@ export class CalendarRuns {
       fingerprint: unchanged ? fingerprintOf(db, run.owner, config).fingerprint : run.fingerprint,
     });
     for (const change of changes) if (change.op === "estimate") this.options.announce(change.todoId);
+    const reasonOf = earlierReasons(db, reader, { runId: run.id, sessionId });
     return {
-      applied: changes,
+      // What a block said before is an earlier run's words; the run's record keeps them whole.
+      applied: changes.map((change) => (isBlockImage(change.before)
+        ? { ...change, before: { ...change.before, ...reasonOf(change.before) } } : change)),
       rejected: checked.rejected,
       atRisk: runAtRisk(atRisk, (todoId) => reader.canReadTodo(todoId)),
     };

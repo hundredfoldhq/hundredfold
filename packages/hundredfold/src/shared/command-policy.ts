@@ -1030,19 +1030,84 @@ function grantRunOf(commandLine: readonly string[]): ReturnType<typeof grantRunI
   return grantRunIn(pastKeywords(words)) ?? grantRunIn(stripCommandPrefix(words).words);
 }
 
+/** `ssh` as a program's name, wherever it stands and whatever quotes are in it. In `x""ssh` it is part of another word. */
+const SSH_NAMED = /(?<![\w.-]['"\\]*)s['"\\]*s['"\\]*h(?!['"\\]*[\w./-])/gi;
+
+/**
+ * An `ssh`, its host and the first word it sends there, with only options that
+ * neither run a program nor open a named file on this host. Others do
+ * (`ProxyCommand`, `LocalCommand`, `-E`, `-F`, `-i`), so none is assumed safe.
+ * Nor is that first word, since ssh takes options after the host up to it: it is
+ * read to its end, and is not one that may be an option, a redirection, empty, or
+ * something else once the shell expands it (`zz*`, `~`).
+ */
+const PLAIN_SSH =
+  /ssh(?:[ \t]+(?:-[46AaCfKkNnqsTtVvXxYy]+|-[lp][ \t]*[\w.-]+|-o[ \t]*(?:BatchMode|ConnectTimeout|ServerAliveCountMax|ServerAliveInterval|StrictHostKeyChecking)=[\w-]+))*[ \t]+\w[\w.@-]*[ \t]+(?:(?!\d+[<>])[\w./][\w./:=,+-]*|'(?![\s"'-])[^']+'|"(?![\s"'-])(?:\\[\s\S]|[^"\\])+")(?=[\s;&|()<>]|$)/y;
+
+/** Whether every `ssh` in `text` is a {@link PLAIN_SSH}, each judged where it stands. */
+function namesOnlyPlainSsh(text: string): boolean {
+  return [...text.matchAll(SSH_NAMED)].every(({ index }) => {
+    PLAIN_SSH.lastIndex = index;
+    return PLAIN_SSH.test(text);
+  });
+}
+
+/**
+ * What {@link separatedCommands} is certain to split as the shell does: plain
+ * characters, `$( )`, and quoted strings the shell expands nothing in. A heredoc,
+ * a comment, an escape, a backtick or a variable ends it. A quote after one of
+ * those may be data, or close a string this file takes it to open, and what looks
+ * quoted, or names nothing here, may then open a file on this host.
+ */
+const PLAINLY_READ =
+  /^(?:[\w \t\n!%&()*+,./:;=>?@[\]^{|}~-]+|<(?!<)|\$(?=\()|'(?:[^'\\]|\\(?!\n))*'|"(?:[^"\\$`]|\\[^\n])*")*/;
+
+/**
+ * The offsets at which the shell's reading starts a command, if all of `text` is
+ * {@link PLAINLY_READ} and every `ssh` in it a {@link PLAIN_SSH}. The other
+ * commands matter too: refusing a half may be all that stops what one of them
+ * does on this host and no rule sees.
+ */
+function plainlyReadStarts(text: string): Set<number> {
+  if (PLAINLY_READ.exec(text)![0].length < text.length || !namesOnlyPlainSsh(text)) return new Set();
+  return new Set(separatedCommands(text).map(({ separator, start }) => start + separator.length));
+}
+
+/**
+ * What one command asks `grant run` to run: the `--shell` line, and the words of
+ * the `--` form. With `readWhole`, the shell's reading has the same command to its
+ * end, and an `ssh` cut inside its script (`ssh host "a` of `ssh host "a; b"`) is
+ * left out: judged alone, the unclosed quote would make it a local command.
+ */
+function grantedBy(segment: string, readWhole = false): string[] {
+  const run = grantRunOf(commandWords(segment, true));
+  if (!run) return [];
+  const command = run.command.join(" ");
+  const cutShort = readWhole && commandName(run.command[0] ?? "") === "ssh" && !QUOTES_CLOSED.test(command);
+  return [run.script ?? "", cutShort ? "" : command].filter(Boolean);
+}
+
 /**
  * The commands `text` asks `hundredfold grant run` to run, from both readings of
  * it. A grant is never a way past this policy, so each is judged on its own, as
- * if it had been typed alone. With `ansi` only the shell's reading is taken: the
- * text's cuts inside quotes, and what it leaves of an `ssh` would be judged as local.
+ * if it had been typed alone. The text's reading cuts inside quotes, so it also
+ * finds halves of commands; one is left out only where it starts at the same
+ * offset as a command the shell's reading surely has whole. A half is never
+ * matched by its words: the same ones may stand elsewhere and mean something else.
+ * With `ansi` only the shell's reading is taken, or the halves of an `ssh` would
+ * be judged as local.
  */
 function grantedCommands(text: string, ansi = false): string[] {
-  const segments = ansi ? quotedCommandSegments(withPlainStrings(text)) : [...commandSegments(text), ...quotedCommandSegments(text)];
-  const commands = segments.flatMap((segment) => {
-    const run = grantRunOf(commandWords(segment, true));
-    return run ? [run.script ?? "", run.command.join(" ")] : [];
+  const asShell = quotedCommandSegments(ansi ? withPlainStrings(text) : text).flatMap((segment) => grantedBy(segment));
+  if (ansi) return [...new Set(asShell)];
+  const whole = plainlyReadStarts(text);
+  let next = 0;
+  const asText = commandSegments(text).flatMap((segment) => {
+    const from = next;
+    next += segment.length + 1;
+    return grantedBy(segment, whole.has(from));
   });
-  return [...new Set(commands.filter(Boolean))];
+  return [...new Set([...asText, ...asShell])];
 }
 
 /** Where `word` leads: the one place it names, or one from each directory the command may be in. */

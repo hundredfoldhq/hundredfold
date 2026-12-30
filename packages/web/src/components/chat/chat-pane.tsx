@@ -55,6 +55,7 @@ const ScheduledBar = lazy(() => import('@/components/chat/scheduled-bar').then(m
 const CliTerminal = lazy(() => import('@/components/cli-terminal').then(m => ({ default: m.CliTerminal })))
 import type { CliTerminalHandle } from '@/components/cli-terminal'
 import { buildNewSessionParams, composeSessionEngine, resolveNewSessionSelector, UNKNOWN_SESSION_PROFILE, sessionProfileValue, sessionChoseOwnLogin, shouldPersistNewSessionSelector } from '@/components/chat/new-chat-helpers'
+import { writeViewMode } from '@/lib/view-mode'
 import { readNewSessionSelector, writeNewSessionSelector } from '@/components/chat/new-session-selector'
 import { ParentDetachedNotice, TodoDetachedNotice, useSessionChildren } from '@/components/chat/session-detach-panel'
 import type { EnginesResponse } from '@/lib/api'
@@ -436,12 +437,15 @@ export function ChatPane({
             effortLevel: selector.effortLevel,
           })
           Object.assign(params, newChatFallbackParams(newChatFallbackRef.current))
-          if (viewMode === 'cli' && (!selector.engine || engineRegistry?.engines?.[selector.engine]?.supportsPty)) (params as Record<string, unknown>).mode = 'interactive'
+          const interactive = viewMode === 'cli' && (!selector.engine || engineRegistry?.engines?.[selector.engine]?.supportsPty)
+          if (interactive) (params as Record<string, unknown>).mode = 'interactive'
           const session = (await api.createSession(params)) as Record<string, unknown>
           if (shouldPersistNewSessionSelector({ selectedEmployee, manuallyChanged: newSessionSelectorDirtyRef.current })) {
             writeNewSessionSelector(selector)
           }
           sid = String(session.id)
+          // Before the pane is bound to the new chat, so it opens in the view it was sent from.
+          if (interactive) writeViewMode(sid, 'cli')
           onSessionCreated?.(sid, userMsg)
           onRefresh?.()
         } else {
