@@ -1,0 +1,134 @@
+/**
+ * Whose doing was a scroll away from the bottom: the reader's, or the layout's?
+ *
+ * A scroll event does not say. It is also delivered a frame after the position
+ * moved, so by then the content that moved it may have changed again: a row
+ * collapses or the voice caption closes, the browser pulls `scrollTop` back to
+ * the new maximum, the next row arrives, and the event reads exactly like a
+ * reader who scrolled up. Two facts tell them apart. The reader's own input is
+ * on the scroller, or nothing on screen has changed since the position was last
+ * recorded, in which case the layout cannot have moved it (find-in-page and
+ * other scrolls that come with no input).
+ */
+
+/** How long after a wheel notch, a key or a lifted finger its scroll can still arrive. */
+export const READER_INPUT_WINDOW_MS = 500
+
+/** Keys that move a scroller towards its start, alone and with Shift. */
+const UPWARD_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
+const UPWARD_SHIFT_KEYS = new Set(['Tab', ' '])
+
+/** How far a finger travels down the screen before it is a scroll and not a tap. */
+const TOUCH_SLOP_PX = 4
+
+export interface ScrollCause {
+  /**
+   * Whether the latest move was not the reader's: they are not scrolling up (no
+   * button down, no finger, wheel or key just asking to), and either something
+   * that could move the position changed since `record`, or `outrun` says our
+   * own animation was left behind.
+   */
+  movedWithoutReader: (outrun: boolean) => boolean
+  /** The position and layout as they stand are accounted for. */
+  record: () => void
+  /** The reader asked for the bottom: what they did before that is spent. */
+  forgetInput: () => void
+  dispose: () => void
+}
+
+function isTextEntry(target: EventTarget | null): boolean {
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]') !== null
+}
+
+function scrollsUp(event: KeyboardEvent): boolean {
+  if (isTextEntry(event.target)) return false
+  return UPWARD_KEYS.has(event.key) || (event.shiftKey && UPWARD_SHIFT_KEYS.has(event.key))
+}
+
+type Listener = [EventTarget, string, (event: Event) => void]
+
+interface ReaderInput {
+  readerDriving: () => boolean
+  forgetInput: () => void
+  dispose: () => void
+}
+
+interface Layout {
+  layoutChanged: () => boolean
+  record: () => void
+  dispose: () => void
+}
+
+function watchReaderInput(node: HTMLElement): ReaderInput {
+  let pressing = false
+  let touchFrom = 0
+  let askedAt = -Infinity
+  const asked = () => { askedAt = performance.now() }
+  const fingerY = (event: Event) => (event as TouchEvent).touches?.[0]?.clientY ?? 0
+  const listeners: Listener[] = [
+    [node, 'wheel', (event) => { if ((event as WheelEvent).deltaY < 0) asked() }],
+    [node, 'touchstart', (event) => { touchFrom = fingerY(event) }],
+    // A finger moving down the screen scrolls up; the window after it covers the glide.
+    [node, 'touchmove', (event) => { if (fingerY(event) - touchFrom > TOUCH_SLOP_PX) asked() }],
+    [node, 'touchend', () => { if (performance.now() - askedAt < READER_INPUT_WINDOW_MS) asked() }],
+    // A scrollbar drag, or a text selection dragged past the edge.
+    [node, 'pointerdown', (event) => { if ((event as PointerEvent).pointerType !== 'touch') pressing = true }],
+    [window, 'pointerup', () => { pressing = false }],
+    [window, 'pointercancel', () => { pressing = false }],
+    [window, 'keydown', (event) => { if (scrollsUp(event as KeyboardEvent)) asked() }],
+  ]
+  for (const [target, type, listener] of listeners) target.addEventListener(type, listener, { passive: true })
+  return {
+    readerDriving: () => pressing || performance.now() - askedAt < READER_INPUT_WINDOW_MS,
+    forgetInput: () => { askedAt = -Infinity },
+    dispose: () => { for (const [target, type, listener] of listeners) target.removeEventListener(type, listener) },
+  }
+}
+
+/**
+ * Sizes alone miss a height that shrank and came back before the event, so the
+ * transcript's own changes are counted too, and those of the pane around it: a
+ * caption or a queue strip above the composer resizes the viewport.
+ */
+function watchLayout(node: HTMLElement): Layout {
+  let changed = false
+  let height = node.scrollHeight
+  let viewport = node.clientHeight
+  let settling = 0
+  let observer: MutationObserver | null = null
+  const record = () => {
+    observer?.takeRecords()
+    changed = false
+    height = node.scrollHeight
+    viewport = node.clientHeight
+  }
+  // A change that moved nothing sends no scroll event, so it is written off two
+  // frames on, once any event it did cause has been delivered.
+  const settle = () => {
+    cancelAnimationFrame(settling)
+    settling = requestAnimationFrame(() => { settling = requestAnimationFrame(record) })
+  }
+  if (typeof MutationObserver !== 'undefined') observer = new MutationObserver(() => { changed = true; settle() })
+  const pane = node.parentElement?.parentElement
+  if (pane) observer?.observe(pane, { subtree: true, childList: true, characterData: true })
+  observer?.observe(node, { subtree: true, childList: true, characterData: true, attributes: true })
+  return {
+    layoutChanged: () => {
+      if (observer && observer.takeRecords().length > 0) changed = true
+      return changed || node.scrollHeight !== height || node.clientHeight !== viewport
+    },
+    record,
+    dispose: () => { observer?.disconnect(); cancelAnimationFrame(settling) },
+  }
+}
+
+export function watchScrollCause(node: HTMLElement): ScrollCause {
+  const input = watchReaderInput(node)
+  const layout = watchLayout(node)
+  return {
+    movedWithoutReader: (outrun) => !input.readerDriving() && (outrun || layout.layoutChanged()),
+    forgetInput: input.forgetInput,
+    record: layout.record,
+    dispose: () => { input.dispose(); layout.dispose() },
+  }
+}

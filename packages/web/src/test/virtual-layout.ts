@@ -246,6 +246,7 @@ export function installVirtualLayout(
   }
 
   const scrollTo = (top: number) => {
+    fireEvent.wheel(scroller(), { deltaY: -100 })
     scroller().scrollTop = top
     fireEvent.scroll(scroller())
   }
