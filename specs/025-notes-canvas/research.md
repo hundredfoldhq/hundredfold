@@ -302,7 +302,8 @@ The link, clipboard, adapter, attachment, resource and paragraph files were also
 | `d74087fdc` | Quoting of the clipboard's snapshot attribute | The value's alphabet has no quote in it, so nothing can break out |
 | `17ec76540`, `0b1a44863`, `ac37d07e7`, `8d72e4dc2`, `fe5d6c0c0` | Sanitising inside new importers | New features, not in 0.22.4 |
 
-**Advisories** (`npm audit` over the packages above, 2026-12-30)
+**Advisories** (`pnpm audit` over the repository's whole tree, 2026-12-30, compared with the same over the branch without the
+editor). These are the ones the editor adds; the rest were there already.
 
 | Package | Severity | Why it stays |
 | --- | --- | --- |
