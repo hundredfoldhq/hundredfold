@@ -382,6 +382,83 @@ describe("a fallback hop that resumes a substitute's conversation", () => {
   }, 30_000);
 });
 
+describe.each(["claude", "opencode"])("a person's own agent, on %s (spec, Story 4, scenario 5)", (engine) => {
+  let agent: string;
+  beforeAll(async () => {
+    const made = await w.person("POST", "/api/personal-employees", { displayName: `Own ${engine}`, persona: "p", engine: "claude", model: "sonnet" });
+    expect(made.status, made.text).toBe(201);
+    agent = made.body.name as string;
+  });
+  const own = () => w.session(agent, { engine }).id;
+  const next = async (session: string) => notice((await driver.turn(session, "carry on")).prompt);
+  /** The board rows of the agent's person, which `clearPrivacy` removed. */
+  const board = () => {
+    const row = w.h.db.prepare("SELECT department FROM personal_employees WHERE employee = ?").pluck().get(agent) as string;
+    privacy.makePrivate(w.h.db, row, { personalOwner: "@operator" });
+    return row;
+  };
+
+  it("is told its mark by its section and never by a notice", async () => {
+    board();
+    const session = own();
+    const first = await driver.turn(session, "start the work");
+    expect(first.systemPrompt).toContain("You write to **the operator (personal)**, because this session works with private content.");
+    expect(notice(first.prompt)).toBeUndefined();
+    expect(await next(session)).toBeUndefined();
+  });
+
+  it("hands its board's mark to nobody it replies to, who is told nothing and still saves to shared memory", async () => {
+    board();
+    const receiver = driver.working(engine).session;
+    await driver.turn(receiver, "start the work");
+    marks.markDelivery(w.h.db, { targetSessionId: receiver, sourceKind: "session", sourceId: own() });
+    expect(p.marks(receiver)).toEqual([]);
+    expect(await next(receiver)).toBeUndefined();
+    expect((await w.as(receiver, "POST", "/api/memory/entries", { text: "kept", store: "company" })).status).toBe(201);
+  });
+
+  it("is told of another board's store it has since read as of any change, having heard it is marked", async () => {
+    board();
+    p.hide("vault");
+    p.grant("vault", agent);
+    const session = own();
+    await driver.turn(session, "start the work");
+    expect((await p.recall(session, "board:vault")).status).toBe(200);
+    expect(await next(session)).toBe("[Memory changed] You now write to the operator (personal), because this session works with private content. "
+      + "You recall from the operator (personal) and Vault and Company.");
+  });
+
+  it("is not told it received its own board where its conversation has no record, as after a compaction", async () => {
+    board();
+    const session = own();
+    await driver.turn(session, "start the work");
+    const { memoryAfterCompaction } = await import("../told.js");
+    const again = memoryAfterCompaction(w.h.context.getConfig(), session)!;
+    expect(again).toContain("You now write to the operator (personal), because this session works with private content.");
+    expect(again).not.toContain("has received");
+    // A member marked with the same board by what it read is told that it received it.
+    p.grant(board(), "support-agent");
+    const other = w.session("support-agent").id;
+    p.mark(other, board());
+    expect(memoryAfterCompaction(w.h.context.getConfig(), other)).toContain("This session has received private content from the operator (personal),");
+  });
+});
+
+/** What docs/memory.md says of who reads a private store: board membership alone. */
+it("lets an agent granted on the board of somebody whose account is off still read their personal store", async () => {
+  p.hideFromAll("vault");
+  await w.as(p.member(), "POST", "/api/memory/entries", { text: "the rota is on the wall" });
+  p.grant("vault", "support-agent");
+  w.h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = 'somebody'").run();
+  try {
+    const found = await p.recall(w.session("support-agent").id, "board:vault");
+    expect(found.status, found.text).toBe(200);
+    expect(found.body.entries).toHaveLength(1);
+  } finally {
+    w.h.db.prepare("UPDATE users SET status = 'active' WHERE id = 'somebody'").run();
+  }
+});
+
 it("with memory off, neither a private board nor a mark adds anything", async () => {
   p.hide("vault");
   p.grant("vault", "support-agent");
