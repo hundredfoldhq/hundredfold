@@ -1,10 +1,12 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { logger } from "../../shared/logger.js";
+import { actorSession } from "../../work-items/origin.js";
 import { TransitionError, transition } from "../../work-items/transitions.js";
 import { isPlaced } from "../apply.js";
 import { commitChangeSet, type ChangeAuthor, type ChangeSet } from "../changes.js";
 import { SERIES_ACTOR } from "../hooks/actor.js";
 import { ownerIsActive } from "../owner-active.js";
+import { boardMemberIdOf } from "../privacy/readable.js";
 import { hasOpenBelow, liveWorkOn } from "../series-live-work.js";
 import { readSeries, type Occurrence, type OccurrenceOutcome, type Series, type SweepContext } from "../series.js";
 import { MINUTE_MS } from "../time.js";
@@ -18,12 +20,13 @@ import { orderWorld } from "./states.js";
  * between calls: what is stored is compared with what should be, so a gateway that stopped between two moves catches up
  * on its next sweep, and a second look changes nothing.
  *
- * Each move is made in the name of whoever moved the earlier one that decided it, the one cancelled or the last one opened
- * again, so that it starts nothing their own would not.
+ * Each move is made in the name of whoever decided it: who cancelled the earlier one, opened it again, or changed the order
+ * or repeat that still held the day. So it starts nothing that their own move would not.
  */
 
 const SKIPPED_REASON = "The Todo it comes after was skipped";
 const BROUGHT_BACK_REASON = "The Todo it comes after was opened again";
+const RELEASED_REASON = "No Todo it must come after is skipped any more";
 
 /** How `series.ts` closes and reconciles occurrences, given to the rules here. */
 export interface PairMoves {
@@ -50,6 +53,8 @@ export interface SettleScope {
   of?: string;
   /** The Todo whose change asked for this look: the days matched with it are looked at, however long ago they were skipped. */
   raisedBy?: string;
+  /** Who changed an order or a repeat, where that asked for this look: a day it releases returns in their name. */
+  changedBy?: ChangeAuthor;
 }
 
 /** The row of a Todo's latest move. */
@@ -105,9 +110,38 @@ function moverFrom(move: Move | undefined): Mover | undefined {
 
 const moverOf = (db: DatabaseType, todoId: string): Mover | undefined => moverFrom(db.prepare(LATEST_MOVE_SQL).get(todoId) as Move | undefined);
 
-/** Who released a day skipped for `earlier[0]`: whoever last opened one of the day's earlier Todos again. */
-const releaserOf = (db: DatabaseType, earlier: readonly string[]): Mover | undefined =>
+/** Whoever last opened one of these again, or else moved the first. */
+const openerOf = (db: DatabaseType, earlier: readonly string[]): Mover | undefined =>
   moverFrom(db.prepare(LATEST_REOPENING_SQL).get(JSON.stringify(earlier)) as Move | undefined) ?? moverOf(db, earlier[0]!);
+
+const moverBy = (author: ChangeAuthor): Mover => ({ actor: author.actor, detail: { ...actorSession(author.sessionId) }, author });
+
+/** What asked for the look that found a day free to return. */
+interface Asked {
+  /** The Todos opened again, or brought back, since it began. */
+  raised: ReadonlySet<string>;
+  changedBy: ChangeAuthor | undefined;
+}
+
+interface Releaser {
+  mover: Mover;
+  reason: string;
+}
+
+const JUST_OPENED_SQL = `SELECT 1 FROM work_item_events e WHERE e.rowid = ${latestMoveRow("?")} AND e.from_status = 'cancelled'`;
+
+/**
+ * Who released a day whose earlier Todos are these. A reopening did only where it is what asked for this look: a day that was
+ * still held after it was released by something else, such as an order removed. A later sweep cannot tell which it was, so on
+ * a board member's calendar it makes the move theirs, as the calendar acts for them there (`causeOfSeries`).
+ */
+function releaserOf(db: DatabaseType, series: Series, earlier: readonly string[], { raised, changedBy }: Asked): Releaser | undefined {
+  const opened = earlier.filter((todoId) => raised.has(todoId) && db.prepare(JUST_OPENED_SQL).get(todoId) !== undefined);
+  if (opened.length === 0 && changedBy) return { mover: moverBy(changedBy), reason: RELEASED_REASON };
+  const theirs = opened.length === 0 && boardMemberIdOf(db, series.owner) !== undefined;
+  const mover = theirs ? moverBy({ actor: series.owner, source: "api" }) : openerOf(db, opened.length > 0 ? opened : earlier);
+  return mover && { mover, reason: BROUGHT_BACK_REASON };
+}
 
 const closeOf = (db: DatabaseType, todoId: string): { status: string; closedAt: string | null } | undefined =>
   db.prepare("SELECT status, closed_at AS closedAt FROM work_items WHERE id = ?").get(todoId) as { status: string; closedAt: string | null } | undefined;
@@ -257,17 +291,17 @@ function daysWaitingFor(ctx: SweepContext, pairs: Map<string, Edge[]>, todoIds: 
   })));
 }
 
-function returnOne(ctx: SweepContext, series: Series, day: Returnable, mover: Mover): boolean {
+function returnOne(ctx: SweepContext, { series, mover, reason }: Release, day: Returnable): boolean {
   const { db } = ctx;
   return commitChangeSet(db, series.owner, mover.author, (set) => {
     try {
-      transition(day.todoId, day.from, mover.actor, { undoSkip: day.earlier, detail: { reason: BROUGHT_BACK_REASON, ...mover.detail } });
+      transition(day.todoId, day.from, mover.actor, { undoSkip: day.earlier, detail: { reason, ...mover.detail } });
     } catch (error) {
       if (!(error instanceof TransitionError)) throw error;
       logger.warn(`[calendar] could not bring back the skipped occurrence ${day.todoId}: ${error.message}`);
       return false;
     }
-    set.record("series", series.id, { board: series.board, skipped: day.todoId }, { board: series.board, todoId: day.todoId }, BROUGHT_BACK_REASON);
+    set.record("series", series.id, { board: series.board, skipped: day.todoId }, { board: series.board, todoId: day.todoId }, reason);
     return true;
   });
 }
@@ -276,17 +310,22 @@ function returnOne(ctx: SweepContext, series: Series, day: Returnable, mover: Mo
 interface Returns {
   pairs(): Map<string, Edge[]>;
   days: DaysOf;
+  asked: Asked;
 }
 
-/** The repeat a closed day returns to and whose move that is, or undefined when it stays skipped. */
-function releaseOf(ctx: SweepContext, day: Returnable, { pairs, days }: Returns): { series: Series; mover: Mover } | undefined {
+interface Release extends Releaser {
+  series: Series;
+}
+
+/** The repeat a closed day returns to, whose move that is and why, or undefined when it stays skipped. */
+function releaseOf(ctx: SweepContext, day: Returnable, { pairs, days, asked }: Returns): Release | undefined {
   if (day.kind === "skippable" && Date.parse(day.dueAt) <= ctx.now) return undefined;
   const series = readSeries(ctx.db, day.seriesId);
   if (!series || series.endedAt !== null || !movable(ctx, series)) return undefined;
   const matched = matchedTodos(days, series.id, pairs().get(series.id), day.periodStart);
   if (skippedBy(ctx.db, matched, day.todoId) !== undefined) return undefined;
-  const mover = releaserOf(ctx.db, [day.earlier, ...matched.map(({ todoId }) => todoId)]);
-  return mover && { series, mover };
+  const releaser = releaserOf(ctx.db, series, [day.earlier, ...matched.map(({ todoId }) => todoId)], asked);
+  return releaser && { series, ...releaser };
 }
 
 /**
@@ -295,16 +334,16 @@ function releaseOf(ctx: SweepContext, day: Returnable, { pairs, days }: Returns)
  * is over stays skipped too, as the calendar would only skip it again. Days closed in the last fortnight are looked at, and
  * those matched with a Todo in `raised`, to which each day brought back is added.
  */
-function bringBack(ctx: SweepContext, raised: Set<string>): number {
+function bringBack(ctx: SweepContext, raised: Set<string>, changedBy: ChangeAuthor | undefined): number {
   let known: Map<string, Edge[]> | undefined;
-  const returns: Returns = { pairs: () => (known ??= pairsBelow(ctx, undefined)), days: daysReader(ctx) };
+  const returns: Returns = { pairs: () => (known ??= pairsBelow(ctx, undefined)), days: daysReader(ctx), asked: { raised, changedBy } };
   const waiting = raised.size === 0 ? [] : daysWaitingFor(ctx, returns.pairs(), raised, returns.days);
   const since = new Date(ctx.now - LOOK_BACK_MS).toISOString();
   const days = ctx.db.prepare(RETURNABLE_SQL).all(since, JSON.stringify([...raised]), JSON.stringify(waiting)) as Returnable[];
   let returned = 0;
   for (const day of days) {
     const release = releaseOf(ctx, day, returns);
-    if (!release || !returnOne(ctx, release.series, day, release.mover)) continue;
+    if (!release || !returnOne(ctx, release, day)) continue;
     raised.add(day.todoId);
     returned++;
   }
@@ -319,7 +358,7 @@ export function settlePairs(ctx: SweepContext, moves: PairMoves, scope: SettleSc
   const settled: Settled = { skipped: 0, broughtBack: 0 };
   const raised = new Set(scope.raisedBy === undefined ? [] : [scope.raisedBy]);
   for (;;) {
-    const broughtBack = bringBack(ctx, raised);
+    const broughtBack = bringBack(ctx, raised, scope.changedBy);
     const skipped = skipLater(ctx, moves, scope);
     settled.broughtBack += broughtBack;
     settled.skipped += skipped;

@@ -175,7 +175,7 @@ describe("a day skipped long ago", () => {
     expect(s.statusOf(L)).toBe("cancelled");
     vi.setSystemTime(new Date(at("2027-02-03", "10:00")));
     s.transition(B, "backlog", "operator", { human: true });
-    s.series.sweepOneSeries({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, b, B);
+    s.series.sweepOneSeries({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, b, { raisedBy: B });
     expect([a, s.statusOf(L)]).toEqual([a, "backlog"]);
   });
 });

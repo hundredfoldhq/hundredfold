@@ -159,8 +159,17 @@ back is to open the Todo again.
 A person's own way back does not change: they open a skipped Todo again. No "undo the skip" is added.
 
 **Whose move it is**: that of whoever moved the earlier one, as a cascade's is. A skip is that of whoever cancelled it. A return is
-that of whoever released the day: the last to open one of its earlier Todos again, which need not be the one it was skipped for.
-`settlePairs` reads that move and passes on its actor, and in the detail its `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf`. Every rule about
+that of whoever released the day, by what asked for the look that finds it free:
+
+- one of its earlier Todos opened again: whoever opened that one, which need not be the one it was skipped for.
+- a change to an order or a repeat, where another earlier one still held the day after that: whoever made the change
+  (`changedBy`). Named after the earlier reopening, a member who removes an order or deletes a repeat would start what only
+  the operator may. A save, a delete and the quick fix each settle the pairs before they answer, so they know who asked.
+- a later sweep, after a calendar was off or the gateway stopped: it cannot tell what released the day. On a board member's
+  calendar the move is theirs, as the calendar acts for them there (`causeOfSeries`), and it starts nobody. On any other it is that of
+  the last to open an earlier one again.
+
+`settlePairs` reads the move of a cancel or a reopening and passes on its actor, and in the detail its `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf`. Every rule about
 members reads these: `transition()` starts no automation and queues no parent wake for one (`transitions.ts:312`, `:332`), and a board
 hook counts a member's employee as the member (`board-hooks/actor.ts:48`, `:65`). A chain inherits them step by step. Moved as the
 calendar, a member's skip would start agents that a member may not start. A skip by the calendar itself is the calendar's, as today.
@@ -174,7 +183,7 @@ they are; an employee's name with a session behind it is `employee:<name>`; one 
 the calendar is `SERIES_AUTHOR`. Passed on as it stands, `operator` would read as the system.
 
 **When it runs**: `settlePairs`, in `orders/skips.ts`, compares what is stored with what should be. It runs at the end of `sweepSeries`, and
-of `sweepOneSeries` for that repeat and those that wait for it. A close by a person reaches it through `occurrenceChanged`. A skip by the
+of `sweepOneSeries` for that repeat and those that wait for it, and once a repeat is deleted or the quick fix sets its orders aside. A close by a person reaches it through `occurrenceChanged`. A skip by the
 calendar itself does not raise that, and needs no event, as the same sweep goes on to it. For each pair:
 
 - the order is "Must come after" and counts, the earlier Todo was cancelled since it has (`must_since`, below), and the later one is open and not live (`liveWorkOn`,
