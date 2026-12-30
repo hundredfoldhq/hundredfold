@@ -87,6 +87,8 @@ interface PlacerOrder {
 
 `PlacerSnapshot.orders` is absent when there are none. `OpenTime` gains `floors`, each later one's floor at the last placement (research R3).
 
+- There is one entry for each later one and earlier one, whatever stands between them. A "Blocked by" link and a setting between the same two
+  Todos make one, with `must` and `hold` true when either has it. Only orders whose `state` is `counts` or `held` go into it.
 - A pair whose earlier one had its turn, under "Comes after", is left out (FR-021).
 - A matched day with no Todo yet, which its repeat will make, has no members, is `partial`, and is `due` at the end of its period (research R4).
 - An earlier Todo on another calendar has no members and is `partial` (spec, edge cases).
@@ -108,17 +110,18 @@ scheduled automatically and has no estimate is fully planned by any block it has
 | Missed, otherwise | Due date, or none | Due date, or none |
 
 "Due date" is only one still to come. "None" means no time. With several orders the latest floor holds, and one "none" is enough.
-A later one from a repeat, while its period is running, is placed no later than its period's end.
+A later one from a repeat, while its period is running, is placed no later than its period's end. That is `PlacerTodo.periodEnd`, from
+`calendar_occurrences.due_at`, and never the Todo's due date, which a person may change.
 
 ## New values elsewhere
 
 | Where | Value |
 | --- | --- |
 | `UnplacedWhy` | `waiting_for_order`, with `waitsFor`: the earlier ids that gave no time |
-| `AtRiskItem` | `{ kind: "out_of_order", todoId, blockId, earlier }`, once for each order, on the later one |
+| `AtRiskItem` | `{ kind: "out_of_order", todoId, blockId, earlier }`, once for each entry of `orders`, on the later one |
 | `AtRiskItem` | `{ kind: "held", todoId, earlier }` for a Todo; a held repeat is told on the repeat |
 | `RiskReason` | `order: true` when the start came from an order, and its text says "it comes after another Todo" |
-| `FixKind` | `set_aside_order`, with the order's id |
+| `FixKind` | `set_aside_order`, with the ids of every order between the two |
 | Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo |
 | Event of the move back | `undoneClose`, as an undo of a close has |
 | Both events | The actor, `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf` of the earlier Todo's move. The skip's row in the change log has the same author |
