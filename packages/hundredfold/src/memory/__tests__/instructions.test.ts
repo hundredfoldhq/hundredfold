@@ -141,19 +141,49 @@ describe("the Memory section", () => {
   it("is one line, and so is the notice, for a session that has none because it works on a dedicated department's Todo", async () => {
     const { memoryNotice, memorySection } = await import("../instructions.js");
     const scope = {
-      writeStore: null, rule: "unavailable", noMemory: "dedicated", because: "", recall: [], mayName: [], todoId: null, refusalStore: null,
+      writeStore: null, rule: "unavailable", noMemory: "dedicated", because: "", recall: [], mayName: [], privates: [], marked: false,
+      writeHidden: false, todoId: null, refusalStore: null,
     } as const;
     const why = "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.";
-    const none = { ...scope, recall: [], mayName: [] };
+    const none = { ...scope, recall: [], mayName: [], privates: [] };
     expect(memorySection(none, true)).toBe(`## Memory\n${why}`);
     expect(memoryNotice(none, { attached: true })).toBe(`[Memory changed] ${why}`);
   });
 
-  it("is one line for a session that has no memory because of a private board", async () => {
-    const { session } = await w.working("support-agent", "vault");
+  it("names no private store to a chat that is no member, and gives the same words whichever it is", async () => {
+    const { memoryNotice, memorySection } = await import("../instructions.js");
+    const { sessionScope } = await import("../scope.js");
+    const told = (department: string) => {
+      const session = w.session("support-agent");
+      privacy.markSession(w.h.db, session.id, department);
+      const scope = sessionScope(w.h.db, session)!;
+      return [memorySection(scope, true), memoryNotice(scope), section(build(session.id))];
+    };
     privacy.makePrivate(w.h.db, "vault");
+    privacy.makePrivate(w.h.db, "platform");
     try {
-      expect(section(build(session.id))).toBe("## Memory\nMemory is not available to this session yet, because it works with a private board.");
+      const vault = told("vault");
+      expect(told("platform")).toEqual(vault);
+      expect(vault[0]).toContain("- You write to **a private store**, because this session works with private content.");
+      expect(vault.join(" ")).not.toMatch(/vault|platform/i);
+    } finally {
+      privacy.clearPrivacy(w.h.db);
+    }
+  });
+
+  it("says a chat marked with two boards, neither of which may take the other's, has nowhere to write", async () => {
+    const { memoryNotice } = await import("../instructions.js");
+    const { sessionScope } = await import("../scope.js");
+    const session = w.session("support-agent");
+    // Each department's agent is on its own board and not on the other's.
+    privacy.makePrivate(w.h.db, "vault");
+    privacy.makePrivate(w.h.db, "platform");
+    privacy.markSession(w.h.db, session.id, "vault");
+    privacy.markSession(w.h.db, session.id, "platform");
+    try {
+      const nowhere = "This session carries private content, so it has nowhere to write.";
+      expect(section(build(session.id))).toContain(`- ${nowhere}\n- You recall from`);
+      expect(memoryNotice(sessionScope(w.h.db, session)!)).toBe(`[Memory changed] ${nowhere} You recall from Support and Company.`);
     } finally {
       privacy.clearPrivacy(w.h.db);
     }

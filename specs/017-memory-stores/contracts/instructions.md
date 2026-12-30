@@ -42,9 +42,10 @@ Phase 3 adds, each only when it is true:
 - Once marked, this session can save memory only to that private store.
 ```
 
-Until phase 3 a session without memory (plan M14) gets one line in place of the list: "Memory is not
-available to this session yet, because it works with a private board." One that started on a Todo of a
-dedicated department it is no member of (FR-005c) gets, in every phase: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own."
+A marked session's write line ends "because this session works with private content". One that is no member of its
+write store is told "a private store" and never its name, and one with no write store is told "This session carries
+private content, so it has nowhere to write." A session that started on a Todo of a
+dedicated department it is no member of (FR-005c) gets one line in place of the list: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own."
 
 The third line is left out when neither of the others applies. Nothing is said about private stores
 that the session may not read: not that they exist, and not that any were left out.
@@ -65,12 +66,14 @@ starting with a fixed label so a transcript sync removes it (as `withoutPauseNot
 [Memory changed] You now write to Support, because that is your department. You recall from Support and Company.
 ```
 
+A session whose Todo's department was made dedicated is given the line of its section after the label. A marked
+session is told:
+
 ```text
-[Memory changed] This session now works with private content, so memory is not available to it yet.
+[Memory changed] You now write to a private store, because this session works with private content. You recall from Support and Company.
 ```
 
-That one is for phases 1 and 2 (plan M14). A session whose Todo's department was made dedicated is given the
-line of its section after the label. From phase 3:
+The private lines of the section, and this wording of the notice for a member, are still to come:
 
 ```text
 [Memory changed] This session has received private content from Alex (personal), so it is marked private for good. You can now save memory only to that store.

@@ -4,7 +4,7 @@
 
 `G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`, `T/` = `packages/hundredfold/template/`.
 Line references verified at `9de1dc160` (main, 2026-12-29), specs 013 and 018 included. Re-verify the
-rows a stream touches.
+rows a stream touches. The private-board rows below were verified again at `646a6d899` (2026-12-30): none had moved.
 
 ## 1. What exists
 
@@ -81,6 +81,8 @@ rows a stream touches.
 | `G/gateway/private-mark-recorder.ts:121` | a message, spawn or delegation marks its target | same |
 | `G/gateway/private-boards.ts:95` | `ownerPersonalBoard(host, owner)`: the person's personal board, made on first need | a deposit calls it for the person it is for |
 | `G/calendar/privacy/mark-readers.ts:11` | `MarkedSession.mayWrite(board)`: every reader of that board is on every board the session carries | which of several marks' stores may be written |
+| `G/gateway/private-mark-recorder.ts:145` | a memory answer marks nothing: its words are not read as naming a board | a private recall records its own mark |
+| `G/calendar/privacy/board-move.ts:39` | `ownsBoard`: who owns a private board, the operator included | delete for good in a private store (FR-047) |
 | `b51c3faee` | removed the gate that refused a marked session's writes | memory's own refusal lives in `G/memory/access.ts`; nothing else is refused (FR-015) |
 | `G/calendar/privacy/personal-employees.ts` | `sessionStanding`: a person's own agent, whose sessions are marked from the first moment | rule 1 gives it its person's store with no code of its own |
 | `G/sessions/held/` | held sessions: a list of tools of their own and no shell | no memory (FR-015a) |
@@ -149,9 +151,9 @@ first copy anyway.
 | M11 | Strength is computed, not stored: `base × 2^(−days ÷ halfLife)` with `halfLife = H × min(1 + recalls, 8)`, `H` 60 days for facts and 14 for logs; archived under 0.05 | needs no nightly rewrite. A fact never recalled is archived after about 260 days, a log after about 60; one recalled seven times halves in 480. Constants, not settings (Principle V) |
 | M12 | Only people pin, until pinned entries are injected (phase 5) | a pin puts text into every session's instructions |
 | M13 | Integration branch `feat/memory-stores`, one release PR to `main` per phase | each unit is its own PR and review; `main` only gets whole phases, with memory off by default |
-| M14 | Phases 1 and 2 ship without private stores, and private boards are in use already. So until K1 a private board's store is closed to **every caller on every route**, as source and as destination: naming it answers `store_not_available`, an entry in it is `not_found` by id, `adopt` refuses it, and it is left out of lists, counts, Activity and live updates, for its members and the operator too. A session that is marked, or whose rule 2, 3 or 4 gives a private board, has no memory at all and does not fall through, which would file a private department's memories under company. One function in `G/memory/access.ts` answers "is this store closed", asked on each request, so a board made private after its store was used closes at once | fails closed |
+| M14 | **Lifted in phase 3.** Phases 1 and 2 ship without private stores, and private boards are in use already. So until K1 a private board's store is closed to **every caller on every route**, as source and as destination: naming it answers `store_not_available`, an entry in it is `not_found` by id, `adopt` refuses it, and it is left out of lists, counts, Activity and live updates, for its members and the operator too. A session that is marked, or whose rule 2, 3 or 4 gives a private board, has no memory at all and does not fall through, which would file a private department's memories under company. One function in `G/memory/access.ts` answers "is this store closed", asked on each request, so a board made private after its store was used closes at once | fails closed |
 | M15 | A mark restricts and never grants. Reading always asks `Visibility.canReadBoard` | 013 lets a marked session reply to a requester who is not a member, which marks them. If the mark were a right to read, that reply would open the store |
-| M16 | A session whose own store is private and who is not marked yet gets deposits and no default recall of it (FR-005a). That is an employee of a private department, or a scoped session of one, with no Todo: a session on a private board's Todo carries that board through its linked Todo (`marks.ts:82`) from its first turn, so rule 1 applies to it | marking it at start instead would hide every such chat, and every chat it writes to, from everyone off the board, just because memory was turned on. A person's own agent is marked at its start by spec 013, so it recalls its person's store by default |
+| M16 | A session whose own store is private and who is not marked yet gets deposits and no default recall of it (FR-005a). That is an employee of a private department, or a scoped session of one, with no Todo: a session on a private board's Todo carries that board through its linked Todo (`marks.ts:58`) from its first turn, so rule 1 applies to it | marking it at start instead would hide every such chat, and every chat it writes to, from everyone off the board, just because memory was turned on. A person's own agent is marked at its start by spec 013, so it recalls its person's store by default |
 | M18 | An index hit from the session's own project has its score multiplied by 1.15; in word search the project breaks ties | enough to order close matches, too little to bury a better answer from elsewhere in the department. A constant (Principle V) |
 | M19 | Deleting for good is a separate step after archiving, for people only, and removes the text from the entry and its history | a secret saved by mistake needs it, and one click must not lose anything |
 | M17 | Scores are not returned, and word search ranks by how many query terms an entry has, then newest | FTS5's own score uses counts over the whole table, private rows included (SC-003) |
@@ -159,8 +161,9 @@ first copy anyway.
 ### 3.1 Which Todo counts for rule 3
 
 The session is pinned to the Todo and to the board that Todo is on then (`todo_board`). Rule 3 gives that
-board's store from then on, whoever moves or deletes the Todo. The session has no memory while the board it
-started on is private, or the one its Todo is on now is, linked to the Todo or not.
+board's store from then on, whoever moves or deletes the Todo. Until phase 3 (M14) the session has no memory
+while the board it started on is private, or the one its Todo is on now is, linked to the Todo or not. From
+phase 3 the rules for private stores apply instead (FR-004, FR-005a).
 
 A copy of a session follows the same Todo by the same rules: it holds what its source holds, and has no link
 of its own to tell it by.
@@ -269,6 +272,10 @@ longest case.
   clear them. A copy left by a crash (data-model.md, "Order") stays there until a search meets it.
 - *The database file.* Deleting for good clears the memory tables and the search index. SQLite may keep the
   old text in freed pages until it writes over them, so the file is not promised clean.
+- *A bank and a private store.* A bank can't be adopted into a private store. A namespace or ids chosen for an open
+  store can still end up in a private one: its board is made private later, or an adopted entry is moved into a
+  private store. `adopt` then answers that they are in use, in the same words as for any store. Whoever adopted them
+  knew them already.
 - *Backups* contain the database, so they contain personal entries.
 - *Company memory through an agent.* A member does not see the company store on the page, but an
   agent they talk to recalls it.

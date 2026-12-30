@@ -76,21 +76,22 @@ describe("a resumed conversation", () => {
     expect(await next(session)).toBe(moved);
   });
 
-  it("is told memory is not available once its board goes private, and told again when it opens", async () => {
+  it("is told what its board's going private changes, and told again when it opens", async () => {
     const { session } = await started();
     privacy.makePrivate(w.h.db, "support");
-    expect(await next(session)).toBe("[Memory changed] This session now works with private content, so memory is not available to it yet.");
+    // Its own department's store, now private: it writes there and recalls it only by naming it (FR-005a).
+    expect(await next(session)).toBe("[Memory changed] You now write to Support, because that is your department. You recall from Company.");
     expect(await next(session)).toBeUndefined();
     privacy.clearPrivacy(w.h.db);
-    // It last heard that there was no memory, so the way to it is said again.
-    expect(await next(session)).toContain(`[Memory changed] You now write to Support, because that is your department. You recall from Support and Company. Long-term memory is kept by the gateway`);
+    expect(await next(session)).toBe("[Memory changed] You now write to Support, because that is your department. You recall from Support and Company.");
   });
 
   it("is told when the session is marked mid-run", async () => {
     const { session } = await started();
     privacy.makePrivate(w.h.db, "vault");
     privacy.markSession(w.h.db, session, "vault");
-    expect(await next(session)).toBe("[Memory changed] This session now works with private content, so memory is not available to it yet.");
+    // It is no member of the board, so it is told where it writes and never the name.
+    expect(await next(session)).toBe("[Memory changed] You now write to a private store, because this session works with private content. You recall from Support and Company.");
     privacy.clearPrivacy(w.h.db);
   });
 

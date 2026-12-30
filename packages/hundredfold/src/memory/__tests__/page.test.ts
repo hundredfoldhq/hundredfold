@@ -101,7 +101,7 @@ describe("GET /entries", () => {
 
   it("refuses a store the viewer may not read, in the same words whether it exists", async () => {
     await p.add("board:vault", "hidden");
-    await hide("vault");
+    await hide("vault", { personalOwner: "user:somebody" });
     const answers = await Promise.all(["store=board:vault", "store=vault", "store=board:no-such", "store=personal"].map((query) => list(query)));
     for (const reply of answers) expect([reply.status, reply.body]).toEqual([403, { error: "That store is not available to you.", code: "store_not_available" }]);
   });
@@ -176,7 +176,7 @@ describe("GET /stores", () => {
     const archived = await p.add("board:support");
     p.set(archived, { archived_at: "2027-01-01T00:00:00.000Z" });
     await p.add("board:vault");
-    await hide("vault");
+    await hide("vault", { personalOwner: "user:somebody" });
     const { status, body } = await w.person("GET", "/api/memory/stores");
     expect(status).toBe(200);
     expect(body.stores[0]).toEqual({ id: "company", name: "Company", kind: "company", private: false, entries: 0, archived: 0, role: "operator", closed: false });
@@ -239,13 +239,14 @@ describe("GET /activity", () => {
   it("lists a refusal filed under a store that nothing has been written to", async () => {
     const { session } = await w.working("support-agent", "support");
     expect((await w.as(session.id, "POST", "/api/memory/entries", { text: "no", store: "platform" })).status).toBe(403);
-    expect((await activity()).activity).toMatchObject([{ action: "refused", store: "board:support", target: "board:platform" }]);
+    // Another department's store is not this session's to read, so the line does not name it.
+    expect((await activity()).activity).toMatchObject([{ action: "refused", store: "board:support", target: "another store" }]);
     expect((await activity("store=support")).activity).toHaveLength(1);
   });
 
   it("pages by ids that say nothing of the lines the viewer is not shown", async () => {
     const made = [await p.add("board:support"), await p.add("board:vault"), await p.add("board:support"), await p.add("board:support")];
-    await hide("vault");
+    await hide("vault", { personalOwner: "user:somebody" });
     const first = await activity("limit=2");
     const second = await activity(`limit=2&cursor=${first.nextCursor}`);
     const lines = [...first.activity, ...second.activity];
@@ -261,7 +262,7 @@ describe("GET /activity", () => {
     const made = [await p.add("board:support"), await p.add("board:support"), await p.add("board:vault"), await p.add("board:support")];
     const first = await activity("limit=2");
     expect(first.activity.map((line: { entryId: string }) => line.entryId)).toEqual([made[3], made[2]]);
-    await hide("vault");
+    await hide("vault", { personalOwner: "user:somebody" });
     const reply = await w.person("GET", `/api/memory/activity?limit=2&cursor=${first.nextCursor}`);
     expect(reply.status).toBe(200);
     expect(reply.body.activity.map((line: { entryId: string }) => line.entryId)).toEqual([made[1], made[0]]);

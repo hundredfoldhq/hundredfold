@@ -1672,7 +1672,7 @@ export async function handleApiRequest(
     const hundredfoldHome = context.hundredfoldHome ?? HUNDREDFOLD_HOME;
 
     const identifiedCaller = req.headers[TOOL_CALL_HEADER] !== undefined || req.headers[CALLER_SESSION_HEADER] !== undefined;
-    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome };
+    const memoryDeps = { getConfig: context.getConfig, home: hundredfoldHome, emit: context.emit };
     // A memory route says how a session identifies itself where the gateway's own refusal would not (memory/routes.ts).
     if (identifiedCaller && refuseUnverifiedMemoryCaller(req, res, { method, pathname }, memoryDeps)) return;
     if (identifiedCaller && rejectUnverifiedIdentifiedApiCaller(req, res, method, pathname, context)) {

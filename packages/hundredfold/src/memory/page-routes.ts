@@ -2,7 +2,7 @@
 import { departmentSlugs } from "../gateway/known-departments.js";
 import { json } from "../gateway/route-helpers.js";
 import { isDepartmentArchived } from "../work-items/department-archive.js";
-import { personStoreRole, personStores } from "./access.js";
+import { personStoreRole, personStores, privateBoardOfStore } from "./access.js";
 import { ACTIVITY_ACTIONS, type ActivityRow } from "./activity.js";
 import { toEntry, type EntryRow } from "./entries.js";
 import type { FoundHit } from "./index-search.js";
@@ -100,8 +100,10 @@ export function listStores(call: MemoryCall): void {
     .map((row) => [row.store, row]));
   const stores = readable.map(({ id, role }) => {
     const department = departmentOfStore(id);
+    const board = privateBoardOfStore(db, id);
+    const boardKind = board?.personalOwner ? "personal" : "board";
     return {
-      id, name: storeName(id), kind: department === null ? "company" : "board", private: false,
+      id, name: storeName(id), kind: department === null ? "company" : boardKind, private: board !== undefined,
       entries: counts.get(id)?.entries ?? 0, archived: counts.get(id)?.archived ?? 0,
       role, closed: isDepartmentArchived(db, department),
     };

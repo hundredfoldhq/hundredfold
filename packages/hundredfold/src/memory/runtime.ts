@@ -13,6 +13,7 @@ import type { MemoryBackend, MemoryBackendState } from "./backend/types.js";
 import { Indexer, type ServedBackend } from "./indexer.js";
 import { followServerInAll, serverKey } from "./reindex.js";
 import { createMemoryService, type MemoryService } from "./service.js";
+import type { StoreId } from "./types.js";
 
 /** How often the config is read again and due checks and jobs are started. */
 const TICK_MS = 1_000;
@@ -125,16 +126,30 @@ export function memoryService(): MemoryService {
   return service;
 }
 
-/** Jobs waiting, and when the longest-waiting one was queued. */
-function pending(): { pendingJobs: number; oldestPendingAt: string | null } {
-  return initDb().prepare("SELECT count(*) AS pendingJobs, min(created_at) AS oldestPendingAt FROM memory_index_jobs").get() as
-    { pendingJobs: number; oldestPendingAt: string | null };
+/**
+ * A job is of the store whose namespace it names, the copy a move leaves behind among them, and else of its entry's
+ * store. One that is of neither is counted for nobody, since whose it was cannot be told.
+ */
+const PENDING_SQL = `
+SELECT count(*) AS pendingJobs, min(job.created_at) AS oldestPendingAt FROM memory_index_jobs AS job
+  LEFT JOIN memory_stores AS held ON held.namespace = job.namespace
+  LEFT JOIN memory_entries AS entry ON entry.id = job.entry_id
+ WHERE coalesce(held.id, entry.store) IN (SELECT value FROM json_each(?))`;
+
+const EVERY_JOB_SQL = "SELECT count(*) AS pendingJobs, min(created_at) AS oldestPendingAt FROM memory_index_jobs";
+
+/** Jobs waiting, and when the longest-waiting one was queued: those of `stores`, or every one when none are given. */
+function pending(stores: readonly StoreId[] | undefined): { pendingJobs: number; oldestPendingAt: string | null } {
+  const found = stores ? initDb().prepare(PENDING_SQL).get(JSON.stringify(stores)) : initDb().prepare(EVERY_JOB_SQL).get();
+  return found as { pendingJobs: number; oldestPendingAt: string | null };
 }
 
-export function memoryStatus(): { state: MemoryBackendState; error: string | null; pendingJobs: number; oldestPendingAt: string | null } {
+/** The backend's state, and what waits for it: in `stores`, when the answer is for somebody who reads only those. */
+export function memoryStatus(stores?: readonly StoreId[]):
+{ state: MemoryBackendState; error: string | null; pendingJobs: number; oldestPendingAt: string | null } {
   const link = running?.follow();
   const off = { state: "down" as const, error: running ? "memory is off" : "memory is not running" };
-  return { ...(link ? { state: link.state, error: link.error } : off), ...pending() };
+  return { ...(link ? { state: link.state, error: link.error } : off), ...pending(stores) };
 }
 
 /** Start the backend and the indexer for the gateway. A second start stops the first. */

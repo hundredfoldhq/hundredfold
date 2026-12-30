@@ -60,22 +60,30 @@ const CHANGES: ReadonlyArray<[string, string, string, unknown]> = [
 const pathOf = (suffix: string, id: string) => `/api/memory/entries${suffix.replace(":id", id)}`;
 
 describe("a store that closes while a request is still arriving", () => {
-  it.each(CHANGES)("refuses %s by a session on that board, and changes nothing", async (_label, method, suffix, body) => {
+  /** Private to somebody else: neither the department's agent nor the operator is a member. */
+  const closeToOthers = async () => (await fixture()).makePrivate(w.h.db, "vault", { personalOwner: "user:somebody" });
+
+  it.each(CHANGES.slice(1))("refuses %s by a session on that board, and changes nothing", async (_label, method, suffix, body) => {
     const { session } = await w.working("vault-agent", "vault");
     const id = await w.write(session.id, "vault rota");
     const before = rows();
-    const { makePrivate } = await fixture();
-    const reply = await slowly({ method, path: pathOf(suffix, id), headers: await asSession(session.id), body, between: () => makePrivate(w.h.db, "vault") });
-    expect([reply.status, reply.body]).toEqual([403, { error: expect.any(String), code: "private_mark" }]);
+    const reply = await slowly({ method, path: pathOf(suffix, id), headers: await asSession(session.id), body, between: closeToOthers });
+    expect([reply.status, reply.body]).toEqual([404, { error: expect.any(String), code: "not_found" }]);
     expect(rows()).toEqual(before);
+  });
+
+  it("takes a write by a session on that board as a deposit, told of nothing but the id", async () => {
+    const { session } = await w.working("vault-agent", "vault");
+    const reply = await slowly({ method: "POST", path: "/api/memory/entries", headers: await asSession(session.id), body: { text: "new" }, between: closeToOthers });
+    expect([reply.status, reply.body]).toEqual([201, { id: expect.any(String), stored: true }]);
+    expect(w.h.db.prepare("SELECT deposited FROM memory_entries").pluck().all()).toEqual([1]);
   });
 
   it.each(CHANGES.slice(1))("refuses the operator %s of an entry in it, and answers none of its text", async (_label, method, suffix, body) => {
     const { session } = await w.working("vault-agent", "vault");
     const id = await w.write(session.id, "vault rota");
     const before = rows();
-    const { makePrivate } = await fixture();
-    const reply = await slowly({ method, path: pathOf(suffix, id), headers: asBrowser(w.op.cookie), body, between: () => makePrivate(w.h.db, "vault") });
+    const reply = await slowly({ method, path: pathOf(suffix, id), headers: asBrowser(w.op.cookie), body, between: closeToOthers });
     expect([reply.status, reply.body]).toEqual([404, { error: expect.any(String), code: "not_found" }]);
     expect(rows()).toEqual(before);
   });
@@ -85,8 +93,7 @@ describe("a store that closes while a request is still arriving", () => {
     const id = await w.write(session.id, "vault rota");
     expect((await w.person("POST", `/api/memory/entries/${id}/archive`, { version: 1 })).status).toBe(200);
     const before = rows();
-    const { makePrivate } = await fixture();
-    const reply = await slowly({ method: "POST", path: `/api/memory/entries/${id}/restore`, headers: asBrowser(w.op.cookie), body: { version: 2 }, between: () => makePrivate(w.h.db, "vault") });
+    const reply = await slowly({ method: "POST", path: `/api/memory/entries/${id}/restore`, headers: asBrowser(w.op.cookie), body: { version: 2 }, between: closeToOthers });
     expect(reply.status).toBe(404);
     expect(rows()).toEqual(before);
   });
@@ -125,15 +132,14 @@ describe("a store that closes while a request is still arriving", () => {
     const { memoryService } = await import("../runtime.js");
     const service = memoryService();
     const search = service.recall.bind(service);
-    const { makePrivate } = await fixture();
     const spy = vi.spyOn(service, "recall").mockImplementation(async (input) => {
       const found = await search(input);
-      makePrivate(w.h.db, "vault");
+      await closeToOthers();
       return found;
     });
     try {
       const reply = await ask();
-      expect([reply.status, reply.body.entries, reply.body.stores]).toEqual([200, [], []]);
+      expect([reply.status, reply.body.entries, reply.body.stores]).toEqual([200, [], ["company"]]);
     } finally {
       spy.mockRestore();
     }

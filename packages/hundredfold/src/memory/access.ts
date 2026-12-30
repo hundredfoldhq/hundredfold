@@ -1,27 +1,64 @@
 /**
- * Who is asking memory, and what they may use (contracts/memory-api.md, "Who may call"; plan M7, M14). Every question
- * about access is answered here or in `scope.ts`, so that no caller of memory works one out for itself.
+ * Who is asking memory, and what they may use (contracts/memory-api.md, "Who may call"; plan M7, M15). Every question
+ * about access is answered here or in `scope.ts`, so that no caller of memory works one out for itself. Whether someone
+ * may read a private board's store is spec 013's membership answer (`Visibility.canReadBoard`), here as everywhere.
  */
 import type { Database } from "better-sqlite3";
 import { getGrant, type BoardRole } from "../accounts/board-members.js";
 import { getUserById } from "../accounts/users.js";
-import { isActiveOwner } from "../calendar/operator-mode.js";
-import { privateBoards } from "../calendar/privacy/readable.js";
+import { accountStandsForOperator, isActiveOwner, operatorMode } from "../calendar/operator-mode.js";
+import { ownsBoard } from "../calendar/privacy/board-move.js";
+import { sessionStanding } from "../calendar/privacy/personal-employees.js";
+import { privateBoards, Visibility, type PrivateBoard } from "../calendar/privacy/readable.js";
+import { requesterOf } from "../calendar/privacy/requesters.js";
+import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { authSessionUserId, verifiedAuthDeviceId } from "../gateway/auth.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER, verifySessionCapability } from "../mcp/identity.js";
 import { resolveCallerIdentity } from "../gateway/session-comm-guards.js";
 import { getSession } from "../sessions/registry.js";
 import type { Session } from "../shared/types.js";
+import { memberIdentity, memberIdOf } from "../work-items/member-identity.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { departmentOfStore } from "./store-names.js";
 import { COMPANY_STORE, type StoreId } from "./types.js";
 
-/**
- * Until private stores are built, a private board's store is closed to everyone, its members and the operator included,
- * by name and by id (plan M14). Asked on each request, so that a board made private closes at once.
- */
-export function isStoreClosed(db: Database, store: StoreId): boolean {
+/** The private board whose store this is. Asked on each request, so that a board made private counts at once. */
+export function privateBoardOfStore(db: Database, store: StoreId): PrivateBoard | undefined {
   const department = departmentOfStore(store);
-  return department !== null && privateBoards(db).has(department);
+  return department === null ? undefined : privateBoards(db).get(department);
+}
+
+export const isPrivateStore = (db: Database, store: StoreId): boolean => privateBoardOfStore(db, store) !== undefined;
+
+/**
+ * The person a session acts for, into whose personal store it may deposit (FR-012): its person for a person's own agent,
+ * else spec 013's requester, while their account is on. None for work nobody asked for.
+ */
+export function depositPerson(db: Database, session: Session): string | undefined {
+  const standing = sessionStanding(db, session.id, session.employee);
+  if (standing.kind === "stray") return undefined;
+  const person = standing.kind === "personal" ? standing.person : requesterOf(db, session.id)?.person;
+  if (person === undefined) return undefined;
+  return accountIsOn(db, person) ? person : undefined;
+}
+
+/**
+ * Whether a store is the personal store of somebody whose account is disabled or gone. Nothing new goes into it, whoever
+ * asks (spec, "Edge Cases"). Who may read it is still the board's membership answer alone.
+ */
+export function isOwnerOff(db: Database, store: StoreId): boolean {
+  const owner = privateBoardOfStore(db, store)?.personalOwner;
+  return !!owner && !accountIsOn(db, owner);
+}
+
+/** The operator has no account until one is confirmed as theirs, which then stands for them. */
+function accountIsOn(db: Database, person: string): boolean {
+  if (person !== OPERATOR_ASSIGNEE) {
+    const userId = memberIdOf(person);
+    return userId !== undefined && getUserById(db, userId)?.status === "active";
+  }
+  const mode = operatorMode(db);
+  return !mode.closed || (mode.account !== null && getUserById(db, mode.account)?.status === "active");
 }
 
 export type MemoryCaller =
@@ -62,11 +99,31 @@ export type StoreRole = "operator" | BoardRole;
  * account, have the company's view. A board member reads the stores of their boards and not the company's.
  */
 export function personStoreRole(db: Database, userId: string | undefined, store: StoreId): StoreRole | null {
-  if (isStoreClosed(db, store)) return null;
+  const board = privateBoardOfStore(db, store);
+  if (board) return privateStoreRole(db, userId, board);
   if (userId === undefined || isActiveOwner(db, userId)) return "operator";
   const department = departmentOfStore(store);
   if (department === null || getUserById(db, userId)?.status !== "active") return null;
   return getGrant(db, userId, department)?.role ?? null;
+}
+
+/** A private store never opens by the company's owner role (FR-040): only to the board's members, by what each is on it. */
+function privateStoreRole(db: Database, userId: string | undefined, board: PrivateBoard): StoreRole | null {
+  const slots = slotsOfPerson(db, userId === undefined ? NO_ACCOUNT_PERSON : { kind: "account", userId });
+  if (!new Visibility(db, { kind: "person", slots }).canReadBoard(board.department)) return null;
+  if (ownsBoard(db, slots, board)) return "owner";
+  return userId === undefined ? null : getGrant(db, userId, board.department)?.role ?? null;
+}
+
+/**
+ * The people who may read a store, by identity: each active account that may, and the operator when none of those stands
+ * for them.
+ */
+export function storeReaders(db: Database, store: StoreId): string[] {
+  const active = db.prepare("SELECT id FROM users WHERE status = 'active'").pluck().all() as string[];
+  const reading = active.filter((userId) => personStoreRole(db, userId, store) !== null);
+  const operator = personStoreRole(db, undefined, store) !== null && !reading.some((userId) => accountStandsForOperator(db, userId));
+  return [...(operator ? [OPERATOR_ASSIGNEE] : []), ...reading.map(memberIdentity)];
 }
 
 /** Every store in use that the person may read, the company's included when it is theirs. */
@@ -86,10 +143,10 @@ export interface EntryCan {
 
 /**
  * What a person with this role may do to an entry. A move also needs a role that writes in the store it goes to.
- * Deleting for good is the operator's in the company store and open boards (FR-047); a private board's own owner gets it
- * with private stores.
+ * Deleting for good is the operator's in the company store and open boards, and in a private store its board's owner's
+ * (FR-047).
  */
-export function entryCan(role: StoreRole | null, archived: boolean): EntryCan {
+export function entryCan(role: StoreRole | null, archived: boolean, privateStore = false): EntryCan {
   const writes = role !== null && role !== "viewer";
   return {
     edit: writes,
@@ -97,6 +154,11 @@ export function entryCan(role: StoreRole | null, archived: boolean): EntryCan {
     archive: writes && !archived,
     restore: writes && archived,
     pin: writes && !archived,
-    delete: role === "operator" && archived,
+    delete: role === (privateStore ? "owner" : "operator") && archived,
   };
+}
+
+/** {@link entryCan} for a person and an entry of this store. */
+export function personEntryCan(db: Database, userId: string | undefined, store: StoreId, archived: boolean): EntryCan {
+  return entryCan(personStoreRole(db, userId, store), archived, isPrivateStore(db, store));
 }

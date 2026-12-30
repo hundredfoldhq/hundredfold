@@ -122,7 +122,7 @@ describe("adopt", () => {
     w.h.db.prepare("UPDATE memory_entries SET store = 'board:platform', index_ref = NULL WHERE id = 'a1'").run();
     expect((await adopt({ entries: [row("a1")] })).body).toEqual(answer({ adopted: 0, skipped: 1 }));
     const other = await adopt({ store: "support", namespace: "another-bank", entries: [row("a1")] });
-    expect(other.body).toMatchObject({ adopted: 0, rejected: [{ line: 1, reason: "this id belongs to an entry in another store" }] });
+    expect(other.body).toMatchObject({ adopted: 0, rejected: [{ line: 1, reason: "this id is in use" }] });
     // Nothing adoptable, so the store is not given the namespace.
     expect(storeRow("board:support")).toBeUndefined();
   });
@@ -187,14 +187,15 @@ describe("reindex", () => {
     expect(jobs().map((job) => job.entry_id).sort()).toEqual(["a1", "a2", "a3", "s1"]);
   });
 
-  it("leaves a private board's store out of all, and refuses it by name", async () => {
+  it("indexes a private board's store again under all without counting it, and refuses it by name", async () => {
     await adopt({ store: "vault", namespace: "vault-bank", entries: [row("v1")] });
     await adopt();
-    await hide("vault");
+    (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, "vault", { personalOwner: "user:somebody" });
     expect((await reindex()).body).toEqual({ stores: 1, queued: 3 });
+    // A server that lost its data lost this store's too.
+    expect(jobs().map((job) => job.entry_id).sort()).toEqual(["a1", "a2", "a3", "v1"]);
     const named = await reindex({ store: "vault" });
     expect([named.status, named.body.code]).toEqual([403, "store_not_available"]);
-    expect(jobs().map((job) => job.entry_id)).not.toContain("v1");
   });
 });
 

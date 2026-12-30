@@ -10,8 +10,9 @@ export function departmentOfStore(store: StoreId): string | null {
 }
 
 /**
- * The store a request names: `company`, `board:<slug>` or a bare department slug. Null for `personal`, which no caller
- * has until private stores are built (plan M14). Whether there is such a store, and whose it is, is not asked here.
+ * The store a request names: `company`, `board:<slug>` or a bare department slug. Null for `personal`, which is the
+ * store of whoever the caller acts for and so is theirs to resolve. Whether there is such a store, and whose it is, is
+ * not asked here.
  */
 export function namedStore(name: string): StoreId | null {
   if (name === COMPANY_STORE) return COMPANY_STORE;

@@ -1,7 +1,7 @@
 /**
  * Adopting an existing bank into a store (FR-030): its entries keep their ids and strengths, and the store takes the
  * bank's namespace, so nothing has to be embedded again. A run is repeatable. Like the service, this takes the store it
- * is given and never asks who is asking. No reason it gives quotes what was sent.
+ * is given and never asks who is asking. No reason it gives quotes what was sent, or says where what is taken is.
  */
 import type { Database } from "better-sqlite3";
 import { recordActivity } from "./activity.js";
@@ -48,6 +48,9 @@ interface Row {
 }
 
 class BadRow extends Error {}
+
+/** The same words whatever has the id: it may be in a store the operator may not read. */
+const ID_IN_USE = "this id is in use";
 
 /** An id is put in a path, ours and the backend's, so it is held to what needs no care there. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
@@ -133,7 +136,7 @@ const exists = (db: Database, sql: string, ...values: string[]): boolean => db.p
 
 /**
  * Whether a row is to be added, or has been before: it is here, was adopted here and has moved since, or was deleted
- * for good. An id that means something else is refused, without saying where it is.
+ * for good. An id that means something else is in use.
  */
 function isNew(db: Database, store: StoreId, id: string): boolean {
   const held = findEntry(db, id);
@@ -141,10 +144,10 @@ function isNew(db: Database, store: StoreId, id: string): boolean {
     if (held.store === store || exists(db, "SELECT 1 FROM memory_activity WHERE entry_id = ? AND action = 'adopt' AND store = ?", id, store)) {
       return false;
     }
-    throw new BadRow("this id belongs to an entry in another store");
+    throw new BadRow(ID_IN_USE);
   }
   if (exists(db, "SELECT 1 FROM memory_activity WHERE entry_id = ? AND action = 'delete'", id)) return false;
-  if (exists(db, "SELECT 1 FROM memory_entries WHERE index_ref = ?", id)) throw new BadRow("this id is the index copy of another entry");
+  if (exists(db, "SELECT 1 FROM memory_entries WHERE index_ref = ?", id)) throw new BadRow(ID_IN_USE);
   return true;
 }
 
@@ -178,7 +181,7 @@ const isAdopted = (db: Database, store: StoreId): boolean =>
 
 function assertNamespaceFree(db: Database, { store, namespace }: AdoptInput): void {
   const holder = db.prepare("SELECT id FROM memory_stores WHERE namespace = ?").pluck().get(namespace) as StoreId | undefined;
-  if (holder !== undefined && holder !== store) throw new MemoryError("namespace_in_use", "Another store has that namespace.");
+  if (holder !== undefined && holder !== store) throw new MemoryError("namespace_in_use", "That namespace is in use.");
   if (isAdopted(db, store) && namespaceOf(db, store) !== namespace) {
     throw new MemoryError("namespace_in_use", "This store was adopted from a bank with another namespace.");
   }

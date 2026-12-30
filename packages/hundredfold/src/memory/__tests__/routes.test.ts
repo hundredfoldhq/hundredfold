@@ -225,8 +225,8 @@ describe("a session on one board and another department's store", () => {
     await w.as(session.id, "PATCH", `/api/memory/entries/${theirs}`, { text: "nor these words", version: 1 });
     await w.as(session.id, "GET", `/api/memory/entries/${UNKNOWN}`);
     expect(w.refusals()).toEqual([
-      { store: "board:support", target: "board:platform", rule: "store_not_available", entry_id: null, detail: JSON.stringify({ kind: "write", route: "POST /api/memory/entries" }) },
-      { store: "board:support", target: null, rule: "not_found", entry_id: theirs, detail: JSON.stringify({ kind: "edit", route: "PATCH /api/memory/entries/:id" }) },
+      { store: "board:support", target: "another store", rule: "store_not_available", entry_id: null, detail: JSON.stringify({ kind: "write", route: "POST /api/memory/entries" }) },
+      { store: "board:support", target: "another store", rule: "not_found", entry_id: null, detail: JSON.stringify({ kind: "edit", route: "PATCH /api/memory/entries/:id" }) },
       { store: "board:support", target: "another store", rule: "not_found", entry_id: null, detail: JSON.stringify({ kind: "read", route: "GET /api/memory/entries/:id" }) },
     ]);
     expect(JSON.stringify(w.h.db.prepare("SELECT * FROM memory_activity WHERE action = 'refused'").all())).not.toMatch(/these words/);
@@ -435,49 +435,6 @@ describe("where an entry came from", () => {
     const one = (await w.as((await w.working("platform-agent", "platform")).session.id, "GET", `/api/memory/entries/${id}`)).body;
     expect(one.entry.movedFrom).toBeNull();
     expect(one.history).toEqual([expect.objectContaining({ action: "move", store: "company", target: "another store", detail: { direction: "in" } })]);
-  });
-});
-
-describe("a private board's store", () => {
-  it("is closed on every route, by name and by id, once a board in use is made private", async () => {
-    const { session, id } = await written("vault", "vault rota");
-    const member = w.session("vault-agent");
-    const outsider = (await w.working("support-agent", "support")).session;
-    await hide("vault");
-    const notMine = { error: "That store is not available to you.", code: "store_not_available" };
-    const gone = { error: "No such memory entry.", code: "not_found" };
-    const none = { error: "Memory is not available to this session yet, because it works with a private board.", code: "private_mark" };
-
-    for (const [who, expected] of [[outsider, gone], [null, gone], [session, none], [member, none]] as const) {
-      const call = (method: string, url: string, body?: unknown) => (who ? w.as(who.id, method, url, body) : w.person(method, url, body));
-      for (const [method, suffix, body] of [["GET", "", undefined], ["PATCH", "", { text: "x", version: 1 }], ["POST", "/archive", { version: 1 }], ["POST", "/restore", { version: 1 }]] as const) {
-        const reply = await call(method, `/api/memory/entries/${id}${suffix}`, body);
-        expect(reply.body, `${who?.employee ?? "person"} ${method} ${suffix}`).toEqual(expected);
-      }
-    }
-    for (const store of ["board:vault", "vault"]) {
-      expect((await w.person("POST", "/api/memory/entries", { text: "x", store })).body).toEqual(notMine);
-      expect((await w.as(outsider.id, "POST", "/api/memory/recall", { query: "vault rota", store })).body.code).toBe("store_not_available");
-      expect((await w.as(outsider.id, "POST", "/api/memory/entries", { text: "x", store })).body.code).toBe("store_not_available");
-    }
-    expect((await w.as(outsider.id, "POST", "/api/memory/recall", { query: "vault rota" })).body.entries).toEqual([]);
-    for (const sessionId of [session.id, member.id]) {
-      expect((await w.as(sessionId, "POST", "/api/memory/recall", { query: "vault rota" })).body).toEqual(none);
-      expect((await w.as(sessionId, "POST", "/api/memory/entries", { text: "x", store: "company" })).body).toEqual(none);
-      expect((await w.as(sessionId, "GET", "/api/memory/status")).body).toEqual(none);
-      expect((await w.as(sessionId, "GET", "/api/memory/scope")).body).toEqual({
-        writeStore: null, rule: "unavailable", because: "this session works with a private board",
-        recall: [], mayName: [], private: [], deposit: null, marked: false,
-      });
-    }
-    expect(row(id)).toEqual({ text: "vault rota", version: 1, archived_at: null });
-  });
-
-  it("has its members' refusals filed under itself, where nobody is shown them yet", async () => {
-    await hide("vault");
-    const member = w.session("vault-agent");
-    await w.as(member.id, "POST", "/api/memory/entries", { text: "kept out", store: "company" });
-    expect(w.refusals()).toEqual([expect.objectContaining({ store: "board:vault", rule: "private_mark" })]);
   });
 });
 

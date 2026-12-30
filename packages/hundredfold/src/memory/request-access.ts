@@ -25,9 +25,11 @@ function sessionAccess(db: Database, session: Session): RequestAccess {
   const by: Actor = {
     kind: session.employee ? "employee" : "session", id: session.employee ?? null, sessionId: session.id, todoId: session.workItemId ?? null,
   };
-  // Its write store and the company's are both what it recalls and what it may change (FR-033).
-  const stores = scope?.recall ?? [];
-  return { by, read: stores, change: stores, scope, filedUnder: () => scope?.refusalStore ?? null };
+  // By id it reaches what it recalls by default, and changes its write store's and the company's; a marked session, its
+  // write store's alone (FR-033, FR-015).
+  const read = scope?.recall ?? [];
+  const change = scope?.marked ? read.filter((store) => store === scope.writeStore) : read;
+  return { by, read, change, scope, filedUnder: () => scope?.refusalStore ?? null };
 }
 
 /** The slot a person writes as. A device with no account is the operator until the operator's account is confirmed. */
