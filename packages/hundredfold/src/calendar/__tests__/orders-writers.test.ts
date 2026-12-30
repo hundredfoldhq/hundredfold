@@ -60,6 +60,51 @@ const lastMove = async (todoId: string): Promise<string> => {
     .pluck().get(block!.id) as string;
 };
 
+describe("a later one dragged in front of its earlier one (FR-012, FR-043, T031)", () => {
+  /** Write at 14:00, where it prefers, and Send after it. */
+  async function afternoon() {
+    const write = await planned("Write", { estimateMin: 30, preferredTime: "14:00" }, { department: "platform" });
+    const send = await todoOf("Send", 30);
+    await order(send, write, "must_after");
+    repair();
+    await settle();
+    return { write, send };
+  }
+
+  const drag = async (todoId: string, from: string, to: string) => {
+    const [block] = await blocksOf(todoId);
+    tick();
+    return expectStatus(call("PATCH", `/api/calendar/blocks/${block!.id}`, { start: at(MONDAY, from), end: at(MONDAY, to) }), 200);
+  };
+
+  const marked = async (todoId: string) => (await blocksOf(todoId)).map((block) => (block as { outOfOrder?: true }).outOfOrder ?? false);
+
+  it("has the earlier one moved in front where there is room, and Undo puts both back", async () => {
+    const both = await afternoon();
+    const before = await times(both);
+    const reply = await drag(both.send, "10:00", "10:30");
+    expect(reply.changeId).toEqual(expect.any(String));
+    repair();
+    await expectKept(both);
+    expect([await marked(both.write), await marked(both.send)]).toEqual([[false], [false]]);
+    expect((await times(both))[0]).not.toEqual(before[0]);
+    tick();
+    await expectStatus(call("POST", `/api/calendar/changes/${reply.changeId}/undo`, {}), 200);
+    await settle();
+    expect(await times(both)).toEqual(before);
+  });
+
+  it("stays where it was put where there is no room, and both are marked", async () => {
+    const both = await afternoon();
+    const before = await times(both);
+    await drag(both.send, "08:15", "08:45");
+    repair();
+    await settle();
+    expect((await times(both))[0]).toEqual(before[0]);
+    expect([await marked(both.write), await marked(both.send)]).toEqual([[true], [true]]);
+  });
+});
+
 describe("a writer of blocks", () => {
   it("lightening a day keeps the order", async () => {
     const both = await pair(240);
