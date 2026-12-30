@@ -955,9 +955,8 @@ and keep the copies from step 4 for diagnosis.
   the files its options name (`-E`, `-F`, `-i`) and the programs they run
   (`ProxyCommand`, `LocalCommand`, `KnownHostsCommand`). The lines of a heredoc
   fed to `ssh`, and `scp` from the gateway's home, are judged as local and so
-  may be refused. The rule applies
-  to `claude` sessions only. The filtered export is what actually keeps the
-  databases out of reach.
+  may be refused. The rule applies to `claude` sessions only. The filtered
+  export is what actually keeps the databases out of reach.
 - **Only the `claude`, `pi`, `opencode` and `musecode` engines can go remote.** Every other
   engine ignores `remoteHost`, so a remote agent configured with one has its turns
   refused rather than silently run on the gateway. `hundredfold remote status` says so
