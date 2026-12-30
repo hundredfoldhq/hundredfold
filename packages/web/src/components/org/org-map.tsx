@@ -12,6 +12,7 @@ import type { Employee, OrgHierarchy } from "@/lib/api"
 import type { DepartmentScopeWire } from "@/lib/department-api"
 import { nodeTypes } from "@/components/org/employee-node"
 import { edgeTypes } from "@/components/org/org-route-edge"
+import { NO_DEPARTMENT } from "@/components/org/layout/constants"
 import { computeOrgLayout } from "@/components/org/layout/use-layouted-elements"
 import { useTheme } from "@/routes/providers"
 
@@ -57,7 +58,10 @@ export function OrgMap({ employees, hierarchy, selectedName, onNodeClick, scopes
 
   const handleNodeClick = useCallback(
     (_: React.MouseEvent, node: Node) => {
-      if (node.type === "departmentGroup") return onDepartmentClick?.((node.data as { label: string }).label)
+      if (node.type === "departmentGroup") {
+        const { label } = node.data as { label: string }
+        return label === NO_DEPARTMENT ? undefined : onDepartmentClick?.(label)
+      }
       const employee = employees.find((e) => e.name === node.id)
       if (employee) onNodeClick(employee)
     },
