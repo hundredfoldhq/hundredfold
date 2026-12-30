@@ -19,7 +19,6 @@ import {
   childRefs,
   fallbackParent,
   indexFor,
-  isWithin,
   parentsOf,
   removeRefs,
 } from "./change-tree.js"
@@ -129,8 +128,8 @@ interface Placement {
   id: string
   place: Place
   up: string[]
-  /** Where the block was before the undo took it out to move it. */
-  left?: { parent: string; index: number }
+  /** For a block that is to be moved back: the reference the change left it with. */
+  to?: Ref
 }
 
 /** What the whole change did to one block that was there before it. */
@@ -186,37 +185,64 @@ function refStill(context: UndoContext, id: string, to: Ref): { parent: string; 
   return null
 }
 
-/** Takes a moved block out of where the change put it, if it can go back. */
+/** A moved block that is still where the change put it, and has somewhere to go back to. */
 function lift(context: UndoContext, id: string, { from, to }: Net): Placement | null {
   if (!from || !context.blocks.has(id)) return null
   // A block whose old parent is gone stays where it is.
   if (!context.blocks.has(context.block(from.parent))) return null
   const placement = { id, place: from, up: [] }
   if (!to) return parentsOf(context.blocks).has(id) ? null : placement
-  // Whether going back would close a loop is asked once every moved block is out.
-  const left = refStill(context, id, to)
-  if (!left) return null
-  childList(context.blocks, left.parent)?.delete(left.index, 1)
-  return { ...placement, left }
+  return refStill(context, id, to) ? { ...placement, to } : null
 }
 
-/** Going back would close a loop: the block stays where the change left it, if that is still outside it. */
-function leave(context: UndoContext, id: string, left: Placement["left"]): void {
-  if (!left) return
-  const { blocks } = context
-  const parent = isWithin(blocks, left.parent, id) ? fallbackParent(blocks) : left.parent
-  if (parent) addRef(blocks, parent, id, Math.min(left.index, childList(blocks, parent)?.length ?? 0))
+/** The parent a block is to be put back under: its own, else the nearest one above that is left. */
+function homeOf(context: UndoContext, { place, up }: Placement): string | null {
+  const home = [place.parent, ...up].map((parent) => context.block(parent)).find((parent) => context.blocks.has(parent))
+  return home ?? fallbackParent(context.blocks)
 }
 
-function putBack(context: UndoContext, { id, place, up, left }: Placement): void {
-  const { blocks } = context
-  const home = [place.parent, ...up].map((parent) => context.block(parent)).find((parent) => blocks.has(parent))
-  const parent = home ?? fallbackParent(blocks)
-  if (!parent) return
-  if (isWithin(blocks, parent, id)) return leave(context, id, left)
-  const children = childList(blocks, parent)?.toArray() ?? []
+/**
+ * Where each block that can go back is to go. That is judged against the tree as it will be, with every other
+ * block that goes back in its new place, so that blocks the change swapped round can all return. One that would
+ * be inside itself stays.
+ */
+function settle(context: UndoContext, placements: Placement[]): Map<string, string> {
+  const parents = parentsOf(context.blocks)
+  const homes = new Map<string, string>()
+  for (const placement of placements) {
+    const home = homeOf(context, placement)
+    if (home) homes.set(placement.id, home)
+  }
+  const above = (id: string): string | undefined => homes.get(id) ?? parents.get(id)?.[0]
+  const inItself = ({ id }: Placement): boolean => {
+    const seen = new Set<string>()
+    for (let up = above(id); up && !seen.has(up); up = above(up)) {
+      if (up === id) return true
+      seen.add(up)
+    }
+    return false
+  }
+  for (;;) {
+    const stuck = placements.filter((placement) => homes.has(placement.id) && inItself(placement))
+    if (!stuck.length) return homes
+    // A moved block can stay where it is; one brought back has nowhere to stay.
+    const one = stuck.find((placement) => placement.to) ?? stuck[0]
+    const fallback = fallbackParent(context.blocks)
+    if (!one.to && fallback && homes.get(one.id) !== fallback) homes.set(one.id, fallback)
+    else homes.delete(one.id)
+  }
+}
+
+/** Takes a block out of where the change put it. */
+function takeOut(context: UndoContext, { id, to }: Placement): void {
+  const left = to && refStill(context, id, to)
+  if (left) childList(context.blocks, left.parent)?.delete(left.index, 1)
+}
+
+function putBack(context: UndoContext, { id, place }: Placement, parent: string): void {
+  const children = childList(context.blocks, parent)?.toArray() ?? []
   const index = parent === context.block(place.parent) ? indexFor(children, place) : children.length
-  context.restored(place.ref, addRef(blocks, parent, id, index))
+  context.restored(place.ref, addRef(context.blocks, parent, id, index))
 }
 
 /** A move that is only a child changing sides as its parent's kind changed. */
@@ -266,9 +292,11 @@ export function undoTree(context: UndoContext, swapped: Swapped): void {
     if (lifted) placements.push(lifted)
   }
   placements.push(...liftSwapped(context, swapped))
+  const homes = settle(context, placements)
   // In the order they stood in, so that a sibling is back before the one that goes after it.
-  placements.sort((a, b) => a.place.index - b.place.index)
-  for (const placement of placements) putBack(context, placement)
+  const going = placements.filter(({ id }) => homes.has(id)).sort((a, b) => a.place.index - b.place.index)
+  for (const placement of going) takeOut(context, placement)
+  for (const placement of going) putBack(context, placement, homes.get(placement.id) as string)
 }
 
 /** Removes the blocks the change added, unless somebody has put something of theirs in them. */

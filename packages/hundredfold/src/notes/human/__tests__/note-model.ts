@@ -281,28 +281,57 @@ interface Placement {
   index: number
 }
 
-/** Blocks still where the change put them, taken out so that they can go back. */
-function liftMoved(undo: Undo): Placement[] {
+/** The nearest block above `id` as it was that is there to take it back. */
+function homeFor(undo: Undo, id: string): string {
+  const chain: string[] = []
+  for (let up = parentOf(undo.before, id); up; up = parentOf(undo.before, up)) chain.push(follow(undo, up))
+  return chain.find((parent) => undo.result.blocks.has(parent)) ?? "note"
+}
+
+/** Moved blocks still where the change put them, whose old parent is there. */
+function stillMoved(undo: Undo): string[] {
   const { before, changed, now, result } = undo
-  const lifted: Placement[] = []
-  for (const [id, old] of before.blocks) {
+  return [...before.blocks].flatMap(([id, old]) => {
     const set = changed.blocks.get(id)
     const parent = parentOf(before, id)
-    if (!set || !parent || set.stamp === old.stamp) continue
-    const home = follow(undo, parent)
-    if (!result.blocks.has(id) || now.blocks.get(id)?.stamp !== set.stamp) continue
-    if (!result.blocks.has(home) || within(result, home, id)) continue
-    take(result, id)
-    lifted.push({ id, index: (before.blocks.get(parent) as Block).children.indexOf(id) })
+    if (!set || !parent || set.stamp === old.stamp) return []
+    const there = result.blocks.has(id) && now.blocks.get(id)?.stamp === set.stamp
+    return there && result.blocks.has(follow(undo, parent)) ? [id] : []
+  })
+}
+
+/** Whether `id` would be under itself once `going` are all back where they were. */
+function loops({ result }: Undo, going: Map<string, string>, id: string): boolean {
+  const seen = new Set<string>()
+  let up = going.get(id)
+  while (up && !seen.has(up)) {
+    if (up === id) return true
+    seen.add(up)
+    up = going.get(up) ?? parentOf(result, up)
   }
-  return lifted
+  return false
+}
+
+/** Takes out the moved blocks that can go back: not one that the others' return would still leave under itself. */
+function liftMoved(undo: Undo, restored: string[]): Placement[] {
+  const { before, result } = undo
+  const moved = stillMoved(undo)
+  const going = new Map([...restored, ...moved].map((id) => [id, homeFor(undo, id)]))
+  for (;;) {
+    const stuck = moved.find((id) => going.has(id) && loops(undo, going, id))
+    if (stuck === undefined) break
+    going.delete(stuck)
+  }
+  return moved.filter((id) => going.has(id)).map((id) => {
+    take(result, id)
+    const parent = parentOf(before, id) as string
+    return { id, index: (before.blocks.get(parent) as Block).children.indexOf(id) }
+  })
 }
 
 function putBack(undo: Undo, id: string): void {
   const { before, result } = undo
-  const chain: string[] = []
-  for (let up = parentOf(before, id); up; up = parentOf(before, up)) chain.push(follow(undo, up))
-  const home = chain.find((parent) => result.blocks.has(parent)) ?? "note"
+  const home = homeFor(undo, id)
   if (within(result, home, id)) return
   const { children } = result.blocks.get(home) as Block
   const siblings = (before.blocks.get(parentOf(before, id) as string) as Block).children
@@ -310,7 +339,7 @@ function putBack(undo: Undo, id: string): void {
   const earlier = siblings.slice(0, at).reverse().find((sibling) => children.includes(sibling))
   const later = siblings.slice(at + 1).find((sibling) => children.includes(sibling))
   let index = children.length
-  if (home === chain[0]) {
+  if (home === follow(undo, parentOf(before, id) as string)) {
     if (earlier) index = children.indexOf(earlier) + 1
     else if (later) index = children.indexOf(later)
     else if (at === 0) index = 0
@@ -348,7 +377,7 @@ export function undoModel(before: Note, ops: Op[], changed: Note, now: Note, ren
     return undo.result
   }
   const back = restoreBlocks(undo)
-  const lifted = liftMoved(undo)
+  const lifted = liftMoved(undo, back)
   const restored = back.map((id) => {
     const parent = parentOf(before, id) as string
     return { id, index: (before.blocks.get(parent) as Block).children.indexOf(id) }
