@@ -122,6 +122,35 @@ export interface MemoryActivityWire {
   nextCursor: string | null
 }
 
+export type SuggestionKind = "move" | "personal" | "duplicate"
+export type SuggestionCounts = Record<SuggestionKind, number>
+
+export interface MemorySuggestionWire {
+  id: string
+  kind: SuggestionKind
+  entry: MemoryEntryWire
+  /** A store for a `move`, the older entry's id for a `duplicate`, null for a flag. */
+  target: string | null
+  source: "import" | "api" | "check"
+  note: string | null
+}
+
+export interface MemoryReviewWire {
+  suggestions: MemorySuggestionWire[]
+  counts: SuggestionCounts
+  nextCursor: string | null
+}
+
+export interface ReviewDecision {
+  id: string
+  decision: "accept" | "change" | "reject"
+  target?: string
+}
+
+export interface MemoryDecidedWire {
+  results: { id: string; ok: boolean; code?: string }[]
+}
+
 /** A change refused because the entry is no longer as it was read carries the entry as it is now. A move out of a private
  *  store that was not confirmed carries who would be able to read it: their names, and how many more there are. */
 export class MemoryApiError extends ApiError {
@@ -159,4 +188,7 @@ export const memoryApi = {
   stores: async () => (await get<{ stores: MemoryStoreWire[] }>("/api/memory/stores")).stores,
   add: (entry: NewMemoryEntry) => post<{ id: string; store: string; storeName: string }>("/api/memory/entries", entry),
   status: () => get<MemoryStatusWire>("/api/memory/status"),
+  review: (query: URLSearchParams) => get<MemoryReviewWire>(`/api/memory/review?${query}`),
+  /** `confirm` as for a move: only once the readers have been shown. */
+  decide: (decisions: readonly ReviewDecision[], confirm?: true) => send<MemoryDecidedWire>("POST", "/api/memory/review/decide", { decisions, confirm }),
 }

@@ -11,6 +11,8 @@ export interface Choice {
   /** A short word after it: a role, "No new entries". */
   note?: string
   count?: number
+  /** Shown, and not to be picked. */
+  disabled?: boolean
 }
 
 export function ChoiceBody({ choice }: { choice: Choice }) {
@@ -38,7 +40,7 @@ export function ChoiceButtons({ label, choices, selected, onPick }: {
     <ul className="mem-pick__list" aria-label={label}>
       {choices.map((choice) => (
         <li key={choice.value}>
-          <button type="button" className="mem-opt" aria-pressed={choice.value === selected} autoFocus={choice.value === selected} onClick={() => onPick(choice.value)}>
+          <button type="button" className="mem-opt" disabled={choice.disabled} aria-pressed={choice.value === selected} autoFocus={choice.value === selected} onClick={() => onPick(choice.value)}>
             <span className="mem-opt__check" aria-hidden>{choice.value === selected && <Check size={16} />}</span>
             <ChoiceBody choice={choice} />
           </button>
@@ -74,6 +76,7 @@ export function ChoiceList({ label, choices, selected, onPick, search, autoFocus
               className="mem-radio"
               name={name}
               checked={choice.value === selected}
+              disabled={choice.disabled}
               autoFocus={!search && autoFocus && choice === focusable}
               onChange={() => onPick(choice.value)}
             />

@@ -13,6 +13,13 @@ export const MEMORY_KEY = ["memory"] as const
  *  recorded is not repeated (lib/memory-refresh.ts). */
 export const FRESH = { staleTime: 10_000, refetchOnMount: true, ...REPEATS } as const
 
+/** For what nothing tells the page about: read on every opening and return, unless the gateway has said no. */
+export const EVERY_TIME = {
+  staleTime: 0,
+  refetchOnMount: (query: Parameters<typeof REPEATS.refetchOnWindowFocus>[0]) => (REPEATS.refetchOnWindowFocus(query) ? "always" as const : false),
+  refetchOnWindowFocus: (query: Parameters<typeof REPEATS.refetchOnWindowFocus>[0]) => (REPEATS.refetchOnWindowFocus(query) ? "always" as const : false),
+}
+
 /**
  * Why there is nothing to show, for as long as that is so. The library forgets it while the read is tried again, which
  * would take the "Try again" that asked, and the focus on it, off the page.
@@ -79,11 +86,13 @@ interface Asked {
 }
 
 /** Pages of a list by cursor, as the entries and Activity are read. */
-export function useCursorPages<Page extends { nextCursor: string | null }>({ name, key, read, enabled }: {
-  name: "list" | "activity"
+export function useCursorPages<Page extends { nextCursor: string | null }>({ name, key, read, enabled, fresh }: {
+  name: "list" | "activity" | "review"
   key: string
   read: (cursor: string | undefined) => Promise<Page>
   enabled: boolean
+  /** Where a section reads again more often than the rest. */
+  fresh?: typeof EVERY_TIME
 }) {
   const client = useQueryClient()
   const queryKey = [...MEMORY_KEY, name, key]
@@ -94,6 +103,7 @@ export function useCursorPages<Page extends { nextCursor: string | null }>({ nam
     getNextPageParam: (page: Page) => page.nextCursor ?? undefined,
     enabled,
     ...FRESH,
+    ...fresh,
   })
   const more = useMore(key, () => {
     const query = client.getQueryCache().find({ queryKey, exact: true })

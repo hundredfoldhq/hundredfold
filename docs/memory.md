@@ -127,6 +127,7 @@ member. Pick a store at the top, or look across all the stores you can read.
 |---|---|
 | **Entries** | Everything that is live. Search by meaning, or filter by kind, writer, date, strength, project, and source Todo or chat |
 | **Pinned** | Entries that never fade and are never archived |
+| **Review** | What is waiting for your decision: [suggested moves, entries that look personal and duplicates](#review) |
 | **Archive** | Entries that are no longer recalled, which you can restore |
 | **Activity** | What was written and changed, and every refused request, without the text that was refused |
 
@@ -147,6 +148,32 @@ agent recalls it, or when you edit or restore it. Reading it on the page doesn't
 
 While the mem0 server can't be used, the page still lists and edits everything, and says that search matches words only. It
 tells the operator why.
+
+### Review
+
+**Review** lists three kinds of suggestion, and the number on the tab says how many wait. Filter by kind, or pick a store
+at the top to see only its entries. Where suggestions come from is under [Sort an existing bank into stores](#suggest-where-entries-belong).
+
+| Kind | What it shows | What you can do |
+|---|---|---|
+| **Move** | The entry, the store it is in and the store suggested | **Accept**, **Change…** to another store, or **Reject** |
+| **Looks personal** | The entry. No store is suggested | **Choose store** to move it, or **Keep here** |
+| **Duplicate** | The older entry, which stays, and the newer copy | **Accept** to archive the newer copy, pinned or not, or **Reject** |
+
+A pinned entry is marked **Pinned** on its row. A rejected suggestion isn't made again unless the entry's text changes.
+
+To decide several at once, tick them and use **Accept**, **Change destination…** or **Reject**. **Select all** ticks what
+is loaded; where there is more, it says so, and **Load more** brings the rest. One go takes at most 5,000. A bulk accept
+skips entries with no suggested store, and a change of destination skips duplicates. The page then says how many were
+done and skipped, and marks beside its row each one that was not done, and why.
+
+If accepting or changing would move anything out of a [private store](#private-stores-on-the-page), the page first names
+who will be able to read it. Nothing at all is done until you say yes, your rejections included.
+
+You are only shown a suggestion when you can read both the entry and the store it suggests. A board's viewer sees its
+suggestions and can't decide them. Nothing announces a new suggestion: it shows the next time the list is read, which is when
+you open the tab, come back to the window or decide something, and also when anything in memory changes. If someone else
+decides one first, yours says there was nothing left to decide.
 
 ### Private stores on the page
 
@@ -416,8 +443,9 @@ once.
 A bank usually arrives as one pile in the company store. Three things help you file it where it belongs: moving many entries at
 once, suggestions that you accept or turn down, and two checks that raise suggestions by themselves.
 
-These are part of the API and have no page yet. Run the calls below in your browser's developer console, on the Hundredfold web
-app, signed in as yourself. The gateway's token alone won't do. Start with this helper:
+You work through suggestions on the page's [Review](#review) tab. Moving many entries at once by filter, and making a suggestion
+yourself, are part of the API and have no page yet. Run the calls below in your browser's developer console, on the Hundredfold
+web app, signed in as yourself. The gateway's token alone won't do. Start with this helper:
 
 ```js
 const memory = async (path, body) =>
@@ -467,6 +495,8 @@ A suggestion moves nothing until you accept it. There are three ways to make one
     older entry there already says it, the new one is listed as a **duplicate**. The agent is told nothing, and only the store's readers see it.
 
 ### Work through them
+
+The [Review](#review) tab does this. The same over the API:
 
 ```js
 await memory('review?kind=move&limit=200')

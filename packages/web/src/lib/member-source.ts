@@ -44,7 +44,7 @@ const ID = "([^/?#]+)"
 const re = (tail: string) => new RegExp(`^/api/work-items${tail}(?:\\?.*)?$`)
 
 // Memory's routes for a person, which a member has under their own prefix. There is no status of theirs.
-const MEMORY = /^\/api\/memory\/(entries(?:\/[^?]*)?|stores|activity)(\?.*)?$/
+const MEMORY = /^\/api\/memory\/(entries(?:\/[^?]*)?|stores|activity|review(?:\/decide)?)(\?.*)?$/
 // The member's own zone, which their dates are read and shown in.
 const TIME_ZONE = /^\/api\/account\/time-zone$/
 const LIST = re("")
