@@ -51,6 +51,109 @@ Use it when the time is a wish, such as a walk around lunchtime. Choose a time o
 The calendar goes as near that time as it can. If nothing is free nearby, it takes the closest free time that day and the Todo says
 so. A Todo has a fixed time or a preferred time, never both.
 
+## Put one Todo after another
+
+Some work only makes sense after other work: the report after the numbers, the afternoon walk after the morning one. Set an
+order and the calendar plans the later one after the earlier one.
+
+- **On a Todo:** open the **⋯** menu, choose **Add relation**, then **Comes after** or **Must come after**, and search for the
+  earlier Todo.
+- **On a repeating Todo:** select it in the **Repeating** list, and under **Order** press **Add order**. Choose the kind and what it
+  comes after, another repeat or a Todo, then press **Save**.
+- **Ask an agent:** "Plan the afternoon walk after the morning one."
+
+You set it on the later one. The earlier one shows it as **Comes before**.
+
+### Comes after or Must come after
+
+| Setting | What it means | If the earlier one is skipped or cancelled |
+|---|---|---|
+| **Comes after** | Order only | The later one still goes ahead |
+| **Must come after** | The later one depends on the earlier one being done | The later one is skipped, or waits for your choice |
+
+An order is about the calendar. It doesn't start an agent, and you can still do the later one first or mark it done.
+
+### Where the later one goes
+
+The later one is planned after the earlier one's last planned block. This counts for more than a preferred time or a deadline. When
+there isn't room for everything, the earlier one gets its turn as if it were as urgent as what waits for it.
+
+When not all of the earlier one's work is on the calendar:
+
+- **Must come after:** the later one goes after the earlier one's due date, and after whatever of it is planned. With no due date
+  still to come, the later one gets no time.
+- **Comes after:** only planned time counts. An earlier one that has never had any doesn't hold the later one back.
+
+A Todo that gets no time because of an order says it is **waiting for** the earlier one, by name.
+
+An earlier one that is done holds nothing back, however late you did it.
+
+### When the earlier one is missed
+
+If the earlier one's time passes and it isn't marked done, the later one waits for it: behind its new time, or after its due date
+while it has none. Between two repeats it depends on the setting:
+
+- **Comes after:** the later one keeps its time, as the earlier one has had its turn.
+- **Must come after:** the later one waits for the new time, and has no time until there is one.
+
+### When the earlier one is skipped or cancelled
+
+With **Comes after**, the later one goes ahead.
+
+With **Must come after** between two repeats, the later one for that day is skipped too, and says **Skipped because … was skipped**.
+Other days don't change. A later one that somebody is working on, is in review or has open sub-Todos stays open, and so do those of a
+paused repeat. Reopen the earlier one and the later one comes back, at its old time if that is still free. It stays skipped if
+something else it must come after is still cancelled, or if it is **Skippable** and its day is over.
+
+An order acts only on what is skipped after you set it. If today's earlier one is already skipped when you set **Must come after**,
+today's later one goes ahead.
+
+Anything else that must come after something cancelled stays open and waits for you. It loses its planned time, apart from blocks
+you placed by hand, and is listed under **At risk**. Choose one:
+
+- **Go ahead anyway:** the calendar stops following the order.
+- **Wait for another Todo:** pick what it comes after instead.
+- **Cancel this one too.** Only the operator can. For a repeating Todo, the choice is **End the repeat**.
+
+Reopen the cancelled Todo before you choose and the question goes away.
+
+### Which repeat goes with which
+
+Each day of the later repeat is matched with the latest day of the earlier one since the later one's own previous day. A day with no
+match is planned as if there were no order. So when the earlier one repeats on weekdays and the later one every day, the weekend's
+later ones are planned as usual.
+
+### When the order can't be kept
+
+Fixed times and blocks you placed by hand stay where they are, and so does work that has started. When that leaves two the wrong way
+round, both blocks say **Out of order** and **At risk** lists them once.
+
+You can drag a block out of order. It stays where you put it, with **Undo** on the notice. The other one moves to put the order right
+where it can.
+
+To have the calendar stop following one order, press **Set aside** on it, on the Todo's page or the repeat's. **Count again** puts it
+back.
+
+### Blocked by links count too
+
+A Todo's **Blocked by** link now counts on the calendar, as **Must come after** does. From the upgrade on, the calendar plans a
+blocked Todo after what blocks it, so some blocks may move. If the blocker has no planned time and no due date still to come, the
+calendar takes back the time it had chosen for the blocked Todo until the blocker has one or the other. Links to Todos that were
+cancelled before the upgrade change nothing.
+
+To have the calendar ignore a link, open the blocked Todo and press **Set aside** on its **Blocked by** row. The link stays.
+
+### What you can't order
+
+- A repeat that starts an agent, since it takes none of your time.
+- A Todo after a whole repeat. It can come after one day's Todo from it.
+- A Todo after one of its own parents or sub-Todos.
+- A loop, such as two Todos that each come after the other. The message names what is in it.
+
+Only your own calendar's times are used. A Todo on somebody else's calendar counts as having none. If you can't open the earlier
+one, you see **a Todo you can't open**: **Comes after** then has no effect, and with **Must come after** or **Blocked by** the
+calendar gives the later one no time.
+
 ## Change the plan by hand
 
 - **Move or resize:** drag a block, or drag its lower edge. On a phone, tap the block and use **Move to**.
@@ -122,6 +225,8 @@ When there isn't room for everything, time goes in this order:
 2. The soonest deadline.
 3. The highest priority.
 4. The oldest Todo.
+
+A Todo that others [come after](#put-one-todo-after-another) takes its turn as if it were as urgent as the most urgent of them.
 
 A Todo in a [sprint](todos.md) that has not started gets no time until the sprint starts.
 
