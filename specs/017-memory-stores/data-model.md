@@ -230,6 +230,7 @@ Written only by a connector with `addressEmployees` on, whether or not memory is
 | `message_id` | TEXT NOT NULL | |
 | `employee` | TEXT NOT NULL | the sender |
 | `labelled` | INTEGER NOT NULL | 1 when the message is headed by the sender's display name |
+| `boards` | TEXT | JSON list of the private boards its session handed on when it was sent, `[]` for none. NULL: they could not be read, so the text is not given with a reply |
 | `sent_at` | TEXT NOT NULL | |
 
 Primary key `(connector, bot, channel, message_id)`. The newest 1,000 rows of each

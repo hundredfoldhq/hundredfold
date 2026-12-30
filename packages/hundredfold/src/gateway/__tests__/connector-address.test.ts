@@ -54,6 +54,7 @@ const identity = await import("../../mcp/identity.js");
 const api = await import("../api.js");
 
 const CHAT = { connector: "telegram", bot: "999", channel: "42" };
+const sentByDev = { employee: "dev", labelled: false, boards: [] };
 const who = (id: string, channel = "42") => senderOf({ ...CHAT, channel }, id)?.employee;
 const employee = (name: string): Employee => ({ name, engine: "claude", persona: "fixture" }) as never;
 let roster = new Map<string, Employee>();
@@ -283,7 +284,7 @@ describe("with addressing off, or a connector bound to an employee", () => {
     ["bound", { addressEmployees: true, employee: "writer" }, "writer"],
   ])("routes as before when %s", async (_, settings, to) => {
     // A record left from when it was on changes nothing.
-    recordSender(CHAT, "77", "dev");
+    recordSender(CHAT, "77", sentByDev);
     const { send } = await start(settings);
     await send("@dev fix it");
     await send("@ghost hi");
@@ -304,7 +305,7 @@ describe("what an employee sends by other ways", () => {
     const connectors = new Map<string, Connector>([["telegram", connector]]);
 
     await deliverConnectorReply(
-      { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev", sourceRef: "telegram:42:@dev" }, "follow-up", connectors,
+      { id: "s", source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev", sourceRef: "telegram:42:@dev" }, "follow-up", connectors,
     );
     expect(who(String(last().id))).toBe("dev");
 
@@ -363,8 +364,8 @@ describe("what an employee sends by other ways", () => {
   });
 
   it("is forgotten, oldest first, past what is remembered for one chat", () => {
-    for (let id = 1; id <= REMEMBERED_PER_CHAT + 2; id += 1) recordSender(CHAT, String(id), "dev");
-    recordSender({ ...CHAT, channel: "43" }, "1", "dev");
+    for (let id = 1; id <= REMEMBERED_PER_CHAT + 2; id += 1) recordSender(CHAT, String(id), sentByDev);
+    recordSender({ ...CHAT, channel: "43" }, "1", sentByDev);
 
     expect(who("2")).toBeUndefined();
     expect(who("3")).toBe("dev");
@@ -393,7 +394,7 @@ describe("who is named above an answer", () => {
   it("heads a follow-up, and neither a cron delivery nor what the send tool posts", async () => {
     const { connector } = await start();
     const connectors = new Map<string, Connector>([["telegram", connector]]);
-    const relay = { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev" };
+    const relay = { id: "s", source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev" };
 
     await deliverConnectorReply({ ...relay, sourceRef: "telegram:42:@dev" }, "follow-up", connectors);
     expect(last().text).toBe("Dev Lead\nfollow-up");
@@ -434,7 +435,7 @@ describe("a chat's own session that carries the employee its connector was bound
     expect(who(String(last().id))).toBeUndefined();
 
     await deliverConnectorReply(
-      { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "writer", sourceRef: "telegram:42" },
+      { id: "s", source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "writer", sourceRef: "telegram:42" },
       "a follow-up",
       new Map([["telegram", unbound.connector]]),
     );
@@ -606,7 +607,7 @@ describe("what surrounds a routed message", () => {
   });
 
   it("titles a chat that a reply opens by what was written", async () => {
-    recordSender(CHAT, "77", "dev");
+    recordSender(CHAT, "77", sentByDev);
     const { send } = await start();
     await send("what changed?", { reply_to_message: { message_id: 77, text: "Nightly report" } });
     expect(session("telegram:42:@dev")!.title).not.toContain("In reply");

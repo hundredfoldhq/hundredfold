@@ -256,12 +256,15 @@ It can no longer save to shared memory, or to another board's private store. A n
 store or an open department's is refused, and Activity records the refusal. It saves to the private store instead.
 
 Of what it writes, only memory is limited: its notes, messages, delegations and other boards stay as they were. It is asked to
-keep what it read to itself, and nothing checks that it does. The chat itself can be opened only by the board's people, so it also
-can't ask a question in its own chat when neither the operator nor any other instance owner is one of them.
+keep what it read to itself, and nothing checks that it does. In Hundredfold, the chat can be opened only by the board's people, so it also
+can't ask a question in its own chat when neither the operator nor any other instance owner is one of them. If it was asked from a
+chat app such as Telegram, its answers still go there, private content included, for
+[whoever is in that chat](connectors.md#write-to-one-agent).
 
 It can't file anything in a person's personal store either, unless that is the store it saves to.
 
-The same goes for every chat it replies to, messages or hands work to. Your [own agents](private-boards.md#make-agents-of-your-own)
+The same goes for every chat it replies to, messages or hands work to, and for one that is given the text of its message by a
+[reply on Telegram](connectors.md#write-to-one-agent). Your [own agents](private-boards.md#make-agents-of-your-own)
 are the exception, for your personal board alone: they may pass on what they read there, as you could, and the chat that receives it
 is not made private. That chat can save it to shared memory.
 

@@ -249,7 +249,9 @@ delegation in it, unless it is the session it reports to or one of its own child
 
 **A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
-sends: a reply to its parent, a message, a spawn or a delegation. The mark decides who may read the session and what it
+sends: a reply to its parent, a message, a spawn or a delegation. It passes on too with a message an agent sent to Telegram, when a
+reply gives its text to another session: the boards are kept with the message as it is sent (`connectors/shared/sent-by.ts`), and the
+text is left out when they could not be read or the mark cannot be written (`sessions/connector-sender.ts`). The mark decides who may read the session and what it
 handed on, and nothing else:
 
 - the session, its transcript, files, queue and sockets are read by the board's members alone;

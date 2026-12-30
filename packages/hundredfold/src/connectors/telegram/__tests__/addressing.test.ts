@@ -54,7 +54,7 @@ const incoming = (messageId: number, extra: Record<string, unknown>) => handlers
 
 const who = (id: string, channel = "42") => senderOf({ connector: "telegram", bot: "999", channel }, id)?.employee;
 
-const target = (sentBy?: string) => ({ channel: "42", ...(sentBy ? { sentBy } : {}) });
+const target = (employee?: string) => ({ channel: "42", ...(employee ? { sentBy: { employee, session: "s" } } : {}) });
 
 describe("Telegram: who sent what", () => {
   it("is recorded for every message of a long answer, sent or replied", async () => {

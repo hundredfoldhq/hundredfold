@@ -73,6 +73,16 @@ Press **Reload** beside **Connector Instances** after you change it. Then:
   you replied to. This covers its answers, what it posted to the chat by itself and what its cron jobs delivered.
 - If you do both, the `@name` you type wins.
 
+**Everyone in the Telegram chat reads the answer.** An agent answers in the chat it was asked in, whatever the answer holds. If it
+has read a [private board](private-boards.md) or a [private memory store](memory.md#private-and-personal-stores), that can include
+private content, for whoever is in the Telegram chat, even somebody who can't open the agent's chat in Hundredfold. Nothing holds
+such an answer back. The same is true of a connector that names one agent.
+
+**A reply passes private content on as private.** If the message you reply to came from a chat that had read something private,
+the agent's chat that is given its text becomes private too, as when one chat
+[messages another](private-boards.md#what-happens-to-a-chat-that-reads-one). If Hundredfold can't tell whether it was private, the
+agent gets your words without the text you replied to.
+
 **The name above an answer.** An agent you addressed answers with its display name on a line of its own, above its first
 message, so you can see who you would be replying to. What the agent posted to the chat by itself and what its cron jobs
 delivered carry no name, because that text is the agent's own. A reply to one still goes to the agent that sent it. The main
