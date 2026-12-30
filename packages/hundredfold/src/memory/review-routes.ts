@@ -21,7 +21,7 @@ import { findSuggestion, MAX_NOTE_LENGTH, SUGGESTION_KINDS, type SuggestionKind,
 import { MemoryError, type StoreId } from "./types.js";
 
 export const MAX_DECISIONS = 5000;
-const BATCH = 100;
+const BATCH = 25;
 /** Room for `MAX_DECISIONS` of them. */
 export const DECIDE_BODY_BYTES = MAX_DECISIONS * 256 + 64 * 1024;
 
@@ -240,7 +240,12 @@ function decide(call: MemoryCall, asked: Asked, confirm: boolean, tally: Tally):
 
 /** Where the decisions would move entries out of private stores to, as things stand. */
 function leavingFor(call: MemoryCall, userId: string | undefined, decisions: readonly Asked[]): StoreId[] {
+  const { db } = call;
   return decisions.flatMap((asked) => {
+    // Judged in one go, so only what is in a private store is looked into.
+    const entryId = findSuggestion(db, asked.id)?.entry_id;
+    const store = entryId === undefined ? undefined : findEntry(db, entryId)?.store;
+    if (store === undefined || !isPrivateStore(db, store)) return [];
     const plan = planOf(call, userId, asked);
     return typeof plan !== "string" && leavesPrivate(call, plan) ? [plan.to!] : [];
   });

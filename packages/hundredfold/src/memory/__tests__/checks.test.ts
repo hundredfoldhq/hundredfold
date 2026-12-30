@@ -97,6 +97,23 @@ describe("the duplicate-deposit check", () => {
     expect(await compare()).toBe(0);
   });
 
+  it("measures nearness against the deposit's own score, whatever scale the backend answers on", async () => {
+    const older = await put("company", "spare badges are kept at the front desk");
+    const near = await put("company", "spare badges are kept at the desk", true);
+    await put("company", "badges are printed on the second floor on request", true);
+    const search = backend.search.bind(backend);
+    backend.search = async (...args) => (await search(...args)).map((hit) => ({ ...hit, score: hit.score / 2 }));
+    expect(await compare()).toBe(2);
+    expect(suggestions().map((found) => [found.entry_id, found.target])).toEqual([[near, older]]);
+  });
+
+  it("waits for a deposit to be indexed before it compares more than the words", async () => {
+    await put("company", "spare badges are kept at the front desk");
+    const near = await put("company", "spare badges are kept at the desk", true);
+    w.h.db.prepare("UPDATE memory_entries SET index_ref = NULL, index_state = 'pending' WHERE id = ?").run(near);
+    expect([await compare(), backend.calls, suggestions()]).toEqual([0, [], []]);
+  });
+
   it("never names another store's entry, a newer one, an archived one or an entry nobody deposited", async () => {
     await put("board:support", "the same words here");
     const first = await put("company", "the same words here", true);

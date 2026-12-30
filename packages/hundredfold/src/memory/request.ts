@@ -40,6 +40,8 @@ export function personOnly(call: MemoryCall, message: string, about: About = {})
   return call.caller.userId;
 }
 
+const PAUSE_MS = 5;
+
 /**
  * Run `run` over the items a batch at a time, pausing between batches so that the gateway answers others, and asking
  * again after each pause who is calling and what they may use. Answers the request as it stands after the last batch, or
@@ -53,7 +55,8 @@ export async function inBatches<T>(
   let now = call;
   for (let from = 0; from < items.length; from += size) {
     if (from > 0) {
-      await new Promise((resolve) => setImmediate(resolve));
+      // A pause and not `setImmediate`: a request takes several turns of the loop, and would wait a batch for each.
+      await new Promise((resolve) => setTimeout(resolve, PAUSE_MS));
       const again = now.again();
       if (!again) return undefined;
       now = again;

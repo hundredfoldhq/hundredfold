@@ -203,7 +203,7 @@ describe("a run cut short", () => {
     expect(new Set(storesOf(ids))).toEqual(new Set(["company", "board:support"]));
 
     const again = await moves({ to: "support", ...body(ids) });
-    expect([again.status, again.body.moved, again.body.matched]).toEqual([200, 150, 150]);
+    expect([again.status, again.body.moved, again.body.matched]).toEqual([200, 225, 225]);
     expect(new Set(storesOf(ids))).toEqual(new Set(["board:support"]));
     for (const id of ids) expect([row(id).version, moveLines(id).length]).toEqual([2, 2]);
   });
@@ -220,8 +220,8 @@ describe("a run cut short", () => {
     });
     const reply = await moves({ to: "support", ids });
     spy.mockRestore();
-    expect(reply.body.moved).toBe(100);
-    expect(reply.body.skipped).toHaveLength(150);
+    expect(reply.body.moved).toBe(25);
+    expect(reply.body.skipped).toHaveLength(225);
     expect(new Set(reply.body.skipped.map((skip: { reason: string }) => skip.reason))).toEqual(new Set(["not_found"]));
   });
 });

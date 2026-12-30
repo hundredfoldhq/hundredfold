@@ -47,7 +47,8 @@ export function raiseSuggestion(db: Database, raise: Raise, now: Date): string {
   const { entry, kind, target, source, note } = raise;
   const textHash = hashOf(entry.text);
   const same = db.prepare(
-    `SELECT id FROM memory_suggestions WHERE entry_id = ? AND kind = ? AND target IS ?
+    // `+target` keeps this on the entry's index: a store's name is the target of thousands.
+    `SELECT id FROM memory_suggestions WHERE entry_id = ? AND kind = ? AND +target IS ?
        AND (state = 'open' OR (state = 'rejected' AND text_hash = ?)) ORDER BY state = 'open' DESC LIMIT 1`,
   ).pluck().get(entry.id, kind, target, textHash) as string | undefined;
   if (same !== undefined) return same;
@@ -65,9 +66,10 @@ export function findSuggestion(db: Database, id: string): SuggestionRow | undefi
 
 /** The entry was edited, moved or archived, so nothing open about it, or naming it as a duplicate, still stands. */
 export function staleSuggestions(db: Database, entryId: string): void {
+  // `+state` keeps this on the two entry indexes. By state it would read every open suggestion for each entry that moves.
   db.prepare(
     `UPDATE memory_suggestions SET state = 'stale'
-      WHERE state = 'open' AND (entry_id = @entryId OR (kind = 'duplicate' AND target = @entryId))`,
+      WHERE +state = 'open' AND (entry_id = @entryId OR (kind = 'duplicate' AND target = @entryId))`,
   ).run({ entryId });
 }
 

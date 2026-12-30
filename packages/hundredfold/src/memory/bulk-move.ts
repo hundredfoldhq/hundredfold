@@ -20,8 +20,8 @@ import { assertStoreTakesNew } from "./stores.js";
 import { checkKind, MemoryError, type StoreId } from "./types.js";
 
 export const MAX_MOVES = 5000;
-/** How many entries one transaction moves, between which the gateway answers others. */
-const BATCH = 100;
+/** How many entries one transaction moves. Between them the gateway answers others, so this is kept small. */
+const BATCH = 25;
 const SAMPLE = 20;
 /** Room for the longest id there may be, `MAX_MOVES` times over. */
 export const MOVES_BODY_BYTES = MAX_MOVES * 160 + 64 * 1024;

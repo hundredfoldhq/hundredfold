@@ -397,9 +397,11 @@ While memory is on, the gateway looks at entries a batch at a time and raises su
 Activity line and sends no live update, so whoever saved an entry learns nothing from it.
 
 - **Looks personal** (research R7): live entries of shared stores, against a fixed list of patterns. No model is called.
-- **Duplicate deposit** (R8): a live deposit against older entries of its store: the same words, or a backend score of 0.95
-  or more. The entry's text goes to the memory backend and nowhere else. While the backend is down only the same words are
-  found, and the rest is compared when it is back.
+- **Duplicate deposit** (R8): a live deposit against older entries of its store: the same words, or, once the deposit is
+  indexed, a backend score of at least 0.95 of the score the deposit gets against its own text in the same search. A share,
+  because a backend's score has no fixed scale: mem0 adds a keyword score to the likeness and divides, so identical text
+  can score 0.5. The entry's text goes to the memory backend and nowhere else. While the backend is down only the same
+  words are found, and the rest is compared when it is back.
 
 ## Live updates
 

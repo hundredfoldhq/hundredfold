@@ -97,6 +97,23 @@ describe("the memory tables", () => {
     db.close();
   });
 
+  it("find an entry's open suggestions by the entry, not by reading every open one", async () => {
+    const db = fresh("suggestions.db");
+    const { raiseSuggestion, staleSuggestions } = await import("../suggestions.js");
+    const asked: string[] = [];
+    const spy = { prepare: (sql: string) => { asked.push(sql); return db.prepare(sql); } } as unknown as typeof db;
+    raiseSuggestion(spy, { entry: { id: "mem_1", text: "a fact" }, kind: "move", target: "company", source: "api" }, new Date());
+    staleSuggestions(spy, "mem_1");
+    const plans = asked.filter((sql) => !sql.trimStart().startsWith("INSERT")).map((sql) =>
+      db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(sql.includes("@entryId") ? [{ entryId: "mem_1" }] : ["mem_1", "move", "company", "h"]))
+        .map((step) => (step as { detail: string }).detail).join("; "));
+    expect(plans).toHaveLength(2);
+    expect(plans[0]).toMatch(/idx_memory_suggestions_(entry|open)/);
+    expect(plans[1]).toMatch(/MULTI-INDEX OR/);
+    expect(plans.join()).not.toMatch(/idx_memory_suggestions_newest/);
+    db.close();
+  });
+
   it("list the newest live entries of several stores without sorting them all", () => {
     const db = fresh("newest.db");
     const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT * FROM memory_entries WHERE archived_at IS NULL AND store IN ('company', 'board:support')

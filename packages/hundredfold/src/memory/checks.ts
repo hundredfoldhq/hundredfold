@@ -16,12 +16,16 @@ import { namespaceOf } from "./stores.js";
 import { raiseSuggestion } from "./suggestions.js";
 import type { StoreId } from "./types.js";
 
-const PERSONAL_BATCH = 200;
+const PERSONAL_BATCH = 100;
 const DUPLICATE_BATCH = 20;
 /** After a pass that found nothing left to do, how long before the entries are read again. */
 const IDLE_MS = 10_000;
-/** The backend's score from which two texts are taken to say the same. */
-export const NEAR_SCORE = 0.95;
+/**
+ * How near to the deposit's score against its own text another entry's must be for the two to say the same. A backend's
+ * score has no fixed scale: mem0 adds a keyword score to the likeness and divides, so the same text can read 0.5 in one
+ * store and 1 in another. Within one search the scale is one.
+ */
+export const NEAR_SHARE = 0.95;
 const NEAREST = 6;
 const MAX_TERMS = 8;
 
@@ -75,10 +79,15 @@ function exactMatch(db: Database, row: EntryRow): EntryRow | undefined {
 const isOlder = (other: EntryRow, row: EntryRow): boolean =>
   other.created_at < row.created_at || (other.created_at === row.created_at && other.id < row.id);
 
-/** The nearest older entry the backend puts close enough. The row decides which store a hit is in. */
+/**
+ * The nearest older entry the backend puts close enough. The row decides which store a hit is in. None when the backend
+ * did not answer with the deposit's own copy, since there is then nothing to measure against.
+ */
 function nearMatch(db: Database, row: EntryRow, hits: readonly MemoryHit[]): EntryRow | undefined {
   const byRef = db.prepare("SELECT * FROM memory_entries WHERE index_ref = ?");
-  for (const hit of hits.filter((found) => found.score >= NEAR_SCORE).sort((a, b) => b.score - a.score)) {
+  const own = hits.find((hit) => hit.ref === row.index_ref);
+  if (!own || own.score <= 0) return undefined;
+  for (const hit of hits.filter((found) => found.score >= own.score * NEAR_SHARE).sort((a, b) => b.score - a.score)) {
     const other = byRef.get(hit.ref) as EntryRow | undefined;
     if (other && other.id !== row.id && other.store === row.store && other.archived_at === null && isOlder(other, row)) return other;
   }
@@ -113,7 +122,8 @@ async function checkDeposit({ db, backend, now }: Checking, row: EntryRow): Prom
     return true;
   }
   const namespace = namespaceOf(db, row.store);
-  if (!backend || namespace === null) return false;
+  // Its own copy is what the others are measured against, so it waits to be indexed.
+  if (!backend || namespace === null || row.index_state !== "indexed") return false;
   const hits = await backend.search(namespace, row.text, NEAREST);
   settle(db, row, (current) => nearly(nearMatch(db, current, hits)), now());
   return true;
