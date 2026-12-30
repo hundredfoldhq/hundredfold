@@ -10,11 +10,13 @@ import fs from "node:fs";
 const result = JSON.parse(fs.readFileSync(process.argv[2], "utf8"));
 const { numbers, without, with: withIt } = result;
 let missed = 0;
-// Met only where the run without the feature went over the same number: otherwise the row shows nothing.
-const verdict = (ok, showsSomething = true) => {
+// Met only where the run without the feature went over the same number, and the limit was reached: otherwise the
+// row shows nothing.
+const verdict = (ok, over = true, pressed = true) => {
   if (!ok) missed++;
   if (!ok) return "**MISSED**";
-  return showsSomething ? "met" : "within, as without";
+  if (!over) return "within, as without";
+  return pressed ? "met" : "within, never reached";
 };
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 const each = (windows, prefix) => Object.entries(windows).filter(([name]) => name.startsWith(prefix)).map(([, cpus]) => cpus);
@@ -25,7 +27,7 @@ console.log(`### SC-001: most CPUs used over any 30 s window (${result.cpus} CPU
 row("What", "Limit", "Allowed (+5%)", "With", "", "Without", "Without, against the same");
 row("---", "---", "---", "---", "---", "---", "---");
 // The run without the feature is held to the same number, to show which rows could have failed.
-const line = (what, limit, got, base) => row(what, limit, (limit * 1.05).toFixed(2), (got ?? 0).toFixed(3), verdict(got > 0 && got <= limit * 1.05, base > limit * 1.05), base.toFixed(3), base > limit * 1.05 ? "over" : "within too");
+const line = (what, limit, got, base) => row(what, limit, (limit * 1.05).toFixed(2), (got ?? 0).toFixed(3), verdict(got > 0 && got <= limit * 1.05, base > limit * 1.05, got >= limit * 0.95), base.toFixed(3), base > limit * 1.05 ? "over" : "within too");
 // The most a set of groups used together over one window, not the sum of each one's own best.
 const together = (samples, prefix, seconds = 30) => {
   let best = 0;
@@ -86,8 +88,9 @@ reached("without: the whole machine", without.samples, "total", result.cpus);
 // first of them: with the feature, grants for the whole budget and three sessions; without, all four commands
 // and three sessions. Every sample from before a measurement to after it must have all of those. And over every
 // 30 seconds of the whole time either the load used at least 90% of what it is allowed, or the machine was that
-// full: with the feature, the one-CPU command and the gateway take a little of what the grants could use.
-const underLoad = (name, run, isLoad, whole, allowed) => {
+// full: with the feature, the one-CPU command and the gateway take a little of what the grants could use. The idle
+// session's part of the session limit counts there as used, since the limit is full whoever fills it.
+const underLoad = (name, run, isLoad, whole, allowed, usedBy) => {
   const { taken, samples } = run;
   const all = taken ? Object.values(taken).flat() : [];
   const before = (at) => samples.findLastIndex((sample) => sample.at <= at);
@@ -102,7 +105,7 @@ const underLoad = (name, run, isLoad, whole, allowed) => {
   const counts = Object.entries(taken ?? {}).map(([what, spans]) => `${what} ${spans.filter(during).length} of ${spans.length}`);
   const end = all.length ? after(Math.max(...all.map(({ to }) => to))) : -1;
   const window = start < 0 || end < 0 ? [] : samples.slice(start, end + 1);
-  const [machine, ...parts] = ["total", ...load].map((group) => series(window, group));
+  const [machine, ...parts] = ["total", ...(usedBy ?? load)].map((group) => series(window, group));
   const load30 = machine.map((_total, at) => parts.reduce((sum, part) => sum + part[at], 0));
   const lowest = (values) => (values.length ? Math.min(...values) : 0);
   const fullest = machine.map((total, at) => Math.max(total / result.cpus, load30[at] / allowed));
@@ -116,7 +119,7 @@ const isSession = (name) => /^sessions\/./.test(name);
 underLoad(
   "with", withIt, (name) => isSession(name) || /^grants\/./.test(name),
   (load) => load.filter(isSession).length === 3 && load.reduce((sum, name) => sum + (grants.find(({ group }) => group === name)?.size ?? 0), 0) === numbers.grantCpus,
-  numbers.grantCpus + numbers.sessionsCpus,
+  numbers.grantCpus + numbers.sessionsCpus, ["grants", "sessions"],
 );
 underLoad(
   "without", without, (name) => /^plain\/(session|command)-/.test(name),
@@ -125,21 +128,27 @@ underLoad(
 );
 
 // The guest counts CPU time its host never gave it. So while the machine was full without the feature, the host
-// has to have given it nearly all of its CPUs.
-if (process.argv[4]) {
+// has to have given it nearly all of its CPUs, and while the one-CPU command was timed on the idle machine one: a slow
+// idle machine would make the loaded one look good. A single five seconds may be a little less, between two runs.
+if (!process.argv[4]) console.log(`\nWhat the host gave the machine: not checked (no host.txt): ${verdict(false)}`);
+else {
   const lines = fs.readFileSync(process.argv[4], "utf8").trim().split("\n").map((text) => {
-    const [, at, cpus, load] = /^([\d:]+) cpus=([\d.]+) hostload=([\d.]+)$/.exec(text);
+    const [, at, cpus, load] = /^([\d:]+) cpus=(-?[\d.]+) hostload=([\d.]+)$/.exec(text);
     return { at, cpus: Number(cpus), load: Number(load) };
   });
   const clock = (wall) => new Date(wall).toISOString().slice(11, 19);
-  // Not across midnight: then nothing matches, and that is a miss as well.
-  const between = (from, to) => lines.filter(({ at }) => at > clock(from) && at < clock(to));
+  // Each line is about the five seconds before it. Not across midnight: then nothing matches, a miss as well.
+  const between = (from, to) => lines.filter(({ at }) => at > clock(from + 6000) && at < clock(to - 1000));
   const { taken, samples } = without;
   const wall = (at) => samples[0].wall + at - samples[0].at;
   const all = Object.values(taken ?? {}).flat();
   const full = all.length ? between(wall(Math.min(...all.map(({ from }) => from))), wall(Math.max(...all.map(({ to }) => to)))) : [];
   const given = full.map(({ cpus }) => cpus);
   console.log(`\nCPUs the host gave the machine while it was full without the feature: median ${given.length ? median(given) : 0} of ${result.cpus}, fewest ${given.length ? Math.min(...given) : 0} over 5 s, ${given.length} samples: ${verdict(given.length > 0 && median(given) >= result.cpus * 0.95)}`);
+  for (const [name, { taken: idle }] of [["off", result.idle], ["on", result.idleOn]]) {
+    const cpus = idle ? between(idle.from, idle.to).map((line) => line.cpus) : [];
+    console.log(`The same while the one-CPU command was timed on the idle machine (${name}): median ${cpus.length ? median(cpus) : 0}, fewest ${cpus.length ? Math.min(...cpus) : 0} over 5 s, ${cpus.length} samples: ${verdict(cpus.length > 0 && median(cpus) >= 1 && Math.min(...cpus) >= 0.9)}`);
+  }
   console.log(`The host's load over the whole run: ${Math.min(...lines.map(({ load }) => load))} to ${Math.max(...lines.map(({ load }) => load))}`);
 }
 
@@ -154,6 +163,7 @@ const idleReserve = Math.min(idleOff, idleOn);
 const loadedReserve = median(withIt.reserveMs);
 const baseRatio = median(without.reserveMs) / idleReserve;
 const runs = withIt.reserveMs.length;
+const apart = Math.abs(idleOff - idleOn) / idleReserve;
 row(`one-CPU command in the reserve, ms (median of ${runs}; idle ${idleOff} off, ${idleOn} on)`, idleReserve, loadedReserve, (loadedReserve / idleReserve).toFixed(2), verdict(runs > 0 && loadedReserve / idleReserve <= 1.5, baseRatio > 1.5), median(without.reserveMs), `${baseRatio.toFixed(2)} times: ${baseRatio > 1.5 ? "over" : "within too"}`);
 row(`the same, slowest of ${runs}`, most([...result.idle.reserveMs, ...result.idleOn.reserveMs]), most(withIt.reserveMs), (most(withIt.reserveMs) / idleReserve).toFixed(2), "", most(without.reserveMs), "");
 const failed = (values) => values.filter((ms) => ms < 0).length;
@@ -162,8 +172,14 @@ row("gateway status, slowest ms (under 1000)", most(result.idle.statusMs), most(
 const start = median(result.idleOn.idleSessionMs);
 row("idle session: start a small program, ms (median of 10; measured, no target)", start, median(withIt.idleSessionMs), (median(withIt.idleSessionMs) / start).toFixed(2), "", median(without.idleSessionMs), (median(without.idleSessionMs) / median(result.idle.idleSessionMs)).toFixed(2));
 
+console.log(`\nThe two idle medians of the one-CPU command are ${(apart * 100).toFixed(1)}% apart (at most 5%): ${verdict(apart <= 0.05)}`);
+
+// Both have to be where the load without the feature goes: anywhere else they would be kept their share anyway.
 console.log("\nWhere the gateway and the one-CPU command ran:");
-for (const [name, run] of [["with", withIt], ["without", without]]) console.log(`- ${name}: gateway ${run.placed?.gateway}; command ${run.placed?.probe}`);
+for (const [name, run] of [["with", withIt], ["without", without]]) {
+  const beside = [run.placed?.gateway, run.placed?.probe].every((group) => /\/user@\d+\.service\/without\.slice\/[^/]+\.scope$/.test(group ?? ""));
+  console.log(`- ${name}: gateway ${run.placed?.gateway}; command ${run.placed?.probe}: ${verdict(beside)}`);
+}
 
 console.log("\nThe four commands, seconds from asking to ending (exit code):");
 console.log(`- with: ${withIt.commands.map((c) => `${c.seconds} (${c.code})`).join(", ")}`);
@@ -171,17 +187,24 @@ console.log(`- without: ${without.commands.map((c) => `${c.seconds} (${c.code})`
 const ended = [...withIt.commands, ...without.commands];
 console.log(`- all eight ended with 0: ${verdict(ended.length === 8 && ended.every(({ code }) => code === 0))}`);
 
-if (process.argv[3]) {
+// How many requests of each kind the endings make, at the least.
+const KINDS = { finished: 9, failed: 9, "caller killed": 9, "agent stopped": 9, "gateway restarted": 8, "stopped as it starts": 80, "machine restarted": 6 };
+if (!process.argv[3]) console.log(`\n### SC-003\n\nNot checked (no ledger.json): ${verdict(false)}`);
+else {
   const ledger = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
   const { end, entries, notes } = ledger;
   console.log(`\n### SC-003: ${entries.length} requests ended in mixed ways\n`);
-  row("How it was to end", "Requests", "Ended as (host record)", "Same in the gateway", "Slowest to clear, s");
-  row("---", "---", "---", "---", "---");
-  for (const kind of [...new Set(entries.map((e) => e.kind))]) {
+  row("How it was to end", "Requests", "Ended as (host record)", "Same in the gateway", "Slowest until nothing was left, s", "Slowest until its CPUs were free, s", "As it should");
+  row("---", "---", "---", "---", "---", "---", "---");
+  const right = (e) => e.expect?.includes(e.state) && e.state === e.gatewayState && (e.expectExit === null || e.exitCode === e.expectExit);
+  for (const kind of new Set([...Object.keys(KINDS), ...entries.map((e) => e.kind)])) {
     const of = entries.filter((e) => e.kind === kind);
     const states = [...new Set(of.map((e) => e.state))].map((state) => `${of.filter((e) => e.state === state).length} ${state ?? "unrecorded"}`);
-    const cleared = of.map((e) => e.clearedSeconds).filter((value) => value !== undefined);
-    row(kind, of.length, states.join(", "), `${of.filter((e) => e.state && e.state === e.gatewayState).length}/${of.length}`, cleared.length ? most(cleared) : "not timed");
+    const slowest = (key) => {
+      const values = of.map((e) => e[key]).filter((value) => value !== undefined);
+      return values.length ? `${most(values)}${values.length < of.length ? ` (${of.length - values.length} not timed)` : ""}` : "not timed";
+    };
+    row(kind, of.length, states.join(", "), `${of.filter((e) => e.state && e.state === e.gatewayState).length}/${of.length}`, slowest("clearedSeconds"), slowest("freeSeconds"), verdict(of.length >= (KINDS[kind] ?? 1) && of.every(right)));
   }
   if (!end) {
     console.log("\nNo verdict step was run: **MISSED**");
@@ -196,19 +219,25 @@ if (process.argv[3]) {
   console.log(`\nControl: a process left behind for ${aliveSeconds} s was seen for ${seenSeconds} s: ${verdict(aliveSeconds > 0 && seenSeconds >= aliveSeconds - 0.5)}`);
   // The five seconds of user story 1, apart from the above: a request can end late and still end.
   const times = entries.filter((e) => e.clearedSeconds !== undefined);
-  const slow = times.filter((e) => e.clearedSeconds > 5);
-  console.log(`\nCleared within 5 s: ${times.length - slow.length} of ${times.length}: ${verdict(times.length > 0 && !slow.length)}`);
+  const late = (e) => !(e.clearedSeconds <= 5 && e.freeSeconds <= 5);
+  const slow = times.filter(late);
+  // Only a restart of the machine leaves no moment to count from.
+  const untimed = entries.filter((e) => e.clearedSeconds === undefined && e.kind !== "machine restarted");
+  console.log(`\nNot timed, though they should be: ${untimed.length}: ${verdict(!untimed.length)}`);
+  console.log(`\nNothing left and its CPUs free within 5 s: ${times.length - slow.length} of ${times.length}: ${verdict(times.length > 0 && !slow.length)}`);
   const ways = [["`grant cancel`", /^cancel/], ["Ctrl-C to the process group", /^Ctrl-C \d/], ["Ctrl-C at a terminal", /^Ctrl-C at a terminal/]];
   for (const [way, pattern] of ways) {
     const of = times.filter((e) => pattern.test(e.how));
     if (!of.length) continue;
     const sorted = (key) => of.map((e) => e[key]).filter((value) => value !== undefined).sort((a, b) => a - b);
     const spread = (values) => (values.length ? `median ${median(values)}, ${values[0]} to ${values.at(-1)} s` : "not timed");
-    console.log(`- ${way}, ${of.length} times: all of it gone ${spread(sorted("clearedSeconds"))}, ${of.filter((e) => e.clearedSeconds > 5).length} over 5 s; the work and what it left ${spread(sorted("workGoneSeconds"))}; the caller back ${spread(sorted("returnedSeconds"))}; left-behind process seen in ${of.filter((e) => e.leftBehindSeen).length}`);
+    console.log(`- ${way}, ${of.length} times: ${of.filter(late).length} over 5 s; all of it gone ${spread(sorted("clearedSeconds"))}; its CPUs free ${spread(sorted("freeSeconds"))}; the work and what it left ${spread(sorted("workGoneSeconds"))}; the caller back ${spread(sorted("returnedSeconds"))}; left-behind process seen in ${of.filter((e) => e.leftBehindSeen).length}`);
   }
-  // A cancel lands seconds after the work started, so what the work leaves behind was there to be seen.
-  const blind = entries.filter((e) => /^cancel \d/.test(e.how) && !e.leftBehindSeen);
-  console.log(`\nStops by \`grant cancel\` of running work in which the left-behind process was never seen: ${blind.length}: ${verdict(!blind.length)}`);
-  for (const e of slow) console.log(`- ${e.tag} (${e.how}): ${e.clearedSeconds} s, the work ${e.workGoneSeconds ?? "-"} s`);
+  // Work that was under way, that ended by itself, or that a cancel reached seconds later was there to be seen, with
+  // what it leaves behind and its grant held. A watch that never saw them says nothing about when they went.
+  const toSee = times.filter((e) => e.ran || ["finished", "failed"].includes(e.expect?.[0]) || /^cancel \d/.test(e.how));
+  const blind = toSee.filter((e) => !e.leftBehindSeen || !e.heldSeen);
+  console.log(`\nOf the ${toSee.length} whose work was there to be seen, never seen running or held: ${blind.length}: ${verdict(toSee.length > 0 && !blind.length)}`);
+  for (const e of slow) console.log(`- ${e.tag} (${e.how}): ${e.clearedSeconds} s, the work ${e.workGoneSeconds ?? "-"} s, its CPUs ${e.freeSeconds ?? "-"} s`);
 }
 process.exit(missed ? 1 : 0);

@@ -82,7 +82,8 @@ export async function startGateway(inside = []) {
   // One left running by the test before this one will do.
   if (await fetch(`http://127.0.0.1:${PORT}/api/status`).then((response) => response.ok, () => false)) return;
   const [command, ...args] = [...inside, `${LT}/bin/hundredfold`, "start", "--daemon", "--no-wait", "--port", String(PORT)];
-  execFileSync(command, args, { env: ENV, stdio: "ignore" });
+  const status = await new Promise((resolve) => run(command, args).on("exit", resolve));
+  if (status !== 0) throw new Error(`the gateway's start ended with ${status}`);
   await until(async () => (await fetch(`http://127.0.0.1:${PORT}/api/status`)).ok, 900_000, "the gateway");
 }
 

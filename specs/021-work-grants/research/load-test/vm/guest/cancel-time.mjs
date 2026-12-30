@@ -59,6 +59,6 @@ for (let at = 0; at < TIMES; at++) {
 
 log(`grant list, start to finish: ${spread(reads)}`);
 log(`grant cancel run -> request in the record: ${spread(written)}`);
-log(`grant cancel run -> nothing left: ${spread(gone)}`);
-log(`request in the record -> nothing left: ${spread(between)}`);
+log(`grant cancel run -> the work and what it left behind gone: ${spread(gone)}`);
+log(`request in the record -> the work and what it left behind gone: ${spread(between)}`);
 process.exit(0);

@@ -56,7 +56,7 @@ if [ "$what" = load ] || [ "$what" = all ]; then
 fi
 
 if [ "$what" = endings ] || [ "$what" = all ]; then
-  # A kept machine still has the last run's record, which this one would add to.
+  # A machine that has had endings before is refused by endings.mjs: its record keeps them for days.
   in_vm 'rm -f ledger.json'
   step "endings" "endings.mjs run \$HOME/ledger.json" endings
   for how in reboot reset; do

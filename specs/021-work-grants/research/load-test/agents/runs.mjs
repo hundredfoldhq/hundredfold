@@ -239,7 +239,8 @@ function processesOf(id) {
       const mine = fs.readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").includes(`HUNDREDFOLD_SESSION_ID=${id}`);
       const cwd = fs.readlinkSync(`/proc/${pid}/cwd`);
       if (!mine && cwd !== app && !cwd.startsWith(`${app}/`)) return [];
-      return [{ pid: Number(pid), line: fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim() }];
+      const started = fs.readFileSync(`/proc/${pid}/stat`, "utf8").replace(/^.*\) /s, "").split(" ")[19];
+      return [{ pid: Number(pid), started, line: fs.readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim() }];
     } catch {
       return [];
     }
@@ -248,6 +249,7 @@ function processesOf(id) {
 const serverOf = (id) => processesOf(id).find((found) => /\bserve\b/.test(found.line))?.pid ?? null;
 // By the test's own file too: Node 22 runs it in a child that has no `--test` on its command line.
 const testsOf = (id) => processesOf(id).filter((found) => /node .*--test|npm test|total\.test\.js/.test(found.line) && !/\bgrant run\b/.test(found.line));
+const askedBy = (id) => processesOf(id).filter((found) => /\bgrant run\b/.test(found.line));
 
 /** A stop of an OpenCode session whose command waits or runs, and what is left of it. */
 async function stopCase(when, message) {
@@ -264,13 +266,17 @@ async function stopCase(when, message) {
     await sleep(3000);
     const server = serverOf(id);
     if (!server) found.problems.push("no server process seen before the stop");
+    if (!askedBy(id).length) found.problems.push("no `grant run` was there before the stop");
     if (when === "running" && !testsOf(id).length) found.problems.push("the tests were not running before the stop");
     const before = processesOf(id);
     const stoppedAt = Date.now();
     await api("POST", `/api/sessions/${id}/stop`, {});
     if (message) await api("POST", `/api/sessions/${id}/message`, { message: "Reply with only the word noted." });
     await until(async () => !testsOf(id).length, 60_000, "the tests to be gone").catch(() => found.problems.push(`still running: ${testsOf(id).map((p) => p.line).join(" | ")}`));
-    found.testsGoneSeconds = Math.round((Date.now() - stoppedAt) / 100) / 10;
+    // Nothing of the tests ran while the command waited, so there is only the request itself to be gone.
+    if (when === "running") found.testsGoneSeconds = Math.round((Date.now() - stoppedAt) / 100) / 10;
+    await until(async () => !askedBy(id).length, 60_000, "the request to be gone").catch(() => found.problems.push(`still asking: ${askedBy(id).map((p) => p.line).join(" | ")}`));
+    found.requestGoneSeconds = Math.round((Date.now() - stoppedAt) / 100) / 10;
     await until(async () => server === null || !fs.existsSync(`/proc/${server}`), 60_000, "the server to be gone").catch(() => found.problems.push("the stopped server is still there"));
     found.serverGoneSeconds = Math.round((Date.now() - stoppedAt) / 100) / 10;
     if (message) {
@@ -290,9 +296,11 @@ async function stopCase(when, message) {
     Object.assign(found, { command: grant.command, state: after?.state, reason: after?.reason ?? null, exitCode: after?.exitCode ?? null });
     if (after?.state !== "cancelled") found.problems.push(`the grant ended as ${after?.state}`);
     if (grants.some((g) => !g.endedAt)) found.problems.push("a grant of the session's is still open");
-    // What this one stop left, before the clean-up below can end it: nothing of what ran before the stop, and
-    // with no new message nothing of the session at all.
-    const left = processesOf(id).filter((now) => !message || before.some((then) => then.pid === now.pid && then.line === now.line));
+    // What this one stop left, before the clean-up below can end it. With no new message, nothing of the session at
+    // all. With one, its new server may be there, but nothing from before the stop, no request and no tests.
+    const [asked, tests] = [askedBy(id), testsOf(id)];
+    const left = processesOf(id).filter((now) => !message || [...asked, ...tests].some((one) => one.pid === now.pid)
+      || before.some((then) => then.pid === now.pid && then.started === now.started));
     found.leftByTheStop = left.length;
     if (left.length) found.problems.push(`left by the stop: ${left.map((p) => p.line).join(" | ")}`);
     await api("POST", `/api/sessions/${id}/stop`, {});
@@ -306,7 +314,7 @@ async function stopCase(when, message) {
     fs.rmSync(`${app}/.duration`, { force: true });
     await sleep(5000);
   }
-  log(`stop while ${when}${message ? ", a message behind it" : ""}: ${found.state}, ${found.reason}; tests gone ${found.testsGoneSeconds} s, server ${found.serverGoneSeconds} s; ${found.problems.length ? `PROBLEMS: ${found.problems.join("; ")}` : "nothing held or left"}`);
+  log(`stop while ${when}${message ? ", a message behind it" : ""}: ${found.state}, ${found.reason}; ${when === "running" ? `tests gone ${found.testsGoneSeconds} s, ` : ""}request gone ${found.requestGoneSeconds} s, server ${found.serverGoneSeconds} s; ${found.problems.length ? `PROBLEMS: ${found.problems.join("; ")}` : "nothing held or left"}`);
   return found;
 }
 

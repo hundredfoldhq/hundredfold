@@ -122,12 +122,28 @@ async function solo(granted, root) {
 
 const spans = (measurements) => measurements.map(({ from, to }) => ({ from, to }));
 
+/** The one-CPU command on the idle machine, and when, by the clock on the wall: the host's side is checked for it. */
+async function idleReserve(rounds) {
+  const from = Date.now();
+  const reserveMs = await times(RESERVE_RUNS, () => fixed(rounds));
+  return { reserveMs, taken: { from, to: Date.now() } };
+}
+
 /** The whole load, with grants or without, and what is measured while it runs. */
 async function loaded(granted, root, rounds) {
   // Without the feature each piece still gets a group of its own, with no limit, so it can be measured.
   const inGroup = (unit, words) => `systemd-run --user --scope --quiet --collect --slice=without.slice --unit=${unit} -- ${words}`;
   const stamp = Date.now().toString(36);
   const [measured, over] = [`${LT}/run/measured-${stamp}`, `${LT}/run/over-${stamp}`];
+  try {
+    return await underLoad(granted, root, rounds, { inGroup, stamp, measured, over });
+  } finally {
+    // Whatever went wrong, nothing here goes on for good.
+    for (const file of [measured, over]) fs.writeFileSync(file, "");
+  }
+}
+
+async function underLoad(granted, root, rounds, { inGroup, stamp, measured, over }) {
   const sampling = sampler(root);
   const sessions = [];
   for (let at = 0; at < 3; at++) {
@@ -214,7 +230,7 @@ await setGrants(null);
 const probe = await fixed(200);
 const rounds = Math.max(50, Math.round((200 * 6000) / probe));
 result.rounds = rounds;
-result.idle = { reserveMs: await times(RESERVE_RUNS, () => fixed(rounds)), statusMs: await times(10, statusMs), idleSessionMs: await idleSession() };
+result.idle = { ...(await idleReserve(rounds)), statusMs: await times(10, statusMs), idleSessionMs: await idleSession() };
 save();
 
 log("off: one command alone");
@@ -229,7 +245,7 @@ save();
 
 log("on");
 result.effective = (await setGrants(NUMBERS)).effective;
-result.idleOn = { reserveMs: await times(RESERVE_RUNS, () => fixed(rounds)), idleSessionMs: await idleSession() };
+result.idleOn = { ...(await idleReserve(rounds)), idleSessionMs: await idleSession() };
 log("on: one command alone");
 result.soloWith = await solo(true, root);
 save();
