@@ -466,6 +466,7 @@ describe("remote live-database refusal", () => {
     `echo "$(ssh gateway "true")" ${GATEWAY_HOME}/sessions/registry.db`,
     // The path an ssh prints is opened here.
     `sqlite3 "$(ssh gateway 'echo ${DB}')"`,
+    `sqlite3 "\`ssh gateway "uptime" && ssh gateway echo ${DB}\`"`,
   ])("still refuses a local open around such a wrapped ssh: %s", (command) => {
     expect(actionOf(command)).toBe("block");
   });

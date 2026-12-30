@@ -1215,6 +1215,8 @@ function liveDatabaseNamed(segment: string, roots: DatabaseRoots, command: strin
 /** One command of a script, and the parts of it the policy reads on their own. */
 interface ScriptCommand {
   segment: string;
+  /** All of its text: `segment`, unless that is a reading with the substitutions blanked. */
+  whole: string;
   /** `segment` without the substitutions in {@link substitutions}. */
   rest: string;
   /** The scripts inside its double quotes. */
@@ -1227,12 +1229,12 @@ interface ScriptCommand {
  * own, where an `ssh` may name the gateway's path. That path is not looked for
  * twice, but the mount is: an `ssh` may print a path for this command to open.
  */
-function liveDatabaseNamedHere({ segment, rest }: ScriptCommand, roots: DatabaseRoots): string | undefined {
+function liveDatabaseNamedHere({ segment, whole, rest }: ScriptCommand, roots: DatabaseRoots): string | undefined {
   const command = commandName(pastGrants(launchedWords(segment)).words[0] ?? "");
   const line = grantRunOf(commandWords(rest, true))?.script;
   const own = line ? withoutRedirections(commandWords(rest, true)).filter((word) => ![line, `--shell=${line}`].includes(unquoted(word))).join(" ") : rest;
-  if (own === segment) return liveDatabaseNamed(segment, roots, command);
-  return liveDatabaseNamed(segment, mountRoots(roots), command) ?? liveDatabaseNamed(own, roots, command);
+  if (own === whole) return liveDatabaseNamed(whole, roots, command);
+  return liveDatabaseNamed(whole, mountRoots(roots), command) ?? liveDatabaseNamed(own, roots, command);
 }
 
 /**
@@ -1242,9 +1244,9 @@ function liveDatabaseNamedHere({ segment, rest }: ScriptCommand, roots: Database
  * files on its target, and a search tool's are text to look for.
  */
 function liveDatabaseOpened(command: ScriptCommand, roots: DatabaseRoots, ssh: SshLocalPart | undefined): string | undefined {
-  const { segment } = command;
-  // Every word looked at below is a piece of the segment without its quotes, so most commands are settled here.
-  if (!DATABASE_OR_PATTERN.test(segment.replace(/['"\\]/g, ""))) return undefined;
+  const { segment, whole } = command;
+  // Every word looked at below is a piece of this text without its quotes, so most commands are settled here.
+  if (!DATABASE_OR_PATTERN.test(whole.replace(/['"\\]/g, ""))) return undefined;
   const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment), ...(ssh?.files ?? [])];
   return liveDatabaseNamed(here.join(" "), roots, "") ?? (ssh ? undefined : (liveDatabaseNamedHere(command, roots) ?? liveDatabaseFound(segment, roots)));
 }
@@ -1573,21 +1575,22 @@ function textDatabaseReason(text: string, initial: DatabaseRoots, depth: number)
   const substitutions = allQuotedSubstitutions(script, initial);
   const blanked = depth < MAX_SCRIPT_DEPTH ? withoutSubstitutions(script, substitutions) : script;
   const commands = separatedCommands(script);
-  const reason = commandsDatabaseReason(scriptCommands(script, blanked, commands, substitutions), initial, depth);
+  const reason = commandsDatabaseReason(scriptCommands(script, script, blanked, commands, substitutions), initial, depth);
   if (reason || blanked === script) return reason;
   const nested = separatedCommands(blanked);
   const same = nested.length === commands.length && nested.every(({ start }, i) => start === commands[i]!.start);
-  return same || !affords(initial, blanked) ? undefined : commandsDatabaseReason(scriptCommands(blanked, blanked, nested, substitutions), initial, depth);
+  return same || !affords(initial, blanked) ? undefined : commandsDatabaseReason(scriptCommands(script, blanked, blanked, nested, substitutions), initial, depth);
 }
 
-/** `commands` of `script`, each with what is left of it in `blanked` and the substitutions it holds. */
-function scriptCommands(script: string, blanked: string, commands: ReturnType<typeof separatedCommands>, substitutions: readonly Substitution[]): (ScriptCommand & { separator: string })[] {
+/** `commands`, the ones `read` is split into, each with its text in `script`, what is left of it in `blanked` and the substitutions it holds. */
+function scriptCommands(script: string, read: string, blanked: string, commands: ReturnType<typeof separatedCommands>, substitutions: readonly Substitution[]): (ScriptCommand & { separator: string })[] {
   let next = 0;
   return commands.map(({ segment, separator, start }, i) => {
     const end = i + 1 < commands.length ? commands[i + 1]!.start : script.length;
     const inside: string[] = [];
     for (; substitutions[next] && substitutions[next]!.start <= end; next++) inside.push(substitutions[next]!.body);
-    return { segment, separator, rest: blanked.slice(start + separator.length, end), substitutions: inside };
+    const from = start + separator.length;
+    return { segment, separator, whole: read === script ? segment : script.slice(from, end), rest: blanked.slice(from, end), substitutions: inside };
   });
 }
 
@@ -1599,7 +1602,7 @@ function commandsDatabaseReason(commands: readonly (ScriptCommand & { separator:
     if (separator === "(") outer.push(roots);
     else if (separator === ")") roots = outer.pop() ?? roots;
     const rests = expandedReadings(command.rest, roots.variables);
-    const readings = expandedReadings(command.segment, roots.variables).map((segment, i) => ({ segment, rest: rests[i] ?? command.rest, substitutions: [] }));
+    const readings = expandedReadings(command.segment, roots.variables).map((segment, i) => ({ segment, whole: segment, rest: rests[i] ?? command.rest, substitutions: [] }));
     for (const reading of [command, ...readings]) {
       const reason = commandDatabaseReason(reading, roots, depth);
       if (reason) return reason;
