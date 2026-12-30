@@ -59,6 +59,14 @@ describe("what a reply says", () => {
     expect((await scheduleOf(a)).orders.before).toEqual([expect.objectContaining({ id: `link:${a}`, later: expect.objectContaining({ id: b }) })]);
   });
 
+  it("still lists a link once either of its Todos is closed", async () => {
+    const [a, b] = [await todo("Write"), await todo("Send")];
+    await link(a, b);
+    for (const id of [a, b]) db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(id);
+    expect(afters(await scheduleOf(b))).toEqual([`blocked_by:done:${a}`]);
+    expect((await scheduleOf(a)).orders.before).toEqual([expect.objectContaining({ id: `link:${a}` })]);
+  });
+
   it("says a Todo is held, and names the repeat on both sides of an order between repeats", async () => {
     const [a, b] = [await todo("Write"), await todo("Send")];
     await order(b, a, "must_after");

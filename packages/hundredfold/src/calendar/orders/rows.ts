@@ -19,6 +19,18 @@ export interface Edge {
 
 export const isSeriesId = (id: string): boolean => id.startsWith("ser_");
 
+/**
+ * `read`, asked once for each id. Orders are worked out on every placement, and the same Todo is asked about many times over
+ * in one reading of them.
+ */
+export function memoById<T>(read: (id: string) => T): (id: string) => T {
+  const known = new Map<string, T>();
+  return (id) => {
+    if (!known.has(id)) known.set(id, read(id));
+    return known.get(id)!;
+  };
+}
+
 export const linkId = (earlier: string): string => `link:${earlier}`;
 /** A link's name for a reader who may not open its earlier Todo: the moment it was made gives nothing away. */
 export const hiddenLinkId = (createdAt: string): string => `link:at:${createdAt}`;
@@ -36,11 +48,16 @@ type Stored = Omit<Edge, "setAside"> & { setAside: number };
 
 const edgeOf = (row: Stored): Edge => ({ ...row, setAside: row.setAside === 1 });
 
-/** Every order and every "Blocked by" link, oldest first. */
-export function readEdges(db: DatabaseType): Edge[] {
+/** A closed Todo waits for nothing, so its links are read only when it is the one asked about. */
+const OPEN_LINKS_SQL = `${LINKS_SQL} AND (r.dst_id IN (SELECT id FROM work_items WHERE status NOT IN ('done', 'cancelled'))
+  OR r.dst_id = @todo OR r.src_id = @todo)`;
+
+const linkEdge = (row: Omit<Stored, "id" | "kind">): Edge => edgeOf({ ...row, id: linkId(row.earlier), kind: "blocked_by" });
+
+/** Every order, the "Blocked by" links of open Todos and every link of `about`, oldest first. */
+export function readEdges(db: DatabaseType, about = ""): Edge[] {
   const orders = (db.prepare(ORDERS_SQL).all() as Stored[]).map(edgeOf);
-  const links = (db.prepare(LINKS_SQL).all() as Array<Omit<Stored, "id" | "kind">>)
-    .map((row) => edgeOf({ ...row, id: linkId(row.earlier), kind: "blocked_by" }));
+  const links = (db.prepare(OPEN_LINKS_SQL).all({ todo: about }) as Array<Omit<Stored, "id" | "kind">>).map(linkEdge);
   return [...orders, ...links].sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id) || a.later.localeCompare(b.later));
 }
 
@@ -56,8 +73,7 @@ export function orderBetween(db: DatabaseType, later: string, earlier: string): 
 
 /** The "Blocked by" links of one Todo, as the later one. */
 export function linksOfLater(db: DatabaseType, later: string): Edge[] {
-  return (db.prepare(`${LINKS_SQL} AND r.dst_id = ?`).all(later) as Array<Omit<Stored, "id" | "kind">>)
-    .map((row) => edgeOf({ ...row, id: linkId(row.earlier), kind: "blocked_by" }));
+  return (db.prepare(`${LINKS_SQL} AND r.dst_id = ?`).all(later) as Array<Omit<Stored, "id" | "kind">>).map(linkEdge);
 }
 
 export interface Who { by: string; at: string }

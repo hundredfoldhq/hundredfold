@@ -1,14 +1,12 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { getWorkItem, type WorkItem } from "../../work-items/store.js";
 import type { PlacerDate, PlacerOrder } from "../placer/types.js";
-import { readDateOnly } from "../precision.js";
 import { periodEnd } from "../series.js";
 import type { CalendarConfigSource } from "../store.js";
-import { readScheduleFields, scheduleOwnerOf } from "../todo-schedule.js";
 import { matchedDay, repeatDays, type RepeatDays } from "./pairs.js";
 import { ownerReadsEndOf, type ReadsEnd } from "./readers.js";
-import { isSeriesId, type Edge } from "./rows.js";
+import { isSeriesId, memoById, type Edge } from "./rows.js";
 import { orderWorld, type World } from "./states.js";
+import type { OrderTodo } from "./todos.js";
 
 /**
  * The rows, links, sub-Todos and matched days of one calendar, as the facts the placer is given. What a person may not
@@ -53,73 +51,54 @@ interface Run extends OrdersQuery {
   reads: ReadsEnd;
   days(seriesId: string): RepeatDays;
   subjects(later: string): readonly Subject[];
+  work(earlier: string): readonly OrderTodo[];
 }
 
 type Facts = PlacerOrder | "dropped" | undefined;
 type Base = Pick<PlacerOrder, "later" | "earlier" | "must"> & Partial<Pick<PlacerOrder, "pair" | "laterStart">>;
 
-const isOpen = (item: WorkItem): boolean => item.status !== "done" && item.status !== "cancelled";
-
-function calendarOf(db: DatabaseType, item: WorkItem): string {
-  return scheduleOwnerOf(readScheduleFields(db, item.id), item);
-}
+const isOpen = ({ status }: OrderTodo): boolean => status !== "done" && status !== "cancelled";
 
 const OCCURRENCES_SQL = "SELECT todo_id AS todoId, period_start AS date FROM calendar_occurrences WHERE series_id = ? AND closed_at IS NULL ORDER BY period_start";
 
 /** The open Todos of this calendar an order's later end stands for, and its coming days. */
-function subjectsOf({ db, owner, coming }: OrdersQuery, later: string): Subject[] {
+function subjectsOf({ db, owner, coming }: OrdersQuery, world: World, later: string): Subject[] {
   const here = (todoId: string): boolean => {
-    const item = getWorkItem(todoId);
-    return item !== undefined && isOpen(item) && calendarOf(db, item) === owner;
+    const todo = world.todos.get(todoId);
+    return todo !== undefined && isOpen(todo) && todo.calendar === owner;
   };
   if (!isSeriesId(later)) return here(later) ? [{ id: later, todoId: later }] : [];
-  const made = (db.prepare(OCCURRENCES_SQL).all(later) as Array<{ todoId: string; date: string }>)
-    .filter(({ todoId }) => here(todoId)).map(({ todoId, date }) => ({ id: todoId, todoId, date }));
+  const rows = db.prepare(OCCURRENCES_SQL).all(later) as Array<{ todoId: string; date: string }>;
+  world.todos.load(rows.map((row) => row.todoId));
+  const made = rows.filter(({ todoId }) => here(todoId)).map(({ todoId, date }) => ({ id: todoId, todoId, date }));
   const toCome = (coming ?? []).filter((day) => day.seriesId === later).map(({ id, date, start }) => ({ id, date, start }));
   return [...made, ...toCome];
 }
 
+/** The Todos whose work is the earlier one's: it cannot be done before its open sub-Todos (FR-019). */
+function workOf(world: World, earlier: string): OrderTodo[] {
+  const item = world.todos.get(earlier)!;
+  const ids = world.places.openBelow(earlier);
+  world.todos.load(ids);
+  const below = ids.flatMap((id) => world.todos.get(id) ?? []);
+  const onlyBelow = !item.hasWork && below.some((sub) => sub.hasWork);
+  return onlyBelow ? below : [item, ...below];
+}
+
 function runFor(query: OrdersQuery, world: World): Run {
-  const days = new Map<string, RepeatDays>();
-  const subjects = new Map<string, readonly Subject[]>();
+  const days = memoById((seriesId) => repeatDays(query, world.end(seriesId)!.series!));
   return {
     ...query,
     world,
-    reads: ownerReadsEndOf(query.db, query.owner),
-    days(seriesId) {
-      let known = days.get(seriesId);
-      if (!known) days.set(seriesId, known = repeatDays(query, world.end(seriesId)!.series!));
-      return known;
-    },
-    subjects(later) {
-      let known = subjects.get(later);
-      if (!known) subjects.set(later, known = subjectsOf(query, later));
-      return known;
-    },
+    reads: memoById(ownerReadsEndOf(query.db, query.owner)),
+    days,
+    subjects: memoById((later) => subjectsOf(query, world, later)),
+    work: memoById((earlier) => workOf(world, earlier)),
   };
 }
 
 /** The later one gets no time: under "Must come after" it says so, under "Comes after" there is no order at all. */
 const held = (base: Base): Facts => (base.must ? { ...base, members: [], hold: true } : undefined);
-
-const SUB_TODOS_SQL = `WITH RECURSIVE below(id, status) AS (
-    SELECT id, status FROM work_items WHERE parent_id = @id
-    UNION SELECT w.id, w.status FROM work_items w JOIN below b ON w.parent_id = b.id)
-  SELECT id FROM below WHERE status NOT IN ('done', 'cancelled') ORDER BY id`;
-
-/** Whether a Todo has time, or work to give time to, of its own. */
-function hasWork(db: DatabaseType, todoId: string): boolean {
-  const fields = readScheduleFields(db, todoId);
-  return fields.autoSchedule || fields.fixedStart !== null || fields.estimateMin !== null
-    || db.prepare("SELECT 1 FROM calendar_work_blocks WHERE todo_id = ? LIMIT 1").get(todoId) !== undefined;
-}
-
-/** The Todos whose work is the earlier one's: it cannot be done before its open sub-Todos (FR-019). */
-function workOf(db: DatabaseType, item: WorkItem): WorkItem[] {
-  const below = (db.prepare(SUB_TODOS_SQL).pluck().all({ id: item.id }) as string[]).flatMap((id) => getWorkItem(id) ?? []);
-  const onlyBelow = !hasWork(db, item.id) && below.some((sub) => hasWork(db, sub.id));
-  return onlyBelow ? below : [item, ...below];
-}
 
 /** Whether the planned time of the earlier one, which is here, has ended (FR-021, research R5). */
 function hadTurn({ db, owner, now }: Run, earlier: string, members: readonly string[]): boolean {
@@ -130,18 +109,18 @@ function hadTurn({ db, owner, now }: Run, earlier: string, members: readonly str
   return ends.length > 0 && ends.every((end) => Date.parse(end) <= now);
 }
 
-function dueOf(db: DatabaseType, item: WorkItem): { due?: PlacerDate } {
-  if (!item.dueAt) return {};
-  return { due: readDateOnly(db, item.id).due ? { date: item.dueAt.slice(0, 10) } : { at: item.dueAt } };
+function dueOf({ dueAt, dueDateOnly }: OrderTodo): { due?: PlacerDate } {
+  if (!dueAt) return {};
+  return { due: dueDateOnly ? { date: dueAt.slice(0, 10) } : { at: dueAt } };
 }
 
 /** The facts of an earlier Todo, for a later one of this calendar. */
-function todoFacts(run: Run, item: WorkItem, base: Base): Facts {
+function todoFacts(run: Run, item: OrderTodo, base: Base): Facts {
   if (!run.reads(item.id)) return held(base);
-  const work = workOf(run.db, item);
-  const members = work.filter((one) => run.reads(one.id) && calendarOf(run.db, one) === run.owner).map((one) => one.id);
+  const work = run.work(item.id);
+  const members = work.filter((one) => run.reads(one.id) && one.calendar === run.owner).map((one) => one.id);
   if (base.pair && !base.must && hadTurn(run, item.id, members)) return undefined;
-  return { ...base, members, ...(members.length < work.length ? { partial: true } : {}), ...dueOf(run.db, item) };
+  return { ...base, members, ...(members.length < work.length ? { partial: true } : {}), ...dueOf(item) };
 }
 
 /** A matched day with no Todo yet: the day the caller plans for it, or else one that is open with no time (research R4). */
@@ -162,7 +141,7 @@ function pairFacts(run: Run, edge: Edge, subject: Subject, base: Base): Facts {
   if (date === undefined) return undefined;
   const todoId = earlier.todoOn(date);
   if (todoId === undefined) return comingFacts(run, date, base);
-  const item = getWorkItem(todoId);
+  const item = run.world.todos.get(todoId);
   if (!item || item.status === "done") return undefined;
   // A day that must come after a cancelled one goes with it: one with a Todo is skipped by the sweep, one to come is not shown.
   if (item.status === "cancelled") return base.must && !subject.todoId ? "dropped" : undefined;
@@ -178,7 +157,7 @@ function factsFor(run: Run, edge: Edge, subject: Subject): Facts {
   };
   if (state === "held") return { ...base, members: [], hold: true };
   if (state !== "counts") return undefined;
-  return pair ? pairFacts(run, edge, subject, base) : todoFacts(run, run.world.end(edge.earlier)!.todo!, base);
+  return pair ? pairFacts(run, edge, subject, base) : todoFacts(run, run.world.todos.get(edge.earlier)!, base);
 }
 
 /** Where either gives no time there is none; else both say the same of the earlier one. */

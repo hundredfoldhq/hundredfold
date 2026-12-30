@@ -164,9 +164,8 @@ export interface OrdersViewer {
 
 /** The orders as one reader is told them, read once for all the Todos and repeats of one reply. */
 export function ordersViewer(query: ViewQuery): OrdersViewer {
-  let world: World | undefined;
-  const told = (read: (tell: Telling) => OrdersReply): OrdersReply => {
-    world ??= orderWorld(query.db);
+  let shared: World | undefined;
+  const told = (world: World, read: (tell: Telling) => OrdersReply): OrdersReply => {
     if (world.edges.length === 0) return NO_ORDERS;
     const ids = new Set<string>();
     const reply = read(telling(query, world, ids));
@@ -174,7 +173,8 @@ export function ordersViewer(query: ViewQuery): OrdersViewer {
     return reply;
   };
   return {
-    ofTodo: (todoId) => told((tell) => todoReply(tell, todoId)),
-    ofSeries: (series) => told((tell) => seriesReply(tell, series)),
+    ofTodo: (todoId) => told(orderWorld(query.db, todoId), (tell) => todoReply(tell, todoId)),
+    // A repeat has no links, so one reading serves every series of a list.
+    ofSeries: (series) => told((shared ??= orderWorld(query.db)), (tell) => seriesReply(tell, series)),
   };
 }

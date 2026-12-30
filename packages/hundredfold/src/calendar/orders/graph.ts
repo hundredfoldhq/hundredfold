@@ -43,12 +43,14 @@ export interface Places {
   node(id: string): string;
   /** Whether one of the two is above the other. A repeat is below the Todo it makes its Todos under. */
   above(one: string, other: string): boolean;
+  /** The open Todos under one, at any depth. */
+  openBelow(id: string): string[];
   /** A new graph holding only what the tree says: every Todo waits for its open sub-Todos. */
   tree(): WaitGraph;
 }
 
-const OPEN_SUB_TODOS_SQL = `SELECT id, parent_id AS parentId FROM work_items
-  WHERE parent_id IS NOT NULL AND status NOT IN ('done', 'cancelled')`;
+const SUB_TODOS_SQL = `SELECT id, parent_id AS parentId, status NOT IN ('done', 'cancelled') AS open FROM work_items
+  WHERE parent_id IS NOT NULL ORDER BY id`;
 
 const SERIES_PARENTS_SQL = `SELECT p.series_id AS id, p.parent_id AS parentId FROM calendar_series_parents p
   JOIN calendar_series s ON s.id = p.series_id WHERE s.ended_at IS NULL`;
@@ -59,25 +61,37 @@ function once<T>(read: () => T): () => T {
   return () => (held ??= { value: read() }).value;
 }
 
+interface SubTodo { id: string; parentId: string; open: number }
+
 export function readPlaces(db: DatabaseType): Places {
   const occurrences = once(() => new Map(db.prepare("SELECT todo_id, series_id FROM calendar_occurrences").raw().all() as Array<[string, string]>));
   const under = once(() => db.prepare(SERIES_PARENTS_SQL).all() as Array<{ id: string; parentId: string }>);
-  const repeats = once(() => new Map(under().map(({ id, parentId }) => [id, parentId])));
-  const parentStatement = once(() => db.prepare("SELECT parent_id FROM work_items WHERE id = ?").pluck());
+  const subTodos = once(() => db.prepare(SUB_TODOS_SQL).all() as SubTodo[]);
+  const parents = once(() => new Map([...subTodos(), ...under()].map(({ id, parentId }) => [id, parentId])));
+  const children = once(() => {
+    const found = new Map<string, SubTodo[]>();
+    for (const sub of subTodos()) found.set(sub.parentId, [...(found.get(sub.parentId) ?? []), sub]);
+    return found;
+  });
   const node = (id: string): string => occurrences().get(id) ?? id;
-  const parentOf = (id: string): string | null => repeats().get(id) ?? (parentStatement().get(id) as string | null | undefined) ?? null;
   const ancestors = (id: string): Set<string> => {
     const found = new Set<string>();
-    for (let at = parentOf(id); at !== null && !found.has(at); at = parentOf(at)) found.add(at);
+    for (let at = parents().get(id); at !== undefined && !found.has(at); at = parents().get(at)) found.add(at);
     return found;
   };
   return {
     node,
     above: (one, other) => ancestors(one).has(other) || ancestors(other).has(one),
+    openBelow(id) {
+      // Grows while it is walked: a closed sub-Todo may still have an open one under it.
+      const below = [...(children().get(id) ?? [])];
+      for (const sub of below) below.push(...(children().get(sub.id) ?? []));
+      return below.filter((sub) => sub.open === 1).map((sub) => sub.id).sort();
+    },
     tree() {
       const graph = new WaitGraph();
-      const rows = db.prepare(OPEN_SUB_TODOS_SQL).all() as Array<{ id: string; parentId: string }>;
-      for (const { id, parentId } of [...rows, ...under()]) {
+      const open = subTodos().filter((sub) => sub.open === 1);
+      for (const { id, parentId } of [...open, ...under()]) {
         // A sub-Todo of one day that is another day of the same repeat waits for nothing by that.
         if (node(parentId) !== node(id)) graph.add(node(parentId), node(id));
       }

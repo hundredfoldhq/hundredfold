@@ -21,8 +21,11 @@ import { isSeriesId } from "./rows.js";
 export type ReadsEnd = (id: string) => boolean;
 
 /** A Todo that exists and this caller reads; a session held to a department reads that department's and no other. */
-function readsTodo(visibility: Visibility, department: string | null, id: string): boolean {
-  const item = isTodoId(id) ? getWorkItem(id) : undefined;
+function readsTodo(exists: (id: string) => boolean, visibility: Visibility, department: string | null, id: string): boolean {
+  if (!isTodoId(id)) return false;
+  // With nothing private and no department to hold to, every Todo that exists is read: no need for the whole row.
+  if (department === null && !visibility.active) return exists(id);
+  const item = getWorkItem(id);
   if (!item || !visibility.canReadTodo(item.id)) return false;
   return department === null || scopeDepartmentOfItem(item, getWorkItem) === department;
 }
@@ -41,8 +44,10 @@ function readsSeries(db: DatabaseType, caller: CalendarCaller, visibility: Visib
 
 export function readsEndOf(db: DatabaseType, caller: CalendarCaller, visibility: Visibility): ReadsEnd {
   const department = caller.kind === "session" ? sessionScopeDepartment(getSession(caller.sessionId)) : null;
+  const found = db.prepare("SELECT 1 FROM work_items WHERE id = ?");
+  const exists = (id: string): boolean => found.get(id) !== undefined;
   return (id) => {
-    if (!isSeriesId(id)) return readsTodo(visibility, department, id);
+    if (!isSeriesId(id)) return readsTodo(exists, visibility, department, id);
     return department === null && readsSeries(db, caller, visibility, id);
   };
 }
