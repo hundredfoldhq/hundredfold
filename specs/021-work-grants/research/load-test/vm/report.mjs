@@ -218,8 +218,11 @@ else {
     for (const text of notes) console.log(`- ${text}`);
   }
   // A reset long after a request was made finds it on the disk whether it was flushed there or not, and shows nothing.
+  // Its age is in two parts: the guest's, until it asked for the plug, and the host's, until the plug was out.
   const newest = entries.filter((e) => e.kind === "machine reset" && e.how.endsWith("waiting")).map((e) => e.askedBeforeSeconds ?? NaN);
-  console.log(`\nThe plug was pulled ${newest.length} times, this long after the newest request was made: ${newest.join(", ")} s (at most 5): ${verdict(newest.length >= 3 && newest.every((seconds) => seconds <= 5))}`);
+  const pulls = ledger.pullSeconds ?? [];
+  const prompt = (seconds, at) => seconds >= 0 && pulls[at] >= 0 && seconds + pulls[at] <= 5;
+  console.log(`\nThe plug was pulled ${pulls.length} times, this long after the newest request was made, the pulling included: ${newest.map((seconds, at) => `${seconds} + ${pulls[at] ?? "?"}`).join(", ")} s (at most 5): ${verdict(newest.length >= 3 && pulls.length === newest.length && newest.every(prompt))}`);
   const { aliveSeconds = 0, seenSeconds = 0 } = ledger.control ?? {};
   console.log(`\nControl: a process left behind for ${aliveSeconds} s was seen for ${seenSeconds} s: ${verdict(aliveSeconds > 0 && seenSeconds >= aliveSeconds - 0.5)}`);
   // The five seconds of user story 1, apart from the above: a request can end late and still end.

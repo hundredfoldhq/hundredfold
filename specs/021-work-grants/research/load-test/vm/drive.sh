@@ -47,15 +47,20 @@ step() { say "$1"; in_vm "cd lt && ./node guest/$2" 2>&1 | tee -a "$out/$3.log";
 # The plug, pulled the moment the last request is in the record. The ledger comes out with that line and is put back
 # once the machine is up: nothing is flushed to the machine's disk that would not have been anyway.
 pull_the_plug() {
-  local before line pulled= ssh
+  local before line read_at pulled= ssh
   before=$(boot_id)
   say "before the machine is reset"
   while IFS= read -r line; do
     if [ "${line#PULL }" = "$line" ]; then echo "$line" | tee -a "$out/endings.log"; continue; fi
+    read_at=$(date +%s%3N)
     "$here/vm.sh" reset "$dir"
+    # How long the pulling took, by this host's clock: report.mjs adds it to the age the guest gave the request.
+    pulled=$(($(date +%s%3N) - read_at))
     say "reset"
-    printf '%s\n' "${line#PULL }" > "$out/ledger.json"
-    pulled=1
+    printf '%s\n' "${line#PULL }" | node -e '
+      const ledger = JSON.parse(require("fs").readFileSync(0, "utf8"));
+      (ledger.pullSeconds ??= []).push(Number(process.argv[1]) / 1000);
+      console.log(JSON.stringify(ledger));' "$pulled" > "$out/ledger.json"
     break
   done < <(exec "$here/vm.sh" ssh "$dir" agent "cd lt && ./node guest/endings.mjs before-reset \$HOME/ledger.json" 2>&1)
   ssh=$!
