@@ -57,6 +57,7 @@ import { CHATS_SECTION, NOTES_SECTION, ShellSectionProvider, type ShellSection }
 import { TabStateContext } from "@/components/shell/tabs/tab-state"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
 import { noteDraftKey, persistNoteDraft } from "../note-content"
+import { loadLastNotesLocation, persistLastNotesLocation } from "../notes-route"
 
 const summaries = [
   {
@@ -297,6 +298,96 @@ describe("Notes page", () => {
     await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(
       "/notes/all/n/product/new-note",
     ))
+  })
+
+  // A folder's count takes in its sub-folders (the gateway counts every ancestor), so its list does too.
+  describe("a folder that only has notes in sub-folders", () => {
+    const nested = { ...summaries[0], path: "knowledge/home/garden/soil.md", title: "Soil", folder: "home/garden" }
+    const sibling = { ...summaries[1], path: "knowledge/homework/algebra.md", title: "Algebra", folder: "homework" }
+
+    beforeEach(() => {
+      mocks.listNotes.mockResolvedValue({
+        notes: [nested, sibling],
+        folders: [
+          { path: "home", name: "home", count: 1 },
+          { path: "home/garden", name: "garden", count: 1 },
+          { path: "homework", name: "homework", count: 1 },
+        ],
+      })
+      mocks.readNote.mockImplementation(async (path: string) => ({
+        note: { ...(path === nested.path ? nested : sibling), body: "Body" },
+      }))
+    })
+
+    it("lists them in the sidebar, and not those of a folder that only shares its prefix", async () => {
+      renderPage("/notes/all")
+      await screen.findByDisplayValue("Soil")
+      fireEvent.click(within(sidebar()).getByRole("button", { name: "home" }))
+
+      expect(await noteRow(/Soil/)).toBeTruthy()
+      expect(within(sidebar()).queryByRole("button", { name: /Algebra/ })).toBeNull()
+    })
+
+    it("lists them on a phone", async () => {
+      setMobile(true)
+      renderPage("/notes/f/home")
+
+      expect(await screen.findByRole("button", { name: /Soil/ })).toBeTruthy()
+      expect(screen.queryByRole("button", { name: /Algebra/ })).toBeNull()
+    })
+  })
+
+  describe("a fresh load of /notes", () => {
+    const remember = () => persistLastNotesLocation({ folder: "research", notePath: summaries[1].path, listOpen: true })
+
+    it.each([
+      ["beside the sidebar", false],
+      ["on a phone", true],
+    ])("opens the stored note and folder %s", async (_where, mobile) => {
+      setMobile(mobile)
+      remember()
+      renderPage("/notes")
+
+      await waitFor(() => expect(address()).toBe("/notes/f/research/n/research/interviews"))
+      expect(await screen.findByDisplayValue("Interview notes")).toBeTruthy()
+      expect(loadLastNotesLocation()?.notePath).toBe(summaries[1].path)
+    })
+
+    it("opens the newest note when the stored one and its folder are gone", async () => {
+      persistLastNotesLocation({ folder: "deleted", notePath: "knowledge/deleted/gone.md", listOpen: true })
+      renderPage("/notes")
+
+      await waitFor(() => expect(address()).toBe("/notes/all/n/product/principles"))
+    })
+  })
+
+  describe("a refused New note", () => {
+    // Braced: a mock returned from a hook would be run as its teardown.
+    beforeEach(() => {
+      mocks.createNote.mockRejectedValue(new ApiError(500, "disk full"))
+    })
+
+    it("says so in the sidebar, and leaves the tab where it was", async () => {
+      renderPage("/notes/all/n/product/principles")
+      await screen.findByDisplayValue("Product principles")
+      fireEvent.click(within(sidebar()).getByRole("button", { name: "New note" }))
+
+      expect((await within(sidebar()).findByRole("alert")).textContent).toBe("The note was not created: disk full")
+      expect(address()).toBe("/notes/all/n/product/principles")
+    })
+
+    it("says so on a phone, and stops saying it once a retry works", async () => {
+      setMobile(true)
+      renderPage("/notes/all")
+      fireEvent.click(await screen.findByRole("button", { name: "New note" }))
+      expect((await screen.findByRole("alert")).textContent).toBe("The note was not created: disk full")
+      expect(address()).toBe("/notes/all")
+
+      mocks.createNote.mockResolvedValue({ note: { ...productDocument, path: "knowledge/product/new-note.md" } })
+      fireEvent.click(screen.getByRole("button", { name: "New note" }))
+      await waitFor(() => expect(address()).toBe("/notes/all/n/product/new-note"))
+      expect(screen.queryByRole("alert")).toBeNull()
+    })
   })
 
   it("quietly indents nested folders according to their path depth", async () => {

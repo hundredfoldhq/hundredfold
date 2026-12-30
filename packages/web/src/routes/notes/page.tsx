@@ -19,7 +19,7 @@ import {
   persistLastNotesLocation,
   type NotesLocation,
 } from "./notes-route"
-import type { NoteDocument, NoteSummary } from "./types"
+import type { NoteDocument, NoteFolder, NoteSummary } from "./types"
 import { notesIn } from "./visible-notes"
 
 const narrowWindowQuery = () => `(max-width: ${tabLayoutMinWidth() - 1}px)`
@@ -65,6 +65,20 @@ function useIsDark(): boolean {
   }, [theme])
 }
 
+/** The stored last location, less whatever of it no longer exists; null when nothing of it does. */
+function restorableLocation({ notes, folders }: { notes: NoteSummary[]; folders: NoteFolder[] }): NotesLocation | null {
+  const last = loadLastNotesLocation()
+  if (!last) return null
+  const noteStillExists = last.notePath ? notes.some((n) => n.path === last.notePath) : true
+  const folderStillExists = last.folder ? folders.some((f) => f.path === last.folder) : true
+  if (!noteStillExists && !folderStillExists) return null
+  return {
+    folder: folderStillExists ? last.folder : null,
+    notePath: noteStillExists ? last.notePath : null,
+    listOpen: true,
+  }
+}
+
 export function NotePage() {
   const { stacked, showList } = useNotesShell()
   const isDark = useIsDark()
@@ -87,43 +101,32 @@ export function NotePage() {
     navigate(buildNotesPath(next), opts)
   }, [navigate])
 
-  // Persist the current location so a later fresh visit can restore it.
+  // A real page load or back-forward (POP) to bare /notes reopens what was last open. Tapping the Notes tab (PUSH) is
+  // meant to land on the folders home, so it does not.
+  const restorePending = useRef(navigationType !== "PUSH" && !listOpen)
+
+  // Persist the current location so a later fresh visit can restore it. Bare /notes waits for the restore to have
+  // read the memory, since persisting it forgets what was there.
   useEffect(() => {
+    if (restorePending.current && !location.listOpen) return
     persistLastNotesLocation(location)
   }, [location])
 
-  // Restore the last-open folder/note on a fresh landing at bare /notes — but
-  // only on a real page load / back-forward (POP), never when the operator taps
-  // the Notes tab (PUSH), where landing on the folders home is intended. Runs
-  // at most once per mount.
-  const restoredRef = useRef(false)
+  // Restore, then keep a note open: desktop auto-selects the newest visible note when none is chosen, mobile leaves the
+  // list showing until the operator taps. One effect, so the auto-select cannot overtake the restore.
   useEffect(() => {
-    if (restoredRef.current) return
-    if (listOpen || selectedFolder || selectedPath) { restoredRef.current = true; return }
-    if (navigationType === "PUSH") { restoredRef.current = true; return }
-    if (!notesQuery.data) return
-    restoredRef.current = true
-    const last = loadLastNotesLocation()
-    if (!last) return
-    const notes = notesQuery.data.notes
-    const noteStillExists = last.notePath ? notes.some((n) => n.path === last.notePath) : true
-    const folderStillExists = last.folder
-      ? notesQuery.data.folders.some((f) => f.path === last.folder)
-      : true
-    if (!noteStillExists && !folderStillExists) return
-    go({
-      folder: folderStillExists ? last.folder : null,
-      notePath: noteStillExists ? last.notePath : null,
-      listOpen: true,
-    }, { replace: true })
-  }, [go, listOpen, navigationType, notesQuery.data, selectedFolder, selectedPath])
-
-  // Desktop keeps a note open at all times: auto-select the newest visible note
-  // when none is chosen. Mobile leaves the list showing until the operator taps.
-  useEffect(() => {
+    if (restorePending.current && !listOpen) {
+      if (!notesQuery.data) return
+      const last = restorableLocation(notesQuery.data)
+      if (last) {
+        go(last, { replace: true })
+        return
+      }
+    }
+    restorePending.current = false
     if (stacked || selectedPath || visibleNotes.length === 0) return
     go({ folder: selectedFolder, notePath: visibleNotes[0].path, listOpen: true }, { replace: true })
-  }, [go, selectedFolder, selectedPath, stacked, visibleNotes])
+  }, [go, listOpen, notesQuery.data, selectedFolder, selectedPath, stacked, visibleNotes])
 
   function selectFolder(folder: string | null) {
     go({ folder, notePath: null, listOpen: true })
@@ -142,12 +145,13 @@ export function NotePage() {
   }
 
   async function createNewNote() {
-    const { note } = await createNote.mutateAsync({
+    // A refusal is shown from `createNote.error`, so there is nothing to do with it here.
+    const created = await createNote.mutateAsync({
       title: "New Note",
       body: "",
       ...(selectedFolder !== null ? { folder: selectedFolder } : {}),
-    })
-    go({ folder: selectedFolder, notePath: note.path, listOpen: true })
+    }).catch(() => null)
+    if (created) go({ folder: selectedFolder, notePath: created.note.path, listOpen: true })
   }
 
   function acceptSavedNote(note: NoteDocument) {
@@ -197,6 +201,7 @@ export function NotePage() {
         onQueryChange={setQuery}
         onSelect={selectNote}
         onCreate={() => { void createNewNote() }}
+        createError={createNote.error}
         onBack={returnToFolders}
       />
     )
