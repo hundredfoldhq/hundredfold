@@ -849,10 +849,16 @@ describe("a long change", () => {
         ids.map((i) => block(flavour, `${name}${i}`, [], { text: textIn(i) }))
       const doc = handMade(
         block("affine:page", "page", ["note"]),
-        block("affine:note", "note", ids.map((i) => `o${i}`)),
+        block("affine:note", "note"),
         ...make("affine:paragraph", "o"),
       )
       const blocks = doc.getMap<Y.Map<unknown>>("blocks")
+      // One at a time, as a note's blocks are added: Yjs walks such a list to find anything in it.
+      const listed = (name: string) => {
+        const children = blocks.get("note")!.get("sys:children") as Y.Array<string>
+        for (let i = ids.length - 1; i >= 0; i--) children.insert(0, [`${name}${i}`])
+      }
+      listed("o")
       const recorder = new ChangeRecorder()
       let recording = 0
       doc.on("afterTransaction", (tr) => {
@@ -866,7 +872,7 @@ describe("a long change", () => {
         children.delete(0, children.length)
         for (const i of ids) blocks.delete(`o${i}`)
         for (const [id, one] of make("affine:list", "n")) blocks.set(id, one as Y.Map<unknown>)
-        children.push(ids.map((i) => `n${i}`))
+        listed("n")
       }, "agent")
       const record = recorder.record()
       const from = performance.now()
