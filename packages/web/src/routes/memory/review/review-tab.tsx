@@ -125,8 +125,13 @@ function useAfresh(viewer: string, asked: string, selection: Selection): void {
   }, [viewer])
 }
 
+/** The rows the list no longer has, where it would have shown them: the tab may have been left, and another store picked. */
+const keptRows = (misses: readonly Miss[], { quotable, store, kind }: ReviewTabProps): Miss[] =>
+  misses.filter(({ code, suggestion }) => code === "stale" && quotable.has(suggestion.entry.store)
+    && (store === null || suggestion.entry.store === store) && (kind === null || suggestion.kind === kind))
+
 function useReviewTab(props: ReviewTabProps) {
-  const { viewer, stores, unread, quotable, store, kind } = props
+  const { viewer, stores, unread, store, kind } = props
   const list = useReviewList(store, kind)
   const held = useReview(viewer)
   const { pending, send } = useDecide(viewer)
@@ -160,12 +165,16 @@ function useReviewTab(props: ReviewTabProps) {
     landing.current = null
     writeReview(viewer, { ask: null })
   }
-  const dismiss = () => clearReview(viewer)
+  const dismiss = () => {
+    clearReview(viewer)
+    // The button that asked goes with what it dismissed.
+    focusOn(box.current)
+  }
   const dismissRow = (miss: Miss) => {
     landing.current = { row: miss.suggestion.id, index: itemsIn(box.current).findIndex((item) => item.dataset.suggestion === miss.suggestion.id) }
     writeReview(viewer, { misses: held.misses.filter((each) => each !== miss) })
   }
-  const gone = held.misses.filter((miss) => miss.code === "stale" && quotable.has(miss.suggestion.entry.store))
+  const gone = keptRows(held.misses, props)
   return {
     ...props, list, held, pending, ready, selection, box, said, choosing, setChoosing, decideOne, decideMany, yes, no, dismiss, dismissRow, gone,
     name: storeNamer(stores, unread),

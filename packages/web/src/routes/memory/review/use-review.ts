@@ -22,8 +22,9 @@ function listQuery(store: string | null, kind: SuggestionKind | null, cursor: st
 
 export function useReviewList(store: string | null, kind: SuggestionKind | null) {
   const client = useQueryClient()
+  const key = JSON.stringify([store, kind])
   const { pages, ...list } = useCursorPages({
-    name: "review", key: JSON.stringify([store, kind]), enabled: true, fresh: EVERY_TIME,
+    name: "review", key, enabled: true, fresh: EVERY_TIME,
     read: (cursor) => memoryApi.review(listQuery(store, kind, cursor)),
   })
   const gone = refused(list.error)
@@ -33,8 +34,11 @@ export function useReviewList(store: string | null, kind: SuggestionKind | null)
   useEffect(() => {
     if (counts) client.setQueryData(reviewCountsKey(store), counts)
   }, [client, store, counts])
-  useOnReturn(list.retry, !gone)
-  return { ...list, rows, counts: counts ?? NO_COUNTS, hasMore: !gone && list.hasMore }
+  // A read on its way is joined, not cancelled: it may be the next page.
+  useOnReturn(() => void client.refetchQueries({ queryKey: [...MEMORY_KEY, "review", key], exact: true }, { cancelRefetch: false }), !gone)
+  // A kind narrows the list and not the counts, so those last read for the store stand until this list is in.
+  const shown = counts ?? client.getQueryData<SuggestionCounts>(reviewCountsKey(store)) ?? NO_COUNTS
+  return { ...list, rows, counts: shown, hasMore: !gone && list.hasMore }
 }
 
 /** The entry a duplicate repeats, to be shown beside it. */

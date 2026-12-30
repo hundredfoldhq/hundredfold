@@ -120,6 +120,17 @@ describe("the list", () => {
     expect(row("fact plain").queryByText(/only|because/i)).toBeNull()
   })
 
+  it("keeps the counts while another kind is being read", async () => {
+    open()
+    await screen.findByText("fact refunds")
+    await settled()
+    api.review.mockReturnValue(new Promise(() => {}))
+    const kinds = within(screen.getByRole("group", { name: "Suggestion type" }))
+    fireEvent.click(kinds.getByRole("button", { name: "Move 1" }))
+    await screen.findByText("Loading suggestions…")
+    expect(kinds.getAllByRole("button").map((button) => button.textContent)).toEqual(["All 3", "Move 1", "Looks personal 1", "Duplicate 1"])
+  })
+
   it("has the tab's count on the other sections too", async () => {
     open("/memory")
     expect(await screen.findByRole("button", { name: /^Review\s*3\s*to decide$/ })).toBeTruthy()
@@ -243,6 +254,25 @@ describe("many at once", () => {
     expect(row("fact third").getByRole("button", { name: "Accept" })).toBeTruthy()
     fireEvent.click(row("fact second").getByRole("button", { name: "Dismiss" }))
     expect(screen.queryByText("fact second")).toBeNull()
+    fireEvent.click(document.querySelector<HTMLElement>(".mem-said button")!)
+    expect(document.activeElement).toBe(document.querySelector(".mem-list"))
+  })
+
+  it("shows a kept row only under a filter that would have listed it", async () => {
+    decides({ "s-refunds": "stale" })
+    open()
+    await screen.findByText("fact refunds")
+    await waitFor(() => expect(row("fact refunds").getByRole("button", { name: "Reject" })).toBeTruthy())
+    fireEvent.click(row("fact refunds").getByRole("button", { name: "Reject" }))
+    await waitFor(() => expect(said()).toContain("Not rejected."))
+    expect(screen.getByText("fact refunds")).toBeTruthy()
+    const section = (name: RegExp) => fireEvent.click(within(screen.getByRole("navigation", { name: "Memory sections" })).getByRole("button", { name }))
+    section(/^Entries/)
+    section(/^Review/)
+    expect(await screen.findByText("fact lena")).toBeTruthy()
+    expect(screen.getByText("fact refunds")).toBeTruthy()
+    fireEvent.click(within(screen.getByRole("group", { name: "Suggestion type" })).getByRole("button", { name: /^Duplicate/ }))
+    await waitFor(() => expect(screen.queryByText("fact refunds")).toBeNull())
   })
 
   it("says it cannot tell where the gateway did not answer, and keeps the selection", async () => {

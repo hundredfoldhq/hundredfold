@@ -55,11 +55,8 @@ export function writeReview(viewer: string, next: Partial<Held>): void {
 
 export const clearReview = (viewer: string): void => writeReview(viewer, NOTHING)
 
-const stores = (ask: Ask): string[] => [
-  ...ask.sent.map((row) => row.entry.store),
-  ...ask.sent.flatMap((row) => (row.kind === "move" && row.target ? [row.target] : [])),
-  ...(ask.target ? [ask.target] : []),
-]
+/** Those of the entries it quotes, and the one the person chose. A suggested store is only ever named as it is now. */
+const stores = (ask: Ask): string[] => [...ask.sent.map((row) => row.entry.store), ...(ask.target ? [ask.target] : [])]
 
 /** Drops whatever quotes an entry of a store the viewer has lost, or names one they chose. */
 export function dropReview(viewer: string, lost: (store: string) => boolean): void {
