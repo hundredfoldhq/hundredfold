@@ -26,6 +26,8 @@ describe("the words of an order", () => {
     expect(stateNote("loop")).toContain("loop")
     expect(beforeNote("cancelled")).toBe("It goes ahead")
     expect(beforeNote("set_aside")).toBe("Set aside")
+    // "Done" alone would read as the later one being done.
+    expect(beforeNote("done")).toBe("This is done, so it goes ahead")
   })
 })
 

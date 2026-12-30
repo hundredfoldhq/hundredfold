@@ -41,8 +41,8 @@ export interface RelationOrders {
   todo: TodoOrders
   /** A change made on a row, rather than in a form that says why it was refused itself. */
   fail: (error: unknown) => void
-  /** "Cancel this one too", for who may. */
-  cancel?: () => void
+  /** "Cancel this one too", for who may; `blocked` says why it cannot be yet. */
+  cancel?: { run: () => void; blocked?: string }
 }
 
 const linkedTo = (relation: WorkItemRelationWire): string | undefined =>
@@ -83,16 +83,26 @@ function useOrderActions(section: React.RefObject<HTMLElement | null>, orders: R
   }
 }
 
-function Held({ id, orders }: { id: string; orders: RelationOrders }) {
+/** The held card goes once it is answered, so the focus moves to the row the answer left. */
+function Held({ id, orders, focusOn }: { id: string; orders: RelationOrders; focusOn: (row: string) => void }) {
   const sheet = useIsTaskMobile()
   const held = heldBy(orders.todo.orders)
   if (!orders.todo.orders.held || held.length === 0) return null
-  return (
-    <HeldChoices
-      held={held} later="todo" exclude={new Set([id])} sheet={sheet} apply={orders.todo.apply}
-      drop={orders.cancel && { label: "Cancel this one too", run: orders.cancel }}
-    />
-  )
+  const apply = async (drafts: OrderDraft[]) => {
+    await orders.todo.apply(drafts)
+    const [first] = drafts
+    focusOn(first.do === "replace" ? first.end.id : rowKey(held[0]))
+  }
+  const { cancel } = orders
+  const drop = cancel && {
+    label: "Cancel this one too",
+    blocked: cancel.blocked,
+    run: () => {
+      cancel.run()
+      focusOn(rowKey(held[0]))
+    },
+  }
+  return <HeldChoices held={held} later="todo" exclude={new Set([id])} sheet={sheet} apply={apply} drop={drop} />
 }
 
 export function RelationsSection({
@@ -121,7 +131,7 @@ export function RelationsSection({
   return (
     <section ref={section} data-testid="task-relations">
       <SectionKicker />
-      {orders && <Held id={id} orders={orders} />}
+      {orders && <Held id={id} orders={orders} focusOn={actions.focusOn} />}
       {rows.map((relation) => (
         <RelationRow
           key={`${relation.kind}-${relation.direction}-${relation.other.id}`} relation={relation} onRemove={editing?.onRemove}

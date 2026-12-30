@@ -6,7 +6,8 @@ import type { OrderEnd } from "@/lib/orders"
 /* The Todos an order can name, by what is typed. The operator has the Todo search. A board member has none, and reads the
  * lists of their own boards, which are matched here. */
 
-const SHOWN = 8
+/** More than a list shows, so that what it leaves out does not use up the room. */
+const READ = 30
 /** How many pages of one board's list a member's search reads: a hundred Todos each. */
 const MEMBER_PAGES = 5
 
@@ -18,7 +19,7 @@ const offered = (todo: WorkItemCompactWire): boolean => todo.status !== "cancell
 async function boardMatches(department: string, needle: string): Promise<WorkItemCompactWire[]> {
   const found: WorkItemCompactWire[] = []
   let offset: number | null = 0
-  for (let page = 0; page < MEMBER_PAGES && offset !== null && found.length < SHOWN; page += 1) {
+  for (let page = 0; page < MEMBER_PAGES && offset !== null && found.length < READ; page += 1) {
     const read: Awaited<ReturnType<typeof api.listWorkItems>> = await api.listWorkItems({ department, offset, limit: 100 })
     found.push(...read.workItems.filter((todo) => offered(todo) && `${todo.id} ${todo.title}`.toLowerCase().includes(needle)))
     offset = read.nextOffset ?? null
@@ -28,39 +29,47 @@ async function boardMatches(department: string, needle: string): Promise<WorkIte
 
 async function search(text: string, boards: readonly string[] | null): Promise<OrderEnd[]> {
   const found = boards === null
-    ? (await api.searchWorkItems({ text, limit: SHOWN })).workItems.filter(offered)
+    ? (await api.searchWorkItems({ text, limit: READ })).workItems.filter(offered)
     : (await Promise.all(boards.map((board) => boardMatches(board, text.toLowerCase())))).flat()
-  return found.slice(0, SHOWN).map(endOf)
+  return found.map(endOf)
 }
 
 export interface OrderSearch {
   results: OrderEnd[]
   failed: boolean
+  /** What is typed has not been answered yet. */
+  pending: boolean
 }
 
-const NOTHING: OrderSearch = { results: [], failed: false }
+interface Answer {
+  text: string
+  results: OrderEnd[]
+  failed: boolean
+}
 
-/** Nothing until two characters are typed. */
+/** Nothing until two characters are typed, and nothing that was found for something else. */
 export function useOrderSearch(query: string): OrderSearch {
   const grants = useMemberGrants()
   const boards = grants === null ? null : grants.map((grant) => grant.department).join("\n")
-  const [state, setState] = useState<OrderSearch>(NOTHING)
+  const [answer, setAnswer] = useState<Answer | null>(null)
+  const text = query.trim()
+  const asked = text.length >= 2
   useEffect(() => {
-    const text = query.trim()
-    if (text.length < 2) {
-      setState(NOTHING)
-      return
-    }
+    // Forgotten here, so that the same words typed again wait for a new answer.
+    setAnswer(null)
+    if (!asked) return
     let cancelled = false
     const timer = window.setTimeout(() => {
       void search(text, boards === null ? null : boards.split("\n").filter(Boolean))
-        .then((results) => { if (!cancelled) setState({ results, failed: false }) })
-        .catch(() => { if (!cancelled) setState({ results: [], failed: true }) })
+        .then((results) => { if (!cancelled) setAnswer({ text, results, failed: false }) })
+        .catch(() => { if (!cancelled) setAnswer({ text, results: [], failed: true }) })
     }, 200)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [query, boards])
-  return state
+  }, [text, asked, boards])
+  // The answer on hand may be for what was typed a moment ago, and Enter would pick from it.
+  const current = asked && answer?.text === text ? answer : null
+  return { results: current?.results ?? [], failed: current?.failed ?? false, pending: asked && current === null }
 }

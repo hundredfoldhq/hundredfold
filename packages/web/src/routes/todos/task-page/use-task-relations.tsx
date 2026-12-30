@@ -2,11 +2,16 @@ import { useEffect, useState } from "react"
 import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError, type WorkItemDetailWire, type WorkItemRelationKindWire, type WorkItemRelationWire } from "@/lib/api"
 import { onComposerFocusRequest } from "./composer-focus"
-import { RelationsSection } from "./relations"
+import { RelationsSection, type RelationOrders } from "./relations"
 import { useTodoOrders } from "./use-todo-orders"
 
 const pageOf = (detail: WorkItemDetailWire | undefined): { id?: string; relations?: WorkItemRelationWire[] } =>
   ({ id: detail?.workItem.id, relations: detail?.relations })
+
+/** "Cancel this one too". The gateway cancels nothing over open sub-Todos, and it cascades only a Done. */
+export function cancelChoice(openChildren: number, run: () => void): RelationOrders["cancel"] {
+  return { run, blocked: openChildren > 0 ? `${openChildren} sub-Todo${openChildren === 1 ? "" : "s"} still open` : undefined }
+}
 
 /**
  * The task page's relations: the section (absent while there is nothing to show) and, for a reader who may
@@ -25,7 +30,7 @@ export function useTaskRelations({
   /** May change this Todo's schedule, so may order it. */
   orderable: boolean
   /** Cancels this Todo, for who may. */
-  cancel?: () => void
+  cancel?: RelationOrders["cancel"]
   failWith: (fallback: string) => (error: unknown) => void
 }) {
   const { id, relations = [] } = pageOf(detail)

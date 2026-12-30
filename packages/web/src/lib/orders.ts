@@ -94,6 +94,7 @@ export const stateNote = (state: OrderState): string | null => AFTER_NOTES[state
 
 /** The same, told from the earlier end, where "cancelled" is of this one. */
 export function beforeNote(state: OrderState): string | null {
+  if (state === "done") return "This is done, so it goes ahead"
   if (state === "held") return "It is waiting for a choice"
   if (state === "cancelled") return "It goes ahead"
   if (state === "not_planned") return "Not counted until it is on the calendar"

@@ -51,7 +51,7 @@ function useFound(id: string, kind: AddKind, query: string): { results: Found[];
   const links = useRelationSearch(id, ordering ? "" : query)
   const orders = useOrderSearch(ordering ? query : "")
   if (!ordering) return { results: links, failed: false }
-  return { results: orders.results.flatMap((end) => (end.type === "todo" && end.id !== id ? [end] : [])), failed: orders.failed }
+  return { results: orders.results.flatMap((end) => (end.type === "todo" && end.id !== id ? [end] : [])).slice(0, 8), failed: orders.failed }
 }
 
 interface AddFormProps {

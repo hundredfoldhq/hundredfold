@@ -51,7 +51,7 @@ import { useOpenRepeat } from "./schedule/repeat-line"
 import { useSubBoardView } from "./use-sub-board-view"
 import { LazySubBoardDialog } from "../board/sub-board-dialog-lazy"
 import { useSubTaskMutations } from "./use-subtask-mutations"
-import { useTaskRelations } from "./use-task-relations"
+import { cancelChoice, useTaskRelations } from "./use-task-relations"
 import { AttachmentDropSurface, AttachmentsSection, currentFileCount } from "./attachments"
 import { useTaskAttachments } from "./use-task-attachments"
 import { CommentsSection } from "./activity"
@@ -233,7 +233,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const relations = useTaskRelations({
     detail, editable: caps.operatorControls, orderable: caps.schedule, failWith,
-    cancel: caps.operatorControls ? () => pickers.transitionTo("cancelled", { cascade: closeGate.openDescendants > 0 }) : undefined,
+    cancel: caps.operatorControls ? cancelChoice(closeGate.openChildren, () => pickers.transitionTo("cancelled")) : undefined,
   })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => raiseNotice({ level: "error", title: `Couldn't attach ${filenames.join(", ")}` }), onRefused: (title) => raiseNotice({ level: "error", title }) })
 

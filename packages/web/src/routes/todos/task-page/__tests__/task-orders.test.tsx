@@ -5,7 +5,7 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError, type WorkItemDetailWire, type WorkItemRelationWire } from "@/lib/api"
 import type { AfterOrderWire, OrdersWire } from "@/lib/orders"
-import { useTaskRelations } from "../use-task-relations"
+import { cancelChoice, useTaskRelations } from "../use-task-relations"
 
 const calls = vi.hoisted(() => ({
   getFeatures: vi.fn(), getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(), searchWorkItems: vi.fn(), listWorkItems: vi.fn(),
@@ -28,7 +28,7 @@ const view = (of: OrdersWire, patch = {}) => ({ todoId: "TSK-1", version: 1, ord
 const blockedBy = (id: string, title: string, status = "backlog"): WorkItemRelationWire =>
   ({ kind: "blocks", direction: "in", other: { id, title, status } }) as unknown as WorkItemRelationWire
 
-interface Props { relations?: WorkItemRelationWire[]; editable?: boolean; orderable?: boolean; cancel?: () => void }
+interface Props { relations?: WorkItemRelationWire[]; editable?: boolean; orderable?: boolean; cancel?: { run: () => void; blocked?: string } }
 
 const stored = { version: 1 }
 
@@ -188,13 +188,44 @@ describe("a Todo's orders among its relations", () => {
     calls.getTodoSchedule.mockResolvedValue(view(held))
     writes(orders())
     const cancel = vi.fn()
-    show({ relations: [blockedBy("TSK-2", "Write", "cancelled")], cancel })
+    show({ relations: [blockedBy("TSK-2", "Write", "cancelled")], cancel: cancelChoice(0, cancel) })
     const group = await screen.findByRole("group", { name: "Waiting for your choice" })
     expect(group.textContent).toContain("“Write” was cancelled, so this is waiting for your choice.")
     fireEvent.click(within(group).getByRole("button", { name: "Cancel this one too" }))
     expect(cancel).toHaveBeenCalled()
     fireEvent.click(within(group).getByRole("button", { name: "Go ahead anyway" }))
     await waitFor(() => expect(calls.patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { orders: [{ do: "set_aside", order: "link:TSK-2" }], expectedVersion: 1 }))
+  })
+
+  it("does not offer to cancel over open sub-Todos, and says how many", async () => {
+    calls.getTodoSchedule.mockResolvedValue(view(held))
+    const cancel = vi.fn()
+    show({ relations: [blockedBy("TSK-2", "Write", "cancelled")], cancel: cancelChoice(2, cancel) })
+    const group = await screen.findByRole("group", { name: "Waiting for your choice" })
+    expect(within(group).getByRole("button", { name: "Cancel this one too" })).toHaveProperty("disabled", true)
+    expect(within(group).getByText("2 sub-Todos still open")).toBeTruthy()
+  })
+
+  it("focuses the row left behind once Go ahead anyway has removed the card", async () => {
+    const link: AfterOrderWire = { id: "link:TSK-2", kind: "blocked_by", state: "held", earlier: todo("TSK-2", "Write", "cancelled") }
+    calls.getTodoSchedule.mockResolvedValue(view(held))
+    writes(orders([{ ...link, state: "set_aside" }]))
+    show({ relations: [blockedBy("TSK-2", "Write", "cancelled")] })
+    fireEvent.click(await screen.findByRole("button", { name: "Go ahead anyway" }))
+    await waitFor(() => expect(focused()).toBe("Count Blocked by TSK-2 Write again"))
+    expect(screen.queryByRole("group", { name: "Waiting for your choice" })).toBeNull()
+  })
+
+  it("focuses the new row once waiting for another has removed the card", async () => {
+    calls.getTodoSchedule.mockResolvedValue(view(held))
+    calls.searchWorkItems.mockResolvedValue({ workItems: [{ id: "TSK-30", title: "Rewrite", status: "backlog" }] })
+    writes(orders([{ id: "ord_8", kind: "must_after", state: "counts", earlier: todo("TSK-30", "Rewrite") }]))
+    show({ relations: [blockedBy("TSK-2", "Write", "cancelled")] })
+    fireEvent.click(await screen.findByRole("button", { name: "Wait for another Todo" }))
+    const picker = await screen.findByTestId("order-wait-picker")
+    fireEvent.change(within(picker).getByLabelText("Search Todos"), { target: { value: "rew" } })
+    fireEvent.click(await within(picker).findByRole("menuitem", { name: /Rewrite/ }))
+    await waitFor(() => expect(focused()).toBe("Set aside Must come after TSK-30 Rewrite"))
   })
 
   it("keeps the picker and the typing when waiting for another is refused", async () => {

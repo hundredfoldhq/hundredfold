@@ -17,8 +17,8 @@ export interface HeldChoicesProps {
   sheet: boolean
   /** Rejects with why it was refused, which is said here with what was typed left as it was. */
   apply: (drafts: OrderDraft[]) => void | Promise<unknown>
-  /** "Cancel this one too", or "End the repeat"; absent for who may not. */
-  drop?: { label: string; run: () => void }
+  /** "Cancel this one too", or "End the repeat"; absent for who may not. `blocked` says why it cannot be done yet. */
+  drop?: { label: string; run: () => void; blocked?: string }
 }
 
 function question(held: readonly AfterOrderWire[], later: HeldChoicesProps["later"]): string {
@@ -70,8 +70,9 @@ export function HeldChoices({ held, later, exclude, sheet, apply, drop }: HeldCh
             </Shell>
           )}
         </div>
-        {drop && <Button type="button" size="sm" variant="destructive-soft" className="pointer-coarse:min-h-11" disabled={busy} onClick={drop.run}>{drop.label}</Button>}
+        {drop && <Button type="button" size="sm" variant="destructive-soft" className="pointer-coarse:min-h-11" disabled={busy || !!drop.blocked} onClick={drop.run}>{drop.label}</Button>}
       </div>
+      {drop?.blocked && <p className="text-[12px] text-[var(--text-tertiary)]">{drop.blocked}</p>}
       {error && !picking && <InlineMessage level="warning" role="alert" className="text-[12px]">{error}</InlineMessage>}
     </div>
   )

@@ -4,7 +4,14 @@ import { PickerNote, PickerRow } from "@/routes/todos/pickers/picker-shell"
 import { OrderEndName } from "./order-end"
 import { useOrderSearch } from "./use-order-search"
 
+const SHOWN = 8
+
 const rowText = (end: OrderEnd): string => (end.type === "todo" ? `${end.id} ${end.title}` : end.title).toLowerCase()
+
+function emptyNote(needle: string, pending: boolean): string {
+  if (needle.length < 2) return "Type a word of a Todo's title or ID."
+  return pending ? "Searching…" : "Nothing matches."
+}
 
 /**
  * Choosing the earlier one, inside a picker: the repeats on offer, which are listed at once, and the Todos found by what is
@@ -18,10 +25,11 @@ export function EarlierList({ repeats, exclude, sheet, onPick }: {
   onPick: (end: OrderEnd) => void
 }) {
   const [query, setQuery] = useState("")
-  const { results, failed } = useOrderSearch(query)
+  const { results, failed, pending } = useOrderSearch(query)
   const list = useRef<HTMLDivElement>(null)
   const needle = query.trim().toLowerCase()
-  const shown = [...repeats.filter((end) => rowText(end).includes(needle)), ...results].filter((end) => !exclude.has(end.id))
+  const offered = (ends: readonly OrderEnd[]) => ends.filter((end) => !exclude.has(end.id))
+  const shown = [...offered(repeats.filter((end) => rowText(end).includes(needle))), ...offered(results).slice(0, SHOWN)]
   const label = repeats.length > 0 ? "Search repeats and Todos" : "Search Todos"
   const onKeyDown = (event: React.KeyboardEvent) => {
     if (event.key === "Enter" && needle && shown[0]) {
@@ -51,7 +59,7 @@ export function EarlierList({ repeats, exclude, sheet, onPick }: {
         ))}
       </div>
       {failed && <PickerNote>Couldn&apos;t search Todos. Try again.</PickerNote>}
-      {shown.length === 0 && !failed && <PickerNote>{needle.length < 2 ? "Type two letters of a Todo's title or ID." : "Nothing matches."}</PickerNote>}
+      {shown.length === 0 && !failed && <PickerNote>{emptyNote(needle, pending)}</PickerNote>}
     </>
   )
 }

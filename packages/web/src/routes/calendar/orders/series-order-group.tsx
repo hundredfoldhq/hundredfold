@@ -98,9 +98,11 @@ function AddOrder({ row, repeats, exclude, onAdd }: { row: RowState; repeats: re
 }
 
 /** The rows as they will be once saved, and what is done to them here, each leaving the focus on what is left. */
-function useOrderRows({ series, drafts, change }: SeriesOrderGroupProps, group: React.RefObject<HTMLDivElement | null>, add: RowState) {
+function useOrderRows({ series, drafts, change, startsAgent }: SeriesOrderGroupProps, group: React.RefObject<HTMLDivElement | null>, add: RowState) {
   const focusOn = useFocusAfter(group, '[data-testid="series-order-add"]')
-  const rows = draftedRows(series?.orders?.after ?? [], drafts)
+  // Kept in the form, so that switching "starts an agent" off again brings them back.
+  const drafted = draftedRows(series?.orders?.after ?? [], drafts)
+  const rows = startsAgent ? drafted.filter((one) => !one.added) : drafted
   return {
     rows,
     before: series?.orders?.before ?? [],

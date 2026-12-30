@@ -6,8 +6,9 @@ import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/lib/api"
 import type { SeriesWire } from "@/lib/calendar-api"
-import type { AfterOrderWire, OrdersWire } from "@/lib/orders"
+import type { AfterOrderWire, OrderDraft, OrdersWire } from "@/lib/orders"
 import { SeriesEditor } from "../series/series-editor"
+import { seriesForm, seriesInput } from "../series/series-form"
 import { seriesFixture } from "./series-fixtures"
 
 const calls = vi.hoisted(() => ({ getSeries: vi.fn(), createSeries: vi.fn(), patchSeries: vi.fn(), deleteSeries: vi.fn(), searchWorkItems: vi.fn() }))
@@ -150,6 +151,30 @@ describe("a repeat's orders in its editor", () => {
     await waitFor(() => expect(screen.queryByTestId("order-wait-picker")).toBeNull())
     save()
     await waitFor(() => expect(calls.patchSeries).toHaveBeenCalledWith("ser_practice", expect.objectContaining({ orders: [{ do: "replace", order: "ord_2", earlier: "TSK-30" }] })))
+  })
+
+  it("picks nothing with Enter from what was found for other words", async () => {
+    calls.searchWorkItems.mockResolvedValue({ workItems: [{ id: "TSK-30", title: "Rewrite", status: "backlog" }] })
+    const { group } = editor(practice())
+    fireEvent.click(addButton())
+    const picker = await screen.findByTestId("series-picker-order-add")
+    const box = await within(picker).findByLabelText("Search repeats and Todos")
+    fireEvent.change(box, { target: { value: "rew" } })
+    await within(picker).findByRole("menuitem", { name: /Rewrite/ })
+    calls.searchWorkItems.mockResolvedValue({ workItems: [] })
+    fireEvent.change(box, { target: { value: "minutes" } })
+    expect(within(picker).queryByRole("menuitem", { name: /Rewrite/ })).toBeNull()
+    expect(within(picker).getByText("Searching…")).toBeTruthy()
+    fireEvent.keyDown(box, { key: "Enter" })
+    expect(within(group()).queryByText("Rewrite")).toBeNull()
+    expect(await within(picker).findByText("Nothing matches.")).toBeTruthy()
+  })
+
+  it("leaves out an order chosen before \"starts an agent\" was switched on", () => {
+    const chosen: OrderDraft = { do: "set", kind: "after", end: { type: "series", id: "ser_warm", title: "Warm-up" } }
+    const form = { ...seriesForm(practice(), "2026-03-06", "ops"), orders: [chosen, { do: "remove" as const, order: "ord_1" }] }
+    expect(seriesInput({ ...form, start: true, employee: "ada" })).toMatchObject({ orders: [{ do: "remove", order: "ord_1" }] })
+    expect(seriesInput(form)).toMatchObject({ orders: [{ do: "set", earlier: "ser_warm", kind: "after" }, { do: "remove", order: "ord_1" }] })
   })
 
   it("ends a held repeat with the question Delete asks", async () => {

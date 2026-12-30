@@ -248,6 +248,12 @@ function placement(form: SeriesForm): Pick<SeriesInput, "board" | "parentId"> {
 }
 
 /** The body for the gateway, or what is wrong with the form. */
+/** A repeat that starts an agent can have no new order, so one chosen before that was switched on is not sent. */
+function ordersSent({ orders, start }: SeriesForm): Pick<SeriesInput, "orders"> {
+  const sent = start ? orders.filter((draft) => draft.do !== "set" && draft.do !== "replace") : orders
+  return sent.length > 0 ? { orders: draftOps(sent) } : {}
+}
+
 export function seriesInput(form: SeriesForm): SeriesInput | string {
   const problem = problemWith(form) ?? typedProblem(form)
   if (problem) return problem
@@ -264,7 +270,7 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
     startsOn: form.startsOn,
     endsOn: form.endsOn || null,
     paused: form.paused,
-    ...(form.orders.length > 0 ? { orders: draftOps(form.orders) } : {}),
+    ...ordersSent(form),
   }
 }
 
