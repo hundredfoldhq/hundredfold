@@ -99,6 +99,30 @@ describe("an earlier day whose time has passed", () => {
     expect(await ahead(practice)).toEqual(["04 16:30-17:00"]);
   });
 
+  it("has no turn from a sub-Todo that ended on a calendar the day is not on", async () => {
+    const { warm, practice } = await pair();
+    const { createUser } = await import("../../accounts/users.js");
+    const ana = `user:${createUser(db, { email: "ana@example.test", displayName: "Ana", passwordHash: null, createdBy: "@operator", instanceRole: "member" }).id}`;
+    // The earlier day is on Ana's calendar, still to come, and its sub-Todo is on this one, where its time has ended.
+    db.prepare("UPDATE todo_schedule SET owner = ? WHERE todo_id = ?").run(ana, warm);
+    db.prepare("UPDATE calendar_work_blocks SET owner = ? WHERE todo_id = ?").run(ana, warm);
+    const sub = await todo("Stretch", { parentId: warm });
+    await expectStatus(write(sub, undefined, { fixedStart: at(MONDAY, "08:15"), fixedDurationMin: 15 }), 200);
+    const repair = () => lib.apply.repairCalendar(db, OWNER, { config: harness.context.getConfig(), now: Date.now() });
+    repair();
+    now("08:45");
+    repair();
+    expect(turns()).toEqual([]);
+    const { calendarOrders } = await import("../orders/resolve.js");
+    const held = () => calendarOrders({ db, config: harness.context.getConfig(), owner: OWNER, now: Date.now() }).orders
+      .filter((one) => one.later === practice).map(({ earlier, members, partial }) => ({ earlier, members, partial }));
+    expect(held()).toEqual([{ earlier: warm, members: [sub], partial: true }]);
+    // Its turn on Ana's calendar is not told here either.
+    now("09:40");
+    db.prepare("INSERT INTO calendar_turns (todo_id, ended_at) VALUES (?, ?)").run(warm, at(MONDAY, "09:30"));
+    expect(held()).toEqual([{ earlier: warm, members: [sub], partial: true }]);
+  });
+
   it("has its turn once the last of its blocks has ended", async () => {
     const { warm } = await pair(120);
     // Two blocks: an hour at 09:00 and one at 16:00.

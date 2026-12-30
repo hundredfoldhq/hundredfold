@@ -91,10 +91,10 @@ function sharedBy(query: Omit<OrdersQuery, "coming">, world: World): Shared {
 /** The later one gets no time: under "Must come after" it says so, under "Comes after" there is no order at all. */
 const held = (base: Base): Facts => (base.must ? { ...base, members: [], hold: true } : undefined);
 
-/** Whether the planned time of the earlier one, which is here, has ended (FR-021, research R5). */
-function hadTurn({ db, owner, now }: Run, earlier: string, members: readonly string[]): boolean {
-  if (members.length === 0) return false;
-  if (db.prepare("SELECT 1 FROM calendar_turns WHERE todo_id = ?").get(earlier)) return true;
+/** Whether the planned time of the earlier one has ended (FR-021, research R5). One on another calendar is not known to have had any. */
+function hadTurn({ db, owner, now }: Run, { id, calendar }: OrderTodo, members: readonly string[]): boolean {
+  if (calendar !== owner || members.length === 0) return false;
+  if (db.prepare("SELECT 1 FROM calendar_turns WHERE todo_id = ?").get(id)) return true;
   const ended = lastEndOn(db, owner, members);
   return ended !== undefined && Date.parse(ended) <= now;
 }
@@ -109,7 +109,7 @@ function todoFacts(run: Run, item: OrderTodo, base: Base): Facts {
   if (!run.reads(item.id)) return held(base);
   const work = run.work(item.id);
   const members = membersOn(work, run.reads, run.owner);
-  if (base.pair && !base.must && hadTurn(run, item.id, members)) return undefined;
+  if (base.pair && !base.must && hadTurn(run, item, members)) return undefined;
   return { ...base, members, ...(members.length < work.length ? { partial: true } : {}), ...dueOf(item) };
 }
 

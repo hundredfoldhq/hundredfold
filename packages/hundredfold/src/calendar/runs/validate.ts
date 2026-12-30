@@ -237,9 +237,11 @@ function orderFailure(trial: Trial, live: readonly ProposedChange[]): Failure | 
   const early = putTooSoon(trial, jobs);
   if (early) return early;
   const already = new Set(brokenOrders(calendar, input.snapshot.blocks.map(planBlock)).map(pairOf));
-  // With each Todo as it was: an estimate breaks no order by itself, since the repair that follows places the rest and moves what waits.
+  // An estimate breaks no order by itself, since the repair that follows places the rest and moves what waits. So one counts as
+  // broken only where it is with each Todo as it was and as the run leaves it, whose shorter estimate may need no more time.
+  const asLeft = new Set(brokenOrders(calendar, trial.kept, jobs).map(pairOf));
   for (const broken of brokenOrders(calendar, trial.kept)) {
-    const change = already.has(pairOf(broken)) ? undefined : breaker(trial, live, broken);
+    const change = already.has(pairOf(broken)) || !asLeft.has(pairOf(broken)) ? undefined : breaker(trial, live, broken);
     if (change) return [change, no("FR-014", "It would leave something before what it comes after")];
   }
   return null;

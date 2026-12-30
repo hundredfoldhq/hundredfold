@@ -262,6 +262,17 @@ describe("checkChanges with orders (specs/024-calendar-order, FR-014)", () => {
     expect(check(guessed(), [estimating("e", 120), moving("e", "ke", 4, "10:30", "11:30")]).rejected).toEqual([]);
   });
 
+  it("takes a shorter estimate for an earlier one with the block it no longer needs, and refuses to take the one it does", () => {
+    const { blocks, ...rest } = guessed();
+    const spare = { ...rest, todos: rest.todos.map((item) => (item.id === "e" ? { ...item, estimateMin: 120 } : item)),
+      blocks: [...blocks, block("ke2", "e", at(4, "12:00"), at(4, "13:00"))], orders: [after("l", "e", { must: true })] };
+    expect(refusedOf(check(spare, [removing("e", "ke2")]))).toEqual(["remove e FR-014"]);
+    const result = check(spare, [estimating("e", 60), removing("e", "ke2")]);
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toHaveLength(2);
+    expect(refusedOf(check(spare, [estimating("e", 60), removing("e", "ke2"), removing("e", "ke")]))).toEqual(["remove e FR-014"]);
+  });
+
   it("refuses any time for a later one that is held", () => {
     const held = snapshot({ todos: [todo("e"), todo("l")], orders: [after("l", "e", { hold: true, members: [] })] });
     expect(refusedOf(check(held, [placing("l", 4, "14:00", "15:00")]))).toEqual(["place l FR-014"]);
