@@ -249,7 +249,8 @@
 .mem[data-phone] .mem-search input { font-size: 1rem; }
 .mem[data-phone] .mem-col > .mem-list { padding: 0 8px 16px; }
 .mem[data-phone] .mem-tabs { gap: 0; padding: 0 8px; }
-.mem[data-phone] .mem-tab { height: 44px; }
+.mem[data-phone] .mem-tab { height: 44px; padding: 0 9px; }
+.mem[data-phone] .mem-tab__n { margin-left: 4px; }
 .mem[data-phone] .mem-row__main { min-height: 44px; padding: 12px 8px; }
 .mem[data-phone] .mem-row__t { -webkit-line-clamp: 3; font-size: 1rem; }
 .mem[data-phone] .button { min-height: 44px; }

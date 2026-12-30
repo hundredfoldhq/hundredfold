@@ -3,13 +3,16 @@
  * quotes entries, so it goes with the right to read their stores (lost-stores.ts). */
 import { useSyncExternalStore } from "react"
 import type { MemorySuggestionWire } from "@/lib/memory-api"
-import type { Plan, Skipped, Verb } from "./words"
+import type { Skipped, Verb } from "./words"
+import type { Sent } from "./use-review"
 
 /** A decision that was not made, with the row as it was. */
 export interface Miss {
   suggestion: MemorySuggestionWire
   verb: Verb
   code: string
+  /** The ids listed above it when it was asked, so that a row kept after it has gone stands where it was. */
+  above: readonly string[]
 }
 
 export interface Result {
@@ -23,7 +26,7 @@ export interface Result {
 }
 
 /** Decisions that would move entries out of a private store, waiting for a yes. Nothing has been done. */
-export interface Ask extends Plan {
+export interface Ask extends Sent {
   readers: string[]
   otherReaders: number
 }

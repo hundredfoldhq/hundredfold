@@ -237,6 +237,8 @@ describe("many at once", () => {
     // Gone from the list, kept by the tab to say so, with nothing to press but Dismiss; no guess at why.
     expect(row("fact second").getByText("Not accepted: there was nothing left to decide.")).toBeTruthy()
     expect(row("fact second").queryByRole("button", { name: "Accept" })).toBeNull()
+    // Where it stood, not moved to the top, where a scrolled list would leave it out of sight.
+    expect([...document.querySelectorAll("[data-suggestion]")].map((item) => item.getAttribute("data-suggestion"))).toEqual(["s-second", "s-third"])
     expect(row("fact third").getByText("Not accepted: that store takes no new entries.")).toBeTruthy()
     expect(row("fact third").getByRole("button", { name: "Accept" })).toBeTruthy()
     fireEvent.click(row("fact second").getByRole("button", { name: "Dismiss" }))

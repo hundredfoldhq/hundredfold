@@ -15,8 +15,8 @@ import { ChangeStores } from "./change-store"
 import { ConfirmOut } from "./confirm-out"
 import { GoneRow, SuggestionRow } from "./row"
 import { clearReview, readReview, useReview, writeReview, type Ask, type Held, type Miss, type Result } from "./state"
-import { useDecide, useReviewList } from "./use-review"
-import { detail, headline, KIND_LABEL, MAX_DECISIONS, plan, type Plan, type Verb } from "./words"
+import { useDecide, useReviewList, type Sent } from "./use-review"
+import { detail, headline, KIND_LABEL, MAX_DECISIONS, plan, type Verb } from "./words"
 import "./review.css"
 
 export interface ReviewTabProps {
@@ -139,19 +139,21 @@ function useReviewTab(props: ReviewTabProps) {
   const landing = useLanding({ rows: list.rows, held, pending, chosen: selection.chosen.length, list: box, said })
   const [choosing, setChoosing] = useState(false)
 
-  const run = (made: Plan, confirm?: true) => {
+  const planned = (verb: Verb, rows: readonly MemorySuggestionWire[], target?: string): Sent =>
+    ({ ...plan(verb, rows, target), listed: itemsIn(box.current).map((item) => item.dataset.suggestion!) })
+  const run = (made: Sent, confirm?: true) => {
     // What was said of these last time is not what will be said now.
     if (!pending) writeReview(viewer, { misses: held.misses.filter((miss) => !made.of.includes(miss.suggestion.id)) })
     void send(made, confirm)?.then((answered) => { if (answered) selection.drop(made.of) })
   }
   const decideOne = (row: MemorySuggestionWire, verb: Verb, target?: string) => {
     landing.current = { row: row.id, index: itemsIn(box.current).findIndex((item) => item.dataset.suggestion === row.id) }
-    run(plan(verb, [row], target))
+    run(planned(verb, [row], target))
   }
   const decideMany = (verb: Verb, target?: string) => {
     if (pending) return
     landing.current = "said"
-    run(plan(verb, selection.chosen, target))
+    run(planned(verb, selection.chosen, target))
   }
   const yes = ({ readers: _readers, otherReaders: _others, ...made }: Ask) => run(made, true)
   const no = () => {
@@ -288,13 +290,28 @@ function Failed({ tab }: { tab: Tab }) {
   return <EmptyState title="Review could not be read" action={retry}>The gateway did not answer. It may be restarting.</EmptyState>
 }
 
+type Item = { row: MemorySuggestionWire } | { miss: Miss }
+
+const idOf = (item: Item): string => ("row" in item ? item.row.id : item.miss.suggestion.id)
+
+/** The rows listed, with each one kept by the tab where it stood. */
+function inPlace(rows: readonly MemorySuggestionWire[], gone: readonly Miss[]): Item[] {
+  const kept = new Set(gone.map((miss) => miss.suggestion.id))
+  const items: Item[] = rows.filter((row) => !kept.has(row.id)).map((row) => ({ row }))
+  // The higher first: a kept row may stand under another.
+  for (const miss of [...gone].sort((a, b) => a.above.length - b.above.length)) {
+    const above = new Set(miss.above)
+    items.splice(items.findLastIndex((item) => above.has(idOf(item))) + 1, 0, { miss })
+  }
+  return items
+}
+
 function Contents({ tab }: { tab: Tab }) {
   const { list, gone, held, stores, name, selection, phone, pending, ready } = tab
   const box = tab.box
   const arrived = (first: number) => rowAt(box.current, first + gone.length)
-  const goneIds = new Set(gone.map((miss) => miss.suggestion.id))
-  const rows = list.rows.filter((row) => !goneIds.has(row.id))
-  if (rows.length === 0 && gone.length === 0) {
+  const items = inPlace(list.rows, gone)
+  if (items.length === 0) {
     if (list.error) return <Failed tab={tab} />
     return list.isPending ? <LoadingRows label="Loading suggestions…" /> : <Nothing kind={tab.kind} />
   }
@@ -302,14 +319,15 @@ function Contents({ tab }: { tab: Tab }) {
   return (
     <>
       <ul className="mem-sugs">
-        {gone.map((miss) => <GoneRow key={miss.suggestion.id} miss={miss} stores={stores} name={name} onDismiss={() => tab.dismissRow(miss)} />)}
-        {rows.map((row) => (
+        {items.map((item) => ("miss" in item ? (
+          <GoneRow key={idOf(item)} miss={item.miss} stores={stores} name={name} onDismiss={() => tab.dismissRow(item.miss)} />
+        ) : (
           <SuggestionRow
-            key={row.id} row={row} stores={stores} name={name} miss={held.misses.find((miss) => miss.suggestion.id === row.id)}
-            ready={ready} selected={selection.has(row.id)} full={selection.full} phone={phone} pending={pending}
-            onSelect={() => selection.toggle(row.id)} onDecide={(verb, target) => tab.decideOne(row, verb, target)}
+            key={item.row.id} row={item.row} stores={stores} name={name} miss={held.misses.find((miss) => miss.suggestion.id === item.row.id)}
+            ready={ready} selected={selection.has(item.row.id)} full={selection.full} phone={phone} pending={pending}
+            onSelect={() => selection.toggle(item.row.id)} onDecide={(verb, target) => tab.decideOne(item.row, verb, target)}
           />
-        ))}
+        )))}
       </ul>
       <More {...list} shown={list.rows.length} total={total} arrived={arrived} />
     </>

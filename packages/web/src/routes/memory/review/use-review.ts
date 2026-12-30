@@ -50,14 +50,17 @@ function drop(client: QueryClient, ids: ReadonlySet<string>): void {
   client.setQueriesData<InfiniteData<MemoryReviewWire>>({ queryKey: [...MEMORY_KEY, "review"] }, (data) => data && { ...data, pages: data.pages.map(without) })
 }
 
-async function succeeded(client: QueryClient, viewer: string, made: Plan, results: readonly { id: string; ok: boolean; code?: string }[]): Promise<void> {
+/** What was decided, and the list as it stood then. */
+export type Sent = Plan & { listed: readonly string[] }
+
+async function succeeded(client: QueryClient, viewer: string, made: Sent, results: readonly { id: string; ok: boolean; code?: string }[]): Promise<void> {
   const answered = new Map(results.map((result) => [result.id, result]))
   const misses: Miss[] = []
   const gone = new Set<string>()
   for (const suggestion of made.sent) {
     const result = answered.get(suggestion.id)
     if (result?.ok) gone.add(suggestion.id)
-    else misses.push({ suggestion, verb: made.verb, code: result?.code ?? "" })
+    else misses.push({ suggestion, verb: made.verb, code: result?.code ?? "", above: made.listed.slice(0, made.listed.indexOf(suggestion.id)) })
   }
   // A stale one is no longer listed; its row is kept by the tab, to say so beside.
   for (const miss of misses) if (miss.code === "stale") gone.add(miss.suggestion.id)
@@ -78,7 +81,7 @@ function failedWords(error: unknown): string {
   return "The gateway did not answer, so this may not have been done. Look at the list before trying again."
 }
 
-function failed(client: QueryClient, viewer: string, made: Plan, error: unknown): void {
+function failed(client: QueryClient, viewer: string, made: Sent, error: unknown): void {
   // Nothing was done, rejections included: it is a question.
   if (error instanceof MemoryApiError && error.code === "confirm_move") {
     return writeReview(viewer, { result: null, ask: { ...made, readers: error.readers ?? [], otherReaders: error.otherReaders ?? 0 } })
@@ -91,10 +94,10 @@ function failed(client: QueryClient, viewer: string, made: Plan, error: unknown)
 }
 
 /** True once the decisions are answered, false when what came of them is a question or a failure. Null while one is on its way. */
-function send(client: QueryClient, viewer: string, made: Plan, confirm?: true): Promise<boolean> | null {
+function send(client: QueryClient, viewer: string, made: Sent, confirm?: true): Promise<boolean> | null {
   const mutationKey = decideKey(viewer)
   if (client.isMutating({ mutationKey, exact: true }) > 0) return null
-  const mutation = client.getMutationCache().build<{ results: { id: string; ok: boolean; code?: string }[] }, unknown, Plan, unknown>(client, {
+  const mutation = client.getMutationCache().build<{ results: { id: string; ok: boolean; code?: string }[] }, unknown, Sent, unknown>(client, {
     mutationKey,
     // All skipped: there is nothing to ask.
     mutationFn: async () => (made.decisions.length === 0 ? { results: [] } : memoryApi.decide(made.decisions, confirm)),
@@ -107,5 +110,5 @@ function send(client: QueryClient, viewer: string, made: Plan, confirm?: true): 
 export function useDecide(viewer: string) {
   const client = useQueryClient()
   const pending = useMutationState({ filters: { mutationKey: decideKey(viewer), exact: true, status: "pending" }, select: () => true }).length > 0
-  return { pending, send: (made: Plan, confirm?: true) => send(client, viewer, made, confirm) }
+  return { pending, send: (made: Sent, confirm?: true) => send(client, viewer, made, confirm) }
 }
