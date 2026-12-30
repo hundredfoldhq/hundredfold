@@ -4,6 +4,7 @@
  * from the blocks repair left where they were.
  */
 
+import { brokenOrders } from "./after.js"
 import type { Calendar } from "./free.js"
 import { covers, intersect, merge, overlaps, subtract, total, within, type Span } from "./intervals.js"
 import type { Job } from "./order.js"
@@ -73,20 +74,24 @@ interface Plan {
   /** Unfinished blocks a person holds in place, and each Todo's other unfinished ones. */
   pinned: PlanBlock[]
   movable: PlanBlock[]
+  floors: Pass["floors"]
 }
 
 const isHeld = (block: PlanBlock) => block.pinned || block.source === "fixed"
 
 function planOf(calendar: Calendar, pass: Pass): Plan {
   const open = pass.blocks.filter((block) => unfinished(calendar, block))
-  return { calendar, groups: byTodo(pass.blocks), pinned: open.filter(isHeld), movable: open.filter((block) => !isHeld(block)) }
+  const held = { pinned: open.filter(isHeld), movable: open.filter((block) => !isHeld(block)) }
+  return { calendar, groups: byTodo(pass.blocks), ...held, floors: pass.floors }
 }
 
 /** Each other Todo's minutes inside `rest`. Placed blocks never overlap, so none is counted twice. */
 function takenByTodo(blocks: readonly PlanBlock[], rest: readonly Span[], own: string): { todoId: string; min: number }[] {
   const minutes = new Map<string, number>()
+  const span = { start: rest[0]?.start ?? Infinity, end: rest.at(-1)?.end ?? -Infinity }
   for (const block of blocks) {
-    if (block.todoId === own) continue
+    // Most blocks lie outside what is left, and this runs for every one of them for every Todo at risk.
+    if (block.todoId === own || !overlaps(block, span)) continue
     const min = total(within(rest, block))
     if (min > 0) minutes.set(block.todoId, (minutes.get(block.todoId) ?? 0) + min)
   }
@@ -96,7 +101,9 @@ function takenByTodo(blocks: readonly PlanBlock[], rest: readonly Span[], own: s
 /** Where the time before a deadline went, and how much of it is left (FR-033). */
 function whyAtRisk(plan: Plan, job: Job, dueAt: number): Omit<RiskReason, "text"> {
   const { calendar } = plan
-  const window = { start: Math.max(calendar.now, job.notBefore), end: dueAt }
+  const own = Math.max(calendar.now, job.notBefore)
+  const floor = plan.floors?.get(job.todo.id)?.at ?? -Infinity
+  const window = { start: Math.max(own, floor), end: dueAt }
   let rest = window.end > window.start ? within(calendar.scheduleSpans(job.todo.scheduleId), window) : []
   const take = (spans: readonly Span[]) => {
     const taken = total(intersect(rest, spans))
@@ -109,7 +116,7 @@ function whyAtRisk(plan: Plan, job: Job, dueAt: number): Omit<RiskReason, "text"
   const pinnedMin = take(merge(plan.pinned.filter((block) => block.todoId !== job.todo.id)))
   const todos = takenByTodo(plan.movable, rest, job.todo.id)
   const freeMin = Math.max(0, total(rest) - todos.reduce((sum, other) => sum + other.min, 0))
-  return { neededMin: job.need, freeMin, taken: { offMin, busyMin, bufferMin, pinnedMin, todos } }
+  return { neededMin: job.need, freeMin, taken: { offMin, busyMin, bufferMin, pinnedMin, todos }, ...(floor > own ? { order: true } : {}) }
 }
 
 interface Fit {
@@ -148,7 +155,7 @@ function statusOf(plan: Plan, job: Job, dueAt: number): DeadlineStatus {
     state === "missed"
       ? `Deadline passed: ${when}`
       : `Needs ${formatDuration(why.neededMin)} before ${when}, ${formatDuration(why.freeMin)} free`
-  return { ...status, why: { ...why, text } }
+  return { ...status, why: { ...why, text: why.order ? `${text}; it comes after another Todo` : text } }
 }
 
 export function deadlineStatuses(calendar: Calendar, pass: Pass): DeadlineStatus[] {
@@ -160,11 +167,11 @@ export function deadlineStatuses(calendar: Calendar, pass: Pass): DeadlineStatus
 
 /** Hard deadlines the plain order leaves at risk; FR-027 puts them first. */
 export function hardAtRisk(calendar: Calendar, pass: Pass): Set<string> {
-  const hard = new Set(pass.jobs.filter((job) => job.hard && job.schedulable).map((job) => job.todo.id))
+  const plan = planOf(calendar, pass)
+  // Their states alone: saying why a deadline is at risk costs far more than telling that it is.
+  const hard = pass.jobs.filter((job) => job.hard && job.schedulable && takesPart(job, plan.groups.get(job.todo.id) ?? []))
   return new Set(
-    deadlineStatuses(calendar, pass)
-      .filter((status) => status.state !== "on_track" && hard.has(status.todoId))
-      .map((status) => status.todoId),
+    hard.filter((job) => stateOf(calendar, job, fitOf(plan, job, job.dueAt!)) !== "on_track").map((job) => job.todo.id),
   )
 }
 
@@ -175,10 +182,15 @@ function whyUnplaced(calendar: Calendar, job: Job): UnplacedWhy {
   return job.todo.noChunks ? "no_single_slot" : "no_free_time"
 }
 
+function unplacedOf(calendar: Calendar, pass: Pass, job: Job): Unplaced {
+  const item = { todoId: job.todo.id, min: pass.left.get(job.todo.id)! }
+  const floor = pass.floors?.get(job.todo.id)
+  if (floor?.at === Infinity && !job.sprintWait) return { ...item, why: "waiting_for_order", waitsFor: floor.waitsFor }
+  return { ...item, why: whyUnplaced(calendar, job) }
+}
+
 export function unplacedWork(calendar: Calendar, pass: Pass): Unplaced[] {
-  return pass.jobs
-    .filter((job) => pass.left.has(job.todo.id))
-    .map((job) => ({ todoId: job.todo.id, min: pass.left.get(job.todo.id)!, why: whyUnplaced(calendar, job) }))
+  return pass.jobs.filter((job) => pass.left.has(job.todo.id)).map((job) => unplacedOf(calendar, pass, job))
 }
 
 /** Overlapping pins and fixed times, and commitments laid over them (FR-030). */
@@ -204,16 +216,19 @@ function needsEstimate(job: Job): boolean {
   return job.schedulable && (job.todo.estimateMin === null || job.todo.estimateKind === "default")
 }
 
+const NOT_A_FAULT: ReadonlySet<UnplacedWhy> = new Set(["beyond_horizon", "sprint_not_started", "waiting_for_order"])
+
 export function atRiskList(calendar: Calendar, pass: Pass, deadlines: DeadlineStatus[], unplaced: Unplaced[]): AtRiskItem[] {
   const late = deadlines.flatMap(({ todoId, state, shortfallMin }): AtRiskItem[] =>
     state === "on_track" ? [] : [{ kind: "deadline", todoId, state, shortfallMin }],
   )
   const waiting = unplaced
-    // Neither is a fault: the work is further out than the plan, or it waits for its sprint to start.
-    .filter((item) => item.why !== "beyond_horizon" && item.why !== "sprint_not_started")
+    // None is a fault: the work is further out than the plan, or it waits for its sprint to start or for what it comes after.
+    .filter((item) => !NOT_A_FAULT.has(item.why))
     .map((item): AtRiskItem => ({ kind: "unplaced", ...item }))
   const guesses = pass.jobs.filter(needsEstimate).map((job): AtRiskItem => ({ kind: "needs_estimate", todoId: job.todo.id }))
-  return [...late, ...waiting, ...guesses, ...conflicts(calendar, pass)]
+  const outOfOrder = brokenOrders(calendar, pass.blocks).map(({ later, earlier, blockId }): AtRiskItem => ({ kind: "out_of_order", todoId: later, blockId, earlier }))
+  return [...late, ...waiting, ...guesses, ...conflicts(calendar, pass), ...outOfOrder]
 }
 
 /** The level follows the percentage as shown, so the two never disagree at the edge. */
