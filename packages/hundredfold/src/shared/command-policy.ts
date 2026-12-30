@@ -2,6 +2,9 @@ import path from "node:path";
 import { isUnderRoot, LEGACY_REMOTE_STAGE_DIR_NAME, REMOTE_STAGE_DIR_NAME } from "./remote-target.js";
 import { nameAliases } from "./codename.js";
 import { grantRunIn, pastKeywords } from "../work-grants/grant-line.js";
+import { findSelects, readFind, type FindCommand } from "./command-policy-find.js";
+import { withoutHeredocs } from "./command-policy-heredoc.js";
+import { sshLocalPart, type SshLocalPart } from "./command-policy-ssh.js";
 
 export type CommandPolicyAction = "allow" | "block";
 
@@ -843,6 +846,8 @@ const PARAMETER_DEFAULT = /\$\{([A-Za-z_]\w*):?[-=?+]([^{}]*)\}/g;
 /** Text whose every quote is closed. Each alternative starts differently, so a
  *  failing match cannot backtrack: this runs inside the gateway's hook handler. */
 const QUOTES_CLOSED = /^(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|\\$|[^'"\\])*$/;
+/** The nesting that stands for a heredoc's text: as in double quotes, but nothing in it closes it. */
+const HEREDOC = "<<";
 /** What separates a path from the shell or program text around it. */
 const PATH_DELIMITERS = /[\s'"`;|&<>()=,:@]+/;
 /** The start of a path this layer can place: absolute, or rooted at a home. */
@@ -871,6 +876,12 @@ const DIRECTORY_COMMANDS = new Set(["cd", "chdir", "pushd", "popd"]);
 /** How many `cd A || cd B || …` alternatives are kept. Every relative word is
  *  judged from each, so an unbounded chain would stall the hook handler. */
 const MAX_DIRECTORIES = 8;
+/** How many variables are followed, how many values of each, and how much text their values may add to one command. */
+const MAX_VARIABLES = 100;
+const MAX_VALUES = 4;
+const MAX_EXPANSION = 10_000;
+/** How many characters of further readings any text may have, however short it is. */
+const MIN_FURTHER = 20_000;
 /** Shells whose `-c` argument is a script of its own. */
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 /** How deep scripts within scripts (`bash -c`, a quoted `$( )`) are followed. */
@@ -890,11 +901,17 @@ interface DatabaseRoots {
   stagedHome: string;
   /** Where this command may be running, as far as its own text says. Empty until a `cd` names a directory this can place. */
   directories: readonly string[];
+  /** What each variable the text sets may hold. */
+  variables: ReadonlyMap<string, readonly string[]>;
   /** Whether `$'…'` strings are being read as bash reads them (see {@link withPlainStrings}). */
   ansi: boolean;
+  /** The scripts judged already, each with where it was judged from. */
+  judged: Set<string>;
+  /** How many characters may still be read in a further way (see {@link affords}). */
+  further: { left: number };
 }
 
-function databaseRoots(mount: string, opts: CommandPolicyOptions, ansi = false): DatabaseRoots {
+function databaseRoots(mount: string, opts: CommandPolicyOptions, text: string, ansi = false): DatabaseRoots {
   const root = normalizeRemotePath(mount);
   const gatewayHome = opts.gatewayHome ? normalizeRemotePath(opts.gatewayHome) : "";
   return {
@@ -904,8 +921,27 @@ function databaseRoots(mount: string, opts: CommandPolicyOptions, ansi = false):
     remoteHome: opts.remoteHome,
     stagedHome: `/${REMOTE_STAGE_DIR_NAME}/sessions/current`,
     directories: [],
+    variables: new Map(),
     ansi,
+    judged: new Set(),
+    further: { left: 4 * text.length + MIN_FURTHER },
   };
+}
+
+/**
+ * Whether `text` may still be read in one more way than the first. Such readings
+ * hold others, so a text of thousands of unclosed quotes would stall the hook
+ * handler; the first reading of everything is never given up.
+ */
+function affords(roots: DatabaseRoots, text: string): boolean {
+  if (roots.further.left < text.length) return false;
+  roots.further.left -= text.length;
+  return true;
+}
+
+/** `roots` without the gateway's own path, which on this host is not the live database. */
+function mountRoots(roots: DatabaseRoots): DatabaseRoots {
+  return { ...roots, gatewayHome: "", registryPaths: roots.registryPaths.filter((file) => isUnderRoot(file, roots.mount)) };
 }
 
 /** `raw` with its home prefix expanded and its traversal resolved. */
@@ -1149,6 +1185,8 @@ function namedWords(segment: string): string[] {
   const words = [text, text.replace(/['"]/g, ""), ...defaults]
     .flatMap((reading) => reading.split(PATH_DELIMITERS))
     .map((word) => word.replace(/\\/g, "").replace(/^[[{]+(?=[/~$])/, ""))
+    // The last choice of a brace group keeps its closing brace: `{-readonly,/x.db}`.
+    .map((word) => (word.includes("{") ? word : word.replace(/(?<!\})\}+$/, "")))
     .concat(whole)
     .filter((word) => DATABASE_OR_PATTERN.test(word));
   return [...new Set(words)];
@@ -1174,17 +1212,153 @@ function liveDatabaseNamed(segment: string, roots: DatabaseRoots, command: strin
   return undefined;
 }
 
+/** One command of a script, and the parts of it the policy reads on their own. */
+interface ScriptCommand {
+  segment: string;
+  /** `segment` without the substitutions in {@link substitutions}. */
+  rest: string;
+  /** The scripts inside its double quotes. */
+  substitutions: readonly string[];
+}
+
+/**
+ * The live database a command that runs here names, if any. What it hands on (a
+ * quoted `$( )`, the line of a `grant run --shell`) is judged as a script of its
+ * own, where an `ssh` may name the gateway's path. That path is not looked for
+ * twice, but the mount is: an `ssh` may print a path for this command to open.
+ */
+function liveDatabaseNamedHere({ segment, rest }: ScriptCommand, roots: DatabaseRoots): string | undefined {
+  const command = commandName(pastGrants(launchedWords(segment)).words[0] ?? "");
+  const line = grantRunOf(commandWords(rest, true))?.script;
+  const own = line ? withoutRedirections(commandWords(rest, true)).filter((word) => ![line, `--shell=${line}`].includes(unquoted(word))).join(" ") : rest;
+  if (own === segment) return liveDatabaseNamed(segment, roots, command);
+  return liveDatabaseNamed(segment, mountRoots(roots), command) ?? liveDatabaseNamed(own, roots, command);
+}
+
 /**
  * The live database one command opens from this host, if any. The local shell
  * opens what a command redirects, and a wrapper runs here, whatever the command
  * is, so their files are judged even where its words are not: an `ssh`'s name
  * files on its target, and a search tool's are text to look for.
  */
-function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolean): string | undefined {
-  const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment)];
-  const opened = liveDatabaseNamed(here.join(" "), roots, "");
-  if (opened || !local) return opened;
-  return liveDatabaseNamed(segment, roots, commandName(pastGrants(launchedWords(segment)).words[0] ?? ""));
+function liveDatabaseOpened(command: ScriptCommand, roots: DatabaseRoots, ssh: SshLocalPart | undefined): string | undefined {
+  const { segment } = command;
+  // Every word looked at below is a piece of the segment without its quotes, so most commands are settled here.
+  if (!DATABASE_OR_PATTERN.test(segment.replace(/['"\\]/g, ""))) return undefined;
+  const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment), ...(ssh?.files ?? [])];
+  return liveDatabaseNamed(here.join(" "), roots, "") ?? (ssh ? undefined : (liveDatabaseNamedHere(command, roots) ?? liveDatabaseFound(segment, roots)));
+}
+
+/** Commands that open none of the files they are given. */
+const NAME_ONLY_TOOLS = new Set(["echo", "printf", "basename", "dirname", "realpath", "readlink"]);
+
+/** Whether `find` opens or removes the files it selects. Unless it selects them by name, reading them as plain bytes is no open. */
+function opensWhatItFinds(find: FindCommand): boolean {
+  if (find.deletes) return true;
+  const byName = find.tests.some((test) => !test.negated);
+  return find.runs.some((run) => {
+    if (!run.some((word) => word.includes("{}"))) return false;
+    const { words } = stripCommandPrefix(run);
+    return byName || !(isReadOnlyCommand(words) || NAME_ONLY_TOOLS.has(commandName(words[0] ?? "")));
+  });
+}
+
+/** The registry file that a `find` in this command opens by finding it, if any. */
+function liveDatabaseFound(segment: string, roots: DatabaseRoots): string | undefined {
+  const words = pastGrants(launchedWords(segment)).words;
+  if (!/^g?find$/.test(commandName(words[0] ?? ""))) return undefined;
+  const find = readFind(words.slice(1));
+  if (!opensWhatItFinds(find)) return undefined;
+  for (const start of find.starts) {
+    for (const place of placesOf(start, roots)) {
+      const found = registryFilesBelow(place, roots).find(({ below, depth }) => findSelects(find, start.replace(/\/+$/, "") + below, depth, expandsTo));
+      if (found) return found.file;
+    }
+  }
+  return undefined;
+}
+
+/** The registry's files at or below `place`, which may be a pattern, each with its path from there. */
+function registryFilesBelow(place: string, roots: DatabaseRoots): { file: string; below: string; depth: number }[] {
+  const top = place.replace(/\/+$/, "");
+  const stage = STAGED_HOME.exec(`${top}/`)?.[0];
+  const files = stage === undefined ? roots.registryPaths : REGISTRY_FILES.map((file) => stage + file);
+  return files.flatMap((file) => {
+    const parts = file.split("/");
+    const at = parts.findIndex((_part, i) => expandsTo(top, parts.slice(0, i + 1).join("/")));
+    // The gateway's own path is only looked for from inside it: `find ~` is no search of that home.
+    if (at < 0 || (!isUnderRoot(file, roots.mount) && stage === undefined && !isUnderRoot(parts.slice(0, at + 1).join("/") || "/", roots.gatewayHome))) return [];
+    return [{ file, below: parts.slice(at + 1).map((part) => `/${part}`).join(""), depth: parts.length - at - 1 }];
+  });
+}
+
+/** `NAME=value`, both captured, and the commands that take several of them. */
+const VARIABLE_ASSIGNMENT = /^([A-Za-z_]\w*)=([\s\S]*)$/;
+const DECLARING_COMMANDS = new Set(["export", "declare", "typeset", "local", "readonly"]);
+/** Variables that {@link placedPath} and {@link placesOf} expand themselves. */
+const PLACED_VARIABLE = new RegExp(`^(?:HOME|PWD|(?:${nameAliases((n) => n.upper).join("|")})_HOME)$`);
+/** A value that stays one word and holds no more to expand than those variables at its start. */
+const PLAIN_VALUE = new RegExp(`^(?:\\$\\{?(?:HOME|PWD|(?:${nameAliases((n) => n.upper).join("|")})_HOME)\\}?(?=/|$))?[^\\s$\`'"\\\\;&|()<>]{1,1000}$`);
+/** What a variable's `$name` or `${name}` (captured) is read among: escapes and quotes. */
+const VARIABLE_SCAN = /\\[\s\S]|['"]|\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})/g;
+
+/**
+ * `segment` with the variables the text has set in place of their names, one
+ * reading for each value they may have. None when it uses no such variable.
+ */
+function expandedReadings(segment: string, variables: DatabaseRoots["variables"]): string[] {
+  if (variables.size === 0 || !segment.includes("$")) return [];
+  const readings: string[] = [];
+  let choices = 1;
+  for (let choice = 0; choice < choices; choice++) {
+    let quote = "";
+    let room = MAX_EXPANSION;
+    const reading = segment.replace(VARIABLE_SCAN, (token, plain?: string, braced?: string) => {
+      if (token === "'" || token === '"') quote = quote === token ? "" : quote || token;
+      const values = quote === "'" ? undefined : variables.get(plain ?? braced ?? "");
+      if (!values || room <= 0) return token;
+      choices = Math.max(choices, values.length);
+      const value = values[Math.min(choice, values.length - 1)]!;
+      room -= value.length;
+      return value;
+    });
+    if (reading !== segment) readings.push(reading);
+  }
+  return readings;
+}
+
+/** `variables` once `assignments` are made. With `either`, what they held before stays possible. A value not plain here is not known. */
+function assigned(variables: DatabaseRoots["variables"], assignments: readonly string[], either: boolean): DatabaseRoots["variables"] {
+  const after = new Map(variables);
+  for (const assignment of assignments) {
+    const [, name, raw] = VARIABLE_ASSIGNMENT.exec(assignment) ?? [];
+    if (name === undefined || PLACED_VARIABLE.test(name)) continue;
+    const readings = expandedReadings(raw!, after);
+    const values = (readings.length > 0 ? readings : [raw!]).map(unquoted).filter((value) => PLAIN_VALUE.test(value));
+    const kept = either ? (after.get(name) ?? []) : [];
+    after.delete(name);
+    const possible = [...new Set([...values, ...kept])].slice(0, MAX_VALUES);
+    if (possible.length > 0 && after.size < MAX_VARIABLES) after.set(name, possible);
+  }
+  return after;
+}
+
+/** What the shell's variables hold after this command: only one that does nothing but assign changes them. */
+function variablesAfter(segment: string, separator: string, roots: DatabaseRoots): DatabaseRoots["variables"] {
+  if (!segment.includes("=")) return roots.variables;
+  const words = pastKeywords(withoutRedirections(commandWords(segment, true)));
+  const declares = DECLARING_COMMANDS.has(words[0] ?? "");
+  const assignments = declares ? words.slice(1).filter((word) => !word.startsWith("-")) : words;
+  if (!declares && !assignments.every((word) => VARIABLE_ASSIGNMENT.test(word))) return roots.variables;
+  return assigned(roots.variables, assignments, separator === "||" || separator === "&&");
+}
+
+/** `roots` for a script this command starts, which also has the variables set in front of the command. */
+function rootsInside(segment: string, roots: DatabaseRoots): DatabaseRoots {
+  if (!segment.includes("=")) return roots;
+  const words = withoutRedirections(commandWords(segment, true));
+  const set = words.slice(0, words.length - launchedWords(segment).length).filter((word) => VARIABLE_ASSIGNMENT.test(word));
+  return set.length > 0 ? { ...roots, variables: assigned(roots.variables, set, false) } : roots;
 }
 
 /**
@@ -1212,41 +1386,118 @@ function runsOverSsh(segment: string): boolean {
   return QUOTES_CLOSED.test(segment) && commandName(pastGrants(launchedWords(segment)).words[0] ?? "") === "ssh";
 }
 
+/** What this command does on this host if it is an `ssh`, or undefined if all of it runs here. */
+function sshHere(segment: string): SshLocalPart | undefined {
+  if (!/s['"\\]*s['"\\]*h/i.test(segment) || !runsOverSsh(segment)) return undefined;
+  const part = sshLocalPart(pastGrants(launchedWords(segment)).words.slice(1));
+  return part.unsure ? undefined : part;
+}
+
 /** The tokens that open a nesting inside double quotes, and those that do outside them. */
 const OPENS_IN_QUOTES = new Set(["$("]);
 const OPENS_OUTSIDE = new Set(["$(", "(", "'", '"']);
+/** Every substitution double quotes may hold: backticks and bash's `${ command; }` as well. */
+const SUBSTITUTIONS_IN_QUOTES = new Set(["$(", "`", "${"]);
+const NO_OPENERS: ReadonlySet<string> = new Set();
+/** What closes each nesting that its own opening does not. */
+const CLOSERS: Record<string, string> = { "(": ")", "{": "}", [HEREDOC]: "" };
+/** What a nesting is kept as, where that is not the token itself. */
+const NESTINGS: Record<string, string> = { "$(": "(", "${": "{" };
 
 /** Update `open`, the quotes and parentheses a shell reader is inside, for the next `token`. */
-function trackNesting(open: string[], token: string): void {
-  const inside = open[open.length - 1];
-  if (inside === "'") {
-    if (token.endsWith("'")) open.pop(); // A backslash is literal here, so `\'` closes too.
-  } else if (token === (inside === "(" ? ")" : inside)) open.pop();
-  else if ((inside === '"' ? OPENS_IN_QUOTES : OPENS_OUTSIDE).has(token)) open.push(token === "$(" ? "(" : token);
+function trackNesting(open: string[], token: string, inQuotes: ReadonlySet<string>): void {
+  const inside = open[open.length - 1] ?? "";
+  // A backslash is literal in single quotes, so `\'` closes them too.
+  if (token === (CLOSERS[inside] ?? inside) || (inside === "'" && token.endsWith("'"))) open.pop();
+  else if (openersIn(inside, inQuotes).has(token)) open.push(NESTINGS[token] ?? token);
+}
+
+/** The tokens that open a nesting in `inside`: none in single quotes or backticks. */
+function openersIn(inside: string, inQuotes: ReadonlySet<string>): ReadonlySet<string> {
+  if (inside === "'" || inside === "`") return NO_OPENERS;
+  return inside === '"' || inside === HEREDOC ? inQuotes : OPENS_OUTSIDE;
+}
+
+/** Whether `token` opens a substitution in `inside`, which has to be double quotes or a heredoc's text. */
+function opensSubstitution(inside: string | undefined, token: string, inQuotes: ReadonlySet<string>): boolean {
+  return (inside === '"' || inside === HEREDOC) && inQuotes.has(token);
+}
+
+/** A script inside double quotes, where it stands there and whether its end was found. */
+interface Substitution {
+  start: number;
+  end: number;
+  body: string;
+  closed: boolean;
 }
 
 /**
- * The scripts inside double quotes (`"$(cd x && …)"`), outermost only, each
- * with its offset. {@link separatedCommands} reads a quoted string as one word,
- * so a `cd` in one would go unseen. One left open runs to the end.
+ * The scripts inside double quotes (`"$(cd x && …)"`), outermost only.
+ * {@link separatedCommands} reads a quoted string as one word, so a `cd` in one
+ * would go unseen. One left open runs to the end. `inQuotes` says what opens one,
+ * and `open` what `text` is already inside.
  */
-function quotedSubstitutions(text: string): { start: number; body: string }[] {
-  const found: { start: number; body: string }[] = [];
-  const open: string[] = [];
+function quotedSubstitutions(text: string, inQuotes = OPENS_IN_QUOTES, open: string[] = []): Substitution[] {
+  const found: Substitution[] = [];
+  const add = (end: number, closed: boolean): void => {
+    const body = text.slice(start, end);
+    found.push({ start, end, closed, body: backticked ? body.replace(/\\([$`"\\])/g, "$1") : body });
+  };
   let start = -1;
   let depth = 0;
-  for (const { 0: token, index } of text.matchAll(/\\[\s\S]|\$\(|['"()]/g)) {
-    const opens = start < 0 && token === "$(" && open[open.length - 1] === '"';
-    trackNesting(open, token);
-    if (opens) {
+  let backticked = false;
+  for (const { 0: token, index } of text.matchAll(/\\[\s\S]|\$\(|\$\{(?=[\s|])|['"()`}]/g)) {
+    const inside = open[open.length - 1];
+    trackNesting(open, token, inQuotes);
+    if (start < 0 && opensSubstitution(inside, token, inQuotes)) {
       start = index + token.length;
       depth = open.length;
+      backticked = token === "`";
     } else if (start >= 0 && open.length < depth) {
-      found.push({ start, body: text.slice(start, index) });
+      add(index, true);
       start = -1;
     }
   }
-  return start < 0 ? found : [...found, { start, body: text.slice(start) }];
+  if (start >= 0) add(text.length, false);
+  return found;
+}
+
+/**
+ * The same, backticks and `${ command; }` included. Read apart from the `$( )`
+ * alone and never instead of it: a stray backtick in quoted text would hide those
+ * after it.
+ */
+function allQuotedSubstitutions(text: string, roots: DatabaseRoots): Substitution[] {
+  const plain = quotedSubstitutions(text);
+  if (!/`|\$\{[\s|]/.test(text)) return plain;
+  const known = new Set(plain.map(({ body }) => body));
+  const further = [...quotedSubstitutions(text, SUBSTITUTIONS_IN_QUOTES), ...escapedBackticks(text)];
+  return [...plain, ...further.filter(({ body }) => !known.has(body) && affords(roots, body))].sort((a, b) => a.start - b.start);
+}
+
+/**
+ * The backtick substitutions outside quotes that hold an escape. Their commands
+ * are split out of the text like any other, but with a backslash too many: the
+ * shell takes one off (`\$d`, a nested `` \` ``) before it reads them.
+ */
+function escapedBackticks(text: string): Substitution[] {
+  const found: Substitution[] = [];
+  let start = -1;
+  for (const { 0: token, index } of text.matchAll(/'[^'`]*'|\\[\s\S]|`/g)) {
+    if (token !== "`") continue;
+    if (start >= 0) {
+      const body = text.slice(start, index);
+      if (/\\[$`\\]/.test(body)) found.push({ start, end: index, closed: true, body: body.replace(/\\([$`\\])/g, "$1") });
+    }
+    start = start < 0 ? index + 1 : -1;
+  }
+  return found;
+}
+
+/** What the shell runs of an unquoted heredoc's `body`, as subshells: its substitutions, for which quotes in it mean nothing. */
+function heredocExpansions(body: string): string {
+  const found = quotedSubstitutions(body, SUBSTITUTIONS_IN_QUOTES, [HEREDOC]);
+  return found.filter(({ closed }) => closed).map(({ body: script }) => `(${script}\n)\n`).join("");
 }
 
 function liveDatabaseReason(named: string): string {
@@ -1262,7 +1513,7 @@ function liveDatabaseReason(named: string): string {
 function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
   const mount = opts?.remoteMountRoot?.trim();
   if (!mount) return undefined;
-  return scriptDatabaseReason(text, databaseRoots(mount, opts!, ansi));
+  return scriptDatabaseReason(text, databaseRoots(mount, opts!, text, ansi));
 }
 
 /** `text` without its comments and with its `\`-continued lines joined. Comments
@@ -1274,39 +1525,97 @@ function scriptText(text: string, ansi: boolean): string {
 }
 
 /** The reason one command is refused: for a database it names, or for one that
- *  a script inside it does. An `ssh` still runs its `"$( )"` on this host. */
-function commandDatabaseReason(segment: string, substitutions: readonly string[], roots: DatabaseRoots, depth: number): string | undefined {
-  const local = !runsOverSsh(segment);
-  const named = liveDatabaseOpened(segment, roots, local);
+ *  a script inside it does. An `ssh` still runs its `"$( )"` on this host, and
+ *  the programs its options name. */
+function commandDatabaseReason(command: ScriptCommand, roots: DatabaseRoots, depth: number): string | undefined {
+  const ssh = sshHere(command.segment);
+  const named = liveDatabaseOpened(command, roots, ssh);
   if (named) return liveDatabaseReason(named);
   if (depth === MAX_SCRIPT_DEPTH) return undefined;
-  for (const inner of local ? [...substitutions, ...shellScripts(segment, roots.ansi)] : substitutions) {
-    const reason = scriptDatabaseReason(inner, roots, depth + 1);
+  const inside = rootsInside(command.segment, roots);
+  for (const inner of new Set([...command.substitutions, ...(ssh ? ssh.scripts : shellScripts(command.segment, roots.ansi))])) {
+    const reason = scriptDatabaseReason(inner, inside, depth + 1);
     if (reason) return reason;
   }
   return undefined;
 }
 
 /** {@link remoteDatabaseReason} for one script, starting from what `initial` says
- *  the shell knows. A subshell's changes to that end with its parenthesis. */
+ *  the shell knows. It is read with its heredocs' text as commands, which it may
+ *  be, and without: a quote in that text opens no string on the lines after it. */
 function scriptDatabaseReason(text: string, initial: DatabaseRoots, depth = 0): string | undefined {
-  let roots = initial;
-  const outer: DatabaseRoots[] = [];
-  const script = scriptText(text, roots.ansi);
-  const substitutions = quotedSubstitutions(script);
+  const from = JSON.stringify([depth, initial.stagedHome, initial.directories, [...initial.variables], text]);
+  if (initial.judged.has(from)) return undefined;
+  initial.judged.add(from);
+  const reason = textDatabaseReason(text, initial, depth);
+  if (reason) return reason;
+  const outside = withoutHeredocs(text, heredocExpansions);
+  return outside !== undefined && affords(initial, outside) ? textDatabaseReason(outside, initial, depth) : undefined;
+}
+
+/** `script` with the substitutions in its double quotes blanked, so that every offset stays. */
+function withoutSubstitutions(script: string, substitutions: readonly Substitution[]): string {
+  let blanked = "";
+  for (const { start, end } of substitutions) {
+    if (end > blanked.length) blanked = (blanked + script.slice(blanked.length, start)).padEnd(end);
+  }
+  return blanked + script.slice(blanked.length);
+}
+
+/**
+ * {@link scriptDatabaseReason} for one text. Its commands are split with each
+ * quoted string ending at the next quote, and, where that differs, as the shell
+ * splits them: the quotes inside `"$(ssh host "it's")"` are its own, and the
+ * apostrophe opens no string on the commands after it.
+ */
+function textDatabaseReason(text: string, initial: DatabaseRoots, depth: number): string | undefined {
+  const script = scriptText(text, initial.ansi);
+  const substitutions = allQuotedSubstitutions(script, initial);
+  const blanked = depth < MAX_SCRIPT_DEPTH ? withoutSubstitutions(script, substitutions) : script;
   const commands = separatedCommands(script);
+  const reason = commandsDatabaseReason(scriptCommands(script, blanked, commands, substitutions), initial, depth);
+  if (reason || blanked === script) return reason;
+  const nested = separatedCommands(blanked);
+  const same = nested.length === commands.length && nested.every(({ start }, i) => start === commands[i]!.start);
+  return same || !affords(initial, blanked) ? undefined : commandsDatabaseReason(scriptCommands(blanked, blanked, nested, substitutions), initial, depth);
+}
+
+/** `commands` of `script`, each with what is left of it in `blanked` and the substitutions it holds. */
+function scriptCommands(script: string, blanked: string, commands: ReturnType<typeof separatedCommands>, substitutions: readonly Substitution[]): (ScriptCommand & { separator: string })[] {
   let next = 0;
-  for (const [i, { segment, separator }] of commands.entries()) {
-    if (separator === "(") outer.push(roots);
-    else if (separator === ")") roots = outer.pop() ?? roots;
+  return commands.map(({ segment, separator, start }, i) => {
     const end = i + 1 < commands.length ? commands[i + 1]!.start : script.length;
     const inside: string[] = [];
     for (; substitutions[next] && substitutions[next]!.start <= end; next++) inside.push(substitutions[next]!.body);
-    const reason = commandDatabaseReason(segment, inside, roots, depth);
-    if (reason) return reason;
-    roots = { ...roots, stagedHome: homeAfter(segment, roots.stagedHome), directories: directoriesAfter(segment, separator, roots) };
+    return { segment, separator, rest: blanked.slice(start + separator.length, end), substitutions: inside };
+  });
+}
+
+/** The reason one of a script's commands is refused. A subshell's changes to what the shell knows end with its parenthesis. */
+function commandsDatabaseReason(commands: readonly (ScriptCommand & { separator: string })[], initial: DatabaseRoots, depth: number): string | undefined {
+  let roots = initial;
+  const outer: DatabaseRoots[] = [];
+  for (const { separator, ...command } of commands) {
+    if (separator === "(") outer.push(roots);
+    else if (separator === ")") roots = outer.pop() ?? roots;
+    const rests = expandedReadings(command.rest, roots.variables);
+    const readings = expandedReadings(command.segment, roots.variables).map((segment, i) => ({ segment, rest: rests[i] ?? command.rest, substitutions: [] }));
+    for (const reading of [command, ...readings]) {
+      const reason = commandDatabaseReason(reading, roots, depth);
+      if (reason) return reason;
+    }
+    roots = rootsAfter([command.segment, ...readings.map(({ segment }) => segment)], separator, roots);
   }
   return undefined;
+}
+
+/** What the shell knows after a command, given each reading of it: as written, and with its variables expanded. */
+function rootsAfter(readings: readonly string[], separator: string, roots: DatabaseRoots): DatabaseRoots {
+  const segment = readings[0]!;
+  const places = readings.map((reading) => directoriesAfter(reading, separator, roots));
+  // A `cd` with nothing to expand moves nowhere else, so its one reading is all there is.
+  const directories = places.length === 1 ? places[0]! : [...new Set(places.flat())].slice(0, MAX_DIRECTORIES);
+  return { ...roots, stagedHome: homeAfter(segment, roots.stagedHome), directories, variables: variablesAfter(segment, separator, roots) };
 }
 
 /**
@@ -1319,7 +1628,7 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
   if (!mount) return { action: "allow" };
   const raw = String(filePath ?? "").trim();
   if (!raw) return { action: "allow" };
-  const reason = namesLiveDatabase(raw, databaseRoots(mount, opts!))
+  const reason = namesLiveDatabase(raw, databaseRoots(mount, opts!, raw))
     ? liveDatabaseReason(raw)
     : offendingHomePath(raw, mount, opts!);
   return reason ? { action: "block", reason } : { action: "allow" };

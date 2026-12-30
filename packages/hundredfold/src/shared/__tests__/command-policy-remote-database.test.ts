@@ -350,6 +350,135 @@ describe("remote live-database refusal", () => {
     expect(actionOf(command)).toBe("block");
   });
 
+  it.each([
+    `ssh gateway "\`sqlite3 ${DB}\`"`,
+    `ssh gateway "uptime; \`sqlite3 ${DB}\`"`,
+    `ssh gateway "\`cd ${MOUNT}/sessions && sqlite3 registry.db\`"`,
+    `ssh gateway "\`echo \\\`sqlite3 ${DB}\\\`\`"`,
+    `ssh gateway "$(echo "\`sqlite3 ${DB}\`")"`,
+    `ssh gateway "\${ sqlite3 ${DB}; }"`,
+    // A stray backtick hides no substitution after it.
+    `ssh gateway "it\`s; $(sqlite3 ${DB})"`,
+    `d=${DB.slice(0, -3)}; echo \`echo \\\`sqlite3 \\$d.db\\\`\``,
+  ])("refuses a substitution that runs here inside an ssh's double quotes: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `ssh -o ProxyCommand="sqlite3 ${DB} .tables" gateway true`,
+    `ssh -oProxyCommand='sqlite3 ${DB} .tables' gateway true`,
+    `ssh -4o 'proxycommand sqlite3 ${DB} .tables' gateway true`,
+    `ssh -o PermitLocalCommand=yes -o LocalCommand="sqlite3 ${DB}" gateway true`,
+    `ssh -o KnownHostsCommand="sqlite3 ${DB}" gateway true`,
+    `ssh -o ProxyCommand='cd ${MOUNT}/sessions; sqlite3 registry.db' gateway true`,
+    `ssh -E ${DB} gateway true`,
+    `ssh -vE${DB} gateway true`,
+    `ssh "-E" "${DB}" gateway true`,
+    `ssh gateway -E ${DB} true`,
+    `ssh gateway &>f -E ${DB} true`,
+    `ssh -F ${DB} gateway true`,
+    `cd ${MOUNT}/sessions; ssh -E registry.db gateway true`,
+    `hundredfold grant run -- ssh gateway &>f -E ${DB} "a; b"`,
+    // The shell may expand a bare word to nothing, or a brace group to an option.
+    `ssh gateway zz* -E ${DB} true`,
+    `ssh gateway {-E,${DB}} true`,
+  ])("refuses an ssh option that opens the database here: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `<<'EOF'\nssh gateway 'x\nEOF\nsqlite3 ${DB}\n'`,
+    `cat <<-"A B"\n\tssh gateway 'x\n\tA B\nsqlite3 ${DB}\n'`,
+    `cat <<A <<'B'\nx\nA\nssh gateway 'x\nB\nsqlite3 ${DB}\n'`,
+    `cat <<EOF\nssh gateway '$(sqlite3 ${DB})'\nEOF`,
+    `cat <<EOF\nssh gateway '\`sqlite3 ${DB}\`'\nEOF`,
+    `cat <<'EOF'\nit's\nEOF\ncd ${MOUNT}/sessions; sqlite3 registry.db; echo 'x'`,
+    // Nor does a quote inside another string's substitution open one.
+    `x="$(ssh gateway "it's up")"; cd ${MOUNT}/sessions; sqlite3 registry.db; echo 'done'`,
+  ])("refuses an open behind a quote that opens no string: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `bash -c 'd=${MOUNT}/sessions/registry; sqlite3 $d.db'`,
+    `d=${MOUNT}/sessions/registry; sqlite3 $d.db`,
+    `d=${MOUNT}/sessions/registry bash -c 'sqlite3 $d.db'`,
+    `export M=${MOUNT}; sqlite3 "$M/sessions/registry.db"`,
+    `M=${MOUNT}; S=$M/sessions; sqlite3 "\${S}/registry.db"`,
+    `M=${MOUNT}; cd $M/sessions && sqlite3 registry.db`,
+    `M=${MOUNT}; ssh gateway true >$M/sessions/registry.db`,
+    `[ -d ${MOUNT} ] && M=${MOUNT} || M=/tmp; sqlite3 $M/sessions/registry.db`,
+    `sqlite3 {-readonly,${DB}}`,
+  ])("refuses a database named through a variable or a brace group: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `find ${MOUNT} -name 'registry*' -exec sqlite3 {} .dump +`,
+    `find ${MOUNT} -name '*.db' -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -iname 'REGISTRY.DB' -exec sh -c 'sqlite3 "$1"' _ {} \\;`,
+    `find ${MOUNT} -path '*/sessions/*' -type f -exec sqlite3 {} ';'`,
+    `find ${MOUNT} \\( -name '*.md' -o -name '*.db' \\) -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -type f -exec md5sum {} +`,
+    `find ${MOUNT} -name 'registry*' -delete`,
+    `cd ${MOUNT} && find . -name registry.db -exec sqlite3 {} .tables \\;`,
+    `M=${MOUNT}; find $M/sessions -name 'reg*' -execdir sqlite3 {} \\;`,
+  ])("refuses a find that opens or removes the registry it selects: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `find ${MOUNT} -name 'registry*'`,
+    `find ${MOUNT} -name '*.md' -exec cat {} +`,
+    `find ${MOUNT} -type f -exec grep -l x {} +`,
+    `find ${MOUNT} -type d -exec chmod 755 {} \\;`,
+    `find ${MOUNT} -maxdepth 1 -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -path ${MOUNT}/sessions -prune -o -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT}/knowledge -type f -exec cp {} /tmp \\;`,
+    `find ~ -name '*.db' -exec sqlite3 {} .tables \\;`,
+    `find . -name '*.db' -exec sqlite3 {} .tables \\;`,
+    `M=${MOUNT}; cat $M/docs/a.md; echo '$M/sessions/registry.db'`,
+    `M=${MOUNT}; M=/tmp; sqlite3 $M/sessions/registry.db`,
+    `echo $((1<<2)); cat <<'EOF' > n.md\nit's \`ssh gateway "x"\`\nEOF`,
+  ])("allows %s, which opens no live database", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    `hundredfold grant run --shell 'ssh gateway ${QUERY}'`,
+    `hundredfold grant run --cpus 2 --shell="ssh gateway ${QUERY}"`,
+    `echo "$(ssh gateway "${QUERY}")"`,
+    `rows="$(ssh gateway "${QUERY}; date")"; echo "$rows"`,
+    `echo "\`ssh gateway '${QUERY}'\`"`,
+    `H=${GATEWAY_HOME}; echo "$(ssh gateway "sqlite3 $H/sessions/registry.db .tables")"`,
+    `ssh $HOST sqlite3 -readonly ${GATEWAY_HOME}/sessions/registry.db .tables`,
+    `ssh -i /keys/k -J jump -o ProxyCommand="ssh -W %h:%p jump" gateway "${QUERY}"`,
+    `ssh gateway -- sqlite3 -readonly ${GATEWAY_HOME}/sessions/registry.db .tables`,
+  ])("allows the gateway's own query however the ssh is wrapped: %s", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    `hundredfold grant run --shell 'ssh gateway sqlite3 ${DB}'`,
+    `hundredfold grant run --shell '${QUERY}'`,
+    `hundredfold grant run --shell 'ssh gateway true' >${DB}`,
+    `echo "$(${QUERY})"`,
+    `echo "$(ssh gateway "true")" ${GATEWAY_HOME}/sessions/registry.db`,
+    // The path an ssh prints is opened here.
+    `sqlite3 "$(ssh gateway 'echo ${DB}')"`,
+  ])("still refuses a local open around such a wrapped ssh: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it("judges thousands of nested or unclosed quotes, heredocs and variables without stalling", () => {
+    const startedAt = Date.now();
+    expect(actionOf(`echo ${'"`'.repeat(1_500)}`)).toBe("allow");
+    expect(actionOf(`echo ${'"`$("${ '.repeat(500)}`)).toBe("allow");
+    expect(actionOf(`${"cat <<A\n".repeat(1_000)}${"A\n".repeat(1_000)}`)).toBe("allow");
+    expect(actionOf(`a=x\n${"a=$a$a\n".repeat(60)}ls ${"$a.db ".repeat(1_000)}`)).toBe("allow");
+    expect(Date.now() - startedAt).toBeLessThan(5_000);
+  });
+
   it("still refuses a mount path in a command beside an ssh one", () => {
     expect(actionOf(`ssh gateway true && sqlite3 ${DB}`)).toBe("block");
   });
