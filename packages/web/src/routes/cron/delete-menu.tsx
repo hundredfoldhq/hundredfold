@@ -108,7 +108,8 @@ export function CronDeleteMenu({ job, variant, onDeleted }: {
       className="contents"
       onPointerDown={(event) => event.stopPropagation()}
       onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
+      // Escape opens nothing, and it is what cancels the confirm: the dialog hears it on the document.
+      onKeyDown={(event) => { if (event.key !== "Escape") event.stopPropagation() }}
     >
       <DropdownMenu>
         <DropdownMenuTrigger asChild>

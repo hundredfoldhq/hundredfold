@@ -502,6 +502,16 @@ describe("edit and delete", () => {
     expect(screen.getByRole("button", { name: "Show less" })).toBeTruthy()
   })
 
+  it("neither asks nor takes the question back on the repeats of a held Enter", () => {
+    renderCards([comment("mine", "Mine", T(8), { authorKind: "operator", author: "operator" })])
+    const held = (testId: string) => fireEvent.keyDown(screen.getByTestId(testId), { key: "Enter", repeat: true })
+
+    expect(held("activity-delete-mine")).toBe(false)
+    fireEvent.click(screen.getByTestId("activity-delete-mine"))
+    expect(held("activity-delete-cancel-mine")).toBe(false)
+    expect(held("activity-delete-yes-mine")).toBe(false)
+  })
+
   it("edit in place inside the bubble, and delete after asking, at any depth", async () => {
     renderCards(CHAIN)
     fireEvent.click(screen.getByTestId("activity-edit-start-op"))
