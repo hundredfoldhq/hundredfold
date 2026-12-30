@@ -47,9 +47,11 @@ its end shows, so its own last steps (sliding, and what the next repair compares
 The set found only grows, and it cannot be larger than the blocks the later ones have, so this ends. A calendar that is in order is placed in
 one pass, exactly as it would be without this.
 
-`releaseLate` counts the time of blocks let go for an order as taken, other than the job's own. That time is wanted by the ones let go, and
-taking it for free let go of a late block of an unrelated Todo, which then went 8 days further out. Where it does stay free, the next repair
-moves the late block.
+On a calendar with orders, `releaseLate` counts the time of other jobs' let-go blocks as taken when they will ask for it again: every one
+let go before anything is filled, for an order or for any other rule, but not one let go for being late. Counting only those let go for an
+order was not enough: a link that a new meeting's buffer had let go left time that a late block of an unrelated Todo was let go for, and that
+block went 8 days further out and broke its own order. Where the time does stay free, the next repair moves the late block. With no orders
+nothing changes.
 
 Within a pass, a job's order gives it an earliest start, or says it gets no time. `keepPreviewTime`, `reconsiderAway` and `fillJob` ask at
 the job's own turn, when all of its earlier ones are settled, and `slideOne` asks when it moves a block. `releaseLate` runs for every

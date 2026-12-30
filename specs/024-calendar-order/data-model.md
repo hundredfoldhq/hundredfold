@@ -117,7 +117,7 @@ A later one from a repeat, while its period is running, is placed no later than 
 
 | Where | Value |
 | --- | --- |
-| `UnplacedWhy` | `waiting_for_order`, with `waitsFor`: the earlier ids that gave no time |
+| `UnplacedWhy` | `waiting_for_order`, with `waitsFor`: the earlier ids that keep it without time, which are those of its latest floor. Said when it would get more time without its orders |
 | `AtRiskItem` | `{ kind: "out_of_order", todoId, blockId, earlier }`, once for each entry of `orders`, on the later one |
 | `AtRiskItem` | `{ kind: "held", todoId, earlier }` for a Todo; a held repeat is told on the repeat |
 | `RiskReason` | `order: true` when the start came from an order, and its text says "it comes after another Todo" |
