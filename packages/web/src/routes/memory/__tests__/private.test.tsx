@@ -22,10 +22,11 @@ vi.mock("@/components/people/share-board-button", () => ({
 }))
 
 import { preloadDialogPopup } from "@/components/ui/dialog"
+import { ApiError } from "@/lib/api"
 import { MemoryApiError } from "@/lib/memory-api"
 import { refreshMemory } from "@/lib/memory-refresh"
 import { draftKey, keepDraft, readDraft } from "../draft-storage"
-import { forget } from "../outcomes"
+import { forget, record } from "../outcomes"
 import MemoryPage from "../page"
 
 const SECRET = "the dentist is on Friday"
@@ -61,6 +62,7 @@ function open(at = "/memory?store=board:personal&entry=one") {
 }
 const inPanel = async () => within(await screen.findByRole("complementary", { name: "Entry details" }))
 const press = async (name: string | RegExp) => fireEvent.click(await (await inPanel()).findByRole("button", { name }))
+const settled = () => waitFor(() => expect(client.isFetching()).toBe(0))
 const dialog = async () => within(await screen.findByRole("dialog"))
 /** Picks a store in "Move entry" and asks for the move. */
 async function moveTo(name: string) {
@@ -91,19 +93,26 @@ beforeEach(() => {
 })
 
 describe("what the page says of a private store", () => {
-  it("names who reads the viewer's own personal store, and leads to the agents on its board", async () => {
+  const PERSONAL_WORDS = "This is your personal store. An agent working for you, such as one in a chat you start, can read it when it asks for it by name, and that chat is then private. So can any agent given access to your personal board"
+  const AFTER = ". Filing something here does not show an agent what is already in it."
+  const note = () => document.querySelector(".mem-note p")!.textContent
+
+  it.each([
+    ["the operator", null, "operator", ", and your own agents"],
+    ["a board member, whose own agents have no memory", { user: { id: "u1" } }, "member", ""],
+  ])("says who reads their own personal store to %s, and leads to the agents on its board", async (_, member, mode, own) => {
+    who.member = member
     open("/memory?store=board:personal")
-    expect(await screen.findByText("This is your personal store.")).toBeTruthy()
-    expect(document.querySelector(".mem-note")!.textContent).toContain("Only you, your own agents and any agent given access to your personal board can read it.")
-    expect(screen.getByRole("button", { name: "Agents on this board" })).toBeTruthy()
-    expect(share.mock.calls.at(-1)![0]).toMatchObject({ department: "personal", mode: "operator", people: false, employees: true, personal: true, asText: true })
+    await screen.findByText("This is your personal store.")
+    expect(note()).toBe(`${PERSONAL_WORDS}${own}${AFTER}Agents on this board`)
+    expect(share.mock.calls.at(-1)![0]).toMatchObject({ department: "personal", mode, people: false, employees: true, personal: true, asText: true })
     expect(screen.getByRole("combobox", { name: "Store: Personal, private. Switch store" })).toBeTruthy()
   })
 
-  it("says of a shared private board that its people and agents read it, and offers nothing there", async () => {
+  it("says of a shared private board who reads it, agents working for its people among them", async () => {
     open("/memory?store=board:vault")
-    expect(await screen.findByText("Vault is a private board.")).toBeTruthy()
-    expect(document.querySelector(".mem-note")!.textContent).toContain("Only the people and agents on it can read this store.")
+    await screen.findByText("Vault is a private board.")
+    expect(note()).toBe("Vault is a private board. Its people and agents can read this store, and so can agents working for those people.")
     expect(screen.queryByRole("button", { name: "Agents on this board" })).toBeNull()
   })
 
@@ -131,8 +140,13 @@ describe("moving an entry out of a private store", () => {
       expect.stringContaining("Pia"), expect.stringContaining("Rory"), "and 2 people you do not share a board with",
     ])
     expect(api.move.mock.calls).toEqual([["one", "board:support", 1]])
+    const titles = new Set<string>()
+    const watched = new MutationObserver(() => { for (const each of screen.queryAllByRole("heading", { name: /^Move this out of/ })) titles.add(each.textContent) })
+    watched.observe(document.body, { subtree: true, childList: true, characterData: true })
     fireEvent.click(asked.getByRole("button", { name: "Move and let them read it" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    watched.disconnect()
+    expect([...titles].filter((title) => title !== "Move this out of Personal?")).toEqual([])
     expect(api.move.mock.calls.at(-1)).toEqual(["one", "board:support", 1, true])
     expect(await (await inPanel()).findByText("Moved to Support.")).toBeTruthy()
   })
@@ -221,6 +235,57 @@ describe("words of a store the viewer no longer reads", () => {
     expect((await screen.findByRole("alert")).textContent).toContain(SECRET)
     await lose()
     await waitFor(() => expect(document.body.textContent).not.toContain("dentist"))
+  })
+
+  const failedChange = () => record("operator", { entryId: "one", ok: false, words: "It was not pinned.", about: SECRET, store: "board:gone" })
+
+  it.each([
+    ["while they are being read", () => new Promise<never>(() => {})],
+    ["where they could not be read", () => Promise.reject(new Error("down"))],
+  ])("are not quoted in a notice %s", async (_, stores) => {
+    api.stores.mockImplementation(stores)
+    failedChange()
+    open("/memory")
+    await screen.findByText(SECRET, { selector: ".mem-row__t" })
+    expect((await screen.findByRole("alert")).textContent).toContain("It was not pinned.")
+    expect(document.querySelector(".mem-failed")!.textContent).not.toContain(SECRET)
+  })
+
+  it("are kept while a later read of the stores fails, which says nothing of what was lost", async () => {
+    open("/memory")
+    await screen.findByText(SECRET)
+    keepDraft(key, JSON.stringify({ text: { was: "a", now: "b" }, kind: null, from: { store: "board:given-since", private: true } }))
+    api.stores.mockRejectedValue(new Error("down"))
+    await act(async () => refreshMemory(client, true))
+    await settled()
+    expect(readDraft(key)).toContain("given-since")
+  })
+
+  it("keep a private edit through a 404 that is no rule of memory's, as memory that is off answers", async () => {
+    open()
+    await edit("my own words over it")
+    api.entry.mockRejectedValue(new ApiError(404, "Not found"))
+    await act(async () => refreshMemory(client))
+    await settled()
+    expect(await screen.findByText("This entry is not there any more, or it is not yours to read.")).toBeTruthy()
+    expect(readDraft(key)).toContain("my own words over it")
+  })
+
+  it("follow an entry that is moved while it is being edited, and stay with it after a save", async () => {
+    let saved!: (answer: { entry: MemoryEntryWire }) => void
+    api.edit.mockReturnValue(new Promise((resolve) => { saved = resolve }))
+    open()
+    await edit("first")
+    const next = entry("one", { store: "board:vault", storeName: "Vault", version: 2 })
+    held.set("one", detail(next))
+    await act(async () => refreshMemory(client))
+    await settled()
+    expect(JSON.parse(readDraft(key))).toMatchObject({ from: { store: "board:vault", private: true } })
+    await press("Save")
+    fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "first, and more" } })
+    // What is left of the draft once the save is in is still that store's.
+    await act(async () => saved({ entry: { ...next, text: "first", version: 3 } }))
+    await waitFor(() => expect(JSON.parse(readDraft(key))).toMatchObject({ text: { now: "first, and more" }, from: { store: "board:vault" } }))
   })
 
   it("is not offered back for a private entry that is gone, though its board is still read", async () => {

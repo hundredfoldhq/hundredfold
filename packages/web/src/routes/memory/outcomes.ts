@@ -6,6 +6,8 @@ import { useSyncExternalStore } from "react"
 export interface MoveAsk {
   store: string
   storeName: string
+  /** The store it is leaving, as it was named when the question was asked. */
+  fromName: string
   readers: string[]
   /** How many more will be able to read it, whom the mover is not told of. */
   otherReaders: number
@@ -63,13 +65,13 @@ export function forgetDone(viewer: string): void {
   }))
 }
 
-/** Drops the words of every entry whose store is not among those the viewer may read now. That one is deleted stays. */
-export function forgetOutside(viewer: string, readable: ReadonlySet<string>): void {
+/** Drops the words of every entry in a store the viewer has lost. That one is deleted stays. */
+export function dropOutcomes(viewer: string, lost: (store: string) => boolean): void {
   const now = read(viewer)
-  const lost = (each: Outcome) => each.store !== undefined && !readable.has(each.store)
-  if (!now.some(lost)) return
+  const gone = (each: Outcome) => each.store !== undefined && lost(each.store)
+  if (!now.some(gone)) return
   write(viewer, now.flatMap((each) => {
-    if (!lost(each)) return [each]
+    if (!gone(each)) return [each]
     return each.deleted ? [{ entryId: each.entryId, ok: true, words: "", deleted: true }] : []
   }))
 }

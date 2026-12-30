@@ -1,5 +1,5 @@
 /* The Memory page (specs/017-memory-stores, Story 3): what agents remember, for the operator and for board members. */
-import { useEffect, useRef, useState, type ReactNode } from "react"
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
 import { Button } from "@/components/ui/button"
@@ -10,12 +10,12 @@ import { UNCONFIRMED, useAddDraft } from "./add-draft"
 import { AddEntry } from "./add-entry"
 import { ActivityList, Degraded, EntriesList, Notices } from "./column"
 import { EntryPanel } from "./entry-panel"
-import { dropEdits } from "./edit-draft"
 import { useFilterFields } from "./filter-fields"
 import type { MemoryState } from "./filters"
 import { storeNamer } from "./history"
 import { takesEntries } from "./labels"
-import { forgetDone, forgetOutside, useOutcomes } from "./outcomes"
+import { forgetStores } from "./lost-stores"
+import { forgetDone, useOutcomes } from "./outcomes"
 import { PrivateNote } from "./private-note"
 import { StoreSelect, StoreSheetButton } from "./store-switcher"
 import { MemoryTabs } from "./tabs"
@@ -71,14 +71,14 @@ function useReturnToRow(entry: string | null) {
   }, [entry])
 }
 
-/** Once the stores are read afresh, the words of any entry in one the viewer no longer reads are dropped. */
-function useForgetLost(viewer: string, { stores, unread, retrying }: ReturnType<typeof useMemoryStores>) {
+/** Once the stores are read afresh, the words of any entry in one the viewer no longer reads are dropped. Answers the
+ *  stores that may be quoted from: none until they have been read. */
+function useForgetLost(viewer: string, { stores, answered, retrying }: ReturnType<typeof useMemoryStores>): ReadonlySet<string> {
+  const readable = useMemo(() => new Set(answered ? stores.map((store) => store.id) : []), [stores, answered])
   useEffect(() => {
-    if (unread !== null || retrying) return
-    const readable = new Set(stores.map((store) => store.id))
-    dropEdits(viewer, (store) => !readable.has(store))
-    forgetOutside(viewer, readable)
-  }, [viewer, stores, unread, retrying])
+    if (answered && !retrying) forgetStores(viewer, (store) => !readable.has(store))
+  }, [viewer, readable, answered, retrying])
+  return readable
 }
 
 function useMemoryPage(phone: boolean) {
@@ -89,7 +89,7 @@ function useMemoryPage(phone: boolean) {
   const { filters, setFilters, adding, entry, tab, activity: picked, closeEntry } = address
   const read = useMemoryStores()
   const { stores } = read
-  useForgetLost(viewer, read)
+  const quotable = useForgetLost(viewer, read)
   const list = useMemoryList(filters, STATE[tab], tab !== "activity")
   const activity = useActivity({ ...picked, store: filters.store }, tab === "activity")
   const seen = useSeenWriters(list.entries)
@@ -103,7 +103,7 @@ function useMemoryPage(phone: boolean) {
   useEffect(() => { if (deleted) closeEntry(entry!) }, [deleted, entry, closeEntry])
   useReturnToRow(entry)
   return {
-    ...address, viewer, member, stores, list, picked, activity, status, fields, words, added, setAdded, read, outcomes,
+    ...address, viewer, member, stores, quotable, list, picked, activity, status, fields, words, added, setAdded, read, outcomes,
     writable: stores.filter(takesEntries),
     addButton: useReturnFocus(adding),
   }
@@ -185,7 +185,7 @@ function Column({ page, phone }: { page: Page; phone: boolean }) {
       {(page.tab === "entries" || page.tab === "pinned") && <Degraded status={page.status} degraded={page.list.degraded} />}
       <p className="mem-added" role="status">{page.added && `Added to ${page.added}.`}</p>
       {page.words.draft.failed && !page.adding && <p className="mem-added mem-error" role="alert">{notAdded(page.words.draft.failed)}</p>}
-      <Notices viewer={page.viewer} outcomes={page.outcomes} open={page.entry} onOpen={page.openEntry} />
+      <Notices viewer={page.viewer} quotable={page.quotable} outcomes={page.outcomes} open={page.entry} onOpen={page.openEntry} />
       <Section page={page} phone={phone} />
     </div>
   )

@@ -43,7 +43,7 @@ function useEntryPanel({ id, viewer, onClose }: EntryPanelProps) {
   const run = (action: EntryAction) => actions.send(action, shown?.text, shown?.store)
   const change = (next: EditDraft | null) => keepEdit(viewer, id, next && shown ? { ...next, from: { store: shown.store, private: shown.private } } : next)
   // Words typed over a private entry that can no longer be read go with it: they began as its text.
-  const lost = read.gone && draft?.from?.private === true
+  const lost = read.ruledOut && draft?.from?.private === true
   useEffect(() => { if (lost) keepEdit(viewer, id, null) }, [lost, viewer, id])
   const close = () => {
     // What was said here has been seen. An edit nothing was typed into is over; one with words in it waits for them.
@@ -176,7 +176,7 @@ function Moving({ panel, data, props }: DialogProps) {
   // Asked of this viewer and not answered yet, or answered and on its way.
   const ask = outcome?.ask ?? (pending?.type === "move" ? pending.ask : undefined)
   const move = (store: string, storeName: string) => {
-    void panel.run({ type: "move", store, storeName, version: data.entry.version, ask })?.then((done) => { if (done) setDialog(null) })
+    void panel.run({ type: "move", store, storeName, fromName: ask?.fromName ?? data.entry.storeName, version: data.entry.version, ask })?.then((done) => { if (done) setDialog(null) })
   }
   // A question put aside is not reported as a failure later.
   const close = () => {

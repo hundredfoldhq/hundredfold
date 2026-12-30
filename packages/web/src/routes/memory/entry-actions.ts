@@ -17,7 +17,7 @@ export type EntryAction =
   | { type: "restore"; version: number }
   | { type: "pin"; pinned: boolean }
   /** `ask` is the question this move answers yes to: without it, a move out of a private store is asked about first. */
-  | { type: "move"; store: string; storeName: string; version: number; ask?: MoveAsk }
+  | { type: "move"; store: string; storeName: string; fromName?: string; version: number; ask?: MoveAsk }
   | { type: "delete"; version: number }
 
 export const entryKey = (id: string) => ["memory", "entry", id]
@@ -122,7 +122,7 @@ async function settleUnsaved(client: QueryClient, { viewer, id, owing }: Sent, e
 /** What the gateway wants answered before it moves an entry out of a private store, or null for any other refusal. */
 function asked(action: EntryAction, error: unknown): MoveAsk | null {
   if (action.type !== "move" || !(error instanceof MemoryApiError) || error.code !== "confirm_move") return null
-  return { store: action.store, storeName: action.storeName, readers: error.readers ?? [], otherReaders: error.otherReaders ?? 0 }
+  return { store: action.store, storeName: action.storeName, fromName: action.fromName ?? "", readers: error.readers ?? [], otherReaders: error.otherReaders ?? 0 }
 }
 
 async function failed(client: QueryClient, sent: Sent, error: unknown): Promise<void> {

@@ -116,7 +116,7 @@ function MoveOut({ entry, ask, moving, onMove, onClose }: Pick<MoveDialogProps, 
     <>
       <p className="mem-quote">{entry.text}</p>
       <Readers ask={ask} />
-      <p className="mem-dlg__p mem-say--quiet">{agents} Whoever cannot read {entry.storeName} is not told that it came from there, or what it said before.</p>
+      <p className="mem-dlg__p mem-say--quiet">{agents} Whoever cannot read {ask.fromName} is not told that it came from there, or what it said before.</p>
       {changed && !moving && <p className="mem-error" role="alert">This entry changed while this was open. The text above is as it is now.</p>}
       <div className="mem-dlg__f">
         <Button variant="secondary" autoFocus onClick={onClose}>{moving ? "Close" : "Cancel"}</Button>
@@ -151,10 +151,10 @@ function ChooseStore(props: MoveDialogProps) {
 }
 
 export function MoveDialog(props: MoveDialogProps) {
-  const { entry, ask, phone, onClose } = props
+  const { ask, phone, onClose } = props
   // One dialog for both steps, so that the focus stays in it.
   return (
-    <Confirm phone={phone} title={ask ? `Move this out of ${entry.storeName}?` : "Move entry"} onClose={onClose}>
+    <Confirm phone={phone} title={ask ? `Move this out of ${ask.fromName}?` : "Move entry"} onClose={onClose}>
       {ask ? <MoveOut {...props} ask={ask} /> : <ChooseStore {...props} />}
     </Confirm>
   )
