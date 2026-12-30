@@ -272,7 +272,8 @@ default, replacing state files read by hand.
   written meanwhile are indexed again beside the adopted ones.
 - **A board is made private, or stops being private.** Its store follows on the next request.
 - **A department is archived.** Its store is readable on the page and takes no new writes.
-- **A user's account is disabled or deleted.** Nobody reads or deposits into their store.
+- **A user's account is disabled or deleted.** Nobody deposits into their store or moves an entry into it, and their
+  own account reads nothing; other members of the board still read it (FR-005b).
 - **A refused write names a private store.** Activity shows that name only to someone who may
   read that store. The refused text is never recorded.
 - **Two people edit one entry.** The second is told it changed and shown the current text.
