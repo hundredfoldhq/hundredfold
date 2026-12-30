@@ -587,6 +587,15 @@ test('nothing left out of a note can be reached by a key', async ({ page }) => {
   await page.waitForTimeout(1000)
   expect(await blocks(page)).toEqual(before)
   await expect(page.locator('affine-modal, affine-notification-center, dialog')).toHaveCount(0)
+
+  // Typed, what would make maths or a link to another document is only text.
+  for (const typed of ['$$ x', 'sums $x$ and $$y$$ ', '[[words]] ']) {
+    await open(page, '?empty=1')
+    await lastLine(page).click()
+    await type(page, typed)
+    await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain(typed)
+    expect((await blocks(page)).filter((block) => !['page', 'surface', 'note', 'paragraph:text'].includes(block))).toEqual([])
+  }
 })
 
 /** What an editor could leave behind: listeners, elements, and observers on the note, which outlives it. */
