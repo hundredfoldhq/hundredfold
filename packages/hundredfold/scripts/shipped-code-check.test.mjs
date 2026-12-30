@@ -78,3 +78,11 @@ test("the logo icons are emptied and the icons beside them are not", () => {
   assert.doesNotMatch(blanked, /M2 2|M3 3/);
   assert.match(blanked, /M1 1[\s\S]*M4 4/);
 });
+
+test("rough.js and its helpers are refused, however they arrive", () => {
+  const surface = "/repo/node_modules/@blocksuite/affine-block-surface/src/utils";
+  const refused = ["/repo/node_modules/roughjs/bundled/rough.esm.js", `${surface}/rough/renderer.ts`, `${surface}/points-on-curve/index.ts`, `${surface}/path-data-parser/parser.ts`];
+  for (const id of refused) assert.equal(moduleViolations([id]).length, 1, id);
+  assert.deepEqual(moduleViolations([`${surface}/rough/canvas.ts`, `${surface}/a-star.ts`]), []);
+});
+

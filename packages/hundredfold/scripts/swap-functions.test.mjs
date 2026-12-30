@@ -4,7 +4,9 @@ import { SWAPS, swapFunction, swapFunctions } from "./swap-functions.mjs";
 
 // A stand-in with the same shape as each file, not its text.
 const standIn = (swap) =>
-  ["export function before() {", "  return 1;", "}", `${swap.declaration}values) {`, "  if (values) {", "    return theirs(values);", "  }", swap.closing.trim(), ...(swap.last ? [`${swap.last}values) {`, "  return theirs(values);", "}"] : []), "export function after() {", "  return 2;", "}", ""].join("\n");
+  swap.whole
+    ? [`${swap.declaration} {`, "  theirs();", "}", ""].join("\n")
+    : ["export function before() {", "  return 1;", "}", `${swap.declaration}values) {`, "  if (values) {", "    return theirs(values);", "  }", swap.closing.replace(/^\n|\n$/g, ""), ...(swap.last ? [`${swap.last}values) {`, "  return theirs(values);", "}"] : []), "export function after() {", "  return 2;", "}", ""].join("\n");
 
 /** A stand-in for the whole of the file `swap` is in, which may hold other functions of ours too. */
 const fileWith = (swap) => SWAPS.filter((each) => each.package === swap.package && each.file === swap.file).map(standIn).join("");
@@ -17,7 +19,7 @@ test("only the one function is replaced", () => {
       const swapped = swapFunction(source, swap, "/repo/ours");
       assert.ok(swapped.includes(`from "/repo/ours/${swap.module}";`), swap.name);
       assert.doesNotMatch(swapped, /theirs/);
-      assert.match(swapped, /function before\(\)[\s\S]*function after\(\)/);
+      if (!swap.whole) assert.match(swapped, /function before\(\)[\s\S]*function after\(\)/);
     }
   }
 });
@@ -48,7 +50,7 @@ test("a copy that was not swapped stops the build", () => {
 
 test("a file with several of the functions loses every one", () => {
   const swaps = SWAPS.filter((swap) => swap.file === "gfx/math");
-  assert.equal(swaps.length, 2);
+  assert.ok(swaps.length > 1);
   const plugin = swapFunctions("/repo/ours");
   const { code } = plugin.transform(swaps.map(standIn).join(""), fileOf(swaps[0]));
   for (const swap of swaps) assert.ok(code.includes(`from "/repo/ours/${swap.module}";`), swap.name);

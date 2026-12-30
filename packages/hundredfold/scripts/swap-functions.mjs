@@ -1,6 +1,6 @@
 /**
- * Puts our own functions in the place of those in `@blocksuite/*` whose licence we cannot ship. Each is swapped as
- * the file is loaded, not with a patch, because a patch would quote what it removes.
+ * Puts our own code in the place of code in `@blocksuite/*` that we will not ship, for want of a licence or of one we
+ * can rely on. Each is swapped as the file is loaded, not with a patch, because a patch would quote what it removes.
  *
  * The build fails when a function cannot be found, and when a copy of its file was bundled without the swap, so a new
  * version of a package cannot bring an original back unnoticed. Web workers are bundled by a build of their own,
@@ -11,7 +11,8 @@ import fs from "node:fs";
 /**
  * `declaration` is how the function's first line starts, and `closing` the line that ends it. Where helpers that only
  * it uses go with it, `declaration` starts the first of them and `last` the function itself. `ours` is what takes its
- * place, given the module of ours, as `import` for the top of the file and `body` for where the function was.
+ * place, given the module of ours, as `import` for the top of the file and `body` for where the function was. Where
+ * `whole` is set, `declaration` only shows the file is the one expected, and `body` takes the place of all of it.
  */
 export const SWAPS = [
   {
@@ -85,6 +86,40 @@ export const SWAPS = [
     module: "distance-to-segment.ts",
     ours: (from) => ({ import: `import { distanceToSegment as distToSegment } from ${from};`, body: "" }),
   },
+  // The hand-drawn style: everything under `utils/rough/` is reached through this one class.
+  {
+    package: "affine-block-surface",
+    file: "utils/rough/canvas",
+    name: "RoughCanvas",
+    declaration: "export class RoughCanvas",
+    whole: true,
+    module: "clean-canvas.ts",
+    ours: (from) => ({ import: "", body: `export { RoughCanvas } from ${from};\n` }),
+  },
+  {
+    package: "affine-block-surface",
+    file: "utils/priority-queue",
+    name: "PriorityQueue",
+    declaration: "export class PriorityQueue",
+    whole: true,
+    module: "priority-queue.ts",
+    ours: (from) => ({ import: "", body: `export { PriorityQueue } from ${from};\n` }),
+  },
+  ...["pointAt", "pointAtLen"].map((name) => {
+    const ours = name === "pointAt" ? "pointAt" : "pointAtLength";
+    return {
+      package: "global",
+      file: "gfx/polyline",
+      name,
+      declaration: `  static ${name}(`,
+      closing: "\n  }\n",
+      module: "polyline-point.ts",
+      ours: (from) => ({
+        import: `import { ${ours} as our${name} } from ${from};`,
+        body: [`  static ${name}(points: IVec[], at: number): IVec | null {`, `    return our${name}(points, at);`, "  }", ""].join("\n"),
+      }),
+    };
+  }),
   {
     package: "affine-block-list",
     file: "utils/get-number-prefix",
@@ -106,11 +141,17 @@ const compiledOf = (swap) => pathOf(swap, "dist", "js");
 /** `code` with the function replaced by ours, which `directory` holds. */
 export function swapFunction(code, swap, directory) {
   const text = code.replace(/\r\n/g, "\n");
+  const missing = `${swap.name} is not where it was in @blocksuite/${swap.package}'s ${swap.file}.ts`;
   const start = text.indexOf(swap.declaration);
+  const from = JSON.stringify(`${directory.replace(/\\/g, "/")}/${swap.module}`);
+  if (swap.whole) {
+    if (start < 0) throw new Error(missing);
+    return swap.ours(from).body;
+  }
   const last = start < 0 || !swap.last ? start : text.indexOf(swap.last, start);
   const close = last < 0 ? -1 : text.indexOf(swap.closing, last);
-  if (close < 0) throw new Error(`${swap.name} is not where it was in @blocksuite/${swap.package}'s ${swap.file}.ts`);
-  const ours = swap.ours(JSON.stringify(`${directory.replace(/\\/g, "/")}/${swap.module}`));
+  if (close < 0) throw new Error(missing);
+  const ours = swap.ours(from);
   const top = ours.import ? `${ours.import}\n` : "";
   return `${top}${text.slice(0, start)}${ours.body}${text.slice(close + swap.closing.length)}`;
 }

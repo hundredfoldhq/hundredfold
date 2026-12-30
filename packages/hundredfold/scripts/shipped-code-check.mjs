@@ -19,6 +19,10 @@ const FORBIDDEN_SOURCES = [
   // Everything under AFFiNE's own npm scope is its app, server or native code, never the editor.
   [/\/node_modules\/(\.pnpm\/)?@affine[/+]/, "an AFFiNE application package"],
   [/\/node_modules\/(\.pnpm\/)?@toeverything[/+]theme[/@]/, "@toeverything/theme (MPL-2.0)"],
+  // The hand-drawn style is left out: rough.js takes parts of its core from a library under the LGPL.
+  [/\/node_modules\/(\.pnpm\/)?(roughjs|hachure-fill|points-on-curve|points-on-path|path-data-parser)[/@]/, "rough.js or a helper of its"],
+  // The editor's own copy of the same. `rough/canvas` is where ours is swapped in, and the swap checks that.
+  [/\/@blocksuite\/affine-block-surface\/(src|dist)\/utils\/(rough\/(?!canvas\.)|points-on-curve\/|points-on-path\/|path-data-parser\/)/, "the editor's copy of rough.js or a helper of its"],
 ];
 
 const LOGO_FILE = /affine[^/]*logo|logo[^/]*affine/i;

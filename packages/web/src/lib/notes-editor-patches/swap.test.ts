@@ -1,18 +1,23 @@
 import { whenHover } from '@blocksuite/affine/components/hover'
 import { toast } from '@blocksuite/affine/components/toast'
-import { getBezierCurveBoundingBox, lineEllipseIntersects, pointOnPolygonStoke } from '@blocksuite/affine/global/gfx'
+import { AStarRunner, RoughCanvas } from '@blocksuite/affine/blocks/surface'
+import { getBezierCurveBoundingBox, lineEllipseIntersects, pointOnPolygonStoke, Polyline } from '@blocksuite/affine/global/gfx'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { distanceToSegment } from './distance-to-segment'
+import * as clean from './clean-canvas'
 import { markupToNode } from './markup-to-node'
 import { toRoman } from './roman-numeral'
 import { segmentEllipsePoints } from './segment-ellipse'
+import { pointAt, pointAtLength } from './polyline-point'
+import { PriorityQueue } from './priority-queue'
 import { segmentsCross } from './segments-cross'
 
 vi.mock('./roman-numeral', () => ({ toRoman: vi.fn(() => 'ours') }))
 vi.mock('./segment-ellipse', () => ({ segmentEllipsePoints: vi.fn(() => [[5, 6]]) }))
 vi.mock('./distance-to-segment', () => ({ distanceToSegment: vi.fn(() => 0) }))
+vi.mock('./polyline-point', () => ({ pointAt: vi.fn(() => [1, 1]), pointAtLength: vi.fn(() => [2, 2]) }))
 vi.mock('./bezier-bounds', () => ({ bezierBounds: () => ({ x: 1, y: 2, w: 3, h: 4 }) }))
 vi.mock('./segments-cross', () => ({ segmentsCross: vi.fn(() => false) }))
 vi.mock('./markup-to-node', () => ({ markupToNode: vi.fn(() => document.createElement('div')) }))
@@ -62,5 +67,21 @@ describe("the editor's packages", () => {
   it('ask our module how far a point is from an edge', () => {
     expect(pointOnPolygonStoke([100, 100], [[0, 0], [10, 0]], 1)).toBe(true)
     expect(distanceToSegment).toHaveBeenCalledWith([100, 100], [0, 0], [10, 0])
+  })
+
+  it('draw shapes with our clean canvas', () => {
+    expect(RoughCanvas).toBe(clean.RoughCanvas)
+  })
+
+  it('ask our module for a point along a line', () => {
+    expect([Polyline.pointAt([[0, 0], [4, 0]], 0.5), Polyline.pointAtLen([[0, 0], [4, 0]], 1)]).toEqual([[1, 1], [2, 2]])
+    expect([pointAt, pointAtLength].every((ours) => vi.mocked(ours).mock.calls.length === 1)).toBe(true)
+  })
+
+  it('find a route with our queue', () => {
+    const enqueue = vi.spyOn(PriorityQueue.prototype, 'enqueue')
+    const runner = new AStarRunner([[0, 0, 0], [10, 0, 0]], [0, 0, 0], [10, 0, 0], [0, 0, 0], [10, 0, 0])
+    runner.run()
+    expect(enqueue).toHaveBeenCalled()
   })
 })
