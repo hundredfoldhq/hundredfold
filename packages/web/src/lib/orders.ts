@@ -90,10 +90,16 @@ const AFTER_NOTES: Readonly<Record<OrderState, string | null>> = {
 }
 
 /**
- * What an order says of itself beside the one it comes after; nothing while it simply counts. The gateway says `held` of a
- * later one that is closed too: `waiting` is the reply's own word on whether anyone is still to choose.
+ * Who is to choose for a held one, as the reader stands to it. The gateway says `held` of a later one that is closed too,
+ * where nobody is: the reply's own `held` says whether anyone still is.
  */
-export const stateNote = (state: OrderState, waiting = true): string | null => (state === "held" && !waiting ? "Cancelled" : AFTER_NOTES[state])
+export type HeldChooser = "reader" | "another" | "nobody"
+
+/** What an order says of itself beside the one it comes after; nothing while it simply counts. */
+export function stateNote(state: OrderState, chooser: HeldChooser = "reader"): string | null {
+  if (state !== "held" || chooser === "reader") return AFTER_NOTES[state]
+  return chooser === "another" ? "Cancelled: waiting for a choice" : "Cancelled"
+}
 
 const isClosed = (end: OrderEnd | undefined): boolean => end?.type === "todo" && (end.status === "done" || end.status === "cancelled")
 

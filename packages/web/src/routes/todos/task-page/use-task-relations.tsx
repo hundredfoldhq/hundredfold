@@ -27,7 +27,7 @@ export function useTaskRelations({
 }: {
   detail: WorkItemDetailWire | undefined
   editable: boolean
-  /** May change this Todo's schedule, so may order it. */
+  /** May change this Todo's schedule, so may order it. Its orders are shown to whoever reads its schedule. */
   orderable: boolean
   /** Cancels this Todo, for who may. */
   cancel?: RelationOrders["cancel"]
@@ -44,7 +44,7 @@ export function useTaskRelations({
   const onStartAdd = () => setAddRequest((requests) => requests + 1)
   const todo = useTodoOrders(detail, orderable)
   const links = editable ? { onAdd: add, onRemove: remove } : undefined
-  const open = links !== undefined || todo !== undefined
+  const open = links !== undefined || todo?.apply !== undefined
   const editing = open ? { addRequest, onStartAdd, onCancelAdd: () => setAddRequest(0), ...links } : undefined
   const orders = todo && { todo, cancel, fail: failWith("Couldn't change the order") }
 

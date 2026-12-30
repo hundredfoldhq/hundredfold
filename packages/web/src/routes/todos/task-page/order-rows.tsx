@@ -2,7 +2,7 @@ import { Link } from "react-router-dom"
 import { X } from "@/components/ui/icon"
 import {
   BEFORE_WORDS, beforeNote, canSetAside, endName, KIND_WORDS, stateNote,
-  type AfterOrderWire, type OrderDraft, type OrdersWire,
+  type AfterOrderWire, type HeldChooser, type OrderDraft, type OrdersWire,
 } from "@/lib/orders"
 import { CALENDAR_TAB_HREF } from "@/lib/todos-tab-entry"
 import { OrderEndName } from "@/routes/calendar/orders/order-end"
@@ -38,10 +38,15 @@ export function AsideAction({ entry, label, act }: { entry: AfterOrderWire; labe
 }
 
 /** What a "Blocked by" row says of the calendar. Of one that counts, is done with or is not on the calendar there is nothing to say. */
-export function linkNote(entry: AfterOrderWire, waiting: boolean): string | null {
+export function linkNote(entry: AfterOrderWire, chooser: HeldChooser): string | null {
   if (entry.state === "done" || entry.state === "before_orders" || entry.state === "not_planned") return null
   if (entry.state === "set_aside") return "Set aside on the calendar"
-  return stateNote(entry.state, waiting)
+  return stateNote(entry.state, chooser)
+}
+
+export function heldChooser(todo: TodoOrders): HeldChooser {
+  if (!todo.orders.held) return "nobody"
+  return todo.apply ? "reader" : "another"
 }
 
 export function RemoveControl({ label, onClick }: { label: string; onClick: () => void }) {
@@ -61,8 +66,8 @@ export function RemoveControl({ label, onClick }: { label: string; onClick: () =
 export function AfterRow({ entry, todo, act, onRemove }: { entry: AfterOrderWire; todo: TodoOrders; act: Act; onRemove: () => void }) {
   const label = KIND_WORDS[entry.kind]
   const fromRepeat = entry.from === "series"
-  const { held } = todo.orders
-  const note = entry.kind === "blocked_by" ? linkNote(entry, held) : stateNote(entry.state, held)
+  const chooser = heldChooser(todo)
+  const note = entry.kind === "blocked_by" ? linkNote(entry, chooser) : stateNote(entry.state, chooser)
   return (
     <div className={ROW} data-testid={`order-row-${entry.id}`} data-order-row={entry.earlier?.id ?? entry.id}>
       <span className={`${ROW_LABEL} text-[var(--text-tertiary)]`}>{label}</span>
@@ -81,7 +86,7 @@ export function AfterRow({ entry, todo, act, onRemove }: { entry: AfterOrderWire
           </RowLine>
         )}
       </span>
-      {!fromRepeat && (
+      {!fromRepeat && todo.apply && (
         <span className="ml-auto flex flex-none items-center gap-1">
           <AsideAction entry={entry} label={label} act={act} />
           {entry.kind !== "blocked_by" && <RemoveControl label={`Remove ${label} ${endName(entry.earlier)}`} onClick={onRemove} />}

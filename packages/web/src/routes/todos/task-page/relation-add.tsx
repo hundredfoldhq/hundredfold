@@ -34,7 +34,7 @@ function useAddOrder(todo: TodoOrders | undefined) {
   const add = async (kind: OrderKind, found: Found): Promise<boolean> => {
     setState({ busy: true, error: null })
     try {
-      await todo!.apply([{ do: "set", kind, end: { type: "todo", ...found } }])
+      await todo!.apply!([{ do: "set", kind, end: { type: "todo", ...found } }])
       setState({ busy: false, error: null })
       return true
     } catch (cause) {
@@ -64,7 +64,7 @@ interface AddFormProps {
 
 /** What the form holds: the kind, what is typed, and what picking a Todo does. */
 function useAddForm({ id, editing, todo, onAdded }: AddFormProps) {
-  const kinds = [...(editing.onAdd ? LINK_KINDS : []), ...(todo ? ORDER_KINDS : [])]
+  const kinds = [...(editing.onAdd ? LINK_KINDS : []), ...(todo?.apply ? ORDER_KINDS : [])]
   const [kind, setKind] = useState<AddKind>(kinds[0].key)
   const [query, setQuery] = useState("")
   const saving = useAddOrder(todo)

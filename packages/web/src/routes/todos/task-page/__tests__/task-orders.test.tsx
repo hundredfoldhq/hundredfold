@@ -87,10 +87,34 @@ describe("a Todo's orders among its relations", () => {
     expect(calls.getTodoSchedule).not.toHaveBeenCalled()
   })
 
-  it("shows nothing of orders to who may not change the schedule", () => {
-    show({ orderable: false, editable: false })
+  it("shows both ends to who may read the schedule and not change it, with no control", async () => {
+    const link: AfterOrderWire = { id: "link:TSK-3", kind: "blocked_by", state: "held", earlier: todo("TSK-3", "Buy", "cancelled") }
+    const own: AfterOrderWire = { id: "ord_2", kind: "must_after", state: "held", earlier: todo("TSK-8", "Book", "cancelled") }
+    calls.getTodoSchedule.mockResolvedValue(view(orders([afterWrite, own, link], {
+      held: true, before: [{ id: "ord_4", kind: "after", state: "counts", later: todo("TSK-40", "Send") }],
+    })))
+    show({ orderable: false, editable: false, relations: [blockedBy("TSK-3", "Buy", "cancelled")] })
+    expect((await screen.findByTestId("order-row-ord_1")).textContent).toContain("Comes after")
+    expect(screen.getByTestId("order-row-ord_2").textContent).toContain("Cancelled: waiting for a choice")
+    expect(screen.getByTestId("relation-row-TSK-3").textContent).toContain("Cancelled: waiting for a choice")
+    expect(screen.getByTestId("order-before-ord_4").textContent).toContain("Comes before")
+    expect(screen.queryByText(/your choice/)).toBeNull()
+    expect(screen.queryByRole("group", { name: "Waiting for your choice" })).toBeNull()
+    // The one button left is the page's own, which has nothing to open.
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual(["More: add relation"])
     expect(screen.getByRole("button", { name: "More: add relation" })).toHaveProperty("disabled", true)
-    expect(calls.getTodoSchedule).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["is refused the read", () => calls.getTodoSchedule.mockRejectedValue(new ApiError(404, "Not found"))],
+    ["is told of no orders", () => calls.getTodoSchedule.mockResolvedValue({ todoId: "TSK-1", version: 1, repeat: null })],
+  ])("shows nothing of orders to who %s", async (_, answer) => {
+    answer()
+    show({ orderable: false, editable: false })
+    await waitFor(() => expect(calls.getTodoSchedule).toHaveBeenCalled())
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(screen.queryByTestId("task-relations")).toBeNull()
+    expect(screen.queryByRole("alert")).toBeNull()
   })
 
   it("adds one after saying what the setting means, and focuses its row", async () => {

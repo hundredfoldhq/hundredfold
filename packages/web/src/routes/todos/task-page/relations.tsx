@@ -5,7 +5,7 @@ import { heldBy, NO_ORDERS, type AfterOrderWire, type OrderDraft, type OrdersWir
 import { HeldChoices } from "@/routes/calendar/orders/held-choices"
 import { useFocusAfter } from "@/routes/calendar/orders/use-focus-after"
 import { StatusCircle } from "../state-glyph"
-import { AfterRow, AsideAction, BeforeRow, linkNote, ROW, ROW_CONTROL, ROW_ENTITY, ROW_LABEL, RowLine, type Act } from "./order-rows"
+import { AfterRow, AsideAction, BeforeRow, heldChooser, linkNote, ROW, ROW_CONTROL, ROW_ENTITY, ROW_LABEL, RowLine, type Act } from "./order-rows"
 import { AddForm } from "./relation-add"
 import { useIsTaskMobile } from "./use-task-mobile"
 import type { TodoOrders } from "./use-todo-orders"
@@ -68,7 +68,7 @@ function useOrderActions(section: React.RefObject<HTMLElement | null>, orders: R
   const focusOn = useFocusAfter(section, '[data-testid="relation-add"]')
   // Once a row has been removed here the section stays, so the focus has somewhere to go when it was the last.
   const [kept, setKept] = useState(false)
-  const change = (drafts: OrderDraft[], then: () => void) => void orders?.todo.apply(drafts).then(then).catch(orders.fail)
+  const change = (drafts: OrderDraft[], then: () => void) => void orders?.todo.apply?.(drafts).then(then).catch(orders.fail)
   return {
     kept,
     focusOn,
@@ -87,9 +87,10 @@ function useOrderActions(section: React.RefObject<HTMLElement | null>, orders: R
 function Held({ id, orders, focusOn }: { id: string; orders: RelationOrders; focusOn: (row: string | null) => void }) {
   const sheet = useIsTaskMobile()
   const held = heldBy(orders.todo.orders)
-  if (!orders.todo.orders.held || held.length === 0) return null
+  const write = orders.todo.apply
+  if (!write || !orders.todo.orders.held || held.length === 0) return null
   const apply = async (drafts: OrderDraft[]) => {
-    await orders.todo.apply(drafts)
+    await write(drafts)
     const [first] = drafts
     focusOn(first.do === "replace" ? first.end.id : rowKey(held[0]))
   }
@@ -136,7 +137,7 @@ export function RelationsSection({
       {rows.map((relation) => (
         <RelationRow
           key={`${relation.kind}-${relation.direction}-${relation.other.id}`} relation={relation} onRemove={editing?.onRemove}
-          order={links.get(linkedTo(relation) ?? "")} waiting={!!orders?.todo.orders.held} act={actions.act}
+          order={links.get(linkedTo(relation) ?? "")} todo={orders?.todo} act={actions.act}
         />
       ))}
       {orders && after.map((entry, index) => <AfterRow key={entry.id} entry={entry} todo={orders.todo} act={actions.act} onRemove={() => actions.remove(after, index)} />)}
@@ -152,16 +153,18 @@ function AddControl({ id, editing, todo, onAdded }: { id: string; editing: Relat
   return isAdding(editing) ? <AddForm id={id} editing={editing} todo={todo} onAdded={onAdded} /> : <AddRow onClick={editing.onStartAdd} />
 }
 
-function RelationRow({ relation, onRemove, order, waiting, act }: {
+function RelationRow({ relation, onRemove, order, todo, act }: {
   relation: WorkItemRelationWire
   onRemove?: (relation: WorkItemRelationWire) => void
   /** What the calendar makes of a "Blocked by" link. */
   order?: AfterOrderWire
-  waiting: boolean
+  /** Present wherever `order` is. */
+  todo?: TodoOrders
   act: Act
 }) {
   const label = relationDisplayLabel(relation)
-  const note = order && linkNote(order, waiting)
+  const note = order && todo && linkNote(order, heldChooser(todo))
+  const aside = todo?.apply ? order : undefined
   return (
     <div data-testid={`relation-row-${relation.other.id}`} data-order-row={linkedTo(relation)} className={ROW}>
       <span className={`${ROW_LABEL} ${label === "Blocks" ? "text-[var(--system-orange)]" : "text-[var(--text-tertiary)]"}`}>
@@ -180,9 +183,9 @@ function RelationRow({ relation, onRemove, order, waiting, act }: {
         </span>
         {note && <RowLine>{note}</RowLine>}
       </span>
-      {(order || onRemove) && (
+      {(aside || onRemove) && (
         <span className="ml-auto flex flex-none items-center gap-1">
-          {order && <AsideAction entry={order} label={label} act={act} />}
+          {aside && <AsideAction entry={aside} label={label} act={act} />}
           {onRemove && (
             <button
               type="button"
