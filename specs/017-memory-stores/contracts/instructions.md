@@ -23,32 +23,41 @@ The reason by rule:
 | `default` | because this session has no Todo and no department |
 | `mark` | because this session works with private content |
 
-A store the session may not read is called "a private store", and its line is then: "Your writes go to
-a private store you cannot read; you are told only that they were stored. You recall from <its recall
-list, for example Support and Company>."
-Where the session's own store is private and it is not marked yet, the second line reads: "Writes
-there are stored without showing you what it holds. To read it, name it; that marks this session
-private for good."
-
 Where the write store is company, the sentence about store "company" is left out and recall is
 "from Company". Where the engine has no hundredfold tools attached, the first line names the HTTP
 API instead of the tool.
 
-Phase 3 adds, each only when it is true:
+Phase 3 adds, each only when it is true. A personal store is named by its owner, as "Alex (personal)", since every
+personal board has the same name; only the section and the notice do this. The owner's name is cleaned and cut as a
+board's is, before "(personal)" is added; an owner with no name that shows leaves the store's own, and one whose
+account is gone is "a former user". A private store is passed by its id,
+`board:<slug>`: its name is not an id, and `personal` alone is the store of whoever the session acts for.
+
+Where the session's own store is private and it is not marked yet, a line follows the write line:
 
 ```text
-- You may read these private stores by naming them: Alex (personal). Reading one marks this session private for good: only that board's members can open it.
-- You act for Alex. To file something personal for them without reading their store, write with store "personal". It tells you only that it was stored.
-- Once marked, this session can save memory only to that private store.
+- Writes there are stored without showing you what it holds. To read it, name it (store "board:support"); that marks this session private for good.
 ```
 
-A marked session's write line ends "because this session works with private content". One that is no member of its
-write store is told "a private store" and never its name, and one with no write store is told "This session carries
-private content, so it has nowhere to write." A session that started on a Todo of a
-dedicated department it is no member of (FR-005c) gets one line in place of the list: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own."
+After the recall line, in this order:
 
-The third line is left out when neither of the others applies. Nothing is said about private stores
-that the session may not read: not that they exist, and not that any were left out.
+```text
+- You may read these private stores by naming them: Alex (personal), store "board:personal"; Vault, store "board:vault". Reading one marks this session private for good: only that board's members can open it.
+- You act for Alex. To file something personal for them without reading their store, write with store "personal". It tells you only that it was stored.
+- Once marked, this session can't save to shared memory or other private stores.
+```
+
+The list holds every private store the session may read and does not recall by default. "No other store is available
+to you." is left out when there is such a list, its own unread store or a deposit. The third line is left out when none
+of the three applies. Nothing is said about private stores that the session may not read: not that they exist, and not
+that any were left out.
+
+A marked session's write line ends "because this session works with private content", and in place of the third line it
+has "- This session can save memory nowhere else." One that is no member of its write store is never told its name,
+and its write line is "- Your writes go to a private store you cannot read; you are told only that they were stored."
+One with no write store is told "This session carries private content, so it has nowhere to write." A session that
+started on a Todo of a dedicated department it is no member of (FR-005c) gets one line in place of the list: "Memory is
+not available to this session, because it works on a Todo of a dedicated department that is not its own."
 
 Phase 5 adds `### Pinned` with the pinned entries of the stores recalled by default, newest first,
 within 6,000 characters, then "N more pinned entries were left out; recall them." when any were.
@@ -67,17 +76,30 @@ starting with a fixed label so a transcript sync removes it (as `withoutPauseNot
 ```
 
 A session whose Todo's department was made dedicated is given the line of its section after the label. A marked
-session is told:
+session that may not read its write store is told:
 
 ```text
 [Memory changed] You now write to a private store, because this session works with private content. You recall from Support and Company.
 ```
 
-The private lines of the section, and this wording of the notice for a member, are still to come:
+One that may, and whose conversation has not yet heard that it is marked, is told what it received:
 
 ```text
 [Memory changed] This session has received private content from Alex (personal), so it is marked private for good. You can now save memory only to that store.
 ```
+
+It names the private stores it may read whose boards the session holds a mark of, its own person's board left out for
+a person's own agent. Where that is more than the one store it writes to, the last sentence names the write store
+instead of "that store". With no such mark (the session is private only through its Todo's board, which marks nothing
+for good), or once the conversation has heard it is marked, the line is "You now write to …" as for any change.
+
+Where the session's own store is private and it is not marked yet, the "You now write to …" line carries the section's
+"Writes there are stored without showing you what it holds. To read it, name it (store "board:support"); that marks this
+session private for good." after its first sentence: a conversation that keeps its first section learns it nowhere else.
+
+A notice is owed when where the session writes, what it recalls by default, its mark, or whether it may name company
+changes. A running chat is not told when it gains or loses another private store it may name. A new chat's section lists
+them, and asking for one it may no longer read is refused as if it did not exist.
 
 A board is named only when the session may read it; otherwise "a private board".
 

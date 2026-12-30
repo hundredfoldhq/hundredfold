@@ -262,7 +262,8 @@ archived ones included: the chats of a Todo that leaves it, and those of its sub
 (`work-items/project-marks.ts`), because their briefs may have given a project's name and description. It does not matter whether
 the Todo was in one, since its history does not name every project it was read in.
 
-**The gateway holds back none of its writes.** Until December 2026 it refused a marked session shared notes, a Todo's
+**The gateway holds back one kind of write: memory.** A marked session saves to no [memory store](#memory-stores) but a private
+one. Until December 2026 it refused a marked session shared notes, a Todo's
 title, notes, person or priority, comments and new Todos on boards others read, messages to people off the board, reasons on
 a calendar, free text in a calendar's settings, and everything else not listed as allowed, and kept its calendar titles,
 notes and reasons as private words. All of that is gone: after reading anything, an agent writes as it could before reading,
@@ -330,4 +331,27 @@ These are bound by the session's instructions only:
 **The instance owner can read the database.** Privacy here is between users of the app, not against
 the person running the host.
 
-Separate memory stores for each board or department are not part of this.
+## Memory stores
+
+With [memory](../memory.md) on, each board has a store, and a private board's store is private. There is no second membership or
+mark for it:
+
+- **Who reads it** is whoever `Visibility.canReadBoard` answers for, asked on each request (`memory/access.ts`, `memory/scope.ts`).
+  A scoped session is held to its own department's besides.
+- **A recall that names it** marks the session with the board, by the mark described above, before anything is answered. So does
+  nothing else in memory: a write marks nothing.
+- **The mark restricts and never grants.** A marked session writes to the private store it is marked with and nowhere else (new
+  entries, edits and archiving). One marked by a reply that is no member writes by deposit, reads nothing of the store and is
+  never told its name. Its other writes are as before.
+- **A deposit** is any write into a private store by a session that is not both marked with it and a member: it answers an id and
+  nothing about the store, and marks nothing.
+- **What a session is told** (`memory/instructions.ts`) names only stores it may read, a personal store by its owner. A session
+  that is marked while it runs is told on its next turn (`memory/told.ts`), in the prompt each engine gets, a usage-limit retry and
+  a fallback link included. A person's own agent is told of its own board's mark by its instructions alone. A running chat is
+  not told when it gains or loses another private store it may name. A new chat's section lists them, and asking for one it may
+  no longer read is refused as if it did not exist.
+
+A board that is opened again takes its store with it: the mark stops counting and the entries are a department's.
+
+The mem0 server holds private entries beside the others, each store under its own namespace, behind one key that only the gateway
+has.

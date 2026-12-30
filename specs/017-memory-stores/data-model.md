@@ -169,7 +169,8 @@ when it carries none. `session_id` and `todo_id` in any row are null for a viewe
 | `told` | TEXT (JSON) | engine conversation id → hash of the scope it was last told, for the change notice |
 
 `told` is an object, `{"<engine conversation id>": "<hash>"}`. The hash is the first 16 hex characters of the SHA-256 of the JSON
-`[writeStore, recall, mayName]`, so a change of rule, or of a board's name, that leaves the same stores says nothing. An entry is
+`[writeStore, recall, mayName]`, so a change of rule, or of a board's name, that leaves the same stores says nothing. The hash of
+a marked session opens with `m:`, so a conversation that has heard it is marked is not told again what it received. An entry is
 written when a turn that carried the section or the notice settles without a failure. A value that cannot be read, and a
 conversation with no entry, count as not told. A turn taken while memory is off sets `told` to null.
 
