@@ -250,7 +250,9 @@ Where else a note is asked or handed on, where the words are:
 | `G/gateway/held/chats.ts` | a member's agent reads or is told of a chat only where it may read the note, and takes the mark; a chat it starts is marked before its first turn |
 | `G/gateway/held/todos.ts` | names the chat as the writer of the start, so the chat that takes the task is marked as it is made |
 | `G/gateway/todo-employee-session.ts` | a comment a chat wrote, or a task it delegated, marks the chat it wakes, answers or starts, in the write that claims the delivery or makes the chat |
-| `G/gateway/api.ts`, `delegation-handoff.ts` | a chat spawned or delegated to is marked in the write that makes it, a live one before the brief is stored there, and the delegate before its manager's notice, which quotes the delegator's title, leaves |
+| `G/gateway/api.ts`, `delegation-handoff.ts` | a chat spawned or delegated to is marked in the write that makes it, a live one before the brief is stored there, and the delegate before its manager's notice, which quotes the title, leaves. Every chat that gets a delegation's words takes the calling chat's marks: another chat named as parent too, whose card quotes the title |
+| `G/gateway/todo-session-tags.ts` | a comment that tags a chat names the chat it was written from, so the tagged chat takes its marks. A delivery on a Todo cannot leave the writer unsaid |
+| `G/decisions/service.ts` | an answer told to a chat other than the asker quotes the question: that chat takes the asker's marks, in the Todo owner's live chat or a new one |
 | `G/gateway/private-mark-recorder.ts`, called from the three routes | a message, a file and a message for later are marked as the route takes the words, before they are stored or told of; a refused request marks nothing. Rewriting a queued message or a chat's name is the operator's alone |
 
 Where a chat's words go into another chat, the mark is written before them or in the same write: before they are stored,

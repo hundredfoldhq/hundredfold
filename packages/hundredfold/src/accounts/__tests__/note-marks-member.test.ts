@@ -105,6 +105,19 @@ describe("a member's own chat marked by a note", () => {
     expect((await mine("GET", `/api/member/chats/${id}`)).status).toBe(200);
   });
 
+  it("is stopped with the rest when its employee is removed, though they may not open it", async () => {
+    const board = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+    await w.makePersonalEmployee(h, board, person, "cleos-temp");
+    await w.reloadOrg(h);
+    const id = heldChat("cleos-temp");
+    markNote(h.db, id, makeNote(h.db, { owner: "@operator" }));
+    registry.updateSession(id, { status: "running" });
+    expect(access.heldChatOf(h.db, cleo.userId, id)?.id).toBe(id);
+    expect((await mine("GET", `/api/member/chats/${id}`)).status).toBe(404);
+    expect((await mine("DELETE", "/api/member/employees/cleos-temp")).status).toBe(200);
+    expect(registry.getSession(id)?.status).not.toBe("running");
+  });
+
   it("leaves a page of the list a full page", async () => {
     const first = heldChat();
     const kept = heldChat();

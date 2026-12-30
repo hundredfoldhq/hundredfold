@@ -338,7 +338,7 @@ import {
   readWorkItemQueryParams,
   SEARCH_QUERY_ROUTE_CHAR_CAP,
 } from "./work-item-query.js";
-import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
+import { announceDelegation, claimHeldBy, DELEGATOR_NOT_LISTENING_NOTICE, handOnDelegation, landInLiveSession, reusedDelegationBody, reusedDelegationReceipt, delegationLoopError, delegationReplayBody, SPAWNER_NOT_LISTENING_NOTICE, withNotListeningNotice } from "./delegation-handoff.js";
 import { liveEmployeeSession } from "../work-items/employee-sessions.js";
 import { executorOverConsult } from "../work-items/unlinked-executor.js";
 import { recordNewDelegateSession, reportingParentSessionId } from "../work-items/employee-session-delegation.js";
@@ -4410,6 +4410,7 @@ export async function handleApiRequest(
       const project = projectBrief(workItem.id);
       const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
       const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
+      const taskWriter = delegationCaller.kind === "session" ? delegationCaller.callerId : undefined;
       if (reused && employeeName) {
         try {
           // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
@@ -4417,7 +4418,7 @@ export async function handleApiRequest(
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             recordMarks(initDb(), reused.id, project.boards);
-            if (delegatorSession) inheritNoteMarks(initDb(), delegatorSession.id, reused.id); // Before the brief is stored there.
+            handOnDelegation(taskWriter, delegatorSession?.id, reused.id); // Before the brief is stored there.
             landInLiveSession({
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
@@ -4483,8 +4484,8 @@ export async function handleApiRequest(
         session = initDb().transaction(() => {
           const created = createDelegate();
           if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
-          // The task, in its title and first message, is the delegator's words: the row is written with their marks or not at all.
-          if (delegatorSession) inheritNoteMarks(initDb(), delegatorSession.id, created.id);
+          // The task, in its title and first message, is the caller's words: the row is written with their marks or not at all.
+          handOnDelegation(taskWriter, delegatorSession?.id, created.id);
           return created;
         })();
         recordMarks(initDb(), session.id, project.boards);

@@ -4,7 +4,7 @@ import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/pri
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
-import { recordMarks } from "../calendar/privacy/marks.js";
+import { inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
 import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
@@ -375,6 +375,8 @@ function claimAnswer(db: Database, answered: DecisionRow, target: Session, told:
       block: cardEnvelope("patch", toWire(db, answered, OPERATOR_READER), answered.version),
     },
   });
+  // The answer quotes the question, the asking chat's words: a chat other than the asker takes its note marks in this same write.
+  inheritNoteMarks(db, answered.askerSessionId, target.id);
   if (claim.delivery.status === "dead_letter") throw new Error(`the answer to decision ${answered.id} could not be claimed for delivery: ${claim.delivery.lastError ?? "refused"}`);
   return claim.claimed ? claim.delivery.id : undefined;
 }
@@ -509,6 +511,9 @@ export function deliverAnswerToOwner(context: ApiContext, row: DecisionRow, by: 
     reachRunningTurn: true as const,
     by,
     behind: saidOrUnknown(behind),
+    // The operator answers, so nothing is judged by a writer; the question is the asking chat's words, and its note marks go with it.
+    from: null,
+    marksFrom: row.askerSessionId,
   };
   let sessionId: string | undefined;
   try {

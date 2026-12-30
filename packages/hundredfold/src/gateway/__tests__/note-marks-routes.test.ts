@@ -313,6 +313,66 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       expect(await status(`/api/sessions/${target}/scheduled-messages`, agent)).toBe(404);
     });
 
+    it("marks a chat it tags in a comment", async () => {
+      const principal = await import("../remote-mcp/principal.js");
+      const anchor = principal.ensureRemoteMcpAnchor(`tag${Math.random()}@example.com`, "codex").id;
+      markNote(db, anchor, note);
+      const target = chat();
+      const todo = (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id as string;
+      const comment = await call("POST", `/api/work-items/${todo}/comments`, { body: `~${target.slice(0, 8)} from the note` }, asSession(anchor));
+      expect(comment.status, JSON.stringify(comment.body)).toBeLessThan(300);
+      expect(db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ? AND payload LIKE '%from the note%'").pluck().get(target)).toBe(1);
+      expect(notesOf(db, target)).toEqual([note]);
+    });
+
+    it("marks every chat that gets a delegation's words: the delegate, and another chat named as parent", async () => {
+      const parent = chat();
+      db.exec("CREATE TEMP TABLE seen (marks INTEGER)");
+      db.exec(`CREATE TEMP TRIGGER see AFTER INSERT ON messages WHEN NEW.session_id = '${parent}'
+        BEGIN INSERT INTO seen SELECT COUNT(*) FROM session_note_marks WHERE session_id = NEW.session_id; END`);
+      try {
+        const made = await call("POST", "/api/delegations", { task: "from the note", employee: "insider", parentSessionId: parent }, asSession(sender));
+        expect(made.status, JSON.stringify(made.body)).toBe(201);
+        for (const target of [parent, made.body.sessionId]) expect(notesOf(db, target), target).toEqual([note]);
+        expect(db.prepare("SELECT marks FROM seen").pluck().all()).toEqual([1]);
+      } finally {
+        db.exec("DROP TRIGGER see");
+        db.exec("DROP TABLE seen");
+      }
+      const live = await liveDelegate();
+      const again = chat();
+      const landed = await call("POST", "/api/delegations", { task: "from the note", employee: "insider", workItemId: live.workItemId, parentSessionId: again }, asSession(sender));
+      expect(landed.body.sessionId, JSON.stringify(landed.body)).toBe(live.sessionId);
+      for (const target of [again, live.sessionId]) expect(notesOf(db, target), target).toEqual([note]);
+    });
+
+    it.each(["their live chat", "a new chat"])("marks who is told the answer to its question, its own chat gone: the owner's %s", async (where) => {
+      const todo = (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id as string;
+      (await import("../../work-items/assignment.js")).assignWorkItem(todo, "route-worker", "platform", "operator");
+      (await import("../../decisions/service.js")).setDecisionContextProvider(() => context);
+      const { linkSession } = await import("../../work-items/store.js");
+      const asker = chat({ employee: "route-worker" });
+      markNote(db, asker, note);
+      linkSession(todo, asker, "operator", "execute");
+      (await import("../../work-items/transitions.js")).transition(todo, "executing", "operator", {});
+      const asked = await call("POST", "/api/decisions", { workItemId: todo, question: "from the note?", options: [{ label: "yes" }, { label: "no" }] }, asSession(asker));
+      expect(asked.status, JSON.stringify(asked.body)).toBeLessThan(300);
+      registry.updateSession(asker, { archivedAt: new Date().toISOString() } as never);
+      if (where === "their live chat") {
+        const live = chat({ employee: "route-worker" });
+        registry.updateSession(live, { status: "running" });
+        linkSession(todo, live, "operator", "execute");
+      }
+      const id = (asked.body.id ?? asked.body.decision.id) as string;
+      const answered = await call("POST", `/api/decisions/${id}/answer`, { option: 1, surface: "todo" });
+      expect(answered.status, JSON.stringify(answered.body)).toBeLessThan(300);
+      // Whoever is told: the outbox row for a live chat, the first message of a new one.
+      const reached = db.prepare(`SELECT target_session_id FROM callback_deliveries WHERE payload LIKE @said AND target_session_id <> @asker
+        UNION SELECT session_id FROM messages WHERE content LIKE @said AND session_id <> @asker`).pluck().all({ said: `%Decision ${id} answered%`, asker }) as string[];
+      expect(reached.length, "somebody was told").toBeGreaterThan(0);
+      for (const target of reached) expect(notesOf(db, target), target).toEqual([note]);
+    });
+
     it("marks who the gateway delivers its words to", () => {
       const parent = chat();
       registry.claimSessionDelivery({
@@ -436,6 +496,35 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       const mine = makeNote(db);
       expect(await given(mine)).toEqual({ reason: "quokka reason", marks: [mine] });
       expect(await given(makeNote(db, { owner: OTHER }))).toEqual({ reason: "", marks: [] });
+    });
+  });
+
+  describe("what a run or a log says of a chat", () => {
+    it("is no earlier reason on a block for somebody kept from any note, a run they may hear included", async () => {
+      const { runView } = await import("../../calendar/runs/routes.js");
+      const { Visibility } = await import("../../calendar/privacy/readable.js");
+      const run = { id: "run_plain", sessionId: chat(), summary: "quokka summary", rejected: [], atRisk: [], changes: [{ todoId: "OPS-1", before: { reason: "quokka reason" }, after: {}, why: "" }] };
+      const before = () => (runView(new Visibility(db, { kind: "person", slots: ["@operator"], owner: true }), run as never, new Set()).changes[0] as unknown as { before: { reason: string } }).before.reason;
+      marked(makeNote(db));
+      expect(before()).toBe("quokka reason");
+      marked(makeNote(db, { owner: OTHER }));
+      expect(before()).toBe("");
+    });
+
+    it("names no chat the operator may not read: not a start in the board walk's log, not a delivery given up on", async () => {
+      const [open, closed] = [chat({ title: "kestrel plan" }), marked(makeNote(db, { owner: OTHER }), { title: "quokka plan" })];
+      for (const target of [open, closed]) {
+        const { delivery } = registry.claimSessionDelivery({
+          targetSessionId: target, sourceKind: "heartbeat", sourceId: target, sourceAttempt: "a1", sourceOutcome: "completed", sourceVersion: 1,
+          deliveryKind: "heartbeat", payload: { message: `words for ${target}`, displayMessage: "words" },
+        } as never);
+        db.prepare("UPDATE callback_deliveries SET status = 'dead_letter', dead_lettered_at = 1 WHERE id = ?").run(delivery.id);
+      }
+      for (const url of ["/api/auto-dispatch/sessions", "/api/callback-deliveries/dead-letter"]) {
+        const reply = JSON.stringify((await call("GET", url)).body);
+        expect(reply, url).toContain(open);
+        expect(reply, url).not.toContain(closed);
+      }
     });
   });
 

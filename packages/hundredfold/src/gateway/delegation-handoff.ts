@@ -78,13 +78,23 @@ function putHandoffCard(parentSessionId: string, input: DelegationAnnouncement):
   }
 }
 
+/**
+ * The task is the calling chat's words, so every chat that gets them takes its note marks: the delegate, and the chat named as
+ * parent, whose card quotes the title. The delegate takes its parent's as well. Written before the task is stored anywhere, or
+ * in the same write.
+ */
+export function handOnDelegation(caller: string | undefined, parentSessionId: string | undefined, delegate: string): void {
+  const db = initDb();
+  if (parentSessionId) inheritNoteMarks(db, parentSessionId, delegate);
+  if (!caller) return;
+  inheritNoteMarks(db, caller, delegate);
+  if (parentSessionId) inheritNoteMarks(db, caller, parentSessionId);
+}
+
 /** The card, the skip-level manager's visibility, and the Todo cache signal. */
 export function announceDelegation(input: DelegationAnnouncement): void {
   const { parentSessionId, workItem, session, delegatorSession } = input;
   if (parentSessionId && delegatorSession) putHandoffCard(parentSessionId, input);
-  // The title is the delegator's words, and the manager's notice quotes it before the delegation is answered and recorded:
-  // the chat that was delegated to takes the delegator's note marks first, so the notice carries them on.
-  if (delegatorSession) inheritNoteMarks(initDb(), delegatorSession.id, session.id);
   if (input.employeeName && input.roster) {
     surfaceManagerVisibility({
       roster: input.roster,

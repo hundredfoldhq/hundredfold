@@ -53,8 +53,9 @@ export interface TodoSessionDelivery {
   reachRunningTurn?: true;
   /** Who is behind what is said (call C85): recorded with the chat it goes into, a new one included. A delivery that says nothing is `unknown`. */
   behind?: Behind;
-  /** The session that wrote what is delivered, when one did: a person's own employee writes into no chat with somebody else behind it. */
-  from?: string | null;
+  /** The session that wrote what is delivered, or null where none did: a person's own employee writes into no chat with somebody else
+   *  behind it, and the chat delivered into takes the writer's note marks. Required, so that no caller leaves it out unsaid. */
+  from: string | null;
   /** The chat whose words are delivered where `from` does not name it: its note marks go with them, and nothing else is judged by it. */
   marksFrom?: string;
 }

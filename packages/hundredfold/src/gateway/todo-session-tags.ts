@@ -111,6 +111,7 @@ export function deliverSessionTag(session: Session, item: WorkItem, comment: Wor
     sourceAttempt: `tag:${comment.id}`,
     deliveryKind: TODO_SESSION_TAG_DELIVERY_KIND,
     behind: behindOfComment(initDb(), comment),
+    from: comment.sessionId ?? null,
     message: tagPrompt(item, comment),
     displayMessage: `🏷️ ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
     // Only the operator can tag, and the operator's mention reaches a turn already running; so does their tag.

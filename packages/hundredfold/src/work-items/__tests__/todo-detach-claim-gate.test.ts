@@ -219,7 +219,7 @@ describe("T3: every caller treats a refused claim as not delivered", () => {
   it("deliverIntoSession answers false, sends nothing, and says why", () => {
     const { item, s } = todoWithWorker();
     detach(item.id, s.id);
-    const input = { workItemId: item.id, sourceAttempt: "mention:c1", deliveryKind: "todo-mention", message: "m", displayMessage: "m" };
+    const input = { from: null, workItemId: item.id, sourceAttempt: "mention:c1", deliveryKind: "todo-mention", message: "m", displayMessage: "m" };
 
     expect(employeeSession.deliverIntoSession(registry.getSession(s.id)!, input)).toBe(false);
     expect(employeeSession.deliverIntoSessionOutcome(registry.getSession(s.id)!, { ...input, sourceAttempt: "reply:c2", deliveryKind: "todo-reply" })).toBe("detached");
@@ -230,7 +230,7 @@ describe("T3: every caller treats a refused claim as not delivered", () => {
   it("deliverIntoSession still delivers to an attached session", () => {
     const { item } = todoWithWorker();
     const other = sessionOn(OWNER, null);
-    const input = { workItemId: item.id, sourceAttempt: "mention:c4", deliveryKind: "todo-mention", message: "m", displayMessage: "m" };
+    const input = { from: null, workItemId: item.id, sourceAttempt: "mention:c4", deliveryKind: "todo-mention", message: "m", displayMessage: "m" };
 
     expect(employeeSession.deliverIntoSessionOutcome(other, input)).toBe("delivered");
     expect(delivered).toHaveLength(1);
