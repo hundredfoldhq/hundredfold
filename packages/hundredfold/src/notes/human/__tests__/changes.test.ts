@@ -231,6 +231,16 @@ describe("blocks", () => {
     })
   })
 
+  it("leaves a moved block where it is when going back would put it inside itself", () => {
+    on([paragraph("a", "outer"), paragraph("b", "inner", "a")], ({ world, agent, ben }) => {
+      const record = change(world, agent, { kind: "unnest", id: "b" })
+      const later = [change(world, ben, { kind: "move", id: "a", parent: "b", index: 0 })]
+      expect(undo(world, record, later).left).toEqual([{ block: "b", what: "moved" }])
+      expect([childrenOf(world.server, "note"), childrenOf(world.server, "b")]).toEqual([["b"], ["a"]])
+      expect(findBreaks(world.server)).toEqual([])
+    })
+  })
+
   it("brings a block back under the nearest parent left", () => {
     on([paragraph("a", "1"), paragraph("b", "2", "a")], ({ world, agent, ben }) => {
       const record = change(world, agent, { kind: "delete", id: "b" })
