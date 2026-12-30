@@ -69,9 +69,15 @@ function redactCookieField(key: string, value: unknown): unknown {
   return Array.isArray(value) ? value.map(hide) : hide(value);
 }
 
-/** A string of cookies, as a header holds them, with their values hidden. */
+/** A header's own name, where a string of cookies starts with it. */
+const LEADING_COOKIE_NAME = /^\s{0,64}(set-)?cookie\s{0,8}:/i;
+
+/** A string of cookies, as a header holds them, with or without its name, with their values hidden. */
 function hideCookies(value: string, next: RegExp): string {
-  return redactSpans(value, cookiesIn(value, next));
+  const named = LEADING_COOKIE_NAME.exec(value);
+  if (!named) return redactSpans(value, cookiesIn(value, next));
+  const at = named[0].length;
+  return value.slice(0, at) + redactSpans(value.slice(at), cookiesIn(value.slice(at), named[1] ? NEXT_SET_COOKIE : NEXT_COOKIE));
 }
 
 /** Curl's `-b` or `--cookie` as a whole item, also behind other flags, and at the start of one that holds the cookies. */
@@ -3500,8 +3506,15 @@ const COOKIE_FIELD = new RegExp(
 );
 const NEXT_STRING = new RegExp(String.raw`${FIELD_GAP},${FIELD_GAP}(${OPENING_QUOTE})`, "y");
 /**
+ * How much of a string of cookies is passed over once it has been read: a `cookie` field or a `-b` in it, further on
+ * than this, is read by itself too, as the string may have no closing quote, and its cookies need not reach that far.
+ */
+const COOKIE_STRING_REACH = 8192;
+
+/**
  * Where the string that `quote` opens right before `from` ends, at the latest where its line does, and where the text
- * goes on after it. Read however far that is: each caller passes over what is read here, so no part is read twice.
+ * goes on after it. Read however far that is: a string of the same kind cannot open before this one has closed, so
+ * no part is read more often than there are kinds of quote.
  */
 function cookieStringEnd(text: string, from: number, quote: string): { to: number; end: number } {
   const mark = quote.at(-1);
@@ -3529,10 +3542,14 @@ function cookiesIn(value: string, next: RegExp): Span[] {
   return headerCookieSpans(value, 0, next).filter(([from, to]) => to > from);
 }
 
-/** The cookies of the string that `quote` opens right before `from`, and where the text goes on. */
-function cookieStringSpans(text: string, from: number, quote: string, next: RegExp): { spans: Span[]; end: number } {
+/**
+ * The cookies of the string that `quote` opens right before `from`, where the text goes on, and up to where later
+ * matches are passed over.
+ */
+function cookieStringSpans(text: string, from: number, quote: string, next: RegExp): { spans: Span[]; end: number; read: number } {
   const { to, end } = cookieStringEnd(text, from, quote);
-  return { spans: cookiesIn(text.slice(from, to), next).map(([a, b]): Span => [a + from, b + from]), end };
+  const spans = cookiesIn(text.slice(from, to), next).map(([a, b]): Span => [a + from, b + from]);
+  return { spans, end, read: Math.min(end, from + COOKIE_STRING_REACH) };
 }
 
 /** The cookies that the `cookie` and `set-cookie` fields of logged requests and responses hold. */
@@ -3543,10 +3560,13 @@ function cookieFieldSpans(text: string): Span[] {
     if (m.index < read) continue;
     let from = m.index + m[0].length;
     let quote: string | undefined = m[3];
+    // The list goes on past a long string, but what is passed over ends in the first of those.
+    let cut = false;
     while (quote !== undefined) {
       const found = cookieStringSpans(text, from, quote, m[1] ? NEXT_SET_COOKIE : NEXT_COOKIE);
       append(spans, found.spans);
-      read = found.end;
+      if (!cut) read = found.read;
+      cut ||= found.read < found.end;
       NEXT_STRING.lastIndex = found.end;
       quote = m[2] ? NEXT_STRING.exec(text)?.[1] : undefined;
       from = NEXT_STRING.lastIndex;
@@ -3566,17 +3586,20 @@ const ESCAPED_SEPARATOR = /(?:\\{0,7}["'])?\\{1,16};(?:\\{1,16}[ \t])*/y;
 /** What a word holds of a part that is no cookie. */
 const BARE_PART = /[^\s;|&"'\\<>()\x60]*/y;
 
-/** The cookies of the word at `at`, and how far it is read. */
-function bareCookieSpans(text: string, at: number): { spans: Span[]; end: number } {
+/**
+ * The cookies of the word at `at`. It stops at a part that starts with a dash, which may be read as an option by
+ * itself: so no part is read twice.
+ */
+function bareCookieSpans(text: string, at: number): Span[] {
   const spans: Span[] = [];
-  let end = at;
-  for (let from: number | undefined = at; from !== undefined; from = endOf(ESCAPED_SEPARATOR, text, end)) {
+  for (let from: number | undefined = at; from !== undefined; ) {
     BARE_COOKIE.lastIndex = from;
     const bare = BARE_COOKIE.exec(text);
     if (bare) spans.push([from + bare[1].length, from + bare[0].length]);
-    end = bare ? from + bare[0].length : (endOf(BARE_PART, text, from) ?? from);
+    const next: number | undefined = endOf(ESCAPED_SEPARATOR, text, bare ? from + bare[0].length : (endOf(BARE_PART, text, from) ?? from));
+    from = next !== undefined && text[next] !== "-" ? next : undefined;
   }
-  return { spans, end };
+  return spans;
 }
 
 /** The cookies that curl is given. A value with no `=` names a file of them. */
@@ -3593,12 +3616,10 @@ function curlCookieSpans(text: string): Span[] {
     if (quote !== undefined) {
       const found = cookieStringSpans(text, AT_COOKIE_STRING.lastIndex, quote, NEXT_COOKIE);
       append(spans, found.spans);
-      read = found.end;
+      read = found.read;
       continue;
     }
-    const bare = bareCookieSpans(text, at);
-    append(spans, bare.spans);
-    read = bare.end;
+    append(spans, bareCookieSpans(text, at));
   }
   return spans;
 }
@@ -3636,7 +3657,7 @@ function cookieItemSpans(text: string): Span[] {
       // The last group is the quote that opens the cookies' string.
       const found = cookieStringSpans(text, m.index + m[0].length, m[m.length - 1], NEXT_COOKIE);
       append(spans, found.spans);
-      read = found.end;
+      read = found.read;
     }
   }
   return spans;
@@ -3646,10 +3667,60 @@ function cookieItemSpans(text: string): Span[] {
 const COLOUR_CODES = new RegExp(String.raw`(?:(?:\x1b|(?<!\\)\\+(?:u001b|x1b|033|e))\[[0-9;]{0,32}m)+`, "gi");
 const WORD_CHAR = /\w/;
 
+/** Past the last line break, as it is or as a string writes it, between `from` and `to`, else past the last space, else `to`. */
+function cutBefore(text: string, from: number, to: number): number {
+  const part = text.slice(from, to);
+  const written = part.lastIndexOf("\\n");
+  const found = Math.max(part.lastIndexOf("\n") + 1, written < 0 ? 0 : written + 2) || part.lastIndexOf(" ") + 1;
+  return found ? from + found : to;
+}
+
+/** The scheme that stays before a header's credential. */
+const SCHEME_FIRST = /(?:Bearer|Basic)[ \t]+/iy;
+
+/** The secrets that `part`, which starts inside the strings `outer`, tells by a name before them or by their own shape. */
+function namedSpans(part: string, outer: readonly string[], lenientOuter: readonly string[]): Span[] {
+  const found = pairingSpans(part, outer, lenientOuter, urlPasswordSpans(part));
+  for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
+    for (const m of part.matchAll(pattern)) found.push([m.index, m.index + m[0].length]);
+  }
+  return found.map(([a, b]): Span => {
+    const past = endOf(SCHEME_FIRST, part, a);
+    return [past !== undefined && past < b ? past : a, b];
+  });
+}
+
+/** What `namedSpans` finds of the part of `view` from `from` to `to`, inside the strings open where it starts. */
+function partSpans(view: string, from: number, to: number, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
+  const outer = [...openAt(from)];
+  // A part cut in mid-line starts no line: without this, a rule for a line's `name:` would take all of its rest.
+  const mark = from > 0 && view[from - 1] !== "\n" ? "," : "";
+  const found = namedSpans(mark + view.slice(from, to), outer, lenientAt ? [...lenientAt(from)] : outer);
+  return found.map(([a, b]): Span => [a - mark.length + from, b - mark.length + from]);
+}
+
+/**
+ * What a name or a shape tells of `view`, a text whose colour codes were left out at `codes`, in the parts of it that
+ * held one. Each part is no longer than a chunk, as a chunk of a long text is. The parts overlap, so that what a cut
+ * parts is whole in one of them.
+ */
+function uncolouredSpans(view: string, codes: readonly { at: number }[]): Span[] {
+  const openAt = openStrings(view, []);
+  const lenientAt = WORD_ENDS_IN_QUOTE.test(view) ? openStrings(view, [], endsWord) : undefined;
+  const spans: Span[] = [];
+  let code = 0;
+  for (let from = 0; ; ) {
+    const to = view.length - from <= REDACT_CHUNK ? view.length : cutBefore(view, from + REDACT_CHUNK - REDACT_SEAM, from + REDACT_CHUNK);
+    while (code < codes.length && codes[code].at < from) code += 1;
+    if (code < codes.length && codes[code].at <= to) append(spans, partSpans(view, from, to, openAt, lenientAt));
+    if (to === view.length) return spans;
+    from = cutBefore(view, to - 2 * REDACT_SEAM, to - REDACT_SEAM);
+  }
+}
+
 /**
  * What is told apart once the colour codes are left out, but for a space where one stands between two words. The last
- * letter of a code stands right before a name or a token, which then starts no word of its own, so every rule reads the
- * text without them too.
+ * letter of a code stands right before a name or a token, which then starts no word of its own.
  */
 function colouredSpans(text: string): Span[] {
   /** Where the text goes on in `view` after each code, and how many characters have been dropped up to there. */
@@ -3666,8 +3737,9 @@ function colouredSpans(text: string): Span[] {
   const spans = cookieSpans(view);
   append(spans, cookieFieldSpans(view));
   if (NAMES_CREDENTIAL_HEADER.test(view)) append(spans, bareCredentialSpans(view, CREDENTIAL_HEADER, () => true));
-  // Not for codes again: taking them out can join the parts of another, without end in a text made for that.
-  append(spans, replacedSpans(view, largeText(view, false)));
+  append(spans, uncolouredSpans(view, codes));
+  append(spans, curlCookieSpans(view));
+  append(spans, cookieItemSpans(view));
   const back = (at: number): number => {
     let low = 0;
     let high = codes.length;
@@ -3718,10 +3790,8 @@ function replacedSpans(text: string, shown: string): Span[] {
   const tail = kept.pop() ?? "";
   const starts = [head.length];
   for (const part of kept) starts.push(text.indexOf(part, starts[starts.length - 1]) + part.length);
-  // Filled from its end: a long text has many marks, and each value put at the front would move all the others.
-  const ends = new Array<number>(kept.length + 1);
-  ends[kept.length] = text.length - tail.length;
-  for (let i = kept.length - 1; i >= 0; i -= 1) ends[i] = text.lastIndexOf(kept[i], ends[i + 1] - kept[i].length);
+  const ends = [text.length - tail.length];
+  for (let i = kept.length - 1; i >= 0; i -= 1) ends.unshift(text.lastIndexOf(kept[i], ends[0] - kept[i].length));
   return starts.map((from, i): Span => [from, ends[i]]);
 }
 
@@ -3781,18 +3851,15 @@ function writtenLineSpans(text: string): Span[] {
   return spans;
 }
 
-/**
- * The places that are hidden after every rule has read the text, in the order that they start in. With `colours`, also
- * what is found with the colour codes left out.
- */
-function addedSpans(text: string, colours: boolean): Span[] {
+/** The places that are hidden after every rule has read the text, in the order that they start in. */
+function addedSpans(text: string): Span[] {
   const spans = lateSpans(text);
   append(spans, writtenLineSpans(text));
   if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
   append(spans, cookieFieldSpans(text));
   append(spans, curlCookieSpans(text));
   append(spans, cookieItemSpans(text));
-  if (colours) append(spans, colouredSpans(text));
+  append(spans, colouredSpans(text));
   append(spans, writtenHeaderSpans(text));
   // Read here too, where `curl` still stands: the value of an empty `secret =` on the line before takes it.
   append(spans, proxyUserSpans(text));
@@ -3800,11 +3867,8 @@ function addedSpans(text: string, colours: boolean): Span[] {
 }
 
 export function redactText(input: string): string {
-  return wholeText(String(input ?? ""), true);
-}
-
-function wholeText(text: string, colours: boolean): string {
-  const late = addedSpans(text, colours);
+  const text = String(input ?? "");
+  const late = addedSpans(text);
   return hideLast(redactPart(text, [], [], late), late);
 }
 
@@ -3869,6 +3933,27 @@ function urlPasswordSpans(text: string): Span[] {
   });
 }
 
+/** A JSON web token, an AWS access key's id, and a key or token that starts with its issuer's mark. */
+const JWT = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g;
+const AWS_KEY_ID = /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g;
+const PREFIXED_TOKEN = /\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g;
+
+/** What the rules that pair a name with its value find in `s`, with `tails`, which were found before. */
+function pairingSpans(s: string, outer: readonly string[], lenientOuter: readonly string[], tails: readonly Span[]): Span[] {
+  // Every rule here reads the same text, so none can remove what another goes by: a quoted assignment
+  // can run over a later pair's key, a pair's value can hold the name of an assignment, and one with a
+  // raw line break in it the name of a line.
+  const strict: Reading = { outer, lenient: false };
+  const lenient: Reading = { outer: lenientOuter, lenient: true };
+  const pairs = pairSpans(s, strict, PAIR_HEAD);
+  const lines = [...lineSpans(s, LINE_PAIR), ...GREP_PAIRS.flatMap((pattern) => lineSpans(s, pattern)), ...markedLineSpans(s)];
+  const lenientSpans = LENIENT_MAY_FIND_MORE.test(s) ? [...readingSpans(s, lenient), ...pairSpans(s, lenient, PREFIXED_PAIR_HEAD)] : [];
+  // Apart from `pairs`: a line's value is dropped where one of those covers it, and these are only to add.
+  const broken = [...pairSpans(s, strict, BROKEN_PAIR_HEAD), ...barePairSpans(s, strict, BROKEN_BARE_PAIR_HEAD)];
+  const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...everySplicedSpan(s, outer), ...continuedSpans(s), ...tails];
+  return [...others, ...pairs, ...outsidePairs(s, lines, pairs)];
+}
+
 /** What the whole of a longer text tells of a part of it: what is a curl's, and what to hide in its lists of arguments. */
 interface Whole {
   isCurls: CurlCommands;
@@ -3902,22 +3987,11 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, moving);
   // curl's `-u user:pass`; a bare `-u name` (git, sort) carries no password.
   s = hideHeaderValue(s, USER_PASSWORD, moving);
-  s = replaceMoving(s, /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, () => "[REDACTED]", moving);
-  s = replaceMoving(s, /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, () => "[REDACTED]", moving);
+  s = replaceMoving(s, JWT, () => "[REDACTED]", moving);
+  s = replaceMoving(s, AWS_KEY_ID, () => "[REDACTED]", moving);
   s = hideHeaderValue(s, AUTHORIZATION_HEADER, moving);
-  // Every rule here reads the same text, so none can remove what another goes by: a quoted assignment
-  // can run over a later pair's key, a pair's value can hold the name of an assignment, and one with a
-  // raw line break in it the name of a line.
-  const strict: Reading = { outer, lenient: false };
-  const lenient: Reading = { outer: lenientOuter, lenient: true };
-  const pairs = pairSpans(s, strict, PAIR_HEAD);
-  const lines = [...lineSpans(s, LINE_PAIR), ...GREP_PAIRS.flatMap((pattern) => lineSpans(s, pattern)), ...markedLineSpans(s)];
-  const lenientSpans = LENIENT_MAY_FIND_MORE.test(s) ? [...readingSpans(s, lenient), ...pairSpans(s, lenient, PREFIXED_PAIR_HEAD)] : [];
-  // Apart from `pairs`: a line's value is dropped where one of those covers it, and these are only to add.
-  const broken = [...pairSpans(s, strict, BROKEN_PAIR_HEAD), ...barePairSpans(s, strict, BROKEN_BARE_PAIR_HEAD)];
-  const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...everySplicedSpan(s, outer), ...continuedSpans(s), ...tails];
-  s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)], late);
-  s = replaceMoving(s, /\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, () => REDACTED_MARK, late);
+  s = redactSpans(s, pairingSpans(s, outer, lenientOuter, tails), late);
+  s = replaceMoving(s, PREFIXED_TOKEN, () => REDACTED_MARK, late);
   return replaceMoving(s, URL_PASSWORD, (match) => `${match.slice(0, match.indexOf(":", match.indexOf("//")))}:${REDACTED_MARK}@`, late);
 }
 
@@ -4461,11 +4535,8 @@ function cutAt(cuttable: Cuttable, from: number, open: readonly string[], second
  * redacted once more as a whole, so a secret on a cut is still found.
  */
 export function redactLargeText(input: string): string {
-  return largeText(String(input ?? ""), true);
-}
-
-function largeText(text: string, colours: boolean): string {
-  if (text.length <= REDACT_CHUNK) return wholeText(text, colours);
+  const text = String(input ?? "");
+  if (text.length <= REDACT_CHUNK) return redactText(text);
   const cuttable = hideFarValues(text.includes("PRIVATE KEY-----") ? redactPrivateKeys(text) : text);
   const withoutKeys = cuttable.text;
   const pieces: string[] = [];
@@ -4480,7 +4551,7 @@ function largeText(text: string, colours: boolean): string {
   const isCurls = curlCommands(withoutKeys);
   const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
-  const lateIn = spansInOrder(addedSpans(withoutKeys, colours));
+  const lateIn = spansInOrder(addedSpans(withoutKeys));
   const late: Span[] = [];
   let carryLate: Span[] = [];
   let kept = 0;
