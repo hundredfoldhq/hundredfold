@@ -892,12 +892,14 @@ function ChatPage() {
     const timer = setTimeout(requestGatewaySwitcher, LIST_UNFOLD_MS)
     return () => clearTimeout(timer)
   }, [listOpen])
+  // The delete keys act on the chat in front only. With a new chat or a document over it, the focused session
+  // is just the last chat shown.
   const deleteSession = {
     run: () => {
-      if (!focusedSessionId) return
-      void askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true }).then((yes) => { if (yes) void handleDeleteSession(focusedSessionId) })
+      if (!frontChatId) return
+      void askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true }).then((yes) => { if (yes) void handleDeleteSession(frontChatId) })
     },
-    enabled: !!focusedSessionId,
+    enabled: !!frontChatId,
   }
   useRegisterCommands({
     'new-chat': { run: handleNewChat },
@@ -1083,7 +1085,8 @@ function ChatPage() {
       cliModeAvailable={cliModeAvailable}
       viewSwitchLocked={viewSwitchLocked}
       cliTitle={cliTitle}
-      setAndPersistViewMode={paneState.setViewMode}
+      // A page or a document over the chat leaves no chat in front for the Chat/CLI choice to act on.
+      setAndPersistViewMode={frontIsDoc && !frontChatId && !newChatInFront ? undefined : paneState.setViewMode}
       onDuplicate={handleDuplicate}
       duplicatePending={duplicateSessionMutation.isPending}
       onArchive={handleArchiveSession}

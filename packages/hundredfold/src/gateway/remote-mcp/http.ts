@@ -3,6 +3,7 @@ import { ensureSessionCapability } from "../../mcp/identity.js";
 import { handleMcpRequest } from "../../mcp/server.js";
 import type { HundredfoldMcpTool } from "../../mcp/toolkit.js";
 import { calendarOn } from "../../shared/calendar-config.js";
+import { notesOn } from "../../shared/notes-config.js";
 import { logger } from "../../shared/logger.js";
 import { reportRegistryFault } from "../../shared/registry-fault.js";
 import { resolveRemoteMcpAuth, type ResolvedRemoteMcpAuth } from "../../shared/remote-mcp-config.js";
@@ -188,7 +189,7 @@ function refuse(state: HandlerState, res: http.ServerResponse, refusal: Refusal)
 }
 
 function toolsFor(state: HandlerState, config: HundredfoldConfig): HundredfoldMcpTool[] {
-  const notesEnabled = config.gateway.notesEnabled === true;
+  const notesEnabled = notesOn(config);
   const knowledge = { guidance: config.knowledge?.guidance, missHint: config.knowledge?.missHint };
   const calendarEnabled = calendarOn(config);
   const key = JSON.stringify([notesEnabled, calendarEnabled, knowledge.guidance ?? null, knowledge.missHint ?? null]);

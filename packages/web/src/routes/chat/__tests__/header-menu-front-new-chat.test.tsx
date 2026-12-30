@@ -7,12 +7,12 @@ import { readViewMode, writeViewMode } from '@/lib/view-mode'
 import { loadSplitLayout, persistSplitLayout } from '../layout/split-layout-storage'
 import { createSplitLayout, groupsOf } from '../layout/split-layout'
 import { isNewChatTabId } from '../layout/tab-kind'
-import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds, testNavigate } from './multi-pane-page-harness'
 
 const copyChat = vi.hoisted(() => vi.fn(async () => {}))
 vi.mock('@/components/chat/doc-view', () => ({ DocView: () => <div data-testid="doc-view-probe" /> }))
-// xterm needs a real screen; the CLI view of a chat is only a mode here.
-vi.mock('@/components/cli-terminal', () => ({ CliTerminal: () => null }))
+// xterm needs a real screen; here the CLI view of a chat only says which chat it is.
+vi.mock('@/components/cli-terminal', () => ({ CliTerminal: ({ sessionId }: { sessionId: string }) => <div data-testid="cli-view">{sessionId}</div> }))
 vi.mock('../use-copy-feedback', () => ({ useCopyFeedback: () => ({ copyChat, copyToClipboard: vi.fn() }) }))
 // The header's Todo chips, reduced to which chat they were asked for.
 vi.mock('@/components/chat/inspector/session-todo-links', () => ({
@@ -159,6 +159,9 @@ describe.each([['wide', 1400], ['tablet', 720], ['phone', 390]])('the view mode 
     await sendFromNewChat()
 
     expect(apiMocks.createSession).toHaveBeenCalledWith(expect.objectContaining({ mode: 'interactive' }))
+    // And opens in it, once it is a chat of its own.
+    await waitFor(() => expect(screen.queryAllByTestId('cli-view').map((view) => view.textContent)).toContain('e'))
+    expect(readViewMode('e')).toBe('cli')
   })
 })
 
@@ -177,6 +180,27 @@ describe('the view mode picked on a new chat', () => {
 
     expect(apiMocks.createSession).toHaveBeenCalledWith(expect.not.objectContaining({ mode: 'interactive' }))
     expect(readViewMode('a')).toBe('cli')
+    expect(readViewMode('e')).toBe('chat')
+  })
+})
+
+describe.each([['tablet', 720], ['phone', 390]])('the header over a page in front of a chat in a %s window', (_name, width) => {
+  beforeEach(() => setUp(width))
+
+  it('offers no Chat/CLI choice, so the hidden chat keeps its own', async () => {
+    persistSplitLayout(localStorage, { ...createSplitLayout([], null), root: { type: 'group', id: 'g1', tabs: ['app:settings', 'a'], activeTab: 'a' }, focusedGroupId: 'g1', nextId: 9 })
+    renderRoute('/?session=a')
+    await settle()
+    await act(() => { void testNavigate.current!('/settings') })
+    await settle()
+    expect(shown()).toBe('app:settings')
+
+    await openMoreMenu()
+
+    expect(menuItems()).toContain('Open beside')
+    expect(screen.queryByRole('menuitemradio', { name: 'CLI' })).toBeNull()
+    expect(screen.queryByRole('menuitemradio', { name: 'Chat' })).toBeNull()
+    expect(readViewMode('a')).toBe('chat')
   })
 })
 

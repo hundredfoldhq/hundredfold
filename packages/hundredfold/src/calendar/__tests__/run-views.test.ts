@@ -181,6 +181,41 @@ describe("one run", () => {
   });
 });
 
+describe("what a run is told when it submits", () => {
+  /** Two pinned blocks that overlap, the open Todo's starting first, so the conflict is listed under it. */
+  async function clash(department: string) {
+    const open = await placedTodo("open");
+    const other = await placedTodo("zebrafish", { estimateMin: 60 }, { department });
+    const [[a], [b]] = [await blocksOf(open), await blocksOf(other)];
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${a!.id}`, { start: at(MONDAY, "14:00"), end: at(MONDAY, "15:00") }), 200);
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${b!.id}`, { start: at(MONDAY, "14:30"), end: at(MONDAY, "15:30") }), 200);
+    await settle();
+    return { open, other };
+  }
+
+  async function submitted() {
+    const run = await fireRun(h);
+    await contextOf(run.sessionId);
+    return submitAs(run.sessionId, { changes: [], summary: "Nothing to change." });
+  }
+
+  const conflictOf = (reply: { atRisk: Array<{ kind: string; todoId: string; with?: unknown }> }, todoId: string) =>
+    reply.atRisk.find((item) => item.kind === "conflict" && item.todoId === todoId);
+
+  it("names a conflict with a Todo its owner may read", async () => {
+    const { open, other } = await clash("home");
+    expect(conflictOf(await submitted(), open)?.with).toEqual({ kind: "todo", id: other });
+  });
+
+  it("names a conflict with a Todo its owner may not read as busy time, and its id nowhere", async () => {
+    const { open, other } = await clash("home");
+    hide("home");
+    const reply = await submitted();
+    expect(conflictOf(reply, open)?.with).toEqual({ kind: "busy" });
+    expect(JSON.stringify(reply)).not.toContain(`"${other}"`);
+  });
+});
+
 describe("what undoing a run would do", () => {
   const preview = (runId: string, status = 200, headers?: Record<string, string>) =>
     expectStatus(call("GET", `/api/calendar/runs/${runId}/undo`, undefined, headers), status);

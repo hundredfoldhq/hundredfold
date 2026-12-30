@@ -3,21 +3,33 @@
 Notes are Markdown pages that you and your agents share: decisions, preferences, facts about a project. An agent forgets a chat when it
 ends. What it writes in a note, the next one can read.
 
-Notes are off by default. Turn them on in `~/.hundredfold/config.yaml`:
+Notes are on by default and **Notes** is in the menu. To turn them off, set this in `~/.hundredfold/config.yaml`:
 
 ```yaml
 gateway:
-  notesEnabled: true
+  notesEnabled: false
 ```
 
-**Notes** then appears in the menu. No restart is needed.
+That removes Notes from the menu and search, and takes the note tools away from agents. No restart is needed for the app;
+an agent that is already running keeps its tools until it next starts.
+
+If your config already has `notesEnabled: false`, which `hundredfold setup` used to write, delete the line to turn Notes on.
 
 ## Write a note
 
-1. Open **Notes** and press the pencil at the top of the list.
-2. Type a title and the text. It is Markdown, and it saves as you type.
+1. Press **Notes** in the menu. Your folders and notes open in the sidebar.
+2. Press the pencil at the top of the sidebar.
+3. Type a title and the text. It is Markdown, and it saves as you type.
 
-The list on the left shows your folders. Search looks through all your notes. To edit an existing note, click its text.
+Press a folder to list its notes, those in its sub-folders included, and a note to open it in a tab. Search looks through
+all your notes, whichever folder you were in. To edit an existing note, click its text.
+
+Press **Notes** again, or the button at the top of the menu, to fold the sidebar. Drag its edge to make it wider or
+narrower; the width is remembered, and is the same one the chat list uses. When the sidebar is folded or shows something
+else, the button at the top left of the note brings the list back.
+
+On a phone, Notes shows your folders, then a folder's notes, then the note, one screen at a time. Search there looks in the
+folder you are in; open **All Notes** to search everything.
 
 ## Dictate a note
 
