@@ -300,8 +300,10 @@ React file.
 - Some are offered whether or not they are registered, and are taken off there too: the card tool's link card (on its
   button and in its menu, both inside shadow roots), the slash menu's `PDF` entry, a file card's embedded view and the
   picture's turn into a file card, a frame's "Insert into Page", and the loose text offered at the end of a dragged
-  arrow. No file is shown embedded, whatever a note says of it. The browser test lists what these menus and toolbars
-  offer, so a new entry fails it.
+  arrow. No file is shown embedded, whatever a note says of it. The browser test lists what the slash menu, the card menu, the
+  dragged-out panel, the shape and connector tool menus, and the toolbars of a link, text, a picture, a file, a shape, a
+  connector and a frame offer, so a new entry in those fails it. It does not list the toolbars of a card, of several
+  things, of a pen stroke, a table or a code block, or the block menu.
 - A group could still be made by a key, and by locking two things at once. The canvas is now given a create service
   that refuses a group, so each thing is locked by itself.
 - A web address pasted on a canvas would become a link card, and so nothing was pasted. It becomes a card holding the
