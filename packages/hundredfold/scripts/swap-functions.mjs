@@ -9,6 +9,105 @@
 import fs from "node:fs";
 
 /**
+ * A part a note does not have, which the editor's other parts import all the same. The whole entry file is replaced,
+ * so nothing behind it is bundled. `shows` is a line of the file as published. `keeps` are the lines of it that
+ * stay, and `names` what our module `left-out/<module>` gives in place of the rest.
+ */
+const leftOut = ({ package: name, file = "index", shows, module, names, keeps = [] }) => ({
+  package: name,
+  file,
+  name: `left-out ${module}`,
+  declaration: shows,
+  whole: true,
+  module: `left-out/${module}.ts`,
+  ours: (from) => ({ import: "", body: [...keeps, `export { ${names.join(", ")} } from ${from};`, ""].join("\n") }),
+});
+
+/**
+ * A library one of the editor's files imports for a part a note does not have. The one `import` statement, from
+ * `declaration` to `closing`, gives way to the same `names` from our module.
+ */
+const leftOutImport = ({ package: name, file, declaration, closing = "\n", names }) => ({
+  package: name,
+  file,
+  name: `left-out ${names.join(" and ")}`,
+  declaration,
+  closing,
+  module: "left-out/markdown-syntax.ts",
+  dropsImport: true,
+  ours: (from) => ({ import: `import { ${names.join(", ")} } from ${from};`, body: "" }),
+});
+
+/** What a note does not have, and so does not ship. The build fails if a file behind one of these is bundled. */
+export const LEFT_OUT = [
+  leftOut({
+    package: "affine-block-database",
+    shows: "export * from './data-source';",
+    module: "database",
+    names: ["DATABASE_CONVERT_WHITE_LIST", "DatabaseSelection", "convertToDatabase"],
+  }),
+  leftOut({ package: "data-view", file: "effects", shows: "export function effects() {", module: "data-view", names: ["effects"] }),
+  leftOut({ package: "data-view", file: "view-presets/index", shows: "export const viewPresets = {", module: "data-view", names: ["tableViewMeta"] }),
+  leftOut({
+    package: "affine-block-embed",
+    shows: "export * from './embed-youtube-block';",
+    module: "embed",
+    names: [
+      "EMBED_IFRAME_DEFAULT_HEIGHT_IN_SURFACE",
+      "EMBED_IFRAME_DEFAULT_WIDTH_IN_SURFACE",
+      "convertSelectedBlocksToLinkedDoc",
+      "getTitleFromSelectedModels",
+      "isExternalEmbedBlockComponent",
+      "notifyDocCreated",
+      "promptDocTitle",
+    ],
+  }),
+  leftOut({
+    package: "affine-block-bookmark",
+    shows: "export * from './bookmark-block';",
+    module: "bookmark",
+    names: ["BookmarkBlockComponent", "insertLinkByQuickSearchCommand"],
+  }),
+  leftOut({ package: "affine-block-edgeless-text", shows: "export * from './edgeless-text-block.js';", module: "loose-text", names: ["EdgelessTextBlockComponent"] }),
+  // How canvas text is measured and drawn stays, as shapes and connectors have text of their own.
+  leftOut({
+    package: "affine-gfx-text",
+    shows: "export * from './edgeless-text-editor';",
+    module: "loose-text",
+    keeps: ["export * from './adapter';", "export * from './element-renderer';", "export * from './toolbar';"],
+    names: ["TextTool", "insertEdgelessTextCommand", "mountTextElementEditor"],
+  }),
+  leftOut({
+    package: "affine-components",
+    file: "linked-doc-title/index",
+    shows: "export * from './doc-title';",
+    module: "linked-doc",
+    names: ["effects"],
+  }),
+  leftOut({
+    package: "affine-block-root",
+    file: "edgeless/configs/toolbar/render-linked-doc",
+    shows: "export function createLinkedDocFromNote(",
+    module: "linked-doc",
+    names: ["createLinkedDocFromEdgelessElements", "createLinkedDocFromNote"],
+  }),
+  leftOutImport({ package: "affine-shared", file: "adapters/markdown/markdown", declaration: "import remarkMath from 'remark-math';", names: ["remarkMath"] }),
+  leftOutImport({
+    package: "affine-shared",
+    file: "adapters/markdown/gfm",
+    declaration: "import {\n  gfmFootnoteFromMarkdown,",
+    closing: "from 'mdast-util-gfm-footnote';\n",
+    names: ["gfmFootnoteFromMarkdown", "gfmFootnoteToMarkdown"],
+  }),
+  leftOutImport({
+    package: "affine-shared",
+    file: "adapters/markdown/gfm",
+    declaration: "import { gfmFootnote } from 'micromark-extension-gfm-footnote';",
+    names: ["gfmFootnote"],
+  }),
+];
+
+/**
  * `declaration` is how the function's first line starts, and `closing` the line that ends it. Where helpers that only
  * it uses go with it, `declaration` starts the first of them and `last` the function itself. `ours` is what takes its
  * place, given the module of ours, as `import` for the top of the file and `body` for where the function was. Where
@@ -147,6 +246,7 @@ export const SWAPS = [
     module: "letter-label.ts",
     ours: (from) => ({ import: `import { letterLabel as number2letter } from ${from};`, body: "" }),
   },
+  ...LEFT_OUT,
 ];
 
 const pathOf = (swap, built, extension) =>

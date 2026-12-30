@@ -1,7 +1,6 @@
 /**
  * The security fixes carried in `patches/` for the editor's packages. Each test fails without its patch.
  */
-import { BookmarkBlockComponent } from '@blocksuite/affine/blocks/bookmark'
 import { ParagraphBlockComponent } from '@blocksuite/affine/blocks/paragraph'
 import { LinkPreview } from '@blocksuite/affine/components/link-preview'
 import { AffineFootnoteNode } from '@blocksuite/affine/inlines/footnote'
@@ -9,6 +8,8 @@ import { ImageProxyService } from '@blocksuite/affine/shared/adapters'
 import { LinkPreviewService } from '@blocksuite/affine/shared/services'
 import { normalizeUrl } from '@blocksuite/affine/shared/utils'
 import { render } from 'lit'
+import { createRequire } from 'node:module'
+import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 /** An editor element built without an editor. The class is subclassed so that each test can register its own tag. */
@@ -36,7 +37,11 @@ describe('link schemes', () => {
     expect(normalizeUrl('mailto:someone@example.com')).toBe('mailto:someone@example.com')
   })
 
-  it('does not open such an address from a bookmark card, and gives a web page no way back', () => {
+  it('does not open such an address from a bookmark card, and gives a web page no way back', async () => {
+    // The card is left out of the build, so it is read from its own file, past the stand-in for the package.
+    const bookmark = createRequire(createRequire(import.meta.url).resolve('@blocksuite/affine/blocks/bookmark'))
+    const file = path.join(path.dirname(bookmark.resolve('@blocksuite/affine-block-bookmark')), 'bookmark-block.ts')
+    const { BookmarkBlockComponent } = await import(/* @vite-ignore */ file)
     const open = vi.spyOn(window, 'open').mockReturnValue(null)
     const props = { url: HOSTILE[0]! }
     const card = make<HTMLElement & { open(): void }>('probe-bookmark', BookmarkBlockComponent, { model: { props } })

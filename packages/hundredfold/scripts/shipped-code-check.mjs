@@ -23,6 +23,15 @@ const FORBIDDEN_SOURCES = [
   [/\/node_modules\/(\.pnpm\/)?(roughjs|hachure-fill|points-on-curve|points-on-path|path-data-parser)[/@]/, "rough.js or a helper of its"],
   // The editor's own copy of the same. `rough/canvas` is where ours is swapped in, and the swap checks that.
   [/\/@blocksuite\/affine-block-surface\/(src|dist)\/utils\/(rough\/(?!canvas\.)|points-on-curve\/|points-on-path\/|path-data-parser\/)/, "the editor's copy of rough.js or a helper of its"],
+  // What a note does not have. `swap-functions.mjs` puts a stand-in in place of each entry file, so nothing else of
+  // these should be reached; a new import that goes deeper would bring the part back.
+  [
+    /\/@blocksuite\/(affine-block-database|affine-block-embed|affine-block-embed-doc|affine-block-bookmark|affine-block-edgeless-text)\/(src|dist)\/(?!index\.ts$)/,
+    "a part a note does not have",
+  ],
+  [/\/@blocksuite\/data-view\/(src|dist)\/(?!effects\.ts$|view-presets\/index\.ts$)/, "a part a note does not have"],
+  [/\/@blocksuite\/affine-gfx-text\/(src|dist)\/(commands\/|edgeless-text-editor|element-view|tool\.|dblclick-)/, "loose canvas text, which a note does not have"],
+  [/\/@blocksuite\/affine-components\/(src|dist)\/linked-doc-title\/doc-title\./, "a part a note does not have"],
 ];
 
 const LOGO_FILE = /affine[^/]*logo|logo[^/]*affine/i;

@@ -4,7 +4,9 @@ import { SWAPS, swapFunction, swapFunctions } from "./swap-functions.mjs";
 
 // A stand-in with the same shape as each file, not its text.
 const standIn = (swap) =>
-  swap.whole
+  swap.dropsImport
+    ? ["export function before() {", "  return 1;", "}", `${swap.declaration} theirs ${swap.closing.replace(/\n$/, "")}`, "export function after() {", "  return 2;", "}", ""].join("\n")
+    : swap.whole
     ? [`${swap.declaration} {`, "  theirs();", "}", ""].join("\n")
     : ["export function before() {", "  return 1;", "}", `${swap.declaration}values) {`, "  if (values) {", "    return theirs(values);", "  }", swap.closing.replace(/^\n|\n$/g, ""), ...(swap.last ? [`${swap.last}values) {`, "  return theirs(values);", "}"] : []), "export function after() {", "  return 2;", "}", ""].join("\n");
 

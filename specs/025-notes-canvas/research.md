@@ -232,17 +232,36 @@ Built and measured on the branch that added it (T002, T003).
 
 | | Raw | Gzip |
 | --- | --- | --- |
-| Downloaded to open the editor | 4.56 MB | 1.27 MB |
-| Of that, the editor's one main file and its styles | 4.43 MB | 1.22 MB |
-| Fetched only when used: code languages, PDF export and copy-as-picture | 2.94 MB | 0.49 MB |
+| Downloaded to open the editor | 3.48 MB | 1.02 MB |
+| Of that, the editor's one main file and its styles | 3.35 MB | 0.98 MB |
+| Fetched only when used: code languages, PDF export and copy-as-picture | 3.06 MB | 0.53 MB |
 | `packages/web/out` without the editor | 11.0 MB | 4.7 MB |
-| `packages/web/out` with it | 18.5 MB | 6.5 MB |
+| `packages/web/out` with it | 17.4 MB | 6.2 MB |
 
-The published package grows by the last two rows' difference, 7.5 MB unpacked. It was 12.6 MB while the editor brought
+Opening it took 4.53 MB (1.25 MB gzip) while the parts a note does not have were still in the build. The published
+package grows by the last two rows' difference, 6.4 MB unpacked. It was 12.6 MB while the editor brought
 every language and theme of its highlighter: `shiki` now resolves to a module of ours (`shiki.ts`) with the languages
 the app highlights elsewhere, and the two themes the code block uses. A block in another language is plain text and
-keeps its name. Databases, data views and PDF export are not registered, but the editor's own imports still bring their
-code.
+keeps its name.
+
+**Left out of the build.** A part that is not registered still ships while anything imports it. `LEFT_OUT` in
+`packages/hundredfold/scripts/swap-functions.mjs` puts a small module of ours in place of the entry file of each:
+databases, the data views (the largest, about 1 MB before minifying), embeds, link cards, loose canvas text and the
+renderers of linked documents, and takes the maths and footnote parsers out of the Markdown adapter, whose pasted text
+is now kept as written instead of dropped. The web build fails if a deeper file of one of them is bundled
+(`shipped-code-check.mjs`). PDF export is still in, fetched only when used.
+
+What stays of the parts left out, sizes before minifying:
+
+| Stays | Size | Why |
+| --- | --- | --- |
+| The mind map's data model | 35 KB | One of the canvas's element models, which the canvas, its keys and its root block ask about by class |
+| Formats for maths, links to documents, mentions and footnotes | 9 KB | The text formatting imports each; stand-ins are registered under their names |
+| Data schemas of databases, link cards, callouts, frame references, loose text and linked documents | 6 KB | The model package exports them all in one list |
+| Helpers for pasting a callout or a frame reference, and for links to documents | 8 KB | Each is imported among others that are used, and is inert without its block |
+
+The largest things in the download that are no part of P1's list: the code highlighter's pattern engine (640 KB), the
+HTML parser for pasting (270 KB), the icon set (200 KB).
 
 **Start-up download** (FR-022, SC-005), the build before the editor against the build with it:
 

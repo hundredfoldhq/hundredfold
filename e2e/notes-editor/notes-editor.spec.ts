@@ -183,6 +183,34 @@ test('a picture named in pasted text is not fetched from anywhere', async ({ pag
   await page.waitForTimeout(1500)
 })
 
+test('pasted content that holds a part left out keeps its words', async ({ page }) => {
+  await page.route(/youtube|\.example/, (route) => route.abort())
+  // Everything written in the note, table cells among it.
+  const words = () =>
+    page.evaluate(() =>
+      [...window.notesEditor.doc.getMap('blocks').values()]
+        .flatMap((block) => [...(block as Map<string, unknown>).keys()].filter((key) => key === 'prop:text' || key.endsWith('.text')).map((key) => String(block.get(key))))
+        .join('\n'),
+    )
+  const cases: [Record<string, string>, string[]][] = [
+    [{ 'text/plain': 'Sums $x^2$ here\n\n$$\ny=1\n$$' }, ['$x^2$', 'y=1']],
+    [{ 'text/plain': 'A claim[^1]\n\n[^1]: the small print' }, ['claim[^1]', 'the small print']],
+    [{ 'text/plain': '> [!NOTE]\n> a callout line' }, ['a callout line']],
+    [{ 'text/plain': 'See [[Other page]] and ask @someone' }, ['[[Other page]]', '@someone']],
+    [{ 'text/plain': 'Watch [this film](https://www.youtube.com/watch?v=abc) now' }, ['this film']],
+    [
+      { 'text/html': '<table><tbody><tr><td>a cell</td></tr></tbody></table><iframe src="https://elsewhere.example/v"></iframe><div class="callout">boxed words</div>' },
+      ['a cell', 'boxed words'],
+    ],
+  ]
+  for (const [data, kept] of cases) {
+    await open(page, '?empty=1')
+    await writeOnLastLine(page, 'Then ')
+    await paste(page, data)
+    for (const piece of kept) await expect.poll(words).toContain(piece)
+  }
+})
+
 test('a note that points elsewhere asks nobody, and offers to open no file', async ({ page }) => {
   await page.route(/\.example|workers\.dev/, (route) => route.abort())
   await open(page, '?held=1')
@@ -427,12 +455,13 @@ test('a web address pasted on a canvas is kept, as a card holding a link', async
   // Into the text of a card it goes as text does, and makes no other card.
   await open(page, '?mode=canvas')
   // The first click takes the card, the next goes into its text.
+  const line = (await page.getByText('Measure the hall').boundingBox())!
   await page.mouse.click(200, 135)
-  await page.mouse.click(200, 135)
-  await page.getByText('Measure the hall').click()
-  await page.keyboard.press('End')
+  await expect(page.locator('affine-toolbar-widget editor-toolbar')).toBeVisible()
+  await page.mouse.click(line.x + line.width / 2, line.y + line.height / 2)
+  await expect(page.locator('affine-note-mask .affine-note-mask').first()).toBeHidden()
   await paste(page, { 'text/plain': 'https://elsewhere.example/b' })
-  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('Measure the hallhttps://elsewhere.example/b')
+  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('https://elsewhere.example/b')
   expect((await blocks(page)).filter((block) => block === 'note')).toHaveLength(1)
   await page.waitForTimeout(1000)
 })
@@ -469,6 +498,16 @@ test('nothing left out of a note can be reached by a key', async ({ page }) => {
   await expect(page.getByTestId('duplicate').or(toolbar.getByText('Duplicate')).first()).toBeVisible()
   await expect(page.getByText(/linked doc|group section/i)).toHaveCount(0)
   await expect(toolbar.getByRole('button', { name: 'Group', exact: true })).toHaveCount(0)
+
+  // On a page, the key that would turn the selected block into a linked document.
+  await open(page)
+  await page.getByText('Measure twice, cut once.').click()
+  await page.keyboard.press('Escape')
+  const before = await blocks(page)
+  await page.keyboard.press('Control+Shift+L')
+  await page.waitForTimeout(1000)
+  expect(await blocks(page)).toEqual(before)
+  await expect(page.locator('affine-modal, affine-notification-center, dialog')).toHaveCount(0)
 })
 
 /** What an editor could leave behind: listeners, elements, and observers on the note, which outlives it. */

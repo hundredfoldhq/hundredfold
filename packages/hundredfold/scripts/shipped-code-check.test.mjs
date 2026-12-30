@@ -86,3 +86,28 @@ test("rough.js and its helpers are refused, however they arrive", () => {
   assert.deepEqual(moduleViolations([`${surface}/rough/canvas.ts`, `${surface}/a-star.ts`]), []);
 });
 
+
+test("a part a note does not have is refused when more than its entry file is bundled", () => {
+  const source = (name, file) => `/repo/node_modules/@blocksuite/${name}/src/${file}`;
+  const back = [
+    source("data-view", "core/common/dv-css.ts"),
+    source("data-view", "view-presets/table/index.ts"),
+    source("affine-block-database", "database-block.ts"),
+    source("affine-block-embed", "embed-youtube-block/index.ts"),
+    source("affine-block-embed-doc", "embed-linked-doc-block/index.ts"),
+    source("affine-block-bookmark", "bookmark-block.ts"),
+    source("affine-block-edgeless-text", "edgeless-text-block.ts"),
+    source("affine-gfx-text", "edgeless-text-editor.ts"),
+    source("affine-components", "linked-doc-title/doc-title.ts"),
+  ];
+  for (const id of back) assert.equal(moduleViolations([id]).length, 1, id);
+  const stays = [
+    source("data-view", "effects.ts"),
+    source("data-view", "view-presets/index.ts"),
+    source("affine-block-database", "index.ts"),
+    source("affine-gfx-text", "index.ts"),
+    source("affine-gfx-text", "element-renderer/utils.ts"),
+    source("affine-gfx-text", "toolbar/actions.ts"),
+  ];
+  assert.deepEqual(moduleViolations(stays), []);
+});
