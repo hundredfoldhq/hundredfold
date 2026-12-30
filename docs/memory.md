@@ -338,9 +338,8 @@ see them.
   its chat saves to, and not once the chat has read something private. A chat with no department saves to the company
   store, so it can pin there. **Activity** shows every pin and unpin.
 - **Changing an entry.** An agent can't edit or archive a pinned entry. It unpins it first, where it may.
-- **When a change shows.** A new chat has the list as it is then. An open chat is not told that it changed. Claude Code is
-  given its instructions again each time its process starts, so it picks the change up then; other engines keep the list they
-  started with, apart from opencode, which gives it again after a compaction.
+- **When a change shows.** A new chat has the list as it is then. An open chat is not told that it changed and keeps the
+  list it started with, apart from opencode, which is given it afresh after a compaction.
 
 ### Move a state file to pinned entries
 

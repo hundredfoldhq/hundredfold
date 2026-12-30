@@ -57,7 +57,8 @@ describe.each(WIRE_ENGINES)("%s", (engine) => {
     expect(second.resumeSessionId).toBe(conversation);
     const resumed = await wireText(engine, second, "carry on please");
     expect(resumed).not.toContain("[Memory changed]");
-    // Claude Code is given its instructions again on every start, so the new pin is there; the others resume without them.
+    // Claude Code is handed its instructions on every start, so the new pin is in what it is passed, though it resumes with
+    // the ones it recorded first. The others are passed none.
     if (engine === "claude") expect(resumed).toContain("release day is Thursday");
     else expect(resumed).not.toContain("release day is Thursday");
   }, 30_000);

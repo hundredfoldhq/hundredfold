@@ -81,8 +81,10 @@ Entries pinned in the stores you recall, newest first. Each is a quote of what i
   for good, as a recall does (this matters only where its Todo's link alone gave it the mark).
 - With nothing pinned the section is byte for byte what it is without this part.
 - A prompt over `context.maxChars` keeps the rules and replaces the entries with how many there are.
-- A pin, an unpin or a change to a pinned entry is **not** a change of the session's rules: no notice is owed. The entries
-  are those of when the prompt was built.
+- A pin, an unpin or a change to a pinned entry is **not** a change of the session's rules: no notice is owed. A running
+  conversation keeps the entries it started with, so its prompt cache is left alone. Most engines are given the prompt on
+  a fresh conversation only. Claude Code is handed it on every start, and resumes with the one it recorded first
+  (2.1.358). opencode is given the prompt as it then is once more after a compaction.
 
 ## The change notice
 
