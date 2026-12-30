@@ -34,10 +34,11 @@ of them; ignoring them loses their edits. The operator's answer settles it: thos
 **In flight on 2026-12-30.** Two open changes the plan has to follow:
 
 - https://github.com/hundredfoldhq/hundredfold/pull/1190 moves the note list into the shared sidebar and turns Notes on by
-  default. Human notes then need a place in that sidebar, and reach every instance that has not turned Notes off.
+  default. Human notes then need a place in that sidebar, and reach every instance whose config does not say
+  `notesEnabled: false`. Setup used to write that line, so many older instances stay off although nobody chose it.
 - https://github.com/hundredfoldhq/hundredfold/pull/1141 and the changes after it add memory stores: short facts that agents
-  save and recall. They are neither agent notes nor human notes. Their marks on private chats are the closest thing to what D7
-  needs, and the plan should extend those marks instead of adding another kind.
+  save and recall. They are neither agent notes nor human notes. https://github.com/hundredfoldhq/hundredfold/pull/1187 stops a
+  chat that has read a private board from saving memories elsewhere. It goes by board, so notes need the same rule (FR-032).
 
 ## 2. AFFiNE's licences
 
@@ -59,8 +60,15 @@ of them; ignoring them loses their edits. The operator's answer settles it: thos
 - **`@toeverything/theme` is MPL-2.0**, and declares no licence in its `package.json`. Our notices script would fail on it.
   Hundredfold ships its web build to npm, so this needs a decision in the plan: allow it unmodified with its notice, or
   replace it with our own colours. `dompurify` is a choice of MPL-2.0 or Apache-2.0: take Apache-2.0.
-- **Defaults that call AFFiNE**: fonts from `cdn.affine.pro`, and pictures through an image proxy
+- **Defaults that call out**: fonts from `cdn.affine.pro`, and pictures through an image proxy
   (`blocksuite/affine/shared/src/consts/index.ts:75`). Both must be replaced.
+- **Code vendored inside packages.** Also seen: `stable-hash`, `figma-squircle`, a `gfm.ts` by Titus Wormer, and ports from
+  floating-ui, estree-walker and jQuery. Our notices script reads each package's own licence file, so it misses these. Auditing
+  the pinned commit file by file is a task in the plan.
+- **Other hosts in the source**: `fonts.cdnfonts.com`, `api.github.com`, Loom, YouTube, Miro and Spotify. All are removed or
+  replaced. Each font needs its own licence check.
+- **The commercial licence calls its client-side parts MPL-2.0.** It covers the commercial directories only, so that does not
+  reach `blocksuite/`.
 - AFFiNE's name and logo are not covered by the MIT licence.
 
 ## 3. Proof of concept
@@ -114,9 +122,12 @@ department limits, a real language model. The agent was a script, and its name w
 
 - **D7. Private notes use the private-board rules.** *The operator's decision to have sharing; the rules are ours.* The gateway
   already knows whom a chat acts for, and closes a chat that has read something private. Notes reuse both.
-  - *New work*: those marks are kept by board, so a note needs one of its own, and board members' app has no Notes today.
-  - *Consequence*: cron jobs, hooks and the board walk act for nobody, so by default they cannot read anyone's human notes.
-    An instance owner can open a note of theirs to the company's agents (FR-031).
+  - *New work*: today's marks are kept by board (`packages/hundredfold/src/calendar/privacy/marks.ts:25`), and stop counting when
+    the board's private row goes. A note needs a mark of its own, in the same module, that outlives the note. Board members' app
+    and their agents' closed tool list have no Notes today.
+  - *Consequence*: cron jobs, hooks and the board walk act for nobody, and a dispatched Todo acts for its person on that board
+    only (`packages/hundredfold/src/calendar/privacy/requesters.ts:65`). None of them can read a private note without FR-034 or
+    FR-035.
   - *Cost*: this is the largest addition to the first release, and the one a mistake in leaks somebody's notes. It needs a
     security review of its own.
 

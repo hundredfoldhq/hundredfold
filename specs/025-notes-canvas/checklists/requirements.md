@@ -7,4 +7,4 @@
 - [x] Requirements are testable, and success criteria measurable
 - [x] Acceptance scenarios and edge cases are written
 - [x] Scope is bounded, and assumptions are stated
-- [x] No [NEEDS CLARIFICATION] markers remain
+- [ ] No [NEEDS CLARIFICATION] markers remain: FR-035 is with the operator
