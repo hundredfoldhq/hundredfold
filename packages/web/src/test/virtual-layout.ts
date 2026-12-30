@@ -245,12 +245,13 @@ export function installVirtualLayout(
     return node
   }
 
-  const scrollTo = (top: number) => {
+  // A reader's scroll arrives with their input, a wheel turned up unless said otherwise.
+  const scrollTo = (top: number, deltaY = -100) => {
+    fireEvent.wheel(scroller(), { deltaY })
     scroller().scrollTop = top
     fireEvent.scroll(scroller())
   }
-  // Binding the scroller is what teaches `state` the content height, so asking
-  // for it before the first `scroller()` call would answer zero.
+  // Binding the scroller teaches `state` the content height: ask for it first.
   const contentHeight = () => {
     scroller()
     return state.contentHeight()
@@ -260,7 +261,7 @@ export function installVirtualLayout(
     ...rowQueries(scroller, targets, viewportHeight),
     scrollTop: () => (state.hidden ? 0 : state.top),
     scrollTo,
-    scrollToBottom: () => scrollTo(contentHeight()),
+    scrollToBottom: () => scrollTo(contentHeight(), 100),
     hide: () => { state.hidden = true },
     show: ({ scrollTopLost = false } = {}) => {
       state.hidden = false

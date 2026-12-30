@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useTranscriptOpen, type OpenAnchor } from '@/components/chat/transcript-open'
+import { watchScrollCause, type ScrollCause } from './scroll-cause'
 import { distanceFromBottom, followAfterScroll, shouldFollow, STICK_THRESHOLD_PX, unreadDelta } from './stick-geometry'
 
 /**
@@ -8,8 +9,9 @@ import { distanceFromBottom, followAfterScroll, shouldFollow, STICK_THRESHOLD_PX
  * One source of truth — `followRef` — decides whether the view auto-follows new
  * content, and only the user's own scroll flips it: any `scroll` event that moves
  * further from the bottom means "I scrolled up to read", however slightly, and
- * coming back within the threshold means "I caught up". Detaching on movement
- * rather than on the threshold matters because a freshly opened transcript resizes
+ * coming back within the threshold means "I caught up". A move the layout made is
+ * not the user's, and is pinned straight back — see scroll-cause.ts. Detaching
+ * on movement rather than on the threshold matters because a freshly opened transcript resizes
  * for a second or two, and each re-pin below would otherwise undo a small scroll-up
  * before the user ever cleared the band. Programmatic scrolls never flip it. The
  * jump arrow is a SECOND decision over the same event: it is gated on the gap
@@ -116,10 +118,19 @@ export function useStickToBottom({
   const [showJump, setShowJump] = useState(false)
   const [unreadCount, setUnreadCount] = useState(0)
 
+  const causeRef = useRef<ScrollCause | null>(null)
+
+  /** Takes the position and layout as they stand for the baseline of the next scroll event. */
+  const record = useCallback((node: HTMLDivElement) => {
+    prevTopRef.current = node.scrollTop
+    prevDistRef.current = distanceFromBottom(node)
+    causeRef.current?.record()
+  }, [])
+
   const pinNow = useCallback((node: HTMLDivElement) => {
     node.scrollTop = node.scrollHeight
-    prevTopRef.current = node.scrollTop
-  }, [])
+    record(node)
+  }, [record])
 
   // The bottom, reached the way this transcript can reach it: through the
   // virtualizer when it has one, because `scrollHeight` there is the estimate
@@ -128,8 +139,8 @@ export function useStickToBottom({
     const toEnd = scrollToEndRef.current
     if (!toEnd) { pinNow(node); return }
     toEnd('auto')
-    prevTopRef.current = node.scrollTop
-  }, [pinNow])
+    record(node)
+  }, [pinNow, record])
 
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
     const node = elRef.current
@@ -138,6 +149,10 @@ export function useStickToBottom({
     seenCountRef.current = messageCountRef.current
     setShowJump(false)
     setUnreadCount(0)
+    // The gap the reader left behind is not the baseline of this animation: what
+    // arrived since would make its first frame read as moving further away.
+    record(node)
+    causeRef.current?.forgetInput()
     const toEnd = scrollToEndRef.current
     if (toEnd) {
       animatingRef.current = behavior === 'smooth'
@@ -148,7 +163,36 @@ export function useStickToBottom({
     } else {
       pinNow(node)
     }
-  }, [pinNow])
+  }, [pinNow, record])
+
+  /** Whether content that arrives now may move the view. */
+  const mayPin = useCallback(() => followRef.current && !causeRef.current?.holdsPins(), [])
+
+  /**
+   * Deals with a scroll event that is not the reader's, and says whether it was one.
+   *
+   * One reporting the position a write already left the scroller at cannot be the
+   * user: it is the content re-measuring underneath them, which on the virtualised
+   * path happens whenever a row off-window resolves its real height — sometimes
+   * moving the position to hold that row still. Take the new distance as the
+   * baseline and decide nothing.
+   *
+   * A following transcript that finds itself further from the bottom without the
+   * reader having moved it is put straight back, and keeps following.
+   */
+  const notTheReaders = useCallback((node: HTMLDivElement, written: number | undefined): boolean => {
+    if (node.scrollTop === prevTopRef.current || node.scrollTop === written) {
+      record(node)
+      return true
+    }
+    if (!followRef.current || distanceFromBottom(node) <= prevDistRef.current) return false
+    const outrun = animatingRef.current && node.scrollTop > prevTopRef.current
+    if (!causeRef.current?.movedWithoutReader(outrun)) return false
+    animatingRef.current = false
+    pinToEnd(node)
+    setShowJump(false)
+    return true
+  }, [record, pinToEnd])
 
   // ── Initial load / session switch (ChatPane is keyed → this hook remounts). ──
   useTranscriptOpen({
@@ -160,11 +204,9 @@ export function useStickToBottom({
     contentSize: (node) => contentSize?.() ?? node.scrollHeight,
     isPinned: () => followRef.current,
     onOpened: (node) => {
-      const dist = distanceFromBottom(node)
-      followRef.current = shouldFollow(dist, threshold)
+      followRef.current = shouldFollow(distanceFromBottom(node), threshold)
       seenCountRef.current = messageCountRef.current
-      prevTopRef.current = node.scrollTop
-      prevDistRef.current = dist
+      record(node)
     },
   })
 
@@ -172,29 +214,21 @@ export function useStickToBottom({
   // Keyed on `el` so it (re)attaches when the scroller mounts in a later render.
   useEffect(() => {
     if (!el) return
-    prevTopRef.current = el.scrollTop
+    const cause = watchScrollCause(el, () => {
+      if (followRef.current && !animatingRef.current) pinToEnd(el)
+    })
+    causeRef.current = cause
+    record(el)
 
     const onScroll = () => {
       const dist = distanceFromBottom(el)
-      const top = el.scrollTop
-      const written = takeLastWriteTopRef.current?.()
-      // A scroll event reporting the position a write already left the scroller at
-      // cannot be the user: it is the content re-measuring underneath them, which
-      // on the virtualised path happens whenever a row off-window resolves its real
-      // height — sometimes moving the position to hold that row still. Take the new
-      // distance as the baseline and decide nothing.
-      if (top === prevTopRef.current || top === written) {
-        prevTopRef.current = top
-        prevDistRef.current = dist
-        return
-      }
-      prevTopRef.current = top
+      if (notTheReaders(el, takeLastWriteTopRef.current?.())) return
       // Distance, not scrollTop direction: when content above shrinks the browser
       // clamps scrollTop down while we are still at the bottom, and a direction
       // check would detach a live stream there.
       const prevDist = prevDistRef.current
       const movedAway = dist > prevDist
-      prevDistRef.current = dist
+      record(el)
       if (animatingRef.current) {
         // Our own smooth scroll only ever closes the gap to the bottom. Reaching
         // it ends the animation; an event that widens the gap cannot be ours, so
@@ -231,8 +265,10 @@ export function useStickToBottom({
       el.removeEventListener('wheel', onUserInput)
       el.removeEventListener('touchstart', onUserInput)
       if (uiRaf.current != null) cancelAnimationFrame(uiRaf.current)
+      cause.dispose()
+      causeRef.current = null
     }
-  }, [el, threshold])
+  }, [el, threshold, record, pinToEnd, notTheReaders])
 
   // ── Follow on growth — synchronous, before paint, so streaming never detaches. ──
   useLayoutEffect(() => {
@@ -245,7 +281,7 @@ export function useStickToBottom({
       seenCountRef.current += messageCount - prevCount
     }
     if (followRef.current) {
-      pinToEnd(node)
+      if (mayPin()) pinToEnd(node)
       seenCountRef.current = messageCount
       if (unreadCount !== 0) setUnreadCount(0)
     } else {
@@ -253,17 +289,17 @@ export function useStickToBottom({
     }
     prevCountRef.current = messageCount
     prevLatestKeyRef.current = latestKey
-  }, [el, streamingText, messageCount, latestKey, pinToEnd])
+  }, [el, streamingText, messageCount, latestKey, pinToEnd, mayPin])
 
   // ── Viewport resize / mobile keyboard: re-pin when following (RO on the container). ──
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
-      if (followRef.current && elRef.current) pinNow(elRef.current)
+      if (mayPin() && elRef.current) pinNow(elRef.current)
     })
     ro.observe(el)
     return () => ro.disconnect()
-  }, [el, pinNow])
+  }, [el, pinNow, mayPin])
 
   // ── Rendered content growth: image/media decode can change scrollHeight without
   // changing messageCount or streamingText. Keep following users truly pinned.
@@ -272,11 +308,11 @@ export function useStickToBottom({
     const content = el.firstElementChild
     if (!(content instanceof Element)) return
     const ro = new ResizeObserver(() => {
-      if (followRef.current && elRef.current) pinToEnd(elRef.current)
+      if (mayPin() && elRef.current) pinToEnd(elRef.current)
     })
     ro.observe(content)
     return () => ro.disconnect()
-  }, [el, pinToEnd])
+  }, [el, pinToEnd, mayPin])
 
   // ── Tab return: re-sync (rAF is throttled in background tabs, so don't rely on it). ──
   useEffect(() => {
