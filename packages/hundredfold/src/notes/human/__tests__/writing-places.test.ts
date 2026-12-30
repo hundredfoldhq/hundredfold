@@ -21,7 +21,7 @@ const WRITE_FUNCTIONS = [
   "createWorkItem", "createWorkItemIdempotent", "updateWorkItem", "updateWorkItemConditional",
   "addComment", "addCommentSilently", "editComment",
   "createProject", "updateProject", "createFromBody", "updateFromBody",
-  "writeSeries", "saveJobs", "saveConfigAtomic", "writeConfigFile",
+  "writeSeries", "saveJobs", "saveConfigAtomic", "writeConfigFile", "patchConfigFile",
 ];
 
 /** Where SQL writes one of the texts, and how it is recorded there. */
@@ -65,6 +65,11 @@ const UNNAMED: Record<string, [count: number, why: string]> = {
   "gateway/api.ts saveConfigAtomic": [2, "PUT /api/config records hooks beside it; onboarding changes no hook of a person's"],
   "gateway/apps-config.ts saveConfigAtomic": [1, NO_WORDS],
   "board-walk/seed.ts saveConfigAtomic": [1, NO_WORDS],
+  "calendar/runs/routes.ts patchConfigFile": [1, NO_WORDS],
+  "cli/setup-engines.ts patchConfigFile": [1, NO_WORDS],
+  "cli/setup-port.ts patchConfigFile": [1, NO_WORDS],
+  "gateway/board-hooks-api.ts patchConfigFile": [1, NO_WORDS],
+  "instances/create.ts patchConfigFile": [1, NO_WORDS],
   "instances/switchover.ts writeConfigFile": [1, FILE_ONLY],
   "migrations/sync-template-skills.ts writeConfigFile": [1, FILE_ONLY],
   "shared/config-document.ts writeConfigFile": [1, FILE_ONLY],
@@ -124,10 +129,10 @@ function scanCalls(): Found {
 function scanSql(): Record<string, number> {
   const found: Record<string, number> = {};
   for (const [file, code] of sources) {
-    for (const match of code.matchAll(/\b(INSERT(?: OR \w+)? INTO|REPLACE INTO|UPDATE(?: OR \w+)?)\s+(work_items|work_item_comments|projects|calendar_series)\b/g)) {
-      const assigned = code.slice(match.index, match.index + 700).split(/\bWHERE\b/)[0]!;
+    for (const match of code.matchAll(/\b(INSERT(?: OR \w+)? INTO|REPLACE INTO|UPDATE(?: OR \w+)?)\s+(work_items|work_item_comments|projects|calendar_series)\b/gi)) {
+      const assigned = code.slice(match.index, match.index + 700).split(/\bWHERE\b/i)[0]!;
       // An update that names its columns and none of them holds words writes none; one built from parts may.
-      if (match[1]!.startsWith("UPDATE") && !assigned.includes("${") && !/\b(title|body|name|description|template)\b/.test(assigned)) continue;
+      if (/^update/i.test(match[1]!) && !assigned.includes("${") && !/\b(title|body|name|description|template)\b/i.test(assigned)) continue;
       found[file] = (found[file] ?? 0) + 1;
     }
   }

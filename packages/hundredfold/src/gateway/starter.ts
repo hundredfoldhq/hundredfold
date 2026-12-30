@@ -2,7 +2,7 @@ import type { IncomingMessage as HttpRequest } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { requestPerson } from "../accounts/request-account.js";
 import type { Starter } from "../calendar/privacy/personal-employees.js";
-import { writersOfPerson, writersOfSession, type TextWriters } from "../notes/human/authors.js";
+import { UNRECORDED_WRITERS, writersOfPerson, writersOfSession, type TextWriters } from "../notes/human/authors.js";
 import { personSlots, type Reader } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
@@ -12,6 +12,7 @@ import type { WorkItemComment } from "../work-items/comments.js";
 import { memberIdOf } from "../work-items/member-identity.js";
 import { getSession } from "../sessions/registry.js";
 import { isRemoteMcpSession } from "../sessions/remote-mcp-session.js";
+import { wireHeader } from "../shared/wire-names.js";
 import type { Session } from "../shared/types.js";
 import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import type { ApiContext } from "./api.js";
@@ -111,7 +112,12 @@ export function writersOfCaller(
   return caller.kind === "session" ? writersOfSession(db, caller.session.id) : writersOfRequest(req, context);
 }
 
-/** The same for a route no session may call: the person behind the request. */
+/**
+ * The same for a route no session may call: the person behind the request. An agent that calls with the gateway's own token
+ * is told to name its session in a header (sessions/context.ts), and is nobody we can name: nothing proves which session it
+ * is, so the header only ever takes credit away.
+ */
 export function writersOfRequest(req: HttpRequest, context: ApiContext): TextWriters {
+  if (req.headers[wireHeader("session-id")] !== undefined) return UNRECORDED_WRITERS;
   return writersOfPerson(requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken));
 }

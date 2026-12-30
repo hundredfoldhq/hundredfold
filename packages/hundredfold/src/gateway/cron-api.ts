@@ -8,6 +8,7 @@ import { isWalkEngine, readRules, runnerModelMatches, withRunnerOverrides, WALK_
 import { logger } from "../shared/logger.js";
 import { canonicalCronJobId, loadJobs, saveJobs } from "../cron/jobs.js";
 import { recordCronJobs, type TextWriters } from "../notes/human/authors.js";
+import { keepRecord } from "../notes/human/notice.js";
 import { initDb } from "../shared/db.js";
 import { summarizeCronRun } from "../cron/run-summary.js";
 import { reloadScheduler } from "../cron/scheduler.js";
@@ -157,7 +158,7 @@ function reservedIdRefusal(id: unknown): string | undefined {
 /** Save the jobs as a route changed them, and who wrote what it changed (notes/human/authors.ts). */
 function saveWritten(before: CronJob[], jobs: CronJob[], writers: TextWriters): void {
   saveJobs(jobs);
-  recordCronJobs(initDb(), before, jobs, writers);
+  keepRecord(() => recordCronJobs(initDb(), before, jobs, writers));
 }
 
 async function createJob(req: HttpRequest, res: ServerResponse, config: HundredfoldConfig, writers: TextWriters): Promise<void> {

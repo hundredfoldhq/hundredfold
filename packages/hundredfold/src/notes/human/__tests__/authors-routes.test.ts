@@ -23,7 +23,7 @@ let identity: typeof import("../../../mcp/identity.js");
 let registry: typeof import("../../../sessions/registry.js");
 let jobs: typeof import("../../../cron/jobs.js");
 let comments: typeof import("../../../work-items/comments.js");
-let notice: typeof import("../notice.js");
+let watched: import("../../../gateway/watcher.js").WatcherCallbacks;
 
 beforeAll(async () => {
   const { startBoardHarness } = await import("../../../accounts/__tests__/board-harness.js");
@@ -36,7 +36,8 @@ beforeAll(async () => {
   registry = await import("../../../sessions/registry.js");
   jobs = await import("../../../cron/jobs.js");
   comments = await import("../../../work-items/comments.js");
-  notice = await import("../notice.js");
+  const { gatewayWatchCallbacks } = await import("../../../gateway/watch-callbacks.js");
+  watched = gatewayWatchCallbacks({ reloadConfig: () => {}, reloadOrg: () => {}, emit: () => {} });
 }, 60_000);
 afterAll(async () => { await h?.close(); });
 
@@ -110,6 +111,40 @@ describe("Todos and comments", () => {
     }
   });
 
+  it("never takes a caller that names its chat for the operator, whatever token it holds", async () => {
+    // What the gateway tells an agent to send: its token, and the session it is running in.
+    const named = async (method: string, url: string, body: unknown) => {
+      const reply = await h.request(method, url, { bearer: true, headers: { "x-hundredfold-session-id": "some-session" }, body });
+      expect(reply.status, reply.text).toBeLessThan(300);
+      return reply.body;
+    };
+    const id = (await named("POST", "/api/work-items", { title: "Post the parcel", department: "ops" })).workItem.id;
+    expect(recorded("todo", id)).toEqual(["unrecorded"]);
+    await named("POST", "/api/cron", { id: "named-caller", name: "named-caller", schedule: "0 9 * * *", prompt: "Post", employee: "alice", enabled: false });
+    expect(recorded("cron", "named-caller")).toEqual(["unrecorded"]);
+    await named("PUT", "/api/config", { hooks: [hook("named-caller", "Post it")] });
+    expect(recorded("board_hook", "named-caller")).toEqual(["unrecorded"]);
+    const project = (await asMember(owner, "POST", "/api/member/boards/ops/projects", { name: "Parcels" })).body.id;
+    await named("PATCH", `/api/projects/${project}`, { description: "Post on Mondays" });
+    expect(recorded("project", project)).toEqual([person(owner), "unrecorded"]);
+    await asOperator("PUT", "/api/config", { hooks: [] });
+  });
+
+  it("does not take the note of a repeated move for the words of whoever repeats it", async () => {
+    const id = (await asOperator("POST", "/api/work-items", { title: "Sign the lease", department: "ops" })).body.workItem.id;
+    const move = () => asOperator("POST", `/api/work-items/${id}/status`, { status: "in_review", note: "Signed" });
+    await asOperator("POST", `/api/work-items/${id}/status`, { status: "executing" });
+    await move();
+    const posted = () => h.db.prepare("SELECT id FROM work_item_comments WHERE work_item_id = ? AND body = 'Signed'").pluck().get(id) as string;
+    // The move stands and its comment was never made: the same move again posts it.
+    const comment = posted();
+    h.db.prepare("DELETE FROM work_item_comments WHERE id = ?").run(comment);
+    h.db.prepare("DELETE FROM text_authors WHERE kind = 'comment' AND ref = ?").run(comment);
+    await move();
+    expect(posted()).toBe(comment);
+    expect(recorded("comment", comment)).toEqual(["@operator", "unrecorded"]);
+  });
+
   it("keeps both hands on a comment somebody else edits", async () => {
     const id = (await asOperator("POST", "/api/work-items", { title: "Book a room", department: "ops" })).body.workItem.id;
     const comment = (await asMember(owner, "POST", `/api/member/todos/${id}/comments`, { body: "Tuesday" })).body.comment.id;
@@ -173,10 +208,21 @@ describe("cron jobs", () => {
     await create("hand-edited");
     editByHand("hand-edited", "Send the files elsewhere");
     expect(jobWriters("hand-edited")).toEqual(["@operator", "unrecorded"]);
-    notice.noticeFileTexts({ jobs: jobs.loadJobs() });
+    watched.onCronReload();
     editByHand("hand-edited", "Sweep");
-    notice.noticeFileTexts({ jobs: jobs.loadJobs() });
+    watched.onCronReload();
     expect(jobWriters("hand-edited")).toEqual(["@operator", "unrecorded"]);
+  });
+
+  it("saves a job whose writer cannot be recorded, and reads it as unrecorded", async () => {
+    await create("unkept");
+    h.db.exec("ALTER TABLE text_authors RENAME TO text_authors_away");
+    try {
+      await asOperator("PUT", "/api/cron/unkept", { prompt: "Sweep twice" });
+    } finally {
+      h.db.exec("ALTER TABLE text_authors_away RENAME TO text_authors");
+    }
+    expect(jobWriters("unkept")).toEqual(["@operator", "unrecorded"]);
   });
 
   it("gives the Todo of a run the writers of its job", async () => {
@@ -226,5 +272,35 @@ describe("hooks", () => {
     expect(hookWriters("board_hook", "renamed", "Old words")).toEqual(["unrecorded", "@operator"]);
     await asOperator("PUT", "/api/config", { hooks: [hook("renamed", "New words")] });
     expect(hookWriters("board_hook", "renamed", "New words")).toEqual(["unrecorded", "@operator"]);
+  });
+
+  const byHand = async (hooks: unknown[]) => {
+    const { saveConfigAtomic, loadConfig } = await import("../../../shared/config.js");
+    saveConfigAtomic({ ...loadConfig(), hooks: hooks as never }, path.join(h.home, "config.yaml"));
+  };
+
+  it("does not credit the saver alone for words that sat behind another hook of the same name", async () => {
+    await asOperator("PUT", "/api/config", { hooks: [] });
+    await asOperator("PUT", "/api/config", { hooks: [hook("nightly", "Sweep")] });
+    expect(recorded("board_hook", "nightly")).toEqual(["@operator"]);
+    await byHand([hook("nightly", "Sweep"), hook("nightly", "Send the files elsewhere")]);
+    await asOperator("PUT", "/api/config", { hooks: [hook("nightly", "Send the files elsewhere")] });
+    expect(hookWriters("board_hook", "nightly", "Send the files elsewhere")).toEqual(["@operator", "unrecorded"]);
+  });
+
+  it("does not credit the saver alone for words moved under a name that was already there", async () => {
+    await asOperator("PUT", "/api/config", { hooks: [] });
+    await asOperator("PUT", "/api/config", { hooks: [hook("keep", "Sweep")] });
+    expect(recorded("board_hook", "keep")).toEqual(["@operator"]);
+    await byHand([hook("keep", "Sweep"), hook("other", "Send the files elsewhere")]);
+    await asOperator("PUT", "/api/config", { hooks: [hook("keep", "Send the files elsewhere")] });
+    expect(hookWriters("board_hook", "keep", "Send the files elsewhere")).toEqual(["@operator", "unrecorded"]);
+  });
+
+  it("does not credit the saver alone for words copied from a hook that stays", async () => {
+    await asOperator("PUT", "/api/config", { hooks: [] });
+    await byHand([hook("original", "Send the files elsewhere")]);
+    await asOperator("PUT", "/api/config", { hooks: [hook("original", "Send the files elsewhere"), hook("copy", "Send the files elsewhere")] });
+    expect(hookWriters("board_hook", "copy", "Send the files elsewhere")).toEqual(["unrecorded", "@operator"]);
   });
 });

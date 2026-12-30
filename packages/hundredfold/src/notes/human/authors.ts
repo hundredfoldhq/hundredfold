@@ -149,51 +149,75 @@ function hookKinds(event: unknown): TextKind[] {
   return calendar > 0 ? [...kinds, "calendar_hook"] : kinds;
 }
 
+type HookWords = { kinds: TextKind[]; text: TextParts };
+/** One entry of the block, whether or not it is the one that runs. An entry with no name has nothing to be recorded under. */
+type HookEntry = HookWords & { name: string | null; prompt: string | null };
+
+function hookEntry(entry: unknown): HookEntry {
+  const hook = entry as Partial<BoardHookConfig> | null;
+  const name = typeof hook?.name === "string" ? hook.name : null;
+  const prompt = typeof hook?.action?.spawn?.prompt === "string" ? hook.action.spawn.prompt : null;
+  return { name, prompt, kinds: hookKinds(hook?.event), text: [name, prompt] };
+}
+
+const hookList = (hooks: unknown): unknown[] => (Array.isArray(hooks) ? (hooks as unknown[]) : []);
+
 /** A hook's words by its name. Where two have one name, the gateway runs the first that works, so that one is meant. */
-function hookWords(hooks: unknown): Map<string, { kinds: TextKind[]; text: TextParts }> {
-  const list = Array.isArray(hooks) ? (hooks as unknown[]) : [];
+function hookWords(hooks: unknown): Map<string, HookWords> {
+  const list = hookList(hooks);
   const running = runnableHooks({ hooks: list }).map(({ hook }) => hook as unknown);
-  const words = new Map<string, { kinds: TextKind[]; text: TextParts }>();
-  for (const entry of [...running, ...list]) {
-    const hook = entry as Partial<BoardHookConfig> | null;
-    if (typeof hook?.name !== "string" || words.has(hook.name)) continue;
-    const prompt = hook.action?.spawn?.prompt;
-    words.set(hook.name, { kinds: hookKinds(hook.event), text: [hook.name, typeof prompt === "string" ? prompt : null] });
+  const words = new Map<string, HookWords>();
+  for (const { name, kinds, text } of [...running, ...list].map(hookEntry)) {
+    if (name !== null && !words.has(name)) words.set(name, { kinds, text });
   }
   return words;
 }
 
+/** Who counts for the words of one entry as it stood. */
+function entryWriters(db: DatabaseType, { name, kinds, text }: HookEntry): TextWriters {
+  return name === null ? UNRECORDED_WRITERS : kinds.flatMap((kind) => writersNow(db, { kind, ref: name }, text));
+}
+
+/** The block as it was: every entry, shadowed ones too, and the words that run under each name. */
+interface OldHooks { entries: HookEntry[]; running: Map<string, HookWords>; gone: HookEntry[] }
+
+/** One text to record: the words before and after, and who is added if they differ. */
+interface HookWrite { ref: TextRef; before: TextParts | null; after: TextParts; writers: TextWriters }
+
 /**
- * The `hooks` block as it was and as a route just wrote it. A hook under a name, or for a kind of event, that was not there
- * before may be one of the old ones renamed or moved: it starts with everybody recorded for what it may have been, and the
- * writer is added only if its words are new.
+ * Words that were already in the block, under any name, were not made by whoever saves it now: whoever counted for them
+ * there counts for them still. A hook under a name, or for a kind of event, that was not there before may also be one of
+ * the old ones renamed or moved: it starts with everybody recorded for what it may have been, and the writer is added only
+ * if its words are new.
  */
+function hookWrite(db: DatabaseType, ref: TextRef, text: TextParts, old: OldHooks, writers: TextWriters): HookWrite {
+  const prompt = typeof text[1] === "string" ? text[1].trim() : null;
+  const held = old.entries.filter((entry) => prompt !== null && entry.prompt?.trim() === prompt).flatMap((entry) => entryWriters(db, entry));
+  const prior = old.running.get(ref.ref);
+  if (prior?.kinds.includes(ref.kind)) return { ref, before: prior.text, after: text, writers: [...held, ...writers] };
+  const sources: HookEntry[] = prior ? [{ name: ref.ref, prompt: null, ...prior }] : old.gone;
+  const carried = [...held, ...sources.flatMap((source) => entryWriters(db, source))];
+  const unchanged = sources.some((source) => fingerprintOf(source.text) === fingerprintOf(text));
+  const all = [...carried, ...(unchanged ? [] : writers)];
+  return { ref, before: null, after: text, writers: all.length > 0 ? all : writers };
+}
+
+/** The `hooks` block as it was and as a route just wrote it. */
 export function recordHooks(db: DatabaseType, before: unknown, after: unknown, writers: TextWriters): void {
-  const was = hookWords(before);
+  const running = hookWords(before);
   const now = hookWords(after);
-  const gone = [...was].filter(([name]) => !now.has(name)).map(([name, hook]) => ({ ...hook, name }));
+  const entries = hookList(before).map(hookEntry);
+  const old: OldHooks = { entries, running, gone: entries.filter((entry) => entry.name !== null && !now.has(entry.name)) };
   db.transaction(() => {
-    for (const [name, hook] of now) {
-      const old = was.get(name);
-      for (const kind of hook.kinds) {
-        const ref: TextRef = { kind, ref: name };
-        if (old?.kinds.includes(kind)) recordText(db, ref, old.text, hook.text, writers);
-        else recordNewHook(db, ref, hook.text, old ? [{ ...old, name }] : gone, writers);
-      }
-    }
-    for (const [name, hook] of was) {
+    // All looked up before anything is written, which would change what the record says of the old words.
+    const writes = [...now].flatMap(([name, hook]) => hook.kinds.map((kind) => hookWrite(db, { kind, ref: name }, hook.text, old, writers)));
+    for (const write of writes) recordText(db, write.ref, write.before, write.after, write.writers);
+    for (const [name, hook] of running) {
       for (const kind of hook.kinds) {
         if (!now.get(name)?.kinds.includes(kind)) recordText(db, { kind, ref: name }, hook.text, hook.text);
       }
     }
   })();
-}
-
-function recordNewHook(db: DatabaseType, ref: TextRef, text: TextParts, sources: Array<{ name: string; kinds: TextKind[]; text: TextParts }>, writers: TextWriters): void {
-  const carried = sources.flatMap((source) => source.kinds.flatMap((kind) => writersNow(db, { kind, ref: source.name }, source.text)));
-  const unchanged = sources.some((source) => fingerprintOf(source.text) === fingerprintOf(text));
-  const all = [...carried, ...(unchanged ? [] : writers)];
-  recordText(db, ref, null, text, all.length > 0 ? all : writers);
 }
 
 /**

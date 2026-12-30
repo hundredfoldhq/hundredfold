@@ -1,6 +1,6 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { requestPerson } from "../accounts/request-account.js";
-import { writersOfPerson, type TextWriters } from "../notes/human/authors.js";
+import type { TextWriters } from "../notes/human/authors.js";
 import { ownsBoard } from "../calendar/privacy/board-move.js";
 import { privateBoards, type Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
@@ -13,6 +13,7 @@ import { operatorActor } from "./private-boards.js";
 import { projectWire } from "./project-wire.js";
 import { archiveFromBody, createFromBody, unarchiveFromBody, updateFromBody, type ProjectAnswer } from "./project-writes.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
+import { writersOfRequest } from "./starter.js";
 
 /**
  * The project routes (specs/018-todo-projects/contracts/http.md).
@@ -98,7 +99,7 @@ export async function handleProjectsApi(req: HttpRequest, res: ServerResponse, {
   if (refusedAsNotOwner(res, department, actor.slots)) return true;
   const body = await readBody(req, res);
   if (!body) return true;
-  const answer = target.run(department, body, actor.by, writersOfPerson(person));
+  const answer = target.run(department, body, actor.by, writersOfRequest(req, context));
   json(res, answer.body, answer.status);
   return true;
 }

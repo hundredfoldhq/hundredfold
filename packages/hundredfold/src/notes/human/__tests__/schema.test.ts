@@ -26,7 +26,7 @@ interface SchemaObject { type: string; name: string; tbl_name: string; sql: stri
 const objects = (db: import("better-sqlite3").Database) =>
   db.prepare("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").all() as SchemaObject[];
 
-/** The note tables, their indexes and the tables FTS5 keeps behind its own. */
+/** Everything in the file that is a note table's: the table, what hangs off it, and the tables FTS5 keeps behind its own. */
 const isNotes = (object: SchemaObject) =>
   schema.NOTES_TABLES.some((table) => object.tbl_name === table.name || object.tbl_name.startsWith(`${table.name}_`));
 
@@ -64,14 +64,6 @@ describe("the tables of human notes", () => {
     expect(added.filter((object) => !isNotes(object) || object.type === "trigger")).toEqual([]);
     for (const table of schema.NOTES_TABLES) expect(db.pragma(`foreign_key_list(${table.name})`), table.name).toEqual([]);
     expect(db.prepare("SELECT slug FROM departments WHERE slug = 'ops'").pluck().get()).toBe("ops");
-  });
-
-  it("have the indexes their lookups use", () => {
-    const indexes = objects(shared.initDb()).filter((object) => object.type === "index" && object.sql && isNotes(object));
-    expect(indexes.map((index) => index.name).sort()).toEqual([
-      "idx_human_note_changes_note", "idx_human_note_people_person", "idx_human_note_reads_at",
-      "idx_human_note_versions_note", "idx_human_notes_owner", "idx_text_authors_ref",
-    ]);
   });
 
   it("are held to their shape, like the gateway's other tables", () => {

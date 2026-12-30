@@ -309,6 +309,7 @@ import { openWorkItemRun } from "../work-items/runs.js";
 import { archiveWorkItem } from "../work-items/archive.js";
 import { postReviewNote } from "../work-items/review-handoff.js";
 import { recordHooks, UNRECORDED_WRITERS } from "../notes/human/authors.js";
+import { keepRecord } from "../notes/human/notice.js";
 import { resolveOrgRoot } from "./work-item-owner.js";
 import { orgRegistry } from "./org-registry.js";
 import { isRemoteTarget, sshDestination } from "../shared/remote-target.js";
@@ -5454,7 +5455,7 @@ export async function handleApiRequest(
       // Of what was written, not of a re-read: an edit landing since is one this page never saw.
       const saved = saveConfigAtomic(merged);
       const revision = configRevisionOf(saved);
-      recordHooks(initDb(), existing.hooks, (parseConfigYaml(saved) as Record<string, unknown>).hooks, writersOfRequest(req, context));
+      keepRecord(() => recordHooks(initDb(), existing.hooks, (parseConfigYaml(saved) as Record<string, unknown>).hooks, writersOfRequest(req, context)));
       context.reloadConfig?.(); // refresh in-memory config now (don't wait on the watcher)
       invalidateModelRegistry(); // models/engines may have changed — rebuild on next read
       logger.info("Config updated via API");
