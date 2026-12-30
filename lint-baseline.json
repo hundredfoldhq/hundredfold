@@ -658,9 +658,6 @@
       "complexity",
       "max-lines-per-function"
     ],
-    "packages/web/src/routes/notes/note-sidebar.tsx": [
-      "max-lines-per-function"
-    ],
     "packages/web/src/routes/notes/page.tsx": [
       "complexity",
       "max-lines-per-function",

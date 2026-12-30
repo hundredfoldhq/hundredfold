@@ -1,7 +1,7 @@
 import type { WorkItemProjectWire } from "./api"
 import { ApiError, del, get, patch, post, put } from "./api"
 import { authFetch } from "./auth"
-import type { OrderOp, OrdersWire } from "./orders"
+import type { OrderEnd, OrderOp, OrdersWire } from "./orders"
 
 /* The calendar's HTTP surface as the views read it (specs/013-todo-calendar/contracts/calendar-api.md). The
  * routes answer only while the calendar is enabled. A request with no owner is about the caller's own calendar:
@@ -119,6 +119,10 @@ export interface BlockWire {
   private: boolean
   reason: string
   reasonWithheld?: true
+  /** The earlier ones that set where it is, each null where the reader may not open it; absent when there are none. */
+  after?: (OrderEnd | null)[]
+  /** Its order with another block is not kept; both of them say so. */
+  outOfOrder?: true
 }
 
 export interface DeadlineWire {
@@ -172,7 +176,7 @@ export interface StartWire {
   dateOnly: boolean
 }
 
-export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot" | "sprint_not_started"
+export type UnplacedWhy = "no_free_time" | "beyond_horizon" | "no_schedule" | "no_single_slot" | "sprint_not_started" | "waiting_for_order"
 
 export interface UnscheduledWire {
   board?: string
@@ -183,6 +187,8 @@ export interface UnscheduledWire {
   estimateKind: EstimateKindWire | null
   remainingMin: number | null
   reason: UnplacedWhy | null
+  /** With `waiting_for_order`: what it waits for, each null where the reader may not open it. */
+  waitsFor?: (OrderEnd | null)[]
 }
 
 export type AtRiskWire = { board?: string; project?: CalendarProjectWire } & AtRiskKind
@@ -192,6 +198,18 @@ type AtRiskKind =
   | { kind: "unplaced"; todoId: string; title: string | null; min: number; why: UnplacedWhy }
   | { kind: "needs_estimate"; todoId: string; title: string | null }
   | { kind: "conflict"; todoId: string; title: string | null; blockId: string | null; with: { kind: "todo" | "busy" | "external" | "override"; id?: string } }
+  /** One for each two that are out of order, on the later one. */
+  | { kind: "out_of_order"; todoId: string; title: string | null; blockId: string | null; earlier: OrderEnd | null }
+  | HeldRiskWire
+
+/** The same as a run tells it: an earlier one is only its id, or null where the reader may not open it. */
+export type RunRiskWire =
+  | Exclude<AtRiskWire, { kind: "held" | "out_of_order" }>
+  | { kind: "out_of_order"; todoId: string; title: string | null; blockId: string | null; earlier: string | null }
+
+/** One that waits for a choice, its earlier one cancelled. Exactly one of the two ids, which is how a repeat is told from a Todo. */
+export type HeldRiskWire = { board?: string; project?: CalendarProjectWire; kind: "held"; title: string | null; earlier: OrderEnd | null }
+  & ({ todoId: string; seriesId?: never } | { seriesId: string; todoId?: never })
 
 export interface DayLoadWire {
   date: string
@@ -237,7 +255,8 @@ export interface RunWire extends Omit<LastRunWire, "changeCount"> {
   summary: string | null
   changes: RunChangeWire[]
   rejected: Array<{ todoId?: string; title?: string | null; change: { op: RunOpWire; todoId: string }; reason: string }>
-  atRisk: AtRiskWire[]
+  /** A run is told of nothing that is held. */
+  atRisk: RunRiskWire[]
   reasonWithheld?: true
 }
 
@@ -380,7 +399,7 @@ export interface CalendarSettingsWire {
   runsHeld: string | null
 }
 
-export type FixKind = "move_deadline" | "make_hard" | "shorten_estimate" | "free_block" | "raise_priority"
+export type FixKind = "move_deadline" | "make_hard" | "shorten_estimate" | "free_block" | "raise_priority" | "set_aside_order"
 
 export interface FixWire {
   kind: FixKind
@@ -391,6 +410,8 @@ export interface FixWire {
   blockId?: string
   busyId?: string
   title?: string
+  /** `set_aside_order`: every order between the Todo and one or more of its earlier ones. */
+  orderIds?: string[]
   /** Where the fix leaves the deadline. */
   state: DeadlineStateWire
   shortfallMin: number
@@ -448,6 +469,8 @@ export interface OccurrenceWire {
   closedAt: string | null
   /** The Todo's status, or null once it is gone. */
   status: string | null
+  /** It was skipped because the one it must come after was: that one, or null where the reader may not open it. Absent otherwise. */
+  skippedFor?: OrderEnd | null
 }
 
 export interface SeriesWire {

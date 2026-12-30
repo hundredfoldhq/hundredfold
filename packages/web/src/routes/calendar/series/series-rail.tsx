@@ -276,8 +276,9 @@ function ScheduleRows(props: GroupProps) {
 const MONO = { fontFamily: "var(--font-code)", letterSpacing: ".04em" } as const
 
 /** "Sub-Todo of": the Todo each one is made under, from the same search as a Todo's Parent row. With one chosen it is on that Todo's board. */
-function ParentRow({ form, own, parentTitle, row, pick }: GroupProps) {
+function ParentRow({ form, own, parentTitle, boards, row, pick }: GroupProps) {
   const state = row("parent")
+  const member = useMember() !== null
   // What is said of the Todo it was opened under or was just given; one the repeat already had is read.
   const [given, setGiven] = useState(parentTitle)
   const title = useTodoById(form.parentId && given === undefined ? form.parentId : null).data?.workItem.title ?? given
@@ -287,6 +288,8 @@ function ParentRow({ form, own, parentTitle, row, pick }: GroupProps) {
       name={form.parentId ? `Sub-Todo of ${form.parentId}${title ? ` ${title}` : ""}` : "Sub-Todo of: none"}
       picker={(
         <ParentPicker
+          // A member has no search over every Todo: theirs reads the boards a repeat of theirs may be made on.
+          boards={member ? boards.map((option) => option.value) : undefined}
           itemId="" parentId={form.parentId || null} below={own} pending={false} error={null} sheet={state.mobile} detachLabel="None: make them on a board" depthCap={DEPTH_CAP}
           onChoose={(id, todo) => {
             setGiven(todo?.title)

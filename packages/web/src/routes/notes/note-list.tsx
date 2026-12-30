@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { InlineMessage } from "@/components/ui/inline-message"
 import { ChevronLeft, PenSquare, Search } from "@/components/ui/icon"
 import type { NoteSummary } from "./types"
 import { cn } from "@/lib/utils"
@@ -11,11 +12,17 @@ interface NoteListProps {
   query: string
   loading?: boolean
   error?: boolean
-  mobile?: boolean
   onQueryChange: (query: string) => void
   onSelect: (path: string) => void
   onCreate: () => void
+  createError?: Error | null
   onBack?: () => void
+}
+
+function emptyLabelFor({ loading, error, query }: { loading?: boolean; error?: boolean; query: string }): string {
+  if (loading) return "Loading notes…"
+  if (error) return "Notes could not be loaded."
+  return query ? "No notes match this search." : "No notes in this folder yet."
 }
 
 function formatUpdatedAt(value: string): string {
@@ -31,7 +38,7 @@ function formatUpdatedAt(value: string): string {
   return date.toLocaleDateString([], { month: "short", day: "numeric" })
 }
 
-function SearchField({ query, onQueryChange }: { query: string; onQueryChange: (q: string) => void }) {
+export function SearchField({ query, onQueryChange }: { query: string; onQueryChange: (q: string) => void }) {
   return (
     <label className="relative flex shrink-0 items-center text-[var(--text-tertiary)]">
       <Search size={17} className="pointer-events-none absolute left-3" aria-hidden />
@@ -47,6 +54,13 @@ function SearchField({ query, onQueryChange }: { query: string; onQueryChange: (
   )
 }
 
+/** Why the last New note made none. It stays until the next try. */
+export function CreateError({ error, className }: { error: Error | null; className?: string }) {
+  if (!error) return null
+  return <InlineMessage level="error" className={className}>The note was not created: {error.message}</InlineMessage>
+}
+
+/** The phone's note list: a large title, the search field and an inset list, with a floating New note. */
 export function NoteList({
   title,
   notes,
@@ -54,93 +68,63 @@ export function NoteList({
   query,
   loading,
   error,
-  mobile,
   onQueryChange,
   onSelect,
   onCreate,
+  createError = null,
   onBack,
 }: NoteListProps) {
-  const emptyLabel = loading
-    ? "Loading notes…"
-    : error
-      ? "Notes could not be loaded."
-      : query
-        ? "No notes match this search."
-        : "No notes in this folder yet."
-  const showEmpty = loading || error || notes.length === 0
-
-  if (mobile) {
-    return (
-      <section className="relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
-        <header className="px-4 pt-1">
-          {onBack && (
-            <Button variant="ghost" onClick={onBack} className="-ml-1 mb-1 gap-0.5 px-1 text-[length:var(--text-body)] text-[var(--accent)]">
-              <ChevronLeft size={22} aria-hidden />
-              <span>Folders</span>
-            </Button>
-          )}
-          <h1 className="px-1 text-[length:var(--text-title1)] font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)]">
-            {title}
-          </h1>
-        </header>
-        <div className="px-4 py-3">
-          <SearchField query={query} onQueryChange={onQueryChange} />
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-24">
-          {showEmpty ? (
-            <QuietState label={emptyLabel} />
-          ) : (
-            <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary p-1">
-              {notes.map((note) => (
-                <NoteRow
-                  key={note.path}
-                  note={note}
-                  selected={selectedPath === note.path}
-                  onSelect={onSelect}
-                  variant="mobile"
-                />
-              ))}
-            </div>
-          )}
-        </div>
-        <Button size="icon-lg" aria-label="New note" onClick={onCreate} className="absolute bottom-5 right-5 size-14 rounded-full shadow-[var(--shadow-overlay)]">
-          <PenSquare size={24} aria-hidden />
-        </Button>
-      </section>
-    )
-  }
-
   return (
-    <section className="flex h-full min-w-0 flex-col overflow-hidden bg-surface px-3 pb-4 pt-5 lg:px-3.5">
-      <header className="flex min-h-9 items-center justify-between px-2.5">
-        <h1 className="truncate text-[length:var(--text-title2)] font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)]">
+    <section className="relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
+      <header className="px-4 pt-1">
+        {onBack && (
+          <Button variant="ghost" onClick={onBack} className="-ml-1 mb-1 gap-0.5 px-1 text-[length:var(--text-body)] text-[var(--accent)]">
+            <ChevronLeft size={22} aria-hidden />
+            <span>Folders</span>
+          </Button>
+        )}
+        <h1 className="px-1 text-[length:var(--text-title1)] font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)]">
           {title}
         </h1>
-        <Button variant="ghost" size="icon" aria-label="New note" onClick={onCreate} className="-mr-1 text-[var(--accent)]">
-          <PenSquare size={19} aria-hidden />
-        </Button>
       </header>
-
-      <div className="px-2.5 py-3">
+      <div className="px-4 py-3">
         <SearchField query={query} onQueryChange={onQueryChange} />
       </div>
-
-      <div className="min-h-0 flex-1 overflow-y-auto px-0.5 pb-2">
-        {showEmpty ? (
-          <QuietState label={emptyLabel} />
+      <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-24">
+        {loading || error || notes.length === 0 ? (
+          <QuietState label={emptyLabelFor({ loading, error, query })} />
         ) : (
-          notes.map((note) => (
-            <NoteRow
-              key={note.path}
-              note={note}
-              selected={selectedPath === note.path}
-              onSelect={onSelect}
-              variant="desktop"
-            />
-          ))
+          <div className="overflow-hidden rounded-[var(--radius-lg)] bg-surface-secondary p-1">
+            {notes.map((note) => (
+              <NoteRow
+                key={note.path}
+                note={note}
+                selected={selectedPath === note.path}
+                onSelect={onSelect}
+                variant="mobile"
+              />
+            ))}
+          </div>
         )}
       </div>
+      {/* Beside the floating button, and clear of it. */}
+      <CreateError error={createError} className="pb-8 pl-5 pr-24 pt-2" />
+      <Button size="icon-lg" aria-label="New note" onClick={onCreate} className="absolute bottom-5 right-5 size-14 rounded-full shadow-[var(--shadow-overlay)]">
+        <PenSquare size={24} aria-hidden />
+      </Button>
     </section>
+  )
+}
+
+/** The sidebar's note rows, or why there are none. */
+export function NoteRows({ notes, selectedPath, query, loading, error, onSelect }: Pick<NoteListProps, "notes" | "selectedPath" | "query" | "loading" | "error" | "onSelect">) {
+  if (loading || error || notes.length === 0) return <QuietState label={emptyLabelFor({ loading, error, query })} />
+  return (
+    <>
+      {notes.map((note) => (
+        <NoteRow key={note.path} note={note} selected={selectedPath === note.path} onSelect={onSelect} variant="desktop" />
+      ))}
+    </>
   )
 }
 

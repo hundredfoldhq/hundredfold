@@ -311,10 +311,10 @@ test('a deep link opens its tab in the focused pane', async ({ browser }) => {
 })
 
 test('a Notes pane behind the focused chat takes a new note into its own tab, leaving the address and focus alone', async ({ browser, request }) => {
-  // Wide enough for Notes' three columns, where it opens the newest note by itself.
   const { context, page, chats: [a] } = await openTwoPanes(browser, { second: () => ['app:notes'], share: 0.65, viewport: { width: 1920, height: 1080 } })
   const notesPane = page.locator('[data-page-in-tab]:visible')
-  await expect(notesPane.locator('[data-notes-columns]')).toBeVisible()
+  // Beside the workspace's sidebar the pane is the open note alone, where it opens the newest note by itself.
+  await expect(notesPane.locator('[data-notes-page="editor"]')).toBeVisible()
 
   const title = `Background note ${Date.now()}`
   const created = await request.post('/api/notes', {
@@ -323,8 +323,8 @@ test('a Notes pane behind the focused chat takes a new note into its own tab, le
   })
   expect(created.ok()).toBe(true)
 
-  // The pane picks the note up and opens it, in its own tab.
-  await expect(notesPane.getByRole('button', { name: new RegExp(title) })).toBeVisible({ timeout: 15_000 })
+  // The pane has a note open, in its own tab.
+  await expect(notesPane.getByRole('textbox', { name: 'Note title' })).toBeVisible({ timeout: 15_000 })
   await expect.poll(async () => JSON.stringify((await storedLayout(page)).tabState?.['app:notes'] ?? null), { timeout: 15_000 }).toContain('/n/')
   expect(await address(page)).toBe(`/?session=${a}`)
   expect((await storedLayout(page)).focusedGroupId).toBe('g1')
@@ -332,9 +332,9 @@ test('a Notes pane behind the focused chat takes a new note into its own tab, le
   await context.close()
 })
 
-test('Notes stacks folders, list and note in a pane too narrow for its three columns, and a note still reads there', async ({ browser, request }) => {
+test('the Notes section lists notes in the sidebar, which resizes and keeps its width, and a narrow pane reads one', async ({ browser, request }) => {
   const title = `Narrow note ${Date.now()}`
-  const body = 'Readable in a pane too narrow for three columns.'
+  const body = 'Readable in a narrow pane.'
   const created = await request.post('/api/notes', {
     headers: { authorization: `Bearer ${gatewayToken()}` },
     data: { title, body, path: `e2e-narrow-${Date.now()}.md` },
@@ -343,20 +343,21 @@ test('Notes stacks folders, list and note in a pane too narrow for its three col
 
   const { context, page } = await openTwoPanes(browser, { second: () => ['app:notes'], share: 0.4 })
   const notesPane = page.locator('[data-page-in-tab]:visible')
-  await expect(notesPane.getByRole('heading', { name: 'Folders' })).toBeVisible()
-  await expect(notesPane.locator('[data-notes-columns]')).toHaveCount(0)
-  await page.screenshot({ path: artifactPath('07-notes-narrow-pane.png') })
-
-  // Drill in: folders, then the list, then the note, whose body reads inside the pane.
-  // The first click lands, though the pane sits behind: focusing the pane on that click must not undo it.
-  await notesPane.getByRole('button', { name: 'All Notes' }).first().click()
-  await expect(notesPane.getByRole('heading', { name: 'All Notes' })).toBeVisible()
-  await notesPane.getByRole('button', { name: new RegExp(title) }).click()
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'Notes', exact: true }).click()
+  const sidebar = page.getByRole('complementary', { name: 'Notes' })
+  await sidebar.getByRole('button', { name: new RegExp(title) }).click()
   await expect(notesPane.getByLabel('Edit note body')).toContainText(body)
-  await page.screenshot({ path: artifactPath('11-notes-narrow-pane-note.png') })
-  // A wide window, a narrow pane: the way back is there all the same.
-  await notesPane.getByRole('button', { name: 'Back to All Notes' }).click()
-  await expect(notesPane.getByRole('heading', { name: 'All Notes' })).toBeVisible()
+  await page.screenshot({ path: artifactPath('07-notes-sidebar.png') })
+
+  const column = page.locator('[data-chat-list-column]').locator('..')
+  const before = (await column.boundingBox())!.width
+  const handle = page.getByRole('separator', { name: 'Resize chat list' })
+  await handle.focus()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await column.boundingBox())!.width).toBeGreaterThan(before)
+  const widened = (await column.boundingBox())!.width
+  await page.reload({ waitUntil: 'networkidle' })
+  await expect.poll(async () => (await column.boundingBox())!.width).toBe(widened)
   await context.close()
 })
 
@@ -379,7 +380,7 @@ async function openPhone(browser: Browser): Promise<{ context: BrowserContext; p
     extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` },
     recordVideo: { dir: artifactPath('videos'), size: PHONE },
   })
-  // Notes is one of the bar's four destinations once it is on; the sandbox's gateway leaves it off.
+  // Notes is on the More sheet while the calendar holds the bar's third place, whatever the sandbox's config says.
   await context.route('**/api/features', async (route) => {
     const response = await route.fetch()
     await route.fulfill({ response, json: { ...(await response.json()), notesEnabled: true } })
@@ -436,7 +437,7 @@ test.describe('on a phone (390x844)', () => {
 
     const visits = [
       { open: () => bottomBar(page, 'Todos').click(), tab: 'todos:', address: '/todos' },
-      { open: () => bottomBar(page, 'Notes').click(), tab: 'app:notes', address: '/notes' },
+      { open: () => fromMore(page, 'Notes'), tab: 'app:notes', address: '/notes' },
       { open: () => fromMore(page, 'Cron'), tab: 'app:cron', address: '/cron' },
       { open: () => fromMore(page, 'Organization'), tab: 'app:org', address: '/org' },
     ]
