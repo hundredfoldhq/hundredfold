@@ -4,6 +4,7 @@ import { Link, useNavigate, useParams } from "react-router-dom"
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { ChevronLeft, PencilLine } from "@/components/ui/icon"
 import { api, ApiError } from "@/lib/api"
+import { askConfirm } from "@/lib/ask"
 import { extraFrontmatter, parseSkillMd } from "@/lib/skills"
 import { MarkdownView } from "@/components/markdown-view"
 import { PageLayout } from "@/components/page-layout"
@@ -104,8 +105,8 @@ export default function SkillDetailPage() {
     setEditing(true)
   }, [content])
 
-  const cancelEdit = useCallback(() => {
-    if (draft !== content && !window.confirm("Discard your changes?")) return
+  const cancelEdit = useCallback(async () => {
+    if (draft !== content && !(await askConfirm({ title: "Discard your changes?", action: "Discard", destructive: true }))) return
     setEditing(false)
     setSaveError(null)
   }, [draft, content])
@@ -136,7 +137,7 @@ export default function SkillDetailPage() {
         commit()
       } else if (e.key === "Escape") {
         e.preventDefault()
-        cancelEdit()
+        void cancelEdit()
       }
     },
     [commit, cancelEdit],
@@ -188,7 +189,7 @@ export default function SkillDetailPage() {
               skillQuery.isSuccess ? (
                 editing ? (
                   <div className="flex flex-none items-center gap-2">
-                    <Button variant="ghost" data-testid="skill-cancel" onClick={cancelEdit}>
+                    <Button variant="ghost" data-testid="skill-cancel" onClick={() => void cancelEdit()}>
                       Cancel
                     </Button>
                     <Button data-testid="skill-save" disabled={!dirty || save.isPending} onClick={commit}>

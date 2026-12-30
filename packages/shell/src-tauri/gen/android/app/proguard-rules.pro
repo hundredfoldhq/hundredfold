@@ -26,3 +26,8 @@
 -keep class run.hundredfold.shell.voice.VoiceBridge {
     public <methods>;
 }
+
+# Only Rust calls this, by name (src/android_browser.rs). The same test checks it.
+-keep class run.hundredfold.shell.BrowserHandOff {
+    public <methods>;
+}

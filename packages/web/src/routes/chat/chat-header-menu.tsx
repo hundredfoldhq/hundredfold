@@ -8,6 +8,7 @@ import { revealInspectorSection } from '@/components/chat/inspector/inspector-st
 import { usePins, useTogglePin } from '@/hooks/use-pins'
 import { usePrincipal } from '@/hooks/use-principal'
 import { isTerminalSession } from '@/lib/terminal-session'
+import { askConfirm } from '@/lib/ask'
 import { openExternal } from '@/platform'
 import { commandKeyLabel } from '@/lib/commands'
 import type { ViewMode } from '@/lib/view-mode'
@@ -140,7 +141,7 @@ function SelectedChatItems(props: SelectedChatProps) {
         <span className="flex-1">Open in new tab</span>
       </DropdownMenuItem>
       <PinItem selectedId={selectedId} />
-      {/* Stays open while the copy is made ("Duplicating..."); the route closes it once the copy opens, and a failed copy leaves it open beside the alert. */}
+      {/* Stays open while the copy is made ("Duplicating..."); the route closes it once the copy opens, and a failed copy leaves it open beside the notice. */}
       <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} disabled={props.duplicatePending} onSelect={(event) => event.preventDefault()} onClick={() => props.onDuplicate(selectedId)}>
         <Copy aria-hidden />
         <span className="flex-1">{props.duplicatePending ? 'Duplicating...' : 'Duplicate...'}</span>
@@ -160,7 +161,7 @@ function SelectedChatItems(props: SelectedChatProps) {
       <DropdownMenuItem
         variant="destructive"
         className={`${SESSION_MENU_ITEM_CLASS} text-[var(--system-red)] focus:text-[var(--system-red)] [&_svg]:text-[var(--system-red)]`}
-        onClick={() => { if (window.confirm('Delete this session?')) props.onDeleteSession(selectedId) }}
+        onClick={() => { void askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true }).then((yes) => { if (yes) props.onDeleteSession(selectedId) }) }}
       >
         <Trash2 aria-hidden />
         <span className="flex-1">Delete Session</span>

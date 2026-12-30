@@ -12,6 +12,7 @@ import { RouteLoading } from './components/route-loading'
 import { RouteFailure } from './components/route-failure'
 import { PublicShell } from './routes/auth/public-shell'
 import { AriaRouter } from './components/ui/aria-router'
+import { OpenInAppBar } from './components/open-in-app-bar'
 import { todosBoardLoader, todosIndexLoader } from './routes/todos/board/todos-index-redirect'
 import { WorkspaceShell } from './components/shell/workspace-shell'
 import { opensOnCalendar } from './components/shell/shell-section'
@@ -23,6 +24,7 @@ import './routes/app.css'
 import './components/shell/window-chrome/window-chrome.css'
 import { startWindowChrome } from './components/shell/window-chrome/window-chrome-state'
 import { MacosButtonsCutout, WindowControls, WindowDragStrip } from './components/shell/window-chrome/window-controls'
+import { Notices } from './components/ui/notices'
 
 let profiles: NativeGatewayProfiles | undefined
 let initialNativeOrigin: string | undefined
@@ -118,7 +120,7 @@ const appRoutes: RouteObject[] = APP_ROUTES.flatMap((route): RouteObject[] => {
   return element ? [{ path: route.path, element, ...(loader ? { loader } : {}) }] : []
 })
 
-const router = createBrowserRouter([
+const createAppRouter = () => createBrowserRouter([
   { path: '/invite', element: <PublicShell><InvitePage /></PublicShell> },
   { path: '/reset', element: <PublicShell><ResetPage /></PublicShell> },
   {
@@ -140,11 +142,17 @@ const router = createBrowserRouter([
   },
 ])
 
+// Not made here: making it runs the loaders of the address the page opened on, and in the native app a page can
+// start again on a link's address, before the storage they write and the transport they ask through are the
+// gateway's. mount() makes it once they are.
+let router: ReturnType<typeof createAppRouter> | undefined
+const appRouter = () => (router ??= createAppRouter())
+
 // An app navigates from an event handler rather than from a render, so it
 // reaches the router through a module-level handle. The promise is dropped
 // rather than handed back: an app has no latency clock to time against the
 // landing.
-registerHostNavigator((path) => void router.navigate(path))
+registerHostNavigator((path) => void appRouter().navigate(path))
 
 /**
  * Whether the native window has to show its own gateway surface instead of the
@@ -178,12 +186,15 @@ function App() {
   // Where the desktop shell has no OS title bar the window controls are the page's, on every screen. The
   // pairing and switching screens have no top row to move the window by, so they get a strip; so does a narrow
   // workspace, whose phone layout leaves the top row to the controls. A wide workspace's rows are the strips.
-  if (Gate) return <><WindowDragStrip /><Gate /><WindowControls /></>
+  // These screens stand in for the app, so they need a notice surface of their own.
+  if (Gate) return <><WindowDragStrip /><Gate /><Notices /><WindowControls /></>
   return (
     <>
       <AppErrorBoundary>
-        <RouterProvider router={router} />
+        <RouterProvider router={appRouter()} />
       </AppErrorBoundary>
+      {/* Outside the router, so it shows over sign-in and pairing too. */}
+      <OpenInAppBar router={appRouter()} />
       <WindowDragStrip narrowOnly />
       <MacosButtonsCutout />
       <WindowControls />
@@ -214,9 +225,10 @@ async function mount(): Promise<void> {
   // Before the first render: the insets the stylesheet reads from <html> must be there for the first paint.
   startWindowChrome()
   if (nativeBridge()) {
-    const [bootstrap, pairing] = await Promise.all([
+    const [bootstrap, pairing, links] = await Promise.all([
       import('./lib/native-gateway-bootstrap'),
       import('./components/auth/native-pairing-screen'),
+      import('./lib/native-app-links'),
     ])
     // Before the first read of the saved workspace, so the page opens on the shell's
     // record when the WebView lost the last selection.
@@ -225,10 +237,14 @@ async function mount(): Promise<void> {
     profiles = bootstrap.nativeGatewayProfiles()
     PairingScreen = pairing.NativePairingScreen
     SwitchingScreen = pairing.NativeSwitchingScreen
+    // Before the first render, so the app opens on the page a link named rather than passing through its root.
+    await links.followAppLinks((path, options) => void appRouter().navigate(path, options))
     // Synchronous up to its first await, so the first paint is already the
     // connecting state rather than a router mounted on an origin nobody proved.
-    void profiles?.verifyActive()
+    // A link to another gateway has already left this page's one.
+    if (!profiles?.leavingPage()) void profiles?.verifyActive()
   }
+  appRouter()
   createRoot(rootEl!).render(<App />)
 }
 

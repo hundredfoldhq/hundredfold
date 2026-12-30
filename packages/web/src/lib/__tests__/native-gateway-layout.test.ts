@@ -244,6 +244,8 @@ describe("what the app really writes", () => {
       "hundredfold:app-frame-",
       // What an app stored: the entry has its gateway in its name, and goes when that gateway is forgotten.
       "hundredfold.app-storage:",
+      // That the browser's "Open in app" offer was dismissed: a browser key, and the app never shows the offer.
+      "hundredfold-open-in-app-dismissed",
     ]
     const sessionBound: readonly string[] = SESSION_BOUND_KEYS
     const accounted = (literal: string) =>

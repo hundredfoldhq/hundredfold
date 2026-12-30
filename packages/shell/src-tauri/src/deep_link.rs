@@ -1,92 +1,188 @@
-//! `hundredfold://` URLs, translated into routes inside the bundled dashboard.
+//! Links the shell is opened with. It holds the newest one and tells the page it is waiting; the page takes it and
+//! decides what it means (specs/023-app-links/design.md).
+//!
+//! The link stays in the slot until it is taken, so one that arrives before the page listens, or while the page is
+//! starting again, is not lost. A link is never logged: its query may hold something private.
 
-use tauri::{AppHandle, Runtime, Url, WebviewWindow};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use serde::Deserialize;
+use tauri::{AppHandle, Emitter, Manager, Runtime, State, Url, WebviewWindow};
 use tauri_plugin_deep_link::DeepLinkExt;
 
-pub fn route_into<R: Runtime>(app: &AppHandle<R>, window: WebviewWindow<R>) {
+use crate::{
+    commands::{confine, NativeError},
+    external_link, MAIN_WINDOW,
+};
+
+/// The longest link the shell keeps or opens.
+const MAX_LINK_BYTES: usize = 8 * 1024;
+/// What the page listens for (the bridge's `links.onWaiting`).
+const WAITING_EVENT: &str = "app-link://waiting";
+
+/// The newest link not yet taken.
+#[derive(Default)]
+pub struct PendingLink(Mutex<Option<String>>);
+
+impl PendingLink {
+    fn slot(&self) -> MutexGuard<'_, Option<String>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps `link`, over any not yet taken. False for one too long to keep.
+    fn put(&self, link: &str) -> bool {
+        if link.len() > MAX_LINK_BYTES {
+            return false;
+        }
+        *self.slot() = Some(link.to_owned());
+        true
+    }
+
+    fn take(&self) -> Option<String> {
+        self.slot().take()
+    }
+}
+
+pub fn watch<R: Runtime>(app: &AppHandle<R>) {
+    let handle = app.clone();
+    app.deep_link()
+        .on_open_url(move |event| receive(&handle, &event.urls()));
+
     // A cold start delivers the URL before any handler can exist, so the
     // pending one is asked for as well as subscribed to.
     match app.deep_link().get_current() {
-        Ok(Some(urls)) => navigate(&window, &urls),
+        Ok(Some(urls)) => receive(app, &urls),
         Ok(None) => {}
-        Err(error) => eprintln!("could not read the deep link that started the shell: {error}"),
+        // The error is left out: it can quote the link.
+        Err(_) => eprintln!("could not read the link that started the shell"),
     }
-
-    app.deep_link()
-        .on_open_url(move |event| navigate(&window, &event.urls()));
 }
 
-fn navigate<R: Runtime>(window: &WebviewWindow<R>, urls: &[Url]) {
+fn receive<R: Runtime>(app: &AppHandle<R>, urls: &[Url]) {
     let Some(link) = urls.first() else { return };
-
-    let current = match window.url() {
-        Ok(url) => url,
-        Err(error) => {
-            eprintln!("could not read the bundled window URL, so {link} cannot open: {error}");
-            return;
-        }
-    };
-
-    let Some(target) = route_on(&current, link) else {
-        eprintln!("{link} names no route — expected hundredfold://<route>, e.g. hundredfold://org");
+    if !app.state::<PendingLink>().put(link.as_str()) {
+        eprintln!("a link longer than {MAX_LINK_BYTES} bytes was ignored");
         return;
-    };
-
-    if let Err(error) = window.navigate(target) {
-        eprintln!("could not follow {link}: {error}");
+    }
+    if app.emit_to(MAIN_WINDOW, WAITING_EVENT, ()).is_err() {
+        eprintln!("the page could not be told that a link is waiting");
     }
 }
 
-/// `hundredfold://todos/ABC-1` on `tauri://localhost/chat` becomes
-/// `tauri://localhost/todos/ABC-1`.
-///
-/// A custom scheme has no meaningful authority, so the first segment after
-/// `//` parses as the host and the rest as the path. Rejoining them is what
-/// turns the link back into the route the operator typed.
-fn route_on(gateway: &Url, link: &Url) -> Option<Url> {
-    let route = link.host_str()?;
-    let mut target = gateway.clone();
-    target.set_path(&format!("/{route}{}", link.path()));
-    target.set_query(link.query());
-    Some(target)
+#[tauri::command]
+pub fn app_link_take<R: Runtime>(
+    window: WebviewWindow<R>,
+    pending: State<'_, PendingLink>,
+) -> Result<Option<String>, NativeError> {
+    confine(&window)?;
+    Ok(pending.take())
+}
+
+#[derive(Deserialize)]
+pub struct OpenInput {
+    url: String,
+}
+
+/// The address `open_in_browser` may hand on: `https` and nothing else.
+fn browser_address(raw: &str) -> Result<Url, NativeError> {
+    if raw.len() > MAX_LINK_BYTES {
+        return Err(NativeError::invalid_request());
+    }
+    Url::parse(raw)
+        .ok()
+        .filter(|url| url.scheme() == "https")
+        .ok_or_else(NativeError::invalid_request)
+}
+
+/// Not `async`: on Linux the hand-off to the browser has to run on the GTK thread.
+#[tauri::command]
+pub fn app_link_open_in_browser<R: Runtime>(
+    window: WebviewWindow<R>,
+    input: OpenInput,
+) -> Result<(), NativeError> {
+    confine(&window)?;
+    let url = browser_address(&input.url)?;
+    external_link::launch(window.app_handle(), &url).map_err(|_| NativeError::open_failed())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::route_on;
-    use tauri::Url;
+    use tauri::{Manager, WebviewUrl, WebviewWindowBuilder};
 
-    fn route(link: &str) -> Option<String> {
-        let app = Url::parse("tauri://localhost/chat").expect("app URL");
-        route_on(&app, &Url::parse(link).expect("link URL")).map(|url| url.to_string())
+    use super::{
+        app_link_open_in_browser, app_link_take, browser_address, OpenInput, PendingLink,
+        MAX_LINK_BYTES,
+    };
+    use crate::commands::NativeError;
+
+    #[test]
+    fn the_slot_keeps_only_the_newest_link_and_forgets_a_taken_one() {
+        let pending = PendingLink::default();
+        assert_eq!(pending.take(), None);
+        assert!(pending.put("hundredfold://org"));
+        assert!(pending.put("hundredfold://logs"));
+        assert_eq!(pending.take().as_deref(), Some("hundredfold://logs"));
+        assert_eq!(pending.take(), None);
     }
 
     #[test]
-    fn a_bare_route_becomes_a_path() {
+    fn a_link_over_the_cap_is_not_kept() {
+        let pending = PendingLink::default();
+        let longest = "a".repeat(MAX_LINK_BYTES);
+        assert!(pending.put(&longest));
+        assert!(!pending.put(&"b".repeat(MAX_LINK_BYTES + 1)));
+        assert_eq!(pending.take(), Some(longest));
+    }
+
+    #[test]
+    fn both_commands_are_confined_to_the_local_main_window() {
+        let app = tauri::test::mock_builder()
+            .manage(PendingLink::default())
+            .build(tauri::test::mock_context(tauri::test::noop_assets()))
+            .expect("mock app");
+        assert!(app.state::<PendingLink>().put("hundredfold://org"));
+        let window = |label: &str, url: &str| {
+            WebviewWindowBuilder::new(&app, label, WebviewUrl::External(url.parse().expect("URL")))
+                .build()
+                .expect("window")
+        };
+        let denied = |error: Option<NativeError>| error.is_some_and(|error| error.code == "denied");
+        for window in [
+            window("main", "https://example.com/"),
+            window("other", "tauri://localhost/"),
+        ] {
+            assert!(denied(
+                app_link_take(window.clone(), app.state::<PendingLink>()).err()
+            ));
+            let input = OpenInput {
+                url: "https://example.com/".into(),
+            };
+            assert!(denied(app_link_open_in_browser(window, input).err()));
+        }
         assert_eq!(
-            route("hundredfold://org").as_deref(),
-            Some("tauri://localhost/org")
+            app.state::<PendingLink>().take().as_deref(),
+            Some("hundredfold://org"),
+            "a refused take leaves the link"
         );
     }
 
     #[test]
-    fn a_nested_route_keeps_its_segments() {
-        assert_eq!(
-            route("hundredfold://todos/ISS-1").as_deref(),
-            Some("tauri://localhost/todos/ISS-1")
-        );
-    }
-
-    #[test]
-    fn a_query_survives() {
-        assert_eq!(
-            route("hundredfold://logs?level=error").as_deref(),
-            Some("tauri://localhost/logs?level=error")
-        );
-    }
-
-    #[test]
-    fn a_link_with_no_route_is_rejected_rather_than_sent_to_the_default() {
-        assert_eq!(route("hundredfold://"), None);
+    fn only_https_goes_to_the_browser() {
+        assert!(browser_address("https://gateway.example/chat/1?q=2").is_ok());
+        assert!(browser_address("HTTPS://gateway.example").is_ok());
+        for refused in [
+            "http://gateway.example/",
+            "javascript:alert(1)",
+            "file:///etc/hosts",
+            "intent://gateway.example/#Intent;end",
+            "hundredfold://org",
+            "//gateway.example/",
+            "not an address",
+            "",
+        ] {
+            assert!(browser_address(refused).is_err(), "{refused}");
+        }
+        let long = format!("https://gateway.example/{}", "a".repeat(MAX_LINK_BYTES));
+        assert!(browser_address(&long).is_err());
     }
 }
