@@ -3,10 +3,12 @@ import { useMutation, useQueryClient } from "@tanstack/react-query"
 import { api, ApiError, type WorkItemDetailWire, type WorkItemRelationKindWire, type WorkItemRelationWire } from "@/lib/api"
 import { onComposerFocusRequest } from "./composer-focus"
 import { RelationsSection, type RelationOrders } from "./relations"
-import { useTodoOrders } from "./use-todo-orders"
+import { useTodoOrders, type TodoOrders } from "./use-todo-orders"
 
 const pageOf = (detail: WorkItemDetailWire | undefined): { id?: string; relations?: WorkItemRelationWire[] } =>
   ({ id: detail?.workItem.id, relations: detail?.relations })
+
+const mayChange = (todo: TodoOrders | undefined): boolean => todo?.apply !== undefined
 
 /** "Cancel this one too". The gateway cancels nothing over open sub-Todos, and it cascades only a Done. */
 export function cancelChoice(openChildren: number, run: () => void): RelationOrders["cancel"] {
@@ -44,7 +46,8 @@ export function useTaskRelations({
   const onStartAdd = () => setAddRequest((requests) => requests + 1)
   const todo = useTodoOrders(detail, orderable)
   const links = editable ? { onAdd: add, onRemove: remove } : undefined
-  const open = links !== undefined || todo?.apply !== undefined
+  // Orders that can only be read open no form.
+  const open = links !== undefined || mayChange(todo)
   const editing = open ? { addRequest, onStartAdd, onCancelAdd: () => setAddRequest(0), ...links } : undefined
   const orders = todo && { todo, cancel, fail: failWith("Couldn't change the order") }
 

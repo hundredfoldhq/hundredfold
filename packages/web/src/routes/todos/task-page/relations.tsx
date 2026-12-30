@@ -153,6 +153,12 @@ function AddControl({ id, editing, todo, onAdded }: { id: string; editing: Relat
   return isAdding(editing) ? <AddForm id={id} editing={editing} todo={todo} onAdded={onAdded} /> : <AddRow onClick={editing.onStartAdd} />
 }
 
+/** What a link's row says of the calendar, and the order it may set aside there: none for who may only read. */
+function onCalendar(order: AfterOrderWire | undefined, todo: TodoOrders | undefined) {
+  if (!order || !todo) return { note: null, aside: undefined }
+  return { note: linkNote(order, heldChooser(todo)), aside: todo.apply ? order : undefined }
+}
+
 function RelationRow({ relation, onRemove, order, todo, act }: {
   relation: WorkItemRelationWire
   onRemove?: (relation: WorkItemRelationWire) => void
@@ -163,8 +169,7 @@ function RelationRow({ relation, onRemove, order, todo, act }: {
   act: Act
 }) {
   const label = relationDisplayLabel(relation)
-  const note = order && todo && linkNote(order, heldChooser(todo))
-  const aside = todo?.apply ? order : undefined
+  const { note, aside } = onCalendar(order, todo)
   return (
     <div data-testid={`relation-row-${relation.other.id}`} data-order-row={linkedTo(relation)} className={ROW}>
       <span className={`${ROW_LABEL} ${label === "Blocks" ? "text-[var(--system-orange)]" : "text-[var(--text-tertiary)]"}`}>
