@@ -2,7 +2,7 @@
 
 **Feature Branch**: `spec/notes-canvas`
 
-**Created**: 2026-12-30, against `main` at e146adfb8
+**Created**: 2026-12-30, against `main` at e146adfb8. Lines checked at 9dd89364e
 
 **Status**: Draft, clarified and planned: [plan.md](plan.md), [tasks.md](tasks.md).
 
@@ -21,6 +21,10 @@ a note, and the change shows on the page as it happens. Cover what a real notes 
   read-only for agents.
 - Q: How does an agent that is not in one of the operator's own chats, such as one working on a Todo, reach the operator's
   notes? → A: Always, for all of them. Single notes can be closed.
+- Q: What should change after seeing the first pictures? → A: The sidebar needs a new layout, and a way to show each kind
+  of note by itself. The Page/Canvas pair and the name badges at the top go: they take space and do not say what they mean.
+  Agents need a clear way to read human notes, taught by the notes skill, and what they write in Markdown should become the
+  rich format by itself.
 - Q: Who gets human notes in the first release? → A: Everyone with an account gets private notes of their own, and can
   share a note with somebody to read or to edit.
 
@@ -30,7 +34,7 @@ What this spec takes from the first answer:
 - Agent notes stay as they are today. Only human notes get the new page and canvas.
 - Nothing is converted by an upgrade. The operator can turn a single agent note into a human note.
 
-What it takes from the other two:
+What it takes from the ones about agents and sharing:
 
 - A note is private until its owner shares it. Notes follow the rules private boards already have. They differ in
   three places, named below: removed accounts, chats that read a note since deleted, and who counts as behind a chat.
@@ -44,11 +48,11 @@ What it takes from the other two:
 Notes is where the operator and the agents keep what should outlast a chat. Checked on `main` at e146adfb8:
 
 - One format serves two readers. Agents want plain text they can search, compare and edit. People want a page.
-- Writing a note means writing Markdown in a plain text box (`packages/web/src/routes/notes/note-editor.tsx:323`). Reading
+- Writing a note means writing Markdown in a plain text box (`packages/web/src/routes/notes/note-editor.tsx:332`). Reading
   and writing are two modes.
 - Two writers collide. Each save replaces the whole body against the revision it read
   (`packages/hundredfold/src/notes/store.ts:573`). If an agent saves while the operator is typing, the page stops saving
-  and offers "Reload" or "Overwrite" (`note-editor.tsx:94`, `:356`): one side's words go.
+  and offers "Reload" or "Overwrite" (`note-editor.tsx:94`, `:365`): one side's words go.
 - An agent's change arrives as a refetch (`packages/web/src/hooks/use-query-invalidation.ts:229`). Nothing says which
   agent changed what.
 - There is no history, and a note cannot be moved or deleted in the app (`docs/notes.md`, "Limits").
@@ -136,6 +140,10 @@ note into a human note and compare the text.
 4. **Given** a human note made from an agent note, **When** the human note is opened,
    **Then** it links to the agent note. The agent note says nothing of the human one, which is private.
 5. **Given** any human note, **When** it is exported, **Then** the operator gets Markdown and its pictures.
+6. **Given** both kinds of note, **When** the operator picks a filter in the sidebar, **Then** only that kind is listed, and
+   the overview shows it in its own way: cards for people's notes, a table of files for agents'.
+7. **Given** an agent asked for "a page in my notes", **When** it sends Markdown with a table, tasks and two cards, **Then**
+   the operator opens a page with a real table, tasks they can tick, and the cards on its canvas.
 
 ---
 
@@ -262,8 +270,15 @@ editing; both type while an agent edits; the owner takes the access back, and th
   notes.
 - **FR-003**: Every human note MUST have a page view and a canvas view of the same content.
 - **FR-004**: An owner MUST be able to rename, move, delete and restore their human notes and folders in the app.
-- **FR-005**: The first screen MUST show no more controls than today's, plus the Page/Canvas switch, Share and
-  Lock.
+- **FR-005**: An open human note's bar MUST hold only where the note is, who else is here, one canvas button, Share, and a
+  menu with everything else. Moving between page and canvas MUST be that one button, and never a pair of tabs. A page whose
+  canvas has cards of its own MUST say so at its end.
+- **FR-037**: The sidebar MUST be one list, scrolled as one: the reader's own notes, those shared with them, then agents'
+  notes, folded to begin with. Folders MUST open in place. A filter MUST show one kind alone.
+- **FR-038**: Notes MUST have an overview of every note the reader may open. It follows the filter, and shows people's notes
+  as cards and agents' notes as a table of files.
+- **FR-039**: The two kinds MUST look different when open. An agent note MUST look like the file it is, with its name, and
+  offer to copy it to the reader's notes.
 
 **Agents**
 
@@ -271,12 +286,20 @@ editing; both type while an agent edits; the owner takes the access back, and th
   human notes, as Markdown, as far as FR-031 allows. Tool text sent to every agent MUST NOT grow past its budget.
 - **FR-007**: An agent's change to a human note MUST appear live and be merged with what others have typed since the agent
   read the note. Nobody's accepted words may be lost.
-- **FR-008**: Every change to a human note MUST carry who made it: the person, or the agent and its chat. Open notes MUST
-  show an agent's name and the blocks it changed.
+- **FR-008**: Every change to a human note MUST carry who made it: the person, or the agent and its chat. An open note
+  MUST mark the blocks an agent changed, and give its name, Show and Undo in one notice.
+- **FR-040**: An open note MUST show who else is there, and MUST NOT show the reader to themselves. Each is one small round
+  picture, with the name on hover, on focus and for a screen reader. An agent MUST be shown only while it is changing the
+  note.
 - **FR-009**: An agent's change to a human note MUST take effect at once, and anybody who can edit the note MUST be able
   to undo it in one click. The owner MUST be able to lock a note. Agents can read a locked note but not change it, and
   people can still edit it.
 - **FR-010**: Agents MUST be able to read canvas text, and to add and connect cards in a note that is not locked.
+- **FR-041**: Markdown an agent saves to a human note MUST become the rich form as it is saved, with nothing for the agent to
+  call or ask for: headings, lists, tasks, tables, quotes, code, dividers, links and canvas cards. What has no rich form MUST
+  be kept as written, and never dropped.
+- **FR-042**: The shipped notes skill MUST teach both kinds of note: which to write, how to find, read and change a person's,
+  and what not to do with one. It MUST ship with the feature, and not before it.
 - **FR-011**: An agent in a closed department MUST NOT list, find or read a human note, unless an instance owner has
   opened that note of theirs to the department. That is needed as well as what FR-031 asks, and never instead.
 
@@ -435,6 +458,10 @@ editing; both type while an agent edits; the owner takes the access back, and th
   kind of chat in FR-031. Those who may not read it get the answer for a note that does not exist, and every action in
   FR-036 is refused to every agent that uses its own identity.
 - **SC-010**: When access is taken back, a connected page closes within 5 seconds, and an offline one when it reconnects.
+- **SC-011**: Five people who have not seen it are shown an open note with somebody else and an agent in it. Each can say who
+  is there, what the agent changed, and how to reach the canvas, without help.
+- **SC-012**: Every row of the table in [agent-notes.md](contracts/agent-notes.md), "Markdown in, rich note out", is saved,
+  read back and saved again: no word is lost, and the second save changes nothing.
 
 ## Out of scope for the first release
 

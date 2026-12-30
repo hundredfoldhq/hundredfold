@@ -3,8 +3,8 @@
 **Branch**: `spec/notes-canvas` | **Date**: 2026-12-30 | **Spec**: [spec.md](spec.md)
 
 **Input**: [spec.md](spec.md). Findings and measurements are in [research.md](research.md), the tables in
-[data-model.md](data-model.md), what agents see in [contracts/agent-notes.md](contracts/agent-notes.md), and the routes and
-live connection in [contracts/gateway.md](contracts/gateway.md).
+[data-model.md](data-model.md), what agents see in [contracts/agent-notes.md](contracts/agent-notes.md), the routes and live
+connection in [contracts/gateway.md](contracts/gateway.md), and the screens in [contracts/screens.md](contracts/screens.md).
 
 ## Summary
 
@@ -16,13 +16,13 @@ as chats that read a private board are. Agent notes and their code do not change
 
 ## What already exists (Principle VII)
 
-Lines verified against `origin/main` at `2acf85fda`. `G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`.
+Lines verified against `origin/main` at `9dd89364e`. `G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`.
 
 ### Notes, search and tools
 
 | `path:line` | What it is | Used / rejected |
 | --- | --- | --- |
-| `G/gateway/api.ts:2183` | the notes routes, over files | agent notes: **unchanged**. They gain one branch for a human note's address |
+| `G/gateway/api.ts:2184` | the notes routes, over files | agent notes: **unchanged**. They gain one branch for a human note's address |
 | `G/notes/store.ts:373`, `:573` | list and update of files, whole body against a revision | **unchanged**. Rejected for human notes: it replaces, and cannot merge |
 | `G/notes/store.ts:681` | knowledge search over files | **unchanged**; human notes are searched beside it |
 | `G/mcp/note-tools.ts:31` | `validatePath`: a path must be in `knowledge/` | **extended** to accept a human note's address |
@@ -74,7 +74,7 @@ Lines verified against `origin/main` at `2acf85fda`. `G/` = `packages/hundredfol
 | `G/sessions/file-registry.ts:66` | the shared file store, whose list is unfiltered | **rejected** for a note's pictures (FR-032) |
 | `G/backup/coverage.ts:23`, `:85` | what a backup saves; `registry.db` is in it | one new row, for pictures |
 | `G/accounts/users.ts:144` | removing an account | also settles its notes |
-| `W/routes/notes/note-editor.tsx:323` | today's editor | **unchanged**, for agent notes. Its reading view shows a human note while the editor loads |
+| `W/routes/notes/note-editor.tsx:332` | today's editor | **unchanged**, for agent notes. Its reading view shows a human note while the editor loads |
 | `W/routes/todos/task-page/live-body-editor.tsx:2` | TipTap, used for Todo bodies | rejected: page only, and a second document model beside the canvas |
 | `packages/web/vite.config.ts:157` | what the service worker downloads at start: named files only | the editor's chunks are not named, so start-up does not grow |
 | `packages/hundredfold/scripts/third-party-notices.mjs:30` | the licences the web build may carry | gains `Zlib`; the rest already passes |
@@ -175,6 +175,9 @@ A human note's address is `people/<id>.md`, beside `knowledge/` and never inside
   works out what the agent changed, and merges only that. Blocks it did not touch keep everything Markdown cannot say.
 - Canvas cards and arrows are lines in one `canvas` code block at the end. Adding a line adds a card or an arrow.
 - `create_note` with the folder `people:` makes a human note for the person the chat acts for.
+- What an agent sends is always Markdown, and `markdown/` turns it into blocks as it is saved (FR-041). One table says what
+  becomes what, and the same code copies an agent note to a person's notes.
+- The shipped skill teaches all of this. Its new text is [contracts/notes-skill.md](contracts/notes-skill.md).
 
 ### P7. One module says who may reach a note
 
@@ -227,7 +230,7 @@ groups:
 | `G/gateway/private-mark-recorder.ts:140`, handing on | |
 | `G/gateway/private-read-filter.ts:60` | |
 | `G/calendar/recent-changes.ts:59`, `G/calendar/runs/routes.ts:234`, a run's words | |
-| `G/calendar/privacy/calendar-replies.ts:88`, `:200`, a run's words | |
+| `G/calendar/privacy/calendar-replies.ts:88`, `:212`, a run's words | |
 
 So the question moves into `Visibility` and `detect.ts`: `active` stays "is any board private", for the second group, and a
 new question, "is anything marked", is asked by the first. `feed.ts` loses its own copy of the shortcut.
@@ -242,6 +245,16 @@ took 6.0 s because it did neither.
 
 There is one setting for Notes (FR-026), so there is no second switch to hide unfinished work behind. The work is merged into
 this branch in stages and reaches `main` once, after the security review.
+
+### P11. The screens
+
+[contracts/screens.md](contracts/screens.md) has them. They replace the first proof of concept's bar, which showed the reader
+their own name and a pair of tabs.
+
+- The sidebar is the shared one (`W/routes/notes/notes-sidebar.tsx:49`), with one list in place of its two.
+- Pictures of people and agents are the app's own (`W/components/ui/human-avatar.tsx:15`,
+  `W/components/ui/employee-avatar.tsx:32`), so they look as they do in chats and on Todos.
+- An agent note keeps today's editor behind **Edit Markdown**. Only its frame is new.
 
 ## Risks
 
@@ -268,7 +281,7 @@ this branch in stages and reaches `main` once, after the security review.
 ```text
 specs/025-notes-canvas/
 ├── spec.md, plan.md, research.md, data-model.md, quickstart.md, tasks.md
-└── contracts/agent-notes.md, contracts/gateway.md
+└── contracts/agent-notes.md, gateway.md, notes-skill.md, screens.md
 
 packages/hundredfold/src/notes/human/   # new: everything for human notes
 ├── schema.ts      # tables
@@ -282,7 +295,8 @@ packages/hundredfold/src/notes/human/   # new: everything for human notes
 ├── files.ts       # pictures and files
 └── search.ts      # index and query
 
-packages/web/src/routes/notes/human/    # new: page, canvas, history, share
+packages/web/src/routes/notes/human/    # new: page, canvas, history, share, who is here
+packages/web/src/routes/notes/          # the sidebar's one list, the filter, the overview, an agent note's frame
 packages/web/src/lib/notes-editor/      # new: the editor, its CSS, our theme module; loaded on demand
 ```
 

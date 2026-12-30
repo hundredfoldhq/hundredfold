@@ -28,6 +28,29 @@ does not say whether something was held back. Only the `people:` form marks the 
 - The reply carries the private notice that a private Todo's does.
 - What Markdown cannot say is kept in the note and left out of the text: colours, card positions, picture sizes.
 
+## Markdown in, rich note out
+
+An agent only ever writes Markdown. The gateway turns it into the rich note as it saves, for `create_note`, for `update_note`
+with `body` or `append`, and when an agent note is copied to a person's notes. There is no converter to call and no second
+format to ask for.
+
+| Markdown | In the note |
+| --- | --- |
+| `#` to `######` | headings. A first `#` line that repeats the title is left out |
+| `-`, `1.`, `- [ ]`, nested | bullets, numbers and tasks that can be ticked |
+| table | a table. Bold, code and links in cells are kept |
+| `>` | a quote |
+| fenced code | a code block in its language |
+| `---` | a divider |
+| bold, italic, struck, code, link | the same |
+| link to another note's address | a link to that note |
+| `![text](address)` | a picture from the internet, which loads when clicked (FR-020) |
+| the `canvas` block | cards and arrows on the canvas |
+| anything else: HTML, footnotes, maths, front matter | kept as it was written, in a code block. Never dropped (FR-013) |
+
+Read back, the text is the same, but not always letter for letter: spacing between lists and a code language's short name
+may differ. So the revision always stands for the text `read_note` gave, not for the text that was sent.
+
 ## The canvas block
 
 If the note has cards of its own, the body ends with one block. The page itself is the card `page`.
@@ -79,4 +102,4 @@ routes refuse them (FR-036).
 
 ## Taught by
 
-The shipped `notes` skill, which costs nothing until it is read, and the replies above.
+The shipped `notes` skill, whose new text is in [notes-skill.md](notes-skill.md), and the replies above.

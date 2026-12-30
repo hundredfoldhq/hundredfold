@@ -1,0 +1,78 @@
+# Contract: the shipped `notes` skill
+
+What `template/skills/notes/SKILL.md` will say. It ships with the feature and not before: until then the shipped skill is
+right, and an agent told of `people:` would find nothing. An agent reads it only when it needs it, so its length costs nothing
+in other chats. Its description does, so it stays no longer than today's.
+
+```markdown
+---
+name: notes
+description: Find, read, create and safely update agents' and people's Notes
+---
+
+# Notes Skill
+
+There are two kinds of Note, and the same four tools for both.
+
+| | Agent notes | People's notes |
+| --- | --- | --- |
+| For | Facts, decisions and context that future sessions need | Pages a person reads and writes |
+| Address | `knowledge/<folder>/<name>.md` | `people/<id>.md` |
+| Kept as | Markdown files | A rich page with a canvas. You read and write it as Markdown |
+
+`docs/` remains read-only reference material.
+
+## Which one to write
+
+Write an agent note unless a person asked for a note of their own ("put it in my notes", "make me a page"). If you are not
+sure, write an agent note and say where it is.
+
+## Finding and reading
+
+- `list_notes` and `search_knowledge` leave people's notes out. Start the query with `people:` to look in them: `people:`
+  lists them, `people: launch` searches them.
+- Look there only when the task needs it. Reading a person's note closes this chat to anybody who may not read that note.
+- A link to a note, `/notes/people/<id>`, is the address `people/<id>.md`.
+- A note you may not read answers as if it did not exist. Say that you cannot open it. Do not look for another way in.
+
+## Writing for a person
+
+Write ordinary Markdown. It becomes the rich page by itself: headings, lists, tasks, tables, quotes, code, links and dividers
+turn into real ones. There is no other format to learn and nothing to convert.
+
+`create_note { title, body, folder: "people:" }` makes a note for the person this chat works for. If the chat works for nobody
+it is refused: write an agent note.
+
+To put cards on the canvas, end the body with one block:
+
+    ```canvas
+    card a: ### Announce\nTuesday, 14:00
+    card b: ### Hold\nTry again next week
+    arrow page -> a
+    arrow page -> b: if it fails
+    ```
+
+`page` is the page itself. Give each new card a name of your own. Leave the block out to leave the canvas as it is.
+
+## Safe update rule
+
+Before every update, read it before updating and pass its returned revision as expectedRevision. If the revision conflicts,
+read the Note again, reconcile the newer content, and retry; never overwrite concurrent changes blindly.
+
+In a person's note:
+
+- Send back the whole body you read with only your change in it. The gateway merges just that, while they type.
+- Change what you were asked to change. Do not tidy their words.
+- "Its owner has locked this note" means stop. Tell them what you would have changed.
+- They see your change at once, with your name on it, and can undo it. If it is undone, do not put it back.
+
+## Writing guidance
+
+- Search before creating, and update the Note that already owns the subject.
+- Keep entries concise, factual, and useful beyond the current task.
+- Record decisions with their context and date when timing matters.
+- Correct stale facts instead of appending contradictory versions.
+- Never copy what a person's note says into an agent note, a Todo or a message unless they ask.
+- Never store credentials, tokens, or other secrets in a Note.
+- Do not use Notes for temporary scratch output or session transcripts.
+```

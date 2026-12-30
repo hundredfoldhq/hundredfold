@@ -6,13 +6,13 @@ Sections 1 to 4 were checked on 2026-12-30 against `main` at e146adfb8. Section 
 
 | `path:line` | What it is |
 | --- | --- |
-| `packages/web/src/routes/notes/note-editor.tsx:323` | The editor: a plain text box over Markdown |
-| `packages/web/src/routes/notes/note-editor.tsx:94`, `:356` | The conflict, and its "Reload" / "Overwrite" choice |
+| `packages/web/src/routes/notes/note-editor.tsx:332` | The editor: a plain text box over Markdown |
+| `packages/web/src/routes/notes/note-editor.tsx:94`, `:365` | The conflict, and its "Reload" / "Overwrite" choice |
 | `packages/hundredfold/src/notes/store.ts:373`, `:460`, `:573` | List, create and update. One file per note, whole-body writes, a SHA-256 revision |
 | `packages/hundredfold/src/notes/store.ts:617`, `:681`, `:730` | Agents' knowledge search and read, over the files in `knowledge/` and `docs/` |
-| `packages/hundredfold/src/gateway/api.ts:2183`, `:2191`, `:2202`, `:2221` | The notes routes |
+| `packages/hundredfold/src/gateway/api.ts:2184`, `:2192`, `:2203`, `:2222` | The notes routes |
 | `packages/hundredfold/src/mcp/note-tools.ts` | The agents' four tools. `update_note` takes the revision it read, and a body or an append |
-| `packages/hundredfold/src/mcp/server.ts:127` | The tools ship only when Notes is on |
+| `packages/hundredfold/src/mcp/server.ts:128` | The tools ship only when Notes is on |
 | `packages/hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts:11`, `:390` | The tool text budget: 4960, with the largest form at 4959 |
 | `packages/hundredfold/src/gateway/department-scope/knowledge-routes.ts:129` | A closed department's own notes |
 | `packages/hundredfold/src/gateway/watcher.ts:97` | Department instructions are read from `knowledge/` and watched |
@@ -31,10 +31,10 @@ Sections 1 to 4 were checked on 2026-12-30 against `main` at e146adfb8. Section 
 apps, backups, git, and any agent with a shell all read or write those files directly. Dropping the files breaks every one
 of them; ignoring them loses their edits. The operator's answer settles it: those files are the agents' notes and stay.
 
-**In flight on 2026-12-30.** Two open changes the plan has to follow:
+**Changed on 2026-12-30.** Two changes the plan has to follow:
 
-- https://github.com/hundredfoldhq/hundredfold/pull/1190 moves the note list into the shared sidebar and turns Notes on by
-  default. Human notes then need a place in that sidebar, and reach every instance whose config does not say
+- https://github.com/hundredfoldhq/hundredfold/pull/1190 is merged. It moved the note list into the shared sidebar and turned
+  Notes on by default. Human notes need a place in that sidebar (section 6), and reach every instance whose config does not say
   `notesEnabled: false`. Setup used to write that line, so many older instances stay off although nobody chose it.
 - https://github.com/hundredfoldhq/hundredfold/pull/1141 and the changes after it add memory stores: short facts that agents
   save and recall. They are neither agent notes nor human notes. https://github.com/hundredfoldhq/hundredfold/pull/1187 stops a
@@ -178,3 +178,36 @@ taken-out text was back in place, and every character the other person typed was
 **Size.** The proof of concept's 2.0 MB was one file with every block, database and diagram. Code highlighting is in some 300
 files of its own, loaded one language at a time. The service worker downloads named files only
 (`packages/web/vite.config.ts:157`), so none of this reaches the app's start.
+
+## 6. The screens, tried
+
+Throwaway code in the real app at `9dd89364e`, with 17 made-up notes. Which kind a note is, who owns it and who it is shared
+with came from the sample data. Two browsers and the scripted agent were live. Undo, Share and most of the menu did nothing.
+
+**What was wrong**
+
+- *Today's sidebar* has two lists, each scrolling by itself: folders on top, then notes. Ten folders push the notes down to
+  half the height. A person's notes and `departments/` sit side by side.
+- *The first proof of concept's bar* gave the reader their own name, every other name in full, and a pair of tabs.
+
+**Three sidebars**
+
+| | Good at | Poor at |
+| --- | --- | --- |
+| **A. Shelves**: one list. Mine, shared, then agents' folded; folders open in place | Finding a note where you put it. Agents' notes are near, and out of the way | What changed last is not at the top; the overview has that |
+| **B. Latest first**: no folders, all kinds by when they changed | Picking up where you left off | Agents write often, so their notes bury a person's |
+| **C. Two rooms**: a switch between people's notes and agents' | Never mixing them | An agent's note is a switch away, and search covers one room or has to say why not |
+
+- **D8. A, with the filter.** It answers both requests: one place for everything, and each kind by itself.
+
+**Markdown in, rich note out**
+
+- A note made with the agents' own create request, holding a table, tasks, a quote and a `canvas` block, opened as a real
+  table, tasks that tick, and two cards with arrows.
+- A second note with every common kind of Markdown was converted, edited in the page, and turned back into Markdown. No word
+  was lost. Two things came back differently: the blank line between two lists next to each other, and `js`, which became
+  `javascript`. So the text an agent sent cannot stand for the note's revision; the text it is given can.
+- The first attempt also left the `canvas` block on the page as code. The block has to be taken out before the page is
+  compared or merged, and that is a test in T041.
+
+**Not tried**: phones, a name that is too long, more than three people, HTML, footnotes, maths, pictures, labels on arrows.

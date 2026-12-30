@@ -61,7 +61,7 @@ Nothing shows a note until this stage is reviewed.
       person's `since`. A test searches every byte sent to a new reader for text removed before.
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
       again within 5 seconds (SC-010). Members through `addGuarded`.
-- [ ] T023 `markdown/`: to and from Markdown, and merging against the text the agent read. Everything Markdown cannot say is
+- [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against the text the agent read. Everything Markdown cannot say is
       kept when its block is not touched. Random rounds as in SC-003, then with two agents.
 - [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds.
@@ -71,15 +71,18 @@ Nothing shows a note until this stage is reviewed.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 
-- [ ] T030 Notes shows people's notes first and agent notes beside them, in the shared sidebar if
-      https://github.com/hundredfoldhq/hundredfold/pull/1190 has landed. Folders, Deleted, private and locked marks. It follows
-      today's one setting (FR-026).
+- [ ] T030 The sidebar's one list and its filter, the overview, and an agent note's frame, as in
+      [screens.md](contracts/screens.md) (FR-037, FR-038, FR-039). Deleted, private and locked marks. It follows today's one
+      setting (FR-026). A member sees no agent notes and no Agents filter (FR-018).
+- [ ] T037 The note's bar, the line that says who can open it, and who else is here (FR-005, FR-035, FR-040). Tests: the reader
+      is never shown to themselves, with the note open in two of their own windows too; an agent goes when it stops.
 - [ ] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
       Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
       directly (FR-020).
-- [ ] T032 An agent's name and marked blocks, one-click undo, stop, lock (FR-008, FR-009, FR-021).
+- [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
-      to the byte (FR-006, SC-007), and the shipped `notes` skill. Closed departments through their own gate (FR-011).
+      to the byte (FR-006, SC-007), and the shipped `notes` skill
+      with the text in [notes-skill.md](contracts/notes-skill.md) (FR-042), with its migration. Closed departments through their own gate (FR-011).
 - [ ] T034 The warnings in FR-035: before the operator's first note, on open notes, and on a Todo somebody else wrote on. A
       Todo whose writer was not recorded says that instead, and can be taken on (FR-031).
 - [ ] T035 Cron jobs and hooks whose author is unrecorded or somebody else, listed with their prompts, and taken on by the
@@ -91,7 +94,8 @@ Nothing shows a note until this stage is reviewed.
 ## Stage 5: the canvas (US4; FR-010)
 
 - [ ] T040 Page and canvas of one note, cards, shapes, arrows, pen, frames; view-only on a phone.
-- [ ] T041 The `canvas` block for agents: read, add, connect, reword, remove; a bad line changes nothing.
+- [ ] T041 The `canvas` block for agents: read, add, connect, reword, remove; a bad line changes nothing. The
+      block never shows on the page as code.
 - [ ] T042 Everything on a canvas readable as text, in reading order (FR-025).
 
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)
@@ -125,7 +129,7 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T074 Record the requests of a session that uses everything: none to a third party but the pictures clicked (SC-006).
 - [ ] T075 Documentation: `docs/notes.md`, private boards (both pages), search, backups, remote MCP; the comments in both hook
       files that say an author is never behind a hook; pictures of the new pages.
-- [ ] T076 [quickstart.md](quickstart.md) from start to end, with SC-001 done by somebody who has not seen it before.
+- [ ] T076 [quickstart.md](quickstart.md) from start to end, with SC-001 and SC-011 done by people who have not seen it before.
 
 ## Order
 
