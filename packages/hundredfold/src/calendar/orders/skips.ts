@@ -365,9 +365,13 @@ function bringBack(ctx: SweepContext, raised: Set<string>, changedBy: ChangeAuth
   return returned;
 }
 
-/** Bring back what is free already, before a change to an order or a repeat: what the look after it finds is what it released. */
+/**
+ * Bring back what is free already, the whole of a chain, before a change to an order or a repeat: what the look after it
+ * finds is what it released.
+ */
 export function bringBackBefore(ctx: SweepContext): void {
-  bringBack(ctx, new Set(), undefined);
+  const raised = new Set<string>();
+  while (bringBack(ctx, raised, undefined) > 0);
 }
 
 /**

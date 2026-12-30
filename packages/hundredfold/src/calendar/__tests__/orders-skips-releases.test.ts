@@ -168,16 +168,19 @@ describe("a day released while nobody looked", () => {
 
   it.each(cases)("is the member's who %s, though the operator %s a repeat of their own before anything looks", async (released, write) => {
     const other = await s.repeat("Water the plants");
-    const held = await heldByOne();
+    // "Cool-down" comes after the day released, and is released with it.
+    const held = await heldByOne("member", { chained: true });
     await send("member", "PATCH", "/api/calendar/settings", { enabled: false });
     await unseen[released](held);
     await s.quiet();
     s.h.db.prepare("UPDATE calendar_owners SET enabled = 1 WHERE owner = ?").run(member());
-    expect(s.statusOf(held.L)).toBe("cancelled");
+    expect([held.L, held.C!].map(s.statusOf)).toEqual(["cancelled", "cancelled"]);
     s.forget();
     const [method, body] = writes[write]!;
     await send("operator", method, `/api/calendar/series/${other}`, body);
-    expect(await returned(held.L)).toBe(member());
-    expect(s.setOff(held.L)).toMatchObject({ automations: 0, boardHooks: 0 });
+    for (const day of [held.L, held.C!]) {
+      expect(await returned(day)).toBe(member());
+      expect(s.setOff(day)).toMatchObject({ automations: 0, boardHooks: 0 });
+    }
   });
 });
