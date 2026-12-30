@@ -22,6 +22,8 @@ export const LogsPage = lazyRoute(() => import('@/routes/logs/page'), 'logs')
 export const LimitsPage = lazyRoute(() => import('@/routes/limits/page'), 'limits')
 export const StatisticsPage = lazyRoute(() => import('@/routes/statistics/page'), 'statistics')
 export const AutoDispatchPage = lazyRoute(() => import('@/routes/auto-dispatch/page'), 'auto-dispatch')
+export const WorkPage = lazyRoute(() => import('@/routes/work/page'), 'work')
+export const WorkOffPage = lazyRoute(() => import('@/routes/work/empty'), 'work-off')
 export const HooksPage = lazyRoute(() => import('@/routes/hooks/page'), 'hooks')
 export const OrgPage = lazyRoute(() => import('@/routes/org/page'), 'org')
 export const SettingsPage = lazyRoute(() => import('@/routes/settings/page'), 'settings')
@@ -46,6 +48,12 @@ function NotesFeatureRoute() {
   )
 }
 
+function WorkFeatureRoute() {
+  const { data: features, isPending } = useFeatures()
+  if (isPending) return <RouteLoading />
+  return features?.workGrantsEnabled === true ? <WorkPage /> : <WorkOffPage />
+}
+
 /** Every page route's element by its id. The chat route is the workspace's and has none here. */
 export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   'chat-redirect': <LegacyChatRedirect />,
@@ -67,6 +75,7 @@ export const PAGE_ROUTE_ELEMENTS: Partial<Record<AppRouteId, ReactNode>> = {
   limits: <LimitsPage />,
   statistics: <StatisticsPage />,
   'auto-dispatch': <AutoDispatchPage />,
+  work: <WorkFeatureRoute />,
   hooks: <HooksPage />,
   org: <OrgPage />,
   settings: <SettingsPage />,

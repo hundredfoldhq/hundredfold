@@ -14,7 +14,7 @@ import { matchRoute, type ParsedRoute } from "./route-helpers.js";
  * session the caller may not read is left out. Which routes those are is read from private-read-rules.ts.
  */
 
-const ID_KEYS = ["id", "todoId", "workItemId", "sessionId", "childSessionId", "targetSessionId", "sourceId"];
+const ID_KEYS = ["id", "todoId", "workItemId", "sessionId", "childSessionId", "targetSessionId", "sourceId", "session", "todo"];
 const PRUNED = Object.entries(READ_RULES).filter(([route, rule]) => rule === "pruned" && !route.endsWith("*")).map(([route]) => route);
 const NO_RUN = "no-such-run";
 

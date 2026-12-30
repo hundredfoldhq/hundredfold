@@ -14,6 +14,7 @@ import {
   NotebookPen,
   Calendar,
   SquareTerminal,
+  Layers3,
   type IconComponent,
 } from "@/components/ui/icon"
 import { CHATS_LIST_STATE, CONSOLES_LIST_STATE } from "@/components/consoles/use-phone-consoles"
@@ -50,6 +51,9 @@ const BASE_NAV_ITEMS: NavItem[] = [
 
 /** The phone draws this as a link. The desktop rail does not: there Notes is a section (pill-nav.tsx). */
 export const NOTES_NAV_ITEM: NavItem = { id: "notes", href: "/notes", label: "Notes", icon: NotebookPen }
+
+/** Listed only while work grants are on. */
+const WORK_NAV_ITEM: NavItem = { id: "work", href: "/work", label: "Work", icon: Layers3 }
 
 /** The phone bar draws this as a link. The desktop rail does not: there the calendar is a section (pill-nav.tsx). */
 export const CALENDAR_NAV_ITEM: NavItem = { id: "calendar", href: "/calendar", label: "Calendar", icon: Calendar }
@@ -107,12 +111,15 @@ function defaultMore(items: NavItem[]): NavItem[] {
   return [CONSOLES_NAV_ITEM, ...items.filter((item) => !settings.includes(item)), ...settings]
 }
 
-export function navigationFor(notesEnabled: boolean, calendarEnabled = false, order: NavigationOrder = {}, apps: readonly NavItem[] = []): Navigation {
+export function navigationFor(notesEnabled: boolean, calendarEnabled = false, order: NavigationOrder = {}, apps: readonly NavItem[] = [], workEnabled = false): Navigation {
   const optional = [
     ...(calendarEnabled ? [CALENDAR_NAV_ITEM] : []),
     ...(notesEnabled ? [NOTES_NAV_ITEM] : []),
   ]
-  const base = [...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)]
+  const listed = [...BASE_NAV_ITEMS.slice(0, 2), ...optional, ...BASE_NAV_ITEMS.slice(2)]
+  // Work sits after Auto-Dispatch: both are about what the agents are running.
+  const after = listed.findIndex((item) => item.id === "auto-dispatch") + 1
+  const base = workEnabled ? [...listed.slice(0, after), WORK_NAV_ITEM, ...listed.slice(after)] : listed
   // Apps follow the built-in destinations in their default order: the operator's lists place them, never the app.
   const items = [...base, ...apps]
   const pinnedItems = listedItems([...items, CONSOLES_NAV_ITEM], order.bottomBar ?? defaultBottomBar(notesEnabled, calendarEnabled))
