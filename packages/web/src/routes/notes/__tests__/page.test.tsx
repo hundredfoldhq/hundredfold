@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, useLocation } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -51,7 +51,11 @@ vi.mock("@/hooks/use-gateway", () => ({
 import { ApiError } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import { NotePage } from "../page"
+import NotesSidebar from "../notes-sidebar"
 import { InTab } from "@/components/shell/in-tab"
+import { CHATS_SECTION, NOTES_SECTION, ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
+import { TabStateContext } from "@/components/shell/tabs/tab-state"
+import { routeTabFor } from "@/components/shell/tabs/route-location"
 import { noteDraftKey, persistNoteDraft } from "../note-content"
 
 const summaries = [
@@ -96,20 +100,42 @@ function setMobile(matches: boolean) {
   })
 }
 
-function renderPage(entry = "/notes", { inTab = false }: { inTab?: boolean } = {}) {
+const pick = vi.fn()
+
+/** The workspace around the Notes tab: its section, the tab's state from the address, and the section's sidebar. */
+function Workspace({ section, notesOpen, inTab }: { section: string; notesOpen: boolean; inTab: boolean }) {
+  const location = useLocation()
+  const tab = routeTabFor(location)
+  const shell: ShellSection = { section, notesOpen, pick, addressOf: (href) => href }
+  return (
+    <TabStateContext.Provider value={tab ? { [tab.tabId]: tab.state } : {}}>
+      <ShellSectionProvider value={shell}>
+        {/* A phone has no sidebar. */}
+        {!window.matchMedia("").matches && section === NOTES_SECTION && notesOpen ? <NotesSidebar /> : null}
+        {inTab ? <InTab><NotePage /></InTab> : <NotePage />}
+      </ShellSectionProvider>
+    </TabStateContext.Provider>
+  )
+}
+
+function renderPage(entry = "/notes", { inTab = false, section = NOTES_SECTION, notesOpen = true }: { inTab?: boolean; section?: string; notesOpen?: boolean } = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
   const rendered = render(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[entry]}>
-        {inTab ? <InTab><NotePage /></InTab> : <NotePage />}
+        <Workspace section={section} notesOpen={notesOpen} inTab={inTab} />
         <LocationProbe />
       </MemoryRouter>
     </QueryClientProvider>,
   )
   return { ...rendered, client }
 }
+
+const sidebar = () => screen.getByRole("complementary", { name: "Notes" })
+const noteRow = (name: RegExp) => within(sidebar()).findByRole("button", { name })
+const address = () => screen.getByTestId("location").textContent
 
 function LocationProbe() {
   const location = useLocation()
@@ -126,6 +152,7 @@ function enterEdit(): HTMLTextAreaElement {
 
 beforeEach(() => {
   vi.useRealTimers()
+  pick.mockReset()
   localStorage.clear()
   setMobile(false)
   mocks.listNotes.mockReset().mockResolvedValue({ notes: summaries, folders })
@@ -167,7 +194,7 @@ describe("Notes page", () => {
     renderPage()
 
     expect(await screen.findByRole("heading", { level: 2, name: "Body" })).toBeTruthy()
-    expect(levelOne()).toEqual(["All Notes"])
+    expect(levelOne()).toEqual(["Product principles"])
   })
 
   it("names an open note in one level-1 heading where the note is alone on screen", async () => {
@@ -179,32 +206,83 @@ describe("Notes page", () => {
     expect(levelOne()).toEqual(["Product principles"])
   })
 
-  it("renders API-derived titles, updated-desc rows, previews, and folder filtering", async () => {
+  it("lists updated-desc rows with previews in the sidebar, and filters by folder without moving the tab", async () => {
     renderPage()
 
     expect(await screen.findByDisplayValue("Product principles")).toBeTruthy()
-    expect(screen.getByText("Quiet interfaces create room for thought.")).toBeTruthy()
-    expect(screen.getByText("Interview notes")).toBeTruthy()
+    expect(within(sidebar()).getByText("Quiet interfaces create room for thought.")).toBeTruthy()
+    expect(within(sidebar()).getByText("Interview notes")).toBeTruthy()
+    const opened = address()
 
-    fireEvent.click(await screen.findByRole("button", { name: "Product" }))
-    expect(screen.getByText("Product principles")).toBeTruthy()
-    expect(screen.queryByText("Interview notes")).toBeNull()
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Product" }))
+    expect(within(sidebar()).getByText("Product principles")).toBeTruthy()
+    expect(within(sidebar()).queryByText("Interview notes")).toBeNull()
+    expect(address()).toBe(opened)
+  })
+
+  it("searches every note whatever folder is picked, and goes back to the folder when the search is cleared", async () => {
+    // The gateway answers a search with its matches, and with the folders of those matches alone.
+    mocks.listNotes.mockImplementation(async (query?: string) => (query
+      ? { notes: [summaries[1]], folders: [folders[2]] }
+      : { notes: summaries, folders }))
+    renderPage("/notes/f/product/n/product/principles")
+    await screen.findByDisplayValue("Product principles")
+    expect(within(sidebar()).queryByText("Interview notes")).toBeNull()
+
+    fireEvent.change(within(sidebar()).getByRole("searchbox"), { target: { value: "obvious" } })
+    expect(await noteRow(/Interview notes/)).toBeTruthy()
+    expect(within(sidebar()).queryByRole("group", { name: "Folders" })).toBeNull()
+
+    fireEvent.change(within(sidebar()).getByRole("searchbox"), { target: { value: "" } })
+    expect((await within(sidebar()).findByRole("button", { name: "Product" })).getAttribute("aria-pressed")).toBe("true")
+    expect(within(sidebar()).queryByText("Interview notes")).toBeNull()
+  })
+
+  it("opens a search hit from another folder under All Notes", async () => {
+    renderPage("/notes/f/product/n/product/principles")
+    await screen.findByDisplayValue("Product principles")
+    fireEvent.change(within(sidebar()).getByRole("searchbox"), { target: { value: "notes" } })
+    fireEvent.click(await noteRow(/Interview notes/))
+
+    await waitFor(() => expect(address()).toBe("/notes/all/n/research/interviews"))
+  })
+
+  it("opens the note picked in the sidebar, and marks it current", async () => {
+    renderPage()
+    fireEvent.click(await noteRow(/Interview notes/))
+
+    await waitFor(() => expect(address()).toBe("/notes/all/n/research/interviews"))
+    expect(await screen.findByDisplayValue("Interview notes")).toBeTruthy()
+    expect((await noteRow(/Interview notes/)).getAttribute("aria-pressed")).toBe("true")
+  })
+
+  it("follows the folder of the note the tab shows", async () => {
+    renderPage("/notes/f/research/n/research/interviews")
+
+    await screen.findByDisplayValue("Interview notes")
+    expect(within(sidebar()).getByRole("button", { name: "Research" }).getAttribute("aria-pressed")).toBe("true")
+    expect(within(sidebar()).queryByText("Product principles")).toBeNull()
+  })
+
+  it("lists every note when the folder it was on is gone", async () => {
+    renderPage("/notes/f/deleted")
+
+    expect(await noteRow(/Product principles/)).toBeTruthy()
+    expect(within(sidebar()).getByRole("button", { name: "All Notes" }).getAttribute("aria-pressed")).toBe("true")
   })
 
   it("creates a new note inside the selected folder", async () => {
     renderPage()
     await screen.findByDisplayValue("Product principles")
-    fireEvent.click(screen.getByRole("button", { name: "Product" }))
-    fireEvent.click(screen.getByRole("button", { name: "New note" }))
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "Product" }))
+    fireEvent.click(within(sidebar()).getByRole("button", { name: "New note" }))
 
     await waitFor(() => expect(mocks.createNote).toHaveBeenCalledWith({
       title: "New Note",
       body: "",
       folder: "product",
     }))
-    await waitFor(() => expect(screen.getByTestId("location").textContent).toBe(
-      "/notes/f/product/n/product/new-note",
-    ))
+    await waitFor(() => expect(address()).toBe("/notes/f/product/n/product/new-note"))
   })
 
   it("keeps All Notes selected when creating a note there", async () => {
@@ -336,50 +414,47 @@ describe("Notes page", () => {
     expect(screen.getByText(formatEditedAt("2026-07-14T10:20:00.000Z"))).toBeTruthy()
   })
 
-  describe("as a tab, it lays out by the width of its pane, not the window's", () => {
-    let restore: (() => void) | null = null
-    function paneWidth(width: number) {
-      const original = HTMLElement.prototype.getBoundingClientRect
-      HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
-        if (this.hasAttribute("data-notes-box")) return { width, height: 800, top: 0, left: 0, right: width, bottom: 800, x: 0, y: 0, toJSON: () => ({}) } as DOMRect
-        return original.call(this)
-      }
-      restore = () => { HTMLElement.prototype.getBoundingClientRect = original }
-    }
-    afterEach(() => { restore?.(); restore = null })
-
-    it("stacks folders, list and editor in a pane too narrow for three columns, on a wide window", async () => {
-      setMobile(false)
-      paneWidth(500)
-      renderPage("/notes", { inTab: true })
-      expect(await screen.findByRole("heading", { name: "Folders" })).toBeTruthy()
-      fireEvent.click(await screen.findByRole("button", { name: "Product" }))
-      expect(await screen.findByRole("heading", { name: "Product" })).toBeTruthy()
-      expect(screen.getByTestId("location").textContent).toBe("/notes/f/product")
-    })
-
-    it("reaches a note's body in a 360px pane, and goes back to its list", async () => {
-      setMobile(false)
-      paneWidth(360)
+  describe("beside the workspace's sidebar", () => {
+    it("is the open note alone: no folders, list or Back of its own", async () => {
       renderPage("/notes/f/product/n/product/principles", { inTab: true })
+
       expect(await screen.findByText("Objects get cards. Voices get text.")).toBeTruthy()
-      expect(document.querySelector("[data-notes-columns]")).toBeNull()
-      const back = screen.getByRole("button", { name: "Back to Product" })
-      // The window is wide; the pane is not. A class keyed on the window's width (lg:hidden) would hide the only
-      // way back on a desktop, which jsdom cannot see, so the class is checked.
-      expect(back.className.split(/\s+/).filter((name) => /^(sm|md|lg|xl|2xl):hidden$/.test(name))).toEqual([])
-      fireEvent.click(back)
-      expect(await screen.findByRole("heading", { name: "Product" })).toBeTruthy()
+      const page = document.querySelector<HTMLElement>("[data-notes-page]")!
+      expect(page.dataset.notesPage).toBe("editor")
+      expect(within(page).queryByRole("searchbox")).toBeNull()
+      expect(within(page).queryByRole("button", { name: "Product" })).toBeNull()
+      expect(within(page).queryByRole("button", { name: /Back to/ })).toBeNull()
+      expect(within(page).queryByRole("button", { name: "Show the note list" })).toBeNull()
     })
 
-    it("keeps three columns in a pane wide enough for them, with no Back: the list is beside the note", async () => {
-      setMobile(false)
-      paneWidth(1200)
-      const { container } = renderPage("/notes/f/product/n/product/principles", { inTab: true })
-      expect(await screen.findByText("Objects get cards. Voices get text.")).toBeTruthy()
-      await waitFor(() => expect(container.querySelector("[data-notes-columns]")).toBeTruthy())
-      expect(screen.queryByRole("button", { name: "Back to Product" })).toBeNull()
+    it.each([
+      ["the sidebar shows another section", { section: CHATS_SECTION }],
+      ["the sidebar is folded", { notesOpen: false }],
+    ])("offers the note list from the note when %s", async (_why, shown) => {
+      renderPage("/notes/f/product/n/product/principles", { inTab: true, ...shown })
+
+      await screen.findByText("Objects get cards. Voices get text.")
+      fireEvent.click(screen.getByRole("button", { name: "Show the note list" }))
+      expect(pick).toHaveBeenCalledWith(NOTES_SECTION)
     })
+
+    it("offers the note list when there is no note to show", async () => {
+      mocks.listNotes.mockResolvedValue({ notes: [], folders: [] })
+      renderPage("/notes", { inTab: true, section: CHATS_SECTION })
+
+      expect(await screen.findByText("Choose a note to begin writing.")).toBeTruthy()
+      expect(levelOne()).toEqual(["Notes"])
+      fireEvent.click(screen.getByRole("button", { name: "Show the note list" }))
+      expect(pick).toHaveBeenCalledWith(NOTES_SECTION)
+    })
+  })
+
+  it("stacks on a phone inside a tab too", async () => {
+    setMobile(true)
+    renderPage("/notes", { inTab: true })
+
+    expect(await screen.findByRole("heading", { name: "Folders" })).toBeTruthy()
+    expect(document.querySelector<HTMLElement>("[data-notes-page]")!.dataset.notesPage).toBe("stacked")
   })
 
   it("uses a reversible folder to list to editor stack on mobile", async () => {

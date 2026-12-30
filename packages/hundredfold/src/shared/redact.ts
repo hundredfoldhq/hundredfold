@@ -3141,8 +3141,26 @@ const SECRET_LATE_OPTION = lateOption(SECRET_OPTION_NAME);
 const ANY_LATE_OPTION = lateOption(ANY_SECRET_OPTION_NAME);
 const ANY_OPTION_ITEM = [SECRET_OPTION_ITEM, ...LATE_READINGS.map(({ item }) => item)];
 
-/** What the options' values hold that the rules reading them do not take. */
-function optionValueSpans(text: string): Span[] {
+/**
+ * What an escaped quote wrapper around a value hides: in a line read without its outer strings, the shell's reading
+ * takes the escaped quotes of a JSON or printed string for its own and takes them into the span, `\"x\"` or `\\"x\\"`.
+ * Hiding only what stands between them keeps the wrapper, which belongs to the string around the value.
+ */
+function withinEscapedQuotes(text: string, [from, to]: Span): Span {
+  const value = text.slice(from, to);
+  const lead = /^\\+(["'])/.exec(value);
+  const trail = /\\+(["'])$/.exec(value);
+  if (!lead || !trail || lead[1] !== trail[1]) return [from, to];
+  const start = from + lead[0].length;
+  const end = to - trail[0].length;
+  return end > start ? [start, end] : [from, to];
+}
+
+/**
+ * What the options' values hold that the rules reading them do not take. `writtenLine` is true for a written line
+ * read on its own, with no outer strings: its shell spans keep only the value inside an escaped quote wrapper.
+ */
+function optionValueSpans(text: string, writtenLine: boolean): Span[] {
   if (!HAS_SECRET_OPTION.test(text)) return [];
   const spans = moreOptionSpans(text);
   for (const reading of ["line", "overLines"] as const) {
@@ -3150,7 +3168,8 @@ function optionValueSpans(text: string): Span[] {
     append(spans, overLinesSpans(text, reading, SECRET_LATE_OPTION));
     append(spans, lateWordSpans(text, QUOTED_SECRET_OPTION, reading));
   }
-  append(spans, shellValueSpans(text, ANY_LATE_OPTION));
+  const shell = shellValueSpans(text, ANY_LATE_OPTION);
+  append(spans, writtenLine ? shell.map((span): Span => withinEscapedQuotes(text, span)) : shell);
   for (const item of ANY_OPTION_ITEM) append(spans, listItemSpans(text, item));
   append(spans, escapedContinuationSpans(text));
   append(spans, writtenBreakSpans(text));
@@ -3161,9 +3180,10 @@ function optionValueSpans(text: string): Span[] {
 /**
  * What is read of values before the other rules, sorted: of the options, and of what runs over a line break. Read from
  * the text as given, since a rule that takes a value's first line takes its opening quote. `hideLast` hides it.
+ * `writtenLine` trims escaped quote wrappers from the shell's spans, for a written line read on its own.
  */
-function lateSpans(text: string): Span[] {
-  const spans = optionValueSpans(text);
+function lateSpans(text: string, writtenLine = false): Span[] {
+  const spans = optionValueSpans(text, writtenLine);
   append(spans, namedValueSpans(text));
   return spans.sort((a, b) => a[0] - b[0]);
 }
@@ -3367,7 +3387,8 @@ const COOKIE_VALUE = /[^\s;,"'\\]+|[,'](?=[^\s;,"'\\)\]}])/y;
 const COOKIE_QUOTED = { '"': /[^"\\\r\n]*/y, "'": /[^'\\\r\n]*/y };
 const COOKIE_QUOTE = /\\{0,7}["']/y;
 /** Where the next cookie of a header can start, or what ends the search for it: the line, or the next header. */
-const nextCookie = (separator: string): RegExp => new RegExp(String.raw`(${separator})|\r|\n|(?<!\\)\\+[nr]|${COOKIE_NAMED}`, "gi");
+const nextCookie = (separator: string): RegExp =>
+  new RegExp(String.raw`((?:(?<!\\)${CONTINUATION}[ \t]{0,64}){0,4}${separator})|\r|\n|(?<!\\)\\+[nr]|${COOKIE_NAMED}`, "gi");
 /** A request's cookies are parted by `;`. */
 const NEXT_COOKIE = nextCookie(";");
 /** A response's `;` parts its attributes: several of them joined into one line are parted by `,`. */
@@ -3421,6 +3442,152 @@ function cookieSpans(text: string): Span[] {
   return spans;
 }
 
+/** Spaces between the parts of a logged object, also line breaks and tabs as a string writes them. */
+const FIELD_GAP = String.raw`(?:\s|\\{1,16}[nrt]){0,64}`;
+/** A quote that opens a string: as it is, escaped, or spliced into a `'...'` one. */
+const OPENING_QUOTE = String.raw`(?:${SPLICE.source}|\\{0,7}["'])`;
+/** A `cookie` or `set-cookie` field of a logged object, up to the string, or the first one of a list, that it holds. */
+const COOKIE_FIELD = new RegExp(
+  String.raw`(?:(?<![a-z])|(?<=\\[nrt]))(set-)?cookie(?:\\{0,7}["'])?${FIELD_GAP}:${FIELD_GAP}(\[${FIELD_GAP})?(${OPENING_QUOTE})`,
+  "gi",
+);
+const NEXT_STRING = new RegExp(String.raw`${FIELD_GAP},${FIELD_GAP}(${OPENING_QUOTE})`, "y");
+/** How far a string of cookies is read for its closing quote. */
+const COOKIE_STRING_REACH = 8192;
+const LINE_END = /[\r\n]/g;
+
+/** Where the line from `from` ends, as far as a string of cookies is read. */
+function lineBound(text: string, from: number): number {
+  const limit = Math.min(text.length, from + COOKIE_STRING_REACH);
+  LINE_END.lastIndex = from;
+  const found = LINE_END.exec(text.slice(0, limit));
+  return found ? found.index : limit;
+}
+
+/** Where the string that `quote` opens right before `from` ends, and where the text goes on after it. */
+function cookieStringEnd(text: string, from: number, quote: string): { to: number; end: number } {
+  const limit = lineBound(text, from);
+  const mark = quote.at(-1);
+  const level = quote.length - 1;
+  // A splice, unlike an escaped quote, starts with a quote. Its like closes it.
+  const isSplice = level > 0 && quote.startsWith("'");
+  let slashes = 0;
+  for (let i = from; i < limit; i += 1) {
+    if (isSplice ? text.startsWith(quote, i) : text[i] === mark && closesAt(slashes, level)) {
+      return isSplice ? { to: i, end: i + quote.length } : { to: i - Math.min(slashes, level), end: i + 1 };
+    }
+    slashes = text[i] === "\\" ? slashes + 1 : 0;
+  }
+  return { to: limit, end: limit };
+}
+
+/** Whether a quote with `slashes` backslashes before it ends a string opened with `level`: its own, or one around. */
+function closesAt(slashes: number, level: number): boolean {
+  return slashes < level || slashes % (2 * level + 2) === level;
+}
+
+/** The cookies of the string that `quote` opens right before `from`, and where the text goes on. */
+function cookieStringSpans(text: string, from: number, quote: string, next: RegExp): { spans: Span[]; end: number } {
+  const { to, end } = cookieStringEnd(text, from, quote);
+  const found = headerCookieSpans(text.slice(from, to), 0, next).filter(([a, b]) => b > a);
+  return { spans: found.map(([a, b]): Span => [a + from, b + from]), end };
+}
+
+/** The cookies that the `cookie` and `set-cookie` fields of logged requests and responses hold. */
+function cookieFieldSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  let read = 0;
+  for (const m of text.matchAll(COOKIE_FIELD)) {
+    if (m.index < read) continue;
+    let from = m.index + m[0].length;
+    let quote: string | undefined = m[3];
+    while (quote !== undefined) {
+      const found = cookieStringSpans(text, from, quote, m[1] ? NEXT_SET_COOKIE : NEXT_COOKIE);
+      append(spans, found.spans);
+      read = found.end;
+      NEXT_STRING.lastIndex = found.end;
+      quote = m[2] ? NEXT_STRING.exec(text)?.[1] : undefined;
+      from = NEXT_STRING.lastIndex;
+    }
+  }
+  return spans;
+}
+
+/** Curl's `-b` or `--cookie` up to its value, also behind other flags and glued to it: `-sbname=x`. */
+const CURL_COOKIE = new RegExp(String.raw`(?<=\s|\\[nrt])(?:-${FLAGS_BEFORE_USER}{0,24}b|--cookie(?![\w-]))(?:${USER_GAP}|=)?`, "g");
+const AT_COOKIE_STRING = new RegExp(String.raw`\$?(${OPENING_QUOTE})`, "y");
+/** A cookie written as a word of its own: its name, and all of the value up to where the shell ends the word. */
+const BARE_COOKIE = /([^\s;=,"'\\(){}<>|&-][^\s;=,"'\\(){}<>|&]{0,255}=(?:\\{0,7}["'])?)([^\s;|&"'\\<>()\x60]+)/y;
+
+/** The cookies that curl is given. A value with no `=` names a file of them. */
+function curlCookieSpans(text: string): Span[] {
+  if (!/curl/i.test(text)) return [];
+  const isCurls = curlCommands(text);
+  const spans: Span[] = [];
+  let read = 0;
+  for (const m of text.matchAll(CURL_COOKIE)) {
+    if (m.index < read || !isCurls(m.index)) continue;
+    const at = m.index + m[0].length;
+    AT_COOKIE_STRING.lastIndex = at;
+    const quote = AT_COOKIE_STRING.exec(text)?.[1];
+    if (quote !== undefined) {
+      const found = cookieStringSpans(text, AT_COOKIE_STRING.lastIndex, quote, NEXT_COOKIE);
+      append(spans, found.spans);
+      read = found.end;
+      continue;
+    }
+    BARE_COOKIE.lastIndex = at;
+    const bare = BARE_COOKIE.exec(text);
+    if (bare) spans.push([at + bare[1].length, at + bare[0].length]);
+  }
+  return spans;
+}
+
+/** Terminals' colour codes, as they are or as a string writes them. The last letter of one stands right before the next word. */
+const COLOUR_CODES = new RegExp(String.raw`(?:(?:\x1b|(?<!\\)\\+(?:u001b|x1b|033|e))\[[0-9;]{0,32}m)+`, "gi");
+const WORD_CHAR = /\w/;
+
+/**
+ * The cookies and credential headers that are told apart once the colour codes are left out, but for a space where
+ * one stands between two words.
+ */
+function colouredSpans(text: string): Span[] {
+  /** Where the text goes on in `view` after each code, and how many characters have been dropped up to there. */
+  const codes: { at: number; dropped: number }[] = [];
+  let dropped = 0;
+  const view = text.replace(COLOUR_CODES, (code: string, at: number) => {
+    const put = WORD_CHAR.test(text.charAt(at - 1)) && WORD_CHAR.test(text.charAt(at + code.length)) ? " " : "";
+    const after = at - dropped + put.length;
+    dropped += code.length - put.length;
+    codes.push({ at: after, dropped });
+    return put;
+  });
+  if (codes.length === 0) return [];
+  const spans = cookieSpans(view);
+  append(spans, cookieFieldSpans(view));
+  if (NAMES_CREDENTIAL_HEADER.test(view)) append(spans, bareCredentialSpans(view, CREDENTIAL_HEADER, () => true));
+  const back = (at: number): number => {
+    let low = 0;
+    let high = codes.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (codes[middle].at <= at) low = middle + 1;
+      else high = middle;
+    }
+    return at + (low > 0 ? codes[low - 1].dropped : 0);
+  };
+  return spans.map(([a, b]): Span => [back(a), back(b - 1) + 1]);
+}
+
+/**
+ * The credentials of the headers after a written line break, read from the text as given: the value of the line
+ * before can take such a header's name, as in `-u name:pw\nAuthorization: Bearer x`.
+ */
+function writtenHeaderSpans(text: string): Span[] {
+  if (!NAMES_CREDENTIAL_HEADER.test(text)) return [];
+  return bareCredentialSpans(text, CREDENTIAL_HEADER, (m) => ENDS_IN_WRITTEN_BREAK.test(text.slice(Math.max(0, m.index - 2), m.index)));
+}
+
 /** A line break as a string writes it. Matched from the first backslash of its run, or a long run would be quadratic. */
 const WRITTEN_LINE_BREAK = /(?<!\\)\\+(?:r\\+)?n/g;
 /** A name that the rules for an assignment take a value after. */
@@ -3471,7 +3638,7 @@ function takesNextLine(line: string, taken: boolean): boolean {
  * `taken` its first word, else only the late options.
  */
 function writtenLineFinds(line: string, from: number, taken: boolean, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
-  return taken && MAY_HOLD_SECRET.test(line) ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line), ...lateOptionSpans(line)];
+  return taken && MAY_HOLD_SECRET.test(line) ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line, true), ...lateOptionSpans(line)];
 }
 
 /** What `line`, which starts at `from` in its text, has hidden when it is read by itself, inside the strings open there. */
@@ -3515,6 +3682,12 @@ function addedSpans(text: string): Span[] {
   const spans = lateSpans(text);
   append(spans, writtenLineSpans(text));
   if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
+  append(spans, cookieFieldSpans(text));
+  append(spans, curlCookieSpans(text));
+  append(spans, colouredSpans(text));
+  append(spans, writtenHeaderSpans(text));
+  // Read here too, where `curl` still stands: the value of an empty `secret =` on the line before takes it.
+  append(spans, proxyUserSpans(text));
   return spans.sort((a, b) => a[0] - b[0]);
 }
 
@@ -3762,7 +3935,6 @@ const CLOSING_LENGTH = 24;
 
 const WHITESPACE = /\s/;
 const WHITESPACE_END = /\S/g;
-const WORD_CHAR = /\w/;
 const BACKSLASHES_END = /[^\\]/g;
 const AT_PREFIX = new RegExp(PREFIX, "y");
 

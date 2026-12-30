@@ -15,10 +15,11 @@ import { PRODUCT_NAME } from "@/lib/brand"
 import { commandKeyLabel } from "@/lib/commands"
 import { CHATS_SEARCH_SCOPE, useSearchOverlay } from "@/components/search-overlay-context"
 import { PortalMark } from "@/components/brand-mark"
-import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, isAppSection, useShellSection, type ShellSection } from "@/components/shell/shell-section"
-import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, switchedPages, type NavItem } from "@/lib/nav"
+import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION, NOTES_SECTION, isAppSection, useShellSection, type ShellSection } from "@/components/shell/shell-section"
+import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, NOTES_NAV_ITEM, switchedPages, type NavItem } from "@/lib/nav"
 import { customAppDragId, matchCustomAppPath } from "@/apps/app-tabs"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
+import { NotesSidebar } from "@/routes/notes/chunks"
 import { CALENDAR_TAB_ID, NEW_CHAT_DRAG_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
 import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
 
@@ -210,12 +211,13 @@ function RibbonRow({
   )
 }
 
-/** The sidebar the rail's top toggle folds, and whether it is open: the chat list, or in the Consoles or Calendar
- *  section that section's own, which keeps its own fold. The toggle itself is the workspace's
+/** The sidebar the rail's top toggle folds, and whether it is open: the chat list, or in the Consoles, Calendar or
+ *  Notes section that section's own, which keeps its own fold. The toggle itself is the workspace's
  *  (`toggleWorkspaceSidebar`). */
 function useSidebarToggle(shell: ShellSection | null, listOpen: boolean, onToggleList: (() => void) | undefined) {
   if (shell?.section === CONSOLES_SECTION) return { sidebarOpen: shell.consolesOpen !== false, toggleSidebar: onToggleList, sidebarName: "consoles" }
   if (shell?.section === CALENDAR_SECTION) return { sidebarOpen: shell.calendarOpen !== false, toggleSidebar: onToggleList, sidebarName: "calendar" }
+  if (shell?.section === NOTES_SECTION) return { sidebarOpen: shell.notesOpen !== false, toggleSidebar: onToggleList, sidebarName: "notes" }
   if (shell && isAppSection(shell.section)) return { sidebarOpen: shell.appPanelOpen !== false, toggleSidebar: onToggleList, sidebarName: "app panel" }
   return { sidebarOpen: listOpen, toggleSidebar: onToggleList, sidebarName: "chats" }
 }
@@ -237,6 +239,23 @@ function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
   }
   return <RibbonRow warm={() => { prefetchRoute("/"); warmCalendar() }} Icon={Calendar} label="Calendar" href="/" state={{ section: CALENDAR_SECTION }} />
 }
+
+/** The Notes item, a section as Calendar is: pressing it shows the note list in the sidebar, or folds it when it is
+ *  showing. Dragged into the tab area it opens the Notes tab. */
+function NotesRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
+  const { icon: Icon, label, href } = NOTES_NAV_ITEM
+  if (shell) {
+    return <RibbonRow warm={() => { prefetchRoute(href); void NotesSidebar.preload() }} Icon={Icon} label={label} isActive={shell.section === NOTES_SECTION} onClick={() => activateRailSection(shell, NOTES_SECTION, chatsOpen, onToggle)} dragTab={routeTabFor({ pathname: href, search: "" })?.tabId} />
+  }
+  return <RibbonRow warm={() => { prefetchRoute("/"); prefetchRoute(href) }} Icon={Icon} label={label} href="/" state={{ section: NOTES_SECTION }} />
+}
+
+/** The rail items that are sections of their own, by id. */
+const SECTION_ROWS = new Map([
+  [CONSOLES_NAV_ITEM.id, ConsolesRailRow],
+  [CALENDAR_NAV_ITEM.id, CalendarRailRow],
+  [NOTES_NAV_ITEM.id, NotesRailRow],
+])
 
 /** An app with a panel: a section as Calendar is. In the workspace pressing it opens the app's panel in the sidebar, or
  *  folds it when it is showing; dragging it into the tab area opens the app's full view. Outside the workspace it goes
@@ -393,11 +412,11 @@ export function NavRibbon({
           <div className="pointer-events-auto flex w-11 flex-col gap-0.5">
             <SearchRailRow listOpen={listOpen} />
 
-            {/* Nav icons — per-icon piano reveal, in the operator's order. Consoles and Calendar are sections, not
-                pages (plan D10). */}
+            {/* Nav icons — per-icon piano reveal, in the operator's order. Consoles, Calendar and Notes are sections,
+                not pages (plan D10). */}
             {navItems.map((item) => {
-              if (item.id === CONSOLES_NAV_ITEM.id) return <ConsolesRailRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
-              if (item.id === CALENDAR_NAV_ITEM.id) return <CalendarRailRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
+              const SectionRow = SECTION_ROWS.get(item.id)
+              if (SectionRow) return <SectionRow key={item.id} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
               if (item.app?.hasPanel) return <AppRailRow key={item.id} item={item} shell={shell} chatsOpen={listOpen} onToggle={onToggleList} />
               // A page opens or focuses its tab where it was left. It is no section: the sidebar and the current
               // item stay as they are.

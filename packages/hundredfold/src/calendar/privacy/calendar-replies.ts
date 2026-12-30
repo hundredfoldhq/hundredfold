@@ -107,6 +107,18 @@ const OVERLAPPING_SQL = `
     ON mine.owner = other.owner AND mine.todo_id = ? AND mine."start" < other."end" AND mine."end" > other."start"
    WHERE other.id = ? ORDER BY mine."start" LIMIT 1`;
 
+/**
+ * A run's at-risk list as whoever `readable` answers for may have it: an item about a Todo they may not read is left out,
+ * and a conflict with one is a conflict with busy time. The run is told its list through this, and its record is read
+ * through it.
+ */
+export function runAtRisk<T extends { todoId: string }>(items: readonly T[], readable: (todoId: string) => boolean): T[] {
+  return items.filter((item) => readable(item.todoId)).map((item) => {
+    const other = (item as { with?: { kind: string; id?: string } }).with;
+    return other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
+  });
+}
+
 type AtRiskRow = CalendarView["atRisk"][number];
 
 const busyConflict = (todoId: string, title: string | null, blockId: string | null) =>
