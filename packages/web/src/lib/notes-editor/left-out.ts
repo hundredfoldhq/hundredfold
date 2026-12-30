@@ -10,10 +10,10 @@
  * tool that is not there throws. A tool of that name goes straight back to the pointer.
  *
  * And its menus offer some of those parts whether or not they are registered: link cards, embedded views of a
- * stored file, and a choice of canvas face. Each is taken off here.
+ * stored file, loose text, and a choice of canvas face. Each is taken off here, and no group is made by any route.
  */
 import { AttachmentEmbedConfigIdentifier } from '@blocksuite/affine/blocks/attachment'
-import { DefaultTool } from '@blocksuite/affine/blocks/surface'
+import { DefaultTool, EdgelessCRUDExtension } from '@blocksuite/affine/blocks/surface'
 import { ViewExtensionProvider, type ViewExtensionContext } from '@blocksuite/affine/ext-loader'
 import { createIdentifierFromConstructor } from '@blocksuite/affine/global/di'
 import { ToolbarModuleExtension } from '@blocksuite/affine/shared/services'
@@ -58,6 +58,8 @@ const OFF_TOOLBARS: Record<string, { id: string; actions?: string[] }[]> = {
   'affine:surface:attachment': [{ id: 'b.conversions' }],
   // Anything selected on the canvas.
   'affine:surface:*': [{ id: 'c.add-group' }, { id: 'd.conversions' }, { id: 'Z.a.selection', actions: ['b.create-group'] }],
+  // A frame shown on the page, which is a part a note does not have.
+  'affine:surface:frame': [{ id: 'a.insert-into-page' }],
   'affine:surface:shape': [{ id: 'g.text-a.font' }],
   'affine:surface:connector': [{ id: 'g.text-a.font' }],
 }
@@ -96,6 +98,22 @@ class NoteSlashMenu extends SlashMenuExtension {
 
 const slashMenuWithoutThem: ExtensionType = {
   setup: (di) => di.override(createIdentifierFromConstructor<SlashMenuExtension>(SlashMenuExtension), NoteSlashMenu, [StdIdentifier]),
+}
+
+/**
+ * No group is made, whatever asks for one: a key, the lock button on several things, a command. Locking several
+ * things then locks each.
+ */
+class NoGroups extends EdgelessCRUDExtension {
+  constructor(std: BlockStdScope) {
+    super(std)
+    const add = this.addElement
+    this.addElement = (type, props) => (type === 'group' ? undefined : add(type, props))
+  }
+}
+
+const noGroups: ExtensionType = {
+  setup: (di) => di.override(createIdentifierFromConstructor<EdgelessCRUDExtension>(EdgelessCRUDExtension), NoGroups, [StdIdentifier]),
 }
 
 /**
@@ -148,11 +166,14 @@ export class LeftOut extends ViewExtensionProvider {
     // second of the menu's first group (picture, link, file).
     hideInside('edgeless-note-senior-button', css`.link { display: none }`)
     hideInside('edgeless-note-menu', css`.button-group-container:first-child edgeless-tool-icon-button:nth-of-type(2) { display: none }`)
+    // Dragging a shape's arrow out offers to make something at its end. `Text` there, the fourth from the last, is
+    // the loose text that is not one of the canvas's things.
+    hideInside('edgeless-auto-complete-panel', css`.auto-complete-panel-container edgeless-tool-icon-button:nth-last-of-type(4) { display: none }`)
   }
 
   override setup(context: ViewExtensionContext) {
     super.setup(context)
-    context.register([...standIns, replaceMathsShortcut, ...toolbarsWithoutThem, noEmbeddedFiles, slashMenuWithoutThem])
+    context.register([...standIns, replaceMathsShortcut, ...toolbarsWithoutThem, noEmbeddedFiles, slashMenuWithoutThem, noGroups])
     if (this.isEdgeless(context.scope)) context.register(NoCanvasTextTool)
   }
 }

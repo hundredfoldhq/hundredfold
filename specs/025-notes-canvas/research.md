@@ -280,8 +280,14 @@ React file.
   stand-in or an override in `left-out.ts`.
 - Some are offered whether or not they are registered, and are taken off there too: the card tool's link card (on its
   button and in its menu, both inside shadow roots), the slash menu's `PDF` entry, a file card's embedded view and the
-  picture's turn into a file card. No file is shown embedded, whatever a note says of it. The browser test lists what
-  every menu and toolbar offers, so a new entry fails it.
+  picture's turn into a file card, a frame's "Insert into Page", and the loose text offered at the end of a dragged
+  arrow. No file is shown embedded, whatever a note says of it. The browser test lists what these menus and toolbars
+  offer, so a new entry fails it.
+- A group could still be made by a key, and by locking two things at once. The canvas is now given a create service
+  that refuses a group, so each thing is locked by itself.
+- A web address pasted on a canvas would become a link card, and so nothing was pasted. It becomes a card holding the
+  address as a link (`pasted-address.ts`).
+- The editor only logs much of what goes wrong inside it, so the browser test fails on console errors too.
 - Pasting HTML or Markdown that names a web picture made the editor fetch it at once, first through an image proxy run by
   the editor's authors. It now fetches nothing from another site, and the picture is left out until T031 adds loading
   on a click. The package's image proxy and link preview service are not used either, and a note that already holds a
@@ -291,14 +297,17 @@ React file.
 - An unmounted editor left undo managers on the note (the store's, and one for each table cell and code block). They are
   destroyed from outside. One belonging to text that was removed while the editor was open is not found, and stays with
   the document until the document goes; a patch to `affine-rich-text` would close that.
-- Read-only is patchy: the store is marked and the text fields heed it, but key bindings delete selected text and a
-  frame's title opens to be typed over. `read-only.ts` refuses the events that lead to an edit. It holds the editor
-  still; who may change a note is for the gateway to decide.
+- Read-only is patchy: the store is marked and the text fields heed it, but key bindings delete selected text, a
+  frame's title opens to be typed over and a dropped file is written. `read-only.ts` refuses the events that lead to
+  an edit. It holds the editor still; who may change a note is for the gateway to decide.
 
 **For later tasks**
 
 - T004: one of the app's utility classes, `.border`, matched a class of the editor's and framed its cards. One rule undoes
   it. Scoping the editor's styles does not stop the app's from reaching in, so the pages need looking at both ways.
+- T031: under `pnpm dev` the editor does not load (the app itself does). Vite pre-bundles the editor's packages
+  without the two steps their sources need. It takes leaving them out of pre-bundling, listing the CommonJS packages
+  under them, and running their compile step before React's. A production build is not affected.
 - T025: pictures and files stay in memory, with the document, until the gateway stores them.
 - The editor is opened for tests and pictures by a page of its own: `pnpm --filter @hundredfold/web run notes-editor`,
   then `/dev/notes-editor.html`. It is in no shipped build.

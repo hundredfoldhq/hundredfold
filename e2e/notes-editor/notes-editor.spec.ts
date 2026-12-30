@@ -11,7 +11,11 @@ interface Harness {
   unmount(): void
   blocks(): string[]
   text(): string
-  doc: { getMap(name: string): Map<string, Map<string, unknown>>; _observers: Map<string, Set<unknown>> }
+  doc: {
+    getMap(name: string): Map<string, Map<string, unknown>>
+    on(event: 'update', handler: () => void): void
+    _observers: Map<string, Set<unknown>>
+  }
 }
 
 declare global {
@@ -32,6 +36,8 @@ test.beforeEach(async ({ page, baseURL }) => {
   tabs = []
   page.on('popup', (popup) => tabs.push(popup.url()))
   page.on('pageerror', (error) => errors.push(error.message))
+  // The editor catches much of what goes wrong inside it and only says so on the console.
+  page.on('console', (message) => message.type() === 'error' && errors.push(message.text()))
   // The whole context's requests, so that a worker's or another tab's are seen too.
   page.context().on('request', (request) => {
     const url = request.url()
@@ -90,6 +96,14 @@ async function writeOnLastLine(page: Page, words: string): Promise<void> {
   await type(page, words)
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain(words)
 }
+
+/** Pastes what a browser would put on the clipboard, into whatever has the focus. */
+const paste = (page: Page, data: Record<string, string>) =>
+  page.evaluate((data) => {
+    const clipboard = new DataTransfer()
+    for (const [kind, value] of Object.entries(data)) clipboard.setData(kind, value)
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
+  }, data)
 
 test('the page and the canvas both open, light and dark', async ({ page }) => {
   for (const query of ['', '?dark=1']) {
@@ -160,16 +174,10 @@ test('a picture named in pasted text is not fetched from anywhere', async ({ pag
   await page.route(/pictures\.example|workers\.dev/, (route) => route.abort())
   await open(page, '?empty=1')
   await writeOnLastLine(page, 'First ')
-  const paste = (data: Record<string, string>) =>
-    page.evaluate((data) => {
-      const clipboard = new DataTransfer()
-      for (const [kind, value] of Object.entries(data)) clipboard.setData(kind, value)
-      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
-    }, data)
-  await paste({ 'text/html': '<p>from a page</p><img src="https://pictures.example/cat.png">', 'text/plain': 'from a page' })
+  await paste(page, { 'text/html': '<p>from a page</p><img src="https://pictures.example/cat.png">', 'text/plain': 'from a page' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('from a page')
   await writeOnLastLine(page, ' then ')
-  await paste({ 'text/plain': '![dog](https://pictures.example/dog.png) and words' })
+  await paste(page, { 'text/plain': '![dog](https://pictures.example/dog.png) and words' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('and words')
   // The check after each test finds any request that left, once a fetch has had time to start.
   await page.waitForTimeout(1500)
@@ -341,6 +349,92 @@ test('no toolbar offers a link card, an embedded view, a database or a file to o
   expect(await toolbarOffers(page)).toEqual(
     only(['Switch shape type', 'Color', 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']),
   )
+
+  await open(page, '?mode=canvas')
+  await page.locator('affine-frame-title').click()
+  expect(await toolbarOffers(page)).toEqual(only(['rename', 'ungroup', 'Background', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']))
+
+  await open(page, '?mode=canvas')
+  await page.mouse.click(829, 230)
+  expect(await toolbarOffers(page)).toEqual(
+    only(['Stroke style', 'Start point style', 'flip-direction', 'End point style', 'Shape', 'text', 'lock', 'More'], [...ORDER, 'delete']),
+  )
+})
+
+/** Drags the arrow at the right of the selected shape out to empty canvas, which opens a panel of things to make there. */
+async function dragArrowOut(page: Page): Promise<void> {
+  await page.mouse.click(770, 110)
+  const arrows = page.locator('edgeless-auto-complete .edgeless-auto-complete-arrow-wrapper')
+  await expect(arrows.first()).toBeVisible()
+  const boxes = await Promise.all((await arrows.all()).map((arrow) => arrow.boundingBox()))
+  const right = boxes.filter((box) => box !== null).sort((a, b) => b.x - a.x)[0]
+  await page.mouse.move(right.x + right.width / 2, right.y + right.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(1150, 650, { steps: 10 })
+  await page.mouse.up()
+  await expect(page.locator('edgeless-auto-complete-panel')).toBeAttached()
+}
+
+test('the panel at the end of a dragged arrow offers no loose text', async ({ page }) => {
+  await open(page, '?mode=canvas')
+  await dragArrowOut(page)
+  expect(await offered(page, 'edgeless-auto-complete-panel edgeless-tool-icon-button')).toEqual(
+    sorted(['Square', 'Ellipse', 'Diamond', 'Triangle', 'Rounded rectangle', 'Note', 'Frame', 'RoundedRect']),
+  )
+})
+
+/** How many groups are on the canvas, and how many things are locked. */
+const groupsAndLocks = (page: Page) =>
+  page.evaluate(() => {
+    const surface = [...window.notesEditor.doc.getMap('blocks').values()].find((block) => block.get('sys:flavour') === 'affine:surface')!
+    const elements = [...(surface.get('prop:elements') as { get(key: 'value'): Map<string, Map<string, unknown>> }).get('value').values()]
+    return { groups: elements.filter((element) => element.get('type') === 'group').length, locked: elements.filter((element) => element.get('lockedBySelf')).length }
+  })
+
+test('locking two things locks each and makes no group of them', async ({ page }) => {
+  await open(page, '?mode=canvas')
+  await page.mouse.click(770, 110)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(770, 330)
+  await page.keyboard.up('Shift')
+  await page.keyboard.press('Control+g')
+  await page.locator('affine-toolbar-widget editor-toolbar').getByTestId('lock').click()
+  await expect.poll(() => groupsAndLocks(page)).toEqual({ groups: 0, locked: 2 })
+})
+
+/** Every link written in a note's text. */
+const links = (page: Page) =>
+  page.evaluate(() =>
+    [...window.notesEditor.doc.getMap('blocks').values()].flatMap((block) => {
+      const text = block.get('prop:text') as { toDelta?(): { insert: string; attributes?: { link?: string } }[] } | undefined
+      return (text?.toDelta?.() ?? []).filter((piece) => piece.attributes?.link).map((piece) => [piece.insert, piece.attributes!.link])
+    }),
+  )
+
+test('a web address pasted on a canvas is kept, as a card holding a link', async ({ page }) => {
+  await page.route(/\.example|example\.com/, (route) => route.abort())
+  await open(page, '?empty=1&mode=canvas')
+  await page.mouse.click(1150, 700)
+  await paste(page, { 'text/plain': 'https://elsewhere.example/a?b=1' })
+  await expect.poll(() => links(page)).toEqual([['https://elsewhere.example/a?b=1', 'https://elsewhere.example/a?b=1']])
+  expect((await blocks(page)).filter((block) => block === 'note')).toHaveLength(2)
+
+  // Without its scheme it is still a link to the site, not to a page of this one.
+  await page.keyboard.press('Escape')
+  await paste(page, { 'text/plain': 'example.com' })
+  await expect.poll(() => links(page)).toContainEqual(['example.com', 'https://example.com'])
+
+  // Into the text of a card it goes as text does, and makes no other card.
+  await open(page, '?mode=canvas')
+  // The first click takes the card, the next goes into its text.
+  await page.mouse.click(200, 135)
+  await page.mouse.click(200, 135)
+  await page.getByText('Measure the hall').click()
+  await page.keyboard.press('End')
+  await paste(page, { 'text/plain': 'https://elsewhere.example/b' })
+  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('Measure the hallhttps://elsewhere.example/b')
+  expect((await blocks(page)).filter((block) => block === 'note')).toHaveLength(1)
+  await page.waitForTimeout(1000)
 })
 
 test('a file the note says to show embedded is a card all the same', async ({ page }) => {
@@ -368,6 +462,9 @@ test('nothing left out of a note can be reached by a key', async ({ page }) => {
   await page.keyboard.press('Control+a')
   const toolbar = page.locator('affine-toolbar-widget editor-toolbar')
   await expect(toolbar).toBeVisible()
+  await page.keyboard.press('Control+g')
+  await page.waitForTimeout(500)
+  expect(await drawn(page)).not.toContain('group')
   await toolbar.getByRole('button', { name: 'More', exact: true }).click()
   await expect(page.getByTestId('duplicate').or(toolbar.getByText('Duplicate')).first()).toBeVisible()
   await expect(page.getByText(/linked doc|group section/i)).toHaveCount(0)
@@ -463,24 +560,33 @@ test('code is highlighted in the languages the app knows, and another keeps its 
   await expect.poll(() => codeColours(page)).toBeGreaterThan(1)
 })
 
-test('a read-only note is changed by no key, double-click, paste or drop', async ({ page }) => {
-  const held = () => page.evaluate(() => JSON.stringify(window.notesEditor.doc.getMap('blocks').toJSON()))
+test('a read-only note is changed by no key, pointer, paste or drop', async ({ page }) => {
+  // Any write to the note at all, one that leaves it as it was among them.
+  const watch = () =>
+    page.evaluate(() => {
+      const counter = window as unknown as { written: number }
+      counter.written = 0
+      window.notesEditor.doc.on('update', () => counter.written++)
+    })
+  const written = () => page.evaluate(() => (window as unknown as { written: number }).written)
+  const drag = async (from: [number, number], to: [number, number]) => {
+    await page.mouse.move(...from)
+    await page.mouse.down()
+    await page.mouse.move(...to, { steps: 8 })
+    await page.mouse.up()
+  }
   const press = async (...keys: string[]) => {
     for (const key of keys) await page.keyboard.press(key)
   }
   const EDITING_KEYS = ['Delete', 'Backspace', 'Enter', 'Tab', 'x']
 
   await open(page, '?readonly=1')
-  const before = await held()
+  await watch()
   await page.getByText('Measure the hall').click({ clickCount: 3 })
   await press(...EDITING_KEYS, 'Control+d', 'Control+b', 'Control+x', 'Control+z')
-  await page.evaluate(() => {
-    const clipboard = new DataTransfer()
-    clipboard.setData('text/plain', 'pasted words')
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
-  })
+  await paste(page, { 'text/plain': 'pasted words' })
   await page.waitForTimeout(500)
-  expect(await held()).toBe(before)
+  expect(await written()).toBe(0)
 
   await page.evaluate(() => window.notesEditor.mount('canvas', true))
   await expect(page.locator('affine-edgeless-root')).toBeVisible()
@@ -494,7 +600,19 @@ test('a read-only note is changed by no key, double-click, paste or drop', async
   await page.mouse.click(770, 110)
   await press('ArrowRight', 'Control+d', ...EDITING_KEYS)
   await page.mouse.click(1150, 700)
-  await press('Control+a', 'f', 'Control+g', '[', 'Delete')
+  await press('Control+a', 'ArrowLeft', 'Shift+ArrowDown', 'f', 'Control+g', '[', 'Delete')
+  // Dragging: a shape, a card, a corner of the selection, and then with the keys of the tools first.
+  await drag([770, 110], [650, 150])
+  await drag([300, 600], [350, 650])
+  await page.mouse.click(770, 110)
+  await drag([908, 163], [960, 200])
+  for (const key of ['p', 'e', 's', 'c', 'f', 'n']) {
+    await press('Escape', key)
+    await drag([700, 700], [800, 750])
+    await drag([770, 110], [780, 420])
+  }
+  await page.mouse.click(1150, 700)
+  await paste(page, { 'text/plain': 'https://elsewhere.example/a' })
   await page.evaluate(() => {
     const files = new DataTransfer()
     files.items.add(new File(['x'], 'dropped.txt', { type: 'text/plain' }))
@@ -502,5 +620,5 @@ test('a read-only note is changed by no key, double-click, paste or drop', async
     for (const kind of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(kind, { dataTransfer: files, bubbles: true, cancelable: true, clientX: 1100, clientY: 750 }))
   })
   await page.waitForTimeout(500)
-  expect(await held()).toBe(before)
+  expect(await written()).toBe(0)
 })

@@ -92,6 +92,7 @@ Nothing shows a note until this stage is reviewed.
       directly (FR-020).
       Known limit from T002: each table cell or code block removed while the editor is open leaves its undo manager on the
       note until the note goes. Measure a long-open page here.
+      Also from T002: make the editor load under `pnpm dev` ([research.md](research.md), "For later tasks").
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
       to the byte (FR-006, SC-007), and the shipped `notes` skill

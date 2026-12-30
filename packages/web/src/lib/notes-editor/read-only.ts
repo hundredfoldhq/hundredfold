@@ -21,6 +21,11 @@ export function holdStill(std: BlockStdScope, host: HTMLElement): void {
     if (EDITS.has(name) && !harmless(context.get('defaultState').event)) return
     run.call(std.event, name, context, runners)
   }
-  // Some parts listen for the second click themselves, a frame's title among them.
+  // Some parts listen on the page for themselves: a frame's title for the second click, the file blocks for a drop.
   host.addEventListener('dblclick', (event) => event.stopPropagation(), { capture: true })
+  host.addEventListener('drop', (event) => {
+    // Cancelled as well, or the browser would open the dropped file in the note's place.
+    event.preventDefault()
+    event.stopPropagation()
+  }, { capture: true })
 }
