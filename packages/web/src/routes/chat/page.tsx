@@ -72,6 +72,8 @@ import type { GatewayFileRef } from '@/lib/gateway-file'
 import { useSettings } from '@/routes/settings-provider'
 import { useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query-keys'
+import { askConfirm } from '@/lib/ask'
+import { raiseNotice } from '@/lib/notices'
 import { cn } from '@/lib/utils'
 import type { ViewMode } from '@/lib/view-mode'
 import type { GatewayEvent } from '@hundredfold/gateway-events'
@@ -655,7 +657,7 @@ function ChatPage() {
         qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
       }
     } catch (err: any) {
-      window.alert(`Duplicate failed: ${err.message || 'Unknown error'}`)
+      raiseNotice({ level: 'error', title: 'Duplicate failed', description: err.message || 'Unknown error' })
     }
   }, [chatTabs, duplicateSessionMutation, qc, navigate])
 
@@ -886,7 +888,13 @@ function ChatPage() {
     const timer = setTimeout(requestGatewaySwitcher, LIST_UNFOLD_MS)
     return () => clearTimeout(timer)
   }, [listOpen])
-  const deleteSession = { run: () => { if (focusedSessionId && window.confirm('Delete this session?')) handleDeleteSession(focusedSessionId) }, enabled: !!focusedSessionId }
+  const deleteSession = {
+    run: () => {
+      if (!focusedSessionId) return
+      void askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true }).then((yes) => { if (yes) void handleDeleteSession(focusedSessionId) })
+    },
+    enabled: !!focusedSessionId,
+  }
   useRegisterCommands({
     'new-chat': { run: handleNewChat },
     'next-session': { run: () => navigateSession(1) },

@@ -239,16 +239,18 @@ test("a real build exits nonzero, and does not compile, when dist/src cannot be 
   const pkg = scratchPackage(t);
   assert.equal(runBuild(pkg).status, 0);
   const shared = path.join(pkg, "dist", "src", "shared");
-  // A directory whose entries cannot be unlinked: the removal fails part-way.
+  // Leave the tree partly removed up front: how far the failing removal gets
+  // before it stops depends on the order the directory is walked in.
+  const migrate = path.join(pkg, "dist", "src", "work-items", "migrate.js");
+  fs.rmSync(migrate);
+  // A directory whose entries cannot be unlinked, so the removal fails.
   fs.chmodSync(shared, 0o555);
   try {
-    const migrate = path.join(pkg, "dist", "src", "work-items", "migrate.js");
     const failure = runBuild(pkg);
     assert.notEqual(failure.status, 0, `${failure.stdout}\n${failure.stderr}`);
     assert.match(failure.stderr, /EACCES/);
     assert.doesNotMatch(failure.stdout, /build: compiled to dist/);
-    // The removal got part-way (the sibling directory is gone, the protected one is not)
-    // and the build stopped there rather than recompiling over what was left.
+    // The build stopped there rather than recompiling over what was left.
     assert.ok(fs.existsSync(path.join(shared, "local-db-guard.js")));
     assert.equal(fs.existsSync(migrate), false, "nothing was compiled over the partial tree");
   } finally {

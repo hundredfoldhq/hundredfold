@@ -10,6 +10,7 @@ import { restoreNativeGatewayRecord } from "./native-gateway-restore"
 import { forgetProfileBoundStorage, reconcileProfileBoundStorage, switchProfileBoundStorage } from "./native-gateway-layout"
 import { loadNativeGatewayProfiles } from "./native-gateway-profile-storage"
 import { restartPage } from "./restart-page"
+import { beginRestart, forgetLinkTarget } from "./native-link-target"
 
 let manager: NativeGatewayProfiles | undefined
 
@@ -29,11 +30,13 @@ function createManager(): NativeGatewayProfiles | undefined {
       if (from === undefined) switchProfileBoundStorage(localStorage, undefined, to)
     },
     forgetProfile: (id) => forgetProfileBoundStorage(localStorage, id),
-    // A switch starts the page again, at its root, on the gateway now active: nothing the old one left in
+    // A switch starts the page again, at its root or on the page a link asked for, on the gateway now active: nothing the old one left in
     // memory (an app's code, a cached transcript, a socket) can run or show under the new one. The live
     // layout keys stay the old gateway's until then, so whatever the page writes on its way out is filed
     // under the right gateway, and startup hands them over (restoreNativeGatewayState).
-    afterSwitch: restartPage,
+    afterSwitch: (activeId) => restartPage(beginRestart(activeId)),
+    // A link's page is for the switch it was asked with: one that ends here must not send a later one to it.
+    afterStay: forgetLinkTarget,
   })
 }
 
@@ -63,6 +66,14 @@ export function installSavedNativeGateway(): string | undefined {
   if (!profiles || !active) return undefined
   installGatewayTransport(profiles.transport)
   return active.origin
+}
+
+/** Switches to a paired gateway from outside its own screens, which may run before any gateway was installed. */
+export function selectNativeGatewayProfile(id: string): Promise<void> {
+  const profiles = nativeGatewayProfiles()
+  if (!profiles) return Promise.reject(new Error("The native gateway bridge is unavailable"))
+  installGatewayTransport(profiles.transport)
+  return profiles.select(id)
 }
 
 export function nativeGatewaySnapshot(): NativeGatewayProfilesSnapshot | undefined {
