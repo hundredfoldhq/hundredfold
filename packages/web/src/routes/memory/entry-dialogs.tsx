@@ -106,6 +106,11 @@ function Readers({ ask }: { ask: MoveAsk }) {
   )
 }
 
+/** A pin does not travel: it is a decision about one store's chats. */
+function PinComesOff({ pinned }: { pinned: boolean }) {
+  return pinned ? <p className="mem-dlg__p mem-say--quiet">Moving it takes its pin off.</p> : null
+}
+
 /** The second step of a move out of a private store: what will be read, and by whom. */
 function MoveOut({ entry, ask, moving, onMove, onClose }: Pick<MoveDialogProps, "entry" | "moving" | "onMove" | "onClose"> & { ask: MoveAsk }) {
   // What was on screen when it was asked: words that change under the dialog are not shown to others by a press meant for the old.
@@ -117,6 +122,7 @@ function MoveOut({ entry, ask, moving, onMove, onClose }: Pick<MoveDialogProps, 
       <p className="mem-quote">{entry.text}</p>
       <Readers ask={ask} />
       <p className="mem-dlg__p mem-say--quiet">{agents} Whoever cannot read {ask.fromName} is not told that it came from there, or what it said before.</p>
+      <PinComesOff pinned={entry.pinned} />
       {changed && !moving && <p className="mem-error" role="alert">This entry changed while this was open. The text above is as it is now.</p>}
       <div className="mem-dlg__f">
         <Button variant="secondary" autoFocus onClick={onClose}>{moving ? "Close" : "Cancel"}</Button>
@@ -138,6 +144,7 @@ function ChooseStore(props: MoveDialogProps) {
   return (
     <>
       <p className="mem-dlg__p mem-say--quiet">It keeps its history. Agents recall it from the new store from now on.</p>
+      <PinComesOff pinned={entry.pinned} />
       <Stores {...props} picked={chosen?.id ?? null} onPick={setPicked} />
       <Problems gone={gone} failure={failure} />
       <div className="mem-dlg__f">

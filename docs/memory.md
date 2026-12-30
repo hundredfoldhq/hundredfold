@@ -135,7 +135,7 @@ Open an entry to read it, see where it came from and every change made to it, an
 | Action | What it does |
 |---|---|
 | **Edit** | Change the text, or whether it is a `fact` or a `log`. If somebody else saved first, you see their text beside yours and choose. Unsaved words are kept in that browser tab |
-| **Move** | Put it in another store. It keeps its history. Moving it out of a [private store](#private-stores-on-the-page) asks first |
+| **Move** | Put it in another store. It keeps its history, but not a pin. Moving it out of a [private store](#private-stores-on-the-page) asks first |
 | **Archive** and **Restore** | Take it out of recall, and bring it back at full strength |
 | **Pin** | Stop it fading, and [give it to every new chat](#pinned-entries) that recalls the store |
 | **Delete for good** | Archived entries only. The text leaves the entry, its history and search, and Activity keeps a line saying who deleted it. This cannot be undone, and copies may remain on the mem0 server, in [backups](backups.md) and in chats, and traces of the text in unused space in the database file until it is overwritten, so change a password or key that was saved by mistake. On a large store it takes some seconds, and the gateway answers nothing else meanwhile |
@@ -338,8 +338,13 @@ see them.
   its chat saves to, and not once the chat has read something private. A chat with no department saves to the company
   store, so it can pin there. **Activity** shows every pin and unpin.
 - **Changing an entry.** An agent can't edit or archive a pinned entry. It unpins it first, where it may.
-- **When a change shows.** A new chat has the list as it is then. An open chat is not told that it changed and keeps the
-  list it started with, apart from opencode, which is given it afresh after a compaction.
+- **Moving an entry takes its pin off.** A pin is for one store's chats. Pin it again where it lands if it belongs in
+  front of those too.
+- **When a change shows.** A new or removed pin reaches new chats. An open chat is not told, and keeps the list it was
+  given until it is compacted: opencode then gets the current one, and Claude Code gets it the next time its process starts
+  after that. So unpinning or deleting an entry does not take its text out of a chat that already has it.
+- **Entries you pinned before this version** are now listed in new chats too. Until then a pin only stopped an entry
+  fading, so look through **Pinned** after updating.
 
 ### Move a state file to pinned entries
 

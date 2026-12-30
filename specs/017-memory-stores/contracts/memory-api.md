@@ -163,8 +163,12 @@ private store: unmarked it cannot reach that store's entries by id, and marked i
 the instructions of every session that recalls the store (contracts/instructions.md), and unpinning lets the session
 edit or archive the entry as any other. Activity shows each pin and unpin with who made it.
 
-**Pin, move and delete, for a person.** A pin changes neither `version` nor `strength`: it changes no words, and a
-pinned entry is simply never faded. Asking for what already is answers the entry and records nothing. Pinning an
+**Pin, move and delete, for a person.** A pin or an unpin leaves `version` as it is: it changes no words, and a
+pinned entry is simply never faded. Whenever a pin comes off an entry that stays live, the entry is at full strength
+again (phase 5), so that a long pin is not followed by the sweep that night. A move to another store takes the pin off,
+in the same change, whether it is this route, `POST /moves` or accepting a suggestion: a pin is a decision about one
+store's sessions. Activity then has an `unpin` line under the store it left, and nothing tells the store it arrives in.
+A move to the store it is in changes nothing. Asking for what already is answers the entry and records nothing. Pinning an
 archived entry is `403 not_allowed`: restore it first. A move answers the entry as its mover may see it, `movedFrom`
 included only when they may read that store.
 

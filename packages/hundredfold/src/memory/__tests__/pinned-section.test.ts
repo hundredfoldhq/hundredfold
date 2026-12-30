@@ -119,6 +119,43 @@ describe.each(["claude", "opencode"] as const)("on a %s session", (engine) => {
     expect(section(outsider)).not.toContain("left out");
   });
 
+  it("is byte for byte the same when built again, after a recall and with entries saved in the same moment", async () => {
+    const [first, second] = [await pinned("support", "one of two"), await pinned("support", "two of two")];
+    w.h.db.prepare("UPDATE memory_entries SET created_at = '2027-01-01T00:00:00.000Z'").run();
+    const session = await onSupport();
+    const before = build(session);
+    expect(lines(session).map((line) => line.slice(2, 18))).toEqual([first, second].sort().reverse());
+    expect((await w.as(session, "POST", "/api/memory/recall", { query: "two" })).body.entries.length).toBeGreaterThan(0);
+    vi.useFakeTimers({ now: new Date("2031-06-01T12:00:00.000Z"), toFake: ["Date"] });
+    try {
+      expect(section(session)).toBe(/(^|\n)(## Memory\n[\s\S]*?)(\n\n## |\n\n# |$)/.exec(before)![2]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("is built from what the session may read now: a store that turned private and shut it out gives no pins", async () => {
+    await pinned("support", "the refund limit is 100");
+    const company = await pinned("company", "release day is Thursday");
+    const session = await working("platform-agent", "support");
+    expect(lines(session)).toHaveLength(2);
+    p.hide("support");
+    expect(lines(session)).toEqual([expect.stringContaining(company)]);
+    expect(section(session)).not.toContain("left out");
+  });
+
+  it("gives a marked session a private store's pins only while it may still read it", async () => {
+    p.hide("vault");
+    p.grant("vault", "support-agent");
+    await pinned("vault", "the safe code changes monthly");
+    const session = w.session("support-agent").id;
+    p.mark(session, "vault");
+    expect(part(session)).toContain("safe code");
+    w.h.db.prepare("DELETE FROM board_employee_grants WHERE employee = 'support-agent'").run();
+    expect(section(session)).not.toContain("safe code");
+    expect(part(session)).toBeUndefined();
+  });
+
   it("marks for good a session whose Todo alone made it private, once a private pin is in its instructions", async () => {
     p.hide("vault");
     await pinned("vault", "the safe code changes monthly");

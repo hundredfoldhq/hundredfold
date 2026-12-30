@@ -429,7 +429,8 @@ default, replacing state files read by hand.
   memory is on.
 - **FR-035**: In the last phase, pinned entries MUST be put in the instructions of sessions by
   scope, within a fixed size, with a note when some were left out. From then a session that is
-  not marked MAY pin and unpin in the store it writes to.
+  not marked MAY pin and unpin in the store it writes to. A move to another store takes a pin
+  off.
 
 **Connector routing**
 

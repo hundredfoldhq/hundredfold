@@ -69,7 +69,10 @@ Entries pinned in the stores you recall, newest first. Each is a quote of what i
 1 more pinned entry was left out; recall it.
 ```
 
-- Newest first is by when an entry was saved, as the page's Pinned tab lists them, whichever store it is in.
+- Newest first is by when an entry was saved, as the page's Pinned tab lists them, whichever store it is in, with the id
+  as tie-break. Nothing in the part is a strength, an age or a time of day: with nothing changed it is byte for byte the
+  same each time it is built.
+- It is built from what the session may read then: a store it can no longer read gives no pins and no count.
 - An entry is one line: its id, store, writer and date, then its text as a JSON string. Line breaks, other control
   and format characters and `<` are written as `\n` or `\uXXXX`, so no text can end its line, open a heading or a tag, or
   start another entry. Store and writer names are cleaned and cut as a board's is.
@@ -81,10 +84,13 @@ Entries pinned in the stores you recall, newest first. Each is a quote of what i
   for good, as a recall does (this matters only where its Todo's link alone gave it the mark).
 - With nothing pinned the section is byte for byte what it is without this part.
 - A prompt over `context.maxChars` keeps the rules and replaces the entries with how many there are.
-- A pin, an unpin or a change to a pinned entry is **not** a change of the session's rules: no notice is owed. A running
-  conversation keeps the entries it started with, so its prompt cache is left alone. Most engines are given the prompt on
-  a fresh conversation only. Claude Code is handed it on every start, and resumes with the one it recorded first
-  (2.1.358). opencode is given the prompt as it then is once more after a compaction.
+- A pin, an unpin or a change to a pinned entry is **not** a change of the session's rules: no notice is owed, and no
+  copy of what a conversation was given is kept.
+- A new or removed pin reaches new conversations. An open one keeps what it was given until it is compacted: opencode is
+  then given the prompt as it is, and Claude Code, which is handed it on every start but resumes with the one it recorded
+  (2.1.358), takes the new one at its next start after a compaction. So unpinning or deleting an entry does not take its
+  text out of a conversation that has it, and neither does losing access to its store.
+- Entries pinned before this version are put into instructions too, though a pin then only stopped fading.
 
 ## The change notice
 

@@ -50,7 +50,7 @@ async function until(done: () => boolean) {
 }
 
 describe("PUT /entries/:id/pin", () => {
-  it("pins and unpins, changing neither version nor strength", async () => {
+  it("pins and unpins, changing no version, and no strength while it is pinned", async () => {
     const id = await p.add("board:support");
     p.set(id, { strength_at: "2020-01-01T00:00:00.000Z" });
     const pinned = await w.person("PUT", url(id, "/pin"), { pinned: true });
@@ -78,14 +78,52 @@ describe("PUT /entries/:id/pin", () => {
 });
 
 describe("POST /entries/:id/move", () => {
-  it("moves between stores, keeping the pin and where it was first written", async () => {
+  it("moves between stores, taking the pin off and keeping where it was first written", async () => {
     const id = await p.add("board:support");
     await w.person("PUT", url(id, "/pin"), { pinned: true });
     const moved = await w.person("POST", url(id, "/move"), { store: "platform", version: 1 });
-    expect([moved.status, moved.body.entry]).toEqual([200, expect.objectContaining({ store: "board:platform", movedFrom: "board:support", pinned: true, version: 2 })]);
+    expect([moved.status, moved.body.entry]).toEqual([200, expect.objectContaining({ store: "board:platform", movedFrom: "board:support", pinned: false, version: 2 })]);
     const again = await w.person("POST", url(id, "/move"), { store: "company", version: 2 });
-    expect(again.body.entry).toMatchObject({ store: "company", movedFrom: "board:support" });
-    expect((await w.person("GET", url(id))).body.history.map((line: { action: string }) => line.action)).toEqual(["write", "pin", "move", "move"]);
+    expect(again.body.entry).toMatchObject({ store: "company", movedFrom: "board:support", pinned: false });
+    expect((await w.person("GET", url(id))).body.history.map((line: { action: string }) => line.action)).toEqual(["write", "pin", "unpin", "move", "move"]);
+  });
+
+  it("takes the pin off a board's entry moved to company, saying so to the store it left and not to the one it reaches", async () => {
+    const id = await p.add("board:support");
+    await w.person("PUT", url(id, "/pin"), { pinned: true });
+    await w.person("POST", url(id, "/move"), { store: "company", version: 1 });
+    expect(row(id)).toMatchObject({ pinned_at: null, pinned_by: null });
+    const lines = async (store: string) => ((await w.person("GET", `/api/memory/activity?store=${store}`)).body.activity as Array<{ action: string }>)
+      .map((line) => line.action);
+    expect(await lines("board:support")).toContain("unpin");
+    expect((await lines("company")).filter((action) => action.endsWith("pin"))).toEqual([]);
+  });
+
+  it("takes the pin off an entry leaving a private store", async () => {
+    (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, "vault");
+    const id = await p.add("board:vault");
+    await w.person("PUT", url(id, "/pin"), { pinned: true });
+    const moved = await w.person("POST", url(id, "/move"), { store: "company", version: 1, confirm: true });
+    expect([moved.status, moved.body.entry.pinned]).toEqual([200, false]);
+  });
+
+  it("keeps the pin of an entry moved to the store it is in", async () => {
+    const id = await p.add("board:support");
+    await w.person("PUT", url(id, "/pin"), { pinned: true });
+    expect((await w.person("POST", url(id, "/move"), { store: "support", version: 1 })).body.entry).toMatchObject({ pinned: true, version: 1 });
+    expect(actions(id)).toEqual(["write", "pin"]);
+  });
+
+  it.each(["move", "unpin"])("gives a long-pinned entry its full strength when its pin comes off (%s), so the sweep leaves it", async (how) => {
+    const id = await p.add("board:support");
+    await w.person("PUT", url(id, "/pin"), { pinned: true });
+    p.set(id, { strength_at: "2020-01-01T00:00:00.000Z" });
+    if (how === "move") await w.person("POST", url(id, "/move"), { store: "company", version: 1 });
+    else await w.person("PUT", url(id, "/pin"), { pinned: false });
+    const { sweepFaded } = await import("../sweep.js");
+    expect(sweepFaded(w.h.db, new Date())).toBe(0);
+    expect((await w.person("GET", url(id))).body.entry).toMatchObject({ pinned: false, archivedAt: null, version: how === "move" ? 2 : 1 });
+    expect((await w.person("GET", url(id))).body.entry.strength).toBeCloseTo(1, 5);
   });
 
   it("refuses a stale version, a session, a store the mover may not use either way and an archived department", async () => {

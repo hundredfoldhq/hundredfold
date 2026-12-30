@@ -239,6 +239,16 @@ function reindexMoved({ db, now }: Context, row: EntryRow): void {
   }
 }
 
+/**
+ * A pin comes off a live entry, which starts again at full strength: one that was pinned for long would otherwise be
+ * faded by the next sweep. No words change, so the version does not. The line is filed under the store it was pinned in.
+ */
+function takePinOff({ db, now }: Context, row: EntryRow, by: Actor): void {
+  db.prepare("UPDATE memory_entries SET pinned_at = NULL, pinned_by = NULL, strength_base = 1, strength_at = ? WHERE id = ?")
+    .run(now.toISOString(), row.id);
+  recordActivity(db, { action: "unpin", entryId: row.id, store: row.store, by }, now);
+}
+
 function move(context: Context, input: MoveInput): MemoryEntry {
   const { db, now } = context;
   const row = reachableAt(context, input);
@@ -248,6 +258,8 @@ function move(context: Context, input: MoveInput): MemoryEntry {
   ensureStore(db, input.to, now);
   db.prepare("UPDATE memory_entries SET store = ?, moved_from = coalesce(moved_from, store), updated_at = ?, version = version + 1 WHERE id = ?")
     .run(input.to, now.toISOString(), row.id);
+  // A pin is a decision about one store's sessions, so it does not travel.
+  if (row.pinned_at !== null) takePinOff(context, row, input.by);
   staleSuggestions(db, row.id);
   reindexMoved(context, row);
   // A line for each side, so that each side's readers see the move and neither is told of a store it cannot read.
@@ -258,15 +270,18 @@ function move(context: Context, input: MoveInput): MemoryEntry {
   return read(context, input.stores, row.id);
 }
 
-/** A pin leaves strength and version as they are: it changes no words, and a pinned entry is simply never faded. */
+/** A pin changes no words and so no version, and a pinned entry is simply never faded. */
 function pin(context: Context, input: PinInput): MemoryEntry {
   const { db, now } = context;
   const row = reachable(db, input.stores, input.id);
   if ((row.pinned_at !== null) === input.pinned) return toEntry(row, input.stores, now);
-  db.prepare("UPDATE memory_entries SET pinned_at = ?, pinned_by = ? WHERE id = ?")
-    .run(input.pinned ? now.toISOString() : null, input.pinned ? (input.by.id ?? input.by.kind) : null, row.id);
-  const action = input.pinned ? "pin" : "unpin";
-  log(context, { action, entryId: row.id, store: row.store, by: input.by });
+  if (input.pinned) {
+    db.prepare("UPDATE memory_entries SET pinned_at = ?, pinned_by = ? WHERE id = ?")
+      .run(now.toISOString(), input.by.id ?? input.by.kind, row.id);
+    log(context, { action: "pin", entryId: row.id, store: row.store, by: input.by });
+  } else {
+    takePinOff(context, row, input.by);
+  }
   context.changed.push([input.pinned ? "pinned" : "unpinned", row.id, row.store]);
   return read(context, input.stores, row.id);
 }
