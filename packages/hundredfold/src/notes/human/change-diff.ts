@@ -52,6 +52,7 @@ interface Context {
 }
 
 const emptyStep = (): Step => ({
+  oneAction: false,
   removed: [],
   added: [],
   moves: [],

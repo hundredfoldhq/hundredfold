@@ -149,11 +149,21 @@ function putRuns(context: UndoContext): { ids: UnitId[]; chars: string[]; block:
   return [...runs.values()].flat()
 }
 
-/** Whether all of `part` is in `whole`, in order, whatever else stands between. */
-function inOrder(part: string, whole: string): boolean {
-  let at = 0
-  for (let i = 0; i < whole.length && at < part.length; i++) if (whole[i] === part[at]) at++
-  return at === part.length
+/** Whether `whole` holds every character of `part` as often as `part` does, in any order. */
+function holds(whole: string, part: string): boolean {
+  const left = new Map<string, number>()
+  for (let i = 0; i < whole.length; i++) left.set(whole[i], (left.get(whole[i]) ?? 0) + 1)
+  for (let i = 0; i < part.length; i++) {
+    const count = left.get(part[i])
+    if (!count) return false
+    left.set(part[i], count - 1)
+  }
+  return true
+}
+
+const shares = (a: string, b: string): boolean => {
+  const found = new Set(a)
+  return [...b].some((c) => found.has(c))
 }
 
 /** A run cut into the stretches that were put in at once, which have ids in a row. */
@@ -167,22 +177,35 @@ function stretches({ ids, chars }: { ids: UnitId[]; chars: string[] }): string[]
   return found
 }
 
+/** Text a step took out that has nowhere to go back to. */
+function lostText(context: UndoContext): { text: string; step: Step }[] {
+  return context.record.steps.flatMap((step) =>
+    step.cuts
+      .filter((cut) => cut.kind === "text" && !spotFor(context, cut))
+      .map((cut) => ({ text: losable(context, cut).join(""), step }))
+      .filter(({ text }) => text),
+  )
+}
+
 /**
- * Text the change took out, whose old home is gone, may be what it put elsewhere without that being known:
- * a long update can hide where a copy was taken from. A run of the change's text that could be what is left of
- * it stays, all of it: one holding all the lost text in order, or a stretch that is nothing but lost text.
+ * Text the change took out, whose old home is gone, may be what it put elsewhere without that being known.
+ * Removing the change's text could then remove the last of it, so a run that could hold any of it stays, all
+ * of it: one holding all of some lost text, or a stretch that is nothing but lost characters, both in any
+ * order since others move pieces about; and, where a copy could be there, one that shares any character. That
+ * is in the step that lost the text, or anywhere if that step's copies are not all known.
  */
 export function keepStranded(context: UndoContext): void {
-  const cuts = context.record.steps.flatMap((step) => step.cuts)
-  const lost = cuts
-    .filter((cut) => cut.kind === "text" && !spotFor(context, cut))
-    .map((cut) => losable(context, cut).join(""))
-    .filter((text) => text)
+  const lost = lostText(context)
   if (!lost.length) return
+  const pool = lost.map(({ text }) => text).join("")
+  const beside = new Map(lost.map(({ step }) => [step, new Set(spanIds(step.puts).map(unitKey))]))
   for (const run of putRuns(context)) {
     const whole = run.chars.join("")
-    const parts = stretches(run)
-    if (!lost.some((text) => inOrder(text, whole) || parts.some((part) => inOrder(part, text)))) continue
+    const mayHold = ({ text, step }: { text: string; step: Step }): boolean => {
+      const there = !step.oneAction || run.ids.some((id) => beside.get(step)!.has(unitKey(id)))
+      return holds(whole, text) || (there && shares(text, whole))
+    }
+    if (!lost.some(mayHold) && !stretches(run).some((part) => holds(pool, part))) continue
     for (const id of run.ids) context.stayed.add(unitKey(id))
     context.leave(run.block, "kept")
   }

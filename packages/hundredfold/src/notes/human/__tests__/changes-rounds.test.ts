@@ -538,4 +538,7 @@ describe("undoing a change after others edited", () => {
     () => rounds("any order", anyOrderRound, ROUNDS, 80 * 1e6),
     TIMEOUT,
   )
+
+  // Text copied several times over and moved about, then an undo of an undo whose target is gone.
+  it("keeps others' text in rounds that once lost some", () => expect([80000691].map(anyOrderRound)).toEqual([true]))
 })

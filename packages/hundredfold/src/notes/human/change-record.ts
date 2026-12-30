@@ -191,6 +191,7 @@ const isEmpty = (step: Step): boolean =>
 
 /** Typing is one transaction for each key, so steps that only touch characters are joined. */
 function join(into: Step, step: Step): void {
+  into.oneAction &&= step.oneAction
   append(into.cuts, step.cuts)
   append(into.marks, step.marks)
   append(into.elements, step.elements)
@@ -254,6 +255,7 @@ export class ChangeRecorder {
     if (isEmpty(reading.step)) return
     for (const id of spanIds(reading.step.puts)) this.own.add(unitKey(id))
     this.takeBack(reading.step)
+    reading.step.oneAction = oneAction || !!this.stated
     this.findCopies(reading.step, () => factsOf(blocks, reading, atRemoval), oneAction)
     const last = this.steps.at(-1)
     if (last && onlyCharacters(last) && onlyCharacters(reading.step)) join(last, reading.step)

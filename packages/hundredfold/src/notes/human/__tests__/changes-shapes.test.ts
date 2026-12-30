@@ -120,12 +120,15 @@ function codeShortcut(store: Store, id: string, prefix: string): void {
   store.deleteBlock(model, { bringChildrenTo: parent })
 }
 
-/** The paste middleware: the first line replaces what followed the cursor, which ends the last block pasted. */
+/**
+ * The paste middleware: the first line replaces what followed the cursor, and `after`, which is that text or,
+ * over a selection, what followed the selection, ends the last block pasted.
+ */
 function pasteBlocks(store: Store, id: string, cursor: number, lines: [string, string, string], after: string): void {
   const model = block(store, id)
   const parent = above(store, id)
   const index = at(store, id)
-  model.text!.applyDelta([{ retain: cursor }, { delete: after.length }, { insert: lines[0] }])
+  model.text!.applyDelta([{ retain: cursor }, { delete: model.text!.length - cursor }, { insert: lines[0] }])
   store.addBlock("affine:paragraph", { id: "m", text: library.text(lines[1]) }, parent, index + 1)
   store.addBlock("affine:paragraph", { id: "n", text: library.text(lines[2] + after) }, parent, index + 2)
 }
@@ -313,6 +316,51 @@ describe("the editor's shapes", () => {
       })
       flush(world, agent)
       expect(recorder.record().replaced).toEqual(replaced)
+    })
+  })
+})
+
+describe("lost text with nowhere to go back to", () => {
+  const seed = [add("a", "Plan for the summer party"), add("m", "middle", 1), add("z", "end", 2)]
+  const work: Op[] = [
+    { kind: "erase", id: "a", at: 4, length: 21 },
+    add("n", "Invoices for the trip are here", 3),
+  ]
+
+  it.each([
+    { sent: "as two actions", merged: false, left: undefined },
+    // Nothing says these are two edits, so the new block could be what became of the old words.
+    { sent: "as one unmarked update", merged: true, left: "Invoices for the trip are here" },
+  ])("keeps a whole run of the change's text or none of it, sent $sent", ({ merged, left }) => {
+    on(seed, {}, ({ world, agent, ben }) => {
+      const record = written(world, agent, work, merged)
+      const later = [written(world, ben, [{ kind: "delete", id: "a" }], false)]
+      undoChange(world.server, record, later, {})
+      expect(texts(world).n).toBe(left)
+    })
+  })
+
+  // No copy is known of the old words here, which end the last block pasted: they stay, with what was pasted.
+  it("keeps the old words after pasting over a selection, when the block they came from is deleted", () => {
+    on([add("a", "Hello old world")], {}, ({ world, agent, ben }) => {
+      // "old " is selected and pasted over, so only "world" is left of what was after the cursor.
+      const record = act(world, agent, (store) => pasteBlocks(store, "a", 6, ["one", "two", "new "], "world"))
+      const cut = act(world, ben, (store) => store.deleteBlock(block(store, "a")))
+      expect(undoChange(world.server, record, [cut], {}).left).toContainEqual({ block: "n", what: "kept" })
+      expect(texts(world).n).toBe("new world")
+    })
+  })
+
+  it("brings the children of two lost parents back with each parent's together", () => {
+    const parents = [add("P1", "one"), add("P2", "two", 1)]
+    const inside = (id: string, parent: string, index: number) => add(id, id, index, "affine:paragraph", parent)
+    const all = [...parents, inside("a0", "P1", 0), inside("a1", "P1", 1), inside("b0", "P2", 0), inside("b1", "P2", 1)]
+    on(all, {}, ({ world, agent, ben }) => {
+      const gone: Op[] = ["a0", "a1", "b0", "b1"].map((id) => ({ kind: "delete", id }))
+      const record = written(world, agent, gone, false)
+      const later = [written(world, ben, [{ kind: "delete", id: "P1" }, { kind: "delete", id: "P2" }], false)]
+      undoChange(world.server, record, later, {})
+      expect(read(world.server).blocks.get("note")!.children).toEqual(["a0", "a1", "b0", "b1"])
     })
   })
 })

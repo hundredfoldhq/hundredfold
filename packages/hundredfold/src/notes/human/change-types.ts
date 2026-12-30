@@ -85,6 +85,11 @@ export interface Mark {
 
 /** What one transaction did. */
 export interface Step {
+  /**
+   * Its copies are all in it or known: it was marked as one action, or written by code that states what it
+   * copied. Without that a copy of what it took out can be anywhere in the change.
+   */
+  oneAction: boolean
   removed: Removed[]
   added: Added[]
   moves: Move[]
