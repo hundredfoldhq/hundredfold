@@ -46,10 +46,16 @@ function carriedBy(event: string, payload: Record<string, unknown>): CarriedCont
 const movedTodo = (event: string, payload: Record<string, unknown>): boolean =>
   event === "company:changed" && payload.entity === "todo" && payload.fromDepartment !== undefined;
 
-/** The private board a moved Todo's frame says it left. The Todo itself may now be on a board everyone reads. */
-function privateBoardLeft(db: DatabaseType, event: string, payload: Record<string, unknown>): string | undefined {
-  const left = payload.fromDepartment;
-  return movedTodo(event, payload) && typeof left === "string" && isPrivateBoard(db, left) ? left : undefined;
+/**
+ * The fields of a Todo's frame that name a private board, each group with the board it names. They are judged apart from
+ * the board the Todo is on: it may have left that board, or be a sub-task whose own department is another one.
+ */
+function privateNames(db: DatabaseType, event: string, payload: Record<string, unknown>): Array<{ board: string; fields: string[] }> {
+  if (event !== "company:changed" || payload.entity !== "todo") return [];
+  return [
+    { board: payload.fromDepartment, fields: ["fromDepartment", "fromRootId"] },
+    { board: record(payload.value).department, fields: ["value"] },
+  ].filter((name): name is { board: string; fields: string[] } => typeof name.board === "string" && isPrivateBoard(db, name.board));
 }
 
 /**
@@ -78,16 +84,16 @@ export function privateFrameFilter(db: DatabaseType, event: string, data: unknow
   const owner = typeof payload.sessionId === "string" ? closedOwnerOf(db, payload.sessionId) : undefined;
   const anyPrivate = privateBoards(db).size > 0;
   const boards = anyPrivate ? privateBoardsCarried(db, carriedBy(event, payload)) : [];
-  const left = anyPrivate ? privateBoardLeft(db, event, payload) : undefined;
-  if (boards.length === 0 && owner === undefined && left === undefined) return undefined;
+  const names = anyPrivate ? privateNames(db, event, payload) : [];
+  if (boards.length === 0 && owner === undefined && names.length === 0) return undefined;
   return (reader) => {
     // A scheduler run's, or a member's chat's, frames are for who may open it (calls C38 and C97), and only then a matter of boards.
     if (owner !== undefined && !opensClosed(reader, owner)) return null;
     const visibility = new Visibility(db, reader);
     if (!boards.every((board) => visibility.canReadBoard(board))) return standIn(visibility, event, payload);
-    if (left === undefined || visibility.canReadBoard(left)) return { event, payload: data };
-    const { fromDepartment: _unnamed, ...rest } = payload;
-    return { event, payload: rest };
+    const untold = names.filter((name) => !visibility.canReadBoard(name.board)).flatMap((name) => name.fields);
+    if (untold.length === 0) return { event, payload: data };
+    return { event, payload: Object.fromEntries(Object.entries(payload).filter(([field]) => !untold.includes(field))) };
   };
 }
 

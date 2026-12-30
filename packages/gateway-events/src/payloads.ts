@@ -33,10 +33,14 @@ export type CompanyChangedEvent =
   | {
     entity: "todo"; action: string; id: string; sessionId?: string
     /** Absent only on a `removed` frame, which tells a board member that a Todo left what they can read and names nothing else. */
-    version?: number; value?: JsonObject
+    version?: number
+    /** The Todo's row. An operator socket is not sent it when the row's own department is a private board its reader is not on. */
+    value?: JsonObject
     /** The department the Todo's board was before a write that moved it (a department change, an assignment that derived one, a reparent). A board member's feed uses it to say a card left their board.
      *  An operator socket is not sent it when that board is private and the socket's reader is not on it. */
     fromDepartment?: string | null
+    /** The root the Todo was under before a reparent. A board member's feed uses it. Withheld along with `fromDepartment`. */
+    fromRootId?: string
   }
   /** A sprint changed: created, renamed, started, completed or deleted, or a
    *  Todo moved in or out of it. Rows embed their sprint, so a listener refetches

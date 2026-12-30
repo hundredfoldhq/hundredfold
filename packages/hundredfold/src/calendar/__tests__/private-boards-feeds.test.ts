@@ -114,6 +114,18 @@ describe("the operator's socket broadcast", () => {
     expect(sent("company:changed", fromOrdinary, reader(outsider))?.payload).toEqual(fromOrdinary);
   });
 
+  it("names neither the private root a Todo left nor the private department it keeps to a socket off them", () => {
+    const moved = changed(open, { fromDepartment: "home", fromRootId: secret, version: 2 });
+    expect(sent("company:changed", moved, reader(holder))?.payload).toEqual(moved);
+    expect(sent("company:changed", moved, reader())?.payload).toEqual(changed(open, { version: 2 }));
+    // A sub-task on a board everyone reads can still be filed under a private one.
+    const filed = changed(open, { version: 3, value: { id: open, department: "home" } });
+    expect(sent("company:changed", filed, reader(holder))?.payload).toEqual(filed);
+    for (const who of [reader(), reader(outsider), undefined]) {
+      expect(sent("company:changed", filed, who)?.payload).toEqual({ entity: "todo", action: "updated", id: open, version: 3 });
+    }
+  });
+
   it("sends everything else to every socket, byte for byte as before", () => {
     for (const [event, payload] of [["company:changed", changed(open)], ["config:reloaded", {}], ["session:updated", { sessionId: "none" }]] as const) {
       expect(sent(event, payload, undefined)?.payload).toEqual(payload);

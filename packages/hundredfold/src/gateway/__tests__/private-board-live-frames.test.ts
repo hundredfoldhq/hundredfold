@@ -23,7 +23,7 @@ async function freePort(): Promise<number> {
   return port;
 }
 
-interface Payload { entity?: string; action?: string; id?: string; fromDepartment?: string | null }
+interface Payload { entity?: string; action?: string; id?: string; fromDepartment?: string | null; fromRootId?: string; value?: { department?: string | null } }
 interface Owner { cookie: string; heard: string[]; socket?: WebSocket }
 
 let port: number;
@@ -188,6 +188,25 @@ describe("a private board on another owner's live socket", () => {
     expect(payloads(heard.a, "todo").some((payload) => payload.fromDepartment === BOARD)).toBe(true);
     expect(payloads(heard.b, "todo").some((payload) => payload.id === todo)).toBe(true);
     expect(heard.b.join("\n")).not.toMatch(/heron-merger/i);
+  });
+
+  // A sub-task keeps its own department, so it can sit on a board everyone reads and still be filed under this one.
+  it("is not named by a sub-task moved off it, or by that sub-task's later changes", async () => {
+    const oldRoot = await createTodo(a, BOARD, "Stays behind");
+    const child = (await as(a, "POST", "/api/work-items", { title: "Moves out", parentId: oldRoot })).workItem.id as string;
+    const newRoot = await createTodo(a, "ops", "Takes it in");
+    const moved = await during(() => as(a, "PUT", `/api/work-items/${child}/parent`, { parentId: newRoot, confirm: true }));
+    const { version } = (await as(a, "GET", `/api/work-items/${child}`)).workItem;
+    const edited = await during(() => as(a, "PATCH", `/api/work-items/${child}`, { title: "Moved out", expectedVersion: version }));
+
+    expect(payloads(moved.a, "todo")).toContainEqual(expect.objectContaining({ id: child, fromDepartment: BOARD, fromRootId: oldRoot }));
+    expect(payloads(edited.a, "todo").some((payload) => payload.id === child && payload.value?.department === BOARD)).toBe(true);
+    for (const heard of [moved.b, edited.b]) {
+      expect(payloads(heard, "todo").some((payload) => payload.id === child)).toBe(true);
+      expect(heard.join("\n")).not.toMatch(/heron-merger/i);
+      expect(heard.join("\n")).not.toContain(`"${oldRoot}"`);
+      for (const frame of heard) expect(decodeGatewayEvent(JSON.parse(frame)), frame).not.toBeNull();
+    }
   });
 
   it("leaves an ordinary department's frames the same for both", async () => {
