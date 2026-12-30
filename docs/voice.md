@@ -68,6 +68,10 @@ voice:
 | Safari on an iPhone or iPad | Voice pauses. When you come back, you hear any reply you missed and it listens again. It may ask for a tap first |
 | Browser on Android | Some browsers carry on and some pause, as on an iPhone |
 
+The Android app asks for the microphone and for notifications, and voice mode needs only the microphone. If you refuse
+notifications, Android hides the voice notification, so there is no **Stop** button on the lock screen: stop voice mode in the
+app, or stop the app from Android's list of active apps.
+
 A phone call pauses voice mode. See [the desktop and phone apps](desktop-and-mobile.md) for how to get the app.
 
 ## If the connection drops

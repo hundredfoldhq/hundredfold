@@ -379,7 +379,7 @@ docker run --rm -v "$PWD:/repo" -e CARGO_TARGET_DIR=/target -w /repo/packages/sh
   cargo test --workspace'
 ```
 
-The Kotlin onset detector, playback ledger and interrupt guard have JVM unit tests:
+The Kotlin onset detector, playback ledger, interrupt guard and permission answer have JVM unit tests:
 
 ```sh
 cd src-tauri/gen/android && ./gradlew :app:testUniversalDebugUnitTest
