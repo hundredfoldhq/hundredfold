@@ -115,6 +115,55 @@ export function beforeNote(state: OrderState, later?: OrderEnd): string | null {
 /** Whether "Set aside" does anything to an order in this state. */
 export const canSetAside = (state: OrderState): boolean => state === "counts" || state === "loop"
 
+/* ── What the calendar says (FR-040 to FR-044) ──────────────────────────────── */
+
+export const OUT_OF_ORDER = "Out of order"
+/** Beside the earlier ones that set where a block is, whichever kind of order each one is. */
+export const AFTER_FACT = "After"
+
+/** Several in one line, each said once: "A", "A and B", "A, B and C". */
+export function listed(names: readonly string[]): string {
+  const once = [...new Set(names)]
+  return once.length < 2 ? once.join("") : `${once.slice(0, -1).join(", ")} and ${once[once.length - 1]}`
+}
+
+export const endNames = (ends: readonly (OrderEnd | null)[]): string => listed(ends.map(endName))
+
+export const waitingFor = (ends: readonly (OrderEnd | null)[]): string => `Waiting for ${ends.length > 0 ? endNames(ends) : "another Todo"}`
+
+/** Of the two that are out of order, the one that should come second is said first, as the order reads. */
+export const shouldFollow = (later: string, earlier: OrderEnd | string | null): string =>
+  `${later} comes after ${typeof earlier === "string" ? earlier : endName(earlier)}`
+
+/** The way to the one being waited for, and its whole name for who cannot see which row it is on. */
+export const openWords = (end: OrderEnd): { said: string; name: string } =>
+  (end.type === "todo" ? { said: `Open ${end.id}`, name: `Open ${endName(end)}` } : { said: "Open the repeat", name: `Open the repeat ${end.title}` })
+
+export const skippedBecause = (end: OrderEnd | null): string => `Skipped because ${endName(end)} was skipped`
+
+const capital = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1)
+
+/** "ACM-1 Write was cancelled", to begin a line with. */
+export const cancelledWords = (ends: readonly (OrderEnd | null)[]): string =>
+  `${capital(endNames(ends))} ${new Set(ends.map(endName)).size === 1 ? "was" : "were"} cancelled`
+
+/** Whose choice a held one is waiting for, as its reader stands to it. */
+export const heldState = (mine: boolean): string => (mine ? "Waiting for your choice" : "Waiting for a choice")
+
+/** Why a Todo or a repeat is held. `mine` is false for one who may read it and not choose. */
+export function heldQuestion(ends: readonly (OrderEnd | null)[], later: "todo" | "series", mine: boolean): string {
+  const names = [...new Set(ends.map((end) => (end ? `“${end.title}”` : HIDDEN_END)))]
+  const cancelled = `${capital(listed(names))} ${names.length === 1 ? "was" : "were"} cancelled`
+  if (later === "series") return `${cancelled}, so none of its days get time until ${mine ? "you choose" : "somebody chooses"}.`
+  return `${cancelled}, so this is waiting for ${mine ? "your" : "a"} choice.`
+}
+
+/** The quick fix that sets orders aside, naming every earlier one. */
+export const setAsideWords = (ends: readonly (OrderEnd | null)[], orders: number): string =>
+  `Set aside the ${orders === 1 ? "order" : "orders"} after ${endNames(ends)}`
+/** Said before it is pressed, where one of them is the repeat's and so goes for more than the day it is pressed on. */
+export const EVERY_DAY = "For every day of the repeat"
+
 /* ── Changes not yet sent ───────────────────────────────────────────────────── */
 
 /** A change as an editor holds it until Save: the operation, with the end it names, so that it can be shown. */

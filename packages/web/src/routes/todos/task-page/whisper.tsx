@@ -1,5 +1,7 @@
-import { ChevronRight, CornerDownRight, Flag, Folder, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
+import { Link } from "react-router-dom"
+import { Ban, ChevronRight, CornerDownRight, Flag, Folder, Link2, Paperclip, Pencil, Plus, RotateCw, Tags, UserRound } from "@/components/ui/icon"
 import type { Employee, WorkItemEventWire } from "@/lib/api"
+import { HIDDEN_END } from "@/lib/orders"
 import { STATUS_LABEL } from "@/lib/todos"
 import { displayNameOf, OPERATOR_ASSIGNEE, type Viewer } from "../util"
 import { EmployeeForMemberChip, EventActor, MemberChip, useViewer } from "../attribution"
@@ -17,6 +19,8 @@ interface Whisper {
   Icon: typeof Pencil
   text: string
   tinted?: boolean
+  /** A Todo the sentence names, which is drawn as the way to it. */
+  todo?: string
 }
 
 /** A kind's sentence: fixed when it never varies, a reader of the event's
@@ -34,6 +38,12 @@ const ESCALATED_TEXT: Record<string, string> = {
   block_loop_detected: "escalated it — blocked again for the same reason",
 }
 
+/** The move the calendar made because an earlier Todo was skipped: its id, or null for one the reader may not open. */
+function skippedWhisper(earlier: unknown): Whisper {
+  const todo = typeof earlier === "string" ? earlier : undefined
+  return { Icon: Ban, text: `skipped it because ${todo ?? HIDDEN_END} was skipped`, todo }
+}
+
 const WHISPERS: Record<string, WhisperRule> = {
   // Drawn by `CreatedLine`, which says who made it and from where; this is what it reads as where only the words are asked for.
   created: { Icon: Plus, text: "created this Todo" },
@@ -42,6 +52,8 @@ const WHISPERS: Record<string, WhisperRule> = {
     text: `added a sub-Todo${typeof detail.childId === "string" ? ` ${detail.childId}` : ""}`,
   }),
   status_change: (detail, event) => {
+    // Absent on every other move, a cancel included.
+    if (event.toStatus === "cancelled" && detail.skippedFor !== undefined) return skippedWhisper(detail.skippedFor)
     if (detail.bounce === true) {
       return { Icon: CornerDownRight, text: `sent it back · round ${typeof detail.rounds === "number" ? detail.rounds : "?"}` }
     }
@@ -220,6 +232,19 @@ export function whisperOf(event: WorkItemEventWire): Whisper {
   return typeof rule === "function" ? rule(event.detail ?? {}, event) : rule
 }
 
+/** The sentence, with the Todo it names as a link. */
+function Sentence({ text, todo }: Whisper) {
+  if (!todo) return <>{text}</>
+  const [before, after] = text.split(todo)
+  return (
+    <>
+      {before}
+      <Link to={`/todos/${encodeURIComponent(todo)}`} className="focus-outline rounded-sm font-semibold text-[var(--accent)] hover:underline">{todo}</Link>
+      {after}
+    </>
+  )
+}
+
 /** Whom a line names. Never a bare `connector`, `session`, `system` or `agent`: those say what kind of thing it was and not which
  *  (`activity-words.ts`), and the Todo's own creation line says where it came from. */
 export function actorLabel(actor: string | null, byName: Map<string, Employee>, viewer: Viewer): string {
@@ -270,7 +295,7 @@ export function WhisperLine({ event, byName, children }: {
       <span className={`font-semibold ${whisper.tinted ? "text-[var(--system-red)]" : "text-[var(--text-secondary)]"}`}>
         <EventActor actor={event.actor} label={event.actorLabel} byName={byName}>{actorLabel(event.actor, byName, viewer)}</EventActor>
       </span>{" "}
-      {whisper.text}
+      <Sentence {...whisper} />
       {children}
     </FeedLine>
   )

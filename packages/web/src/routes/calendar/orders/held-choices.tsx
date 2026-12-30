@@ -1,7 +1,7 @@
 import { useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { InlineMessage } from "@/components/ui/inline-message"
-import { endTitle, goAhead, waitFor, type AfterOrderWire, type OrderDraft } from "@/lib/orders"
+import { goAhead, heldQuestion, heldState, waitFor, type AfterOrderWire, type OrderDraft } from "@/lib/orders"
 import { PickerPopover, PickerSheet } from "@/routes/todos/pickers/picker-shell"
 import { EarlierList } from "./earlier-list"
 
@@ -19,13 +19,6 @@ export interface HeldChoicesProps {
   apply: (drafts: OrderDraft[]) => void | Promise<unknown>
   /** "Cancel this one too", or "End the repeat"; absent for who may not. `blocked` says why it cannot be done yet. */
   drop?: { label: string; run: () => void; blocked?: string }
-}
-
-function question(held: readonly AfterOrderWire[], later: HeldChoicesProps["later"]): string {
-  const names = [...new Set(held.map((entry) => (entry.earlier ? `“${endTitle(entry.earlier)}”` : endTitle(null))))]
-  const said = names.join(" and ")
-  const cancelled = `${said.charAt(0).toUpperCase()}${said.slice(1)} ${names.length === 1 ? "was" : "were"} cancelled`
-  return later === "series" ? `${cancelled}, so none of its days get time until you choose.` : `${cancelled}, so this is waiting for your choice.`
 }
 
 function useApply(apply: HeldChoicesProps["apply"]) {
@@ -55,8 +48,8 @@ export function HeldChoices({ held, later, exclude, sheet, apply, drop }: HeldCh
   const Shell = sheet ? PickerSheet : PickerPopover
   const skip = new Set([...exclude, ...held.flatMap((entry) => entry.earlier?.id ?? [])])
   return (
-    <div role="group" aria-label="Waiting for your choice" data-testid="order-held" className="my-1.5 flex flex-col gap-2 rounded-[var(--radius-lg)] bg-[var(--fill-tertiary)] p-3">
-      <p className="text-[12.5px] leading-snug text-[var(--text-primary)]">{question(held, later)}</p>
+    <div role="group" aria-label={heldState(true)} data-testid="order-held" className="my-1.5 flex flex-col gap-2 rounded-[var(--radius-lg)] bg-[var(--fill-tertiary)] p-3">
+      <p className="text-[12.5px] leading-snug text-[var(--text-primary)]">{heldQuestion(held.map((entry) => entry.earlier), later, true)}</p>
       <div className="flex flex-wrap items-center gap-1.5">
         <Button type="button" size="sm" variant="secondary" className="pointer-coarse:min-h-11" disabled={busy} onClick={() => void run(goAhead(held))}>Go ahead anyway</Button>
         <div className="relative">
