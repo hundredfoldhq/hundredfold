@@ -87,7 +87,6 @@ export interface ActivityRow {
   detail: string | null;
 }
 
-/** An entry's history, oldest first: every change made to it. A refused request changed nothing and is no part of it. */
 /**
  * 1 where the pin an entry of `memory_entries` has was made by a session, read from its last `pin` line. Anything else,
  * no line included, counts as a person's. `pinned_by` cannot say: an agent may be named as a person's slot reads.
@@ -99,6 +98,7 @@ export function pinnedBySession(db: Database, entryId: string): boolean {
   return db.prepare(`SELECT ${PINNED_BY_SESSION_SQL} FROM memory_entries WHERE id = ?`).pluck().get(entryId) === 1;
 }
 
+/** An entry's history, oldest first: every change made to it. A refused request changed nothing and is no part of it. */
 export function entryHistory(db: Database, entryId: string): ActivityRow[] {
   return db.prepare("SELECT * FROM memory_activity WHERE entry_id = ? AND action <> 'refused' ORDER BY id").all(entryId) as ActivityRow[];
 }

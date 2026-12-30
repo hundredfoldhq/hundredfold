@@ -31,9 +31,15 @@ interface PinnedRow {
  * People's pins before sessions', so that pinning more cannot push a person's out of the room there is; each newest first
  * as the page's Pinned tab lists them.
  */
-const PINNED_SQL = `SELECT id, store, text, writer_kind, writer, created_at FROM memory_entries
-  WHERE store IN (SELECT value FROM json_each(?)) AND pinned_at IS NOT NULL AND archived_at IS NULL
+const PINNED = `FROM memory_entries
+  WHERE store IN (SELECT value FROM json_each(@stores)) AND pinned_at IS NOT NULL AND archived_at IS NULL`;
+const COUNT_SQL = `SELECT store, COUNT(*) AS pins ${PINNED} GROUP BY store`;
+/** Only those whose text could fit: a line is longer than its text, and there may be any number of pins. */
+const PINNED_SQL = `SELECT id, store, text, writer_kind, writer, created_at ${PINNED} AND length(text) < @room
   ORDER BY ${PINNED_BY_SESSION_SQL}, created_at DESC, id DESC`;
+
+/** No line is shorter than its id and date alone. */
+const SHORTEST_LINE = 30;
 
 /** `JSON.stringify` writes out quotes, backslashes and the C0 controls; these are the rest of what could mislead. */
 const UNSAFE = /[<\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
@@ -45,8 +51,15 @@ function writerOf(db: Database, { writer_kind: kind, writer }: PinnedRow): strin
   return promptText(kind === "person" ? personName(db, writer) : writer ?? kind) || kind;
 }
 
-function line(db: Database, told: Told, row: PinnedRow): string {
-  return `- ${row.id} [${told.name(row.store)} · ${writerOf(db, row)} · ${row.created_at.slice(0, 10)}] ${quoted(row.text)}`;
+/** Writes lines, looking each store's and writer's name up once however many entries have it. */
+function liner(db: Database, told: Told): (row: PinnedRow) => string {
+  const names = new Map<string, string>();
+  const once = (key: string, name: () => string): string => names.get(key) ?? names.set(key, name()).get(key)!;
+  return (row) => {
+    const store = once(JSON.stringify([row.store]), () => told.name(row.store));
+    const writer = once(JSON.stringify([row.writer_kind, row.writer]), () => writerOf(db, row));
+    return `- ${row.id} [${store} · ${writer} · ${row.created_at.slice(0, 10)}] ${quoted(row.text)}`;
+  };
 }
 
 function leftOut(count: number, shown: number): string {
@@ -54,10 +67,16 @@ function leftOut(count: number, shown: number): string {
   return count === 1 ? `1 ${more}pinned entry was left out; recall it.` : `${count} ${more}pinned entries were left out; recall them.`;
 }
 
-/** The lines that fit, in order. One too long for the room left is left out whole, and a shorter one after it may still fit. */
-function fitting(lines: readonly string[], room: number): string[] {
+/**
+ * The lines that fit, in order. One too long for the room left is left out whole, and a shorter one after it may still
+ * fit. No more is quoted than could be put in, since this is built on every turn.
+ */
+function fitting(rows: readonly PinnedRow[], quote: (row: PinnedRow) => string, room: number): string[] {
   const kept: string[] = [];
-  for (const each of lines) {
+  for (const row of rows) {
+    if (room <= SHORTEST_LINE) break;
+    if (row.text.length >= room) continue;
+    const each = quote(row);
     if (each.length + 1 > room) continue;
     kept.push(each);
     room -= each.length + 1;
@@ -76,20 +95,25 @@ export interface PinnedPart {
  * content in its instructions, so the session is marked with that board for good first, as a recall of it would.
  */
 export function pinnedPart(db: Database, sessionId: string, told: Told): PinnedPart | null {
-  const rows = db.prepare(PINNED_SQL).all(JSON.stringify(told.scope.recall)) as PinnedRow[];
-  if (rows.length === 0) return null;
-  const boards = [...new Set(rows.map((row) => row.store))].filter((store) => isPrivateStore(db, store));
+  const stores = JSON.stringify(told.scope.recall);
+  const counts = db.prepare(COUNT_SQL).all({ stores }) as Array<{ store: StoreId; pins: number }>;
+  if (counts.length === 0) return null;
+  const boards = counts.map(({ store }) => store).filter((store) => isPrivateStore(db, store));
   recordMarks(db, sessionId, boards.map((store) => departmentOfStore(store)!));
 
-  const lines = rows.map((row) => line(db, told, row));
+  const total = counts.reduce((sum, { pins }) => sum + pins, 0);
   const head = `${HEADING}\n${SAYS}`;
   const room = MAX_PINNED_CHARS - head.length;
-  let kept = fitting(lines, room);
+  const rows = db.prepare(PINNED_SQL).all({ stores, room }) as PinnedRow[];
+  const quoted = new Map<string, string>();
+  const line = liner(db, told);
+  const quote = (row: PinnedRow): string => quoted.get(row.id) ?? quoted.set(row.id, line(row)).get(row.id)!;
+  let kept = fitting(rows, quote, room);
   // Room for the closing line is held back only when there is one to write.
-  if (kept.length < lines.length) kept = fitting(lines, room - leftOut(lines.length, 1).length - 1);
-  const missed = lines.length - kept.length;
+  if (kept.length < total) kept = fitting(rows, quote, room - leftOut(total, 1).length - 1);
+  const missed = total - kept.length;
   return {
     text: [head, ...kept, ...(missed ? [leftOut(missed, kept.length)] : [])].join("\n"),
-    summary: `${HEADING}\n${leftOut(lines.length, 0)}`,
+    summary: `${HEADING}\n${leftOut(total, 0)}`,
   };
 }

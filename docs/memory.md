@@ -313,9 +313,9 @@ Agents with Hundredfold's [tools](mcp.md) get one called `memory`. An agent with
 | `archive` | Take an entry out of recall |
 | `pin` and `unpin` | [Pin an entry](#pinned-entries) of the store it saves to, or take off a pin an agent made |
 
-An agent can edit and archive what is in the stores it recalls from by default, except pinned entries. One that has read something private can do so only
-in the private store it saves to, and an entry in a private store is open to it only once it has read from that store. It can't
-restore or delete.
+An agent can edit and archive what is in the stores it recalls from by default, except pinned entries. One that has read
+something private can do so only in the private store it saves to, and an entry in a private store is open to it only once it
+has read from that store. It can't restore or delete.
 
 An entry that is not used fades. Unused, a fact is archived after about 260 days and a log after about 60. Each recall resets the
 clock and slows the fading, up to eight times as slow.

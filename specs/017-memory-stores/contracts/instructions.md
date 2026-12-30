@@ -71,8 +71,9 @@ Entries pinned in the stores you recall, people's pins first, then agents', each
 
 - Entries a person pinned come first, then those a session pinned, so that sessions pinning more cannot push a person's
   out. Each group is newest first by when an entry was saved, as the page's Pinned tab lists them, whichever store it is
-  in, with the id as tie-break. Who pinned is the entry's last `pin` line in Activity; unclear counts as a person. Nothing in the part is a strength, an age or a time of day: with nothing changed it is byte for byte the
-  same each time it is built.
+  in, with the id as tie-break. Who pinned is the entry's last `pin` line in Activity; unclear counts as a person.
+  Nothing in the part is a strength, an age or a time of day: with nothing changed it is byte for byte the same each time
+  it is built.
 - It is built from what the session may read then: a store it can no longer read gives no pins and no count.
 - An entry is one line: its id, store, writer and date, then its text as a JSON string. Line breaks, other control
   and format characters and `<` are written as `\n` or `\uXXXX`, so no text can end its line, open a heading or a tag, or
