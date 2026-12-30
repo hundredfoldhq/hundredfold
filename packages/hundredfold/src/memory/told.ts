@@ -9,16 +9,22 @@ import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { memoryNotice, toldScope } from "./instructions.js";
+import { memoryNotice, toldMemory } from "./instructions.js";
 import type { SessionScope } from "./scope.js";
 
-/** What a change is judged on: the stores, or that there are none. */
-function scopeHash({ writeStore, recall, mayName }: Pick<SessionScope, "writeStore" | "recall" | "mayName">): string {
-  return createHash("sha256").update(JSON.stringify([writeStore, recall, mayName])).digest("hex").slice(0, 16);
-}
+/** Opens the record of a conversation that was told the session is marked. */
+const MARKED = "m:";
 
-/** The hash of a scope with no memory, which was told nothing of how to reach it. */
-const NO_MEMORY_HASH = scopeHash({ writeStore: null, recall: [], mayName: [] });
+type Judged = Pick<SessionScope, "writeStore" | "recall" | "mayName" | "marked">;
+
+const storesHash = ({ writeStore, recall, mayName }: Judged): string =>
+  createHash("sha256").update(JSON.stringify([writeStore, recall, mayName])).digest("hex").slice(0, 16);
+
+/** What a change is judged on: the stores, or that there are none. */
+const scopeHash = (scope: Judged): string => `${scope.marked ? MARKED : ""}${storesHash(scope)}`;
+
+/** The stores' hash of a scope with no memory, which was told nothing of how to reach it. */
+const NO_MEMORY_HASH = storesHash({ writeStore: null, recall: [], mayName: [], marked: false });
 
 /** Conversation id to hash. Anything that cannot be read is nothing told. */
 function readTold(sessionId: string): Record<string, string> {
@@ -57,8 +63,8 @@ export function forgetMemoryTold(sessionId: string, conversationIds: ReadonlyArr
 export function memoryAfterCompaction(config: HundredfoldConfig, sessionId: string): string | undefined {
   const session = getSession(sessionId);
   if (!session || isQuickSession(session)) return undefined;
-  const scope = toldScope(config, sessionId);
-  return scope ? memoryNotice(scope, { attached: true }) : undefined;
+  const told = toldMemory(config, sessionId);
+  return told ? memoryNotice(told, { introduce: { attached: true }, newlyMarked: true }) : undefined;
 }
 
 export interface TurnMemoryInput {
@@ -84,8 +90,8 @@ export class TurnMemory {
   constructor(private readonly turn: TurnMemoryInput) {}
 
   prompted(): void {
-    const scope = toldScope(this.turn.config, this.turn.sessionId);
-    this.section = scope ? scopeHash(scope) : undefined;
+    const told = toldMemory(this.turn.config, this.turn.sessionId);
+    this.section = told ? scopeHash(told.scope) : undefined;
   }
 
   /**
@@ -95,8 +101,8 @@ export class TurnMemory {
    */
   notice(conversationId: string | undefined, startedByTurn = false): string | undefined {
     this.conversation = conversationId;
-    const scope = toldScope(this.turn.config, this.turn.sessionId);
-    const hash = scope ? scopeHash(scope) : undefined;
+    const told = toldMemory(this.turn.config, this.turn.sessionId);
+    const hash = told ? scopeHash(told.scope) : undefined;
     const known = this.known(conversationId, startedByTurn);
     if (this.turn.command) {
       // It carries no notice and uses none up. A conversation that it moves to a new id, as `/clear` does, begins empty.
@@ -104,9 +110,12 @@ export class TurnMemory {
       return undefined;
     }
     this.carried = hash;
-    if (!scope || hash === known) return undefined;
-    const introduce = known === undefined || known === NO_MEMORY_HASH;
-    return memoryNotice(scope, introduce ? { attached: this.turn.attached } : undefined);
+    if (!told || hash === known) return undefined;
+    const introduce = known === undefined || known.replace(MARKED, "") === NO_MEMORY_HASH;
+    return memoryNotice(told, {
+      ...(introduce ? { introduce: { attached: this.turn.attached } } : {}),
+      newlyMarked: !known?.startsWith(MARKED),
+    });
   }
 
   /** What the conversation last heard: its own record, or the section for one that has none yet. */

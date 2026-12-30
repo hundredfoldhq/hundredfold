@@ -48,9 +48,18 @@ export function unbrokenName(store: StoreId): string {
 /** The longest a name is in a prompt, the "…" of a cut one included. */
 const MAX_PROMPT_NAME_CHARS = 32;
 
+function cut(name: string): string {
+  const plain = [...name];
+  if (plain.length <= MAX_PROMPT_NAME_CHARS) return name;
+  return `${plain.slice(0, MAX_PROMPT_NAME_CHARS - 1).join("").trimEnd()}…`;
+}
+
 /** A name as a prompt gives it: one short line with no markup. */
 export function promptName(store: StoreId): string {
-  const plain = [...cleanName(store, unmarked)];
-  if (plain.length <= MAX_PROMPT_NAME_CHARS) return plain.join("");
-  return `${plain.slice(0, MAX_PROMPT_NAME_CHARS - 1).join("").trimEnd()}…`;
+  return cut(cleanName(store, unmarked));
+}
+
+/** Free text that is no store's name, a person's, as a prompt gives it. Empty when nothing of it shows. */
+export function promptText(text: string): string {
+  return cut(unmarked(text));
 }

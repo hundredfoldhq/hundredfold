@@ -1,14 +1,11 @@
 /** The routes about stores rather than one entry: scope, recall and write, deposits among them. */
-import { operatorMode } from "../calendar/operator-mode.js";
 import { recordMarks } from "../calendar/privacy/marks.js";
 import { privateNotice } from "../calendar/privacy/notice.js";
-import { getUserById } from "../accounts/users.js";
 import { departmentSlugs } from "../gateway/known-departments.js";
 import { existingPersonalBoard, ownerPersonalBoard } from "../gateway/private-boards.js";
 import { json } from "../gateway/route-helpers.js";
 import type { Session } from "../shared/types.js";
-import { memberIdOf } from "../work-items/member-identity.js";
-import { depositPerson, isPrivateStore, personStoreRole } from "./access.js";
+import { depositPerson, isPrivateStore, offeredDeposit, personName, personStoreRole } from "./access.js";
 import { presentRecalled } from "./present.js";
 import { provenanceViewer } from "./provenance.js";
 import { checkedLimit } from "./recall.js";
@@ -200,17 +197,10 @@ export async function recall(call: MemoryCall): Promise<void> {
   });
 }
 
-/** What the person a session deposits for is called. */
-function personName(call: MemoryCall, person: string): string {
-  const mode = operatorMode(call.db);
-  const userId = memberIdOf(person) ?? (mode.closed ? mode.account : null);
-  return (userId ? getUserById(call.db, userId)?.displayName : undefined) ?? "the operator";
-}
-
-/** The deposit a session is offered: none once it is marked, when it writes to its private store or nowhere. */
+/** The deposit a session is offered, as `GET /scope` answers it. */
 function depositOffer(call: MemoryCall, session: Session, rules: SessionScope): { store: string; for: string } | null {
-  const person = rules.marked || rules.noMemory !== null ? undefined : depositPerson(call.db, session);
-  return person === undefined ? null : { store: PERSONAL, for: personName(call, person) };
+  const person = offeredDeposit(call.db, session, rules);
+  return person === undefined ? null : { store: PERSONAL, for: personName(call.db, person) };
 }
 
 export function scope(call: MemoryCall): void {
