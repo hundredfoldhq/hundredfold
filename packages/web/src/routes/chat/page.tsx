@@ -31,6 +31,7 @@ import { ChatPageHeader } from './chat-page-header'
 import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
+import { frontChat } from './front-chat'
 import { TODOS_TAB_TITLE, isNewChatTabId, parseNewChatTabId } from './layout/tab-kind'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
@@ -165,11 +166,9 @@ function ChatPage() {
   const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && (mobileView === 'sidebar' || listAsked(location.state)), pendingNavRef, keptChat, setKeptChat })
   const { adoptRouteChat } = workingSet
   const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
-  // The chat in front, for what the header and the copy key act on. A new chat, a page or a document over a chat
-  // hides it, and the focused session is then only the last chat shown.
-  const frontChatId = focusedTabId && !isChatTabId(focusedTabId) ? null : focusedSessionId
-  // A new chat's composer has a view mode of its own, never the hidden chat's.
-  const paneState = useChatPaneState(committedId, focusedTabId && isNewChatTabId(focusedTabId) ? null : focusedSessionId)
+  const frontChatId = frontChat(workingSet.split.layout, viewport.mobile, focusedSessionId)
+  const newChatInFront = focusedTabId && isNewChatTabId(focusedTabId) ? focusedTabId : null
+  const paneState = useChatPaneState(committedId, focusedSessionId, newChatInFront)
   const sessionMeta = paneState.meta
   // Show-both: the slim nav ribbon is always mounted (desktop); only the chat
   // list folds. The ribbon's top toggle drives listOpen (persisted), so nav
@@ -988,11 +987,13 @@ function ChatPage() {
     // A file tab of the open-chats list leaves selectedId untouched: the underlying session selection is preserved.
   }, [chatTabs.hydrated, chatTabs.activeTab, selectedId, handleSelect, navigate])
 
-  const cliModeAvailable = !sessionMeta?.engine || engineRegistry?.engines?.[sessionMeta.engine]?.supportsPty === true
+  // A new chat is held to no other chat's engine.
+  const frontEngine = newChatInFront ? undefined : sessionMeta?.engine
+  const cliModeAvailable = !frontEngine || engineRegistry?.engines?.[frontEngine]?.supportsPty === true
   const activeSessionTab = chatTabs.activeTab?.kind === 'session' ? chatTabs.activeTab : null
-  const viewSwitchLocked = viewSwitchLockedEngine(sessionMeta?.engine, engineRegistry) && activeSessionTab?.sessionId === focusedSessionId && activeSessionTab.status === 'running'
+  const viewSwitchLocked = viewSwitchLockedEngine(frontEngine, engineRegistry) && activeSessionTab?.sessionId === focusedSessionId && activeSessionTab.status === 'running'
   const cliTitle = viewSwitchLocked
-    ? viewSwitchLockedTitle(sessionMeta?.engine)
+    ? viewSwitchLockedTitle(frontEngine)
     : cliModeAvailable ? undefined : cliUnavailableTitle(engineRegistry)
   const effectiveViewMode: ViewMode = cliModeAvailable ? viewMode : 'chat'
 
@@ -1074,7 +1075,7 @@ function ChatPage() {
     <ChatHeaderMenu
       open={showMoreMenu}
       onOpenChange={setShowMoreMenu}
-      selectedId={frontChatId}
+      selectedId={frontIsDoc ? null : frontChatId}
       sessionMeta={sessionMeta}
       openGlobalSearch={openGlobalSearch}
       effectiveViewMode={effectiveViewMode}
