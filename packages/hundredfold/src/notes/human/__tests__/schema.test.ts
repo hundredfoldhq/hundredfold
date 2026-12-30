@@ -66,6 +66,24 @@ describe("the tables of human notes", () => {
     expect(db.prepare("SELECT slug FROM departments WHERE slug = 'ops'").pluck().get()).toBe("ops");
   });
 
+  it("have the indexes their lookups use", () => {
+    const indexes = objects(shared.initDb()).filter((object) => object.type === "index" && object.sql && isNotes(object));
+    expect(indexes.map((index) => index.name).sort()).toEqual([
+      "idx_human_note_changes_note", "idx_human_note_people_person", "idx_human_note_reads_at",
+      "idx_human_note_versions_note", "idx_human_notes_owner", "idx_text_authors_ref",
+    ]);
+  });
+
+  it("are held to their shape, like the gateway's other tables", () => {
+    const file = shared.initDb().name;
+    shared.__closeDbForTest();
+    const db = new Database(file);
+    db.exec("ALTER TABLE text_authors ADD COLUMN extra TEXT");
+    expect(() => migrate.verifyCurrentWorkItemSchema(db)).toThrow();
+    db.exec("ALTER TABLE text_authors DROP COLUMN extra");
+    db.close();
+  });
+
   it("keeps what is in them through a restart", () => {
     shared.initDb().prepare(
       "INSERT INTO text_authors (kind, ref, person, at, fingerprint) VALUES ('todo', 'ABC-1', 'unrecorded', 'x', 'f')",
