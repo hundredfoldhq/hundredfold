@@ -76,6 +76,9 @@ Nothing shows a note until this stage is reviewed.
       setting (FR-026). A member sees no agent notes and no Agents filter (FR-018).
 - [ ] T037 The note's bar, the line that says who can open it, and who else is here (FR-005, FR-035, FR-040). Tests: the reader
       is never shown to themselves, with the note open in two of their own windows too; an agent goes when it stops.
+- [ ] T038 A tab for each note, as in [screens.md](contracts/screens.md), "Tabs", and one icon for a note everywhere (FR-043,
+      FR-044). Tests: a preview never replaces a chat; one tab for each note; a stored layout holds no title; a note that is
+      gone or closed says nothing of itself; an old `/notes/...` link opens its tab. `docs/workspace.md` says notes are tabs.
 - [ ] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
       Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
       directly (FR-020).

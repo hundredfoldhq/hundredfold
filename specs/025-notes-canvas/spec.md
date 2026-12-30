@@ -2,7 +2,7 @@
 
 **Feature Branch**: `spec/notes-canvas`
 
-**Created**: 2026-12-30, against `main` at e146adfb8. Lines checked at 9dd89364e
+**Created**: 2026-12-30, against `main` at e146adfb8. Lines checked at f993af87d
 
 **Status**: Draft, clarified and planned: [plan.md](plan.md), [tasks.md](tasks.md).
 
@@ -25,6 +25,9 @@ a note, and the change shows on the page as it happens. Cover what a real notes 
   of note by itself. The Page/Canvas pair and the name badges at the top go: they take space and do not say what they mean.
   Agents need a clear way to read human notes, taught by the notes skill, and what they write in Markdown should become the
   rich format by itself.
+- Q: Which of three sidebars? → A: Shelves: one list, with the reader's own notes first, shared ones next, and agents' notes
+  folded away. The icon of a note must be the same in the sidebar and on its tab.
+- Q: What else? → A: Several notes open at once, each in a tab, which can be dragged and dropped as chats can.
 - Q: Who gets human notes in the first release? → A: Everyone with an account gets private notes of their own, and can
   share a note with somebody to read or to edit.
 
@@ -221,6 +224,28 @@ editing; both type while an agent edits; the owner takes the access back, and th
 8. **Given** the owner is about to share, **When** the share dialog opens, **Then** it says that the other person's agents
    come with them.
 
+### User Story 8 - Have several notes open (Priority: P1)
+
+The operator opens a note, and then another. Each is a tab, as a chat is. They drag a note from the sidebar beside a chat,
+and read one while typing in the other.
+
+**Why this priority**: it is how the rest of the app works, and today a second note takes the place of the first.
+
+**Independent Test**: open three notes and a chat, put two side by side by dragging, reload, and find the same tabs in the
+same places.
+
+**Acceptance Scenarios**:
+
+1. **Given** a note in the sidebar, **When** the operator clicks it, **Then** it opens as a preview tab, and the next note
+   clicked takes its place. Double-clicking the tab, or typing in the note, keeps it.
+2. **Given** a note in the sidebar, **When** the operator drags it to a row of tabs or to the edge of a pane, **Then** it
+   opens there and is kept.
+3. **Given** a note that is already open, **When** the operator clicks or drags it again, **Then** that tab is shown or
+   moved. A note never has two tabs in one window.
+4. **Given** open notes, **When** the app is reloaded, **Then** the same tabs are in the same places.
+5. **Given** a note whose access was taken back, or that was deleted, **When** its tab is shown, **Then** the tab says the
+   note is not available and nothing about it, its title included.
+
 ### Edge Cases
 
 - **An agent looks for a human note with a shell**: it is not in `knowledge/`, so the agent has to use the note tools or
@@ -288,6 +313,11 @@ editing; both type while an agent edits; the owner takes the access back, and th
   read the note. Nobody's accepted words may be lost.
 - **FR-008**: Every change to a human note MUST carry who made it: the person, or the agent and its chat. An open note
   MUST mark the blocks an agent changed, and give its name, Show and Undo in one notice.
+- **FR-043**: Wherever the app has tabs, each open note MUST be a tab of its own, of both kinds, and behave as a chat's tab does: a click previews, a
+  double-click or an edit keeps, and it can be dragged from the sidebar or another pane, pinned, closed, brought back and
+  restored after a reload. What the browser keeps for this MUST be the note's address, and never its title or text.
+- **FR-044**: A note's icon MUST be the same wherever it is named: the sidebar, its tab, the overview, search and links. There
+  are three: a page, a page with a canvas, and a Markdown file.
 - **FR-040**: An open note MUST show who else is there, and MUST NOT show the reader to themselves. Each is one small round
   picture, with the name on hover, on focus and for a screen reader. An agent MUST be shown only while it is changing the
   note.

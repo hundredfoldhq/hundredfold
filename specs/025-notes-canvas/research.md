@@ -181,7 +181,7 @@ files of its own, loaded one language at a time. The service worker downloads na
 
 ## 6. The screens, tried
 
-Throwaway code in the real app at `9dd89364e`, with 17 made-up notes. Which kind a note is, who owns it and who it is shared
+Throwaway code in the real app at `9dd89364e`, and for tabs at `f993af87d`, with 17 made-up notes. Which kind a note is, who owns it and who it is shared
 with came from the sample data. Two browsers and the scripted agent were live. Undo, Share and most of the menu did nothing.
 
 **What was wrong**
@@ -198,7 +198,19 @@ with came from the sample data. Two browsers and the scripted agent were live. U
 | **B. Latest first**: no folders, all kinds by when they changed | Picking up where you left off | Agents write often, so their notes bury a person's |
 | **C. Two rooms**: a switch between people's notes and agents' | Never mixing them | An agent's note is a switch away, and search covers one room or has to say why not |
 
-- **D8. A, with the filter.** It answers both requests: one place for everything, and each kind by itself.
+- **D8. A, with the filter.** *The operator's decision.* One place for everything, and each kind by itself.
+
+**A tab for each note**
+
+- **D9. A new kind of tab, not several Notes pages.** The app's tabs already preview, pin, split, restore and drag. A note gets
+  all of it by being one more kind. About 65 lines changed in the shared tab code.
+- Driven with a real mouse: a click opened a preview and the next click replaced it; a double-click kept it; a note dragged to
+  the row of tabs and one dragged to a pane's edge opened there; one opened beside a chat; the same tabs came back after a
+  reload.
+- Before this, every note was drawn in one tab with the Notes icon, so the tab never matched the row in the sidebar.
+- In a narrow pane the editor adds its own side margin, and the text no longer lines up with the title. Its margin is turned
+  off (P3).
+- Not wired: typing in a note keeps its tab.
 
 **Markdown in, rich note out**
 

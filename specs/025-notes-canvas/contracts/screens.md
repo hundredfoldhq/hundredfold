@@ -23,6 +23,7 @@ Agents' notes                9 >
 - Folders open in place. A note is one line: its icon and its title. No preview, no date.
 - The icon says what it is: a page, a page with a canvas, or a Markdown file.
 - A shared note shows its owner's round picture. A locked note, and one closed to agents, shows a small mark.
+- The open note is marked: the one in the tab in front. A row can be dragged (see Tabs).
 - **Agents' notes** starts folded, with a count. It opens by itself when the open note is in it. What somebody folds or opens
   is remembered on that device.
 - **Shared with me** is left out while there is nothing in it. Somebody who does not get agent notes (FR-018) sees neither
@@ -30,9 +31,28 @@ Agents' notes                9 >
 - The filter shows one kind alone, and also decides what the overview shows. Search covers what the filter shows, and says so.
 - New makes a human note in the open folder. A new agent note is made from the Agents filter.
 
+## Tabs
+
+A note is a tab, by the rules chats already have. Nothing new to learn, and a note can sit beside a chat.
+
+| Do this | And |
+| --- | --- |
+| Click a note | It opens as a preview, its title in italics. The next note clicked takes its place. It never takes a chat's |
+| Double-click its tab, or type in the note | It is kept |
+| Drag it to a row of tabs | It opens there, kept |
+| Drag it to the edge of a pane | It opens beside what is there |
+| Click or drag a note that is open | Its tab is shown, or moves. One tab for each note |
+| Reload | The same tabs in the same places |
+
+- The tab has the note's icon and title, as in the sidebar. Renaming the note renames both at once.
+- The tab's id is `note:` and the note's address. The title is asked for, so a note the reader has lost shows "Note" and says
+  that it is not available.
+- Pinning, closing, bringing back, the keyboard and the phone's row of tabs come with the tab, unchanged.
+
 ## The overview
 
-Pressing the word **Notes** shows every note at a glance. It is also what opens when no note is open.
+Pressing the word **Notes** shows every note at a glance, in the Notes tab. It is also what opens when no note is open. A note
+picked there opens in a tab of its own, and the overview stays.
 
 | Filter | What is shown |
 | --- | --- |

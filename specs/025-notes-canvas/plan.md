@@ -16,7 +16,7 @@ as chats that read a private board are. Agent notes and their code do not change
 
 ## What already exists (Principle VII)
 
-Lines verified against `origin/main` at `9dd89364e`. `G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`.
+Lines verified against `origin/main` at `f993af87d`. `G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`.
 
 ### Notes, search and tools
 
@@ -254,6 +254,14 @@ their own name and a pair of tabs.
 - The sidebar is the shared one (`W/routes/notes/notes-sidebar.tsx:49`), with one list in place of its two.
 - Pictures of people and agents are the app's own (`W/components/ui/human-avatar.tsx:15`,
   `W/components/ui/employee-avatar.tsx:32`), so they look as they do in chats and on Todos.
+- A note is a new kind of tab, `note:`, beside the twelve the app has (`W/components/shell/tabs/registry.ts:290`). Today every
+  note shares the one Notes page tab (`W/components/shell/tabs/app-tabs.ts:63`), which stays for the overview. Its address does
+  not change, so old links open the right tab.
+- Dragging uses what chats and consoles use (`W/routes/chat/chat-session-dnd.ts:39`). The layout refuses most tabs dragged in from
+  outside (`W/routes/chat/layout/tab-kind.ts:60`), so notes are added to those it takes.
+- The preview rule for chats takes chats only (`W/routes/chat/layout/split-layout.ts:683`). Notes get the same rule beside it: a
+  note takes the place of a previewed note, never of a chat.
+- One function gives a note's icon, and every place that draws one asks it (FR-044).
 - An agent note keeps today's editor behind **Edit Markdown**. Only its frame is new.
 
 ## Risks
@@ -296,7 +304,7 @@ packages/hundredfold/src/notes/human/   # new: everything for human notes
 └── search.ts      # index and query
 
 packages/web/src/routes/notes/human/    # new: page, canvas, history, share, who is here
-packages/web/src/routes/notes/          # the sidebar's one list, the filter, the overview, an agent note's frame
+packages/web/src/routes/notes/          # the sidebar's one list, the filter, the overview, an agent note's frame, a note's tab
 packages/web/src/lib/notes-editor/      # new: the editor, its CSS, our theme module; loaded on demand
 ```
 
