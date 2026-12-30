@@ -113,10 +113,10 @@ export function Notices() {
         'pointer-events-none fixed inset-x-[var(--space-3)] z-[130] flex flex-col gap-[var(--space-2)]',
         // Below a page's header row, whose buttons it would otherwise cover for as long as it stays.
         'top-[calc(var(--safe-top,0px)+58px)]',
-        // From `sm` up it settles into the top-right corner at a readable
-        // measure; below it, full width is the only way a sentence fits at
-        // 390px without wrapping into a paragraph.
-        'sm:inset-x-auto sm:right-[var(--space-4)] sm:w-[min(380px,calc(100vw-32px))]',
+        // From `sm` up it is centred at a readable measure, clear of the two corners pages keep their buttons in (a
+        // board's New Todo at the top right, a chat's Send at the bottom); below it, full width is the only way a
+        // sentence fits at 390px without wrapping into a paragraph.
+        'sm:mx-auto sm:max-w-[380px]',
       )}
     >
       {notices.map((notice) => (
@@ -136,7 +136,9 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
       role={notice.level === 'error' ? 'alert' : 'status'}
       data-notice={notice.level}
       className={cn(
-        'pointer-events-auto flex items-start gap-[var(--space-3)] rounded-[var(--radius-xl)]',
+        'pointer-events-auto flex gap-[var(--space-3)] rounded-[var(--radius-xl)]',
+        // A title alone sits level with its buttons; with a description under it, everything starts from the top.
+        notice.description ? 'items-start' : 'items-center',
         // The opaque overlay material, no blur: nothing sits behind this to read
         // as a surface, so it has to lift off the page rather than tint it, and
         // a stack of up to six cards would spend the blur budget on its own.
@@ -144,12 +146,12 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
         'shadow-[var(--shadow-overlay)] motion-safe:animate-pop-in',
       )}
     >
-      {/* Nudged down to sit on the first line's centre rather than its box:
+      {/* Over a description, nudged down to the first line's centre rather than its box:
           `items-start` aligns the two tops, and a 6px dot against footnote
           leading reads high without it. */}
       <span
         aria-hidden
-        className="mt-[7px] size-1.5 shrink-0 rounded-full"
+        className={cn('size-1.5 shrink-0 rounded-full', notice.description && 'mt-[7px]')}
         style={{ background: LEVEL_DOT[notice.level] }}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-[2px]">

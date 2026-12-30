@@ -14,6 +14,11 @@ function levelOf({ stopped, started, errors }: Reload): NoticeLevel {
   return stopped.length || started.length ? "success" : "info"
 }
 
+function titleOf({ stopped, started, errors }: Reload): string {
+  if (errors.length) return "Connector reload reported errors"
+  return stopped.length || started.length ? "Connectors reloaded" : "No connector instances to reload"
+}
+
 export function announceReload(result: Reload): void {
   const { stopped, started, errors } = result
   const lines = [
@@ -23,7 +28,7 @@ export function announceReload(result: Reload): void {
   ].filter(Boolean)
   raiseNotice({
     level: levelOf(result),
-    title: lines.length ? "Connectors reloaded" : "No connector instances to reload",
+    title: titleOf(result),
     ...(lines.length ? { description: lines.join("\n") } : {}),
     ...(errors.length ? { dismissAfterMs: ERRORS_READ_MS } : {}),
   })
