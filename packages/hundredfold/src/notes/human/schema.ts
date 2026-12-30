@@ -1,0 +1,174 @@
+/**
+ * The tables of human notes (specs/025-notes-canvas/data-model.md). All new ones: no existing table changes, so an older
+ * gateway opens the database and leaves them alone. None references a table it writes to, for the same reason.
+ *
+ * A person is a slot, `@operator` or `user:<id>`, as in private boards. Where the record of who is behind something cannot
+ * name one, it says `unrecorded`, and `nobody` for the gateway's own words. Times are ISO text.
+ */
+
+/** One row for each note, kept after deletion. A purged row still says who could read it, for the chats that did. */
+const HUMAN_NOTES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_notes (
+  id              TEXT PRIMARY KEY CHECK (length(id) = 16),
+  owner           TEXT,
+  title           TEXT NOT NULL,
+  folder          TEXT NOT NULL,
+  open_to_company INTEGER NOT NULL CHECK (open_to_company IN (0, 1)),
+  locked          INTEGER NOT NULL CHECK (locked IN (0, 1)),
+  made_from       TEXT,
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL,
+  updated_by      TEXT NOT NULL,
+  deleted_at      TEXT,
+  purged_at       TEXT
+)`;
+
+const HUMAN_NOTE_PEOPLE_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_people (
+  note_id TEXT NOT NULL,
+  person  TEXT NOT NULL,
+  role    TEXT NOT NULL CHECK (role IN ('read', 'edit')),
+  since   TEXT NOT NULL,
+  PRIMARY KEY (note_id, person)
+)`;
+
+const HUMAN_NOTE_DEPARTMENTS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_departments (
+  note_id    TEXT NOT NULL,
+  department TEXT NOT NULL,
+  PRIMARY KEY (note_id, department)
+)`;
+
+const HUMAN_NOTE_STOPS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_stops (
+  note_id  TEXT NOT NULL,
+  employee TEXT NOT NULL,
+  "by"     TEXT NOT NULL,
+  at       TEXT NOT NULL,
+  PRIMARY KEY (note_id, employee)
+)`;
+
+/** The Yjs document, with no deleted text in it. */
+const HUMAN_NOTE_DOCS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_docs (
+  note_id TEXT PRIMARY KEY,
+  state   BLOB NOT NULL
+)`;
+
+/** Changes not yet folded into the document's state. They can hold deleted text, so they are never sent to anybody. */
+const HUMAN_NOTE_UPDATES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_updates (
+  note_id TEXT NOT NULL,
+  seq     INTEGER NOT NULL,
+  data    BLOB NOT NULL,
+  PRIMARY KEY (note_id, seq)
+)`;
+
+/** What an agent was given, so that its save can be compared with it. */
+const HUMAN_NOTE_READS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_reads (
+  note_id  TEXT NOT NULL,
+  revision TEXT NOT NULL,
+  blocks   TEXT NOT NULL CHECK (json_valid(blocks)),
+  at       TEXT NOT NULL,
+  PRIMARY KEY (note_id, revision)
+)`;
+
+const HUMAN_NOTE_FILES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_files (
+  note_id TEXT NOT NULL,
+  sha256  TEXT NOT NULL,
+  name    TEXT NOT NULL,
+  type    TEXT NOT NULL,
+  size    INTEGER NOT NULL,
+  PRIMARY KEY (note_id, sha256)
+)`;
+
+/** `record` is what undo needs; `ended_at` is null while the change is still being typed. */
+const HUMAN_NOTE_CHANGES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_changes (
+  id         TEXT PRIMARY KEY,
+  note_id    TEXT NOT NULL,
+  "by"       TEXT NOT NULL,
+  session_id TEXT,
+  started_at TEXT NOT NULL,
+  ended_at   TEXT,
+  kind       TEXT NOT NULL CHECK (kind IN ('edit', 'undo', 'restore', 'made')),
+  blocks     TEXT NOT NULL CHECK (json_valid(blocks)),
+  record     TEXT NOT NULL CHECK (json_valid(record)),
+  undone_by  TEXT
+)`;
+
+/** `state` is compressed. */
+const HUMAN_NOTE_VERSIONS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_versions (
+  id      TEXT PRIMARY KEY,
+  note_id TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  state   BLOB NOT NULL
+)`;
+
+/**
+ * Who wrote a text that can start or steer an agent. Rows are only added, so `id` orders them: the newest row of a `kind`
+ * and `ref` carries the fingerprint the text had then. `until` is set only when somebody takes the text on.
+ */
+const TEXT_AUTHORS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS text_authors (
+  id          INTEGER PRIMARY KEY,
+  kind        TEXT NOT NULL CHECK (kind IN ('todo', 'comment', 'project', 'series', 'cron', 'board_hook', 'calendar_hook')),
+  ref         TEXT NOT NULL,
+  person      TEXT NOT NULL,
+  at          TEXT NOT NULL,
+  until       TEXT,
+  fingerprint TEXT NOT NULL
+)`;
+
+/** Everybody behind a chat, for notes. Only added to; `at` moves forward each time somebody is added again. */
+const SESSION_NOTE_PEOPLE_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS session_note_people (
+  session_id TEXT NOT NULL,
+  person     TEXT NOT NULL,
+  at         TEXT NOT NULL,
+  PRIMARY KEY (session_id, person)
+)`;
+
+/** The notes a chat received something of. Only added to. */
+const SESSION_NOTE_MARKS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS session_note_marks (
+  session_id TEXT NOT NULL,
+  note_id    TEXT NOT NULL,
+  first_at   TEXT NOT NULL,
+  last_at    TEXT NOT NULL,
+  PRIMARY KEY (session_id, note_id)
+)`;
+
+/** Queried only for the notes a reader may already read. */
+const HUMAN_NOTES_FTS_TABLE_DDL = `
+CREATE VIRTUAL TABLE IF NOT EXISTS human_notes_fts USING fts5(note_id UNINDEXED, title, body, tokenize='unicode61')`;
+
+const table = (name: string, tableDdl: string, ...indexes: string[]) =>
+  ({ name, tableDdl, ddl: [tableDdl, ...indexes].map((statement) => `${statement};`).join("\n") });
+
+/** In the form the boot migration makes and verifies tables (work-items/migrate.ts). */
+export const NOTES_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
+  table("human_notes", HUMAN_NOTES_TABLE_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_human_notes_owner ON human_notes(owner)"),
+  table("human_note_people", HUMAN_NOTE_PEOPLE_TABLE_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_human_note_people_person ON human_note_people(person)"),
+  table("human_note_departments", HUMAN_NOTE_DEPARTMENTS_TABLE_DDL),
+  table("human_note_stops", HUMAN_NOTE_STOPS_TABLE_DDL),
+  table("human_note_docs", HUMAN_NOTE_DOCS_TABLE_DDL),
+  table("human_note_updates", HUMAN_NOTE_UPDATES_TABLE_DDL),
+  table("human_note_reads", HUMAN_NOTE_READS_TABLE_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_human_note_reads_at ON human_note_reads(note_id, at)"),
+  table("human_note_files", HUMAN_NOTE_FILES_TABLE_DDL),
+  table("human_note_changes", HUMAN_NOTE_CHANGES_TABLE_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_human_note_changes_note ON human_note_changes(note_id, started_at)"),
+  table("human_note_versions", HUMAN_NOTE_VERSIONS_TABLE_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_human_note_versions_note ON human_note_versions(note_id, at)"),
+  table("text_authors", TEXT_AUTHORS_TABLE_DDL,
+    "CREATE INDEX IF NOT EXISTS idx_text_authors_ref ON text_authors(kind, ref)"),
+  table("session_note_people", SESSION_NOTE_PEOPLE_TABLE_DDL),
+  table("session_note_marks", SESSION_NOTE_MARKS_TABLE_DDL),
+  table("human_notes_fts", HUMAN_NOTES_FTS_TABLE_DDL),
+];
