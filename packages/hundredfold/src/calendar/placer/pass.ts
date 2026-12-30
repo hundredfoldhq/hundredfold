@@ -544,8 +544,8 @@ function distanceFromAim(calendar: Calendar, job: Job, blocks: readonly Span[]):
  * moves one up: a Todo given a preferred time, or a time of day whose room has freed up, is placed by the next repair and not only
  * by a re-plan. It is judged at the Todo's own turn, against the calendar as the jobs before it left it, by how far the work lies from
  * its time with the work placed from scratch against with it left where it is. It moves only when it comes out nearer in all. The jobs
- * after it have not had their turn, and may free or take time it would have wanted, so a second repair can move it again; repeated
- * repairs settle. Returns the workload the rest of the pass goes on with.
+ * after it have not had their turn, and may free or take time it would have wanted, so later repairs can move it again, now and then
+ * many times over before it stays where it is. Returns the workload the rest of the pass goes on with.
  */
 function reconsiderAway(state: State, job: Job, work: Workload): Workload {
   if (state.options.mode !== "repair" || !job.schedulable || !job.preferred) return work

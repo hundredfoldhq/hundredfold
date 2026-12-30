@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { buildCalendar, type Calendar } from "../free.js"
 import { covers, overlaps, type Span } from "../intervals.js"
 import { makeJob, type Job } from "../order.js"
-import { place, placeSince } from "../place.js"
+import { place, placeSince, type OpenTime } from "../place.js"
 import type { PlaceMode, PlacerBlock, PlacerSnapshot, PlacerTodo } from "../types.js"
 import { toInstant, toMin } from "../../time.js"
 import { applied, busy, meeting, snapshot, todo } from "./fixtures.js"
@@ -176,30 +176,36 @@ const SEEDS = 400
 
 /**
  * Placing an unchanged calendar again at the same moment may still move work: a Todo is judged and filled at its own turn, before later
- * ones have moved, and a re-plan keeps what the one before put within the freeze window. Repeated placements settle, within this many
- * after the first. The slowest of 40,000 calendars drawn this way took nine.
+ * ones have moved, a repair slides work into time the one before left, and a re-plan keeps what the one before put within the freeze
+ * window. Every one of 40,000 calendars drawn this way settled, the slowest after 18 more repairs, ten minutes of work at a time.
+ * That is what was seen: nothing in the placer holds it to a number.
  */
-const SETTLES_WITHIN = 10
+const SETTLES_WITHIN = 20
 
-/** What still changes after `allowed` more placements of `plan`; nothing once one of them changes nothing. */
-function unsettled(plan: PlacerSnapshot, now: string, mode: PlaceMode, allowed: number): string[] {
+/**
+ * What still changes after `allowed` more placements of `plan`; nothing once one of them changes nothing. Each is told what the one
+ * before left open, as the live calendar tells it.
+ */
+function unsettled(plan: PlacerSnapshot, open: OpenTime, now: string, mode: PlaceMode, allowed: number): string[] {
   let current = plan
+  let since = open
   for (let more = 0; ; more++) {
-    const again = place(current, now, mode)
+    const again = placeSince(current, now, mode, since)
     const changes = [...again.adds, ...again.moves, ...again.removes]
     if (changes.length === 0) return []
     if (more === allowed) {
       return changes.map((change) => `run ${more + 2} changes ${change.todoId} ${"start" in change ? change.start : ""}: ${change.reason}`)
     }
     current = applied(current, again)
+    since = again.open
   }
 }
 
 /** Every rule a result breaks, as readable lines. */
-function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string[] {
+function violations(input: PlacerSnapshot, now: string, mode: PlaceMode, openBefore?: OpenTime): string[] {
   const calendar = buildCalendar(input, toMin(now))
   const jobs = new Map(input.todos.map((item) => [item.id, makeJob(calendar, item)]))
-  const result = place(input, now, mode)
+  const result = placeSince(input, now, mode, openBefore)
   const plan = applied(input, result)
   const found: string[] = []
   // Fixed blocks follow their Todo's fixed time; `fixedTimes` checks them.
@@ -237,7 +243,9 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode): string
   found.push(...unexplained.map((change) => `a change to ${change.todoId} has no reason`))
   // Of the calendars drawn here, one with no time of day to aim at holds after one repair. Not every such calendar does.
   const holds = mode === "repair" && !input.todos.some((item) => item.preferred)
-  found.push(...unsettled(plan, now, mode, holds ? 0 : SETTLES_WITHIN))
+  found.push(...unsettled(plan, result.open, now, mode, holds ? 0 : SETTLES_WITHIN))
+  // The repairs that follow a re-plan.
+  if (mode === "replan") found.push(...unsettled(plan, result.open, now, "repair", SETTLES_WITHIN))
   return found
 }
 
@@ -246,10 +254,14 @@ it("draws calendars with several Todos", () => {
   expect(counts[SEEDS / 2]).toBeGreaterThan(3)
 })
 
-// The slowest to settle of those tried: the first three aim at times of day, the last moves work ahead of its deadline.
-it.each([3270, 5395, 6027, 1054])("repeated repairs of calendar %i settle", (seed) => {
+// The first three are the slowest to settle of those tried, and aim at times of day; the last has no such time and moves work ahead
+// of its deadline.
+it.each([2790, 39181, 22104, 1054])("calendar %i still moves on its second repair, and then settles", (seed) => {
   const { input, now } = randomCalendar(seed)
-  expect(unsettled(applied(input, place(input, now, "repair")), now, "repair", SETTLES_WITHIN)).toEqual([])
+  const first = placeSince(input, now, "repair", undefined)
+  const plan = applied(input, first)
+  expect(unsettled(plan, first.open, now, "repair", 0)).not.toEqual([])
+  expect(unsettled(plan, first.open, now, "repair", SETTLES_WITHIN)).toEqual([])
 })
 
 describe("hard rules on random calendars", () => {
@@ -259,8 +271,8 @@ describe("hard rules on random calendars", () => {
       const { input, now, later } = randomCalendar(seed)
       failures.push(...violations(input, now, mode).map((line) => `seed ${seed}: ${line}`))
       // Then the same calendar once time has passed over the plan.
-      const planned = applied(input, place(input, now, mode))
-      failures.push(...violations(planned, later, mode).map((line) => `seed ${seed} later: ${line}`))
+      const first = placeSince(input, now, mode, undefined)
+      failures.push(...violations(applied(input, first), later, mode, first.open).map((line) => `seed ${seed} later: ${line}`))
     }
     expect(failures.slice(0, 12)).toEqual([])
   })
