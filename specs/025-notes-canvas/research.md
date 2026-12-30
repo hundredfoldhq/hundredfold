@@ -25,7 +25,7 @@ Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional
 
 **The main finding.** `knowledge/*.md` is not only the Notes page's storage. Agents' search, department instructions, custom
 apps, backups, git, and any agent with a shell all read or write those files directly. Dropping the files breaks every one
-of them; ignoring them loses their edits.
+of them; ignoring them loses their edits. The operator's answer settles it: those files are the agents' notes and stay.
 
 ## 2. AFFiNE's licences
 
@@ -59,18 +59,21 @@ sandbox instance, with a live-document service of under 100 lines written from s
 | Check | Result |
 | --- | --- |
 | Today: an agent saves while the operator's own save is on its way (delayed 1.5 s to catch the moment) | "Changed elsewhere": Reload or Overwrite |
-| New: the agent uses the same read and update requests, the operator is typing | Both kept, two browsers identical |
+| New: the agent uses the same read and update requests on a live note, the operator is typing | Both kept, two browsers identical |
 | 40 rounds of typing while the agent edits, 10 of them in the same paragraph | Nothing lost. Save to visible: median about 100 ms, worst 180 ms, one machine |
 | A line added to the file from a shell | Appeared in the open note |
 | Today's knowledge search, right after typing | Found the new words |
 | Canvas cards and arrows added from outside the page | Appeared live. Not in the Markdown copy |
 
+The proof of concept kept a live document and a Markdown file in step, which was the plan at the time. The spec no longer
+does that. The live editing and merging results still apply to human notes; the shell and file rows no longer matter.
+
 **What went wrong first, and is now a requirement**
 
 - The first version lost words when both edited one paragraph: it compared the agent's text with the current text instead of
   the text the agent had read. FR-007 and SC-003 come from this.
-- It could also write its Markdown copy over an agent's save made a moment earlier. In the product, agents' writes must go
-  through the live document in the gateway. Only shell edits should arrive by file, and those keep a very small window.
+- It could also write its Markdown copy over an agent's save made a moment earlier. With no second file (FR-012) this cannot
+  happen: agents' writes to a human note go through the live document in the gateway.
 - The editor's styles are not contained. Bare rules for `input` and `.truncate` changed the folder list and the search box
   (FR-023).
 - The editor is about 2.0 MB compressed, before trimming. Opening a note took 6.0 s to first content against 2.1 s today,
@@ -86,11 +89,16 @@ department limits, a real language model. The agent was a script, and its name w
 - **D2. Built outside this repository from a pinned AFFiNE commit, consumed as a package.** *Provisional.* About 256,000
   lines do not belong in this tree's lint, types and review, and npm's copy is 18 months old.
 - **D3. Our own live-document service, inside the gateway.** Yjs has no native parts, so it runs wherever the gateway does.
-- **D4. Agents keep their four tools.** The gateway works out what an agent changed from the text it read, and merges that.
-  This is rung 1 of the Footprint Ladder and adds nothing to the tool text. Canvas editing needs a way in within the same
-  budget, which the plan must find.
-- **D5. A live document with a Markdown copy kept in step.** *Provisional: the operator's first question.*
-- **D6. Exact-word search first.** It already works on the Markdown copy. Canvas text has to be added.
+- **D4. Agents keep their four tools, for both kinds of note.** For a human note the gateway makes Markdown to read, works out
+  what an agent changed from the text it read, and merges that. This is rung 1 of the Footprint Ladder. The tool text has one
+  character to spare, so the plan must find how to name a human note, and reach a canvas, within the budget.
+- **D5. Two kinds of note, not one note in two formats.** *The operator's decision.* Agent notes stay files in `knowledge/`.
+  A human note is a live document with no Markdown file beside it.
+  - *Gained*: no bulk move, no keeping two copies in step, and nothing that reads `knowledge/` changes.
+  - *Given up*: an agent with only a shell cannot search human notes. It has to use the note tools or knowledge search.
+  - *Rejected*: a Markdown copy of each human note in `knowledge/`. It would look like an agent note, and shell edits to it
+    would have to be merged back.
+- **D6. Exact-word search first.** It works on files today. Human notes, canvas text included, have to be added to it.
 
 **Principle II.** This reaches rung 3: agents and the operator stop resolving conflicts by hand. It does not start work by
 itself, and does not need to.
