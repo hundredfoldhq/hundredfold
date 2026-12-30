@@ -1,0 +1,113 @@
+/**
+ * Puts our own functions in the place of those in `@blocksuite/*` whose licence we cannot ship. Each is swapped as
+ * the file is loaded, not with a patch, because a patch would quote what it removes.
+ *
+ * The build fails when a function cannot be found, and when a copy of its file was bundled without the swap, so a new
+ * version of a package cannot bring an original back unnoticed. Web workers are bundled by a build of their own,
+ * which needs the plugin too.
+ */
+import fs from "node:fs";
+
+/**
+ * `declaration` is how the function's first line starts, and `closing` the line that ends it. `ours` is what takes its
+ * place, given the module of ours, as `import` for the top of the file and `body` for where the function was.
+ */
+export const SWAPS = [
+  {
+    package: "global",
+    file: "gfx/curve",
+    name: "getBezierCurveBoundingBox",
+    declaration: "export function getBezierCurveBoundingBox(",
+    closing: "\n}\n",
+    module: "bezier-bounds.ts",
+    ours: (from) => ({
+      import: `import { bezierBounds } from ${from};`,
+      body: [
+        "export function getBezierCurveBoundingBox(values: BezierCurveParameters) {",
+        "  const { x, y, w, h } = bezierBounds(values);",
+        "  return new Bound(x, y, w, h);",
+        "}",
+        "",
+      ].join("\n"),
+    }),
+  },
+  {
+    package: "affine-components",
+    file: "hover/middlewares/safe-area",
+    name: "hasIntersection",
+    declaration: "function hasIntersection(",
+    closing: "\n}\n",
+    module: "segments-cross.ts",
+    ours: (from) => ({ import: `import { segmentsCross as hasIntersection } from ${from};`, body: "" }),
+  },
+  {
+    package: "affine-components",
+    file: "toast/html-to-element",
+    name: "htmlToElement",
+    declaration: "export const htmlToElement = ",
+    closing: "\n};\n",
+    module: "markup-to-node.ts",
+    ours: (from) => ({ import: "", body: `export { markupToNode as htmlToElement } from ${from};\n` }),
+  },
+];
+
+const pathOf = (swap, built, extension) =>
+  new RegExp(`[\\\\/]@blocksuite[\\\\/]${swap.package}[\\\\/]${built}[\\\\/]${swap.file.replaceAll("/", "[\\\\/]")}\\.${extension}$`);
+
+const sourceOf = (swap) => pathOf(swap, "src", "ts");
+/** The package's compiled copy of the same file. Nothing should resolve to it, as the swap reads the source. */
+const compiledOf = (swap) => pathOf(swap, "dist", "js");
+
+/** `code` with the function replaced by ours, which `directory` holds. */
+export function swapFunction(code, swap, directory) {
+  const text = code.replace(/\r\n/g, "\n");
+  const start = text.indexOf(swap.declaration);
+  const close = start < 0 ? -1 : text.indexOf(swap.closing, start);
+  if (close < 0) throw new Error(`${swap.name} is not where it was in @blocksuite/${swap.package}'s ${swap.file}.ts`);
+  const ours = swap.ours(JSON.stringify(`${directory.replace(/\\/g, "/")}/${swap.module}`));
+  const top = ours.import ? `${ours.import}\n` : "";
+  return `${top}${text.slice(0, start)}${ours.body}${text.slice(close + swap.closing.length)}`;
+}
+
+export function swapFunctions(directory) {
+  const swapped = new Set();
+  return {
+    name: "hundredfold:swap-functions",
+    enforce: /** @type {const} */ ("pre"),
+    config: () => ({
+      optimizeDeps: {
+        // The dev server pre-bundles dependencies with esbuild, which runs no Vite transform.
+        esbuildOptions: {
+          plugins: [
+            {
+              name: "hundredfold:swap-functions",
+              setup(build) {
+                for (const swap of SWAPS) {
+                  build.onLoad({ filter: sourceOf(swap) }, (args) => ({
+                    contents: swapFunction(fs.readFileSync(args.path, "utf8"), swap, directory),
+                    loader: "ts",
+                  }));
+                }
+              },
+            },
+          ],
+        },
+      },
+    }),
+    transform(code, id) {
+      const file = id.split("?")[0];
+      const swap = SWAPS.find((each) => sourceOf(each).test(file));
+      if (!swap) return undefined;
+      swapped.add(file);
+      return { code: swapFunction(code, swap, directory), map: null };
+    },
+    buildEnd(error) {
+      if (error) return;
+      for (const id of this.getModuleIds()) {
+        const file = id.split("?")[0];
+        const swap = SWAPS.find((each) => compiledOf(each).test(file) || (sourceOf(each).test(file) && !swapped.has(file)));
+        if (swap) this.error(`The web build holds @blocksuite/${swap.package}'s own ${swap.name}: ${file}`);
+      }
+    },
+  };
+}

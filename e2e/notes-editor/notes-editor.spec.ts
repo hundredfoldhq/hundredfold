@@ -1,7 +1,7 @@
 /**
  * The notes editor in a real browser, on the development page (`packages/web/dev/notes-editor.html`): it opens as
  * a page and as a canvas, takes typing, makes every block a note can hold and no other, leaves nothing behind
- * when it is taken away, and asks no other site for anything.
+ * when it is taken away, asks no other site for anything, and opens no tab.
  */
 import { expect, test, type Page } from '@playwright/test'
 
@@ -24,12 +24,16 @@ const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQ
 
 let errors: string[]
 let outside: string[]
+let tabs: string[]
 
 test.beforeEach(async ({ page, baseURL }) => {
   errors = []
   outside = []
+  tabs = []
+  page.on('popup', (popup) => tabs.push(popup.url()))
   page.on('pageerror', (error) => errors.push(error.message))
-  page.on('request', (request) => {
+  // The whole context's requests, so that a worker's or another tab's are seen too.
+  page.context().on('request', (request) => {
     const url = request.url()
     if (!url.startsWith(baseURL!) && !url.startsWith('data:') && !url.startsWith('blob:')) outside.push(url)
   })
@@ -42,12 +46,16 @@ test.beforeEach(async ({ page, baseURL }) => {
 test.afterEach(() => {
   expect(errors).toEqual([])
   expect(outside).toEqual([])
+  expect(tabs).toEqual([])
 })
 
 async function open(page: Page, query = ''): Promise<void> {
   await page.goto(`/dev/notes-editor.html${query}`)
   await page.waitForFunction(() => window.notesEditor !== undefined)
-  if (!query.includes('manual=1')) await expect(page.locator('editor-host')).toBeVisible()
+  if (query.includes('manual=1')) return
+  await expect(page.locator('editor-host')).toBeVisible()
+  // Its widgets, the slash menu among them, attach after it shows. Keys typed before that are only text.
+  await page.locator('editor-host').evaluate((host) => (host as unknown as { updateComplete: Promise<unknown> }).updateComplete)
 }
 
 const blocks = (page: Page) => page.evaluate(() => window.notesEditor.blocks().map((block) => block.replace('affine:', '')))
@@ -72,6 +80,16 @@ async function slash(page: Page, name: string): Promise<void> {
 }
 
 const lastLine = (page: Page) => page.locator('affine-paragraph rich-text').last()
+
+/**
+ * Clicks into the last line and types `words` there, which puts it in a state to take `/`. The slash menu listens for
+ * the caret to move, which it may not yet do for a key pressed right after a click.
+ */
+async function writeOnLastLine(page: Page, words: string): Promise<void> {
+  await lastLine(page).click()
+  await type(page, words)
+  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain(words)
+}
 
 test('the page and the canvas both open, light and dark', async ({ page }) => {
   for (const query of ['', '?dark=1']) {
@@ -124,7 +142,7 @@ test('each block of a page can be made', async ({ page }) => {
     ['image', { name: 'dot.png', mimeType: 'image/png', buffer: PIXEL }],
     ['attachment', { name: 'words.txt', mimeType: 'text/plain', buffer: Buffer.from('words') }],
   ] as const) {
-    await lastLine(page).click()
+    await writeOnLastLine(page, ` with ${name} `)
     const chooser = page.waitForEvent('filechooser')
     await slash(page, name)
     await (await chooser).setFiles(file)
@@ -154,6 +172,30 @@ test('a picture named in pasted text is not fetched from anywhere', async ({ pag
   await paste({ 'text/plain': '![dog](https://pictures.example/dog.png) and words' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('and words')
   // The check after each test finds any request that left, once a fetch has had time to start.
+  await page.waitForTimeout(1500)
+})
+
+test('a note that points elsewhere asks nobody, and offers to open no file', async ({ page }) => {
+  await page.route(/\.example|workers\.dev/, (route) => route.abort())
+  await open(page, '?held=1')
+  const link = page.getByText('a page elsewhere')
+  await link.hover()
+  await expect(page.locator('affine-toolbar-widget editor-toolbar')).toBeVisible()
+
+  for (const block of ['affine-image', 'affine-attachment']) {
+    for (const one of await page.locator(block).all()) {
+      await one.click()
+      await one.dblclick()
+    }
+  }
+  await page.locator('affine-attachment').click()
+  await expect(page.locator('affine-toolbar-widget editor-toolbar')).toBeVisible()
+  await expect(page.locator('affine-toolbar-widget').getByText(/^open|new tab/i)).toHaveCount(0)
+
+  await page.evaluate(() => window.notesEditor.mount('canvas'))
+  await expect(page.locator('affine-edgeless-root')).toBeVisible()
+  await page.mouse.click(1150, 700)
+  await page.keyboard.press('Control+a')
   await page.waitForTimeout(1500)
 })
 
@@ -193,7 +235,7 @@ test('each thing on a canvas can be made, one for each action', async ({ page })
 
 test('nothing left out of a note is offered or can be reached by a key', async ({ page }) => {
   await open(page, '?empty=1')
-  await lastLine(page).click()
+  await writeOnLastLine(page, 'Offered ')
   await type(page, '/')
   const menu = page.locator('affine-slash-menu')
   await expect(menu.getByTestId('Table')).toBeVisible()

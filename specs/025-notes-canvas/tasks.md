@@ -13,9 +13,9 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 - [ ] T001 Changes and undo for whole blocks (`G/notes/human/changes.ts`): add, move, nest, split, join and delete a block,
       and change its kind, undone after somebody else edited. Random rounds against a plain model, with a seed printed on
       failure. If deleting or moving cannot be undone exactly, stop and bring it to the plan (P5).
-- [ ] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks
+- [x] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks
       in P1. Record the size of its chunks and that the start-up download is the same (FR-022, SC-005).
-- [ ] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
+- [x] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
 - [ ] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
       Chromium, Firefox and Safari (FR-023). After T002.
 - [x] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from

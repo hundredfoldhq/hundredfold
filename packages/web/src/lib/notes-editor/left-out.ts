@@ -39,7 +39,8 @@ const replaceMathsShortcut: ExtensionType = {
 
 /**
  * Toolbar actions that lead to a part left out: a group, a link to another document, a database, or a link
- * turned into a card or an embed. An override with the same id and `when: false` takes each off.
+ * turned into a card or an embed, and the choice of canvas face, of which there is one. An override with the
+ * same id and `when: false` takes each off.
  */
 const OFF_TOOLBARS: Record<string, { id: string; actions?: string[] }[]> = {
   // Selected text and blocks on a page or in a card.
@@ -47,6 +48,8 @@ const OFF_TOOLBARS: Record<string, { id: string; actions?: string[] }[]> = {
   'affine:link': [{ id: 'c.conversions' }],
   // Anything selected on the canvas.
   'affine:surface:*': [{ id: 'c.add-group' }, { id: 'd.conversions' }, { id: 'Z.a.selection', actions: ['b.create-group'] }],
+  'affine:surface:shape': [{ id: 'a.font' }],
+  'affine:surface:connector': [{ id: 'a.font' }],
 }
 
 const off = (id: string) => ({ id, when: false, run: () => {} })

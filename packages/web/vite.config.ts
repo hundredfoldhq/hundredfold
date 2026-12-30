@@ -1,4 +1,4 @@
-import { defineConfig, transformWithEsbuild, type Plugin, type PluginOption, type ProxyOptions } from 'vite'
+import { defineConfig, normalizePath, transformWithEsbuild, type Plugin, type PluginOption, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react-swc'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -6,7 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { CODENAME } from '../hundredfold/src/shared/codename-constant'
 import { blankAffineLogos, shippedCodeCheck } from '../hundredfold/scripts/shipped-code-check.mjs'
-import { swapBezierBounds } from '../hundredfold/scripts/swap-bezier-bounds.mjs'
+import { swapFunctions } from '../hundredfold/scripts/swap-functions.mjs'
 
 /**
  * What it takes to compile the notes editor (`@blocksuite/*`), which is published as TypeScript source with its
@@ -36,8 +36,8 @@ export function notesEditorSources(): PluginOption[] {
     },
   }
   // Ahead of `lower`, so that it reads the file as published.
-  const bezier = swapBezierBounds(path.resolve(__dirname, 'src/lib/notes-editor-patches/bezier-bounds.ts'))
-  return [bezier, blankAffineLogos(), lower, lodashGlobal, vanillaExtractPlugin()]
+  const swaps = swapFunctions(path.resolve(__dirname, 'src/lib/notes-editor-patches'))
+  return [swaps, blankAffineLogos(), lower, lodashGlobal, vanillaExtractPlugin()]
 }
 
 /**
@@ -51,8 +51,9 @@ export function notesEditorSources(): PluginOption[] {
  * at start.
  */
 function notesEditorChunk(): Plugin {
-  const page = path.resolve(__dirname, 'index.html')
-  const entry = path.resolve(__dirname, 'src/lib/notes-editor/index.ts')
+  // As Vite spells module ids: with forward slashes, on Windows too.
+  const page = normalizePath(path.resolve(__dirname, 'index.html'))
+  const entry = normalizePath(path.resolve(__dirname, 'src/lib/notes-editor/index.ts'))
   let editor = new Set<string>()
   let start = new Set<string>()
   return {
@@ -295,6 +296,8 @@ export default defineConfig(() => {
       }),
     ],
     resolve: { alias: appAliases },
+    // A worker is bundled apart from the app, and would get the editor's packages as published.
+    worker: { plugins: () => [shippedCodeCheck(), ...notesEditorSources()] },
     build: {
       outDir: 'out',
       emptyOutDir: true,

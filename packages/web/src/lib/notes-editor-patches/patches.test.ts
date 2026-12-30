@@ -99,7 +99,7 @@ describe('a collapsed heading', () => {
 })
 
 describe("the editor's defaults", () => {
-  it('ask no other server for a picture or a link preview', async () => {
+  it('name no proxy for a picture and ask nobody for a link preview', async () => {
     const fetch = vi.spyOn(window, 'fetch').mockResolvedValue(new Response('{}'))
     const proxy = new (ImageProxyService as never as new (store: unknown) => ImageProxyService)({})
     expect(proxy.buildUrl('https://example.com/a.png')).toBe('https://example.com/a.png')

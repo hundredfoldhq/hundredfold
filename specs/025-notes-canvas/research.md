@@ -224,7 +224,75 @@ with came from the sample data. Two browsers and the scripted agent were live. U
 
 **Not tried**: phones, a name that is too long, more than three people, HTML, footnotes, maths, pictures, labels on arrows.
 
-## 7. The licence audit of the editor's packages
+## 7. The editor in the web build
+
+Built and measured on the branch that added it (T002, T003).
+
+**Size**, gzip at level 6:
+
+| | Raw | Gzip |
+| --- | --- | --- |
+| Downloaded to open the editor: four script files and one small stylesheet | 4.58 MB | 1.27 MB |
+| Of that, the editor's one main file | 4.45 MB | 1.23 MB |
+| Fetched only when used: 240 files, most of them one code language each, with PDF export and copy-as-picture | 8.15 MB | 1.54 MB |
+| `packages/web/out` before | 11.0 MB | 4.7 MB |
+| `packages/web/out` after | 23.6 MB | 7.5 MB |
+
+The published package grows by the last two rows' difference. Nothing has been trimmed yet: databases, data views and
+PDF export are not registered, but the editor's own imports still bring their code.
+
+**Start-up download** (FR-022, SC-005), the build before the editor against the build with it:
+
+| | Before | After |
+| --- | --- | --- |
+| Service worker list | 18 entries | the same 18 |
+| Preloaded by `index.html` | the same files | |
+| Main script | 244,944 bytes (82,315 gzip) | 244,996 bytes (82,345 gzip) |
+| Stylesheet, vendor scripts, fonts, icons, manifest | | the same size, byte for byte |
+
+The 52 bytes are one more file name in the bundler's table of files to fetch for a lazy screen: code highlighting that
+the app and the editor share now has a file of its own. No code was added to the start.
+
+`pnpm --filter @hundredfold/web perf:budget`, which CI runs on every build, holds this: it compares the names of the
+files fetched at start with the list in `perf-budgets.json`, taken from the build before the editor, and fails if one
+of them holds editor code or style.
+
+Getting there took three things in `vite.config.ts`: the editor is told to the bundler as loading after the app, so
+that what both use stays in the app's files; its files that would be called `index-*`, which the service worker
+downloads, are named `editor-index-*`; and three small lodash packages it brings no longer pull a `global` shim into the
+React file.
+
+**What it needed besides**
+
+- `@toeverything/theme` is overridden to a module of ours (`packages/web/src/lib/notes-editor/theme`). A test reads the
+  installed editor's sources and fails on a name the module does not define. The canvas stores plain colours, so it
+  gets hex values that mirror the app's tokens; the stylesheet names the tokens themselves.
+- `engine-strict` is off: `@blocksuite/icons` declares `node <23` in every release, and pnpm checks that before any
+  hook can change it.
+- The packages are TypeScript source. Their files are compiled with class fields assigned as they expect, and
+  `pnpm typecheck` drops the errors tsc reports inside them, keeping every error reported anywhere else.
+- Parts that are left out are still named by parts that are in: formats for maths, references, footnotes and mentions,
+  the canvas text tool's shortcut, and toolbar actions for groups, linked documents, databases and link cards. Each has a
+  stand-in or an override in `left-out.ts`.
+- Pasting HTML or Markdown that names a web picture made the editor fetch it at once, first through an image proxy run by
+  the editor's authors. It now fetches nothing from another site, and the picture is left out until T031 adds loading
+  on a click. The package's image proxy and link preview service are not used either, and a note that already holds a
+  link or a web picture asks nobody for anything when opened.
+- The package's list of canvas faces is fetched from two other hosts. Every face name it can ask for is given the app's
+  own Inter instead, and the choice of face is taken off the shape and connector toolbars.
+- An unmounted editor left undo managers on the note (the store's, and one for each table cell and code block). They are
+  destroyed from outside. One belonging to text that was removed while the editor was open is not found, and stays with
+  the document until the document goes; a patch to `affine-rich-text` would close that.
+
+**For later tasks**
+
+- T004: one of the app's utility classes, `.border`, matched a class of the editor's and framed its cards. One rule undoes
+  it. Scoping the editor's styles does not stop the app's from reaching in, so the pages need looking at both ways.
+- T025: pictures and files stay in memory, with the document, until the gateway stores them.
+- The editor is opened for tests and pictures by a page of its own: `pnpm --filter @hundredfold/web run notes-editor`,
+  then `/dev/notes-editor.html`. It is in no shipped build.
+
+## 8. The licence audit of the editor's packages
 
 **What was looked at.** The published `@blocksuite/*` 0.22.4 packages (69 editor packages and `@blocksuite/icons` 2.2.17),
 installed with `--ignore-scripts` into an empty directory. The web build compiles each package's `src/`, so that is what was
@@ -244,23 +312,32 @@ This finds code that says where it came from. Code copied without a word about i
 
 **What was found.** Every item, its holder and its licence are in
 `packages/web/src/lib/notes-editor-notices/NOTICE.md`, which the notices script copies into the shipped notices. All are MIT
-or BSD-3-Clause, with one exception below. The `@blocksuite/*` npm packages carry no licence file, so the same file holds
+or BSD-3-Clause, with three exceptions below. The `@blocksuite/*` npm packages carry no licence file, so the same file holds
 AFFiNE's MIT notice. `@blocksuite/icons` has its own.
 
-- **One function from Stack Overflow.** `getBezierCurveBoundingBox` in `global/src/gfx/curve.ts`, used by connectors,
-  follows [answer 14429749](https://stackoverflow.com/a/14429749) closely. That answer is under CC BY-SA 4.0, which is not a
-  permissive licence, though it names earlier work as its source. We do not ship it. Ours
-  (`packages/web/src/lib/notes-editor-patches/bezier-bounds.ts`) was written from a description of what the function must
-  return, by somebody who had seen neither the package nor the answer. A Vite plugin
-  (`packages/hundredfold/scripts/swap-bezier-bounds.mjs`) puts it in the old one's place when the file is loaded, because a
-  patch would quote what it removes. The build fails if the function is not where the plugin looks, or if a copy of the
-  file is bundled unswapped. Nothing specific to the old function survives minifying, so the check is on the swap.
+- **Three functions from Stack Overflow.** Answers there are under CC BY-SA, which is not a permissive licence, so none of
+  these is shipped:
+
+  | Function | In | Answer it copies |
+  | --- | --- | --- |
+  | `getBezierCurveBoundingBox`, used by connectors | `global/src/gfx/curve.ts` | [14429749](https://stackoverflow.com/a/14429749), CC BY-SA 4.0, which names earlier work as its source |
+  | `hasIntersection`, used when the pointer moves to a popup | `affine-components/src/hover/middlewares/safe-area.ts` | [24392281](https://stackoverflow.com/a/24392281), CC BY-SA 4.0 |
+  | `htmlToElement`, used by toasts | `affine-components/src/toast/html-to-element.ts` | [35385518](https://stackoverflow.com/a/35385518), an earlier revision, CC BY-SA |
+
+  Ours are in `packages/web/src/lib/notes-editor-patches/`, each written from a description of what it must do, by somebody
+  who had seen neither the package nor the answer. A Vite plugin (`packages/hundredfold/scripts/swap-functions.mjs`) puts
+  them in the old ones' places as the files are loaded, in the app's build and its web workers', because a patch would
+  quote what it removes. The build fails if a function is not where the plugin looks, or if a copy of its file is bundled
+  unswapped. Nothing specific to the old functions survives minifying, so the check is on the swap.
+- **The other Stack Overflow links** were each compared with the answer or, for a question, its answers. They point at a
+  browser quirk or a single standard call (`offsetParent`, `matches(':hover')`, an Android `beforeinput` workaround, a CSS
+  `overflow` rule, a TypeScript typing trick), with no code of the answer's beyond that. The wheel function that links
+  answer 13650579 is Excalidraw's, not the answer's. `number2roman` cites a gist with no licence: it is the usual greedy
+  table, which there is no other way to write.
 - **tldraw's vector maths** (`global/src/gfx/model/vec.ts`) names commit
   [`24cad6959f59`](https://github.com/tldraw/tldraw/tree/24cad6959f59f93e20e556d018c391fd89d4ecca) of 3 December 2022. At that
   commit `LICENSE.md` is the MIT licence, and `packages/vec/package.json` (version 1.8.0) declares `MIT`. tldraw's later
   licence does not reach that copy.
-- Other Stack Overflow links mark a workaround or an idiom of a few lines, not copied code. `number2roman` cites a gist with
-  no licence: it is the usual greedy table, which there is no other way to write.
 - **No fonts are in the packages.** The font list in `affine-shared/src/services/font-loader/config.ts` points at AFFiNE's
   server and at cdnfonts.com. Inter, Kalam, Lora, Poppins, Bebas Neue and Orelega One are under the SIL Open Font License.
   Satoshi is under Fontshare's own licence, which does not allow passing the files on. The editor is not to load this list
@@ -272,7 +349,8 @@ AFFiNE's MIT notice. `@blocksuite/icons` has its own.
   registered, and none of the strings is in the build.
 - **The editor's proxy and link preview defaults** were addresses on AFFiNE's workers. Both are now empty (a patch), and a
   link preview with no service asks nobody, `api.fxtwitter.com` included. No address of AFFiNE's or of a font host is left in
-  the build.
+  the build. With no proxy, the package gives a card or a footnote the picture's own address, so the browser would load it
+  from that site. Neither is registered; loading from other sites has to be dealt with before either is.
 
 **The check** (`packages/hundredfold/scripts/shipped-code-check.mjs`) is a Vite plugin. It fails the build when a chunk or a
 stylesheet comes from AFFiNE's commercial directories, an `@affine/*` package or `@toeverything/theme`, and when a built file
@@ -281,7 +359,7 @@ under another name would pass. Proven on 2026-12-30 by planting in the real buil
 `@toeverything/theme` file, a logo file and AFFiNE's name: each failed it, and the first real build failed on the logo
 drawings and the worker address.
 
-## 8. Security fixes in `blocksuite/` since 0.22.4
+## 9. Security fixes in `blocksuite/` since 0.22.4
 
 **What was looked at.** `toeverything/AFFiNE` at `216fe12f2701`, a sparse checkout of `blocksuite/` only:
 `git log -p v0.22.4..HEAD -- blocksuite`, leaving out tests, docs and the playground (281 commits). The added and removed
@@ -292,7 +370,7 @@ The link, clipboard, adapter, attachment, resource and paragraph files were also
 
 | Commit | What it fixes | How it reaches us |
 | --- | --- | --- |
-| [`c5d622531`](https://github.com/toeverything/AFFiNE/commit/c5d622531) | A link's scheme was not checked: `normalizeUrl` returned `javascript:` and `data:` addresses as they were, and a card opened its address with `window.open`, without `noopener`. Link previews and footnotes did the same | A link in a stored or pasted note: text links, bookmark cards, footnotes |
+| [`c5d622531`](https://github.com/toeverything/AFFiNE/commit/c5d622531) | A link's scheme was not checked: `normalizeUrl` returned `javascript:` and `data:` addresses as they were, and a card opened its address with `window.open`, without `noopener`. Link previews and footnotes did the same | A link in a stored or pasted note: text links. Bookmark cards and footnotes run the same code, but are not registered yet |
 | [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page | Block ids come from the shared document, which anybody who may edit can write |
 
 **Left out**
@@ -316,4 +394,3 @@ editor). These are the ones the editor adds; the rest were there already.
 | `minimatch` | moderate | Matches block names that the code defines |
 | `css-what` | moderate | Used by the build's style compiler, on our own styles |
 | `katex`, `remark-math`, `micromark-extension-math` | low | Needs a page that is already open to prototype pollution |
-

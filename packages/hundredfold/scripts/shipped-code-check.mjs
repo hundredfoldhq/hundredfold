@@ -88,11 +88,19 @@ function report(found) {
 
 export function shippedCodeCheck() {
   let outDir;
+  // A build that failed leaves the last one's files, which are not to be read in its place.
+  let written = false;
   return {
     name: "hundredfold:shipped-code-check",
     apply: /** @type {const} */ ("build"),
     configResolved(config) {
       outDir = path.resolve(config.root, config.build.outDir);
+    },
+    buildStart() {
+      written = false;
+    },
+    writeBundle() {
+      written = true;
     },
     buildEnd(error) {
       if (error) return;
@@ -104,7 +112,7 @@ export function shippedCodeCheck() {
       order: /** @type {const} */ ("post"),
       sequential: true,
       handler() {
-        if (!outDir || !fs.existsSync(outDir)) return;
+        if (!written || !outDir || !fs.existsSync(outDir)) return;
         const found = outputViolations(outDir);
         if (found.length > 0) throw new Error(report(found));
       },
@@ -122,7 +130,7 @@ export function blankAffineLogos() {
     name: "hundredfold:blank-affine-logos",
     enforce: /** @type {const} */ ("pre"),
     transform(code, id) {
-      if (!/[\\/]@blocksuite[\\/]icons[\\/]dist[\\/](lit|rc)\.mjs$/.test(id.split("?")[0])) return undefined;
+      if (!/[\\/]@blocksuite[\\/]icons[\\/]dist[\\/]lit\.mjs$/.test(id.split("?")[0])) return undefined;
       return { code: blankLogos(code), map: null };
     },
   };

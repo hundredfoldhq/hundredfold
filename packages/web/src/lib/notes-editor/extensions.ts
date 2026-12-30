@@ -31,6 +31,7 @@ import { TableViewExtension } from '@blocksuite/affine/blocks/table/view'
 import { StoreExtensionManager, ViewExtensionManager } from '@blocksuite/affine/ext-loader'
 import { FoundationStoreExtension } from '@blocksuite/affine/foundation/store'
 import { FoundationViewExtension } from '@blocksuite/affine/foundation/view'
+import { FontFamily } from '@blocksuite/affine/model'
 import { BrushStoreExtension } from '@blocksuite/affine/gfx/brush/store'
 import { BrushViewExtension } from '@blocksuite/affine/gfx/brush/view'
 import { ConnectorStoreExtension } from '@blocksuite/affine/gfx/connector/store'
@@ -55,7 +56,7 @@ import { ToolbarViewExtension } from '@blocksuite/affine/widgets/toolbar/view'
 import { ViewportOverlayViewExtension } from '@blocksuite/affine/widgets/viewport-overlay/view'
 import interLatin from '@/fonts/inter-latin-var.woff2?url'
 import { LeftOut } from './left-out'
-import { keepFetchesHere } from './outside'
+import { keepFetchesHere, NoOutsideServices } from './outside'
 
 keepFetchesHere()
 
@@ -100,6 +101,7 @@ export const viewExtensions = new ViewExtensionManager([
   LinkViewExtension,
   InlinePresetViewExtension,
   LeftOut,
+  NoOutsideServices,
   // The order of the widgets is the order they stack in.
   DragHandleViewExtension,
   FrameTitleViewExtension,
@@ -115,13 +117,11 @@ export const viewExtensions = new ViewExtensionManager([
   EdgelessToolbarViewExtension,
 ])
 
-// Text on the canvas is drawn by script and named `blocksuite:surface:Inter`. The package would fetch that face from
-// its own servers; this gives it the app's copy.
+// Text on the canvas is drawn by script and names a face such as `blocksuite:surface:Inter`. The package would fetch
+// its faces from its authors' servers and another font host. Instead every name it can ask for is the app's own
+// face, so nothing is fetched and no text falls back to the browser's default.
 viewExtensions.configure(FoundationViewExtension, {
-  fontConfig: ['300', '400', '600'].map((weight) => ({
-    font: 'blocksuite:surface:Inter',
-    url: interLatin,
-    weight,
-    style: 'normal',
-  })),
+  fontConfig: Object.values(FontFamily).flatMap((font) =>
+    ['300', '400', '600'].map((weight) => ({ font, url: interLatin, weight, style: 'normal' })),
+  ),
 })
