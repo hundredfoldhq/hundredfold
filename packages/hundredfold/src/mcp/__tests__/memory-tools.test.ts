@@ -20,8 +20,9 @@ beforeEach(() => w.reset());
 
 const tool = () => tools.buildTools({ memoryEnabled: true }).find((each) => each.name === "memory")!;
 
+/** As the server runs a tool, the private-board notice added where an answer carried one. */
 function call(sessionId: string, args: Record<string, unknown>): Promise<string> {
-  return tool().handler(args, {
+  return tools.runWithPrivateNotice(tool(), args, {
     gatewayUrl: w.h.baseUrl, token: GATEWAY_TOKEN, callerSessionId: sessionId, sessionCapability: identity.ensureSessionCapability(sessionId),
   }) as Promise<string>;
 }
@@ -42,6 +43,16 @@ describe("the memory tool", () => {
       `${idIn(saved)} [Support · fact · support-agent · ${today()}] the build takes a while`,
     ]);
     expect(await call(session, { op: "write", text: "for everyone", store: "company" })).toMatch(/^Saved to Company /);
+  });
+
+  it("opens a private recall with the notice, and says nothing of where a deposit went", async () => {
+    (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, "support");
+    const session = w.session("support-agent").id;
+    // An employee of a private department with no Todo: its write is a deposit, and it recalls the store by naming it.
+    expect(await call(session, { op: "write", text: "the build takes a while" })).toMatch(/^Stored \(mem_[0-9a-f]{12}\)\.$/);
+    const found = await call(session, { op: "recall", text: "build", store: "board:support" });
+    expect(found.startsWith('PRIVATE BOARD "support":')).toBe(true);
+    expect(found).toContain("[Support · fact · support-agent");
   });
 
   it("keeps each entry on one line, whatever its text holds", async () => {

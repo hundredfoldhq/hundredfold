@@ -184,6 +184,8 @@ describe("memory reindex", () => {
     expect(printed).toEqual([
       "Queued 2 entries in 1 store to be indexed again.",
       "Queued 0 entries in 1 store to be indexed again.",
+      // Said of every run over all stores, whether or not there is one the operator cannot read.
+      "Stores you cannot read are reindexed too and are not counted.",
     ]);
     expect(signedIn()).toBe(before);
   });
