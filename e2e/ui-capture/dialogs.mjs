@@ -165,11 +165,9 @@ async function failureChecks() {
     await page.getByText("The new Todo dialog couldn't load. Reload the page and try again.").first().waitFor({ timeout: 5000 })
     assert((await page.locator('[data-testid="todo-new-loading"]').count()) === 0, 'scrim left behind')
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
-    // Global search imports the refused chunk and is warmed 2.5 s after load: wait past that, so every run sees it.
+    // Global search imports the refused chunk and is warmed 2.5 s after load: wait past that, so its quiet failure is checked.
     await page.waitForTimeout(3000)
-    // The refused chunk can be reported as a page error, by its own name or by global search's. Any other still fails.
-    const unexpected = errors.filter((error) => !/(error loading|Failed to fetch) dynamically imported module: .*\/(new-todo-dialog-(?!lazy-)|global-search-)[^/]+\.js/.test(error))
-    assert(unexpected.length === 0, `page errors: ${unexpected}`)
+    assert(errors.length === 0, `page errors: ${errors}`)
   })
   await check('the sprint planner chunk cannot be fetched: it closes and says so, each time it is asked for', async () => {
     const { page } = await open(DESKTOP, '/todos', { before: abortChunk(/sprints-panel-.*\.js/) })
