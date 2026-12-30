@@ -31,7 +31,14 @@ end. Every later one is judged against the blocks as they stood, and then all of
 go of the second in a chain would hide that the third is broken, and a chain of 10 would take 4 passes, not 2 (both counting the dry
 run). This settles the common case, an order added to a finished plan, with no pass more than without orders. Then run the pass, and
 compare each later one's blocks with where its earlier ones ended up. If any starts too soon, or it must now have no time, run the pass
-again with those blocks let go before anything is filled. Repeat until nothing is broken. The set only grows, and it cannot be larger
+again with those blocks let go before anything is filled. Repeat until nothing is broken.
+
+**A pass finds a whole chain.** A later one's blocks are compared at its own turn as well as at the end of the pass, as by then its earlier
+ones are settled. If they start too soon they are let go there and it is placed again at once, so what comes after it is compared with
+where it now goes. Compared only at the end, each pass finds one more link: a meeting on the first of 10 Todos planned back to back took 9
+passes and 6.5 times as long, and of 20, 19 passes and 14 times. What was let go at a turn counts as found, so the pass is run again with
+all of it let go from the start, and the time it leaves is offered to everything. A pass that let any go at a turn is run again whatever
+its end shows, so its own last steps (sliding, and what the next repair compares with) are left out. The set only grows, and it cannot be larger
 than the later ones there are, so it ends. A calendar that is in order is placed in one pass, exactly as it would be without this.
 
 Within a pass, a job's order gives it an earliest start, or says it gets no time. `keepPreviewTime`, `reconsiderAway` and `fillJob` ask at
@@ -217,8 +224,16 @@ A snapshot reads all orders and the open links once, and keeps those reachable f
 runs only when an order is broken by the placement itself, as what is broken from the start is let go first (R3).
 
 An untuned prototype took 1.3 times as long with 50 orders kept. With one broken it took 1.7 times, and 1.1 once what was broken was let go
-first. The host was busy and the spread is as large as some of these differences. SC-005 allows 1.5. So unit B times it, before
-anything is built on the design. If it cannot be met there, unit C does not start until the design or the limit is settled.
+first. The host was busy and the spread is as large as some of these differences.
+
+Unit B timed the real one: 1.1 to 1.2 times with every order kept, with one broken at the start and with a chain planned back to front, and
+1.9 when only the placement breaks one, as the calendar is then placed twice. Placing is more than half of a repair, so that case cannot come
+under 1.5 while R3 holds. It is 17 ms more.
+
+**Decision**: the limit is 1.5 where one placement is enough, and 2.5 where a second is needed, for a chain of any length (SC-005).
+
+**Rejected**: letting go at the later one's turn with no second placement (1.25 times). The time it leaves is then offered to work that had
+its turn before it only by sliding, so work with no time could stay without it until the next repair.
 
 ## R10. The change log, and undo
 

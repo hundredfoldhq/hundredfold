@@ -125,6 +125,8 @@ export interface PlacerTodo {
   preferred?: { time: string; flexMin: number }
   /** The first day of the period a repeating Todo's occurrence is for: its work belongs in that period. */
   periodStart?: LocalDate
+  /** When that period ends. An order never moves its work past this while the period runs, whatever its due date is by now. */
+  periodEnd?: Instant
   /**
    * The time a repeating Todo's preview showed, for an occurrence just made and not placed yet: its work goes there when all of that
    * time is still free, and is placed as any other is when it is not. Absent for every Todo that has blocks, or no preview.
