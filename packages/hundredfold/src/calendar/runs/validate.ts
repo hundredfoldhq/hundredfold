@@ -225,7 +225,7 @@ function putTooSoon(trial: Trial, jobs: readonly Job[]): Failure | null {
 function breaker(trial: Trial, live: readonly ProposedChange[], { later, earlier }: BrokenOrder): ProposedChange | undefined {
   const orders = trial.context.input.snapshot.orders!;
   const members = new Set(orders.find((order) => order.later === later && order.earlier === earlier)!.members);
-  const newestFirst = [...live].reverse();
+  const newestFirst = live.filter((change) => change.op !== "estimate").reverse();
   return newestFirst.find((change) => members.has(change.todoId)) ?? newestFirst.find((change) => change.todoId === later);
 }
 
@@ -237,7 +237,8 @@ function orderFailure(trial: Trial, live: readonly ProposedChange[]): Failure | 
   const early = putTooSoon(trial, jobs);
   if (early) return early;
   const already = new Set(brokenOrders(calendar, input.snapshot.blocks.map(planBlock)).map(pairOf));
-  for (const broken of brokenOrders(calendar, trial.kept, jobs)) {
+  // With each Todo as it was: an estimate breaks no order by itself, since the repair that follows places the rest and moves what waits.
+  for (const broken of brokenOrders(calendar, trial.kept)) {
     const change = already.has(pairOf(broken)) ? undefined : breaker(trial, live, broken);
     if (change) return [change, no("FR-014", "It would leave something before what it comes after")];
   }

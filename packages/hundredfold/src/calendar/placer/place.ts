@@ -22,9 +22,10 @@ export type * from "./types.js"
  */
 function dryRun(calendar: Calendar): { pass: Pass; urgent: Set<string> } {
   const until = (job: Job) => Math.min(calendar.end, Math.max(calendar.horizonEnd, job.dueAt ?? 0))
-  const plain = runPass(calendar, { mode: "replan", urgent: new Set(), until })
+  const options = { mode: "replan", until, fresh: true } as const
+  const plain = runPass(calendar, { ...options, urgent: new Set() })
   const urgent = hardAtRisk(calendar, plain)
-  const pass = urgent.size === 0 ? plain : runPass(calendar, { mode: "replan", urgent, until })
+  const pass = urgent.size === 0 ? plain : runPass(calendar, { ...options, urgent })
   return { pass, urgent }
 }
 

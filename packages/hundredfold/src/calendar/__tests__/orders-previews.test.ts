@@ -130,6 +130,83 @@ describe("the snapshot", () => {
     db.prepare("DELETE FROM calendar_orders WHERE later_id = ?").run(walk.id);
     expect(of()).not.toBe(settled);
   });
+
+  it("keeps a run's fingerprint as the date moves the days to come, and their orders, on", async () => {
+    // A stack this deep leaves the horizon to say which days are to come, so that they move on with the date.
+    const deep = (title: string, fixedTime: string) => repeat(title, { fixedTime, stackLimit: 40 });
+    const [first, second] = [await deep("Call", "15:00"), await deep("Walk", "16:00")];
+    await repeatOrder(second.id, first.id);
+    run();
+    // With no blocks, only the days to come differ from one day to the next.
+    db.prepare("DELETE FROM calendar_work_blocks").run();
+    const of = () => lib.fingerprint.fingerprintOf(db, OWNER, config()).fingerprint;
+    const before = of();
+    const days = () => lib.snapshot.buildSnapshot(db, OWNER, config()).snapshot.orders!.map((one) => one.later).sort().join();
+    const monday = days();
+    vi.setSystemTime(new Date(at("2027-01-05", "08:00")));
+    // The orders the snapshot holds are other ones now, and the fingerprint is the same.
+    expect(days()).not.toBe(monday);
+    expect(of()).toBe(before);
+  });
+});
+
+describe("a day that must come after one that was skipped", () => {
+  const made = (seriesId: string, date: string) =>
+    db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? AND period_start = ?").pluck().get(seriesId, date) as string;
+  const shownOn = async (seriesId: string, from: string, to = from) =>
+    ((await readCalendar(from, to)).previews as Array<{ seriesId: string; date: string }>)
+      .filter((one) => one.seriesId === seriesId).map((one) => one.date);
+  const skip = (todoId: string) => expectStatus(call("POST", `/api/work-items/${todoId}/status`, { status: "cancelled" }), 200);
+  const early = { leadMin: 2 * 24 * 60 };
+
+  it("is not shown for any range, though the day that takes it with it is before the range", async () => {
+    const weekly = (title: string, startsOn: string, extra: Record<string, unknown> = {}) =>
+      repeat(title, { rule: { freq: "weekly", interval: 1 }, startsOn, ...extra });
+    const first = await weekly("First", "2027-01-05", early);
+    const second = await weekly("Second", "2027-01-06");
+    const third = await weekly("Third", "2027-01-07");
+    await repeatOrder(second.id, first.id, "must_after");
+    await repeatOrder(third.id, second.id, "must_after");
+    run();
+    expect(await shownOn(third.id, "2027-01-07")).toEqual(["2027-01-07"]);
+    await skip(made(first.id, "2027-01-05"));
+    run();
+    expect(await shownOn(third.id, "2027-01-04", "2027-01-10")).toEqual([]);
+    expect(await shownOn(third.id, "2027-01-07")).toEqual([]);
+  });
+
+  it("reserves no time at its fixed time, though the day between has none", async () => {
+    const first = await repeat("First", early);
+    const second = await repeat("Second");
+    const third = await repeat("Third", { fixedTime: "15:00" });
+    await repeatOrder(second.id, first.id, "must_after");
+    await repeatOrder(third.id, second.id, "must_after");
+    run();
+    const reserved = () => (lib.snapshot.buildSnapshot(db, OWNER, config(), undefined, Date.now()).snapshot.reserved ?? [])
+      .map((one) => one.start).filter((start) => start.startsWith("2027-01-05"));
+    expect(reserved()).toContain(at("2027-01-05", "15:00"));
+    await skip(made(first.id, "2027-01-05"));
+    run();
+    expect(reserved()).not.toContain(at("2027-01-05", "15:00"));
+    expect(await shownOn(third.id, "2027-01-05")).toEqual([]);
+  });
+});
+
+describe("an earlier Todo that the days to come wait for", () => {
+  it("is judged against its deadline by a plan of its own, not by the slot the days were planned behind", async () => {
+    db.prepare(`UPDATE calendar_owners SET default_schedule_id = (SELECT id FROM calendar_schedules WHERE owner = ? AND name = 'Work hours') WHERE owner = ?`).run(OWNER, OWNER);
+    for (const title of ["One", "Two", "Three"]) await planned(title, { estimateMin: 480 }, { department: "platform", priority: 0 });
+    // Planned first, so that a repair, which keeps their blocks, has only later time for what comes next.
+    run();
+    const report = await planned("Report", { estimateMin: 60 }, { department: "platform", priority: 3, dueAt: at("2027-01-06", "17:00") });
+    const walk = await daily("Walk", "09:00");
+    await repeatOrder(walk.id, report, "must_after");
+    const state = () => db.prepare("SELECT state FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(report);
+    run();
+    const first = state();
+    run();
+    expect([first, state()]).toEqual(["on_track", "on_track"]);
+  });
 });
 
 describe("one repeat after another", () => {

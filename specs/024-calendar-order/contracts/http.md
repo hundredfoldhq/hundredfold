@@ -89,13 +89,17 @@ A held repeat puts its earliest open day's Todo there, one at a time; while it h
 on the repeat.
 
 A scheduler run's context has `proposal.orders`, `[{ "todoId", "comesAfter", "must"? }]`, for the Todos whose names it is given,
-and one more rule in `rules`; both are absent where there are none.
+and one more rule in `rules`; both are absent where there are none. `comesAfter`, and the `waitsFor` of its proposal's `unplaced`,
+name only Todos the calendar's owner may read: a repeat, or a day of one still to come, has no Todo and is left out. A run's
+at-risk list, as it is answered and kept, has `earlier: null` for one.
 
 `planned` for a Todo: `not_scheduled` with `why: "waiting_for_order"` and `text: "waiting for ACM-12 Write"`, or
 `"waiting for a Todo you can't open"`. It is one of the reasons told only to a reader of the calendar.
 
 `GET` and `POST /api/work-items/:id/deadline-fixes`: a fix may be `{ "kind": "set_aside_order", "orderIds": ["ord_1"] }`. It
 holds every order between the two, a "Blocked by" link with a setting included: setting one of them aside would change nothing.
+Where no one earlier one's orders free the Todo alone, one fix holds the orders with several. `POST` takes all the orders between
+the Todo and one or more of its earlier ones, and refuses any other set.
 
 `PATCH /api/calendar/blocks/:id` answers `changeId` for a move, as it does for marking done, so that the notice can offer **Undo**.
 

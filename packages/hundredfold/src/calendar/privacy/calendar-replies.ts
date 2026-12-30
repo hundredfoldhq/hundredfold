@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { isTodoId } from "../../work-items/id.js";
 import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
 import { doneAhead } from "../done-ahead.js";
@@ -113,14 +114,14 @@ const OVERLAPPING_SQL = `
 
 /**
  * A run's at-risk list as whoever `readable` answers for may have it: an item about a Todo they may not read is left out,
- * a conflict with one is a conflict with busy time, and an order with one for its earlier end names none. The run is told
- * its list through this, and its record is read through it.
+ * a conflict with one is a conflict with busy time, and an order with one for its earlier end names none, nor one with a
+ * repeat there. The run is told its list through this, and its record is kept and read through it.
  */
 export function runAtRisk<T extends { todoId: string }>(items: readonly T[], readable: (todoId: string) => boolean): T[] {
   return items.filter((item) => readable(item.todoId)).map((item) => {
     const { with: other, earlier } = item as { with?: { kind: string; id?: string }; earlier?: string };
     const kept = other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
-    return earlier !== undefined && !readable(earlier) ? { ...kept, earlier: null } : kept;
+    return earlier !== undefined && !(isTodoId(earlier) && readable(earlier)) ? { ...kept, earlier: null } : kept;
   });
 }
 

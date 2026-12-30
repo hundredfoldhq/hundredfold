@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { expandBusy, place } from "../placer/place.js";
+import { isTodoId } from "../../work-items/id.js";
 import { boardNamesOfTodos } from "../board-hues.js";
 import type { PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
 import { listBusy } from "../placement-store.js";
@@ -118,7 +119,8 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   const placeOf = placesOf(db, visibility, readableIds);
   const at = new Date(now).toISOString();
   const settings = ownerSettings(owner);
-  const reads = (todoId: string) => visibility.canReadTodo(todoId);
+  // An earlier one is named by its Todo alone: a repeat, or a day of one still to come, is left out, as one the owner may not read is.
+  const reads = (id: string) => isTodoId(id) && visibility.canReadTodo(id);
   const orders = ordersOf(snapshot, readable, reads);
   const context = {
     runId,

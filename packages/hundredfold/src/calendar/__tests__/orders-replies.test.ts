@@ -55,6 +55,21 @@ describe("a block", () => {
     expect(blockOf(view, send).reason).not.toContain("Write");
   });
 
+  it("names what it comes after where a run put it, in the run's own words", async () => {
+    const [write_, send] = [await scheduled("Write"), await scheduled("Send")];
+    await order(send, write_);
+    const placed = blockOf(await read(), send);
+    const { insertRun } = await import("../runs/store.js");
+    const startedAt = new Date().toISOString();
+    const run = insertRun(db, { owner: "@operator", trigger: "manual", status: "applied", fingerprint: "none", startedAt });
+    // As a run leaves a block it put there: its own words, and the run that wrote them.
+    db.prepare("UPDATE calendar_work_blocks SET reason = 'After lunch', run_id = ? WHERE id = ?").run(run, placed.id);
+    expect(blockOf(await readCalendar(), send)).toMatchObject({ reason: "After lunch", after: [refTo(write_, "Write")] });
+    // A run that started after the earlier one had ended was not held back by it.
+    db.prepare("UPDATE calendar_runs SET started_at = ? WHERE id = ?").run(at(MONDAY, "14:00"), run);
+    expect(blockOf(await readCalendar(), send)).not.toHaveProperty("after");
+  });
+
   it("is marked out of order with the other, both, and listed once under At risk", async () => {
     const [write_, send] = [await todo("Write"), await todo("Send")];
     for (const [id, time] of [[write_, "14:00"], [send, "10:00"]] as const) {

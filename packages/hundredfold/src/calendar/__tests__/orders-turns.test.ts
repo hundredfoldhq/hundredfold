@@ -4,8 +4,8 @@
  */
 import type { Database as DatabaseType } from "better-sqlite3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { at, blocksOf, MONDAY, spans, startCalendar, stopCalendar } from "./placement-harness.js";
-import { clean, repeat, repeatOrder, quiet } from "../orders/__tests__/harness.js";
+import { at, blocksOf, call, expectStatus, MONDAY, spans, startCalendar, stopCalendar } from "./placement-harness.js";
+import { clean, repeat, repeatOrder, quiet, todo, write } from "../orders/__tests__/harness.js";
 
 const OWNER = "@operator";
 
@@ -75,6 +75,28 @@ describe("an earlier day whose time has passed", () => {
     const { calendarOrders } = await import("../orders/resolve.js");
     const { orders } = calendarOrders({ db, config: harness.context.getConfig(), owner: OWNER, now: Date.now() });
     expect(orders.filter((one) => one.members.includes(warm))).toEqual([]);
+  });
+
+  it("has its turn where the calendar is planned again from now before a repair has seen its block end", async () => {
+    const { warm, practice } = await pair();
+    // Out until just before the later day's time, so that a new place for the earlier one is after it.
+    await expectStatus(call("POST", "/api/calendar/busy", { title: "Out", start: at(MONDAY, "09:35"), end: at(MONDAY, "11:50") }), 201);
+    now("09:32");
+    await expectStatus(call("POST", "/api/calendar/replan-from-now", {}), 200);
+    expect(turns()).toEqual([[warm, at(MONDAY, "09:30")]]);
+    expect(await ahead(practice)).toEqual(["04 12:00-12:30"]);
+  });
+
+  it("has no turn while an open sub-Todo of the earlier day has time still to come", async () => {
+    const { warm, practice } = await pair();
+    const sub = await todo("Stretch", { parentId: warm });
+    await expectStatus(write(sub, undefined, { fixedStart: at(MONDAY, "16:00"), fixedDurationMin: 30 }), 200);
+    run();
+    expect(await ahead(practice)).toEqual(["04 16:30-17:00"]);
+    now("09:40");
+    run();
+    expect(turns()).toEqual([]);
+    expect(await ahead(practice)).toEqual(["04 16:30-17:00"]);
   });
 
   it("has its turn once the last of its blocks has ended", async () => {

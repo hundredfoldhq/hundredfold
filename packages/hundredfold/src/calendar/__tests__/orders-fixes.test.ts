@@ -62,6 +62,30 @@ describe("a deadline an order makes late", () => {
     expect(db.prepare("SELECT COUNT(*) FROM work_item_relations").pluck().get()).toBe(1);
   });
 
+  it("offers the orders of two earlier ones together where neither alone frees it, and none that changes nothing", async () => {
+    const due = { dueAt: at("2027-01-05", "12:00") };
+    const [write_, draft] = [await todo("Write", due), await todo("Draft", due)];
+    const read = await planned("Read", { estimateMin: 30 }, { department: "platform", priority: 3 });
+    const send = await planned("Send", { estimateMin: 30 }, { department: "platform", dueAt: at(MONDAY, "17:00") });
+    for (const earlier of [write_, draft]) await order(send, earlier, "must_after");
+    await order(send, read);
+    harness.repair.run("@operator");
+    await settle();
+    const offered = (await fixesOf(send)).filter((one) => one.kind === "set_aside_order");
+    const byEarlier = new Map((await scheduleOf(send)).orders.after.map((entry: { id: string; earlier: { id: string } }) => [entry.earlier.id, entry.id]));
+    expect(offered.map((one) => [...one.orderIds!].sort())).toEqual([[byEarlier.get(write_), byEarlier.get(draft)].sort()]);
+    await expectStatus(call("POST", `/api/work-items/${send}/deadline-fixes`, { kind: "set_aside_order", orderIds: offered[0]!.orderIds }), 200);
+    const states = (await scheduleOf(send)).orders.after.map((entry: { earlier: { id: string }; state: string }) => [entry.earlier.id, entry.state]);
+    expect(Object.fromEntries(states)).toEqual({ [write_]: "set_aside", [draft]: "set_aside", [read]: "counts" });
+    expect((await scheduleOf(send)).deadlineState).not.toBe("will_miss");
+  });
+
+  it("refuses part of what is between two Todos", async () => {
+    const { write_, send } = await late();
+    const reply = await call("POST", `/api/work-items/${send}/deadline-fixes`, { kind: "set_aside_order", orderIds: [`link:${write_}`] });
+    expect([reply.status, reply.body.code]).toEqual([409, "calendar_fix_not_offered"]);
+  });
+
   it("refuses orders it does not offer", async () => {
     const { send } = await late();
     const reply = await call("POST", `/api/work-items/${send}/deadline-fixes`, { kind: "set_aside_order", orderIds: ["ord_other"] });

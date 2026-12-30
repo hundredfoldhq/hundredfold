@@ -150,15 +150,29 @@ export function placerExternal(events: readonly ExternalEvent[], todos: readonly
  * will take: the placer plans around it, so the real Todo takes its time with nothing else moving. A repeat with no set time
  * reserves none.
  */
-function fixedDays(query: Omit<PreviewQuery, "lastDate" | "fixedOnly">, timeZone: string, horizonDays: number): ComingDay[] {
-  const lastDate = addDays(localDate(query.now, timeZone), horizonDays);
-  return comingDays(seriesPreviews({ ...query, lastDate, fixedOnly: true }).filter((preview) => preview.start && preview.end));
+function fixedDays(query: DaysQuery): ComingDay[] {
+  return comingDays(seriesPreviews({ ...query, fixedOnly: true }).filter((preview) => preview.start && preview.end));
 }
 
-/** The time those days take, but for one that is not shown. */
-function reservedTimes(days: readonly ComingDay[], { dropped }: CalendarOrders) {
-  const gone = new Set(dropped);
-  return days.filter((day) => !gone.has(day.id)).map(({ start, end }) => ({ start: start!, end: end! }));
+/** Only a cancelled day of a repeat that another must come after drops a day to come. */
+const MAY_DROP_SQL = `SELECT EXISTS (SELECT 1 FROM calendar_orders o JOIN calendar_occurrences c ON c.series_id = o.earlier_id
+  JOIN work_items w ON w.id = c.todo_id AND w.status = 'cancelled' WHERE o.kind = 'must_after')`;
+
+/**
+ * The calendar's orders and the time its days at a fixed time take, without a day that is not shown. A day goes with one it
+ * must come after, which may have no fixed time, so which go is asked of every day to come.
+ */
+function withFixedDays(query: DaysQuery, fixed: readonly ComingDay[], ordersFor: (coming: readonly ComingDay[]) => CalendarOrders) {
+  const found = ordersFor(fixed);
+  const gone = new Set(found.dropped);
+  if (fixed.length > 0 && query.db.prepare(MAY_DROP_SQL).pluck().get() === 1) {
+    const all = comingDays(seriesPreviews({ ...query, fixedOnly: false }));
+    ordersFor(all).dropped.forEach((id) => gone.add(id));
+  }
+  return {
+    orders: found.orders.filter(({ later, earlier }) => !gone.has(later) && !gone.has(earlier)),
+    reserved: fixed.filter((day) => !gone.has(day.id)).map(({ start, end }) => ({ start: start!, end: end! })),
+  };
 }
 
 /** The previews that are shown: not a day that must come after a Todo that was skipped or cancelled. */
@@ -207,6 +221,8 @@ function withRecords(db: DatabaseType, blocks: WorkBlock[], now: number): Placer
   });
 }
 
+type DaysQuery = Omit<PreviewQuery, "fixedOnly">;
+
 interface Assembled extends Snapshot {
   zone: string;
   orders: (coming?: readonly ComingDay[]) => CalendarOrders;
@@ -225,12 +241,12 @@ function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource,
   const events = given ?? readExternalEvents(db, owner, timeZone);
   const own = ownerSettings(owner);
   const settings = placerSettings(own);
-  const fixed = fixedDays({ db, owner, config, now }, timeZone, settings.horizonDays);
+  const days: DaysQuery = { db, owner, config, now, lastDate: addDays(localDate(now, timeZone), settings.horizonDays) };
+  const fixed = fixedDays(days);
   const ordersFor = orderReader({ db, config, owner, now });
-  const found = ordersFor(fixed);
-  const reserved = reservedTimes(fixed, found);
+  const { orders, reserved } = withFixedDays(days, fixed, ordersFor);
   // Only an order asks when a period ends, so a calendar with none reads as it did before there were any.
-  const ordered = found.orders.length > 0;
+  const ordered = orders.length > 0;
   const todos = rows.map((row) => ({
     ...placerTodo(row, owner, known, owner === operatorSlot), periodStart: row.periodStart ?? undefined,
     ...(ordered && row.periodEnd ? { periodEnd: row.periodEnd } : {}), avoid: removed.get(row.id) ?? [],
@@ -248,7 +264,7 @@ function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource,
     ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot, now) } : {}),
     ...(reserved.length > 0 ? { reserved } : {}),
     todos,
-    ...(ordered ? { orders: found.orders } : {}),
+    ...(ordered ? { orders } : {}),
     buffers: placerBuffers(own),
     settings,
   };

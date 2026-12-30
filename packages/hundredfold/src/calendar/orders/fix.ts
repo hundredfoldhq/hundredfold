@@ -20,15 +20,25 @@ export interface SetAside {
   offered: readonly HoldingBack[];
 }
 
+/**
+ * The orders these ids name, where they are every order with one or more of the earlier ones that hold the Todo back: one is
+ * offered for each, or for several together where none frees it alone. Undefined for any other set.
+ */
+function wholeOf(offered: readonly HoldingBack[], wanted: readonly unknown[]): Array<{ edge: Edge; orderId: string }> | undefined {
+  const asked = offered.filter((one) => one.orderIds.every((id) => wanted.includes(id)));
+  const named = new Map(asked.flatMap((one) => one.edges.map((edge, index) => [one.orderIds[index]!, edge] as const)));
+  if (named.size === 0 || named.size !== wanted.length) return undefined;
+  return [...named].map(([orderId, edge]) => ({ edge, orderId }));
+}
+
 export function setAsideOrders({ db, owner, author, reads, ownerReads, offered }: SetAside, orderIds: unknown): void {
-  const wanted = Array.isArray(orderIds) ? orderIds : [];
-  const fix = offered.find((one) => one.orderIds.length === wanted.length && one.orderIds.every((id) => wanted.includes(id)));
+  const fix = wholeOf(offered, Array.isArray(orderIds) ? orderIds : []);
   if (!fix) throw new CalendarError(409, "calendar_fix_not_offered", "Those orders are not what holds this Todo back now");
   const writer = { actor: author.actor, reads, ownerReads, invalidCode: "calendar_invalid" as const };
   const made: OrderChange[] = [];
   commitChangeSet(db, owner, author, (set) => {
-    fix.edges.forEach((edge: Edge, index: number) => {
-      const changes = applyOrders(db, writer, edge.later, [{ do: "set_aside", order: fix.orderIds[index]! }]);
+    fix.forEach(({ edge, orderId }) => {
+      const changes = applyOrders(db, writer, edge.later, [{ do: "set_aside", order: orderId }]);
       const board = isSeriesId(edge.later) ? readSeries(db, edge.later)?.board : undefined;
       recordOrderChanges(set, { entity: isSeriesId(edge.later) ? "series" : "todo_schedule", id: edge.later, ...(board ? { board } : {}) }, changes);
       made.push(...changes);

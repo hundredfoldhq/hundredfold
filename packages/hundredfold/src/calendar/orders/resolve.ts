@@ -7,6 +7,7 @@ import { ownerReadsEndOf, type ReadsEnd } from "./readers.js";
 import { isSeriesId, memoById, type Edge } from "./rows.js";
 import { orderWorld, type World } from "./states.js";
 import type { OrderTodo } from "./todos.js";
+import { lastEndOn, membersOn, workOf } from "./work.js";
 
 /**
  * The rows, links, sub-Todos and matched days of one calendar, as the facts the placer is given. What a person may not
@@ -75,16 +76,6 @@ function subjectsOf({ db, owner, coming }: OrdersQuery, world: World, later: str
   return [...made, ...toCome];
 }
 
-/** The Todos whose work is the earlier one's: it cannot be done before its open sub-Todos (FR-019). */
-function workOf(world: World, earlier: string): OrderTodo[] {
-  const item = world.todos.get(earlier)!;
-  const ids = world.places.openBelow(earlier);
-  world.todos.load(ids);
-  const below = ids.flatMap((id) => world.todos.get(id) ?? []);
-  const onlyBelow = !item.hasWork && below.some((sub) => sub.hasWork);
-  return onlyBelow ? below : [item, ...below];
-}
-
 /** What is read once, however many sets of coming days are asked about. */
 type Shared = Pick<Run, "world" | "reads" | "days" | "work">;
 
@@ -104,9 +95,8 @@ const held = (base: Base): Facts => (base.must ? { ...base, members: [], hold: t
 function hadTurn({ db, owner, now }: Run, earlier: string, members: readonly string[]): boolean {
   if (members.length === 0) return false;
   if (db.prepare("SELECT 1 FROM calendar_turns WHERE todo_id = ?").get(earlier)) return true;
-  const ends = db.prepare(`SELECT "end" FROM calendar_work_blocks WHERE owner = ? AND todo_id IN (SELECT value FROM json_each(?))`)
-    .pluck().all(owner, JSON.stringify(members)) as string[];
-  return ends.length > 0 && ends.every((end) => Date.parse(end) <= now);
+  const ended = lastEndOn(db, owner, members);
+  return ended !== undefined && Date.parse(ended) <= now;
 }
 
 function dueOf({ dueAt, dueDateOnly }: OrderTodo): { due?: PlacerDate } {
@@ -118,7 +108,7 @@ function dueOf({ dueAt, dueDateOnly }: OrderTodo): { due?: PlacerDate } {
 function todoFacts(run: Run, item: OrderTodo, base: Base): Facts {
   if (!run.reads(item.id)) return held(base);
   const work = run.work(item.id);
-  const members = work.filter((one) => run.reads(one.id) && one.calendar === run.owner).map((one) => one.id);
+  const members = membersOn(work, run.reads, run.owner);
   if (base.pair && !base.must && hadTurn(run, item.id, members)) return undefined;
   return { ...base, members, ...(members.length < work.length ? { partial: true } : {}), ...dueOf(item) };
 }

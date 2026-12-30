@@ -178,7 +178,8 @@ function syncState(db: DatabaseType, owner: string) {
 function previews(query: Omit<PreviewQuery, "lastDate">, range: Range, zone: string) {
   const { first, last } = previewDays(range.from, range.to, zone);
   const found = seriesPreviews({ ...query, lastDate: last, planned: () => plannedPreviews(query.db, query.owner, query.config, query.now) });
-  return shownPreviews(query.db, query.owner, query.config, query.now, found.filter((preview) => preview.date >= first));
+  // Which are dropped is asked before the range is cut: a day goes with one it must come after, which may be before the range.
+  return shownPreviews(query.db, query.owner, query.config, query.now, found).filter((preview) => preview.date >= first);
 }
 
 /** The `GET /api/calendar` body. */

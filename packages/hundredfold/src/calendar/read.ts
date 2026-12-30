@@ -60,7 +60,8 @@ const preferredOf = (extras: BlockExtras | undefined, block: PlacerBlock): { pre
   (extras?.preferredTime && extras.preferredFlexMin !== ANY_TIME_FLEX && block.source !== "fixed" ? { preferredTime: extras.preferredTime } : {});
 
 interface BlockExtras {
-  id: string; reason: string; status?: string; estimateMin: number | null; estimateKind: EstimateKind | null; preferredTime: string | null; preferredFlexMin: number | null }
+  id: string; reason: string; runAt: string | null; status?: string; estimateMin: number | null; estimateKind: EstimateKind | null;
+  preferredTime: string | null; preferredFlexMin: number | null }
 
 /**
  * The blocks in the range. A Todo made from an event holds the event's time as a fixed block, so the event, which says it
@@ -85,13 +86,15 @@ const orderedOf = ({ after, outOfOrder }: OrderMarks, id: string): { after?: rea
 
 function blocksIn(query: PlacementQuery, blocks: readonly PlacerBlock[], { titles, states, linked, snapshot, atRisk }: Said) {
   const stored = query.db.prepare(
-    `SELECT block.id, block.reason, todo.status, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind, pt.time AS preferredTime, pt.flex_min AS preferredFlexMin
+    `SELECT block.id, block.reason, run.started_at AS runAt, todo.status, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind,
+         pt.time AS preferredTime, pt.flex_min AS preferredFlexMin
        FROM calendar_work_blocks block LEFT JOIN work_items todo ON todo.id = block.todo_id
+         LEFT JOIN calendar_runs run ON run.id = block.run_id
          LEFT JOIN todo_schedule ts ON ts.todo_id = block.todo_id
          LEFT JOIN todo_preferred_time pt ON pt.todo_id = block.todo_id WHERE block.owner = ?`,
   ).all(query.owner) as BlockExtras[];
   const extras = new Map(stored.map((block) => [block.id, block]));
-  const marks = orderMarks(snapshot, query.now, new Map(stored.map((block) => [block.id, block.reason])), atRisk);
+  const marks = orderMarks(snapshot, query.now, extras, atRisk);
   const seenTwice = (block: PlacerBlock) => block.source === "fixed" && linked.has(block.todoId);
   return blocks.filter(overlapping(query.range)).filter((block) => !seenTwice(block)).map((block) => ({
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,

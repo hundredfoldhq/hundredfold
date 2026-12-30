@@ -178,12 +178,36 @@ function freeBusy(search: Search): Fix[] {
   }).filter((fix) => fix !== undefined);
 }
 
+type Holding = NonNullable<FixInput["holding"]>[number];
+
+/** What setting aside every order with these earlier ones would do. */
+function without(search: Search, groups: readonly Holding[]): Fix | undefined {
+  const { snapshot, todoId } = search;
+  const gone = new Set(groups.map((group) => group.earlier));
+  const orders = snapshot.orders!.filter((order) => order.later !== todoId || !gone.has(order.earlier));
+  const orderIds = [...new Set(groups.flatMap((group) => group.orderIds))];
+  return checked(search, { kind: "set_aside_order", orderIds }, { ...snapshot, orders });
+}
+
+/** Where no one earlier one's orders free the Todo alone, the fewest that do together: all, less each that changes nothing. */
+function together(search: Search, holding: readonly Holding[]): Fix[] {
+  let needed = holding;
+  let found = without(search, needed);
+  if (!found) return [];
+  for (const group of holding) {
+    const fewer = needed.filter((other) => other !== group);
+    const fix = fewer.length > 0 ? without(search, fewer) : undefined;
+    if (!fix || fix.state !== found.state || fix.shortfallMin > found.shortfallMin) continue;
+    needed = fewer;
+    found = fix;
+  }
+  return [found];
+}
+
 function setAsideOrder(search: Search): Fix[] {
-  const { snapshot, todoId, holding = [] } = search;
-  return holding.map(({ earlier, orderIds }) => {
-    const orders = snapshot.orders!.filter((order) => order.later !== todoId || order.earlier !== earlier);
-    return checked(search, { kind: "set_aside_order", orderIds }, { ...snapshot, orders });
-  }).filter((fix) => fix !== undefined);
+  const { holding = [] } = search;
+  const each = holding.map((group) => without(search, [group])).filter((fix) => fix !== undefined);
+  return each.length > 0 || holding.length < 2 ? each : together(search, holding);
 }
 
 const best = (fixes: Fix[]): Fix[] =>

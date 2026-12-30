@@ -15,9 +15,14 @@ export type Held = { earlier: string } & ({ todoId: string; seriesId?: never } |
 
 type Later = { todoId: string; seriesId?: never } | { seriesId: string; todoId?: never };
 
-/** Only a cancelled earlier one holds anything, so nothing more is read while there is none. */
-const ANY_SQL = `SELECT EXISTS (SELECT 1 FROM calendar_orders o JOIN work_items e ON e.id = o.earlier_id AND e.status = 'cancelled')
-  OR EXISTS (SELECT 1 FROM work_item_relations r JOIN work_items e ON e.id = r.src_id AND e.status = 'cancelled' WHERE r.kind = 'blocks')`;
+/**
+ * Only a cancelled earlier one holds anything, and only what is still open, so nothing more is read while there is no such pair.
+ * A later repeat has no Todo row, which counts as open here.
+ */
+const ANY_SQL = `SELECT EXISTS (SELECT 1 FROM calendar_orders o JOIN work_items e ON e.id = o.earlier_id AND e.status = 'cancelled'
+    LEFT JOIN work_items l ON l.id = o.later_id WHERE l.id IS NULL OR l.status NOT IN ('done', 'cancelled'))
+  OR EXISTS (SELECT 1 FROM work_item_relations r JOIN work_items e ON e.id = r.src_id AND e.status = 'cancelled'
+    JOIN work_items l ON l.id = r.dst_id AND l.status NOT IN ('done', 'cancelled') WHERE r.kind = 'blocks')`;
 
 /** The later end as it is held on `owner`'s calendar, or nothing. */
 function laterOf(world: World, owner: string, id: string): Later | undefined {

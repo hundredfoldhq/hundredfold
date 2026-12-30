@@ -105,6 +105,27 @@ describe("a held Todo", () => {
     expect(await atRisk()).toEqual([]);
   });
 
+  it("is held alone, not also out of order, where its block was placed by hand", async () => {
+    const [before, later] = [await todo("Write"), await todo("Send")];
+    await expectStatus(write(later, undefined, { fixedStart: at(MONDAY, "15:00"), fixedDurationMin: 30 }), 200);
+    await order(later, before, "must_after");
+    await close(before, "cancelled");
+    const rows = (await readCalendar()).atRisk as Row[];
+    expect(rows.filter((row) => row.todoId === later).map((row) => row.kind)).toEqual(["held"]);
+  });
+
+  it("is on nobody's desk while the calendar is off", async () => {
+    const { later } = await holding();
+    expect(await onDesk()).toContainEqual([later, "held"]);
+    const turn = (enabled: boolean) => expectStatus(call("PATCH", "/api/calendar/settings", { enabled }), 200);
+    await turn(false);
+    try {
+      expect((await onDesk()).map(([id]) => id)).not.toContain(later);
+    } finally {
+      await turn(true);
+    }
+  });
+
   it("says it is held where its deadline is at risk too", async () => {
     const before = await todo("Write");
     const later = await planned("Send", { estimateMin: 30 }, { department: "platform", dueAt: at(MONDAY, "17:00") });

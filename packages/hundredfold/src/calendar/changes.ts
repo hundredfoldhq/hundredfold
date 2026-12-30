@@ -152,11 +152,24 @@ function changeSetFor(db: DatabaseType, owner: string, author: ChangeAuthor, cha
   };
 }
 
+/**
+ * What has to be read of a calendar's blocks as they stand, before a set writes: the turns of the orders (orders/turns.ts). Handed
+ * over by the repair service, as this module is loaded before anything that reads an order.
+ */
+let readFirst: (db: DatabaseType, owner: string) => void = () => {};
+
+export function readBeforeChanges(read: (db: DatabaseType, owner: string) => void): void {
+  readFirst = read;
+}
+
 /** Run `write` and its change rows in one transaction, then tell the listeners of what was written. */
 export function commitChangeSet<T>(db: DatabaseType, owner: string, author: ChangeAuthor, write: (set: ChangeSet) => T): T {
   const nested = db.inTransaction;
   const changes: CalendarChange[] = [];
-  const value = db.transaction(() => write(changeSetFor(db, owner, author, changes))).immediate();
+  const value = db.transaction(() => {
+    readFirst(db, owner);
+    return write(changeSetFor(db, owner, author, changes));
+  }).immediate();
   if (changes.length === 0) return value;
   const committed = { owner, source: author.source, sessionId: author.sessionId, changes };
   // Inside a caller's transaction the set is not committed yet; it is by the time the current task ends.

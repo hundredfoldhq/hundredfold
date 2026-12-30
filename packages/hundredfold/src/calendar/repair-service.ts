@@ -7,11 +7,12 @@ import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { onSprintChange } from "../work-items/sprints.js";
 import type { WorkItemEvent } from "../work-items/store.js";
-import { repairCalendar, type Applied } from "./apply.js";
+import { isPlaced, repairCalendar, type Applied } from "./apply.js";
 import { readAttentionSwitch, readHeldTodos } from "./attention.js";
 import { readZoneConfig } from "./start-instant.js";
 import { CauseLedger } from "./causes.js";
-import { onCalendarChanges, type CommittedSet } from "./changes.js";
+import { onCalendarChanges, readBeforeChanges, type CommittedSet } from "./changes.js";
+import { recordTurns } from "./orders/turns.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
 import type { OpenTime } from "./placer/place.js";
 import type { PlaceMode } from "./placer/types.js";
@@ -99,8 +100,11 @@ export class CalendarRepair {
 
   constructor(private readonly options: CalendarRepairOptions) {
     readAttentionSwitch(() => this.enabled());
-    readHeldTodos(() => heldTodoIds(initDb(), OPERATOR_ASSIGNEE, this.options.now?.() ?? Date.now()));
+    // A calendar turned off raises no attention, for what is held as for deadlines.
+    readHeldTodos(() => (isPlaced(initDb(), OPERATOR_ASSIGNEE, this.options.config())
+      ? heldTodoIds(initDb(), OPERATOR_ASSIGNEE, this.options.now?.() ?? Date.now()) : []));
     readZoneConfig(() => this.options.config());
+    readBeforeChanges((db, owner) => recordTurns(db, owner, this.options.now?.() ?? Date.now()));
     this.unsubscribe = [
       onCalendarChanges((set) => this.calendarChanged(set)),
       addWorkItemEventFollower((event) => this.todoChanged(event)),

@@ -225,6 +225,11 @@ describe("checkChanges with orders (specs/024-calendar-order, FR-014)", () => {
     orders: [after("l", "e", parts)],
   });
   const refusedOf = (result: ReturnType<typeof check>) => result.rejected.map(({ change, rule }) => `${change.op} ${change.todoId} ${rule}`);
+  /** The same, where nobody has confirmed E's estimate, so a run may change it. */
+  const guessed = () => {
+    const { todos, ...rest } = ordered();
+    return { ...rest, todos: todos.map((item) => ({ ...item, estimateKind: "default" as const })) };
+  };
 
   it("refuses the later one moved before the earlier one ends", () => {
     expect(refusedOf(check(ordered(), [moving("l", "kl", 4, "09:00", "10:00")]))).toEqual(["move l FR-014"]);
@@ -244,6 +249,17 @@ describe("checkChanges with orders (specs/024-calendar-order, FR-014)", () => {
   it("refuses taking the time of an earlier one that the later one must come after", () => {
     expect(refusedOf(check(ordered({ must: true }), [removing("e", "ke")]))).toEqual(["remove e FR-014"]);
     expect(check(ordered({ must: false }), [removing("e", "ke")]).rejected).toEqual([]);
+  });
+
+  it("takes a longer estimate for an earlier one alone, though it then no longer has all its time", () => {
+    const result = check(guessed(), [estimating("e", 120)]);
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toHaveLength(1);
+  });
+
+  it("still refuses the move that breaks the order beside a longer estimate, and the move rather than the estimate", () => {
+    expect(refusedOf(check(guessed(), [moving("e", "ke", 4, "16:00", "17:00"), estimating("e", 120)]))).toEqual(["move e FR-014"]);
+    expect(check(guessed(), [estimating("e", 120), moving("e", "ke", 4, "10:30", "11:30")]).rejected).toEqual([]);
   });
 
   it("refuses any time for a later one that is held", () => {

@@ -5,7 +5,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { at, MONDAY, planned, startCalendar, stopCalendar } from "./placement-harness.js";
-import { clean, order, quiet } from "../orders/__tests__/harness.js";
+import { clean, order, quiet, repeat, repeatOrder } from "../orders/__tests__/harness.js";
 
 let db: DatabaseType;
 let context: typeof import("../runs/context.js");
@@ -57,11 +57,37 @@ describe("what a run is told", () => {
   });
 });
 
+describe("an earlier one that is a repeat", () => {
+  it("is named to no run, whether or not its owner may read it", async () => {
+    const board = (await (await import("../../gateway/__tests__/todo-route-harness.js")).call("POST", "/api/boards", { name: "Cellar" })).body.department;
+    const warm = await repeat("Warm-up", { board });
+    const practice = await repeat("Practice");
+    await repeatOrder(practice.id, warm.id, "must_after");
+    const named = () => {
+      const run = told();
+      return JSON.stringify([run.proposal.orders ?? [], run.proposal.unplaced]);
+    };
+    expect(named()).not.toMatch(/ser_|preview:/);
+    const { makePrivate } = await import("./private-boards-fixture.js");
+    const { createUser } = await import("../../accounts/users.js");
+    const bea = createUser(db, { email: "bea@example.test", displayName: "Bea", passwordHash: null, createdBy: "@operator", instanceRole: "member" }).id;
+    makePrivate(db, board, { personalOwner: `user:${bea}` });
+    expect(named()).not.toMatch(/ser_|preview:/);
+    expect(JSON.stringify(told())).not.toContain(warm.id);
+  });
+});
+
 describe("a run's at-risk list", () => {
   it("keeps an order whose earlier end the reader may read, and names none it may not", async () => {
     const { runAtRisk } = await import("../privacy/calendar-replies.js");
-    const items = [{ kind: "out_of_order", todoId: "a", blockId: null, earlier: "b" }, { kind: "held", todoId: "c", earlier: "d" }];
-    expect(runAtRisk(items, (id) => id !== "d")).toEqual([items[0], { ...items[1], earlier: null }]);
-    expect(runAtRisk(items, (id) => id !== "a")).toEqual([items[1]]);
+    const items = [{ kind: "out_of_order", todoId: "PLA-1", blockId: null, earlier: "PLA-2" }, { kind: "held", todoId: "PLA-3", earlier: "PLA-4" }];
+    expect(runAtRisk(items, (id) => id !== "PLA-4")).toEqual([items[0], { ...items[1], earlier: null }]);
+    expect(runAtRisk(items, (id) => id !== "PLA-1")).toEqual([items[1]]);
+  });
+
+  it("names no repeat, nor a day of one still to come", async () => {
+    const { runAtRisk } = await import("../privacy/calendar-replies.js");
+    const items = ["ser_1", "preview:ser_1:2027-01-05"].map((earlier) => ({ kind: "out_of_order", todoId: "PLA-1", blockId: null, earlier }));
+    expect(runAtRisk(items, () => true).map((item) => item.earlier)).toEqual([null, null]);
   });
 });
