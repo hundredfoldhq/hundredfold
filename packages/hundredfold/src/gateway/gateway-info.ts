@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
+import { readProcessIdentity } from "./process-identity.js";
 
 export interface GatewayInfo {
   port: number;
@@ -9,6 +10,8 @@ export interface GatewayInfo {
   pid: number;
   token?: string;
   ptyPids?: number[];
+  /** `readProcessIdentity` of each pid above, keyed by pid, as read when it was recorded. */
+  identities?: Record<string, string>;
   /** Identity of the home whose gateway wrote this record. A copy of the home keeps it. */
   home?: string;
 }
@@ -63,6 +66,7 @@ export function writeGatewayInfo(
     secret: opts.secret ?? previous?.secret ?? crypto.randomBytes(24).toString("hex"),
     token: opts.token ?? previous?.token,
     ptyPids: [],
+    identities: identitiesOf([opts.pid]),
     ...(opts.home ? { home: opts.home } : {}),
   };
   const tmp = `${file}.tmp`;
@@ -70,6 +74,14 @@ export function writeGatewayInfo(
   fs.renameSync(tmp, file);
   fs.chmodSync(file, 0o600);
   return info;
+}
+
+/** A pid already in `recorded` keeps the identity it was recorded with: whoever has the number now may be another. */
+function identitiesOf(pids: number[], recorded: Record<string, string> = {}): Record<string, string> {
+  return Object.fromEntries(pids.flatMap((pid) => {
+    const identity = recorded[pid] ?? readProcessIdentity(pid);
+    return identity ? [[String(pid), identity]] : [];
+  }));
 }
 
 export function readGatewayInfo(file: string): GatewayInfo | null {
@@ -101,6 +113,7 @@ export function gatewayBaseUrl(
 export function updateGatewayPtyPids(file: string, ptyPids: number[]): void {
   const info = readGatewayInfo(file);
   if (!info) return;
+  info.identities = identitiesOf([info.pid, ...ptyPids], info.identities);
   info.ptyPids = ptyPids;
   const tmp = `${file}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(info, null, 2), { mode: 0o600 });

@@ -18,7 +18,7 @@ import {
   musecodeEngineOptions,
   type PtyViewEngineName,
 } from "../shared/models.js";
-import { configureLogger, logger } from "../shared/logger.js";
+import { configureLogger, logger, writeLogSynchronously } from "../shared/logger.js";
 import { reportRegistryFault } from "../shared/registry-fault.js";
 import { CONNECTOR_ID_REQUIREMENTS, isValidConnectorId } from "../shared/connector-id.js";
 import { scheduleFtsBackfill, recoverStaleSessions, settleLegacyWorkflowPhaseSessions, recoverStaleQueueItems, clearAllPartialMessages, getInterruptedSessions, listSessions, getSession, listAllSessionIds, listPendingQueueItemIdsForSession, getSessionBySessionKey, updateSession } from "../sessions/registry.js";
@@ -447,6 +447,7 @@ export async function startGateway(
     stdout: config.logging.stdout,
     file: config.logging.file,
   });
+  writeLogSynchronously(true);
 
   const gatewayName = config.portal?.portalName || PRODUCT_NAME;
   logger.info(productBanner(getPackageVersion()));
@@ -1350,6 +1351,7 @@ export async function startGateway(
       const onListening = () => {
         server.off("error", onError);
         logger.info(`${gatewayName} gateway listening on http://${host}:${port} (boot ${bootId})`);
+        writeLogSynchronously(false);
         resolve();
       };
       server.once("error", onError);

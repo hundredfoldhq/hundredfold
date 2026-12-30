@@ -19,8 +19,29 @@ const MAX_LOG_BYTES = 25 * 1024 * 1024;
 let logPath: string | null = null;
 let logBytes = 0;
 
+let synchronous = false;
+
+/**
+ * Set while a gateway starts. A stream opens its file and writes later, so a start that is
+ * killed or exits takes every line with it; written this way each is on disk before the next
+ * step. Rotation waits until the stream is back.
+ */
+export function writeLogSynchronously(on: boolean): void {
+  synchronous = on;
+}
+
+/** Never throws: a log that cannot be written must not stop what it describes. */
+function appendNow(file: string, chunk: string): void {
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.appendFileSync(file, chunk);
+  } catch {
+    /* e.g. ENOSPC */
+  }
+}
+
 function rotateIfNeeded(nextChunkBytes: number) {
-  if (!logStream || !logPath) return;
+  if (synchronous || !logStream || !logPath) return;
   if (logBytes + nextChunkBytes <= MAX_LOG_BYTES) return;
   const stream = logStream;
   logStream = null;
@@ -63,17 +84,30 @@ export function closeLogger(): Promise<void> {
   });
 }
 
+function formatLine(level: LogLevel, message: string): string {
+  const safeMessage = redactText(scrubSecretValues(message));
+  return `${new Date().toISOString()} [${level.toUpperCase()}] ${safeMessage}`;
+}
+
+/**
+ * Why a start ended early, in gateway.log. Needs no configured logger, for a failure before
+ * there is one: a daemon has no terminal, so this file is the only place its reason can go.
+ */
+export function logStartFailure(message: string): void {
+  appendNow(path.join(LOGS_DIR, "gateway.log"), `${formatLine("error", message)}\n`);
+}
+
 function log(level: LogLevel, message: string) {
   if (LEVELS[level] < LEVELS[minLevel]) return;
-  const safeMessage = redactText(scrubSecretValues(message));
-  const line = `${new Date().toISOString()} [${level.toUpperCase()}] ${safeMessage}`;
+  const line = formatLine(level, message);
   if (writeToStdout) printLine(line);
   if (logStream) {
     const chunk = line + "\n";
     const bytes = Buffer.byteLength(chunk);
     rotateIfNeeded(bytes);
     if (logStream) {
-      logStream.write(chunk);
+      if (synchronous && logPath) appendNow(logPath, chunk);
+      else logStream.write(chunk);
       logBytes += bytes;
     }
   }
