@@ -51,4 +51,5 @@ write there is a `warning` with `role="alert"`.
 
 - A panel that is empty, loading or could not open its file. It stands in for the content.
 - A dialog that asks a question.
-- A control that shows its own result: a Copy button that turns into a tick, or the `Saving…` / `Saved` line in Settings.
+- A control that shows its own result: a Copy button that turns into a tick, or the line in Settings that says
+  `Saving…`, `Saved` or why the last change was refused, and stays until the next one.

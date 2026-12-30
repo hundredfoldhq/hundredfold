@@ -111,7 +111,8 @@ export function Notices() {
       className={cn(
         // Above the Todo pickers (120), which are where some of the refusals said here come from.
         'pointer-events-none fixed inset-x-[var(--space-3)] z-[130] flex flex-col gap-[var(--space-2)]',
-        // Below a page's header row, whose buttons it would otherwise cover for as long as it stays.
+        // Below the header row. On a phone it still lies over the page's own row of buttons: the bottom, the other
+        // choice, holds the composer, the tab bar and New Todo.
         'top-[calc(var(--safe-top,0px)+58px)]',
         // From `sm` up it is centred at a readable measure, clear of the two corners pages keep their buttons in (a
         // board's New Todo at the top right, a chat's Send at the bottom); below it, full width is the only way a

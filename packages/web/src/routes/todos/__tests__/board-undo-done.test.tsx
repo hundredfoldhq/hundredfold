@@ -195,6 +195,19 @@ describe("Undo on the board's moved to Done message", () => {
     await screen.findByText("TSK-5 moved to To do")
     expect(undoButton()).toBeNull()
   })
+
+  it("goes as that later move is asked for, before the gateway has answered it", async () => {
+    renderBoard()
+    fireEvent.click(await screen.findByTestId("board-closed-rail"))
+    await moveFromMenu("TSK-5", "done")
+    await screen.findByText("TSK-5 moved to Done")
+    setWorkItemStatus.mockReturnValueOnce(new Promise(() => {}))
+
+    await moveFromMenu("TSK-5", "backlog")
+
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledTimes(2))
+    expect(undoButton()).toBeNull()
+  })
 })
 
 describe("canUndoDone", () => {
