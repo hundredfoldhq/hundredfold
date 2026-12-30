@@ -2152,7 +2152,7 @@ export async function handleApiRequest(
       visibility: () => requestVisibility(req, context),
     })) return;
 
-    if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context)) return;
+    if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
 
     // GET /api/cost/report — GRS-020c cost-only read surface. Deterministic
     // aggregate over existing sessions.total_cost/total_turns/unpriced_turns; no budgets,
@@ -5310,7 +5310,7 @@ export async function handleApiRequest(
 
     if (method === "GET" && pathname === "/api/cron/series") return cronSeriesList(req, res, context);
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleOrgApi(req, res, { method, pathname, url }, context, () => starterOfReader(requestReader(req, context)))) return;
+    if (await handleOrgApi(req, res, { method, pathname, url }, context, { starter: () => starterOfReader(requestReader(req, context)), visibility: () => requestVisibility(req, context) })) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;
     if (handleNoticesApi(req, res, pathname)) return;

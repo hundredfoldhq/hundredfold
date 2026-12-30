@@ -8,6 +8,8 @@ import {
 } from "./operator-account.js";
 import { choiceRefusal, makeChoice, type ChoiceRequest, type Chooser } from "./operator-authority.js";
 import { closingList } from "./operator-closing.js";
+import { Visibility } from "./privacy/readable.js";
+import { GATEWAY_PERSON, NO_ACCOUNT_PERSON, slotsOfPerson } from "./privacy/request-person.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { updateOwnerSettings } from "./store.js";
 import { turnOnCalendar } from "./turn-on.js";
@@ -45,7 +47,16 @@ function read(r: CalendarRequest): void {
   json(r.res, viewOperatorAccount(initDb(), r.deps.getConfig(), r.deps.home));
 }
 
-/** What confirming this account would close and to whom, so the page lists it before its button. */
+/** The private boards whoever is choosing is on now. */
+function boardsOf(db: DatabaseType, who: Chooser): Visibility {
+  const unnamed = who.kind === "token" ? GATEWAY_PERSON : NO_ACCOUNT_PERSON;
+  return new Visibility(db, { kind: "person", slots: slotsOfPerson(db, who.kind === "account" ? who : unnamed) });
+}
+
+/**
+ * What confirming this account would close and to whom, so the page lists it before its button. A shared private board the
+ * viewer is not on is left out: it is closed to them already, and naming it would tell them of it.
+ */
 function closing(r: CalendarRequest): void {
   const caller = person(r);
   if (!caller) return;
@@ -55,7 +66,9 @@ function closing(r: CalendarRequest): void {
     throw new CalendarError(400, "calendar_invalid", "accountId must be an active owner account");
   }
   const viewer = caller.slot.startsWith("user:") ? caller.slot.slice("user:".length) : undefined;
-  json(r.res, closingList(db, accountId, r.deps.getConfig(), r.deps.home, viewer));
+  const list = closingList(db, accountId, r.deps.getConfig(), r.deps.home, viewer);
+  const mine = boardsOf(db, chooserOf(caller));
+  json(r.res, { ...list, boards: list.boards.filter((board) => board.kind === "personal" || mine.canReadBoard(board.department)) });
 }
 
 /** Whether `@operator`'s calendar has to be turned on for this choice: the page says so before the choice. */

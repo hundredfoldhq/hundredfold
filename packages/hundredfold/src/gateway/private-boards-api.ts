@@ -6,8 +6,9 @@ import { HUNDREDFOLD_HOME } from "../shared/paths.js";
 import { readJsonBody } from "./http-helpers.js";
 import { handlePersonalEmployeesApi, isPersonalEmployeesRoute } from "./personal-employees-api.js";
 import { createBoard, listEmployeesOn, operatorActor, personalBoard, setEmployeeOn, type BoardHost } from "./private-boards.js";
-import { badRequest, json, matchRoute, type ParsedRoute } from "./route-helpers.js";
+import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { BoardActor, BoardAnswer } from "../calendar/privacy/boards.js";
+import { Visibility } from "../calendar/privacy/readable.js";
 import type { ApiContext } from "./api.js";
 
 /**
@@ -24,6 +25,11 @@ import type { ApiContext } from "./api.js";
 
 type Answer = (result: BoardAnswer) => true;
 
+interface Asker {
+  host: BoardHost;
+  actor: () => BoardActor;
+}
+
 /** `POST /api/boards {name}`. */
 async function createFromRequest(req: HttpRequest, res: ServerResponse, make: (name: unknown) => BoardAnswer, answer: Answer): Promise<boolean> {
   const parsed = await readJsonBody(req, res);
@@ -32,17 +38,23 @@ async function createFromRequest(req: HttpRequest, res: ServerResponse, make: (n
   return answer(make((parsed.body as { name?: unknown }).name));
 }
 
+/** A private board the asker is not on answers as one that does not exist. */
+const hiddenFrom = (actor: BoardActor, department: string): boolean =>
+  !new Visibility(initDb(), { kind: "person", slots: actor.slots }).canReadBoard(department);
+
 /** The employees granted on a private board; `false` when the path is none of those routes. */
-function handleGrantRoutes({ method, pathname }: ParsedRoute, host: BoardHost, actor: () => BoardActor, answer: Answer): boolean {
+function handleGrantRoutes(res: ServerResponse, { method, pathname }: ParsedRoute, { host, actor }: Asker, answer: Answer): boolean {
   const list = method === "GET" ? matchRoute("/api/boards/:department/employees", pathname) : null;
+  if (list && hiddenFrom(actor(), list.department!)) return notFound(res), true;
   if (list) return answer(listEmployeesOn(actor(), list.department!));
   const one = method === "PUT" || method === "DELETE" ? matchRoute("/api/boards/:department/employees/:employee", pathname) : null;
+  if (one && hiddenFrom(actor(), one.department!)) return notFound(res), true;
   if (one) return answer(setEmployeeOn(host, actor(), one.department!, one.employee!, method === "PUT"));
   return false;
 }
 
 /** Where the request is from a person, and not from a browser with no account, which a board of one's own would record as the operator's. */
-function asker(req: HttpRequest, res: ServerResponse, context: ApiContext): { host: BoardHost; actor: () => BoardActor } | null {
+function asker(req: HttpRequest, res: ServerResponse, context: ApiContext): Asker | null {
   const person = requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken);
   if (refuseNoAccount(res, initDb(), person)) return null;
   return { host: { getConfig: () => context.getConfig(), emit: context.emit }, actor: () => operatorActor(person) };
@@ -60,5 +72,5 @@ export async function handlePrivateBoardsApi(req: HttpRequest, res: ServerRespon
   if (own) return handlePersonalEmployeesApi(req, res, route, context);
   if (method === "GET" && pathname === "/api/boards/personal") return answer(personalBoard(host, actor()));
   if (method === "POST" && pathname === "/api/boards") return createFromRequest(req, res, (name) => createBoard(host, actor(), name), answer);
-  return handleGrantRoutes(route, host, actor, answer);
+  return handleGrantRoutes(res, route, asked, answer);
 }

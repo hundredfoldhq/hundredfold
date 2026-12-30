@@ -26,6 +26,21 @@ agents](#a-persons-own-agents) take them. Its Todos carry `personalBoard`, by th
 root. The app offers an **Agent** field and **Dispatch** on them for the person's own agents only; Dispatch later, auto-dispatch and
 mention are still not offered on them, and a board member's Todo offers none. An agent a Todo had before it moved there can still be taken off it.
 
+## What somebody who is not on it is told
+
+Nothing that names it, instance owners included. `Visibility.canReadBoard`, judged on the account behind the request, decides it on
+every route:
+
+- `GET /api/departments` leaves it out. `/api/departments/:slug`, its archive routes and everything under `/api/boards/:department`
+  answer `404`, as for a department that does not exist.
+- `GET /api/org` leaves out its directory. Its department's agents stay in the roster with an empty `department`, there and in
+  Statistics. Moving an agent onto the board or off it is `409 private_board`.
+- `GET /api/people` and `/api/people/invites` leave out roles on it and invites to it, and so does the list of what confirming the
+  operator's account closes.
+
+While no operator's account is confirmed, every owner stands for the operator and is told of the operator's boards. A new board whose
+name is taken still gets a numbered slug, which says that something goes by that name.
+
 ## A person's own agents
 
 Only the person makes one: `POST /api/personal-employees` with `{displayName, persona, engine?, model?}` (and `GET` to list

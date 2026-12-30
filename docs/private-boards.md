@@ -1,6 +1,6 @@
 # Private boards
 
-A private board is a Todo board that only the people and agents on it can read. To everyone else its Todos don't exist. Everyone
+A private board is a Todo board that only the people and agents on it can read. To everyone else it doesn't exist. Everyone
 also has a personal board, which is always private and theirs alone.
 
 Privacy here is between people who use the app, and it guides what agents see. It does not hide anything from whoever runs the
@@ -90,8 +90,8 @@ was said.
 | | Who can see it |
 |---|---|
 | Todos, comments and files on a private board | The people and agents on it |
-| A private board somebody else owns | You can't open it, even as an instance owner |
-| That the board exists, its name, and who is on it | Instance owners, in **Settings > People** |
+| That the board exists, its name, and who is on it | The people and agents on it. Not other instance owners |
+| The agents of a department whose board is private | Everyone, in the organisation. Their department is left out for anyone not on the board |
 | What work on it costs | Instance owners, in [Statistics](statistics.md), as totals with no titles or text |
 | Time it takes on a shared calendar view | Others see it as busy, with no title |
 
@@ -100,6 +100,7 @@ account hands their private boards, but not their personal board, to the operato
 
 ## What it does not stop
 
+- **A name that is taken.** A new board with the same name as a private one gets a number at the end of its address, such as `plans-2`.
 - **The person who runs the machine.** They can open the database and read everything.
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.
 - **An agent repeating what it read.** It is asked not to, and nothing checks.

@@ -4,7 +4,7 @@ import { notifyTodoChanged } from "../work-items/live-events.js";
 import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
 import { listGrantsForUser } from "./board-members.js";
-import { closedToOperator } from "./routes-boards.js";
+import { boardsOfRequest } from "./routes-boards.js";
 import { initialsOf } from "./initials.js";
 import {
   INVITE_TTL_MS, OWNER_INVITE_TTL_MS, RESET_TTL_MS, getTokenById, issueToken, listPendingInvites, revokeOpenInvites,
@@ -34,18 +34,20 @@ function lastSeenAt(ctx: AccountRouteContext, userId: string): string | null {
   return seen.length > 0 ? seen.reduce((latest, at) => (at > latest ? at : latest)) : null;
 }
 
-function personView(ctx: AccountRouteContext, user: UserRecord) {
+function personView(ctx: AccountRouteContext, user: UserRecord, boards = boardsOfRequest(ctx)) {
   return {
     ...publicUser(user),
     initials: initialsOf(user.displayName),
     passwordSet: user.passwordHash !== null,
     lastSeenAt: lastSeenAt(ctx, user.id),
-    boards: listGrantsForUser(ctx.rt.getDb(), user.id).map((grant) => ({ department: grant.department, role: grant.role })),
+    // A private board the asker is not on is named to them nowhere, whoever else is on it.
+    boards: listGrantsForUser(ctx.rt.getDb(), user.id).filter((grant) => boards.canReadBoard(grant.department)).map((grant) => ({ department: grant.department, role: grant.role })),
   };
 }
 
 function listPeople(ctx: AccountRouteContext): void {
-  json(ctx.res, { people: listUsers(ctx.rt.getDb()).map((user) => personView(ctx, user)) });
+  const boards = boardsOfRequest(ctx);
+  json(ctx.res, { people: listUsers(ctx.rt.getDb()).map((user) => personView(ctx, user, boards)) });
 }
 
 /** Everything that lets this user act: member sessions and the operator devices their password minted. */
@@ -219,9 +221,9 @@ async function createInstanceInvite(ctx: AccountRouteContext): Promise<void> {
   json(ctx.res, { invite: inviteView(record), link: origin ? `${origin}/invite#${token}` : null, expiresAt: record.expiresAt });
 }
 
-/** An invite to a board whose sharing is closed to the operator is closed to them here too (C33). */
+/** An invite to a private board the asker is not on is closed to them here too (C33). */
 const hiddenInvite = (ctx: AccountRouteContext, invite: { department: string | null }): boolean =>
-  invite.department !== null && closedToOperator(ctx, invite.department);
+  !boardsOfRequest(ctx).canReadBoard(invite.department);
 
 function listInvites(ctx: AccountRouteContext): void {
   const open = listPendingInvites(ctx.rt.getDb(), { now: ctx.rt.now() }).filter((invite) => !hiddenInvite(ctx, invite));

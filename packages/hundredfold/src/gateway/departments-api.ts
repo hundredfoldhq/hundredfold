@@ -109,10 +109,7 @@ function membersByDepartment(context: ApiContext): Map<string, string[]> {
   return byDepartment;
 }
 
-/**
- * The rows as `reader` may see them (FR-073, FR-075): another person's personal board is not listed, and a private
- * board the reader is not on gives no count of what is on it.
- */
+/** The rows as `reader` may see them (FR-073, FR-075): a private board the reader is not on is not listed, personal or shared. */
 function forReader(rows: DepartmentRow[], reader: Reader | undefined): DepartmentRow[] {
   const db = initDb();
   const boards = privateBoards(db);
@@ -121,8 +118,8 @@ function forReader(rows: DepartmentRow[], reader: Reader | undefined): Departmen
     const board = boards.get(row.slug);
     if (!board) return [row];
     // `owned` is what offers a person the private setting on a board that is theirs.
-    if (isMember(db, reader, board)) return [reader.kind === "person" && ownsBoard(db, reader.slots, board) ? { ...row, owned: true } : row];
-    return board.personalOwner === null ? [{ ...row, todoCount: 0 }] : [];
+    if (!isMember(db, reader, board)) return [];
+    return [reader.kind === "person" && ownsBoard(db, reader.slots, board) ? { ...row, owned: true } : row];
   });
 }
 
@@ -375,7 +372,7 @@ async function handleArchiveRoutes(req: HttpRequest, res: ServerResponse, { meth
   const archive = matchRoute("/api/departments/:slug/archive", pathname);
   const target = archive ?? matchRoute("/api/departments/:slug/unarchive", pathname);
   if (!target) return false;
-  if (!SLUG.test(target.slug) || !knownDepartment(target.slug, context)) notFound(res);
+  if (!SLUG.test(target.slug) || !knownDepartment(target.slug, context) || hiddenBoard(target.slug, reader)) notFound(res);
   else await archiveDepartment(req, res, archive !== null, { slug: target.slug, context, reader });
   return true;
 }
@@ -391,22 +388,20 @@ export async function handleDepartmentsApi(req: HttpRequest, res: ServerResponse
   return handleDepartmentRoute(req, res, route, context, reader);
 }
 
-/** Another person's personal board is as unknown to a reader as a department that does not exist (FR-075). */
-function anothersPersonalBoard(slug: string, reader: () => Reader): boolean {
-  const board = privateBoards(initDb()).get(slug);
-  return board !== undefined && board.personalOwner !== null && !isMember(initDb(), reader(), board);
+/** A private board the reader is not on is as unknown to them as a department that does not exist, on every route (FR-075). */
+function hiddenBoard(slug: string, reader: () => Reader): boolean {
+  return !new Visibility(initDb(), reader).canReadBoard(slug);
 }
 
 /** GET and PATCH /api/departments/:slug; `false` when the path is neither. */
 async function handleDepartmentRoute(req: HttpRequest, res: ServerResponse, { method, pathname }: ParsedRoute, context: ApiContext, reader: () => Reader): Promise<boolean> {
   const params = matchRoute("/api/departments/:slug", pathname);
   if (!params || (method !== "GET" && method !== "PATCH")) return false;
-  if (!SLUG.test(params.slug) || !knownDepartment(params.slug, context)) {
+  if (!SLUG.test(params.slug) || !knownDepartment(params.slug, context) || hiddenBoard(params.slug, reader)) {
     notFound(res);
     return true;
   }
-  if (method === "GET" && anothersPersonalBoard(params.slug, reader)) notFound(res);
-  else if (method === "GET") answerDefinition(res, { slug: params.slug, context, reader });
+  if (method === "GET") answerDefinition(res, { slug: params.slug, context, reader });
   else await patchDepartment(req, res, { slug: params.slug, context, reader });
   return true;
 }
