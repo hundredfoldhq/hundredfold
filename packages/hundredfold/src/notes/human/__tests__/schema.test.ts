@@ -84,6 +84,19 @@ describe("the tables of human notes", () => {
     db.close();
   });
 
+  it("index a note under its number, and keep the gateway's own repairs among its changes", () => {
+    const db = shared.initDb();
+    const num = db.prepare(
+      "INSERT INTO human_notes (id, title, folder, open_to_company, locked, created_at, updated_at, updated_by) VALUES ('abcdefghijklmnop', 't', '', 0, 0, 'x', 'x', 'x')",
+    ).run().lastInsertRowid;
+    db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, 'Harbour', 'tides')").run(num);
+    expect(db.prepare("SELECT n.id FROM human_notes_fts f JOIN human_notes n ON n.num = f.rowid WHERE human_notes_fts MATCH 'tides'").pluck().all())
+      .toEqual(["abcdefghijklmnop"]);
+    expect(() => db.prepare(
+      "INSERT INTO human_note_changes (id, note_id, \"by\", started_at, kind, blocks, record) VALUES ('c1', 'abcdefghijklmnop', 'nobody', 'x', 'repair', '[]', '{}')",
+    ).run()).not.toThrow();
+  });
+
   it("keeps what is in them through a restart", () => {
     shared.initDb().prepare(
       "INSERT INTO text_authors (kind, ref, person, at, fingerprint) VALUES ('todo', 'ABC-1', 'unrecorded', 'x', 'f')",
