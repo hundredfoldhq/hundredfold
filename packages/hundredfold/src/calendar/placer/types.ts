@@ -298,7 +298,7 @@ export interface ConflictWith {
 
 export type AtRiskItem =
   | { kind: "deadline"; todoId: string; state: Exclude<DeadlineState, "on_track">; shortfallMin: number }
-  | { kind: "unplaced"; todoId: string; min: number; why: UnplacedWhy; waitsFor?: readonly string[] }
+  | { kind: "unplaced"; todoId: string; min: number; why: UnplacedWhy }
   | { kind: "needs_estimate"; todoId: string }
   /** `blockId` is null for a fixed block this result adds. */
   | { kind: "conflict"; todoId: string; blockId: string | null; with: ConflictWith }
