@@ -226,9 +226,6 @@ with came from the sample data. Two browsers and the scripted agent were live. U
 
 ## 7. The licence audit of the editor's packages
 
-**Not yet in the build:** the patches named in sections 7 and 8, and the plugin's line in the web build's config. They follow
-once the editor dependency is in this branch.
-
 **What was looked at.** The published `@blocksuite/*` 0.22.4 packages (69 editor packages and `@blocksuite/icons` 2.2.17),
 installed with `--ignore-scripts` into an empty directory. The web build compiles each package's `src/`, so that is what was
 read: 2,458 TypeScript files, about 236,000 lines.
@@ -268,14 +265,21 @@ AFFiNE's MIT notice. `@blocksuite/icons` has its own.
   server and at cdnfonts.com. Inter, Kalam, Lora, Poppins, Bebas Neue and Orelega One are under the SIL Open Font License.
   Satoshi is under Fontshare's own licence, which does not allow passing the files on. The editor is not to load this list
   (FR-020), and none of these files may be added to the build.
-- **AFFiNE's logo is in `@blocksuite/icons`**, as `Logo1Icon` to `Logo4Icon`. No editor package imports them.
-- **AFFiNE's name is in a few strings**: the preview pictures of the slash menu (bookmark, linked page, and the embeds) and
-  the import dialog.
+- **AFFiNE's logo is in `@blocksuite/icons`**, as `Logo1Icon` to `Logo4Icon`. No editor package names them, but `data-view`
+  and `affine-components` look icons up by name, which brings the whole set into the build. A Vite plugin empties the four
+  as the file is loaded.
+- **AFFiNE's name is in a few strings** (preview pictures of the slash menu, and the import dialog). None of those parts is
+  registered, and none of the strings is in the build.
+- **The editor's proxy and link preview defaults** were addresses on AFFiNE's workers. Both are now empty (a patch), and a
+  link preview with no service asks nobody, `api.fxtwitter.com` included. No address of AFFiNE's or of a font host is left in
+  the build.
 
 **The check** (`packages/hundredfold/scripts/shipped-code-check.mjs`) is a Vite plugin. It fails the build when a chunk or a
 stylesheet comes from AFFiNE's commercial directories, an `@affine/*` package or `@toeverything/theme`, and when a built file
 holds AFFiNE's name, a logo file or one of those logo drawings, or an address of AFFiNE's servers or of a font host. It reads names and text, so a logo redrawn as a picture
-under another name would pass.
+under another name would pass. Proven on 2026-12-30 by planting in the real build a file under `packages/backend/server`, a
+`@toeverything/theme` file, a logo file and AFFiNE's name: each failed it, and the first real build failed on the logo
+drawings and the worker address.
 
 ## 8. Security fixes in `blocksuite/` since 0.22.4
 
@@ -298,7 +302,7 @@ The link, clipboard, adapter, attachment, resource and paragraph files were also
 | `4eed92ceb`, `bcbde16c0`, `93d43f3c0` | Tighter frames for embeds of other sites | No embed is registered (P1) |
 | `d500e472f`, `154d9e975`, `49dbee612`, `a0eeed0cd` | SVG sanitising for PDF export and diagrams | Neither is in 0.22.4 or registered |
 | `233004f86` (outline, templates) | Sanitising in the outline panel and templates | Neither is registered |
-| `4e5ed5af8`, `5fb1c11a9` | The image and link proxy of a self-hosted AFFiNE | We use no proxy. The editor's default points at AFFiNE's own, which is not to be set up (FR-020) |
+| `4e5ed5af8`, `5fb1c11a9` | The image and link proxy of a self-hosted AFFiNE | We use no proxy, and the default that pointed at AFFiNE's own is emptied (FR-020) |
 | `d74087fdc` | Quoting of the clipboard's snapshot attribute | The value's alphabet has no quote in it, so nothing can break out |
 | `17ec76540`, `0b1a44863`, `ac37d07e7`, `8d72e4dc2`, `fe5d6c0c0` | Sanitising inside new importers | New features, not in 0.22.4 |
 
