@@ -46,6 +46,18 @@ test("the built files are refused for AFFiNE's name or logo, and not for the edi
   assert.deepEqual(fileViolations("assets/logo.svg", "<svg/>"), []);
 });
 
+test("an address of AFFiNE's or of a font host is refused, and the bare domain is not", () => {
+  assert.deepEqual(fileViolations("assets/a.js", 'const refused=["affine.pro","app.affine.pro"]'), []);
+  for (const planted of [
+    "https://cdn.affine.pro/fonts/Inter-Regular.woff2",
+    "https://affine-worker.toeverything.workers.dev/api/worker/image-proxy",
+    "https://fonts.cdnfonts.com/css/inter",
+    "//fonts.gstatic.com/s/inter.woff2",
+  ]) {
+    assert.equal(fileViolations("assets/a.js", `const u="${planted}"`).length, 1, planted);
+  }
+});
+
 test("the plugin stops the build", () => {
   const plugin = shippedCodeCheck();
   const context = (ids) => ({

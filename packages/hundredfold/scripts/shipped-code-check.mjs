@@ -2,6 +2,8 @@
  * Fails the web build when something that may not ship has got into it: code from AFFiNE's commercially licensed
  * directories, the MPL-licensed `@toeverything/theme` (replaced by a module of ours), or AFFiNE's name or logo.
  *
+ * It also refuses the addresses of AFFiNE's servers and of font hosts, which the editor must never call.
+ *
  * It is a Vite plugin, because only the bundler knows which files a chunk was made from. The built files are then
  * read as well, for the name and the logo, which can arrive inside a package that is otherwise allowed.
  */
@@ -31,6 +33,12 @@ const LOGO_PATHS = [
 /** The brand as AFFiNE writes it. Lower-case `affine` names elements and CSS variables all through the editor. */
 const BRAND_NAME = /AFFiNE/;
 
+/**
+ * AFFiNE's servers and the font hosts the editor's defaults point at. Matched as addresses, so that the bare domain in
+ * a list of sites to refuse stays harmless.
+ */
+const OUTSIDE_ADDRESS = /(https?:)?\/\/([a-z0-9-]+\.)*(affine\.pro|toeverything\.workers\.dev|fonts\.cdnfonts\.com|fonts\.gstatic\.com|fonts\.googleapis\.com)\b/i;
+
 const TEXT_FILE = /\.(c|m)?js$|\.(css|html|json|svg|txt|webmanifest|map)$/i;
 
 export function moduleViolations(ids) {
@@ -49,6 +57,8 @@ export function fileViolations(name, content) {
   if (LOGO_FILE.test(name)) found.push(`an AFFiNE logo file: ${name}`);
   if (content === undefined) return found;
   if (BRAND_NAME.test(content)) found.push(`AFFiNE's name: ${name}`);
+  const address = OUTSIDE_ADDRESS.exec(content);
+  if (address) found.push(`an address of AFFiNE's or a font host (${address[0]}): ${name}`);
   if (LOGO_PATHS.some((drawing) => content.includes(drawing))) found.push(`AFFiNE's logo drawing: ${name}`);
   return found;
 }

@@ -274,7 +274,7 @@ AFFiNE's MIT notice. `@blocksuite/icons` has its own.
 
 **The check** (`packages/hundredfold/scripts/shipped-code-check.mjs`) is a Vite plugin. It fails the build when a chunk or a
 stylesheet comes from AFFiNE's commercial directories, an `@affine/*` package or `@toeverything/theme`, and when a built file
-holds AFFiNE's name, a logo file or one of those logo drawings. It reads names and text, so a logo redrawn as a picture
+holds AFFiNE's name, a logo file or one of those logo drawings, or an address of AFFiNE's servers or of a font host. It reads names and text, so a logo redrawn as a picture
 under another name would pass.
 
 ## 8. Security fixes in `blocksuite/` since 0.22.4
