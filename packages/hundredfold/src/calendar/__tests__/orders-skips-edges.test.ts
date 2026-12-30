@@ -185,7 +185,7 @@ describe("a day skipped long ago, where only the earlier one still says what it 
   /** Opened again, and looked at at once by the one look that asks for it, before anything else has run. */
   function reopenAndLook(seriesId: string, todoId: string): void {
     s.transition(todoId, "backlog", "operator", { human: true });
-    s.series.sweepOneSeries({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, seriesId, todoId);
+    s.series.sweepOneSeries({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, seriesId, { raisedBy: todoId });
   }
 
   it("comes back though the order has been removed since", async () => {
