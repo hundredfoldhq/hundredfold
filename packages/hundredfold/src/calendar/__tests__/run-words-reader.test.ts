@@ -18,18 +18,13 @@ const WHY = `Moved after ${SECRET}`;
 
 let h: RunsHarness;
 let member: string;
-let browser: Record<string, string>;
 
 beforeAll(async () => {
   h = await startRuns();
   (await import("../../sessions/held/version-gate.js")).writeGate("claude", "1.0.0", "passed");
   const { createUser } = await import("../../accounts/users.js");
-  const { createAuthSession, authCookieName, authDeviceCookieName } = await import("../../gateway/auth.js");
   const user = createUser(h.db, { email: "rae@example.test", displayName: "rae", passwordHash: null, createdBy: "@operator", instanceRole: "member" });
   member = `user:${user.id}`;
-  const home = process.env.HUNDREDFOLD_HOME!;
-  const { secret, device } = createAuthSession(home, { headers: {}, socket: { remoteAddress: "127.0.0.1" } } as never, { userId: user.id, kind: "local" });
-  browser = { authorization: "", cookie: `${authCookieName(home)}=${secret}; ${authDeviceCookieName(home)}=${device.id}` };
 }, 60_000);
 afterAll(() => stopRuns(h));
 
@@ -73,9 +68,31 @@ async function ran(owner: string) {
   return { open, secret, runId: run.runId };
 }
 
+/** A read as the board member signed in to the app gets it, through the routes open to members. */
+async function asMember(url: string) {
+  const { runMemberCalendar } = await import("../../accounts/member-calendar-routes.js");
+  const target = new URL(url, "http://localhost");
+  const sent: { status?: number; body: string } = { body: "" };
+  const res = {
+    writeHead(status: number) { sent.status = status; return this; },
+    setHeader() { return this; },
+    end(chunk?: unknown) { sent.body += chunk ? String(chunk) : ""; return this; },
+  };
+  await runMemberCalendar({
+    req: { headers: {}, method: "GET", url }, res, params: {}, principal: { userId: member.slice("user:".length) },
+    route: { method: "GET", pathname: target.pathname, url: target },
+    deps: {
+      accounts: { getDb: () => h.db }, home: process.env.HUNDREDFOLD_HOME!, getConfig: h.context.getConfig,
+      calendarRepair: () => h.repair, calendarRuns: () => h.runs, calendarTurnedOn: () => () => {},
+    },
+  } as never);
+  expect([url, sent.status ?? 200]).toEqual([url, 200]);
+  return JSON.parse(sent.body);
+}
+
 /** Everything the reader is answered with that carries a run's words. */
-async function replies(owner: string, runId: string, headers: Record<string, string>) {
-  const read = (url: string) => expectStatus(call("GET", url, undefined, headers), 200);
+async function replies(owner: string, runId: string) {
+  const read = (url: string) => (owner === "@operator" ? expectStatus(call("GET", url), 200) : asMember(url));
   const query = `owner=${encodeURIComponent(owner)}`;
   return {
     calendar: await read(`/api/calendar?${query}&from=${MONDAY}&to=2027-01-17`),
@@ -92,30 +109,78 @@ const boardMoved = async (todoId: string, department: string) => {
 
 const hide = (department: string) => makePrivate(h.db, department, { personalOwner: "user:someone", changedBy: "user:someone" });
 
-const WAYS: ReadonlyArray<{ way: string; owner: () => string; headers: () => Record<string, string>; takeAway: (secret: string) => Promise<void> }> = [
+const WAYS: ReadonlyArray<{ way: string; owner: () => string; takeAway: (secret: string) => Promise<void> }> = [
   {
-    way: "a member loses their role on a board that is not private", owner: () => member, headers: () => browser,
+    way: "a member loses their role on a board that is not private", owner: () => member,
     takeAway: async () => (await import("../../accounts/board-members.js")).removeGrant(h.db, member.slice("user:".length), "ops") as unknown as void,
   },
   {
-    way: "the Todo moves to a private board the reader is not on", owner: () => "@operator", headers: () => ({}),
+    way: "the Todo moves to a private board the reader is not on", owner: () => "@operator",
     takeAway: async (secret) => {
       hide("home");
       await boardMoved(secret, "home");
     },
   },
-  { way: "the board is made private after the run", owner: () => "@operator", headers: () => ({}), takeAway: async () => hide("ops") },
+  { way: "the board is made private after the run", owner: () => "@operator", takeAway: async () => hide("ops") },
 ];
 
-describe.each(WAYS)("a run's words, once $way", ({ owner, headers, takeAway }) => {
+describe.each(WAYS)("a run's words, once $way", ({ owner, takeAway }) => {
   it("are given while the reader may read every Todo they can name", async () => {
     const { runId } = await ran(owner());
-    for (const [name, reply] of Object.entries(await replies(owner(), runId, headers()))) expect(JSON.stringify(reply), name).toContain(SECRET);
+    for (const [name, reply] of Object.entries(await replies(owner(), runId))) expect(JSON.stringify(reply), name).toContain(SECRET);
   });
 
   it("are in no reply afterwards", async () => {
     const { secret, runId } = await ran(owner());
     await takeAway(secret);
-    for (const [name, reply] of Object.entries(await replies(owner(), runId, headers()))) expect.soft(JSON.stringify(reply), name).not.toContain(SECRET);
+    for (const [name, reply] of Object.entries(await replies(owner(), runId))) expect.soft(JSON.stringify(reply), name).not.toContain(SECRET);
+  });
+});
+
+/** Busy time over everything ahead takes the run's block off the calendar, and undoing it puts the block back. */
+async function putBack() {
+  const later = async () => {
+    vi.setSystemTime(Date.now() + 1_000);
+    await settle();
+  };
+  const body = { kind: "event", title: "Away", start: at(MONDAY, "08:00"), end: "2027-03-01T00:00:00.000Z" };
+  await expectStatus(call("POST", "/api/calendar/busy", body), 201);
+  await later();
+  const added = h.db.prepare("SELECT id FROM calendar_changes WHERE entity = 'busy'").pluck().get() as string;
+  await expectStatus(call("POST", `/api/calendar/changes/${added}/undo`), 200);
+  await later();
+}
+
+describe.each(WAYS.filter(({ owner }) => owner() === "@operator"))("a run's words on a block that was put back, once $way", ({ owner, takeAway }) => {
+  it("are kept from the reader as the run's own change is", async () => {
+    const { secret, runId } = await ran(owner());
+    await putBack();
+    const given = await replies(owner(), runId);
+    // Put back by the calendar itself, in a change that repeats the run's words.
+    expect(given.changes.changes).toContainEqual(expect.objectContaining({ actor: "placer", reason: WHY }));
+    await takeAway(secret);
+    for (const [name, reply] of Object.entries(await replies(owner(), runId))) expect.soft(JSON.stringify(reply), name).not.toContain(SECRET);
+  });
+});
+
+describe("a later run's record, once its owner loses their role on a board", () => {
+  it("does not hold the earlier run's words as what the block said before", async () => {
+    const { open, secret } = await ran(member);
+    const [lose] = WAYS;
+    await lose!.takeAway(secret);
+    // Something to plan, or there is no second run.
+    await todo(member, "another", "platform");
+    const blockId = h.db.prepare("SELECT id FROM calendar_work_blocks WHERE owner = ? AND todo_id = ?").pluck().get(member, open);
+    const later = await fireRun(h, member);
+    await contextOf(later.sessionId);
+    await submitAs(later.sessionId, {
+      changes: [{ op: "move", todoId: open, blockId, start: at(MONDAY, "16:00"), end: at(MONDAY, "17:00"), why: "Later in the day" }],
+      summary: "Moved one block.",
+    });
+    const record = await asMember(`/api/calendar/runs/${later.runId}`);
+    // The later run was not shown the lost board, so its own words stay.
+    expect(record.summary).toBe("Moved one block.");
+    expect(record.changes[0].before).toMatchObject({ start: at(MONDAY, "14:00") });
+    expect(JSON.stringify(record)).not.toContain(SECRET);
   });
 });

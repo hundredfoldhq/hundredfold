@@ -10,6 +10,7 @@ import { commitChangeSet, type ChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
 import { blockReason, isPrivateTodo, runNotice } from "./privacy/calendar-replies.js";
+import { runHearer } from "./privacy/run-words.js";
 import { addProgress } from "./progress.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
@@ -47,7 +48,7 @@ function blockView({ db, r }: Write, block: WorkBlock, heard: Set<string>) {
   const visibility = r.deps.visibility();
   return {
     id, todoId, title, start, end, source, pinned, doneMin, deadlineState: state ?? null, estimateMin, estimateKind,
-    private: isPrivateTodo(db, visibility, todoId), ...blockReason(db, visibility, id, reason, heard),
+    private: isPrivateTodo(db, visibility, todoId), ...blockReason(db, visibility, id, reason, runHearer(db, visibility, heard)),
   };
 }
 

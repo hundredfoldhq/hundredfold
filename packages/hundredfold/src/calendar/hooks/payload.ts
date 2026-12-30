@@ -4,12 +4,11 @@ import { actorOfChange } from "./actor.js";
 import type { HookActor } from "../../board-hooks/types.js";
 import type { BoardHookConfig, CalendarHookEvent } from "../../shared/board-hooks-config.js";
 import { getWorkItem } from "../../work-items/store.js";
-import { hearRunSession } from "../privacy/calendar-replies.js";
 import { dispatchRefusal } from "../privacy/dispatch-refusal.js";
 import { BOARD_ONLY } from "../privacy/personal-employees.js";
 import { boardMemberIdOf, privateBoardOfTodo, Visibility } from "../privacy/readable.js";
-import { readRun } from "../runs/store.js";
 import type { RawEntry, RawEvent } from "./events.js";
+import { runHearer } from "../privacy/run-words.js";
 
 /**
  * What a calendar hook is told (FR-054, FR-073). A calendar holds every Todo of its owner, and a hook is the
@@ -72,7 +71,7 @@ function standing(db: DatabaseType, audience: Audience, todoId: string): "open" 
 
 function reasonFor(db: DatabaseType, raw: RawEvent, reason: string | null): string | null {
   if (!reason || raw.runId === null) return reason;
-  return hearRunSession(db, nobody(db), readRun(db, raw.runId)?.sessionId, new Set()) ? reason : null;
+  return runHearer(db, nobody(db), new Set())(raw.runId) ? reason : null;
 }
 
 type Entry = Exclude<RawEntry, { entity: "busy" } | { entity: "override" }>;
