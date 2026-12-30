@@ -58,8 +58,10 @@ Nothing shows a note until this stage is reviewed.
 ## Stage 3: the live document (US2; FR-007, 008, 009, 012, 017, 019, 021)
 
 - [ ] T020 `live.ts`: load, write within 250 ms, fold through a document with `gc` on, let go; kill the gateway mid-typing and lose nothing an open page has.
+      Runs the tree repair and applies undos as in P4 and P5; a read, a save, a version and a fold wait for a sound tree.
 - [ ] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
-      person's `since`. A test searches every byte sent to a new reader for text removed before.
+      person's `since`. A test searches every byte sent to a new reader for text removed before. Gives an undo every record
+      made since, the change still being typed included, and closes a person's change only once the tree is sound (P5).
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
       again within 5 seconds (SC-010). Members through `addGuarded`.
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
@@ -89,11 +91,15 @@ Nothing shows a note until this stage is reviewed.
       no draft in the browser's storage, unlike today's editor (`W/routes/notes/note-content.ts:21`), and a warning before
       a page with unsent words closes (FR-032);
       Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
-      directly (FR-020).
+      directly (FR-020). The page sends what one task of the browser changed as one update (`Y.mergeUpdates`), because a
+      change of kind is two writes; the gateway does not rely on it. The editor's store does not notice a block that is
+      removed and put back in one update, so the page reloads that block.
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
+      The notice says when part of a change could not be undone.
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
       to the byte (FR-006, SC-007), and the shipped `notes` skill
       with the text in [notes-skill.md](contracts/notes-skill.md) (FR-042), with its migration. Closed departments through their own gate (FR-011).
+      A read and a save wait for a sound tree as in P4.
 - [ ] T034 The warnings in FR-035: before the operator's first note, on open notes, and on a Todo somebody else wrote on. A
       Todo whose writer was not recorded says that instead, and can be taken on (FR-031).
 - [ ] T035 Cron jobs and hooks whose author is unrecorded or somebody else, listed with their prompts, and taken on by the

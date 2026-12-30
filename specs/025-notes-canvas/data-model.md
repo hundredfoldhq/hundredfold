@@ -46,7 +46,9 @@ the note is given only to somebody who may see a version that has it.
 
 **`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `record`,
 `undone_by`): `by` is a person or an agent's name. `kind` is edit, undo, restore or made. `record` is what undo needs: ranges
-put in, pieces taken out with their place, values replaced.
+put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
+and text that was taken out and came back. A repair that had to make a block anew keeps the same shape, the old and the new
+reference, beside the changes: it is given to later undos, is not shown in the history and cannot be undone.
 
 **`human_note_versions`** (`id`, `note_id`, `at`, `state`): compressed. One is kept before a restore, when access is given,
 and at most every 10 minutes while the note is changing.

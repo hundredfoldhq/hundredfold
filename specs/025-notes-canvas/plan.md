@@ -154,6 +154,12 @@ within 250 ms. After a crash, an open page sends again whatever the gateway lack
 - Who made a change is decided by the connection it came in on, never by what the page says. The gateway writes the name
   shown beside a cursor.
 - A viewer's connection can read only: anything it sends to the document is dropped, and the page is told.
+- Changes merged from several people can leave the tree broken: a block listed twice or nowhere, a loop, a child that is
+  gone. Only the gateway repairs it. After a change to the tree it looks (`findBreaks`), looks again 2 seconds later, and
+  repairs only the blocks broken both times in the same way (`stillBroken`, `repairTree`), because one person's action can
+  arrive in two halves. Nothing reads or keeps a half-done note: an agent's read, an agent's save, a version and a fold wait
+  until the tree is sound or repaired, 2 seconds at most. Pages get every update at once. The repair writes nothing on a
+  sound tree, is its own transaction, and is not in the history.
 
 ### P5. One record of a change does undo, for people and agents
 
@@ -164,6 +170,16 @@ wrong. That test covered text in one block. Adding, moving and deleting whole bl
 before anything is built on it.
 
 A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.
+A person's change closes only once the tree is sound, or after the repair.
+
+Text that a split, a join or a change of kind copies to another block is followed to where it was copied, so that others'
+typing in it is kept. Only those shapes are followed; text retyped or pasted elsewhere stays where it is. So an undo is
+given `later`: everything recorded after the change, which is other changes, undos, restores, repairs and a change still
+being typed. It says what it could not take back: a block kept or moved because others used it, one that is gone, a setting
+somebody else has changed since. The rules are written at the top of `changes.ts`.
+
+An undo repairs the tree at once only if it was sound before it. If it was broken, the undo leaves the break alone, and
+`live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most.
 
 ### P6. Agents: same tools, a different address
 
