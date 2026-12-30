@@ -59,8 +59,13 @@ Giving access ends every change still being typed, so none has text in its recor
 
 **`text_authors`** (`kind`, `ref`, `person`, `at`, `fingerprint`): `kind` is todo, cron, board_hook or calendar_hook. A row
 for everybody who wrote or edited it. When an agent wrote it, a row for everyone behind its chat. If the newest fingerprint
-is not that of the text now, the file was changed by hand and the author is `unrecorded`. Taking a job on as one's own
-replaces the rows with the operator, for the text they were shown.
+is not that of the text now, the file was changed by hand and the author is `unrecorded`. The rows are never in the job's or
+hook's own file, which anybody with a shell could write.
+
+**Taking one on** replaces the rows with the account that clicked, for the fingerprint of the text it was shown. It records
+the account and never `@operator`: before the operator is confirmed every owner counts as the operator, and another owner's
+click must not become the operator's later. With sign-in off there is no account, and it is `@operator`. For a Todo the
+fingerprint covers the title, the body and each comment with no recorded writer; rows of known writers stay.
 
 A Todo's rows from before an edit still count for a chat that started before it. Comments need no rows: their authors are
 kept already (`work-items/comment-meta.ts:84`), and a deleted comment keeps its row there.

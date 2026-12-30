@@ -71,8 +71,11 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T032 An agent's name and marked blocks, one-click undo, stop, lock (FR-008, FR-009, FR-021).
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
       to the byte (FR-006, SC-007), and the shipped `notes` skill. Closed departments through their own gate (FR-011).
-- [ ] T034 The warnings in FR-035: before the operator's first note, on open notes, and on a Todo somebody else wrote on.
-- [ ] T035 Cron jobs and hooks with no recorded author, listed with their prompts, and taken on by the operator (FR-031).
+- [ ] T034 The warnings in FR-035: before the operator's first note, on open notes, and on a Todo somebody else wrote on. A
+      Todo whose writer was not recorded says that instead, and can be taken on (FR-031).
+- [ ] T035 Cron jobs and hooks whose author is unrecorded or somebody else, listed with their prompts, and taken on by the
+      operator (FR-031). Tests: the prompt changes between showing it and the click; another owner clicks before the
+      operator is confirmed; `cron/jobs.json` is changed on disk afterwards; an agent tries it.
 - [ ] T036 Playwright: two browsers and an agent on one note; SC-002 measured.
 
 ## Stage 5: the canvas (US4; FR-010)

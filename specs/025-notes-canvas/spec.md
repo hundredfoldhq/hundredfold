@@ -322,8 +322,12 @@ editing; both type while an agent edits; the owner takes the access back, and th
 
   Where an agent wrote any of that text, everyone behind that agent's chat counts as having written it. A person who is
   unknown or was not recorded counts as somebody else once the operator's account is confirmed. That is never the same as
-  nobody. Cron jobs and hooks from before this feature have no recorded author, so the app MUST list them for the
-  operator, who can take each one on as their own after seeing its prompt. No agent can do that for them.
+  nobody. An author is recorded for the exact text they wrote, so a prompt changed outside the app has none.
+
+  The operator MUST be able to **take on** a cron job or hook as their own after seeing its prompt, whether its author is
+  unrecorded or somebody else, and a Todo whose writer was not recorded. That covers only the text they were shown: if it
+  has changed since, it is refused and shown again. It never covers Todo text that somebody else is known to have
+  written. It is accepted only where the actions in FR-036 are.
 
   | The chat | Through its person | Open notes |
   | --- | --- | --- |
@@ -357,7 +361,8 @@ editing; both type while an agent edits; the owner takes the access back, and th
   can read and edit it. It and the help MUST say what is not stopped: an agent can repeat a note elsewhere, and something
   it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
   instructions, skills and agent notes, which another instance owner can edit. On a Todo that somebody else wrote on, the
-  app MUST say that its agents cannot reach the operator's notes.
+  app MUST say that its agents cannot reach the operator's notes. Where the writer was only not recorded, it MUST say that
+  instead, and offer to take the Todo on.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
   to a department MUST be refused to every agent, on every route. They are accepted only from the owner's own signed-in
   app, or from the operator's app with sign-in off.

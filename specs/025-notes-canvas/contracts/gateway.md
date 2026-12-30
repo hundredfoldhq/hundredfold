@@ -21,7 +21,8 @@ remote connector.
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
 | `POST .../files`, `GET .../files/:sha256` | who may edit; who may read | 25 MB each. Anything but a plain picture is sent as a download |
 | `GET .../export` | who may read | a zip: Markdown and pictures |
-| `GET /api/instruction-authors`, `POST .../:kind/:ref/own` | operator, person | jobs and hooks with an unrecorded author, with their prompts; take one on |
+| `GET /api/instruction-authors` | operator, person | jobs and hooks whose author is unrecorded or somebody else, with their prompts and each text's fingerprint |
+| `POST /api/instruction-authors/:kind/:ref/own` | operator, person | `{ fingerprint }`: take one on. 409 with the text as it is now if it has changed. 409 for a Todo that somebody else is known to have written on |
 
 Board members get the same routes, apart from `preview`, through their own router's list. `GET /api/features` tells them the
 real Notes setting.

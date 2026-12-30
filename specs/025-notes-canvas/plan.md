@@ -178,6 +178,8 @@ and for both, that only the right person is behind it. A kind of chat it does no
   starting or messaging a chat cannot fill one and forget the other.
 - Writers of a Todo's title and body, and of a cron or hook prompt, are kept in a new table with a fingerprint of the text.
   If the text no longer matches the last fingerprint, somebody changed the file by hand, and the author is "not recorded".
+  The gateway reloads `cron/jobs.json` whenever it changes on disk (`G/gateway/watcher.ts:136`), so a name kept in that file
+  would prove nothing.
 - The Todo's writers are looked up each time. A chat hands on what it had at that moment to the chats it starts.
 
 ### P8. Chats that read a note are marked by note
@@ -212,8 +214,8 @@ this branch in stages and reaches `main` once, after the security review.
 ## What the operator will notice
 
 - **Existing Todos, cron jobs and hooks.** Nobody recorded who wrote them. Once the operator's account is confirmed, agents
-  on them cannot reach the operator's notes. Cron jobs and hooks can be taken on in one place. Todos made after the upgrade
-  are fine.
+  on them cannot reach the operator's notes until the operator takes them on: jobs and hooks from one list, a Todo from its
+  own page. New ones that only the operator writes need nothing.
 - **An agent that reads a note closes its chat** to other owners. That is the rule private boards have.
 
 ## Project Structure
