@@ -81,6 +81,37 @@ const readEnd = (db: DatabaseType, todos: Todos) => (id: string): End | undefine
 /** A closed Todo waits for nothing. */
 const isOpen = (end: End): boolean => end.todo === undefined || (end.todo.status !== "done" && end.todo.status !== "cancelled");
 
+/** An edge's two ends as the nodes of the graph. */
+type Joined = (edge: Edge) => readonly [later: string, earlier: string];
+
+/** Taking orders oldest first, the ones that close a loop: a newer one gives way, and counts again once the loop is gone. */
+function closing(graph: WaitGraph, edges: readonly Edge[], joined: Joined): Set<Edge> {
+  const found = new Set<Edge>();
+  for (const edge of edges) {
+    const [later, earlier] = joined(edge);
+    if (graph.path(earlier, later)) found.add(edge);
+    else graph.add(later, earlier);
+  }
+  return found;
+}
+
+/** The state by every rule but the loop's; `day` stands for the later one where it is one day of a repeat that is asked of. */
+function judging(facts: Facts, end: (id: string) => End | undefined): (edge: Edge, day?: string) => OrderState {
+  const judge = (edge: Edge, day?: string): OrderState => {
+    const later = end(day ?? edge.later);
+    const earlier = end(edge.earlier);
+    if (!later || !earlier) return "gone";
+    return RULES.find(([, holds]) => holds(facts, { edge, later, earlier }))?.[0] ?? "counts";
+  };
+  const judged = new Map<Edge, OrderState>();
+  return (edge, day) => {
+    if (day !== undefined) return judge(edge, day);
+    let state = judged.get(edge);
+    if (state === undefined) judged.set(edge, state = judge(edge));
+    return state;
+  };
+}
+
 /** `about` is a Todo whose links are wanted whatever its state. */
 export function orderWorld(db: DatabaseType, about?: string): World {
   const edges = readEdges(db, about);
@@ -89,40 +120,16 @@ export function orderWorld(db: DatabaseType, about?: string): World {
   const ordered = new Set(edges.filter((edge) => edge.kind !== "blocked_by").map((edge) => edge.later));
   const facts: Facts = { places: readPlaces(db), since: ordersSince(db), ordered };
   const end = memoById(readEnd(db, todos));
-  const judge = (edge: Edge, day?: string): OrderState => {
-    const later = end(day ?? edge.later);
-    const earlier = end(edge.earlier);
-    if (!later || !earlier) return "gone";
-    return RULES.find(([, holds]) => holds(facts, { edge, later, earlier }))?.[0] ?? "counts";
-  };
-  const judged = new Map<Edge, OrderState>();
-  /** The state by every rule but the loop's. */
-  const apart = (edge: Edge, day?: string): OrderState => {
-    if (day !== undefined) return judge(edge, day);
-    let state = judged.get(edge);
-    if (state === undefined) judged.set(edge, state = judge(edge));
-    return state;
-  };
+  const apart = judging(facts, end);
   /** Each edge that waits for something, under its own nodes. */
   const waiting = (states: ReadonlySet<OrderState>) => edges.filter((edge) => states.has(apart(edge)) && isOpen(end(edge.later)!));
   const joined = (edge: Edge) => [facts.places.node(edge.later), facts.places.node(edge.earlier)] as const;
 
   let loops: Set<Edge> | undefined;
-  /** Taking orders oldest first, the ones that close a loop: a newer one gives way, and counts again once the loop is gone. */
-  const closing = (): Set<Edge> => {
-    const graph = facts.places.tree();
-    const found = new Set<Edge>();
-    for (const edge of waiting(new Set(["counts"]))) {
-      const [later, earlier] = joined(edge);
-      if (graph.path(earlier, later)) found.add(edge);
-      else graph.add(later, earlier);
-    }
-    return found;
-  };
   const stateOf = (edge: Edge, day?: string): OrderState => {
     const state = apart(edge, day);
     if (state !== "counts") return state;
-    loops ??= closing();
+    loops ??= closing(facts.places.tree(), waiting(new Set(["counts"])), joined);
     return loops.has(edge) ? "loop" : "counts";
   };
   return {
