@@ -34,17 +34,21 @@ export interface MergedEdit {
 const clashes = (text: EditDraft["text"], entry: Words, sending: string | undefined): boolean =>
   text !== null && entry.text !== text.was && entry.text !== text.now && entry.text.trim() !== sending?.trim()
 
+/** What a save sends: what differs, and whatever is held of an unanswered save's, since the entry read before that one
+ *  says nothing of what needs saving. */
+const patchOf = ({ text, kind, owed }: EditDraft, mine: Words, entry: Words): MergedEdit["patch"] => ({
+  ...(mine.text !== entry.text || (owed?.text && text) ? { text: mine.text } : {}),
+  ...(mine.kind !== entry.kind || (owed?.kind && kind) ? { kind: mine.kind } : {}),
+})
+
 /** The draft laid over the entry as it is now. `sending` is the text of a save on its way. */
-export function mergeEdit({ text, kind, owed }: EditDraft, entry: Words, sending?: string): MergedEdit {
+export function mergeEdit(draft: EditDraft, entry: Words, sending?: string): MergedEdit {
+  const { text, kind } = draft
   const mine = { text: text?.now ?? entry.text, kind: kind ?? entry.kind }
   return {
     ...mine,
     clash: clashes(text, entry, sending),
-    // What an unanswered save sent is sent again if held: the entry read before it says nothing of what needs saving.
-    patch: {
-      ...(mine.text !== entry.text || (owed?.text && text) ? { text: mine.text } : {}),
-      ...(mine.kind !== entry.kind || (owed?.kind && kind) ? { kind: mine.kind } : {}),
-    },
+    patch: patchOf(draft, mine, entry),
   }
 }
 
@@ -65,14 +69,16 @@ export function leftAfter({ text, kind }: EditDraft, sent: MergedEdit["patch"], 
   return { text: moreText ? { was: saved.text, now: text!.now } : null, kind: moreKind ? kind : null }
 }
 
+/** A tab may hold a draft from before this said which fields: it is owed for both. */
+const owedIn = (value: Partial<EditDraft> & { unsettled?: boolean }): EditDraft["owed"] =>
+  value.owed ?? (value.unsettled ? { token: "earlier", text: true, kind: true } : undefined)
+
 function parse(raw: string): EditDraft | null {
   try {
     const value = JSON.parse(raw || "null") as Partial<EditDraft> | null
     if (!value) return null
     const text = typeof value.text?.was === "string" && typeof value.text.now === "string" ? value.text : null
-    // A tab may hold a draft from before this said which fields: it is owed for both.
-    const owed = value.owed ?? ((value as { unsettled?: boolean }).unsettled ? { token: "earlier", text: true, kind: true } : undefined)
-    return { text, kind: value.kind === "fact" || value.kind === "log" ? value.kind : null, owed }
+    return { text, kind: value.kind === "fact" || value.kind === "log" ? value.kind : null, owed: owedIn(value) }
   } catch {
     return null
   }
