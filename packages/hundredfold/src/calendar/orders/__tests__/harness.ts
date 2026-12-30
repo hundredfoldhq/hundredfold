@@ -15,7 +15,7 @@ export function clean(db: DatabaseType): void {
   minutes = 0;
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   emptyCalendar(db);
-  for (const table of ["calendar_orders", "calendar_links_set_aside", "calendar_turns", "work_item_relations", "calendar_series", "calendar_series_parents", "calendar_occurrences"]) {
+  for (const table of ["calendar_orders", "calendar_links_set_aside", "calendar_turns", "calendar_made_early", "work_item_relations", "calendar_series", "calendar_series_parents", "calendar_occurrences"]) {
     db.prepare(`DELETE FROM ${table}`).run();
   }
 }
