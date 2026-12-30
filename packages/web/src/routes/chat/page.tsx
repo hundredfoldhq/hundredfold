@@ -31,7 +31,7 @@ import { ChatPageHeader } from './chat-page-header'
 import { currentWindowChromeKind } from '@/components/shell/window-chrome/window-chrome'
 import { SidebarColumn } from './sidebar-column'
 import { chatHeaderEmployee, chatHeaderEmployeeLine, chatHeaderTitle } from './header-title'
-import { TODOS_TAB_TITLE, parseNewChatTabId } from './layout/tab-kind'
+import { TODOS_TAB_TITLE, isNewChatTabId, parseNewChatTabId } from './layout/tab-kind'
 import { PhoneTabView, usePhoneWorkspace } from './phone-workspace'
 import { adjacentSessionId } from './session-navigation'
 import { usePaneSessionActions } from './use-pane-session-actions'
@@ -164,7 +164,12 @@ function ChatPage() {
   // request's own effect puts it there a commit later, and the bare address must not be moved to the page behind it meanwhile.
   const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && (mobileView === 'sidebar' || listAsked(location.state)), pendingNavRef, keptChat, setKeptChat })
   const { adoptRouteChat } = workingSet
-  const paneState = useChatPaneState(committedId, focusedSessionId)
+  const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
+  // The chat in front, for what the header and the copy key act on. A new chat, a page or a document over a chat
+  // hides it, and the focused session is then only the last chat shown.
+  const frontChatId = focusedTabId && !isChatTabId(focusedTabId) ? null : focusedSessionId
+  // A new chat's composer has a view mode of its own, never the hidden chat's.
+  const paneState = useChatPaneState(committedId, focusedTabId && isNewChatTabId(focusedTabId) ? null : focusedSessionId)
   const sessionMeta = paneState.meta
   // Show-both: the slim nav ribbon is always mounted (desktop); only the chat
   // list folds. The ribbon's top toggle drives listOpen (persisted), so nav
@@ -185,7 +190,6 @@ function ChatPage() {
   // The rail's section (plan D10): the chat list shows for Chats, the consoles list for Consoles; a page is no section.
   const showChatList = useCallback(() => setListOpenFromDrag(true), [setListOpenFromDrag])
   const shellSection = useWorkspaceSection(location, workingSet.split.layout, showChatList)
-  const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
   const tabHost = useMemo(() => ({ focusedTabId, setTabState: workingSet.setTabState, show: workingSet.split.show }), [focusedTabId, workingSet.setTabState, workingSet.split.show])
   const chatsSection = shellSection.section === CHATS_SECTION
   // The ribbon's toggle folds the sidebar the section shows.
@@ -902,7 +906,7 @@ function ChatPage() {
     'next-employee': { run: cycleEmployee },
     'delete-session': deleteSession,
     'delete-session-forward': deleteSession,
-    'copy-chat': { run: () => { if (focusedSessionId) void copyChat(focusedSessionId) }, enabled: !!focusedSessionId },
+    'copy-chat': { run: () => { if (frontChatId) void copyChat(frontChatId) }, enabled: !!frontChatId },
     'close-overlay': { run: () => { if (isShortcutOverlayOpen()) closeShortcutOverlay(); else if (showMoreMenu) setShowMoreMenu(false) } },
     'focus-chat': { run: () => document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus() },
     'close-tab': { run: () => {
@@ -1070,7 +1074,7 @@ function ChatPage() {
     <ChatHeaderMenu
       open={showMoreMenu}
       onOpenChange={setShowMoreMenu}
-      selectedId={frontIsDoc ? null : focusedSessionId}
+      selectedId={frontChatId}
       sessionMeta={sessionMeta}
       openGlobalSearch={openGlobalSearch}
       effectiveViewMode={effectiveViewMode}
@@ -1172,7 +1176,7 @@ function ChatPage() {
           {/* Mobile keeps its nav chrome; multi-pane desktop moves identity into panes. */}
           <ChatPageHeader
             hideOnMobile={onMobileList} stripOnly={phone.ownsTop}
-            title={headerTitle} subtitle={frontIsDoc ? undefined : chatHeaderEmployeeLine(headerTitle, headerEmployee)} chatId={frontIsDoc ? (viewport.mobile ? phone.frontId : TODOS_TAB_ID) : focusedSessionId}
+            title={headerTitle} subtitle={frontIsDoc ? undefined : chatHeaderEmployeeLine(headerTitle, headerEmployee)} chatId={frontIsDoc ? (viewport.mobile ? phone.frontId : TODOS_TAB_ID) : frontChatId}
             backTo={phone.back ?? backTo ?? phoneConsoles.backTo}
             onBack={phoneConsoles.onBack}
             onNew={handleNewChat}
