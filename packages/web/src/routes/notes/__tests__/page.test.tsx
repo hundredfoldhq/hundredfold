@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { MemoryRouter, useLocation } from "react-router-dom"
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { formatEditedAt } from "../note-editor"
 
@@ -351,6 +351,33 @@ describe("Notes page", () => {
       await waitFor(() => expect(address()).toBe("/notes/f/research/n/research/interviews"))
       expect(await screen.findByDisplayValue("Interview notes")).toBeTruthy()
       expect(loadLastNotesLocation()?.notePath).toBe(summaries[1].path)
+    })
+
+    // The menus reach Notes by pushing or by replacing the entry; neither is a fresh load.
+    it.each([["push", false], ["replace", true]])("lands on the folders home when a menu goes there by %s", async (_how, replace) => {
+      setMobile(true)
+      remember()
+      function Menu() {
+        const navigate = useNavigate()
+        return <button type="button" onClick={() => { void navigate("/notes", { replace }) }}>Menu</button>
+      }
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <MemoryRouter initialEntries={["/more"]}>
+            <Routes>
+              <Route path="/more" element={<Menu />} />
+              <Route path="/notes/*" element={<NotePage />} />
+            </Routes>
+            <LocationProbe />
+          </MemoryRouter>
+        </QueryClientProvider>,
+      )
+      fireEvent.click(screen.getByRole("button", { name: "Menu" }))
+
+      expect(await screen.findByRole("button", { name: "Research" })).toBeTruthy()
+      // The folders are drawn before the effects that could move the tab have run.
+      await act(async () => {})
+      expect(address()).toBe("/notes")
     })
 
     it("opens the newest note when the stored one and its folder are gone", async () => {

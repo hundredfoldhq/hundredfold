@@ -101,9 +101,9 @@ export function NotePage() {
     navigate(buildNotesPath(next), opts)
   }, [navigate])
 
-  // A real page load or back-forward (POP) to bare /notes reopens what was last open. Tapping the Notes tab (PUSH) is
-  // meant to land on the folders home, so it does not.
-  const restorePending = useRef(navigationType !== "PUSH" && !listOpen)
+  // A real page load or back-forward (POP) to bare /notes reopens what was last open. A menu press, which pushes or
+  // replaces the entry, is meant to land on the folders home, so it does not.
+  const restorePending = useRef(navigationType === "POP" && !listOpen)
 
   // Persist the current location so a later fresh visit can restore it. Bare /notes waits for the restore to have
   // read the memory, since persisting it forgets what was there.
