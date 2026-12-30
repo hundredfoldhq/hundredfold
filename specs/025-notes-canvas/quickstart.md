@@ -12,7 +12,8 @@ Use a throwaway instance with its own home and port. Never the instance you work
 5. **Private** (SC-009). With a second owner account and a board member: neither finds the note by list, search, link, id,
    picture address or the chat that read it. Share it to read, then to edit, then take it back with the page open.
 6. **Who is behind it** (FR-031). Have the member comment on a Todo. An agent on that Todo cannot reach the operator's note,
-   and the Todo says so. On a Todo only the operator wrote, it can.
+   and the Todo says so. On a Todo only the operator wrote, it can. Then have the
+   member describe that Todo's project: it cannot.
 7. **Old jobs**. A cron job from before the upgrade cannot reach a note until the operator takes it on. Change its
    prompt in the file: it cannot again.
 8. **Nothing calls out** (SC-006). Record the browser's requests through all of the above.

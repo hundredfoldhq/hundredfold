@@ -40,17 +40,26 @@ Lines verified against `origin/main` at `2acf85fda`. `G/` = `packages/hundredfol
 | `path:line` | What it is | Used / rejected |
 | --- | --- | --- |
 | `G/calendar/privacy/readable.ts:25`, `:180` | `Reader`, and the reader behind a request | **reused** as the input of the access module |
-| `G/calendar/privacy/readable.ts:205` | `Visibility`, which does nothing while no board is private (`:224`) | that shortcut must also ask whether any chat has read a note |
+| `G/calendar/privacy/readable.ts:205` | `Visibility`, which does nothing while no board is private (`:224`) | that shortcut must also ask about note marks (P8) |
 | `G/calendar/privacy/requesters.ts:119` | who a chat acts for, with `scopeBoard` for a dispatched Todo | **reused** for "through its person" |
 | `G/calendar/privacy/personal-employees.ts:92` | `onlyPersonBehind`: everybody behind is this person, or nobody | **reused** as the one test both ways ask |
-| `G/calendar/privacy/session-people.ts:75` | who is behind a chat. It leaves out who wrote its instructions, on purpose | **extended** with a second list that only notes ask |
+| `G/calendar/privacy/session-people.ts:75` | who is behind a chat. It leaves out who wrote its instructions, on purpose | **unchanged**. Its module gains a list of its own for notes |
+| `G/calendar/privacy/people-writes.ts:18` | `recordWriters`, which adds nobody to a personal agent's chat | the notes list is written before that early return |
 | `G/calendar/privacy/marks.ts:17`, `:98`, `:109` | a chat's private marks, copied and handed on. By board | gains marks by note, in the same functions |
-| `G/calendar/privacy/session-access.ts:34`, `:55` | who may open or list a chat; 42 uses across the gateway | **extended** in these two places, so every caller follows |
-| `G/gateway/starter.ts:70` | `behindOfComment`: an agent's comment carries everybody behind its chat | **reused** as the rule for all text |
-| `G/work-items/origin.ts:43`, `:46` | what a Todo write records about its writer | **extended** to carry who is behind the write |
-| `G/work-items/store.ts:1016` | the Todo edit. Its event has a name, not an account | writes the author rows |
+| `G/calendar/privacy/session-access.ts:34`, `:55` | who may open or list a chat; 42 uses across the gateway | **extended** here, so these callers follow |
+| `G/calendar/privacy/detect.ts:130` | `privateBoardsCarried`: what a reply, frame or message carries, by board | gains the notes carried, for the three rows below |
+| `G/calendar/privacy/feed.ts:57` | which sockets get a live frame, with a shortcut of its own | asks about note marks too |
+| `G/gateway/private-mark-recorder.ts:140` | marks a chat with what it read, and whoever it hands on to | asks about note marks too |
+| `G/calendar/privacy/notice.ts:86` | the notice a chat gets with private content | says it for a note |
+| `G/gateway/starter.ts:70` | `behindOfComment`: an agent's comment carries everybody behind its chat | **pattern** for all text. It reads `session_people` alone, so notes ask their own list |
+| `G/work-items/store.ts:1016` | the Todo edit. Its event has a name, not an account | takes who is behind the write, and records it |
+| `G/work-items/comments.ts:82` | who edited a comment, left out for an owner's own | not enough: comment writers and editors get author rows |
+| `G/work-items/store.ts:1172` | giving a Todo to somebody else lets go of its chat | the chat keeps the Todo's writers, where `keepLinkMark` is called |
+| `G/gateway/project-brief.ts:20` | a project's description goes into every brief on its Todos | its writers are recorded and counted |
+| `G/cron/runner.ts:132`, `G/calendar/series.ts:317` | Todos the gateway makes from a job or a repeating Todo | take the writers of their source |
+| `G/calendar/google/links.ts:79`, `G/apps/host/todos.ts:46` | Todos made from a calendar event or by an app | writer not recorded |
 | `G/cron/jobs.ts:38`, `G/cron/scheduler.ts:143` | jobs in a file, with no author; runs start with nobody behind | authors are kept beside the file, not in it |
-| `G/board-hooks/actions.ts:23`, `G/calendar/hooks/actions.ts:36` | hooks start with nobody behind, "the documentation says so" | that stays true for personal agents; notes ask the second list |
+| `G/board-hooks/actions.ts:23`, `G/calendar/hooks/actions.ts:36` | hooks start with nobody behind, "the documentation says so" | that stays true for personal agents; notes ask their own list |
 
 ### Live connection, storage and the app
 
@@ -138,7 +147,8 @@ selection inside one still differs between browsers. An iframe would cut off men
 Opening a note loads its document into memory; the last page to close it, and a quiet minute, let it go. Changes are written
 within 250 ms. After a crash, an open page sends again whatever the gateway lacks, which is how Yjs reconnects.
 
-- The document keeps no deleted text (`gc` on), and a page is always sent the document, never the log of changes. So text
+- The document keeps no deleted text (`gc` on). Folding changes in and keeping a version go through a loaded document, because
+  joining stored changes directly keeps deleted text. A page is always sent the document, never the log of changes. So text
   removed before somebody had access is never sent to them (FR-017). Tested, with `gc` off as the control.
 - Who made a change is decided by the connection it came in on, never by what the page says. The gateway writes the name
   shown beside a cursor.
@@ -171,23 +181,54 @@ A human note's address is `people/<id>.md`, beside `knowledge/` and never inside
 For a chat it follows FR-031 in order: which kind of chat it is, its person with full access, then whether the note is open;
 and for both, that only the right person is behind it. A kind of chat it does not know reaches nothing.
 
-"Behind" is `session_people` plus what that table leaves out on purpose: who wrote the instructions.
+**Who is behind a chat, for notes**, is two things joined, by one function that everything asks:
 
-- `session_people` keeps its meaning, because personal agents are judged by it and its documentation says a hook's author is
-  not in it. The new people go in a list of their own that only notes read. It is filled by the same functions, so a way of
-  starting or messaging a chat cannot fill one and forget the other.
-- Writers of a Todo's title and body, and of a cron or hook prompt, are kept in a new table with a fingerprint of the text.
-  If the text no longer matches the last fingerprint, somebody changed the file by hand, and the author is "not recorded".
-  The gateway reloads `cron/jobs.json` whenever it changes on disk (`G/gateway/watcher.ts:136`), so a name kept in that file
+1. The chat's own list, `session_note_people`: everybody who started it, fed it, or wrote the text it was started or fed with.
+2. The writers of the Todo it works on now, and of that Todo's project, looked up each time.
+
+What a chat hands on, to a child, a copy, a message or any text it writes, is both, as they are at that moment.
+
+*The list* is complete by itself and does not lean on `session_people`. That table keeps its meaning, because personal agents
+are judged by it, and it leaves people out on purpose: who wrote a hook, and who answered a personal agent.
+
+- Every function that writes `session_people` takes the people for notes as a second, required argument, so a caller that
+  forgets does not compile. The gateway's own words say `nobody`, in as many words.
+- A chat with no rows is "not recorded". It is never read as nobody.
+- When the gateway quotes a Todo, as hooks and the wake for settled children do, that Todo's writers are added, whether or not
+  the chat is linked to it.
+- When a chat lets go of a Todo, the Todo's writers are copied into its list first.
+
+*Writers of text* are kept with a fingerprint of the text: Todos, comments, projects, repeating Todos, cron jobs and hooks.
+
+- On each write, the text as it was is compared with the last fingerprint. If it does not match, or there is none, "not
+  recorded" is added first. So an edit never hides an unknown writer.
+- A writer is recorded only if the text changed. Switching a job off and on records nobody.
+- The gateway reloads `cron/jobs.json` whenever it changes on disk (`G/gateway/watcher.ts:136`), so a name kept in that file
   would prove nothing.
-- The Todo's writers are looked up each time. A chat hands on what it had at that moment to the chats it starts.
+- A Todo the gateway makes takes the writers of its source. Without that, a job the operator took on would be refused, because
+  each run works on a new Todo.
 
 ### P8. Chats that read a note are marked by note
 
-A second table beside the board marks, written by the same module and handed on by the same three functions. Two shortcuts
-need care: `Visibility` does nothing while no board is private, and marks stop counting when a board stops being private. A
-note mark always counts. A deleted note leaves a row with who could read it and nothing else, so the chat stays closed to
-everyone but them.
+A second table beside the board marks, written by the same module and handed on by the same three functions. A note mark always
+counts, whatever happens to boards. A deleted note leaves a row with who could read it and nothing else, so the chat stays
+closed to everyone but them.
+
+**What reads marks today does nothing while no board is private.** Every such shortcut was read, and falls in one of two
+groups:
+
+| Must also ask about note marks | About Todos or boards only, so stays |
+| --- | --- |
+| `G/calendar/privacy/readable.ts:249` | `G/calendar/privacy/readable.ts:275`, `:315` |
+| `G/calendar/privacy/session-access.ts:24`, `:57` | `G/calendar/privacy/calendar-replies.ts:22` |
+| `G/calendar/privacy/feed.ts:57`, live frames | `G/gateway/private-todo-gate.ts:83` |
+| `G/gateway/private-mark-recorder.ts:140`, handing on | |
+| `G/gateway/private-read-filter.ts:60` | |
+| `G/calendar/recent-changes.ts:59`, `G/calendar/runs/routes.ts:234`, a run's words | |
+| `G/calendar/privacy/calendar-replies.ts:88`, `:200`, a run's words | |
+
+So the question moves into `Visibility` and `detect.ts`: `active` stays "is any board private", for the second group, and a
+new question, "is anything marked", is asked by the first. `feed.ts` loses its own copy of the shortcut.
 
 ### P9. Text first, then the editor
 
@@ -205,7 +246,7 @@ this branch in stages and reaches `main` once, after the security review.
 | Risk | What we do |
 | --- | --- |
 | A route or feed forgets to ask about notes, and shows one | The access test goes over every route and socket that exists. A new one fails it until somebody says what it shows |
-| A way of starting a chat forgets who wrote its instructions | No row counts as "not recorded", which is somebody else. It fails closed |
+| A way of starting a chat forgets who wrote its instructions | The argument is required, so it does not compile. A chat with no rows counts as "not recorded", which is somebody else |
 | The editor is not maintained on npm | It is pinned, patchable, and MIT; building from source stays possible |
 | Undo of whole blocks is not proven | First task of the live document. If it fails, undo restores a version of the block instead, and the spec says so |
 | Typing on phones and in the desktop app on Linux | Tried on real ones in the first web stage, not at the end |
@@ -216,6 +257,8 @@ this branch in stages and reaches `main` once, after the security review.
 - **Existing Todos, cron jobs and hooks.** Nobody recorded who wrote them. Once the operator's account is confirmed, agents
   on them cannot reach the operator's notes until the operator takes them on: jobs and hooks from one list, a Todo from its
   own page. New ones that only the operator writes need nothing.
+- **Chats from before the upgrade** have no list either, so once the operator is confirmed they reach no notes. A new chat
+  does.
 - **An agent that reads a note closes its chat** to other owners. That is the rule private boards have.
 
 ## Project Structure

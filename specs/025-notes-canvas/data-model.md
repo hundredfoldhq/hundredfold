@@ -39,7 +39,8 @@ it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `b
 Kept for 7 days, and the newest 50 for each note.
 
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in
-`<home>/human-notes/<note id>/<sha256>`, and go when the note's content goes. A copied block copies the file.
+`<home>/human-notes/<note id>/<sha256>`, and go when the note's content goes. A copied block copies the file. One that was taken out of
+the note is given only to somebody who may see a version that has it.
 
 ## History
 
@@ -57,22 +58,35 @@ Giving access ends every change still being typed, so none has text in its recor
 
 ## Who wrote the instructions
 
-**`text_authors`** (`kind`, `ref`, `person`, `at`, `fingerprint`): `kind` is todo, cron, board_hook or calendar_hook. A row
-for everybody who wrote or edited it. When an agent wrote it, a row for everyone behind its chat. If the newest fingerprint
-is not that of the text now, the file was changed by hand and the author is `unrecorded`. The rows are never in the job's or
-hook's own file, which anybody with a shell could write.
+**`text_authors`** (`kind`, `ref`, `person`, `at`, `until`, `fingerprint`): `kind` is todo (title and body), comment, project
+(name and description), series, cron, board_hook or calendar_hook. A row for everybody who wrote or edited it. When an agent
+wrote it, a row for everyone behind its chat, for notes (plan.md, P7). The rows are never in a job's or hook's own file, which
+anybody with a shell could write.
 
-**Taking one on** replaces the rows with the account that clicked, for the fingerprint of the text it was shown. It records
-the account and never `@operator`: before the operator is confirmed every owner counts as the operator, and another owner's
-click must not become the operator's later. With sign-in off there is no account, and it is `@operator`. For a Todo the
-fingerprint covers the title, the body and each comment with no recorded writer; rows of known writers stay.
+- **On a write**: if the text as it was does not match the newest fingerprint, or has none, `unrecorded` is added first. Then
+  the writer, only if the text changed.
+- **On a read**: if the text now does not match the newest fingerprint, or has none, `unrecorded` counts as well.
+- **Rows are never removed.** `until` is set only by taking the text on. A chat that started before `until` still counts the
+  row.
+- **Made by the gateway**: a cron job's Todo and a repeating Todo's occurrence copy the rows of their source. A Todo from a
+  calendar event or a custom app gets `unrecorded`.
+- **Comments from before this table**: the account that wrote it, if that was kept (`work-items/comment-meta.ts:84`) and the
+  comment was never edited. Otherwise `unrecorded`.
+- **A deleted comment** counts for a chat that started before it was deleted, and for no other.
 
-A Todo's rows from before an edit still count for a chat that started before it. Comments need no rows: their authors are
-kept already (`work-items/comment-meta.ts:84`), and a deleted comment keeps its row there.
+**Taking one on** sets `until` on the rows there are, and adds the account that clicked, for the fingerprint of the text it was
+shown. It records the account and never `@operator`: before the operator is confirmed every owner counts as the operator, and
+another owner's click must not become the operator's later. With sign-in off there is no account, and it is `@operator`.
 
-**`session_instruction_people`** (`session_id`, `person`): people behind a chat only through the text it was started or fed
-with. Written by the functions that write `session_people`. A chat that has no `session_people` row has no clean list here
-either.
+For a Todo it covers the title and body, the comments that are there now, and its project's name and description, each only
+where the writer is `unrecorded`. If any of them has a known writer who is somebody else, it is refused. A chat that had already
+started is not changed by it: it may have read a comment that is gone and could not be shown.
+
+**`session_note_people`** (`session_id`, `person`, `at`): everybody behind a chat, for notes, apart from the writers of the Todo
+it works on now. Rows are only added. Written beside `session_people` by the same functions, from an argument they must be
+given, and before the early return for a personal agent's chat. The gateway's own words add `nobody`. No rows means
+`unrecorded`, and the first write to such a chat adds `unrecorded` too. The remote connector's one lasting chat starts its list
+from its verified email, as it starts `session_people`.
 
 ## Marks
 

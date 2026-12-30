@@ -19,9 +19,10 @@ remote connector.
 | `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit | cut at the caller's `since` |
 | `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit | cut at the caller's `since` |
 | `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
-| `POST .../files`, `GET .../files/:sha256` | who may edit; who may read | 25 MB each. Anything but a plain picture is sent as a download |
-| `GET .../export` | who may read | a zip: Markdown and pictures |
+| `POST .../files`, `GET .../files/:sha256` | who may edit; who may read | 25 MB each. Only a file that is in the note now, or in a version the caller may see. Anything but a plain picture is sent as a download |
+| `GET .../export` | who may read | a zip: Markdown, and the pictures in the note now |
 | `GET /api/instruction-authors` | operator, person | jobs and hooks whose author is unrecorded or somebody else, with their prompts and each text's fingerprint |
+| `GET /api/instruction-authors/todo/:id` | operator, person | for the Todo's page: `clear`, `unrecorded` or `somebody_else`, and for `unrecorded` the text it covers and its fingerprint |
 | `POST /api/instruction-authors/:kind/:ref/own` | operator, person | `{ fingerprint }`: take one on. 409 with the text as it is now if it has changed. 409 for a Todo that somebody else is known to have written on |
 
 Board members get the same routes, apart from `preview`, through their own router's list. `GET /api/features` tells them the

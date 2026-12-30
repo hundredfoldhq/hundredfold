@@ -31,24 +31,31 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 Nothing shows a note until this stage is reviewed.
 
 - [ ] T010 Tables (`G/notes/human/schema.ts`), made at boot on a new and an existing database, on Windows too.
-- [ ] T011 `G/notes/human/authors.ts` and `text_authors`: Todos (title and body, through `WriteOrigin`), cron jobs, board hooks
-      and calendar hooks, by every route that writes one. A file changed by hand is unrecorded. An agent's text counts as
-      everybody behind it. Existing Todo, cron and hook tests stay as they are.
-- [ ] T012 `session_instruction_people`, filled by the functions that write `session_people`: starts, spawns, delegations,
-      copies, messages, deliveries, cron, both hooks and what set them off. A test goes over every way to start or feed a
-      chat and fails on one that records nothing. Personal agents are judged exactly as before.
+- [ ] T011 `G/notes/human/authors.ts` and `text_authors`: Todos, comments, projects, repeating Todos, cron jobs and both kinds of
+      hook, by every route that writes one: the app, tools, members, members' own agents, the command line, custom apps and
+      Google Calendar. Todos the gateway makes copy their source. Tests: an edit after an unknown writer keeps the unknown;
+      a job switched off and on, or changed on disk; a project described by a member; a comment edited by another owner; an
+      agent that repeats a member's words. Existing Todo, cron and hook tests stay as they are.
+- [ ] T012 `session_note_people`, as a required argument of every function that writes `session_people`, and the one function in
+      P7 that joins it with the Todo's writers. Tests: each start with the gateway's own words says `nobody`; a chat from
+      before the upgrade reaches nothing once the operator is confirmed; a personal agent's chat after a reply that carries
+      a member's words; a chat let go by its Todo; a hook whose link to its Todo was refused; a wake that quotes a child.
+      Personal agents are judged exactly as before.
 - [ ] T013 `G/notes/human/access.ts` (P7): people, then each row of the FR-031 table, then closed departments. One test for each
       cell, and for: another person commenting on the Todo after the chat started; a deleted comment; an unrecorded author
       before and after the operator is confirmed; a disabled account; an owner made a board member.
-- [ ] T014 `session_note_marks` in `G/calendar/privacy/marks.ts`, and the two shortcuts in P8. A chat that read a note is
-      closed with no private board on the instance, after the note is purged, and through a copy, a message and a child.
-      A remote connector's hand-on ends after an hour.
+- [ ] T014 `session_note_marks` in `G/calendar/privacy/marks.ts`, and "is anything marked" in `readable.ts` and `detect.ts`, asked
+      in each place in the first column of the P8 table: `session-access.ts`, `feed.ts`, `private-mark-recorder.ts`,
+      `private-read-filter.ts`, and the four that give a run's words. The notice for a note. Tests with **no private board on
+      the instance**: another owner's socket gets no live frame of the chat; a message, a spawn and a delegation hand the
+      mark on; a chat that reads a marked chat is marked; lists, copies and a purged note. A remote connector's hand-on ends
+      after an hour.
 - [ ] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
       note can read (FR-032).
 
 ## Stage 3: the live document (US2; FR-007, 008, 009, 012, 017, 019, 021)
 
-- [ ] T020 `live.ts`: load, write within 250 ms, fold, let go; kill the gateway mid-typing and lose nothing an open page has.
+- [ ] T020 `live.ts`: load, write within 250 ms, fold through a document with `gc` on, let go; kill the gateway mid-typing and lose nothing an open page has.
 - [ ] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
       person's `since`. A test searches every byte sent to a new reader for text removed before.
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
@@ -57,7 +64,8 @@ Nothing shows a note until this stage is reviewed.
       kept when its block is not touched. Random rounds as in SC-003, then with two agents.
 - [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds.
-- [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; the backup row (FR-014); a restored backup opens with
+- [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
+      who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
@@ -75,7 +83,8 @@ Nothing shows a note until this stage is reviewed.
       Todo whose writer was not recorded says that instead, and can be taken on (FR-031).
 - [ ] T035 Cron jobs and hooks whose author is unrecorded or somebody else, listed with their prompts, and taken on by the
       operator (FR-031). Tests: the prompt changes between showing it and the click; another owner clicks before the
-      operator is confirmed; `cron/jobs.json` is changed on disk afterwards; an agent tries it.
+      operator is confirmed; `cron/jobs.json` is changed on disk afterwards; an agent tries it. And
+      from end to end: a job that was taken on runs, works on the Todo made for that run, and reads the note.
 - [ ] T036 Playwright: two browsers and an agent on one note; SC-002 measured.
 
 ## Stage 5: the canvas (US4; FR-010)
