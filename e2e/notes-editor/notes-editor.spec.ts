@@ -434,3 +434,31 @@ test('it can be taken away at once, and after its element has gone', async ({ pa
   })
   await expect(page.locator('editor-host')).toHaveCount(0)
 })
+
+/** How many colours the code block's text is drawn in: one when nothing is highlighted. */
+const codeColours = (page: Page) =>
+  page.locator('affine-code rich-text [data-v-text="true"]').evaluateAll((pieces) => new Set(pieces.map((piece) => getComputedStyle(piece).color)).size)
+
+test('code is highlighted in the languages the app knows, and another keeps its name', async ({ page }) => {
+  await open(page)
+  const language = (name?: string) =>
+    page.evaluate((name) => {
+      const blocks = window.notesEditor.doc.getMap('blocks')
+      const code = [...blocks.values()].find((block) => (block as Map<string, unknown>).get('sys:flavour') === 'affine:code') as Map<string, unknown>
+      if (name !== undefined) code.set('prop:language', name)
+      return code.get('prop:language')
+    }, name)
+  await expect.poll(() => codeColours(page)).toBeGreaterThan(1)
+
+  // Opened again, as a note written elsewhere would be.
+  await language('cobol')
+  await page.evaluate(() => window.notesEditor.mount('page'))
+  await expect(page.locator('affine-code')).toContainText('const area')
+  await expect.poll(() => codeColours(page)).toBe(1)
+  await page.waitForTimeout(1000)
+  expect(await language()).toBe('cobol')
+
+  // A short name is read as the language it stands for.
+  await language('py')
+  await expect.poll(() => codeColours(page)).toBeGreaterThan(1)
+})

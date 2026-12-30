@@ -33,7 +33,13 @@ export function notesEditorSources(): PluginOption[] {
       return { code: code.replace("typeof global == 'object' && global && global.Object === Object && global", 'globalThis'), map: null }
     },
   }
-  return [lower, lodashGlobal, vanillaExtractPlugin()]
+  // The highlighter's main entry would put a file in the build for every language and theme it has.
+  const highlighter: Plugin = {
+    name: 'hundredfold-notes-editor-highlighter',
+    enforce: 'pre',
+    resolveId: (source) => (source === 'shiki' ? path.resolve(__dirname, 'src/lib/notes-editor/shiki.ts') : null),
+  }
+  return [lower, lodashGlobal, highlighter, vanillaExtractPlugin()]
 }
 
 /**

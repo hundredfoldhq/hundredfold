@@ -107,6 +107,28 @@ function hideInside(tag: string, rule: CSSResult) {
   element.elementStyles.push(rule)
 }
 
+interface Highlighting {
+  model: { props: { language$: { value: string | null } } }
+  langs: { id: string; name: string; aliases?: string[] }[]
+  highlightTokens$: { value: unknown[] }
+  _updateHighlightTokens(): void
+}
+
+/**
+ * A code block whose language is not on the list drops the name from the note as soon as it is shown. Here the name
+ * stays, and the code is plain text.
+ */
+function keepUnknownLanguages() {
+  const { prototype } = customElements.get('affine-code') as unknown as { prototype: Highlighting }
+  const highlight = prototype._updateHighlightTokens
+  prototype._updateHighlightTokens = function (this: Highlighting) {
+    const written = this.model.props.language$.value
+    const known = written === null || this.langs.some(({ id, name, aliases }) => id === written || name === written || aliases?.includes(written))
+    if (known) highlight.call(this)
+    else this.highlightTokens$.value = []
+  }
+}
+
 class NoCanvasTextTool extends BaseTool {
   static override toolName = 'text'
 
@@ -121,6 +143,7 @@ export class LeftOut extends ViewExtensionProvider {
 
   override effect() {
     super.effect()
+    keepUnknownLanguages()
     // The card tool's link card: a picture of one on the toolbar's button, and the button that makes one, the
     // second of the menu's first group (picture, link, file).
     hideInside('edgeless-note-senior-button', css`.link { display: none }`)
