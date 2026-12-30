@@ -55,6 +55,8 @@ export interface Pass {
   floors?: ReadonlyMap<string, Floor>
   /** How many times the calendar was placed to keep its orders: once, unless placing it broke one. */
   rounds: number
+  /** With orders: of those with work left, the ones an order keeps without it, and the earlier ones each waits for. */
+  waits?: ReadonlyMap<string, readonly string[]>
 }
 
 export interface PassOptions {
@@ -749,13 +751,32 @@ function takeStock(calendar: Calendar, options: PassOptions): { state: State; jo
   return { state, jobs }
 }
 
+/**
+ * What work left over waits for, where an order is why: its floor gives no time, or the same job would get more of it without its
+ * orders, from its own earliest start and as far as it may be placed, in the calendar as the pass left it. Where it would not, the
+ * calendar is full, and that is its reason.
+ */
+function waitsOf(state: State, jobs: readonly Job[], left: ReadonlyMap<string, number>, floors: ReadonlyMap<string, Floor>): Map<string, readonly string[]> {
+  const { calendar, options, kept } = state
+  const waits = new Map<string, readonly string[]>()
+  for (const job of jobs) {
+    const min = left.get(job.todo.id)
+    const floor = floors.get(job.todo.id)
+    if (min === undefined || job.sprintWait || !floor || floor.at <= Math.max(job.notBefore, calendar.earliest)) continue
+    const filling: Filling = { job, left: min, used: dayUse(calendar, ownBlocks(state, job)) }
+    if (floor.at === Infinity || fill(calendar, workOf(calendar, kept), filling, options.until(job)).length > 0) waits.set(job.todo.id, floor.waitsFor)
+  }
+  return waits
+}
+
 /** What the pass leaves open, and where each later one could start, which the next repair compares with. */
 function outcome(state: State, jobs: Job[], left: Map<string, number>, work: Workload): Omit<Pass, "rounds"> {
   const { after, calendar, kept, released } = state
   const pass = { blocks: kept, released, left, jobs }
   if (!after) return { ...pass, open: openTime(calendar, work) }
   const floors = floorsOf(after, kept)
-  return { ...pass, floors, open: { ...openTime(calendar, work), floors: new Map([...floors].map(([id, floor]) => [id, floor.at])) } }
+  const open = { ...openTime(calendar, work), floors: new Map([...floors].map(([id, floor]) => [id, floor.at])) }
+  return { ...pass, floors, waits: waitsOf(state, jobs, left, floors), open }
 }
 
 /** Lets go at a job's turn what of it starts too soon, so that it is placed again at once; `turned` takes them by id. */

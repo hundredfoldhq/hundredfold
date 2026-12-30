@@ -32,7 +32,7 @@ export interface Standing {
 /** The earliest a later one may start: -Infinity with nothing to wait for, Infinity when it gets no time. */
 export interface Floor {
   at: number
-  /** The earlier ones that give no time. */
+  /** The earlier ones whose orders give it, which are those it waits for. */
   waitsFor: readonly string[]
 }
 
@@ -183,10 +183,8 @@ function orderFloor(after: After, order: PlacerOrder, blocks: readonly PlanBlock
 /** Several orders: the latest holds, and one that gives no time is enough. */
 function floorFrom(orders: readonly PlacerOrder[], each: (order: PlacerOrder) => number): Floor {
   const found = orders.map((order) => ({ earlier: order.earlier, at: each(order) }))
-  return {
-    at: found.reduce((latest, one) => Math.max(latest, one.at), -Infinity),
-    waitsFor: found.filter((one) => one.at === Infinity).map((one) => one.earlier),
-  }
+  const at = found.reduce((latest, one) => Math.max(latest, one.at), -Infinity)
+  return { at, waitsFor: found.filter((one) => one.at === at).map((one) => one.earlier) }
 }
 
 function floorsFrom(after: After, each: (order: PlacerOrder) => number): Map<string, Floor> {

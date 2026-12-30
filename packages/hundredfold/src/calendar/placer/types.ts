@@ -281,14 +281,14 @@ export type UnplacedWhy =
   | "no_single_slot"
   /** Its sprint is planned and has not started: nothing is placed for it until it does. */
   | "sprint_not_started"
-  /** What it comes after is not done, and gives no time it could start from. */
+  /** What it comes after keeps it without time: it would get more without its orders, or has none it could start from. */
   | "waiting_for_order"
 
 export interface Unplaced {
   todoId: string
   min: number
   why: UnplacedWhy
-  /** With `waiting_for_order`: the earlier ones that give no time. */
+  /** With `waiting_for_order`: the earlier ones that keep it without time, which are those of its latest floor. */
   waitsFor?: readonly string[]
 }
 

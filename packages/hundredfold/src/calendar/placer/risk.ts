@@ -184,9 +184,11 @@ function whyUnplaced(calendar: Calendar, job: Job): UnplacedWhy {
 
 function unplacedOf(calendar: Calendar, pass: Pass, job: Job): Unplaced {
   const item = { todoId: job.todo.id, min: pass.left.get(job.todo.id)! }
-  const floor = pass.floors?.get(job.todo.id)
-  if (floor?.at === Infinity && !job.sprintWait) return { ...item, why: "waiting_for_order", waitsFor: floor.waitsFor }
-  return { ...item, why: whyUnplaced(calendar, job) }
+  const why = whyUnplaced(calendar, job)
+  const waitsFor = pass.waits?.get(job.todo.id)
+  // A sprint not started and a schedule with no hours hold with or without an order.
+  if (waitsFor && why !== "sprint_not_started" && why !== "no_schedule") return { ...item, why: "waiting_for_order", waitsFor }
+  return { ...item, why }
 }
 
 export function unplacedWork(calendar: Calendar, pass: Pass): Unplaced[] {

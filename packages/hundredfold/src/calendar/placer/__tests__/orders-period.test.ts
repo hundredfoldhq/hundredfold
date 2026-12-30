@@ -24,7 +24,7 @@ describe("a later one from a repeat", () => {
   it("gets no time when none is left in its period", () => {
     const { result, times } = placed(fullDay())
     expect(times).toEqual([])
-    expect(result.unplaced).toEqual([{ todoId: "L", min: 60, why: "no_free_time" }])
+    expect(result.unplaced).toEqual([{ todoId: "L", min: 60, why: "waiting_for_order", waitsFor: ["E"] }])
   })
 
   it("is placed as any overdue one is once its period is over", () => {
