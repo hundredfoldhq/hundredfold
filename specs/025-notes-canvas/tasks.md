@@ -17,7 +17,8 @@ task they test. No task changes a contract by itself: it goes back to the plan.
       in P1. Record the size of its chunks and that the start-up download is the same (FR-022, SC-005).
 - [x] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
 - [ ] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
-      Chromium, Firefox and Safari (FR-023). After T002.
+      Chromium, Firefox and Safari (FR-023). After T002. The editor's browser tests pass every time in all three: two could fail
+      by chance when T002 landed (moving a block by its handle, typing in a canvas card).
 - [x] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
       research section 2, and write their notices where the script finds them; check every font; a check that fails the build
       if a package or file from AFFiNE's commercial directories is present (FR-027, FR-028); no AFFiNE name or logo in the
@@ -99,6 +100,7 @@ Nothing shows a note until this stage is reviewed.
       directly (FR-020).
       Known limit from T002: each table cell or code block removed while the editor is open leaves its undo manager on the
       note until the note goes. Measure a long-open page here.
+      Also from T002: copying a page as plain text leaves out the words in table cells, which has to be mended here.
       Also from T002: make the editor load under `pnpm dev` ([research.md](research.md), "For later tasks").
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
@@ -157,5 +159,5 @@ Nothing shows a note until this stage is reviewed.
 
 ## Order
 
-Stage 1 first. Stages 2 and 3 can then run side by side; T022 and T024 wait for T013, and T022 for T026. Stage 4 needs both. Stages 5, 6 and 7
+Stage 1 first, except that stage 2 needs nothing from it. Stage 3 waits for T001, and can run beside stage 2; T022 and T024 wait for T013, and T022 for T026. Stage 4 needs both. Stages 5, 6 and 7
 need stage 4 and not each other. Stage 8 is last, and T070 is started in stage 2 and grows with each stage.
