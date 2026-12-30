@@ -259,6 +259,7 @@
 .mem[data-phone] .mem-failed { margin-left: 16px; margin-right: 16px; }
 .mem[data-phone] .mem-act { padding-left: 8px; padding-right: 8px; }
 .mem[data-phone] .mem-day { padding-left: 8px; }
+.mem[data-phone] .mem-list .mem-fld { padding-inline: 8px; }
 .mem-chip--touch { height: 44px; border-radius: 22px; }
 .mem-filterbtn { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 44px; padding: 0 10px; border: 0; border-radius: 22px; background: var(--default); color: var(--default-foreground); cursor: pointer; }
 .mem-badge { font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }

@@ -3,7 +3,7 @@ import { useMemo, useState } from "react"
 import { memoryApi, type MemoryLineWire } from "@/lib/memory-api"
 import type { ActivityFilters } from "./use-memory-address"
 import { PAGE_SIZE } from "./filters"
-import { whoName } from "./labels"
+import { isMasked, whoName } from "./labels"
 import { refused, useCursorPages } from "./use-memory"
 
 export function activityQuery({ store, action, actor }: ActivityFilters & { store: string | null }, cursor?: string): URLSearchParams {
@@ -28,12 +28,12 @@ export type Activity = ReturnType<typeof useActivity>
 
 /**
  * Who has done something, on the lines loaded so far, by what the filter takes: an id, or the kind of an actor with
- * none. "A member" is nobody in particular.
+ * none. Someone the viewer is not told of is nobody in particular.
  */
 export function useSeenActors(lines: readonly MemoryLineWire[]): ReadonlyMap<string, string> {
   const [seen] = useState(() => new Map<string, string>())
   for (const { actor } of lines) {
-    if (actor && actor.id !== "member") seen.set(actor.id ?? actor.kind, whoName(actor))
+    if (actor && !isMasked(actor.id)) seen.set(actor.id ?? actor.kind, whoName(actor))
   }
   return seen
 }

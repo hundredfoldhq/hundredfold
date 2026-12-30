@@ -1,6 +1,7 @@
 /* An edit that is not saved yet, kept per viewer and entry (see draft-storage.ts). While there is one, the entry is being
  * edited. It holds only what was changed: a field nobody typed in follows the entry, so a save never puts back what
- * somebody else has since changed. */
+ * somebody else has since changed. While a save is on its way, a field typed back to what the entry still says is kept:
+ * the entry is about to say something else. */
 import { useMemo } from "react"
 import type { MemoryEntryWire, MemoryKind } from "@/lib/memory-api"
 import { draftKey, keepDraft, readDraft, useDraftText } from "./draft-storage"
@@ -24,12 +25,17 @@ export interface MergedEdit {
   patch: { text?: string; kind?: MemoryKind }
 }
 
-/** The draft laid over the entry as it is now. */
-export function mergeEdit({ text, kind }: EditDraft, entry: Words): MergedEdit {
+/** Whether the entry's text is news to whoever wrote `text`: not what they wrote over, what they wrote, or what they are
+ *  saving, which can be read back before the save is answered. */
+const clashes = (text: EditDraft["text"], entry: Words, sending: string | undefined): boolean =>
+  text !== null && entry.text !== text.was && entry.text !== text.now && entry.text.trim() !== sending?.trim()
+
+/** The draft laid over the entry as it is now. `sending` is the text of a save on its way. */
+export function mergeEdit({ text, kind }: EditDraft, entry: Words, sending?: string): MergedEdit {
   const mine = { text: text?.now ?? entry.text, kind: kind ?? entry.kind }
   return {
     ...mine,
-    clash: text !== null && entry.text !== text.was && entry.text !== text.now,
+    clash: clashes(text, entry, sending),
     patch: {
       ...(mine.text !== entry.text ? { text: mine.text } : {}),
       ...(mine.kind !== entry.kind ? { kind: mine.kind } : {}),
@@ -37,18 +43,19 @@ export function mergeEdit({ text, kind }: EditDraft, entry: Words): MergedEdit {
   }
 }
 
-export function typedText(draft: EditDraft, entry: Words, now: string): EditDraft {
+export function typedText(draft: EditDraft, entry: Words, now: string, saving = false): EditDraft {
   const was = draft.text?.was ?? entry.text
-  return { ...draft, text: now === was && was === entry.text ? null : { was, now } }
+  return { ...draft, text: !saving && now === was && was === entry.text ? null : { was, now } }
 }
 
-export const pickedKind = (draft: EditDraft, entry: Words, kind: MemoryKind): EditDraft =>
-  ({ ...draft, kind: kind === entry.kind ? null : kind })
+export const pickedKind = (draft: EditDraft, entry: Words, kind: MemoryKind, saving = false): EditDraft =>
+  ({ ...draft, kind: !saving && kind === entry.kind ? null : kind })
 
 /** What is left of a draft once `saved` is what the entry says: whatever was typed after the save was sent. Null: nothing. */
 export function leftAfter({ text, kind }: EditDraft, sent: MergedEdit["patch"], saved: Words): EditDraft | null {
-  const moreText = text !== null && text.now !== (sent.text ?? text.now)
-  const moreKind = kind !== null && kind !== (sent.kind ?? kind)
+  // A field that was not sent is measured against what was saved: it was not touched then, so it has been since.
+  const moreText = text !== null && text.now !== (sent.text ?? saved.text)
+  const moreKind = kind !== null && kind !== (sent.kind ?? saved.kind)
   if (!moreText && !moreKind) return null
   return { text: moreText ? { was: saved.text, now: text!.now } : null, kind: moreKind ? kind : null }
 }

@@ -118,7 +118,9 @@ export function Notices({ viewer, outcomes, open, onOpen }: { viewer: string; ou
   const done = elsewhere.findLast((each) => each.ok)
   return (
     <>
-      <p className="mem-added" role="status">{done?.words}</p>
+      <p className="mem-added" role="status">
+        {done?.words && done.about ? <span className="mem-failed__t">“{done.about}” </span> : null}{done?.words}
+      </p>
       {elsewhere.filter((each) => !each.ok).map((each) => (
         <div key={each.entryId} className="mem-failed" role="alert">
           <p className="mem-error">{each.about ? <span className="mem-failed__t">“{each.about}” </span> : null}{each.words}</p>

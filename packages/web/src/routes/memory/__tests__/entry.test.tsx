@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from "react-router-dom"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
@@ -22,6 +22,8 @@ import { MemoryApiError } from "@/lib/memory-api"
 import { refreshMemory } from "@/lib/memory-refresh"
 import { forget } from "../outcomes"
 import MemoryPage from "../page"
+import { useSeenActors } from "../use-activity"
+import { useSeenWriters } from "../use-memory"
 
 const entry = (id: string, extra: Partial<MemoryEntryWire> = {}): MemoryEntryWire => ({
   id, store: "board:support", storeName: "Support", private: false, text: `fact ${id}`, kind: "fact",
@@ -50,17 +52,20 @@ const refusal = (status: number, code: string, current?: MemoryEntryWire) => {
 let held: Map<string, MemoryDetailWire>
 let client: QueryClient
 let address = ""
+let path = ""
 let go: NavigateFunction
 function Address() {
-  address = useLocation().search
+  const location = useLocation()
+  address = location.search
+  path = location.pathname
   go = useNavigate()
   return null
 }
-function open(at = "/memory?entry=one") {
+function open(at = "/memory?entry=one", cameFrom: string[] = []) {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={[at]}><MemoryPage /><Address /></MemoryRouter>
+      <MemoryRouter initialEntries={[...cameFrom, at]} initialIndex={cameFrom.length}><MemoryPage /><Address /></MemoryRouter>
     </QueryClientProvider>,
   )
 }
@@ -236,6 +241,56 @@ describe("editing", () => {
     expect(screen.queryByText("This entry changed while you were editing.")).toBeNull()
   })
 
+  /** Sends a save and holds its answer; `answer` then gives it, as the gateway would. */
+  const saving = async (first: () => void) => {
+    const answer = deferred<{ entry: MemoryEntryWire }>()
+    api.edit.mockReturnValue(answer.promise)
+    await editing()
+    first()
+    await press("Save")
+    await screen.findByRole("button", { name: "Saving…" })
+    return async (saved: Partial<MemoryEntryWire>) => {
+      await act(async () => answer.resolve({ entry: change("one", saved) }))
+      await settled()
+    }
+  }
+  const pick = (kind: "Fact" | "Log") => fireEvent.click(screen.getByRole("radio", { name: kind }))
+  const picked = (kind: "Fact" | "Log") => screen.getByRole("radio", { name: kind }).getAttribute("aria-checked")
+
+  it("keeps words typed while a change of kind is saved", async () => {
+    const answer = await saving(() => pick("Log"))
+    type("fact one, and more")
+    await answer({ kind: "log" })
+    expect(textBox().value).toBe("fact one, and more")
+  })
+
+  it("keeps a kind picked while new text is saved", async () => {
+    const answer = await saving(() => type("new words"))
+    pick("Log")
+    await answer({ text: "new words" })
+    expect(textBox().value).toBe("new words")
+    expect(picked("Log")).toBe("true")
+  })
+
+  it("keeps words and a kind put back to what they were while the save is on its way", async () => {
+    const answer = await saving(() => { type("new words"); pick("Log") })
+    type("fact one")
+    pick("Fact")
+    await answer({ text: "new words", kind: "log" })
+    expect(textBox().value).toBe("fact one")
+    expect(picked("Fact")).toBe("true")
+  })
+
+  it("does not take its own save, seen before it is answered, for somebody else's", async () => {
+    const answer = await saving(() => type("first"))
+    type("first, and more")
+    await theyChange(detail(entry("one", { text: "first", version: 2 })))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(screen.queryByText("This entry changed while you were editing.")).toBeNull()
+    await answer({})
+    expect(textBox().value).toBe("first, and more")
+  })
+
   it("shows the other person's text beside yours when they saved first, and loses neither", async () => {
     api.edit.mockImplementationOnce(async () => {
       const theirs = change("one", { text: "their words" })
@@ -383,6 +438,85 @@ describe("the actions", () => {
     await waitFor(() => expect(screen.queryByText("Deleted for good.")).toBeNull())
   })
 
+  const confirmDelete = async () => {
+    archived()
+    const answer = deferred<{ deleted: true }>()
+    api.remove.mockReturnValue(answer.promise)
+    open("/memory?tab=archive&entry=one")
+    await press("Delete for good…")
+    const dialog = within(await screen.findByRole("alertdialog"))
+    const reads = api.entry.mock.calls.length
+    fireEvent.click(dialog.getByRole("button", { name: "Delete for good" }))
+    await dialog.findByRole("button", { name: "Deleting…" })
+    return { dialog, reads, answer: async () => { await act(async () => answer.resolve({ deleted: true })); await settled() } }
+  }
+
+  it("never read an entry once it is deleted, which the gateway would record as refused", async () => {
+    const { reads, answer } = await confirmDelete()
+    held.delete("one")
+    await answer()
+    expect(await screen.findByText("Deleted for good.")).toBeTruthy()
+    expect(api.entry.mock.calls.length).toBe(reads)
+  })
+
+  it("nor while its delete is on its way, when the news of it can come first", async () => {
+    const { dialog, reads, answer } = await confirmDelete()
+    held.delete("one")
+    await act(async () => refreshMemory(client))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    expect(api.entry.mock.calls.length).toBe(reads)
+    expect(dialog.getByRole("button", { name: "Deleting…" })).toBeTruthy()
+    await answer()
+    expect(await screen.findByText("Deleted for good.")).toBeTruthy()
+    expect(api.entry.mock.calls.length).toBe(reads)
+  })
+
+  it("nor let a read already on its way say it has gone before the delete is answered", async () => {
+    archived()
+    api.remove.mockReturnValue(deferred<{ deleted: true }>().promise)
+    open("/memory?tab=archive&entry=one")
+    await press("Delete for good…")
+    const dialog = within(await screen.findByRole("alertdialog"))
+    const read = deferred<MemoryDetailWire>()
+    api.entry.mockReturnValue(read.promise)
+    await act(async () => refreshMemory(client))
+    fireEvent.click(dialog.getByRole("button", { name: "Delete for good" }))
+    await dialog.findByRole("button", { name: "Deleting…" })
+    await act(async () => read.reject(refusal(404, "not_found")))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    await act(async () => { await new Promise((done) => setTimeout(done, 20)) })
+    expect(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Deleting…" })).toBeTruthy()
+    expect(screen.queryByText("This entry is not there any more, or it is not yours to read.")).toBeNull()
+  })
+
+  it("keep what a change answered over a read asked before it, with the entry closed meanwhile", async () => {
+    const answer = deferred<{ entry: MemoryEntryWire }>()
+    api.pin.mockReturnValue(answer.promise)
+    open()
+    await press("Pin")
+    const before = held.get("one")!
+    const read = deferred<MemoryDetailWire>()
+    api.entry.mockReturnValueOnce(read.promise)
+    await act(async () => refreshMemory(client))
+    await press("Close details")
+    await act(async () => answer.resolve({ entry: change("one", { pinned: true }) }))
+    await act(async () => read.resolve(before))
+    await settled()
+    await act(async () => { await go("/memory?entry=one") })
+    expect(await (await inPanel()).findByRole("button", { name: "Unpin" })).toBeTruthy()
+  })
+
+  it("name the entry a change was made to once another is open", async () => {
+    const answer = deferred<{ entry: MemoryEntryWire }>()
+    api.archive.mockReturnValue(answer.promise)
+    open()
+    await press("Archive")
+    await act(async () => { await go("/memory?entry=two") })
+    await act(async () => answer.resolve({ entry: change("one", { archivedAt: "2026-01-08T10:00:00.000Z" }) }))
+    await settled()
+    expect((await screen.findByText("Archived.", { selector: "[role=status]", exact: false })).textContent).toBe("“fact one” Archived.")
+  })
+
   it("delete nothing on a press meant for other words", async () => {
     archived()
     api.remove.mockResolvedValue({ deleted: true })
@@ -436,7 +570,7 @@ describe("the sections", () => {
     api.activity.mockImplementation(async (query: URLSearchParams) => ({
       activity: [
         line("refused", { rule: "private_mark", target: "company", detail: { kind: "write" } }),
-        ...(query.get("action") ? [] : [line("delete"), line("move", { target: "company", detail: { direction: "out" } })]),
+        ...(query.get("action") ? [] : [line("delete", { entryId: "three" }), line("move", { target: "company", detail: { direction: "out" } })]),
       ],
       nextCursor: null,
     }))
@@ -453,5 +587,111 @@ describe("the sections", () => {
     expect(address).toBe("?tab=activity&action=refused")
     fireEvent.click(screen.getByRole("button", { name: "Open entry" }))
     expect(await (await inPanel()).findByText("fact one")).toBeTruthy()
+  })
+})
+
+describe("what is gone, unread or nobody", () => {
+  const written = line("write", { actor: { kind: "employee", id: "ada", name: "Ada" } })
+  const lines = (...activity: MemoryLineWire[]) => api.activity.mockResolvedValue({ activity, nextCursor: null })
+
+  it("offers no way into an entry Activity shows was deleted", async () => {
+    lines(line("delete"), written, line("pin", { entryId: "two" }))
+    open("/memory?tab=activity")
+    await screen.findByText("deleted an entry", { exact: false })
+    expect(screen.getAllByRole("button", { name: "Open entry" }).map((each) => each.dataset.opens)).toEqual(["two"])
+  })
+
+  it("nor into one deleted here, whether or not the line saying so is loaded", async () => {
+    held.set("one", detail(entry("one", { archivedAt: "2026-01-08T10:00:00.000Z", archivedReason: "person" })))
+    api.remove.mockResolvedValue({ deleted: true })
+    lines(written)
+    open("/memory?tab=activity&entry=one")
+    await screen.findByRole("button", { name: "Open entry" })
+    await press("Delete for good…")
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Delete for good" }))
+    expect(await screen.findByText("Deleted for good.")).toBeTruthy()
+    expect(screen.queryByRole("button", { name: "Open entry" })).toBeNull()
+  })
+
+  it("says the stores could not be read rather than that the viewer is not told of them", async () => {
+    api.stores.mockRejectedValue(new Error("down"))
+    lines(written, line("move", { target: "another store", detail: { direction: "out" } }))
+    open("/memory?tab=activity")
+    expect((await screen.findByRole("alert")).textContent).toContain("The stores could not be read.")
+    const said = () => [...document.querySelectorAll(".mem-act__t")].map((each) => each.textContent)
+    expect(said()).toEqual(["Ada wrote an entry in a store", "Sam moved an entry from a store to another store"])
+    api.stores.mockResolvedValue([store("board:support", "Support")])
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }))
+    await waitFor(() => expect(said()[0]).toBe("Ada wrote an entry in Support"))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
+  it("does not call the chosen store unavailable before the stores are read", async () => {
+    api.stores.mockReturnValue(new Promise(() => {}))
+    open("/memory?store=board:support")
+    expect(await screen.findByRole("combobox", { name: "Store: One store. Switch store" })).toBeTruthy()
+  })
+
+  it("names an entry's own store in its history while the stores are not read", async () => {
+    api.stores.mockReturnValue(new Promise(() => {}))
+    held.set("one", detail(entry("one", { movedFrom: "company" }), {
+      history: [written, line("move", { store: "company", target: "board:support", detail: { direction: "out" } })],
+    }))
+    open()
+    const history = await (await inPanel()).findByRole("region", { name: "History" })
+    expect(history.textContent).toContain("Ada wrote it in Support")
+    expect(history.textContent).toContain("moved it from a store to Support")
+    expect((await inPanel()).queryByText("another store")).toBeNull()
+  })
+
+  it("offers nobody in particular as who to filter by", () => {
+    const masked = ["member", "agent", "system"].map((id) => line("write", { id, actor: { kind: "employee", id, name: id } }))
+    const actors = renderHook(() => useSeenActors([...masked, written, line("adopt", { actor: { kind: "system", id: null, name: "system" } })]))
+    expect([...actors.result.current.keys()]).toEqual(["ada", "system"])
+    const writers = renderHook(() => useSeenWriters([entry("one"), ...["member", "agent", "system"].map((id) => entry(id, { writer: { kind: "employee", id, name: id } }))]))
+    expect([...writers.result.current.keys()]).toEqual(["ada"])
+  })
+})
+
+describe("leaving what is open", () => {
+  const pushed = async () => {
+    device.phone = true
+    open("/memory", ["/todos"])
+    fireEvent.click((await screen.findByText("fact one")).closest("button")!)
+    await screen.findByRole("region", { name: "Entry details" })
+  }
+
+  it("goes back once however often it is pressed before the page has moved", async () => {
+    await pushed()
+    const back = screen.getByRole("button", { name: "Back to Memory" })
+    act(() => { back.click(); back.click() })
+    expect(path + address).toBe("/memory")
+  })
+
+  const widen = async () => {
+    device.phone = false
+    await theyChange(detail(entry("two", { version: 2 })))
+    await screen.findByRole("complementary", { name: "Entry details" })
+  }
+  const openAndClose = async () => {
+    fireEvent.click((await screen.findByText("fact two")).closest("button")!)
+    await press("Close details")
+  }
+
+  it("stays in its section after a phone view was widened and the section changed", async () => {
+    await pushed()
+    await widen()
+    fireEvent.click(within(screen.getByRole("navigation", { name: "Memory sections" })).getByRole("button", { name: "Archive" }))
+    await openAndClose()
+    expect(path + address).toBe("/memory?tab=archive")
+  })
+
+  it("and keeps a filter changed beside it", async () => {
+    await pushed()
+    await widen()
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search memory" }), { target: { value: "fact" } })
+    await waitFor(() => expect(address).toContain("q=fact"))
+    await press("Close details")
+    expect(address).toBe("?q=fact")
   })
 })

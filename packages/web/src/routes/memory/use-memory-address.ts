@@ -41,8 +41,14 @@ const readActivity = (params: URLSearchParams): ActivityFilters => {
   return { action: action && Object.hasOwn(ACTION_WORD, action) ? action : null, actor: params.get("actor") || null }
 }
 
+/** What a replaced address carries. It is still a pushed view only while a phone has one open: kept past that, closing
+ *  whatever opens next would go back in history, out of the section or past a filter chosen since. */
+function keptState(state: unknown, open: boolean): unknown {
+  return !open && wasPushed(state) ? { memoryView: false } : state
+}
+
 /** The one way the address is written. */
-function useWrite() {
+function useWrite(phone: boolean) {
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const navigate = useNavigate()
@@ -52,21 +58,24 @@ function useWrite() {
   if (seen.current !== params) seen.current = asked.current = params
   // Whoever calls these may have been handed them a while ago (an add that is slow to be answered): they always start
   // from the address as it is by then.
-  const now = useRef({ setParams, navigate, state: location.state as unknown })
-  now.current = { setParams, navigate, state: location.state }
+  const now = useRef({ setParams, navigate, state: location.state as unknown, phone })
+  now.current = { setParams, navigate, state: location.state, phone }
   const change = useCallback((to: (current: URLSearchParams) => URLSearchParams, push = false) => {
     asked.current = to(asked.current)
     // A change of filter is not a place to go back to, so it replaces.
-    now.current.setParams(asked.current, push ? { state: { memoryView: true } } : { replace: true, state: now.current.state })
+    const open = now.current.phone && (asked.current.has(ADD) || asked.current.has(ENTRY))
+    now.current.setParams(asked.current, push ? { state: { memoryView: true } } : { replace: true, state: keptState(now.current.state, open) })
   }, [])
-  return { params, asked, now, change }
+  return { params, asked, seen, now, change }
 }
 
 /**
  * What is open over or beside the list: "New entry", or one entry. `phone` says it is a view of its own there, and so a
  * place the back button leaves; beside the list it is a panel, and replacing leaves one Back to leave the page by.
  */
-function useViews(phone: boolean, { asked, now, change }: ReturnType<typeof useWrite>) {
+function useViews(phone: boolean, { asked, seen, now, change }: ReturnType<typeof useWrite>) {
+  // The address that going back was asked from. It is still the address until that happens.
+  const left = useRef<URLSearchParams | null>(null)
   const show = useCallback((set: { add: string | null; entry: string | null }) => {
     const open = asked.current.has(ADD) || asked.current.has(ENTRY)
     change((current) => withParams(current, set), phone && !open)
@@ -75,9 +84,12 @@ function useViews(phone: boolean, { asked, now, change }: ReturnType<typeof useW
   const openEntry = useCallback((id: string) => { if (asked.current.get(ENTRY) !== id) show({ add: null, entry: id }) }, [asked, show])
   /** A pushed view goes back to where it was opened from, so the back button does not open it again. */
   const close = useCallback(() => {
-    if (wasPushed(now.current.state)) void now.current.navigate(-1)
-    else change((current) => withParams(current, { add: null, entry: null }))
-  }, [change, now])
+    if (!wasPushed(now.current.state)) change((current) => withParams(current, { add: null, entry: null }))
+    else if (left.current !== seen.current) {
+      left.current = seen.current
+      void now.current.navigate(-1)
+    }
+  }, [change, now, seen])
   const closeAdd = useCallback(() => { if (asked.current.has(ADD)) close() }, [asked, close])
   /** Only while it is still that entry: an answer about another one closes nothing. */
   const closeEntry = useCallback((id: string) => { if (asked.current.get(ENTRY) === id) close() }, [asked, close])
@@ -85,7 +97,7 @@ function useViews(phone: boolean, { asked, now, change }: ReturnType<typeof useW
 }
 
 export function useMemoryAddress(phone: boolean) {
-  const address = useWrite()
+  const address = useWrite(phone)
   const { params, change } = address
   const filters = useMemo(() => readFilters(params), [params])
   const tab = readTab(params)

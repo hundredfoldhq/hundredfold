@@ -12,6 +12,7 @@ import { EntryChips, EntryFacts } from "./entry-view"
 import { storeNamer } from "./history"
 import { forget, useOutcomes, type Outcome } from "./outcomes"
 import { Pane } from "./pane"
+import { StoresUnread } from "./stores-unread"
 import { useEntry } from "./use-entry"
 
 export interface EntryPanelProps {
@@ -29,10 +30,10 @@ export interface EntryPanelProps {
 type Dialog = "move" | "delete" | null
 
 function useEntryPanel({ id, viewer, onClose }: EntryPanelProps) {
-  const read = useEntry(id)
-  const draft = useEditDraft(viewer, id)
   const actions = useEntryActions(viewer, id)
   const outcome = useOutcomes(viewer).find((each) => each.entryId === id) ?? null
+  const read = useEntry(id, actions.pending?.type === "delete" || outcome?.deleted === true)
+  const draft = useEditDraft(viewer, id)
   const [dialog, setDialog] = useState<Dialog>(null)
   // Set for as long as there is an editor, however it goes: saved, cancelled or thrown away.
   const edited = useRef(false)
@@ -131,7 +132,7 @@ function Words({ panel, data, props }: { panel: Panel; data: MemoryDetailWire; p
   if (draft) {
     return (
       <Editor
-        data={data} draft={draft} phone={props.phone} saving={pending?.type === "save"} busy={pending !== null} pressed={panel.pressed}
+        data={data} draft={draft} phone={props.phone} sending={pending?.type === "save" ? pending.patch : null} busy={pending !== null} pressed={panel.pressed}
         failure={outcome && !outcome.ok ? outcome.words : null}
         onDraft={panel.change} onDiscard={() => panel.change(null)}
         onSave={(patch) => void panel.run({ type: "save", patch, version: data.entry.version })}
@@ -154,7 +155,9 @@ function Details({ panel, data, props }: { panel: Panel; data: MemoryDetailWire;
       {/* The editor and an open dialog say their own failures. */}
       <Said outcome={panel.dialog || (panel.draft && !panel.outcome?.ok) ? null : panel.outcome} />
       <Words panel={panel} data={data} props={props} />
-      {!panel.draft && <EntryFacts data={data} name={storeNamer(props.stores)} member={props.member} />}
+      {!panel.draft && props.unread === "failed" && <StoresUnread retrying={props.retryingStores} onRetry={props.onRetryStores} />}
+      {/* The entry names its own store, read or not. */}
+      {!panel.draft && <EntryFacts data={data} name={storeNamer([...props.stores, { id: data.entry.store, name: data.entry.storeName }], props.unread)} member={props.member} />}
     </div>
   )
 }

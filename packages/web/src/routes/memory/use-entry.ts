@@ -4,10 +4,12 @@ import { memoryApi } from "@/lib/memory-api"
 import { entryKey } from "./entry-actions"
 import { FRESH, refused, useStanding } from "./use-memory"
 
-export function useEntry(id: string) {
+/** `leaving`: it is being deleted, or has been. Asking for it then would be recorded as a refused request. */
+export function useEntry(id: string, leaving: boolean) {
   const read = useQuery({
     queryKey: entryKey(id),
     queryFn: () => memoryApi.entry(id),
+    enabled: !leaving,
     retry: (failures, error) => !refused(error) && failures < 1,
     ...FRESH,
   })

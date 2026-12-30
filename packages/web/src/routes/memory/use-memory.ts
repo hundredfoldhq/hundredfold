@@ -5,6 +5,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-quer
 import { ApiError } from "@/lib/api"
 import { memoryApi, type MemoryEntryWire, type MemoryListWire, type MemoryWho } from "@/lib/memory-api"
 import { reread } from "@/lib/memory-refresh"
+import { isMasked } from "./labels"
 import { listQuery, MAX_FOUND, PAGE_SIZE, searchText, type MemoryFilters, type MemoryState } from "./filters"
 
 export const MEMORY_KEY = ["memory"] as const
@@ -160,11 +161,12 @@ export function useMemoryList(filters: MemoryFilters, state: MemoryState = "live
 
 /**
  * The writers on the entries loaded so far, by id. The API has no list of them, and a filter by one leaves only theirs
- * loaded, so what has been seen is kept for as long as the page is up. "A member" is nobody in particular.
+ * loaded, so what has been seen is kept for as long as the page is up. Someone the viewer is not told of is nobody in
+ * particular.
  */
 export function useSeenWriters(entries: readonly MemoryEntryWire[]): ReadonlyMap<string, MemoryWho> {
   const [seen] = useState(() => new Map<string, MemoryWho>())
-  for (const { writer } of entries) if (writer.id !== null && writer.id !== "member") seen.set(writer.id, writer)
+  for (const { writer } of entries) if (writer.id !== null && !isMasked(writer.id)) seen.set(writer.id, writer)
   return seen
 }
 

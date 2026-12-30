@@ -129,7 +129,7 @@ function Header({ page, phone }: { page: Page; phone: boolean }) {
     <>
       <header className="mem-head">
         <h1>Memory</h1>
-        <Switcher stores={page.stores} store={page.filters.store} member={!!page.member} onPick={(store) => page.patchFilters({ store })} />
+        <Switcher stores={page.stores} store={page.filters.store} unread={page.read.unread} member={!!page.member} onPick={(store) => page.patchFilters({ store })} />
         {!phone && <><span className="mem-grow" /><AddButton page={page} phone={false} /></>}
       </header>
       <MemoryTabs tab={page.tab} onTab={page.setTab} />
@@ -144,7 +144,9 @@ function Section({ page, phone }: { page: Page; phone: boolean }) {
     return (
       <ActivityList
         activity={page.activity} filters={page.picked} onFilter={page.patchActivity} onShowAllStores={showAll}
-        name={storeNamer(page.stores)} member={!!page.member} phone={phone} open={entry} onOpen={openEntry}
+        name={storeNamer(page.stores, page.read.unread)} unread={page.read.unread} onRetryStores={page.read.retry} retryingStores={page.read.retrying}
+        member={!!page.member} phone={phone} open={entry} onOpen={openEntry}
+        deleted={new Set(page.outcomes.filter((each) => each.deleted).map((each) => each.entryId))}
       />
     )
   }

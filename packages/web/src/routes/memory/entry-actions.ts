@@ -77,16 +77,19 @@ async function succeeded(client: QueryClient, { viewer, id, action }: Sent, answ
   // A read still on its way may have been asked before the change, and would put the old entry back.
   await client.cancelQueries({ queryKey: entryKey(id), exact: true })
   const deleted = action.type === "delete"
+  // The words of a deleted entry are not repeated.
+  let named: string | undefined
   if (deleted) {
     keepEdit(viewer, id, null)
     drop(client, id)
     client.removeQueries({ queryKey: entryKey(id), exact: true })
   } else {
     const { entry } = answer as { entry: MemoryEntryWire }
+    named = entry.text
     client.setQueryData<MemoryDetailWire>(entryKey(id), (old) => old && patched(old, entry))
     if (action.type === "save") settleEdit(viewer, id, action.patch, entry)
   }
-  record(viewer, { entryId: id, ok: true, words: successWords(action), deleted })
+  record(viewer, { entryId: id, ok: true, words: successWords(action), about: named, deleted })
   refreshMemory(client)
 }
 
@@ -114,6 +117,8 @@ export function sendAction(client: QueryClient, sent: Sent): Promise<boolean> | 
   const mutationKey = actionKey(id)
   if (client.isMutating({ mutationKey, exact: true }) > 0) return null
   forget(viewer, id)
+  // A read on its way could be answered "no such entry" while the delete is still to be.
+  if (action.type === "delete") void client.cancelQueries({ queryKey: entryKey(id), exact: true })
   const mutation = client.getMutationCache().build<Answer, unknown, EntryAction, unknown>(client, {
     mutationKey,
     mutationFn: () => request(id, action),

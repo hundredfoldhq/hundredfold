@@ -11,8 +11,12 @@ export const ACTION_WORD: Record<MemoryActivityAction, string> = {
 /** A store's name by its id, or "another store" for one the viewer is not told of. */
 export type NameStore = (id: string | null) => string
 
-export const storeNamer = (stores: readonly { id: string; name: string }[]): NameStore =>
-  (id) => stores.find((store) => store.id === id)?.name ?? "another store"
+/** What the gateway names a store the viewer may not know. */
+const UNTOLD = "another store"
+
+/** While the stores are not read nobody can say which the viewer is told of, so a store is just "a store". */
+export const storeNamer = (stores: readonly { id: string; name: string }[], unread: "loading" | "failed" | null = null): NameStore =>
+  (id) => stores.find((store) => store.id === id)?.name ?? (unread && id !== UNTOLD ? "a store" : UNTOLD)
 
 export const actorName = (line: MemoryLineWire): string => (line.actor ? whoName(line.actor) : "Someone")
 
@@ -144,7 +148,11 @@ const WHY: Partial<Record<MemoryActivityAction, Words>> = {
 }
 
 /** The second line of an Activity row, where there is one. */
-export const activityWhy = (line: MemoryLineWire, name: NameStore): string => WHY[line.action]?.(line, name) ?? ""
+export const activityWhy = (line: MemoryLineWire, name: NameStore): string => {
+  const why = WHY[line.action]?.(line, name) ?? ""
+  // A store's name can start the sentence, and "a store" has no capital of its own.
+  return why.charAt(0).toUpperCase() + why.slice(1)
+}
 
 const CLIP = 120
 

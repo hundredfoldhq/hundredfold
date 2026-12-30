@@ -33,7 +33,8 @@ export interface EditorProps {
   data: MemoryDetailWire
   draft: EditDraft
   phone: boolean
-  saving: boolean
+  /** What a save on its way would change, or null: there is none. */
+  sending: MergedEdit["patch"] | null
   /** Some other change to the entry is on its way, which this one waits for. */
   busy: boolean
   /** "Edit" was just pressed, rather than the words found waiting. Read once, as the editor comes. */
@@ -65,9 +66,10 @@ function useAsked(pressed: React.RefObject<boolean>): boolean {
   return asked
 }
 
-export function Editor({ data, draft, phone, saving, busy, pressed, failure, onDraft, onSave, onDiscard }: EditorProps) {
+export function Editor({ data, draft, phone, sending, busy, pressed, failure, onDraft, onSave, onDiscard }: EditorProps) {
   const { entry, can } = data
-  const merged = mergeEdit(draft, entry)
+  const saving = sending !== null
+  const merged = mergeEdit(draft, entry, sending?.text)
   const [tried, setTried] = useState(false)
   const asked = useAsked(pressed)
   const problem = textProblem(merged.text)
@@ -84,11 +86,11 @@ export function Editor({ data, draft, phone, saving, busy, pressed, failure, onD
   return (
     <form className="mem-form" onSubmit={submit} noValidate>
       {merged.clash && <Clash data={data} />}
-      <TextField label={merged.clash ? "Your text" : "Text"} text={merged.text} late={!asked} onText={(text) => onDraft(typedText(draft, entry, text))} />
+      <TextField label={merged.clash ? "Your text" : "Text"} text={merged.text} late={!asked} onText={(text) => onDraft(typedText(draft, entry, text, saving))} />
       {!merged.clash && (
         <div className="mem-fld">
           <span aria-hidden>Kind</span>
-          <OptionPills label="Kind" options={KINDS} selected={merged.kind} touch={phone} onSelect={(kind) => onDraft(pickedKind(draft, entry, kind === "log" ? "log" : "fact"))} />
+          <OptionPills label="Kind" options={KINDS} selected={merged.kind} touch={phone} onSelect={(kind) => onDraft(pickedKind(draft, entry, kind === "log" ? "log" : "fact", saving))} />
           <p className="mem-fld__h">A fact stays true. A log records what happened and fades faster.</p>
         </div>
       )}

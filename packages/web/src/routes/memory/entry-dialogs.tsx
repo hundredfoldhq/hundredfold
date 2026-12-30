@@ -6,6 +6,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { Lock, Trash2 } from "@/components/ui/icon"
 import type { MemoryEntryWire, MemoryStoreWire } from "@/lib/memory-api"
 import { takesEntries } from "./labels"
+import { StoresUnread } from "./stores-unread"
 
 function Confirm({ phone, title, alert, onClose, children }: { phone: boolean; title: string; alert?: boolean; onClose: () => void; children: ReactNode }) {
   return (
@@ -71,16 +72,7 @@ function Problems({ gone, failure }: { gone: boolean; failure: string | null }) 
 
 function Stores(props: MoveDialogProps & { picked: string | null; onPick: (id: string) => void }) {
   if (props.unread === "loading") return <p className="mem-fld__h" role="status">Loading stores…</p>
-  if (props.unread === "failed") {
-    return (
-      <div className="mem-fld">
-        <p className="mem-error" role="alert">The stores could not be read.</p>
-        <Button variant="secondary" aria-disabled={props.retrying || undefined} onClick={() => { if (!props.retrying) props.onRetry() }}>
-          {props.retrying ? "Trying again…" : "Try again"}
-        </Button>
-      </div>
-    )
-  }
+  if (props.unread === "failed") return <StoresUnread retrying={props.retrying} onRetry={props.onRetry} />
   return <Choices entry={props.entry} stores={props.stores} picked={props.picked} onPick={props.onPick} />
 }
 

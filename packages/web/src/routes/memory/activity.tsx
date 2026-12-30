@@ -11,6 +11,7 @@ import { EmptyState, LoadingRows, More } from "./entry-list"
 import { chatAddress } from "./entry-view"
 import { ACTION_WORD, activityWhy, activityWords, actorName, byDay, clockTime, type NameStore } from "./history"
 import { Sheet } from "./sheet"
+import { StoresUnread } from "./stores-unread"
 import { useSeenActors, type Activity } from "./use-activity"
 import type { ActivityFilters } from "./use-memory-address"
 
@@ -52,10 +53,15 @@ export interface ActivityViewProps {
   onFilter: (patch: Partial<ActivityFilters>) => void
   onShowAllStores: (() => void) | null
   name: NameStore
+  unread: "loading" | "failed" | null
+  onRetryStores: () => void
+  retryingStores: boolean
   member: boolean
   phone: boolean
   open: string | null
   onOpen: (id: string) => void
+  /** Entries this page has deleted, whatever lines are loaded. */
+  deleted: ReadonlySet<string>
 }
 
 export function ActivityFilterBar({ activity, filters, onFilter, phone }: ActivityViewProps) {
@@ -77,12 +83,19 @@ export function ActivityFilterBar({ activity, filters, onFilter, phone }: Activi
   )
 }
 
-type LineProps = { line: MemoryLineWire } & Pick<ActivityViewProps, "name" | "member" | "open" | "onOpen">
+type LineProps = { line: MemoryLineWire; gone: ReadonlySet<string> } & Pick<ActivityViewProps, "name" | "member" | "open" | "onOpen">
+
+/** The entries known to be deleted: here, or by a line seen saying so, which stays known under a filter that hides it. */
+function useDeleted(lines: readonly MemoryLineWire[], here: ReadonlySet<string>): ReadonlySet<string> {
+  const [seen] = useState(() => new Set<string>())
+  for (const { action, entryId } of lines) if (action === "delete" && entryId) seen.add(entryId)
+  return new Set([...seen, ...here])
+}
 
 /** Where a line leads: its Todo, its session and its entry, each as far as there is one to tell of. */
-function LineLinks({ line, member, open, onOpen }: Omit<LineProps, "name">) {
+function LineLinks({ line, member, open, onOpen, gone }: Omit<LineProps, "name">) {
   // A deleted entry has nothing left to open.
-  const entry = line.action === "delete" ? null : line.entryId
+  const entry = line.entryId && !gone.has(line.entryId) ? line.entryId : null
   if (!line.todoId && !line.sessionId && !entry) return null
   return (
     <p className="mem-act__w">
@@ -93,7 +106,7 @@ function LineLinks({ line, member, open, onOpen }: Omit<LineProps, "name">) {
   )
 }
 
-function Line({ line, name, member, open, onOpen }: LineProps) {
+function Line({ line, name, member, open, onOpen, gone }: LineProps) {
   const Icon = ICONS[line.action]
   const why = activityWhy(line, name)
   return (
@@ -105,7 +118,7 @@ function Line({ line, name, member, open, onOpen }: LineProps) {
           <strong>{actorName(line)}</strong> {activityWords(line, name)}
         </p>
         {why && <p className="mem-act__y">{why}</p>}
-        <LineLinks line={line} member={member} open={open} onOpen={onOpen} />
+        <LineLinks line={line} member={member} open={open} onOpen={onOpen} gone={gone} />
       </div>
       <time className="mem-act__at" dateTime={line.at}>{clockTime(line.at)}</time>
     </li>
@@ -142,6 +155,7 @@ function Nothing({ filters, onFilter }: ActivityViewProps) {
 export function ActivityLines(props: ActivityViewProps) {
   const { activity } = props
   const box = useRef<HTMLDivElement>(null)
+  const gone = useDeleted(activity.lines, props.deleted)
   const arrived = useCallback((first: number) => {
     const row = box.current?.querySelectorAll<HTMLElement>(".mem-act")[first]
     if (row) row.tabIndex = -1
@@ -153,10 +167,11 @@ export function ActivityLines(props: ActivityViewProps) {
   }
   return (
     <div ref={box}>
+      {props.unread === "failed" && <StoresUnread retrying={props.retryingStores} onRetry={props.onRetryStores} />}
       {byDay(activity.lines).map(({ day, lines }) => (
         <section key={day} aria-label={day}>
           <h2 className="mem-day">{day}</h2>
-          <ol className="mem-acts">{lines.map((line) => <Line key={line.id} {...props} line={line} />)}</ol>
+          <ol className="mem-acts">{lines.map((line) => <Line key={line.id} {...props} line={line} gone={gone} />)}</ol>
         </section>
       ))}
       <More {...activity} total={null} shown={activity.lines.length} arrived={arrived} />

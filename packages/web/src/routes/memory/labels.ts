@@ -26,6 +26,11 @@ export const KIND_WORD: Record<MemoryEntryWire["kind"], string> = { fact: "Fact"
 /** A writer with no id of its own answers its kind as its name, which reads as a word rather than a name. */
 const UNNAMED: Record<string, string> = { session: "A session", import: "Imported", gateway: "Hundredfold", system: "Hundredfold", agent: "An agent" }
 
+/** The ids that stand for somebody the viewer is not told of. No filter matches them. */
+const MASKED = new Set(["member", "agent", "system"])
+
+export const isMasked = (id: string | null): boolean => id !== null && MASKED.has(id)
+
 export const whoName = (who: MemoryWho): string => (who.name === who.kind ? UNNAMED[who.kind] ?? who.name : who.name)
 
 /** "9 Dec", with the year once it is not this one. */
