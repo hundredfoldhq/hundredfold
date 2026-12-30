@@ -71,7 +71,7 @@ describe("the memory tables", () => {
       memory_activity: "id ref at action entry_id store target actor_kind actor session_id todo_id rule detail",
       session_memory_scope: "session_id todo_id todo_board todo_counts pinned_at told",
       memory_suggestions: "id entry_id kind target source note state decided_by decided_at created_at text_hash",
-      memory_checks: "entry_id store personal_due duplicate_due duplicate_tried",
+      memory_checks: "entry_id store personal_due duplicate_due duplicate_waits duplicate_at",
     });
     db.close();
   });

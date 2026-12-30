@@ -14,8 +14,8 @@ import { followServer, indexedOn } from "./reindex.js";
 import { ensureStore, namespaceOf } from "./stores.js";
 
 const CONCURRENCY = 4;
-const FIRST_BACKOFF_MS = 2_000;
-const MAX_BACKOFF_MS = 5 * 60 * 1000;
+export const FIRST_BACKOFF_MS = 2_000;
+export const MAX_BACKOFF_MS = 5 * 60 * 1000;
 
 interface Job {
   id: number;

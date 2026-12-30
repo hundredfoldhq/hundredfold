@@ -48,7 +48,10 @@ async function put(store: string, text: string, deposit = false): Promise<string
 }
 
 const due = (id: string) => w.h.db.prepare("SELECT duplicate_due FROM memory_checks WHERE entry_id = ?").pluck().get(id);
-const now = () => new Date("2027-02-01T00:00:00.000Z");
+let clock = Date.parse("2027-02-01T00:00:00.000Z");
+const now = () => new Date(clock);
+/** Past the longest a deposit that could not be compared is made to wait. */
+const later = () => { clock += 6 * 60_000; };
 const compare = (using: InMemoryBackend | null = backend) => checks.checkDuplicates({ db: w.h.db, backend: using, now });
 
 describe("the personal-looking check", () => {
@@ -100,7 +103,7 @@ describe("the personal-looking check", () => {
     const reads = prepare.mock.calls.map(([sql]) => sql as string).filter((sql) => /^\s*SELECT[^]*memory_checks/.test(sql));
     prepare.mockRestore();
     const plans = reads.map((sql) => (w.h.db.prepare(`EXPLAIN QUERY PLAN ${sql}`)
-      .all(...Array(sql.split("?").length - 1).fill("company")) as Array<{ detail: string }>).map((step) => step.detail).join("; "));
+      .all(...(sql.includes("@now") ? [{ now: 1, farthest: 2, limit: 20 }] : ["company", 20])) as Array<{ detail: string }>).map((step) => step.detail).join("; "));
     expect(plans).toHaveLength(2);
     expect(plans[0]).toMatch(/idx_memory_checks_personal/);
     expect(plans[1]).toMatch(/idx_memory_checks_duplicate/);
@@ -170,8 +173,10 @@ describe("the duplicate-deposit check", () => {
     expect(await compare(null)).toBe(1);
     expect(due(waiting)).toBe(1);
     backend.state = "down";
+    later();
     expect(await compare()).toBe(0);
     backend.state = "ok";
+    later();
     expect(await compare()).toBe(1);
   });
 
@@ -207,6 +212,26 @@ describe("the duplicate-deposit check", () => {
     expect(due(bad)).toBe(1);
   });
 
+  it("asks ever less often about a deposit that cannot be compared, and says why once", async () => {
+    const { MemoryBackendError } = await import("../backend/types.js");
+    const { logger } = await import("../../shared/logger.js");
+    const refused = await put("company", "this one is never answered", true);
+    let searches = 0;
+    backend.search = async () => { searches += 1; throw new MemoryBackendError("refused", "no"); };
+    const warn = vi.spyOn(logger, "warn");
+    const checker = new checks.Checker({ backend: () => backend, now });
+    // Ten minutes, a pass every ten seconds: 2 s, 4 s and so on up to five minutes apart makes nine tries, not sixty.
+    for (let pass = 0; pass < 60; pass += 1) {
+      checker.pump();
+      await checker.settle();
+      clock += 10_000;
+    }
+    const warned = warn.mock.calls.length;
+    warn.mockRestore();
+    expect([warned, due(refused)]).toEqual([1, 1]);
+    expect(searches).toBe(9);
+  });
+
   it("leaves a deposit due when the backend does not answer with its own copy", async () => {
     await put("company", "spare badges are kept at the front desk");
     const near = await put("company", "spare badges are kept at the desk", true);
@@ -214,6 +239,7 @@ describe("the duplicate-deposit check", () => {
     backend.search = async () => [];
     expect([await compare(), due(near)]).toEqual([0, 1]);
     backend.search = search;
+    later();
     expect([await compare(), due(near), suggestions().length]).toEqual([1, 0, 1]);
   });
 
@@ -224,6 +250,7 @@ describe("the duplicate-deposit check", () => {
     const near = await put("company", "spare badges are kept at the desk", true);
     expect([await compare(), due(near), suggestions()]).toEqual([0, 1, []]);
     w.h.db.prepare("UPDATE memory_entries SET index_ref = ?, index_state = 'indexed' WHERE id = ?").run(ref, older);
+    later();
     expect([await compare(), suggestions().map((found) => found.target)]).toEqual([1, [older]]);
   });
 

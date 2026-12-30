@@ -72,7 +72,7 @@ export function findSuggestion(db: Database, id: string): SuggestionRow | undefi
  */
 export function recheckDuplicatesOf(db: Database, entryId: string): void {
   db.prepare(
-    `UPDATE memory_checks SET duplicate_due = 1, duplicate_tried = NULL WHERE entry_id IN
+    `UPDATE memory_checks SET duplicate_due = 1, duplicate_waits = 0, duplicate_at = 0 WHERE entry_id IN
        (SELECT s.entry_id FROM memory_suggestions AS s JOIN memory_entries AS e ON e.id = s.entry_id
          WHERE s.target = ? AND s.kind = 'duplicate' AND e.archived_at IS NULL)`,
   ).run(entryId);

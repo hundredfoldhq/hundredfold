@@ -459,8 +459,8 @@ A suggestion moves nothing until you accept it. There are three ways to make one
   - An entry in a shared store that **looks personal** is flagged. It is a fixed list of patterns, not a model: "my" with a
     word about family, health, money, home or birthdays, and phone, bank-card and identity numbers. It is sometimes wrong,
     for example about a company phone number. A private store's entry is looked at only once that store is shared.
-  - When an agent [files something into a private store without reading it](#filing-something-without-reading), and an older entry there already says it, the new
-    one is listed as a **duplicate**. The agent is told nothing, and only the store's readers see it.
+  - When an agent [files something into a private store without reading it](#filing-something-without-reading), and an
+    older entry there already says it, the new one is listed as a **duplicate**. The agent is told nothing, and only the store's readers see it.
 
 ### Work through them
 

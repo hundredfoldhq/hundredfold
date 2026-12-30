@@ -11,6 +11,7 @@ import { logger } from "../shared/logger.js";
 import { isPrivateStore } from "./access.js";
 import { MemoryBackendError, type MemoryBackend, type MemoryHit } from "./backend/types.js";
 import { findEntry, type EntryRow } from "./entries.js";
+import { FIRST_BACKOFF_MS, MAX_BACKOFF_MS } from "./indexer.js";
 import { personalSign } from "./personal-patterns.js";
 import { namespaceOf, storesInUse } from "./stores.js";
 import { raiseSuggestion } from "./suggestions.js";
@@ -123,6 +124,8 @@ export interface Checking {
   /** The backend while it may be sent anything, else null: only exact copies are found then. */
   backend: MemoryBackend | null;
   now: () => Date;
+  /** Told why, when a search failed. */
+  failed?: (why: string) => void;
 }
 
 /** Answers false when the deposit has to wait. */
@@ -135,25 +138,37 @@ async function checkDeposit({ db, backend, now }: Checking, row: EntryRow): Prom
   return settle(db, row, (current) => nearMatch(db, current, hits), now());
 }
 
-/** Behind every deposit that has not waited, and those that have waited longer. */
-function waits(db: Database, entryId: string): void {
-  db.prepare(
-    `UPDATE memory_checks SET duplicate_tried =
-       1 + coalesce((SELECT max(duplicate_tried) FROM memory_checks WHERE duplicate_due = 1), 0) WHERE entry_id = ?`,
-  ).run(entryId);
+/**
+ * Try a deposit that could not be compared again later, and later still each time, as the indexer does. One that changed
+ * while it was being compared is due at once, and waits for nothing.
+ */
+function waits(db: Database, read: EntryRow, now: Date): void {
+  const waited = db.prepare(
+    `SELECT c.duplicate_waits FROM memory_checks AS c JOIN memory_entries AS e ON e.id = c.entry_id
+      WHERE c.entry_id = ? AND e.version = ?`,
+  ).pluck().get(read.id, read.version) as number | undefined;
+  if (waited === undefined) return;
+  const wait = Math.min(FIRST_BACKOFF_MS * 2 ** waited, MAX_BACKOFF_MS);
+  db.prepare("UPDATE memory_checks SET duplicate_waits = ?, duplicate_at = ? WHERE entry_id = ?")
+    .run(waited + 1, now.getTime() + wait, read.id);
 }
 
+/** Due now. One set further off than the longest wait is due too: the clock has been put back. */
+const READY = "duplicate_due = 1 AND (duplicate_at <= @now OR duplicate_at > @farthest)";
+
+const readyAt = (now: Date) => ({ now: now.getTime(), farthest: now.getTime() + MAX_BACKOFF_MS });
+
 /**
- * Look for what each deposit repeats, those never tried first. One that cannot be compared holds up no other: a text the
- * backend refuses is passed over, and after any other failure the rest of the batch is compared by its words alone.
- * Answers how many were settled.
+ * Look for what each deposit that is ready repeats, those never tried first. One that cannot be compared holds up no
+ * other: a text the backend refuses is passed over, and after any other failure the rest of the batch is compared by its
+ * words alone. Answers how many were settled.
  */
 export async function checkDuplicates(checking: Checking, limit = DUPLICATE_BATCH): Promise<number> {
-  const { db } = checking;
+  const { db, now } = checking;
   const due = db.prepare(
     `SELECT e.* FROM memory_checks AS c CROSS JOIN memory_entries AS e ON e.id = c.entry_id
-      WHERE c.duplicate_due = 1 ORDER BY c.duplicate_tried LIMIT ?`,
-  ).all(limit) as EntryRow[];
+      WHERE ${READY} ORDER BY c.duplicate_at LIMIT @limit`,
+  ).all({ ...readyAt(now()), limit }) as EntryRow[];
   let { backend } = checking;
   let failure: string | null = null;
   let settled = 0;
@@ -167,15 +182,14 @@ export async function checkDuplicates(checking: Checking, limit = DUPLICATE_BATC
       if (!(error instanceof MemoryBackendError && error.kind === "refused")) backend = null;
     }
     if (done) settled += 1;
-    else waits(db, row.id);
+    else waits(db, row, now());
   }
-  if (failure !== null) logger.warn(`memory: the duplicate check could not compare every deposit: ${failure}`);
+  if (failure !== null) checking.failed?.(failure);
   return settled;
 }
 
-/** Whether a deposit is still to be tried for the first time. */
-const untried = (db: Database): boolean =>
-  db.prepare("SELECT 1 FROM memory_checks WHERE duplicate_due = 1 AND duplicate_tried IS NULL LIMIT 1").get() !== undefined;
+const moreReady = (db: Database, now: Date): boolean =>
+  db.prepare(`SELECT 1 FROM memory_checks WHERE ${READY} LIMIT 1`).get(readyAt(now)) !== undefined;
 
 export interface CheckerDeps {
   backend: () => MemoryBackend | null;
@@ -187,6 +201,8 @@ export class Checker {
   private running: Promise<void> | null = null;
   private restUntil = 0;
   private stopped = false;
+  /** The last failure logged: the same one again is not news. */
+  private warned: string | null = null;
 
   constructor(private readonly deps: CheckerDeps) {}
 
@@ -213,8 +229,11 @@ export class Checker {
   private async pass(): Promise<void> {
     const db = initDb();
     const flagged = checkPersonal(db, this.deps.now());
-    await checkDuplicates({ db, backend: this.deps.backend(), now: this.deps.now });
-    // Deposits that are waiting are tried again after the rest, and not at once.
-    if (flagged < PERSONAL_BATCH && !untried(db)) this.restUntil = this.deps.now().getTime() + IDLE_MS;
+    const failed = (why: string): void => {
+      if (why !== this.warned) logger.warn(`memory: the duplicate check could not compare every deposit: ${why}`);
+      this.warned = why;
+    };
+    await checkDuplicates({ db, backend: this.deps.backend(), now: this.deps.now, failed });
+    if (flagged < PERSONAL_BATCH && !moreReady(db, this.deps.now())) this.restUntil = this.deps.now().getTime() + IDLE_MS;
   }
 }

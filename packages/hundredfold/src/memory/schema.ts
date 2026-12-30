@@ -122,7 +122,7 @@ CREATE INDEX IF NOT EXISTS idx_memory_suggestions_newest ON memory_suggestions(s
 /**
  * What the background checks have still to look at, so that an idle pass reads no entry. Triggers keep it: a new entry,
  * and every new version of one, is due again. An entry of a private store stays due for the personal check, which reads
- * it once the store is shared. `duplicate_tried` orders the deposits that could not be compared behind the rest.
+ * it once the store is shared. A deposit that could not be compared waits until `duplicate_at`, longer each time.
  */
 export const MEMORY_CHECKS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS memory_checks (
@@ -130,7 +130,8 @@ CREATE TABLE IF NOT EXISTS memory_checks (
   store           TEXT NOT NULL,
   personal_due    INTEGER NOT NULL CHECK (personal_due IN (0, 1)),
   duplicate_due   INTEGER NOT NULL CHECK (duplicate_due IN (0, 1)),
-  duplicate_tried INTEGER
+  duplicate_waits INTEGER NOT NULL DEFAULT 0,
+  duplicate_at    INTEGER NOT NULL DEFAULT 0
 )`;
 
 /** Not `INSERT OR REPLACE`: in a trigger, the conflict clause of the statement that fired it wins. */
@@ -144,7 +145,7 @@ END;`;
 /** The last statement queues what was saved before this table was made. */
 const MEMORY_CHECKS_EXTRAS_DDL = `
 CREATE INDEX IF NOT EXISTS idx_memory_checks_personal ON memory_checks(store) WHERE personal_due = 1;
-CREATE INDEX IF NOT EXISTS idx_memory_checks_duplicate ON memory_checks(duplicate_tried) WHERE duplicate_due = 1;
+CREATE INDEX IF NOT EXISTS idx_memory_checks_duplicate ON memory_checks(duplicate_at) WHERE duplicate_due = 1;
 ${dueTrigger("memory_checks_new", "AFTER INSERT")}
 ${dueTrigger("memory_checks_changed", "AFTER UPDATE OF version")}
 CREATE TRIGGER IF NOT EXISTS memory_checks_gone AFTER DELETE ON memory_entries BEGIN

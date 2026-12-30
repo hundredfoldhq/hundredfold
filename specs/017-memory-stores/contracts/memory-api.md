@@ -393,7 +393,8 @@ characters (`413 too_long`).
 A session may suggest only for entries its scope covers (`404`), a marked one only in its private store
 (`403 private_mark`), and names as `target` a store it may read or writes to; any other is `403 store_not_available` in the
 same words as none. That includes `personal` and a private store's slug for a session that may only deposit there: a
-suggestion is not a deposit, and its answer must not say whether the store exists. A person needs the right to change the entry (`403 not_allowed`) and may name any store they can read. An archived
+suggestion is not a deposit, and its answer must not say whether the store exists.
+A person needs the right to change the entry (`403 not_allowed`) and may name any store they can read. An archived
 entry is `403 not_allowed`, and the entry's own store `400`. The same suggestion again, open or rejected for the same text,
 answers that one's id and changes nothing.
 
@@ -409,9 +410,10 @@ Activity line and sends no live update, so whoever saved an entry learns nothing
   because a backend's score has no fixed scale: mem0 adds a keyword score to the likeness and divides, so identical text
   can score 0.5. The entry's text goes to the memory backend and nowhere else. While the backend is down only the same
   words are found, and the rest is compared when it is back.
-  A deposit stays due, behind those not yet tried, while it is not indexed, while nothing is found and an older entry of
-  its store is not indexed, when the search does not answer with its own copy, and when the search fails. One that changes
-  or restores the older entry of a pair has the newer compared again.
+  A deposit stays due while it is not indexed, while nothing is found and an older entry of its store is not indexed, when
+  the search does not answer with its own copy, and when the search fails. It is tried again later, and later still each
+  time (from 2 s up to 5 min, as the indexer does), and a failure is logged when its reason changes. Changing or restoring
+  the older entry of a pair has the newer compared again.
 
 ## Live updates
 
