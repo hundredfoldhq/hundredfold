@@ -146,7 +146,13 @@ selection inside one still differs between browsers. An iframe would cut off men
 ### P4. One live document in the gateway
 
 Opening a note loads its document into memory; the last page to close it, and a quiet minute, let it go. Changes are written
-within 250 ms. After a crash, an open page sends again whatever the gateway lacks, which is how Yjs reconnects.
+within 250 ms. After a crash, an open page sends again whatever the gateway lacks.
+
+A page keeps the updates the gateway has not confirmed, in memory only, and on return sends them one by one in the order they
+were made. The usual Yjs sync follows, for anything still missing. That sync alone would send a long offline run as one
+update, which does not say what was copied from where, so an undo could bring back text others had deleted (P5). An update
+sent twice changes nothing. Tests (T022, T031): ten minutes offline with splits, joins and changes of kind reaches the
+gateway as separate updates and undoes exactly; the connection drops half way through the resend.
 
 - The document keeps no deleted text (`gc` on). Folding changes in and keeping a version go through a loaded document, because
   joining stored changes directly keeps deleted text. A page is always sent the document, never the log of changes. So text
@@ -173,12 +179,26 @@ A person's typing is grouped: one change ends after 5 quiet minutes, or when the
 A person's change closes only once the tree is sound, or after the repair.
 
 Text that a split, a join or a change of kind copies to another block is followed to where it was copied, so that others'
-typing in it is kept. Only those shapes are followed; text retyped or pasted elsewhere stays where it is. So an undo is
-given `later`: everything recorded after the change, which is other changes, undos, restores, repairs and a change still
-being typed. It says what it could not take back: a block kept or moved because others used it, one that is gone, a setting
-somebody else has changed since. The rules are written at the top of `changes.ts`.
-One update that holds a long run of edits, as from a page that was offline, can hide where text was copied to. What others
-typed still stays, but what they deleted from such a copy comes back with the original.
+typing in it is kept. A copy is looked for only in an update marked as one action, and only in the shapes the editor makes,
+character for character (`change-match.ts`); nothing is guessed from likeness. So an exact undo relies on one marked update
+for each thing a person does, and keeping what others wrote does not: with no mark nothing is taken for a copy, which at
+worst brings deleted text back or leaves the change's own standing. Only a page sets the mark, for what one input event did
+(T031), and the gateway passes it on only for that update alone (T022). An agent's save and whatever else arrives are never
+marked. What the gateway writes itself states what it copied.
+
+So an undo is given `later`: everything recorded after the change, which is other changes, undos, restores, repairs and a
+change still being typed. It says what it could not take back: a block kept or moved because others used it, one that is
+gone, a setting somebody else has changed since, and text that is back although somebody has deleted it since from what may
+have been a copy. The rules are written at the top of `changes.ts`.
+
+Limits:
+
+- Typing over a selection that spans blocks, and pasting several paragraphs over one, say nothing of where the rest of the
+  last block went. Undo brings that block back whole and others' words stay, but what they deleted from it since comes
+  back too. A page could state the copy itself if this turns out to matter.
+- A mark on an update that holds more than one action is trusted like any other. Its harm falls on the text written in that
+  update, with one exception: if the same update also moves another person's words onto a spot where they spell a copy of
+  a third text, an undo of that third text takes them.
 
 An undo repairs the tree at once only if it was sound before it. If it was broken, the undo leaves the break alone, and
 `live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most.
@@ -292,6 +312,7 @@ their own name and a pair of tabs.
 | A route or feed forgets to ask about notes, and shows one | The access test goes over every route and socket that exists. A new one fails it until somebody says what it shows |
 | A way of starting a chat forgets who wrote its instructions | The argument is required, so it does not compile. A chat with no rows counts as "not recorded", which is somebody else |
 | The editor is not maintained on npm | It is pinned, patchable, and MIT; building from source stays possible |
+| The editor holds code copied from others without credit | What ships was read and replaced or credited ([research.md](research.md)). A read cannot prove there is no more. The version changes only after the same audit is done again |
 | Undo of whole blocks is not proven | First task of the live document. If it fails, undo restores a version of the block instead, and the spec says so |
 | Typing on phones and in the desktop app on Linux | Tried on real ones in the first web stage, not at the end |
 | `registry.db` grows | Old versions are compressed and dropped after 90 days. Pictures are files. Measured on a year of made-up notes |

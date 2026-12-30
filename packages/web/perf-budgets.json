@@ -18,5 +18,46 @@
   "initialCriticalPath": {
     "baselineGzipBytes": 168099,
     "budgetGzipBytes": 195000
+  },
+  "startup": {
+    "forbiddenModules": [
+      "blocksuite",
+      "affine-",
+      "affine:"
+    ],
+    "files": {
+      "index.html": [
+        "apple-touch-icon.png",
+        "assets/index.css",
+        "assets/index.js",
+        "assets/inter-latin-var.woff2",
+        "assets/vendor-query.js",
+        "assets/vendor-react.js",
+        "assets/vendor-router.js",
+        "icons/favicon-32.png",
+        "icons/hundredfold-mark.svg",
+        "manifest.webmanifest"
+      ],
+      "precache": [
+        "apple-touch-icon.png",
+        "assets/geist-mono-latin-ext-var.woff2",
+        "assets/geist-mono-latin-var.woff2",
+        "assets/index.css",
+        "assets/index.js",
+        "assets/index.js",
+        "assets/inter-latin-var.woff2",
+        "assets/vendor-query.js",
+        "assets/vendor-react.js",
+        "assets/vendor-router.js",
+        "icons/favicon-32.png",
+        "icons/hundredfold-mark-maskable.svg",
+        "icons/hundredfold-mark-mono.svg",
+        "icons/hundredfold-mark.svg",
+        "icons/icon-192.png",
+        "icons/icon-512.png",
+        "icons/icon-maskable-512.png",
+        "manifest.webmanifest"
+      ]
+    }
   }
 }

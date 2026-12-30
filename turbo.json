@@ -5,6 +5,12 @@
       "dependsOn": ["^build"],
       "outputs": ["dist/**", ".next/**", "out/**", "out-app-frame/**"]
     },
+    // The web build's config takes plugins from the server package's scripts, which a change to must rebuild.
+    "@hundredfold/web#build": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "../hundredfold/scripts/shipped-code-check.mjs", "../hundredfold/scripts/swap-functions.mjs"],
+      "outputs": ["out/**", "out-app-frame/**"]
+    },
     "dev": {
       "cache": false,
       "persistent": true

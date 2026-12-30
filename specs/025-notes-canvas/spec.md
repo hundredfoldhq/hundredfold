@@ -489,8 +489,9 @@ same places.
 - **SC-004**: After upgrading a copied real instance, every file in `knowledge/` is unchanged, and, before the first
   human note is made, every existing note tool, route and custom app gives the same answers, apart from the fixed words
   FR-016 adds.
-- **SC-005**: The app's start-up download does not grow. A note's text is readable within 1 second of opening it on a
-  laptop, even if the editor is still loading.
+- **SC-005**: No editor code, style or font is fetched before a note is opened, and the list of files the app fetches
+  at start is the same as without the editor. A note's text is readable within 1 second of opening it on a laptop, even
+  if the editor is still loading.
 - **SC-006**: No request to a third party in a recorded session that uses every feature, except for the remote pictures
   and embeds clicked in it.
 - **SC-007**: The agents' tool text stays within its budget.

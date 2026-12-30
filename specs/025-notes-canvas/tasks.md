@@ -13,19 +13,21 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 - [x] T001 Changes and undo for whole blocks (`G/notes/human/changes.ts`): add, move, nest, split, join and delete a block,
       and change its kind, undone after somebody else edited. Random rounds against a plain model, with a seed printed on
       failure. If deleting or moving cannot be undone exactly, stop and bring it to the plan (P5).
-- [ ] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks
+- [x] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks
       in P1. Record the size of its chunks and that the start-up download is the same (FR-022, SC-005).
-- [ ] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
+- [x] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
 - [ ] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
-      Chromium, Firefox and Safari (FR-023). After T002.
-- [ ] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
+      Chromium, Firefox and Safari (FR-023). After T002. The editor's browser tests pass every time in all three: two could fail
+      by chance when T002 landed (moving a block by its handle, typing in a canvas card).
+- [x] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
       research section 2, and write their notices where the script finds them; check every font; a check that fails the build
       if a package or file from AFFiNE's commercial directories is present (FR-027, FR-028); no AFFiNE name or logo in the
       build (FR-029).
-- [ ] T006 [P] Read AFFiNE's changes since 0.22.4 in the packages we use for security fixes, and carry them with `pnpm patch`.
+- [x] T006 [P] Read AFFiNE's changes since 0.22.4 in the packages we use for security fixes, and carry them with `pnpm patch`.
 - [ ] T007 Type, select, paste and use an input method on a real Android phone, an iPhone, and the desktop app on Linux,
       macOS and Windows. Write down what fails before stage 4 starts (FR-024). After T004. Try a phone closing the page in the
       background with words typed offline: they are lost (FR-032), and the help says so (T075).
+- [x] T008 Once the left-out parts are cut from the build, make the function list of research section 8 again and read what is new.
 
 ## Stage 2: who may reach a note (US7; FR-011, 018, 030–036)
 
@@ -65,17 +67,29 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
       again within 5 seconds (SC-010). Members through `addGuarded`. The gateway confirms what it has applied, so that the
       page knows which words are still at risk. Check whether the plain `y-protocols` sync gives the page that, for example by
-      comparing state vectors, before adding a message of its own.
+      comparing state vectors, before adding a message of its own. The mark for one action (P5) reaches the recorder
+      (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else: Yjs keeps an update whose
+      predecessor is missing and applies it later inside another one, so where anything is waiting before or after, the mark
+      is dropped. Test that.
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
       too; quotes and list items with lists, code and tables in them. Write down which of those the editor can hold: if whole
       quotes and items often end up as code, bring it to the plan. Everything Markdown cannot say is
-      kept when its block is not touched. Random rounds as in SC-003, then with two agents.
+      kept when its block is not touched. Random rounds as in SC-003, then with two agents. An agent's save is never marked
+      as one action: it states the copies it makes (`ChangeRecorder`), or has none.
 - [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds.
 - [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
       who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.
+- [ ] T026 Words that arrive for a block that has since been replaced (FR-007). A change of kind and a join make a new block and
+      copy the text, and the record says which character became which (T001). So when an update puts text beside characters
+      that were copied, the gateway puts that text beside their copies, under the name of whoever typed it. Before T022.
+      It forwards words only along the links of the record. Words typed offline are not forwarded across a copy the record
+      missed (P5, Limits): the page offers them back instead.
+      First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
+      a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
+      person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 
@@ -93,15 +107,31 @@ Nothing shows a note until this stage is reviewed.
       no draft in the browser's storage, unlike today's editor (`W/routes/notes/note-content.ts:21`), and a warning before
       a page with unsent words closes (FR-032);
       Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
-      directly (FR-020). The page sends what one task of the browser changed as one update (`Y.mergeUpdates`), because a
-      change of kind is two writes; the gateway does not rely on it. The editor's store does not notice a block that is
+      directly (FR-020). The page marks as one action what one input event did (a key, a paste, a drop, a menu choice), and
+      not what two events left in one bundle, and sends it as one update (`Y.mergeUpdates`), because many actions are several
+      writes. An exact undo relies on this, keeping others' words does not (P5). The offline queue keeps each update with its
+      mark. A one-line paste over a selection across blocks stays two updates: the selection is deleted and joined, then the
+      text arrives. A browser test holds that every split, join, change of kind, paste over a selection and drag arrives as
+      one update, and that its record names the copy the editor made: Enter (in a paragraph, a list item, over selected
+      text, in a collapsed heading), Backspace and Delete between blocks, a selection over two blocks deleted, and the `1. `,
+      `- ` and `[] ` habits. Two shapes are read from the editor's source and not yet run in it, and the same test checks
+      them: after the ``` habit a code block stands where the paragraph was and a new paragraph after it holds the rest; a
+      paste of several blocks at the cursor moves the text after the cursor to the end of the last block pasted (it adds
+      its blocks after a wait, so it may arrive as two updates, which only misses the copy).
+      Also from T001: in the editor, `# ` or `> ` typed on a list item empties it (`affine-block-paragraph/src/markdown.ts`
+      takes the block out before it copies its text). Mend that here, and give `change-match.ts` the shortcut.
+      The editor's store does not notice a block that is
       removed and put back in one update, so the page reloads that block.
       Before the page applies what arrives, it keeps the text of blocks changed here that the gateway has not confirmed. If
       one of them is removed by what arrives, the page shows the offer (spec.md, Edge Cases). It is held in the open page's
       memory only, never in the browser's storage (FR-032). Tests: online at the same moment; ten minutes offline; the block
       replaced by a change of kind and not removed.
+      Known limit from T002: each table cell or code block removed while the editor is open leaves its undo manager on the
+      note until the note goes. Measure a long-open page here.
+      Also from T002: copying a page as plain text leaves out the words in table cells, which has to be mended here.
+      Also from T002: make the editor load under `pnpm dev` ([research.md](research.md), "For later tasks").
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
-      The notice says when part of a change could not be undone.
+      The notice says when part of a change could not be undone, and when text is back that somebody may have deleted since.
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
       to the byte (FR-006, SC-007), and the shipped `notes` skill
       with the text in [notes-skill.md](contracts/notes-skill.md) (FR-042), with its migration. Closed departments through their own gate (FR-011).
@@ -159,5 +189,5 @@ Nothing shows a note until this stage is reviewed.
 
 ## Order
 
-Stage 1 first. Stages 2 and 3 can then run side by side; T022 and T024 wait for T013. Stage 4 needs both. Stages 5, 6 and 7
+Stage 1 first, except that stage 2 needs nothing from it. Stage 3 waits for T001, and can run beside stage 2; T022 and T024 wait for T013, and T022 for T026. Stage 4 needs both. Stages 5, 6 and 7
 need stage 4 and not each other. Stage 8 is last, and T070 is started in stage 2 and grows with each stage.
