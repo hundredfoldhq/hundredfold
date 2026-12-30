@@ -276,6 +276,11 @@ works for. Being an instance owner does not by itself open one (on an instance w
 [say which is the operator](sign-in.md#say-which-account-is-the-operator)). Membership of the board is the only rule: switching off somebody's
 account does not close their personal store to agents that were added to their board.
 
+**A chat from a messaging app counts as you.** This holds for Slack, Discord, Telegram and WhatsApp. Anyone the connector's
+[`allowFrom`](connectors.md#choose-who-can-use-it) lets in can ask an agent there to read your personal store, and the store
+of any private board you are on. In a channel or a group, everyone there sees the answer. List only people you would let read
+those, and set it: without it, most of these apps let in anyone who can reach the bot.
+
 **Reading is deliberate.** A recall that names no store leaves private stores out, unless the chat has already read one or is
 private from the start. A chat reads one by naming it. What it gets is marked private, and the chat is private from then on.
 
