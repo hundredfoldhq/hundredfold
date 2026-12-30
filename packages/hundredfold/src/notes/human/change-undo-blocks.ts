@@ -17,12 +17,12 @@ import {
   addRef,
   childList,
   childRefs,
-  fallbackParent,
   indexFor,
   parentsOf,
   removeRefs,
 } from "./change-tree.js"
 import { entryOf } from "./change-record.js"
+import { homeFor, mayStand } from "./repair.js"
 import { current } from "./change-undo-content.js"
 import type { UndoContext } from "./change-context.js"
 
@@ -196,9 +196,9 @@ function lift(context: UndoContext, id: string, { from, to }: Net): Placement | 
 }
 
 /** The parent a block is to be put back under: its own, else the nearest one above that is left. */
-function homeOf(context: UndoContext, { place, up }: Placement): string | null {
+function homeOf(context: UndoContext, { id, place, up }: Placement): string | null {
   const home = [place.parent, ...up].map((parent) => context.block(parent)).find((parent) => context.blocks.has(parent))
-  return home ?? fallbackParent(context.blocks)
+  return home ?? homeFor(context.blocks, id)
 }
 
 /**
@@ -227,7 +227,7 @@ function settle(context: UndoContext, placements: Placement[]): Map<string, stri
     if (!stuck.length) return homes
     // A moved block can stay where it is; one brought back has nowhere to stay.
     const one = stuck.find((placement) => placement.to) ?? stuck[0]
-    const fallback = fallbackParent(context.blocks)
+    const fallback = homeFor(context.blocks, one.id)
     if (!one.to && fallback && homes.get(one.id) !== fallback) homes.set(one.id, fallback)
     else homes.delete(one.id)
   }
@@ -239,7 +239,9 @@ function takeOut(context: UndoContext, { id, to }: Placement): void {
   if (left) childList(context.blocks, left.parent)?.delete(left.index, 1)
 }
 
-function putBack(context: UndoContext, { id, place }: Placement, parent: string): void {
+function putBack(context: UndoContext, { id, place }: Placement, home: string): void {
+  // With its note gone the nearest block above is the page, which holds no content of its own.
+  const parent = mayStand(context.blocks, id, home) ? home : (homeFor(context.blocks, id) ?? home)
   const children = childList(context.blocks, parent)?.toArray() ?? []
   const index = parent === context.block(place.parent) ? indexFor(children, place) : children.length
   context.restored(place.ref, addRef(context.blocks, parent, id, index))

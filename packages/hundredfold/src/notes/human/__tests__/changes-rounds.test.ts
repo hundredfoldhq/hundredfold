@@ -208,15 +208,19 @@ function concurrentRound(kind: Change, seed: number): boolean {
   const { world, before, changed, record } = round
   try {
     const later = othersEditAtOnce(round)
-    if (rng.chance(0.5)) repairTree(world.server)
+    if (rng.chance(0.5)) later.push(repairTree(world.server))
     if (rng.chance(0.3)) reload(world)
     const own = new Set([...typed(before), ...typed(changed)])
-    const theirs = typed(read(world.server)).filter((c) => !own.has(c))
+    const merged = read(world.server)
+    const theirs = typed(merged).filter((c) => !own.has(c))
+    const added = [...merged.blocks.keys()].filter((id) => !before.blocks.has(id) && !changed.blocks.has(id))
     undoChange(world.server, record, later, {})
+    repairTree(world.server)
     const got = assertCopiesAgree(world)
     assertSound(got)
     const left = new Set(typed(got))
     expect(theirs.filter((c) => !left.has(c)), "others' text is gone").toEqual([])
+    expect(added.filter((id) => !got.blocks.has(id)), "others' blocks are gone").toEqual([])
     return true
   } finally {
     closeWorld(world)

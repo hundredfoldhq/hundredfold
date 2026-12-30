@@ -31,12 +31,18 @@
  *   removed it, or its old parent is gone, or going back would put it inside itself, it stays.
  * - A restored or returned block goes after the nearest earlier sibling it had that is there, else before the
  *   nearest later one, else first or last as it was.
+ * - An undo repairs the tree only if it was sound before. What was broken is repaired by the gateway once it
+ *   has stayed broken (`repair.ts`).
  * - A change of kind made by putting a new block in the old one's place is turned back with the text and
  *   children the new block has now. If somebody has since changed a setting of the new block, or changed its
  *   kind again, the new kind stays.
  * - An empty block put exactly where the change takes away an empty block of another kind reads as a change of
  *   kind, because that is how the editor makes one.
  * - A removed block that others removed concurrently is brought back: the record cannot tell the two apart.
+ *
+ * Known limit: what somebody types into a block at the moment another person removes it goes with the block.
+ * Yjs drops the block's content with it, the remover's record was made without the words, and undoing the
+ * removal brings the block back as the remover saw it.
  *
  * Not followed: text a person brings back with their editor's own undo is new text to this module, so an
  * undo leaves it.
@@ -45,7 +51,7 @@ import type * as Y from "yjs"
 import type { ChangeRecord } from "./change-types.js"
 import { UndoContext } from "./change-context.js"
 import { ChangeRecorder } from "./change-record.js"
-import { repairTree } from "./change-tree.js"
+import { findBreaks, repairTree } from "./repair.js"
 import { removeAdded, undoKindChanges, undoTree } from "./change-undo-blocks.js"
 import {
   noteReformatting,
@@ -57,7 +63,7 @@ import {
 } from "./change-undo-content.js"
 
 export { ChangeRecorder } from "./change-record.js"
-export { repairTree } from "./change-tree.js"
+export { findBreaks, repairOrigin, repairTree, stillBroken, type Break } from "./repair.js"
 export type { ChangeRecord } from "./change-types.js"
 
 function apply(context: UndoContext): void {
@@ -72,8 +78,9 @@ function apply(context: UndoContext): void {
 }
 
 /**
- * Undoes `record` in one transaction with `origin`, then repairs the tree. `later` is every record made to the
- * document since, oldest first. Answers with the record of the undo, which can itself be undone.
+ * Undoes `record` in one transaction with `origin`, then repairs the tree if it was sound before. `later` is
+ * every record made to the document since, oldest first: changes, undos, restores, repairs and a change still
+ * being made. Answers with the record of the undo, which can itself be undone.
  * Must not be called from inside a transaction.
  */
 export function undoChange(
@@ -83,6 +90,8 @@ export function undoChange(
   origin: object,
 ): ChangeRecord {
   if (doc._transaction) throw new Error("A change cannot be undone from inside a transaction")
+  // A tree that is already broken may be halfway through a change of kind, which is not for an undo to judge.
+  const sound = findBreaks(doc).length === 0
   const context = new UndoContext(doc, record, later)
   const recorder = new ChangeRecorder()
   const listen = (tr: Y.Transaction) => {
@@ -97,7 +106,7 @@ export function undoChange(
   const undone = recorder.record()
   if (undone.steps[0]) noteReformatting(context, undone.steps[0])
   const copies = context.lasting()
-  repairTree(doc, origin)
+  if (sound) copies.push(...repairTree(doc).copies)
   // The undo knows what it copied, so nothing matched by content is needed.
   return { ...undone, copies, returned: { ids: [], was: [] } }
 }
