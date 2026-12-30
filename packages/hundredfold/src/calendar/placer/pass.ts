@@ -405,7 +405,7 @@ function cutExcess(state: State, job: Job): void {
  * A block that ends after its deadline, in a time that has freed up since it was placed there, moves up: it is let go
  * when some of its work would now find free time before the deadline, and placed again in the earliest. A deadline's
  * state is read from a plan made from scratch, so without this the state says the work fits while the block stays.
- * Where nothing earlier is free nothing is let go, so a second repair changes nothing.
+ * Where nothing earlier is free nothing is let go. A job judged after this one may free some, which the next repair takes up.
  */
 function releaseLate(state: State, job: Job): void {
   if (state.options.mode !== "repair" || !job.schedulable || job.dueAt === null) return
@@ -543,8 +543,9 @@ function distanceFromAim(calendar: Calendar, job: Job, blocks: readonly Span[]):
  * The work of a Todo with a preferred time is placed again, all of it, at a nearer time that a placement now finds, as `releaseLate`
  * moves one up: a Todo given a preferred time, or a time of day whose room has freed up, is placed by the next repair and not only
  * by a re-plan. It is judged at the Todo's own turn, against the calendar as the jobs before it left it, by how far the work lies from
- * its time with the work placed from scratch against with it left where it is. It moves only when it comes out nearer in all, so what
- * a repair settled, a second repair leaves alone. Returns the workload the rest of the pass goes on with.
+ * its time with the work placed from scratch against with it left where it is. It moves only when it comes out nearer in all. The jobs
+ * after it have not had their turn, and may free or take time it would have wanted, so a second repair can move it again; repeated
+ * repairs settle. Returns the workload the rest of the pass goes on with.
  */
 function reconsiderAway(state: State, job: Job, work: Workload): Workload {
   if (state.options.mode !== "repair" || !job.schedulable || !job.preferred) return work

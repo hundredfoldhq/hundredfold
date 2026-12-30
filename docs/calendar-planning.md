@@ -51,6 +51,9 @@ Use it when the time is a wish, such as a walk around lunchtime. Choose a time o
 The calendar goes as near that time as it can. If nothing is free nearby, it takes the closest free time that day and the Todo says
 so. A Todo has a fixed time or a preferred time, never both.
 
+Each Todo takes its time in turn, so one placed later can free a better time for this one. The calendar may then move it again the
+next few times it places your work, until it stays put.
+
 ## Change the plan by hand
 
 - **Move or resize:** drag a block, or drag its lower edge. On a phone, tap the block and use **Move to**.
