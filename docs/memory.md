@@ -192,9 +192,9 @@ store, chosen by the first rule that applies:
 | is anything else | the company |
 
 It recalls from that store and the company store. To save something for everyone, an agent writes to `company` by name. It can
-name no other open store, but which store is its own follows the work. It can also name the private stores it is allowed to read. Say support is an open department: a chat of its agent that
-was started on a Todo of another department's board gets that department's store, not support's. Delegating such a Todo into a
-chat later never gives it another store.
+name no other open store, but which store is its own follows the work. It can also name the private stores it is allowed to read.
+Say support is an open department: a chat of its agent that was started on a Todo of another department's board gets that
+department's store, not support's. Delegating such a Todo into a chat later never gives it another store.
 
 **Closed departments share the company store too.** Their agents recall it and can write to it.
 
@@ -257,7 +257,7 @@ store or an open department's is refused, and Activity records the refusal. It s
 
 Of what it writes, only memory is limited: its notes, messages, delegations and other boards stay as they were. It is asked to
 keep what it read to itself, and nothing checks that it does. The chat itself can be opened only by the board's people, so it also
-can't ask a question in its own chat when the operator is not one of them.
+can't ask a question in its own chat when neither the operator nor any other instance owner is one of them.
 
 It can't file anything in a person's personal store either, unless that is the store it saves to.
 
@@ -401,8 +401,9 @@ hundredfold memory adopt bank.jsonl --namespace team --dry-run
 hundredfold memory adopt bank.jsonl --namespace team
 ```
 
-It goes into the company store unless you add `--store <department>`. A bank can't be adopted into a private store. It lists the lines it rejects. You can run it again: what
-was adopted is skipped. One bank goes into one store, and only one instance may use it.
+It goes into the company store unless you add `--store <department>`. A bank can't be adopted into a private store. It lists the
+lines it rejects. You can run it again: what was adopted is skipped. One bank goes into one store, and only one instance may
+use it.
 
 The file is sent in batches of 500. A dry run counts an id that appears in two batches as two entries. The real run adopts it
 once.
