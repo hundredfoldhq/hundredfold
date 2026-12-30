@@ -60,12 +60,6 @@ function writeNotes(home) {
     const at = new Date(Date.now() - (i + 1) * 3_600_000)
     fs.utimesSync(file, at, at)
   })
-  // Notes are off by default; the route redirects away until the gateway enables them.
-  const file = path.join(home, 'config.yaml')
-  const yaml = fs.readFileSync(file, 'utf8')
-  fs.writeFileSync(file, /^\s+notesEnabled:/m.test(yaml)
-    ? yaml.replace(/^(\s+notesEnabled:).*$/m, '$1 true')
-    : yaml.replace(/^gateway:\s*$/m, 'gateway:\n  notesEnabled: true'))
 }
 
 // The Hooks screen's fixtures. Todo creation and the status changes the api seed

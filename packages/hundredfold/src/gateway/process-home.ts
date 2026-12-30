@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { HUNDREDFOLD_HOME_IDENTITY, resolveHomeIdentity } from "../shared/paths.js";
 import { recordedByAnotherHome, startupGatewayPids, type GatewayInfo } from "./gateway-info.js";
 import { envAliases } from "../shared/codename-env.js";
-import { isOwnPidOrThread, readProcessIdentity } from "./recorded-process.js";
+import { isOwnPidOrThread, isRecordedProcess } from "./recorded-process.js";
 
 export type ProcessHundredfoldHomeLookup =
   | { status: "found"; hundredfoldHome: string; identity: string }
@@ -59,12 +59,6 @@ function hundredfoldHomeFromEnvEntries(entries: string[]): ProcessHundredfoldHom
 export function pidBelongsToAnotherHome(pid: number, identity: string = HUNDREDFOLD_HOME_IDENTITY): boolean {
   const owner = readProcessHundredfoldHome(pid);
   return owner.status === "found" && owner.identity !== identity;
-}
-
-/** Whether the process that holds `pid` now is the one `info` recorded under it. */
-function isRecordedProcess(info: Partial<GatewayInfo> | null | undefined, pid: number): boolean {
-  const recorded = info?.identities?.[pid];
-  return recorded !== undefined && readProcessIdentity(pid) === recorded;
 }
 
 /**

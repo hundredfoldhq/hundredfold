@@ -66,7 +66,7 @@ Connector tokens have to be written in the file. Only your account can read the 
 | `gateway.appLinks.ios` | list | none | iPhone apps that open this gateway's links, as `<team id>.<bundle id>`. See [Open links in the app](desktop-and-mobile.md#open-links-in-the-app) |
 | `gateway.appLinks.android` | list | none | Android apps that do, each with a `package` and its `sha256` certificate fingerprints |
 | `gateway.remoteMcp` | section | off | The connector for Claude apps. See [Remote MCP](remote-mcp.md) |
-| `gateway.notesEnabled` | true/false | `false` | Show [Notes](notes.md) |
+| `gateway.notesEnabled` | true/false | `true` | [Notes](notes.md). `false` turns them off |
 | `gateway.resumeInterruptedSessions` | true/false | `true` | Carry on with chats that a restart interrupted |
 | `gateway.todoDefaultSprint` | true/false | `true` | Put new top-level [Todos](todos.md) in the active sprint |
 | `gateway.todoDepartments.allowed` | list | not set | The only departments a Todo may have. See [Departments](departments.md) |

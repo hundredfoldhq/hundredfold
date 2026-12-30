@@ -12,9 +12,10 @@ type Api = typeof import("../api.js");
 let api: Api;
 let calendar: { enabled?: boolean } | undefined;
 let memory: Record<string, unknown> | undefined;
+let notes: { notesEnabled?: boolean } = {};
 
 const apiContext = {
-  getConfig: () => ({ gateway: {}, engines: { default: "codex" }, sessions: {}, ...(calendar ? { calendar } : {}), ...(memory ? { memory } : {}) }),
+  getConfig: () => ({ gateway: notes, engines: { default: "codex" }, sessions: {}, ...(calendar ? { calendar } : {}), ...(memory ? { memory } : {}) }),
   connectors: new Map(),
   startTime: Date.now(),
   emit: () => {},
@@ -41,6 +42,18 @@ beforeAll(async () => {
   api = await import("../api.js");
 }, 60_000);
 
+describe("GET /api/features notesEnabled", () => {
+  it.each([
+    ["missing", {}, true],
+    ["true", { notesEnabled: true }, true],
+    ["false", { notesEnabled: false }, false],
+  ])("is on unless gateway.notesEnabled is false: the key %s", async (_label, gateway, expected) => {
+    notes = gateway;
+    expect(await features()).toMatchObject({ notesEnabled: expected });
+    notes = {};
+  });
+});
+
 describe("GET /api/features calendarEnabled", () => {
   it.each([
     ["on", { enabled: true }, true],
@@ -49,7 +62,7 @@ describe("GET /api/features calendarEnabled", () => {
     ["missing", undefined, true],
   ])("is read from calendar.enabled: the block %s", async (_label, block, expected) => {
     calendar = block;
-    expect(await features()).toMatchObject({ notesEnabled: false, calendarEnabled: expected });
+    expect(await features()).toMatchObject({ notesEnabled: true, calendarEnabled: expected });
   });
 
   it("is a top-level config key a save may carry", () => {

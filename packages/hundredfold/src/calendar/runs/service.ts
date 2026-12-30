@@ -22,6 +22,7 @@ import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { isPlaced } from "../apply.js";
 import { CauseLedger, forgetCauses, returnRunCauses, startRunCauses } from "../causes.js";
 import { ownerIsActive } from "../owner-active.js";
+import { runAtRisk } from "../privacy/calendar-replies.js";
 import { onCalendarChanges, type ChangeAuthor, type CalendarChange, type CommittedSet } from "../changes.js";
 import { causeOfEvent, causeOfSet } from "../hooks/actor.js";
 import { listBlocks } from "../placement-store.js";
@@ -692,7 +693,7 @@ export class CalendarRuns {
     return {
       applied: changes,
       rejected: checked.rejected,
-      atRisk: atRisk.filter((item) => reader.canReadTodo(item.todoId)),
+      atRisk: runAtRisk(atRisk, (todoId) => reader.canReadTodo(todoId)),
     };
   }
 

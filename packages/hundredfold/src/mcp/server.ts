@@ -26,6 +26,7 @@ import { HUNDREDFOLD_SESSION_CAPABILITY_ENV, HUNDREDFOLD_SESSION_ID_ENV } from "
 import { toolsFor } from "./toolsets.js";
 import { announceToolsServed, ANNOUNCE_TOOLS_ENV } from "./held-handover.js";
 import { calendarOn } from "../shared/calendar-config.js";
+import { notesOn } from "../shared/notes-config.js";
 import { loadConfig } from "../shared/config.js";
 import { resolveHundredfoldHome } from "../shared/home.js"; import { readEnv } from "../shared/codename-env.js";
 
@@ -147,7 +148,7 @@ export function buildTools(
 /** Read once at MCP startup: each engine receives a stable tool manifest. */
 export function notesEnabledFromConfig(): boolean {
   try {
-    return loadConfig().gateway.notesEnabled === true;
+    return notesOn(loadConfig());
   } catch {
     return false;
   }

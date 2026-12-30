@@ -56,7 +56,7 @@ tried its task board in a container, with no AI model connected.*
 
 - **An agent that learns.** Hermes keeps [a memory](https://hermesagent.com/docs/user-guide/features/memory) of you and your work, and
   [writes and improves its own skills](https://hermesagent.com/docs/user-guide/features/skills). Hundredfold adds no AI of its own: you
-  write its [skills](skills.md), and can turn on [notes](notes.md) that you and your agents share. Each engine has whatever memory it comes
+  write its [skills](skills.md), and it keeps [notes](notes.md) that you and your agents share. Each engine has whatever memory it comes
   with.
 - **Many more chat apps.** Hermes also works with
   [Signal, email, SMS, Matrix, Microsoft Teams, iMessage and others](https://hermesagent.com/docs/user-guide/messaging). Hundredfold has

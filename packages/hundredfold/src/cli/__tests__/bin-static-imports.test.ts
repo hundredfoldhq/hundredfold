@@ -36,3 +36,13 @@ describe("the command line's static imports", () => {
     expect(chain.reverse().join(" -> ")).toBe("");
   });
 });
+
+describe("the home's paths", () => {
+  it("never load child_process", () => {
+    // Nearly every module loads them, so a test that mocks child_process would have its mock built before it is ready.
+    const closure = staticClosure(PATHS);
+    expect(closure.has(path.join(PKG, "src", "gateway", "recorded-process.ts"))).toBe(true);
+    const loaders = [...closure.keys()].filter((file) => /^(?:import|export)\s(?!type\s)[^'"]*?from\s+['"](?:node:)?child_process['"]/m.test(fs.readFileSync(file, "utf8")));
+    expect(loaders.map((file) => path.relative(PKG, file))).toEqual([]);
+  });
+});
