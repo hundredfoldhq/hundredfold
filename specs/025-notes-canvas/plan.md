@@ -146,7 +146,13 @@ selection inside one still differs between browsers. An iframe would cut off men
 ### P4. One live document in the gateway
 
 Opening a note loads its document into memory; the last page to close it, and a quiet minute, let it go. Changes are written
-within 250 ms. After a crash, an open page sends again whatever the gateway lacks, which is how Yjs reconnects.
+within 250 ms. After a crash, an open page sends again whatever the gateway lacks.
+
+A page keeps the updates the gateway has not confirmed, in memory only, and on return sends them one by one in the order they
+were made. The usual Yjs sync follows, for anything still missing. That sync alone would send a long offline run as one
+update, which does not say what was copied from where, so an undo could bring back text others had deleted (P5). An update
+sent twice changes nothing. Tests (T022, T031): ten minutes offline with splits, joins and changes of kind reaches the
+gateway as separate updates and undoes exactly; the connection drops half way through the resend.
 
 - The document keeps no deleted text (`gc` on). Folding changes in and keeping a version go through a loaded document, because
   joining stored changes directly keeps deleted text. A page is always sent the document, never the log of changes. So text
