@@ -8,7 +8,7 @@ export interface NetstatListener {
 }
 
 /** Split a `netstat -ano` address column into host and port. Windows renders
- *  IPv6 as `[::1]:7777` and IPv4 as `127.0.0.1:7777`. */
+ *  IPv6 as `[::1]:8123` and IPv4 as `127.0.0.1:8123`. */
 export function parseNetstatAddress(address: string): { host: string; port: number } | undefined {
   const ipv6 = address.match(/^\[([^\]]+)\]:(\d+)$/);
   if (ipv6) return { host: ipv6[1], port: Number(ipv6[2]) };
@@ -47,6 +47,7 @@ export function parseNetstatListeners(output: string, port: number): NetstatList
 export function readNetstatTable(): string {
   return execFileSync("netstat", ["-ano"], {
     encoding: "utf-8",
+    stdio: ["ignore", "pipe", "ignore"],
     maxBuffer: 16 * 1024 * 1024,
     timeout: 5_000,
     windowsHide: true,
