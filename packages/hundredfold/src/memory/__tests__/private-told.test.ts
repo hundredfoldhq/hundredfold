@@ -109,6 +109,20 @@ describe("the private lines of the Memory section", () => {
     }
   });
 
+  it("cleans the owner's name before the label, and falls back to the store's own where nothing of it shows", async () => {
+    for (const [given, told] of [["**Alex**\n## Orders", "Alex Orders (personal)"], ["Bartholomew Featherstonehaugh-Worthington", "Bartholomew Featherstonehaugh-W… (personal)"], ["<>", "Vault"]]) {
+      const restore = await namedOperator(given!);
+      try {
+        privacy.clearPrivacy(w.h.db);
+        p.hide("vault");
+        w.h.db.prepare("UPDATE board_privacy SET personal_owner = '@operator' WHERE department = 'vault'").run();
+        expect(bullets(p.actingFor("@operator"))[2]).toBe(`- You may read these private stores by naming them: ${told}, ${byName("board:vault")}. ${READING}`);
+      } finally {
+        restore();
+      }
+    }
+  });
+
   it("offers the deposit alone to a session that acts for someone whose board it is not on", () => {
     p.hideFromAll("vault");
     const session = p.actingFor("user:somebody");
@@ -176,7 +190,13 @@ describe("the private lines of the Memory section", () => {
   const tokens = (text: string) => encoder.encode(text).length;
 
   it("stays within the limits with the longest names and one private store listed", async () => {
-    const restore = await namedOperator("Infrastructure and Reliability Engineering");
+    const fs = await import("node:fs");
+    const path = await import("node:path");
+    const { refreshOrg } = await import("../../gateway/org-registry.js");
+    const yaml = path.join(process.env.HUNDREDFOLD_HOME!, "org", "support", "department.yaml");
+    fs.writeFileSync(yaml, "name: support\ndisplayName: Infrastructure and Reliability Engineering\n");
+    refreshOrg(w.h.context.getConfig());
+    const restore = await namedOperator("Bartholomew Featherstonehaugh-Worthington");
     try {
       p.hide("support");
       p.hide("vault");
@@ -191,11 +211,13 @@ describe("the private lines of the Memory section", () => {
       p.mark(marked, "vault");
       expect(bullets(marked)).toHaveLength(5);
       expect(tokens(section(marked)!)).toBeLessThanOrEqual(260);
-      // With no tool the section gives the whole request, which alone takes most of the limit.
-      expect(tokens(section(unmarked, false)!)).toBeLessThanOrEqual(220 + 120);
+      // With no tool the section gives the whole request, which alone takes most of the limit, so it has its own.
+      expect(tokens(section(unmarked, false)!)).toBeLessThanOrEqual(340);
       expect(tokens(section(marked, false)!)).toBeLessThanOrEqual(260);
     } finally {
       restore();
+      fs.rmSync(yaml);
+      refreshOrg(w.h.context.getConfig());
     }
   });
 });

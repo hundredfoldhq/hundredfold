@@ -28,7 +28,8 @@ Where the write store is company, the sentence about store "company" is left out
 API instead of the tool.
 
 Phase 3 adds, each only when it is true. A personal store is named by its owner, as "Alex (personal)", since every
-personal board has the same name; only the section and the notice do this. A private store is passed by its id,
+personal board has the same name; only the section and the notice do this. The owner's name is cleaned and cut as a
+board's is, before "(personal)" is added; an owner with no name that shows leaves the store's own. A private store is passed by its id,
 `board:<slug>`: its name is not an id, and `personal` alone is the store of whoever the session acts for.
 
 Where the session's own store is private and it is not marked yet, a line follows the write line:

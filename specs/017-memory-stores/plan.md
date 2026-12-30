@@ -228,7 +228,7 @@ tests are unchanged, and new cases pin the belt with memory on, alone and with t
 
 The Memory section is at most 220 tokens unmarked and 260 marked, asserted by a test over the
 longest case with one private store listed. Every private store a session may name is listed (FR-020), about 20
-tokens each. Without the tool the section gives the whole request, and may be 120 tokens longer unmarked.
+tokens each. Without the tool the section gives the whole request, and its limits are 340 unmarked and 260 marked.
 
 ## 6. Security
 
