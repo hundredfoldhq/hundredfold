@@ -15,5 +15,10 @@ export function markupToNode<T extends ChildNode>(markup: string | TemplateResul
   // Not sanitised: callers must only ever pass trusted markup.
   const template = document.createElement('template');
   template.innerHTML = html;
-  return template.content.firstChild as T;
+  let node = template.content.firstChild;
+  // The parser can drop a doctype or stray tag and leave the white space after it.
+  while (typeof markup === 'string' && node?.nodeType === 3 && !/[^\t\n\f\r ]/.test(node.textContent!)) {
+    node = node.nextSibling;
+  }
+  return node as T;
 }
