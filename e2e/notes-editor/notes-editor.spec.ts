@@ -131,7 +131,10 @@ const paste = (page: Page, data: Record<string, string>) =>
   page.evaluate((data) => {
     const clipboard = new DataTransfer()
     for (const [kind, value] of Object.entries(data)) clipboard.setData(kind, value)
-    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
+    const event = new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true })
+    // Firefox drops what a script hands the event, and would paste nothing.
+    Object.defineProperty(event, 'clipboardData', { value: clipboard })
+    document.activeElement!.dispatchEvent(event)
   }, data)
 
 test('the page and the canvas both open, light and dark', async ({ page }) => {
