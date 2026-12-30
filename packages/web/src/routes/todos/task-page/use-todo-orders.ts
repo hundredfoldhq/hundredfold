@@ -15,6 +15,8 @@ export interface TodoOrders {
   apply?: (drafts: OrderDraft[]) => Promise<void>
   /** Opens the repeat this day's Todo is of; absent where the reader is not told of one. */
   openRepeat?: (event: MouseEvent<HTMLElement>) => void
+  /** The Todo itself is done or cancelled, so nothing of it goes ahead. */
+  closed: boolean
 }
 
 function useOrderWrite(id: string, version: number | undefined) {
@@ -51,9 +53,12 @@ export function useTodoOrders(detail: WorkItemDetailWire | undefined, orderable:
   const write = useOrderWrite(id, version)
   const openRepeat = useOpenRepeat()
   // Kept data of the Todo that was open before is not this one's.
-  return on && data?.todoId === id ? viewOf(data, orderable ? write : undefined, openRepeat) : undefined
+  return on && data?.todoId === id ? viewOf(data, { apply: orderable ? write : undefined, closed: isClosed(detail) }, openRepeat) : undefined
 }
 
-function viewOf({ orders, repeat }: TodoScheduleWire, apply: TodoOrders["apply"], openRepeat: ReturnType<typeof useOpenRepeat>): TodoOrders | undefined {
-  return orders && { orders, apply, openRepeat: repeat ? (event) => openRepeat(repeat, event) : undefined }
+const isClosed = (detail: WorkItemDetailWire | undefined): boolean =>
+  detail?.workItem.status === "done" || detail?.workItem.status === "cancelled"
+
+function viewOf({ orders, repeat }: TodoScheduleWire, page: Pick<TodoOrders, "apply" | "closed">, openRepeat: ReturnType<typeof useOpenRepeat>): TodoOrders | undefined {
+  return orders && { orders, ...page, openRepeat: repeat ? (event) => openRepeat(repeat, event) : undefined }
 }

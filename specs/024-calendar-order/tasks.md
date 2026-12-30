@@ -108,10 +108,10 @@ All of it is pure: fixtures in `placer/__tests__/`, no tables.
 
 ## Phase 6: The whole (unit G)
 
-- [ ] T070 [P] Agents: `orders` through `set_todo` and `repeat` (`../mcp/calendar-tools.ts:73`, `../mcp/calendar-repeat.ts:132`), with each order in words in the replies, and `template/skills/calendar/SKILL.md` and `calendar-scheduler/SKILL.md`. The manifest test passes with `WITH_CALENDAR` and the attested hashes unchanged. Tests over the real routes.
-- [ ] T071 [P] Docs: `docs/calendar-repeating.md`, `calendar-planning.md` ("Which work goes first"), `calendar-deadlines.md`, `todos.md` and `calendar-agents.md`; the header of `../work-items/relations.ts`; `specs/013-todo-calendar/spec.md` A11 and its FR-027 point here. The root pull request says for the release notes that "Blocked by" links now count.
-- [ ] T072 The privacy sweep over every reply that carries an order, a Todo's history and the change list included, for a member and for a department-scoped session too, and FR-045 by its effect: quickstart.md steps 16 and 17, comparing the owner's calendar before and after.
-- [ ] T073 The whole of quickstart.md in a sandbox, in a browser, on a phone's size and with the keyboard, with screenshots on the root pull request.
+- [x] T070 [P] Agents: `orders` through `set_todo` and `repeat` (`../mcp/calendar-tools.ts:73`, `../mcp/calendar-repeat.ts:132`), with each order in words in the replies, and `template/skills/calendar/SKILL.md` and `calendar-scheduler/SKILL.md`. The manifest test passes with `WITH_CALENDAR` and the attested hashes unchanged. Tests over the real routes.
+- [x] T071 [P] Docs: `docs/calendar-repeating.md`, `calendar-planning.md` ("Which work goes first"), `calendar-deadlines.md`, `todos.md` and `calendar-agents.md`; the header of `../work-items/relations.ts`; `specs/013-todo-calendar/spec.md` A11 and its FR-027 point here. The root pull request says for the release notes that "Blocked by" links now count.
+- [x] T072 The privacy sweep over every reply that carries an order, a Todo's history and the change list included, for a member and for a department-scoped session too, and FR-045 by its effect: quickstart.md steps 16 and 17, comparing the owner's calendar before and after.
+- [x] T073 The whole of quickstart.md in a sandbox, in a browser, on a phone's size and with the keyboard, with screenshots on the root pull request.
 - [ ] T074 Re-check plan.md's references, tick these tasks, then the full suite, typecheck, lint, footguns and build, once.
 
 ## Requirements and where they are met

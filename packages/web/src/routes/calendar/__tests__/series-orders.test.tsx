@@ -74,6 +74,11 @@ describe("a repeat's orders in its editor", () => {
     expect(within(picker).getAllByRole("menuitem").map((row) => row.textContent)).toEqual(["Warm-up", "Defrost"])
   })
 
+  it("says that an order, unlike other changes, reaches the Todos already made", () => {
+    editor(practice())
+    expect(screen.getByText(/An order is different: it applies at once, to open ones too\./)).toBeTruthy()
+  })
+
   it("holds an added one until Save, sends it with the rest, and focuses its row", async () => {
     const { group } = editor(practice())
     await add("Must come after", "Warm-up")

@@ -44,6 +44,9 @@ function skippedWhisper(earlier: unknown): Whisper {
   return { Icon: Ban, text: `skipped it because ${todo ?? HIDDEN_END} was skipped`, todo }
 }
 
+/** The calendar undoing its own skip: made in the name of whoever released it, who did not move this Todo themselves. */
+const BROUGHT_BACK: Whisper = { Icon: RotateCw, text: "brought it back, as nothing it must come after is skipped now" }
+
 const WHISPERS: Record<string, WhisperRule> = {
   // Drawn by `CreatedLine`, which says who made it and from where; this is what it reads as where only the words are asked for.
   created: { Icon: Plus, text: "created this Todo" },
@@ -54,6 +57,8 @@ const WHISPERS: Record<string, WhisperRule> = {
   status_change: (detail, event) => {
     // Absent on every other move, a cancel included.
     if (event.toStatus === "cancelled" && detail.skippedFor !== undefined) return skippedWhisper(detail.skippedFor)
+    // Only a skip is undone out of cancelled; undoing a close leaves done.
+    if (event.fromStatus === "cancelled" && detail.undoneClose !== undefined) return BROUGHT_BACK
     if (detail.bounce === true) {
       return { Icon: CornerDownRight, text: `sent it back · round ${typeof detail.rounds === "number" ? detail.rounds : "?"}` }
     }

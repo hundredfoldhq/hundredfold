@@ -81,7 +81,7 @@ function DeleteSeries({ series, pending, remove, asking, setAsking }: { series: 
 function ChangeNote({ lost, waiting }: { lost: boolean; waiting: number }) {
   return (
     <div className="mt-4 flex flex-col gap-1.5 text-[12.5px] leading-snug text-[var(--text-tertiary)]">
-      <p>A change applies to the Todos it makes from now on, not to ones already made.</p>
+      <p>A change applies to the Todos it makes from now on, not to ones already made. An order is different: it applies at once, to open ones too.</p>
       {waiting > 0 && <p className="text-[var(--text-primary)]">{waiting === 1 ? "1 period is" : `${waiting} periods are`} waiting for room in its stack. Pausing it, or changing when it repeats, its first day or what becomes of a missed one, gives {waiting === 1 ? "it" : "them"} up.</p>}
       {lost && <p className="text-[var(--text-primary)]">You can no longer read its board, so its title is not shown. Give it a title and a board of yours, or delete it.</p>}
     </div>

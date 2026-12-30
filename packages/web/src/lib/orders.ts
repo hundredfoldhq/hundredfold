@@ -95,18 +95,27 @@ const AFTER_NOTES: Readonly<Record<OrderState, string | null>> = {
  */
 export type HeldChooser = "reader" | "another" | "nobody"
 
-/** What an order says of itself beside the one it comes after; nothing while it simply counts. */
-export function stateNote(state: OrderState, chooser: HeldChooser = "reader"): string | null {
+/**
+ * What an order says of itself beside the one it comes after; nothing while it simply counts. `closed` is of the later one:
+ * one that is done or cancelled goes nowhere, and may have been skipped with the very one this names.
+ */
+export function stateNote(state: OrderState, chooser: HeldChooser = "reader", closed = false): string | null {
+  if (state === "cancelled" && closed) return "Cancelled"
   if (state !== "held" || chooser === "reader") return AFTER_NOTES[state]
   return chooser === "another" ? "Cancelled: waiting for a choice" : "Cancelled"
 }
 
 const isClosed = (end: OrderEnd | undefined): boolean => end?.type === "todo" && (end.status === "done" || end.status === "cancelled")
 
+/** The states whose words, told from the earlier end, say what the later one will do. */
+const AHEAD: ReadonlySet<OrderState> = new Set(["done", "held", "cancelled", "not_planned"])
+
 /** The same, told from the earlier end, where "cancelled" is of this one. */
 export function beforeNote(state: OrderState, later?: OrderEnd): string | null {
+  // A later one that is closed does nothing more.
+  if (isClosed(later) && AHEAD.has(state)) return null
   if (state === "done") return "This is done, so it goes ahead"
-  if (state === "held") return isClosed(later) ? null : "It is waiting for a choice"
+  if (state === "held") return "It is waiting for a choice"
   if (state === "cancelled") return "It goes ahead"
   if (state === "not_planned") return "Not counted until it is on the calendar"
   return AFTER_NOTES[state]

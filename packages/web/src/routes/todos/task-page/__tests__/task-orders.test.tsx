@@ -28,13 +28,13 @@ const view = (of: OrdersWire, patch = {}) => ({ todoId: "TSK-1", version: 1, ord
 const blockedBy = (id: string, title: string, status = "backlog"): WorkItemRelationWire =>
   ({ kind: "blocks", direction: "in", other: { id, title, status } }) as unknown as WorkItemRelationWire
 
-interface Props { relations?: WorkItemRelationWire[]; editable?: boolean; orderable?: boolean; cancel?: { run: () => void; blocked?: string } }
+interface Props { relations?: WorkItemRelationWire[]; status?: string; editable?: boolean; orderable?: boolean; cancel?: { run: () => void; blocked?: string } }
 
 const stored = { version: 1 }
 
 /** The Todo as the page reads it: from its query, which a write moves to the version it answered. */
-function Harness({ relations = [], editable = true, orderable = true, cancel }: Props) {
-  const read = () => ({ workItem: { id: "TSK-1", version: stored.version }, relations }) as unknown as WorkItemDetailWire
+function Harness({ relations = [], status = "backlog", editable = true, orderable = true, cancel }: Props) {
+  const read = () => ({ workItem: { id: "TSK-1", version: stored.version, status }, relations }) as unknown as WorkItemDetailWire
   const { data: detail } = useQuery({ queryKey: ["work-item", "TSK-1"], queryFn: async () => read(), initialData: read })
   const page = useTaskRelations({ detail, editable, orderable, cancel, failWith: () => () => {} })
   return (
@@ -229,6 +229,24 @@ describe("a Todo's orders among its relations", () => {
     const row = await screen.findByTestId("relation-row-TSK-2")
     expect(await within(row).findByText("Cancelled")).toBeTruthy()
     expect(screen.queryByText(/waiting for your choice/)).toBeNull()
+  })
+
+  it.each(["cancelled", "done"])("does not say a %s one goes ahead, whether its earlier one was cancelled or done", async (status) => {
+    const warm: AfterOrderWire = { id: "ord_1", kind: "must_after", state: "cancelled", earlier: todo("TSK-2", "Warm-up", "cancelled"), from: "series" }
+    calls.getTodoSchedule.mockResolvedValue(view(orders([warm], {
+      before: [{ id: "ord_4", kind: "after", state: "done", later: todo("TSK-40", "Send", "cancelled") }],
+    })))
+    show({ status })
+    const row = await screen.findByTestId("order-row-ord_1")
+    expect(row.textContent).toContain("Cancelled")
+    expect(row.textContent).not.toContain("goes ahead")
+    expect(screen.getByTestId("order-before-ord_4").textContent).not.toContain("goes ahead")
+  })
+
+  it("says an open one goes ahead where its earlier one was cancelled", async () => {
+    calls.getTodoSchedule.mockResolvedValue(view(orders([{ ...afterWrite, state: "cancelled" }])))
+    show({ status: "backlog" })
+    expect((await screen.findByTestId("order-row-ord_1")).textContent).toContain("Cancelled, so this goes ahead")
   })
 
   it("does not offer to cancel over open sub-Todos, and says how many", async () => {
