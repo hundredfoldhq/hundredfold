@@ -311,7 +311,7 @@ read: 2,458 TypeScript files, about 236,000 lines.
 This finds code that says where it came from. Code copied without a word about it would not show.
 
 **What was found.** Every item, its holder and its licence are in
-`packages/web/src/lib/notes-editor-notices/NOTICE.md`, which the notices script copies into the shipped notices. All are MIT
+`packages/web/src/lib/notes-editor-notices/NOTICE.md`, which the notices script copies into the shipped notices. All are MIT,
 BSD-3-Clause or Apache-2.0, with five exceptions below. The `@blocksuite/*` npm packages carry no licence file, so the same file holds
 AFFiNE's MIT notice. `@blocksuite/icons` has its own.
 
@@ -381,6 +381,7 @@ used in their ordinary sense.
 | `affine-block-surface/src/utils/index.ts`, `global/src/gfx/math.ts` (hit test) | Excalidraw | MIT | notice |
 | `affine-model/src/elements/shape/api/ellipse.ts` | Excalidraw; the method is 0xfaded's | MIT | notice |
 | `global/src/gfx/curve.ts` (roots) | bezier.js | MIT | notice |
+| `global/src/gfx/math.ts`, `curve.ts` (no comment names it; found in review) | paper.js | MIT | notice |
 | `global/src/gfx/model/vec.ts` | tldraw at `24cad6959f59` | MIT | notice |
 | `global/src/di/stable-hash.ts`, `container.ts` | stable-hash, core-js | MIT | notice |
 | `global/src/lit/signal-watcher.ts`, `watch.ts` | Lit | BSD-3-Clause | notice |

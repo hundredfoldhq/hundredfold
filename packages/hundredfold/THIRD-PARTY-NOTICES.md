@@ -401,8 +401,6 @@ Bezier.js line intersection: global/src/gfx/curve.ts
 https://github.com/Pomax/bezierjs
 Copyright (c) 2023 Pomax
 
-The MIT License applies to each of the above:
-
 Latex preprocessing: affine-block-latex/src/adapters/markdown/preprocessor.ts
 https://github.com/danny-avila/LibreChat
 Copyright (c) 2026 LibreChat
@@ -410,6 +408,12 @@ Copyright (c) 2026 LibreChat
 Ellipse nearest point, the method: affine-model/src/elements/shape/api/ellipse.ts
 https://github.com/0xfaded/ellipse_demo
 Copyright (c) 2017 Carl Chatfield
+
+paper.js (line intersection and nearest point on a curve): global/src/gfx/math.ts, curve.ts
+https://github.com/paperjs/paper.js
+Copyright (c) 2011 - 2020, Jürg Lehni & Jonathan Puckey
+
+The MIT License applies to each of the above:
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
