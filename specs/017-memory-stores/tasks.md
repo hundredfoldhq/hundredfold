@@ -51,7 +51,7 @@ Input: spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md.
 | 3 | K1 | Private stores: scope, reading, marks, deposits, refusals | senior | principal | phase 1 |
 | 3 | K2 | What sessions are told about private stores; docs | senior | principal | K1 |
 | 3 | L | Private stores in the page | senior | principal | J, K1 |
-| 3 | M | Connector messages to a named employee | senior | senior | phase 1 on main |
+| 3 | M | Connector messages to a named employee | senior | senior | none (cut from the phase 3 branch) |
 | 4 | N | Bulk moves, suggestions, checks | senior | principal | I, K1 |
 | 4 | O | Review tab | senior | senior | H, N, L |
 | 5 | P | Pinned entries in instructions | senior | principal | D, I, K2 |
@@ -66,8 +66,8 @@ phase 1 ──► K1 ──► K2, L, N ──► O
 D, I, K2 ──► P
 ```
 
-A, B2 and H start at once. B, C and F run together, then D and E, with I beside them. M waits for
-phase 1 to reach `main`, so that phase's PR does not carry it.
+A, B2 and H start at once. B, C and F run together, then D and E, with I beside them. M needs
+nothing from memory: it is cut from the phase 3 branch.
 
 ## Phase 1
 
@@ -134,17 +134,17 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 - [x] T031 [K1] A private recall: named only, marks before it answers, label and notice. The gateway's own mark recorder skips memory answers (`recordReceived`), so memory records this mark itself. By id, a private entry is not found unless the session is marked with its store and a member (FR-033). Tests: a failed mark answers nothing; read, edit, archive and a version conflict by id from an unmarked member and from a marked non-member
 - [x] T032 [K1] Deposits: one path, two-field answer, background-only follow-up, and the personal board made when there is none. Tests: a session acting for a user on one board only; a disabled user; SC-004, and that the code path makes the same calls for an empty and a full store
 - [x] T033 [K1] `private_mark` on every memory write, edit and archive outside the private store, recorded in Activity with the target hidden from those who may not read it. Tests: SC-005, and that a marked session's notes, messages and delegations answer as with memory off; delete for good by a private board's owner and a personal store's
-- [ ] T034 [K2] Private lines of the section; the marked notice (plan M5). Tests: SC-003 byte for byte; a reply marks and tells its receiver on a claude and an opencode session, except for a person's own agent's own board, and one that is not a member is never told the store's name by section, scope, refusal, write result or notice
-- [ ] T035 [K2] `docs/memory.md`, `docs/private-boards.md` and `docs/internals/private-boards.md` brought together
-- [ ] T036 [L] Personal and private stores in the page; move-out confirmation naming readers; a link from the personal store to **Agents on this board**; tests that the operator sees no other user's private store
-- [ ] T037 [M] `@<employee>` and reply routing at `G/gateway/server.ts:838` with a session per employee and chat (Telegram first; the parsing is shared, the reply lookup per connector); unknown and scoped employees answered; a connector already bound to an employee is unchanged; a person's own agents told they cannot be reached this way, unless plan Q5 is answered yes; behind the connector's `addressEmployees`, default off; `docs/`
+- [x] T034 [K2] Private lines of the section; the marked notice (plan M5). Tests: SC-003 byte for byte; a reply marks and tells its receiver on a claude and an opencode session, except for a person's own agent's own board, and one that is not a member is never told the store's name by section, scope, refusal, write result or notice
+- [x] T035 [K2] `docs/memory.md`, `docs/private-boards.md` and `docs/internals/private-boards.md` brought together
+- [x] T036 [L] Personal and private stores in the page; move-out confirmation naming readers; a link from the personal store to **Agents on this board**; tests that the operator sees no other user's private store
+- [x] T037 [M] `@<employee>` and reply routing at `G/gateway/server.ts:838` with a session per employee and chat (Telegram first; the parsing is shared, the reply lookup per connector); unknown and scoped employees answered; a connector already bound to an employee is unchanged; a person's own agents told they cannot be reached this way, unless plan Q5 is answered yes; behind the connector's `addressEmployees`, default off; `docs/`
 - [ ] T038 Principal: quickstart 9 and 10, phase 3 to main
 
 ## Phase 4
 
 - [x] T039 [N] Table `memory_suggestions`, cleared by deleting for good; `POST /moves` with dry run, resumable, archived included, `moved_from`
 - [x] T040 [N] Suggestions API, refused to a marked session outside its private store; the personal-looking check (research R7, precision on a fixture set) and the duplicate-deposit check (R8), both in the background
-- [ ] T041 [O] Review tab: kinds, bulk accept, change and reject, confirmation out of private stores
+- [x] T041 [O] Review tab: kinds, bulk accept, change and reject, confirmation out of private stores
 - [ ] T042 Principal: bulk move of 5,000 entries on the sandbox, phase 4 to main
 
 ## Phase 5

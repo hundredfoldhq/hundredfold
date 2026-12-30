@@ -198,7 +198,7 @@ store, with a deposit into an empty store.
 ### User Story 6 - Reach a named employee from a connector (Priority: P3)
 
 A user sends a request from their phone to the agent it is for, without it passing through a shared
-coordinator session. Whether that may be one of their own agents, who alone read their personal store, is
+coordinator session. Telegram only for now. Whether that may be one of their own agents, who alone read their personal store, is
 open (plan Q5); until it is answered they are refused, as today.
 
 **Acceptance Scenarios**:
@@ -209,6 +209,13 @@ open (plan Q5); until it is answered they are refused, as today.
    connector's reply feature, **Then** the reply goes to the same employee.
 3. **Given** a name that is no employee, or one who cannot be reached by a connector, **When**
    a message starts with it, **Then** the user is told and no session receives it.
+4. **Given** an answer from one employee, **When** the user replies to it with a message that starts
+   with another's `@<employee>`, **Then** the one typed receives it, or the user is told it cannot be
+   reached.
+5. **Given** something an employee posted to the chat by itself or from a cron job, **When** the user
+   replies to it, **Then** that employee receives the reply with the text it answers.
+6. **Given** an addressed employee, **When** its session answers, **Then** the answer is headed by its
+   display name, and a reply to it gives the employee the answer without that line.
 
 ---
 
@@ -437,9 +444,41 @@ default, replacing state files read by hand.
 
 **Connector routing**
 
-- **FR-036**: A connector message MUST be routable to a named employee by starting it with
-  `@<employee>`, or by replying to that employee's message. Nothing else about the message
-  decides where it goes. It is a setting of each connector, off by default.
+- **FR-036**: A Telegram connector's message MUST be routable to a named employee by starting it
+  with `@<employee>`, or by replying to a message that employee sent. Nothing else about the message
+  decides where it goes. It is a setting of each Telegram connector, `addressEmployees`, off by
+  default. On another connector it has no effect and is reported as a config problem.
+  - A typed `@<employee>` wins over a reply. One that cannot be reached is refused; the message does
+    not fall back to the employee replied to.
+  - A message an employee sent is any the gateway sent into the chat for them: answers, follow-ups,
+    command answers, `send_connector_message` and cron deliveries. The sender comes from what the
+    gateway recorded on sending, by chat and message id, every part of a long answer included. The
+    record is bounded per chat. A reply to anything else, or to a message with no record, is routed
+    as before. The employee is given the text of the message replied to.
+  - The text given with a reply is a hand-over, as when one session messages another. What is kept of a
+    sent message includes the private boards its session handed on when it was sent (spec 013's rule,
+    with its exception for a person's own agent), for every way an employee's message is sent and every
+    part of a long one. The session given the text MUST be marked with those boards before its turn
+    starts. A command quotes nothing, so it marks nothing, and the answer to `/new` carries nothing.
+  - When those boards could not be read as the message was sent, or the mark cannot be recorded, the
+    text MUST be left out. The user's own words are still delivered.
+  - An answer goes to the chat it was asked in, private content included. Nothing holds it back.
+  - A message starting with the bot's own @username is not an address, the whole name compared
+    ignoring case, even where an employee shares it. Every other `@name` at the start is one.
+  - An employee who cannot be reached is answered in the same words as an unknown name. A refused
+    reply names nobody, since its sender typed no name.
+  - A chat's own session records no sender, even where it still carries the employee its connector
+    was once bound to. A record belongs to the bot that sent the message.
+  - An addressed employee's session stays theirs for that chat when `/new` has replaced it or it is
+    duplicated: what it still sends there is recorded and headed as below.
+  - When who a message is for cannot be found out, the chat is told it was not delivered. An album is
+    decided as one, and only refused for this when no part's reply could be looked up.
+  - What an addressed employee's session answers in the chat (turn answers, follow-ups, command
+    answers) MUST start with its display name on a line of its own, on the first message only of an
+    answer sent in several. It is added on sending, so it is in no transcript, escaped for the
+    message's formatting, kept to one line and within the length limit, and left out of the text
+    given with a reply. The main assistant's answers, `send_connector_message` and cron deliveries
+    are not labelled. With the setting off or the connector bound, messages are unchanged.
 
 **Memory page**
 

@@ -10,7 +10,7 @@ import { takesEntries } from "./labels"
 import type { MoveAsk } from "./outcomes"
 import { StoresUnread } from "./stores-unread"
 
-function Confirm({ phone, title, alert, onClose, children }: { phone: boolean; title: string; alert?: boolean; onClose: () => void; children: ReactNode }) {
+export function Confirm({ phone, title, alert, onClose, children }: { phone: boolean; title: string; alert?: boolean; onClose: () => void; children: ReactNode }) {
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
       <DialogContent
@@ -83,18 +83,18 @@ function Stores(props: MoveDialogProps & { picked: string | null; onPick: (id: s
 const people = (count: number): string => (count === 1 ? "1 person" : `${count.toLocaleString("en-GB")} people`)
 
 /** Who will be able to read it: by name as far as the mover may be told, and counted past that. */
-function Readers({ ask }: { ask: MoveAsk }) {
+export function Readers({ ask, what = "it" }: { ask: Pick<MoveAsk, "readers" | "otherReaders" | "storeName">; what?: string }) {
   const { readers, otherReaders, storeName } = ask
   if (readers.length === 0) {
     return (
       <p className="mem-dlg__p">
-        {otherReaders > 0 ? `In ${storeName}, ${people(otherReaders)} you do not share a board with will be able to read it.` : `No person will be able to read it in ${storeName}.`}
+        {otherReaders > 0 ? `In ${storeName}, ${people(otherReaders)} you do not share a board with will be able to read ${what}.` : `No person will be able to read ${what} in ${storeName}.`}
       </p>
     )
   }
   return (
     <>
-      <p className="mem-dlg__p">In <strong>{storeName}</strong>, these people will be able to read it:</p>
+      <p className="mem-dlg__p">In <strong>{storeName}</strong>, these people will be able to read {what}:</p>
       <ul className="mem-readers">
         {readers.map((name, index) => (
           // Two people may share a name.

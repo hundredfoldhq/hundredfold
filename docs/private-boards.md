@@ -32,10 +32,12 @@ An agent that isn't on the board can't find its Todos, and work on the board can
 ## What happens to a chat that reads one
 
 When an agent reads something from a private board, its chat becomes private to that board's people from then on. The same goes for the
-chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why.
+chats it messages or hands work to, and for a chat given the text of its message by a
+[reply on Telegram](connectors.md#write-to-one-agent). If a chat has gone missing for somebody, this is usually why.
 
 Such a chat can no longer save to shared [memory](memory.md#after-a-chat-has-read-something-private). Of what it writes, only
-memory is limited, and it can't ask a question in its own chat when the operator is not on the board. The agent is told to keep what it read to itself, and Hundredfold does not check what else it writes, so it could still
+memory is limited, and it can't ask a question in its own chat when neither the operator nor any other instance owner is on the
+board. The agent is told to keep what it read to itself, and Hundredfold does not check what else it writes, so it could still
 repeat it in a comment, a note or a message elsewhere.
 
 ## Make agents of your own
@@ -113,6 +115,9 @@ Opening a private board opens its store too: chats of that department then recal
 - **The person who runs the machine.** They can open the database and read everything.
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.
 - **An agent repeating what it read.** It is asked not to, and nothing checks.
+- **An agent answering in a chat app.** Its answers go to the Telegram, Slack, Discord or WhatsApp chat it was asked in, private
+  content included, for whoever is in that chat. That can be somebody who can't open the agent's chat in Hundredfold. See
+  [Write to one agent](connectors.md#write-to-one-agent).
 - **The log, custom apps and the terminal.** These are not sorted by board, and instance owners can open them.
 - **What a chat was told while the board was open.** Making a board private closes the chats of its Todos. A chat whose Todo had
   already moved to another board stays open, with whatever it was told. A chat that was closed opens again if its Todo later moves

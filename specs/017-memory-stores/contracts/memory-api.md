@@ -393,6 +393,8 @@ everything as it is. Deciding takes the right to change the entry, and a move th
 When any `accept` or `change` would move an entry out of a private store and there is no `confirm`, the whole request answers
 `409 confirm_move` and nothing is done, rejections included. `readers` and `otherReaders` are those of every target such a
 move goes to, each person once.
+`confirm` covers every decision in the request, not what was shown, so a client must read the stores again before it
+sends one.
 
 A rejected suggestion is not raised again, by a check, a file or the API, unless the entry's text changes. Nor does a check
 raise again one that was accepted or changed: a flag filed into another store, or a duplicate restored on purpose, is dealt

@@ -15,6 +15,7 @@ import { rememberOpencodeAccounts } from "./opencode-subscription.js";
 import { autoCompactProblems } from "./auto-compact-config.js";
 import { contextConfigProblems } from "./context-config.js";
 import { voiceKeyEnvNames, warnAboutVoiceProblems } from "./voice-config.js";
+import { warnAboutConnectorProblems } from "./connector-config.js";
 import { titleKeyEnvNames } from "./session-titles-config.js";
 import { sessionFallbackConfigProblems } from "./session-fallback-config.js";
 import type { HundredfoldConfig } from "./types.js";
@@ -157,6 +158,7 @@ export function loadConfig(): HundredfoldConfig {
   }
   const config = parseConfig(fs.readFileSync(CONFIG_PATH, "utf-8"));
   warnAboutHookProblems(config.hooks);
+  warnAboutConnectorProblems(config.connectors);
   warnAboutVoiceProblems(config.voice);
   warnAboutAppLinksProblems(config.gateway?.appLinks);
   warnAboutRemovedEngineBlocks(config);

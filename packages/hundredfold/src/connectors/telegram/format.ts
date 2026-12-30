@@ -1,4 +1,4 @@
-import { convertOutsideCode, formatAndChunk } from "../shared/format.js";
+import { chunkText, convertOutsideCode } from "../shared/format.js";
 
 const TELEGRAM_MAX_LENGTH = 4096;
 const URL_PATTERN = /https?:\/\/[^\s"'<>]+/gi;
@@ -52,10 +52,20 @@ export function stripTelegramMarkdown(text: string): string {
   });
 }
 
+/** `text` as it reads under Telegram's legacy Markdown, whatever characters it holds. */
+export function escapeTelegramMarkdown(text: string): string {
+  return text.replace(/[_*`[]/g, "\\$&");
+}
+
 /**
  * Split text into chunks that fit within Telegram's message length limit (4096 chars).
- * Converts markdown to Telegram format before chunking.
+ * Converts markdown to Telegram format before chunking. `reserved` is room kept free in the first chunk for a heading,
+ * which then heads words: a chunk of blank lines alone would not be sent, and the heading would go to one with no room.
  */
-export function formatResponse(text: string): string[] {
-  return formatAndChunk(text, TELEGRAM_MAX_LENGTH, markdownToTelegram);
+export function formatResponse(text: string, reserved = 0): string[] {
+  const formatted = markdownToTelegram(text);
+  const converted = reserved ? formatted.trimStart() : formatted;
+  const [first = ""] = chunkText(converted, TELEGRAM_MAX_LENGTH - reserved);
+  if (first === converted) return [first];
+  return [first, ...chunkText(converted.slice(first.length).trimStart(), TELEGRAM_MAX_LENGTH)];
 }
