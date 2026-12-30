@@ -268,7 +268,8 @@ React file.
   installed editor's sources and fails on a name the module does not define. The canvas stores plain colours, so it
   gets hex values that mirror the app's tokens; the stylesheet names the tokens themselves.
 - `engine-strict` is off: `@blocksuite/icons` declares `node <23` in every release, and pnpm checks that before any
-  hook can change it.
+  hook can change it. It is the only package this adds whose range excludes Node 24. pnpm 10.6.4 only warns about the
+  root's own `engines` when it is not strict, so a `preinstall` script stops an install under another Node.
 - The packages are TypeScript source. Their files are compiled with class fields assigned as they expect, and
   `pnpm typecheck` drops the errors tsc reports inside them, keeping every error reported anywhere else.
 - Parts that are left out are still named by parts that are in: formats for maths, references, footnotes and mentions,
