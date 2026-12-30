@@ -46,6 +46,13 @@ const skip = (later: string, earlier: string) =>
   transition(later, "cancelled", "calendar", { skippedFor: earlier, detail: { skipped: true } });
 const takeBack = (later: string, to: "backlog" | "blocked", earlier: string) => transition(later, to, "calendar", { undoSkip: earlier });
 
+async function startAtSix(todoId: string): Promise<void> {
+  const { writeWorkItemStartAt } = await import("../../work-items/start-date.js");
+  const { writeDateOnly } = await import("../precision.js");
+  writeWorkItemStartAt(db, todoId, new Date(new Date().setUTCHours(18, 0, 0, 0)).toISOString());
+  writeDateOnly(db, todoId, "start", false);
+}
+
 /** Stopped on an open decision, with what a stop can carry: a block record, a cause and a scheduled start. */
 async function loadedStop(later: string) {
   const registry = await import("../../sessions/registry.js");
@@ -55,6 +62,8 @@ async function loadedStop(later: string) {
   const { askDecision } = await import("../../decisions/service.js");
   const decision = askDecision(asker.id, { workItemId: later, question: "Which room?", options: [{ label: "One" }, { label: "Two" }], recommended: 1 }).row.id;
   causes.writeStopCause(db, later, { unblockHint: { what: "Pick a room", who: "you" } }, new Date().toISOString());
+  // Still to come when the skip is taken back: one that has passed by then stays off (orders-skips-edges.test.ts).
+  await startAtSix(later);
   dispatches.armDispatchSchedule(db, later, "operator", null);
   return { decision };
 }

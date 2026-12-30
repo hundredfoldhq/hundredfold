@@ -153,12 +153,14 @@ back is to open the Todo again.
 - `undoSkip: <earlier Todo>`. It is legal only when the Todo's latest move is a skip for that same Todo, and only to the status that skip
   took it from. It needs no `human`: the authority is that of whoever opened the earlier one, which did. It runs `restoreClosed`, so the
   occurrence is open again in the same transaction, with no `reopened_at`. Its event names the close in `undoneClose`, so the calendar puts
-  the blocks back as it does for an undone close.
+  the blocks back as it does for an undone close. Unlike an undo, which follows the close at once, this can come hours later: a
+  scheduled start that has passed by then is not armed again, and the Todo says so, so that opening the earlier one starts nobody.
 
 A person's own way back does not change: they open a skipped Todo again. No "undo the skip" is added.
 
-**Whose move it is**: that of whoever moved the earlier one, as a cascade's is. `settlePairs` reads the earlier Todo's latest move and
-passes on its actor, and in the detail its `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf`. Every rule about
+**Whose move it is**: that of whoever moved the earlier one, as a cascade's is. A skip is that of whoever cancelled it. A return is
+that of whoever released the day: the last to open one of its earlier Todos again, which need not be the one it was skipped for.
+`settlePairs` reads that move and passes on its actor, and in the detail its `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf`. Every rule about
 members reads these: `transition()` starts no automation and queues no parent wake for one (`transitions.ts:312`, `:332`), and a board
 hook counts a member's employee as the member (`board-hooks/actor.ts:48`, `:65`). A chain inherits them step by step. Moved as the
 calendar, a member's skip would start agents that a member may not start. A skip by the calendar itself is the calendar's, as today.
@@ -177,10 +179,13 @@ calendar itself does not raise that, and needs no event, as the same sweep goes 
 
 - the order is "Must come after" and counts, the earlier Todo is cancelled, and the later one is open and not live (`liveWorkOn`,
   `hasOpenBelow`) and has no `reopened_at`: skip it. A chain is followed in the same call. A later repeat that is paused is not
-  skipped, as its open days stay as they are (specs/013-todo-calendar, FR-048).
+  skipped, as its open days stay as they are (specs/013-todo-calendar, FR-048), and nor is one that was deleted, whose Todos were
+  left to be done. Work that was being worked on or in review when the earlier one was cancelled, or has been since, is not
+  skipped either, though it has paused: that is read from its history.
 - the later one's latest move is a skip for a Todo that is no longer cancelled: bring it back, whatever has become of the order since,
-  unless it is skippable and its period is over, or another earlier one of the day is still cancelled. Only occurrences closed in
-  the last 14 days are looked at (`RECENT_CLOSED_DAYS`), or since the earlier one was closed when that is what raised it.
+  unless its repeat was deleted, it is skippable and its period is over, or another earlier one of the day would still skip it.
+  Occurrences closed in the last 14 days are looked at (`RECENT_CLOSED_DAYS`), and, whatever their age, those matched with or
+  skipped for the Todo that raised the look.
 
 A person who reopens the later one by hand, with its earlier one still skipped, means it: `reopened_at` is set as today, and it is not
 skipped again.

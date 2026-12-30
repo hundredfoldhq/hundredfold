@@ -50,6 +50,8 @@ export interface Close {
   record: CloseRecord;
   /** The Todo whose cascade made this close, when one did. */
   cascadeFrom?: string;
+  /** A skip for an earlier one: it is taken back long after it was made, so a start that has passed since stays off. */
+  bySkip?: true;
 }
 
 /** What closing `id` is about to clear. Read before the status write clears it. */
@@ -105,17 +107,17 @@ export function skipToUndo(db: DatabaseType, id: string, to: WorkItemStatus, ear
   if (row?.to_status !== 'cancelled' || row.from_status !== to || detail.skippedFor !== earlier) {
     throw new TransitionError('illegal-edge', `work item ${id} does not stand on a skip for ${earlier} from ${to}`);
   }
-  return { eventId: row.id, from: row.from_status, record: (detail.closed ?? {}) as CloseRecord };
+  return { eventId: row.id, from: row.from_status, record: (detail.closed ?? {}) as CloseRecord, bySkip: true };
 }
 
 /** Put back what the close cleared, in the undo's transaction. `reopened` is the decision that is open again;
  *  `wakeDropped` says the parent's owner had not yet been told of the close, and now will not be. */
-export function restoreClosed(db: DatabaseType, id: string, { eventId, from, record }: Close, actor: string, at: string): { reopened?: DecisionRow; wakeDropped: boolean } {
+export function restoreClosed(db: DatabaseType, id: string, { eventId, from, record, bySkip }: Close, actor: string, at: string): { reopened?: DecisionRow; wakeDropped: boolean } {
   if (record.block) restoreStoredBlock(db, id, record.block);
   // A close recorded before closes kept their block still has to land on a stop that has a kind.
   else if (from === 'blocked') recordBlock(db, id, { kind: DEFAULT_BLOCK_KIND, recurrences: 0 }, at);
   if (record.stopCause) writeStopCause(db, id, record.stopCause, at);
-  restoreOccurrence(db, id, record.dispatch, actor);
+  restoreOccurrence(db, id, record.dispatch, actor, bySkip ? at : undefined);
   const reopened = record.decision ? reopenDecisionOfTodo(db, record.decision) : undefined;
   return { ...(reopened ? { reopened } : {}), wakeDropped: dropPendingChildSettle(db, eventId) };
 }

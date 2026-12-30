@@ -8,7 +8,7 @@ import { ownerIsActive } from "../owner-active.js";
 import { hasOpenBelow, liveWorkOn } from "../series-live-work.js";
 import { readSeries, type Occurrence, type OccurrenceOutcome, type Series, type SweepContext } from "../series.js";
 import { MINUTE_MS } from "../time.js";
-import { matchedDay, repeatDays } from "./pairs.js";
+import { matchedDay, repeatDays, waitingDay, type RepeatDays } from "./pairs.js";
 import { isSeriesId, memoById, type Edge } from "./rows.js";
 import { orderWorld } from "./states.js";
 
@@ -18,7 +18,8 @@ import { orderWorld } from "./states.js";
  * between calls: what is stored is compared with what should be, so a gateway that stopped between two moves catches up
  * on its next sweep, and a second look changes nothing.
  *
- * Each move is made in the name of whoever moved the earlier one, so that it starts nothing their own would not.
+ * Each move is made in the name of whoever moved the earlier one that decided it, the one cancelled or the last one opened
+ * again, so that it starts nothing their own would not.
  */
 
 const SKIPPED_REASON = "The Todo it comes after was skipped";
@@ -47,11 +48,15 @@ export interface Settled {
 export interface SettleScope {
   /** A repeat that was just looked at: only it and what waits for it has a skip to make. Absent, every repeat. */
   of?: string;
-  /** The Todo whose change asked for this look: what was skipped since it was closed is looked at, however long ago. */
+  /** The Todo whose change asked for this look: the days matched with it are looked at, however long ago they were skipped. */
   raisedBy?: string;
 }
 
-/** Who made a Todo's latest move, as the next move and its row in the change log are to say it too. */
+/** The row of a Todo's latest move. */
+const latestMoveRow = (todo: string): string => `(SELECT m.rowid FROM work_item_events m
+    WHERE m.work_item_id = ${todo} AND m.to_status IS NOT NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)`;
+
+/** Who made a move, as the next move and its row in the change log are to say it too. */
 interface Mover {
   actor: string;
   detail: Record<string, string>;
@@ -76,13 +81,17 @@ function authorOfMove(actor: string, { actorSessionId, onBehalfOf }: Record<stri
   return as(sessionId && !PREFIXED.test(actor) && !actor.startsWith("@") ? `employee:${actor}` : actor);
 }
 
-const LATEST_MOVE_SQL = `SELECT actor, detail, from_status AS fromStatus, to_status AS toStatus FROM work_item_events
+const LATEST_MOVE_SQL = `SELECT actor, detail FROM work_item_events
   WHERE work_item_id = ? AND to_status IS NOT NULL ORDER BY created_at DESC, rowid DESC LIMIT 1`;
 
-interface Move { actor: string | null; detail: string | null; fromStatus: string | null; toStatus: string }
+/** The latest move that opened a cancelled Todo again, of any of these. */
+const LATEST_REOPENING_SQL = `SELECT actor, detail FROM work_item_events
+  WHERE work_item_id IN (SELECT value FROM json_each(?)) AND from_status = 'cancelled' AND to_status <> 'cancelled'
+  ORDER BY created_at DESC, rowid DESC LIMIT 1`;
 
-function moverOf(db: DatabaseType, todoId: string): Mover | undefined {
-  const move = db.prepare(LATEST_MOVE_SQL).get(todoId) as Move | undefined;
+interface Move { actor: string | null; detail: string | null }
+
+function moverFrom(move: Move | undefined): Mover | undefined {
   if (!move?.actor) return undefined;
   let stored: Record<string, unknown> = {};
   try {
@@ -93,6 +102,12 @@ function moverOf(db: DatabaseType, todoId: string): Mover | undefined {
   const detail = Object.fromEntries(WHO_KEYS.flatMap((key) => (typeof stored[key] === "string" ? [[key, stored[key] as string]] : [])));
   return { actor: move.actor, detail, author: authorOfMove(move.actor, detail) };
 }
+
+const moverOf = (db: DatabaseType, todoId: string): Mover | undefined => moverFrom(db.prepare(LATEST_MOVE_SQL).get(todoId) as Move | undefined);
+
+/** Who released a day skipped for `earlier[0]`: whoever last opened one of the day's earlier Todos again. */
+const releaserOf = (db: DatabaseType, earlier: readonly string[]): Mover | undefined =>
+  moverFrom(db.prepare(LATEST_REOPENING_SQL).get(JSON.stringify(earlier)) as Move | undefined) ?? moverOf(db, earlier[0]!);
 
 const statusOf = (db: DatabaseType, todoId: string): string | undefined =>
   db.prepare("SELECT status FROM work_items WHERE id = ?").pluck().get(todoId) as string | undefined;
@@ -126,21 +141,33 @@ const OPEN_DAYS_SQL = `SELECT o.series_id AS seriesId, o.period_start AS periodS
  WHERE o.series_id = ? AND o.closed_at IS NULL AND o.reopened_at IS NULL AND w.status NOT IN ('done', 'cancelled')
  ORDER BY o.period_start`;
 
+/** The days of each repeat, read once for all the days asked about. */
+type DaysOf = (seriesId: string) => RepeatDays;
+
+const daysReader = (ctx: SweepContext): DaysOf => memoById((seriesId) => repeatDays(ctx, readSeries(ctx.db, seriesId)!));
+
+/** The Todos of the earlier repeats' days matched with this day of a later one, over the orders `edges`. */
+function matchedTodos(days: DaysOf, later: string, edges: readonly Edge[] | undefined, date: string): string[] {
+  return (edges ?? []).flatMap((edge) => {
+    const earlier = days(edge.earlier);
+    const matched = matchedDay(days(later), earlier, date);
+    return (matched === undefined ? undefined : earlier.todoOn(matched)) ?? [];
+  });
+}
+
+/** Whether `later` was being worked on, or in review, when `earlier` was cancelled or has been since. */
+const WORKED_ON_SQL = `
+  SELECT 1 FROM work_item_events c JOIN work_item_events w
+    ON w.work_item_id = @later AND w.to_status IN ('executing', 'in_review') AND w.rowid >= COALESCE(
+      (SELECT MAX(p.rowid) FROM work_item_events p WHERE p.work_item_id = @later AND p.to_status IS NOT NULL AND p.rowid < c.rowid), 0)
+  WHERE c.rowid = ${latestMoveRow("@earlier")} LIMIT 1`;
+
 /**
- * The cancelled Todo this day of a later repeat is to be skipped for, if there is one: that of an earlier repeat's day
- * matched with it, over the orders `edges`. What a repeat's days are is read once for all the days asked about.
+ * The cancelled Todo a later repeat's day is to be skipped for, if there is one among those matched with it. Work that was
+ * under way when that one was cancelled stays open, though it has paused since.
  */
-function skippedBy(ctx: SweepContext): (later: string, edges: readonly Edge[] | undefined, date: string) => string | undefined {
-  const days = memoById((seriesId) => repeatDays(ctx, readSeries(ctx.db, seriesId)!));
-  return (later, edges, date) => {
-    for (const edge of edges ?? []) {
-      const earlier = days(edge.earlier);
-      const matched = matchedDay(days(later), earlier, date);
-      const todoId = matched === undefined ? undefined : earlier.todoOn(matched);
-      if (todoId !== undefined && statusOf(ctx.db, todoId) === "cancelled") return todoId;
-    }
-    return undefined;
-  };
+function skippedBy(db: DatabaseType, matched: readonly string[], later: string): string | undefined {
+  return matched.find((earlier) => statusOf(db, earlier) === "cancelled" && db.prepare(WORKED_ON_SQL).get({ later, earlier }) === undefined);
 }
 
 function skipOne(ctx: SweepContext, moves: PairMoves, series: Series, occurrence: Occurrence, earlier: string): boolean {
@@ -154,15 +181,15 @@ function skipOne(ctx: SweepContext, moves: PairMoves, series: Series, occurrence
 /** Skip every later day whose earlier one is cancelled. One being worked on, in review or with open sub-Todos stays. */
 function skipLater(ctx: SweepContext, moves: PairMoves, scope: SettleScope): number {
   const { db } = ctx;
-  const skipsFor = skippedBy(ctx);
+  const days = daysReader(ctx);
   let skipped = 0;
   for (const [later, edges] of pairsBelow(ctx, scope.of)) {
     const series = readSeries(db, later)!;
-    // A paused repeat's open days stay as they are (specs/013-todo-calendar, FR-048).
-    if (series.paused || !movable(ctx, series)) continue;
+    // A paused repeat's open days stay as they are (specs/013-todo-calendar, FR-048), and so do those a deleted one left.
+    if (series.paused || series.endedAt !== null || !movable(ctx, series)) continue;
     moves.reconcile(db, ctx.now, later);
     for (const occurrence of db.prepare(OPEN_DAYS_SQL).all(later) as Occurrence[]) {
-      const earlier = skipsFor(later, edges, occurrence.periodStart);
+      const earlier = skippedBy(db, matchedTodos(days, later, edges, occurrence.periodStart), occurrence.todoId);
       if (earlier === undefined || liveWorkOn(db, occurrence.todoId) !== undefined || hasOpenBelow(db, occurrence.todoId)) continue;
       if (skipOne(ctx, moves, series, occurrence, earlier)) skipped++;
     }
@@ -171,10 +198,6 @@ function skipLater(ctx: SweepContext, moves: PairMoves, scope: SettleScope): num
 }
 
 /* ── What a day was skipped for ─────────────────────────────────────────────── */
-
-/** The row of a Todo's latest move. */
-const latestMoveRow = (todo: string): string => `(SELECT m.rowid FROM work_item_events m
-    WHERE m.work_item_id = ${todo} AND m.to_status IS NOT NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)`;
 
 export interface Skip {
   todoId: string;
@@ -209,7 +232,7 @@ const RETURNABLE_SQL = `
   JOIN work_items w ON w.id = o.todo_id AND w.status = 'cancelled'
   JOIN work_item_events e ON e.rowid = ${latestMoveRow("o.todo_id")}
   JOIN work_items x ON x.id = CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.skippedFor') END AND x.status <> 'cancelled'
-  WHERE o.closed_at >= ?
+  WHERE o.closed_at >= ? OR x.id IN (SELECT value FROM json_each(?)) OR o.todo_id IN (SELECT value FROM json_each(?))
   ORDER BY o.period_start, o.series_id`;
 
 interface Returnable extends Pick<Occurrence, "seriesId" | "periodStart" | "todoId" | "dueAt" | "kind"> {
@@ -217,18 +240,18 @@ interface Returnable extends Pick<Occurrence, "seriesId" | "periodStart" | "todo
   earlier: string;
 }
 
-function lookSince({ db, now }: SweepContext, { raisedBy }: SettleScope): string {
-  const recent = new Date(now - LOOK_BACK_MS).toISOString();
-  if (raisedBy === undefined) return recent;
-  const closed = db.prepare("SELECT MAX(created_at) FROM work_item_events WHERE work_item_id = ? AND to_status = 'cancelled'")
-    .pluck().get(raisedBy) as string | null;
-  return closed !== null && closed < recent ? closed : recent;
+/** The later days that wait for any of these Todos, over the orders there are now. */
+function daysWaitingFor(ctx: SweepContext, pairs: Map<string, Edge[]>, todoIds: ReadonlySet<string>, days: DaysOf): string[] {
+  const made = ctx.db.prepare("SELECT series_id AS seriesId, period_start AS date FROM calendar_occurrences WHERE todo_id IN (SELECT value FROM json_each(?))")
+    .all(JSON.stringify([...todoIds])) as Array<{ seriesId: string; date: string }>;
+  return made.flatMap(({ seriesId, date }) => [...pairs].flatMap(([later, edges]) => edges.filter((edge) => edge.earlier === seriesId).flatMap(() => {
+    const waiting = waitingDay(days(later), days(seriesId), date);
+    return (waiting === undefined ? undefined : days(later).todoOn(waiting)) ?? [];
+  })));
 }
 
-function returnOne(ctx: SweepContext, series: Series, day: Returnable): boolean {
+function returnOne(ctx: SweepContext, series: Series, day: Returnable, mover: Mover): boolean {
   const { db } = ctx;
-  const mover = moverOf(db, day.earlier);
-  if (!mover) return false;
   return commitChangeSet(db, series.owner, mover.author, (set) => {
     try {
       transition(day.todoId, day.from, mover.actor, { undoSkip: day.earlier, detail: { reason: BROUGHT_BACK_REASON, ...mover.detail } });
@@ -242,22 +265,41 @@ function returnOne(ctx: SweepContext, series: Series, day: Returnable): boolean 
   });
 }
 
+/** What says whether a day returns, read once for all of them. */
+interface Returns {
+  pairs(): Map<string, Edge[]>;
+  days: DaysOf;
+}
+
+/** The repeat a closed day returns to and whose move that is, or undefined when it stays skipped. */
+function releaseOf(ctx: SweepContext, day: Returnable, { pairs, days }: Returns): { series: Series; mover: Mover } | undefined {
+  if (day.kind === "skippable" && Date.parse(day.dueAt) <= ctx.now) return undefined;
+  const series = readSeries(ctx.db, day.seriesId);
+  if (!series || series.endedAt !== null || !movable(ctx, series)) return undefined;
+  const matched = matchedTodos(days, series.id, pairs().get(series.id), day.periodStart);
+  if (skippedBy(ctx.db, matched, day.todoId) !== undefined) return undefined;
+  const mover = releaserOf(ctx.db, [day.earlier, ...matched]);
+  return mover && { series, mover };
+}
+
 /**
  * Bring back what was skipped only because of a Todo that is open again, or done, whatever has become of the order since:
- * not a day another earlier one of it would skip again. A skippable day whose period is over stays skipped too, as the
- * calendar would only skip it again.
+ * not a day another earlier one of it would skip again, nor one of a repeat that was deleted. A skippable day whose period
+ * is over stays skipped too, as the calendar would only skip it again. Days closed in the last fortnight are looked at, and
+ * those matched with a Todo in `raised`, to which each day brought back is added.
  */
-function bringBack(ctx: SweepContext, scope: SettleScope): number {
-  const days = ctx.db.prepare(RETURNABLE_SQL).all(lookSince(ctx, scope)) as Returnable[];
-  if (days.length === 0) return 0;
-  const pairs = pairsBelow(ctx, undefined);
-  const skipsAgain = skippedBy(ctx);
+function bringBack(ctx: SweepContext, raised: Set<string>): number {
+  let known: Map<string, Edge[]> | undefined;
+  const returns: Returns = { pairs: () => (known ??= pairsBelow(ctx, undefined)), days: daysReader(ctx) };
+  const waiting = raised.size === 0 ? [] : daysWaitingFor(ctx, returns.pairs(), raised, returns.days);
+  const since = new Date(ctx.now - LOOK_BACK_MS).toISOString();
+  const days = ctx.db.prepare(RETURNABLE_SQL).all(since, JSON.stringify([...raised]), JSON.stringify(waiting)) as Returnable[];
   let returned = 0;
   for (const day of days) {
-    if (day.kind === "skippable" && Date.parse(day.dueAt) <= ctx.now) continue;
-    const series = readSeries(ctx.db, day.seriesId);
-    if (!series || !movable(ctx, series) || skipsAgain(series.id, pairs.get(series.id), day.periodStart) !== undefined) continue;
-    if (returnOne(ctx, series, day)) returned++;
+    const release = releaseOf(ctx, day, returns);
+    if (!release || !returnOne(ctx, release.series, day, release.mover)) continue;
+    raised.add(day.todoId);
+    returned++;
   }
   return returned;
 }
@@ -268,8 +310,9 @@ function bringBack(ctx: SweepContext, scope: SettleScope): number {
  */
 export function settlePairs(ctx: SweepContext, moves: PairMoves, scope: SettleScope = {}): Settled {
   const settled: Settled = { skipped: 0, broughtBack: 0 };
+  const raised = new Set(scope.raisedBy === undefined ? [] : [scope.raisedBy]);
   for (;;) {
-    const broughtBack = bringBack(ctx, scope);
+    const broughtBack = bringBack(ctx, raised);
     const skipped = skipLater(ctx, moves, scope);
     settled.broughtBack += broughtBack;
     settled.skipped += skipped;
