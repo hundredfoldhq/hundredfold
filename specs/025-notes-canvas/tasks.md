@@ -18,7 +18,7 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 - [x] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
 - [ ] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
       Chromium, Firefox and Safari (FR-023). After T002.
-- [x] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
+- [ ] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
       research section 2, and write their notices where the script finds them; check every font; a check that fails the build
       if a package or file from AFFiNE's commercial directories is present (FR-027, FR-028); no AFFiNE name or logo in the
       build (FR-029).

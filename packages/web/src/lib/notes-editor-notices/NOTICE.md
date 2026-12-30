@@ -13,15 +13,11 @@ perfect-freehand: global/src/gfx/perfect-freehand
 https://github.com/steveruizok/perfect-freehand
 Copyright (c) 2021 Stephen Ruiz Ltd
 
-rough, points-on-curve, points-on-path, path-data-parser: affine-block-surface/src/utils
-https://github.com/rough-stuff
-Copyright (c) 2020 Preet Shihn
-
-tldraw vector maths: global/src/gfx/model/vec.ts
+tldraw vector maths and geometry: global/src/gfx/model/vec.ts, bound.ts, gfx/bound.ts, math.ts
 https://github.com/tldraw/tldraw at 24cad6959f59, when it was MIT
 Copyright (c) 2022 tldraw GB Ltd
 
-Excalidraw (wheel delta, freehand hit test, ellipse nearest point)
+Excalidraw (wheel delta, freehand hit test, ellipse nearest point, connector labels)
 https://github.com/excalidraw/excalidraw
 Copyright (c) 2020 Excalidraw
 
@@ -74,9 +70,25 @@ Ellipse nearest point, the method: affine-model/src/elements/shape/api/ellipse.t
 https://github.com/0xfaded/ellipse_demo
 Copyright (c) 2017 Carl Chatfield
 
-paper.js (line intersection and nearest point on a curve): global/src/gfx/math.ts, curve.ts
+paper.js (line intersection, curve points and rectangles): global/src/gfx/math.ts, curve.ts, model/bound.ts
 https://github.com/paperjs/paper.js
 Copyright (c) 2011 - 2020, Jürg Lehni & Jonathan Puckey
+
+TinyColor: affine-components/src/color-picker/utils.ts
+https://github.com/bgrins/TinyColor
+Copyright (c), Brian Grinstead
+
+egui's rectangle methods: global/src/gfx/model/point.ts
+https://github.com/emilk/egui
+Copyright (c) 2018-2021 Emil Ernerfeldt
+
+base64-arraybuffer: affine-shared/src/adapters/clipboard/utils.ts
+https://github.com/niklasvh/base64-arraybuffer
+Copyright (c) 2012 Niklas von Hertzen
+
+prosemirror-keymap: std/src/event/keymap.ts
+https://github.com/ProseMirror/prosemirror-keymap
+Copyright (C) 2015-2017 by Marijn Haverbeke and others
 
 The MIT License applies to each of the above:
 

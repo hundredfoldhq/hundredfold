@@ -310,28 +310,35 @@ read: 2,458 TypeScript files, about 236,000 lines.
 
 This finds code that says where it came from. Code copied without a word about it would not show.
 
-**What was found.** Every item, its holder and its licence are in
-`packages/web/src/lib/notes-editor-notices/NOTICE.md`, which the notices script copies into the shipped notices. All are MIT,
-BSD-3-Clause or Apache-2.0, with five exceptions below. The `@blocksuite/*` npm packages carry no licence file, so the same file holds
-AFFiNE's MIT notice. `@blocksuite/icons` has its own.
+**What was found.** The search above, the sweep below and the reading after it each found what the one before had missed.
+Code from others that may be shipped is credited, with its holder and licence, in
+`packages/web/src/lib/notes-editor-notices/NOTICE.md`, which the notices script copies into the shipped notices. The
+`@blocksuite/*` npm packages carry no licence file, so the same file holds AFFiNE's MIT notice. `@blocksuite/icons` has its
+own. Not everything borrowed is MIT, BSD or Apache: the following is not shipped.
 
-- **Five functions we may not ship.** Answers on Stack Overflow are under CC BY-SA, which is not a permissive licence, and a
-  blog or gist that states no licence gives no permission.
+| What | In | Why not |
+| --- | --- | --- |
+| The hand-drawn style: rough.js, with points-on-curve, points-on-path and path-data-parser | `affine-block-surface/src/utils/` | rough.js is published as MIT, and its README says core algorithms were adapted from [Handy](https://github.com/gicentre/handy), which is LGPL-3.0-or-later. Seven functions match Handy's. We make no claim about whether rough.js's licence is valid; we ship none of it |
+| `getBezierCurveBoundingBox` | `global/src/gfx/curve.ts` | [Stack Overflow answer 14429749](https://stackoverflow.com/a/14429749), CC BY-SA 4.0 |
+| `hasIntersection` | `affine-components/src/hover/middlewares/safe-area.ts` | [answer 24392281](https://stackoverflow.com/a/24392281), CC BY-SA 4.0 |
+| `htmlToElement` | `affine-components/src/toast/html-to-element.ts` | [answer 35385518](https://stackoverflow.com/a/35385518), an earlier revision, CC BY-SA |
+| `distToSegment` and its helpers | `global/src/gfx/math.ts` | [answer 1501725](https://stackoverflow.com/a/1501725), CC BY-SA 4.0, with no comment naming it |
+| `lineEllipseIntersects` | `global/src/gfx/math.ts` | [an article](https://raw.org/math/computer-graphics/line-segment-ellipse-intersection/) with no licence, which the code calls its reference |
+| `number2roman` | `affine-block-list/src/utils/get-number-prefix.ts` | [a gist](https://gist.github.com/imilu/00f32c61e50b7ca296f91e9d96d8e976) with no licence |
+| `Polyline.pointAt` and `pointAtLen` | `global/src/gfx/polyline.ts` | From AntV X6, whose file follows JointJS, which is MPL-2.0 |
+| `PriorityQueue` | `affine-block-surface/src/utils/priority-queue.ts` | Course code, found in [a copy](https://gist.github.com/Prottoy2938/5bf843aedf613c1ea38f352a62bd5752) with no licence |
+| `getFilenameFromContentDisposition` | `affine-shared/src/utils/file/header-value-parser.ts` | Source not found, but written unlike the code around it |
 
-  | Function | In | Source |
-  | --- | --- | --- |
-  | `getBezierCurveBoundingBox`, used by connectors | `global/src/gfx/curve.ts` | [answer 14429749](https://stackoverflow.com/a/14429749), CC BY-SA 4.0 |
-  | `hasIntersection`, used when the pointer moves to a popup | `affine-components/src/hover/middlewares/safe-area.ts` | [answer 24392281](https://stackoverflow.com/a/24392281), CC BY-SA 4.0 |
-  | `htmlToElement`, used by toasts | `affine-components/src/toast/html-to-element.ts` | [answer 35385518](https://stackoverflow.com/a/35385518), an earlier revision, CC BY-SA |
-  | `lineEllipseIntersects`, used by ellipses | `global/src/gfx/math.ts` | [an article](https://raw.org/math/computer-graphics/line-segment-ellipse-intersection/) with no licence, which the code calls its reference |
-  | `number2roman`, used by numbered lists | `affine-block-list/src/utils/get-number-prefix.ts` | [a gist](https://gist.github.com/imilu/00f32c61e50b7ca296f91e9d96d8e976) with no licence |
+Ours are in `packages/web/src/lib/notes-editor-patches/`, each written from a description of what it must do, by somebody
+who had seen neither the package nor the source. A Vite plugin (`packages/hundredfold/scripts/swap-functions.mjs`) puts
+them in the old ones' places as the files are loaded, in the app's build and its web workers', because a patch would quote
+what it removes. The build fails if something is not where the plugin looks, or if a copy of its file is bundled
+unswapped. Nothing specific to most of them survives minifying, so the check is on the swap. The toast's parser is given
+only its own constant markup: a toast's message is set as text.
 
-  Ours are in `packages/web/src/lib/notes-editor-patches/`, each written from a description of what it must do, by somebody
-  who had seen neither the package nor the source. A Vite plugin (`packages/hundredfold/scripts/swap-functions.mjs`) puts
-  them in the old ones' places as the files are loaded, in the app's build and its web workers', because a patch would
-  quote what it removes. The build fails if a function is not where the plugin looks, or if a copy of its file is bundled
-  unswapped. Nothing specific to the old functions survives minifying, so the check is on the swap. The toast's parser is
-  given only its own constant markup: a toast's message is set as text.
+The hand-drawn style is the only loss a person could notice. A shape or connector stored as hand-drawn is drawn plain, and
+the stored value is kept. It is compared in pictures of every shape and connector end, light and dark, at three zooms.
+
 - **The other Stack Overflow links** were each compared with the answer or, for a question, its answers. They point at a
   browser quirk or a single standard call (`offsetParent`, `matches(':hover')`, an Android `beforeinput` workaround, a CSS
   `overflow` rule, a TypeScript typing trick), with no code of the answer's beyond that. The wheel function that links
@@ -369,28 +376,7 @@ a web address or one of the words in `WORDS`, including comments inside styleshe
 package by the editor's authors is installed: their theme is replaced by ours and was not opened.
 
 On 0.22.4: 70 packages, 2,460 files, 3,227 comments, 326 hits, 112 of them with an address. 28 hits point at somebody
-else's code, all of it treated as shipped (below). The other 298 are documentation, standards and issue links, or the words
-used in their ordinary sense.
-
-| File | Source | Licence | What we did |
-| --- | --- | --- | --- |
-| `curve.ts` (bounding box), `safe-area.ts` (segments), `html-to-element.ts`, `math.ts` (ellipse), `get-number-prefix.ts` | the five above | not permissive | replaced by ours |
-| `affine-block-latex/src/adapters/markdown/preprocessor.ts` | LibreChat, by way of an issue comment | MIT | notice |
-| `affine-shared/src/utils/file/filesys.ts` | web.dev code sample | Apache-2.0 | notice |
-| `safe-area.ts`, `affine-components/src/toolbar/tooltip.ts` | Floating UI | MIT | notice |
-| `affine-block-surface/src/utils/index.ts`, `global/src/gfx/math.ts` (hit test) | Excalidraw | MIT | notice |
-| `affine-model/src/elements/shape/api/ellipse.ts` | Excalidraw; the method is 0xfaded's | MIT | notice |
-| `global/src/gfx/curve.ts` (roots) | bezier.js | MIT | notice |
-| `global/src/gfx/math.ts`, `curve.ts` (no comment names it; found in review) | paper.js | MIT | notice |
-| `global/src/gfx/model/vec.ts` | tldraw at `24cad6959f59` | MIT | notice |
-| `global/src/di/stable-hash.ts`, `container.ts` | stable-hash, core-js | MIT | notice |
-| `global/src/lit/signal-watcher.ts`, `watch.ts` | Lit | BSD-3-Clause | notice |
-| `affine-shared/src/adapters/markdown/gfm.ts` | mdast-util-gfm-autolink-literal | MIT | notice |
-| `store/src/adapter/base.ts` | estree-walker | MIT | notice |
-| `affine-block-code/src/code-block-service.ts` | Shiki | MIT | notice |
-| `affine-shared/src/utils/figma-squircle/` | figma-squircle, after MartinRGB | MIT | notice |
-| `data-view/src/core/utils/utils.ts` | jQuery | MIT | notice |
-| `affine-block-surface/src/utils/points-on-curve/` | points-on-curve, a whole library in a directory, as are rough and perfect-freehand | MIT | notice |
+else's code. The other 298 are documentation, standards and issue links, or the words used in their ordinary sense.
 
 Looked at and not counted as copies: a CSS triangle's generated values (apps.eky.hk), a two-line scribble workaround
 (mikepk.com), the constant from a paper in `shape/rect.ts`, a top-level-domain list and pattern, and links beside single
@@ -463,6 +449,32 @@ for (const id of names) {
 }
 console.log(JSON.stringify({ packages: names.length, files, comments: total, hits }))
 ```
+
+### Reading the functions
+
+A search cannot see a copy without a comment, so functions were then read.
+
+**The list.** Every `.ts` file of an `@blocksuite/*` package that the bundler puts in the build or a worker, parsed with
+TypeScript 5. From them, every function still in the bundler's output after it drops unused code, that uses nothing of the
+editor's own: no `this`, and nothing imported or declared beside it but values and functions that pass the same test. Added
+whatever that test says: `global/src/gfx`, `affine-block-surface/src/utils`, `affine-gfx-connector/src` and
+`affine-components/src/color-picker/utils.ts`. Outside those four, functions of four lines or fewer are skipped. Features
+that are left out (databases, data views, maths, mentions, links to documents, footnotes, mind maps, templates, embeds,
+bookmarks, callouts) are not on it.
+
+**Read**, each function given one of: own work, a known source with its licence, or cannot tell.
+
+| Group | Functions | Found borrowed and not already dealt with | Of those, not shipped |
+| --- | --- | --- | --- |
+| `global/src/gfx` | 255 | 27 | 2 |
+| The rest of the four places | 281 | 23 | 12 |
+| `affine-shared` and `std` | 265 | 6 | 0 |
+
+**Not read yet:** 334 functions in the other packages, which wait until the parts we leave out are cut from the build.
+
+**What is left over, an open risk.** Code copied without credit can still be in what was not read, or among the functions
+read and taken for the authors' own. A reader cannot prove that anything is original. The editor's authors often leave a
+source unnamed, so the rest, and any new version, should be assumed to hold some.
 
 ## 9. Security fixes in `blocksuite/` since 0.22.4
 

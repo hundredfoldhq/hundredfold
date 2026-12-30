@@ -121,6 +121,15 @@ export const SWAPS = [
     };
   }),
   {
+    package: "affine-shared",
+    file: "utils/file/header-value-parser",
+    name: "getFilenameFromContentDisposition",
+    declaration: "export const getFilenameFromContentDisposition",
+    whole: true,
+    module: "content-filename.ts",
+    ours: (from) => ({ import: "", body: `export { filenameFromDisposition as getFilenameFromContentDisposition } from ${from};\n` }),
+  },
+  {
     package: "affine-block-list",
     file: "utils/get-number-prefix",
     name: "number2roman",

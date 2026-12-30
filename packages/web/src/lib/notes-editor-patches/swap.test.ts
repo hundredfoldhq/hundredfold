@@ -1,5 +1,6 @@
 import { whenHover } from '@blocksuite/affine/components/hover'
 import { toast } from '@blocksuite/affine/components/toast'
+import { getFilenameFromContentDisposition } from '@blocksuite/affine/shared/utils'
 import { AStarRunner, RoughCanvas } from '@blocksuite/affine/blocks/surface'
 import { getBezierCurveBoundingBox, lineEllipseIntersects, pointOnPolygonStoke, Polyline } from '@blocksuite/affine/global/gfx'
 import { createRequire } from 'node:module'
@@ -7,6 +8,7 @@ import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import { distanceToSegment } from './distance-to-segment'
 import * as clean from './clean-canvas'
+import { filenameFromDisposition } from './content-filename'
 import { markupToNode } from './markup-to-node'
 import { toRoman } from './roman-numeral'
 import { segmentEllipsePoints } from './segment-ellipse'
@@ -18,6 +20,7 @@ vi.mock('./roman-numeral', () => ({ toRoman: vi.fn(() => 'ours') }))
 vi.mock('./segment-ellipse', () => ({ segmentEllipsePoints: vi.fn(() => [[5, 6]]) }))
 vi.mock('./distance-to-segment', () => ({ distanceToSegment: vi.fn(() => 0) }))
 vi.mock('./polyline-point', () => ({ pointAt: vi.fn(() => [1, 1]), pointAtLength: vi.fn(() => [2, 2]) }))
+vi.mock('./content-filename', () => ({ filenameFromDisposition: vi.fn(() => 'ours') }))
 vi.mock('./bezier-bounds', () => ({ bezierBounds: () => ({ x: 1, y: 2, w: 3, h: 4 }) }))
 vi.mock('./segments-cross', () => ({ segmentsCross: vi.fn(() => false) }))
 vi.mock('./markup-to-node', () => ({ markupToNode: vi.fn(() => document.createElement('div')) }))
@@ -83,5 +86,10 @@ describe("the editor's packages", () => {
     const runner = new AStarRunner([[0, 0, 0], [10, 0, 0]], [0, 0, 0], [10, 0, 0], [0, 0, 0], [10, 0, 0])
     runner.run()
     expect(enqueue).toHaveBeenCalled()
+  })
+
+  it('ask our module for the name of a downloaded file', () => {
+    expect(getFilenameFromContentDisposition('attachment; filename=a.png')).toBe('ours')
+    expect(filenameFromDisposition).toHaveBeenCalled()
   })
 })
