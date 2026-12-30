@@ -92,6 +92,7 @@ describe('useStickToBottom — the reader scrolls up while content is arriving',
     ['a scrollbar drag', (el) => { fireEvent.pointerDown(el) }],
     ['PageUp', () => { fireEvent.keyDown(document.body, { key: 'PageUp' }) }],
     ['Shift+Space', () => { fireEvent.keyDown(document.body, { key: ' ', shiftKey: true }) }],
+    ['ArrowUp inside the transcript', (el) => { fireEvent.keyDown(el, { key: 'ArrowUp' }) }],
   ]
   it.each(inputs)('stops following for %s', (_name, input) => {
     const { el, relayout, scrollUp, follows } = mount()
@@ -105,6 +106,19 @@ describe('useStickToBottom — the reader scrolls up while content is arriving',
   const notScrollingUp: Array<[string, (el: HTMLElement) => void]> = [
     ['a wheel turned down', (el) => { fireEvent.wheel(el, { deltaY: 40 }) }],
     ['a tap', (el) => { fireEvent.touchStart(el, finger(100)); fireEvent.touchEnd(el) }],
+    ['a right button still held', (el) => { fireEvent(el, new MouseEvent('pointerdown', { bubbles: true, button: 2 })) }],
+    ['a press whose release a context menu took', (el) => { fireEvent.pointerDown(el); fireEvent.contextMenu(el) }],
+    ['an arrow key used by another widget', () => {
+      const other = document.body.appendChild(document.createElement('button'))
+      fireEvent.keyDown(other, { key: 'ArrowUp' })
+      other.remove()
+    }],
+    ['a key something else has handled', () => {
+      const taken = (event: Event) => event.preventDefault()
+      document.body.addEventListener('keydown', taken)
+      fireEvent.keyDown(document.body, { key: 'PageUp' })
+      document.body.removeEventListener('keydown', taken)
+    }],
     ['a button since released', (el) => { fireEvent.pointerDown(el); fireEvent.pointerUp(window) }],
     ['a key typed into a field', () => {
       const field = document.body.appendChild(document.createElement('textarea'))

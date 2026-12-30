@@ -17,9 +17,8 @@ export const READER_INPUT_WINDOW_MS = 500
 /** How long pins wait after the reader asks to go up, so their scroll can start. */
 export const PIN_HOLD_MS = 200
 
-/** Keys that move a scroller towards its start, alone and with Shift. */
+/** Keys that move a scroller towards its start. */
 const UPWARD_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
-const UPWARD_SHIFT_KEYS = new Set(['Tab', ' '])
 
 /** How far a finger travels down the screen before it is a scroll and not a tap. */
 const TOUCH_SLOP_PX = 4
@@ -49,9 +48,17 @@ function isTextEntry(target: EventTarget | null): boolean {
   return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]') !== null
 }
 
-function scrollsUp(event: KeyboardEvent): boolean {
-  if (isTextEntry(event.target)) return false
-  return UPWARD_KEYS.has(event.key) || (event.shiftKey && UPWARD_SHIFT_KEYS.has(event.key))
+/** A key scrolls the transcript from inside it or from around it (the page body), not from another widget. */
+function reaches(target: EventTarget | null, node: HTMLElement): boolean {
+  return target instanceof Node && (node.contains(target) || target.contains(node))
+}
+
+function scrollsUp(event: KeyboardEvent, node: HTMLElement): boolean {
+  if (event.defaultPrevented || isTextEntry(event.target)) return false
+  // Focus moving backwards can scroll the transcript from anywhere after it.
+  if (event.key === 'Tab') return event.shiftKey
+  if (!reaches(event.target, node)) return false
+  return UPWARD_KEYS.has(event.key) || (event.shiftKey && event.key === ' ')
 }
 
 type Listener = [EventTarget, string, (event: Event) => void]
@@ -81,6 +88,7 @@ function watchReaderInput(node: HTMLElement, onHoldEnd: () => void): ReaderInput
     holding = window.setTimeout(onHoldEnd, PIN_HOLD_MS)
   }
   const fingerY = (event: Event) => (event as TouchEvent).touches?.[0]?.clientY ?? 0
+  const release = () => { pressing = false }
   const listeners: Listener[] = [
     [node, 'wheel', (event) => { if ((event as WheelEvent).deltaY < 0) asked() }],
     [node, 'touchstart', (event) => { touchFrom = fingerY(event) }],
@@ -88,10 +96,15 @@ function watchReaderInput(node: HTMLElement, onHoldEnd: () => void): ReaderInput
     [node, 'touchmove', (event) => { if (fingerY(event) - touchFrom > TOUCH_SLOP_PX) asked() }],
     [node, 'touchend', () => { if (performance.now() - askedAt < READER_INPUT_WINDOW_MS) asked() }],
     // A scrollbar drag, or a text selection dragged past the edge.
-    [node, 'pointerdown', (event) => { if ((event as PointerEvent).pointerType !== 'touch') pressing = true }],
-    [window, 'pointerup', () => { pressing = false }],
-    [window, 'pointercancel', () => { pressing = false }],
-    [window, 'keydown', (event) => { if (scrollsUp(event as KeyboardEvent)) asked() }],
+    [node, 'pointerdown', (event) => {
+      const { pointerType, button } = event as PointerEvent
+      if (pointerType !== 'touch' && !(button > 0)) pressing = true
+    }],
+    [window, 'pointerup', release],
+    [window, 'pointercancel', release],
+    // A context menu can swallow the release.
+    [window, 'contextmenu', release],
+    [window, 'keydown', (event) => { if (scrollsUp(event as KeyboardEvent, node)) asked() }],
   ]
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener, { passive: true })
   return {
