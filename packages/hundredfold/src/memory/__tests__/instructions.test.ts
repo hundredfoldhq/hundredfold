@@ -181,7 +181,7 @@ describe("the Memory section", () => {
     privacy.markSession(w.h.db, session.id, "vault");
     privacy.markSession(w.h.db, session.id, "platform");
     try {
-      const nowhere = "This session carries private content of more than one board, so it has nowhere to write.";
+      const nowhere = "This session carries private content, so it has nowhere to write.";
       expect(section(build(session.id))).toContain(`- ${nowhere}\n- You recall from`);
       expect(memoryNotice(sessionScope(w.h.db, session)!)).toBe(`[Memory changed] ${nowhere} You recall from Support and Company.`);
     } finally {

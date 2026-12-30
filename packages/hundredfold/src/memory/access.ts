@@ -42,6 +42,15 @@ export function depositPerson(db: Database, session: Session): string | undefine
   return accountIsOn(db, person) ? person : undefined;
 }
 
+/**
+ * Whether a store is the personal store of somebody whose account is disabled or gone. Nothing new goes into it, whoever
+ * asks (spec, "Edge Cases"). Who may read it is still the board's membership answer alone.
+ */
+export function isOwnerOff(db: Database, store: StoreId): boolean {
+  const owner = privateBoardOfStore(db, store)?.personalOwner;
+  return !!owner && !accountIsOn(db, owner);
+}
+
 /** The operator has no account until one is confirmed as theirs, which then stands for them. */
 function accountIsOn(db: Database, person: string): boolean {
   if (person !== OPERATOR_ASSIGNEE) {

@@ -102,11 +102,16 @@ interface Target {
   deposit: boolean;
 }
 
-/** A marked session writes to its write store and nowhere else (FR-015), and by deposit where it is not a member. */
+/**
+ * A marked session writes to its write store and nowhere else (FR-015), and by deposit where it is not a member. While
+ * it may not be told that store's name it names none: success would confirm a guess at it (FR-005b).
+ */
 function markedTarget(asked: SessionCall, name: string | undefined): Target {
   const { scope } = asked;
   const store = name === undefined ? scope.writeStore : storeNamed(asked, name);
-  if (store === null || store !== scope.writeStore) throw privateMark(scope, name === undefined ? {} : aboutSessionStore(asked, name));
+  if (store === null || store !== scope.writeStore || (name !== undefined && scope.writeHidden)) {
+    throw privateMark(scope, name === undefined ? {} : aboutSessionStore(asked, name));
+  }
   return { store, rule: name === undefined ? "mark" : "named", deposit: !scope.privates.includes(store) };
 }
 

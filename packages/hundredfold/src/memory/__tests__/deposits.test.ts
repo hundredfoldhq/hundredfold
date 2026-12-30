@@ -94,6 +94,35 @@ describe("a deposit", () => {
   });
 });
 
+describe("the personal store of an account that has since been disabled", () => {
+  it("takes nothing from a session marked before, by default or by name, a member's among them", async () => {
+    const { userId } = await person();
+    const chat = p.actingFor(`user:${userId}`);
+    const id = (await write(chat, "personal")).body.id as string;
+    const [board] = personalBoards(`user:${userId}`) as [string];
+    p.grant(board, "vault-agent");
+    const member = p.member(board, "vault-agent");
+    p.mark(chat, board);
+    const unmarked = w.session("vault-agent").id;
+    const before = p.entries();
+    w.h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(userId);
+
+    for (const session of [chat, member]) {
+      expect((await p.scope(session)).writeStore).toBeNull();
+      for (const store of [undefined, "personal", `board:${board}`]) {
+        const reply = await write(session, store);
+        expect([store, reply.status, reply.body]).toEqual([store, 403, {
+          error: "This session carries private content, so it has nowhere to write.", code: "private_mark",
+        }]);
+      }
+    }
+    expect((await w.as(member, "PATCH", `/api/memory/entries/${id}`, { text: "x", version: 1 })).body.code).toBe("private_mark");
+    const named = await write(unmarked, `board:${board}`);
+    expect([named.status, named.body]).toEqual([409, { error: "That store takes no new entries.", code: "store_closed" }]);
+    expect(p.entries()).toEqual(before);
+  });
+});
+
 describe("a deposit into a store that holds the fact already (SC-004)", () => {
   /** What the database was asked while the request was answered. */
   async function statements(run: () => Promise<unknown>): Promise<string[]> {

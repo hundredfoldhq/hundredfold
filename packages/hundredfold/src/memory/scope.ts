@@ -12,7 +12,7 @@ import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { sessionScopeDepartment } from "../sessions/session-scope.js";
 import type { Session } from "../shared/types.js";
 import { departmentScope, employeeDepartment } from "../work-items/department-scope.js";
-import { isPrivateStore } from "./access.js";
+import { isOwnerOff, isPrivateStore } from "./access.js";
 import { pinnedTodo, type Pinned } from "./pin.js";
 import { storeName } from "./store-names.js";
 import { boardStore, COMPANY_STORE, type StoreId } from "./types.js";
@@ -41,8 +41,8 @@ interface ScopeRules {
 }
 
 /**
- * With no write store the session writes nowhere: `noMemory` says why it has no memory at all, and without it the session
- * carries the marks of boards no one of which may take what it read on the others.
+ * With no write store the session writes nowhere: `noMemory` says why it has no memory at all, and without it no board the
+ * session is marked with has a store that may take what it read.
  */
 export type SessionScope = ScopeRules & (
   | { writeStore: StoreId; rule: Exclude<ScopeRule, "unavailable">; noMemory: null }
@@ -123,12 +123,13 @@ interface Ruled {
 
 /**
  * Rule 1, for a session marked with these boards. Its write goes to the one whose every reader may read the others too,
- * and to the first it was marked with when several do (spec, "Edge Cases"). It recalls those of them it may read, then
+ * and to the first it was marked with when several do (spec, "Edge Cases"). A personal store whose owner's account is
+ * off takes nothing, so it is never the one. It recalls those of them it may read, then
  * what it could before that is not private.
  */
 function markedScope({ db, session, store, privates, mayRead, todoId }: Ruled, marks: string[]): SessionScope {
   const held = new MarkedSession(db, session.id, marks, () => orgRegistry().keys());
-  const taking = inMarkOrder(db, session.id, marks).find((board) => held.mayWrite(board));
+  const taking = inMarkOrder(db, session.id, marks).find((board) => held.mayWrite(board) && !isOwnerOff(db, boardStore(board)));
   const writeStore = taking === undefined ? null : boardStore(taking);
   const readable = marks.filter(mayRead).map(boardStore);
   const writeHidden = writeStore !== null && !readable.includes(writeStore);

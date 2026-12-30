@@ -120,6 +120,23 @@ describe("a marked session with no store it may name", () => {
     expect((await w.as(session, "PATCH", `/api/memory/entries/${id}`, { text: "x", version: 1 })).body).toEqual({ error, code: "private_mark" });
   });
 
+  it("is not told it has guessed the hidden store: naming it answers as any other name, and naming none still deposits", async () => {
+    p.hideFromAll("vault");
+    p.hide("platform");
+    const session = w.session("support-agent").id;
+    p.mark(session, "vault");
+    const error = "This session carries private content, so it writes to a private store and nowhere else.";
+    for (const store of ["vault", "board:vault", "no-such", "platform", "company", "personal"]) {
+      const reply = await w.as(session, "POST", "/api/memory/entries", { text: "x", store });
+      expect([store, reply.status, reply.body]).toEqual([store, 403, { error, code: "private_mark" }]);
+    }
+    expect(p.entries()).toEqual([]);
+    const lines = p.lines();
+    expect(lines.slice(0, 2)).toEqual(Array(2).fill(lines[2]));
+    const reply = await w.as(session, "POST", "/api/memory/entries", { text: "x" });
+    expect([reply.status, reply.body]).toEqual([201, { id: expect.any(String), stored: true }]);
+  });
+
   it("is refused every write when the marks leave it nowhere", async () => {
     p.hide("vault");
     p.hide("platform");
@@ -129,7 +146,7 @@ describe("a marked session with no store it may name", () => {
     for (const store of [undefined, "company", "vault"]) {
       const reply = await w.as(session, "POST", "/api/memory/entries", { text: "x", store });
       expect([store, reply.body]).toEqual([store, {
-        error: "This session carries private content of more than one board, so it has nowhere to write.", code: "private_mark",
+        error: "This session carries private content, so it has nowhere to write.", code: "private_mark",
       }]);
     }
     expect(p.entries()).toEqual([]);

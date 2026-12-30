@@ -38,7 +38,7 @@ export const NO_MEMORY: Record<NoMemory, string> = {
   dedicated: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.",
 };
 
-export const NOWHERE_TO_WRITE = "This session carries private content of more than one board, so it has nowhere to write.";
+export const NOWHERE_TO_WRITE = "This session carries private content, so it has nowhere to write.";
 
 /** The write store's name as the session may be told it, `shown` deciding how a name is written. */
 export function writeStoreName(scope: SessionScope, shown: (store: string) => string): string {

@@ -44,7 +44,7 @@ Phase 3 adds, each only when it is true:
 
 A marked session's write line ends "because this session works with private content". One that is no member of its
 write store is told "a private store" and never its name, and one with no write store is told "This session carries
-private content of more than one board, so it has nowhere to write." A session that started on a Todo of a
+private content, so it has nowhere to write." A session that started on a Todo of a
 dedicated department it is no member of (FR-005c) gets one line in place of the list: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own."
 
 The third line is left out when neither of the others applies. Nothing is said about private stores

@@ -32,7 +32,7 @@ field ships.
 | 403 | `not_allowed` | the caller may read the entry but not do this to it |
 | 404 | `not_found` | no such entry, or one in a store the caller may not read |
 | 409 | `version_conflict` | body adds `current` (the entry) |
-| 409 | `store_closed` | the department is archived: no new entry, move into it or adoption. What it holds can still be edited, archived, restored, moved out and deleted |
+| 409 | `store_closed` | the department is archived, or the store is the personal store of somebody whose account is disabled or gone: no new entry, move into it or adoption. What it holds can still be edited, archived, restored, moved out and deleted |
 | 409 | `not_archived` | deleting for good an entry that is not archived |
 | 409 | `confirm_move` | a move out of a private store without `confirm`; adds `readers` and, when there are any, `otherReaders` |
 | 409 | `namespace_in_use` | see `POST /adopt` |
@@ -50,8 +50,9 @@ company's store see it. A member does not, their own refusals included.
 
 A store the caller may not read is never named in an answer. Where a session's own write store is one
 (it was marked by a reply and is not a member), its name is "a private store" and its id is null,
-here and in the refusal text. With no write store, the refusal reads "This session carries private
-content of more than one board, so it has nowhere to write."
+here and in the refusal text. While it is so hidden, a write that names any store is `private_mark`, its own store included, or success would
+confirm a guess at the name. With no write store, the refusal reads "This session carries private content, so it
+has nowhere to write."
 
 ## The entry
 
@@ -97,8 +98,8 @@ with `not_allowed`.
 marked session, which may still name in a recall anything it recalls or is a member of. A scoped session is held to its
 department's private store, whatever the person it acts for may read; it may still deposit for that person.
 
-`recall` follows FR-008. With marks of several private boards and no single store that fits,
-`writeStore` is null. For a marked session that is not a member `writeStore` is
+`recall` follows FR-008. A marked session's write store is never the personal store of somebody whose account is
+disabled or gone. With no marked board's store that may take what it read, `writeStore` is null. For a marked session that is not a member `writeStore` is
 `{ "id": null, "name": "a private store" }`, `because` is "this session works with private
 content", and `private` does not list it.
 
