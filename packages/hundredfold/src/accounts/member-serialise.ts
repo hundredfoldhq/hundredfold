@@ -432,6 +432,8 @@ function memberDetailValue(value: unknown, viewer: Viewer, key?: string): unknow
     if (isSessionKey(name)) continue;
     const scrubbed = memberDetailValue(entry, viewer, name);
     if (scrubbed !== DROPPED) kept[name] = scrubbed;
+    // A pair's skip still reads as one where its earlier Todo is not theirs to read.
+    else if (name === "skippedFor") kept[name] = null;
   }
   return kept;
 }

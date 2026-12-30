@@ -240,7 +240,7 @@ describe("whose move the later one's skip is", () => {
 });
 
 describe("what a board member reads of it", () => {
-  it.each(["ops", "design"])("names the earlier Todo only to one who holds its board (%s)", async (board) => {
+  it.each(["ops", "design"])("names the earlier Todo only to one who holds its board, else says null (%s)", async (board) => {
     const earlier = await s.repeat("Warm-up", "operator", { board });
     const later = await s.repeat("Practice");
     await s.order(later, earlier);
@@ -250,6 +250,6 @@ describe("what a board member reads of it", () => {
     const { events } = await s.ok(s.h.as(s.mia, "GET", `/api/member/todos/${L}`));
     const skipped = (events as Array<{ toStatus: string | null; detail: Record<string, unknown> }>).find((event) => event.toStatus === "cancelled")!.detail;
     expect(skipped).toMatchObject({ reason: "The Todo it comes after was skipped" });
-    expect(skipped.skippedFor).toBe(board === "ops" ? E : undefined);
+    expect(skipped).toHaveProperty("skippedFor", board === "ops" ? E : null);
   });
 });

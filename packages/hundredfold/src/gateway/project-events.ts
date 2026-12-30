@@ -71,14 +71,16 @@ export function projectName(id: unknown, todoId: string, tell: MayTell): Project
   return row && tell(row.department, todoId) ? { id, ref: `${row.department}:${row.slug}`, name: row.name } : null;
 }
 
-/** A skip's event names the earlier Todo it was skipped for, which goes for a reader who may not be told of that one. */
+/**
+ * A skip's event names the earlier Todo it was skipped for. A reader who may not be told of that one gets null there, not
+ * nothing: the move still reads as one of a pair.
+ */
 function withoutHiddenEarlier(event: WorkItemEvent, tell: MayTell): WorkItemEvent {
   const earlier = event.detail?.skippedFor;
   if (typeof earlier !== "string") return event;
   const item = getWorkItem(earlier);
   if (item && tell(boardOfTodo(item) ?? "", earlier)) return event;
-  const { skippedFor: _earlier, ...detail } = event.detail!;
-  return { ...event, detail: detail as typeof event.detail };
+  return { ...event, detail: { ...event.detail, skippedFor: null } as typeof event.detail };
 }
 
 /** A Todo's history as this reader may have it: each change of project named, or left out when nothing of it may be. */

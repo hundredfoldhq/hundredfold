@@ -69,6 +69,10 @@ Who may write is what those routes ask today, of the later one. The earlier one 
 - it is on the days that are listed anyway, the open ones and those closed in the last 14 days, and is read for all of a
   repeat's at once. A repeat whose owner lost its board lists none.
 
+A Todo's history says the same of the move itself, in `events[].detail.skippedFor` of a pair's skip (FR-045): the earlier
+Todo's id for a reader who may open it, and `null` for one who may not, or where no reader is judged. No other move has the
+field, so a client tells a pair's skip by it and not by the words of its `reason`.
+
 `GET /api/calendar`:
 
 - a block has `after`: the earlier ones that set where it is, as `earlier` above, only when there are any;

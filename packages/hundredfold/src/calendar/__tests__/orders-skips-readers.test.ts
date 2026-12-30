@@ -1,6 +1,6 @@
 /**
  * Who is told what a day was skipped for (specs/024-calendar-order, T040; research R6, FR-045): a reader who may not open
- * the earlier Todo is not given `skippedFor` in the later one's history. And what an earlier repeat that no longer makes
+ * the earlier Todo is given null for `skippedFor` in the later one's history. And what an earlier repeat that no longer makes
  * Todos does to a later one (T042; FR-030).
  */
 import type { Database as DatabaseType } from "better-sqlite3";
@@ -73,25 +73,26 @@ describe("what a day was skipped for", () => {
   it("is told to the operator, in the history that says why the day was skipped", async () => {
     const { E, L } = await skippedPair("platform");
     for (const detail of await told(L)) expect(detail).toMatchObject({ skippedFor: E, reason: "The Todo it comes after was skipped" });
+    // A skip that was not for a pair says nothing of it, to anyone.
+    for (const detail of await told(E)) expect(detail).not.toHaveProperty("skippedFor");
   });
 
-  it("is not told to an agent that is not on the earlier Todo's private board", async () => {
+  it("is null to an agent that is not on the earlier Todo's private board", async () => {
     const { L } = await skippedPair("engineering");
     makePrivate(db, "engineering");
     for (const detail of await told(L, await sessionOf())) {
-      expect(detail).not.toHaveProperty("skippedFor");
-      expect(detail).toMatchObject({ skipped: true });
+      expect(detail).toMatchObject({ skipped: true, skippedFor: null });
     }
   });
 
-  it("is told to an agent held to one department of a Todo of its own, and not of another's", async () => {
+  it("is told to an agent held to one department of a Todo of its own, and is null of another's", async () => {
     const own = await skippedPair("side-project", "side-project");
     const agent = await sessionOf("side-dev");
     for (const detail of await told(own.L, agent)) expect(detail).toMatchObject({ skippedFor: own.E });
     await settle();
     clean(db);
     const other = await skippedPair("platform", "side-project");
-    for (const detail of await told(other.L, agent)) expect(detail).not.toHaveProperty("skippedFor");
+    for (const detail of await told(other.L, agent)) expect(detail).toHaveProperty("skippedFor", null);
   });
 });
 
