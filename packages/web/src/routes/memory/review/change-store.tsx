@@ -9,6 +9,7 @@ import { ChoiceButtons, ChoiceList, type Choice } from "../choice-list"
 import { Confirm } from "../entry-dialogs"
 import { takesEntries } from "../labels"
 import { Sheet } from "../sheet"
+import { pinWords } from "./words"
 
 function note(store: MemoryStoreWire): string | undefined {
   if (store.kind === "personal") return "Only you"
@@ -43,10 +44,17 @@ export function ChangeStore({ row, stores, phone, pending, onPick }: {
     </Button>
   )
   if (phone) {
+    // The sheet covers the row, and with it what the row says of the pin.
+    const pin = pinWords([row])
     return (
       <>
         {button(() => { if (!pending) setOpen(true) })}
-        {open && <Sheet title={title} onClose={() => setOpen(false)}>{list()}</Sheet>}
+        {open && (
+          <Sheet title={title} onClose={() => setOpen(false)}>
+            {pin && <p className="mem-dlg__p mem-say--quiet">{pin}</p>}
+            {list()}
+          </Sheet>
+        )}
       </>
     )
   }
@@ -87,16 +95,18 @@ export function ChangeStores({ rows, stores, phone, onMove, onClose }: {
   const movable = rows.filter((row) => row.kind !== "duplicate")
   const here = sharedStore(movable)
   const chosen = stores.find((store) => store.id === picked && store.id !== here && takesEntries(store)) ?? null
-  const moving = chosen ? movable.filter((row) => row.entry.store !== chosen.id).length : 0
+  const moving = movable.filter((row) => row.entry.store !== chosen?.id)
+  const pin = pinWords(moving)
   return (
     <Confirm phone={phone} title={`Move ${entries(movable.length)} to`} onClose={onClose}>
       <LeftOut duplicates={rows.length - movable.length} />
+      {pin && <p className="mem-dlg__p mem-say--quiet">{pin}</p>}
       <ChoiceList label={`Move ${entries(movable.length)} to`} selected={chosen?.id ?? ""} choices={choices(stores, here)} onPick={setPicked} />
       {picked !== "" && !chosen && <p className="mem-error" role="alert">That store takes no new entries now. Pick another store.</p>}
       <div className="mem-dlg__f">
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
         <Button aria-disabled={!chosen || undefined} onClick={() => { if (chosen) onMove(chosen.id) }}>
-          {chosen ? `Move ${moving.toLocaleString("en-GB")} to ${chosen.name}` : "Move"}
+          {chosen ? `Move ${moving.length.toLocaleString("en-GB")} to ${chosen.name}` : "Move"}
         </Button>
       </div>
     </Confirm>

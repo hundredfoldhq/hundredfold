@@ -167,6 +167,8 @@ is loaded; where there is more, it says so, and **Load more** brings the rest. O
 skips entries with no suggested store, and a change of destination skips duplicates. The page then says how many were
 done and skipped, and marks beside its row each one that was not done, and why.
 
+A move takes a [pin](#pinned-entries) off. Where accepting or changing would move a pinned entry, the page says so first.
+
 If accepting or changing would move anything out of a [private store](#private-stores-on-the-page), the page first names
 who will be able to read it. Nothing at all is done until you say yes, your rejections included.
 

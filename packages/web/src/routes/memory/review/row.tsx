@@ -8,7 +8,7 @@ import type { NameStore } from "../history"
 import { StateMark } from "../state-mark"
 import { ChangeStore } from "./change-store"
 import { useOlder } from "./use-review"
-import { KIND_LABEL, missWords, SOURCE_LABEL, type Verb } from "./words"
+import { KIND_LABEL, missWords, pinWords, SOURCE_LABEL, type Verb } from "./words"
 import type { Miss } from "./state"
 
 const KIND_ICON: Record<SuggestionKind, typeof User> = { move: SquareArrowRight, personal: User, duplicate: Copy }
@@ -109,20 +109,27 @@ function Actions(props: RowProps) {
   const { row, stores, phone, pending, onDecide } = props
   const press = (verb: Verb) => () => { if (!pending) onDecide(verb) }
   const change = <ChangeStore row={row} stores={stores} phone={phone} pending={pending} onPick={(store) => onDecide("change", store)} />
+  // Said on the row, since Accept moves at one press.
+  const pin = row.kind !== "duplicate" && pinWords([row])
+  const unpins = pin && <p className="mem-sug__note">{pin}</p>
   // Not `disabled` while a decision is on its way: a disabled button drops the focus it holds.
   const busy = pending || undefined
   if (row.target === null) {
     return (
-      <div className="mem-sug__a">
-        {change}
-        <Button variant="ghost" className="mem-sug__more" aria-disabled={busy} onClick={press("keep")}>Keep here</Button>
-      </div>
+      <>
+        {unpins}
+        <div className="mem-sug__a">
+          {change}
+          <Button variant="ghost" className="mem-sug__more" aria-disabled={busy} onClick={press("keep")}>Keep here</Button>
+        </div>
+      </>
     )
   }
   const why = barred(row, props)
   return (
     <>
       {why && <p className="mem-sug__note">{why}</p>}
+      {unpins}
       <div className="mem-sug__a">
         {!why && <Button variant="secondary" className="mem-sug__go" aria-disabled={busy} onClick={press("accept")}><Check size={16} aria-hidden />Accept</Button>}
         {row.kind === "move" && change}
