@@ -2964,6 +2964,26 @@ function escapedContinuationSpans(text: string): Span[] {
   return spans;
 }
 
+/**
+ * A quoted value after a line break that a string writes, with no space: `--token\n"x"`. Not where the quote is followed
+ * as the end of a string is: `"usage: --token\n" + more`.
+ */
+const AFTER_WRITTEN_BREAK = new RegExp(
+  String.raw`(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})[ \t]{0,64}(?:\\+(?:r\\+)?n[ \t]{0,64}){1,8}(\\{0,16})(["'])(?![\s+,;.:&|<>)\]}\\]|$)`,
+  "gi",
+);
+
+function writtenBreakSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  for (const m of text.matchAll(AFTER_WRITTEN_BREAK)) {
+    const [match, backslashes, quote] = m;
+    const from = m.index + match.length;
+    const to = pairValueEnd(text.slice(0, from + WORD_REACH), from, { quote, backslashes: backslashes.length, around: () => [] }, true);
+    if (to > from && text.startsWith(backslashes + quote, to)) spans.push([from, to]);
+  }
+  return spans;
+}
+
 /** curl's token in splices, up to the splice that ends its word: it may hold an operator, a line break or an apostrophe. */
 const SPLICED_BEARER = new RegExp(String.raw`(?<![\w-])--oauth2-bearer${OPTION_SEPARATOR}(${SPLICE.source})`, "gi");
 const SPLICE_AT_WORD_END = /(?=[\s"']|$)/y;
@@ -3078,6 +3098,7 @@ function optionValueSpans(text: string): Span[] {
   append(spans, shellValueSpans(text, ANY_LATE_OPTION));
   for (const item of ANY_OPTION_ITEM) append(spans, listItemSpans(text, item));
   append(spans, escapedContinuationSpans(text));
+  append(spans, writtenBreakSpans(text));
   append(spans, splicedBearerSpans(text));
   return spans;
 }

@@ -64,6 +64,36 @@ describe("a secret in quoting that hides only its start", () => {
   });
 });
 
+describe("a secret after a line break that a string writes", () => {
+  it.each(["--db-password", "--token", "--password", "--oauth2-bearer"])("is hidden: %s", (option) => {
+    for (const written of [`${B}n`, `${B}r${B}n`]) {
+      for (const quote of [`"`, "'"]) {
+        const command = (value: string) => `tool ${option}${written}${quote}${value}${quote} x`;
+        expect(redactText(command("zz1"))).toBe(command("[REDACTED]"));
+        expect(redactLargeText(command("zz1") + PADDING)).toBe(command("[REDACTED]") + PADDING);
+      }
+    }
+  });
+
+  it.each([1, 2])("is hidden in JSON written %i deep", (depth) => {
+    const written = (value: string) => {
+      let text = `tool --token\n"${value}" x`;
+      for (let at = 0; at < depth; at += 1) text = JSON.stringify({ out: text, k: "keep" });
+      return text;
+    };
+    expect(redactText(written("zz1"))).toBe(written("[REDACTED]"));
+  });
+
+  it.each([
+    `log("usage: --token${B}n" + more + "end");`,
+    `log("usage: --token${B}n", more, "end");`,
+    `const help = "  --token${B}n"\n  + "the token";`,
+    `print('set --token${B}n'.format('x'))`,
+  ])("is not read from the quote that ends the string: %j", (text) => {
+    expect(redactText(text)).toBe(text);
+  });
+});
+
 describe("a quote that ends the string around a name", () => {
   const BEFORE = ["", 'echo "a\nb"; ', 'say "\n', "it isn't\n", "size 5' x\n"];
   // Not `--token` or `--password`: the rule for their plain values reads the next quote as closing one, here as before.
