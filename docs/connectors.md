@@ -104,7 +104,7 @@ What is addressed or sent as a reply:
 | `/doctor`, `/cron` | Does what it always does |
 | Any other text starting with `/`, `/stop` included | Goes to the agent as typed |
 | A photo or file | Put `@name` in the caption, or send it as a reply |
-| An album | One caption with `@name` addresses the whole album |
+| An album | One caption with `@name` addresses the whole album, and an album sent as a reply goes whole to the agent it answers |
 | A voice message | Reply to the agent, or write `@name` in the caption. A name you say aloud is not read |
 | A forwarded message | Its words never address anyone |
 

@@ -41,6 +41,7 @@ describe("labelLine", () => {
     ["  Dev \r\n\t Lead  ", "Dev Lead"],
     ["Dev\u2028Lead\u0085Two\u0007", "Dev Lead Two"],
     [" \n ", ""],
+    [7, "7"],
   ])("keeps %j to one line", (name, line) => {
     expect(labelLine(name)).toBe(line);
   });

@@ -31,15 +31,22 @@ async function deliver(connector: Connector, target: Target, text: string, onFai
   });
 }
 
+export interface ConnectorTurnSurface extends TurnSurface {
+  /** The turn is over, however it ended. One that was stopped or reset is never `settled`, so its typing status is taken down here. */
+  ended(): Promise<void>;
+}
+
 /** Carry a turn over a chat connector: reactions, typing status, and replies. */
-export function createConnectorTurnSurface(options: ConnectorTurnSurfaceOptions): TurnSurface {
+export function createConnectorTurnSurface(options: ConnectorTurnSurfaceOptions): ConnectorTurnSurface {
   const { connector, target, decorate } = options;
   const capabilities = connector.getCapabilities();
   const threadTs = target.thread || target.messageTs;
   let deliveryError: string | null = null;
+  let typing = false;
 
   const setTyping = async (status: string): Promise<void> => {
     if (!decorate || !connector.setTypingStatus) return;
+    typing = status !== "";
     await connector.setTypingStatus(target.channel, threadTs, status).catch(() => {});
   };
   const react = async (add: readonly string[], remove: readonly string[]): Promise<void> => {
@@ -75,6 +82,9 @@ export function createConnectorTurnSurface(options: ConnectorTurnSurfaceOptions)
         cost: receipt.cost,
         durationMs: receipt.durationMs,
       });
+    },
+    async ended() {
+      if (typing) await setTyping("");
     },
   };
 }

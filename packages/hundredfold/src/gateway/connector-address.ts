@@ -13,16 +13,18 @@ import { scopedDepartmentOf } from "../work-items/department-scope.js";
  */
 export type Addressed = { employee: Employee; msg: IncomingMessage } | { unreachable: string; typed: boolean } | { unknown: true };
 
+type Refusal = Exclude<Addressed, { msg: IncomingMessage }>;
+
 /** The employee of that name whom a connector may reach. Scoped employees and a person's own agents are not among them. */
 function reachable(name: string, roster: ReadonlyMap<string, Employee>): Employee | undefined {
   let employee = roster.get(name);
   if (!employee) {
-    // An employee file may name a number.
     const alike = [...roster.values()].filter((candidate) => String(candidate.name).toLowerCase() === name.toLowerCase());
     if (alike.length === 1) employee = alike[0];
   }
   if (!employee || scopedDepartmentOf(employee.name) || personalEmployeeJobRefusal(initDb(), employee.name)) return undefined;
-  return employee;
+  // An employee file may name a number, which a session and a sent message would record as another name.
+  return { ...employee, name: String(employee.name) };
 }
 
 /**
@@ -75,13 +77,24 @@ function saidOfAlbum(msg: IncomingMessage): boolean {
  * Tell the chat, and give the message to no session. A typed name is answered in the same words whyever it cannot be
  * reached, and a reply without the name, which its sender never typed and may be a person's own agent's.
  */
-export async function refuse(msg: IncomingMessage, why: Exclude<Addressed, { msg: IncomingMessage }>, connector: Connector): Promise<void> {
-  removeSpentDownloads(msg.attachments.flatMap((attachment) => attachment.localPath ?? []));
+export async function refuse(msg: IncomingMessage, why: Refusal, connector: Connector): Promise<void> {
+  try {
+    await tell(msg, why, connector);
+  } finally {
+    removeSpentDownloads(msg.attachments.flatMap((attachment) => attachment.localPath ?? []));
+  }
+}
+
+async function tell(msg: IncomingMessage, why: Refusal, connector: Connector): Promise<void> {
   if (saidOfAlbum(msg)) return;
   logger.info(`Refused a ${msg.source} message: ${"unknown" in why ? "who it is for could not be looked up" : "the employee it is for cannot be reached"}`);
   const target = connector.reconstructTarget(msg.replyContext);
   target.messageTs ??= msg.messageId;
-  await connector.replyMessage(target, "unknown" in why
-    ? "Who this message is for could not be worked out, so it was not delivered. Please send it again."
-    : `No employee ${why.typed ? `called "${why.unreachable.slice(0, 64)}"` : "by that name"} can be reached from here. Your message was not delivered.`);
+  await connector.replyMessage(target, refusal(why));
+}
+
+function refusal(why: Refusal): string {
+  if ("unknown" in why) return "Who this message is for could not be worked out, so it was not delivered. Please send it again.";
+  const who = why.typed ? `No agent called "${why.unreachable.slice(0, 64)}" can` : "The agent you replied to can't";
+  return `${who} be reached from here. Your message was not delivered.`;
 }

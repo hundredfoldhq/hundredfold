@@ -15,7 +15,7 @@ import type {
 } from "../../shared/types.js";
 import { deriveSessionKey, buildReplyContext, isOldTelegramMessage } from "./threads.js";
 import { escapeTelegramMarkdown, formatResponse, stripTelegramMarkdown } from "./format.js";
-import { AlbumGate, type Album } from "./album.js";
+import { AlbumGate, type Album, type Lookup } from "./album.js";
 import { recordSender, senderOf, type BotChat } from "../shared/sent-by.js";
 import { TypingIndicators } from "./typing.js";
 import { addressesEmployees, leadingAddress } from "../shared/address.js";
@@ -149,7 +149,7 @@ export class TelegramConnector implements Connector {
       let addressText: string | undefined;
       let answersEmployee: string | undefined;
       let answeredText: string | undefined;
-      let lookupFailed: boolean | undefined;
+      let lookup: Lookup | undefined;
       let album: Promise<Album> | undefined;
       let albumKey: string | undefined;
       if (this.addressEmployees) {
@@ -161,9 +161,10 @@ export class TelegramConnector implements Connector {
             const answered = this.answered(String(telegramMsg.chat.id), repliedTo);
             answersEmployee = answered?.employee;
             answeredText = answered?.text;
+            lookup = "done";
           } catch (err) {
             logger.error(`[telegram] Could not look up who sent message ${repliedTo.message_id}: ${err instanceof Error ? err.message : err}`);
-            lookupFailed = true;
+            lookup = "failed";
           }
         }
         if (telegramMsg.media_group_id) {
@@ -172,6 +173,7 @@ export class TelegramConnector implements Connector {
             messageId: telegramMsg.message_id,
             addressText,
             answers: answersEmployee,
+            lookup,
           });
         }
       }
@@ -393,7 +395,7 @@ export class TelegramConnector implements Connector {
           addressText: whole?.addressText ?? addressText,
           answersEmployee: whole?.answers ?? answersEmployee,
           answeredText,
-          lookupFailed,
+          lookupFailed: (whole ?? { lookup }).lookup === "failed",
           album: albumKey,
         } : {}),
       };

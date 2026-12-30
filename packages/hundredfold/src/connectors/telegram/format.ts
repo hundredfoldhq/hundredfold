@@ -59,10 +59,12 @@ export function escapeTelegramMarkdown(text: string): string {
 
 /**
  * Split text into chunks that fit within Telegram's message length limit (4096 chars).
- * Converts markdown to Telegram format before chunking. `reserved` is room kept free in the first chunk.
+ * Converts markdown to Telegram format before chunking. `reserved` is room kept free in the first chunk for a heading,
+ * which then heads words: a chunk of blank lines alone would not be sent, and the heading would go to one with no room.
  */
 export function formatResponse(text: string, reserved = 0): string[] {
-  const converted = markdownToTelegram(text);
+  const formatted = markdownToTelegram(text);
+  const converted = reserved ? formatted.trimStart() : formatted;
   const [first = ""] = chunkText(converted, TELEGRAM_MAX_LENGTH - reserved);
   if (first === converted) return [first];
   return [first, ...chunkText(converted.slice(first.length).trimStart(), TELEGRAM_MAX_LENGTH)];

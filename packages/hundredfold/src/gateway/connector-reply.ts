@@ -23,7 +23,7 @@ function targetOf(connector: Connector, session: Speaking & { replyContext: Sess
  * swallowed so delivery failure never breaks completion.
  */
 export async function deliverConnectorReply(
-  session: Pick<Session, "source" | "connector" | "replyContext"> & { id?: string; employee?: string | null; sessionKey?: string },
+  session: Pick<Session, "source" | "connector" | "replyContext"> & { id?: string; employee?: string | null; sourceRef?: string },
   text: string,
   connectors: Map<string, Connector>,
 ): Promise<void> {

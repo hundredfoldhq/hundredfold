@@ -5,13 +5,19 @@ export interface AlbumPart {
   addressText?: string;
   /** The employee whose message this part replies to. */
   answers?: string;
+  /** Whether who sent the message this part replies to could be looked up. Absent when it replies to none. */
+  lookup?: Lookup;
 }
+
+export type Lookup = "done" | "failed";
 
 /** Who the album is for, as far as its parts say. */
 export interface Album {
   /** The caption that addresses the album: the earliest that starts with `@`. */
   addressText?: string;
   answers?: string;
+  /** Every part replies to the same message, so one that could be looked up answers for the rest. */
+  lookup?: Lookup;
 }
 
 /** How long after its last part an album's answer still holds for one arriving late. */
@@ -22,6 +28,7 @@ function read(parts: AlbumPart[]): Album {
   return {
     addressText: inOrder.find((part) => part.addressText?.trimStart().startsWith("@"))?.addressText,
     answers: inOrder.find((part) => part.answers)?.answers,
+    lookup: inOrder.find((part) => part.lookup === "done")?.lookup ?? inOrder.find((part) => part.lookup)?.lookup,
   };
 }
 
@@ -42,7 +49,8 @@ export class AlbumGate {
     if (earlier) {
       // Too late to be waited for: it follows the album, and adds only what the album had not said.
       const own = read([part]);
-      const album = { addressText: earlier.album.addressText ?? own.addressText, answers: earlier.album.answers ?? own.answers };
+      const { addressText, answers, lookup } = earlier.album;
+      const album = { addressText: addressText ?? own.addressText, answers: answers ?? own.answers, lookup: lookup ?? own.lookup };
       this.told.set(key, { album, at: Date.now() });
       return Promise.resolve(album);
     }

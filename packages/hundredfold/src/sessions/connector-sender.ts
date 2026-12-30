@@ -5,7 +5,8 @@ import type { IncomingMessage, Target } from "../shared/types.js";
 /** What of a session says whose its messages into a chat are. */
 export interface Speaking {
   employee?: string | null;
-  sessionKey?: string;
+  /** The chat it was opened for. Its key says so too, until `/new` keeps the session under another or it is duplicated. */
+  sourceRef?: string;
   source: string;
 }
 
@@ -15,9 +16,9 @@ export interface Speaking {
  * may still carry the employee its connector was once bound to: a reply to it belongs in that session, not in another.
  */
 export function markSender(target: Target, session: Speaking, displayName?: string): void {
-  const { employee, sessionKey, source } = session;
+  const { employee, sourceRef, source } = session;
   if (!employee) return;
-  const addressed = !!sessionKey?.endsWith(addressedSessionKey("", employee));
+  const addressed = !!sourceRef?.endsWith(addressedSessionKey("", employee));
   if (!addressed && source !== "cron") return;
   target.sentBy = employee;
   if (addressed) target.label = labelLine(displayName || orgRegistry().get(employee)?.displayName || "") || employee;

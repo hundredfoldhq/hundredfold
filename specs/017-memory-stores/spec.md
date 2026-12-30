@@ -454,6 +454,10 @@ default, replacing state files read by hand.
     reply names nobody, since its sender typed no name.
   - A chat's own session records no sender, even where it still carries the employee its connector
     was once bound to. A record belongs to the bot that sent the message.
+  - An addressed employee's session stays theirs for that chat when `/new` has replaced it or it is
+    duplicated: what it still sends there is recorded and headed as below.
+  - When who a message is for cannot be found out, the chat is told it was not delivered. An album is
+    decided as one, and only refused for this when no part's reply could be looked up.
   - What an addressed employee's session answers in the chat (turn answers, follow-ups, command
     answers) MUST start with its display name on a line of its own, on the first message only of an
     answer sent in several. It is added on sending, so it is in no transcript, escaped for the

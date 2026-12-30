@@ -40,7 +40,8 @@ vi.mock("../../voice/dictation.js", () => ({
 const home = createTestHome("hundredfold-connector-address-");
 fs.writeFileSync(path.join(home, "org", "dev.yaml"), "name: dev\ndisplayName: Dev Lead\nengine: claude\npersona: fixture\n");
 const { initDb } = await import("../../shared/db.js");
-const { TMP_DIR } = await import("../../shared/paths.js");
+const { ORG_DIR, TMP_DIR } = await import("../../shared/paths.js");
+const { scanOrg } = await import("../org.js");
 const registry = await import("../../sessions/registry.js");
 const { SessionManager } = await import("../../sessions/manager.js");
 const { TelegramConnector } = await import("../../connectors/telegram/index.js");
@@ -98,8 +99,8 @@ const replyingTo = (id: number) => {
 const last = () => posted[posted.length - 1]!;
 const session = (key = "telegram:42") => registry.getSessionBySessionKey(key);
 const sessionKeys = () => (initDb().prepare("SELECT session_key FROM sessions ORDER BY session_key").pluck().all() as string[]);
-const unreachable = (name: string) => `No employee called "${name}" can be reached from here. Your message was not delivered.`;
-const UNREACHABLE_REPLY = "No employee by that name can be reached from here. Your message was not delivered.";
+const unreachable = (name: string) => `No agent called "${name}" can be reached from here. Your message was not delivered.`;
+const UNREACHABLE_REPLY = "The agent you replied to can't be reached from here. Your message was not delivered.";
 
 beforeAll(() => { fs.mkdirSync(TMP_DIR, { recursive: true }); initDb(); });
 
@@ -303,7 +304,7 @@ describe("what an employee sends by other ways", () => {
     const connectors = new Map<string, Connector>([["telegram", connector]]);
 
     await deliverConnectorReply(
-      { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev", sessionKey: "telegram:42:@dev" }, "follow-up", connectors,
+      { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev", sourceRef: "telegram:42:@dev" }, "follow-up", connectors,
     );
     expect(who(String(last().id))).toBe("dev");
 
@@ -322,6 +323,8 @@ describe("what an employee sends by other ways", () => {
 
     await fire("cron:a:1", roster.get("dev"));
     expect(who(String(last().id))).toBe("dev");
+    // The job's own words, with no name above them.
+    expect(last().text).toBe("answer 1");
     await fire("cron:b:1");
     expect(who(String(last().id))).toBeUndefined();
   });
@@ -392,11 +395,33 @@ describe("who is named above an answer", () => {
     const connectors = new Map<string, Connector>([["telegram", connector]]);
     const relay = { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev" };
 
-    await deliverConnectorReply({ ...relay, sessionKey: "telegram:42:@dev" }, "follow-up", connectors);
+    await deliverConnectorReply({ ...relay, sourceRef: "telegram:42:@dev" }, "follow-up", connectors);
     expect(last().text).toBe("Dev Lead\nfollow-up");
 
     await deliverCronAnswer({ id: "s", transportMeta: { deliveryConnector: "telegram", deliveryChannel: "42" }, replyContext: null, employee: "dev" }, "the report", connectors);
     expect(last().text).toBe("the report");
+  });
+});
+
+describe("a session no longer under its chat's key", () => {
+  it.each(["kept after /new", "duplicated"])("still answers as its employee when %s, and a reply goes to them", async (how) => {
+    const { connector, send } = await start();
+    await send("@dev a long job");
+    let id = session("telegram:42:@dev")!.id;
+    if (how === "duplicated") {
+      registry.updateSession(id, { engineSessionId: "native-1" });
+      id = registry.duplicateSession(id).session.id;
+    } else {
+      initDb().prepare("UPDATE sessions SET work_item_id = 'TST-1' WHERE id = ?").run(id);
+      await send("@dev /new");
+    }
+    expect(registry.getSession(id)!.sessionKey).not.toBe("telegram:42:@dev");
+
+    await deliverConnectorReply(registry.getSession(id)!, "the job is done", new Map([["telegram", connector]]));
+    expect(last().text).toBe("Dev Lead\nthe job is done");
+    await send("thanks", replyingTo(last().id));
+    expect(runs[1]!.sessionId).toBe(session("telegram:42:@dev")!.id);
+    expect(session()).toBeUndefined();
   });
 });
 
@@ -409,7 +434,7 @@ describe("a chat's own session that carries the employee its connector was bound
     expect(who(String(last().id))).toBeUndefined();
 
     await deliverConnectorReply(
-      { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "writer", sessionKey: "telegram:42" },
+      { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "writer", sourceRef: "telegram:42" },
       "a follow-up",
       new Map([["telegram", unbound.connector]]),
     );
@@ -464,13 +489,46 @@ describe("when who a message is for cannot be worked out", () => {
     expect(sessionKeys()).toEqual([]);
   });
 
-  it("copes with an employee file that names a number", async () => {
-    roster.set(2024 as never, employee(2024 as never));
+  it("says so of a file too, and keeps it, when the database cannot be read", async () => {
+    const { send } = await start();
+    const before = fs.readdirSync(TMP_DIR).length;
+    const prepare = initDb().prepare.bind(initDb());
+    const unreadable = vi.spyOn(initDb(), "prepare").mockImplementation(((sql: string) => {
+      if (/^\s*SELECT/.test(sql)) throw new Error("disk I/O error");
+      return prepare(sql);
+    }) as never);
+    try {
+      await send(undefined, { caption: "yes", photo: [{ file_id: "p" }], reply_to_message: { message_id: 3, text: "x" } });
+    } finally {
+      unreadable.mockRestore();
+    }
+    expect(posted.map((message) => message.text)).toEqual([NOT_DELIVERED]);
+    expect(fs.readdirSync(TMP_DIR)).toHaveLength(before + 1);
+  });
+
+  it("copes with employee files that give a number as a name or display name", async () => {
+    const files = path.join(ORG_DIR, "numbers");
+    fs.mkdirSync(files);
+    try {
+      fs.writeFileSync(path.join(files, "2024.yaml"), "name: 2024\ndisplayName: The Year\npersona: fixture\n");
+      fs.writeFileSync(path.join(files, "seven.yaml"), "name: seven\ndisplayName: 7\npersona: fixture\n");
+      roster = scanOrg();
+    } finally {
+      fs.rmSync(files, { recursive: true });
+    }
     const { send } = await start();
     await send("@ghost hi");
     expect(last().text).toBe(unreachable("ghost"));
+
+    await send("@seven hi");
+    expect(last().text).toBe("7\nanswer 1");
     await send("@2024 hi");
-    expect(sessionKeys()).toEqual(["telegram:42:@2024"]);
+    expect(last().text).toBe("The Year\nanswer 2");
+    expect(who(String(last().id))).toBe("2024");
+    await send("and then", replyingTo(last().id));
+    expect(last().text).toBe("The Year\nanswer 3");
+    expect(runs[2]!.sessionId).toBe(runs[1]!.sessionId);
+    expect(sessionKeys()).toEqual(["telegram:42:@2024", "telegram:42:@seven"]);
   });
 });
 
@@ -498,6 +556,26 @@ describe("an album", () => {
       send(undefined, audio("fine-too")),
     ]);
     expect(posted.filter((message) => message.text === unreachable("ghost"))).toHaveLength(1);
+  });
+
+  it("goes whole to the employee it answers when that could be looked up for any part", async () => {
+    const { send } = await start();
+    await send("@dev one");
+    const answer = replyingTo(last().id);
+    const prepare = initDb().prepare.bind(initDb());
+    let lookups = 0;
+    const flaky = vi.spyOn(initDb(), "prepare").mockImplementation(((sql: string) => {
+      if (/FROM connector_sent_messages WHERE .* message_id = /.test(sql) && ++lookups === 2) throw new Error("database is locked");
+      return prepare(sql);
+    }) as never);
+    const parts = ["one", "two", "three"].map((file) => send(undefined, { media_group_id: "flaky", photo: [{ file_id: file }], ...answer }));
+    flaky.mockRestore();
+    await Promise.all(parts);
+
+    expect(lookups).toBe(3);
+    expect(runs).toHaveLength(4);
+    expect(sessionKeys()).toEqual(["telegram:42:@dev"]);
+    expect(posted.some((message) => message.text.includes("not delivered"))).toBe(false);
   });
 
   it("is decided for its own chat only", async () => {

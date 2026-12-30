@@ -47,6 +47,20 @@ describe("AlbumGate", () => {
     expect((await gate.join("1:b", { messageId: 4, addressText: "@dev" })).addressText).toBe("@dev");
   });
 
+  it("could be looked up when any part's reply could, which a late part does not undo", async () => {
+    const gate = new AlbumGate(1_000);
+    const failed = gate.join("1:a", { messageId: 1, lookup: "failed" });
+    void gate.join("1:a", { messageId: 2, lookup: "done", answers: "dev" });
+    const unknown = gate.join("1:b", { messageId: 3, lookup: "failed" });
+    const plain = gate.join("1:b", { messageId: 4 });
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(await failed).toMatchObject({ lookup: "done", answers: "dev" });
+    expect(await gate.join("1:a", { messageId: 5, lookup: "failed" })).toMatchObject({ lookup: "done", answers: "dev" });
+    // None of an album is sent on when nobody can say who it answers.
+    expect([(await unknown).lookup, (await plain).lookup]).toEqual(["failed", "failed"]);
+  });
+
   it("keeps albums apart, and forgets one after a minute", async () => {
     const gate = new AlbumGate(1_000);
     const one = gate.join("1:a", { messageId: 1, addressText: "@dev" });

@@ -22,7 +22,7 @@ export function addressedSessionKey(chatKey: string, employee: string): string {
   return `${chatKey}:@${employee}`;
 }
 
-/** A display name as the line that heads an employee's answer: free text, so kept to one short line. */
-export function labelLine(name: string): string {
-  return [...name.replace(/[\s\p{Cc}]+/gu, " ").trim()].slice(0, 64).join("");
+/** A display name as the line that heads an employee's answer: free text, or a number in an employee file, kept to one short line. */
+export function labelLine(name: string | number): string {
+  return [...String(name).replace(/[\s\p{Cc}]+/gu, " ").trim()].slice(0, 64).join("");
 }

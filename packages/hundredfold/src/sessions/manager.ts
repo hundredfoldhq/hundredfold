@@ -315,6 +315,7 @@ export class SessionManager {
         announceUsageWarnings: session.source !== "cron",
       }, surface);
     } finally {
+      await surface.ended();
       // Clean up temp attachment files downloaded from the connector, less any an interrupt still holds.
       removeSpentDownloads(attachments);
 
@@ -330,7 +331,7 @@ export class SessionManager {
     const text = msg.text.trim();
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
-    markSender(target, { employee: employee?.name, sessionKey: msg.sessionKey, source: msg.source }, employee?.displayName);
+    markSender(target, { employee: employee?.name, sourceRef: msg.sessionKey, source: msg.source }, employee?.displayName);
 
     if (text === "/new" || text.startsWith("/new ")) {
       this.resetSession(msg.sessionKey);

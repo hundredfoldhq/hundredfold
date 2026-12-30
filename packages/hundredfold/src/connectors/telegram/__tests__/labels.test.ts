@@ -70,6 +70,18 @@ describe("Telegram: the name heading an employee's answer", () => {
     expect(posted.map((message) => message.text.length)).toEqual([4096, 65]);
   });
 
+  it("heads the first words of an answer that opens with blank lines, within the limit", async () => {
+    const connector = await open();
+    await connector.replyMessage(to("Dev"), "\n\nhello");
+    expect(posted.map((message) => message.text)).toEqual(["Dev\nhello"]);
+
+    for (const opening of ["\n\n", "  "]) {
+      posted.length = 0;
+      await connector.replyMessage(to("Dev"), opening + "y".repeat(5_000));
+      expect(posted.map((message) => message.text)).toEqual([`Dev\n${"y".repeat(4_092)}`, "y".repeat(908)]);
+    }
+  });
+
   it("is escaped for Markdown, and sent as it is when the message has to go as plain text", async () => {
     const connector = await open();
     await connector.sendMessage(to("Dev_[QA] *1* `x`"), "**done**");
