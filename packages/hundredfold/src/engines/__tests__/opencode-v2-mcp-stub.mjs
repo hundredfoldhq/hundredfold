@@ -3,7 +3,8 @@
  * one tool, `echo`, which answers `ECHO:<STUB_MARK>` so the test can see the
  * staged environment reached it. STUB_TOOL renames the tool. With STUB_SKILL_DELAY_MS it also offers one skill,
  * `late`, through MCP's skills extension (which OpenCode 2.6 takes), that long after
- * it is asked: after a gateway has read the server back.
+ * it is asked: after a gateway has read the server back. With STUB_START_DELAY_MS it answers nothing until that
+ * long after it starts, as a server with more to load does.
  */
 import { createHash } from "node:crypto";
 import { createInterface } from "node:readline";
@@ -19,6 +20,7 @@ const skillEntry = {
 };
 
 const send = (message) => process.stdout.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+await new Promise((resolve) => setTimeout(resolve, Number(process.env.STUB_START_DELAY_MS ?? 0)));
 createInterface({ input: process.stdin }).on("line", (line) => {
   let m;
   try { m = JSON.parse(line); } catch { return; }
