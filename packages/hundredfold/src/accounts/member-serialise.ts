@@ -455,7 +455,7 @@ const MEMBER_DETAIL_KEYS: Readonly<Record<string, readonly string[]>> = {
   attachment_added: ["attachmentId", "filename", "commentId", "supersedes"],
   attachment_removed: ["attachmentId", "filename"],
   metadata_edited: ["updatedFields"],
-  status_change: ["bounce", "rounds", "note", "reason", "undoneClose"],
+  status_change: ["bounce", "rounds", "note", "reason", "undoneClose", "skippedFor"],
   escalated: ["reason", "note"],
   note: ["assignee", "note", "updatedFields", "department"],
   person_changed: ["from", "to", "assigneeCleared", "reason", "withAgent"],

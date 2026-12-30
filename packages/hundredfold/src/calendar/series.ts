@@ -14,6 +14,7 @@ import { noteSeriesCause } from "./causes.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { actorOfChange, SERIES_ACTOR } from "./hooks/actor.js";
 import { makeEarlierDays, stackedCount, type DayMaker } from "./orders/early.js";
+import { settlePairs, type PairMoves, type SettleScope } from "./orders/skips.js";
 import { ownerIsActive } from "./owner-active.js";
 import { deleteBlock, listBlocks, newId, type WorkBlock } from "./placement-store.js";
 import { armOccurrence, leaveOpen, occurrenceStart, rearmOccurrences, seriesArmer, startsEmployee, type OccurrenceStart, type Rearmed, type SeriesChange } from "./series-start.js";
@@ -416,14 +417,23 @@ function reopenRows(db: DatabaseType, now: number, seriesId: string | undefined)
  */
 export type ClosingMark = "skipped" | "closedWithSeries";
 
-interface Closing { mark: ClosingMark; outcome: OccurrenceOutcome; actor: string; reason?: string }
+interface Closing {
+  mark: ClosingMark;
+  outcome: OccurrenceOutcome;
+  actor: string;
+  reason?: string;
+  /** Skipped because this earlier one was (orders/skips.ts), with what its event says of who did that. */
+  skippedFor?: string;
+  detail?: Record<string, string>;
+}
 
 /** Close an open occurrence's Todo as cancelled, and record why. False when its Todo cannot be cancelled. */
 function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurrence, how: Closing): boolean {
-  const { mark, outcome, actor, reason } = how;
+  const { mark, outcome, actor, reason, skippedFor } = how;
   try {
     transition(occurrence.todoId, "cancelled", actor, {
-      detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", [mark]: true, ...actorSession(set.sessionId) },
+      ...(skippedFor !== undefined ? { skippedFor } : {}),
+      detail: { reason: reason ?? "A repeating Todo's occurrence was skipped", [mark]: true, ...actorSession(set.sessionId), ...how.detail },
     });
   } catch (error) {
     if (!(error instanceof TransitionError)) throw error;
@@ -438,6 +448,22 @@ function cancelOccurrence(db: DatabaseType, set: ChangeSet, occurrence: Occurren
   const board = (item && boardOfTodo(item)) ?? readSeries(db, occurrence.seriesId)?.board;
   set.record("series", occurrence.seriesId, null, { board, [mark]: occurrence.todoId, outcome }, reason);
   return true;
+}
+
+/** How the orders between repeats skip a day, given to the rules in orders/skips.ts. */
+const PAIR_MOVES: PairMoves = {
+  reconcile: (db, now, seriesId) => void reconcileOccurrences(db, now, seriesId),
+  skip: (db, set, occurrence, how) => cancelOccurrence(db, set, occurrence, { mark: "skipped", ...how }),
+};
+
+/** Skip, or bring back, the later days of pairs (orders/skips.ts). A failure here leaves the sweep's own work standing. */
+function settlePairsQuietly(ctx: SweepContext, scope?: SettleScope): number {
+  try {
+    return settlePairs(ctx, PAIR_MOVES, scope).skipped;
+  } catch (error) {
+    logger.warn(`[calendar] the skipping of pairs failed: ${error instanceof Error ? error.message : String(error)}`);
+    return 0;
+  }
 }
 
 /**
@@ -565,6 +591,7 @@ export function sweepSeries(db: DatabaseType, config: CalendarConfigSource, now:
     result.skipped += swept.skipped;
     result.made += swept.made;
   }
+  result.skipped += settlePairsQuietly(ctx);
   return result;
 }
 
@@ -581,12 +608,16 @@ function sweepOne(ctx: SweepContext, series: Series): SweepResult {
   }
 }
 
-/** The same for one series, as a change to it is saved, so its next occurrence is on the board at once. */
-export function sweepOneSeries(ctx: SweepContext, seriesId: string): SweepResult {
+/**
+ * The same for one series, as a change to it is saved, so its next occurrence is on the board at once. `raisedBy` is the
+ * Todo of it whose change asked for this.
+ */
+export function sweepOneSeries(ctx: SweepContext, seriesId: string, raisedBy?: string): SweepResult {
   const series = calendarOn(ctx.config) ? readSeries(ctx.db, seriesId) : undefined;
   if (!series) return { made: 0, skipped: 0 };
   reconcileOccurrences(ctx.db, ctx.now, seriesId);
-  return sweepOne(ctx, series);
+  const swept = sweepOne(ctx, series);
+  return { made: swept.made, skipped: swept.skipped + settlePairsQuietly(ctx, { of: seriesId, ...(raisedBy ? { raisedBy } : {}) }) };
 }
 
 /* ── Views ──────────────────────────────────────────────────────────────────── */
