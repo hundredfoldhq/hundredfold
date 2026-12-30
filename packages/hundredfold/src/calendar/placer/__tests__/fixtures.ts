@@ -97,9 +97,13 @@ export function applied(input: PlacerSnapshot, result: PlacerResult): PlacerSnap
       const move = moved.get(existing.id)
       return move ? { ...existing, start: move.start, end: move.end } : existing
     })
-  const added = result.adds.map((add, index) =>
-    block(`new-${input.blocks.length}-${index}-${add.start}`, add.todoId, add.start, add.end, { source: add.source, pinned: add.source === "fixed" }),
-  )
+  const taken = new Set(kept.map((existing) => existing.id))
+  const added = result.adds.map((add, index) => {
+    // Applied again and again, the same count, place and start come round: a store never gives two blocks one id.
+    let id = `new-${input.blocks.length}-${index}-${add.start}`
+    while (taken.has(id)) id += "+"
+    return block(id, add.todoId, add.start, add.end, { source: add.source, pinned: add.source === "fixed" })
+  })
   return { ...input, blocks: [...kept, ...added] }
 }
 
