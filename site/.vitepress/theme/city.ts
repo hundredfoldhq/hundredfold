@@ -121,8 +121,8 @@ export const team: Floor = {
   height: 1100,
   wall: [236, 62, 970, 260],
   title: 'Every agent has a name, a job and a manager.',
-  body: 'Group agents into departments, and give each one its own instructions and its own engine. Managers delegate, and results come back to whoever asked.',
-  links: [['Agents', '/agents'], ['Departments', '/departments']],
+  body: 'Group agents into departments, and give each one its own instructions and its own engine. Managers delegate, and results come back to whoever asked. Turn on work grants, and builds and tests on a shared machine can take turns.',
+  links: [['Agents', '/agents'], ['Departments', '/departments'], ['Work grants', '/work-grants']],
   shot: { file: 'organization-light.webp', alt: 'The org map: an assistant called Atlas at the top, with the agents of four departments below.', box: [214, 377, 1010, 328], crop: [0.0625, 0.284, 0.932], tablet: [0.585, 0.284, 0.409, 1.36], phone: [0.585, 0.284, 0.409, 1.36] },
 }
 
@@ -182,7 +182,7 @@ export const directory: readonly { title: string; links: readonly Link[] }[] = [
   { title: 'Engines', links: [['All eight engines', '/engines'], ['Accounts', '/accounts'], ['Usage limits', '/usage-limits'], ['Fallback chains', '/fallback-chains'], ['Statistics', '/statistics'], ['Spending caps', '/spending-caps']] },
   { title: 'Connections', links: [['Slack', '/connector-slack'], ['Discord', '/connector-discord'], ['Telegram', '/connector-telegram'], ['WhatsApp', '/connector-whatsapp'], ['MCP servers', '/mcp-servers'], ['Use it from Claude', '/remote-mcp']] },
   { title: 'People', links: [['People', '/people'], ['Private boards', '/private-boards'], ['Sign-in', '/sign-in'], ['Security', '/security'], ['Alerts', '/alerts']] },
-  { title: 'Running it', links: [['Docker', '/docker'], ['Other machines', '/remote-execution'], ['Desktop and phone', '/desktop-and-mobile'], ['Backups', '/backups'], ['Upgrades', '/upgrading'], ['Command line', '/cli']] },
+  { title: 'Running it', links: [['Docker', '/docker'], ['Other machines', '/remote-execution'], ['Work grants', '/work-grants'], ['Desktop and phone', '/desktop-and-mobile'], ['Backups', '/backups'], ['Upgrades', '/upgrading'], ['Command line', '/cli']] },
 ]
 
 /** The clear stretch of each glass tube, for parcels to slide down. */
