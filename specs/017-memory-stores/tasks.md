@@ -51,7 +51,7 @@ Input: spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md.
 | 3 | K1 | Private stores: scope, reading, marks, deposits, refusals | senior | principal | phase 1 |
 | 3 | K2 | What sessions are told about private stores; docs | senior | principal | K1 |
 | 3 | L | Private stores in the page | senior | principal | J, K1 |
-| 3 | M | Connector messages to a named employee | senior | senior | phase 1 on main |
+| 3 | M | Connector messages to a named employee | senior | senior | none (cut from the phase 3 branch) |
 | 4 | N | Bulk moves, suggestions, checks | senior | principal | I, K1 |
 | 4 | O | Review tab | senior | senior | H, N, L |
 | 5 | P | Pinned entries in instructions | senior | principal | D, I, K2 |
@@ -66,8 +66,8 @@ phase 1 ──► K1 ──► K2, L, N ──► O
 D, I, K2 ──► P
 ```
 
-A, B2 and H start at once. B, C and F run together, then D and E, with I beside them. M waits for
-phase 1 to reach `main`, so that phase's PR does not carry it.
+A, B2 and H start at once. B, C and F run together, then D and E, with I beside them. M needs
+nothing from memory: it is cut from the phase 3 branch.
 
 ## Phase 1
 

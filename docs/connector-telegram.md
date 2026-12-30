@@ -32,6 +32,11 @@ first for who can use it and how messages become chats.
 When `allowFrom` holds exactly one person, that person also gets Hundredfold's [alerts](alerts.md), unless you have chosen another
 place for them.
 
+## Write to one agent
+
+With `addressEmployees: true`, start a message with `@name` or reply to an agent's message to reach that agent. See
+[Write to one agent](connectors.md#write-to-one-agent).
+
 ## Voice messages
 
 Send a voice message, an audio file or a video message, and the agent gets it as text. This needs two things:

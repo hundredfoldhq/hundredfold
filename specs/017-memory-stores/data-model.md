@@ -217,6 +217,24 @@ What the background checks have still to look at. Triggers on `memory_entries` k
 
 Two partial indexes hold the due rows alone, so a pass with nothing to do reads no entry.
 
+## `connector_sent_messages`
+
+Connector routing (FR-036), not memory: who sent each chat message, so a reply can go back to them.
+Written only by a connector with `addressEmployees` on, whether or not memory is.
+
+| column | type | notes |
+|---|---|---|
+| `connector` | TEXT NOT NULL | the connector's id |
+| `bot` | TEXT NOT NULL | the platform's id for the bot, whose message ids these are |
+| `channel` | TEXT NOT NULL | the chat |
+| `message_id` | TEXT NOT NULL | |
+| `employee` | TEXT NOT NULL | the sender |
+| `labelled` | INTEGER NOT NULL | 1 when the message is headed by the sender's display name |
+| `sent_at` | TEXT NOT NULL | |
+
+Primary key `(connector, bot, channel, message_id)`. The newest 1,000 rows of each
+`(connector, bot, channel)` are kept.
+
 ## Configuration
 
 ```yaml
