@@ -50,7 +50,7 @@ Lines verified against `origin/main` at `2acf85fda`. `G/` = `packages/hundredfol
 | `G/calendar/privacy/detect.ts:130` | `privateBoardsCarried`: what a reply, frame or message carries, by board | gains the notes carried, for the three rows below |
 | `G/calendar/privacy/feed.ts:57` | which sockets get a live frame, with a shortcut of its own | asks about note marks too |
 | `G/gateway/private-mark-recorder.ts:140` | marks a chat with what it read, and whoever it hands on to | asks about note marks too |
-| `G/calendar/privacy/notice.ts:86` | the notice a chat gets with private content | says it for a note |
+| `G/calendar/privacy/notice.ts:37` | the notice a chat gets with private content | says it for a note |
 | `G/gateway/starter.ts:70` | `behindOfComment`: an agent's comment carries everybody behind its chat | **pattern** for all text. It reads `session_people` alone, so notes ask their own list |
 | `G/work-items/store.ts:1016` | the Todo edit. Its event has a name, not an account | takes who is behind the write, and records it |
 | `G/work-items/comments.ts:82` | who edited a comment, left out for an owner's own | not enough: comment writers and editors get author rows |

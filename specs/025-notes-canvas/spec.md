@@ -365,8 +365,8 @@ editing; both type while an agent edits; the owner takes the access back, and th
   can read and edit it. It and the help MUST say what is not stopped: an agent can repeat a note elsewhere, and something
   it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
   instructions, skills and agent notes, which another instance owner can edit. On a Todo that somebody else wrote on, or
-  whose project they described, the app MUST say that its agents cannot reach the operator's notes. Where the writer was only not recorded, it MUST say that
-  instead, and offer to take the Todo on.
+  whose project they described, the app MUST say that its agents cannot reach the operator's notes. Where the writer was
+  only not recorded, it MUST say that instead, and offer to take the Todo on.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
   to a department MUST be refused to every agent, on every route. They are accepted only from the owner's own signed-in
   app, or from the operator's app with sign-in off.
