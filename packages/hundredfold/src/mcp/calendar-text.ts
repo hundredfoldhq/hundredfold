@@ -139,7 +139,16 @@ function previewText(clock: Clock, preview: Row): string {
   return `${when} ${title} ${tags(`repeating ${String(preview.seriesId)}`, "not a Todo yet", preview.planned === true && "time chosen by the calendar")}`;
 }
 
+/** An earlier end as the reply names it: by nothing to a reader who may not open it. */
+function endText(end: unknown): string {
+  const ref = end as Row | null | undefined;
+  if (!ref) return "a Todo you can't open";
+  return ref.type === "series" ? oneLine(ref.title) : `${ref.id} ${oneLine(ref.title)}`;
+}
+
 function riskText(item: Row): string {
+  if (item.kind === "held") return `held: it waits for ${endText(item.earlier)}, which was cancelled, so a person has to choose`;
+  if (item.kind === "out_of_order") return `out of order: it comes after ${endText(item.earlier)} but is planned to start before that ends`;
   if (item.kind === "deadline") return `${stateText(item.state)}, ${minutesText(item.shortfallMin)} short${item.reason ? `: ${oneLine(item.reason)}` : ""}`;
   if (item.kind === "unplaced") return `${minutesText(item.min)} not placed: ${whyText(item.why)}`;
   if (item.kind === "needs_estimate") return "needs an estimate";
@@ -173,7 +182,8 @@ export function calendarText(view: CalendarReply): string {
     ...section("Changed hours:", view.overrides.map(overrideText)),
     ...section("Deadlines:", view.deadlines.map((row) => deadlineText(clock, row))),
     ...section("Repeating Todos to come, not Todos yet:", (view.previews ?? []).map((row) => previewText(clock, row))),
-    ...section("At risk:", view.atRisk.map((row) => `${oneLine(row.title)} ${tags(String(row.todoId))} ${riskText(row)}`)),
+    ...section("At risk:", view.atRisk.map((row) =>
+      `${oneLine(row.title)} ${tags(row.todoId ? String(row.todoId) : `repeating ${String(row.seriesId)}`)} ${riskText(row)}`)),
     ...section("Not scheduled:", view.unscheduled.map((row) =>
       `${oneLine(row.title)} ${tags(String(row.todoId))}${row.remainingMin === null ? "" : ` ${minutesText(row.remainingMin)} left`}${row.reason ? `: ${whyText(row.reason)}` : ""}`)),
     ...section("Schedules:", view.schedules.map((row) => `${oneLine(row.name)} ${tags(String(row.id))}`)),

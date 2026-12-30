@@ -15,7 +15,7 @@ export function clean(db: DatabaseType): void {
   minutes = 0;
   vi.setSystemTime(new Date(at(MONDAY, "08:00")));
   emptyCalendar(db);
-  for (const table of ["calendar_orders", "calendar_links_set_aside", "calendar_turns", "work_item_relations", "calendar_series", "calendar_series_parents", "calendar_occurrences"]) {
+  for (const table of ["calendar_orders", "calendar_links_set_aside", "calendar_turns", "calendar_made_early", "work_item_relations", "calendar_series", "calendar_series_parents", "calendar_occurrences"]) {
     db.prepare(`DELETE FROM ${table}`).run();
   }
 }
@@ -81,3 +81,12 @@ export const afters = (reply: { orders: { after: Array<{ kind: string; state: st
   reply.orders.after.map((entry) => `${entry.kind}:${entry.state}:${entry.earlier?.id ?? "hidden"}`);
 
 export { schedule };
+
+/**
+ * No repair runs unless a test runs one. The service stays where the routes look for it, or they would make another, and it
+ * hears nothing and arms nothing.
+ */
+export function quiet(repair: { stop(): void; request(owner: string): void }): void {
+  repair.stop();
+  vi.spyOn(repair, "request").mockImplementation(() => {});
+}

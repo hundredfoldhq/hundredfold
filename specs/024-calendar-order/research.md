@@ -129,8 +129,10 @@ carries that start (`laterStart`), so that the earlier one is tried in front of 
 FR-021 asks whether the earlier one's planned time has ended. The placer lets a block go once it ended unworked and its work has a new
 place, so ten minutes later nothing shows it was ever there.
 
-**Decision**: `calendar_turns (todo_id, ended_at)`. In the change set of every placement, before the snapshot is built, a row is added
-for each open occurrence that is an earlier one in an order, has blocks on that calendar, and whose blocks have all ended. It is never
+**Decision**: `calendar_turns (todo_id, ended_at)`. As a change set of the calendar opens, a placement's before its snapshot is
+built, a row is added for each open occurrence that is an earlier one in an order, is itself on that calendar, has
+blocks there (its open sub-Todos' among them), and whose blocks there have all ended. A day on another calendar has no turn that this
+one is told of, so what waits for it goes after its due date (FR-016). The row is never
 updated. A read between the block's end and the next sweep looks at the blocks as well as the row, so it does not wait for one.
 
 "Missed" for every other order needs no row: with no new time the ended block is still there.

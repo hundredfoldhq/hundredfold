@@ -86,6 +86,8 @@ interface PlacerOrder {
 ```
 
 `PlacerSnapshot.orders` is absent when there are none. `OpenTime` gains `floors`, each later one's floor at the last placement (research R3).
+`PlacerSnapshot.standing` holds the blocks a placement adds as they are: where an earlier Todo with no block went, found before the
+days to come that wait for it were reserved (research R3).
 
 - There is one entry for each later one and earlier one, whatever stands between them. A "Blocked by" link and a setting between the same two
   Todos make one, with `must` and `hold` true when either has it. Only orders whose `state` is `counts` or `held` go into it.
@@ -119,7 +121,7 @@ A later one from a repeat, while its period is running, is placed no later than 
 | --- | --- |
 | `UnplacedWhy` | `waiting_for_order`, with `waitsFor`: the earlier ids that keep it without time, which are those of its latest floor. Said when it would get more time without its orders |
 | `AtRiskItem` | `{ kind: "out_of_order", todoId, blockId, earlier }`, once for each entry of `orders`, on the later one |
-| `AtRiskItem` | `{ kind: "held", todoId, earlier }` for a Todo; a held repeat is told on the repeat |
+| `AtRiskItem` | `{ kind: "held", todoId, earlier }`. A held repeat is not one: the calendar's view adds `{ kind: "held", seriesId, earlier }` for it, with no `todoId`, and tells it on the repeat too. `todoId` stays required on the placer's `AtRiskItem` and on `runAtRisk` |
 | `RiskReason` | `order: true` when the start came from an order, and its text says "it comes after another Todo" |
 | `FixKind` | `set_aside_order`, with the ids of every order between the two |
 | Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo |

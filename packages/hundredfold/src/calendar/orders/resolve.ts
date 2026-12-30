@@ -7,6 +7,7 @@ import { ownerReadsEndOf, type ReadsEnd } from "./readers.js";
 import { isSeriesId, memoById, type Edge } from "./rows.js";
 import { orderWorld, type World } from "./states.js";
 import type { OrderTodo } from "./todos.js";
+import { lastEndOn, membersOn, workOf } from "./work.js";
 
 /**
  * The rows, links, sub-Todos and matched days of one calendar, as the facts the placer is given. What a person may not
@@ -75,24 +76,14 @@ function subjectsOf({ db, owner, coming }: OrdersQuery, world: World, later: str
   return [...made, ...toCome];
 }
 
-/** The Todos whose work is the earlier one's: it cannot be done before its open sub-Todos (FR-019). */
-function workOf(world: World, earlier: string): OrderTodo[] {
-  const item = world.todos.get(earlier)!;
-  const ids = world.places.openBelow(earlier);
-  world.todos.load(ids);
-  const below = ids.flatMap((id) => world.todos.get(id) ?? []);
-  const onlyBelow = !item.hasWork && below.some((sub) => sub.hasWork);
-  return onlyBelow ? below : [item, ...below];
-}
+/** What is read once, however many sets of coming days are asked about. */
+type Shared = Pick<Run, "world" | "reads" | "days" | "work">;
 
-function runFor(query: OrdersQuery, world: World): Run {
-  const days = memoById((seriesId) => repeatDays(query, world.end(seriesId)!.series!));
+function sharedBy(query: Omit<OrdersQuery, "coming">, world: World): Shared {
   return {
-    ...query,
     world,
     reads: memoById(ownerReadsEndOf(query.db, query.owner)),
-    days,
-    subjects: memoById((later) => subjectsOf(query, world, later)),
+    days: memoById((seriesId) => repeatDays(query, world.end(seriesId)!.series!)),
     work: memoById((earlier) => workOf(world, earlier)),
   };
 }
@@ -100,13 +91,12 @@ function runFor(query: OrdersQuery, world: World): Run {
 /** The later one gets no time: under "Must come after" it says so, under "Comes after" there is no order at all. */
 const held = (base: Base): Facts => (base.must ? { ...base, members: [], hold: true } : undefined);
 
-/** Whether the planned time of the earlier one, which is here, has ended (FR-021, research R5). */
-function hadTurn({ db, owner, now }: Run, earlier: string, members: readonly string[]): boolean {
-  if (members.length === 0) return false;
-  if (db.prepare("SELECT 1 FROM calendar_turns WHERE todo_id = ?").get(earlier)) return true;
-  const ends = db.prepare(`SELECT "end" FROM calendar_work_blocks WHERE owner = ? AND todo_id IN (SELECT value FROM json_each(?))`)
-    .pluck().all(owner, JSON.stringify(members)) as string[];
-  return ends.length > 0 && ends.every((end) => Date.parse(end) <= now);
+/** Whether the planned time of the earlier one has ended (FR-021, research R5). One on another calendar is not known to have had any. */
+function hadTurn({ db, owner, now }: Run, { id, calendar }: OrderTodo, members: readonly string[]): boolean {
+  if (calendar !== owner || members.length === 0) return false;
+  if (db.prepare("SELECT 1 FROM calendar_turns WHERE todo_id = ?").get(id)) return true;
+  const ended = lastEndOn(db, owner, members);
+  return ended !== undefined && Date.parse(ended) <= now;
 }
 
 function dueOf({ dueAt, dueDateOnly }: OrderTodo): { due?: PlacerDate } {
@@ -118,8 +108,8 @@ function dueOf({ dueAt, dueDateOnly }: OrderTodo): { due?: PlacerDate } {
 function todoFacts(run: Run, item: OrderTodo, base: Base): Facts {
   if (!run.reads(item.id)) return held(base);
   const work = run.work(item.id);
-  const members = work.filter((one) => run.reads(one.id) && one.calendar === run.owner).map((one) => one.id);
-  if (base.pair && !base.must && hadTurn(run, item.id, members)) return undefined;
+  const members = membersOn(work, run.reads, run.owner);
+  if (base.pair && !base.must && hadTurn(run, item, members)) return undefined;
   return { ...base, members, ...(members.length < work.length ? { partial: true } : {}), ...dueOf(item) };
 }
 
@@ -180,18 +170,43 @@ function onePerPair(entries: readonly PlacerOrder[]): PlacerOrder[] {
   return [...found.values()];
 }
 
-/** The orders that count on one calendar. Nothing at all is read for a company with no order and no link. */
-export function calendarOrders(query: OrdersQuery): CalendarOrders {
+/** A day to come that must come after one that is not shown is not shown either, and nothing is ordered against one that is not. */
+function withoutDropped({ orders, dropped }: CalendarOrders, coming: ReadonlySet<string>): CalendarOrders {
+  const gone = new Set(dropped);
+  if (gone.size === 0) return { orders, dropped };
+  for (;;) {
+    const next = orders.filter((order) => order.must && gone.has(order.earlier) && coming.has(order.later) && !gone.has(order.later));
+    if (next.length === 0) break;
+    next.forEach((order) => gone.add(order.later));
+  }
+  return { orders: orders.filter((order) => !gone.has(order.later) && !gone.has(order.earlier)), dropped: [...gone] };
+}
+
+function ordersFor(run: Run): CalendarOrders {
   const result: CalendarOrders = { orders: [], dropped: [] };
-  const world = orderWorld(query.db, query.now);
-  if (world.edges.length === 0) return result;
-  const run = runFor(query, world);
-  for (const edge of world.edges) {
+  for (const edge of run.world.edges) {
     for (const subject of run.subjects(edge.later)) {
       const facts = factsFor(run, edge, subject);
       if (facts === "dropped") result.dropped.push(subject.id);
       else if (facts) result.orders.push(facts);
     }
   }
-  return { ...result, orders: onePerPair(result.orders) };
+  const coming = new Set((run.coming ?? []).map((day) => day.id));
+  return withoutDropped({ ...result, orders: onePerPair(result.orders) }, coming);
 }
+
+/**
+ * The orders that count on one calendar, for whichever days to come the caller plans: what is read of the Todos is read
+ * once for all of them. Nothing at all is read for a company with no order and no link.
+ */
+export function orderReader(query: Omit<OrdersQuery, "coming">): (coming?: readonly ComingDay[]) => CalendarOrders {
+  const world = orderWorld(query.db, query.now);
+  if (world.edges.length === 0) return () => ({ orders: [], dropped: [] });
+  const shared = sharedBy(query, world);
+  return (coming) => {
+    const asked = { ...query, coming };
+    return ordersFor({ ...asked, ...shared, subjects: memoById((later) => subjectsOf(asked, world, later)) });
+  };
+}
+
+export const calendarOrders = (query: OrdersQuery): CalendarOrders => orderReader(query)(query.coming);

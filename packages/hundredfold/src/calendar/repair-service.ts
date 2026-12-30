@@ -4,16 +4,20 @@ import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { onSprintChange } from "../work-items/sprints.js";
 import type { WorkItemEvent } from "../work-items/store.js";
-import { repairCalendar, type Applied } from "./apply.js";
-import { readAttentionSwitch } from "./attention.js";
+import { isPlaced, repairCalendar, type Applied } from "./apply.js";
+import { readAttentionSwitch, readHeldTodos } from "./attention.js";
 import { readZoneConfig } from "./start-instant.js";
 import { CauseLedger } from "./causes.js";
-import { onCalendarChanges } from "./changes.js";
+import { onCalendarChanges, readBeforeChanges, type CommittedSet } from "./changes.js";
+import { recordTurns } from "./orders/turns.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
 import type { OpenTime } from "./placer/place.js";
 import type { PlaceMode } from "./placer/types.js";
+import { heldTodoIds } from "./orders/held.js";
+import { waitingCalendars } from "./orders/waiting.js";
 import { arrivedSince } from "./arrived.js";
 import { endOfLogAt, putPlanBack, type Refusal } from "./plan-back.js";
 import { timeTaken, type Placing } from "./put-back.js";
@@ -96,10 +100,13 @@ export class CalendarRepair {
 
   constructor(private readonly options: CalendarRepairOptions) {
     readAttentionSwitch(() => this.enabled());
+    // A calendar turned off raises no attention, for what is held as for deadlines.
+    readHeldTodos(() => (isPlaced(initDb(), OPERATOR_ASSIGNEE, this.options.config())
+      ? heldTodoIds(initDb(), OPERATOR_ASSIGNEE, this.options.now?.() ?? Date.now()) : []));
     readZoneConfig(() => this.options.config());
+    readBeforeChanges((db, owner) => recordTurns(db, owner, this.options.now?.() ?? Date.now()));
     this.unsubscribe = [
-      // The placer's own writes leave nothing to repair.
-      onCalendarChanges((set) => void (set.source !== "placer" && this.request(set.owner, causeOfSet(set)))),
+      onCalendarChanges((set) => this.calendarChanged(set)),
       addWorkItemEventFollower((event) => this.todoChanged(event)),
       onSprintChange((sprintIds) => this.sprintChanged(sprintIds)),
     ];
@@ -107,6 +114,17 @@ export class CalendarRepair {
 
   private enabled(): boolean {
     return calendarOn(this.options.config());
+  }
+
+  /** A change to a calendar's rows: that one is repaired, and with a Todo or a repeat, the calendars of what waits for it. */
+  private calendarChanged(set: CommittedSet): void {
+    // The placer's own writes leave nothing to repair.
+    if (set.source === "placer") return;
+    const cause = causeOfSet(set);
+    this.request(set.owner, cause);
+    if (!this.enabled()) return;
+    const ids = set.changes.filter(({ entity }) => entity === "todo_schedule" || entity === "series").map(({ entityId }) => entityId);
+    for (const owner of waitingCalendars(initDb(), ids)) if (owner !== set.owner) this.request(owner, cause);
   }
 
   /** A sprint started or closed: the work in it is placed now, or no longer, so every calendar holding any is looked at. */
@@ -123,7 +141,8 @@ export class CalendarRepair {
     const db = initDb();
     // Sub-Todos follow their root's sprint, and may be on other calendars.
     const tree = event.kind === "sprint_changed" ? (db.prepare(TREE_OWNERS_SQL).pluck().all(event.workItemId) as string[]) : [];
-    const owners = [...new Set([...(db.prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[]), ...tree])];
+    const own = db.prepare(AFFECTED_SQL).pluck().all({ id: event.workItemId }) as string[];
+    const owners = [...new Set([...own, ...tree, ...waitingCalendars(db, [event.workItemId])])];
     const cause = owners.length > 0 ? causeOfEvent(event) : undefined;
     for (const owner of owners) this.request(owner, cause);
   }

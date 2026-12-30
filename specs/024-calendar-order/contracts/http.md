@@ -65,14 +65,41 @@ Who may write is what those routes ask today, of the later one. The earlier one 
 - a block has `after`: the earlier ones that set where it is, as `earlier` above, only when there are any;
 - a block has `outOfOrder: true` when its order with another block is not kept: both blocks do (FR-042);
 - `unscheduled[].reason` may be `waiting_for_order`, with `waitsFor` as `earlier` above;
-- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above: one entry for each two Todos out of order, on the later one, naming both;
+- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above: one entry for each two Todos out of order, on the later one, naming both.
+  A held Todo with a block placed by hand is `held` alone, not also `out_of_order`;
+- a `held` entry has exactly one of two ids, which is how a reader tells them apart, as with previews:
+  - a Todo: `{ "kind": "held", "todoId": "ACM-13", "title": "Send", "earlier": … }`;
+  - a repeat: `{ "kind": "held", "seriesId": "ser_…", "title": "Practice", "earlier": … }`, with no `todoId`. There is one for
+    the repeat, and its days get none for the repeat's own order; a day held by an order or link of its own still has its row.
+    It is told only to a reader of that repeat, so never to a session held to one department, and its `board` and `project`
+    are the repeat's;
 - a block the reader may not open has none of these.
+
+`attentionLane` on a Todo, which clients filter on, has one new value, `held`: a Todo held for a choice, in the operator's
+attention queue. Where more than one would do:
+
+| The held Todo is also | `attentionLane` |
+| --- | --- |
+| at risk of its deadline | `held`, never `deadline` |
+| `blocked` | `operator`, as without the hold |
+| parked | `recovering`, as without the hold |
+| `recovering`, `manager` or `operator` by its recovery or review | that lane, as without the hold |
+
+A held repeat puts its earliest open day's Todo there, one at a time; while it has no open day it is told only under At risk and
+on the repeat.
+
+A scheduler run's context has `proposal.orders`, `[{ "todoId", "comesAfter", "must"? }]`, for the Todos whose names it is given,
+and one more rule in `rules`; both are absent where there are none. `comesAfter`, and the `waitsFor` of its proposal's `unplaced`,
+name only Todos the calendar's owner may read: a repeat, or a day of one still to come, has no Todo and is left out. A run's
+at-risk list, as it is answered and kept, has `earlier: null` for one.
 
 `planned` for a Todo: `not_scheduled` with `why: "waiting_for_order"` and `text: "waiting for ACM-12 Write"`, or
 `"waiting for a Todo you can't open"`. It is one of the reasons told only to a reader of the calendar.
 
 `GET` and `POST /api/work-items/:id/deadline-fixes`: a fix may be `{ "kind": "set_aside_order", "orderIds": ["ord_1"] }`. It
 holds every order between the two, a "Blocked by" link with a setting included: setting one of them aside would change nothing.
+Where no one earlier one's orders free the Todo alone, one fix holds the orders with several. `POST` takes all the orders between
+the Todo and one or more of its earlier ones, and refuses any other set.
 
 `PATCH /api/calendar/blocks/:id` answers `changeId` for a move, as it does for marking done, so that the notice can offer **Undo**.
 

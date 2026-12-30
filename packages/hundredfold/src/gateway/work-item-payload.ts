@@ -19,7 +19,7 @@ import { dependencyWaitOn, dependencyWaitsFor } from "../work-items/dependency-w
 import { dateOnlyFields, readDateOnly, readDateOnlyOf, withDateOnly, type DateOnlyFields, type DateOnlyFlags } from "../calendar/precision.js";
 import { scheduledDispatchesOf, scheduledDispatchOf, type ScheduledDispatchView } from "../work-items/dispatch-schedule.js";
 import { initDb } from "../shared/db.js";
-import { deadlineLane, deadlineLanesOf } from "../calendar/attention.js";
+import { calendarLane, calendarLanesOf, type CalendarLane } from "../calendar/attention.js";
 import { onPersonalBoards } from "../calendar/privacy/todo-boards.js";
 import { openDecisionOf, withComments } from "../decisions/readers.js";
 import { projectOfTodo, projectsOfTodos, type TodoProject } from "../work-items/project-membership.js";
@@ -110,15 +110,15 @@ function attentionLaneOf(
 /** What a page reads once for all its rows, of what decides their lanes. */
 interface PageLanes {
   recovery?: Map<string, import("../work-items/recovery.js").WorkItemRecovery>;
-  /** The Todos on the page with a deadline at risk (`deadlineLanesOf`). */
-  deadlineLanes?: Set<string>;
+  /** The Todos on the page the calendar puts on the operator's desk (`calendarLanesOf`). */
+  calendarLanes?: Map<string, CalendarLane>;
 }
 
 /** Waiting on other work is nobody's desk: the blockers' owners are already on it, and a
  *  recovery row left by the run that declared the block must not put it on one. */
 function attentionLaneFor(item: WorkItem, extras: PageLanes | undefined, waitingOn: readonly string[] | undefined): string | null {
-  // A deadline at risk is the operator's to see whatever else the Todo is waiting on.
-  return (waitingOn ? null : attentionLaneOf(item, extras?.recovery?.get(item.id))) ?? deadlineLane(item.id, extras?.deadlineLanes);
+  // A deadline at risk, or a Todo held for a choice, is the operator's to see whatever else it is waiting on.
+  return (waitingOn ? null : attentionLaneOf(item, extras?.recovery?.get(item.id))) ?? calendarLane(item.id, extras?.calendarLanes);
 }
 
 /** What a dependency wait waits on: from the page's batch when there is one, else asked of this Todo alone. */
@@ -282,7 +282,7 @@ export function workItemPagePayload(
     // Only a blocked Todo can be a dependency wait, so a page with none asks nothing.
     waitingOn: dependencyWaitsFor(page.workItems.filter((item) => item.status === "blocked").map((item) => item.id)),
     dateOnly: readDateOnlyOf(initDb(), ids),
-    deadlineLanes: deadlineLanesOf(ids),
+    calendarLanes: calendarLanesOf(ids),
     scheduled: scheduledDispatchesOf(initDb(), ids),
     personal: onPersonalBoards(initDb(), ids),
     projects: projectsOfTodos(ids),

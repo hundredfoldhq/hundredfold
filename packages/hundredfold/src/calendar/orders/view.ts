@@ -49,7 +49,7 @@ interface Telling extends ViewQuery {
   ref(id: string): EndRef | null;
 }
 
-function refOf(world: World, id: string): EndRef | null {
+export function refOf(world: World, id: string): EndRef | null {
   const end = world.end(id);
   if (!end) return null;
   if (end.series) return { type: "series", id, title: end.series.template.title };

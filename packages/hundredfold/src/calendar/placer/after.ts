@@ -36,6 +36,22 @@ export interface Floor {
   waitsFor: readonly string[]
 }
 
+/** The blocks of one Todo among some. */
+type BlocksOf = (todoId: string) => readonly PlanBlock[]
+
+const scanned = (blocks: readonly PlanBlock[]): BlocksOf => (todoId) => blocks.filter((block) => block.todoId === todoId)
+
+/** The same for asking of many Todos: going through every block once for each order costs more than the placement. */
+function indexed(blocks: readonly PlanBlock[]): BlocksOf {
+  const found = new Map<string, PlanBlock[]>()
+  for (const block of blocks) {
+    const own = found.get(block.todoId)
+    if (own) own.push(block)
+    else found.set(block.todoId, [block])
+  }
+  return (todoId) => found.get(todoId) ?? []
+}
+
 function listed(lists: Map<string, PlacerOrder[]>, key: string, order: PlacerOrder): void {
   const list = lists.get(key)
   if (list) list.push(order)
@@ -129,12 +145,12 @@ const fixedPassed = (calendar: Calendar, { todo }: Job): boolean =>
   todo.fixed !== null && toMin(todo.fixed.start) + todo.fixed.durationMin <= calendar.now
 
 /** Nothing for a member that is closed. One the calendar was not told of has work, and no time here. */
-function memberOf(after: After, id: string, blocks: readonly PlanBlock[]): Member | null {
+function memberOf(after: After, id: string, of: BlocksOf): Member | null {
   const { calendar } = after
   const job = after.jobs.get(id)
   if (job?.todo.closed) return null
   if (!job) return { owes: true, covered: false, ended: false, lastEnd: -Infinity }
-  const own = blocks.filter((block) => block.todoId === id)
+  const own = of(id)
   const open = own.filter((block) => unfinished(calendar, block))
   return {
     owes: wholeInABlock(job) || job.need > 0,
@@ -172,10 +188,10 @@ function tableFloor(order: PlacerOrder, progress: Progress, lastEnd: number, due
 }
 
 /** The earliest one order lets its later one start, with the earlier one's work where `blocks` have it. */
-function orderFloor(after: After, order: PlacerOrder, blocks: readonly PlanBlock[]): number {
+function orderFloor(after: After, order: PlacerOrder, of: BlocksOf): number {
   if (order.hold) return Infinity
   if (order.plannedUntil) return toMin(order.plannedUntil)
-  const members = order.members.flatMap((id) => memberOf(after, id, blocks) ?? [])
+  const members = order.members.flatMap((id) => memberOf(after, id, of) ?? [])
   const lastEnd = members.reduce((latest, member) => Math.max(latest, member.lastEnd), -Infinity)
   return tableFloor(order, progressOf(order, members, lastEnd), lastEnd, dueAhead(after.calendar, order))
 }
@@ -193,7 +209,8 @@ function floorsFrom(after: After, each: (order: PlacerOrder) => number): Map<str
 
 /** Each later one's floor, with the calendar as `blocks` have it. */
 export function floorsOf(after: After, blocks: readonly PlanBlock[]): Map<string, Floor> {
-  return floorsFrom(after, (order) => orderFloor(after, order, blocks))
+  const of = indexed(blocks)
+  return floorsFrom(after, (order) => orderFloor(after, order, of))
 }
 
 /** Nothing a pass places can change what this order says: none of the earlier one's work is the placer's to place. */
@@ -206,9 +223,10 @@ const settled = (after: After, order: PlacerOrder): boolean =>
  */
 function standingFloors(after: After, blocks: readonly PlanBlock[]): Map<string, Floor> {
   const { calendar } = after
+  const of = indexed(blocks)
   return floorsFrom(after, (order) => settled(after, order)
-    ? orderFloor(after, order, blocks)
-    : lastEndOf(blocks.filter((block) => unfinished(calendar, block) && order.members.includes(block.todoId))))
+    ? orderFloor(after, order, of)
+    : order.members.reduce((latest, id) => Math.max(latest, lastEndOf(of(id).filter((block) => unfinished(calendar, block)))), -Infinity))
 }
 
 /* ── Letting go ─────────────────────────────────────────────────────────────── */
@@ -244,7 +262,7 @@ export function toLetGo(after: After, standing: Standing, found: ReadonlyMap<str
 
 /** Whether an order whose say no placement changes gives this later one no time. */
 const heldFast = (after: After, later: string, blocks: readonly PlanBlock[]): boolean =>
-  (after.behind.get(later) ?? []).some((order) => settled(after, order) && orderFloor(after, order, blocks) === Infinity)
+  (after.behind.get(later) ?? []).some((order) => settled(after, order) && orderFloor(after, order, scanned(blocks)) === Infinity)
 
 /**
  * The blocks behind a link that is let go: those that start before it could end at the soonest, which is where it may start and the work
@@ -299,7 +317,8 @@ function findsRoom(after: After, job: Job, blocks: readonly PlanBlock[], trial: 
 export function atTurn(after: After, job: Job, standing: Standing, trial: Trial): Array<[PlanBlock, string]> {
   const orders = after.behind.get(job.todo.id)
   if (!orders) return []
-  const early = tooSoon(after, standing, new Map([[job.todo.id, floorFrom(orders, (order) => orderFloor(after, order, standing.kept))]]))
+  const of = scanned(standing.kept)
+  const early = tooSoon(after, standing, new Map([[job.todo.id, floorFrom(orders, (order) => orderFloor(after, order, of))]]))
   if (early.length === 0) return early
   const behind = behindOf(after, job, standing)
   const gone = new Set([...early.map(([block]) => block), ...behind])
@@ -343,7 +362,8 @@ export function untilKept<T>(run: (found: ReadonlyMap<string, string>) => Round<
 export function heldBack(after: After, job: Job, blocks: readonly PlanBlock[]): Job {
   const orders = after.behind.get(job.todo.id)
   if (!orders) return job
-  const floor = floorFrom(orders, (order) => orderFloor(after, order, blocks)).at
+  const of = scanned(blocks)
+  const floor = floorFrom(orders, (order) => orderFloor(after, order, of)).at
   if (floor <= job.notBefore) return job
   return { ...job, notBefore: floor, ...(floor > after.calendar.earliest ? { ordered: true as const } : {}) }
 }
@@ -369,10 +389,12 @@ export const withOpened = (freed: readonly Span[], opened: readonly Span[]): rea
 
 /** The first start of a later one's blocks that the placer does not move, of those still ahead. */
 function heldStart(after: After, job: Job, { kept, movable }: Standing): number {
-  return kept
-    .filter((block) => block.todoId === job.todo.id && block.start >= after.calendar.earliest)
-    .filter((block) => block.source === "fixed" || (block.id !== null && !(job.schedulable && movable.has(block))))
-    .reduce((first, block) => Math.min(first, block.start), Infinity)
+  let first = Infinity
+  for (const block of kept) {
+    if (block.todoId !== job.todo.id || block.start < after.calendar.earliest || block.start >= first) continue
+    if (block.source === "fixed" || (block.id !== null && !(job.schedulable && movable.has(block)))) first = block.start
+  }
+  return first
 }
 
 /**
@@ -497,6 +519,12 @@ export function goingAhead(after: After, jobs: readonly Job[], standing: Standin
 
 /* ── What is not kept ───────────────────────────────────────────────────────── */
 
+/** Where each later one could start on a calendar with these blocks, whether or not any of them is its own. */
+export function orderFloors(calendar: Calendar, blocks: readonly PlanBlock[], jobs: readonly Job[]): ReadonlyMap<string, Floor> {
+  const after = afterOf(calendar, jobs)
+  return after ? floorsOf(after, withElsewhere(calendar, blocks)) : new Map()
+}
+
 export interface BrokenOrder {
   later: string
   earlier: string
@@ -513,19 +541,20 @@ function withElsewhere(calendar: Calendar, blocks: readonly PlanBlock[]): PlanBl
 
 /**
  * The orders a calendar with these blocks does not keep, once for each: `blockRefusal`'s companion for a whole set of changes
- * (FR-014). It reads only the Todos, orders and time of `calendar`, so the blocks may be any that are proposed.
+ * (FR-014). It reads only the Todos, orders and time of `calendar`, so the blocks may be any that are proposed. A caller that
+ * has the calendar's jobs gives them, so they are not made again.
  */
-export function brokenOrders(calendar: Calendar, blocks: readonly PlanBlock[]): BrokenOrder[] {
+export function brokenOrders(calendar: Calendar, blocks: readonly PlanBlock[], jobs?: readonly Job[]): BrokenOrder[] {
   if (!calendar.snapshot.orders?.length) return []
-  const after = afterOf(calendar, calendar.snapshot.todos.map((todo) => makeJob(calendar, todo)))
+  const after = afterOf(calendar, jobs ?? calendar.snapshot.todos.map((todo) => makeJob(calendar, todo)))
   if (!after) return []
-  const all = withElsewhere(calendar, blocks)
+  const of = indexed(withElsewhere(calendar, blocks))
   return [...after.behind.values()].flat().flatMap((order) => {
     const job = after.jobs.get(order.later)
     if (!job || job.todo.closed) return []
-    const floor = orderFloor(after, order, all)
-    const [first] = all
-      .filter((block) => block.todoId === order.later && unfinished(calendar, block) && block.start < floor)
+    const floor = orderFloor(after, order, of)
+    const [first] = of(order.later)
+      .filter((block) => unfinished(calendar, block) && block.start < floor)
       .sort((a, b) => a.start - b.start)
     return first ? [{ later: order.later, earlier: order.earlier, blockId: first.id }] : []
   })
