@@ -1,16 +1,26 @@
 import { useEffect, useRef } from "react"
-import { useQueryClient, type QueryKey } from "@tanstack/react-query"
+import { useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { useGateway } from "@/hooks/use-gateway"
 import { useMemberBoards } from "@/hooks/use-member-boards"
 import { MEMBER_BOARDS_KEY, useMember } from "@/hooks/use-principal"
 import { forgetAllTodoPreviews } from "@/lib/todo-preview"
 
-const isBoardsRead = (key: QueryKey): boolean => MEMBER_BOARDS_KEY.every((part, index) => key[index] === part)
+/** The gateway refused the read, as against failing to answer it. */
+function isRefusal(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status
+  return status === 403 || status === 404
+}
+
+/** Every read again. Mention previews are cached outside React Query, so they are forgotten first. */
+function readAgain(qc: QueryClient): void {
+  forgetAllTodoPreviews()
+  void qc.invalidateQueries()
+}
 
 /**
  * Keeps a member's open pages to what they may still read. The gateway tells their socket when their boards or roles
- * change, and every read is made again. A board that has gone from their list takes its reads with it: they are reset,
- * not invalidated, because a refetch that is now refused keeps the old answer on screen.
+ * change, and every read is made again. A read that is now refused loses its answer, which a refetch alone would leave
+ * on screen. What is still allowed stays mounted, so nothing half-typed on those pages is lost.
  */
 export function useMemberAccess(): void {
   const qc = useQueryClient()
@@ -19,8 +29,13 @@ export function useMemberAccess(): void {
   const { data: boards } = useMemberBoards()
   const held = useRef(member?.boards.map((grant) => grant.department) ?? [])
 
+  useEffect(() => qc.getQueryCache().subscribe((event) => {
+    if (event.type !== "updated" || event.action.type !== "error" || !isRefusal(event.action.error)) return
+    if (event.query.state.data !== undefined) void qc.resetQueries({ queryKey: event.query.queryKey, exact: true })
+  }), [qc])
+
   useEffect(() => subscribe(({ event, payload }) => {
-    if (event === "company:changed" && payload.entity === "access") void qc.invalidateQueries()
+    if (event === "company:changed" && payload.entity === "access") readAgain(qc)
   }), [subscribe, qc])
 
   // A change made while the socket was down sent no frame this tab heard.
@@ -34,7 +49,8 @@ export function useMemberAccess(): void {
     const lost = held.current.some((department) => !now.includes(department))
     held.current = now
     if (!lost) return
-    forgetAllTodoPreviews()
-    void qc.resetQueries({ predicate: (query) => !isBoardsRead(query.queryKey) })
+    // A page that is not open cannot ask again until it is, and would draw what it last held first.
+    qc.removeQueries({ type: "inactive" })
+    readAgain(qc)
   }, [boards, qc])
 }

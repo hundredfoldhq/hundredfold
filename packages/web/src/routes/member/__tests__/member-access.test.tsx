@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
-import { act, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { useState } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { requestTodoPreview } from "@/lib/todo-preview"
@@ -44,14 +45,33 @@ vi.mock("@/lib/api", async (importOriginal) => {
   return { ...actual, api: { ...actual.api, getWorkItems: (...a: unknown[]) => getWorkItems(...a) } }
 })
 
-// What a page holds of the board: an ordinary read, which the gateway refuses once the grant is gone.
+// What pages hold: a read of the board, which the gateway refuses once the grant is gone, and a read the member keeps,
+// behind which sits a box whose words live in the component, as a chat composer's do.
 const readBoard = vi.fn()
+const readKept = vi.fn()
+function Box() {
+  const [words, setWords] = useState("")
+  return <input aria-label="draft" value={words} onChange={(event) => setWords(event.target.value)} />
+}
 vi.mock("../member-routes", () => ({
   MemberRoutes: function Probe() {
-    const { data } = useQuery({ queryKey: ["work-items", "platform"], queryFn: () => readBoard() })
-    return <div data-testid="board">{(data as string | undefined) ?? ""}</div>
+    const lost = useQuery({ queryKey: ["work-items", "platform"], queryFn: () => readBoard() })
+    const kept = useQuery({ queryKey: ["member", "chats"], queryFn: () => readKept() })
+    return (
+      <>
+        <div data-testid="board">{(lost.data as string | undefined) ?? ""}</div>
+        {kept.data ? <Box /> : <p>Loading</p>}
+      </>
+    )
   },
 }))
+
+/** As the gateway answers: after a moment, and a refusal carries its status. A read that resolved at once would hide a
+ *  page passing through its loading state. */
+const later = <T,>(value: T) => new Promise<T>((resolve) => setTimeout(() => resolve(value), 20))
+const failed = (status: number) => new Promise((_resolve, reject) => setTimeout(() => reject(Object.assign(new Error(String(status)), { status })), 20))
+const draft = () => (screen.getByLabelText("draft") as HTMLInputElement).value
+const type = async (words: string) => fireEvent.change(await screen.findByLabelText("draft"), { target: { value: words } })
 
 const board = (role = "viewer") => ({ department: "platform", role, prefix: "PLT" })
 const send = (payload: unknown) => act(() => { for (const fn of gateway.listeners) fn({ event: "company:changed", payload }) })
@@ -67,7 +87,8 @@ function mount() {
 beforeEach(() => {
   gateway.connectionSeq = 1
   listMemberBoards.mockReset().mockResolvedValue([board()])
-  readBoard.mockReset().mockResolvedValue("Secret plan")
+  readBoard.mockReset().mockImplementation(() => later("Secret plan"))
+  readKept.mockReset().mockImplementation(() => later("chats"))
   getWorkItems.mockReset().mockResolvedValue({ workItems: [{ workItem: { id: "PLT-1", title: "Secret plan" } }] })
 })
 
@@ -75,14 +96,17 @@ describe("a member's open pages when their access changes", () => {
   it("drops what was read of a board they were taken off", async () => {
     const { client } = mount()
     await waitFor(() => expect(shown()).toBe("Secret plan"))
+    await type("half typed words")
     client.setQueryData(["work-item", "PLT-1"], "Secret plan")
     await requestTodoPreview("PLT-1")
     listMemberBoards.mockResolvedValue([])
-    readBoard.mockRejectedValue(new Error("404"))
+    readBoard.mockImplementation(() => failed(404))
 
     send({ entity: "access" })
 
     await waitFor(() => expect(shown()).toBe(""))
+    // What they may still read never left the screen, so nothing typed there is gone.
+    expect(draft()).toBe("half typed words")
     // A page not open just now holds nothing either, and a mention preview asks again.
     expect(client.getQueryData(["work-item", "PLT-1"])).toBeUndefined()
     getWorkItems.mockResolvedValue({ workItems: [] })
@@ -93,11 +117,23 @@ describe("a member's open pages when their access changes", () => {
     mount()
     await waitFor(() => expect(shown()).toBe("Secret plan"))
     listMemberBoards.mockResolvedValue([board("collaborator")])
-    readBoard.mockResolvedValue("Secret plan, edited")
+    readBoard.mockImplementation(() => later("Secret plan, edited"))
 
     send({ entity: "access" })
 
     await waitFor(() => expect(shown()).toBe("Secret plan, edited"))
+  })
+
+  it("keeps what is shown when a read fails without being refused", async () => {
+    mount()
+    await waitFor(() => expect(shown()).toBe("Secret plan"))
+    readBoard.mockImplementation(() => failed(500))
+
+    send({ entity: "access" })
+
+    await waitFor(() => expect(readBoard).toHaveBeenCalledTimes(2))
+    await act(() => later(undefined))
+    expect(shown()).toBe("Secret plan")
   })
 
   it("leaves other company changes to the cache bridge", async () => {
@@ -111,7 +147,7 @@ describe("a member's open pages when their access changes", () => {
     const { reconnect } = mount()
     await waitFor(() => expect(shown()).toBe("Secret plan"))
     listMemberBoards.mockResolvedValue([])
-    readBoard.mockRejectedValue(new Error("404"))
+    readBoard.mockImplementation(() => failed(404))
 
     act(() => reconnect())
 
