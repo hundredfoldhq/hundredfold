@@ -77,8 +77,7 @@ the app, and finds it again by a word in it.
 ### User Story 2 - See an agent's changes as they happen (Priority: P1)
 
 The operator has a human note open. An agent updates it. The agent's name shows, the blocks it changed are marked, and the
-text appears. The operator keeps typing and loses nothing. A note the operator has locked
-stays as they left it.
+text appears. The operator keeps typing and loses nothing. A note the operator has locked stays as they left it.
 
 **Why this priority**: without it, the operator and an agent cannot work on one page together.
 
