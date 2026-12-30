@@ -366,11 +366,11 @@ see them.
   left out whole, and the chat is told how many were left out. It can still recall them.
 - **Each entry is quoted, with who wrote it,** and marked as data rather than an instruction.
 - **A private store's pins** reach only the chats that recall that store by default: those that have read something private
-  from it, were passed something from it by another chat, or are working on its board, and are
-  [allowed to read it](#private-and-personal-stores). A chat that came from a chat app such as Telegram acts for the
-  operator, so it can read what the operator can, even where the agent answering is not on the board (an agent of a
-  [closed department](departments.md#close-a-department-off) still reads only its own). No other chat sees the pins, or how
-  many there are.
+  from it, were passed something from it by another chat, or are working on its board, and, for your personal store, your
+  own agents' chats. They must also be [allowed to read it](#private-and-personal-stores). A chat you start, or one from a
+  chat app such as Telegram, acts for you, so it can read what you can even where its agent is not on the board (an agent
+  of a [closed department](departments.md#close-a-department-off) still reads only its own). No other chat sees the pins,
+  or how many there are.
 - **Who can pin.** You, on the [Memory page](#the-memory-page), wherever you can change the entry. An agent, only in the store
   its chat saves to, and not once the chat has read something private. A chat with no department saves to the company
   store, so it can pin there. **Activity** shows every pin and unpin.
