@@ -197,7 +197,7 @@ on a Todo that row is written with memory off too, since nothing could tell it l
 
 One open suggestion per entry, kind **and target**. A rejected one is not raised again while the entry's text has the same
 hash; a check's that was accepted or changed is not either.
-An edit, a move or an archive of the entry, by anyone or the sweep, marks its open suggestions `stale` in the same
+An edit, a move, an archive or a restore of the entry, by anyone or the sweep, marks its open suggestions `stale` in the same
 transaction, and so a duplicate whose other entry changed. Triggers on `memory_entries` do this, so that it holds after a
 rollback to a version that knows nothing of suggestions. A suggestion whose `target` store the viewer may not read is not
 listed to them. Deleting an entry for good deletes its rows, and those naming it as a duplicate.
