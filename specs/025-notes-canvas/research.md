@@ -469,6 +469,8 @@ whatever that test says: `global/src/gfx`, `affine-block-surface/src/utils`, `af
 `affine-components/src/color-picker/utils.ts`. Outside those four, functions of four lines or fewer are skipped. Features
 that are left out (databases, data views, maths, mentions, links to documents, footnotes, mind maps, templates, embeds,
 bookmarks, callouts) are not on it.
+So outside the four places, a function that uses `this` or the editor's state was never on the list: it has not been
+read, and it is not counted among the unread below.
 
 **Read**, each function given one of: own work, a known source with its licence, or cannot tell.
 
@@ -477,6 +479,10 @@ bookmarks, callouts) are not on it.
 | `global/src/gfx` | 255 | 27 | 2 |
 | The rest of the four places | 281 | 23 | 12 |
 | `affine-shared` and `std` | 265 | 6 | 0 |
+
+**Checked again.** A second reviewer drew 40 of the 655 functions marked own work at random (33 of them shipped), and
+read the 21 shipped ones with the most algorithm in them. No copy found. A sample that size would most likely miss a
+handful of wrong verdicts, so this finds no fault with the reading and does not show the list is clean.
 
 **Not read yet:** 334 functions in the other packages, which wait until the parts we leave out are cut from the build.
 
