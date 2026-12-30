@@ -3,6 +3,7 @@ import type { StartedSession, UsageAccountOption, UsageSample } from "@/lib/api-
 import { SURFACE, SectionHeading } from "./parts"
 import { UsageChart } from "./usage-chart"
 import { projectWindow, readout, weeklyVerdicts, type Projection } from "./usage-projection"
+import { Banner } from "@/components/ui/banner"
 
 /**
  * The usage card (US4). The weekly verdict leads — "will the week's allowance
@@ -78,7 +79,7 @@ export function UsageCard({ samples, starts, now, error, switcher }: {
         )}
       />
       <div className={`${SURFACE} px-4 py-4`}>
-        {error && <p role="alert" className="mb-[var(--space-3)] rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{error}</p>}
+        {error && <Banner level="error" className="mb-[var(--space-3)]">{error}</Banner>}
         <Headline verdicts={weekly} />
         <p data-testid="usage-five-hour" className="mt-[var(--space-1)] text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
           {readout(fiveHour, { window: "5h" })}

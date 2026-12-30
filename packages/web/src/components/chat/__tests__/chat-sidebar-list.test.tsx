@@ -1,3 +1,5 @@
+import { findNotice, noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import "@/test/preload-dialogs"
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
@@ -74,7 +76,6 @@ import { ChatSidebar, PINNED_VISIBLE, hiddenTreeSignal, isDispatchedRoot } from 
 import { CHAT_SESSION_DND_MIME } from '@/routes/chat/chat-session-dnd'
 import { NEW_CHAT_DRAG_TAB_ID } from '@/routes/chat/layout/core-tab-ids'
 import { PANE_TAB_DND_MIME, readPaneTabDrop } from '@/routes/chat/layout/pane-tab-dnd'
-import { registerNoticeSink } from '@/lib/notices'
 
 // Every fixture is dated relative to this anchor and the component reads the
 // same pinned clock, so the Today/Yesterday buckets never depend on the time of
@@ -495,8 +496,7 @@ describe('multi-select', () => {
       if (id === 'sel-a') throw new Error('Cannot archive a chat while it is running or waiting')
       return {}
     })
-    const said = vi.fn()
-    registerNoticeSink(said)
+    render(<Notices />)
     renderSidebar()
     enterSelection()
     fireEvent.click(checkbox('Alpha chat'))
@@ -510,15 +510,14 @@ describe('multi-select', () => {
     // Only the sessions that actually left are handed to the page.
     expect(sidebarData.removedSpy).toHaveBeenCalledWith(['sel-b', 'sel-c'])
     // A partial batch is surfaced, not silently indistinguishable from a full one.
-    await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1))
-    expect(said.mock.calls[0]![0].title).toContain('1 of 3')
+    expect(await findNotice()).toContain('1 of 3')
+    expect(noticeTitles()).toHaveLength(1)
   })
 
   it('does not report removed ids when every archive is refused', async () => {
     sidebarData.sessions = [A, B]
     sidebarData.archiveSpy.mockImplementation(async () => { throw new Error('refused') })
-    const said = vi.fn()
-    registerNoticeSink(said)
+    render(<Notices />)
     renderSidebar()
     enterSelection()
     fireEvent.click(checkbox('Alpha chat'))
@@ -526,7 +525,8 @@ describe('multi-select', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Archive selected chats' }))
 
-    await vi.waitFor(() => expect(said).toHaveBeenCalledTimes(1))
+    await findNotice()
+    expect(noticeTitles()).toHaveLength(1)
     expect(sidebarData.removedSpy).not.toHaveBeenCalled()
   })
 

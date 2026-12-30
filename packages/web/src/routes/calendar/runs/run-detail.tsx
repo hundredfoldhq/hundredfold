@@ -9,6 +9,7 @@ import { ChangeGroup, ChangeRow } from "./change-row"
 import { RunFacts } from "./run-facts"
 import { askedText, changeSpan, leftText, outcomeText, runBadge } from "./run-text"
 import { useRun } from "./use-runs"
+import { Banner } from "@/components/ui/banner"
 
 /** The run's own account of itself, what it decided against included. */
 function Words({ run }: { run: RunWire }) {
@@ -61,6 +62,6 @@ export function RunDetail({ owner, runId, ...rest }: { owner: string | undefined
   const read = useRun(owner, runId)
   if (read.data) return <Detail run={read.data} {...rest} />
   return read.isError
-    ? <p role="alert" className="text-[13px] text-[var(--text-primary)]">Couldn&apos;t load this run. {writeError(read.error)}</p>
+    ? <Banner level="warning" role="alert">Couldn&apos;t load this run. {writeError(read.error)}</Banner>
     : <p role="status" className="text-[13px] text-[var(--text-secondary)]">Loading the run…</p>
 }

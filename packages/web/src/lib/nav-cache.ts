@@ -13,6 +13,8 @@ export const NAV_CACHE_KEY = "hundredfold-nav-cache"
 export interface NavFeatures {
   notesEnabled: boolean
   calendarEnabled: boolean
+  /** Absent from a gateway that has no work grants, which reads as off. */
+  workGrantsEnabled?: boolean
 }
 
 export interface NavCache {
@@ -48,7 +50,7 @@ function parse(raw: string): NavCache {
     apps: Array.isArray(stored.apps) ? stored.apps.filter(isRow) : undefined,
     order: stored.order ? navigationOrderOf(stored.order) : undefined,
     features: features
-      ? { notesEnabled: features.notesEnabled === true, calendarEnabled: features.calendarEnabled === true }
+      ? { notesEnabled: features.notesEnabled === true, calendarEnabled: features.calendarEnabled === true, workGrantsEnabled: features.workGrantsEnabled === true }
       : undefined,
     icons: Object.fromEntries(Object.entries((stored.icons ?? {}) as object).filter(([, icon]) => isIcon(icon))),
   }
@@ -88,8 +90,8 @@ export function rememberNavigationOrder(order: NavigationOrder): void {
 }
 
 export function rememberNavFeatures(features: NavFeatures): void {
-  const { notesEnabled, calendarEnabled } = features
-  write({ ...navCache(), features: { notesEnabled, calendarEnabled } })
+  const { notesEnabled, calendarEnabled, workGrantsEnabled } = features
+  write({ ...navCache(), features: { notesEnabled, calendarEnabled, workGrantsEnabled } })
 }
 
 export function cachedAppIcon(id: string): IconImage | undefined {

@@ -13,10 +13,15 @@
  * HUNDREDFOLD_COMMAND_POLICY_MODULE (a file URL; set by the tests). If it
  * cannot be loaded, every shell call is refused with that reason (fail closed).
  *
+ * On a host with work grants it also runs a heavy command through a grant, once
+ * the policy has allowed it (`work-grants/opencode-grant.ts`). That module is
+ * loaded only there (or from HUNDREDFOLD_OPENCODE_GRANT_MODULE, set by the
+ * tests); a command it cannot handle runs as asked.
+ *
  * LOADER CONSTRAINT: opencode 1.x calls every export of a plugin module as a
  * plugin, so this file exports exactly one thing.
  */
-export const HundredfoldCommandPolicy = async () => {
+export const HundredfoldCommandPolicy = async (plugin) => {
   const url = process.env.HUNDREDFOLD_COMMAND_POLICY_MODULE || new URL("../../../dist/src/shared/command-policy.js", import.meta.url).href;
   let evaluateCommandPolicy;
   let unavailable;
@@ -27,6 +32,22 @@ export const HundredfoldCommandPolicy = async () => {
     unavailable = `command policy unavailable: ${error instanceof Error ? error.message : String(error)}`;
     console.error(`hundredfold: ${unavailable}`);
   }
+  let applyGrant;
+  if (process.env.HUNDREDFOLD_GRANTS_GATEWAY) {
+    try {
+      const grants = process.env.HUNDREDFOLD_OPENCODE_GRANT_MODULE || new URL("../../../dist/src/work-grants/opencode-grant.js", import.meta.url).href;
+      ({ applyGrant } = await import(grants));
+    } catch (error) {
+      console.error(`hundredfold: work grants unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  // The rules in force for the session's agent, which OpenCode gives merged with the configuration's own.
+  const rulesFor = async (sessionID) => {
+    const session = (await plugin.client.session.get({ path: { id: sessionID } })).data;
+    const agents = (await plugin.client.app.agents()).data;
+    const agent = agents.find((one) => one.name === session.agent);
+    return agent && [...agent.permission, ...(session.permission ?? [])];
+  };
   return {
     "tool.execute.before": async (input, output) => {
       if (input.tool !== "bash") return;
@@ -35,6 +56,11 @@ export const HundredfoldCommandPolicy = async () => {
       if (typeof command !== "string") return;
       const decision = evaluateCommandPolicy(command);
       if (decision.action === "block") throw new Error(decision.reason || "Command blocked by Hundredfold security policy");
+      try {
+        await applyGrant?.(output.args, () => rulesFor(input.sessionID));
+      } catch (error) {
+        console.error(`hundredfold: command left as asked: ${error instanceof Error ? error.message : String(error)}`);
+      }
     },
   };
 };

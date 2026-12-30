@@ -1,6 +1,7 @@
 import { AlertTriangle } from "@/components/ui/icon"
 import type { EngineLimitAccountSnapshot, EngineLimitBucket, EngineLimitWindow } from "@/lib/api"
 import { agoLabel, barColor, clampPercent, resetLabel, windowLabel } from "./format"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** An opencode account: the gateway sends its provider id with the snapshot. */
 export function isOpencodeAccount(account: EngineLimitAccountSnapshot | undefined): account is EngineLimitAccountSnapshot & { provider: string } {
@@ -107,10 +108,10 @@ export function AccountFacts({ account, now }: { account: EngineLimitAccountSnap
       <Fact id="next-try" text={nextTryLine(account, now)} />
       <Fact id="last-failure" text={failureLine(account, now)} />
       {account.problems?.map((problem, i) => (
-        <div key={`${i}-${problem}`} className="flex items-start gap-[var(--space-2)]" data-testid="account-problem">
-          <span className="flex h-[1lh] flex-none items-center"><AlertTriangle size={14} aria-hidden style={{ color: "var(--system-orange)" }} /></span>
+        <InlineMessage key={`${i}-${problem}`} level="warning" as="div" className="flex items-start gap-[var(--space-2)]" data-testid="account-problem">
+          <span className="flex h-[1lh] flex-none items-center"><AlertTriangle size={14} aria-hidden /></span>
           <span>{problem}</span>
-        </div>
+        </InlineMessage>
       ))}
     </div>
   )

@@ -12,6 +12,7 @@ import { shownFilters } from "./board-scope"
 import { useBoardTabId } from "./board-tab"
 import { boardLink, boardTabId, tabOwnSearch } from "./board-tab-key"
 import { useIsBoardMobile } from "./phone-board"
+import { raiseNotice } from "@/lib/notices"
 
 /* "Copy link" and "Open in its own tab" on a board (specs/018-todo-projects, FR-029). Both take only what the board
  * applies (board-tab-key.ts). A department's board has them in its menu; every other board as buttons. */
@@ -22,12 +23,14 @@ export interface BoardLinks {
   openTab: (() => void) | null
 }
 
-export function useBoardLinks(board: BoardId, filters: TodoFilters, announce: (message: string) => void): BoardLinks {
+export function useBoardLinks(board: BoardId, filters: TodoFilters): BoardLinks {
   const host = useBoardTabHost()
   const within = useBoardTabId()
   const copy = () => {
     void copyText(gatewayTransport().httpUrl(boardLink(board, filters))).then((result) => {
-      announce(result.status === "performed" ? "Link copied" : "Couldn't copy the link")
+      raiseNotice(result.status === "performed"
+        ? { key: "copy", level: "success", title: "Link copied" }
+        : { key: "copy", level: "error", title: "Couldn't copy the link" })
     })
   }
   const openTab = !host || (within !== null && isBoardTabId(within)) ? null : () => {

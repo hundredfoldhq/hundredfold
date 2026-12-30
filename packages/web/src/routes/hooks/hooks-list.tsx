@@ -5,6 +5,8 @@ import type { BoardHook, HookRunStatus } from "@/lib/api-hooks"
 import { agoLabel } from "@/lib/cron-utils"
 import { actionsSummary, eventsSummary, matchSummary, outcomeBadgeVariant } from "./format"
 import { useHookToggle } from "./use-hooks"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** The configured hooks, one row each: what it watches, what it does, when it
  *  last fired, and the one control the page owns — the enabled switch. Hooks
@@ -38,9 +40,9 @@ function HookRow({ hook, now }: { hook: BoardHook; now: Date }) {
         </p>
         <p className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{fired}</p>
         {error && (
-          <p role="alert" className="mt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+          <InlineMessage level="error" size="caption" className="mt-1">
             {error}
-          </p>
+          </InlineMessage>
         )}
       </div>
       <Switch
@@ -54,17 +56,14 @@ function HookRow({ hook, now }: { hook: BoardHook; now: Date }) {
 
 function Problems({ problems }: { problems: readonly string[] }) {
   return (
-    <div
-      data-testid="hooks-problems"
-      className="rounded-[var(--radius-lg)] bg-warning-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]"
-    >
+    <Banner level="warning" data-testid="hooks-problems">
       <p className="font-[var(--weight-semibold)]">Some hooks are misconfigured and were skipped:</p>
       <ul className="mt-1 list-disc pl-4">
         {problems.map((problem) => (
           <li key={problem}>{problem}</li>
         ))}
       </ul>
-    </div>
+    </Banner>
   )
 }
 

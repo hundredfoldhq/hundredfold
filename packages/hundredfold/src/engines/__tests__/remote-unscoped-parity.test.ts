@@ -42,7 +42,7 @@ const sha256 = (text: string): string => crypto.createHash("sha256").update(text
  *  these scripts and files spell (the kill script names none, so its hash is the original), except `factsScript`: the facts
  *  probe has since learned to read the host's `opencode --version` (OpenCode 2
  *  support), to look for an opencode internal fallback (a read-only probe) and to
- *  look for Muse Code's `muse` (Muse runs remotely too), deliberate changes for
+ *  look for Muse Code's `muse` (Muse runs remotely too) and for `bash` (which reads the launch line where work grants are on), deliberate changes for
  *  every session, scoped or not. `prepareCommands` was
  *  re-pinned when staging learned to ask `claude --version`, for the hooks the host's build knows. `farmScript` was
  *  re-pinned when the farm stopped linking copies of the session database. `prepareCommands` is taken with the folder of

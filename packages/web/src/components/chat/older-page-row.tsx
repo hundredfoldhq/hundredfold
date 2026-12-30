@@ -1,3 +1,4 @@
+import { InlineMessage } from "@/components/ui/inline-message"
 /**
  * The row above the transcript that reports on the older page.
  *
@@ -15,9 +16,7 @@ export function OlderPageRow({ loading, error }: { loading: boolean; error: Erro
         <span role="status" aria-label="Loading older messages" className="size-3 rounded-full bg-[var(--fill-tertiary)] animate-[hundredfold-pulse_1.4s_infinite]" />
       )}
       {!loading && error && (
-        <span className="text-[length:var(--text-caption2)] text-[var(--text-tertiary)]">
-          Older messages could not load
-        </span>
+        <InlineMessage level="warning" size="caption" as="span">Older messages could not load</InlineMessage>
       )}
     </div>
   )

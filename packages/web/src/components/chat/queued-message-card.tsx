@@ -3,6 +3,7 @@ import { ArrowUp, Pencil, X } from '@/components/ui/icon'
 import { type MediaAttachment } from '@/lib/conversations'
 import { MessageMedia } from './message-media'
 import { SessionQueueContext, type QueuedMessage } from './use-session-queue'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 /* A message the operator has sent that is still waiting its turn. It sits where
  * its bubble would sit, as a dashed outline rather than the filled bubble a
@@ -65,7 +66,7 @@ function CardFooter({ position, editing, error, onEdit, onCancel, onSendNow }: C
   return (
     <div className="mt-[var(--space-2)] flex items-center justify-between gap-[var(--space-2)]">
       {error ? (
-        <span role="alert" className="text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</span>
+        <InlineMessage level="error" size="caption" as="span">{error}</InlineMessage>
       ) : (
         <span className="flex min-w-0 items-center gap-1.5 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
           <span className="font-[var(--weight-medium)] text-[var(--text-secondary)]">Queued</span>

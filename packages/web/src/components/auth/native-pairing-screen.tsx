@@ -20,6 +20,7 @@ import { gatewayAddressCandidates } from "@/lib/gateway-address"
 import { nativeErrorMessage } from "@/lib/native-error"
 import { useCredentialStorageNotice } from "@/lib/native-credential-storage"
 import { detectRuntime } from "@/platform/runtime"
+import { Banner } from "@/components/ui/banner"
 
 const INPUT_SHELL =
   "flex h-11 w-full items-center gap-2 rounded-[var(--radius-md)] bg-surface px-3 shadow-[inset_0_0_0_1px_var(--separator)] transition-[box-shadow] duration-150 [transition-timing-function:var(--ease-smooth)] focus-within:shadow-[inset_0_0_0_1px_var(--accent),0_0_0_4px_var(--accent-fill)]"
@@ -79,14 +80,7 @@ function PairingFields({ origin, code, onOrigin, onCode }: FieldsProps) {
 
 function ErrorNote({ message }: { message?: string }) {
   if (!message) return null
-  return (
-    <p
-      role="alert"
-      className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-danger-soft-foreground"
-    >
-      {message}
-    </p>
-  )
+  return <Banner level="error">{message}</Banner>
 }
 
 /** Where this pairing will be kept, when that is something the person should know. */
@@ -259,14 +253,11 @@ function ConnectingScreen({ name, starting = false, children }: { name: string; 
 function StartFailure({ reason, busy, onRetry }: { reason?: string; busy: boolean; onRetry: () => void }) {
   if (!reason) return null
   return (
-    <div role="alert" data-testid="gateway-start-failure" className={`mb-[var(--space-5)] flex flex-col items-start gap-[var(--space-2)] ${PANEL}`}>
-      <div className={LABEL}>The gateway was not started</div>
-      <p className="max-h-40 w-full overflow-y-auto whitespace-pre-line break-words text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{reason}</p>
-      <button type="button" className={QUIET_BUTTON} disabled={busy} onClick={onRetry}>
-        <RefreshCw size={13} aria-hidden />
-        Try again
-      </button>
-    </div>
+    <Banner level="error" title="The gateway was not started" data-testid="gateway-start-failure" className="mb-[var(--space-5)]" action={
+      <button type="button" className={QUIET_BUTTON} disabled={busy} onClick={onRetry}> <RefreshCw size={13} aria-hidden /> Try again </button>
+    }>
+      <p className="max-h-40 w-full overflow-y-auto whitespace-pre-line">{reason}</p>
+    </Banner>
   )
 }
 
@@ -365,7 +356,7 @@ export function NativePairingScreen({ onPaired }: { onPaired?: (origin: string) 
     <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
       <section className="w-full max-w-[560px] sm:my-auto rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
         <ScreenHeader unreachableName={unreachable?.name} />
-        {notice ? <p role="status" data-testid="workspace-notice" className={`mb-[var(--space-5)] text-[length:var(--text-footnote)] text-[var(--text-secondary)] ${PANEL}`}>{notice}</p> : null}
+        {notice ? <Banner level="info" data-testid="workspace-notice" className="mb-[var(--space-5)]">{notice}</Banner> : null}
         <StartFailure reason={unreachable ? startError : undefined} busy={Boolean(busy)} onRetry={() => void run(activeId!, () => manager!.retry())} />
         <PairedGateways
           profiles={profiles}

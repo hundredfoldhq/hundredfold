@@ -53,6 +53,11 @@ test("coreBudget: defaults, overrides, junk, and the CI and disabled no-ops", ()
   assert.deepEqual(coreBudget({ CI: "true" }, 64), { global: 0, perRun: 0 });
 });
 
+test("coreBudget: steps aside under a work grant or a session allowance, which already cap the run", () => {
+  assert.deepEqual(coreBudget({ HUNDREDFOLD_GRANT_CPUS: "4" }, 4), { global: 0, perRun: 0 });
+  assert.deepEqual(coreBudget({ HUNDREDFOLD_SESSION_CPUS: "4" }, 4), { global: 0, perRun: 0 });
+});
+
 test("grantFor takes what is free up to the per-run ceiling, and waits below the minimum", () => {
   assert.equal(grantFor({ free: 52, perRun: 8, global: 52 }), 8);
   assert.equal(grantFor({ free: 5, perRun: 8, global: 12 }), 5);

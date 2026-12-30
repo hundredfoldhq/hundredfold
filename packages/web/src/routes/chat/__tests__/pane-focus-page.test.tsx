@@ -1,6 +1,8 @@
+import { findNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import "@/test/preload-menus"
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, screen, waitFor, within, render } from '@testing-library/react'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { apiMocks, gateway, pane, renderRoute, sessionIds } from './multi-pane-page-harness'
 import { answerAsk, findAsk, stubBrowserDialogs, renderAskHost } from '@/test/ask'
@@ -27,6 +29,7 @@ describe('desktop pane focus', () => {
   })
 
   it('keeps menu actions pane-owned while shortcuts remain focus-owned', async () => {
+    render(<Notices />)
     stubBrowserDialogs()
     renderAskHost()
     renderRoute()
@@ -40,7 +43,7 @@ describe('desktop pane focus', () => {
     expect(paneC.getAttribute('data-chat-pane-active')).toBe('false')
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Copy Session ID' }))
     expect(writeText).toHaveBeenCalledWith('c')
-    expect(await within(paneC).findByTestId('chat-pane-copy-toast')).toBeTruthy()
+    expect(await findNotice()).toBe('Copied the session ID')
     expect(pane('a').getAttribute('data-chat-pane-active')).toBe('true')
 
     fireEvent.pointerDown(within(paneC).getByRole('button', { name: 'Actions for Title c' }), { button: 0, ctrlKey: false })

@@ -15,6 +15,7 @@ import { probeGatewayFile, type GatewayFileProbe } from "@/lib/gateway-file-prob
 import { canSaveFiles, saveGatewayFileReport, shellSavesFiles, type SaveOutcome } from "@/lib/save-gateway-file"
 import { useGatewayMediaSrc } from "@/lib/use-gateway-media-src"
 import { useTheme } from "@/routes/providers"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /**
  * Everything the viewer shows is the gateway's bytes as plain data: a picture only ever in an `<img>` (an SVG
@@ -70,7 +71,7 @@ function SaveButton({ file, bytes, label, labelled = false }: { file: GatewayFil
   }
   return (
     <>
-      {message && <span role="status" data-testid="gateway-file-save-status" className="truncate text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">{message}</span>}
+      {message && <InlineMessage level="info" as="span" data-testid="gateway-file-save-status" className="truncate">{message}</InlineMessage>}
       <button
         type="button"
         data-testid="gateway-file-save"

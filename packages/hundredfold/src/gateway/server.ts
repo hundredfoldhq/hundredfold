@@ -100,7 +100,7 @@ import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
-import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
+import { CALLER_SESSION_HEADER, prepareSessionCapabilityKey, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { browserOffNotice, cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
@@ -122,6 +122,10 @@ import { startWsHeartbeat, trackHeartbeat } from "./ws-heartbeat.js";
 import { ensureFilesDir, cleanupOldUploads } from "./files.js";
 import { setDictationConfig } from "../voice/dictation.js";
 import { startWatchers, stopWatchers, syncSkillSymlinks } from "./watcher.js";
+import { workGrantsOn } from "../work-grants/config.js";
+import { followWorkGrantsSwitch } from "../work-grants/follow-switch.js";
+import { setWorkGrantsSwitch } from "../work-grants/skill.js";
+import { startWorkGrants } from "../work-grants/start.js";
 import { gatewayWatchCallbacks } from "./watch-callbacks.js";
 import { createAppSharedChannel, matchAppSharedPath } from "./apps-shared-ws.js";
 import { createAccountsRuntime } from "../accounts/runtime.js";
@@ -558,6 +562,7 @@ export async function startGateway(
   }
 
   const gatewayAuthToken = ensureGatewayAuthToken(HUNDREDFOLD_HOME);
+  prepareSessionCapabilityKey(logger);
   logSignInState(config);
 
   // Expose the auth token + base URL to spawned sessions. Every engine builds its
@@ -866,6 +871,7 @@ export async function startGateway(
 
   // Mutable config reference for hot-reload
   let currentConfig = config;
+  setWorkGrantsSwitch(() => workGrantsOn(currentConfig));
   let dropOpenSockets = (): void => {};
 
   const startTime = Date.now();
@@ -1023,6 +1029,10 @@ export async function startGateway(
     },
   });
   apiContext.boardWalk = boardWalk;
+  apiContext.workGrants = startWorkGrants({
+    db: initDb(), config: () => currentConfig, employees: () => employeeRegistry.values(), emit,
+    holdingCapacity: (sessions) => sessionsHoldingEngineCapacity(sessions, apiContext),
+  });
   // The walk's schedule is the `board-walk` cron job: the cron scheduler, below,
   // fires this handler, as do the cron run-now controls.
   // Left registered through shutdown: the scheduler is stopped later, and a fire
@@ -1061,6 +1071,8 @@ export async function startGateway(
       const previousConfig = currentConfig;
       currentConfig = loadConfig();
       resetCreditsOnGroupChange(previousConfig, currentConfig);
+      followWorkGrantsSwitch(previousConfig, currentConfig);
+      void apiContext.workGrants?.configChanged();
       apiContext.config = currentConfig;
       accounts.onConfigReload(); // closes member sockets (4401) if auth is no longer required
       if (signInTurnedOn(previousConfig, currentConfig)) dropOpenSockets();
@@ -1473,7 +1485,7 @@ export async function startGateway(
 
     // Stop the periodic sweeps before we start marking sessions interrupted below — a mid-shutdown sweep must not race the teardown.
     registerLiveSessionQueue(undefined); stopStatusReconciler(); stopWorkItemReconciler(); stopTodoSweeps(); calendarRepair.stop(); stopOperatorAccount(); calendarNotices.stop(); stopCalendarHooks(); stopCalendarRealtime(); calendarRuns.stop(); googleSync.stop(); stopTodoTreeWake(); stopTodoQuietWatch(); stopLateralSendWatch(); stopSessionSchedulers(); stopScheduledMessages(); stopTodoDoneArchive();
-    backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks();
+    backgroundRefreshes.stop(); stopCommentRouting(); stopBoardHooks(); apiContext.workGrants?.stop();
 
     // Stop caffeinate
     if (caffeinate && caffeinate.exitCode === null) {

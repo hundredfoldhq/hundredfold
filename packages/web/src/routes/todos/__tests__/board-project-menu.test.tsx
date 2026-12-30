@@ -1,3 +1,4 @@
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -92,6 +93,7 @@ function renderBoard(board = "platform") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={[`/todos/b/${board}`]}>
         <Routes>
           <Route path="/todos/b/:board" element={<TodoBoardPage />} />

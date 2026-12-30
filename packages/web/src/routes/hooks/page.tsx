@@ -1,4 +1,4 @@
-import { useCallback, type ReactNode } from "react"
+import { useCallback } from "react"
 import { RefreshCw } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
 import { PageLayout } from "@/components/page-layout"
@@ -9,6 +9,7 @@ import { HooksList } from "./hooks-list"
 import { RunLog } from "./run-log"
 import { appliedTodo, useHookRunParams } from "./use-hook-params"
 import { useHookRuns, useHooks, useNowTick } from "./use-hooks"
+import { Banner } from "@/components/ui/banner"
 
 /**
  * Hooks: the board hooks the gateway is configured to run, and the log of what
@@ -22,17 +23,6 @@ function RefreshButton({ onClick, busy }: { onClick: () => void; busy: boolean }
     <Button variant="ghost" size="icon" onClick={onClick} aria-label="Refresh" aria-busy={busy}>
       <RefreshCw size={17} className={busy ? "animate-spin" : ""} />
     </Button>
-  )
-}
-
-function Alert({ children }: { children: ReactNode }) {
-  return (
-    <div
-      role="alert"
-      className="rounded-[var(--radius-lg)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
-    >
-      {children}
-    </div>
   )
 }
 
@@ -89,7 +79,7 @@ export default function HooksPage() {
         }
       >
         <div className="grid gap-[var(--space-5)]">
-          {page.hookError && <Alert>{page.hookError}</Alert>}
+          {page.hookError && <Banner level="error">{page.hookError}</Banner>}
           <HooksList
             hooks={page.hooks}
             problems={page.problems}

@@ -1,3 +1,5 @@
+import { latestNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -84,6 +86,7 @@ function renderTask(path = "/todos/TSK-12") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <CascadeCloseHost />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -206,7 +209,7 @@ describe("the status picker", () => {
     // Optimistic: the rail row reads the new value before the server answers.
     await waitFor(() => expect(screen.getByTestId("rail-status").textContent).toContain("In review"))
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-12", "in_review", undefined))
-    await waitFor(() => expect(screen.getByTestId("task-callout").textContent).toContain("3 sub-Todos still open"))
+    await waitFor(() => expect(latestNotice()).toContain("3 sub-Todos still open"))
   })
 
   it("superimposes the anchor NSMenu-style: current row first, menu offset -7px, width 314", async () => {
