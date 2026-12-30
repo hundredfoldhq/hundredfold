@@ -12,6 +12,7 @@ import { cleanupPiHundredfoldMcpExtension, piHundredfoldSessionEnv, writePiHundr
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 import { assertRemoteTarget, isRemoteTarget } from "../shared/remote-target.js";
 import type { RemoteExecutionConfig } from "../shared/config-types.js";
+import { redactedStart } from "../shared/tool-detail.js";
 import {
   buildSshSpawnArgs,
   ensureRemoteReady,
@@ -472,14 +473,15 @@ export class PiEngine implements InterruptibleEngine {
               const result = parsed.result && typeof parsed.result === "object" && !Array.isArray(parsed.result)
                 ? parsed.result as Record<string, unknown>
                 : undefined;
-              const text = this.toolResultText(parsed);
+              const output = this.toolResultText(parsed);
+              const text = output.slice(0, 500);
               const toolImages = parsed.isError === true || result?.isError === true ? [] : extractToolImages(result);
               const activityReceiptId = extractActivityReceiptId(text, {
                 isError: parsed.isError === true || result?.isError === true || result?.is_error === true,
               });
               onStream({
                 type: "tool_result",
-                content: text,
+                content: redactedStart(output, 500),
                 toolName: typeof parsed.toolName === "string" ? parsed.toolName : undefined,
                 toolId: typeof parsed.toolCallId === "string" ? parsed.toolCallId : undefined,
                 ...(toolImages.length > 0 ? { toolImages } : {}),
@@ -665,14 +667,14 @@ export class PiEngine implements InterruptibleEngine {
     return `Running ${name}`;
   }
 
-  /** Extract a short text summary from a tool_execution_end result payload. */
+  /** The text of a tool_execution_end result payload. */
   private toolResultText(parsed: Record<string, unknown>): string {
     const r = parsed.result;
     if (r && typeof r === "object" && Array.isArray((r as Record<string, unknown>).content)) {
       const content = (r as Record<string, unknown>).content as unknown[];
       const t = content.find((b) => b && typeof b === "object" && (b as Record<string, unknown>).type === "text");
       if (t && typeof (t as Record<string, unknown>).text === "string") {
-        return ((t as Record<string, unknown>).text as string).slice(0, 500);
+        return (t as Record<string, unknown>).text as string;
       }
     }
     return "";

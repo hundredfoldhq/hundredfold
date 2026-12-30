@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import type { InterruptibleEngine, EngineRunOpts, EngineResult, StreamDelta, ResolvedMcpConfig, McpServerStdioConfig } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
+import { redactedStart } from "../shared/tool-detail.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { CODEX_HOMES_DIR } from "../shared/paths.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
@@ -1009,7 +1010,7 @@ export class CodexEngine implements InterruptibleEngine {
           delta: {
             type: "tool_result",
             content: output
-              ? `${command} (exit ${exitCode}): ${output.slice(0, 500)}`
+              ? `${command} (exit ${exitCode}): ${redactedStart(output, 500)}`
               : `${command} (exit ${exitCode})`,
           },
         };

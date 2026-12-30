@@ -1,6 +1,7 @@
 import type { HookPayload } from "../gateway/hook-registry.js";
 import type { BackgroundTaskWait } from "../shared/session-waits.js";
 import { monitorEventNotices } from "./task-notifications.js";
+import { redactedStart } from "../shared/tool-detail.js";
 
 /** One background task the engine is waiting on, as the hook stream described its launch. */
 interface TaskRecord {
@@ -19,10 +20,11 @@ export type LaunchedTask = Omit<TaskRecord, "lastOutput">;
 const DESCRIPTION_MAX = 200;
 const COMMAND_MAX = 500;
 
+/** What the launch said, redacted before it is cut: the record is shown in the session's waits and kept with the session. */
 function clip(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
-  return text ? text.slice(0, max) : null;
+  return text ? redactedStart(text, max) : null;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {

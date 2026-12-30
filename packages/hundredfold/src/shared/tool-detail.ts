@@ -1,4 +1,4 @@
-import type { JsonObject, JsonValue } from "./types.js";
+import type { JsonObject, JsonValue, StreamDelta } from "./types.js";
 import type { ToolImageRef } from "./tool-images.js";
 import { redactJson, redactLargeText, redactText, redactToolInput } from "./redact.js";
 
@@ -56,6 +56,54 @@ const TOOL_FULL_DEPTH_MAX = 12;
 /** Successive limits tried until the input fits its budget: arrays shrink first, then strings. */
 const STRING_LIMITS = [TOOL_INPUT_STRING_MAX, 600, 300, 120];
 const ARRAY_LIMITS = [20, 8, 4, 3, 2, 1];
+
+/** How near the end of a part read nothing is kept: a secret there may have lost what names it, which came after. */
+const CUT_CONTEXT = 8_192;
+
+/** The first `max` characters of `text`, redacted. Redaction comes first: a cut can part a secret from what names it. */
+export function redactedStart(text: string, max: number): string {
+  const read = max + 2 * CUT_CONTEXT;
+  if (text.length <= read) return redactLargeText(text).slice(0, max);
+  // Redaction shortens what it reads, which can bring the end of the part read in among the first `max` characters.
+  const safe = redactLargeText(text.slice(0, read));
+  const kept = Math.max(0, Math.min(max, safe.length - CUT_CONTEXT));
+  return kept < max ? `${safe.slice(0, kept)}…` : safe.slice(0, max);
+}
+
+/** `redactedStart` of a call's input, serialised, for the short `input` a delta carries. */
+export function redactedInputStart(input: unknown, max: number): string {
+  return redactedStart(JSON.stringify(redactToolInput(input)), max);
+}
+
+const TOOL_DELTAS: ReadonlySet<StreamDelta["type"]> = new Set(["tool_use", "tool_update", "tool_result"]);
+
+/** A tool's name, and no command line in its place: `mcp__rest-api-client__list_users`. */
+const PLAIN_TOOL_NAME = /^[a-z][\w.:-]{0,127}$/i;
+
+/**
+ * The summary line of a call to `name`, redacted. A name can look like a token (`api_search_users`): where it does and
+ * the line opens with it, it stays.
+ */
+function redactSummary(content: string, name: string | undefined): string {
+  if (name && PLAIN_TOOL_NAME.test(name) && redactText(name) !== name) {
+    const to = (["", "Using ", "Running "].find((word) => content.startsWith(word + name)) ?? "").length + name.length;
+    if (content.slice(0, to).endsWith(name) && !/^[\w.-]/.test(content.slice(to))) return content.slice(0, to) + redactLargeText(content.slice(to));
+  }
+  return redactLargeText(content);
+}
+
+/**
+ * A delta about a tool call with its text redacted: an engine builds the summary line, and some the call's name, from
+ * the raw command. A value an engine cuts short is redacted there as well, before the cut (`redactedStart`).
+ */
+export function redactToolDelta<T extends StreamDelta>(delta: T): T {
+  if (!TOOL_DELTAS.has(delta.type)) return delta;
+  const safe = { ...delta };
+  if (safe.content) safe.content = redactSummary(safe.content, safe.toolName);
+  if (safe.toolName && !PLAIN_TOOL_NAME.test(safe.toolName)) safe.toolName = redactLargeText(safe.toolName);
+  if (safe.input) safe.input = redactLargeText(safe.input);
+  return safe;
+}
 
 function clip(text: string, max: number): { text: string; cut: boolean } {
   return text.length > max ? { text: `${text.slice(0, max)}…`, cut: true } : { text, cut: false };

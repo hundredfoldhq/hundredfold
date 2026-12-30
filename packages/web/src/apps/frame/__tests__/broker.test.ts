@@ -71,6 +71,7 @@ beforeEach(() => {
     activated: () => activated,
     pressKey: vi.fn(),
     pointerDown: vi.fn(),
+    store: vi.fn(),
     onLoaded: vi.fn(),
     onDone: vi.fn(),
   }
@@ -181,6 +182,15 @@ describe('the broker of an app frame', () => {
     expect(deps.navigate).not.toHaveBeenCalled()
     b.receive({ type: 'navigate', path: '/apps/meal-prep' })
     expect(deps.navigate).toHaveBeenCalledWith('/apps/meal-prep')
+  })
+
+  it('takes no address the dashboard could not afford to remember', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const longest = `/notes/f/${'"'.repeat(1_991)}`
+    broker().receive({ type: 'navigate', path: `${longest}"` })
+    expect(deps.navigate).not.toHaveBeenCalled()
+    broker().receive({ type: 'navigate', path: longest })
+    expect(deps.navigate).toHaveBeenCalledExactlyOnceWith(longest)
   })
 
   it('moves the dashboard only as often as it is let', () => {
@@ -319,5 +329,26 @@ describe('the broker of an app frame', () => {
     const b = broker()
     b.receive({ type: 'notify', notice: { title: 'Done', level: 'shout', onClick: 'x' } })
     expect(deps.notify).toHaveBeenCalledWith({ title: 'Done', level: 'info' })
+  })
+})
+
+describe('what an app stores', () => {
+  it('is passed on as a write to one of its two areas', () => {
+    const changes = [
+      { area: 'local', key: 'theme', value: 'dark' },
+      { area: 'session', key: 'theme', value: null },
+      { area: 'local', key: null, value: null },
+    ]
+    for (const change of changes) broker().receive({ type: 'storage', change })
+    expect(vi.mocked(deps.store).mock.calls.map(([change]) => change)).toEqual(changes)
+  })
+
+  it('carries nothing else, and is refused when it is not a write', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    broker().receive({ type: 'storage', change: { area: 'local', key: 'a', value: 'b', appId: 'other-app' } })
+    expect(deps.store).toHaveBeenCalledExactlyOnceWith({ area: 'local', key: 'a', value: 'b' })
+    const wrong = [undefined, null, 'local', {}, { area: 'dashboard', key: 'a', value: 'b' }, { area: '__proto__', key: 'a', value: 'b' }, { area: 'local', key: null, value: 'b' }, { area: 'local', value: null }, { area: 'local', key: 'a' }, { area: 'local', key: 1, value: 'b' }, { area: 'local', key: 'a', value: {} }]
+    for (const change of wrong) broker().receive({ type: 'storage', change })
+    expect(deps.store).toHaveBeenCalledOnce()
   })
 })
