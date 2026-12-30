@@ -102,13 +102,13 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 
 ### What comes first
 
-`orders` in `args` sets what a Todo (`set_todo`) or a repeat (`repeat`, with its `id` or as it is made) comes after. It is a list of 1 to 20 changes, all or none:
+`orders` in `args` sets what a Todo (`op: "set_todo"`) or a repeat (`op: "repeat"`, with its `id` or as it is made) comes after. It is a list of 1 to 20 changes, all or none:
 
 - `{ do: "set", earlier, kind }`: `earlier` is a Todo's id or a repeat's. `kind` `"after"` is order only. With `"must_after"` the later one does not happen unless the earlier one is done: between two repeats that day's later one is skipped too, and otherwise the later one is held for a person to choose.
 - `{ do: "remove", order }` takes one off, `"set_aside"` stops the calendar following it and `"count"` follows it again. `order` is the id in brackets in a reply.
 - `{ do: "replace", order, earlier }` waits for something else instead.
 
-Replies list them. A Todo cannot follow a whole repeat, only one day's Todo of it, and a new repeat takes `set` alone. A "Blocked by" link counts on the calendar as `must_after`: set it aside here, or remove the link with `unlink_work_items`. An order wins over preferred times and deadlines, not over fixed times or pinned blocks, which show as out of order. Do not choose for a person what a held one does.
+Replies list them. A Todo cannot follow a whole repeat, only one day's Todo of it, and a new repeat takes `set` alone. A "Blocked by" link counts on the calendar as `"must_after"`: set it aside here, or remove the link with `unlink_work_items`. An order wins over preferred times and deadlines, not over fixed times or pinned blocks, which show as out of order. Do not choose for a person what a held one does.
 
 ### A day's hours
 
