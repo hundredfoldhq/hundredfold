@@ -9,7 +9,7 @@ import { getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
-import type { HundredfoldConfig } from "../shared/types.js";
+import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { offeredDeposit, personName, privateBoardOfStore } from "./access.js";
 import { NO_MEMORY, NOWHERE_TO_WRITE, writeStoreName } from "./refusals.js";
 import { sessionScope, type SessionScope } from "./scope.js";
@@ -41,6 +41,12 @@ function toldName(db: Database, store: StoreId): string {
   return name ? `${name} (personal)` : promptName(store);
 }
 
+/** Who the session is offered a deposit for, as it is told them. */
+function toldActsFor(db: Database, session: Session, scope: SessionScope): string | undefined {
+  const person = offeredDeposit(db, session, scope);
+  return person === undefined ? undefined : toldPerson(db, person) || "somebody";
+}
+
 /**
  * The session's memory rules, or null when it is told nothing of them: memory is off, it is held, or it is a scheduler
  * run, which has the calendar's tools and no other way to memory. It never fails the turn.
@@ -53,12 +59,7 @@ export function toldMemory(config: HundredfoldConfig | undefined, sessionId: str
     const db = initDb();
     const scope = sessionScope(db, session);
     if (!scope) return null;
-    const person = offeredDeposit(db, session, scope);
-    return {
-      scope,
-      name: (store) => toldName(db, store),
-      actsFor: person === undefined ? undefined : toldPerson(db, person) || "somebody",
-    };
+    return { scope, name: (store) => toldName(db, store), actsFor: toldActsFor(db, session, scope) };
   } catch (error) {
     logger.warn(`Session ${sessionId}: could not work out its memory, so it is told nothing of it: ${error instanceof Error ? error.message : error}`);
     return null;
