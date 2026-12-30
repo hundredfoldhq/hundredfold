@@ -724,7 +724,15 @@ function serve() {
     return send({ error: "not found" }, 404);
   });
   server.listen(port, flag("--hostname") ?? "127.0.0.1");
-  process.on("SIGTERM", () => process.exit(0));
+  // FAKE_OPENCODE_EXIT_MS: how long it takes to end when told to, said in the serve log.
+  const { FAKE_OPENCODE_EXIT_MS: exitMs, FAKE_OPENCODE_SERVE_LOG: serveLog } = process.env;
+  process.on("SIGTERM", () => {
+    if (!exitMs) process.exit(0);
+    setTimeout(() => {
+      if (serveLog) fs.appendFileSync(serveLog, `ended ${process.pid}\n`);
+      process.exit(0);
+    }, Number(exitMs));
+  });
 }
 
 if (verb === "--version") {

@@ -22,6 +22,7 @@ export {
 } from "./antigravity-headless-protocol.js";
 import { buildAntigravityHeadlessArgs } from "./antigravity-headless-protocol.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 function buildPrompt(opts: EngineRunOpts): string {
   let prompt = opts.prompt;
@@ -37,13 +38,15 @@ function spawnHeadless(opts: EngineRunOpts): ChildProcess {
     resolveBin("agy", opts.bin),
     buildAntigravityHeadlessArgs(opts),
   );
-  return spawn(launch.command, launch.args, {
+  const env = {
+    ...buildEngineChildEnv(process.env),
+    ...employeeSessionEnv(opts.sessionId),
+    ...antigravityHundredfoldSessionEnv(opts.resolvedMcp),
+  };
+  const started = sessionLaunch(launch.command, launch.args, opts.sessionId, env);
+  return spawn(started.bin, started.args, {
     cwd: opts.cwd,
-    env: {
-      ...buildEngineChildEnv(process.env),
-      ...employeeSessionEnv(opts.sessionId),
-      ...antigravityHundredfoldSessionEnv(opts.resolvedMcp),
-    },
+    env,
     stdio: ["pipe", "pipe", "pipe"],
     detached: process.platform !== "win32",
     ...launch.options,

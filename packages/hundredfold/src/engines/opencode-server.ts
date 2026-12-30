@@ -63,6 +63,7 @@ import {
   type ScopedOpencodeDirs,
 } from "./opencode-scoped.js";
 import { readBackScopedOpencode, type ScopedReadbackExpectation } from "./opencode-scoped-readback.js";
+import { serverWaitCap, sessionGrants, sessionLaunch, startsInScope } from "../work-grants/session-launch.js";
 
 /**
  * opencode server mode: one `opencode serve` per Hundredfold session.
@@ -137,6 +138,8 @@ export interface OpencodeServer {
     handle: RemoteEngineHandle;
   };
   proc: ChildProcess;
+  /** It was started inside a scope of the session's, which a stop ends (work-grants/session-launch.ts). */
+  inScope: boolean;
   exited: boolean;
   /** Set once the health check has answered; until then nothing is sent to it. */
   ready: boolean;
@@ -209,6 +212,8 @@ const ABORT_SETTLE_MS = 15_000;
  *  started when the first abort landed is caught when it does. */
 const ABORT_CONFIRM_MS = 1_500;
 const ABORT_POLL_MS = 150;
+/** How long a server going with its stopped session's scope is waited for, by the scope and by the next message. */
+const RETIRE_LIMIT_MS = 20_000;
 const OUTPUT_MAX = 4 * 1024;
 /** How many times a start is made when its port is taken by another process between being picked and bound. */
 export const SERVER_START_PORT_ATTEMPTS = 3;
@@ -421,6 +426,8 @@ export class OpencodeServerPool {
   /** Hosts whose server was found unusable, and when: their turns use `run`
    *  mode until {@link UNSUPPORTED_RETRY_MS} has passed. */
   private unsupported = new Map<string, { reason: string; at: number }>();
+  /** Servers a stop is taking down with their session's scope (see {@link retire}). */
+  private retiring = new Map<string, { server: OpencodeServer; settled: Promise<void>; gone: Promise<void>; until: number }>();
   private remoteKills = new RemoteKills("opencode server");
   private startedListeners: Array<(server: OpencodeServer) => void> = [];
   private releasedListeners: Array<(sessionId: string) => void> = [];
@@ -497,6 +504,7 @@ export class OpencodeServerPool {
     const spec = scopedSpecConfined(requested);
     const off = this.unsupportedReason(serverHostKey(spec));
     if (off) throw new Error(`server mode is off for this host: ${off}`);
+    if (this.retiring.has(sessionId)) await this.retired(sessionId, opts.signal);
     if (opts.existingOnly) return this.hold(sessionId, "view", await this.existingServer(sessionId));
     // Held in the same step that finds it, so no other acquire can see it unheld.
     return await this.acquireServer(sessionId, spec, opts.reuseAny ? "view" : "turn", opts.signal);
@@ -606,7 +614,7 @@ export class OpencodeServerPool {
       await this.readBackScoped(server);
       return server;
     } catch (err) {
-      await this.stopRefused(sessionId, server);
+      await this.stopOnly(sessionId, server);
       if (err instanceof ScopedServerRefusal && err.unread) return undefined;
       throw err;
     }
@@ -627,6 +635,44 @@ export class OpencodeServerPool {
     if (!server) return;
     this.lifecycle.releaseSession(sessionId);
     await waitForExit(server, 10_000);
+  }
+
+  /**
+   * The session was stopped and its scope is about to be ended, with everything in it. A server in that scope outlives a
+   * turn, and killed while it answers the interrupt it loses what the turn did. So it goes once `over`, the stopped
+   * turn's end, or {@link RETIRE_LIMIT_MS}, whichever is first: what this returns resolves then, for the scope to be ended. The
+   * server is stopped here as well, since its host may not end the scope. From now on nothing is given this server: an
+   * acquire waits for it to be gone, and starts another. Null when the session has no server that goes with its scope.
+   */
+  retire(sessionId: string, over: Promise<void>): Promise<void> | null {
+    const server = this.servers.get(sessionId);
+    if (!server?.inScope || server.exited) return null;
+    const known = this.retiring.get(sessionId);
+    if (known?.server === server) return known.settled;
+    const settled = Promise.race([over, sleep(RETIRE_LIMIT_MS)]);
+    const gone = settled.then(() => this.stopOnly(sessionId, server)).finally(() => {
+      if (this.retiring.get(sessionId)?.server === server) this.retiring.delete(sessionId);
+    });
+    this.retiring.set(sessionId, { server, settled, gone, until: Date.now() + RETIRE_LIMIT_MS });
+    return settled;
+  }
+
+  /** Waits for a server that is going with its session's scope, up to the limit; one still there then is given up. */
+  private async retired(sessionId: string, signal?: AbortSignal): Promise<void> {
+    const leaving = this.retiring.get(sessionId);
+    if (!leaving) return;
+    const aborted = new Promise<void>((resolve) => signal?.addEventListener("abort", () => resolve(), { once: true }));
+    await Promise.race([leaving.gone, sleep(Math.max(0, leaving.until - Date.now())), aborted]);
+    if (signal?.aborted) throw new Error("stopped while waiting for the session's stopped opencode server to end");
+    if (this.servers.get(sessionId) === leaving.server) this.lifecycle.releaseSession(sessionId);
+  }
+
+  /** The session's server, for a message typed in its terminal: one that is going with its scope takes none. */
+  private takingMessages(sessionId: string): OpencodeServer {
+    const server = this.get(sessionId);
+    if (!server) throw new Error("no opencode server for this session");
+    if (this.retiring.get(sessionId)?.server === server) throw new Error("the session was stopped, and its opencode server is ending");
+    return server;
   }
 
   /** Stop every server; resolves once they are gone (bounded). The mode
@@ -679,7 +725,7 @@ export class OpencodeServerPool {
         `Could not confirm the abort on the opencode server for session ${sessionId} `
         + `(${err instanceof Error ? err.message : String(err)}); stopping the server instead`,
       );
-      await this.stop(sessionId);
+      await this.stopOnly(sessionId, server);
     }
   }
 
@@ -719,20 +765,18 @@ export class OpencodeServerPool {
    * stopped; one that did not answer is left, for the next message to ask again.
    */
   async readBackBeforeMessage(sessionId: string, skills?: readonly string[]): Promise<void> {
-    const server = this.get(sessionId);
-    if (!server) throw new Error("no opencode server for this session");
+    const server = this.takingMessages(sessionId);
     try {
       await this.readBackScoped(server, skills);
     } catch (err) {
-      if (!(err instanceof ScopedServerRefusal && err.unread)) await this.stopRefused(sessionId, server);
+      if (!(err instanceof ScopedServerRefusal && err.unread)) await this.stopOnly(sessionId, server);
       throw err;
     }
   }
 
   /** Send a prompt into an opencode session without waiting for the answer. The caller has read a scoped server back ({@link readBackBeforeMessage}). */
   async promptAsync(sessionId: string, engineSessionId: string, text: string): Promise<void> {
-    const server = this.get(sessionId);
-    if (!server) throw new Error("no opencode server for this session");
+    const server = this.takingMessages(sessionId);
     if (server.api === 2) return await v2Prompt(server, engineSessionId, text);
     await this.request(server, `/session/${encodeURIComponent(engineSessionId)}/prompt_async`, {
       method: "POST",
@@ -895,8 +939,8 @@ export class OpencodeServerPool {
     throw new ScopedServerRefusal(fault.reason, fault.unread);
   }
 
-  /** Stop a server that may not be used, which drops every hold on it, unless the session has another by now. */
-  private async stopRefused(sessionId: string, server: OpencodeServer): Promise<void> {
+  /** Stop this server, which drops every hold on it, unless the session has another by now. */
+  private async stopOnly(sessionId: string, server: OpencodeServer): Promise<void> {
     if (this.servers.get(sessionId) === server) await this.stop(sessionId);
   }
 
@@ -1040,7 +1084,10 @@ export class OpencodeServerPool {
     const accounts = this.deps.accounts?.({ sessionId, ...(spec.model ? { model: spec.model } : {}) });
     const { configHandle, env, scoped, held } = this.stageLocalServer(sessionId, spec, { api, processOptions, accounts, password });
     logger.info(`opencode server starting for session ${sessionId}: ${bin} serve on 127.0.0.1:${port} (hundredfold tools: ${configHandle.staged ? "on" : "off"})`);
-    const proc = spawn(bin, buildOpencodeServeArgs(port), {
+    if (sessionGrants()) Object.assign(env, serverWaitCap(undefined, await localOpencodeVersion(bin)));
+    const inScope = startsInScope();
+    const launched = sessionLaunch(bin, buildOpencodeServeArgs(port), sessionId, env);
+    const proc = spawn(launched.bin, launched.args, {
       cwd: spec.cwd,
       env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -1058,6 +1105,7 @@ export class OpencodeServerPool {
       bin,
       cwd: spec.cwd,
       proc,
+      inScope,
       exited: false,
       ready: false,
       configHandle,
@@ -1094,6 +1142,7 @@ export class OpencodeServerPool {
     const processOptions = { ...this.processOptions(), ...this.scrubOpts(sessionId, spec) };
     // A scoped serve also starts from the scoped environment, pointed at its folders on the host. The local ssh client does not: it holds no configuration of opencode's.
     const serveOptions: OpencodeProcessOptions = staging.scoped ? { ...processOptions, scoped: staging.scoped.dirs } : processOptions;
+    const inScope = startsInScope(staging.destination);
     const args = remoteServeSshArgs({ sessionId, spec, staging, facts, bin, gatewayPort, serverPort, localPort, pidFile: handle.pidFile, processOptions: serveOptions });
     logger.info(
       `opencode server starting REMOTE for session ${sessionId} on ${staging.destination}:${spec.remoteCwd} `
@@ -1117,6 +1166,7 @@ export class OpencodeServerPool {
       cwd: HUNDREDFOLD_HOME,
       remote: { destination: staging.destination, remoteCwd: spec.remoteCwd!, facts, staging, handle },
       proc,
+      inScope,
       exited: false,
       ready: false,
       ...(staging.opencodeConfigPath ? { stagedApi: opencodeApiOf(facts.opencodeVersion) } : {}),
@@ -1389,6 +1439,7 @@ export function remoteServeSshArgs(o: {
       HUNDREDFOLD_HOME: o.staging.sessionHome,
       HUNDREDFOLD_SESSION_ID: o.sessionId,
       ...remoteOpencodeProcessEnv(o.processOptions),
+      ...serverWaitCap(o.staging.destination, o.facts.opencodeVersion),
       ...(o.staging.opencodeConfigPath ? { OPENCODE_CONFIG: o.staging.opencodeConfigPath } : {}),
     },
     envFile: o.staging.envFilePath,
