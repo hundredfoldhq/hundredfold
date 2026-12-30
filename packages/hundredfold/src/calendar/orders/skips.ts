@@ -170,6 +170,32 @@ function skipLater(ctx: SweepContext, moves: PairMoves, scope: SettleScope): num
   return skipped;
 }
 
+/* ── What a day was skipped for ─────────────────────────────────────────────── */
+
+/** The row of a Todo's latest move. */
+const latestMoveRow = (todo: string): string => `(SELECT m.rowid FROM work_item_events m
+    WHERE m.work_item_id = ${todo} AND m.to_status IS NOT NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)`;
+
+export interface Skip {
+  todoId: string;
+  /** The earlier Todo it was skipped for. */
+  earlier: string;
+  /** The repeat that one is a day of. */
+  earlierRepeat: string | null;
+}
+
+const SKIPS_SQL = `
+  SELECT s.todoId AS todoId, s.earlier AS earlier, o.series_id AS earlierRepeat
+  FROM (SELECT w.id AS todoId, CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.skippedFor') END AS earlier
+          FROM work_items w JOIN work_item_events e ON e.rowid = ${latestMoveRow("w.id")}
+         WHERE w.id IN (SELECT value FROM json_each(?)) AND w.status = 'cancelled') s
+  LEFT JOIN calendar_occurrences o ON o.todo_id = s.earlier
+  WHERE s.earlier IS NOT NULL`;
+
+/** Which of these Todos are cancelled by a pair's skip, as their latest move, read for all of them at once. */
+export const skipsOf = (db: DatabaseType, todoIds: readonly string[]): Skip[] =>
+  db.prepare(SKIPS_SQL).all(JSON.stringify(todoIds)) as Skip[];
+
 /* ── Bringing back ──────────────────────────────────────────────────────────── */
 
 /** How far back closed days are looked at, as the calendar lists them (`RECENT_CLOSED_DAYS`). */
@@ -181,8 +207,7 @@ const RETURNABLE_SQL = `
     e.from_status AS "from", x.id AS earlier
   FROM calendar_occurrences o
   JOIN work_items w ON w.id = o.todo_id AND w.status = 'cancelled'
-  JOIN work_item_events e ON e.rowid = (SELECT m.rowid FROM work_item_events m
-    WHERE m.work_item_id = o.todo_id AND m.to_status IS NOT NULL ORDER BY m.created_at DESC, m.rowid DESC LIMIT 1)
+  JOIN work_item_events e ON e.rowid = ${latestMoveRow("o.todo_id")}
   JOIN work_items x ON x.id = CASE WHEN json_valid(e.detail) THEN json_extract(e.detail, '$.skippedFor') END AND x.status <> 'cancelled'
   WHERE o.closed_at >= ?
   ORDER BY o.period_start, o.series_id`;

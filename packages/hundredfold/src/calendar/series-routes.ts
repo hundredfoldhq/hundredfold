@@ -272,7 +272,10 @@ function viewFor(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, s
     // A repeat under a Todo goes where that Todo goes, which can be a board this caller is not told of.
     return { ...withheldSeries(view), board: visibility.mayNameBoard(series.board) ? series.board : "", project: null, orders: NO_ORDERS };
   }
-  return { ...view, project: toldSeriesProject(db, series, visibility), orders: orders.ofSeries(series) };
+  return {
+    ...view, occurrences: orders.ofDays(view.occurrences),
+    project: toldSeriesProject(db, series, visibility), orders: orders.ofSeries(series),
+  };
 }
 
 /* ── Orders ─────────────────────────────────────────────────────────────────── */

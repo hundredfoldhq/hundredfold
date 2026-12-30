@@ -95,6 +95,55 @@ describe("what a day was skipped for", () => {
   });
 });
 
+describe("what a listed day was dropped for", () => {
+  type Listed = { todoId: string; skippedFor?: unknown };
+  type Row = { template: { title: string }; occurrences: Listed[] };
+
+  /** "Practice"'s Todo of today as the list of repeats gives it to this reader. */
+  async function listed(todoId: string, headers?: Record<string, string>): Promise<Listed> {
+    const reply = await expectStatus(call("GET", "/api/calendar/series?owner=%40operator", undefined, headers), 200);
+    return reply.series.flatMap((row: Row) => row.occurrences).find((day: Listed) => day.todoId === todoId)!;
+  }
+  const setStatus = (todoId: string, status: string) => expectStatus(call("PUT", `/api/work-items/${todoId}/status`, { status }), 200);
+  const dropped = (E: string) => ({ type: "todo", id: E, title: "Warm-up", status: "cancelled" });
+
+  it("names the earlier Todo to the calendar's owner, on a read of the list and on a write to the repeat", async () => {
+    const { E, L } = await skippedPair("platform");
+    expect((await listed(L)).skippedFor).toEqual(dropped(E));
+    // The one that was skipped by hand was not skipped for another.
+    expect(await listed(E)).not.toHaveProperty("skippedFor");
+    const later = db.prepare("SELECT series_id FROM calendar_occurrences WHERE todo_id = ?").pluck().get(L) as string;
+    const patched = await expectStatus(call("PATCH", `/api/calendar/series/${later}`, { template: { estimateMin: 45 } }), 200);
+    expect(patched.series.occurrences.find((day: Listed) => day.todoId === L).skippedFor).toEqual(dropped(E));
+  });
+
+  it("is null for a reader who may not open the earlier one", async () => {
+    const { E, L } = await skippedPair("platform", "engineering");
+    const agent = await sessionOf("eng-dev");
+    expect((await listed(L, agent)).skippedFor).toEqual(dropped(E));
+    makePrivate(db, "platform");
+    expect(await listed(L, agent)).toHaveProperty("skippedFor", null);
+  });
+
+  it("is still told when the order has been removed since", async () => {
+    const { E, L } = await skippedPair("platform");
+    db.prepare("DELETE FROM calendar_orders").run();
+    expect((await listed(L)).skippedFor).toEqual(dropped(E));
+  });
+
+  it("is gone once the day is brought back, and stays gone when a person cancels it", async () => {
+    const { E, L } = await skippedPair("platform");
+    vi.setSystemTime(Date.now() + 1_000);
+    await setStatus(E, "backlog");
+    sweep();
+    expect(await listed(L)).not.toHaveProperty("skippedFor");
+    vi.setSystemTime(Date.now() + 1_000);
+    await setStatus(L, "cancelled");
+    sweep();
+    expect(await listed(L)).not.toHaveProperty("skippedFor");
+  });
+});
+
 describe("an earlier repeat that no longer makes Todos", () => {
   const nextDay = () => vi.setSystemTime(new Date(at("2027-01-05", "00:30")));
   const stateOf = async (laterId: string) => {
