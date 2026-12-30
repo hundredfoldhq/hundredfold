@@ -154,33 +154,47 @@ describe("a member's own agent", () => {
     expect(notesOf(h.db, reader)).toEqual([]);
   });
 
-  it("hands its marks to the chat it starts, before that chat's first turn", async () => {
+  const WAYS: Array<[string, string, object]> = [
+    ["the chat it starts", "/api/sessions", { prompt: "from the note", employee: SCRIBE }],
+    ["the chat that takes a task it delegates", "/api/delegations", { task: "from the note", employee: SCRIBE }],
+  ];
+  const starterThatRead = (): { note: string; starter: string } => {
     const note = makeNote(h.db, { sharedWith: [person] });
     const starter = heldChat();
     markNote(h.db, starter, note);
+    return { note, starter };
+  };
+
+  it.each(WAYS)("hands its marks to %s before anything is told of it", async (_name, url, body) => {
+    const { note, starter } = starterThatRead();
     const emit = h.context.emit;
-    const atFirstTurn: string[][] = [];
+    const told: string[][] = [];
     h.context.emit = (event: string, payload: { sessionId?: string }) => {
-      if (event === "queue:updated" && payload.sessionId) atFirstTurn.push(notesOf(h.db, payload.sessionId));
+      if (payload.sessionId && payload.sessionId !== starter) told.push(notesOf(h.db, payload.sessionId));
       emit?.(event, payload);
     };
+    let reply;
     try {
-      const opened = await as(starter, "POST", "/api/sessions", { prompt: "from the note", employee: SCRIBE });
-      expect(opened.status, opened.text).toBe(201);
-      expect(notesOf(h.db, opened.body.id)).toEqual([note]);
+      reply = await as(starter, "POST", url, body);
     } finally {
       h.context.emit = emit;
     }
-    expect(atFirstTurn.length).toBeGreaterThan(0);
-    for (const seen of atFirstTurn) expect(seen).toEqual([note]);
+    expect(reply.status, reply.text).toBe(201);
+    expect(notesOf(h.db, reply.body.sessionId ?? reply.body.id)).toEqual([note]);
+    expect(told.length).toBeGreaterThan(0);
+    for (const seen of told) expect(seen).toEqual([note]);
   });
 
-  it("hands its marks to the chat that takes a task it delegates", async () => {
-    const note = makeNote(h.db, { sharedWith: [person] });
-    const starter = heldChat();
-    markNote(h.db, starter, note);
-    const delegated = await as(starter, "POST", "/api/delegations", { task: "from the note", employee: SCRIBE });
-    expect(delegated.status, delegated.text).toBe(201);
-    expect(notesOf(h.db, delegated.body.sessionId)).toEqual([note]);
+  it.each(WAYS)("gives %s nothing when the mark can't be written", async (_name, url, body) => {
+    const { starter } = starterThatRead();
+    const stored = () => h.db.prepare("SELECT COUNT(*) FROM messages WHERE content LIKE '%from the note%'").pluck().get();
+    const before = stored();
+    h.db.exec("CREATE TEMP TRIGGER no_marks BEFORE INSERT ON session_note_marks BEGIN SELECT RAISE(ABORT, 'marks cannot be written'); END");
+    try {
+      expect((await as(starter, "POST", url, body)).status).toBeGreaterThanOrEqual(500);
+    } finally {
+      h.db.exec("DROP TRIGGER no_marks");
+    }
+    expect(stored()).toBe(before);
   });
 });

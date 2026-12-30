@@ -250,6 +250,60 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       }
     });
 
+    /** A Todo whose delegate is live on it, delegated to by a chat that read no note. */
+    const liveDelegate = async (): Promise<{ workItemId: string; sessionId: string }> =>
+      (await call("POST", "/api/delegations", { task: "a task", employee: "insider" }, asSession(chat()))).body;
+
+    it("marks a live chat a task is delegated into before the task is stored there", async () => {
+      const live = await liveDelegate();
+      // The brief is first stored in the outbox: how many marks the chat had as it was.
+      db.exec("CREATE TEMP TABLE seen (marks INTEGER)");
+      db.exec(`CREATE TEMP TRIGGER see AFTER INSERT ON callback_deliveries WHEN NEW.target_session_id = '${live.sessionId}' AND NEW.payload LIKE '%from the note%'
+        BEGIN INSERT INTO seen SELECT COUNT(*) FROM session_note_marks WHERE session_id = NEW.target_session_id; END`);
+      try {
+        const again = await call("POST", "/api/delegations", { task: "from the note", employee: "insider", workItemId: live.workItemId }, asSession(sender));
+        expect(again.body.sessionId, JSON.stringify(again.body)).toBe(live.sessionId);
+        expect(db.prepare("SELECT marks FROM seen").pluck().all()).toEqual([1]);
+      } finally {
+        db.exec("DROP TRIGGER see");
+        db.exec("DROP TABLE seen");
+      }
+    });
+
+    it("delivers none of the words when the mark can't be written", async () => {
+      const [target, filed, waiting] = [chat(), chat({ parent: sender }), chat()];
+      const made = await call("POST", `/api/sessions/${waiting}/scheduled-messages`, { message: "hello", sendAt: inAnHour() }, asSession(sender));
+      const live = await liveDelegate();
+      db.prepare("DELETE FROM session_note_marks WHERE session_id = ?").run(waiting);
+      const todo = (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id as string;
+      const held = () => [
+        "SELECT COUNT(*) FROM messages WHERE content LIKE '%from the note%'",
+        "SELECT COUNT(*) FROM queue_items WHERE prompt LIKE '%from the note%'",
+        "SELECT COUNT(*) FROM scheduled_messages WHERE message LIKE '%from the note%'",
+        "SELECT COUNT(*) FROM callback_deliveries WHERE payload LIKE '%from the note%'",
+        "SELECT COUNT(*) FROM sessions WHERE title LIKE '%from the note%'",
+      ].map((sql) => db.prepare(sql).pluck().get());
+      const before = held();
+      const words = { message: "from the note" };
+      const sends: Array<[string, string, unknown]> = [
+        ["POST", `/api/sessions/${target}/message`, words],
+        ["POST", `/api/sessions/${filed}/attachments`, { content: "eA==", filename: "a.txt", caption: "from the note" }],
+        ["POST", `/api/sessions/${target}/scheduled-messages`, { ...words, sendAt: inAnHour() }],
+        ["PATCH", `/api/scheduled-messages/${made.body.scheduledMessage.id}`, words],
+        ["POST", "/api/sessions", { prompt: "from the note", employee: "insider" }],
+        ["POST", "/api/delegations", { task: "from the note", employee: "insider" }],
+        ["POST", "/api/delegations", { task: "from the note", employee: "insider", workItemId: live.workItemId }],
+      ];
+      db.exec("CREATE TEMP TRIGGER no_marks BEFORE INSERT ON session_note_marks BEGIN SELECT RAISE(ABORT, 'marks cannot be written'); END");
+      try {
+        for (const [method, url, body] of sends) expect(await status(url, sender, method, body), `${method} ${url}`).toBeGreaterThanOrEqual(500);
+        await call("POST", `/api/work-items/${todo}/comments`, { body: "@route-worker from the note" }, asSession(sender));
+        expect(held()).toEqual(before);
+      } finally {
+        db.exec("DROP TRIGGER no_marks");
+      }
+    });
+
     it("marks who a message is scheduled for, and shows the waiting message to nobody else", async () => {
       const target = chat();
       const made = await call("POST", `/api/sessions/${target}/scheduled-messages`, { message: "from the note", sendAt: inAnHour() }, asSession(sender));

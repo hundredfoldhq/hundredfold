@@ -67,7 +67,7 @@ export const CHAT_PATHS: Readonly<Record<string, ChatPath>> = {
   "gateway/status-reconciler.ts": path(BOOKKEEPING, "listSessions"),
   "gateway/stopped-sends.ts": path(DELIVERY, "claimSessionDelivery"),
   "gateway/terminal-api.ts": path("makes a terminal, with no words", "createSession"),
-  "gateway/todo-dispatch.ts": path("a Dispatcher briefed from the Todo; a member's agent's task is marked in held/todos.ts", "createSession", "enqueueQueueItem", "insertMessage"),
+  "gateway/todo-dispatch.ts": path("a Dispatcher briefed from the Todo; a member's agent's task is marked as its chat is made (held/todos.ts names the writer, todo-employee-session.ts marks)", "createSession", "enqueueQueueItem", "insertMessage"),
   "gateway/todo-employee-session.ts": path("a comment a chat wrote hands that chat's note marks on, live or new (delivery.from)",
     "claimSessionDelivery", "claimSessionDeliveryWithinSourceLimit", "createSession", "enqueueQueueItem", "insertMessage"),
   "gateway/todo-session-tags.ts": path("resolves a tag to a chat: the delivery is todo-employee-session.ts", "listSessionsByIdPrefix"),

@@ -248,10 +248,13 @@ Where else a note is asked or handed on, where the words are:
 | --- | --- |
 | `G/accounts/member-chat-access.ts`, `member-chat-routes.ts` | a board member's own chats: open, write, stop, archive, live frames, Todo links and the list close with the note, their own chat included (FR-032) |
 | `G/gateway/held/chats.ts` | a member's agent reads or is told of a chat only where it may read the note, and takes the mark; a chat it starts is marked before its first turn |
-| `G/gateway/held/todos.ts` | the chat that takes a task it delegates is marked |
-| `G/gateway/todo-employee-session.ts` | a comment a chat wrote marks the chat it wakes, answers or starts |
-| `G/gateway/api.ts`, `delegation-handoff.ts` | the chat delegated to is marked as it is made, and before its manager's notice, which quotes the delegator's title, leaves |
+| `G/gateway/held/todos.ts` | names the chat as the writer of the start, so the chat that takes the task is marked as it is made |
+| `G/gateway/todo-employee-session.ts` | a comment a chat wrote, or a task it delegated, marks the chat it wakes, answers or starts, in the write that claims the delivery or makes the chat |
+| `G/gateway/api.ts`, `delegation-handoff.ts` | a chat spawned or delegated to is marked in the write that makes it, a live one before the brief is stored there, and the delegate before its manager's notice, which quotes the delegator's title, leaves |
 | `G/gateway/private-mark-recorder.ts`, called from the three routes | a message, a file and a message for later are marked as the route takes the words, before they are stored or told of; a refused request marks nothing. Rewriting a queued message or a chat's name is the operator's alone |
+
+Where a chat's words go into another chat, the mark is written before them or in the same write: before they are stored,
+queued, shown in a live frame or given to a turn. If it can't be written they are not delivered.
 
 `G/calendar/privacy/__tests__/chat-words-paths.ts` lists every place that gives out or feeds a chat and how it holds, for the
 guard test and for the access test over every route (T070).

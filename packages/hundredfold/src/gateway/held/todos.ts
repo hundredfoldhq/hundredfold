@@ -9,7 +9,6 @@ import { sessionMayTell, type MayTell } from "../project-events.js";
 import { projectErrorAnswer, splitMemberRef, splitProjectQuery, writeProjectOf } from "../project-ref-request.js";
 import { ProjectError } from "../../work-items/project-model.js";
 import { COMMENT_PAGE_DEFAULT_LIMIT, COMMENT_PAGE_MAX_LIMIT, WorkItemCommentError, addComment, listComments } from "../../work-items/comments.js";
-import { inheritNoteMarks } from "../../calendar/privacy/marks.js";
 import { isOwnEmployeeOf } from "../../calendar/privacy/personal-employees.js";
 import { dispatchRefusal } from "../../calendar/privacy/dispatch-refusal.js";
 import { withDateOnly } from "../../calendar/precision.js";
@@ -617,11 +616,6 @@ function replayedDelegation(held: HeldContext, request: DelegateRequest): boolea
   return true;
 }
 
-/** The task is this chat's words. Nothing has awaited since the start, so the note marks are there before the turn can run. */
-function handOnTask(held: HeldContext, delegate: unknown): void {
-  if (typeof delegate === "string") inheritNoteMarks(held.db, held.session.id, delegate);
-}
-
 /**
  * Work for one of its person's own employees, tracked: a Todo on the personal board (the one named, or a new one), given to that
  * employee and started. Nothing of the company's is reached: the delegate is one of the member's own, and the Todo stays on their board.
@@ -648,9 +642,9 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
     }).immediate());
     const started = startPuttingInProgress(target, held.context, {
       actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      marksFrom: held.session.id, // The task is this chat's words, in the Todo it made or in the suffix.
     });
     if (!started.ok) return json(held.res, started.body, started.status);
-    handOnTask(held, started.body.sessionId);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);
   } catch (err) {
     answerFailure(held, err);

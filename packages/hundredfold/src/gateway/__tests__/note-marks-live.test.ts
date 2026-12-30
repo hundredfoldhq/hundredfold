@@ -32,6 +32,8 @@ let a: Owner;
 let b: Owner;
 let db: ReturnType<typeof import("../../shared/db.js")["initDb"]>;
 let registry: typeof import("../../sessions/registry.js");
+let identity: typeof import("../../mcp/identity.js");
+let token: string;
 
 async function call(method: string, url: string, headers: Record<string, string>, body?: unknown): Promise<{ status: number; body: any; cookies: string[] }> {
   const res = await fetch(`${base}${url}`, {
@@ -89,16 +91,22 @@ beforeAll(async () => {
   base = `http://127.0.0.1:${port}`;
   fs.writeFileSync(path.join(tmpHome, "config.yaml"), yaml.dump({
     gateway: { port, host: "127.0.0.1" },
-    engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } },
+    // No model runs here: a turn the gateway dispatches fails at once.
+    engines: { default: "claude", claude: { bin: "/bin/false", model: "sonnet" } },
     portal: { portalName: "Note frames", setupComplete: true },
     connectors: {}, mcp: {}, sessions: {}, logging: { level: "error", stdout: false },
+  }));
+  fs.mkdirSync(path.join(tmpHome, "org", "home"), { recursive: true });
+  fs.writeFileSync(path.join(tmpHome, "org", "home", "insider.yaml"), yaml.dump({
+    name: "insider", displayName: "Insider", department: "home", rank: "employee", engine: "claude", model: "sonnet", persona: "A worker.",
   }));
   const { startGateway } = await import("../server.js");
   const { loadConfig } = await import("../../shared/config.js");
   cleanup = await startGateway(loadConfig());
   db = (await import("../../shared/db.js")).initDb();
   registry = await import("../../sessions/registry.js");
-  const token = (await import("../auth.js")).readGatewayAuthToken(tmpHome) ?? "";
+  identity = await import("../../mcp/identity.js");
+  token = (await import("../auth.js")).readGatewayAuthToken(tmpHome) ?? "";
   a = await makeOwner(token, "ada@example.test");
   // A second owner is only let in once the first is confirmed as the operator's account.
   const id = db.prepare("SELECT id FROM users WHERE email = ?").pluck().get("ada@example.test") as string;
@@ -152,4 +160,64 @@ describe.each([["no private board", false], ["a private board", true]])("another
     await settle();
     expect(late === undefined || late.readyState !== WebSocket.OPEN).toBe(true);
   });
+});
+
+/** A request made as a session, the way its tool server makes one. */
+async function agent(sessionId: string, method: string, url: string, body: unknown): Promise<any> {
+  const reply = await call(method, url, {
+    authorization: `Bearer ${token}`,
+    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+    [identity.CALLER_SESSION_HEADER]: sessionId,
+    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(sessionId),
+  }, body);
+  if (reply.status >= 300) throw new Error(`${method} ${url} answered ${reply.status}: ${JSON.stringify(reply.body)}`);
+  return reply.body;
+}
+
+const WORDS = "Heron merger";
+const later = () => new Date(Date.now() + 3_600_000).toISOString();
+/** A way words get into a chat: what has to stand first, and then the send, which names the chat it went to. */
+type Way = (sender: string) => Promise<() => Promise<string>>;
+
+const into = (send: (sender: string, target: string) => Promise<unknown>): Way => async (sender) => {
+  const target = newChat();
+  return async () => { await send(sender, target); return target; };
+};
+
+const WAYS: Array<[string, Way]> = [
+  ["a message", into((sender, target) => agent(sender, "POST", `/api/sessions/${target}/message`, { message: WORDS }))],
+  ["a file", into((sender, target) => agent(sender, "POST", `/api/sessions/${target}/attachments`, { content: "eA==", filename: "a.txt", caption: WORDS }))],
+  ["a message for later", into((sender, target) => agent(sender, "POST", `/api/sessions/${target}/scheduled-messages`, { message: WORDS, sendAt: later() }))],
+  ["a rewritten message for later", async (sender) => {
+    const target = newChat();
+    const made = await agent(sender, "POST", `/api/sessions/${target}/scheduled-messages`, { message: "hello", sendAt: later() });
+    db.prepare("DELETE FROM session_note_marks WHERE session_id = ?").run(target);
+    return async () => { await agent(sender, "PATCH", `/api/scheduled-messages/${made.scheduledMessage.id}`, { message: WORDS }); return target; };
+  }],
+  ["a chat it starts", async (sender) => async () => (await agent(sender, "POST", "/api/sessions", { prompt: WORDS, employee: "insider" })).id],
+  ["a task it delegates", async (sender) => async () => (await agent(sender, "POST", "/api/delegations", { task: WORDS, employee: "insider" })).sessionId],
+];
+
+/** A chat that acts for the operator, which has read the operator's note or not. */
+async function senderThat(way: Way, readANote: boolean): Promise<{ a: string[]; b: string[] }> {
+  const sender = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, people: ["@operator"] } as never).id;
+  const send = await way(sender);
+  if (readANote) markNote(db, sender, makeNote(db));
+  await settle();
+  a.heard.length = 0;
+  b.heard.length = 0;
+  const target = await send();
+  await settle();
+  const of = (heard: string[]) => heard.filter((frame) => frame.includes(target));
+  return { a: of(a.heard), b: of(b.heard) };
+}
+
+describe("another owner's socket, open while words go from one chat into another", () => {
+  it.each(WAYS)("hears of %s from a chat that read no note, and nothing from one that did", async (_name, way) => {
+    const plain = await senderThat(way, false);
+    expect(plain.b.length, "the socket can hear this way at all").toBeGreaterThan(0);
+    const heard = await senderThat(way, true);
+    expect(heard.a.length, "the operator's own still hears it").toBeGreaterThan(0);
+    expect(heard.b).toEqual([]);
+  }, 30_000);
 });

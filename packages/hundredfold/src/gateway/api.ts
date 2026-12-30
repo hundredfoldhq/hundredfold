@@ -4417,6 +4417,7 @@ export async function handleApiRequest(
           initDb().transaction(() => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             recordMarks(initDb(), reused.id, project.boards);
+            if (delegatorSession) inheritNoteMarks(initDb(), delegatorSession.id, reused.id); // Before the brief is stored there.
             landInLiveSession({
               workItem, session: reused, employeeName, delegateEmployee, claim: landingClaim, actor: delegationActor, attachments,
               role: resolveDelegationLinkRole(intent, workItem.status), parentSessionId, brief, title, idempotencyDigest,
@@ -4479,16 +4480,14 @@ export async function handleApiRequest(
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
           }, { ...selection, ...(primary?.ownLogin ? { ownLogin: true } : {}) })),
         });
-        session = asksToDetach
-          ? initDb().transaction(() => {
-            const created = createDelegate();
-            detachSession(parentSessionId!, created.id, "creation");
-            return created;
-          })()
-          : createDelegate();
+        session = initDb().transaction(() => {
+          const created = createDelegate();
+          if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
+          // The task, in its title and first message, is the delegator's words: the row is written with their marks or not at all.
+          if (delegatorSession) inheritNoteMarks(initDb(), delegatorSession.id, created.id);
+          return created;
+        })();
         recordMarks(initDb(), session.id, project.boards);
-        // The task is the delegator's words, and the row holds them even when the delegation halts below with no reply to record.
-        if (delegatorSession) inheritNoteMarks(initDb(), delegatorSession.id, session.id);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
         rehomeAttachmentsToSession(attachments, session.id);
@@ -4665,6 +4664,7 @@ export async function handleApiRequest(
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
+        onCreated: spawnCaller.kind === "session" ? (id) => inheritNoteMarks(initDb(), spawnCaller.callerId, id) : undefined,
       });
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
       if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);

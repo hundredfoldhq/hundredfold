@@ -237,6 +237,11 @@ function readEdit(res: ServerResponse, body: Record<string, unknown>): { message
   return changes;
 }
 
+/** Before an edit's words are stored: nothing awaits from here to the update, so a row pending now is the one edited. */
+function handOnForEdit(res: ServerResponse, id: string): void {
+  if (getScheduledMessage(id)?.status === "pending") handOnNoteMarks(res);
+}
+
 /** It goes out as whoever set it, but an edit of its words makes them the editor's: they are behind the chat from this moment (call C85). */
 function recordEditor(edited: ScheduledMessage, wordsChanged: boolean, options: ScheduledMessagesApiOptions): void {
   if (wordsChanged) recordWriters(initDb(), edited.targetSessionId, options.behind?.());
@@ -250,9 +255,9 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
   const body = await readObjectBody(req, res);
   const changes = body && readEdit(res, body);
   if (!changes) return;
+  handOnForEdit(res, id);
   const edited = updatePendingScheduledMessage(id, changes);
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
-  handOnNoteMarks(res);
   recordEditor(edited, changes.message !== undefined, options);
   tellViews(options, edited);
   nudgeScheduledMessageTicker();
