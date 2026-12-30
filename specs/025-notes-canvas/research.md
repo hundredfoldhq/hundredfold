@@ -1,0 +1,96 @@
+# Research: Notes as live pages with a canvas
+
+Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional* wait for the operator's answers.
+
+## 1. What exists
+
+| `path:line` | What it is |
+| --- | --- |
+| `packages/web/src/routes/notes/note-editor.tsx:323` | The editor: a plain text box over Markdown |
+| `packages/web/src/routes/notes/note-editor.tsx:94`, `:356` | The conflict, and its "Reload" / "Overwrite" choice |
+| `packages/hundredfold/src/notes/store.ts:373`, `:460`, `:573` | List, create and update. One file per note, whole-body writes, a SHA-256 revision |
+| `packages/hundredfold/src/notes/store.ts:617`, `:681`, `:730` | Agents' knowledge search and read, over the files in `knowledge/` and `docs/` |
+| `packages/hundredfold/src/gateway/api.ts:2171`, `:2190`, `:2209` | The notes routes |
+| `packages/hundredfold/src/mcp/note-tools.ts` | The agents' four tools. `update_note` takes the revision it read, and a body or an append |
+| `packages/hundredfold/src/mcp/server.ts:127` | The tools ship only when Notes is on |
+| `packages/hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts:11`, `:390` | The tool text budget: 4960, with the largest form at 4959 |
+| `packages/hundredfold/src/gateway/department-scope/knowledge-routes.ts:129` | A closed department's own notes |
+| `packages/hundredfold/src/gateway/watcher.ts:97` | Department instructions are read from `knowledge/` and watched |
+| `packages/hundredfold/src/apps/host/notes.ts:32` | Custom apps list, read and create notes |
+| `packages/hundredfold/src/accounts/member-calendar-routes.ts:234` | Members do not get Notes |
+| `packages/web/src/hooks/use-query-invalidation.ts:222` | An agent's change arrives as a refetch |
+| `packages/hundredfold/src/voice/runtime.ts:157` | A second WebSocket server beside the gateway's own: the pattern for a live connection |
+| `packages/hundredfold/scripts/third-party-notices.mjs:30` | Notices are generated, and a licence that is not on the permissive list fails the run |
+| `packages/web/src/routes/todos/task-page/live-body-editor.tsx:2` | A TipTap editor already used for Todo bodies. Page only: no canvas |
+
+**The main finding.** `knowledge/*.md` is not only the Notes page's storage. Agents' search, department instructions, custom
+apps, backups, git, and any agent with a shell all read or write those files directly. Dropping the files breaks every one
+of them; ignoring them loses their edits.
+
+## 2. AFFiNE's licences
+
+`toeverything/AFFiNE` at `216fe12f2701`. An engineering reading, not legal advice.
+
+| Part | Licence | Use |
+| --- | --- | --- |
+| `blocksuite/framework/*`, `blocksuite/affine/*` (70 packages: the editor and canvas) | MIT, declared in each package | Copy, with notice |
+| `packages/common/*` except `native`, `packages/frontend/*` | MIT by the root licence | May copy; little is useful here |
+| `packages/frontend/native` | MIT, but links to the commercial `common/native` | Do not use |
+| `packages/backend/server`, `packages/backend/native`, `packages/common/native` | AFFiNE Enterprise Edition: production use needs a paid subscription, copying and distributing are forbidden | Never copy, adapt or read as a guide |
+| `blocksuite/docs`, `blocksuite/docs-site` | Declared MPL-2.0 | Do not copy |
+
+- **Take it from the AFFiNE repository only.** The separate `toeverything/blocksuite` repository, and the npm releases up to
+  0.19.5, are MPL-2.0. The MIT npm releases run from 0.20.0 (March 2025) to 0.22.4 (July 2025) and then stop; the repository
+  is at 0.27.5.
+- **Code inside it from others**, whose notices must be kept: perfect-freehand, rough, points-on-curve, points-on-path and
+  path-data-parser (MIT), and a Lit helper (BSD-3-Clause).
+- **`@toeverything/theme` is MPL-2.0**, and declares no licence in its `package.json`. Our notices script would fail on it.
+  Hundredfold ships its web build to npm, so this needs a decision in the plan: allow it unmodified with its notice, or
+  replace it with our own colours. `dompurify` is a choice of MPL-2.0 or Apache-2.0: take Apache-2.0.
+- **Defaults that call AFFiNE**: fonts from `cdn.affine.pro`, and pictures through an image proxy
+  (`blocksuite/affine/shared/src/consts/index.ts:75`). Both must be replaced.
+- AFFiNE's name and logo are not covered by the MIT licence.
+
+## 3. Proof of concept
+
+Throwaway code, not in this repository: AFFiNE's MIT editor (npm 0.22.4) drawn inside this app's real Notes page in a
+sandbox instance, with a live-document service of about 130 lines written from scratch on Yjs (MIT).
+
+| Check | Result |
+| --- | --- |
+| Today: an agent saves while the operator's own save is on its way (delayed 1.5 s to catch the moment) | "Changed elsewhere": Reload or Overwrite |
+| New: the agent uses the same read and update requests, the operator is typing | Both kept, two browsers identical |
+| 40 rounds of typing while the agent edits, 10 of them in the same paragraph | Nothing lost. Save to visible: median about 100 ms, worst 180 ms, one machine |
+| A line added to the file from a shell | Appeared in the open note |
+| Today's knowledge search, right after typing | Found the new words |
+| Canvas cards and arrows added from outside the page | Appeared live. Not in the Markdown copy |
+
+**What went wrong first, and is now a requirement**
+
+- The first version lost words when both edited one paragraph: it compared the agent's text with the current text instead of
+  the text the agent had read. FR-007 and SC-003 come from this.
+- It could also write its Markdown copy over an agent's save made a moment earlier. In the product, agents' writes must go
+  through the live document in the gateway. Only shell edits should arrive by file, and those keep a very small window.
+- The editor's styles are not contained. Bare rules for `input` and `.truncate` changed the folder list and the search box
+  (FR-023).
+- The editor is about 2.0 MB compressed, before trimming. Opening a note took 6.0 s to first content against 2.1 s today,
+  measured once on a busy machine (FR-022, SC-005).
+
+**Not tested**: lost connections, large notes, phones, the desktop and mobile apps, screen readers, Windows, history,
+department limits, a real language model. The agent was a script, and its name was supplied by the test.
+
+## 4. Decisions
+
+- **D1. AFFiNE's editor and canvas.** Asked for, MIT, and the only candidate where page and canvas are one document. tldraw
+  is not open source; Excalidraw is canvas only; TipTap is page only. The cost is a large dependency with a look of its own.
+- **D2. Built outside this repository from a pinned AFFiNE commit, consumed as a package.** *Provisional.* About 256,000
+  lines do not belong in this tree's lint, types and review, and npm's copy is 18 months old.
+- **D3. Our own live-document service, inside the gateway.** Yjs has no native parts, so it runs wherever the gateway does.
+- **D4. Agents keep their four tools.** The gateway works out what an agent changed from the text it read, and merges that.
+  This is rung 1 of the Footprint Ladder and adds nothing to the tool text. Canvas editing needs a way in within the same
+  budget, which the plan must find.
+- **D5. A live document with a Markdown copy kept in step.** *Provisional: the operator's first question.*
+- **D6. Exact-word search first.** It already works on the Markdown copy. Canvas text has to be added.
+
+**Principle II.** This reaches rung 3: agents and the operator stop resolving conflicts by hand. It does not start work by
+itself, and does not need to.
