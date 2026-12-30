@@ -78,7 +78,8 @@ cargo tauri ios open
 
 In Xcode, choose your team under **Signing & Capabilities**, pick your device and press Run.
 
-Custom apps, calendar notifications and voice with the screen locked have not been tested on an iPhone or iPad yet.
+Calendar notifications and voice with the screen locked have not been tested on an iPhone or iPad yet, and
+[custom apps](apps.md#in-the-linux-and-phone-apps) have had little testing on a device.
 
 ## Connect to your gateway
 
