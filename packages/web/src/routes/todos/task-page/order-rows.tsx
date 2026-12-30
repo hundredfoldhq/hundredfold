@@ -38,10 +38,10 @@ export function AsideAction({ entry, label, act }: { entry: AfterOrderWire; labe
 }
 
 /** What a "Blocked by" row says of the calendar. Of one that counts, is done with or is not on the calendar there is nothing to say. */
-export function linkNote(entry: AfterOrderWire): string | null {
+export function linkNote(entry: AfterOrderWire, waiting: boolean): string | null {
   if (entry.state === "done" || entry.state === "before_orders" || entry.state === "not_planned") return null
   if (entry.state === "set_aside") return "Set aside on the calendar"
-  return stateNote(entry.state)
+  return stateNote(entry.state, waiting)
 }
 
 export function RemoveControl({ label, onClick }: { label: string; onClick: () => void }) {
@@ -61,7 +61,8 @@ export function RemoveControl({ label, onClick }: { label: string; onClick: () =
 export function AfterRow({ entry, todo, act, onRemove }: { entry: AfterOrderWire; todo: TodoOrders; act: Act; onRemove: () => void }) {
   const label = KIND_WORDS[entry.kind]
   const fromRepeat = entry.from === "series"
-  const note = entry.kind === "blocked_by" ? linkNote(entry) : stateNote(entry.state)
+  const { held } = todo.orders
+  const note = entry.kind === "blocked_by" ? linkNote(entry, held) : stateNote(entry.state, held)
   return (
     <div className={ROW} data-testid={`order-row-${entry.id}`} data-order-row={entry.earlier?.id ?? entry.id}>
       <span className={`${ROW_LABEL} text-[var(--text-tertiary)]`}>{label}</span>
@@ -91,7 +92,7 @@ export function AfterRow({ entry, todo, act, onRemove }: { entry: AfterOrderWire
 }
 
 export function BeforeRow({ entry }: { entry: OrdersWire["before"][number] }) {
-  const note = beforeNote(entry.state)
+  const note = beforeNote(entry.state, entry.later)
   return (
     <div className={ROW} data-testid={`order-before-${entry.id}`}>
       <span className={`${ROW_LABEL} text-[var(--text-tertiary)]`}>{BEFORE_WORDS}</span>

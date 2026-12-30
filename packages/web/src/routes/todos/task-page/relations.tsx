@@ -84,7 +84,7 @@ function useOrderActions(section: React.RefObject<HTMLElement | null>, orders: R
 }
 
 /** The held card goes once it is answered, so the focus moves to the row the answer left. */
-function Held({ id, orders, focusOn }: { id: string; orders: RelationOrders; focusOn: (row: string) => void }) {
+function Held({ id, orders, focusOn }: { id: string; orders: RelationOrders; focusOn: (row: string | null) => void }) {
   const sheet = useIsTaskMobile()
   const held = heldBy(orders.todo.orders)
   if (!orders.todo.orders.held || held.length === 0) return null
@@ -99,7 +99,8 @@ function Held({ id, orders, focusOn }: { id: string; orders: RelationOrders; foc
     blocked: cancel.blocked,
     run: () => {
       cancel.run()
-      focusOn(rowKey(held[0]))
+      // To the add control: on a row the first button removes, and one more press of Enter would.
+      focusOn(null)
     },
   }
   return <HeldChoices held={held} later="todo" exclude={new Set([id])} sheet={sheet} apply={apply} drop={drop} />
@@ -135,7 +136,7 @@ export function RelationsSection({
       {rows.map((relation) => (
         <RelationRow
           key={`${relation.kind}-${relation.direction}-${relation.other.id}`} relation={relation} onRemove={editing?.onRemove}
-          order={links.get(linkedTo(relation) ?? "")} act={actions.act}
+          order={links.get(linkedTo(relation) ?? "")} waiting={!!orders?.todo.orders.held} act={actions.act}
         />
       ))}
       {orders && after.map((entry, index) => <AfterRow key={entry.id} entry={entry} todo={orders.todo} act={actions.act} onRemove={() => actions.remove(after, index)} />)}
@@ -151,15 +152,16 @@ function AddControl({ id, editing, todo, onAdded }: { id: string; editing: Relat
   return isAdding(editing) ? <AddForm id={id} editing={editing} todo={todo} onAdded={onAdded} /> : <AddRow onClick={editing.onStartAdd} />
 }
 
-function RelationRow({ relation, onRemove, order, act }: {
+function RelationRow({ relation, onRemove, order, waiting, act }: {
   relation: WorkItemRelationWire
   onRemove?: (relation: WorkItemRelationWire) => void
   /** What the calendar makes of a "Blocked by" link. */
   order?: AfterOrderWire
+  waiting: boolean
   act: Act
 }) {
   const label = relationDisplayLabel(relation)
-  const note = order && linkNote(order)
+  const note = order && linkNote(order, waiting)
   return (
     <div data-testid={`relation-row-${relation.other.id}`} data-order-row={linkedTo(relation)} className={ROW}>
       <span className={`${ROW_LABEL} ${label === "Blocks" ? "text-[var(--system-orange)]" : "text-[var(--text-tertiary)]"}`}>

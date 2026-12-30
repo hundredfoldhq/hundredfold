@@ -28,6 +28,10 @@ describe("the words of an order", () => {
     expect(beforeNote("set_aside")).toBe("Set aside")
     // "Done" alone would read as the later one being done.
     expect(beforeNote("done")).toBe("This is done, so it goes ahead")
+    // Nobody is still to choose for a later one that is closed.
+    expect(stateNote("held", false)).toBe("Cancelled")
+    expect(beforeNote("held", { type: "todo", id: "TSK-4", title: "Send", status: "cancelled" })).toBeNull()
+    expect(beforeNote("held", { type: "todo", id: "TSK-4", title: "Send", status: "backlog" })).toBe("It is waiting for a choice")
   })
 })
 

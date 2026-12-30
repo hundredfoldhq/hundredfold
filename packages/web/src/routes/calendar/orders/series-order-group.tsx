@@ -134,7 +134,8 @@ export function SeriesOrderGroup(props: SeriesOrderGroupProps) {
   const add = row("order-add")
   const order = useOrderRows(props, group, add)
   const repeats = useRepeats(owner, series?.id)
-  const held = heldBy({ after: order.rows, before: [], held: true })
+  // One that starts an agent takes no time, so there is nothing to choose of it.
+  const held = startsAgent ? [] : heldBy({ after: order.rows, before: [], held: true })
   const exclude = new Set([...own, ...(series ? [series.id] : [])])
   // One already named is changed by its row, not added again.
   const named = order.rows.flatMap((one) => (one.earlier ? one.earlier.id : []))
@@ -144,7 +145,7 @@ export function SeriesOrderGroup(props: SeriesOrderGroupProps) {
       <div ref={group} data-testid="series-order-group">
         {held.length > 0 && <HeldChoices held={held} later="series" exclude={exclude} sheet={add.mobile} apply={order.choose} drop={onEnd && { label: "End the repeat", run: onEnd }} />}
         {order.rows.map((one, index) => <SetRow key={one.id} row={one} drafts={drafts} change={order.change} onRemove={() => order.remove(index)} />)}
-        {order.before.map((one) => <RailOrder key={`before-${one.id}`} label={BEFORE_WORDS} end={one.later} note={beforeNote(one.state)} />)}
+        {order.before.map((one) => <RailOrder key={`before-${one.id}`} label={BEFORE_WORDS} end={one.later} note={beforeNote(one.state, one.later)} />)}
         {startsAgent
           ? <RowNote testId="series-order-none">A repeat that starts an agent takes no time, so it has no order.</RowNote>
           : <AddOrder row={add} repeats={repeats} exclude={new Set([...exclude, ...named])} onAdd={order.add} />}

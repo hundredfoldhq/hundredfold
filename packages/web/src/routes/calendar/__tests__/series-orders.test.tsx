@@ -198,6 +198,11 @@ describe("a repeat's orders in its editor", () => {
     expect(screen.queryByRole("button", { name: "Add order" })).toBeNull()
   })
 
+  it("asks nothing of a held repeat that is to start an agent", () => {
+    editor(practice(orders([cancelled], { held: true }), { template: { title: "Practice", autoStart: true, assignee: "ada" } }))
+    expect(screen.queryByRole("group", { name: "Waiting for your choice" })).toBeNull()
+  })
+
   it("gives a second time of day the orders that count", async () => {
     editor(practice(orders([warmUp, { ...cancelled, state: "set_aside" }]), { fixedTime: "08:00" }))
     fireEvent.click(screen.getByRole("button", { name: "Add another time" }))

@@ -193,8 +193,18 @@ describe("a Todo's orders among its relations", () => {
     expect(group.textContent).toContain("“Write” was cancelled, so this is waiting for your choice.")
     fireEvent.click(within(group).getByRole("button", { name: "Cancel this one too" }))
     expect(cancel).toHaveBeenCalled()
+    // Not onto a row, whose first button would remove the order on the next Enter.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByTestId("relation-add")))
     fireEvent.click(within(group).getByRole("button", { name: "Go ahead anyway" }))
     await waitFor(() => expect(calls.patchTodoSchedule).toHaveBeenCalledWith("TSK-1", { orders: [{ do: "set_aside", order: "link:TSK-2" }], expectedVersion: 1 }))
+  })
+
+  it("says only Cancelled of an order whose later one is closed, where nobody is to choose", async () => {
+    calls.getTodoSchedule.mockResolvedValue(view({ ...held, held: false }))
+    show({ relations: [blockedBy("TSK-2", "Write", "cancelled")] })
+    const row = await screen.findByTestId("relation-row-TSK-2")
+    expect(await within(row).findByText("Cancelled")).toBeTruthy()
+    expect(screen.queryByText(/waiting for your choice/)).toBeNull()
   })
 
   it("does not offer to cancel over open sub-Todos, and says how many", async () => {

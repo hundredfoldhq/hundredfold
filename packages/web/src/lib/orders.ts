@@ -89,13 +89,18 @@ const AFTER_NOTES: Readonly<Record<OrderState, string | null>> = {
   loop: "Set aside by the calendar: it would make a loop",
 }
 
-/** What an order says of itself beside the one it comes after; nothing while it simply counts. */
-export const stateNote = (state: OrderState): string | null => AFTER_NOTES[state]
+/**
+ * What an order says of itself beside the one it comes after; nothing while it simply counts. The gateway says `held` of a
+ * later one that is closed too: `waiting` is the reply's own word on whether anyone is still to choose.
+ */
+export const stateNote = (state: OrderState, waiting = true): string | null => (state === "held" && !waiting ? "Cancelled" : AFTER_NOTES[state])
+
+const isClosed = (end: OrderEnd | undefined): boolean => end?.type === "todo" && (end.status === "done" || end.status === "cancelled")
 
 /** The same, told from the earlier end, where "cancelled" is of this one. */
-export function beforeNote(state: OrderState): string | null {
+export function beforeNote(state: OrderState, later?: OrderEnd): string | null {
   if (state === "done") return "This is done, so it goes ahead"
-  if (state === "held") return "It is waiting for a choice"
+  if (state === "held") return isClosed(later) ? null : "It is waiting for a choice"
   if (state === "cancelled") return "It goes ahead"
   if (state === "not_planned") return "Not counted until it is on the calendar"
   return AFTER_NOTES[state]
