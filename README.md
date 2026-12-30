@@ -118,10 +118,6 @@ pnpm dev         # gateway on 7777, and the web app with hot reload on 5173
 `pnpm build`, `pnpm test`, `pnpm typecheck` and `pnpm lint` are the checks. [CONTRIBUTING.md](.github/CONTRIBUTING.md) covers setup,
 tests, linting and pull requests, and [`docs/internals`](docs/internals) explains how parts of the gateway work.
 
-## Credit and licence
+## Licence
 
-Hundredfold is a fork of [Jinn](https://github.com/hristo2612/jinn) by hristo2612 and contributors, and much of the code is theirs.
-Upstream is no longer maintained. To move from it, see [Upgrade](docs/upgrading.md#from-the-upstream-project).
-
-[MIT](LICENSE). Copyright (c) 2026 Jinn Contributors, and (c) 2026 Hundredfold contributors for the changes made in this fork. See
-[NOTICE](NOTICE).
+[MIT](LICENSE). See [NOTICE](NOTICE) for credits.
