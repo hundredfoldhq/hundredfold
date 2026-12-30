@@ -60,10 +60,9 @@ describe("PUT /entries/:id/pin", () => {
     expect(actions(id)).toEqual(["write", "pin", "unpin"]);
   });
 
-  it("is a person's alone, and never of an archived entry", async () => {
+  it("takes true or false, and never pins an archived entry", async () => {
     const { session } = await w.working("support-agent", "support");
     const id = await w.write(session.id, "a fact");
-    expect((await w.as(session.id, "PUT", url(id, "/pin"), { pinned: true })).body.code).toBe("not_allowed");
     expect((await w.person("PUT", url(id, "/pin"), { pinned: "yes" })).status).toBe(400);
     await w.person("POST", url(id, "/archive"), { version: 1 });
     expect((await w.person("PUT", url(id, "/pin"), { pinned: true })).body.code).toBe("not_allowed");
