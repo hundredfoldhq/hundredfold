@@ -63,7 +63,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
       <CityFloor id="calendar" :height="calendar.height" :floor="calendar" />
 
       <CityFloor id="engines" :height="engines.height" :floor="engines">
-        <template #wall><p>Claude and opencode can each use several accounts. It can use Claude’s limit resets too, if you let it.</p></template>
+        <template #wall><p>Claude and opencode can each use several accounts. If you let it, Hundredfold uses Claude’s limit resets too.</p></template>
         <ul class="plaques" aria-label="Engines">
           <li v-for="[x, name] in plaques" :key="name" class="at" :style="at([x - 60, 1036, 120, 30])">{{ name }}</li>
         </ul>

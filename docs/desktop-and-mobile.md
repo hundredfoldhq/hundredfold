@@ -4,7 +4,8 @@ Hundredfold has an app for macOS, Windows, Linux, Android, and iPhone and iPad. 
 connects to a gateway you already run.
 
 **There are no downloads yet. You build the app from the source code**, on the kind of computer it is for. If you don't want to do
-that, use the browser: everything except the extras below works there, on a phone too.
+that, use the browser: everything works there, on a phone too, apart from the extras below. [Custom apps](apps.md) are the
+exception: they run in a browser as well.
 
 ## What the app adds
 
