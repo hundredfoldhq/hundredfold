@@ -90,6 +90,25 @@ describe.each([['wide', 1440], ['narrow', 720]])('the delete shortcut in a %s wi
     await waitFor(() => expect(apiMocks.deleteSession).toHaveBeenCalledWith('a'))
   })
 
+  // A wide window draws the focused document in a pane of its own, with the chat still on screen beside it.
+  it.runIf(width >= 1024)('still asks for the chat shown beside a focused document', async () => {
+    persistSplitLayout(localStorage, {
+      ...createSplitLayout([], null),
+      root: {
+        type: 'split', id: 's1', direction: 'row', sizes: [0.5, 0.5],
+        children: [{ type: 'group', id: 'g1', tabs: ['a'], activeTab: 'a' }, { type: 'group', id: 'g2', tabs: ['app:settings'], activeTab: 'app:settings' }],
+      },
+      focusedGroupId: 'g2', focusHistory: ['a', 'app:settings'], nextId: 9,
+    })
+    renderRoute('/?session=a')
+    await settle()
+
+    expect(await press('Backspace')).toBe(false)
+    await answerAsk('Delete')
+
+    await waitFor(() => expect(apiMocks.deleteSession).toHaveBeenCalledWith('a'))
+  })
+
   it('still asks for, and deletes, the chat in front', async () => {
     await openPage(['a'], 'a', '/?session=a')
 

@@ -892,17 +892,14 @@ function ChatPage() {
     const timer = setTimeout(requestGatewaySwitcher, LIST_UNFOLD_MS)
     return () => clearTimeout(timer)
   }, [listOpen])
-  // The delete keys are for the chat in front. A new chat, a page or a document over it hides it, and the
-  // focused session is then only the last chat shown. Below the desktop width the Open beside picker, which is
-  // no tab, covers it too.
-  const chatCovered = Boolean(focusedTabId && !isChatTabId(focusedTabId)) || (viewport.mobile && gridPicker.paneKey !== null)
-  const deletableId = chatCovered ? null : focusedSessionId
+  // The delete keys act on the chat in front only. With a new chat or a document over it, the focused session
+  // is just the last chat shown.
   const deleteSession = {
     run: () => {
-      if (!deletableId) return
-      void askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true }).then((yes) => { if (yes) void handleDeleteSession(deletableId) })
+      if (!frontChatId) return
+      void askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true }).then((yes) => { if (yes) void handleDeleteSession(frontChatId) })
     },
-    enabled: !!deletableId,
+    enabled: !!frontChatId,
   }
   useRegisterCommands({
     'new-chat': { run: handleNewChat },
