@@ -37,15 +37,19 @@ again with those blocks let go before anything is filled. Repeat until nothing i
 ones are settled. If they start too soon they are let go there and it is placed again at once, so what comes after it is compared with
 where it now goes. Those behind it are let go with it when they start before it could end at the soonest: its floor and the work it has left,
 passed on from one to the next. Otherwise, in a full calendar, the ones behind hold the very time it needs, it finds none, and they
-do not read as broken. One with enough of a gap in front of it stays. Compared only at the end, each pass finds one more link: a meeting on the first of 10 Todos planned back to back took 9
-passes and 6.5 times as long, and of 20, 19 passes and 14 times. What was let go at a turn counts as found, so the pass is run again with
+do not read as broken. One with enough of a gap in front of it stays.
+
+Compared only at the end, each pass finds one more link: a meeting on the first of 10 Todos planned back to back took 9 passes and 6.5
+times as long, and of 20, 19 passes and 14 times. What was let go at a turn counts as found, so the pass is run again with
 all of it let go from the start, and the time it leaves is offered to everything. A pass that let any go at a turn is run again whatever
 its end shows, so its own last steps (sliding, and what the next repair compares with) are left out.
 
+The set found only grows, and it cannot be larger than the blocks the later ones have, so this ends. A calendar that is in order is placed in
+one pass, exactly as it would be without this.
+
 `releaseLate` counts the time of blocks let go for an order as taken, other than the job's own. That time is wanted by the ones let go, and
 taking it for free let go of a late block of an unrelated Todo, which then went 8 days further out. Where it does stay free, the next repair
-moves the late block. The set only grows, and it cannot be larger
-than the later ones there are, so it ends. A calendar that is in order is placed in one pass, exactly as it would be without this.
+moves the late block.
 
 Within a pass, a job's order gives it an earliest start, or says it gets no time. `keepPreviewTime`, `reconsiderAway` and `fillJob` ask at
 the job's own turn, when all of its earlier ones are settled, and `slideOne` asks when it moves a block. `releaseLate` runs for every
