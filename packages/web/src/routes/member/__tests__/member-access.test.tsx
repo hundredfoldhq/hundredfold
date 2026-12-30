@@ -1,9 +1,11 @@
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { useState } from "react"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { requestTodoPreview } from "@/lib/todo-preview"
+import { draftKey, keepDraft, readDraft } from "@/routes/memory/draft-storage"
+import { record, useOutcomes } from "@/routes/memory/outcomes"
 import MemberRoot from "../member-root"
 
 /* A member who loses a board keeps their pages open. The gateway tells their socket only that what they hold changed,
@@ -111,6 +113,25 @@ describe("a member's open pages when their access changes", () => {
     expect(client.getQueryData(["work-item", "PLT-1"])).toBeUndefined()
     getWorkItems.mockResolvedValue({ workItems: [] })
     await expect(requestTodoPreview("PLT-1")).resolves.toBeNull()
+  })
+
+  it("drops the words held over that board's memory, the Memory page open or not", async () => {
+    record("me", { entryId: "one", ok: false, words: "It was not pinned.", about: "Secret plan", store: "board:platform" })
+    record("me", { entryId: "two", ok: false, words: "It was not pinned.", about: "Kept plan", store: "board:personal" })
+    const notices = renderHook(() => useOutcomes("me"))
+    const edit = (store: string) => JSON.stringify({ text: { was: "Secret plan", now: "x" }, kind: null, from: { store, private: false } })
+    const [lost, kept] = [draftKey("me", "one"), draftKey("me", "two")]
+    keepDraft(lost, edit("board:platform"))
+    keepDraft(kept, edit("board:personal"))
+    mount()
+    await waitFor(() => expect(shown()).toBe("Secret plan"))
+    listMemberBoards.mockResolvedValue([])
+
+    send({ entity: "access" })
+
+    await waitFor(() => expect(readDraft(lost)).toBe(""))
+    expect(readDraft(kept)).toContain("Secret plan")
+    expect(notices.result.current.map((each) => each.about)).toEqual(["Kept plan"])
   })
 
   it("reads again, keeping what is shown, when only a role changed", async () => {

@@ -19,7 +19,7 @@ import { getSession } from "../sessions/registry.js";
 import type { Session } from "../shared/types.js";
 import { memberIdentity, memberIdOf } from "../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { departmentOfStore } from "./store-names.js";
+import { departmentOfStore, storeName } from "./store-names.js";
 import { COMPANY_STORE, type StoreId } from "./types.js";
 
 /** The private board whose store this is. Asked on each request, so that a board made private counts at once. */
@@ -29,6 +29,12 @@ export function privateBoardOfStore(db: Database, store: StoreId): PrivateBoard 
 }
 
 export const isPrivateStore = (db: Database, store: StoreId): boolean => privateBoardOfStore(db, store) !== undefined;
+
+/**
+ * A store's name as the page is answered it. A personal board's slug is whatever was free ("personal-2"), and to its one
+ * person it is "Personal", as their board is (lib/department-name.ts in the web app).
+ */
+export const shownStoreName = (db: Database, store: StoreId): string => (privateBoardOfStore(db, store)?.personalOwner ? "Personal" : storeName(store));
 
 /**
  * The person a session acts for, into whose personal store it may deposit (FR-012): its person for a person's own agent,

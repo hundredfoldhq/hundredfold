@@ -5,6 +5,13 @@ import { useMemberBoards } from "@/hooks/use-member-boards"
 import { MEMBER_BOARDS_KEY, useMember } from "@/hooks/use-principal"
 import { forgetAllTodoPreviews } from "@/lib/todo-preview"
 
+/** Words held over memory entries of a board that is gone are dropped now, whether or not the Memory page is open. */
+function forgetMemoryWords(userId: string | undefined, departments: readonly string[]): void {
+  if (!userId) return
+  const stores = new Set(departments.map((department) => `board:${department}`))
+  void import("@/routes/memory/lost-stores").then(({ forgetStores }) => forgetStores(userId, (store) => stores.has(store)))
+}
+
 /** The gateway refused the read, as against failing to answer it. */
 function isRefusal(error: unknown): boolean {
   const status = (error as { status?: unknown } | null)?.status
@@ -46,11 +53,12 @@ export function useMemberAccess(): void {
   useEffect(() => {
     if (!boards) return
     const now = boards.map((board) => board.department)
-    const lost = held.current.some((department) => !now.includes(department))
+    const lost = held.current.filter((department) => !now.includes(department))
     held.current = now
-    if (!lost) return
+    if (lost.length === 0) return
+    forgetMemoryWords(member?.user.id, lost)
     // A page that is not open cannot ask again until it is, and would draw what it last held first.
     qc.removeQueries({ type: "inactive" })
     readAgain(qc)
-  }, [boards, qc])
+  }, [boards, member?.user.id, qc])
 }

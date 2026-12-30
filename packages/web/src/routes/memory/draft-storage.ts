@@ -39,4 +39,15 @@ export function keepDraft(key: string, value: string | null): void {
   for (const listener of listeners) listener()
 }
 
+/** Every key held that starts so, in the tab's storage and in memory. */
+export function draftKeys(prefix: string): string[] {
+  const keys = new Set([...unkept.keys()])
+  try {
+    for (let index = 0; index < sessionStorage.length; index += 1) keys.add(sessionStorage.key(index)!)
+  } catch {
+    // What storage will not list it would not give back either.
+  }
+  return [...keys].filter((key) => key.startsWith(prefix))
+}
+
 export const useDraftText = (key: string): string => useSyncExternalStore(subscribe, () => readDraft(key))

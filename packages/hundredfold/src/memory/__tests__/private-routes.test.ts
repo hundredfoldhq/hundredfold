@@ -118,6 +118,77 @@ describe("to someone who is no member, a private store", () => {
   });
 });
 
+describe("another person's personal store, with what they wrote in it", () => {
+  /** Cole's own store, holding an entry they wrote on the page and one their chat deposited. */
+  async function theirs() {
+    const chat = p.actingFor(`user:${coll.userId}`);
+    const deposited = await w.as(chat, "POST", "/api/memory/entries", { text: "heron at noon", store: "personal" });
+    expect(deposited.status, deposited.text).toBe(201);
+    const board = w.h.db.prepare("SELECT department FROM board_privacy WHERE personal_owner = ?").pluck().get(`user:${coll.userId}`) as string;
+    const written = await write(coll, `board:${board}`, "heron at dusk");
+    return { board, chat, ids: [deposited.body.id as string, written] };
+  }
+
+  async function ownBoard(member: Member): Promise<string> {
+    const reply = await w.h.as(member, "GET", "/api/member/boards/personal");
+    expect(reply.status, reply.text).toBe(200);
+    return reply.body.department as string;
+  }
+
+  const views = (board: string, chat: string) => [
+    "/api/memory/stores", "/api/memory/entries", "/api/memory/entries?q=heron", "/api/memory/entries?state=archived",
+    "/api/memory/entries?state=pinned", `/api/memory/entries?writer=user:${coll.userId}`, `/api/memory/entries?session=${chat}`,
+    "/api/memory/activity", `/api/memory/activity?actor=user:${coll.userId}`,
+  ].map((url) => [url, board] as const);
+
+  it("is not shown to the operator in any list, count, filter or line, or at its own address", async () => {
+    const { board, chat, ids } = await theirs();
+    for (const [url] of views(board, chat)) {
+      const reply = await w.person("GET", url);
+      expect([url, reply.status]).toEqual([url, 200]);
+      expect([url, reply.text.includes("heron"), reply.text.includes(`board:${board}`), ids.some((id) => reply.text.includes(id))])
+        .toEqual([url, false, false, false]);
+    }
+    for (const url of [`/api/memory/entries?store=board:${board}`, `/api/memory/activity?store=board:${board}`]) {
+      expect([url, (await w.person("GET", url)).body]).toEqual([url, notYours]);
+    }
+    for (const id of ids) expect((await w.person("GET", `/api/memory/entries/${id}`)).body).toEqual(gone);
+    // And their own chat's deposit and page write are there for them.
+    const mine = await w.h.as(coll, "GET", "/api/member/memory/entries");
+    expect(ids.every((id) => mine.text.includes(id))).toBe(true);
+  });
+
+  it("is called Personal to them, whatever its board's slug had to be", async () => {
+    // Somebody else took the plain slug first.
+    await write(olwen, `board:${await ownBoard(olwen)}`);
+    const { board } = await theirs();
+    expect(board).not.toBe("personal");
+    const answered = async (url: string) => (await w.h.as(coll, "GET", `/api/member/memory/${url}`)).body;
+    expect((await answered("stores")).stores).toContainEqual(expect.objectContaining({ id: `board:${board}`, name: "Personal", kind: "personal" }));
+    expect((await answered(`entries?store=board:${board}`)).entries.map((entry: { storeName: string }) => entry.storeName)).toEqual(["Personal", "Personal"]);
+    const added = await w.h.as(coll, "POST", "/api/member/memory/entries", { store: `board:${board}`, text: "heron again" });
+    expect(added.body.storeName).toBe("Personal");
+  });
+
+  it("is listed to nobody once their account is off, a grant of its board making no difference", async () => {
+    const { board } = await theirs();
+    w.h.db.prepare("INSERT INTO board_members (user_id, department, role, granted_by, granted_at) VALUES (?, ?, 'owner', 'x', '2026-01-01')")
+      .run(olwen.userId, board);
+    w.h.db.prepare("UPDATE users SET status = 'disabled' WHERE id = ?").run(coll.userId);
+    try {
+      for (const [who, reply] of [
+        ["the operator", await w.person("GET", "/api/memory/stores")],
+        ["a member with a grant of the board", await w.h.as(olwen, "GET", "/api/member/memory/stores")],
+      ] as const) {
+        expect([who, reply.status, reply.text.includes(`board:${board}`)]).toEqual([who, 200, false]);
+      }
+    } finally {
+      w.h.db.prepare("UPDATE users SET status = 'active' WHERE id = ?").run(coll.userId);
+      w.h.db.prepare("DELETE FROM board_members WHERE user_id = ? AND department = ?").run(olwen.userId, board);
+    }
+  });
+});
+
 describe("what a bank adopted before a store was private says of it", () => {
   const adopt = (store: string, namespace: string, ...ids: string[]) =>
     w.person("POST", "/api/memory/adopt", { store, namespace, entries: ids.map((id) => ({ id, text: TEXT })) });

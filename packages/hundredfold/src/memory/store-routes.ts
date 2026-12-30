@@ -5,7 +5,7 @@ import { departmentSlugs } from "../gateway/known-departments.js";
 import { existingPersonalBoard, ownerPersonalBoard } from "../gateway/private-boards.js";
 import { json } from "../gateway/route-helpers.js";
 import type { Session } from "../shared/types.js";
-import { depositPerson, isPrivateStore, offeredDeposit, personName, personStoreRole } from "./access.js";
+import { depositPerson, isPrivateStore, offeredDeposit, personName, personStoreRole, shownStoreName } from "./access.js";
 import { presentRecalled } from "./present.js";
 import { provenanceViewer } from "./provenance.js";
 import { checkedLimit } from "./recall.js";
@@ -145,7 +145,7 @@ export function writeEntry(call: MemoryCall): void {
   const entry = call.service.write({ stores: [store], store, text, kind: kind as EntryKind | undefined, by: call.access.by, rule, deposit });
   // A deposit is told nothing of the store, not even which it went to (FR-013).
   if (deposit) json(call.res, { id: entry.id, stored: true }, 201);
-  else json(call.res, { id: entry.id, stored: true, store, storeName: storeName(store), rule }, 201);
+  else json(call.res, { id: entry.id, stored: true, store, storeName: shownStoreName(call.db, store), rule }, 201);
 }
 
 /**
