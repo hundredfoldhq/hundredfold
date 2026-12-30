@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft, waiting on four answers (see [Clarifications](#clarifications)). No plan yet.
+**Status**: Draft, waiting on three answers (see [Clarifications](#clarifications)). No plan yet.
 
 **Input**: Some Todos depend on the order they are done in, repeating Todos included. The calendar and the automatic
 scheduler should support that in general, not for one pair only. Example: a repeating lunchtime walk is always placed
@@ -66,21 +66,12 @@ Answered while clarifying:
 - Q: When the order clashes with something else, which one wins? → A: The order wins over preferred times and deadlines. Fixed
   times and blocks placed by hand win over the order, and the clash is shown. The earlier one is given time as if it were as
   urgent as the later one. No minimum or maximum gap.
+- Q: What does the later one do when the earlier one's time passes and it was not marked done? → A: Under "Must come after" it
+  waits behind the new time. Under "Comes after" between repeats it keeps its time, as the earlier one has had its turn. One-off
+  Todos wait under both settings. An earlier one done late counts as done.
 
 **Open.** The requirements below are written with the recommended answer, and name the question they rest on, so a
 different answer changes only those.
-
-**Question 2: What happens when the earlier one's time passes and it was not marked done?** This is the everyday case,
-because people forget to tick things off, and the scheduler then plans the earlier one again later in the day.
-
-| Option | Description |
-| --- | --- |
-| **A (recommended)** | "Must come after" always waits behind the new time. "Comes after" waits too for one-off Todos, but between repeats the earlier one has had its turn: the later one keeps its time |
-| B | Both settings always wait behind the new time |
-| C | Neither waits: once the earlier one's time has passed, the later one goes ahead |
-
-Why A: with B, an unticked morning Todo would push the lunchtime one back again and again through the day. Under every
-option an earlier one done late counts as done, and the later one takes whatever room is left in its day.
 
 **Question 3: How are two repeats matched when they do not repeat on the same days?**
 
@@ -134,7 +125,7 @@ Todo, but not each day of a repeat.
 3. **Given** Warm-up is skipped on Tuesday, **When** the calendar plans, **Then** Tuesday's Practice goes ahead at its usual
    time.
 4. **Given** Warm-up's time has passed and it was not marked done, **When** it is planned again later that day, **Then**
-   Practice keeps its time (Question 2).
+   Practice keeps its time.
 5. **Given** Warm-up repeats on weekdays and Practice every day, **When** the weekend is planned, **Then** Practice is planned
    as if there were no order (Question 3).
 
@@ -268,8 +259,7 @@ pages and the At risk list.
 - **FR-020**: Each Todo of a later repeat MUST be matched with the most recent one of the earlier repeat that starts on or before
   its day and after the later repeat's previous day. One with no match MUST be placed as if there were no order (Question 3).
 - **FR-021**: Between two repeats under "Comes after", once the earlier one's planned time has ended without being marked done,
-  it MUST no longer hold back the later one of that pair. In every other case the later one waits behind the new time
-  (Question 2).
+  it MUST no longer hold back the later one of that pair. In every other case the later one waits behind the new time.
 
 **When the earlier one is skipped or cancelled**
 
