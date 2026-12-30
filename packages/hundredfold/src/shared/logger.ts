@@ -24,7 +24,7 @@ let synchronous = false;
 /**
  * Set while a gateway starts. A stream opens its file and writes later, so a start that is
  * killed or exits takes every line with it; written this way each is on disk before the next
- * step. Rotation waits until the stream is back.
+ * step.
  */
 export function writeLogSynchronously(on: boolean): void {
   synchronous = on;
@@ -40,18 +40,26 @@ function appendNow(file: string, chunk: string): void {
   }
 }
 
-function rotateIfNeeded(nextChunkBytes: number) {
-  if (synchronous || !logStream || !logPath) return;
+function sizeOf(file: string): number {
+  try {
+    return fs.statSync(file).size;
+  } catch {
+    return 0;
+  }
+}
+
+function rotateIfNeeded(file: string, nextChunkBytes: number) {
   if (logBytes + nextChunkBytes <= MAX_LOG_BYTES) return;
   const stream = logStream;
-  logStream = null;
-  stream.end();
+  stream?.end();
   try {
-    fs.renameSync(logPath, `${logPath}.1`); // overwrites the prior generation
+    fs.renameSync(file, `${file}.1`); // overwrites the prior generation
   } catch {
-    /* if rename fails (e.g. ENOSPC), fall through and reopen; truncation below */
+    // e.g. ENOSPC: empty it instead. Not left to the new stream, which opens later and would
+    // take the lines appended synchronously until then with it.
+    try { fs.truncateSync(file); } catch { /* nothing to empty */ }
   }
-  logStream = fs.createWriteStream(logPath, { flags: "w" });
+  if (stream) logStream = fs.createWriteStream(file, { flags: "a" });
   logBytes = 0;
 }
 
@@ -65,7 +73,7 @@ export function configureLogger(opts: {
   if (opts.file !== false) {
     fs.mkdirSync(LOGS_DIR, { recursive: true });
     logPath = path.join(LOGS_DIR, "gateway.log");
-    try { logBytes = fs.statSync(logPath).size; } catch { logBytes = 0; }
+    logBytes = sizeOf(logPath);
     logStream = fs.createWriteStream(logPath, { flags: "a" });
   }
 }
@@ -94,23 +102,26 @@ function formatLine(level: LogLevel, message: string): string {
  * there is one: a daemon has no terminal, so this file is the only place its reason can go.
  */
 export function logStartFailure(message: string): void {
-  appendNow(path.join(LOGS_DIR, "gateway.log"), `${formatLine("error", message)}\n`);
+  const file = path.join(LOGS_DIR, "gateway.log");
+  const chunk = `${formatLine("error", message)}\n`;
+  const bytes = Buffer.byteLength(chunk);
+  logBytes = sizeOf(file);
+  rotateIfNeeded(file, bytes);
+  appendNow(file, chunk);
+  logBytes += bytes;
 }
 
 function log(level: LogLevel, message: string) {
   if (LEVELS[level] < LEVELS[minLevel]) return;
   const line = formatLine(level, message);
   if (writeToStdout) printLine(line);
-  if (logStream) {
-    const chunk = line + "\n";
-    const bytes = Buffer.byteLength(chunk);
-    rotateIfNeeded(bytes);
-    if (logStream) {
-      if (synchronous && logPath) appendNow(logPath, chunk);
-      else logStream.write(chunk);
-      logBytes += bytes;
-    }
-  }
+  if (!logStream || !logPath) return;
+  const chunk = line + "\n";
+  const bytes = Buffer.byteLength(chunk);
+  rotateIfNeeded(logPath, bytes);
+  if (synchronous) appendNow(logPath, chunk);
+  else logStream.write(chunk);
+  logBytes += bytes;
 }
 
 export const logger = {

@@ -83,7 +83,7 @@ type Sink = (report: string) => void;
 
 function stop(report: string, alsoTo?: Sink): never {
   process.stderr.write(report);
-  alsoTo?.(report);
+  alsoTo?.(report.trim());
   process.exit(1);
 }
 
