@@ -13,7 +13,7 @@ export function PrivateNote({ store, member }: { store: MemoryStoreWire; member:
       {isOwnPersonal(store) ? (
         <p>
           <strong>This is your personal store.</strong> Only you, your own agents and any agent given access to your personal
-          board can read it. Agents working for you can file things here without seeing what is in it.{" "}
+          board can read it. Agents working for you can file things here without seeing what is in it.
           <ShareBoardButton
             asText department={store.id.slice("board:".length)} mode={member ? "member" : "operator"} people={false} employees personal
           />
