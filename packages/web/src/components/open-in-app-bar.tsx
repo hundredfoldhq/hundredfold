@@ -2,7 +2,7 @@ import { useState, useSyncExternalStore } from "react"
 import { X } from "@/components/ui/icon"
 import { buttonVariants } from "@/components/ui/button"
 import { linkablePage, openInAppHref } from "@/lib/app-link"
-import { isStandaloneDisplay } from "@/lib/app-shell"
+import { isPhoneOrTablet, isStandaloneDisplay } from "@/lib/app-shell"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { cn } from "@/lib/utils"
 import { nativeBridge } from "@/platform/native-bridge"
@@ -14,12 +14,6 @@ export const OPEN_IN_APP_DISMISSED_KEY = "hundredfold-open-in-app-dismissed"
 export interface AddressSource {
   subscribe(listener: () => void): () => void
   state: { location: { pathname: string; search: string; hash: string } }
-}
-
-/** An iPhone, iPad or Android browser. iPadOS says it is a Mac, and is the one with a touch screen. */
-function isPhoneOrTablet(): boolean {
-  const { userAgent, maxTouchPoints } = navigator
-  return /iPhone|iPad|iPod|Android/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
 }
 
 /** Not in the app, not in an installed web app, and not on a computer. */
