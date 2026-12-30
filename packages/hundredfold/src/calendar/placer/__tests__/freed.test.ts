@@ -209,3 +209,57 @@ describe("anything else that opens time", () => {
     expect([timesOf(plan, "late"), timesOf(plan, "b")]).toEqual([["4 10:00-11:00"], ["4 11:00-12:00"]])
   })
 })
+
+/**
+ * Work that slides up may end closer behind a Todo aimed at a time of day than a placement of that Todo would leave: in the gap,
+ * which a hard deadline may use, or in a break that is owed. The aimed work then moves again and the other slides after it. All of
+ * that is one repair's.
+ */
+describe("work that slides up to a Todo aimed at a time of day", () => {
+  const aimed = (parts: Parameters<typeof todo>[1]) => todo("a", { preferred: { time: "13:00", flexMin: 120 }, ...parts })
+  const none = { beforeMeetingMin: 0, afterMeetingMin: 0, betweenBlocksMin: 10, breakAfterMin: null, breakMin: null }
+
+  it.each([
+    ["the gap, for a hard deadline", {
+      buffers: none,
+      todos: [aimed({ estimateMin: 300 }), todo("b", { deadline: hard(at(4, "22:00")) })],
+      blocks: [block("a1", "a", at(4, "12:20"), at(4, "17:20")), block("b1", "b", at(4, "17:30"), at(4, "18:30"))],
+      opening: [meeting("m", at(4, "17:20"), at(4, "17:30"))],
+    }, [["4 11:20-16:20"], ["4 16:30-17:30"]]],
+    ["a break that is owed, being work that is not cut", {
+      buffers: { ...none, breakAfterMin: 90, breakMin: 15 },
+      todos: [aimed({ estimateMin: 120 }), todo("b", { estimateMin: 120, noChunks: true })],
+      blocks: [block("a1", "a", at(4, "12:15"), at(4, "12:45")), block("a2", "a", at(4, "13:00"), at(4, "14:30")), block("b1", "b", at(4, "15:30"), at(4, "17:30"))],
+      opening: [meeting("m", at(4, "14:30"), at(4, "15:30"))],
+    }, [["4 11:55-12:45", "4 13:00-14:10"], ["4 14:20-16:20"]]],
+  ])("into %s, leaves the next repair nothing to move", (_room, { opening, ...parts }, settled) => {
+    const { plan, result } = since(snapshot({ ...parts, external: opening }), snapshot(parts), at(4, "08:00"))
+    expect([timesOf(plan, "a"), timesOf(plan, "b")]).toEqual(settled)
+    const again = placeSince(plan, at(4, "08:00"), "repair", result.open)
+    expect([again.adds, again.moves, again.removes]).toEqual([[], [], []])
+  })
+
+  it("leaves what another calendar holds out of the passes that follow", () => {
+    const parts = {
+      buffers: none,
+      todos: [aimed({ estimateMin: 300 }), todo("b", { deadline: hard(at(4, "22:00")) }), todo("c", { keepsHandPlaced: true })],
+      blocks: [block("a1", "a", at(4, "12:20"), at(4, "17:20")), block("b1", "b", at(4, "17:30"), at(4, "18:30"))],
+      elsewhere: [block("c1", "c", at(5, "10:00"), at(5, "11:00"), { source: "person", pinned: true })],
+    }
+    const { plan, result } = since(snapshot({ ...parts, external: [meeting("m", at(4, "17:20"), at(4, "17:30"))] }), snapshot(parts), at(4, "08:00"))
+    expect(plan.blocks.filter((other) => other.todoId === "c")).toEqual([])
+    expect(result.days.find((day) => day.date === "2027-01-05")?.plannedMin).toBe(60)
+  })
+
+  it.each([["09:00", "09:30"], ["09:30", "09:00"]])("does not keep aimed work beside another (at %s) from a free time that suits it", (own, other) => {
+    const half = (start: string) => [at(4, start), at(4, start === "09:00" ? "09:30" : "10:00")] as const
+    const parts = {
+      buffers: { beforeMeetingMin: 0, afterMeetingMin: 0, betweenBlocksMin: 0, breakAfterMin: 90, breakMin: 15 },
+      todos: [todo("a", { preferred: { time: "16:00", flexMin: 30 } }), todo("b", { estimateMin: 30 })],
+      external: [meeting("m", at(4, "10:00"), at(4, "17:30"))],
+      blocks: [block("a1", "a", ...half(own)), block("b1", "b", ...half(other)), block("a2", "a", at(5, "10:00"), at(5, "10:30"))],
+    }
+    const { plan } = since(snapshot(parts), snapshot(parts), at(4, "08:00"))
+    expect(timesOf(plan, "a")).toContain("5 16:00-16:30")
+  })
+})

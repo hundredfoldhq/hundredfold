@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest"
 import { buildCalendar, type Calendar } from "../free.js"
 import { covers, overlaps, type Span } from "../intervals.js"
 import { makeJob, type Job } from "../order.js"
+import { runPass, toPlanBlock, type PlanBlock } from "../pass.js"
 import { place, placeSince, type OpenTime } from "../place.js"
 import type { PlaceMode, PlacerBlock, PlacerSnapshot, PlacerTodo } from "../types.js"
 import { toInstant, toMin } from "../../time.js"
@@ -176,11 +177,15 @@ const SEEDS = 400
 
 /**
  * Placing an unchanged calendar again at the same moment may still move work: a Todo is judged and filled at its own turn, before later
- * ones have moved, a repair slides work into time the one before left, and a re-plan keeps what the one before put within the freeze
- * window. Every one of 40,000 calendars drawn this way settled, the slowest after 18 more repairs, ten minutes of work at a time.
- * That is what was seen: nothing in the placer holds it to a number.
+ * ones have moved, and a re-plan keeps what the one before put within the freeze window. Of 40,000 calendars drawn this way none moved
+ * more than once again. That is what was seen: nothing in the placer holds it to a number. A repair of a calendar with work aimed at a
+ * time of day goes on until nothing moves, so it leaves the next one nothing.
  */
-const SETTLES_WITHIN = 20
+const SETTLES_WITHIN = 1
+
+/** Whether any work here is aimed at a time of day; any time that day (1440) is none. */
+const aims = (input: PlacerSnapshot) =>
+  input.todos.some((item) => item.preferred && item.preferred.flexMin < 1440 && item.autoSchedule && !item.closed && !item.fixed)
 
 /**
  * What still changes after `allowed` more placements of `plan`; nothing once one of them changes nothing. Each is told what the one
@@ -241,9 +246,8 @@ function violations(input: PlacerSnapshot, now: string, mode: PlaceMode, openBef
   found.push(...chunkRules(calendar, plan, jobs, added))
   const unexplained = [...result.adds, ...result.moves, ...result.removes].filter((change) => !change.reason)
   found.push(...unexplained.map((change) => `a change to ${change.todoId} has no reason`))
-  // Of the calendars drawn here, one with no time of day to aim at holds after one repair. Not every such calendar does.
-  const holds = mode === "repair" && !input.todos.some((item) => item.preferred)
-  found.push(...unsettled(plan, result.open, now, mode, holds ? 0 : SETTLES_WITHIN))
+  // The calendars drawn here with nothing aimed at a time of day hold after one repair too. Not every such calendar does.
+  found.push(...unsettled(plan, result.open, now, mode, mode === "repair" ? 0 : SETTLES_WITHIN))
   // The repairs that follow a re-plan.
   if (mode === "replan") found.push(...unsettled(plan, result.open, now, "repair", SETTLES_WITHIN))
   return found
@@ -254,10 +258,49 @@ it("draws calendars with several Todos", () => {
   expect(counts[SEEDS / 2]).toBeGreaterThan(3)
 })
 
-// The first three are the slowest to settle of those tried, and aim at times of day; the last has no such time and moves work ahead
-// of its deadline.
-it.each([2790, 39181, 22104, 1054])("calendar %i still moves on its second repair, and then settles", (seed) => {
+// Work here slides up behind a Todo aimed at a time of day, which then moves again. Left to later repairs that took 18, 14 and 12 more.
+it.each([2790, 39181, 22104])("one repair settles calendar %i, and reports it as the next one would", (seed) => {
   const { input, now } = randomCalendar(seed)
+  const { adds: _adds, moves: _moves, removes: _removes, ...said } = placeSince(input, now, "repair", undefined)
+  const again = placeSince(applied(input, placeSince(input, now, "repair", undefined)), now, "repair", said.open)
+  expect(again).toEqual({ adds: [], moves: [], removes: [], ...said })
+})
+
+// Where one pass is not enough, what a repair says is of all its passes: the times they end at, why each block left where it was, and
+// the deadlines of the calendar as it ends. The meetings go from a calendar that was placed.
+it.each([
+  [12, [
+    "t3 03-25T07:00 to 03-25T07:50: Earlier time was freed; earliest free time in Any time, due Tue 6 Apr",
+    "t1 03-25T09:00 to 03-25T10:20: Earlier time was freed; earliest free time in Work hours, due Tue 27 Apr",
+    "t5 03-25T10:30 to 03-25T13:50: Earlier time was freed; earliest free time in Any time",
+    "t3 03-25T14:00 to 03-25T16:25: Earlier time was freed; earliest free time in Any time, due Tue 6 Apr",
+    "t3 03-25T20:55 to 03-25T21:55: Earlier time was freed; earliest free time in Any time, due Tue 6 Apr",
+    "t3 03-26T13:05 to 03-26T15:10: Earlier time was freed; earliest free time in Any time, due Tue 6 Apr",
+  ], ["t4 will_miss 510: Needs 8h 30m before Fri 23 Apr 16:55, 169h free"]],
+  [28, [
+    "t4 03-25T13:20 to 03-25T14:50: Earlier time was freed; earliest free time in Any time; no room before the deadline",
+    "t4 03-25T15:05 to 03-25T16:35: Earlier time was freed; earliest free time in Any time; no room before the deadline",
+    "t4 03-25T16:50 to 03-25T18:05: Earlier time was freed; earliest free time in Any time; no room before the deadline",
+    "t3 03-25T18:10 to 03-25T18:25: Was away from its preferred time; placed around 19:00, as the Todo prefers, in Any time, due Sun 11 Apr",
+    "t3 03-26T17:20 to 03-26T18:45: Was away from its preferred time; placed around 19:00, as the Todo prefers, in Any time, due Sun 11 Apr",
+  ], ["t4 missed 320: Deadline passed: Wed 24 Mar 20:30"]],
+  [2004, [
+    "t4 03-26T11:00 to 03-26T12:00: Was away from its preferred time; no room around 14:30 on Fri; placed at 11:00, due Tue 13 Apr",
+    "t5 03-25T12:40 to 03-25T13:25: Earliest free time in Work hours",
+    "t5 03-26T10:15 to 03-26T10:40: Earliest free time in Work hours",
+  ], ["t1 will_miss 198: Needs 4h 30m before Sun 28 Mar 07:50, 0m free", "t2 will_miss 410: Needs 6h 50m before Mon 29 Mar 22:10, 2h 35m free"]],
+])("a repair of calendar %i, its meetings gone, ends and explains itself as pinned", (seed, changes, deadlines) => {
+  const { input, now } = randomCalendar(seed)
+  const placed = placeSince(input, now, "repair", undefined)
+  const result = placeSince({ ...applied(input, placed), external: [] }, now, "repair", placed.open)
+  expect(result.removes).toEqual([])
+  expect([...result.moves, ...result.adds].map((change) => `${change.todoId} ${change.start.slice(5, 16)} to ${change.end.slice(5, 16)}: ${change.reason}`)).toEqual(changes)
+  expect(result.deadlines.flatMap(({ todoId, state, shortfallMin, why }) => (why ? [`${todoId} ${state} ${shortfallMin}: ${why.text}`] : []))).toEqual(deadlines)
+})
+
+it("a calendar with nothing aimed at a time of day may still move on its second repair, and then settles", () => {
+  const { input, now } = randomCalendar(1054)
+  expect(aims(input)).toBe(false)
   const first = placeSince(input, now, "repair", undefined)
   const plan = applied(input, first)
   expect(unsettled(plan, first.open, now, "repair", 0)).not.toEqual([])
@@ -283,15 +326,20 @@ function slideFaults(before: PlacerSnapshot, input: PlacerSnapshot, now: string)
   const calendar = buildCalendar(input, toMin(now))
   const jobs = new Map(input.todos.map((item) => [item.id, makeJob(calendar, item)]))
   const still = applied(input, place(input, now, "repair"))
-  const result = placeSince(input, now, "repair", placeSince(before, now, "repair", undefined).open)
+  const openBefore = placeSince(before, now, "repair", undefined).open
+  const result = placeSince(input, now, "repair", openBefore)
   const plan = applied(input, result)
   const found: string[] = []
-  const ahead = (blocks: readonly PlacerBlock[], todoId: string) => blocks.filter((block) => block.todoId === todoId && block.end > now).map(asSpan)
+  // One pass each, with and without the freed time: where work aimed at a time of day then moves again is for the passes after it.
+  const onePass = (since?: OpenTime) =>
+    runPass(calendar, { mode: "repair", urgent: new Set(), until: () => calendar.horizonEnd, openBefore: since, from: input.blocks.map(toPlanBlock) }).blocks
+  const [unfilled, filled] = [onePass(), onePass(openBefore)]
+  const ahead = (blocks: readonly PlanBlock[], todoId: string) => blocks.filter((block) => block.todoId === todoId && block.end > calendar.now)
   const total = (spans: readonly Span[]) => spans.reduce((sum, span) => sum + span.end - span.start, 0)
   // Each five minutes of a Todo's work, in time order: none is later for the time having been filled.
   const steps = (spans: readonly Span[]) => spans.flatMap(({ start, end }) => Array.from({ length: Math.ceil((end - start) / 5) }, (_, i) => start + i * 5)).sort((a, b) => a - b)
   for (const { id } of input.todos) {
-    const [was, is] = [ahead(still.blocks, id), ahead(plan.blocks, id)]
+    const [was, is] = [ahead(unfilled, id), ahead(filled, id)]
     if (total(was) !== total(is)) found.push(`${id} had ${total(was)} min and has ${total(is)}`)
     const old = steps(was)
     if (steps(is).some((step, index) => step > old[index]!)) found.push(`${id} has work later than it was`)
@@ -307,10 +355,7 @@ function slideFaults(before: PlacerSnapshot, input: PlacerSnapshot, now: string)
     if (taken.some((span) => overlaps(span, asSpan(block)))) found.push(`${block.todoId} ${block.start} overlaps what is taken`)
   }
   const again = placeSince(plan, now, "repair", result.open)
-  // Work aimed at a time of day has its own rule for moving nearer it, which may see room only now.
-  if (!input.todos.some((item) => item.preferred)) {
-    for (const change of [...again.adds, ...again.moves, ...again.removes]) found.push(`second run changes ${change.todoId}: ${change.reason}`)
-  }
+  for (const change of [...again.adds, ...again.moves, ...again.removes]) found.push(`second run changes ${change.todoId}: ${change.reason}`)
   return found
 }
 

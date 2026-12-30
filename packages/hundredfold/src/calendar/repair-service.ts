@@ -98,7 +98,7 @@ export class CalendarRepair {
     readAttentionSwitch(() => this.enabled());
     readZoneConfig(() => this.options.config());
     this.unsubscribe = [
-      // The placer's own writes leave nothing to repair.
+      // The placer's own writes ask for no repair. Another may still move work (plan §2, Placing again): the next change or sweep does.
       onCalendarChanges((set) => void (set.source !== "placer" && this.request(set.owner, causeOfSet(set)))),
       addWorkItemEventFollower((event) => this.todoChanged(event)),
       onSprintChange((sprintIds) => this.sprintChanged(sprintIds)),

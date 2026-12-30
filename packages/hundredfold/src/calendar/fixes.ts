@@ -1,4 +1,4 @@
-import { place } from "./placer/place.js";
+import { deadlinesOf } from "./placer/place.js";
 import type { DeadlineState, DeadlineStatus, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { addDays, formatClock, formatDay, formatDuration, GRID_MIN, toInstant, toMin, weekdayOf, zoneOf } from "./time.js";
 
@@ -51,7 +51,7 @@ interface Search extends FixInput {
 }
 
 export function deadlineStatus(snapshot: PlacerSnapshot, now: string, todoId: string): DeadlineStatus | undefined {
-  return place(snapshot, now, "repair").deadlines.find((status) => status.todoId === todoId);
+  return deadlinesOf(snapshot, now).find((status) => status.todoId === todoId);
 }
 
 const withTodo = (snapshot: PlacerSnapshot, todo: PlacerTodo): PlacerSnapshot =>

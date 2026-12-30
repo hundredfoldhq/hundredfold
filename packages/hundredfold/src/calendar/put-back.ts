@@ -48,6 +48,8 @@ const WHY: ReadonlyArray<readonly [string, string]> = [
   ["Nothing left to schedule", PLANNED],
   ["Its sprint has not started", "The Todo's sprint has not started"],
   ["Was after its deadline", "It would end after the Todo's deadline, and earlier time is free"],
+  ["Earlier time was freed", "Earlier time is free now, and its work would move there"],
+  ["Was away from its preferred time", "Time nearer the Todo's preferred time is free now"],
   ["Shortened", "Part of the work it was for is already planned or done"],
 ];
 

@@ -60,6 +60,8 @@ export interface PassOptions {
   until: (job: Job) => number
   /** A repair's: what was open once the calendar was last placed. Work slides forward into what has opened since; without it none does. */
   openBefore?: OpenTime
+  /** The calendar's own blocks as the pass finds them: those stored, or what an earlier pass left. */
+  from: readonly PlanBlock[]
 }
 
 interface State {
@@ -101,7 +103,7 @@ export function plannedMin(calendar: Calendar, blocks: readonly PlanBlock[]): nu
     .reduce((sum, block) => sum + Math.max(0, block.end - block.start - block.doneMin), 0)
 }
 
-function toPlanBlock(block: PlacerBlock): PlanBlock {
+export function toPlanBlock(block: PlacerBlock): PlanBlock {
   const { id, todoId, source, pinned, doneMin, record } = block
   return { id, todoId, source, pinned, doneMin, record, start: toMin(block.start), end: toMin(block.end), reason: null }
 }
@@ -305,7 +307,7 @@ function longestAlone(job: Job): number {
  */
 export function blockRefusal(calendar: Calendar, job: Job, block: PlanBlock, others: readonly PlanBlock[]): BlockRefusal | null {
   const until = (of: Job) => Math.min(calendar.end, Math.max(calendar.horizonEnd, of.dueAt ?? 0))
-  const options: PassOptions = { mode: "repair", urgent: new Set(), until }
+  const options: PassOptions = { mode: "repair", urgent: new Set(), until, from: [] }
   const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map() }
   others.forEach((other) => keep(state, other))
   const hit = collision(state, block)
@@ -544,8 +546,8 @@ function distanceFromAim(calendar: Calendar, job: Job, blocks: readonly Span[]):
  * moves one up: a Todo given a preferred time, or a time of day whose room has freed up, is placed by the next repair and not only
  * by a re-plan. It is judged at the Todo's own turn, against the calendar as the jobs before it left it, by how far the work lies from
  * its time with the work placed from scratch against with it left where it is. It moves only when it comes out nearer in all. The jobs
- * after it have not had their turn, and may free or take time it would have wanted, so later repairs can move it again, now and then
- * many times over before it stays where it is. Returns the workload the rest of the pass goes on with.
+ * after it have not had their turn, and may free or take time it would have wanted, so the next pass can move it again (`settle` in
+ * place.ts). Returns the workload the rest of the pass goes on with.
  */
 function reconsiderAway(state: State, job: Job, work: Workload): Workload {
   if (state.options.mode !== "repair" || !job.schedulable || !job.preferred) return work
@@ -651,7 +653,7 @@ export function runPass(calendar: Calendar, options: PassOptions): Pass {
   const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map() }
   const jobs = snapshot.todos.map((todo) => makeJob(calendar, todo)).sort(byUrgency(options.urgent))
   const byId = new Map(jobs.map((job) => [job.todo.id, job]))
-  const existing = snapshot.blocks.map(toPlanBlock)
+  const existing = options.from.map((block) => ({ ...block }))
   // Held by another calendar, and no more to this one than time that is taken and work that is planned.
   snapshot.elsewhere?.forEach((block) => keep(state, toPlanBlock(block)))
   // Time order, so each job's movable blocks are judged and trimmed earliest first.
