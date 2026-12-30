@@ -519,8 +519,8 @@ read the 21 shipped ones with the most algorithm in them. No copy found. Of the 
 most algorithm in them. No copy found. A sample that size would most likely miss a
 handful of wrong verdicts, so this finds no fault with the reading and does not show the list is clean.
 
-All 1,135 functions on the list have been read. The list was made before the last of the parts we leave out are cut from
-the build; after that it is to be made again, and whatever is new on it read.
+All 1,135 functions on the list have been read. It was made again once the parts we leave out had been cut from the
+build: 1,020 functions, none of them new, so there was nothing more to read.
 
 Besides those since replaced or dropped, two were left as **cannot tell**, both with a small suspicion: the download through a temporary link in
 `file-exporter.ts`, which is how [a Stack Overflow answer](https://stackoverflow.com/a/18197341) does it and is hardly
