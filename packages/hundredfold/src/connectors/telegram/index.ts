@@ -15,6 +15,8 @@ import type {
 } from "../../shared/types.js";
 import { deriveSessionKey, buildReplyContext, isOldTelegramMessage } from "./threads.js";
 import { formatResponse, stripTelegramMarkdown } from "./format.js";
+import { AlbumGate, type Album } from "./album.js";
+import { recordSender, senderOf } from "../shared/sent-by.js";
 import { logger } from "../../shared/logger.js";
 import { TMP_DIR } from "../../shared/paths.js";
 import { DictationError, liveDictationUnavailableReason, transcribeAudioFile } from "../../voice/dictation.js";
@@ -40,6 +42,9 @@ export class TelegramConnector implements Connector {
   private lastError: string | null = null;
   private typingIntervals = new Map<string, ReturnType<typeof setInterval>>();
   private readonly auth?: TelegramAuth;
+  /** Whether a message may name the employee it is for. A connector bound to one employee never does. */
+  private readonly addressEmployees: boolean;
+  private readonly albums = new AlbumGate();
 
   private readonly capabilities: ConnectorCapabilities = {
     threading: false,
@@ -55,6 +60,7 @@ export class TelegramConnector implements Connector {
     this.id = config.id || "telegram";
     this.bot = new TelegramBot(config.botToken, { polling: false });
     this.ignoreOldMessagesOnBoot = config.ignoreOldMessagesOnBoot !== false;
+    this.addressEmployees = config.addressEmployees === true && !config.employee;
     this.allowedUsers =
       config.allowFrom && config.allowFrom.length > 0
         ? new Set(config.allowFrom)
@@ -125,6 +131,25 @@ export class TelegramConnector implements Connector {
 
       let messageText: string =
         rawMessageText ?? messageTextFromTelegram(telegramMsg);
+
+      // Read before anything is awaited: the parts of an album must all have joined before the first is let through.
+      let addressText: string | undefined;
+      let answersEmployee: string | undefined;
+      let album: Promise<Album> | undefined;
+      if (this.addressEmployees) {
+        // Never the transcript of a recording, nor somebody else's forwarded words.
+        addressText = isForwarded(telegramMsg) ? "" : messageTextFromTelegram(telegramMsg);
+        const repliedTo = telegramMsg.reply_to_message?.message_id;
+        if (repliedTo !== undefined) answersEmployee = senderOf(this.id, String(telegramMsg.chat.id), String(repliedTo));
+        const groupId = telegramMsg.media_group_id;
+        if (groupId) {
+          album = this.albums.join(`${telegramMsg.chat.id}:${groupId}`, {
+            messageId: telegramMsg.message_id,
+            addressText,
+            answers: answersEmployee,
+          });
+        }
+      }
 
       // File attachments: download via bot token and push to msg.attachments.
       // sessions/manager.ts pulls localPath and engines auto-inject
@@ -319,6 +344,8 @@ export class TelegramConnector implements Connector {
         }
       }
 
+      const whole = await album;
+
       const msg: IncomingMessage = {
         connector: this.id,
         source: "telegram",
@@ -337,6 +364,11 @@ export class TelegramConnector implements Connector {
         transportMeta: {
           chatType: telegramMsg.chat.type,
         },
+        ...(this.addressEmployees ? {
+          addressText: whole?.addressText ?? addressText,
+          answersEmployee: whole?.answers ?? answersEmployee,
+          albumFollower: whole ? !whole.first : undefined,
+        } : {}),
       };
 
       this.handler(msg);
@@ -374,6 +406,11 @@ export class TelegramConnector implements Connector {
     };
   }
 
+  /** Each chunk of a long answer is a message of its own, and a reply may be to any of them. */
+  private sent(target: Target, messageId: string): void {
+    if (this.addressEmployees && target.sentBy) recordSender(this.id, target.channel, messageId, target.sentBy);
+  }
+
   private async safeSend(
     chatId: string,
     text: string,
@@ -406,7 +443,10 @@ export class TelegramConnector implements Connector {
     for (const chunk of chunks) {
       if (!chunk.trim()) continue;
       const id = await this.safeSend(target.channel, chunk);
-      if (id) lastMessageId = id;
+      if (id) {
+        this.sent(target, id);
+        lastMessageId = id;
+      }
     }
     return lastMessageId;
   }
@@ -427,7 +467,10 @@ export class TelegramConnector implements Connector {
     for (const chunk of chunks) {
       if (!chunk.trim()) continue;
       const id = await this.safeSend(target.channel, chunk, opts);
-      if (id) lastMessageId = id;
+      if (id) {
+        this.sent(target, id);
+        lastMessageId = id;
+      }
     }
     return lastMessageId;
   }

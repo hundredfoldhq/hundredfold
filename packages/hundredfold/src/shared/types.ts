@@ -553,6 +553,12 @@ export interface IncomingMessage {
   /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
   typedText?: string;
   attachments: Attachment[];
+  /** Where a leading `@<employee>` is looked for, when that is not `typedText`. Empty: nowhere in this message. */
+  addressText?: string;
+  /** The employee whose message this replies to, by the connector's own reply feature. */
+  answersEmployee?: string;
+  /** Set on a part of an album that is not its first, so what is said about the album is said once. */
+  albumFollower?: boolean;
   /** Names of files the sender attached that could not be downloaded, so the turn is told they are missing. */
   failedAttachments?: string[];
   raw: unknown;
@@ -571,6 +577,8 @@ export interface Target {
   thread?: string;
   messageTs?: string;
   replyContext?: ReplyContext;
+  /** The employee whose message is being sent, so a reply to it can go back to them. */
+  sentBy?: string;
 }
 
 export interface EngineSessionRef {
@@ -984,6 +992,8 @@ export interface TelegramConnectorConfig {
   botToken: string;
   allowFrom?: number[];
   ignoreOldMessagesOnBoot?: boolean;
+  /** Let a message name the employee it is for, with `@<employee>` or a reply to them. Ignored when `employee` is set. */
+  addressEmployees?: boolean;
   telegramAuth?: {
     enabled?: boolean;
     ownerUserIds?: number[];

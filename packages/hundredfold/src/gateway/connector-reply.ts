@@ -15,7 +15,7 @@ const NON_CONNECTOR_SOURCES = new Set(["web", "talk", "cron", "app"]);
  * swallowed so delivery failure never breaks completion.
  */
 export async function deliverConnectorReply(
-  session: Pick<Session, "source" | "connector" | "replyContext"> & { id?: string },
+  session: Pick<Session, "source" | "connector" | "replyContext"> & { id?: string; employee?: string | null },
   text: string,
   connectors: Map<string, Connector>,
 ): Promise<void> {
@@ -28,6 +28,7 @@ export async function deliverConnectorReply(
   }
   try {
     const target = connector.reconstructTarget(session.replyContext);
+    if (session.employee) target.sentBy = session.employee;
     await connector.replyMessage(target, text);
   } catch (err) {
     logger.warn(

@@ -150,7 +150,7 @@ export class SessionManager {
   }
 
   async route(msg: IncomingMessage, connector: Connector, opts: RouteOptions = {}): Promise<{ sessionId: string } | void> {
-    if (await this.handleCommand(msg, connector)) return;
+    if (await this.handleCommand(msg, connector, opts.employee?.name)) return;
     // After the commands, which match on exactly what the sender wrote.
     const written = msg.text;
     msg = noteAttachments(msg);
@@ -200,6 +200,7 @@ export class SessionManager {
 
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
+    if (session.employee) target.sentBy = session.employee;
 
     const attachmentPaths = msg.attachments
       .map((attachment) => attachment.localPath)
@@ -324,10 +325,11 @@ export class SessionManager {
     }
   }
 
-  async handleCommand(msg: IncomingMessage, connector: Connector): Promise<boolean> {
+  async handleCommand(msg: IncomingMessage, connector: Connector, employee?: string): Promise<boolean> {
     const text = msg.text.trim();
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
+    if (employee) target.sentBy = employee;
 
     if (text === "/new" || text.startsWith("/new ")) {
       this.resetSession(msg.sessionKey);
