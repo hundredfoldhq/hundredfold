@@ -3,7 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fileViolations, moduleViolations, outputViolations, shippedCodeCheck } from "./shipped-code-check.mjs";
+import { blankLogos, fileViolations, moduleViolations, outputViolations, shippedCodeCheck } from "./shipped-code-check.mjs";
 
 const ALLOWED = [
   "/repo/node_modules/.pnpm/@blocksuite+affine@0.22.4/node_modules/@blocksuite/affine/src/index.ts",
@@ -69,4 +69,12 @@ test("the plugin stops the build", () => {
   });
   plugin.buildEnd.call(context(ALLOWED));
   assert.throws(() => plugin.buildEnd.call(context(["/repo/node_modules/@toeverything/theme/dist/index.js"])), /may not ship/);
+});
+
+test("the logo icons are emptied and the icons beside them are not", () => {
+  const icon = (name, path) => `const ${name} = ({ style = "" } = {}) => html\`\n  <svg style=\${style}>\n    <path d="${path}"/>\n  </svg>\n\`;\n`;
+  const code = icon("LinkIcon", "M1 1") + icon("Logo1", "M2 2") + icon("Logo4Duotone", "M3 3") + icon("LoomLogo", "M4 4");
+  const blanked = blankLogos(code);
+  assert.doesNotMatch(blanked, /M2 2|M3 3/);
+  assert.match(blanked, /M1 1[\s\S]*M4 4/);
 });

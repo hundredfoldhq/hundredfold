@@ -5,6 +5,8 @@ import { BookmarkBlockComponent } from '@blocksuite/affine/blocks/bookmark'
 import { ParagraphBlockComponent } from '@blocksuite/affine/blocks/paragraph'
 import { LinkPreview } from '@blocksuite/affine/components/link-preview'
 import { AffineFootnoteNode } from '@blocksuite/affine/inlines/footnote'
+import { ImageProxyService } from '@blocksuite/affine/shared/adapters'
+import { LinkPreviewService } from '@blocksuite/affine/shared/services'
 import { normalizeUrl } from '@blocksuite/affine/shared/utils'
 import { render } from 'lit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -93,5 +95,18 @@ describe('a collapsed heading', () => {
     render(heading.renderBlock() as never, out)
     expect(out.querySelector('img')).toBeNull()
     expect(out.textContent).toContain(id)
+  })
+})
+
+describe("the editor's defaults", () => {
+  it('ask no other server for a picture or a link preview', async () => {
+    const fetch = vi.spyOn(window, 'fetch').mockResolvedValue(new Response('{}'))
+    const proxy = new (ImageProxyService as never as new (store: unknown) => ImageProxyService)({})
+    expect(proxy.buildUrl('https://example.com/a.png')).toBe('https://example.com/a.png')
+    const cache = { get: () => undefined, set: () => {}, getPendingRequest: () => undefined, setPendingRequest: () => {}, deletePendingRequest: () => {} }
+    const previews = new LinkPreviewService(cache as never)
+    expect(await previews.query('https://example.com/a')).toEqual({})
+    expect(await previews.query('https://x.com/someone/status/1')).toEqual({})
+    expect(fetch).not.toHaveBeenCalled()
   })
 })

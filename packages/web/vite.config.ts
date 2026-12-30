@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 import fs from 'node:fs'
 import path from 'node:path'
 import { CODENAME } from '../hundredfold/src/shared/codename-constant'
+import { blankAffineLogos, shippedCodeCheck } from '../hundredfold/scripts/shipped-code-check.mjs'
+import { swapBezierBounds } from '../hundredfold/scripts/swap-bezier-bounds.mjs'
 
 /**
  * What it takes to compile the notes editor (`@blocksuite/*`), which is published as TypeScript source with its
@@ -33,7 +35,9 @@ export function notesEditorSources(): PluginOption[] {
       return { code: code.replace("typeof global == 'object' && global && global.Object === Object && global", 'globalThis'), map: null }
     },
   }
-  return [lower, lodashGlobal, vanillaExtractPlugin()]
+  // Ahead of `lower`, so that it reads the file as published.
+  const bezier = swapBezierBounds(path.resolve(__dirname, 'src/lib/notes-editor-patches/bezier-bounds.ts'))
+  return [bezier, blankAffineLogos(), lower, lodashGlobal, vanillaExtractPlugin()]
 }
 
 /**
@@ -217,6 +221,7 @@ export default defineConfig(() => {
   return {
     plugins: [
       react(),
+      shippedCodeCheck(),
       notesEditorSources(),
       notesEditorChunk(),
       preloadUiFont(),

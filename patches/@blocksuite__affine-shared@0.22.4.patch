@@ -1,3 +1,36 @@
+diff --git a/src/consts/index.ts b/src/consts/index.ts
+index 84bd7930810f16fd85ae54af487d411938b3a8c3..daa6095e3e59c52006d6a8ed7674cd07cdb8e407 100644
+--- a/src/consts/index.ts
++++ b/src/consts/index.ts
+@@ -70,12 +70,9 @@ export const EMBED_BLOCK_MODEL_LIST = [
+   EmbedLoomModel,
+ ] as const;
+ 
+-export const DEFAULT_IMAGE_PROXY_ENDPOINT =
+-  'https://affine-worker.toeverything.workers.dev/api/worker/image-proxy';
+-
+-// https://github.com/toeverything/affine-workers/tree/main/packages/link-preview
+-export const DEFAULT_LINK_PREVIEW_ENDPOINT =
+-  'https://affine-worker.toeverything.workers.dev/api/worker/link-preview';
++// No proxy and no link preview service: the defaults sent addresses from a note to another company's server.
++export const DEFAULT_IMAGE_PROXY_ENDPOINT = '';
++export const DEFAULT_LINK_PREVIEW_ENDPOINT = '';
+ 
+ // This constant is used to ignore tags when exporting using html2canvas
+ export const CANVAS_EXPORT_IGNORE_TAGS = [
+diff --git a/src/services/link-preview-service/link-preview-service.ts b/src/services/link-preview-service/link-preview-service.ts
+index a9bdbc5d85e979d1bc0238154d14a33bd22e0910..bdc867fb8ca7bcb1306c5c923feef8cad445b5e0 100644
+--- a/src/services/link-preview-service/link-preview-service.ts
++++ b/src/services/link-preview-service/link-preview-service.ts
+@@ -162,6 +162,8 @@ export class LinkPreviewService
+     url: string,
+     signal?: AbortSignal
+   ): Promise<Partial<LinkPreviewData>> => {
++    // Without a service of our own, an address is not sent anywhere.
++    if (!this._endpoint) return {};
+     if (this._isTwitterUrl(url)) {
+       return this._fetchTwitterPreview(url, signal);
+     }
 diff --git a/src/utils/url.ts b/src/utils/url.ts
 index df96797af431d5287df1158cf297906779fb60d4..8d9709691c5c803d4f2275a6bc0247dd54193a46 100644
 --- a/src/utils/url.ts

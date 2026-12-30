@@ -108,3 +108,23 @@ export function shippedCodeCheck() {
     },
   };
 }
+
+/**
+ * `@blocksuite/icons` draws AFFiNE's logo as `Logo1Icon` to `Logo4Icon`. One of the editor's packages looks icons up by
+ * name, which brings the whole set into the build, so those are emptied as the file is loaded. The check above fails
+ * the build if a drawing gets through all the same.
+ */
+export function blankAffineLogos() {
+  return {
+    name: "hundredfold:blank-affine-logos",
+    enforce: "pre",
+    transform(code, id) {
+      if (!/[\\/]@blocksuite[\\/]icons[\\/]dist[\\/](lit|rc)\.mjs$/.test(id.split("?")[0])) return undefined;
+      return { code: blankLogos(code), map: null };
+    },
+  };
+}
+
+export function blankLogos(code) {
+  return code.replace(/^(const Logo[1-4](?:Duotone)? = [^\n]*\n)[\s\S]*?<\/svg>/gm, "$1  <svg></svg>");
+}
