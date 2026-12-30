@@ -76,6 +76,55 @@ describe("parseSubagentTranscript", () => {
   });
 });
 
+describe("secrets in a tool call's short input and result", () => {
+  /** A URL's password, placed so that a cut at `max` falls before the `@` that says it is one. */
+  function cutBeforeAt(max: number): string {
+    const head = "postgres://admin:zz1secret";
+    return `${"x".repeat(max - head.length - 1)} ${head}@db.invalid/app`;
+  }
+
+  const use = (input: unknown) => line({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu1", name: "Bash", input }] } });
+  const reply = (content: unknown) => line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", content }] } });
+  const shown = (input: unknown, content: unknown = "ok") =>
+    parseSubagentTranscript([use(input), reply(content)])[0] as { input: string; result: string };
+
+  it("redacts the input", () => {
+    expect(shown({ command: "mysql --password zz1secret" }).input).toBe("mysql --password [REDACTED]");
+  });
+
+  it("redacts an input shown as JSON", () => {
+    expect(shown({ password: "zz1secret", depth: 2 }).input).toBe('{"password":"[REDACTED]","depth":2}');
+  });
+
+  it("redacts the result", () => {
+    expect(shown({ command: "env" }, "PASSWORD=zz2secret").result).toBe("PASSWORD=[REDACTED]");
+  });
+
+  it("redacts the input before cutting it", () => {
+    expect(shown({ command: cutBeforeAt(2_000) }).input).not.toContain("zz1secret");
+    expect(shown({ script: cutBeforeAt(2_000) }).input).not.toContain("zz1secret");
+  });
+
+  it("redacts the result before cutting it", () => {
+    expect(shown({ command: "env" }, cutBeforeAt(4_000)).result).not.toContain("zz1secret");
+  });
+
+  it("marks an input and a result that are still too long once redacted", () => {
+    const long = `mysql --password zz1secret ${"word ".repeat(10_000)}`;
+    const tool = shown({ command: long }, long);
+    expect(tool.input).toHaveLength(2_001);
+    expect(tool.result).toHaveLength(4_001);
+    expect(tool.input.endsWith("…")).toBe(true);
+    expect(tool.result.endsWith("…")).toBe(true);
+  });
+
+  it("marks nothing as cut where redaction made the text fit", () => {
+    const tool = shown({ command: `tool --password ${"q".repeat(2_500)}` }, `PASSWORD=${"q".repeat(5_000)}`);
+    expect(tool.input).toBe("tool --password [REDACTED]");
+    expect(tool.result).toBe("PASSWORD=[REDACTED]");
+  });
+});
+
 describe("subagentTranscriptPath", () => {
   it("is the subagents folder beside the parent's transcript", () => {
     expect(subagentTranscriptPath("/p/proj/abc.jsonl", "a1")).toBe("/p/proj/abc/subagents/agent-a1.jsonl");
