@@ -98,6 +98,18 @@ describe("isRecordedGatewayRunning", () => {
     expect(isRecordedGatewayRunning(info, NO_SUCH_PID)).toBe(false);
   });
 
+  itNeedsProc("answers as asked for a live process that cannot be read, and no for one that has ended", () => {
+    const info = record(process.pid, { [process.pid]: mine() });
+    const ended = record(NO_SUCH_PID, { [NO_SUCH_PID]: mine() });
+    vi.spyOn(fs, "readFileSync").mockImplementation(() => {
+      throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+    });
+
+    expect(isRecordedGatewayRunning(info, process.pid)).toBe(false);
+    expect(isRecordedGatewayRunning(info, process.pid, { ifUnreadable: true })).toBe(true);
+    expect(isRecordedGatewayRunning(ended, NO_SUCH_PID, { ifUnreadable: true })).toBe(false);
+  });
+
   it("takes no other user's process", () => {
     vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error("not permitted"), { code: "EPERM" }); });
 

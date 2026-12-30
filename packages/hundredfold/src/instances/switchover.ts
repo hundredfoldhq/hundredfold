@@ -242,7 +242,9 @@ function defaultGatewayRunning(home: string): boolean {
   // A record copied along with another home names that home's gateway, and so does a PID file that agrees with it.
   const copied = recordedByAnotherHome(info, resolveHomeIdentity(home));
   return [readPidFile(path.join(home, "gateway.pid")), info?.pid].some((pid) =>
-    pid !== process.pid && !(copied && pid === info?.pid) && isRecordedGatewayRunning(copied ? null : info, pid));
+    pid !== process.pid && !(copied && pid === info?.pid)
+    // Files are rewritten on a "no", so a live process that cannot be read counts as the gateway.
+    && isRecordedGatewayRunning(copied ? null : info, pid, { ifUnreadable: true }));
 }
 
 function blockers(options: SwitchoverOptions, names: Names): string[] {

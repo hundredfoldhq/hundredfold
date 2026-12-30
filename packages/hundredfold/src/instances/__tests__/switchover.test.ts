@@ -200,6 +200,16 @@ describe("whether a gateway is running at the home", () => {
     expect(await refusal()).toEqual([]);
   });
 
+  it.skipIf(process.platform !== "linux")("stays true of a recorded pid that is alive and cannot be read", async () => {
+    record({ identities: { [pid]: readProcessIdentity(pid) } });
+    const read = fs.readFileSync;
+    vi.spyOn(fs, "readFileSync").mockImplementation(((file: fs.PathOrFileDescriptor, ...rest: []) => {
+      if (String(file).startsWith("/proc/")) throw Object.assign(new Error("too many open files"), { code: "EMFILE" });
+      return read(file, ...rest);
+    }) as typeof fs.readFileSync);
+    expect(await refusal()).toHaveLength(1);
+  });
+
   it("is true of a live pid in a record without identities, or in a PID file alone", async () => {
     record({});
     expect(await refusal()).toHaveLength(1);
