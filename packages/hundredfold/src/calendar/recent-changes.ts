@@ -79,13 +79,16 @@ function withWords(
   return { ...image, ...Object.fromEntries(given.filter(([, words]) => words !== undefined)) };
 }
 
+/** What one page has heard of runs' words: the sessions for its notice, and who may have which run's. */
+interface Hearing { heard: Set<string>; hear: HearRun }
+
 /**
  * A change's reason as this reader may have it, and whether one is being held back from them: private words kept apart from the
  * record that they may not read, or a run's words whose session carried a board they are not on. A reply that says only `null`
  * would read as no reason given.
  */
 function reasonOf(
-  db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, heard: Set<string>, hear: HearRun,
+  db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, { heard, hear }: Hearing,
 ): { reason: string | null; reasonWithheld?: true } {
   const spoken = hearWords(db, visibility, held?.reason, heard);
   if (spoken !== undefined) return { reason: spoken };
@@ -115,15 +118,14 @@ function withProjects(db: DatabaseType, visibility: Visibility, change: Calendar
 }
 
 /** The images and the reason of a change as this reader may have them: with the private words they may read put back in. */
-function told(
-  db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, heard: Set<string>, hear: HearRun,
-) {
+function told(db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, hearing: Hearing) {
+  const { heard } = hearing;
   const todoId = todoOfChange(change);
   const [before, after] = withProjects(db, visibility, change, [
     withWords(db, visibility, listed(change.before, todoId), held?.before, heard),
     withWords(db, visibility, listed(change.after, todoId), held?.after, heard),
   ]);
-  return { before, after, ...reasonOf(db, visibility, change, held, heard, hear) };
+  return { before, after, ...reasonOf(db, visibility, change, held, hearing) };
 }
 
 export interface ChangesQuery {
@@ -144,7 +146,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
   const page = rows.filter((change) => !isRepeated(change) && mayReadChange(db, visibility, change)).slice(0, query.limit);
   const kept = wordsOfChanges(db, page.map((change) => change.id));
   const labels = heldChangeLabels(db, page);
-  const hear = runHearer(db, visibility, heard);
+  const hearing = { heard, hear: runHearer(db, visibility, heard) };
   return page.map((change) => {
     const { id, at, actor, source, entity, entityId } = change;
     const todoId = todoOfChange(change);
@@ -153,7 +155,7 @@ export function recentChanges(db: DatabaseType, visibility: Visibility, query: C
       id, at, actor, source, entity, entityId,
       // Who a board member's employee was, in the words a Todo's events use; the actor stays the employee's slug.
       ...(labels.has(id) ? { actorLabel: labels.get(id) } : {}),
-      ...told(db, visibility, change, held, heard, hear), undoable: isUndoable(db, change),
+      ...told(db, visibility, change, held, hearing), undoable: isUndoable(db, change),
       // Named apart from the actor, which a member reads as a plain word.
       ...(actor.startsWith(RUN_ACTOR) ? { runId: actor.slice(RUN_ACTOR.length) } : {}),
       ...(todoId === undefined ? {} : { todoId, title: getWorkItem(todoId)?.title ?? null }),
