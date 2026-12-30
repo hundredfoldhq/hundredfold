@@ -89,28 +89,35 @@ function firstOwed(series: Series, today: string): string {
   return first < series.owedFrom ? series.owedFrom : first;
 }
 
+/** How many more open occurrences a series has room for. */
+const roomOf = (series: Series, known: Known): number =>
+  series.kind === "must_do" ? series.stackLimit - (known.open.get(series.id) ?? 0) : Infinity;
+
+/** One period still to be made, or nothing for a skippable one that is over: it is skipped when its successor is due (FR-045). */
+function owedOn(series: Series, { today, zone, now }: Reading, date: string): { date: string; over: boolean } | undefined {
+  // A period that begins after today cannot be over.
+  const over = date <= today && periodEnd(series, zone, date).end <= now;
+  return over && series.kind === "skippable" ? undefined : { date, over };
+}
+
 /**
  * The periods of a series that are owed and have no Todo, oldest first, the end of each given for those that could be over.
  * A must-do's open occurrences are held to its stack limit (FR-044): the periods it will make fill the room it has,
  * oldest first, and one that is over takes its place in the line without being a day to show.
  */
 function unmade(series: Series, reading: Reading): Array<{ date: string; over: boolean }> {
-  const { known, today, zone, now } = reading;
+  const { known, today } = reading;
   const made = known.periods.get(series.id);
   const early = known.early.get(series.id);
-  const dates = periodStarts(series.rule, series.startsOn, firstOwed(series, today), reading.lastDate, series.endsOn);
-  let room = series.kind === "must_do" ? series.stackLimit - (known.open.get(series.id) ?? 0) : Infinity;
+  let room = roomOf(series, known);
   const owed: Array<{ date: string; over: boolean }> = [];
-  for (const date of dates) {
+  for (const date of periodStarts(series.rule, series.startsOn, firstOwed(series, today), reading.lastDate, series.endsOn)) {
     // A day made early takes its place in the line when its turn comes.
     if (early?.has(date)) room--;
     if (made?.has(date)) continue;
     if (owed.length >= room) break;
-    // A period that begins after today cannot be over.
-    const over = date <= today && periodEnd(series, zone, date).end <= now;
-    // A skippable one that is over is skipped when its successor is due: it is never made (FR-045).
-    if (over && series.kind === "skippable") continue;
-    owed.push({ date, over });
+    const day = owedOn(series, reading, date);
+    if (day) owed.push(day);
   }
   return owed;
 }
