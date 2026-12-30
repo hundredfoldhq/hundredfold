@@ -172,6 +172,18 @@ describe("copies", () => {
     })
   })
 
+  it("leaves the copied text where it is once its old block is gone", () => {
+    on([paragraph("a", "one two")], ({ world, agent, ben }) => {
+      const record = change(world, agent, { kind: "split", id: "a", at: 4, newId: "b" })
+      const later = [change(world, ben, { kind: "delete", id: "a" })]
+      expect(undo(world, record, later).left).toEqual([
+        { block: "a", what: "gone" },
+        { block: "b", what: "kept" },
+      ])
+      expect(textOf(world.server, "b")).toBe("two")
+    })
+  })
+
   it("follows an undo and a change still being typed", () => {
     on([paragraph("a", "abcdef")], ({ world, agent, ben, cam }) => {
       const record = change(world, agent, { kind: "type", id: "a", at: 6, text: "XY" })

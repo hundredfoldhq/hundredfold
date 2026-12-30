@@ -4,7 +4,16 @@ import type * as Y from "yjs"
 import type { Added, ChangeRecord, Copy, Move, Place, Removed, Snap, Step, UnitId } from "./change-types.js"
 import { addCopy, addSpan, spanIds, unitKey, unitsIn } from "./change-values.js"
 import { readTransaction, signatureOf, type Candidate, type Reading } from "./change-diff.js"
-import { blocksOf, isWithin, parentsOf, placeOf, type Blocks, type ChildRef } from "./change-tree.js"
+import {
+  blocksOf,
+  childList,
+  childRefs,
+  isWithin,
+  parentsOf,
+  placeOf,
+  type Blocks,
+  type ChildRef,
+} from "./change-tree.js"
 
 /** How many unmatched runs and blocks are remembered while a change is still being made. */
 const WINDOW = 100
@@ -148,12 +157,23 @@ function tookPlace(gone: string, place: Place, at: Place | undefined): boolean {
  */
 function shaped(blocks: Blocks, gone: Candidate, come: Candidate): boolean {
   if (gone.whole && come.whole) return !!come.place && tookPlace(gone.block, come.place, gone.place)
-  const place = gone.whole ? gone.place : come.place
+  const whole = gone.whole ? gone : come
   const other = gone.whole ? come.block : gone.block
+  const place = gone.whole ? gone.place : (come.place ?? listing(blocks, come.block))
   if (!place) return false
-  if (!place.prev.length) return place.parent === other
+  // Edits made at once can leave a block listed twice, and so among its own earlier siblings.
+  const before = place.prev.find((id) => id !== whole.block)
+  if (!before) return place.parent === other
   // A join appends to the last block inside the one before, a split puts the new one directly after.
-  return gone.whole ? isWithin(blocks, other, place.prev[0]) : place.prev[0] === other
+  return gone.whole ? isWithin(blocks, other, before) : before === other
+}
+
+/** Where a block stands that was listed before it was there, as one brought back after edits made at once. */
+function listing(blocks: Blocks, id: string): Place | undefined {
+  const parent = parentsOf(blocks).get(id)?.[0]
+  if (!parent) return undefined
+  const refs = childRefs(childList(blocks, parent) as never)
+  return placeOf(parent, refs, refs.findIndex((entry) => entry.child === id))
 }
 
 /** A new block in another's place, with its text and another kind. */

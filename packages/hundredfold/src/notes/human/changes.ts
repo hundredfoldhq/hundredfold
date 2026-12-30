@@ -44,6 +44,9 @@
  * Yjs drops the block's content with it, the remover's record was made without the words, and undoing the
  * removal brings the block back as the remover saw it.
  *
+ * A split or a change of kind made on a block somebody else removes at the same moment reaches the document as
+ * a new block with nothing taken from anywhere, so undoing it takes the new block and its copied text away.
+ *
  * Not followed: text a person brings back with their editor's own undo is new text to this module, so an
  * undo leaves it.
  */
@@ -112,9 +115,10 @@ export function undoChange(
   }
   const undone = recorder.record()
   if (undone.steps[0]) noteReformatting(context, undone.steps[0])
-  const copies = context.lasting()
+  // What the undo knows it copied, over what the recorder matched: where the change's own copy was never
+  // linked, the match says that the text the undo took out is the text it brought back.
+  const copies = [...undone.copies, ...context.lasting()]
   if (sound) copies.push(...repairTree(doc).copies)
-  // The undo knows what it copied, so nothing matched by content is needed.
   const inverse = { ...undone, copies, returned: { ids: [], was: [] } }
   return { record: inverse, left: context.left }
 }

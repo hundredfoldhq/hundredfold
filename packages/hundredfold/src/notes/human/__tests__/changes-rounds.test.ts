@@ -6,11 +6,23 @@
  * HUNDREDFOLD_NOTES_UNDO_SEED replays one round, by the seed a failure printed.
  */
 import { beforeAll, describe, expect, it } from "vitest"
-import { repairTree, undoChange, type ChangeRecord } from "../changes.js"
+import { findBreaks, repairTree, undoChange, type ChangeRecord } from "../changes.js"
 import { loadBlockSuite, type BlockSuite } from "./blocksuite.js"
 import { applyOp, charsOf, clone, undoModel, type Note, type Op, type Renamed } from "./note-model.js"
 import { around, KINDS, makeOp, random, seedOps, type Kind, type Random } from "./note-random.js"
-import { closeWorld, flush, openWorld, read, receive, recording, reload, run, seeded, type World } from "./note-world.js"
+import {
+  closeWorld,
+  flush,
+  openWorld,
+  read,
+  receive,
+  recording,
+  reload,
+  run,
+  seeded,
+  type Person,
+  type World,
+} from "./note-world.js"
 
 const ROUNDS = Number(process.env.HUNDREDFOLD_NOTES_UNDO_ROUNDS ?? 25)
 const SEED = process.env.HUNDREDFOLD_NOTES_UNDO_SEED
@@ -94,7 +106,7 @@ const opsIn = (kind: Change, rng: Random): number => {
 }
 
 /** The agent makes one change, and every transaction of it is recorded. */
-function begin(kind: Change, rng: Random, allowed: Kind[] = KINDS): Round | null {
+function begin(kind: Change, salt: number, rng: Random, allowed: Kind[] = KINDS): Round | null {
   const seed = seedOps(rng)
   const before = seeded(seed)
   const changed = clone(before)
@@ -106,7 +118,7 @@ function begin(kind: Change, rng: Random, allowed: Kind[] = KINDS): Round | null
     applyOp(changed, op)
   }
   if (!ops.length) return null
-  const world = openWorld(library, seed)
+  const world = openWorld(library, seed, salt)
   const agent = world.people[0]
   const record = recording(world, agent, () => {
     for (const op of ops) run(world, agent, op)
@@ -157,7 +169,7 @@ function assertExact({ world, before, changed, record }: Round): void {
 function sequentialRound(kind: Change, seed: number): boolean {
   const rng = random(seed)
   const alone = rng.chance(0.15)
-  const round = begin(kind, rng, alone ? KINDS : KINDS.filter((other) => other !== "turn"))
+  const round = begin(kind, seed, rng, alone ? KINDS : KINDS.filter((other) => other !== "turn"))
   if (!round) return false
   const { world, before, changed, ops, record } = round
   try {
@@ -204,7 +216,7 @@ const typed = (note: Note): string[] => [...charsOf(note).keys()]
  */
 function concurrentRound(kind: Change, seed: number): boolean {
   const rng = random(seed)
-  const round = begin(kind, rng)
+  const round = begin(kind, seed, rng)
   if (!round) return false
   const { world, before, changed, record } = round
   try {
@@ -222,6 +234,100 @@ function concurrentRound(kind: Change, seed: number): boolean {
     const left = new Set(typed(got))
     expect(theirs.filter((c) => !left.has(c)), "others' text is gone").toEqual([])
     expect(added.filter((id) => !got.blocks.has(id)), "others' blocks are gone").toEqual([])
+    return true
+  } finally {
+    closeWorld(world)
+  }
+}
+
+interface Entry {
+  record: ChangeRecord
+  /** The characters an undo of it may take away. */
+  own: Set<string>
+  /** It can still be undone. A repair never can. */
+  open: boolean
+}
+
+/** The characters an edit writes again elsewhere: a split's end, a joined block, a converted one. */
+function copiedBy(view: Note, op: Op): string[] {
+  if (op.kind !== "split" && op.kind !== "join" && op.kind !== "turn") return []
+  const text = view.blocks.get(op.id)?.text ?? []
+  return text.slice(op.kind === "split" ? op.at : 0).map((char) => char.c)
+}
+
+/** A few edits by `person` on what they can see now, and the characters they type and copy. */
+function edits(world: World, person: Person, rng: Random, kinds: Kind[]) {
+  receive(world, person)
+  const view = read(person.store.spaceDoc)
+  const own = new Set<string>()
+  const copied = new Set<string>()
+  const ops: Op[] = []
+  for (let i = 1 + rng.below(3); i > 0; i--) {
+    const op = makeOp(rng.pick(kinds), view, rng)
+    if (!op) continue
+    ops.push(op)
+    for (const c of copiedBy(view, op)) copied.add(c)
+    applyOp(view, op)
+    if (op.kind === "add" || op.kind === "type") for (const c of op.text) own.add(c)
+  }
+  return { own, copied, work: () => ops.forEach((op) => run(world, person, op)) }
+}
+
+const STRUCTURAL: Kind[] = ["add", "delete", "move", "nest", "unnest", "split", "join", "turn"]
+
+/** Undoes one change, any one, while somebody who has not seen that rearranges the note. */
+function undoOne(world: World, rng: Random, history: Entry[]): void {
+  const open = history.filter((entry) => entry.open)
+  if (!open.length) return
+  const chosen = rng.pick(open)
+  const sound = !findBreaks(world.server).length
+  const person = rng.pick(world.people)
+  let unsynced: ReturnType<typeof edits> | null = null
+  if (sound) {
+    receive(world, person)
+    person.offline = true
+    unsynced = edits(world, person, rng, STRUCTURAL)
+    unsynced.work()
+  }
+  const before = typed(read(world.server))
+  const later = history.slice(history.indexOf(chosen) + 1).map((entry) => entry.record)
+  const { record } = undoChange(world.server, chosen.record, later, {})
+  chosen.open = false
+  const after = new Set(typed(read(world.server)))
+  expect(before.filter((c) => !chosen.own.has(c) && !after.has(c)), "others' text is gone").toEqual([])
+  if (sound) assertSound(read(world.server))
+  history.push({ record, own: new Set([...after].filter((c) => !before.includes(c))), open: true })
+  if (unsynced) {
+    const held = new Set(typed(read(world.server)))
+    const arrived = recording(world, person, () => flush(world, person))
+    // Text copied by somebody who had not seen it removed or moved arrives as text their change put in: it was
+    // not there, or it is now there twice.
+    const all = [...read(world.server).blocks.values()].flatMap((block) => (block.text ?? []).map((char) => char.c))
+    const fresh = [...unsynced.copied].filter((c) => !held.has(c) || all.indexOf(c) !== all.lastIndexOf(c))
+    history.push({ record: arrived, own: new Set([...unsynced.own, ...fresh]), open: true })
+  }
+}
+
+/** Several changes by three people, undone in any order, undos among them. */
+function anyOrderRound(seed: number): boolean {
+  const rng = random(seed)
+  const world = openWorld(library, seedOps(rng), seed)
+  const history: Entry[] = []
+  try {
+    for (let i = 3 + rng.below(4); i > 0; i--) {
+      const person = rng.pick(world.people)
+      const change = edits(world, person, rng, KINDS)
+      history.push({ record: recording(world, person, change.work), own: change.own, open: true })
+    }
+    for (let i = 2 + rng.below(4); i > 0; i--) {
+      undoOne(world, rng, history)
+      // The gateway mends what stays broken, though not always before the next undo.
+      if (rng.chance(0.8)) history.push({ record: repairTree(world.server), own: new Set(), open: false })
+      if (rng.chance(0.2)) reload(world)
+      assertCopiesAgree(world)
+    }
+    repairTree(world.server)
+    assertSound(assertCopiesAgree(world))
     return true
   } finally {
     closeWorld(world)
@@ -261,6 +367,12 @@ describe("undoing a change after others edited", () => {
     "%s: after edits made at once, the tree is sound and nothing is lost",
     (kind, index) =>
       rounds(`${kind} (concurrent)`, (seed) => concurrentRound(kind, seed), Math.ceil(ROUNDS / 2), (index + 20) * 1e6),
+    TIMEOUT,
+  )
+
+  it(
+    "changes undone in any order: nobody else's text goes, and the tree can always be mended",
+    () => rounds("any order", anyOrderRound, ROUNDS, 40 * 1e6),
     TIMEOUT,
   )
 })

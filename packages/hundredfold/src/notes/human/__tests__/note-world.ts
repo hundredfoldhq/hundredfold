@@ -6,6 +6,7 @@ import * as Y from "yjs"
 import { ChangeRecorder, type ChangeRecord } from "../changes.js"
 import type { BlockSuite, Model, Store } from "./blocksuite.js"
 import { applyOp, type Block, type Note, type Op } from "./note-model.js"
+import { random } from "./note-random.js"
 
 export interface Person {
   name: string
@@ -13,6 +14,8 @@ export interface Person {
   /** Updates made but not yet sent. */
   held: Uint8Array[]
   offline: boolean
+  /** It has a block that was removed and added again in one update, which BlockSuite does not notice. */
+  stale: boolean
 }
 
 export interface World {
@@ -20,6 +23,11 @@ export interface World {
   /** The gateway's copy, with `gc` on and no undo history of its own. */
   server: Y.Doc
   people: Person[]
+  /**
+   * Yjs picks a document's client id at random, and it decides who wins between edits made at once. These come
+   * from the round's seed, so that a round replays.
+   */
+  client: () => number
 }
 
 const model = (store: Store, id: string): Model => (store.getBlock(id) as { model: Model }).model
@@ -29,22 +37,40 @@ function send(world: World, person: Person): void {
   for (const update of person.held.splice(0)) Y.applyUpdate(world.server, update, person.name)
 }
 
-/** Brings a person's copy up to date with the gateway's. */
-export function receive(world: World, person: Person): void {
-  const since = Y.encodeStateVector(person.store.spaceDoc)
-  Y.applyUpdate(person.store.spaceDoc, Y.encodeStateAsUpdate(world.server, since), "sync")
-}
-
-function join(world: World, name: string): Person {
-  const person: Person = { name, store: world.library.createStore(), held: [], offline: false }
-  person.store.spaceDoc.on("update", (update: Uint8Array, origin: unknown) => {
+/** Opens a page on the note as the gateway has it. */
+function open(world: World, person: Person): void {
+  const store = world.library.createStore()
+  store.spaceDoc.clientID = world.client()
+  person.store = store
+  person.stale = false
+  store.spaceDoc.on("update", (update: Uint8Array, origin: unknown) => {
     if (origin === "sync") return
     person.held.push(update)
     if (!person.offline) send(world, person)
   })
-  receive(world, person)
+  store.spaceDoc.getMap("blocks").observe((event) => {
+    if (event.transaction.origin !== "sync") return
+    for (const { action } of event.changes.keys.values()) if (action === "update") person.stale = true
+  })
+  Y.applyUpdate(store.spaceDoc, Y.encodeStateAsUpdate(world.server), "sync")
+}
+
+/**
+ * Brings a person's copy up to date with the gateway's. BlockSuite keeps its old model of a block that was
+ * removed and added again in the same update, so a page that gets one has to load the note afresh.
+ */
+export function receive(world: World, person: Person): void {
+  const since = Y.encodeStateVector(person.store.spaceDoc)
+  Y.applyUpdate(person.store.spaceDoc, Y.encodeStateAsUpdate(world.server, since), "sync")
+  if (!person.stale) return
+  person.store.close()
+  open(world, person)
+}
+
+function join(world: World, name: string): void {
+  const person = { name, held: [], offline: false } as unknown as Person
+  open(world, person)
   world.people.push(person)
-  return person
 }
 
 function addTo(world: World, store: Store, op: Extract<Op, { kind: "add" }>): void {
@@ -172,9 +198,13 @@ export function read(doc: Y.Doc): Note {
 }
 
 /** A gateway and three people, on a note with a page, a note block and whatever `seed` adds under it. */
-export function openWorld(library: BlockSuite, seed: Op[]): World {
-  const world: World = { library, server: new Y.Doc(), people: [] }
+export function openWorld(library: BlockSuite, seed: Op[], salt = 0): World {
+  const ids = random(salt ^ 0x5eed)
+  const client = (): number => 1 + ids.below(0x7fffffff)
+  const world: World = { library, server: new Y.Doc(), people: [], client }
+  world.server.clientID = client()
   const author = library.createStore()
+  author.spaceDoc.clientID = client()
   author.addBlock("affine:page", { id: "page" })
   author.addBlock("affine:note", { id: "note" }, "page")
   for (const op of seed) (runs[op.kind] as Run<Op["kind"]>)(author, op, world)
@@ -198,6 +228,7 @@ export function seeded(ops: Op[]): Note {
 /** The gateway lets the note go and loads it again, as it does between edits. */
 export function reload(world: World): void {
   const loaded = new Y.Doc()
+  loaded.clientID = world.client()
   Y.applyUpdate(loaded, Y.encodeStateAsUpdate(world.server))
   world.server.destroy()
   world.server = loaded
