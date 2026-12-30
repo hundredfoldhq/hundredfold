@@ -171,34 +171,47 @@ function unquoted(word: string): string {
 
 /** A `$'…'` string, its inside and closing quote captured, or else something in which a `$'` is only text: `$$`, another string, an escape. */
 const ANSI_STRING = /\$\$|\$'((?:\\[\s\S]|[^'\\])*)('?)|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?/g;
-/** An escape inside `$'…'`: a character by its code (hex, Unicode or octal), or one letter or mark. */
-const ANSI_CODE = /\\(?:x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|[\s\S])/g;
+/** The same, wherever it stands. Only one can be left unclosed (the quote of a later `$'` would close it), which keeps this linear. */
+const ANY_ANSI_STRING = /\$'((?:\\[\s\S]|[^'\\])*)(')/g;
+/** An escape inside `$'…'`: a character by its code (hex, Unicode, octal or control), or one letter or mark. */
+const ANSI_CODE = /\\(?:x\{[0-9a-fA-F]*\}|x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|c(?:\\\\|[\s\S])|[\s\S])/g;
 
 /** What bash reads for one escape; one not read here stays as written. */
 function ansiCharacter(escape: string): string {
   const body = escape.slice(1);
   if (`\\'"?`.includes(body)) return body;
+  if (body.length > 1 && body.startsWith("c")) return String.fromCharCode(body === "c?" ? 127 : body.toUpperCase().charCodeAt(1) & 31);
   const hex = /^[xuU]/.test(body);
-  const code = parseInt(hex ? body.slice(1) : body, hex ? 16 : 8);
+  const code = parseInt(hex ? body.slice(1).replace(/[{}]/g, "") : body, hex ? 16 : 8);
   // A letter (`\n`) has no code. Past the last code point `fromCodePoint` throws, and a throw in the hook lets the command run.
-  return code <= 0x10ffff ? String.fromCodePoint(code) : (ANSI_ESCAPES[body] ?? escape);
+  if (!(code <= 0x10ffff)) return ANSI_ESCAPES[body] ?? escape;
+  // An octal or `\x{…}` code is one byte: bash keeps the low one.
+  return String.fromCodePoint(/^(?:[0-7]|x\{)/.test(body) ? code & 0xff : code);
 }
 
-/** `text` with each closed `$'…'` written as a plain single-quoted string, its own quotes as `'\''`. */
-function withoutAnsiQuotes(text: string): string {
-  return text.replace(ANSI_STRING, (match, inside?: string, close?: string) =>
-    close ? `'${inside!.replace(ANSI_CODE, ansiCharacter).replaceAll("'", "'\\''")}'` : match);
+/** One `$'…'` as a plain single-quoted string, its own quotes as `'\''`. An unclosed one stays as written. */
+function plainQuoted(match: string, inside?: string, close?: string): string {
+  if (!close) return match;
+  // Bash ends the string at a NUL.
+  const value = inside!.replace(ANSI_CODE, ansiCharacter).split("\0", 1)[0]!;
+  return `'${value.replaceAll("'", "'\\''")}'`;
 }
 
 /**
  * `text` as written and, where it holds a `$'…'`, with those rewritten as plain
  * quotes: the scanners below end a single-quoted string at its first `'`, but
- * `\'` ends no `$'…'`. Rewritten whole, and line by line so that an apostrophe
- * in a heredoc hides none. Judged as well as the text, never instead of it.
+ * `\'` ends no `$'…'`. No one rewriting follows every quote, so three are taken:
+ * whole; line by line, so that an apostrophe in a heredoc hides none on a later
+ * line; and every `$'…'` wherever it stands, which also reaches one over several
+ * lines behind such an apostrophe or inside `"$( )"`. All are judged as well as
+ * the text, never instead of it, and only when `ansi` asks for them (see
+ * {@link evaluateCommandPolicy}).
  */
-function quotingReadings(text: string): string[] {
-  if (!text.includes("$'")) return [text];
-  return [...new Set([text, withoutAnsiQuotes(text), text.split("\n").map(withoutAnsiQuotes).join("\n")])];
+function quotingReadings(text: string, ansi: boolean): string[] {
+  if (!ansi || !text.includes("$'")) return [text];
+  const whole = text.replace(ANSI_STRING, plainQuoted);
+  const lines = text.split("\n").map((line) => line.replace(ANSI_STRING, plainQuoted)).join("\n");
+  return [...new Set([text, whole, lines, text.replace(ANY_ANSI_STRING, plainQuoted)])];
 }
 
 /** What `env -S` splits into a command line, if `words[i]` is that option. It is read as `env`'s own arguments, the words after it included. */
@@ -520,15 +533,27 @@ function refusedCommandReason(commandLine: readonly string[], elevatedOutside: b
 }
 
 /** The reason a command of this one script is refused; what the script hands on to a shell is added to `inner`. */
-function scriptReason(script: string, elevated: boolean, inner: Map<string, boolean>): string | undefined {
+function scriptReason(script: string, elevated: boolean, inner: Map<string, boolean>, ansi: boolean): string | undefined {
   const { commands, segments } = destructiveReadings(script);
   for (const command of commands) {
     const reason = refusedCommandReason(command, elevated);
     if (reason) return reason;
   }
-  // Each command is rewritten on its own too, which reaches one inside `"$( )"`.
-  for (const segment of [...segments].flatMap(quotingReadings)) {
-    const handed = handedScripts(commandWords(segment, true));
+  for (const segment of segments) {
+    const reason = segmentReason(segment, elevated, inner, ansi);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
+/** {@link scriptReason} for one command as written: the scripts it hands on, and, rewritten on its own, the command itself. */
+function segmentReason(segment: string, elevated: boolean, inner: Map<string, boolean>, ansi: boolean): string | undefined {
+  for (const [i, reading] of quotingReadings(segment, ansi).entries()) {
+    const words = commandWords(reading, true);
+    // The segment as written is among the commands already judged; a rewriting of it is not (`"$(rm -rf $'\x2f')"`).
+    const reason = i > 0 ? refusedCommandReason(words, elevated) : undefined;
+    if (reason) return reason;
+    const handed = handedScripts(words);
     for (const next of handed.scripts) inner.set(next, elevated || handed.elevated || (inner.get(next) ?? false));
   }
   return undefined;
@@ -540,14 +565,14 @@ function scriptReason(script: string, elevated: boolean, inner: Map<string, bool
  * `eval`…), {@link MAX_SCRIPT_DEPTH} deep. Each script is judged once however
  * many readings find it, which keeps nesting from multiplying the work.
  */
-function destructiveCommandReason(text: string): string | undefined {
+function destructiveCommandReason(text: string, ansi: boolean): string | undefined {
   // Each script with whether it runs under `sudo`.
   let pending = new Map([[text, false]]);
   for (let depth = 0; depth <= MAX_SCRIPT_DEPTH && pending.size > 0; depth++) {
     const inner = new Map<string, boolean>();
-    const readings = [...pending].flatMap(([script, elevated]) => quotingReadings(script).map((reading) => [reading, elevated] as const));
+    const readings = [...pending].flatMap(([script, elevated]) => quotingReadings(script, ansi).map((reading) => [reading, elevated] as const));
     for (const [script, elevated] of readings) {
-      const reason = scriptReason(script, elevated, inner);
+      const reason = scriptReason(script, elevated, inner, ansi);
       if (reason) return reason;
     }
     pending = inner;
@@ -821,9 +846,11 @@ interface DatabaseRoots {
   stagedHome: string;
   /** Where this command may be running, as far as its own text says. Empty until a `cd` names a directory this can place. */
   directories: readonly string[];
+  /** Whether `$'…'` strings are being read as bash reads them (see {@link quotingReadings}). */
+  ansi: boolean;
 }
 
-function databaseRoots(mount: string, opts: CommandPolicyOptions): DatabaseRoots {
+function databaseRoots(mount: string, opts: CommandPolicyOptions, ansi = false): DatabaseRoots {
   const root = normalizeRemotePath(mount);
   const gatewayHome = opts.gatewayHome ? normalizeRemotePath(opts.gatewayHome) : "";
   return {
@@ -833,6 +860,7 @@ function databaseRoots(mount: string, opts: CommandPolicyOptions): DatabaseRoots
     remoteHome: opts.remoteHome,
     stagedHome: `/${REMOTE_STAGE_DIR_NAME}/sessions/current`,
     directories: [],
+    ansi,
   };
 }
 
@@ -1004,12 +1032,19 @@ function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolea
   return liveDatabaseNamed(segment, roots, commandName(launchedWords(segment)[0] ?? ""));
 }
 
-/** The script a `bash -c '…'` runs, which starts in the directory the shell is in. */
-function shellScript(segment: string): string | undefined {
+/**
+ * The script a `bash -c '…'` runs, which starts in the directory the shell is
+ * in, read with its outer quotes stripped; with `ansi`, also as the shell
+ * unquotes it, which differs where it has quotes of its own (`'\''`, `\"`).
+ */
+function shellScripts(segment: string, ansi: boolean): string[] {
   const words = launchedWords(segment);
-  if (!SHELLS.has(commandName(words[0] ?? ""))) return undefined;
+  if (!SHELLS.has(commandName(words[0] ?? ""))) return [];
   const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
-  return option < 0 ? undefined : words[option + 1]?.replace(/^(['"])([\s\S]*)\1$/, "$2");
+  const script = option < 0 ? undefined : words[option + 1];
+  if (!script) return [];
+  const stripped = script.replace(/^(['"])([\s\S]*)\1$/, "$2");
+  return ansi ? [...new Set([stripped, unquoted(script)])] : [stripped];
 }
 
 /** Whether this command is an `ssh`, whose paths name files on its target: the
@@ -1066,10 +1101,10 @@ function liveDatabaseReason(named: string): string {
  * shared-memory index from a second host and corrupts the live file. So a
  * remote session may not name one at all, whatever the command does with it.
  */
-function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefined): string | undefined {
+function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
   const mount = opts?.remoteMountRoot?.trim();
   if (!mount) return undefined;
-  return scriptDatabaseReason(text, databaseRoots(mount, opts!));
+  return scriptDatabaseReason(text, databaseRoots(mount, opts!, ansi));
 }
 
 /** `text` without its comments and with its `\`-continued lines joined. Comments
@@ -1085,8 +1120,7 @@ function commandDatabaseReason(segment: string, substitutions: readonly string[]
   const named = liveDatabaseOpened(segment, roots, local);
   if (named) return liveDatabaseReason(named);
   if (depth === MAX_SCRIPT_DEPTH) return undefined;
-  const script = local ? shellScript(segment) : undefined;
-  for (const inner of script ? [...substitutions, script] : substitutions) {
+  for (const inner of local ? [...substitutions, ...shellScripts(segment, roots.ansi)] : substitutions) {
     const reason = scriptDatabaseReason(inner, roots, depth + 1);
     if (reason) return reason;
   }
@@ -1131,11 +1165,14 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
   return reason ? { action: "block", reason } : { action: "allow" };
 }
 
-/** The reason a remote session's rules refuse any reading of `text`. */
-function remoteReason(text: string, opts: CommandPolicyOptions | undefined): string | undefined {
-  for (const reading of quotingReadings(text)) {
-    const reason = remoteDatabaseReason(reading, opts) ?? remoteContainmentReason(reading, opts);
-    if (reason) return reason;
+/** The reason `text` is refused, read as written, or with `ansi` through {@link quotingReadings} too. */
+function refusalReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
+  const destructive = destructiveCommandReason(text, ansi);
+  if (destructive) return destructive;
+  if (SECRET_PATH.test(text) && EXFIL.test(text)) return "Refusing command that appears to exfiltrate secret files";
+  for (const reading of quotingReadings(text, ansi)) {
+    const remote = remoteDatabaseReason(reading, opts, ansi) ?? remoteContainmentReason(reading, opts);
+    if (remote) return remote;
   }
   return undefined;
 }
@@ -1143,14 +1180,10 @@ function remoteReason(text: string, opts: CommandPolicyOptions | undefined): str
 export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptions): CommandPolicyDecision {
   const text = String(command ?? "").trim();
   if (!text) return { action: "allow" };
-  const destructive = destructiveCommandReason(text);
-  if (destructive) return { action: "block", reason: destructive };
-  if (SECRET_PATH.test(text) && EXFIL.test(text)) {
-    return { action: "block", reason: "Refusing command that appears to exfiltrate secret files" };
-  }
-  const remote = remoteReason(text, opts);
-  if (remote) return { action: "block", reason: remote };
-  return { action: "allow" };
+  // As written first, and only then with `$'…'` rewritten: the rewritings are longer and more work, and
+  // nothing they do, a throw on a huge command included, can then undo a refusal of the text as written.
+  const reason = refusalReason(text, opts, false) ?? (text.includes("$'") ? refusalReason(text, opts, true) : undefined);
+  return reason ? { action: "block", reason } : { action: "allow" };
 }
 
 /**

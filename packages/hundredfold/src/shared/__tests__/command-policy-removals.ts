@@ -264,6 +264,18 @@ export const REFUSED_REMOVALS: string[] = [
   "bash -c $'bash -c \\x27rm -rf /\\x27'",
   "bash -c $'bash -c \\047rm -rf /\\047'",
   "bash -c $'bash -c \\u0027rm -rf /\\u0027'",
+  // Over several lines, behind an apostrophe in a comment or a heredoc, and inside `"$( )"`.
+  "# don't\nbash -c $'bash -c \\'rm -rf /\\'\n'",
+  "cat <<EOF\ndon't\nEOF\nbash -c $'true\nbash -c \\'rm -rf /\\''",
+  "echo \"$(bash -c $'true\nbash -c \\'rm -rf /\\'')\"",
+  "cat <<EOF\ndon't\nEOF\necho 'a$'; bash -c $'bash -c \\'rm -rf /\\''",
+  // A target written as an `$'…'` code inside `"$( )"`.
+  "x=\"$(rm -rf $'\\x2f')\"",
+  // Bash ends the string at a NUL, keeps the low byte of an octal code, and reads `\c` and `\x{…}`.
+  "rm -rf $'/\\0junk'",
+  "bash -c $'bash -c \\447rm -rf /\\447'",
+  "bash -c $'bash -c \\x{27}rm -rf /\\x{27}'",
+  "bash -c $'true\\cJrm -rf /'",
 ];
 
 /** Specific targets, and commands that only look like a removal: allowed. */

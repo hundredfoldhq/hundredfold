@@ -59,6 +59,9 @@ describe("remote live-database refusal", () => {
     `ssh gateway echo $'it\\'s'\nsqlite3 ${DB}`,
     // `\\'` ends no `$'…'`, so what follows the string runs here.
     `ssh gateway echo $'\\'' ; sqlite3 ${DB} ; echo ''\\'`,
+    `# don't\nssh gateway echo $'\n\\'' ; sqlite3 ${DB} ; echo ''\\'`,
+    // Quotes inside a script handed over as `$'…'`.
+    `bash -c $'cd \\'${MOUNT}/sessions\\' && sqlite3 registry.db'`,
     // An escaped space starts no comment, so the next command still runs.
     `echo a\\ #b; sqlite3 ${DB}`,
     // The local shell opens what is redirected, though an ssh's words name files on its target.
