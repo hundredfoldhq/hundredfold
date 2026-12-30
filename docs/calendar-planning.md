@@ -130,6 +130,9 @@ A Todo in a [sprint](todos.md) that has not started gets no time until the sprin
 - Auto-scheduled work is placed 14 days ahead unless you change **Plan ahead**.
 - Placing work follows fixed rules and costs nothing. It does not judge how long a Todo should take. The
   [scheduler](calendar-scheduler.md) does that.
+- Work can move more than once after a change. Todos take their time one by one, so a later one can open a better time for an earlier
+  one, such as one nearer its preferred time or ahead of its deadline. The earlier one takes it the next time your work is placed.
+  Now and then blocks keep shifting a few minutes at a time, for an hour or more, before they stay put.
 
 ## Related
 

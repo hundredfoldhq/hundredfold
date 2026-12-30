@@ -731,6 +731,21 @@ describe("more formats still stored in clear", () => {
     });
   }
 
+  it("hides the whole of a shell value after a written line break", () => {
+    const value = "fixture-leak";
+    const inputs: Array<[string, string]> = [
+      [`x\\n--token=$'it\\'s ${value}' keep`, `x\\n--token=[REDACTED] keep`],
+      [`x\\n--token="$(echo "it's ${value}")" keep`, `x\\n--token=[REDACTED] keep`],
+      [`sh -c ${printed(`x\n--token=\\"it\\'s ${value}\\" keep`)}`, String.raw`sh -c 'x\n--token=[REDACTED]\\" keep'`],
+      [`{'out': ${printed(`x\n--token="$(echo "it's ${value}")" keep`)}, 'k': 'keep'}`, `{'out': 'x\\n--token=[REDACTED] keep', 'k': 'keep'}`],
+    ];
+    for (const [input, expected] of inputs) {
+      expect(redactText(input), input).toBe(expected);
+      expect(redactLargeText(input), input).toBe(expected);
+      expect(redactText(expected), `again: ${input}`).toBe(expected);
+    }
+  });
+
   it("finds an escaped space's value in a JSON string longer than a cut is looked for", () => {
     const words = (count: number) => "w ".repeat(count);
     for (let shift = 0; shift < 24; shift += 1) {
