@@ -259,6 +259,16 @@ export const SWAPS = [
     module: "letter-label.ts",
     ours: (from) => ({ import: `import { letterLabel as number2letter } from ${from};`, body: "" }),
   },
+  // Where a component's styles would go on the page. In a shadow root they are put by other code, which stays.
+  {
+    package: "std",
+    file: "view/element/shadowless-element",
+    name: "finalizeStyles",
+    declaration: "    elementStyles.forEach((s: CSSResultOrNative) => {",
+    closing: "\n    });\n",
+    module: "held-lit-styles.ts",
+    ours: (from) => ({ import: `import { addLitStyle } from ${from};`, body: "    elementStyles.forEach(addLitStyle);\n" }),
+  },
   ...LEFT_OUT,
 ];
 

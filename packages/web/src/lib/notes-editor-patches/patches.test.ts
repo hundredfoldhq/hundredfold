@@ -96,10 +96,14 @@ describe('a collapsed heading', () => {
       hasCitationSiblings: false,
       renderChildren: () => '',
     })
+    // The package writes the id into a selector. What it writes is then held inside the editor, and this id makes it
+    // a stylesheet that cannot be read, so none of it goes into the page.
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
     const out = document.createElement('div')
     render(heading.renderBlock() as never, out)
     expect(out.querySelector('img')).toBeNull()
-    expect(out.textContent).toContain(id)
+    expect(out.textContent).not.toContain('onerror')
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('cannot hold'))
   })
 })
 
