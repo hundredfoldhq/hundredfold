@@ -44,6 +44,17 @@ describe("SaveLink", () => {
     expect(save).toHaveBeenCalledWith(file)
   })
 
+  it("names the file, and keeps what was said about one when another is saved", async () => {
+    standalone(true)
+    save.mockResolvedValue({ outcome: "failed" })
+    render(<><SaveLink href="/x" file={file} label="Save spec.pdf">x</SaveLink><SaveLink href="/y" file={{ url: "/api/files/doc-2", name: "plan.pdf" }} label="Save plan.pdf">y</SaveLink></>)
+    fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save plan.pdf" }))
+    await waitFor(() => expect(noticeTitles()).toHaveLength(2))
+    expect(screen.getByText("spec.pdf")).toBeTruthy()
+    expect(screen.getByText("plan.pdf")).toBeTruthy()
+  })
+
   it("stays silent when the file was shared", async () => {
     standalone(true)
     save.mockResolvedValue({ outcome: "shared" })

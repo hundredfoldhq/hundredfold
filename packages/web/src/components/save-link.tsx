@@ -11,19 +11,24 @@ const NOTES: Partial<Record<SaveOutcome, { title: string; level: NoticeLevel }>>
 }
 
 /** What an installed app's Save says back: the desktop shell says where the file went or why it did not, a phone's share sheet only when it did not hand the file over. */
-function sayOutcome({ outcome, message }: SaveReport): void {
+function sayOutcome({ outcome, message }: SaveReport, file: GatewayFileRef): void {
   const note = NOTES[outcome]
   const title = message ?? note?.title
-  if (title) raiseNotice({ key: "save", level: note?.level ?? "success", title })
+  if (!title) return
+  // Said away from the button, so it names the file where the words do not.
+  raiseNotice({ key: saveKey(file), level: note?.level ?? "success", title, ...(title.includes(file.name) ? {} : { description: file.name }) })
 }
+
+/** One notice per file: saving another leaves what was said about this one. */
+const saveKey = (file: GatewayFileRef) => `save:${file.url}`
 
 /** The button is busy until the save ends, and what was said about the last one is taken back as the next begins. */
 function useSave() {
   const [saving, setSaving] = useState(false)
   const save = (file: GatewayFileRef) => {
     setSaving(true)
-    dismissNotice("save")
-    const done = (report: SaveReport) => { setSaving(false); sayOutcome(report) }
+    dismissNotice(saveKey(file))
+    const done = (report: SaveReport) => { setSaving(false); sayOutcome(report, file) }
     void saveGatewayFileReport(file).then(done, () => done({ outcome: "failed" }))
   }
   return { saving, save }
