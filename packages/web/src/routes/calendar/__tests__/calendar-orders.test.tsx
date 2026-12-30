@@ -1,7 +1,7 @@
 import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError } from "@/lib/api"
@@ -15,6 +15,7 @@ import { cardText } from "../grid/card-text"
 import { anyTimeOf } from "../grid/day-extras"
 import { cardName, EventCard } from "../grid/event-card"
 import { tellMoved, type Moved } from "../grid/moved-notice"
+import { useDrop } from "../grid/use-drop"
 import { EditorHost } from "../editors/editor-host"
 import { AtRiskList } from "../lists/at-risk-list"
 import { riskRows } from "../lists/risk-rows"
@@ -26,7 +27,7 @@ import { seriesFixture } from "./series-fixtures"
 
 const calls = vi.hoisted(() => ({
   getCalendar: vi.fn(), getSeries: vi.fn(), patchSeries: vi.fn(), undoChange: vi.fn(), getDeadlineFixes: vi.fn(), applyDeadlineFix: vi.fn(),
-  getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(), setStatus: vi.fn(), member: vi.fn(), patch: vi.fn(),
+  getTodoSchedule: vi.fn(), patchTodoSchedule: vi.fn(), setStatus: vi.fn(), member: vi.fn(), patch: vi.fn(), patchBlock: vi.fn(),
 }))
 
 vi.mock("@/lib/calendar-api", async (importOriginal) => ({ ...(await importOriginal<typeof import("@/lib/calendar-api")>()), ...calls }))
@@ -95,6 +96,13 @@ describe("a block out of order", () => {
     expect(screen.getByTestId("block-out-of-order").textContent).toBe("Out of order: TSK-8 Send comes after TSK-7 Write")
   })
 
+  it("is not what a full day of the month leaves out", () => {
+    const full = calendarFixture({ blocks: [...[1, 2, 3].map((hour) => block({ id: `wb_${hour}`, todoId: `TSK-${hour}`, title: `Task ${hour}`, start: `2026-03-06T0${hour}:00:00.000Z`, end: `2026-03-06T0${hour}:30:00.000Z` })), block({ outOfOrder: true })] })
+    const cell = monthCells(full, monthGrid("2026-03-06"), { zone: "UTC", today: "2026-03-06", series: [] }, 2).find((one) => one.day === "2026-03-06")!
+    expect(cell.shown.map((line) => line.title)).toEqual(["Task 1", "Send"])
+    expect(cell.more).toBe(2)
+  })
+
   it("is a line of the month and of the agenda even where it happens every day", () => {
     const daily = series({ rule: { freq: "daily", interval: 1 }, occurrences: [{ seriesId: "ser_practice", periodStart: "2026-03-09", todoId: "TSK-8", dueAt: "2026-03-10T00:00:00.000Z", outcome: null, closedAt: null, status: "backlog" }] })
     const later = calendarFixture({ blocks: [block({ outOfOrder: true, start: "2026-03-09T13:00:00.000Z", end: "2026-03-09T13:30:00.000Z" })] })
@@ -148,6 +156,15 @@ describe("At risk", () => {
     fireEvent.click(within(choices).getByRole("button", { name: "Go ahead anyway" }))
     await waitFor(() => expect(calls.patch).toHaveBeenCalledWith("/api/calendar/series/ser_practice", { orders: [{ do: "set_aside", order: "ord_2" }] }))
     expect(calls.getTodoSchedule).not.toHaveBeenCalled()
+  })
+
+  it("opens the repeat with the delete question asked, to end it", async () => {
+    calls.getSeries.mockResolvedValue({ owner: "@operator", series: [series({ board: "ops", orders: orders([held]) })] })
+    list()
+    fireEvent.click(screen.getByRole("button", { name: /^Practice/ }))
+    fireEvent.click(await screen.findByRole("button", { name: "End the repeat" }))
+    expect(await screen.findByRole("group", { name: "Delete this repeating Todo" })).toBeTruthy()
+    expect(screen.queryByTestId("risk-detail")).toBeNull()
   })
 
   it("gives one who may only read the same words, and no choice", async () => {
@@ -258,6 +275,36 @@ describe("the notice after a move", () => {
   it("offers no way back to who may not change the Todo", async () => {
     await tellMoved(client(), moved({ mayUndo: () => false }))
     expect(seen[0]!.action).toBeUndefined()
+  })
+})
+
+describe("a drop", () => {
+  const seen: AppNotice[] = []
+  const spec = { kind: "move" as const, id: "wb_2", todoId: "TSK-8", title: "Send", length: 30, grab: 0 }
+  const dropper = () => {
+    const queries = client()
+    return renderHook(() => useDrop(undefined, "UTC"), { wrapper: ({ children }) => <QueryClientProvider client={queries}>{children}</QueryClientProvider> }).result
+  }
+
+  beforeEach(() => {
+    seen.length = 0
+    registerNoticeSink((notice) => seen.push(notice))
+    calls.getCalendar.mockResolvedValue(calendarFixture({ blocks: [block()] }))
+  })
+
+  it("that moves an ordered block offers the way back", async () => {
+    calls.patchBlock.mockResolvedValue({ changeId: "chg_1" })
+    dropper().current.drop(spec, { day: "2026-03-06", minute: 600, length: 30 })
+    await waitFor(() => expect(seen.map((notice) => notice.action?.label)).toEqual(["Undo"]))
+  })
+
+  it("that is refused says why, and nothing of a move", async () => {
+    calls.patchBlock.mockRejectedValue(new ApiError(409, "That time has passed", "calendar_invalid"))
+    const result = dropper()
+    result.current.drop(spec, { day: "2026-03-06", minute: 600, length: 30 })
+    await waitFor(() => expect(result.current.error).toBe("That time has passed"))
+    expect(seen).toEqual([])
+    expect(calls.getCalendar).not.toHaveBeenCalled()
   })
 })
 

@@ -1,4 +1,3 @@
-import { useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import { useQueryClient } from "@tanstack/react-query"
 import type { HeldRiskWire, SeriesWire } from "@/lib/calendar-api"
@@ -9,12 +8,9 @@ import { useSetWorkItemStatus } from "@/routes/todos/use-todos"
 import { invalidateTodoCaches } from "@/routes/todos/todo-edit-request"
 import { latestTodoVersion } from "@/routes/todos/task-page/todo-write-queue"
 import { useBlockSchedule } from "../detail/block-facts"
-import { useEditor } from "../editors/editor-host"
 import { runForTodo } from "../grid/run-for-todo"
 import { HeldChoices } from "../orders/held-choices"
-import { SeriesEditor } from "../series/series-editor"
-import { todayIn } from "../time"
-import { refreshCalendar, writeError, useToday } from "../use-calendar"
+import { refreshCalendar, writeError } from "../use-calendar"
 import { useMayOrder } from "../use-may-order"
 import { useSeries } from "../use-series"
 
@@ -70,17 +66,20 @@ export function HeldTodo({ item, ends, sheet, onClose }: DetailProps) {
 
 const ownTodos = (series: SeriesWire): ReadonlySet<string> => new Set([series.id, ...series.occurrences.map((occurrence) => occurrence.todoId)])
 
+interface SeriesDetailProps extends DetailProps {
+  owner: string | undefined
+  /** Opens the repeat's editor, the list's to open: this goes with its row. `ending` asks the delete question at once. */
+  openRepeat: (series: SeriesWire, ending?: boolean) => void
+}
+
 /** A whole repeat, which is asked about once. */
-export function HeldSeries({ item, ends, sheet, owner, onClose }: DetailProps & { owner: string | undefined }) {
+export function HeldSeries({ item, ends, sheet, owner, openRepeat, onClose }: SeriesDetailProps) {
   const qc = useQueryClient()
   const series = useSeries(owner).data?.find((one) => one.id === item.seriesId)
   const mine = useMayOrder(item.board)
-  const { zone, now } = useToday()
-  // Beside nothing: the row this was opened from goes once the repeat is no longer held.
-  const editor = useEditor(useRef<HTMLElement>(null))
   const open = (ending?: boolean) => {
     onClose()
-    editor.open((close) => <SeriesEditor series={series} day={todayIn(zone, now)} owner={owner} sheet={sheet} ending={ending} onClose={close} />)
+    openRepeat(series!, ending)
   }
   const apply = async (drafts: OrderDraft[]) => {
     try {

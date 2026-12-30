@@ -111,7 +111,7 @@
 .cal-any[data-real][data-done] { background: var(--cal-tint); color: var(--cal-tint-ink); }
 .cal-any[data-real][data-dropped] { background: var(--cal-tint); color: var(--cal-tint-ink); }
 .cal-any[data-dropped] > span, .cal-pl__r [data-dropped] { text-decoration: line-through; }
-.cal-pl__r [data-dropped] small { display: block; text-decoration: none; }
+.cal-pl__r [data-dropped] { color: var(--cal-ink2); font-weight: 500; }
 .cal-any > em { flex: 1 100 0; overflow: hidden; min-width: 0; font-style: normal; font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .cal-any[data-event] { border: 1px solid color-mix(in oklab, var(--foreground) 34%, var(--surface)); color: var(--foreground); }
 
@@ -172,11 +172,10 @@
 .cal-ev[data-tone="block"], .cal-closed { border-radius: 0; background: repeating-linear-gradient(135deg, color-mix(in oklab, var(--foreground) 13%, var(--surface)) 0 1.5px, var(--surface) 1.5px 7px); }
 .cal-ev[data-tone="block"] { display: block; padding: 5px 7px; }
 .cal-ev[data-tone="block"]:is([data-size="tiny"], [data-size="thin"]) { display: flex; padding-block: 0; }
-/* Words for what a colour or a mark would otherwise say alone. On one line the title gives way to them. */
+/* Words for what a colour or a mark would otherwise say alone. On one line the title gives way to them, and they are not cut. */
 .cal-flag { font-weight: 700; }
-.cal-ev__one > .cal-flag, .cal-ml > .cal-flag { flex: 0 1 auto; min-width: 0; margin-right: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cal-ev__one > .cal-flag + span { flex: 1 100 0; }
-.cal-ml > .cal-flag { margin-right: 0; }
+.cal-ev__one > .cal-flag, .cal-ml > .cal-flag { flex: none; white-space: nowrap; }
+.cal-ev__one > .cal-flag { margin-right: 4px; }
 .cal-ev__note { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; width: fit-content; max-width: 100%; padding: 0 4px; border-radius: 3px; background: var(--surface); font-size: 11px; font-weight: 500; line-height: 14px; overflow-wrap: break-word; color: var(--cal-ink2); }
 .cal-closed { position: absolute; left: 0; right: 0; }
 /* Picked: an ink ring with a gap, never the accent, which is too close to a block's own colour. */

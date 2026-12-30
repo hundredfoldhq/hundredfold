@@ -179,10 +179,14 @@ export interface MonthReading {
   nameOf?: (employee: string) => string
 }
 
-/** What a cell draws of its lines: a few deadlines, then work and events, then whatever deadlines there is still room for. */
+/** What a cell draws of its lines: a few deadlines, then work and events, then whatever deadlines there is still room for.
+ *  Work whose order is not kept is not the work that is left out, as what says so is its line. */
 function fitted(due: MonthLine[], work: MonthLine[], room: number): MonthLine[] {
   const first = due.slice(0, Math.max(DUE_LINES, room - work.length))
-  return [...first, ...work].slice(0, room)
+  const left = Math.max(0, room - first.length)
+  const flagged = new Set(work.filter((line) => line.flag).slice(0, left))
+  const rest = new Set(work.filter((line) => !line.flag).slice(0, left - flagged.size))
+  return [...first, ...work.filter((line) => flagged.has(line) || rest.has(line))].slice(0, room)
 }
 
 export function monthCells(data: CalendarWire, grid: MonthGrid, { zone, today, series, defaultScheduleId, nameOf = slugTitle }: MonthReading, room = MONTH_LINES): MonthCell[] {

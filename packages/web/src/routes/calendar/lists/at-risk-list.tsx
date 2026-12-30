@@ -40,7 +40,9 @@ const Row = forwardRef<HTMLButtonElement, RowProps>(function Row({ row, calendar
   )
 })
 
-interface DetailProps { row: RiskRow; calendarZone: string; sheet: boolean; owner: string | undefined; onClose: () => void }
+type OpenRepeat = (series: SeriesWire, ending?: boolean) => void
+
+interface DetailProps { row: RiskRow; calendarZone: string; sheet: boolean; owner: string | undefined; openRepeat: OpenRepeat; onClose: () => void }
 
 /** Why a Todo at risk of its deadline is, and the ways out (FR-032, FR-033). */
 function Why({ item }: { item: AtRiskWire & { todoId: string } }) {
@@ -55,12 +57,12 @@ function Why({ item }: { item: AtRiskWire & { todoId: string } }) {
 }
 
 /** What there is to do about it: the choices a held one waits for, or the way to its Todo. */
-function Ways({ row, sheet, owner, onClose }: Omit<DetailProps, "calendarZone">) {
+function Ways({ row, sheet, owner, openRepeat, onClose }: Omit<DetailProps, "calendarZone">) {
   const navigate = useNavigate()
   const { item, ends } = row
   if (item.kind === "held") {
     return item.todoId === undefined
-      ? <HeldSeries item={item} ends={ends} sheet={sheet} owner={owner} onClose={onClose} />
+      ? <HeldSeries item={item} ends={ends} sheet={sheet} owner={owner} openRepeat={openRepeat} onClose={onClose} />
       : <HeldTodo item={item} ends={ends} sheet={sheet} onClose={onClose} />
   }
   return (
@@ -113,14 +115,14 @@ export function AtRiskList({ data, series, owner, sheet }: ListProps) {
   const { zone, now } = useToday()
   // Beside nothing, and the list's, not its row's: the row goes as soon as a refetch finds room in the stack.
   const editor = useEditor(useRef<HTMLElement>(null))
-  const open = (one: SeriesWire) => editor.open((close) => <SeriesEditor series={one} day={todayIn(zone, now)} owner={owner} sheet={sheet} onClose={close} />)
+  const open: OpenRepeat = (one, ending) => editor.open((close) => <SeriesEditor series={one} day={todayIn(zone, now)} owner={owner} sheet={sheet} ending={ending} onClose={close} />)
   return (
     <ul className="cal-list">
       {series.map((one) => <StackRow key={one.id} series={one} onOpen={() => open(one)} />)}
       {riskRows(data.atRisk).map((row) => (
         <li key={row.key}>
           <Anchored sheet={sheet} label={`${titleOf(row.item)}: at risk`} trigger={<Row row={row} calendarZone={data.timeZone} board={boardLook(data, row.item.board, row.item.project)} />}>
-            {(close) => <RiskDetail row={row} calendarZone={data.timeZone} sheet={sheet} owner={owner} onClose={close} />}
+            {(close) => <RiskDetail row={row} calendarZone={data.timeZone} sheet={sheet} owner={owner} openRepeat={open} onClose={close} />}
           </Anchored>
         </li>
       ))}

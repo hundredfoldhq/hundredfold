@@ -81,7 +81,9 @@ export const AnyTimeFace = ({ entry }: { entry: AnyTimeEntry }) => <span {...any
 /** As a row of a phone's list, which has no hour to say. A list that says what each row is in its first column (`column`) does not say it again under the title. */
 function RowFace({ entry, column }: { entry: AnyTimeEntry; column?: string }) {
   const said = [entry.board.said, column === undefined ? (entry.kind === "event" ? "All day" : entry.said ?? "Any time") : entry.kind === "event" ? undefined : entry.said].filter(Boolean).join(" · ")
-  return <><i>{column}</i><b className="cal-dot" data-event={entry.kind === "event" ? "" : undefined} data-personal={entry.board.personal ? "" : undefined} aria-hidden /><span data-dropped={isDropped(entry) ? "" : undefined}>{entry.title}{said && <small>{said}</small>}</span></>
+  // Only the title is struck through: what it was skipped for is to be read.
+  const title = isDropped(entry) ? <span className="block" data-dropped="">{entry.title}</span> : entry.title
+  return <><i>{column}</i><b className="cal-dot" data-event={entry.kind === "event" ? "" : undefined} data-personal={entry.board.personal ? "" : undefined} aria-hidden /><span>{title}{said && <small>{said}</small>}</span></>
 }
 
 const Chip = forwardRef<HTMLButtonElement, React.ComponentProps<"button"> & { entry: AnyTimeEntry; row?: boolean; column?: string }>(function Chip({ entry, row, column, ...props }, ref) {
