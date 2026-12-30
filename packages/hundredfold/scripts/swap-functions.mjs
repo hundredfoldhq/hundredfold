@@ -91,6 +91,19 @@ export const LEFT_OUT = [
     module: "linked-doc",
     names: ["createLinkedDocFromEdgelessElements", "createLinkedDocFromNote"],
   }),
+  // The one question the canvas's keys ask before they add to a mind map, which a stored or pasted note can hold.
+  {
+    package: "affine-gfx-mindmap",
+    file: "utils/index",
+    name: "isSingleMindMapNode",
+    declaration: "export function isSingleMindMapNode(",
+    closing: "\n}\n",
+    module: "left-out/mind-map.ts",
+    ours: (from) => ({
+      import: `import { isSingleMindMapNode } from ${from};`,
+      body: "export { isSingleMindMapNode };\n",
+    }),
+  },
   leftOutImport({ package: "affine-shared", file: "adapters/markdown/markdown", declaration: "import remarkMath from 'remark-math';", names: ["remarkMath"] }),
   leftOutImport({
     package: "affine-shared",

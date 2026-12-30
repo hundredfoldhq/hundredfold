@@ -596,6 +596,59 @@ test('nothing left out of a note can be reached by a key', async ({ page }) => {
     await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain(typed)
     expect((await blocks(page)).filter((block) => !['page', 'surface', 'note', 'paragraph:text'].includes(block))).toEqual([])
   }
+
+  // Nor do brackets typed twice around selected words, which would turn them into a linked document.
+  await open(page, '?empty=1')
+  await lastLine(page).click()
+  await type(page, 'see this')
+  for (let count = 0; count < 4; count++) await page.keyboard.press('Shift+ArrowLeft')
+  // The editor hears of a selection, and of what a bracket did to it, a moment after the key.
+  for (let count = 0; count < 2; count++) {
+    await page.waitForTimeout(500)
+    await page.keyboard.press('[')
+  }
+  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('see [[this]]')
+})
+
+test('a mind map that a note holds can be added to by no key or button', async ({ page }) => {
+  await open(page, '?empty=1&mode=canvas')
+  await page.mouse.click(1100, 100)
+  for (const y of [200, 450]) {
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('s')
+    await page.mouse.move(800, y)
+    await page.mouse.down()
+    await page.mouse.move(950, y + 100, { steps: 8 })
+    await page.mouse.up()
+  }
+  await expect.poll(() => drawn(page)).toEqual(['shape', 'shape'])
+
+  // No note can make one here, so it goes into the shared document as another writer would store it.
+  await page.evaluate(() => {
+    type Entries = Map<string, unknown> & { new (): Map<string, unknown> }
+    const surface = [...window.notesEditor.doc.getMap('blocks').values()].find((block) => block.get('sys:flavour') === 'affine:surface')!
+    const elements = (surface.get('prop:elements') as { get(key: 'value'): Map<string, Map<string, unknown>> }).get('value')
+    const YMap = elements.constructor as unknown as Entries
+    const [root, leaf] = [...elements.keys()]
+    const children = new YMap()
+    children.set(root, { index: 'a0' })
+    children.set(leaf, { index: 'a1', parent: root })
+    const mindmap = new YMap()
+    for (const [key, value] of Object.entries({ id: 'stored-map', type: 'mindmap', index: 'a9', seed: 1, children, layoutType: 0, style: 1 })) mindmap.set(key, value)
+    elements.set('stored-map', mindmap)
+  })
+  await expect.poll(() => drawn(page)).toEqual(['mindmap', 'shape', 'shape'])
+
+  await page.keyboard.press('Escape')
+  await page.mouse.click(875, 500)
+  const buttons = page.locator('edgeless-auto-complete .edgeless-auto-complete-arrow-wrapper.mindmap')
+  await expect(buttons.first()).toBeAttached()
+  for (const button of await buttons.all()) await expect(button).toBeHidden()
+  for (const key of ['Tab', 'Enter']) {
+    await page.keyboard.press(key)
+    await page.waitForTimeout(500)
+    expect(await drawn(page)).toEqual(['mindmap', 'shape', 'shape'])
+  }
 })
 
 /** What an editor could leave behind: listeners, elements, and observers on the note, which outlives it. */

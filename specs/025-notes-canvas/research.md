@@ -260,6 +260,17 @@ What stays of the parts left out, sizes before minifying:
 | Data schemas of databases, link cards, callouts, frame references, loose text and linked documents | 6 KB | The model package exports them all in one list |
 | Helpers for pasting a callout or a frame reference, and for links to documents | 8 KB | Each is imported among others that are used, and is inert without its block |
 
+Three pieces of code that stay were checked for a way to reach them from a note:
+
+- **The mind map's keys and helpers** (1 KB). A stored or pasted note can hold a mind map, though nothing here draws it
+  as one. Its shapes answered Tab, Enter and two buttons by adding another node. All are now off. The arrow keys still
+  move between its nodes, which changes nothing in the note.
+- **`insertLinkedNode`** (under 1 KB). Brackets typed twice around selected words call it only when the linked-document
+  widget is there, and it is not: the words stay, in brackets.
+- **The maths shortcut of typed Markdown** (5 KB, with its format) is replaced by one that never fires.
+
+The browser test holds each.
+
 The largest things in the download that are no part of P1's list: the code highlighter's pattern engine (640 KB), the
 HTML parser for pasting (270 KB), the icon set (200 KB).
 

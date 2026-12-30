@@ -166,6 +166,8 @@ export class LeftOut extends ViewExtensionProvider {
     // second of the menu's first group (picture, link, file).
     hideInside('edgeless-note-senior-button', css`.link { display: none }`)
     hideInside('edgeless-note-menu', css`.button-group-container:first-child edgeless-tool-icon-button:nth-of-type(2) { display: none }`)
+    // A shape that belongs to a mind map offers to add to it.
+    hideInside('edgeless-auto-complete', css`.edgeless-auto-complete-arrow-wrapper.mindmap { display: none }`)
     // Dragging a shape's arrow out offers to make something at its end. `Text` there, the fourth from the last, is
     // the loose text that is not one of the canvas's things.
     hideInside('edgeless-auto-complete-panel', css`.auto-complete-panel-container edgeless-tool-icon-button:nth-last-of-type(4) { display: none }`)
