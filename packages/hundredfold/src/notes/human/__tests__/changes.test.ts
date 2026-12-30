@@ -190,7 +190,7 @@ describe("copies", () => {
       const split = change(world, ben, { kind: "split", id: "a", at: 3, newId: "b" })
       const unsplit = undo(world, split).record
       const recorder = new ChangeRecorder()
-      const listen = (tr: Y.Transaction) => tr.origin === cam.name && recorder.add(tr)
+      const listen = (tr: Y.Transaction) => tr.origin === cam.name && recorder.add(tr, { oneAction: world.marked })
       world.server.on("afterTransaction", listen)
       receive(world, cam)
       run(world, cam, { kind: "split", id: "a", at: 7, newId: "c" })
@@ -304,7 +304,7 @@ describe("a change of kind", () => {
       let transactions = 0
       world.server.on("afterTransaction", () => transactions++)
       const recorder = new ChangeRecorder()
-      world.server.on("afterTransaction", (tr) => recorder.add(tr))
+      world.server.on("afterTransaction", (tr) => recorder.add(tr, { oneAction: true }))
       Y.applyUpdate(world.server, merged)
       expect(transactions).toBe(1)
       expect(findBreaks(world.server)).toEqual([])
@@ -448,7 +448,7 @@ describe("edits that arrive as one update", () => {
     })
   })
 
-  it("follows a copy that was formatted on the way", () => {
+  it("follows a copy formatted afterwards, and without a mark only brings the copied text back", () => {
     const seed = [paragraph("a", "one "), paragraph("b", "two", "note", 1)]
     const work: Op[] = [
       { kind: "join", id: "b" },
@@ -458,12 +458,15 @@ describe("edits that arrive as one update", () => {
       expect(undo(world, merged(world, agent, ...work)).left).toEqual([])
       expect(read(world.server).blocks.get("b")?.text).toEqual([..."two"].map((c) => ({ c, bold: false })))
     })
-    on(seed, ({ world, agent, ben }) => {
-      const record = merged(world, agent, ...work)
-      const later = [change(world, ben, { kind: "delete", id: "a" })]
-      undo(world, record, later)
-      expect(textOf(world.server, "b")).toBe("")
-    })
+    const gone = (made: (stage: Stage) => ChangeRecord, left: string) =>
+      on(seed, (stage) => {
+        const record = made(stage)
+        const later = [change(stage.world, stage.ben, { kind: "delete", id: "a" })]
+        undo(stage.world, record, later)
+        expect(textOf(stage.world.server, "b")).toBe(left)
+      })
+    gone(({ world, agent }) => change(world, agent, ...work), "")
+    gone(({ world, agent }) => merged(world, agent, ...work), "two")
   })
 
   it("keeps split text that could not be followed once its old block is gone", () => {

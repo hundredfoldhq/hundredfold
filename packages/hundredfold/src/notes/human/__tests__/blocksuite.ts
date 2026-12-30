@@ -16,6 +16,7 @@ export interface Text {
   split(index: number, length?: number): Text
   join(other: Text): void
   clone(): Text
+  applyDelta(delta: ({ retain: number } | { delete: number } | { insert: string })[]): void
 }
 
 export interface Model {
@@ -32,6 +33,7 @@ export interface Store {
   deleteBlock(model: Model, options?: { bringChildrenTo?: Model; deleteChildren?: boolean }): void
   moveBlocks(models: Model[], parent: Model, sibling?: Model | null, before?: boolean): void
   updateBlock(model: Model, props: object): void
+  transact(work: () => void): void
   /** The editor's own undo. */
   undo(): void
   captureSync(): void
@@ -87,7 +89,8 @@ function schemas({ defineBlockSchema }: Library): unknown[] {
       props: () => ({}),
       metadata: { version: 1, role: "hub", parent: ["affine:page"] },
     }),
-    content("affine:paragraph", (p) => ({ type: "text", text: p.Text() })),
+    content("affine:paragraph", (p) => ({ type: "text", text: p.Text(), collapsed: false })),
+    content("affine:code", (p) => ({ text: p.Text(), language: null })),
     content("affine:list", (p) => ({ type: "bulleted", text: p.Text(), checked: false })),
     content("affine:divider", () => ({})),
   ]

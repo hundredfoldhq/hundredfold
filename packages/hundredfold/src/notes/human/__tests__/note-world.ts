@@ -28,13 +28,21 @@ export interface World {
    * from the round's seed, so that a round replays.
    */
   client: () => number
+  /** The updates that hold one thing a person did, which the page marks. */
+  actions: WeakSet<Uint8Array>
+  /** Whether the update the gateway is applying is marked. */
+  marked: boolean
 }
 
 const model = (store: Store, id: string): Model => (store.getBlock(id) as { model: Model }).model
 const parent = (store: Store, id: string): Model => store.getParent(model(store, id)) as Model
 
 function send(world: World, person: Person): void {
-  for (const update of person.held.splice(0)) Y.applyUpdate(world.server, update, person.name)
+  for (const update of person.held.splice(0)) {
+    world.marked = world.actions.has(update)
+    Y.applyUpdate(world.server, update, person.name)
+    world.marked = false
+  }
 }
 
 /** Opens a page on the note as the gateway has it. */
@@ -166,7 +174,11 @@ export function asOne(world: World, person: Person, work: (between: () => void) 
   let from = person.held.length
   const close = (): void => {
     const made = person.held.splice(from)
-    if (made.length) person.held.push(made.length > 1 ? Y.mergeUpdates(made) : made[0])
+    if (made.length) {
+      const update = made.length > 1 ? Y.mergeUpdates(made) : made[0]
+      world.actions.add(update)
+      person.held.push(update)
+    }
     from = person.held.length
   }
   person.offline = true
@@ -190,7 +202,7 @@ export function run(world: World, person: Person, op: Op, apart = false): void {
 export function recording(world: World, person: Person, work: () => void): ChangeRecord {
   const recorder = new ChangeRecorder()
   const listen = (tr: Y.Transaction) => {
-    if (tr.origin === person.name) recorder.add(tr)
+    if (tr.origin === person.name) recorder.add(tr, { oneAction: world.marked })
   }
   world.server.on("afterTransaction", listen)
   try {
@@ -202,10 +214,18 @@ export function recording(world: World, person: Person, work: () => void): Chang
   return JSON.parse(JSON.stringify(recorder.record())) as ChangeRecord
 }
 
-/** Sends what a person has held back: each transaction on its own, or merged into one update. */
-export function flush(world: World, person: Person, merged = false): void {
+/**
+ * Sends what a person has held back: each update on its own, or all merged into one. `claim` says whether what
+ * is sent is marked as one action, whatever it holds; left out, each keeps the mark it has, and a merged update
+ * has none.
+ */
+export function flush(world: World, person: Person, merged = false, claim?: boolean): void {
   person.offline = false
   if (merged && person.held.length > 1) person.held = [Y.mergeUpdates(person.held)]
+  for (const update of person.held) {
+    if (claim === true) world.actions.add(update)
+    if (claim === false) world.actions.delete(update)
+  }
   send(world, person)
 }
 
@@ -240,7 +260,7 @@ export function read(doc: Y.Doc): Note {
 export function openWorld(library: BlockSuite, seed: Op[], salt = 0): World {
   const ids = random(salt ^ 0x5eed)
   const client = (): number => 1 + ids.below(0x7fffffff)
-  const world: World = { library, server: new Y.Doc(), people: [], client }
+  const world: World = { library, server: new Y.Doc(), people: [], client, actions: new WeakSet(), marked: false }
   world.server.clientID = client()
   const author = library.createStore()
   author.spaceDoc.clientID = client()

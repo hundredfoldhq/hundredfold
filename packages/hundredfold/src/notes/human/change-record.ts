@@ -241,7 +241,12 @@ export class ChangeRecorder {
 
   constructor(private readonly stated?: Stated) {}
 
-  add(tr: Y.Transaction): void {
+  /**
+   * `oneAction` claims that the transaction holds what one thing a person did made, and nothing else. Only then
+   * is a copy looked for in it. Without the claim nothing is taken for one, which at worst brings deleted text
+   * back or leaves the change's own standing. It says nothing about blocks known by their id, or stated copies.
+   */
+  add(tr: Y.Transaction, { oneAction = false }: { oneAction?: boolean } = {}): void {
     const blocks = blocksOf(tr.doc)
     const reading = readTransaction(blocks, tr, this.own)
     const atRemoval = placeBlocks(blocks, reading, this.lists)
@@ -249,9 +254,7 @@ export class ChangeRecorder {
     if (isEmpty(reading.step)) return
     for (const id of spanIds(reading.step.puts)) this.own.add(unitKey(id))
     this.takeBack(reading.step)
-    const facts = factsOf(blocks, reading, atRemoval)
-    if (this.stated) this.matchKinds(reading.step, facts, [])
-    else this.match(reading.step, facts)
+    this.findCopies(reading.step, () => factsOf(blocks, reading, atRemoval), oneAction)
     const last = this.steps.at(-1)
     if (last && onlyCharacters(last) && onlyCharacters(reading.step)) join(last, reading.step)
     else this.steps.push(reading.step)
@@ -327,6 +330,14 @@ export class ChangeRecorder {
     this.trails.set(unitKey(fresh), { ...trail, id: fresh, was: [...trail.was, old] })
   }
 
+  private findCopies(step: Step, facts: () => Facts, oneAction: boolean): void {
+    // Stated copies need no looking for, only which stated blocks are still a change of kind.
+    if (this.stated) return this.matchKinds(step, facts(), [])
+    if (oneAction) return this.match(step, facts())
+    // Nor can it be half of a change of kind with the transaction before.
+    this.forgetHalves()
+  }
+
   /** What one transaction copied. Nothing left over is carried to the next, but for a change of kind. */
   private match(step: Step, facts: Facts): void {
     const links = linksIn(facts)
@@ -357,11 +368,7 @@ export class ChangeRecorder {
    */
   private matchKinds(step: Step, facts: Facts, links: Link[]): void {
     // Text written in between makes them two edits: a join, and later a split that happens to look like one.
-    if (onlyCharacters(step)) {
-      this.removed = []
-      this.added = []
-      return
-    }
+    if (onlyCharacters(step)) return this.forgetHalves()
     const went = partners(facts, links)
     const removed = [...this.removed, ...step.removed]
     const added = [...this.added, ...step.added]
@@ -381,6 +388,11 @@ export class ChangeRecorder {
     const paired = new Set(this.replaced.flat())
     this.removed = step.removed.filter((gone) => !paired.has(gone.id) && !went.gone.has(gone.id))
     this.added = step.added.filter((came) => !paired.has(came.id) && !went.came.has(came.id))
+  }
+
+  private forgetHalves(): void {
+    this.removed = []
+    this.added = []
   }
 
   private linkWhole(gone: Removed, came: Added): void {

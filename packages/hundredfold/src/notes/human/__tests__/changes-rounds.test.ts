@@ -1,9 +1,9 @@
 /**
  * Random rounds for every kind of change. One person's change is undone after two others have edited. Where
- * each thing a person does reaches the gateway as one update, as the page sends it, the result is compared with
- * a plain model of the rules. Where a whole change arrives as one update, or each transaction on its own, the
- * undo only has to lose nothing. A round's seed also picks what is typed: characters that are all different,
- * ordinary words, or two letters and a space.
+ * each thing a person does reaches the gateway as one update marked as that, as the page sends it, the result
+ * is compared with a plain model of the rules. Without the mark, however the change arrives, and where an
+ * update is marked that holds several things, the undo only has to lose nothing. A round's seed also picks what
+ * is typed: characters that are all different, ordinary words, or two letters and a space.
  *
  * HUNDREDFOLD_NOTES_UNDO_ROUNDS sets how many rounds each kind of change gets (2000 for the long run).
  * HUNDREDFOLD_NOTES_UNDO_SEED replays one round, by the seed a failure printed.
@@ -83,12 +83,15 @@ const tally = (chars: string[]): Map<string, number> => {
 
 /**
  * Whatever was made of the change, nothing others wrote is lost: their blocks are there, and so is every
- * character that is in the note and was not typed by the change.
+ * character that is in the note and was not typed by the change. `excused` is what somebody typed into an
+ * update they falsely marked as one thing, which is theirs to lose.
  */
-function assertKept(got: Note, before: Note, changed: Note, now: Note): void {
+function assertKept(got: Note, before: Note, changed: Note, now: Note, excused = new Set<number>()): void {
   const old = charsOf(before)
   const typedByChange = new Set([...charsOf(changed).keys()].filter((id) => !old.has(id)))
-  const owed = [...charsOf(now)].filter(([id]) => !typedByChange.has(id)).map(([, { char }]) => char.c)
+  const owed = [...charsOf(now)]
+    .filter(([id]) => !typedByChange.has(id) && !excused.has(id))
+    .map(([, { char }]) => char.c)
   const held = tally(typed(got))
   const short = [...tally(owed)].filter(([c, count]) => (held.get(c) ?? 0) < count)
   expect(short, "text is gone: character, and how many there should be").toEqual([])
@@ -137,10 +140,11 @@ function assertMatches(got: Note, want: Note, before: Note, changed: Note, now: 
 }
 
 /**
- * How the edits reach the gateway: each thing a person does as one update, as the page sends it; a person's
- * whole change as one update; or each transaction on its own, which no page does.
+ * How the edits reach the gateway: each thing a person does as one update marked as that, as the page sends
+ * it; the same without the mark; a person's whole change as one update; each transaction on its own; or a
+ * whole change as one update marked as one thing, which is a false claim where it holds several.
  */
-type Sent = "action" | "change" | "apart"
+type Sent = "action" | "unmarked" | "change" | "apart" | "claimed"
 
 interface Round {
   world: World
@@ -166,9 +170,9 @@ const ALPHABETS: Alphabet[] = ["unique", "words", "letters"]
 /** Runs `work` as one change by `person`. */
 function send(world: World, person: Person, sent: Sent, work: (apart: boolean) => void): ChangeRecord {
   return recording(world, person, () => {
-    person.offline = sent === "change"
+    person.offline = sent !== "action" && sent !== "apart"
     work(sent === "apart")
-    if (sent === "change") flush(world, person, true)
+    if (person.offline) flush(world, person, sent !== "unmarked", sent === "claimed")
   })
 }
 
@@ -229,33 +233,48 @@ interface Others {
   now: Note
   later: ChangeRecord[]
   renamed: Renamed
+  /** Characters typed into updates that were falsely marked. */
+  excused: Set<number>
 }
 
-/** Two others edit, each seeing all that came before. Some of their changes remove text and write beside it. */
-function othersEdit({ world, rng, changed, ops, sent }: Round, count: number): Others {
+/** One thing somebody does, or a rewrite, or several things, applied to `now`. */
+function theirOps(rng: Random, now: Note, near: Set<string>, several: boolean): Op[] {
+  if (rng.chance(0.3)) return rewriteOps(now, rng, (op) => applyOp(now, op), near)
+  const ops: Op[] = []
+  for (let i = several ? 2 + rng.below(3) : 1; i > 0; i--) {
+    const op = makeOp(rng.pick(KINDS), now, rng, near)
+    if (!op) continue
+    ops.push(op)
+    applyOp(now, op)
+  }
+  return ops
+}
+
+/**
+ * Two others edit, each seeing all that came before. Some of their changes remove text and write beside it.
+ * With a `claimant`, that one of them sends several things as one update and marks it as one.
+ */
+function othersEdit({ world, rng, changed, ops, sent }: Round, count: number, claimant?: Person): Others {
   const now = clone(changed)
   const later: ChangeRecord[] = []
   const renamed: Renamed = new Map()
+  const excused = new Set<number>()
   const near = new Set(ops.flatMap((op) => [...around(changed, op)]))
   for (let i = 0; i < count; i++) {
     const person = world.people[1 + rng.below(2)]
     receive(world, person)
-    const theirs: Op[] = []
-    if (rng.chance(0.3)) {
-      theirs.push(...rewriteOps(now, rng, (op) => applyOp(now, op), near))
-    } else {
-      const op = makeOp(rng.pick(KINDS), now, rng, near)
-      if (op) {
-        theirs.push(op)
-        applyOp(now, op)
-      }
-    }
+    const held = new Set(charsOf(now).keys())
+    const theirs = theirOps(rng, now, near, person === claimant)
     if (!theirs.length) continue
-    later.push(send(world, person, sent, (apart) => theirs.forEach((op) => run(world, person, op, apart))))
+    // A round whose change is the claimant's has the others send what they do as the page does.
+    const how = person === claimant ? "claimed" : sent === "claimed" ? "action" : sent
+    later.push(send(world, person, how, (apart) => theirs.forEach((op) => run(world, person, op, apart))))
+    const fresh = person === claimant ? [...charsOf(now).keys()].filter((id) => !held.has(id)) : []
+    for (const id of fresh) excused.add(id)
     for (const op of theirs) if (op.kind === "turn") renamed.set(op.id, op.newId)
   }
   expect(comparable(read(world.server)), "the store and the model disagree on others' edits").toEqual(comparable(now))
-  return { now, later, renamed }
+  return { now, later, renamed, excused }
 }
 
 /** With nobody else editing, undo gives back exactly the old note, and undoing the undo the changed one. */
@@ -268,9 +287,6 @@ function assertExact({ world, before, changed, record }: Round): void {
   expect(comparable(assertCopiesAgree(world))).toEqual(comparable(changed))
 }
 
-/** Kinds of change that are several things a person does, which one update cannot tell apart. */
-const SEVERAL: Change[] = ["mixed", "text", "rewrite", "regret"]
-
 /**
  * The model says what a mixed change should leave only when none of it changed a block's kind, so kind changes
  * are mixed in only where nobody else edits.
@@ -279,7 +295,9 @@ function sequentialRound(kind: Change, seed: number, sent: Sent): boolean {
   const rng = random(seed, ALPHABETS[seed % ALPHABETS.length])
   const alone = sent === "action" && rng.chance(0.15)
   const allowed = alone ? OWN_KINDS : OWN_KINDS.filter((other) => other !== "turn")
-  const round = begin(kind, seed, rng, { allowed, sent })
+  // Whose false claim it is: that of the change to be undone, or of one of those who edit after it.
+  const theirClaim = sent === "claimed" && rng.chance(0.6)
+  const round = begin(kind, seed, rng, { allowed, sent: theirClaim ? "action" : sent })
   if (!round) return false
   const { world, before, changed, ops, record } = round
   try {
@@ -288,14 +306,13 @@ function sequentialRound(kind: Change, seed: number, sent: Sent): boolean {
       assertExact(round)
       return true
     }
-    const { now, later, renamed } = othersEdit(round, 1 + rng.below(5))
+    const { now, later, renamed, excused } = othersEdit(round, 1 + rng.below(5), theirClaim ? world.people[1] : undefined)
     if (rng.chance(0.3)) reload(world)
     undoChange(world.server, record, later, {})
     const got = assertCopiesAgree(world)
     assertSound(got)
-    assertKept(got, before, changed, now)
-    // Exact where each thing done arrives on its own, or the change is one thing.
-    if (sent === "apart" || (sent === "change" && SEVERAL.includes(kind))) return true
+    assertKept(got, before, changed, now, excused)
+    if (sent !== "action") return true
     const want = undoModel(before, ops, changed, now, renamed)
     if (!want.stranded) assertMatches(got, want.result, before, changed, now)
     return true
@@ -321,7 +338,11 @@ function othersEditAtOnce({ world, rng, changed, ops }: Round) {
     }
     return person
   })
-  const later = work.map((person) => recording(world, person, () => flush(world, person, rng.chance(0.5))))
+  const later = work.map((person) => {
+    // Merged, or each update on its own, with its mark or without.
+    const [merged, unmarked] = [rng.chance(0.5), rng.chance(0.3)]
+    return recording(world, person, () => flush(world, person, merged, merged || unmarked ? false : undefined))
+  })
   return { later, copied }
 }
 
@@ -447,7 +468,7 @@ function anyOrderRound(seed: number): boolean {
     for (let i = 3 + rng.below(4); i > 0; i--) {
       const person = rng.pick(world.people)
       const change = edits(world, person, rng, KINDS)
-      const how = rng.chance(0.3) ? "change" : "action"
+      const how = rng.pick<Sent>(["action", "action", "unmarked", "change"])
       history.push({ record: send(world, person, how, change.work), own: change.own, open: true })
     }
     for (let i = 2 + rng.below(4); i > 0; i--) {
@@ -489,8 +510,10 @@ const TIMEOUT = Math.max(30_000, ROUNDS * 200)
 
 const HOW: [Sent, string, string, number][] = [
   ["action", "sequential", "the note is as the rules say", 0],
+  ["unmarked", "unmarked", "updates without the mark lose nothing", 100],
   ["change", "one update", "a change sent as one update loses nothing", 60],
   ["apart", "apart", "transactions sent apart lose nothing", 40],
+  ["claimed", "falsely marked", "several things marked as one cost nobody else their words", 120],
 ]
 
 describe("undoing a change after others edited", () => {

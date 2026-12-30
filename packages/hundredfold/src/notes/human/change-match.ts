@@ -126,27 +126,21 @@ const join: Shape = ({ blocks, cuts, tails, removed, churned }) =>
   )
 
 /**
- * What the editor takes as a shortcut at the start of a block, by the kind of block it then makes. These are the
- * patterns of 0.22.4, in `affine-block-list/src/markdown.ts` and `affine-block-paragraph/src/markdown.ts`, with
- * the fence below from `affine-block-code/src/markdown.ts`: check them all again when the editor is upgraded.
- * The space that sets one off is in the text that goes, or not, as the update took it.
+ * What the editor takes as a shortcut at the start of a paragraph to make a list item of it, by the kind of item:
+ * the pattern of 0.22.4 in `affine-block-list/src/markdown.ts`. The fence below is from
+ * `affine-block-code/src/markdown.ts`. Check both again when the editor is upgraded, and its shortcuts for a
+ * heading or a quote on a list item, which drop the item's text and so copy nothing. The space that sets a
+ * shortcut off is in the text that goes, or not, as the update took it.
  */
-const SHORTCUTS: { from: string; to: string; typed: RegExp }[] = [
-  { from: "affine:paragraph", to: "affine:list numbered", typed: /^\d+\.\s?$/ },
-  { from: "affine:paragraph", to: "affine:list bulleted", typed: /^[-*]\s?$/ },
-  { from: "affine:paragraph", to: "affine:list todo", typed: /^\[[ x]?\]\s?$/ },
-  { from: "affine:list", to: "affine:paragraph quote", typed: /^>\s?$/ },
-  ...[1, 2, 3, 4, 5, 6].map((level) => ({
-    from: "affine:list",
-    to: `affine:paragraph h${level}`,
-    typed: new RegExp(`^#{${level}}\\s?$`),
-  })),
+const SHORTCUTS: [kind: string, typed: RegExp][] = [
+  ["affine:list numbered", /^\d+\.\s?$/],
+  ["affine:list bulleted", /^[-*]\s?$/],
+  ["affine:list todo", /^\[[ x]?\]\s?$/],
 ]
 
 const shortcut = (gone: Block, came: Block, start: string): boolean =>
-  SHORTCUTS.some(
-    ({ from, to, typed }) => prop(gone, "sys:flavour") === from && kindOf(came) === to && typed.test(start),
-  )
+  prop(gone, "sys:flavour") === "affine:paragraph" &&
+  SHORTCUTS.some(([kind, typed]) => kindOf(came) === kind && typed.test(start))
 
 /** A block turned into another kind is a new block in its place, without any shortcut that was typed for it. */
 const turned: Shape = ({ removed, added, churned }) =>
