@@ -79,8 +79,10 @@ describe("a resumed conversation", () => {
   it("is told what its board's going private changes, and told again when it opens", async () => {
     const { session } = await started();
     privacy.makePrivate(w.h.db, "support");
-    // Its own department's store, now private: it writes there and recalls it only by naming it (FR-005a).
-    expect(await next(session)).toBe("[Memory changed] You now write to Support, because that is your department. You recall from Company.");
+    // Its own department's store, now private: it writes there and recalls it only by naming it (FR-005a), which a
+    // conversation that keeps its first section is told here or nowhere.
+    expect(await next(session)).toBe("[Memory changed] You now write to Support, because that is your department. Writes there are stored without showing "
+      + 'you what it holds. To read it, name it (store "board:support"); that marks this session private for good. You recall from Company.');
     expect(await next(session)).toBeUndefined();
     privacy.clearPrivacy(w.h.db);
     expect(await next(session)).toBe("[Memory changed] You now write to Support, because that is your department. You recall from Support and Company.");

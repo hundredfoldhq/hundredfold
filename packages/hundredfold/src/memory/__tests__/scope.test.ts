@@ -35,7 +35,7 @@ describe("the first rule that applies", () => {
     const { session, todo } = await w.working("support-agent", "platform");
     expect(scopeOf(session.id)).toEqual({
       writeStore: "board:platform", rule: "todo", noMemory: null, because: `this session started on ${todo}, on the Platform board`,
-      recall: ["board:platform", "company"], mayName: ["company"], privates: [], marked: false, writeHidden: false,
+      recall: ["board:platform", "company"], mayName: ["company"], privates: [], marked: false, writeHidden: false, received: [],
       todoId: todo, refusalStore: "board:platform",
     });
   });

@@ -137,6 +137,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../remote-stage.js")>();
   return {
     ...actual,
+    buildSshSpawnArgs: vi.fn(actual.buildSshSpawnArgs),
     reapStaleRemoteEngine: vi.fn(async (handle: Record<string, unknown>, engineName: string) => {
       hoisted.reaps.push({ handle, engineName, spawnsSoFar: hoisted.spawns.length });
     }),
@@ -176,7 +177,7 @@ vi.mock("../../shared/logger.js", () => ({
 }));
 
 import { OpencodeEngine } from "../opencode.js";
-import { REMOTE_KILL_SCRIPT } from "../remote-stage.js";
+import { REMOTE_KILL_SCRIPT, buildSshSpawnArgs } from "../remote-stage.js";
 import { HUNDREDFOLD_HOME } from "../../shared/paths.js";
 import type { EngineRunOpts } from "../../shared/types.js";
 
@@ -241,6 +242,8 @@ describe("OpencodeEngine — a remote agent's turn runs on the other machine", (
     // The opencode that runs is the REMOTE install's, found on that host's PATH.
     expect(remoteCommand()).toContain(REMOTE_BIN);
     expect(remoteCommand()).toContain("cd '/srv/agents/proj'");
+    // The launch names its session, which a host with work grants limits it by.
+    expect(buildSshSpawnArgs).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: "sess-1" }));
   });
 
   it("asks the host about opencode's CLI, not another engine's", async () => {
