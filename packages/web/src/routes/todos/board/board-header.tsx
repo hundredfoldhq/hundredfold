@@ -40,7 +40,6 @@ type BoardHeaderProps = BoardCounts & {
   project?: ProjectWire
   /** What the board's link and its own tab take, and where they say how it went. */
   filters: TodoFilters
-  announce: (message: string) => void
   /** Where filters narrow the board of a reader with no filter row (a member's). */
   onClearFilters?: () => void
 }
@@ -177,8 +176,8 @@ function BoardLinkActions({ board, departments, links }: Pick<BoardHeaderProps, 
 
 /** A board's link controls and, on a project's board, the project's menu. A phone's header has room for two buttons
  *  beside the title, so where the reader has that menu "Open in its own tab" is in it and not a third. */
-function BoardActions({ board, departments, project, filters, announce }: Pick<BoardHeaderProps, "board" | "departments" | "project" | "filters" | "announce">) {
-  const links = useBoardLinks(board, filters, announce)
+function BoardActions({ board, departments, project, filters }: Pick<BoardHeaderProps, "board" | "departments" | "project" | "filters">) {
+  const links = useBoardLinks(board, filters)
   const phone = useIsBoardMobile()
   const manageable = useManageableDepartments()
   const menuOf = board.kind === "project" ? project : undefined
@@ -211,7 +210,7 @@ function badgesOf(board: BoardId, departments: DepartmentRowWire[] | undefined, 
   }
 }
 
-export function BoardHeader({ board, title, departments, deptPrefix, project, filters, announce, onClearFilters, ...counts }: BoardHeaderProps) {
+export function BoardHeader({ board, title, departments, deptPrefix, project, filters, onClearFilters, ...counts }: BoardHeaderProps) {
   const department = boardDepartment(board, departments)
   const privacy = usePrivacySwitch(department)
   return (
@@ -227,7 +226,7 @@ export function BoardHeader({ board, title, departments, deptPrefix, project, fi
         <div className="flex items-center gap-2">
           {privacy.inActions}
           {department && <BoardShare department={department} />}
-          <BoardActions board={board} departments={departments} project={project} filters={filters} announce={announce} />
+          <BoardActions board={board} departments={departments} project={project} filters={filters} />
         </div>
       }
     />

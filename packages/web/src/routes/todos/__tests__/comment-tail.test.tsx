@@ -52,7 +52,7 @@ function renderActivity(detail: WorkItemDetailWire) {
   const tree = (shown: WorkItemDetailWire) => (
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CommentsSection detail={shown} byName={new Map()} mobile={false} announce={vi.fn()} />
+        <CommentsSection detail={shown} byName={new Map()} mobile={false} />
       </MemoryRouter>
     </QueryClientProvider>
   )

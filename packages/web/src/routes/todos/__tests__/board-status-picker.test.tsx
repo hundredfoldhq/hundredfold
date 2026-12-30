@@ -1,3 +1,4 @@
+import { Notices } from "@/components/ui/notices"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -72,6 +73,7 @@ function renderBoard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={["/todos/b/everything"]}>
         <Routes>
           <Route path="/todos/b/:board" element={<TodoBoardPage />} />
@@ -250,6 +252,7 @@ describe("a board card's status circle", () => {
     render(
       <AssignTriggersContext.Provider value>
         <QueryClientProvider client={new QueryClient()}>
+          <Notices />
           <BoardCard item={row} byName={new Map()} expanded={false} onToggleTree={() => {}} onOpen={() => {}} onOpenChild={() => {}} onLiftPointerDown={lift} />
         </QueryClientProvider>
       </AssignTriggersContext.Provider>,
@@ -263,6 +266,7 @@ describe("a board card's status circle", () => {
     render(
       <AssignTriggersContext.Provider value>
         <QueryClientProvider client={new QueryClient()}>
+          <Notices />
           <BoardCard item={row} byName={new Map()} expanded={false} onToggleTree={() => {}} onOpen={() => {}} onOpenChild={() => {}} />
         </QueryClientProvider>
       </AssignTriggersContext.Provider>,

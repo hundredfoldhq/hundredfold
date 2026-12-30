@@ -100,7 +100,7 @@ import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
-import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER } from "../mcp/identity.js";
+import { CALLER_SESSION_HEADER, prepareSessionCapabilityKey, TOOL_CALL_HEADER } from "../mcp/identity.js";
 import { browserOffNotice, cleanupMcpConfigFile, sweepOrphanMcpConfigFiles } from "../mcp/resolver.js";
 import { startStatusReconciler } from "./status-reconciler.js";
 import { webTurnSurface } from "./web-session-dispatch.js";
@@ -558,6 +558,7 @@ export async function startGateway(
   }
 
   const gatewayAuthToken = ensureGatewayAuthToken(HUNDREDFOLD_HOME);
+  prepareSessionCapabilityKey(logger);
   logSignInState(config);
 
   // Expose the auth token + base URL to spawned sessions. Every engine builds its

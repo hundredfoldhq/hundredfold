@@ -8,6 +8,7 @@ import { useSettings } from "@/routes/settings-provider"
 import { Input } from "@/components/ui/input"
 import { OperatorEmojiRow, PortalEmojiRow } from "./emoji-rows"
 import { FIELD_CLASS, FieldBlock, Section, SettingsSelect } from "./shared"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const LANGUAGES = [
   "English", "Spanish", "French", "German", "Portuguese", "Italian", "Dutch",
@@ -123,9 +124,9 @@ function CompanyFields(props: StoredFieldProps) {
         onChange={(e) => prefix.set(e.target.value.toUpperCase())}
         onBlur={saveChanged}
       />
-      <p className={`text-[length:var(--text-caption1)] ${preview ? "text-[var(--text-tertiary)]" : "text-[var(--danger-soft-foreground)]"}`}>
-        {prefixHint(preview, { frozen, name: name.value, override: prefix.value })}
-      </p>
+      {preview
+          ? <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{prefixHint(preview, { frozen, name: name.value, override: prefix.value })}</p>
+          : <InlineMessage level="error" size="caption">{prefixHint(preview, { frozen, name: name.value, override: prefix.value })}</InlineMessage>}
     </FieldBlock>
   )
 }

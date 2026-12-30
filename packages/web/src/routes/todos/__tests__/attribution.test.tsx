@@ -66,7 +66,7 @@ function wrap(node: React.ReactNode, client = new QueryClient({ defaultOptions: 
 }
 
 const renderActivity = (detail: WorkItemDetailWire) =>
-  wrap(<CommentsAndHistory detail={detail} byName={new Map([["mason", { name: "mason", displayName: "Mason" } as never]])} mobile={false} announce={vi.fn()} />)
+  wrap(<CommentsAndHistory detail={detail} byName={new Map([["mason", { name: "mason", displayName: "Mason" } as never]])} mobile={false} />)
 
 beforeEach(() => {
   auth.value = ACCOUNTS
@@ -405,7 +405,7 @@ describe("an agent called member, in the operator's view", () => {
         events: [event("wie_m", "metadata_edited", "2026-07-20T08:10:00.000Z", { actor: "member" })],
         comments: { comments: [comment("wic_m", "beep", "2026-07-20T08:15:00.000Z", { authorKind: "employee", author: "member" })], total: 1 },
       })}
-      byName={bot} mobile={false} announce={vi.fn()}
+      byName={bot} mobile={false}
     />)
     expect(screen.getByTestId("activity-comment-wic_m").textContent).toContain("Membership Bot")
     expect(screen.getByTestId("whisper-wie_m").textContent).toContain("Membership Bot")
@@ -441,7 +441,7 @@ describe("a person who joined after the operator's page loaded", () => {
     // Read before the invite was accepted: nobody yet.
     client.setQueryData(["people-directory", "operator"], { people: [], employees: [] }, { updatedAt: Date.now() - 5_000 })
     directory.listPeople.mockResolvedValue([NIA])
-    wrap(<CommentsAndHistory detail={withComment("user:nia1")} byName={byName} mobile={false} announce={vi.fn()} />, client)
+    wrap(<CommentsAndHistory detail={withComment("user:nia1")} byName={byName} mobile={false} />, client)
     const block = screen.getByTestId("activity-comment-wic_n")
     expect(block.textContent).not.toContain("Former member")
     await waitFor(() => expect(block.textContent).toContain("Nia New"))
@@ -452,7 +452,7 @@ describe("a person who joined after the operator's page loaded", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(["people-directory", "operator"], { people: [], employees: [] }, { updatedAt: Date.now() - 5_000 })
     directory.listPeople.mockResolvedValue([])
-    wrap(<CommentsAndHistory detail={withComment("user:gone9")} byName={byName} mobile={false} announce={vi.fn()} />, client)
+    wrap(<CommentsAndHistory detail={withComment("user:gone9")} byName={byName} mobile={false} />, client)
     await waitFor(() => expect(screen.getByTestId("activity-comment-wic_n").textContent).toContain("Former member"))
     expect(directory.listPeople).toHaveBeenCalledTimes(1)
   })
@@ -461,7 +461,7 @@ describe("a person who joined after the operator's page loaded", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(["people-directory", "operator"], { people: [], employees: [] }, { updatedAt: Date.now() - 5_000 })
     directory.listPeople.mockRejectedValue(new Error("down"))
-    wrap(<CommentsAndHistory detail={withComment("user:nia1")} byName={byName} mobile={false} announce={vi.fn()} />, client)
+    wrap(<CommentsAndHistory detail={withComment("user:nia1")} byName={byName} mobile={false} />, client)
     await waitFor(() => expect(screen.getByTestId("activity-comment-wic_n").textContent).toContain("Former member"))
   })
 })

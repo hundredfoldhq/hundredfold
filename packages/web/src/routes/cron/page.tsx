@@ -25,6 +25,7 @@ import { CronDeleteMenu } from "./delete-menu"
 import { CronSeriesSection } from "./series-section"
 import { ListSkeleton } from "./list-skeleton"
 import { useCronViewParams, type CronLens } from "./use-cron-params"
+import { Banner } from "@/components/ui/banner"
 
 /* design-cron §2 — Cron joins the shared language: inline large-title header
  * with true counts, a Jobs/Week segmented lens (Todos idiom, zero chrome
@@ -216,12 +217,9 @@ export default function CronPage() {
                 <ListSkeleton />
               </>
             ) : jobsQuery.isError ? (
-              <div className="rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]">
+              <Banner level="error" action={<Button variant="link" size="sm" onClick={() => void jobsQuery.refetch()}> Retry </Button>}>
                 {jobsQuery.error instanceof Error ? jobsQuery.error.message : "Failed to load cron jobs"}
-                <Button variant="link" size="sm" className="ml-3" onClick={() => void jobsQuery.refetch()}>
-                  Retry
-                </Button>
-              </div>
+            </Banner>
             ) : jobs.length === 0 ? (
               <div className="rounded-[var(--radius-xl)] bg-surface-secondary" data-testid="cron-empty">
                 <div className="px-6 py-12 text-center">

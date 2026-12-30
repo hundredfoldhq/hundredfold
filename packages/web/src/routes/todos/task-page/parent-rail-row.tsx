@@ -8,6 +8,7 @@ import { RailRow } from "./rail-rows"
 import { nodeOf } from "./task-tree"
 import { reparentErrorMessage, useReparentWorkItem } from "./use-reparent"
 import { useIsTaskMobile } from "./use-task-mobile"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The task rail's Parent row: which Todo this one is a sub-task of, and the
  * picker that moves it under another Todo or back to top level. The picker is
@@ -185,9 +186,9 @@ export function ParentPicker({ itemId, parentId, below, pending, error, sheet, o
       {failed && <PickerNote>Couldn't search Todos. Try again.</PickerNote>}
       {itemId !== "" && below.size > 0 && <PickerNote>Its sub-Todos move with it.</PickerNote>}
       {error && (
-        <div ref={bringIntoView} role="alert" data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+        <InlineMessage level="error" size="caption" as="div" ref={bringIntoView} data-testid="rail-parent-error" className="px-2.5 pb-1 pt-1">
           {error}
-        </div>
+        </InlineMessage>
       )}
     </>
   )

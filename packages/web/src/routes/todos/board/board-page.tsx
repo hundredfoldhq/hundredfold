@@ -65,7 +65,10 @@ import type { MoveOptions } from "./move-menu"
 import { useCardSubBoard } from "./use-card-sub-board"
 import { GroupSkeleton } from "./group-skeleton"
 import { requestComposerFocus } from "../task-page/composer-focus"
-import { BoardCallout, canUndoDone, useBoardCallout } from "./board-callout"
+import { canUndoDone } from "./can-undo-done"
+import { useMoveNotice } from "./use-move-notice"
+import { raiseNotice } from "@/lib/notices"
+import { Banner } from "@/components/ui/banner"
 
 /* Todos v2 slice 6 — the board surface (design contract:
  * docs/superpowers/design/todos-v2-board — board.html is the visual truth).
@@ -181,7 +184,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
    *  the board that made it is the only one that may draw it. */
   const [moves, setMoves] = useState<Map<string, { status: WorkItemStatusWire; index: number; item: WorkItemCompactWire; board: string }>>(new Map())
   const [rankOverrides, setRankOverrides] = useState<Map<string, number>>(new Map())
-  const { callout, announce, retractUndo } = useBoardCallout()
+  const { sayMoved, retractUndo } = useMoveNotice()
 
   /** Effective per-status card lists: server data + optimistic moves/ranks. */
   const { itemsByStatus, countByStatus } = useMemo(() => {
@@ -307,10 +310,10 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
     (parentId: string, title: string) => {
       createSubTaskMutate(
         { parentId, title },
-        { onError: (error) => announce(operatorSafeTodoError(error, "Failed to add the sub-Todo")) },
+        { onError: (error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, "Failed to add the sub-Todo") }) },
       )
     },
-    [createSubTaskMutate, announce],
+    [createSubTaskMutate],
   )
 
   /** `undoOn` marks a move that takes a close back, and names the board it was made on: the card returns to its own place there
@@ -345,11 +348,10 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
         { id: item.id, status: to, ...(cascade ? { cascade } : {}), ...(undoOn && !gate.member ? { undoClose: true } : {}) },
         {
           onSuccess: (result) => {
-            // A tick later: setting the callout inside this callback took the card off the board for a frame.
             const undo = to === "done" && canUndoDone(item.status, { member: gate.member })
-              ? { todoId: item.id, run: () => commitTransitionRef.current(item, item.status, 0, { announceMove: true, undoOn: key }) }
+              ? () => commitTransitionRef.current(item, item.status, 0, { announceMove: true, undoOn: key })
               : undefined
-            if (announceMove) window.setTimeout(() => announce(`${item.id} moved to ${STATUS_LABEL[to]}`, undo), 0)
+            if (announceMove) sayMoved(item.id, `${item.id} moved to ${STATUS_LABEL[to]}`, undo)
             // A drop into Blocked commits immediately, with no reason: the blocker is a
             // comment, so the Todo opens with its composer focused for it. An undone
             // close goes back to a stop that already has one.
@@ -379,12 +381,12 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
               next.delete(item.id)
               return next
             })
-            announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "The gateway refused the move"))
+            raiseNotice({ level: "error", title: operatorSafeTodoError(error, error instanceof ApiError ? error.message : "The gateway refused the move") })
           },
         },
       )
     },
-    [transition, rankEdit, announce, retractUndo, itemsByStatus, openTodo, key, flat, gate.member],
+    [transition, rankEdit, sayMoved, retractUndo, itemsByStatus, openTodo, key, flat, gate.member],
   )
   const commitTransitionRef = useRef(commitTransition)
   commitTransitionRef.current = commitTransition
@@ -409,11 +411,11 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
               return next
             })
           },
-          onError: (error) => announce(operatorSafeTodoError(error, "Reorder failed")),
+          onError: (error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, "Reorder failed") }),
         },
       )
     },
-    [rankEdit, announce, flat],
+    [rankEdit, flat],
   )
 
   // Held for the cards whose tree the board fetched; a card past that cap (or before the read lands) has none, and its
@@ -502,7 +504,7 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
     [subtree, subRoot.department, board],
   )
 
-  const sprintTools = useBoardSprints({ filters, setFilters, mobile, announce })
+  const sprintTools = useBoardSprints({ filters, setFilters, mobile })
   // Opening a card carries the board context so the task page's crumb knows
   // its way back (the board name is the back affordance).
   const onOpen = useCallback(
@@ -583,15 +585,15 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
     }
     return columns
   }, [data.columns, itemsByStatus])
-  const keep = useKeepWorkItem(announce)
-  const dispatchTodo = useDispatchWorkItem(announce)
-  const scheduleDispatch = useScheduleDispatchWorkItem(announce)
+  const keep = useKeepWorkItem()
+  const dispatchTodo = useDispatchWorkItem()
+  const scheduleDispatch = useScheduleDispatchWorkItem()
   // "View as board" opens the card's sub-Todos as a `todo-board:` tab (use-card-sub-board.ts), never a pop-up over this board.
   const openCardSubBoard = useCardSubBoard()
   const viewAsBoard = gate.member ? undefined : openCardSubBoard
-  const autoDispatch = useAutoDispatchWorkItem(announce)
-  const assignTodo = useAssignWorkItem(announce)
-  const cardProjects = useMoveToProject(announce, mobile)
+  const autoDispatch = useAutoDispatchWorkItem()
+  const assignTodo = useAssignWorkItem()
+  const cardProjects = useMoveToProject(mobile)
   const scopeOfBoard = useCallback(() => boardScrollRef.current, [boardScrollRef])
   const scopeOfList = useCallback(() => listScrollRef.current, [listScrollRef])
   // Right-click (or Shift+F10 / the Menu key on a focused card) opens the card's actions. A member's board has none of the operator's controls, so none of these.
@@ -734,7 +736,6 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
             blockedTotal={blockedTotal}
             scopeCount={scopeCount.data}
             filters={filters}
-            announce={announce}
             onClearFilters={gate.member && filterCount > 0 ? clearAllFilters : undefined}
           />
         )}
@@ -817,9 +818,9 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
               {needs.isLoading ? (
                 <GroupSkeleton />
               ) : needs.isError ? (
-                <div className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-4 text-[length:var(--text-subheadline)] text-[var(--system-red)]">
+                <Banner level="error">
                   {operatorSafeTodoError(needs.error, "Failed to load your inbox")}
-                </div>
+                </Banner>
               ) : (
                 <LoadBoundary what="The Attention list" onFailed={NOOP}>
                   <Suspense fallback={<GroupSkeleton />}>
@@ -943,8 +944,6 @@ function Board({ embedded = false, pageHeading = false }: TodoBoardProps) {
         </div>
       )}
 
-      {/* What a move did, or the gateway's words when it refused one. */}
-      <BoardCallout callout={callout} embedded={embedded} />
       <span ref={liveRef} aria-live="polite" className="sr-only" />
 
       {creating && (

@@ -313,11 +313,14 @@ every surface is opaque, and nothing blurs. A change to how it looks is faulted 
   failed load through `lib/report-load-failure.ts`.
 - Radix, lucide and cmdk are banned (`removed-ui-library` in `scripts/check-footguns.mjs`). Icons
   come from `@/components/ui/icon`.
-- The dashboard tells the person something no screen shows with `raiseNotice` (`lib/notices.ts`); a
-  custom app's `host.notify` lands on the same surface (`components/ui/notices.tsx`). The visible
-  cap is per source, so apps' notices can never push one of the dashboard's off the screen.
-- The dashboard asks with `askConfirm`, `askText` or `showText` (`lib/ask.ts`), never `window.confirm` or
-  `window.prompt`: the Apple shells' web view draws none of the browser's dialogs. oxlint's `no-alert` enforces it.
+- The app tells the person something in one of three components, chosen by the rule in
+  [`docs/internals/notifications.md`](docs/internals/notifications.md): `raiseNotice` (`lib/notices.ts`) for what has just
+  happened, `Banner` for a state that lasts, `InlineMessage` beside a field or button. A toast or a tinted panel of a
+  feature's own is a finding. A custom app's `host.notify` lands on the same stack
+  (`components/ui/notices.tsx`). The visible cap is per source, so apps' notices can never push one of the dashboard's off
+  the screen.
+- The dashboard asks with `askConfirm`, `askText` or `showText` (`lib/ask.ts`). Never `window.alert`, `confirm` or `prompt`:
+  the Apple shells' web view draws none of the browser's dialogs. oxlint's `no-alert` enforces it.
 
 **Surfaces.**
 

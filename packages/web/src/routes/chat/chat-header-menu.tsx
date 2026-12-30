@@ -12,6 +12,7 @@ import { askConfirm } from '@/lib/ask'
 import { openExternal } from '@/platform'
 import { commandKeyLabel } from '@/lib/commands'
 import type { ViewMode } from '@/lib/view-mode'
+import type { CopyTarget } from './use-copy-feedback'
 
 const EMPTY_PINS = new Set<string>()
 
@@ -50,7 +51,7 @@ interface ChatHeaderMenuProps {
   duplicatePending: boolean
   onArchive: (id: string) => void
   onUnarchive: (id: string) => void
-  onCopyToClipboard: (text: string, field: string) => void
+  onCopyToClipboard: (text: string, target: CopyTarget) => void
   onShareDebugLog: () => void
   onClearDebugLog: () => void
   onDeleteSession: (id: string) => void

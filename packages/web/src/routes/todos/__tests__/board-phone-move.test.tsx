@@ -1,3 +1,5 @@
+import { latestNotice, noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
@@ -79,6 +81,7 @@ function renderBoard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={["/todos/b/platform"]}>
         <Routes>
           <Route path="/todos/b/:board" element={<TodoBoardPage />} />
@@ -144,11 +147,11 @@ describe("moving a card on a phone", () => {
     tap(screen.getByRole("menuitemradio", { name: "In review" }))
 
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledWith("TSK-3", "in_review"))
-    // Optimistic: the card is in In review at once, on top; the callout names the move once the gateway agrees.
+    // Optimistic: the card is in In review at once, on top; a notice names the move once the gateway agrees.
     const review = screen.getByTestId("board-column-in_review")
     await waitFor(() => expect(review.contains(screen.getByTestId("board-card-TSK-3"))).toBe(true))
     expect(screen.getByTestId("board-column-in_review").querySelectorAll("[data-board-card]")[0]?.getAttribute("data-board-card")).toBe("TSK-3")
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toBe("TSK-3 moved to In review"))
+    await waitFor(() => expect(latestNotice()).toBe("TSK-3 moved to In review"))
     // The tap was the menu's, not the card's: the task page did not open.
     expect(screen.queryByTestId("task-probe")).toBeNull()
   })
@@ -275,9 +278,9 @@ describe("moving a card on a phone", () => {
     await screen.findByRole("menu")
     tap(screen.getByRole("menuitemradio", { name: "In review" }))
 
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toContain("refused"))
+    await waitFor(() => expect(latestNotice()).toContain("refused"))
     // The refusal is the only thing said: the move was never announced.
-    expect(screen.getByTestId("board-callout").textContent).not.toContain("moved")
+    expect(noticeTitles().join()).not.toContain("moved")
     await waitFor(() => expect(screen.getByTestId("board-column-executing").contains(screen.getByTestId("board-card-TSK-3"))).toBe(true))
   })
 

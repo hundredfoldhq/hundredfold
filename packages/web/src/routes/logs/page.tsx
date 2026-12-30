@@ -8,6 +8,7 @@ import { PageLayout } from "@/components/page-layout"
 import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { LogBrowser, parseLogLine } from "@/components/activity/log-browser"
+import { Banner } from "@/components/ui/banner"
 
 /* ── Summary ──────────────────────────────────────────────────── */
 
@@ -135,9 +136,9 @@ export default function LogsPage() {
       >
         <div>
           {error && (
-            <div className="mb-[var(--space-3)] rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+            <Banner level="error" className="mb-[var(--space-3)]">
               Failed to load logs: {error}
-            </div>
+            </Banner>
           )}
 
           {loading ? (

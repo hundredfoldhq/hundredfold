@@ -1,6 +1,7 @@
 import type { ReactNode } from "react"
 import { lineDiff, type DiffLine } from "@/lib/tool-summary"
 import { cn } from "@/lib/utils"
+import { Banner } from "@/components/ui/banner"
 
 /** Unchanged lines kept on each side of a change. */
 const CONTEXT = 2
@@ -45,9 +46,9 @@ export function ChangedLines({ before, after }: { before: string; after: string 
 export function NotWritten({ children, actions }: { children: ReactNode; actions: ReactNode }) {
   return (
     <div role="alert" className="flex flex-col gap-[var(--space-3)]">
-      <div className="flex flex-col gap-[var(--space-3)] rounded-[var(--radius-lg)] bg-warning-soft p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]">
-        {children}
-      </div>
+      <Banner level="warning" role="none">
+        <div className="flex flex-col gap-[var(--space-3)]">{children}</div>
+      </Banner>
       {/* On the page's own ground: a button's soft tint loses its contrast over the notice's. */}
       <div className="flex flex-wrap gap-[var(--space-2)]">{actions}</div>
     </div>
