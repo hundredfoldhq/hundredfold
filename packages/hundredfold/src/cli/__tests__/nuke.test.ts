@@ -53,11 +53,12 @@ function guardSignals(): void {
 }
 
 /** Runs `nuke` and answers its question, noting what had been signalled by the time it was asked. */
-async function nuke(answer: string): Promise<{ signalledBeforeAnswer: number[] }> {
+async function nuke(answer: string, whileAsked = (): void => {}): Promise<{ signalledBeforeAnswer: number[] }> {
   let signalledBeforeAnswer: number[] = [];
   vi.spyOn(readline, "createInterface").mockReturnValue({
     question: (_question: string, reply: (value: string) => void) => {
       signalledBeforeAnswer = signalled();
+      whileAsked();
       reply(answer);
     },
     close: () => {},
@@ -138,6 +139,21 @@ describe("runNuke and the process in gateway.pid", { timeout: 30_000 }, () => {
     expect(signalledBeforeAnswer).toEqual([]);
     expect(signalled()).toEqual([gateway.pid]);
     expect(fs.existsSync(home)).toBe(false);
+  });
+
+  it("deletes nothing when the gateway it said it would stop can no longer be told apart", async () => {
+    const gateway = start(["-e", LISTEN]);
+    const [chunk] = await once(gateway.stdout!, "data");
+    writePidFile(gateway);
+    writeRecord(gateway, Number(String(chunk).trim()));
+    vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}`); });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await expect(nuke(NAME, () => fs.rmSync(path.join(home, "gateway.json")))).rejects.toThrow("exit 1");
+
+    expect(signalled()).toEqual([]);
+    expect(fs.existsSync(home)).toBe(true);
+    expect(registered()).toBe(true);
   });
 
   describe.skipIf(process.platform === "win32")("a process whose environment can be read", () => {

@@ -122,7 +122,7 @@ Takes an instance off the list. `--force` also **deletes its home**, without ask
 ### `hundredfold nuke [name]`
 
 Stops an instance and **deletes it with all its data**, after you type its name. Without a name, it lets you choose. It stops
-a process only when it can tell that it is that instance's gateway, and says so when it can't.
+only a process it can tell is that instance's gateway. Stop a gateway you started in the foreground yourself first.
 
 See [Several instances](instances.md) for all four.
 

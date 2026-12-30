@@ -71,10 +71,26 @@ async function isGatewayOfHome(pid: number, home: string): Promise<boolean> {
   return owner.status === "found" && owner.pid === pid;
 }
 
-/** Stops the instance's gateway, if its PID file names it. Exits when it will not stop. */
-async function stopInstanceGateway(name: string, home: string): Promise<void> {
+function isAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Stops the instance's gateway, if its PID file names it. `announced` is the pid the warning said
+ * would be stopped. Exits, with nothing deleted, when that cannot be done.
+ */
+async function stopInstanceGateway(name: string, home: string, announced?: number): Promise<void> {
   const pid = livePidFromFile(home);
-  if (pid === undefined || !(await isGatewayOfHome(pid, home))) return;
+  if (pid === undefined || !(await isGatewayOfHome(pid, home))) {
+    if (announced === undefined || !isAlive(announced)) return;
+    console.error(`${RED}Error:${RESET} Process ${announced} can no longer be shown to be this instance's gateway, so it was not stopped. Aborting — nothing was deleted. Run the command again.`);
+    process.exit(1);
+  }
 
   console.log(`\n${YELLOW}Instance "${name}" is running. Stopping it first...${RESET}`);
   try {
@@ -93,12 +109,16 @@ async function stopInstanceGateway(name: string, home: string): Promise<void> {
   console.log(`  Stopped.`);
 }
 
-/** Says, before the user confirms, what confirming will do to the process in the PID file. */
-async function describeRunningProcess(name: string, home: string): Promise<void> {
+/**
+ * Says, before the user confirms, what confirming will do to the process in the PID file.
+ * Returns the pid it said would be stopped.
+ */
+async function describeRunningProcess(name: string, home: string): Promise<number | undefined> {
   const pid = livePidFromFile(home);
   if (pid === undefined) return;
   if (await isGatewayOfHome(pid, home)) {
     console.log(`  ${YELLOW}Instance "${name}" is running and will be stopped first.${RESET}\n`);
+    return pid;
   } else {
     console.log(`  ${YELLOW}gateway.pid names process ${pid}, which is not shown to be this instance's gateway, so it will not be stopped.${RESET}`);
     console.log(`  ${YELLOW}If the instance is still running, stop it before you confirm.${RESET}\n`);
@@ -156,7 +176,7 @@ export async function runNuke(name?: string): Promise<void> {
   console.log(`    • Instance "${name}" from the registry`);
   console.log(`    • All data in ${DIM}${homeDisplay}${RESET}`);
   console.log(`      ${DIM}(config, sessions, skills, org, logs — everything)${RESET}\n`);
-  await describeRunningProcess(name, instance.home);
+  const announced = await describeRunningProcess(name, instance.home);
 
   const confirmation = await ask(`Type "${BOLD}${name}${RESET}" to confirm: `);
 
@@ -166,7 +186,7 @@ export async function runNuke(name?: string): Promise<void> {
   }
 
   // Looked at again: the prompt may have waited a long time.
-  await stopInstanceGateway(name, instance.home);
+  await stopInstanceGateway(name, instance.home, announced);
 
   // Remove from registry
   allInstances.splice(index, 1);
