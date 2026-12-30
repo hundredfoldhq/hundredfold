@@ -39,10 +39,12 @@ function monitorCommand(input: Record<string, unknown> | undefined): string | nu
 type Fields = Record<string, unknown> | undefined;
 
 /** A foreground command the CLI moved to the background: Ctrl+B in the terminal (`backgroundedByUser`),
- *  a turn abort, or a message that had to reach the model (verified on 2.1.330: the answer carries
- *  `backgroundTaskId` and one of these flags, and the call's input says nothing of the background). */
+ *  a turn abort, a message that had to reach the model (verified on 2.1.330), or its timeout running out
+ *  (`timedOutAfterMs`, verified on 2.1.358). The answer carries `backgroundTaskId` and one of these, and
+ *  the call's input says nothing of the background. */
 function movedToBackground(response: Fields): boolean {
-  return response?.backgroundedByUser === true || response?.backgroundedByTurnAbort === true || response?.backgroundedToDeliverMessage === true;
+  return response?.backgroundedByUser === true || response?.backgroundedByTurnAbort === true || response?.backgroundedToDeliverMessage === true
+    || typeof response?.timedOutAfterMs === "number";
 }
 
 function launchedProcess(input: Fields, response: Fields, base: Pick<LaunchedTask, "description" | "startedAt">): LaunchedTask | null {

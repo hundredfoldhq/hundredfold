@@ -83,7 +83,7 @@ export function FieldRow({
 }: {
   label: string
   /** A quiet line under the label, saying what the setting does. */
-  hint?: string
+  hint?: React.ReactNode
   children: React.ReactNode
 }) {
   const controlId = `field-${useId()}`

@@ -181,6 +181,21 @@ describe.skipIf(process.platform === "win32")("the 2.x plugin, on a command 2.6 
     expect(running(pid)).toBe(false);
   }, 15_000);
 
+  it.each([["", true], ["4", false]])("leaves a granted command to its grant, unless the gateway caps its wait (%j)", async (cap, left) => {
+    vi.stubEnv("HUNDREDFOLD_OPENCODE_GRANT_MODULE", pathToFileURL(path.resolve(localAssetsDir(), "..", "src", "work-grants", "opencode-grant.ts")).href);
+    vi.stubEnv("HUNDREDFOLD_GRANTS_GATEWAY", "0a1b2c3d");
+    vi.stubEnv("HUNDREDFOLD_GRANT_MAX_WAIT_MINUTES", cap);
+    const after = await afterHook();
+    const { pid, ended } = command("sleep 30; true");
+    try {
+      await after({ tool: "shell", input: { command: "hundredfold grant run -- pnpm test" }, result: movedResult(pid, outOfTime) });
+      expect(running(pid)).toBe(left);
+    } finally {
+      if (running(pid)) process.kill(-pid, "SIGKILL");
+      await ended;
+    }
+  }, 15_000);
+
   it("leaves a background command, and one moved by hand, running", async () => {
     const after = await afterHook();
     const { pid, ended } = command("sleep 30; true");

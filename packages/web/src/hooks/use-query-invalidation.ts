@@ -1,4 +1,5 @@
 
+import { announceFeaturesChanged } from '@/hooks/use-features'
 import { useEffect, useRef } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useGateway } from '@/hooks/use-gateway'
@@ -230,6 +231,12 @@ export function useQueryInvalidation() {
       // A `~` chip that names this session, if one is on screen; nothing else refetches for it.
       refreshSessionTagOn(qc, event, p?.sessionId)
 
+      // A grant on some host was asked for, started or ended. The Work page reads again; nothing else holds grants.
+      if (event === 'work-grants:changed') {
+        void qc.invalidateQueries({ queryKey: queryKeys.workGrants.all })
+        return
+      }
+
       switch (event) {
         case 'pins:changed':
           qc.invalidateQueries({ queryKey: queryKeys.pins })
@@ -347,6 +354,7 @@ export function useQueryInvalidation() {
           pendingRef.current.add('org')
           break
         case 'config:reloaded':
+          announceFeaturesChanged()
           pendingRef.current.add('config')
           pendingRef.current.add('engines')
           pendingRef.current.add('status')
@@ -383,6 +391,7 @@ export function useQueryInvalidation() {
     pendingRef.current.add('projects')
     pendingRef.current.add('memory')
     qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
+    qc.invalidateQueries({ queryKey: queryKeys.workGrants.all })
     scheduleFlushRef.current()
   }, [connectionSeq, qc])
 }

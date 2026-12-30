@@ -51,6 +51,7 @@ import {
   type LiveTurn,
   type OpenedSession,
 } from "./musecode-run.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 const TURN_TIMEOUT_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -243,6 +244,7 @@ export class MusecodeEngine implements InterruptibleEngine {
       tunnelPort: staging.tunnelPort,
       gatewayPort,
       remoteCwd: opts.remoteCwd!,
+      sessionId: trackingId,
       remoteEnv: { HUNDREDFOLD_HOME: staging.sessionHome },
       // The gateway URL, its bearer and the employee's session identity, from a 0600 file rather than a command line.
       envFile: staging.envFilePath,
@@ -310,7 +312,7 @@ export class MusecodeEngine implements InterruptibleEngine {
     const env = buildEngineChildEnv(process.env, { scrubClaudeCode: true, scrubCodex: true });
     Object.assign(env, sessionIdentityEnv(trackingId), employeeSessionEnv(trackingId));
     logger.info(`Muse Code engine starting: ${bin} ${describeMusecodeLaunch(opts)} (resume: ${opts.resumeSessionId || "none"})`);
-    return this.attachHost(new MspProcess({ bin, args: buildMuseServeArgs(opts), cwd: opts.cwd, env }), live);
+    return this.attachHost(new MspProcess({ ...sessionLaunch(bin, buildMuseServeArgs(opts), trackingId, env), cwd: opts.cwd, env }), live);
   }
 
   /** Make `proc` the turn's host: what it says reaches the turn, and what it asks is answered. */

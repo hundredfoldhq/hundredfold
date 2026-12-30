@@ -5,7 +5,7 @@ import { ChevronRight, Sun, Moon, Palette, type IconComponent } from "@/componen
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import { useTheme } from "@/routes/providers"
 import { THEMES, type ThemeId } from "@/lib/themes"
-import type { NavItem } from "@/lib/nav"
+import { switchedPages, type NavItem } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useNavigationFeatures } from "@/hooks/use-navigation-features"
@@ -141,7 +141,7 @@ export default function MorePage() {
   const features = useNavigationFeatures()
   // Subscribed, not a module-time snapshot: this list is the phone's only route
   // to an overflow destination, so an app enabled after boot has to reach it.
-  const { moreItems } = useNavigation(features.notesEnabled, features.calendarEnabled, features.memoryEnabled)
+  const { moreItems } = useNavigation(features.notesEnabled, features.calendarEnabled, switchedPages(features))
   // Settings sits with Appearance in the App group while it is last; ordered anywhere else, it stays where it was put.
   const last = moreItems.at(-1)
   const settings = last?.id === "settings" ? last : null

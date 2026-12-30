@@ -1,7 +1,8 @@
 import {
   MessageSquare, Users, ListChecks, Clock,
-  Activity, ChartBar, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar, Brain,
+  Activity, ChartBar, Zap, Settings, Gauge, NotebookPen, Rocket, Workflow, Calendar, Layers3, Brain,
 } from "@/components/ui/icon"
+import type { SwitchedPages } from "@/lib/nav"
 import { TODOS_TAB_HREF } from "@/lib/todos-tab-entry"
 
 // Every top-level destination, so the command palette can reach anything the
@@ -22,15 +23,16 @@ const BASE_STATIC_PAGES = [
   { id: "page-settings", label: "Settings", icon: Settings, href: "/settings" },
 ]
 
-export function staticPagesFor(notesEnabled: boolean, calendarEnabled = false, memoryEnabled = false) {
+export function staticPagesFor(notesEnabled: boolean, calendarEnabled = false, switched: SwitchedPages = {}) {
   const optional = [
     ...(calendarEnabled ? [{ id: "page-calendar", label: "Calendar", icon: Calendar, href: "/calendar" }] : []),
     ...(notesEnabled ? [{ id: "page-notes", label: "Notes", icon: NotebookPen, href: "/notes" }] : []),
   ]
   const pages = [...BASE_STATIC_PAGES.slice(0, 2), ...optional, ...BASE_STATIC_PAGES.slice(2)]
-  if (!memoryEnabled) return pages
-  const afterEngines = pages.findIndex((page) => page.id === "page-limits") + 1
-  return [...pages.slice(0, afterEngines), { id: "page-memory", label: "Memory", icon: Brain, href: "/memory" }, ...pages.slice(afterEngines)]
+  const after = (id: string, page: (typeof pages)[number]) => pages.splice(pages.findIndex((listed) => listed.id === id) + 1, 0, page)
+  if (switched.memory) after("page-limits", { id: "page-memory", label: "Memory", icon: Brain, href: "/memory" })
+  if (switched.work) after("page-auto-dispatch", { id: "page-work", label: "Work", icon: Layers3, href: "/work" })
+  return pages
 }
 
 export const STATIC_PAGES = staticPagesFor(false)

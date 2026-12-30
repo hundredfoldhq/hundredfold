@@ -9,6 +9,7 @@ import { PtyStreamManager, createPtyHandle, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtySnapshotSubscription, PtyViewEngine } from "./pty-view-engine.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { sessionIdentityEnv } from "../sessions/identity-env.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 // ── Pure helpers (exported for testing) ──────────────────────────────────────
 
@@ -125,12 +126,14 @@ export class HermesInteractiveEngine implements InterruptibleEngine, PtyViewEngi
     const args = buildHermesInteractiveArgs();
     const geom = this.lastGeom.get(hundredfoldSessionId);
     logger.info(`HermesInteractiveEngine spawning ${bin} (geom: ${geom ? `${geom.cols}x${geom.rows}` : "default"})`);
-    const proc = pty.spawn(bin, args, {
+    const env = this.buildEnv(hundredfoldSessionId);
+    const launched = sessionLaunch(bin, args, hundredfoldSessionId, env);
+    const proc = pty.spawn(launched.bin, launched.args, {
       name: "xterm-256color",
       cols: geom?.cols ?? 120,
       rows: geom?.rows ?? 40,
       cwd: opts.cwd || HUNDREDFOLD_HOME,
-      env: this.buildEnv(hundredfoldSessionId),
+      env,
     });
     const handle = createPtyHandle(proc);
     this.streams.attach(hundredfoldSessionId, proc);

@@ -3,7 +3,7 @@
 // them may pull `api.ts` in behind it.
 import { appSessionFailed } from "../apps/side-session-hook.js";
 import type { Engine, Session } from "../shared/types.js";
-import { isInterruptibleEngine, mayHaveTypedTurn } from "../shared/types.js";
+import { isInterruptibleEngine, mayHaveSessionServer, mayHaveTypedTurn } from "../shared/types.js";
 import { isBackgroundTasksSource, type BackgroundTaskWait } from "../shared/session-waits.js";
 import { updateSession } from "../sessions/registry.js";
 import { notifySessionSettled } from "../sessions/settled-listeners.js";
@@ -34,6 +34,15 @@ export function sessionBackgroundTasks(context: ApiContext, session: Session): B
 /** Whether one of the session's engine processes is up with a turn the operator typed into its terminal. */
 export function hasOpenTypedTurn(context: ApiContext, session: Session): boolean {
   return [...enginesOf(context, session)].some((engine) => mayHaveTypedTurn(engine) && engine.hasOpenTypedTurn(session.id));
+}
+
+/** After a stop: when the session's scope may be ended, or null for at once. Only a server that outlives its turn is waited for. */
+export function sessionServerSettled(context: ApiContext, session: Session): Promise<void> | null {
+  for (const engine of enginesOf(context, session)) {
+    const settled = mayHaveSessionServer(engine) ? engine.retireServer(session.id) : null;
+    if (settled) return settled;
+  }
+  return null;
 }
 
 export function killSessionEngines(context: ApiContext, session: Session, reason: string): void {

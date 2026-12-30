@@ -20,8 +20,15 @@ describe("pageCandidates", () => {
     expect(pageCandidates(true, true).map((page) => page.id)).toEqual(expect.arrayContaining(["page-notes", "page-calendar", "page-statistics"]));
   });
 
+  it("offers Work only while work grants are on", () => {
+    const work = (on: boolean) => searchEntities("page", pageCandidates(false, false, { work: on }), textWords("grants"), 10).results;
+    expect(work(false)).toEqual([]);
+    expect(work(true)).toMatchObject([{ title: "Work", url: "/work" }]);
+  });
+
   it("offers Memory, at /memory, only while memory is on", () => {
-    expect(pageCandidates(true, true).map((page) => page.id)).not.toContain("page-memory");
-    expect(pageCandidates(false, false, true).find((page) => page.id === "page-memory")).toMatchObject({ title: "Memory", url: "/memory" });
+    expect(pageCandidates(true, true, { work: true }).map((page) => page.id)).not.toContain("page-memory");
+    expect(pageCandidates(false, false, { memory: true }).find((page) => page.id === "page-memory")).toMatchObject({ title: "Memory", url: "/memory" });
+    expect(pageCandidates(false, false, { memory: true }).map((page) => page.id)).not.toContain("page-work");
   });
 });

@@ -264,6 +264,7 @@ export const payloadGuards: Record<GatewayEventName, PayloadGuard> = {
   "config:reloaded": isEmptyPayload,
   "skills:changed": isEmptyPayload,
   "apps:changed": (value) => isRecord(value) && isOptionalString(value.id),
+  "work-grants:changed": (value) => isRecord(value) && isString(value.host),
   "app:notice": (value) =>
     isRecord(value)
       && isString(value.appId)

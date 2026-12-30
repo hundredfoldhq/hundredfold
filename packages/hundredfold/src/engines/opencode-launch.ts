@@ -266,6 +266,7 @@ export function localOpencodeLaunch(
  *  load-bearing; see `buildSshSpawnArgs` for the flags themselves. */
 function opencodeSshArgs(
   opts: EngineRunOpts,
+  trackingId: string,
   gatewayPort: number,
   host: OpencodeProcessOptions & { facts: RemoteFacts; staging: RemoteOpencodeStaging; remote: RemoteEngineHandle; run: OpencodeRunFlags },
 ): string[] {
@@ -277,6 +278,7 @@ function opencodeSshArgs(
     tunnelPort: staging.tunnelPort,
     gatewayPort: gatewayPort,
     remoteCwd: opts.remoteCwd!,
+    sessionId: trackingId,
     remoteEnv: {
       // Points the staged MCP servers at THIS session's home — its own symlink
       // farm over the mount, and its own gateway.json, which is where the
@@ -374,7 +376,7 @@ export async function remoteOpencodeLaunch(
 
   const remote = remoteHandle(facts, staging);
   await reapStaleRemoteEngine(remote, "opencode");
-  const args = opencodeSshArgs(opts, ctx.gatewayPort, { ...ctx, facts, staging, remote, run: runFlagsFor(opencodeApiOf(facts.opencodeVersion)) });
+  const args = opencodeSshArgs(opts, trackingId, ctx.gatewayPort, { ...ctx, facts, staging, remote, run: runFlagsFor(opencodeApiOf(facts.opencodeVersion)) });
 
   // Attachments named as the remote session's staged home sees them.
   const turn = nameRemoteAttachments(opts, staging.sessionHome, trackingId);

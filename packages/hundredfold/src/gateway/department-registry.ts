@@ -8,6 +8,7 @@ import { setDepartmentScopeResolver, setDepartmentSkillsResolver } from "../work
 import { parseDepartmentYaml, UNSCOPABLE_DEPARTMENTS, type DepartmentDefinition } from "./department-definition.js";
 import { reportStraddlingSubtasks } from "./department-straddle.js";
 import { departmentWorkdirOptions, type WorkdirOptions } from "./department-workdirs.js";
+import { withWorkGrantsSkill } from "../work-grants/skill.js";
 
 /**
  * What every department's `org/<slug>/department.yaml` says, and the scope each
@@ -239,7 +240,7 @@ export function departmentScopeOf(slug: string): DepartmentScope {
 
 /** The skills a scoped department offers (FR-027): its allow-list, nothing when it has none, no restriction when it is open. */
 function departmentSkills(slug: string): readonly string[] | null {
-  return departmentScopeOf(slug) === "open" ? null : departmentRecord(slug).definition?.skills ?? [];
+  return departmentScopeOf(slug) === "open" ? null : withWorkGrantsSkill(departmentRecord(slug).definition?.skills ?? []);
 }
 
 export function departmentRecord(slug: string): DepartmentRecord {

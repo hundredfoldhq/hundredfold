@@ -6,7 +6,7 @@ import type { TabIconName } from './registry'
  * state, so the tab stays one while its URL still deep-links.
  */
 
-export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'memory' | 'statistics' | 'notes' | 'auto-dispatch' | 'hooks' | 'logs' | 'skills'
+export type AppPageId = 'settings' | 'org' | 'cron' | 'limits' | 'memory' | 'statistics' | 'notes' | 'auto-dispatch' | 'work' | 'hooks' | 'logs' | 'skills'
 
 export type AppTabRef = { page: AppPageId }
 
@@ -22,7 +22,7 @@ export interface AppPage {
 
 /** The Settings sections, in the order the section list shows them (data-model "Settings sections"). */
 export const SETTINGS_SECTIONS = [
-  'appearance', 'navigation', 'branding', 'pairing', 'people', 'shortcuts', 'calendar', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'apps', 'reset',
+  'appearance', 'navigation', 'branding', 'pairing', 'people', 'shortcuts', 'calendar', 'work', 'gateway', 'engines', 'sessions', 'connectors', 'cron', 'logging', 'voice', 'apps', 'reset',
 ] as const
 
 export type SettingsSectionId = (typeof SETTINGS_SECTIONS)[number]
@@ -84,6 +84,7 @@ export const APP_PAGES: readonly AppPage[] = [
   plainPage('statistics', 'Statistics', 'statistics', '/statistics'),
   notesPage,
   plainPage('auto-dispatch', 'Auto-Dispatch', 'auto-dispatch', '/auto-dispatch'),
+  plainPage('work', 'Work', 'work', '/work'),
   plainPage('hooks', 'Hooks', 'hooks', '/hooks'),
   plainPage('logs', 'Activity', 'logs', '/logs'),
   pageWithChild({ id: 'skills', title: 'Skills', icon: 'skills', base: '/skills', key: 'name' }),

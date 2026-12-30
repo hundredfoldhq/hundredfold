@@ -2,7 +2,7 @@ import { pageTransitions } from "@/lib/page-transitions"
 import { Link, useLocation } from "react-router-dom"
 import { isNavLinkActive, openTabFromLink, useNavSurface, useShowChatFromLink, type NavSurface } from "@/components/nav-surface"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
-import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, MORE_NAV_ITEM, type Navigation, type NavItem } from "@/lib/nav"
+import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, MORE_NAV_ITEM, switchedPages, type Navigation, type NavItem } from "@/lib/nav"
 import { useNavigation } from "@/lib/use-navigation"
 import { cn } from "@/lib/utils"
 import { useNavigationFeatures } from "@/hooks/use-navigation-features"
@@ -53,7 +53,7 @@ export function MobileTabBar({ showing }: { showing?: MobileTabBarShowing } = {}
   const openTodosTab = useOpenTodosTab()
   const showChatFromLink = useShowChatFromLink()
   const features = useNavigationFeatures()
-  const navigation = useNavigation(features.notesEnabled, features.calendarEnabled, features.memoryEnabled)
+  const navigation = useNavigation(features.notesEnabled, features.calendarEnabled, switchedPages(features))
   useCalendarWarmAfterLoad(navigation.mobileItems.some((item) => item.href === CALENDAR_NAV_ITEM.href))
 
   return (

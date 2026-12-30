@@ -21,6 +21,7 @@ import type { HundredfoldConfig } from "./types.js";
 import { todoRecoveryProblems } from "./todo-recovery-config.js";
 import { todoDepartmentsProblems } from "./todo-departments-config.js";
 import { calendarConfigProblems, calendarSecretEnvNames } from "./calendar-config.js";
+import { workGrantsConfigProblems } from "../work-grants/config.js";
 import { remoteMcpProblems } from "./remote-mcp-config.js";
 import { memoryKeyEnvNames } from "./memory-config.js";
 import { proxyTrustProblems } from "./proxy-trust-config.js";
@@ -71,7 +72,7 @@ export function validateConfigShape(config: unknown, options: { tolerateDuplicat
   const c = config as Record<string, any>;
 
   problems.push(...contextConfigProblems(c.context), ...sessionFallbackConfigProblems(c.sessions), ...validateKnowledgeShape(c.knowledge));
-  problems.push(...calendarConfigProblems(c.calendar));
+  problems.push(...calendarConfigProblems(c.calendar), ...workGrantsConfigProblems(c.workGrants));
 
   if (c.gateway !== undefined) {
     if (typeof c.gateway !== "object" || c.gateway === null || Array.isArray(c.gateway)) {
@@ -290,7 +291,7 @@ const CONFIG_TOP_LEVEL_KEY_SET: Record<keyof HundredfoldConfig, true> = {
   hundredfold: true, gateway: true, engines: true, models: true, connectors: true,
   logging: true, mcp: true, apps: true, budgets: true, sessions: true,
   cron: true, notifications: true, workflows: true, portal: true, context: true, knowledge: true,
-  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true, calendar: true, navigation: true, memory: true,
+  stt: true, talk: true, realtime: true, voice: true, remote: true, terminal: true, hooks: true, calendar: true, navigation: true, memory: true, workGrants: true,
 };
 export const CONFIG_TOP_LEVEL_KEYS = [...new Set([...Object.keys(CONFIG_TOP_LEVEL_KEY_SET), ...nameAliases((n) => n.codename)])]; // the instance block under either codename: a save must not drop an older file's
 

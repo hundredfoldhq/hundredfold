@@ -103,6 +103,7 @@ function build(over: Partial<Parameters<typeof buildSshSpawnArgs>[0]> = {}): str
     tunnelPort: 44321,
     gatewayPort: 8722,
     remoteCwd: REMOTE_CWD,
+    sessionId: "sess-1",
     remoteEnv: {
       HUNDREDFOLD_HOME: "/mnt/hundredfold-home/.hundredfold-remote-stage",
       HUNDREDFOLD_SESSION_ID: "sess-1",
@@ -524,6 +525,7 @@ describe("buildSshSpawnArgs — remote PATH", () => {
     tunnelPort: 40001,
     gatewayPort: 7777,
     remoteCwd: "/srv/agents/main",
+    sessionId: null,
     remoteEnv: { HUNDREDFOLD_HOME: "/home/u/.hundredfold-remote-stage" },
     bin: "/usr/bin/claude",
     args: ["--chrome"],

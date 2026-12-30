@@ -7,6 +7,8 @@ import { clearPrivacy, makePrivate, markSession } from "./private-boards-fixture
 import { home } from "../../gateway/__tests__/todo-route-harness.js";
 import { READ_RULES } from "../../gateway/private-read-rules.js";
 import type { Reader } from "../privacy/readable.js";
+import { saveGrants } from "../../work-grants/gateway-store.js";
+import type { GrantRow } from "../../work-grants/types.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
 // A run on a member's calendar is held, and its turn runs on a version of the engine that passed the check (sessions/held):
@@ -52,6 +54,11 @@ beforeAll(async () => {
     const sent = operatorMessages(() => h.db, event, payload)(() => person("@operator"));
     if (sent) frames.push(sent);
   };
+  const { WorkGrantsService } = await import("../../work-grants/service.js");
+  context.workGrants = new WorkGrantsService({
+    db: h.db, config: () => ({ workGrants: { enabled: true, hosts: { local: { backend: "enforced" } } } }), employees: () => [],
+    busy: () => [], title: () => null, todoOf: () => null, call: { sync: vi.fn(), check: vi.fn(), cancel: vi.fn() }, changed: () => {}, warn: () => {},
+  });
   const { createUser } = await import("../../accounts/users.js");
   const { upsertGrant } = await import("../../accounts/board-members.js");
   const user = (name: string, instanceRole: "member" | "owner") =>
@@ -70,6 +77,8 @@ beforeEach(() => {
   const past = h.db.prepare("SELECT session_id FROM calendar_runs WHERE session_id IS NOT NULL").pluck().all() as string[];
   h.registry.deleteSessions(past);
   emptyRuns(h);
+  // A grant of a run deleted here would name no session, and so be anyone's to read.
+  h.db.prepare("DELETE FROM work_grants").run();
 });
 
 const newSession = (name: string | null): string =>
@@ -124,6 +133,23 @@ const CASES = [
   ["whose run stopped before it read the calendar", async () => { await setUp(member); return start(member, false); }],
 ] as const;
 
+let grants = 0;
+
+/** A waiting and an ended grant of one session, which between them both work grant routes hand out. */
+function seedGrants(sessionId: string, command: string): void {
+  const now = Date.now();
+  const grant = (state: "queued" | "finished"): GrantRow => {
+    const seq = ++grants;
+    const ran = state === "finished" ? now - 500 : null;
+    return {
+      id: String(seq).padStart(16, "0"), seq, gateway: "ffffffff", session: sessionId, employee: null, todo: null, cwd: "/work", command,
+      requestKey: String(seq), cpusAsked: 1, cpus: null, backend: "enforced", state, askedAt: now - 1000, seenAt: now, startedAt: ran,
+      endedAt: ran, exitCode: null, cpuMs: null, reason: null, callerPid: 1, callerStart: "1", unit: null, bootId: null, revision: 1,
+    };
+  };
+  saveGrants(h.db, "local", [grant("queued"), grant("finished")]);
+}
+
 /* ── The surfaces ───────────────────────────────────────────────────────────── */
 
 const serves = (rule: string): string[] => Object.entries(READ_RULES).filter(([route, held]) => held === rule && !route.endsWith("*")).map(([route]) => route);
@@ -147,6 +173,11 @@ const PROBES: Readonly<Record<string, (id: string) => string[]>> = {
   "/api/hooks/runs": () => ["/api/hooks/runs"],
   "/api/hooks/runs/": () => ["/api/hooks/runs"],
   "/api/hooks/runs/:id": () => ["/api/hooks/runs/x"],
+  "/api/work-grants": (id) => {
+    seedGrants(id, "report Walrus");
+    return ["/api/work-grants"];
+  },
+  "/api/work-grants/history": () => ["/api/work-grants/history?range=1h"],
 };
 const OTHERS = ["/api/search/global?q=Calendar", "/api/search/global?q=Scheduler&scope=session", "/api/cost/report", "/api/cost/report?groupBy=day", `/api/usage/analytics?from=${new Date(Date.now() - 86_400_000).toISOString().slice(0, 10)}&to=${new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)}&tz=UTC`, "/api/status", "/api/logs?n=1000"];
 
@@ -157,6 +188,14 @@ describe("the surfaces that hand out a session", () => {
     expect([...serves("session-list"), ...serves("pruned")].filter((route) => !PROBES[route])).toEqual([]);
     expect(serves("session-gate").filter((route) => route !== "/api/sessions/" && !ABOUT_ONE.includes(route))).toEqual([]);
     expect(ABOUT_ONE.length).toBeGreaterThan(20);
+  });
+
+  it("have work grants to serve, so that their probes can find one", async () => {
+    const id = newSession("route-worker");
+    seedGrants(id, "report marker");
+    for (const url of ["/api/work-grants", "/api/work-grants/history?range=1h"]) {
+      expect(JSON.stringify((await call("GET", url)).body), url).toContain(id);
+    }
   });
 });
 

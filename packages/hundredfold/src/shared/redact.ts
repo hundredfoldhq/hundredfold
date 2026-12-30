@@ -3012,13 +3012,16 @@ function credentialHeaderSpans(text: string): Span[] {
 const HEADER_RUN = /x-api-key\s*:\s*[^\s'"]+|Authorization\s*:\s*(?:Bearer|Basic)\s+[^\s,;]+/gi;
 /** A quoted header that holds only its name, with a value glued after it that starts with a dash. */
 const DASH_AFTER_NAME = new RegExp(String.raw`${GIVES_HEADER}(\\{0,7}["'])${KEY_HEADER}[ \t]*:[ \t]*\1(?=-)`, "gi");
+/** One of the gateway's own headers, from its name. */
+const NAMES_OWN_HEADER = new RegExp(`^${OWN_HEADER}`, "i");
 /** An option, or the command, that a rule of the last pass goes by. */
 const LAST_PASS_WORD = /--(?:oauth2-bearer|proxy-user|user)|-[#\w]{0,24}u(?![\w-])|curl/i;
 
 /**
  * The credentials that are found before any rule replaces a part of the text: of a header after a written break whose
  * name the value before it takes, as `Bearer a\nx-api-key: k` has it, and of `DASH_AFTER_NAME`, whose quote the rule
- * for a key takes. The rest is `credentialHeaderSpans`, read last. None that holds a header's name, or a word, which is
+ * for a key takes. One of the gateway's own is found with anything before its name, as the `+` of a diff: no other rule
+ * reads its value once the name is gone. The rest is `credentialHeaderSpans`, read last. None that holds a header's name, or a word, which is
  * read then: hidden first, it would not be there.
  */
 function earlyHeaderSpans(text: string): Span[] {
@@ -3028,7 +3031,8 @@ function earlyHeaderSpans(text: string): Span[] {
   // Asked in the order of the headers, so the runs are passed once.
   const isTaken = (m: RegExpExecArray): boolean => {
     while (next < runs.length && runs[next].index + runs[next][0].length <= m.index) next += 1;
-    return next < runs.length && runs[next].index < m.index && ENDS_IN_WRITTEN_BREAK.test(text.slice(m.index - 2, m.index));
+    if (next >= runs.length || runs[next].index >= m.index) return false;
+    return ENDS_IN_WRITTEN_BREAK.test(text.slice(m.index - 2, m.index)) || NAMES_OWN_HEADER.test(m[0]);
   };
   const spans = bareCredentialSpans(text, CREDENTIAL_HEADER, isTaken);
   append(spans, bareCredentialSpans(text, DASH_AFTER_NAME, () => true));

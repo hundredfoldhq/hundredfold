@@ -21,6 +21,7 @@ import { processStartFailure } from "../shared/process-start.js";
 import { argumentLimitApplies, assertArgumentsFit } from "./argv-limit.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { sessionIdentityEnv } from "../sessions/identity-env.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 const TURN_TIMEOUT_MS = 14 * 24 * 60 * 60 * 1000;
 const DONE_DEBOUNCE_MS = 60_000;
@@ -421,12 +422,14 @@ export class GrokInteractiveEngine implements InterruptibleEngine, PtyViewEngine
     const args = buildGrokInteractiveArgs(opts, grokSessionId, systemPromptOverride);
     const geom = this.lastGeom.get(hundredfoldSessionId);
     logger.info(`GrokInteractiveEngine spawning ${bin} (session: ${grokSessionId ?? "new"}, geom: ${geom ? `${geom.cols}x${geom.rows}` : "default"})`);
-    const proc = pty.spawn(bin, args, {
+    const env = this.buildEnv(hundredfoldSessionId);
+    const launched = sessionLaunch(bin, args, hundredfoldSessionId, env);
+    const proc = pty.spawn(launched.bin, launched.args, {
       name: "xterm-256color",
       cols: geom?.cols ?? 120,
       rows: geom?.rows ?? 40,
       cwd: opts.cwd || HUNDREDFOLD_HOME,
-      env: this.buildEnv(hundredfoldSessionId),
+      env,
     });
     this.spawnParams.set(hundredfoldSessionId, { model: opts.model, effortLevel: opts.effortLevel, sessionId: grokSessionId });
     return this.wireProcToStream(hundredfoldSessionId, proc);
