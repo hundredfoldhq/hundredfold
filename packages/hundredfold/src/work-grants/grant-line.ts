@@ -19,12 +19,16 @@ const fileName = (word: string): string => word.replace(/^.*\//, "");
 /** `hundredfold`, its script, or the package at a version, as `npx` takes it. */
 const isProgram = (word: string): boolean => PROGRAMS.has(fileName(word).replace(/(?<=.)@[^@]*$/, ""));
 
-const QUOTED_PIECE = /\$'((?:\\[\s\S]|[^'\\])*)'?|'([^']*)'?|"((?:\\[\s\S]|[^"\\])*)"?|\\([\s\S])|([^'"\\$]+|\$)/g;
+/** `$$`, which quotes nothing after it, then `$'…'`, `'…'`, `"…"` or `$"…"`, an escape, or plain text. */
+const QUOTED_PIECE = /(\$\$)|\$'((?:\\[\s\S]|[^'\\])*)'?|'([^']*)'?|\$?"((?:\\[\s\S]|[^"\\])*)"?|\\([\s\S])|([^'"\\$]+|\$)/g;
 const ANSI_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r" };
 
 /** A word as the shell hands it to the program: quoting and escapes removed. */
 export function unquote(word: string): string {
-  return [...word.matchAll(QUOTED_PIECE)].map(([, ansi, single, double, escaped, plain]) => {
+  // Most words hold no quoting, and the policy asks about the first word of every command.
+  if (!/['"\\$]/.test(word)) return word;
+  return [...word.matchAll(QUOTED_PIECE)].map(([, pid, ansi, single, double, escaped, plain]) => {
+    if (pid !== undefined) return pid;
     if (ansi !== undefined) return ansi.replace(/\\([\s\S])/g, (_, c: string) => ANSI_ESCAPES[c] ?? c);
     if (double !== undefined) return double.replace(/\\(["\\$`\n])/g, "$1");
     return single ?? escaped ?? plain ?? "";
@@ -43,10 +47,12 @@ function subcommandAt(plain: readonly string[], program: number): number {
 
 /** The index of `grant` in a `hundredfold … grant` command, or -1. */
 export function grantAt(words: readonly string[]): number {
+  // What is named first decides: an `echo` or a `grep` of these words runs nothing, and the rest of them is not read.
+  const start = words.findIndex((word) => !ASSIGNMENT.test(unquote(word)));
+  if (start < 0) return -1;
+  const first = unquote(words[start]!);
+  if (!(isProgram(first) || LAUNCHERS.has(fileName(first)))) return -1;
   const plain = words.map(unquote);
-  // What is named first decides: an `echo` or a `grep` of these words runs nothing.
-  const first = plain.find((word) => !ASSIGNMENT.test(word));
-  if (first === undefined || !(isProgram(first) || LAUNCHERS.has(fileName(first)))) return -1;
   // A launcher's own words may bear the program's name too: a folder, or a package to fetch.
   for (let program = 0; program < plain.length; program++) {
     const at = isProgram(plain[program]!) ? subcommandAt(plain, program) : -1;

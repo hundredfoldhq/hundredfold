@@ -466,8 +466,9 @@ function suScript(args: readonly string[]): string | undefined {
 /** The scripts one command hands to a shell as text, to be judged as if typed. */
 function handedScripts(commandLine: readonly string[]): { scripts: string[]; elevated: boolean } {
   const stripped = stripCommandPrefix(commandLine);
-  const { words, elevated } = stripped;
-  let { scripts } = stripped;
+  const granted = pastGrants(stripped.words);
+  const { words } = granted;
+  let scripts = [...stripped.scripts, ...granted.scripts];
   const name = commandName(words[0] ?? "");
   const args = words.slice(1);
   // `eval` runs its arguments joined by spaces.
@@ -475,20 +476,19 @@ function handedScripts(commandLine: readonly string[]): { scripts: string[]; ele
   else if (name === "su") scripts.push(suScript(args) ?? "");
   // Not spread into a call: a line can hold more here-strings than a call takes arguments.
   else if (SHELLS.has(name)) scripts = scripts.concat(commandString(args) ?? "", hereStrings(commandLine));
-  else {
-    // What `grant run` is asked to run is handed on too, so that a grant inside `bash -c` or `eval` hides nothing.
-    const run = grantRunIn(words);
-    if (run) scripts.push(run.script ?? "", run.command.join(" "));
-  }
-  return { scripts: scripts.filter(Boolean), elevated };
+  // A `--shell` line reads the grant's own stdin, so a shell in it is given each here-string.
+  if (granted.shellLine) scripts = scripts.concat(hereStrings(commandLine));
+  return { scripts: scripts.filter(Boolean), elevated: stripped.elevated || granted.elevated };
 }
 
 /** The reason one command (its words) is refused as destructive, if it is. */
 function refusedCommandReason(commandLine: readonly string[], elevatedOutside: boolean): string | undefined {
-  const { words, elevated } = stripCommandPrefix(commandLine);
+  const stripped = stripCommandPrefix(commandLine);
+  const { words, elevated } = pastGrants(stripped.words);
   if (words.length === 0) return undefined;
+  if (grantRunIn(words)?.command.length) return GRANT_DEPTH_REFUSAL;
   const name = commandName(words[0]!);
-  const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), elevated || elevatedOutside) : undefined;
+  const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), stripped.elevated || elevated || elevatedOutside) : undefined;
   if (reason) return reason;
   return DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" ")) ? DISK_REFUSAL : undefined;
 }
@@ -609,7 +609,7 @@ function gitSubcommand(args: readonly string[]): string | undefined {
  * know included, is not cleared, so the broad write match still judges it.
  */
 function isReadOnlySegment(segment: string, judged: readonly string[]): boolean {
-  const run = grantRunOf(segment);
+  const run = grantRunOf(commandWords(segment, true));
   // A `--shell` line is cleared only where it is judged on its own (a segment cut inside its quotes holds its start);
   // the `--` form reads as the command it runs.
   if (run?.script) return judged.some((command) => command.startsWith(run.script!));
@@ -789,6 +789,9 @@ const MAX_DIRECTORIES = 8;
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 /** How deep scripts within scripts (`bash -c`, a quoted `$( )`) are followed. */
 const MAX_SCRIPT_DEPTH = 5;
+/** How many grants inside grants are followed before the whole line is refused. */
+const MAX_GRANT_DEPTH = 8;
+const GRANT_DEPTH_REFUSAL = "Refusing a command wrapped in this many grants";
 
 /** What a database path is judged against. */
 interface DatabaseRoots {
@@ -907,16 +910,35 @@ function wrapperWords(segment: string): string[] {
   return words.slice(0, words.length - launchedWords(segment).length).filter((word) => !ENV_ASSIGNMENT.test(word));
 }
 
-/** `words` with any `grant run … --` in front removed: the program the shell is really starting. */
-function grantedWords(words: string[]): string[] {
-  let inner = words;
-  for (let run = grantRunIn(inner); run && run.command.length > 0; run = grantRunIn(inner)) inner = stripCommandPrefix(run.command).words;
-  return inner;
+/**
+ * `words` with any `grant run … --` in front removed, {@link MAX_GRANT_DEPTH} deep: the program the shell is really
+ * starting. With it, what was found on the way: the scripts handed to a shell, whether one is a `--shell` line, and `sudo`.
+ */
+function pastGrants(words: string[]): { words: string[]; scripts: string[]; shellLine: boolean; elevated: boolean } {
+  const past = { words, scripts: [] as string[], shellLine: false, elevated: false };
+  for (let depth = 0; depth < MAX_GRANT_DEPTH; depth++) {
+    const run = grantRunIn(past.words);
+    if (!run) break;
+    if (run.script) {
+      past.scripts.push(run.script);
+      past.shellLine = true;
+    }
+    if (run.command.length === 0) break;
+    const next = stripCommandPrefix(run.command);
+    past.words = next.words;
+    past.scripts = past.scripts.concat(next.scripts);
+    past.elevated ||= next.elevated;
+  }
+  return past;
 }
 
-/** The `grant run` one command is, however it is started. Every part of the policy that looks for one asks here. */
-function grantRunOf(segment: string): ReturnType<typeof grantRunIn> {
-  return grantRunIn(pastKeywords(commandWords(segment, true))) ?? grantRunIn(launchedWords(segment));
+/**
+ * The `grant run` one command's words are, however it is started. The shell takes redirections away wherever they
+ * stand, so they are not read here. Every part of the policy that looks for one asks here.
+ */
+function grantRunOf(commandLine: readonly string[]): ReturnType<typeof grantRunIn> {
+  const words = withoutRedirections(commandLine);
+  return grantRunIn(pastKeywords(words)) ?? grantRunIn(stripCommandPrefix(words).words);
 }
 
 /**
@@ -926,7 +948,7 @@ function grantRunOf(segment: string): ReturnType<typeof grantRunIn> {
  */
 function grantedCommands(text: string): string[] {
   const commands = [...commandSegments(text), ...quotedCommandSegments(text)].flatMap((segment) => {
-    const run = grantRunOf(segment);
+    const run = grantRunOf(commandWords(segment, true));
     return run ? [run.script ?? "", run.command.join(" ")] : [];
   });
   return [...new Set(commands.filter(Boolean))];
@@ -1006,14 +1028,14 @@ function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolea
   const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment)];
   const opened = liveDatabaseNamed(here.join(" "), roots, "");
   if (opened || !local) return opened;
-  return liveDatabaseNamed(segment, roots, commandName(grantedWords(launchedWords(segment))[0] ?? ""));
+  return liveDatabaseNamed(segment, roots, commandName(pastGrants(launchedWords(segment)).words[0] ?? ""));
 }
 
 /** The script a `bash -c '…'` or `grant run --shell '…'` runs, which starts in the directory the shell is in. */
 function shellScript(segment: string): string | undefined {
-  const granted = grantRunOf(segment)?.script;
+  const granted = grantRunOf(commandWords(segment, true))?.script;
   if (granted) return granted;
-  const words = grantedWords(launchedWords(segment));
+  const words = pastGrants(launchedWords(segment)).words;
   if (!SHELLS.has(commandName(words[0] ?? ""))) return undefined;
   const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
   return option < 0 ? undefined : words[option + 1]?.replace(/^(['"])([\s\S]*)\1$/, "$2");
@@ -1023,7 +1045,7 @@ function shellScript(segment: string): string | undefined {
  *  supported way to query the registry is to run the query on the gateway.
  *  An unclosed quote may have swallowed local lines, so such a text is judged. */
 function runsOverSsh(segment: string): boolean {
-  return QUOTES_CLOSED.test(segment) && commandName(grantedWords(launchedWords(segment))[0] ?? "") === "ssh";
+  return QUOTES_CLOSED.test(segment) && commandName(pastGrants(launchedWords(segment)).words[0] ?? "") === "ssh";
 }
 
 /** The tokens that open a nesting inside double quotes, and those that do outside them. */
@@ -1138,9 +1160,6 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
   return reason ? { action: "block", reason } : { action: "allow" };
 }
 
-/** How many grants inside grants are followed before the whole line is refused. */
-const MAX_GRANT_DEPTH = 8;
-
 export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptions): CommandPolicyDecision {
   return evaluateAsTyped(command, opts, 0);
 }
@@ -1161,7 +1180,7 @@ function evaluateAsTyped(command: string, opts: CommandPolicyOptions | undefined
 /** Each command `text` asks a grant to run, judged as if it had been typed alone. */
 function evaluateGranted(text: string, opts: CommandPolicyOptions | undefined, depth: number): CommandPolicyDecision {
   for (const inner of grantedCommands(text)) {
-    if (depth === MAX_GRANT_DEPTH) return { action: "block", reason: "Refusing a command wrapped in this many grants" };
+    if (depth === MAX_GRANT_DEPTH) return { action: "block", reason: GRANT_DEPTH_REFUSAL };
     const decision = evaluateAsTyped(inner, opts, depth + 1);
     if (decision.action === "block") return decision;
   }

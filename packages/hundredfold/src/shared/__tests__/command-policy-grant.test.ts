@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { unquote } from "../../work-grants/grant-line.js";
 import { evaluateCommandPolicy } from "../command-policy.js";
 
 const action = (command: string, opts?: Parameters<typeof evaluateCommandPolicy>[1]) => evaluateCommandPolicy(command, opts).action;
@@ -71,6 +72,67 @@ describe("the command policy judges the command inside a grant", () => {
     for (const command of grantInsideAShell(inner)) expect(action(command), command).toBe("allow");
   });
 
+  it.each(["rm -rf /", "rm -rf ~"])("reads %j through shell quoting that is translated, as bash does", (inner) => {
+    for (const command of [
+      `hundredfold grant run --shell $"${inner}"`,
+      `$"hundredfold" grant run -- ${inner}`,
+      `hundredfold $"grant" run --shell $"${inner}"`,
+      `timeout 5 hundredfold grant run --shell $"${inner}"`,
+      `bash -c 'hundredfold grant run --shell $"${inner}"'`,
+    ]) expect(action(command), command).toBe("block");
+  });
+
+  it("reads `$$` as the shell's own word, which quotes nothing after it", () => {
+    expect(unquote('$$"a b"')).toBe("$$a b");
+    expect(unquote('$"a b"')).toBe("a b");
+  });
+
+  it("follows a grant's own command no deeper than it follows that command typed", () => {
+    const evals = (depth: number, line: string) => `${"eval ".repeat(depth)}${line}`;
+    expect(action(evals(5, "hundredfold grant run -- rm -rf /"))).toBe("block");
+    expect(action(evals(4, "hundredfold grant run -- eval rm -rf /"))).toBe("block");
+    expect(evaluateCommandPolicy("bash -c 'hundredfold grant run -- sudo rm -rf /'").reason).toBe("Refusing sudo destructive removal");
+  });
+
+  it.each(["rm -rf /", "rm -rf ~"])("gives a granted command the here-string that carries %j to its stdin", (inner) => {
+    const granted = `hundredfold grant run -- bash <<< '${inner}'`;
+    for (const command of [
+      granted,
+      `bash -c "${granted}"`,
+      `eval "${granted}"`,
+      `env -S "${granted}"`,
+      `flock /tmp/lock -c "${granted}"`,
+      `su -c "${granted}"`,
+      `flock /tmp/lock ${granted}`,
+      `chrt 10 ${granted}`,
+      `taskset 0x1 ${granted}`,
+      `2>/dev/null ${granted}`,
+      `hundredfold grant run 2>/dev/null -- bash <<< '${inner}'`,
+      `hundredfold grant run --shell bash <<< '${inner}'`,
+      `bash -c "hundredfold grant run --shell bash <<< '${inner}'"`,
+    ]) expect(action(command), command).toBe("block");
+  });
+
+  it("allows a here-string that no shell reads", () => {
+    for (const command of ["hundredfold grant run -- grep x <<< 'rm -rf /'", `bash -c "hundredfold grant run -- cat <<< 'rm -rf /'"`]) {
+      expect(action(command), command).toBe("allow");
+    }
+  });
+
+  it("refuses as many grants inside another shell as it does typed", () => {
+    const grants = (count: number) => "hundredfold grant run -- ".repeat(count);
+    for (const count of [5, 8, 9, 40]) expect(action(`bash -c '${grants(count)}rm -rf /'`), String(count)).toBe("block");
+    expect(action(`bash -c '${grants(8)}ls'`)).toBe("allow");
+    expect(action(`bash -c '${grants(9)}ls'`)).toBe("block");
+  });
+
+  it("judges a long run of grants or words without stalling", () => {
+    const startedAt = Date.now();
+    expect(action(`${"hundredfold grant run -- ".repeat(500)}ls`)).toBe("block");
+    expect(action(`echo ${"a ".repeat(20_000)}`)).toBe("allow");
+    expect(Date.now() - startedAt).toBeLessThan(4_000);
+  });
+
   it("refuses grants nested past what it will follow", () => {
     expect(action(`${"hundredfold grant run -- ".repeat(20)}ls`)).toBe("block");
     expect(action(`${"hundredfold grant run -- ".repeat(4)}ls`)).toBe("allow");
@@ -85,6 +147,15 @@ describe("the command policy judges the command inside a grant", () => {
     ])("keeps refusing %j", (inner) => {
       expect(action(inner, opts)).toBe("block");
       for (const command of underGrant(inner)) expect(action(command, opts), command).toBe("block");
+    });
+
+    it("reads a grant's --shell line past a redirection in front of it", () => {
+      const line = "'cd /mnt/shared-home/sessions && sqlite3 registry.db .tables'";
+      for (const command of [
+        `hundredfold grant run 2>log --shell ${line}`,
+        `hundredfold grant run >log --cpus 4 --shell ${line}`,
+        `hundredfold 2>log grant run --shell ${line}`,
+      ]) expect(action(command, opts), command).toBe("block");
     });
 
     it("follows a directory change into a grant", () => {
