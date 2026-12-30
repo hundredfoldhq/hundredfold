@@ -98,13 +98,13 @@ All of it is pure: fixtures in `placer/__tests__/`, no tables.
 
 **Independent test**: quickstart.md steps 9 and 12 to 14 in a browser.
 
-- [ ] T060 [US4] A block's facts name what it comes after (`web/src/routes/calendar/detail/block-facts.tsx:46`), and a block out of order says so in words on its card and in its detail, in the day, week, month and agenda.
-- [ ] T061 [US4] At risk: `out_of_order` rows, one for each order and naming both, and `held` rows, with their detail, with T053's choices (`web/src/routes/calendar/lists/at-risk-list.tsx:17`).
-- [ ] T062 [US4] Unscheduled and the Planned line: "waiting for …", with the Todo to open.
-- [ ] T063 [US4] A notice after a block is moved, by dragging, by the keyboard and by the phone's sheet, that says when it is out of order and offers **Undo** (`web/src/routes/calendar/grid/use-drop.ts`).
-- [ ] T064 [US4] The quick fix (`web/src/routes/calendar/detail/quick-fixes.tsx:13`): `set_aside_order` with its `orderIds`. Its words name every earlier one it sets aside, and say so where an order is the repeat's and goes for every day.
-- [ ] T065 [US3] A dropped Todo is shown faded on its day as a skipped one is, and says what it was skipped for. Its page's history says so too, with the way to the earlier one (`web/src/routes/todos/task-page/whisper.tsx`).
-- [ ] T066 [US3] A held Todo in the operator's **Needs you**: the gateway sends it with `attentionLane: "held"`, which the web app does not know yet, so it is counted in the queue and shown nowhere (`web/src/lib/parked.ts:22`, `web/src/lib/todos.ts:162`, `web/src/routes/todos/needs-you-support.ts`, `web/src/routes/todos/needs-you-view.tsx:246`). Its own group, "Waiting for your choice", and opening it leads to T053's choices. For the day's Todo of a held repeat they are on the repeat, which its page opens with "Open the repeat", and the card says it is the repeat that waits. Tests: a held Todo is shown and counted once; a blocked one stays under Blocked; it goes when the choice is made.
+- [x] T060 [US4] A block's facts name what it comes after (`web/src/routes/calendar/detail/block-facts.tsx:46`), and a block out of order says so in words on its card and in its detail, in the day, week, month and agenda.
+- [x] T061 [US4] At risk: `out_of_order` rows, one for each order and naming both, and `held` rows, with their detail, with T053's choices (`web/src/routes/calendar/lists/at-risk-list.tsx:17`).
+- [x] T062 [US4] Unscheduled and the Planned line: "waiting for …", with the Todo to open.
+- [x] T063 [US4] A notice after a block is moved, by dragging, by the keyboard and by the phone's sheet, that says when it is out of order and offers **Undo** (`web/src/routes/calendar/grid/use-drop.ts`).
+- [x] T064 [US4] The quick fix (`web/src/routes/calendar/detail/quick-fixes.tsx:13`): `set_aside_order` with its `orderIds`. Its words name every earlier one it sets aside, and say so where an order is the repeat's and goes for every day.
+- [x] T065 [US3] A dropped Todo is shown faded on its day as a skipped one is, and says what it was skipped for. Its page's history says so too, with the way to the earlier one (`web/src/routes/todos/task-page/whisper.tsx`).
+- [x] T066 [US3] A held Todo in the operator's **Needs you**: the gateway sends it with `attentionLane: "held"`, which the web app does not know yet, so it is counted in the queue and shown nowhere (`web/src/lib/parked.ts:22`, `web/src/lib/todos.ts:162`, `web/src/routes/todos/needs-you-support.ts`, `web/src/routes/todos/needs-you-view.tsx:246`). Its own group, "Waiting for your choice", and opening it leads to T053's choices. For the day's Todo of a held repeat they are on the repeat, which its page opens with "Open the repeat", and the card says it is the repeat that waits. Tests: a held Todo is shown and counted once; a blocked one stays under Blocked; it goes when the choice is made.
 
 ## Phase 6: The whole (unit G)
 
