@@ -46,6 +46,10 @@ function runsAsGatewayOf(pid: number, identity: string, disowned: boolean): bool
   return command === "" || isGatewayCommandLine(command);
 }
 
+function isPidOfAnotherProcess(pid: unknown): pid is number {
+  return typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0 && !isOwnPidOrThread(pid);
+}
+
 /**
  * Whether `pid`, as the gateway.pid or gateway.json of `home` names it, is a running gateway of that home.
  *
@@ -56,7 +60,7 @@ function runsAsGatewayOf(pid: number, identity: string, disowned: boolean): bool
  * `ifUnreadable` is `isRecordedGatewayRunning`'s.
  */
 export function isGatewayPidOfHome(home: string, pid: unknown, { ifUnreadable = false } = {}): boolean {
-  if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0 || isOwnPidOrThread(pid)) return false;
+  if (!isPidOfAnotherProcess(pid)) return false;
   const identity = resolveHomeIdentity(home);
   const info = readGatewayInfo(path.join(home, "gateway.json"));
   const says = recordSays(info, identity, pid);
