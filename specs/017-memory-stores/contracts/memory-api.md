@@ -164,8 +164,9 @@ Asking to pin what is pinned changes nothing, so it cannot take a person's pin o
 not_allowed`; a marked session's refusal is `403` too. So a session never pins in a
 private store: unmarked it cannot reach that store's entries by id, and marked it may not pin. A pin puts the entry into
 the instructions of every session that recalls the store (contracts/instructions.md). While an entry is pinned, by
-anyone, a session may neither edit nor archive it; after unpinning a session's pin it may, as any other. Activity shows
-each pin and unpin with who made it.
+anyone, a session may neither edit nor archive it; after unpinning a session's pin it may, as any other. That refusal
+is `403 not_allowed`, and says to unpin the entry first where the session can: a session's pin in the store it pins in.
+Anywhere else it says only a person may change it. Activity shows each pin and unpin with who made it.
 
 **Pin, move and delete, for a person.** A pin or an unpin leaves `version` as it is: it changes no words, and a
 pinned entry is simply never faded. Whenever a pin comes off an entry that stays live, the entry is at full strength

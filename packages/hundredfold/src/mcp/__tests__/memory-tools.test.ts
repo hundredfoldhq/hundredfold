@@ -109,7 +109,7 @@ describe("the memory tool", () => {
     const pins = () => w.h.db.prepare("SELECT id FROM memory_entries WHERE pinned_at IS NOT NULL").pluck().all();
     expect(await call(session, { op: "pin", id })).toBe(`Pinned ${id}.`);
     expect(pins()).toEqual([id]);
-    await expect(call(session, { op: "archive", id })).rejects.toThrow("This entry is pinned, so only a person may change it.");
+    await expect(call(session, { op: "archive", id })).rejects.toThrow("This entry is pinned. Unpin it first, then change it.");
     expect(await call(session, { op: "unpin", id })).toBe(`Unpinned ${id}.`);
     expect(pins()).toEqual([]);
     const company = idIn(await call(session, { op: "write", text: "for everyone", store: "company" }));

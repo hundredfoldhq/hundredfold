@@ -12,7 +12,9 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memoryCaller, type MemoryCaller } from "./access.js";
+import { pinnedBySession } from "./activity.js";
 import { bulkMove, MOVES_BODY_BYTES } from "./bulk-move.js";
+import { findEntry } from "./entries.js";
 import { archiveEntry, deleteEntry, editEntry, moveEntry, pinEntry, readEntry, restoreEntry } from "./entry-routes.js";
 import { adopt, ADOPT_BODY_BYTES, reindex, status } from "./operator-routes.js";
 import { listActivity, listEntries, listStores } from "./page-routes.js";
@@ -114,9 +116,17 @@ const STATUS: Record<MemoryErrorCode, number> = {
   namespace_in_use: 409,
 };
 
+/** A session can take off an agent's pin in the store it pins in, and then make its change. Any other is a person's. */
+function pinnedRefusal({ db, id, access }: MemoryCall): string {
+  const row = findEntry(db, id);
+  return row && access.pin.includes(row.store) && pinnedBySession(db, id)
+    ? "This entry is pinned. Unpin it first, then change it."
+    : "This entry is pinned, so only a person may change it.";
+}
+
 /** What the service would not do, as the contract says it. */
 function serviceAnswer(call: MemoryCall, error: MemoryError): void {
-  if (error.code === "pinned") throw forbidden("not_allowed", "This entry is pinned, so only a person may change it.", { entryId: call.id });
+  if (error.code === "pinned") throw forbidden("not_allowed", pinnedRefusal(call), { entryId: call.id });
   const current = error.current ? { ...privateRead(call, [error.current.store]), current: presentEntry(call.presenting, error.current) } : {};
   json(call.res, { error: error.message, code: error.code, ...current }, STATUS[error.code]);
 }
