@@ -48,7 +48,7 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 
 | op | fields |
 |---|---|
-| `op: "set_todo"` | `todoId`, and in `args` any of `estimateMin`, `progressMin`, `autoSchedule`, `minChunkMin`, `noChunks`, `dailyCapMin`, `schedule` (an id from a read), `deadlineKind` (`soft` or `hard`), `fixedStart` with `fixedDurationMin`, `preferredTime` with `preferredFlexMin`, or `removeFromCalendar: true` alone. `null` clears a field that can be empty. The reply ends with where the Todo is planned ("Planned: Mon 2027-01-04 09:00–10:00 and 2 more"), or "Not scheduled" and why |
+| `op: "set_todo"` | `todoId`, and in `args` any of `estimateMin`, `progressMin`, `autoSchedule`, `minChunkMin`, `noChunks`, `dailyCapMin`, `schedule` (an id from a read), `deadlineKind` (`soft` or `hard`), `fixedStart` with `fixedDurationMin`, `preferredTime` with `preferredFlexMin`, `orders` (see What comes first), or `removeFromCalendar: true` alone. With no `args` it only reads. `null` clears a field that can be empty. The reply ends with where the Todo is planned ("Planned: Mon 2027-01-04 09:00–10:00 and 2 more"), or "Not scheduled" and why |
 | `op: "busy"` | `args`: `start`, `end`, and if wanted `kind`, `title`, `note`, `repeat`, `bufferBeforeMin`, `bufferAfterMin`. `kind` is `unavailable` (the default: time the person cannot work, which with no title shows as Busy), `block` or `event` (below). `note` says why it is blocked, and `null` clears it. `reason` is for the change record only, and never becomes the note. A title or note you give is shown as written, whatever you have read. With `id` it changes that one, and its kind stays; with `id` and `remove: true` it goes |
 | `op: "time_off"` | `from`, `to`: whole days off (Days off), both included, and `note` if wanted. To unmark, remove it with `op: "busy"` by its id |
 | `op: "override"` | `args`: `day`, `kind`, `ranges`. Changes one day's hours; see below |
@@ -99,6 +99,16 @@ fixed times are on 5-minute steps. Lengths are in minutes.
 - `autoStart: true` (with an `assignee`) starts that employee on each Todo it makes, at its `fixedTime` or as its day begins, through the same dispatch-for-later a person arms by hand. Such a Todo takes none of the person's time: it has no block and is not auto-scheduled, and shows as a line on its day. On a personal board the `assignee` must be an employee of that department (else `409 personal_board`). It is judged again each time a start comes due: if the employee, its department, its person or the Todo no longer allow it, the Todo is made all the same, nobody is started, and the Todo says why. The calendar of a board member starts only that member's own employee. A cron job cannot do this for a person's own employee; this is the way.
 - A repeat has one time of day. Three times a day is three repeats.
 - A repeat on a private board is refused or withheld as it is in the app (who may read it is the app's rule), and the private-board note below says what you carry. A scheduler run has no `calendar` tool.
+
+### What comes first
+
+`orders` in `args` sets what a Todo (`set_todo`) or a repeat (`repeat`, with its `id` or as it is made) comes after. It is a list of 1 to 20 changes, all or none:
+
+- `{ do: "set", earlier, kind }`: `earlier` is a Todo's id or a repeat's. `kind` `"after"` is order only. With `"must_after"` the later one does not happen unless the earlier one is done: between two repeats that day's later one is skipped too, and otherwise the later one is held for a person to choose.
+- `{ do: "remove", order }` takes one off, `"set_aside"` stops the calendar following it and `"count"` follows it again. `order` is the id in brackets in a reply.
+- `{ do: "replace", order, earlier }` waits for something else instead.
+
+Replies list them. A Todo cannot follow a whole repeat, only one day's Todo of it, and a new repeat takes `set` alone. A "Blocked by" link counts on the calendar as `must_after`: set it aside here, or remove the link with `unlink_work_items`. An order wins over preferred times and deadlines, not over fixed times or pinned blocks, which show as out of order. Do not choose for a person what a held one does.
 
 ### A day's hours
 

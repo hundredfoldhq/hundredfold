@@ -1,5 +1,7 @@
 import { whyText } from "../calendar/not-scheduled.js";
 import { ANY_TIME_FLEX } from "../calendar/preferred-time.js";
+import type { EndRef, OrdersReply } from "../calendar/orders/view.js";
+import { endWords, ordersText } from "./calendar-orders-text.js";
 
 /** A calendar as an agent reads it: one line per item, in the calendar's own time zone (contracts/mcp-calendar.md). */
 
@@ -70,6 +72,14 @@ function whenText(clock: Clock, item: Row): string {
 
 const tags = (...parts: Array<string | false | undefined>): string => `[${parts.filter(Boolean).join(", ")}]`;
 
+/** Several earlier ends, each said once. */
+const endsText = (ends: unknown): string => [...new Set((ends as Array<EndRef | null>).map(endWords))].join(" and ");
+
+/** What an order says of a block: what set where it is, and that it is not kept. */
+const orderTags = ({ after, outOfOrder }: Row): Array<string | false> => [
+  Array.isArray(after) && `after ${endsText(after)}`, outOfOrder === true && "out of order",
+];
+
 /** One whose Todo the reader may not read carries none: it is busy time, and there is nothing to do with it by id. */
 function blockText(block: Row): string {
   if (!block.todoId) return `Busy ${tags("block")}`;
@@ -77,6 +87,7 @@ function blockText(block: Row): string {
     `block ${block.id}`, String(block.todoId), block.source === "fixed" && "fixed time", block.source !== "fixed" && block.pinned === true && "pinned",
     Number(block.doneMin) > 0 && `${minutesText(block.doneMin)} done`, block.todoDone === true && "Todo done",
     !!block.deadlineState && block.deadlineState !== "on_track" && stateText(block.deadlineState), block.private === true && "private",
+    ...orderTags(block),
   )}`;
 }
 
@@ -139,16 +150,9 @@ function previewText(clock: Clock, preview: Row): string {
   return `${when} ${title} ${tags(`repeating ${String(preview.seriesId)}`, "not a Todo yet", preview.planned === true && "time chosen by the calendar")}`;
 }
 
-/** An earlier end as the reply names it: by nothing to a reader who may not open it. */
-function endText(end: unknown): string {
-  const ref = end as Row | null | undefined;
-  if (!ref) return "a Todo you can't open";
-  return ref.type === "series" ? oneLine(ref.title) : `${ref.id} ${oneLine(ref.title)}`;
-}
-
 function riskText(item: Row): string {
-  if (item.kind === "held") return `held: it waits for ${endText(item.earlier)}, which was cancelled, so a person has to choose`;
-  if (item.kind === "out_of_order") return `out of order: it comes after ${endText(item.earlier)} but is planned to start before that ends`;
+  if (item.kind === "held") return `held: it waits for ${endWords(item.earlier as EndRef | null)}, which was cancelled, so a person has to choose`;
+  if (item.kind === "out_of_order") return `out of order: it comes after ${endWords(item.earlier as EndRef | null)} but is planned to start before that ends`;
   if (item.kind === "deadline") return `${stateText(item.state)}, ${minutesText(item.shortfallMin)} short${item.reason ? `: ${oneLine(item.reason)}` : ""}`;
   if (item.kind === "unplaced") return `${minutesText(item.min)} not placed: ${whyText(item.why)}`;
   if (item.kind === "needs_estimate") return "needs an estimate";
@@ -165,6 +169,12 @@ function syncText(clock: Clock, sync: Row): string[] {
 
 /** What an agent must pass on about a calendar its owner has not turned on. */
 const NOT_ON = "This calendar is not turned on, so nothing is planned on it until its owner turns it on in the app, under Calendar.";
+
+/** Why a Todo has no time: one that waits for another names it, where the reader is told it. */
+function unplannedText(row: Row): string {
+  if (!row.reason) return "";
+  return row.waitsFor ? `: waiting for ${endsText(row.waitsFor)}` : `: ${whyText(row.reason)}`;
+}
 
 export function calendarText(view: CalendarReply): string {
   const clock = clockOf(view.timeZone);
@@ -185,7 +195,7 @@ export function calendarText(view: CalendarReply): string {
     ...section("At risk:", view.atRisk.map((row) =>
       `${oneLine(row.title)} ${tags(row.todoId ? String(row.todoId) : `repeating ${String(row.seriesId)}`)} ${riskText(row)}`)),
     ...section("Not scheduled:", view.unscheduled.map((row) =>
-      `${oneLine(row.title)} ${tags(String(row.todoId))}${row.remainingMin === null ? "" : ` ${minutesText(row.remainingMin)} left`}${row.reason ? `: ${whyText(row.reason)}` : ""}`)),
+      `${oneLine(row.title)} ${tags(String(row.todoId))}${row.remainingMin === null ? "" : ` ${minutesText(row.remainingMin)} left`}${unplannedText(row)}`)),
     ...section("Schedules:", view.schedules.map((row) => `${oneLine(row.name)} ${tags(String(row.id))}`)),
     ...syncText(clock, view.sync),
   ].join("\n");
@@ -232,10 +242,16 @@ export function flexText(flexMin: unknown): string {
 const preferredPart = (view: Row): string | false =>
   !!view.preferredTime && (view.preferredFlexMin === ANY_TIME_FLEX ? "preferred time any time that day" : `preferred time around ${view.preferredTime}, ${flexText(view.preferredFlexMin)}`);
 
+/** A line with the Todo's orders after it, as a sentence of their own. */
+function withOrders(line: string, orders: unknown): string {
+  const said = ordersText(orders as OrdersReply | undefined);
+  return said ? `${line.replace(/\.$/, "")}.${said}` : line;
+}
+
 /** A Todo's scheduling fields in one line. */
 export function scheduleText(view: Row): string {
   const planned = plannedText(view.planned as Row | null | undefined);
-  return `${view.todoId} on the calendar of ${view.owner}: ${[
+  const line = `${view.todoId} on the calendar of ${view.owner}: ${[
     ...effortText(view),
     view.autoSchedule ? "auto-scheduled" : "not auto-scheduled",
     !!view.fixedStart && `fixed at ${view.fixedStart} for ${minutesText(view.fixedDurationMin)}`,
@@ -246,4 +262,5 @@ export function scheduleText(view: Row): string {
     `${view.deadlineKind} deadline`,
     !!view.deadlineState && stateText(view.deadlineState),
   ].filter(Boolean).join(", ")}${planned ? `. ${planned}` : ""}${view.calendarEnabled === false ? `. ${NOT_ON}` : ""}`;
+  return withOrders(line, view.orders);
 }

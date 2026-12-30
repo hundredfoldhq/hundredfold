@@ -76,6 +76,8 @@ async function setTodo(call: Call): Promise<string> {
   const path = `/api/work-items/${todo}/schedule`;
   const what = `scheduling ${decodeURIComponent(todo)}`;
   const body = scheduleBody(fields);
+  // With nothing to set it is a read, which is how an agent learns what a Todo comes after.
+  if (Object.keys(without(body, "reason")).length === 0) return scheduleText(await send(call, what, "GET", path));
   // The version is read here, and once more if somebody wrote between, so an agent never handles one.
   for (let attempt = 0; ; attempt++) {
     const current = await send(call, what, "GET", path);
