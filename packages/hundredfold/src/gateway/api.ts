@@ -11,6 +11,7 @@ import fs from "node:fs";
 import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
+import { notesOn } from "../shared/notes-config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
 import type { ChatBlockEnvelope, DelegatedActivity, Employee, Engine, HundredfoldConfig, JsonObject, Session } from "../shared/types.js";
 import { isBoundaryInterruptibleEngine, isInterruptibleEngine, isSteerableEngine, reportsTurnProgress } from "../shared/types.js";
@@ -1726,13 +1727,13 @@ export async function handleApiRequest(
     if (method === "GET" && pathname === "/api/features") {
       const config = context.getConfig();
       return json(res, {
-        notesEnabled: config.gateway.notesEnabled === true,
+        notesEnabled: notesOn(config),
         calendarEnabled: calendarOn(config),
       });
     }
 
     if (pathname === "/api/notes" || pathname === "/api/notes/read") {
-      if (context.getConfig().gateway.notesEnabled !== true) {
+      if (!notesOn(context.getConfig())) {
         return json(res, { error: "Notes are not enabled" }, 404);
       }
     }

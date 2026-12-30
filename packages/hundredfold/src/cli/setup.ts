@@ -239,7 +239,7 @@ gateway:
   port: 7777
   host: "127.0.0.1"
   authRequired: true
-  notesEnabled: false
+  notesEnabled: true
 engines:
   default: claude
   claude:

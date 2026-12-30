@@ -3,6 +3,7 @@ import { Navigate } from 'react-router-dom'
 import { lazyRoute } from '@/lib/lazy-route'
 import { RouteLoading } from '@/components/route-loading'
 import { useFeatures } from '@/hooks/use-features'
+import { useInTab } from '@/components/shell/in-tab'
 import { TodosBoardRedirect, TodosIndexRedirect } from '@/routes/todos/board/todos-index-redirect'
 import { LegacyChatRedirect } from '@/routes/chat/legacy-chat-redirect'
 import type { AppRouteId } from '@/lib/app-routes'
@@ -33,8 +34,16 @@ export const AppRoutePage = lazyRoute(() => import('@/apps/app-route-page'), 'ap
 
 function NotesFeatureRoute() {
   const { data: features, isPending } = useFeatures()
+  const inTab = useInTab()
   if (isPending) return <RouteLoading />
-  return features?.notesEnabled === true ? <NotesPage /> : <Navigate to="/" replace />
+  if (features?.notesEnabled === true) return <NotesPage />
+  // A tab cannot redirect: the workspace puts the address of the tab in front back, and the tab is left blank.
+  if (!inTab) return <Navigate to="/" replace />
+  return (
+    <div role="status" className="flex flex-1 items-center justify-center p-8 text-center text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
+      Notes are turned off.
+    </div>
+  )
 }
 
 /** Every page route's element by its id. The chat route is the workspace's and has none here. */

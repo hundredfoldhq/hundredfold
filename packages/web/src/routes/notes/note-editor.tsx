@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Check, ChevronLeft, PenLine } from "@/components/ui/icon"
+import { Check, ChevronLeft, PanelLeft, PenLine } from "@/components/ui/icon"
 import { ApiError, api } from "@/lib/api"
 import { MarkdownView } from "@/components/markdown-view"
 import { cn } from "@/lib/utils"
@@ -228,12 +228,15 @@ export function NoteEditor({
   isDark,
   onBack,
   backLabel = "Notes",
+  onShowList,
   onSaved,
 }: {
   note: NoteDocument
   isDark: boolean
   onBack?: () => void
   backLabel?: string
+  /** Opens the sidebar's note list, when it is not on screen. */
+  onShowList?: () => void
   onSaved?: (note: NoteDocument) => void
 }) {
   const editor = useRevisionSafeNote(note, onSaved)
@@ -273,8 +276,14 @@ export function NoteEditor({
   const hasBody = editor.draft.body.trim().length > 0
 
   return (
-    <section className="relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
-      <header className="absolute inset-x-2 top-1 z-10 flex min-h-12 items-center gap-2 lg:inset-x-4 lg:top-2">
+    // Laid out by the pane it is in, not by the window: beside the sidebar it can be far narrower than the window.
+    <section className="@container/note relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
+      <header className="absolute inset-x-2 top-1 z-10 flex min-h-12 items-center gap-2 @xl/note:inset-x-4 @xl/note:top-2">
+        {onShowList && (
+          <Button variant="ghost" size="icon" aria-label="Show the note list" onClick={onShowList} className="shrink-0 text-[var(--text-tertiary)]">
+            <PanelLeft size={18} aria-hidden />
+          </Button>
+        )}
         {onBack && (
           <Button
             variant="ghost"
@@ -286,7 +295,7 @@ export function NoteEditor({
             <span className="max-w-[38vw] truncate">{backLabel}</span>
           </Button>
         )}
-        <span className="absolute left-1/2 -translate-x-1/2 tabular-nums text-[length:var(--text-caption1)] text-[var(--text-tertiary)] lg:static lg:ml-1 lg:translate-x-0">
+        <span className="absolute left-1/2 -translate-x-1/2 tabular-nums text-[length:var(--text-caption1)] text-[var(--text-tertiary)] @xl/note:static @xl/note:ml-1 @xl/note:translate-x-0">
           {saveLabel(editor.phase)}
         </span>
         <div className="ml-auto flex shrink-0 items-center">
@@ -307,7 +316,7 @@ export function NoteEditor({
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-36 pt-16 lg:px-14 lg:pb-32 lg:pt-20">
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-36 pt-16 @xl/note:px-14 @xl/note:pb-32 @xl/note:pt-20">
         <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col">
           <div className="tabular-nums text-center text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             {formatEditedAt(note.updatedAt)}
@@ -316,7 +325,7 @@ export function NoteEditor({
             aria-label="Note title"
             value={editor.draft.title}
             onChange={(event) => editor.change({ ...editor.draft, title: event.target.value })}
-            className="notes-title mt-5 w-full border-0 bg-transparent text-balance font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] lg:mt-7"
+            className="notes-title mt-5 w-full border-0 bg-transparent text-balance font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] @xl/note:mt-7"
             placeholder="Note title"
           />
           {editing ? (
@@ -359,7 +368,7 @@ export function NoteEditor({
           aria-label={editor.phase === "conflict" ? "Note changed elsewhere" : "Note save paused"}
           // It floats over the note, so its soft ground sits on an opaque one.
           className={cn(
-            "absolute inset-x-4 top-14 z-20 mx-auto max-w-[680px] bg-overlay p-3 shadow-overlay lg:top-16",
+            "absolute inset-x-4 top-14 z-20 mx-auto max-w-[680px] bg-overlay p-3 shadow-overlay @xl/note:top-16",
             editor.phase === "conflict" ? "bg-[linear-gradient(var(--warning-soft),var(--warning-soft))]" : "bg-[linear-gradient(var(--danger-soft),var(--danger-soft))]",
           )}
           action={editor.phase === "conflict" ? (
