@@ -80,7 +80,8 @@ A run with no Todo recorded was shown nobody knows what, so its words, and those
 who is kept from anything: every board member, and any other owner while some board is private. That is every run from before this
 was recorded, so on nearly every such calendar the reasons already there are withheld until a later run or the placer rewrites the block.
 
-This covers what a run is told. A person reading a run's words is answered by the session's private boards, as before.
+A person, or a session other than a run, reading those words is answered by the same rule, asked of whoever is reading
+([calendar-api.md](calendar-api.md)).
 
 ## Personal agents (proposed, calls C82 and C84)
 

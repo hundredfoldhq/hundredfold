@@ -184,3 +184,19 @@ describe("a later run's record, once its owner loses their role on a board", () 
     expect(JSON.stringify(record)).not.toContain(SECRET);
   });
 });
+
+describe("a run with no record of what it was shown", () => {
+  const forget = (runId: string) => h.db.prepare("DELETE FROM calendar_run_todos WHERE run_id = ?").run(runId);
+
+  it("gives its words to nobody who could be missing something it names", async () => {
+    const { runId } = await ran(member);
+    forget(runId);
+    for (const [name, reply] of Object.entries(await replies(member, runId))) expect.soft(JSON.stringify(reply), name).not.toContain("Moved after");
+  });
+
+  it("still gives them to the operator while no board is private", async () => {
+    const { runId } = await ran("@operator");
+    forget(runId);
+    for (const [name, reply] of Object.entries(await replies("@operator", runId))) expect(JSON.stringify(reply), name).toContain(WHY);
+  });
+});

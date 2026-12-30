@@ -718,7 +718,10 @@ The rest has no Undo there. Put it right like this:
 
 **Scheduler runs**, in the same place, has each run with what set it off, what it cost, what it changed and why, what it
 decided against and what was not applied. Skipped checks are listed too. A run's reasons are hidden from anyone who cannot
-read everything the run was shown, and the app says so.
+read everything the run was shown, or that an earlier run whose reasons it was given was shown, and the app says so.
+Access is checked when you read: a board you have lost since, or one made private since, hides the reasons again. A run
+from before Hundredfold recorded what it was shown has its reasons hidden from board members, and from everyone else
+while a board is private.
 
 ### Undo a run
 

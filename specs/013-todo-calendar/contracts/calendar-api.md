@@ -30,10 +30,14 @@ In the config reply, `issues[]` is `problems` with where each is: `{message, key
 file has problems). `caps` is `{runsPerDay: {used, limit}, monthlyUsd: {used, limit}}`, counted in the owner's time zone.
 `allowed` is `{engines, models, employees}`, what the operator lets users' files name; a member and a session never get it.
 
-A run's words (its `summary`, each `why`, and the `reason` on a block's image) are given only to a viewer who may read
-all its session was shown. For anyone else a run has `summary: null`, empty `why`s and `reasonWithheld: true`, and
-changes to Todos they may not read are left out; `atRisk[]` never names such a Todo. A block and a `changedSinceSeen`
-entry whose reason was a run's carry `reasonWithheld: true` in the same case. The key is absent otherwise.
+A run's words (its `summary`, each `why`, and the `reason` on a block's image) are given only to a viewer who may read,
+at the time of reading, every Todo those words can name and every private board the run's session carries. Which Todos
+those are, and what a run with none recorded means, is as for what a later run is given
+([mcp-calendar.md](mcp-calendar.md)). For anyone else a run has `summary: null`, empty `why`s and `reasonWithheld: true`,
+and changes to Todos they may not read are left out; `atRisk[]` never names such a Todo. A block and a `changedSinceSeen`
+entry whose reason was a run's carry `reasonWithheld: true` in the same case. The key is absent otherwise. A run that was
+not applied holds only the gateway's own words, which ask for the session's private boards alone. What a block said
+before a run (`changes[].before.reason`) is an earlier run's words, and is given only as that run's are.
 
 `blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, estimateMin, estimateKind,
 private, reason`. `estimateMin` and `estimateKind` are the Todo's own, so that a block on a guessed estimate can say so.
@@ -77,7 +81,7 @@ there, which they still read). `boards[]` then leaves that board out, and a Todo
 Todos with remaining work and no block, with `reason`.
 
 A change about a Todo the reader may not read is left out of `changes[]`, and undoing it answers `404`;
-a run's `reason` is there only for a reader who is on every private board its session carries, and so is a private `reason` (call C57); `before` and `after` never carry a
+a run's `reason`, also where a change the calendar made itself repeats it on a block it put back, is there only for a reader who may have that run's words (above), and a private `reason` only for one on every private board it came from (call C57); `before` and `after` never carry a
 block's reason. `undoable` says whether it could be put back at the time of reading, so an undo may still be
 refused and the page shows the refusal. A change to a repeating Todo, or a skip of one of its Todos (listed with that
 Todo's `todoId` and `title`), is never undoable from here (`409
