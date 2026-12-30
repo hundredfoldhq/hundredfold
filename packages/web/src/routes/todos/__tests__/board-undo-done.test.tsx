@@ -1,3 +1,4 @@
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
 import "@/test/preload-dialogs"
@@ -6,7 +7,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { ApiError, type WorkItemCompactWire, type WorkItemStatusWire } from "@/lib/api"
 import { answerCascadeClose } from "@/test/cascade-close"
-import { canUndoDone } from "../board/board-callout"
+import { canUndoDone } from "../board/can-undo-done"
 import TodoBoardPage from "../board/board-page"
 import { clearBoardScrollCache } from "../board/board-route"
 import { CascadeCloseHost } from "../cascade-close-host"
@@ -79,8 +80,10 @@ beforeEach(() => {
 })
 
 function renderBoard() {
+  // The stack outlives the board, as it does in the app, so what the board takes back with it can be seen.
+  render(<Notices />)
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-  render(
+  return render(
     <QueryClientProvider client={client}>
       <CascadeCloseHost />
       <MemoryRouter initialEntries={["/todos/b/platform"]}>
@@ -172,6 +175,17 @@ describe("Undo on the board's moved to Done message", () => {
     await waitFor(() => expect(setWorkItemStatus).toHaveBeenLastCalledWith("TSK-5", "in_review", undefined, { undoClose: true }))
   })
 
+  it("leaves with the board it was offered on, which is the one it would move the Todo on", async () => {
+    const board = renderBoard()
+    await moveFromMenu("TSK-5", "done")
+    await screen.findByText("TSK-5 moved to Done")
+
+    board.unmount()
+
+    expect(undoButton()).toBeNull()
+    expect(screen.queryByText("TSK-5 moved to Done")).toBeNull()
+  })
+
   it("goes once the same Todo is moved again, so it cannot override the later move", async () => {
     renderBoard()
     fireEvent.click(await screen.findByTestId("board-closed-rail"))
@@ -179,6 +193,19 @@ describe("Undo on the board's moved to Done message", () => {
     await screen.findByText("TSK-5 moved to Done")
     await moveFromMenu("TSK-5", "backlog")
     await screen.findByText("TSK-5 moved to To do")
+    expect(undoButton()).toBeNull()
+  })
+
+  it("goes as that later move is asked for, before the gateway has answered it", async () => {
+    renderBoard()
+    fireEvent.click(await screen.findByTestId("board-closed-rail"))
+    await moveFromMenu("TSK-5", "done")
+    await screen.findByText("TSK-5 moved to Done")
+    setWorkItemStatus.mockReturnValueOnce(new Promise(() => {}))
+
+    await moveFromMenu("TSK-5", "backlog")
+
+    await waitFor(() => expect(setWorkItemStatus).toHaveBeenCalledTimes(2))
     expect(undoButton()).toBeNull()
   })
 })

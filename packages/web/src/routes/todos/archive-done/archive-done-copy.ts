@@ -22,8 +22,8 @@ export function archiveDoneQuestion(counts: ArchiveDoneSessionsResult): string {
   return `${head}${deferredSentence(counts.deferred)}`
 }
 
-/** What the toast says once the real call is done. */
-export function archiveDoneToast(counts: ArchiveDoneSessionsResult): string {
+/** What the notice says once the real call is done. */
+export function archiveDoneNotice(counts: ArchiveDoneSessionsResult): string {
   const head = `Archived ${plural(counts.sessions, "session", "sessions")} from ${plural(counts.todos, "done Todo", "done Todos")}.`
   return `${head}${deferredSentence(counts.deferred)}`
 }

@@ -5,12 +5,12 @@ import { AuthStateIcon, AuthStateLabel } from "./auth-motion"
 import {
   AccountField,
   DEFAULT_WAIT_SECONDS,
-  ErrorBanner,
   isRateLimited,
   submitClass,
   useWaitCountdown,
   waitSentence,
 } from "./account-form-parts"
+import { Banner } from "@/components/ui/banner"
 
 /** What the person is told when sign-in fails. A 401 carries one fixed sentence for an unknown email, a wrong
  *  password and a disabled account alike; nothing here may tell them apart. */
@@ -82,7 +82,7 @@ export function SignInForm({ onSignIn }: { onSignIn: (email: string, password: s
         onChange={(e) => form.setPassword(e.target.value)}
       />
 
-      {form.message && <ErrorBanner id="hundredfold-signin-error">{form.message}</ErrorBanner>}
+      {form.message && <Banner level="error" id="hundredfold-signin-error" aria-live="polite" className="animate-auth-reveal">{form.message}</Banner>}
 
       <button type="submit" disabled={!form.ready} aria-label={form.busy ? "Signing in" : "Sign in"} className={submitClass}>
         <AuthStateIcon busy={form.busy} idleIcon={KeyRound} size={16} />

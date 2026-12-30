@@ -137,7 +137,7 @@ function BusyCard({ item, busy, owner, data, sheet, room, now, trailing, classNa
   const write = useCalendarWrite()
   const text = cardText(item, data)
   const removable = busy.kind === "block" && !busy.allDay && !busy.repeat
-  const remove = () => write.run(() => deleteBusy(busy.id), () => raiseNotice({ title: `Deleted ${text.title}`, description: "Undo it from Recent changes." }))
+  const remove = () => write.run(() => deleteBusy(busy.id), () => raiseNotice({ level: "success", title: `Deleted ${text.title}`, description: "Undo it from Recent changes." }))
   return (
     <>
       <Face

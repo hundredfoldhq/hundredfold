@@ -5,6 +5,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { HOOK_RUN_STATUSES, type HookRun, type HookRunStatus } from "@/lib/api-hooks"
 import { RunTable } from "./run-table"
 import type { useHookRunParams } from "./use-hook-params"
+import { Banner } from "@/components/ui/banner"
 
 /** The sentinel the two selects use for "no filter": a React Aria item's value
  *  must be a non-empty string, so the absent param is named rather than empty. */
@@ -88,9 +89,9 @@ function RunBody({ runs, loading, error, now }: { runs: readonly HookRun[]; load
   if (loading) return <Skeleton height={200} className="rounded-[var(--radius-lg)]" data-testid="run-log-loading" />
   if (error) {
     return (
-      <div role="alert" className="rounded-[var(--radius-lg)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+      <Banner level="error">
         {error}
-      </div>
+      </Banner>
     )
   }
   if (runs.length === 0) {

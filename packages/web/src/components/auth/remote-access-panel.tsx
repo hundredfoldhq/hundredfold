@@ -5,6 +5,7 @@ import { gatewayTransport } from "@/lib/gateway-transport"
 import { copyText } from "@/platform"
 import { AuthStateIcon, AuthStateLabel } from "./auth-motion"
 import { PRODUCT_NAME } from "@/lib/brand"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 interface RemoteAccessPanelProps {
   authState: Partial<AuthState> | null
@@ -184,9 +185,9 @@ export function RemoteAccessPanel({ authState, devices = [], onCreatePairingCode
       </div>
 
       {error && (
-        <div className="text-[length:var(--text-footnote)] text-[var(--system-red)]">
+        <InlineMessage level="error" as="div">
           {error}
-        </div>
+        </InlineMessage>
       )}
     </div>
   )

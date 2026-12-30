@@ -21,6 +21,7 @@ import { scheduleFields } from "./fields"
 import { useCalendarEnabled } from "./use-calendar-enabled"
 import { useReadsCalendar } from "./use-reads-calendar"
 import { useTodoSchedule } from "./use-todo-schedule"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The Todo rail's Schedule group (todo.html): the two dates, and with the calendar on, what the scheduler works
  * from. A board member has the same group: to change where they collaborate on the board, to read where they only view
@@ -132,7 +133,7 @@ export function ScheduleGroup({ detail, children }: { detail: WorkItemDetailWire
         {children}
         {schedule.pending && <FieldsPending detail={detail} />}
         {schedule.view && <Fields detail={detail} view={schedule.view} schedule={schedule} />}
-        {schedule.error && <p role="alert" className="mt-1 text-[11.5px] text-[var(--system-red)]">{schedule.error}</p>}
+        {schedule.error && <InlineMessage level="error" size="caption" className="mt-1 text-[11.5px]">{schedule.error}</InlineMessage>}
       </div>
     </>
   )

@@ -12,6 +12,7 @@ import { CommentAuthor } from "../attribution"
 import { useAddTodoComment } from "../use-todo-comment"
 import { VisibleToCreatorHint, VisibleToMembersHint, type CreatorReader } from "../visibility-hint"
 import { useCommentDraft } from "./comment-draft"
+import { raiseNotice } from "@/lib/notices"
 
 /* The box a comment or a reply is written in. The Comments tab has one for new comments (at the
  * head of the list on desktop, fixed at the bottom on a phone, where it takes replies too) and, on
@@ -28,7 +29,6 @@ interface PendingFile {
 interface ComposerProps {
   workItemId: string
   byName: Map<string, Employee>
-  announce: (message: string) => void
   visibleToMembers: boolean
   creatorReader: CreatorReader | null
   /** The Todo is on a personal board, where nobody can be started on it. */
@@ -46,7 +46,7 @@ interface ComposerProps {
 }
 
 /** A composer's draft and files, kept per Todo outside the tab, and the send that clears them. */
-function useComposer({ workItemId, replyTo, announce, onSent, onRestored }: ComposerProps) {
+function useComposer({ workItemId, replyTo, onSent, onRestored }: ComposerProps) {
   const slot = replyTo ? `reply:${replyTo.id}` : "composer"
   const [draft, setDraft] = useCommentDraft(`${workItemId}:${slot}`, "")
   const [pending, setPending] = useCommentDraft<PendingFile[]>(`${workItemId}:${slot}:pending`, [])
@@ -60,7 +60,7 @@ function useComposer({ workItemId, replyTo, announce, onSent, onRestored }: Comp
     setPending([])
     onSent(replyTo)
     void send.mutateAsync({ body, parentCommentId: replyTo?.id, files: pending.map((entry) => entry.file) }).catch((error: unknown) => {
-      announce(operatorSafeTodoError(error, "Couldn't post the comment"))
+      raiseNotice({ level: "error", title: operatorSafeTodoError(error, "Couldn't post the comment") })
       restore()
     })
   }
@@ -79,7 +79,7 @@ function useComposer({ workItemId, replyTo, announce, onSent, onRestored }: Comp
   const stage = (attached: File[]) => {
     // The native app cannot send a file over its upload cap: say so now, not when the comment fails to post.
     const { accepted: files, error } = refuseOversizeAttachments(attached)
-    if (error) announce(error)
+    if (error) raiseNotice({ level: "error", title: error })
     if (files.length === 0) return
     setPending((current) => [...current, ...files.map((file) => ({ key: `${file.name}-${file.size}-${crypto.randomUUID()}`, file }))])
   }
@@ -105,10 +105,10 @@ function sendOnEnter(event: KeyboardEvent, submit: () => void) {
   submit()
 }
 
-function stagePasted(event: ClipboardEvent<HTMLTextAreaElement>, stage: (files: File[]) => void, announce: (message: string) => void) {
+function stagePasted(event: ClipboardEvent<HTMLTextAreaElement>, stage: (files: File[]) => void) {
   const files = [...event.clipboardData.files]
   if (files.length === 0) {
-    readUnreportedImages(event.clipboardData, event.currentTarget)?.then(stage).catch(() => announce("Couldn't read the image on the clipboard"))
+    readUnreportedImages(event.clipboardData, event.currentTarget)?.then(stage).catch(() => raiseNotice({ level: "error", title: "Couldn't read the image on the clipboard" }))
     return
   }
   event.preventDefault()
@@ -139,7 +139,7 @@ export function CommentComposer(props: ComposerProps) {
           onKeyDown={(event) => {
             if (!picker.onKeyDown(event)) sendOnEnter(event, submit)
           }}
-          onPaste={(event) => stagePasted(event, stage, props.announce)}
+          onPaste={(event) => stagePasted(event, stage)}
           onPointerDown={(event) => event.stopPropagation()}
           aria-label={replyTo ? "Reply" : "Add a comment"}
           data-testid={`${testId}-input`}

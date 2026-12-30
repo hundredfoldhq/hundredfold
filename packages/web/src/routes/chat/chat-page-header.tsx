@@ -1,5 +1,4 @@
 import type { ReactNode } from 'react'
-import { ChatCopyToast } from '@/components/chat/chat-copy-toast'
 import { ChatHeaderPills } from '@/components/chat/chat-tabs'
 
 export function ChatPageHeader({
@@ -13,7 +12,6 @@ export function ChatPageHeader({
   moreMenu,
   mobileWorkingSet,
   stripOnly,
-  copiedField,
   hideDesktop,
 }: {
   hideOnMobile: boolean
@@ -26,13 +24,7 @@ export function ChatPageHeader({
   moreMenu: ReactNode
   mobileWorkingSet?: ReactNode
   stripOnly?: boolean
-  copiedField: string | null
   hideDesktop?: boolean
 }) {
-  return (
-    <>
-      <ChatHeaderPills {...{ hideOnMobile, hideDesktop, title, subtitle, chatId, backTo, onBack, onNew, moreMenu, mobileWorkingSet, stripOnly }} />
-      {copiedField && <ChatCopyToast placement="page" />}
-    </>
-  )
+  return <ChatHeaderPills {...{ hideOnMobile, hideDesktop, title, subtitle, chatId, backTo, onBack, onNew, moreMenu, mobileWorkingSet, stripOnly }} />
 }

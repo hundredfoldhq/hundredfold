@@ -1,11 +1,12 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
+import { fireEvent, screen, waitFor , render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import SettingsPage from '../page'
 import { CONFIG_COMMIT_DEBOUNCE_MS } from '../use-config-commit'
 import { renderSettingsAt } from './settings-sections-support'
-import { registerNoticeSink } from '@/lib/notices'
 
 /* The connector fields, typed one key at a time as a person does it. A list or an ID is
  * only right once it is finished, so what is checked is both what gets written at the
@@ -302,14 +303,13 @@ describe('typing into a connector field', () => {
 
   it('does not reload connectors when the change before it was refused', async () => {
     apiMocks.updateConfig.mockRejectedValue(new Error('disk full'))
-    const said = vi.fn()
-    registerNoticeSink(said)
+    render(<Notices />)
     const { user } = await open()
 
     await user.type(slackUsers(), 'U1')
     await user.click(reloadConnectors())
 
-    await waitFor(() => expect(said).toHaveBeenCalledWith(expect.objectContaining({ title: 'Not reloaded: the last change was not saved' })))
+    await waitFor(() => expect(noticeTitles()).toContain('Not reloaded: the last change was not saved'))
     expect(apiMocks.reloadConnectors).not.toHaveBeenCalled()
   })
 

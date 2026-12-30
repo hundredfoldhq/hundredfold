@@ -17,6 +17,8 @@ import { chatTitle, MACHINE_NOTICE, NONE_YET, NONE_YET_MAY, phaseOf, PHASE_LABEL
 import { firstChoice, memberEnginePicker } from "./engine-picker"
 import { useChatChanges, useMemberChatList } from "./use-member-chats"
 import { useEmployeeChanges, useMemberAllowance, useMemberEmployees } from "./use-member-employees"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* A board member's own employees and their chats (spec 013, personal-department.md section 6; calls C95 and C97). What the gateway lists
  * is all this page knows: employees to start a chat with, chats and the work on Todos shown apart, and whether the member may make an
@@ -25,7 +27,6 @@ import { useEmployeeChanges, useMemberAllowance, useMemberEmployees } from "./us
 const CARD = "rounded-[var(--radius-lg)] bg-surface-secondary"
 const HEAD = "px-[var(--space-2)] text-[length:var(--text-footnote)] font-[var(--weight-semibold)] uppercase tracking-wide text-[var(--text-tertiary)]"
 const NOTE = "text-[length:var(--text-footnote)] text-[var(--text-secondary)]"
-const ERROR = "text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
 
 function modelText(employee: Pick<MemberOwnEmployeeWire, "engine" | "model">): string {
   return `${engineDisplayName(employee.engine)} · ${employee.model ?? "Follows the default model"}`
@@ -51,8 +52,8 @@ function Allowance({ allowance }: { allowance: MemberAllowanceWire }) {
   let words = `${used}, ${again}.`
   if (!allowance.on) { state = "off"; words = "Your assistants are turned off. An owner can turn them on." }
   else if (allowance.hold) { state = allowance.hold.reason === "limit" ? "limit" : "held"; words = `${used}. ${allowance.hold.message}` }
-  const tone = state === "under" ? NOTE : "text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]"
-  return <p data-testid="own-allowance" data-state={state} role={state === "under" ? undefined : "status"} className={`${CARD} px-[var(--space-4)] py-[var(--space-3)] ${tone}`}>{words}</p>
+  if (state === "under") return <p data-testid="own-allowance" data-state={state} className={`${CARD} px-[var(--space-4)] py-[var(--space-3)] ${NOTE}`}>{words}</p>
+  return <Banner level="warning" data-testid="own-allowance" data-state={state}>{words}</Banner>
 }
 
 /** What a chat's row says apart from its title: how it stands, and for a stop, who ended it. */
@@ -81,7 +82,7 @@ function ChatRow({ chat }: { chat: MemberChatWire }) {
             {chat.kind === "todo-work" && chat.todo ? ` · Todo ${chat.todo.id}` : ""}
             {` · ${formatRelativeTime(chat.lastActivity)}`}
           </span>
-          {why && <span className="block text-[length:var(--text-caption1)] text-[var(--warning-soft-foreground)]">{why}</span>}
+          {why && <InlineMessage level="warning" size="caption" as="span" className="block">{why}</InlineMessage>}
         </span>
         <Standing chat={chat} />
         <ChevronRight size={16} aria-hidden className="shrink-0 text-[var(--text-tertiary)]" />
@@ -120,7 +121,7 @@ function StartChat({ employee, onDone }: { employee: Pick<MemberOwnEmployeeWire,
     >
       <label htmlFor={field} className="text-[length:var(--text-caption1)] font-[var(--weight-medium)] text-[var(--text-secondary)]">What do you want to ask {employee.displayName}?</label>
       <Textarea id={field} rows={3} value={prompt} autoFocus onChange={(event) => setPrompt(event.target.value)} />
-      {start.isError && <p role="alert" data-testid="start-chat-error" className={ERROR}>{accountsErrorText(start.error, "Couldn't start the chat.")}</p>}
+      {start.isError && <InlineMessage level="error" data-testid="start-chat-error">{accountsErrorText(start.error, "Couldn't start the chat.")}</InlineMessage>}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onDone}>Cancel</Button>
         <Button type="submit" disabled={!ready || start.isPending}>{start.isPending ? "Starting…" : "Start chat"}</Button>
@@ -146,7 +147,7 @@ function UnreadableCard({ employee, changes }: { employee: MemberUnreadableEmplo
         <RemoveControl name={UNREADABLE_WORDS} isSelf={false} busy={busy} onRemove={() => changes.remove.mutate(employee.name)} question={UNREADABLE_REMOVE_QUESTION} />
       </div>
       {changes.remove.isError && changes.remove.variables === employee.name && (
-        <p role="alert" data-testid="remove-employee-error" className={`px-[var(--space-4)] pb-[var(--space-3)] ${ERROR}`}>{accountsErrorText(changes.remove.error, "Couldn't remove it.")}</p>
+        <InlineMessage level="error" data-testid="remove-employee-error" className="px-[var(--space-4)] pb-[var(--space-3)]">{accountsErrorText(changes.remove.error, "Couldn't remove it.")}</InlineMessage>
       )}
     </li>
   )
@@ -183,7 +184,7 @@ function EmployeeCard({ employee, picker, changes }: { employee: MemberOwnEmploy
           )}
         </details>
       )}
-      {removeFailed && <p role="alert" data-testid="remove-employee-error" className={`px-[var(--space-4)] pb-[var(--space-3)] ${ERROR}`}>{accountsErrorText(changes.remove.error, "Couldn't remove it.")}</p>}
+      {removeFailed && <InlineMessage level="error" data-testid="remove-employee-error" className="px-[var(--space-4)] pb-[var(--space-3)]">{accountsErrorText(changes.remove.error, "Couldn't remove it.")}</InlineMessage>}
       {mode === "chat" && <StartChat employee={employee} onDone={() => setMode(null)} />}
       {mode === "change" && (
         <div className="px-[var(--space-4)] pb-[var(--space-4)]">
@@ -218,7 +219,7 @@ function AddEmployee({ standing, picker, changes }: { standing: MemberEmployeesW
     <section aria-label="Add an agent" data-testid="add-employee" className={`${CARD} flex flex-col gap-[var(--space-3)] px-[var(--space-4)] py-[var(--space-4)]`}>
       <h2 className="text-[length:var(--text-subheadline)] font-[var(--weight-semibold)] text-[var(--text-primary)]">Add an agent</h2>
       <p data-testid="add-employee-notice" className={NOTE}>{MACHINE_NOTICE}</p>
-      {!may && standing.makeRefusal && <p data-testid="add-employee-why" role="status" className={NOTE}>{standing.makeRefusal.message}</p>}
+      {!may && standing.makeRefusal && <InlineMessage level="info" data-testid="add-employee-why">{standing.makeRefusal.message}</InlineMessage>}
       {may && !adding && <div><Button ref={button} variant="secondary" data-testid="add-employee-button" onClick={() => { changes.make.reset(); setAdding(true) }}><Plus size={16} aria-hidden />Add an agent</Button></div>}
       {may && adding && (
         <EmployeeForm
@@ -288,7 +289,7 @@ export default function MemberEmployees() {
       <div className="mx-auto flex h-full min-h-0 w-full max-w-[720px] flex-col gap-[var(--space-6)] overflow-y-auto px-[var(--space-4)] py-[var(--space-8)] md:px-[var(--space-6)]" data-testid="member-employees">
         <h1 className="px-[var(--space-2)] text-[length:var(--text-title1)] font-[var(--weight-semibold)] tracking-[-0.02em] text-[var(--text-primary)]">Your agents</h1>
         {(list.isPending || employees.isPending) && !failed && <RouteLoading />}
-        {failed !== null && <p role="alert" className={`px-[var(--space-2)] ${ERROR}`}>{accountsErrorText(failed, "Couldn't load your agents.")}</p>}
+        {failed !== null && <Banner level="error">{accountsErrorText(failed, "Couldn't load your agents.")}</Banner>}
         {list.data && employees.data && (
           <Loaded
             standing={employees.data} allowance={allowance.data}

@@ -1,5 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { Notices } from "@/components/ui/notices"
+import { noticeTitles } from "@/test/notices"
 import { SaveLink } from "../save-link"
 
 const save = vi.hoisted(() => vi.fn())
@@ -14,6 +16,8 @@ const file = { url: "/api/files/doc-1", name: "spec.pdf" }
 function standalone(on: boolean) {
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: on && query.includes("standalone"), media: query, addEventListener() {}, removeEventListener() {} }))
 }
+
+beforeEach(() => { render(<Notices />) })
 
 afterEach(() => {
   vi.unstubAllGlobals()
@@ -36,8 +40,19 @@ describe("SaveLink", () => {
     render(<SaveLink href="/x" file={file} label="Save spec.pdf">x</SaveLink>)
     expect(screen.queryByRole("link")).toBeNull()
     fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf" }))
-    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Tap again to save"))
+    await waitFor(() => expect(noticeTitles()).toEqual(["Tap again to save"]))
     expect(save).toHaveBeenCalledWith(file)
+  })
+
+  it("names the file, and keeps what was said about one when another is saved", async () => {
+    standalone(true)
+    save.mockResolvedValue({ outcome: "failed" })
+    render(<><SaveLink href="/x" file={file} label="Save spec.pdf">x</SaveLink><SaveLink href="/y" file={{ url: "/api/files/doc-2", name: "plan.pdf" }} label="Save plan.pdf">y</SaveLink></>)
+    fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf" }))
+    fireEvent.click(screen.getByRole("button", { name: "Save plan.pdf" }))
+    await waitFor(() => expect(noticeTitles()).toHaveLength(2))
+    expect(screen.getByText("spec.pdf")).toBeTruthy()
+    expect(screen.getByText("plan.pdf")).toBeTruthy()
   })
 
   it("stays silent when the file was shared", async () => {
@@ -46,7 +61,7 @@ describe("SaveLink", () => {
     render(<SaveLink href="/x" file={file} label="Save spec.pdf">x</SaveLink>)
     fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf" }))
     await waitFor(() => expect(save).toHaveBeenCalled())
-    expect(screen.queryByRole("status")).toBeNull()
+    expect(noticeTitles()).toEqual([])
   })
 
   it("offers nothing in an installed app for an address that is not a gateway file", () => {
@@ -69,23 +84,24 @@ describe("SaveLink", () => {
       const button = screen.getByRole("button", { name: "Save spec.pdf to Downloads" })
       expect(button.getAttribute("title")).toBe("Save to Downloads")
       fireEvent.click(button)
-      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved spec.pdf to Downloads"))
+      await waitFor(() => expect(noticeTitles()).toEqual(["Saved spec.pdf to Downloads"]))
       expect(save).toHaveBeenCalledWith(file)
     })
 
-    it("shows Saving… and is disabled until the save ends, so a second click cannot start a parallel download", async () => {
+    it("is busy and disabled until the save ends, so a second click cannot start a parallel download", async () => {
       desktop("macos")
       let finish: (report: unknown) => void = () => {}
       save.mockReturnValue(new Promise((resolve) => { finish = resolve }))
       render(<SaveLink href="/x" file={file} label="Download spec.pdf">x</SaveLink>)
       const button = screen.getByRole("button", { name: "Save spec.pdf to Downloads" })
       fireEvent.click(button)
-      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saving…"))
+      expect(button.getAttribute("aria-busy")).toBe("true")
+      expect(noticeTitles()).toEqual([])
       expect((button as HTMLButtonElement).disabled).toBe(true)
       fireEvent.click(button)
       expect(save).toHaveBeenCalledTimes(1)
       finish({ outcome: "saved", message: "Saved spec.pdf to Downloads" })
-      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Saved spec.pdf to Downloads"))
+      await waitFor(() => expect(noticeTitles()).toEqual(["Saved spec.pdf to Downloads"]))
       expect((button as HTMLButtonElement).disabled).toBe(false)
     })
 
@@ -95,7 +111,7 @@ describe("SaveLink", () => {
       render(<SaveLink href="/x" file={file} label="Download spec.pdf">x</SaveLink>)
       const button = screen.getByRole("button", { name: "Save spec.pdf to Downloads" })
       fireEvent.click(button)
-      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Couldn't save this file"))
+      await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't save this file"]))
       expect((button as HTMLButtonElement).disabled).toBe(false)
     })
 
@@ -104,7 +120,7 @@ describe("SaveLink", () => {
       save.mockResolvedValue({ outcome: "failed", message: "Couldn't find your Downloads folder" })
       render(<SaveLink href="/x" file={file} label="Download spec.pdf">x</SaveLink>)
       fireEvent.click(screen.getByRole("button", { name: "Save spec.pdf to Downloads" }))
-      await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Couldn't find your Downloads folder"))
+      await waitFor(() => expect(noticeTitles()).toEqual(["Couldn't find your Downloads folder"]))
     })
 
     it("keeps a phone shell's label and says nothing of Downloads", () => {

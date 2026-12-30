@@ -10,6 +10,7 @@ import { EmployeeEditor } from "@/components/org/employee-editor";
 import { ClaudeProfileRow } from "@/components/org/claude-profile";
 import { CloseTodosBadge } from "@/components/org/close-todos-badge";
 import { EmployeeFallbackSummary } from "@/components/org/employee-fallback-field";
+import { Banner } from "@/components/ui/banner";
 
 interface SessionData {
   id: string;
@@ -117,9 +118,9 @@ export function EmployeeDetail({
 
   if (error) {
     return (
-      <div className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-subheadline)] text-danger-soft-foreground">
+      <Banner level="error">
         Failed to load agent: {error}
-      </div>
+      </Banner>
     );
   }
 

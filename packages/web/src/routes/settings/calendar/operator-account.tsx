@@ -8,6 +8,7 @@ import { CALENDAR_KEY, OPERATOR_ACCOUNT_KEY, useOperatorAccount } from "@/routes
 import { FieldBlock, Section } from "../shared"
 import { BringOverDialog } from "./bring-over-dialog"
 import { ClosingDialog, type ClosingAction } from "./operator-closing-dialog"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const NOBODY = "nobody"
 
@@ -149,7 +150,7 @@ function Choosing({ data, me, open }: { data: OperatorAccountWire; me: { id: str
       </div>
       {me !== undefined && data.accountId === me.id && <div><Button onClick={() => open({ kind: "confirm", accountId: me.id })}>Confirm this is my account…</Button></div>}
       {data.choice === "lapsed" && <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">The account chosen is no longer an owner. Choose again.</p>}
-      {choose.isError && <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{choose.error instanceof Error ? choose.error.message : "Couldn't save that"}</p>}
+      {choose.isError && <InlineMessage level="error" size="caption">{choose.error instanceof Error ? choose.error.message : "Couldn't save that"}</InlineMessage>}
     </>
   )
 }

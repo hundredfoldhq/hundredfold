@@ -7,6 +7,7 @@ import { patchCalendarSettings } from "@/lib/calendar-api"
 import { useCalendarWrite } from "@/routes/calendar/use-calendar"
 import { zoneLabel, zoneNames } from "@/routes/settings/calendar/plan/time-zones"
 import { SettingsSelect } from "@/routes/settings/shared"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** The zone a member's calendar is in, and the one a time they type is read in (FR-011). */
 export function TimeZoneDialog({ onClose }: { onClose: () => void }) {
@@ -32,7 +33,7 @@ export function TimeZoneDialog({ onClose }: { onClose: () => void }) {
         >
           <DialogDescription>Your calendar is planned in this zone, and the times you type are read in it.</DialogDescription>
           <SettingsSelect ariaLabel="Time zone" value={chosen} onChange={setChosen} options={options} />
-          {write.error && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{write.error}</p>}
+          {write.error && <InlineMessage level="error">{write.error}</InlineMessage>}
           <div className="flex justify-end gap-2">
             <Button type="button" variant="secondary" onClick={onClose}>Cancel</Button>
             <Button type="submit" disabled={write.pending || chosen === current}>Save</Button>
