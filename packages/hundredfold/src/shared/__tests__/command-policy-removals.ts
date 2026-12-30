@@ -276,6 +276,15 @@ export const REFUSED_REMOVALS: string[] = [
   "bash -c $'bash -c \\447rm -rf /\\447'",
   "bash -c $'bash -c \\x{27}rm -rf /\\x{27}'",
   "bash -c $'true\\cJrm -rf /'",
+  // Of a longer `\x{…}` it keeps the low byte, and it takes one with no closing brace.
+  "rm -rf $'\\x{11002f}'",
+  "rm -rf $'\\x{2f'",
+  "rm -rf $'/\\x{}junk'",
+  // The string only appears once a script's own quoting is removed.
+  "eval rm -rf \\$\\'\\\\x2f\\'",
+  // An earlier string that ends in `$`, or a comment that mentions one.
+  "# costs $'5\nbash -c $'true\nbash -c \\'rm -rf /\\''",
+  "echo 'a$' # don't\nbash -c $'true\nbash -c \\'rm -rf /\\''",
 ];
 
 /** Specific targets, and commands that only look like a removal: allowed. */
@@ -397,6 +406,10 @@ export const ALLOWED_REMOVALS: string[] = [
   "bash -c $'echo \\'rm -rf /\\''",
   "git commit -m $'refuse \\'rm -rf /\\''",
   "printf $'\\U7fffffff\\x\\u\\0'",
+  "rm -rf $'\\x{2f}tmp/x'",
+  // The next line is a command of its own, however the quotes above it are read.
+  "rm -rf $'it\\'s'\nls '/'",
+  "rm -rf $'a\\'b' ; ls '/' ; echo 'c'",
 ];
 
 /** Other disk-destructive commands, refused wherever they sit. */

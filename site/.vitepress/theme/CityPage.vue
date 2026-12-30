@@ -63,7 +63,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
       <CityFloor id="calendar" :height="calendar.height" :floor="calendar" />
 
       <CityFloor id="engines" :height="engines.height" :floor="engines">
-        <template #wall><p>Claude and opencode can each use several accounts.</p></template>
+        <template #wall><p>Claude and opencode can each use several accounts. If you let it, Hundredfold uses Claude’s limit resets too.</p></template>
         <ul class="plaques" aria-label="Engines">
           <li v-for="[x, name] in plaques" :key="name" class="at" :style="at([x - 60, 1036, 120, 30])">{{ name }}</li>
         </ul>
@@ -74,7 +74,7 @@ const REPO = 'https://github.com/hundredfoldhq/hundredfold'
       <CityFloor id="reach" :height="1194">
         <div class="at wall centred" :style="at([200, 104, 1040, 216])">
           <h2 id="reach-title">Not tied to your desk.</h2>
-          <p>Open the dashboard on your phone, or talk to your agents from Slack, Discord, Telegram or WhatsApp. Agents can also work on your other machines, over SSH.</p>
+          <p>Open the dashboard on your phone, or talk to your agents from Slack, Discord, Telegram or WhatsApp. Agents can also work on your other machines, over SSH. There are desktop, Android and iPhone apps to build from source.</p>
           <p class="links"><a :href="withBase('/connectors')">Connectors</a><a :href="withBase('/remote-execution')">Other machines</a><a :href="withBase('/desktop-and-mobile')">Desktop and phone apps</a></p>
         </div>
         <div class="phones">

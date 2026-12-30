@@ -27,6 +27,7 @@ import { readSendDelivery, writeSendDelivery, type SendDelivery } from './send-d
 // The calendar and the picker are their own chunk, fetched once Schedule is available and the page is idle (see schedule-surfaces-load).
 import { useIdlePreload } from '@/components/ui/lazy-overlay'
 import { loadedScheduleSurfaces, preloadScheduleSurfaces, preloadScheduleSurfacesQuietly, type ScheduleSurfacesModule } from './schedule-surfaces-load'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 /** The Schedule segment attached to Send (the mock-up's split button): where the row has room for it. The model chip and the status
  *  line now live in the inspector, so the row is +, Send and this (and voice or terminal keys when on); below 220px it is hidden
@@ -749,14 +750,14 @@ export function ChatInput({
           the streaming state. */}
       <ComposerCard active={isActive} loading={loading} disabled={disabled} textareaRef={textareaRef}>
         {attachError && (
-          <p role="alert" data-testid="attach-error" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+          <InlineMessage level="error" size="caption" data-testid="attach-error" className="m-0 px-1 pb-1">
             {attachError}
-          </p>
+          </InlineMessage>
         )}
         {restored && (
-          <p role="status" data-testid="draft-restored-notice" className="m-0 px-1 pb-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
+          <InlineMessage level="info" size="caption" data-testid="draft-restored-notice" className="m-0 px-1 pb-1">
             That scheduled message is no longer scheduled. Your edit is back here as a draft.
-          </p>
+          </InlineMessage>
         )}
         {/* Textarea */}
         <textarea

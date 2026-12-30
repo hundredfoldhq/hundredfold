@@ -58,7 +58,7 @@ function renderThread(comments: WorkItemCommentWire[], mentionRoot?: MentionRoot
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <CommentsSection detail={detail} byName={withMentionRootByName(roster, mentionRoot)} mobile={false} announce={vi.fn()} />
+      <CommentsSection detail={detail} byName={withMentionRootByName(roster, mentionRoot)} mobile={false} />
     </QueryClientProvider>,
   )
 }

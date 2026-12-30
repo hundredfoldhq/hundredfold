@@ -1,6 +1,7 @@
 import path from "node:path";
 import { isUnderRoot, LEGACY_REMOTE_STAGE_DIR_NAME, REMOTE_STAGE_DIR_NAME } from "./remote-target.js";
 import { nameAliases } from "./codename.js";
+import { grantRunIn, pastKeywords } from "../work-grants/grant-line.js";
 
 export type CommandPolicyAction = "allow" | "block";
 
@@ -171,22 +172,29 @@ function unquoted(word: string): string {
 
 /** A `$'…'` string, its inside and closing quote captured, or else something in which a `$'` is only text: `$$`, another string, an escape. */
 const ANSI_STRING = /\$\$|\$'((?:\\[\s\S]|[^'\\])*)('?)|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?/g;
-/** The same, wherever it stands. Only one can be left unclosed (the quote of a later `$'` would close it), which keeps this linear. */
+/** The same, a comment (after a delimiter) among what a `$'` is only text in: an apostrophe there opens no string. */
+const ANSI_STRING_OR_COMMENT = new RegExp(`${ANSI_STRING.source}|(?:^|[\\s;&|()])#[^\\n]*`, "g");
+/** Every `$'…'`, wherever it stands. Only one can be left unclosed (the quote of a later `$'` would close it), which keeps this linear. */
 const ANY_ANSI_STRING = /\$'((?:\\[\s\S]|[^'\\])*)(')/g;
 /** An escape inside `$'…'`: a character by its code (hex, Unicode, octal or control), or one letter or mark. */
-const ANSI_CODE = /\\(?:x\{[0-9a-fA-F]*\}|x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|c(?:\\\\|[\s\S])|[\s\S])/g;
+const ANSI_CODE = /\\(?:x\{[0-9a-fA-F]*\}?|x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|c(?:\\\\|[\s\S])|[\s\S])/g;
+
+/** The number an escape gives a character by (its text after the backslash). */
+function ansiCode(body: string): number {
+  // An octal code or a `\x{…}` is one byte: bash keeps the low one. The latter takes no digits as a NUL and needs no closing brace.
+  if (body.startsWith("x{")) return parseInt(body.replace(/[x{}]/g, "").slice(-2) || "0", 16);
+  return /^[xuU]/.test(body) ? parseInt(body.slice(1), 16) : parseInt(body, 8) & 0xff;
+}
 
 /** What bash reads for one escape; one not read here stays as written. */
 function ansiCharacter(escape: string): string {
   const body = escape.slice(1);
   if (`\\'"?`.includes(body)) return body;
   if (body.length > 1 && body.startsWith("c")) return String.fromCharCode(body === "c?" ? 127 : body.toUpperCase().charCodeAt(1) & 31);
-  const hex = /^[xuU]/.test(body);
-  const code = parseInt(hex ? body.slice(1).replace(/[{}]/g, "") : body, hex ? 16 : 8);
-  // A letter (`\n`) has no code. Past the last code point `fromCodePoint` throws, and a throw in the hook lets the command run.
-  if (!(code <= 0x10ffff)) return ANSI_ESCAPES[body] ?? escape;
-  // An octal or `\x{…}` code is one byte: bash keeps the low one.
-  return String.fromCodePoint(/^(?:[0-7]|x\{)/.test(body) ? code & 0xff : code);
+  if (!/^(?:[xuU].|[0-7])/.test(body)) return ANSI_ESCAPES[body] ?? escape;
+  const code = ansiCode(body);
+  // Past the last code point `fromCodePoint` throws, and a throw in the hook lets the command run.
+  return code <= 0x10ffff ? String.fromCodePoint(code) : escape;
 }
 
 /** One `$'…'` as a plain single-quoted string, its own quotes as `'\''`. An unclosed one stays as written. */
@@ -198,20 +206,32 @@ function plainQuoted(match: string, inside?: string, close?: string): string {
 }
 
 /**
- * `text` as written and, where it holds a `$'…'`, with those rewritten as plain
- * quotes: the scanners below end a single-quoted string at its first `'`, but
- * `\'` ends no `$'…'`. No one rewriting follows every quote, so three are taken:
- * whole; line by line, so that an apostrophe in a heredoc hides none on a later
- * line; and every `$'…'` wherever it stands, which also reaches one over several
- * lines behind such an apostrophe or inside `"$( )"`. All are judged as well as
- * the text, never instead of it, and only when `ansi` asks for them (see
- * {@link evaluateCommandPolicy}).
+ * `text` with each `$'…'` as a plain quoted string, its quotes followed as the
+ * shell follows them, past comments. The one rewriting the remote rules take:
+ * they let an `ssh` name a live database, so a quote read in the wrong place
+ * would refuse the very route their refusal recommends.
+ */
+function withPlainStrings(text: string): string {
+  return text.includes("$'") ? text.replace(ANSI_STRING_OR_COMMENT, plainQuoted) : text;
+}
+
+/**
+ * How the destructive rules read `text`: as written and, where it holds a
+ * `$'…'`, with those rewritten as plain quotes, since the scanners below end a
+ * single-quoted string at its first `'` and `\'` ends no `$'…'`. No one rewriting
+ * follows every quote, so several are taken: whole, with and without comments
+ * read as such; line by line, so that an apostrophe in a heredoc hides none on a
+ * later line; and every `$'…'` wherever it stands, which also reaches one over
+ * several lines behind such an apostrophe or inside `"$( )"`. That last one takes
+ * the end of an earlier string (`'x$'`) for an opener, so there it can still miss
+ * a later one the others do not reach. All are judged as well as the text, never
+ * instead of it, and only when `ansi` asks for them (see {@link evaluateCommandPolicy}).
  */
 function quotingReadings(text: string, ansi: boolean): string[] {
   if (!ansi || !text.includes("$'")) return [text];
   const whole = text.replace(ANSI_STRING, plainQuoted);
   const lines = text.split("\n").map((line) => line.replace(ANSI_STRING, plainQuoted)).join("\n");
-  return [...new Set([text, whole, lines, text.replace(ANY_ANSI_STRING, plainQuoted)])];
+  return [...new Set([text, whole, withPlainStrings(text), lines, text.replace(ANY_ANSI_STRING, plainQuoted)])];
 }
 
 /** What `env -S` splits into a command line, if `words[i]` is that option. It is read as `env`'s own arguments, the words after it included. */
@@ -510,8 +530,9 @@ function suScript(args: readonly string[]): string | undefined {
 /** The scripts one command hands to a shell as text, to be judged as if typed. */
 function handedScripts(commandLine: readonly string[]): { scripts: string[]; elevated: boolean } {
   const stripped = stripCommandPrefix(commandLine);
-  const { words, elevated } = stripped;
-  let { scripts } = stripped;
+  const granted = pastGrants(stripped.words);
+  const { words } = granted;
+  let scripts = [...stripped.scripts, ...granted.scripts];
   const name = commandName(words[0] ?? "");
   const args = words.slice(1);
   // `eval` runs its arguments joined by spaces.
@@ -519,15 +540,19 @@ function handedScripts(commandLine: readonly string[]): { scripts: string[]; ele
   else if (name === "su") scripts.push(suScript(args) ?? "");
   // Not spread into a call: a line can hold more here-strings than a call takes arguments.
   else if (SHELLS.has(name)) scripts = scripts.concat(commandString(args) ?? "", hereStrings(commandLine));
-  return { scripts: scripts.filter(Boolean), elevated };
+  // A `--shell` line reads the grant's own stdin, so a shell in it is given each here-string.
+  if (granted.shellLine) scripts = scripts.concat(hereStrings(commandLine));
+  return { scripts: scripts.filter(Boolean), elevated: stripped.elevated || granted.elevated };
 }
 
 /** The reason one command (its words) is refused as destructive, if it is. */
 function refusedCommandReason(commandLine: readonly string[], elevatedOutside: boolean): string | undefined {
-  const { words, elevated } = stripCommandPrefix(commandLine);
+  const stripped = stripCommandPrefix(commandLine);
+  const { words, elevated } = pastGrants(stripped.words);
   if (words.length === 0) return undefined;
+  if (grantRunIn(words)?.command.length) return GRANT_DEPTH_REFUSAL;
   const name = commandName(words[0]!);
-  const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), elevated || elevatedOutside) : undefined;
+  const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), stripped.elevated || elevated || elevatedOutside) : undefined;
   if (reason) return reason;
   return DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" ")) ? DISK_REFUSAL : undefined;
 }
@@ -548,15 +573,23 @@ function scriptReason(script: string, elevated: boolean, inner: Map<string, bool
 
 /** {@link scriptReason} for one command as written: the scripts it hands on, and, rewritten on its own, the command itself. */
 function segmentReason(segment: string, elevated: boolean, inner: Map<string, boolean>, ansi: boolean): string | undefined {
-  for (const [i, reading] of quotingReadings(segment, ansi).entries()) {
-    const words = commandWords(reading, true);
-    // The segment as written is among the commands already judged; a rewriting of it is not (`"$(rm -rf $'\x2f')"`).
-    const reason = i > 0 ? refusedCommandReason(words, elevated) : undefined;
+  const [written, ...rewritten] = quotingReadings(segment, ansi);
+  addHandedScripts(commandWords(written!, true), elevated, inner);
+  // The segment as written is among the commands already judged; a rewriting of it is not (`"$(rm -rf $'\x2f')"`). It
+  // is split again: a separator that a misread quote had swallowed may stand outside quotes now.
+  for (const command of new Set(rewritten.flatMap(quotedCommandSegments))) {
+    const words = commandWords(command, true);
+    const reason = refusedCommandReason(words, elevated);
     if (reason) return reason;
-    const handed = handedScripts(words);
-    for (const next of handed.scripts) inner.set(next, elevated || handed.elevated || (inner.get(next) ?? false));
+    addHandedScripts(words, elevated, inner);
   }
   return undefined;
+}
+
+/** Adds the scripts one command hands to a shell to `inner`, each with whether it runs under `sudo`. */
+function addHandedScripts(words: readonly string[], elevatedOutside: boolean, inner: Map<string, boolean>): void {
+  const { scripts, elevated } = handedScripts(words);
+  for (const script of scripts) inner.set(script, elevatedOutside || elevated || (inner.get(script) ?? false));
 }
 
 /**
@@ -661,8 +694,15 @@ function gitSubcommand(args: readonly string[]): string | undefined {
  * anything, or a reading `git` subcommand. Anything else, a command this does not
  * know included, is not cleared, so the broad write match still judges it.
  */
-function isReadOnlySegment(segment: string): boolean {
-  const words = segment.trim().split(/\s+/).filter(Boolean);
+function isReadOnlySegment(segment: string, judged: readonly string[]): boolean {
+  const run = grantRunOf(commandWords(segment, true));
+  // A `--shell` line is cleared only where it is judged on its own (a segment cut inside its quotes holds its start);
+  // the `--` form reads as the command it runs.
+  if (run?.script) return judged.some((command) => command.startsWith(run.script!));
+  return isReadOnlyCommand(run?.command ?? segment.trim().split(/\s+/).filter(Boolean));
+}
+
+function isReadOnlyCommand(words: readonly string[]): boolean {
   const start = words.findIndex((word) => !ENV_ASSIGNMENT.test(word));
   if (start < 0) return false;
   const tool = words[start]!.replace(/^.*\//, "");
@@ -679,7 +719,8 @@ function isReadOnlySegment(segment: string): boolean {
  * xargs rm`, `if cp …`, `git mv …` and every command this does not know are not.
  */
 function runsWriteCommand(text: string): boolean {
-  return text.split(/[;&|()`\n]/).some((segment) => WRITE_COMMAND.test(segment) && !isReadOnlySegment(segment));
+  const judged = grantedCommands(text);
+  return text.split(/[;&|()`\n]/).some((segment) => WRITE_COMMAND.test(segment) && !isReadOnlySegment(segment, judged));
 }
 /** `> path` / `>> path`, where the target is absolute or home-relative.
  *  `$HOME`/`${HOME}` count as home-relative: without them a plain
@@ -834,6 +875,9 @@ const MAX_DIRECTORIES = 8;
 const SHELLS = new Set(["sh", "bash", "zsh", "dash", "ksh"]);
 /** How deep scripts within scripts (`bash -c`, a quoted `$( )`) are followed. */
 const MAX_SCRIPT_DEPTH = 5;
+/** How many grants inside grants are followed before the whole line is refused. */
+const MAX_GRANT_DEPTH = 8;
+const GRANT_DEPTH_REFUSAL = "Refusing a command wrapped in this many grants";
 
 /** What a database path is judged against. */
 interface DatabaseRoots {
@@ -846,7 +890,7 @@ interface DatabaseRoots {
   stagedHome: string;
   /** Where this command may be running, as far as its own text says. Empty until a `cd` names a directory this can place. */
   directories: readonly string[];
-  /** Whether `$'…'` strings are being read as bash reads them (see {@link quotingReadings}). */
+  /** Whether `$'…'` strings are being read as bash reads them (see {@link withPlainStrings}). */
   ansi: boolean;
 }
 
@@ -955,6 +999,52 @@ function wrapperWords(segment: string): string[] {
   return words.slice(0, words.length - launchedWords(segment).length).filter((word) => !ENV_ASSIGNMENT.test(word));
 }
 
+/**
+ * `words` with any `grant run … --` in front removed, {@link MAX_GRANT_DEPTH} deep: the program the shell is really
+ * starting. With it, what was found on the way: the scripts handed to a shell, whether one is a `--shell` line, and `sudo`.
+ */
+function pastGrants(words: string[]): { words: string[]; scripts: string[]; shellLine: boolean; elevated: boolean } {
+  const past = { words, scripts: [] as string[], shellLine: false, elevated: false };
+  for (let depth = 0; depth < MAX_GRANT_DEPTH; depth++) {
+    const run = grantRunIn(past.words);
+    if (!run) break;
+    if (run.script) {
+      past.scripts.push(run.script);
+      past.shellLine = true;
+    }
+    if (run.command.length === 0) break;
+    const next = stripCommandPrefix(run.command);
+    past.words = next.words;
+    past.scripts = past.scripts.concat(next.scripts);
+    past.elevated ||= next.elevated;
+  }
+  return past;
+}
+
+/**
+ * The `grant run` one command's words are, however it is started. The shell takes redirections away wherever they
+ * stand, so they are not read here. Every part of the policy that looks for one asks here.
+ */
+function grantRunOf(commandLine: readonly string[]): ReturnType<typeof grantRunIn> {
+  const words = withoutRedirections(commandLine);
+  return grantRunIn(pastKeywords(words)) ?? grantRunIn(stripCommandPrefix(words).words);
+}
+
+/**
+ * The commands `text` asks `hundredfold grant run` to run, from both readings of
+ * it. A grant is never a way past this policy, so each is judged on its own, as
+ * if it had been typed alone. With `ansi` only the shell's reading is taken: the
+ * text's cuts inside quotes, and what it leaves of an `ssh` would be judged as local.
+ */
+function grantedCommands(text: string, ansi = false): string[] {
+  const segments = ansi ? quotedCommandSegments(withPlainStrings(text)) : [...commandSegments(text), ...quotedCommandSegments(text)];
+  const commands = segments.flatMap((segment) => {
+    const run = grantRunOf(commandWords(segment, true));
+    return run ? [run.script ?? "", run.command.join(" ")] : [];
+  });
+  return [...new Set(commands.filter(Boolean))];
+}
+
 /** Where `word` leads: the one place it names, or one from each directory the command may be in. */
 function placesOf(word: string, roots: DatabaseRoots): string[] {
   const relative = word.replace(PWD_VARIABLE, ".");
@@ -1029,16 +1119,19 @@ function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolea
   const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment)];
   const opened = liveDatabaseNamed(here.join(" "), roots, "");
   if (opened || !local) return opened;
-  return liveDatabaseNamed(segment, roots, commandName(launchedWords(segment)[0] ?? ""));
+  return liveDatabaseNamed(segment, roots, commandName(pastGrants(launchedWords(segment)).words[0] ?? ""));
 }
 
 /**
- * The script a `bash -c '…'` runs, which starts in the directory the shell is
- * in, read with its outer quotes stripped; with `ansi`, also as the shell
- * unquotes it, which differs where it has quotes of its own (`'\''`, `\"`).
+ * The script a `bash -c '…'` or `grant run --shell '…'` runs, which starts in
+ * the directory the shell is in. A shell's is read with its outer quotes
+ * stripped; with `ansi`, also as the shell unquotes it, which differs where it
+ * has quotes of its own (`'\''`, `\"`).
  */
 function shellScripts(segment: string, ansi: boolean): string[] {
-  const words = launchedWords(segment);
+  const granted = grantRunOf(commandWords(segment, true))?.script;
+  if (granted) return [granted];
+  const words = pastGrants(launchedWords(segment)).words;
   if (!SHELLS.has(commandName(words[0] ?? ""))) return [];
   const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
   const script = option < 0 ? undefined : words[option + 1];
@@ -1051,7 +1144,7 @@ function shellScripts(segment: string, ansi: boolean): string[] {
  *  supported way to query the registry is to run the query on the gateway.
  *  An unclosed quote may have swallowed local lines, so such a text is judged. */
 function runsOverSsh(segment: string): boolean {
-  return QUOTES_CLOSED.test(segment) && commandName(launchedWords(segment)[0] ?? "") === "ssh";
+  return QUOTES_CLOSED.test(segment) && commandName(pastGrants(launchedWords(segment)).words[0] ?? "") === "ssh";
 }
 
 /** The tokens that open a nesting inside double quotes, and those that do outside them. */
@@ -1108,9 +1201,11 @@ function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefin
 }
 
 /** `text` without its comments and with its `\`-continued lines joined. Comments
- *  go first: a quote in one would otherwise join the next line to it. */
-function scriptText(text: string): string {
-  return withoutComments(text).replace(/\\\n/g, " ");
+ *  go first: a quote in one would otherwise join the next line to it. With `ansi`,
+ *  each script's `$'…'` strings are rewritten on its own: one inside `"$( )"` or
+ *  handed to a shell has its own quotes to follow. */
+function scriptText(text: string, ansi: boolean): string {
+  return withoutComments(ansi ? withPlainStrings(text) : text).replace(/\\\n/g, " ");
 }
 
 /** The reason one command is refused: for a database it names, or for one that
@@ -1132,7 +1227,7 @@ function commandDatabaseReason(segment: string, substitutions: readonly string[]
 function scriptDatabaseReason(text: string, initial: DatabaseRoots, depth = 0): string | undefined {
   let roots = initial;
   const outer: DatabaseRoots[] = [];
-  const script = scriptText(text);
+  const script = scriptText(text, roots.ansi);
   const substitutions = quotedSubstitutions(script);
   const commands = separatedCommands(script);
   let next = 0;
@@ -1165,24 +1260,44 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
   return reason ? { action: "block", reason } : { action: "allow" };
 }
 
-/** The reason `text` is refused, read as written, or with `ansi` through {@link quotingReadings} too. */
+/** The reason one command is refused, any grant in it aside. With `ansi`, its `$'…'` strings are read as bash reads them. */
 function refusalReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
   const destructive = destructiveCommandReason(text, ansi);
   if (destructive) return destructive;
   if (SECRET_PATH.test(text) && EXFIL.test(text)) return "Refusing command that appears to exfiltrate secret files";
-  for (const reading of quotingReadings(text, ansi)) {
-    const remote = remoteDatabaseReason(reading, opts, ansi) ?? remoteContainmentReason(reading, opts);
-    if (remote) return remote;
+  return remoteDatabaseReason(text, opts, ansi) ?? remoteContainmentReason(ansi ? withPlainStrings(text) : text, opts);
+}
+
+/**
+ * {@link refusalReason} for `text` and for every command it asks a grant to run,
+ * each judged as if it had been typed alone, {@link MAX_GRANT_DEPTH} deep. Each
+ * is judged once at a depth however many readings find it, which keeps nesting
+ * from multiplying the work.
+ */
+function typedRefusalReason(text: string, opts: CommandPolicyOptions | undefined, ansi: boolean): string | undefined {
+  let pending = new Set([text]);
+  for (let depth = 0; pending.size > 0; depth++) {
+    if (depth > MAX_GRANT_DEPTH) return GRANT_DEPTH_REFUSAL;
+    const inner = new Set<string>();
+    for (const command of pending) {
+      const reason = refusalReason(command, opts, ansi);
+      if (reason) return reason;
+      for (const granted of grantedCommands(command, ansi)) inner.add(granted.trim());
+    }
+    inner.delete("");
+    pending = inner;
   }
   return undefined;
 }
 
+/** A `$'`, or one that a script gets once its own quoting is removed (`eval "… \$'…'"`, `eval … \$\'…\'`). */
+const MAY_HOLD_ANSI_STRING = /\$["\\]*'/;
+
 export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptions): CommandPolicyDecision {
   const text = String(command ?? "").trim();
-  if (!text) return { action: "allow" };
-  // As written first, and only then with `$'…'` rewritten: the rewritings are longer and more work, and
-  // nothing they do, a throw on a huge command included, can then undo a refusal of the text as written.
-  const reason = refusalReason(text, opts, false) ?? (text.includes("$'") ? refusalReason(text, opts, true) : undefined);
+  // As written first, grants included, and only then with `$'…'` rewritten: the rewritings are longer and more work,
+  // and nothing they do, a throw on a huge command included, can then undo a refusal of the text as written.
+  const reason = typedRefusalReason(text, opts, false) ?? (MAY_HOLD_ANSI_STRING.test(text) ? typedRefusalReason(text, opts, true) : undefined);
   return reason ? { action: "block", reason } : { action: "allow" };
 }
 

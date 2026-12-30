@@ -12,6 +12,7 @@ import { LargeTitleHeader } from "@/components/shell/large-title-header"
 import { PageScaffold } from "@/components/shell/page-scaffold"
 import { useTheme } from "@/routes/providers"
 import { CopySkillDialog, RemoveSkillDialog } from "./skill-dialogs"
+import { Banner } from "@/components/ui/banner"
 
 /* A skill opens as a document, not a modal: large-title header (name +
  * frontmatter description), the rendered SKILL.md as the body, and an Edit
@@ -232,9 +233,9 @@ export default function SkillDetailPage() {
               </Button>
             </div>
           ) : skillQuery.isError ? (
-            <div className="rounded-[var(--radius-lg)] bg-danger-soft p-4 text-[length:var(--text-subheadline)] text-[var(--danger-soft-foreground)]">
+            <Banner level="error">
               {skillQuery.error instanceof Error ? skillQuery.error.message : "Failed to load the skill"}
-            </div>
+            </Banner>
           ) : (
             <>
               {shipped && (
@@ -246,12 +247,9 @@ export default function SkillDetailPage() {
               {dialog === "remove" && <RemoveSkillDialog name={name} onClose={() => setDialog(null)} />}
 
               {saveError && (
-                <div
-                  data-testid="skill-save-error"
-                  className="mt-4 rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
-                >
+                <Banner level="error" data-testid="skill-save-error" className="mt-4">
                   {saveError}
-                </div>
+                </Banner>
               )}
 
               {editing ? (

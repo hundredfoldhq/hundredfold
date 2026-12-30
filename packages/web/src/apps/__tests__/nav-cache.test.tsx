@@ -12,6 +12,7 @@ const gateway = vi.hoisted(() => ({
   rows: [] as unknown[],
   navigation: undefined as unknown,
   calendar: true,
+  work: false,
   listStatus: 200,
   iconStatus: 200,
   icon: "",
@@ -35,7 +36,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     api: {
       ...actual.api,
       getConfig: () => read(() => ({ config: { navigation: gateway.navigation }, revision: "1" })),
-      getFeatures: () => read(() => ({ notesEnabled: false, calendarEnabled: gateway.calendar })),
+      getFeatures: () => read(() => ({ notesEnabled: false, calendarEnabled: gateway.calendar, workGrantsEnabled: gateway.work })),
     },
   }
 })
@@ -97,6 +98,7 @@ beforeEach(() => {
     rows: [MEAL, JOURNAL],
     navigation: { bottomBar: ["app:meal-prep", "chat", "app:journal", "calendar"] },
     calendar: true,
+    work: false,
     listStatus: 200,
     iconStatus: 200,
     icon: svg("red"),
@@ -118,6 +120,22 @@ describe("a cold start", () => {
 
     expect(tabs()).toEqual(["Meal prep", "Chat", "Journal", "Calendar", "More"])
     expect(picture()).toBe(dataUrl(svg("red")))
+  })
+
+  it("draws the Work page's tab from the first frame, and takes it away once the gateway says it is off", async () => {
+    Object.assign(gateway, { navigation: { bottomBar: ["chat", "work"] }, work: true, rows: [] })
+    open()
+    await waitFor(() => expect(tabs()).toEqual(["Chat", "Work", "More"]))
+    await settled()
+    quit()
+    Object.assign(gateway, { answers: false })
+    open()
+    expect(tabs()).toEqual(["Chat", "Work", "More"])
+    quit()
+
+    Object.assign(gateway, { answers: true, work: false })
+    open()
+    await waitFor(() => expect(tabs()).toEqual(["Chat", "More"]))
   })
 
   it("keeps the same elements when the gateway says nothing changed", async () => {

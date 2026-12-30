@@ -14,9 +14,11 @@ import {
 } from "@/lib/accounts-api"
 import { SettingsSelect } from "../shared"
 import { useRefreshPeople } from "./use-people"
-import { ERROR, NOTE, SUBHEAD } from "./styles"
+import { NOTE, SUBHEAD } from "./styles"
 import { useDepartmentName } from "@/hooks/use-department-name"
 import { Checkbox } from "@/components/ui/checkbox"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const INSTANCE_ROLES = [
   { value: "member", label: "Member (no boards until you share one)" },
@@ -81,7 +83,7 @@ export function OwnerWarning({ understood, onChange, testId = "owner-invite-warn
 function InstanceInviteResult({ result, onDismiss }: { result: InviteResultWire | null; onDismiss: () => void }) {
   if (!result) return null
   if (result.granted === true) {
-    return <p role="status" data-testid="invite-instance-granted" className={NOTE}>They already have an account, so it was updated and there is no link to send.</p>
+    return <InlineMessage level="success" data-testid="invite-instance-granted">They already have an account, so it was updated and there is no link to send.</InlineMessage>
   }
   return <IssuedLink link={result.link} expiresAt={result.expiresAt} onDismiss={onDismiss} testId="invite-instance-link" />
 }
@@ -104,7 +106,7 @@ export function InviteToInstance() {
         </div>
       </div>
       {invite.owner && <OwnerWarning understood={invite.understood} onChange={invite.setUnderstood} />}
-      {invite.error && <p role="alert" data-testid="invite-instance-error" className={ERROR}>{invite.error}</p>}
+      {invite.error && <InlineMessage level="error" className="mt-2" data-testid="invite-instance-error">{invite.error}</InlineMessage>}
       <div>
         <Button type="submit" disabled={!invite.ready}>
           {invite.pending ? "Inviting…" : invite.owner ? "Invite co-operator" : "Send invite"}
@@ -147,7 +149,7 @@ export function PendingInvites({ invites, loading, error }: { invites: PendingIn
     <div data-testid="pending-invites">
       <h3 className={SUBHEAD}>Pending invites</h3>
       {loading && <p className={NOTE}>Loading…</p>}
-      {error != null && <p role="alert" className={ERROR}>{accountsErrorText(error, "Couldn't load invites.")}</p>}
+      {error != null && <Banner level="error" className="mt-2">{accountsErrorText(error, "Couldn't load invites.")}</Banner>}
       {!loading && error == null && rows.length === 0 && <p className={NOTE}>No invites are waiting.</p>}
       <ul className="flex flex-col gap-2">
         {rows.map((invite) => {
@@ -171,7 +173,7 @@ export function PendingInvites({ invites, loading, error }: { invites: PendingIn
           )
         })}
       </ul>
-      {revokeError && <p role="alert" className={ERROR}>{revokeError}</p>}
+      {revokeError && <InlineMessage level="error" className="mt-2">{revokeError}</InlineMessage>}
     </div>
   )
 }

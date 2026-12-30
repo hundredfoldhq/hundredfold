@@ -25,6 +25,7 @@ import { useCalendarBetween, useCalendarOwner, useCalendarSettings, useToday } f
 import { useEmployeeNamer } from "./use-employee-namer"
 import { useSeries } from "./use-series"
 import { ViewSwitch } from "./view-switch"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const PX_PER_HOUR = 56
 
@@ -98,7 +99,7 @@ function Hours({ data, days, owner, bare }: { data: CalendarWire; days: DayModel
   const { drop, error } = useDrop(owner, zone)
   return (
     <>
-      {error && <p role="alert" className="cal-said">{error}</p>}
+      {error && <InlineMessage level="warning" role="alert" className="flex-none px-5 pb-2 text-[12.5px]">{error}</InlineMessage>}
       <TimeGrid days={days} pxPerHour={PX_PER_HOUR} zone={zone} now={now} header bare={bare} data={data} owner={owner} sheet={false} focusable onDrop={drop} />
     </>
   )

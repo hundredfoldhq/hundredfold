@@ -43,6 +43,7 @@ import { useSprints } from "./sprints/use-sprints"
 import { creatableDepartment, offeredDepartments } from "./pickers/department-filters"
 import { ProjectPickerContent } from "./pickers/project-picker-content"
 import { useDraftProject } from "./projects/use-draft-project"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 type CreatePicker = "assignee" | "person" | "department" | "project" | "priority" | "due" | "labels" | "sprint"
 
@@ -407,7 +408,7 @@ export function NewTodoDialog({
           </div>
         )}
 
-        {error && <div className="mt-3 text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</div>}
+        {error && <InlineMessage level="error" size="caption" as="div" className="mt-3">{error}</InlineMessage>}
         {confirmDiscard && (
           <div className="mt-3 rounded-[var(--radius-md)] bg-[var(--fill-tertiary)] p-3 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
             <p>Discard this Todo draft?</p>

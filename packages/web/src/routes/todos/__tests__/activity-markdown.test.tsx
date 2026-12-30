@@ -1,3 +1,5 @@
+import { findNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -84,17 +86,16 @@ function renderActivity(comments: WorkItemCommentWire[] = []) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  const announce = vi.fn()
-  return { announce, ...render(
+  return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <CommentsSection
         detail={detail}
         byName={new Map()}
         mobile={false}
-        announce={announce}
       />
     </QueryClientProvider>,
-  ) }
+  )
 }
 
 beforeEach(() => {
@@ -227,9 +228,9 @@ describe("the multiline comment composer", () => {
 
     it("says so when the clipboard cannot be read", async () => {
       stubClipboard(() => Promise.reject(new DOMException("no", "NotAllowedError")))
-      const { announce } = renderActivity()
+      renderActivity()
       await pasteUnreported("")
-      await waitFor(() => expect(announce).toHaveBeenCalledWith("Couldn't read the image on the clipboard"))
+      expect(await findNotice()).toBe("Couldn't read the image on the clipboard")
     })
   })
 })

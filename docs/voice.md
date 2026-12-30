@@ -14,7 +14,8 @@ Python 3.10 or newer. [Set up voice mode](voice-setup.md) first.
 4. Pause when you have finished. After about a second of silence your words are sent.
 
 The line above the message box shows whether the agent is listening, thinking or speaking. While it thinks you hear a soft note,
-and while it uses a tool you hear a pair of notes.
+and while it uses a tool you hear a pair of notes. With Claude and opencode it also reads out the short description of a
+tool call that has one, such as a shell command's.
 
 On a new chat, the first thing you say becomes the first message. The agent, engine and model are the ones you picked.
 

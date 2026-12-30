@@ -889,7 +889,7 @@ export function ChatSidebar({
     // A partial batch must not look like a full one: the selection clearing is
     // otherwise indistinguishable from "everything archived".
     if (failed.length > 0) {
-      raiseNotice({ level: "error", title: `${failed.length} of ${ids.length} chats could not be archived. Stop a running or waiting chat first, then try again.` })
+      raiseNotice({ level: "error", title: `${failed.length} of ${ids.length} chats could not be archived`, description: "Stop a running or waiting chat first, then try again." })
     }
   }
 

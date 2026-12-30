@@ -14,6 +14,7 @@ import { terminalsApi, type TerminalHostWire } from "@/lib/api-terminals"
 import { focusTerminalWhenMounted } from "@/lib/terminal-focus"
 import { queryKeys } from "@/lib/query-keys"
 import { cn } from "@/lib/utils"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /**
  * The machines a console can open on, and the New console menu that opens one. A console is a terminal session
@@ -133,7 +134,7 @@ export function NewConsoleMenu({
         </DropdownMenuTrigger>
         <HostMenuItems hosts={hosts} beside={Boolean(onOpenBeside)} onPick={open} />
       </DropdownMenu>
-      {error ? <p role="alert" className="basis-full text-[length:var(--text-caption2)] text-[var(--system-red)]">{error}</p> : null}
+      {error ? <InlineMessage level="error" size="caption" className="basis-full">{error}</InlineMessage> : null}
     </>
   )
 }

@@ -62,6 +62,8 @@ describe("remote live-database refusal", () => {
     `# don't\nssh gateway echo $'\n\\'' ; sqlite3 ${DB} ; echo ''\\'`,
     // Quotes inside a script handed over as `$'…'`.
     `bash -c $'cd \\'${MOUNT}/sessions\\' && sqlite3 registry.db'`,
+    `echo 'a$' # don't\nssh gateway echo $'\n\\'' ; sqlite3 ${DB} ; echo ''\\'`,
+    `x="$(bash -c $'cd \\'${MOUNT}/sessions\\' && sqlite3 registry.db')"`,
     // An escaped space starts no comment, so the next command still runs.
     `echo a\\ #b; sqlite3 ${DB}`,
     // The local shell opens what is redirected, though an ssh's words name files on its target.
@@ -117,6 +119,13 @@ describe("remote live-database refusal", () => {
     `timeout 30 ssh gateway 'sqlite3 ~/instance/sessions/registry.db ".backup /tmp/snap.db"'`,
     `flock /tmp/ssh.lock ssh gateway 'sqlite3 ~/instance/sessions/registry.db .tables'`,
     `DB=${GATEWAY_HOME}/sessions/registry.db timeout 30 ssh gateway uptime`,
+    // A string ending in `$` is no opener of a `$'…'`, in the ssh's own script or around it.
+    `ssh gateway "grep 'x$' log; sqlite3 ${GATEWAY_HOME}/sessions/registry.db \\"select id from sessions where title = 'a'\\""`,
+    `ssh gateway "ps aux | grep 'node$' ; bash -lc \\"cd /srv/app && sqlite3 ${GATEWAY_HOME}/sessions/registry.db .tables\\" ; echo 'ok'"`,
+    `# don't\nssh gateway "grep 'x$' log; sqlite3 ${GATEWAY_HOME}/sessions/registry.db \\"select id from sessions where title = 'a'\\""`,
+    `ssh gateway 'cat log |\ngrep x$' ; ssh gateway "sqlite3 ${GATEWAY_HOME}/sessions/registry.db \\"select 'a'\\""`,
+    `hundredfold grant run -- ssh gateway $'sqlite3 ${GATEWAY_HOME}/sessions/registry.db \\'select 1\\' && date'`,
+    `hundredfold grant run -- ssh gateway "grep 'x$' log; sqlite3 ${GATEWAY_HOME}/sessions/registry.db \\"select 'a'\\""`,
   ])("allows the query run on the gateway host: %s", (command) => {
     expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
   });

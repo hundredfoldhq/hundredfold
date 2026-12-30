@@ -76,7 +76,7 @@ function wrap(node: React.ReactNode) {
 }
 
 const renderActivity = (detail: WorkItemDetailWire) =>
-  wrap(<CommentsAndHistory detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />)
+  wrap(<CommentsAndHistory detail={detail} byName={new Map()} mobile={false} />)
 
 const AT = (minute: number) => `2026-07-20T09:${String(minute).padStart(2, "0")}:00.000Z`
 /** The employee's comment: stored as its member's, with the words and, to an owner, the session behind it. */

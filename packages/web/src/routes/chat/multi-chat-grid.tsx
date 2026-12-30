@@ -47,7 +47,6 @@ interface MultiChatGridProps {
   runtime: PaneRuntime
   sessionActions?: PaneProps['sessionActions']
   backToFor?: (sessionId: string) => PaneProps['paneBackTo']
-  copiedSessionId?: string | null
   scrollTopFor: (sessionId: string) => number | undefined
   /** Where the reader left a windowed transcript, as a row. Optional: `scrollTopFor` is the fallback. */
   anchorFor?: (sessionId: string) => ReadAnchor | undefined
@@ -163,11 +162,10 @@ function closeOfferedFor(owner: MultiChatGridProps, gridId: string): boolean {
   return gridId !== owner.primary.paneKey || Boolean(owner.primary.onClose)
 }
 
-function paneChrome(owner: MultiChatGridProps, sessionId: string | null): Pick<PaneProps, 'sessionActions' | 'paneBackTo' | 'copyNotice'> {
+function paneChrome(owner: MultiChatGridProps, sessionId: string | null): Pick<PaneProps, 'sessionActions' | 'paneBackTo'> {
   return {
     sessionActions: owner.sessionActions,
     paneBackTo: sessionId ? owner.backToFor?.(sessionId) : undefined,
-    copyNotice: Boolean(sessionId && owner.copiedSessionId === sessionId),
   }
 }
 

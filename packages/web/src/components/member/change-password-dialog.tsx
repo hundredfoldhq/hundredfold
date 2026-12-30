@@ -3,6 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { DIALOG_ACTION_CLASS, DIALOG_CANCEL_CLASS } from "@/components/ui/dialog-actions"
 import { Input } from "@/components/ui/input"
 import { AccountsError, accountsApi, describeWait, validatePassword } from "@/lib/accounts-api"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 function failureText(error: unknown): string {
   if (error instanceof AccountsError && error.status === 429 && error.retryAfterSeconds) {
@@ -49,7 +50,7 @@ function PasswordForm({ onDone, onClose }: { onDone: () => void; onClose: () => 
               New password again
               <Input type="password" autoComplete="new-password" value={again} onChange={(e) => setAgain(e.target.value)} required />
             </label>
-            {error && <div role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">{error}</div>}
+            {error && <InlineMessage level="error" as="div">{error}</InlineMessage>}
             <div className="mt-1 flex justify-end gap-2">
               <button type="button" onClick={onClose} className={DIALOG_CANCEL_CLASS}>Cancel</button>
               <button type="submit" disabled={busy || !current || !next} className={DIALOG_ACTION_CLASS}>{busy ? "Saving…" : "Change password"}</button>

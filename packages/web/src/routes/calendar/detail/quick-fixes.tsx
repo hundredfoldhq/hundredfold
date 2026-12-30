@@ -8,6 +8,7 @@ import { invalidateTodoCaches } from "@/routes/todos/todo-edit-request"
 import { todoWriteScope } from "@/routes/todos/task-page/todo-write-queue"
 import { DEADLINE_STATE, fixLabel, fixOutcome } from "../labels"
 import { writeError } from "../use-calendar"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const ICONS: Record<FixWire["kind"], IconComponent> = {
   move_deadline: CalendarDays,
@@ -67,14 +68,14 @@ export function QuickFixes({ todoId, allow = () => true }: { todoId: string; all
   const { read, apply, result } = useFixes(todoId)
   const fixes = (read.data?.fixes ?? []).filter(allow)
   const quickest = fixes.findIndex((fix) => fix.state === "on_track")
-  if (read.isError) return <p role="alert" className="text-[12px] text-[var(--warning-soft-foreground)]">Couldn&apos;t load the quick fixes</p>
+  if (read.isError) return <InlineMessage level="warning" role="alert" className="text-[12px]">Couldn&apos;t load the quick fixes</InlineMessage>
   return (
     <div className="flex flex-col gap-1.5" data-testid="quick-fixes">
       {fixes.length > 0 && <p className="text-[11.5px] font-semibold text-[var(--text-secondary)]">Quick fixes</p>}
       {fixes.map((fix, index) => (
         <FixButton key={`${fix.kind}:${fix.blockId ?? fix.busyId ?? ""}`} fix={fix} quickest={index === quickest} disabled={apply.isPending} onApply={() => apply.mutate(fix)} />
       ))}
-      {result && <p role="status" className="text-[12px] text-[var(--text-primary)]">{result}</p>}
+      {result && <InlineMessage level="info" className="text-[12px]">{result}</InlineMessage>}
     </div>
   )
 }

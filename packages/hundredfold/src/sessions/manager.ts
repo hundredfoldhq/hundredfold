@@ -17,6 +17,7 @@ import { isInterruptibleEngine } from "../shared/types.js";
 import { newSessionEngineSelection } from "./new-session-engine.js";
 import { chargeAccountStart } from "./account-pin.js";
 import { removeCodexSessionHome } from "../engines/codex.js";
+import { endSessionAllowance } from "../work-grants/end-session.js";
 import { ptySnapshotStore } from "../engines/pty-snapshot.js";
 import {
   createSession,
@@ -438,6 +439,7 @@ export class SessionManager {
         logger.info(`Preserved linked session ${session.id} as Todo execution evidence`);
         return;
       }
+      endSessionAllowance(session);
       deleteSession(session.id);
       // Remove any per-session Codex CODEX_HOME overlay (no-op for non-codex
       // sessions). Safe here because the session is ending — the thread rollout

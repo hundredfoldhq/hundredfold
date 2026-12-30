@@ -4,6 +4,7 @@ import { Link } from "react-router-dom"
 import { Button } from "@/components/ui/button"
 import { OptionPills } from "@/components/ui/option-pills"
 import { departmentApi, DepartmentPatchError, type DepartmentDefinitionWire, type DepartmentHolderWire, type DepartmentScopeWire } from "@/lib/department-api"
+import { Banner } from "@/components/ui/banner"
 
 /* The department panel's Scope section: the scope as a three-way choice. Picking
  * another option only stages it; Save sends the change. The gateway refuses a
@@ -27,11 +28,7 @@ function failureOf(error: unknown): { message: string; holders: DepartmentHolder
 
 function Refusal({ message, holders }: { message: string; holders: DepartmentHolderWire[] }) {
   return (
-    <div
-      role="alert"
-      data-testid="department-scope-error"
-      className="mt-[var(--space-3)] rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-danger-soft-foreground"
-    >
+    <Banner level="error" data-testid="department-scope-error" className="mt-[var(--space-3)]">
       <p className="m-0">{message}</p>
       {holders.length > 0 && (
         <ul data-testid="department-scope-holders" className="m-0 mt-[var(--space-2)] flex list-none flex-col gap-1 p-0">
@@ -45,7 +42,7 @@ function Refusal({ message, holders }: { message: string; holders: DepartmentHol
           ))}
         </ul>
       )}
-    </div>
+    </Banner>
   )
 }
 

@@ -7,6 +7,7 @@ import { getAuthState } from "@/lib/auth"
 import { useAuth } from "@/routes/auth-provider"
 import { accountsErrorText } from "@/components/people/errors"
 import { formatRelativeTime } from "@/routes/todos/util"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const KEY = ["member", "sessions"] as const
 
@@ -48,7 +49,7 @@ export function MemberSessionsDialog({ onClose }: { onClose: () => void }) {
         <DialogDescription>Browsers where you are signed in.</DialogDescription>
         <ul className="mt-3 flex max-h-[50dvh] flex-col gap-2 overflow-y-auto" data-testid="member-sessions">
           {sessions.isPending && <li className="text-[var(--text-tertiary)]">Loading…</li>}
-          {sessions.isError && <li role="alert" className="text-[var(--system-red)]">Couldn&rsquo;t load your sessions.</li>}
+          {sessions.isError && <InlineMessage level="error" as="li">Couldn&rsquo;t load your sessions.</InlineMessage>}
           {sessions.data?.map((session) => (
             <li key={session.id} className="flex items-center gap-3 rounded-[var(--radius-md)] bg-[var(--fill-quaternary)] px-3 py-2">
               <div className="min-w-0 flex-1">
@@ -65,7 +66,7 @@ export function MemberSessionsDialog({ onClose }: { onClose: () => void }) {
             </li>
           ))}
         </ul>
-        {revoke.isError && <div role="alert" data-testid="revoke-error" className="mt-3 text-[length:var(--text-footnote)] text-[var(--system-red)]">{accountsErrorText(revoke.error, "Couldn't end that session. Try again.")}</div>}
+        {revoke.isError && <InlineMessage level="error" as="div" data-testid="revoke-error" className="mt-3">{accountsErrorText(revoke.error, "Couldn't end that session. Try again.")}</InlineMessage>}
         <div className="mt-4 flex justify-end"><button type="button" onClick={onClose} className={DIALOG_CANCEL_CLASS}>Close</button></div>
       </DialogContent>
     </Dialog>
