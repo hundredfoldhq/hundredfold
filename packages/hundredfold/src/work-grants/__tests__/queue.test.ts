@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type Database from "better-sqlite3";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PLACE_KEPT_MS } from "../admission.js";
 import { openGrantsDb } from "../host-state.js";
 import { enterQueue, heldRows, requestKey, sweep, takeTurn, type Budget, type Probe } from "../queue.js";
@@ -64,6 +64,21 @@ describe("admission against the queue", () => {
     expect(turn(first.id)).toMatchObject({ kind: "start", row: { cpus: 8, state: "running" } });
     expect(turn(second.id)).toEqual({ kind: "wait", place: 1, running: 1, free: 0 });
     expect(turn(third.id)).toMatchObject({ kind: "wait", place: 2 });
+  });
+
+  it("flushes everything but a waiting caller's sign of life, so a power cut loses no grant", () => {
+    const written: [string, number][] = [];
+    const prepare = database.prepare.bind(database);
+    vi.spyOn(database, "prepare").mockImplementation((sql: string) => {
+      if (/^(INSERT|UPDATE)/.test(sql)) written.push([sql.split(" SET ")[1] ?? "insert", database.pragma("synchronous", { simple: true }) as number]);
+      return prepare(sql);
+    });
+    const [first, second] = [enter({ cpusAsked: 8 }), enter()];
+    turn(second.id);
+    turn(first.id);
+    const unflushed = written.filter(([, synchronous]) => synchronous !== 2).map(([what]) => what);
+    expect(unflushed).toEqual(["seen_at = ? WHERE id = ?", "seen_at = ? WHERE id = ?"]);
+    expect(written.length).toBeGreaterThan(unflushed.length + 2);
   });
 
   it("never gives out a row's CPUs again between admission and its scope existing", () => {

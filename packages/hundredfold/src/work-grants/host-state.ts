@@ -246,6 +246,8 @@ export function openGrantsDb(dir: string): Database.Database {
   try {
     database.pragma("busy_timeout = 10000");
     runSqliteBusyRetry(() => database.pragma("journal_mode = WAL"));
+    // The default leaves the newest commits in memory, and a power cut would take those grants out of the record.
+    database.pragma("synchronous = FULL");
     database.transaction(() => {
       database.exec(SCHEMA);
       database.prepare("INSERT OR IGNORE INTO meta (key, value) VALUES ('id', ?)").run(crypto.randomBytes(8).toString("hex"));

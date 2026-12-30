@@ -54,6 +54,16 @@ export function touchGrant(database: Database.Database, id: string, now: number)
   database.prepare("UPDATE grants SET seen_at = ? WHERE id = ?").run(now, id);
 }
 
+/** The same at each look at the queue, twice a second for every waiter: not worth a flush to disk each. Not inside a transaction. */
+export function touchUnflushed(database: Database.Database, id: string, now: number): void {
+  database.pragma("synchronous = NORMAL");
+  try {
+    touchGrant(database, id, now);
+  } finally {
+    database.pragma("synchronous = FULL");
+  }
+}
+
 export function endGrant(
   database: Database.Database,
   id: string,

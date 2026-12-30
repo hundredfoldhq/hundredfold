@@ -6,7 +6,7 @@
 import crypto from "node:crypto";
 import type Database from "better-sqlite3";
 import { admit, PLACE_KEPT_MS, queueOrder, type Holder, type Waiter } from "./admission.js";
-import { endGrant, getGrant, insertGrant, pruneGrants, selectGrants, touchGrant, updateGrant, type NewGrant } from "./store.js";
+import { endGrant, getGrant, insertGrant, pruneGrants, selectGrants, touchUnflushed, updateGrant, type NewGrant } from "./store.js";
 import type { GrantRow } from "./types.js";
 
 /** What the queue asks the host about. */
@@ -133,8 +133,8 @@ function holders(database: Database.Database, budget: Budget, probe: Probe): Hol
 
 /** One look at the queue by a waiting caller: it starts if, and only if, admission picks its row. */
 export function takeTurn(database: Database.Database, { id, budget, probe, claim, now }: Look): Turn {
+  touchUnflushed(database, id, now);
   return database.transaction((): Turn => {
-    touchGrant(database, id, now);
     sweep(database, probe, now);
     const row = getGrant(database, id);
     if (!row || row.state !== "queued") return { kind: "gone", row };

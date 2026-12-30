@@ -12,6 +12,8 @@ import type { GrantRow, HostPolicy } from "../types.js";
 
 const A = "aaaaaaaa";
 const B = "bbbbbbbb";
+/** What `PRAGMA synchronous` reads as while every commit is flushed: a power cut then loses none. */
+const FULL = 2;
 const posix = process.platform !== "win32";
 
 const enforced: HostPolicy = {
@@ -209,6 +211,7 @@ describe("grants.db", () => {
     const database = openGrantsDb(dir);
     try {
       expect(database.pragma("journal_mode", { simple: true })).toBe("wal");
+      expect(database.pragma("synchronous", { simple: true })).toBe(FULL);
       const row: GrantRow = {
         id: "0123456789abcdef", seq: 1, gateway: null, session: null, employee: null, todo: null, cwd: "/work",
         command: "make test", requestKey: "k", cpusAsked: 8, cpus: null, backend: "enforced", state: "queued",
