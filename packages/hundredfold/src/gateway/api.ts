@@ -179,7 +179,7 @@ import { handlePrivateTodos } from "./private-todo-gate.js";
 import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbeat } from "./own-delivery.js";
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
-import { recordReceived } from "./private-mark-recorder.js";
+import { handOnNoteMarks, recordReceived } from "./private-mark-recorder.js";
 import { copyMarks, inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
@@ -5058,6 +5058,7 @@ export async function handleApiRequest(
         queuePaused: () => context.sessionManager.getQueue().isPaused(pausableKey),
       });
       const boundaryEngine = boundaryInterrupt && isBoundaryInterruptibleEngine(engine) ? engine : undefined;
+      handOnNoteMarks(res); // Nothing below refuses the words.
       if (shouldInterruptRunningTurn) supersedeRunningTurn(session);
 
       // Persist the message immediately. For notifications, store the clean

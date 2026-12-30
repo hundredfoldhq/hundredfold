@@ -67,6 +67,7 @@ const marked = (noteId: string, opts: Chat = {}): string => {
 
 const status = async (url: string, from?: string, method = "GET", body?: unknown): Promise<number> =>
   (await call(method, url, body, from ? asSession(from) : {})).status;
+const inAnHour = (): string => new Date(Date.now() + 3_600_000).toISOString();
 const ids = (rows: unknown): string[] => (rows as Array<{ id?: string; sessionId?: string }>).map((row) => row.sessionId ?? row.id!);
 
 describe.each([["no private board", false], ["a private board", true]])("chats marked by a note, with %s", (_name, withBoard) => {
@@ -205,33 +206,53 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       for (const target of [messaged, spawned.body.id, delegated.body.sessionId]) expect(notesOf(db, target), target).toEqual([note]);
     });
 
-    it("marks who a message goes to as the request arrives, before anything is told of it", async () => {
-      const target = chat();
-      const seen: string[][] = [];
+    it("marks who it gives words to before anything is told of them: a message, a file, a message for later", async () => {
+      const [messaged, filed, later] = [chat(), chat({ parent: sender }), chat()];
+      const told: Array<[string, string[]]> = [];
+      const events: Record<string, string> = { "queue:updated": messaged, "session:attachment": filed, "scheduled-messages:updated": later };
       const emit = context.emit;
-      context.emit = (event: string) => { if (event === "queue:updated") seen.push(notesOf(db, target)); };
+      context.emit = (event: string) => { if (event in events) told.push([event, notesOf(db, events[event])]); };
       try {
-        await call("POST", `/api/sessions/${target}/message`, { message: "from the note" }, asSession(sender));
+        await call("POST", `/api/sessions/${messaged}/message`, { message: "from the note" }, asSession(sender));
+        const file = { content: Buffer.from("x").toString("base64"), filename: "a.txt", caption: "from the note" };
+        await call("POST", `/api/sessions/${filed}/attachments`, file, asSession(sender));
+        await call("POST", `/api/sessions/${later}/scheduled-messages`, { message: "from the note", sendAt: inAnHour() }, asSession(sender));
       } finally {
         context.emit = emit;
       }
-      expect(seen[0]).toEqual([note]);
+      for (const event of Object.keys(events)) expect(told.find(([name]) => name === event), event).toEqual([event, [note]]);
     });
 
-    it("marks a chat it puts a file into, rewrites a waiting message of, or renames", async () => {
-      // The chat it is put into has to be one the sender may act on: its own child.
-      const file = chat({ parent: sender });
-      await call("POST", `/api/sessions/${file}/attachments`, { content: Buffer.from("x").toString("base64"), filename: "a.txt", caption: "from the note" }, asSession(sender));
-      const queued = chat({ parent: sender });
-      await call("PATCH", `/api/sessions/${queued}/queue/qi_none`, { message: "from the note" }, asSession(sender));
-      const named = chat({ parent: sender });
-      await call("PATCH", `/api/sessions/${named}`, { title: "from the note" }, asSession(sender));
-      for (const target of [file, queued, named]) expect(notesOf(db, target), target).toEqual([note]);
+    it("marks who it rewrites a waiting message for", async () => {
+      const target = chat();
+      const made = await call("POST", `/api/sessions/${target}/scheduled-messages`, { message: "hello", sendAt: inAnHour() }, asSession(sender));
+      db.prepare("DELETE FROM session_note_marks WHERE session_id = ?").run(target);
+      const edited = await call("PATCH", `/api/scheduled-messages/${made.body.scheduledMessage.id}`, { message: "from the note" }, asSession(sender));
+      expect(edited.status, JSON.stringify(edited.body)).toBe(200);
+      expect(notesOf(db, target)).toEqual([note]);
+    });
+
+    it("marks nothing by a request that is refused: none of the note reached the chat", async () => {
+      const target = chat({ parent: sender });
+      const words = { message: "from the note" };
+      const refused: Array<[string, string, unknown]> = [
+        ["PATCH", `/api/sessions/${target}`, { title: "from the note" }],
+        ["PUT", `/api/sessions/${target}`, { title: "from the note" }],
+        ["PATCH", `/api/sessions/${target}/queue/qi_none`, words],
+        ["POST", `/api/sessions/${target}/message`, { message: "" }],
+        ["POST", `/api/sessions/${target}/message`, { ...words, delivery: "whenever" }],
+        ["POST", `/api/sessions/${target}/attachments`, { caption: "from the note" }],
+        ["POST", `/api/sessions/${target}/scheduled-messages`, { ...words, sendAt: "2001-01-01T00:00:00Z" }],
+      ];
+      for (const [method, url, body] of refused) {
+        expect(await status(url, sender, method, body), `${method} ${url}`).toBeGreaterThanOrEqual(400);
+        expect(notesOf(db, target), `${method} ${url}`).toEqual([]);
+      }
     });
 
     it("marks who a message is scheduled for, and shows the waiting message to nobody else", async () => {
       const target = chat();
-      const made = await call("POST", `/api/sessions/${target}/scheduled-messages`, { message: "from the note", sendAt: new Date(Date.now() + 3_600_000).toISOString() }, asSession(sender));
+      const made = await call("POST", `/api/sessions/${target}/scheduled-messages`, { message: "from the note", sendAt: inAnHour() }, asSession(sender));
       expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
       expect(notesOf(db, target)).toEqual([note]);
       const agent = chat();

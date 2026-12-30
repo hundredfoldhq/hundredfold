@@ -101,17 +101,24 @@ function handedTo(route: ParsedRoute, body: unknown): string | undefined {
   return typeof started === "string" ? started : undefined;
 }
 
-/**
- * The chat named in the path that a write puts the caller's words into: messaged now or later, given a file, its queued
- * message or its name rewritten.
- */
+/** The chat named in the path that a write puts the caller's words into: messaged now or later, or given a file. */
 function wordsPutInto(route: ParsedRoute): string | undefined {
   const later = scheduledFor(route);
   if (later) return later;
-  const { method, pathname } = route;
-  if (method === "POST") return (matchRoute("/api/sessions/:id/message", pathname) ?? matchRoute("/api/sessions/:id/attachments", pathname))?.id;
-  if (method === "PATCH") return (matchRoute("/api/sessions/:id/queue/:itemId", pathname) ?? matchRoute("/api/sessions/:id", pathname))?.id;
-  return method === "PUT" ? matchRoute("/api/sessions/:id", pathname)?.id : undefined;
+  if (route.method !== "POST") return undefined;
+  return (matchRoute("/api/sessions/:id/message", route.pathname) ?? matchRoute("/api/sessions/:id/attachments", route.pathname))?.id;
+}
+
+const HAND_ON = Symbol("hand-on-note-marks");
+type HandingOn = ServerResponse & { [HAND_ON]?: () => void };
+
+/**
+ * The route has taken the caller's words: the chat they go to takes the caller's note marks now, before it stores them,
+ * runs them or tells anyone of them. A request a gate or the route refuses never gets here, and marks nothing: it would
+ * close a chat to its own person with a note none of which reached it.
+ */
+export function handOnNoteMarks(res: ServerResponse): void {
+  (res as HandingOn)[HAND_ON]?.();
 }
 
 function parsed(body: Buffer | string | undefined, isJson: boolean): unknown {
@@ -156,9 +163,8 @@ export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: 
   if (!seen.anyMarked) return;
   const sessionId = caller.callerId;
   keepLinkMark(initDb(), sessionId);
-  // A note's marks go with the words as the request arrives, before the other chat can run them or show them.
   const into = wordsPutInto(route);
-  if (into) inheritNoteMarks(initDb(), sessionId, into);
+  if (into) (res as HandingOn)[HAND_ON] = () => inheritNoteMarks(initDb(), sessionId, into);
   tapSuccess(res, (body, isJson) => {
     try {
       record(sessionId, route, seen, parsed(body, isJson));

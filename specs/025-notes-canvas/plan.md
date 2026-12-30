@@ -251,7 +251,7 @@ Where else a note is asked or handed on, where the words are:
 | `G/gateway/held/todos.ts` | the chat that takes a task it delegates is marked |
 | `G/gateway/todo-employee-session.ts` | a comment a chat wrote marks the chat it wakes, answers or starts |
 | `G/gateway/api.ts`, `delegation-handoff.ts` | the chat delegated to is marked as it is made, and before its manager's notice, which quotes the delegator's title, leaves |
-| `G/gateway/private-mark-recorder.ts` | a message is marked as it arrives; so is a file, a rewritten waiting message or a new name put into another chat |
+| `G/gateway/private-mark-recorder.ts`, called from the three routes | a message, a file and a message for later are marked as the route takes the words, before they are stored or told of; a refused request marks nothing. Rewriting a queued message or a chat's name is the operator's alone |
 
 `G/calendar/privacy/__tests__/chat-words-paths.ts` lists every place that gives out or feeds a chat and how it holds, for the
 guard test and for the access test over every route (T070).

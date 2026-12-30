@@ -51,7 +51,7 @@ export const CHAT_PATHS: Readonly<Record<string, ChatPath>> = {
   "gateway/department-scope/session-routes.ts": path("hiddenSessionIds and sessionReader",
     "listChildSessions", "listPinnedSessions", "listSessions", "listSessionsByIdPrefix", "searchMessages", "searchSessions", "searchSessionsFiltered"),
   "gateway/external-turns.ts": path(OWN, "getMessages", "insertMessage"),
-  "gateway/files.ts": path("a file put into a chat: the recorder hands the caller's note marks on as the request arrives", "insertMessage"),
+  "gateway/files.ts": path("a file put into a chat: handOnNoteMarks as the file is taken, before it is saved or shown", "insertMessage"),
   "gateway/held/chats.ts": path("givenWords on a read or a child, marked chats left out of a list, and a started chat marked as it is made", "getMessages", "listChildSessions", "spawnSession"),
   "gateway/lateral-send-watch.ts": path(DELIVERY, "claimSessionDelivery"),
   "gateway/manager-visibility.ts": path("finds the manager's chat: gives nothing back", "searchSessionsFiltered"),
