@@ -13,6 +13,7 @@ import { mayAgentlessTakeOn, scopeDepartmentOfItem } from "../work-items/departm
 import { getWorkItem, linkSession } from "../work-items/store.js";
 import { actorSession } from "../work-items/origin.js";
 import { deliveryRefused, dispatchRefusal } from "../calendar/privacy/dispatch-refusal.js";
+import { inheritNoteMarks } from "../calendar/privacy/marks.js";
 import { NOBODY, personalSenderRefusal, type Starter } from "../calendar/privacy/personal-employees.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { dispatchRequester, recordRequester } from "../calendar/privacy/requesters.js";
@@ -95,6 +96,8 @@ export function deliverIntoSessionOutcome(session: Session, delivery: TodoSessio
   if (!claimed) return "capped";
   // The session detached from the Todo: the claim was refused and nothing is sent.
   if (isTodoDetachedRefusal(claimed)) return "detached";
+  // A comment a chat wrote is that chat's words, sent to this one: its notes' marks go with them.
+  if (delivery.from) inheritNoteMarks(initDb(), delivery.from, session.id);
   if (claimed.status === "accepted") return "delivered";
   deliverClaimedSessionDelivery(claimed.id).catch((error) => {
     logger.warn(`Todo ${delivery.workItemId} could not deliver ${delivery.deliveryKind} to session ${session.id}: `
@@ -190,6 +193,7 @@ function createLinkedSession(context: ApiContext, input: WakeOnTodoInput, employ
     portalName: context.getConfig().portal?.portalName,
     transportMeta: reroutedSessionMeta(spawn.reroute, metaWithAccountPick(undefined, spawn.pin)),
   });
+  if (input.from) inheritNoteMarks(initDb(), input.from, session.id);
   const item = getWorkItem(input.workItemId);
   recordRequester(initDb(), session.id, item && dispatchRequester(item));
   linkSession(input.workItemId, session.id, input.actor, input.role, actorSession(input.actorSessionId));

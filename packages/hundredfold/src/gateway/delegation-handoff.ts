@@ -1,3 +1,4 @@
+import { inheritNoteMarks } from "../calendar/privacy/marks.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import crypto from "node:crypto";
 import { initDb } from "../shared/db.js";
@@ -81,6 +82,9 @@ function putHandoffCard(parentSessionId: string, input: DelegationAnnouncement):
 export function announceDelegation(input: DelegationAnnouncement): void {
   const { parentSessionId, workItem, session, delegatorSession } = input;
   if (parentSessionId && delegatorSession) putHandoffCard(parentSessionId, input);
+  // The title is the delegator's words, and the manager's notice quotes it before the delegation is answered and recorded:
+  // the chat that was delegated to takes the delegator's note marks first, so the notice carries them on.
+  if (delegatorSession) inheritNoteMarks(initDb(), delegatorSession.id, session.id);
   if (input.employeeName && input.roster) {
     surfaceManagerVisibility({
       roster: input.roster,

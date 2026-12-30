@@ -221,7 +221,9 @@ are judged by it, and it leaves people out on purpose: who wrote a hook, and who
 
 ### P8. Chats that read a note are marked by note
 
-A second table beside the board marks, written by the same module and handed on by the same three functions. A note mark always
+A second table beside the board marks, written and read by the same module. `inheritMarks`, `copyMarks` and `markDelivery` hand a
+note on, but they are not the only way a chat's words travel: the second table below has where else notes are asked or
+handed on. A note mark always
 counts, whatever happens to boards. A deleted note leaves a row with who could read it and nothing else, so the chat stays
 closed to everyone but them.
 
@@ -237,9 +239,29 @@ groups:
 | `G/gateway/private-read-filter.ts:60` | |
 | `G/calendar/recent-changes.ts:59`, `G/calendar/runs/routes.ts:234`, a run's words | |
 | `G/calendar/privacy/calendar-replies.ts:88`, `:212`, a run's words | |
+| `G/calendar/runs/routes.ts`, an earlier run's words left in a block's before-image | |
+| `G/calendar/runs/earlier-words.ts`, handing an earlier run's words to a later run | `G/calendar/runs/earlier-words.ts`, which Todos a run was shown |
+
+Where else a note is asked or handed on, where the words are:
+
+| Path | What holds there |
+| --- | --- |
+| `G/accounts/member-chat-access.ts`, `member-chat-routes.ts` | a board member's own chats: open, write, stop, archive, live frames, Todo links and the list close with the note, their own chat included (FR-032) |
+| `G/gateway/held/chats.ts` | a member's agent reads or is told of a chat only where it may read the note, and takes the mark; a chat it starts is marked before its first turn |
+| `G/gateway/held/todos.ts` | the chat that takes a task it delegates is marked |
+| `G/gateway/todo-employee-session.ts` | a comment a chat wrote marks the chat it wakes, answers or starts |
+| `G/gateway/delegation-handoff.ts` | the chat delegated to is marked before its manager's notice, which quotes the delegator's title, leaves |
+| `G/gateway/private-mark-recorder.ts` | a message is marked as it arrives; so is a file, a rewritten waiting message or a new name put into another chat |
+
+`G/calendar/privacy/__tests__/chat-words-paths.ts` lists every place that gives out or feeds a chat and how it holds, for the
+guard test and for the access test over every route (T070).
 
 So the question moves into `Visibility` and `detect.ts`: `active` stays "is any board private", for the second group, and a
-new question, "is anything marked", is asked by the first. `feed.ts` loses its own copy of the shortcut.
+new question, `anyMarked`, is asked by the first. `feed.ts` loses its own copy of the shortcut.
+
+Until T012 and T013, a chat reads a note only through the one person it acts for, with nobody else in its `session_people`
+(`G/notes/human/access.ts`). A list or search leaves a marked chat out of an agent's unless the request names it, as for a
+private board.
 
 ### P9. Text first, then the editor
 

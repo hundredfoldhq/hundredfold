@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { ServerResponse } from "node:http";
-import { calendarsNamedIn, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
-import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
+import { calendarsNamedIn, notesCarried, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
+import { inheritMarks, inheritNoteMarks, keepLinkMark, recordMarks, recordNoteMarks } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
@@ -15,7 +15,8 @@ import type { CallerIdentity } from "./session-comm-guards.js";
 /**
  * FR-078: what private content a session is handed is recorded against it. One call in `handleApiRequest`, after the
  * gates that hide what the caller may not read: it looks at what the successful answer names (the Todos and sessions in
- * its path and body) and marks the calling session with the private boards among them that it is a member of.
+ * its path and body) and marks the calling session with the private boards among them that it is a member of, and the
+ * notes their sessions are marked with that it may read.
  */
 
 const ID_KEYS = new Set(["id", "todoId", "workItemId", "sessionId", "childSessionId"]);
@@ -64,17 +65,19 @@ function namedByPath(named: Named, route: ParsedRoute): void {
   addId(named, matchRoute("/api/sessions/:id", head)?.id);
 }
 
-/** The private boards among what was named that the caller is a member of, or was started for. */
-function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: unknown): string[] {
+/** Marks the session with the private boards among what was named that it is a member of, or was started for, and with the notes. */
+function recordNamed(db: DatabaseType, sessionId: string, seen: Visibility, named: Named, body: unknown): void {
   const rows = db.prepare("SELECT id, work_item_id AS workItemId FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
     .all(JSON.stringify([...named.sessions])) as Array<{ id: string; workItemId: string | null }>;
   const todos = [...named.todos, ...rows.flatMap((row) => row.workItemId ?? [])].filter((id) => seen.canReadTodo(id));
-  const marked = privateBoardsCarried(db, { sessions: rows.map(({ id }) => ({ id })) });
-  return [
+  const sessions = rows.map(({ id }) => ({ id }));
+  const marked = privateBoardsCarried(db, { sessions });
+  recordMarks(db, sessionId, [
     ...privateBoardsCarried(db, { todos }),
     ...[...marked, ...privateBoardsCarried(db, { eventsOf: calendarsNamedIn(db, body), boards: [...seriesBoardsIn(body), ...projectBoardsIn(db, body)] })]
       .filter((board) => seen.canReadBoard(board)),
-  ];
+  ]);
+  recordNoteMarks(db, sessionId, notesCarried(db, { sessions }).filter((note) => seen.canReadNote(note)));
 }
 
 /**
@@ -98,6 +101,19 @@ function handedTo(route: ParsedRoute, body: unknown): string | undefined {
   return typeof started === "string" ? started : undefined;
 }
 
+/**
+ * The chat named in the path that a write puts the caller's words into: messaged now or later, given a file, its queued
+ * message or its name rewritten.
+ */
+function wordsPutInto(route: ParsedRoute): string | undefined {
+  const later = scheduledFor(route);
+  if (later) return later;
+  const { method, pathname } = route;
+  if (method === "POST") return (matchRoute("/api/sessions/:id/message", pathname) ?? matchRoute("/api/sessions/:id/attachments", pathname))?.id;
+  if (method === "PATCH") return (matchRoute("/api/sessions/:id/queue/:itemId", pathname) ?? matchRoute("/api/sessions/:id", pathname))?.id;
+  return method === "PUT" ? matchRoute("/api/sessions/:id", pathname)?.id : undefined;
+}
+
 function parsed(body: Buffer | string | undefined, isJson: boolean): unknown {
   if (body === undefined || !isJson) return undefined;
   try {
@@ -115,7 +131,7 @@ function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: u
     namedByPath(named, route);
     collect(named, body, holdsSessionContent(route.pathname));
     if (!readsItself(route, sessionId)) named.sessions.delete(sessionId);
-    recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
+    recordNamed(db, sessionId, seen, named, body);
   }
   const target = handedTo(route, body);
   if (target) inheritMarks(db, sessionId, target);
@@ -129,7 +145,7 @@ function recordOnHead(res: ServerResponse, sessionId: string, route: ParsedRoute
   if (named.todos.size + named.sessions.size === 0) return;
   const writeHead = res.writeHead.bind(res) as (...args: unknown[]) => ServerResponse;
   res.writeHead = ((status: number, ...rest: unknown[]) => {
-    if (status >= 200 && status < 300) recordMarks(initDb(), sessionId, boardsReceived(initDb(), seen, named, undefined));
+    if (status >= 200 && status < 300) recordNamed(initDb(), sessionId, seen, named, undefined);
     return writeHead(status, ...rest);
   }) as typeof res.writeHead;
 }
@@ -137,9 +153,12 @@ function recordOnHead(res: ServerResponse, sessionId: string, route: ParsedRoute
 export function recordReceived(res: ServerResponse, route: ParsedRoute, caller: CallerIdentity, visibility: () => Visibility): void {
   if (caller.kind !== "session") return;
   const seen = visibility();
-  if (!seen.active) return;
+  if (!seen.anyMarked) return;
   const sessionId = caller.callerId;
   keepLinkMark(initDb(), sessionId);
+  // A note's marks go with the words as the request arrives, before the other chat can run them or show them.
+  const into = wordsPutInto(route);
+  if (into) inheritNoteMarks(initDb(), sessionId, into);
   tapSuccess(res, (body, isJson) => {
     try {
       record(sessionId, route, seen, parsed(body, isJson));

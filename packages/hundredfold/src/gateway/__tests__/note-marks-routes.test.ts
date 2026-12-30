@@ -1,0 +1,313 @@
+import fs from "node:fs";
+import path from "node:path";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearPrivacy, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
+import { clearNotes, makeNote, markNote, notesOf } from "../../calendar/__tests__/note-marks-fixture.js";
+import { call, context, home, startRouteHarness, stopRouteHarness, type Registry } from "./todo-route-harness.js";
+
+/**
+ * T014 (specs/025-notes-canvas, P8): once a chat has received anything from a person's note, whoever may not read that note
+ * reads neither the chat nor what it hands on. Every case runs with no private board on the instance, where the checks for
+ * private boards switch themselves off, and again with one.
+ */
+
+// Copying a session forks the engine's transcript, which no test session has.
+vi.mock("../../sessions/fork.js", () => ({ forkEngineSession: vi.fn(async () => ({ engineSessionId: "forked-thread" })) }));
+
+const employee = (name: string, department: string, rank = "employee"): void => fs.writeFileSync(path.join(home, "org", `${name}.yaml`),
+  `name: ${name}\ndisplayName: ${name}\ndepartment: ${department}\nrank: ${rank}\nengine: codex\nmodel: gpt-5.6-sol\npersona: test\n`);
+employee("insider", "platform");
+employee("lead", "platform", "manager");
+employee("outsider", "home");
+
+/** A person who is not the operator: the operator's app is, to their notes, somebody else. */
+const OTHER = "user:usr_somebody_else";
+
+let registry: Registry;
+let db: ReturnType<typeof import("../../shared/db.js")["initDb"]>;
+let identity: typeof import("../../mcp/identity.js");
+let requesters: typeof import("../../calendar/privacy/requesters.js");
+let marks: typeof import("../../calendar/privacy/marks.js");
+let stopRouting: () => void;
+
+beforeAll(async () => {
+  ({ registry } = await startRouteHarness());
+  db = (await import("../../shared/db.js")).initDb();
+  identity = await import("../../mcp/identity.js");
+  requesters = await import("../../calendar/privacy/requesters.js");
+  marks = await import("../../calendar/privacy/marks.js");
+  stopRouting = (await import("../todo-comment-routing.js")).installTodoCommentRouting(context);
+}, 60_000);
+afterAll(async () => { stopRouting?.(); await stopRouteHarness(); });
+
+const asSession = (id: string): Record<string, string> => ({
+  [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+  [identity.CALLER_SESSION_HEADER]: id,
+  [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+});
+
+interface Chat { people?: string[]; actsFor?: string; employee?: string; title?: string; parent?: string }
+
+const chat = (opts: Chat = {}): string => {
+  const id = registry.createSession({
+    engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee: opts.employee ?? "insider",
+    ...(opts.people ? { people: opts.people } : {}), ...(opts.title ? { title: opts.title } : {}), ...(opts.parent ? { parentSessionId: opts.parent } : {}),
+  } as never).id;
+  if (opts.actsFor) requesters.recordRequester(db, id, { person: opts.actsFor, source: "started", scopeBoard: null });
+  return id;
+};
+/** A chat that acts for this person with nobody else behind it: the only chat that reads their notes. */
+const chatOf = (person: string, opts: Chat = {}): string => chat({ actsFor: person, people: [person], ...opts });
+/** A chat that was given something of a note, by whoever. */
+const marked = (noteId: string, opts: Chat = {}): string => {
+  const id = chat(opts);
+  markNote(db, id, noteId);
+  return id;
+};
+
+const status = async (url: string, from?: string, method = "GET", body?: unknown): Promise<number> =>
+  (await call(method, url, body, from ? asSession(from) : {})).status;
+const ids = (rows: unknown): string[] => (rows as Array<{ id?: string; sessionId?: string }>).map((row) => row.sessionId ?? row.id!);
+
+describe.each([["no private board", false], ["a private board", true]])("chats marked by a note, with %s", (_name, withBoard) => {
+  beforeEach(() => {
+    clearPrivacy(db);
+    clearNotes(db);
+    if (withBoard) makePrivate(db, "home");
+  });
+
+  describe("who reads one", () => {
+    it("is nobody who may not read the note: not the operator's app, not an agent, on no route that hands the chat back", async () => {
+      const theirs = marked(makeNote(db, { owner: OTHER }));
+      const agent = chat();
+      for (const url of [`/api/sessions/${theirs}`, `/api/sessions/${theirs}/messages`, `/api/sessions/${theirs}/transcript`, `/api/sessions/${theirs}/children`]) {
+        expect(await status(url), url).toBe(404);
+        expect(await status(url, agent), url).toBe(404);
+      }
+      expect(await status(`/api/sessions/${theirs}/duplicate`, undefined, "POST", {})).toBe(404);
+      expect(notesOf(db, agent)).toEqual([]);
+    });
+
+    it("is the note's owner, whoever it is shared with, and nobody once it is taken back", async () => {
+      const mine = marked(makeNote(db));
+      const shared = makeNote(db, { owner: OTHER, sharedWith: ["@operator"] });
+      const sharedChat = marked(shared);
+      expect(await status(`/api/sessions/${mine}`)).toBe(200);
+      expect(await status(`/api/sessions/${sharedChat}`)).toBe(200);
+      db.prepare("DELETE FROM human_note_people WHERE note_id = ?").run(shared);
+      expect(await status(`/api/sessions/${sharedChat}`)).toBe(404);
+    });
+
+    it("needs every note the chat is marked with", async () => {
+      const id = marked(makeNote(db));
+      markNote(db, id, makeNote(db, { owner: OTHER }));
+      expect(await status(`/api/sessions/${id}`)).toBe(404);
+    });
+
+    it("answers for a purged note from the row it leaves, and closes a note it does not know to everybody", async () => {
+      const mine = marked(makeNote(db, { purged: true }));
+      const theirs = marked(makeNote(db, { owner: OTHER, purged: true }));
+      const unknown = marked("unknownnote00000");
+      expect(await status(`/api/sessions/${mine}`)).toBe(200);
+      expect(await status(`/api/sessions/${theirs}`)).toBe(404);
+      expect(await status(`/api/sessions/${unknown}`)).toBe(404);
+    });
+
+    it("is a chat acting for that person with nobody else behind it, and it takes the mark", async () => {
+      const note = makeNote(db);
+      const source = marked(note);
+      const reader = chatOf("@operator");
+      expect(await status(`/api/sessions/${source}/messages`, reader)).toBe(200);
+      expect(notesOf(db, reader)).toEqual([note]);
+
+      const notThese = [
+        chat({ actsFor: "@operator", people: ["@operator", OTHER] }), // somebody else is behind it
+        chat({ actsFor: "@operator" }), // nobody recorded behind it
+        chat({ people: ["@operator"] }), // acts for nobody
+        chatOf(OTHER), // another person's
+      ];
+      const onOneBoard = chat({ people: ["@operator"] });
+      requesters.recordRequester(db, onOneBoard, { person: "@operator", source: "dispatch", scopeBoard: "home" });
+      for (const other of [...notThese, onOneBoard]) {
+        expect(await status(`/api/sessions/${source}/messages`, other), other).toBe(404);
+        expect(notesOf(db, other)).toEqual([]);
+      }
+    });
+
+    it("always includes itself", async () => {
+      const id = marked(makeNote(db, { owner: OTHER }));
+      expect(await status(`/api/sessions/${id}`, id)).toBe(200);
+    });
+
+    it("says so on a reply that carries it, and never the note's title", async () => {
+      const note = makeNote(db, { title: "Heron merger" });
+      const reply = await call("GET", `/api/sessions/${marked(note)}`, undefined, asSession(chatOf("@operator")));
+      expect(reply.body.privateNotice).toContain("PRIVATE NOTE");
+      expect(JSON.stringify(reply.body)).not.toContain("Heron");
+    });
+  });
+
+  describe("lists, search and copies", () => {
+    const listed = async (url: string, from?: string): Promise<string[]> => {
+      const reply = await call("GET", url, undefined, from ? asSession(from) : {});
+      expect(reply.status, url).toBe(200);
+      return ids(reply.body.sessions ?? reply.body.results ?? reply.body);
+    };
+
+    it("leave out a chat the reader may not read", async () => {
+      const theirs = marked(makeNote(db, { owner: OTHER }), { title: "zebrafinch theirs" });
+      const mine = marked(makeNote(db), { title: "zebrafinch mine" });
+      registry.insertMessage(theirs, "user", "quokka words");
+      registry.insertMessage(mine, "user", "quokka words");
+      for (const url of ["/api/sessions?limit=0", "/api/search/sessions?text=zebrafinch", "/api/search/messages?q=quokka"]) {
+        const found = await listed(url);
+        expect(found, url).toContain(mine);
+        expect(found, url).not.toContain(theirs);
+      }
+    });
+
+    it("leave a marked chat out of an agent's, even one it may read, unless it is named", async () => {
+      const source = marked(makeNote(db), { title: "zebrafinch" });
+      registry.insertMessage(source, "user", "quokka words");
+      const agent = chatOf("@operator");
+      for (const url of ["/api/sessions?limit=0", "/api/search/sessions?text=zebrafinch", "/api/search/messages?q=quokka"]) {
+        expect(await listed(url, agent), url).not.toContain(source);
+      }
+      expect(notesOf(db, agent)).toEqual([]);
+      expect(await listed(`/api/sessions?idPrefix=${source.slice(0, 8)}`, agent)).toContain(source);
+      expect(notesOf(db, agent)).not.toEqual([]);
+    });
+
+    it("mark a copy with everything its source is marked with", async () => {
+      const note = makeNote(db);
+      const source = marked(note, { people: ["@operator"] });
+      db.prepare("UPDATE sessions SET engine_session_id = 'thread-1' WHERE id = ?").run(source);
+      const reply = await call("POST", `/api/sessions/${source}/duplicate`, {});
+      expect(reply.status, JSON.stringify(reply.body)).toBeLessThan(300);
+      expect(notesOf(db, reply.body.id)).toEqual([note]);
+    });
+  });
+
+  describe("handing on", () => {
+    let note: string;
+    let sender: string;
+    beforeEach(() => {
+      note = makeNote(db);
+      sender = marked(note, { actsFor: "@operator", people: ["@operator"] });
+    });
+
+    it("marks who a message, a spawn and a delegation go to", async () => {
+      const messaged = chat();
+      await call("POST", `/api/sessions/${messaged}/message`, { message: "from the note" }, asSession(sender));
+      const spawned = await call("POST", "/api/sessions", { prompt: "from the note", employee: "insider", parentSessionId: sender }, asSession(sender));
+      const delegated = await call("POST", "/api/delegations", { task: "from the note", employee: "insider" }, asSession(sender));
+      expect([spawned.status, delegated.status]).toEqual([201, 201]);
+      for (const target of [messaged, spawned.body.id, delegated.body.sessionId]) expect(notesOf(db, target), target).toEqual([note]);
+    });
+
+    it("marks who a message goes to as the request arrives, before anything is told of it", async () => {
+      const target = chat();
+      const seen: string[][] = [];
+      const emit = context.emit;
+      context.emit = (event: string) => { if (event === "queue:updated") seen.push(notesOf(db, target)); };
+      try {
+        await call("POST", `/api/sessions/${target}/message`, { message: "from the note" }, asSession(sender));
+      } finally {
+        context.emit = emit;
+      }
+      expect(seen[0]).toEqual([note]);
+    });
+
+    it("marks a chat it puts a file into, rewrites a waiting message of, or renames", async () => {
+      // The chat it is put into has to be one the sender may act on: its own child.
+      const file = chat({ parent: sender });
+      await call("POST", `/api/sessions/${file}/attachments`, { content: Buffer.from("x").toString("base64"), filename: "a.txt", caption: "from the note" }, asSession(sender));
+      const queued = chat({ parent: sender });
+      await call("PATCH", `/api/sessions/${queued}/queue/qi_none`, { message: "from the note" }, asSession(sender));
+      const named = chat({ parent: sender });
+      await call("PATCH", `/api/sessions/${named}`, { title: "from the note" }, asSession(sender));
+      for (const target of [file, queued, named]) expect(notesOf(db, target), target).toEqual([note]);
+    });
+
+    it("marks who a message is scheduled for, and shows the waiting message to nobody else", async () => {
+      const target = chat();
+      const made = await call("POST", `/api/sessions/${target}/scheduled-messages`, { message: "from the note", sendAt: new Date(Date.now() + 3_600_000).toISOString() }, asSession(sender));
+      expect(made.status, JSON.stringify(made.body)).toBeLessThan(300);
+      expect(notesOf(db, target)).toEqual([note]);
+      const agent = chat();
+      expect(await status(`/api/sessions/${target}/scheduled-messages`, agent)).toBe(404);
+    });
+
+    it("marks who the gateway delivers its words to", () => {
+      const parent = chat();
+      registry.claimSessionDelivery({
+        targetSessionId: parent, sourceKind: "session", sourceId: sender, sourceAttempt: "a1", sourceOutcome: "completed", sourceVersion: 1,
+        deliveryKind: "child-callback", payload: { message: "done", displayMessage: "done" },
+      } as never);
+      expect(notesOf(db, parent)).toEqual([note]);
+    });
+
+    it("marks who a comment of its wakes, a new chat included, and who its reply reaches", async () => {
+      const todo = (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id as string;
+      const comment = await call("POST", `/api/work-items/${todo}/comments`, { body: "@route-worker from the note" }, asSession(sender));
+      expect(comment.status, JSON.stringify(comment.body)).toBeLessThan(300);
+      const sessions = registry.listSessionsByWorkItem(todo).map((session) => session.id);
+      expect(sessions).toHaveLength(1);
+      expect(notesOf(db, sessions[0]!)).toEqual([note]);
+
+      // The woken chat's own comment, answered by the marked chat, goes back with the mark.
+      const asked = chat({ employee: "route-worker" });
+      const question = await call("POST", `/api/work-items/${todo}/comments`, { body: "which day" }, asSession(asked));
+      await call("POST", `/api/work-items/${todo}/comments`, { body: "from the note", parentCommentId: question.body.comment.id }, asSession(sender));
+      expect(notesOf(db, asked)).toEqual([note]);
+    });
+
+    it("marks a skip-level manager's chat, which is told the task", async () => {
+      const manager = chat({ employee: "lead" });
+      registry.updateSession(manager, { status: "running" });
+      const from = marked(note, { employee: "outsider" });
+      const delegated = await call("POST", "/api/delegations", { task: "from the note", employee: "insider" }, asSession(from));
+      expect(delegated.status, JSON.stringify(delegated.body)).toBe(201);
+      expect(notesOf(db, manager)).toEqual([note]);
+      registry.updateSession(manager, { status: "idle" });
+    });
+
+    it("hands the mark on through every chat it reaches", async () => {
+      const [second, third] = [chat(), chat()];
+      await call("POST", `/api/sessions/${second}/message`, { message: "one" }, asSession(sender));
+      await call("POST", `/api/sessions/${third}/message`, { message: "two" }, asSession(second));
+      expect(notesOf(db, third)).toEqual([note]);
+    });
+  });
+
+  describe("a connector's one lasting chat", () => {
+    const START = Date.parse("2027-01-04T09:00:00.000Z");
+    afterEach(() => { vi.useRealTimers(); });
+
+    it("hands a note on for an hour after it last read it, and stays closed itself", async () => {
+      const principal = await import("../remote-mcp/principal.js");
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(START);
+      const anchor = principal.ensureRemoteMcpAnchor(`note${Math.random()}@example.com`, "codex").id;
+      const note = makeNote(db, { owner: OTHER });
+      markNote(db, anchor, note);
+      const handedTo = (): string[] => { const to = chat(); marks.inheritMarks(db, anchor, to); return notesOf(db, to); };
+      vi.setSystemTime(START + 59 * 60_000);
+      expect(handedTo()).toEqual([note]);
+      vi.setSystemTime(START + 61 * 60_000);
+      expect(handedTo()).toEqual([]);
+      expect(await status(`/api/sessions/${anchor}`)).toBe(404);
+    });
+  });
+
+  it("closes a terminal or a voice call already open on it", async () => {
+    const { watchSession } = await import("../../calendar/privacy/session-watch.js");
+    const id = chat();
+    let closed = false;
+    const watch = watchSession(id, () => ({ kind: "person", slots: ["@operator"], owner: true }), () => { closed = true; });
+    expect(watch.open()).toBe(true);
+    markNote(db, id, makeNote(db, { owner: OTHER }));
+    expect(watch.open()).toBe(false);
+    expect(closed).toBe(true);
+  });
+});

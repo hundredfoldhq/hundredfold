@@ -1,0 +1,186 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearNotes, makeNote, markNote, notesOf, shareNote, unshareNote } from "../../calendar/__tests__/note-marks-fixture.js";
+import type { BoardHarness, Member } from "./board-harness.js";
+import type { PersonalWorld } from "./personal-world.js";
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-note-marks-member-"));
+
+vi.mock("../../sessions/held/check/attempts.js", async (original) => ({ ...await original<object>(), ATTEMPTS_COMPLETE: true }));
+vi.mock("../../engines/engine-version.js", async (original) => ({ ...await original<object>(), readEngineVersion: () => "9.9.9" }));
+
+/**
+ * T014 (specs/025-notes-canvas, P8, FR-032) on a board member's own chats: in their app, on their socket and for their own
+ * agents.
+ */
+
+let h: BoardHarness;
+let w: typeof import("./personal-world.js");
+let world: typeof import("./operator-world.js");
+let s: PersonalWorld;
+let cleo: Member;
+let person: string;
+let registry: typeof import("../../sessions/registry.js");
+let identity: typeof import("../../mcp/identity.js");
+let standing: typeof import("../../sessions/held/standing.js");
+let access: typeof import("../member-chat-access.js");
+let feed: typeof import("../member-chat-feed.js");
+
+const PLANNER = "cleos-planner";
+const SCRIBE = "cleos-scribe";
+
+beforeAll(async () => {
+  world = await import("./operator-world.js");
+  w = await import("./personal-world.js");
+  h = await world.startWorld();
+  s = await w.seedPersonal(h, await world.seedWorld(h));
+  cleo = await h.join("cleo-notes@example.test", "collaborator", "ops", "Cleo");
+  person = `user:${cleo.userId}`;
+  (await import("../../sessions/held/version-gate.js")).writeGate("claude", "9.9.9", "passed");
+  expect((await world.asOwner(h, s.op, "PUT", `/api/people/${cleo.userId}/employee-allowance`, { limitUsd: 100, engines: ["claude"], models: ["sonnet"] })).status).toBe(200);
+  const board = (await h.as(cleo, "GET", "/api/member/boards/personal")).body.department as string;
+  await w.makePersonalEmployee(h, board, person, PLANNER);
+  await w.makePersonalEmployee(h, board, person, SCRIBE);
+  await w.reloadOrg(h);
+  registry = await import("../../sessions/registry.js");
+  identity = await import("../../mcp/identity.js");
+  standing = await import("../../sessions/held/standing.js");
+  access = await import("../member-chat-access.js");
+  feed = await import("../member-chat-feed.js");
+  (await import("../../gateway/org-personal.js")).installPersonalEmployeeGuard();
+}, 120_000);
+afterAll(async () => { await h?.close(); });
+beforeEach(() => clearNotes(h.db));
+
+/** A held chat of the member's employee, made as the gateway makes one, acting for the member. */
+function heldChat(employee: string = PLANNER, parent?: string): string {
+  const grant = (standing.holdDecision(h.db, person, "held-chat") as { grant: { person: string; toolset: "held-chat"; tools: string[] } }).grant;
+  const id = registry.createSession({
+    engine: "claude", source: "web", sourceRef: `held:${Math.random()}`, sessionKey: `held:${Math.random()}`, employee,
+    held: grant, people: [person], ...(parent ? { parentSessionId: parent } : {}),
+  } as never).id;
+  h.db.prepare("INSERT INTO session_requesters (session_id, person, source, scope_board, created_at) VALUES (?, ?, 'started', NULL, ?)")
+    .run(id, person, new Date().toISOString());
+  return id;
+}
+
+const mine = (method: string, url: string, body?: unknown) => h.as(cleo, method, url, body);
+/** A request made as a held session, the way its tool server makes one. */
+const as = (id: string, method: string, url: string, body?: unknown) => h.request(method, url, {
+  bearer: true,
+  headers: {
+    [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+    [identity.CALLER_SESSION_HEADER]: id,
+    [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id),
+  },
+  ...(body === undefined ? {} : { body }),
+});
+const listed = async (): Promise<string[]> => ((await mine("GET", "/api/member/chats")).body.chats as Array<{ id: string }>).map((c) => c.id);
+const onSocket = (id: string) => feed.chatFrameFor(h.db, cleo.userId, { kind: "delta", sessionId: id, type: "text", content: "Heron" });
+
+describe("a member's own chat marked by a note", () => {
+  it("is theirs while they may read the note, and not there once it is taken back", async () => {
+    const note = makeNote(h.db, { sharedWith: [person] });
+    const id = heldChat();
+    registry.insertMessage(id, "assistant", "Heron");
+    markNote(h.db, id, note);
+    expect((await mine("GET", `/api/member/chats/${id}`)).status).toBe(200);
+    expect(await listed()).toContain(id);
+    expect(onSocket(id)).toBeDefined();
+
+    unshareNote(h.db, note, person);
+    for (const [method, url, body] of [["GET", `/api/member/chats/${id}`], ["POST", `/api/member/chats/${id}/message`, { message: "more" }],
+      ["POST", `/api/member/chats/${id}/stop`, {}], ["POST", `/api/member/chats/${id}/archive`, {}]] as const) {
+      expect((await mine(method, url, body)).status, url).toBe(404);
+    }
+    expect(await listed()).not.toContain(id);
+    expect(onSocket(id)).toBeUndefined();
+    expect(access.ownChatOf(h.db, cleo.userId, id)).toBeUndefined();
+    // The gateway still knows it as theirs, so that removing the employee stops it.
+    expect(access.heldChatOf(h.db, cleo.userId, id)?.id).toBe(id);
+
+    shareNote(h.db, note, person);
+    expect((await mine("GET", `/api/member/chats/${id}`)).status).toBe(200);
+  });
+
+  it("leaves a page of the list a full page", async () => {
+    const first = heldChat();
+    const kept = heldChat();
+    const second = heldChat();
+    markNote(h.db, kept, makeNote(h.db));
+    for (const [id, at] of [[first, "2027-03-03T00:00:00.000Z"], [kept, "2027-03-02T00:00:00.000Z"], [second, "2027-03-01T00:00:00.000Z"]]) {
+      h.db.prepare("UPDATE sessions SET last_activity = ? WHERE id = ?").run(at, id);
+    }
+    const page = (await mine("GET", "/api/member/chats?limit=2")).body as { chats: Array<{ id: string }> };
+    expect(page.chats.map((c) => c.id)).toEqual([first, second]);
+  });
+});
+
+describe("a member's own agent", () => {
+  it("is not given a chat its person may not read, by reading or listing it", async () => {
+    const theirs = heldChat(SCRIBE);
+    const reader = heldChat();
+    registry.insertMessage(theirs, "assistant", "Heron");
+    markNote(h.db, theirs, makeNote(h.db));
+    const read = await as(reader, "GET", `/api/sessions/${theirs}`);
+    expect([read.status, read.text.includes("Heron")]).toEqual([404, false]);
+    expect((await as(reader, "GET", `/api/sessions?group=${SCRIBE}`)).text).not.toContain(theirs);
+    expect(notesOf(h.db, reader)).toEqual([]);
+  });
+
+  it("takes the mark of a chat it reads, and of a child it is told of", async () => {
+    const note = makeNote(h.db, { sharedWith: [person] });
+    const reader = heldChat();
+    const sibling = heldChat(SCRIBE);
+    const child = heldChat(SCRIBE, reader);
+    markNote(h.db, sibling, note);
+    expect((await as(reader, "GET", `/api/sessions/${sibling}`)).status).toBe(200);
+    expect(notesOf(h.db, reader)).toEqual([note]);
+
+    const lister = heldChat();
+    h.db.prepare("UPDATE sessions SET parent_session_id = ? WHERE id = ?").run(lister, child);
+    markNote(h.db, child, note);
+    expect((await as(lister, "GET", `/api/sessions/${lister}/children`)).text).toContain(child);
+    expect(notesOf(h.db, lister)).toEqual([note]);
+  });
+
+  it("leaves a marked chat out of a list by employee, which names no chat", async () => {
+    const reader = heldChat();
+    const sibling = heldChat(SCRIBE);
+    markNote(h.db, sibling, makeNote(h.db, { sharedWith: [person] }));
+    expect((await as(reader, "GET", `/api/sessions?group=${SCRIBE}`)).text).not.toContain(sibling);
+    expect(notesOf(h.db, reader)).toEqual([]);
+  });
+
+  it("hands its marks to the chat it starts, before that chat's first turn", async () => {
+    const note = makeNote(h.db, { sharedWith: [person] });
+    const starter = heldChat();
+    markNote(h.db, starter, note);
+    const emit = h.context.emit;
+    const atFirstTurn: string[][] = [];
+    h.context.emit = (event: string, payload: { sessionId?: string }) => {
+      if (event === "queue:updated" && payload.sessionId) atFirstTurn.push(notesOf(h.db, payload.sessionId));
+      emit?.(event, payload);
+    };
+    try {
+      const opened = await as(starter, "POST", "/api/sessions", { prompt: "from the note", employee: SCRIBE });
+      expect(opened.status, opened.text).toBe(201);
+      expect(notesOf(h.db, opened.body.id)).toEqual([note]);
+    } finally {
+      h.context.emit = emit;
+    }
+    expect(atFirstTurn.length).toBeGreaterThan(0);
+    for (const seen of atFirstTurn) expect(seen).toEqual([note]);
+  });
+
+  it("hands its marks to the chat that takes a task it delegates", async () => {
+    const note = makeNote(h.db, { sharedWith: [person] });
+    const starter = heldChat();
+    markNote(h.db, starter, note);
+    const delegated = await as(starter, "POST", "/api/delegations", { task: "from the note", employee: SCRIBE });
+    expect(delegated.status, delegated.text).toBe(201);
+    expect(notesOf(h.db, delegated.body.sessionId)).toEqual([note]);
+  });
+});

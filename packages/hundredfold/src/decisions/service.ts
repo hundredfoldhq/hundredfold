@@ -176,7 +176,7 @@ type Committed = { row: DecisionRow; comment?: WorkItemComment };
 /** Only the operator answers in a chat, so a question in one they may not open would wait for ever. */
 function assertChatIsAnswerable(db: Database, asker: Session): void {
   if (operatorMay(db, (seen) => canReadSession(seen, asker))) return;
-  throw new DecisionError(403, "decision_operator_only", "only the operator answers a question in a chat, and this session carries a private board's content that the operator may not read; ask on the Todo instead");
+  throw new DecisionError(403, "decision_operator_only", "only the operator answers a question in a chat, and this session carries private content that the operator may not read; ask on the Todo instead");
 }
 
 /** The Todo an ask names (it must exist, for this session) and the key its one open decision is held under. */

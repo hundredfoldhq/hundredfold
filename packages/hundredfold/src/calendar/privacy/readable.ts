@@ -11,7 +11,9 @@ import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { getWorkItem, type ListWorkItemsFilter, type WorkItem } from "../../work-items/store.js";
 import { accountStandsForOperator, operatorMode, ownerRoleStandsForOperator } from "../operator-mode.js";
-import { privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { notesCarried, privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { everyMarkedNote, privacyRows, type PrivacyRows } from "./marks.js";
+import { mayReadNote } from "../../notes/human/access.js";
 import { employeeStanding, NOBODY, personalSlots, sessionStanding, type EmployeeStanding, type Starter } from "./personal-employees.js";
 import { asPerson, slotsOfPerson, type PersonInput } from "./request-person.js";
 import { requesterOf } from "./requesters.js";
@@ -19,7 +21,8 @@ import { startedForTodo } from "./started-for.js";
 
 /**
  * Who may read a private board (FR-073, research R12 and R15). A board that is not private is read by whoever could
- * read it before; everything here only ever narrows that, and does nothing while no board is private.
+ * read it before; everything here only ever narrows that, and does nothing while nothing is private: no board, and no
+ * chat marked by a person's note (specs/025-notes-canvas, P8).
  */
 
 export type Reader =
@@ -46,10 +49,17 @@ export interface PrivateBoard {
   changedBy: string;
 }
 
+const boardsBySlug = (rows: PrivacyRows["boards"]): Map<string, PrivateBoard> =>
+  new Map(rows.map((row) => [row.department, { department: row.department, personalOwner: row.personal_owner, changedBy: row.changed_by }]));
+
 export function privateBoards(db: DatabaseType): Map<string, PrivateBoard> {
-  const rows = db.prepare("SELECT department, personal_owner, changed_by FROM board_privacy WHERE private = 1").all() as
-    Array<{ department: string; personal_owner: string | null; changed_by: string }>;
-  return new Map(rows.map((row) => [row.department, { department: row.department, personalOwner: row.personal_owner, changedBy: row.changed_by }]));
+  return boardsBySlug(db.prepare("SELECT department, personal_owner, changed_by FROM board_privacy WHERE private = 1").all() as PrivacyRows["boards"]);
+}
+
+/** The private boards, and whether any chat is marked by a note, read together (marks.ts). */
+export function privacyNow(db: DatabaseType): { boards: Map<string, PrivateBoard>; noteMarked: boolean } {
+  const { boards, noteMarked } = privacyRows(db);
+  return { boards: boardsBySlug(boards), noteMarked };
 }
 
 /** The private board a Todo is on; undefined when its board is not private. */
@@ -205,24 +215,57 @@ export function readsExternalEvents(db: DatabaseType, reader: Reader, owner: str
 export class Visibility {
   private readonly boards: Map<string, PrivateBoard>;
   private readonly answers = new Map<string, boolean>();
+  private readonly noteAnswers = new Map<string, boolean>();
+  /** Whether some chat is marked by a note, read with the boards. */
+  readonly noteMarked: boolean;
 
   private resolved: Reader | undefined;
 
   /**
-   * `who` is asked only when a board is private, so identifying the caller costs nothing while none is. `holds` is given
-   * for a board member, who reads more than the boards they hold.
+   * `who` is asked only when something is private, so identifying the caller costs nothing while nothing is. `holds` is
+   * given for a board member, who reads more than the boards they hold.
    */
   constructor(private readonly db: DatabaseType, private readonly who: Reader | (() => Reader), private readonly holds?: (department: string) => boolean) {
-    this.boards = privateBoards(db);
+    ({ boards: this.boards, noteMarked: this.noteMarked } = privacyNow(db));
   }
 
   get reader(): Reader {
     return (this.resolved ??= typeof this.who === "function" ? this.who() : this.who);
   }
 
-  /** False while no board is private: every check then passes, and lists are queried exactly as before. */
+  /**
+   * Whether any board is private. What hides a Todo, a board or a project asks this: while it is false every one of those
+   * checks passes, and lists are queried exactly as before. A note marks no Todo, so it is not their question.
+   */
   get active(): boolean {
     return this.boards.size > 0;
+  }
+
+  /**
+   * Whether anything is marked: a private board, or a chat by a note. What hides a chat, or words a chat wrote, asks this
+   * and not `active`, or it does nothing for a note on an instance with no private board.
+   */
+  get anyMarked(): boolean {
+    return this.noteMarked || this.active;
+  }
+
+  canReadNote(noteId: string): boolean {
+    let answer = this.noteAnswers.get(noteId);
+    if (answer === undefined) {
+      answer = mayReadNote(this.db, this.reader, noteId);
+      this.noteAnswers.set(noteId, answer);
+    }
+    return answer;
+  }
+
+  /**
+   * The marked notes whose chats a list or search leaves out: those the reader may not read, and for an agent session also
+   * those no chat it names carries, so that a routine list cannot mark it.
+   */
+  hiddenNotes(named: ReadonlySet<string> = new Set()): string[] {
+    if (!this.noteMarked) return [];
+    const byDefault = this.reader.kind === "session";
+    return everyMarkedNote(this.db).filter((note) => !this.canReadNote(note) || (byDefault && !named.has(note))).sort();
   }
 
   canReadBoard(department: string | null | undefined): boolean {
@@ -246,7 +289,9 @@ export class Visibility {
 
   /** Whether everything private that this content carries is the reader's. */
   canReadContent(content: CarriedContent): boolean {
-    return !this.active || privateBoardsCarried(this.db, content).every((board) => this.canReadBoard(board));
+    if (!this.anyMarked) return true;
+    return (!this.active || privateBoardsCarried(this.db, content).every((board) => this.canReadBoard(board)))
+      && (!this.noteMarked || notesCarried(this.db, content).every((note) => this.canReadNote(note)));
   }
 
   /**
