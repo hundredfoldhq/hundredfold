@@ -138,7 +138,7 @@ Open an entry to read it, see where it came from and every change made to it, an
 | **Move** | Put it in another store. It keeps its history |
 | **Archive** and **Restore** | Take it out of recall, and bring it back at full strength |
 | **Pin** | Stop it fading. Only people can pin |
-| **Delete for good** | Archived entries only. The text leaves the entry, its history and search, and Activity keeps a line saying who deleted it. This cannot be undone, and copies may remain on the mem0 server, in [backups](backups.md) and in chats, so change a password or key that was saved by mistake. On a large store it takes some seconds, and the gateway answers nothing else meanwhile |
+| **Delete for good** | Archived entries only. The text leaves the entry, its history and search, and Activity keeps a line saying who deleted it. This cannot be undone, and copies may remain on the mem0 server, in [backups](backups.md) and in chats, and traces of the text in unused space in the database file until it is overwritten, so change a password or key that was saved by mistake. On a large store it takes some seconds, and the gateway answers nothing else meanwhile |
 
 **Add** writes an entry of your own to a store you pick.
 
@@ -374,8 +374,9 @@ Memory's rules hold for agents that use the tool and the API, and for careless s
   use an [app](apps.md) that is allowed to create notes.
 - **Company memory reaches everyone who can talk to an agent**, board members included.
 - **Archiving and editing delete nothing.** An archived entry stays in the database, and so does the old text of an edited one,
-  until you [delete the entry for good](#the-memory-page). Backups and chats keep what they hold even then. If a secret is
-  saved by mistake, change the secret.
+  until you [delete the entry for good](#the-memory-page). Backups and chats keep what they hold even then, and traces of
+  the text can stay in unused space in the database file until it is overwritten. If a secret is saved by mistake, change
+  the secret.
 - **mem0 keeps its own copies.** It records the old text of an edited or removed entry in its history, and logs the new text of
   an edit. Archiving in Hundredfold clears neither. A copy left behind by a crash stays until a search comes across it.
 - **A mem0 server reopened without sign-in** is noticed within 60 seconds. Until then it can be sent an entry and the key.
