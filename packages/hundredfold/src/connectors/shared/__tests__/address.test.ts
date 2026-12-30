@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { leadingAddress } from "../address.js";
+import { labelLine, leadingAddress } from "../address.js";
 
 const read = (text: string | undefined) => {
   const address = leadingAddress(text);
@@ -32,5 +32,21 @@ describe("leadingAddress", () => {
     undefined,
   ])("finds no address in %j", (text) => {
     expect(read(text)).toBeUndefined();
+  });
+});
+
+describe("labelLine", () => {
+  it.each([
+    ["Dev\nLead", "Dev Lead"],
+    ["  Dev \r\n\t Lead  ", "Dev Lead"],
+    ["Dev\u2028Lead\u0085Two\u0007", "Dev Lead Two"],
+    [" \n ", ""],
+  ])("keeps %j to one line", (name, line) => {
+    expect(labelLine(name)).toBe(line);
+  });
+
+  it("cuts a very long name, without splitting a character in two", () => {
+    expect(labelLine("x".repeat(500))).toBe("x".repeat(64));
+    expect(labelLine("\u{1F600}".repeat(100))).toBe("\u{1F600}".repeat(64));
   });
 });

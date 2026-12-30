@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createTestHome } from "../../../sessions/__tests__/helpers/turn-parity-harness.js";
-import type { TelegramConnectorConfig } from "../../../shared/types.js";
+import type { IncomingMessage, TelegramConnectorConfig } from "../../../shared/types.js";
 
 const handlers: Record<string, (msg: unknown) => Promise<void>> = {};
 const posted: Array<{ text: string; markdown: boolean }> = [];
@@ -13,7 +13,8 @@ vi.mock("node-telegram-bot-api", () => ({
     this.getMe = async () => ({ id: 999, username: "test_bot" });
     this.startPolling = () => {};
     this.on = (name: string, handler: (msg: unknown) => Promise<void>) => { handlers[name] = handler; };
-    this.sendMessage = async (chat: string, text: string, opts: { parse_mode?: string }) => {
+    // The sign-in messages are sent with no options at all.
+    this.sendMessage = async (chat: string, text: string, opts: { parse_mode?: string } = {}) => {
       if (refuseMarkdown && opts.parse_mode) throw new Error("can't parse entities");
       posted.push({ text, markdown: !!opts.parse_mode });
       return { message_id: nextId++, chat: { id: chat === "@news" ? -100 : Number(chat) } };
@@ -25,6 +26,8 @@ vi.mock("node-telegram-bot-api", () => ({
 createTestHome("hundredfold-telegram-labels-");
 const { TelegramConnector } = await import("../index.js");
 const { senderOf } = await import("../../shared/sent-by.js");
+const { formatAndChunk } = await import("../../shared/format.js");
+const { markdownToTelegram } = await import("../format.js");
 
 beforeEach(() => { posted.length = 0; edited.length = 0; refuseMarkdown = false; });
 
@@ -52,6 +55,13 @@ describe("Telegram: the name heading an employee's answer", () => {
     expect(posted.map((message) => message.text).join("\n")).toBe(`Dev\n${long}`);
     expect(record(String(first))).toEqual({ employee: "dev", labelled: true });
     expect(record(String(first + 1))).toEqual({ employee: "dev", labelled: false });
+  });
+
+  it("leaves an answer just under the limit whole, over two messages once the name is added", async () => {
+    const connector = await open();
+    const answer = `${"y".repeat(4000)} ${"z".repeat(94)}`;
+    await connector.sendMessage(to("Dev Lead"), answer);
+    expect(posted.map((message) => message.text)).toEqual([`Dev Lead\n${"y".repeat(4000)}`, "z".repeat(94)]);
   });
 
   it("takes no message over the limit with a long name and an answer that just fits without it", async () => {
@@ -83,18 +93,60 @@ describe("Telegram: the name heading an employee's answer", () => {
     ["on a connector bound to an employee", { addressEmployees: true, employee: "dev" }],
   ])("changes not a byte %s", async (_, settings) => {
     const connector = await open(settings);
-    await connector.replyMessage(to(), long);
-    const plain = posted.splice(0);
     await connector.replyMessage(to("Dev"), long);
     await connector.editMessage({ ...to("Dev"), messageTs: "5" }, "done");
 
-    expect(posted).toEqual(plain);
+    // What went to Telegram before there were labels: the converted text, cut at its own limit.
+    expect(posted.map((message) => message.text)).toEqual(formatAndChunk(long, 4096, markdownToTelegram));
     expect(edited).toEqual(["done"]);
+  });
+
+  it("is on no sign-in message", async () => {
+    await open({ addressEmployees: true, telegramAuth: { enabled: true, ownerUserIds: [1] }, allowFrom: [1] });
+    await handlers.message!({
+      message_id: 1, date: Math.floor(Date.now() / 1000), chat: { id: 1, type: "private" }, from: { id: 1 }, text: "/auth_cancel",
+    });
+    await vi.waitFor(() => expect(posted.length).toBeGreaterThan(0));
+    expect(posted[0]!.text.startsWith("Dev")).toBe(false);
+    expect(record(String(nextId - 1), "1")).toBeUndefined();
   });
 
   it("records the chat Telegram names, when a channel is asked for by its public name", async () => {
     const connector = await open();
     const id = await connector.sendMessage({ channel: "@news", sentBy: "dev" }, "posted");
     expect(record(id!, "-100")?.employee).toBe("dev");
+  });
+});
+
+describe("Telegram: the words of a replied-to message", () => {
+  /** What the gateway is told was said, when the bot's message `id`, reading `text`, is replied to. */
+  async function replied(id: string, text: string): Promise<string | undefined> {
+    const connector = await open();
+    const received: IncomingMessage[] = [];
+    connector.onMessage((msg) => received.push(msg));
+    await handlers.message!({
+      message_id: 9_000, date: Math.floor(Date.now() / 1000), chat: { id: 42, type: "group" }, from: { id: 1 }, text: "ok",
+      reply_to_message: { message_id: Number(id), text },
+    });
+    return received[0]!.answeredText;
+  }
+
+  it("lose the line the gateway added, and only that one, whatever the name has since become", async () => {
+    const connector = await open();
+    const id = await connector.sendMessage(to("Old Name"), "Old Name\nis what I was called");
+    expect(await replied(id!, "Old Name\nOld Name\nis what I was called")).toBe("Old Name\nis what I was called");
+  });
+
+  it("keep a first line that reads like a name on a message nothing was added to", async () => {
+    const connector = await open();
+    const id = await connector.sendMessage(to(), "Dev Lead\nwrote this itself");
+    expect(await replied(id!, "Dev Lead\nwrote this itself")).toBe("Dev Lead\nwrote this itself");
+  });
+
+  it("lose nothing from a later part of a long answer", async () => {
+    const connector = await open();
+    const id = await connector.sendMessage(to("Dev"), long);
+    const part = posted[posted.length - 1]!.text;
+    expect(await replied(id!, part)).toBe(part);
   });
 });
