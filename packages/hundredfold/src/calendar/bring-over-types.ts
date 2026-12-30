@@ -136,6 +136,8 @@ export const TABLE_RULES: Readonly<Record<string, { rule: TableRule; note: strin
   calendar_google_events: { rule: "moved", note: "With the connection" },
   calendar_private_words: { rule: "follows", note: "Live words follow the thing they are about, and gain the personal board's; held words belong to changes, which stay" },
   calendar_runs: { rule: "never", note: "Never moved: its owner decides who reads the transcript" },
+  calendar_run_todos: { rule: "never", note: "Stays with its run, which is never moved" },
+  calendar_run_words: { rule: "never", note: "Stays with its run, which is never moved" },
   calendar_changes: { rule: "kept", note: "Not moved, as it holds words; one `config` row lists what moved. Undoing an earlier change is refused afterwards" },
   calendar_notices: { rule: "kept", note: "A log: not moved" },
   calendar_hook_runs: { rule: "kept", note: "A log: not moved" },
