@@ -116,6 +116,16 @@ describe("remote live-database refusal", () => {
     expect(actionOf(command)).toBe("block");
   });
 
+  // What these run is not followed; they are refused by reading the quotes loosely.
+  it.each([
+    `bash -c 'su app -c $'\\''(cd ${MOUNT}/sessions; sqlite3 registry.db)'\\'''`,
+    `bash -c 'echo $'\\''(cd ${MOUNT}/sessions; sqlite3 registry.db)'\\'' | bash'`,
+    `bash -c $'c=$\\'{ cd ${MOUNT}/sessions && sqlite3 registry.db; }\\'; eval "$c"'`,
+    `bash -c 'ssh gateway true; su app -c $'\\''(cd ${MOUNT}/sessions; sqlite3 registry.db)'\\'''`,
+  ])("still refuses a relative open handed to a runner that is not followed: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
   it.each([
     "sqlite3 /tmp/x.db",
     "sqlite3 /srv/agents/main/app/data/app.db 'select 1'",
@@ -264,6 +274,7 @@ describe("remote live-database refusal", () => {
 
   it.each([
     `bash -c $'cd ${MOUNT} && ssh gateway \\'sqlite3 sessions/registry.db\\''`,
+    `bash -c $'cd ${MOUNT} && ls; ssh -o BatchMode=yes gateway "sqlite3 sessions/registry.db \\'select 1\\'"'`,
   ])("allows an ssh query written inside a local script: %s", (command) => {
     expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
   });
