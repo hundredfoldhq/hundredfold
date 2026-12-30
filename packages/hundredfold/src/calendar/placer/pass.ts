@@ -759,12 +759,14 @@ function takeStock(calendar: Calendar, options: PassOptions): { state: State; jo
 function waitsOf(state: State, jobs: readonly Job[], left: ReadonlyMap<string, number>, floors: ReadonlyMap<string, Floor>): Map<string, readonly string[]> {
   const { calendar, options, kept } = state
   const waits = new Map<string, readonly string[]>()
+  // Built for the first trial, and each trial takes its own copy.
+  let taken: Workload | undefined
   for (const job of jobs) {
     const min = left.get(job.todo.id)
     const floor = floors.get(job.todo.id)
     if (min === undefined || job.sprintWait || !floor || floor.at <= Math.max(job.notBefore, calendar.earliest)) continue
     const filling: Filling = { job, left: min, used: dayUse(calendar, ownBlocks(state, job)) }
-    if (floor.at === Infinity || fill(calendar, workOf(calendar, kept), filling, options.until(job)).length > 0) waits.set(job.todo.id, floor.waitsFor)
+    if (floor.at === Infinity || fill(calendar, (taken ??= workOf(calendar, kept)).copy(), filling, options.until(job)).length > 0) waits.set(job.todo.id, floor.waitsFor)
   }
   return waits
 }
