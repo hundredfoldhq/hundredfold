@@ -1,4 +1,4 @@
-import { defineConfig, transformWithEsbuild, type Plugin, type PluginOption, type ProxyOptions } from 'vite'
+import { defineConfig, normalizePath, transformWithEsbuild, type Plugin, type PluginOption, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react-swc'
 import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import { VitePWA } from 'vite-plugin-pwa'
@@ -47,8 +47,9 @@ export function notesEditorSources(): PluginOption[] {
  * at start.
  */
 function notesEditorChunk(): Plugin {
-  const page = path.resolve(__dirname, 'index.html')
-  const entry = path.resolve(__dirname, 'src/lib/notes-editor/index.ts')
+  // As Vite spells module ids: with forward slashes, on Windows too.
+  const page = normalizePath(path.resolve(__dirname, 'index.html'))
+  const entry = normalizePath(path.resolve(__dirname, 'src/lib/notes-editor/index.ts'))
   let editor = new Set<string>()
   let start = new Set<string>()
   return {
