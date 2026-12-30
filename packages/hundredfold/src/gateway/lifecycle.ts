@@ -19,6 +19,7 @@ import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-h
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
 import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
 import { launchUnderway, recordLaunch } from "./launch-record.js";
+import { isGatewayPidOfHome } from "./home-gateway.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
@@ -31,6 +32,10 @@ export async function startForeground(config: HundredfoldConfig): Promise<void> 
   const cleanup = await startGateway(config).finally(() => writeLogSynchronously(false));
 
   let shuttingDown = false;
+  // At exit and no sooner: until then this gateway may still hold the port. Nothing else withdraws the file
+  // when a signal ends the daemon, as at a reboot, and the number is another process's after it.
+  process.on("exit", withdrawPidFile);
+
   const shutdown = async () => {
     if (shuttingDown) {
       logger.info("Forced exit");
@@ -60,10 +65,15 @@ const IF_STOPPED_FLAG = "--if-stopped";
 /** Whether this daemon was told to give way and another launch is under way. It then withdraws its PID file. */
 export function daemonGivesWay(argv: string[] = process.argv): boolean {
   if (!argv.includes(IF_STOPPED_FLAG) || !launchUnderway(HUNDREDFOLD_HOME_IDENTITY)) return false;
+  withdrawPidFile();
+  return true;
+}
+
+/** Remove the PID file if it names this process. */
+function withdrawPidFile(): void {
   try {
     if (fs.readFileSync(PID_FILE, "utf-8").trim() === String(process.pid)) fs.unlinkSync(PID_FILE);
   } catch { /* no PID file to withdraw */ }
-  return true;
 }
 
 /** Built layout puts this file at dist/src/gateway/; the fallback covers the rest. */
@@ -205,8 +215,8 @@ function shouldScrubGatewayChildEnv(key: string): boolean {
  * gateway keeps shutting down (gracefully, up to ~5s) after the signal, and
  * unlinking early opens a race window where the gateway is still running and
  * holding the port but a concurrent start/status sees "not running". The file
- * self-heals once the process exits: getStatus() and stop() both verify
- * liveness with kill(pid, 0) and treat a dead PID as stale, and startDaemon()
+ * is removed by the gateway as it exits. One left by a gateway that was killed is
+ * stale: getStatus() and stop() check whose the number is, and startDaemon()
  * overwrites the file. stopAndWait() removes it once the process has exited.
  */
 export type PortOwnerLookup =
@@ -724,15 +734,11 @@ export function getStatus(port?: number): GatewayStatus {
 
   if (fs.existsSync(PID_FILE)) {
     const pid = parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10);
-    try {
-      process.kill(pid, 0);
-      return { running: true, pid };
-    } catch {
-      // Process not alive, stale PID file — fall back to port check.
-      const portPid = findPidOnPort(targetPort);
-      if (portPid) return { running: true, pid: portPid };
-      return { running: false, pid };
-    }
+    if (isGatewayPidOfHome(HUNDREDFOLD_HOME, pid)) return { running: true, pid };
+    // Stale PID file — fall back to port check.
+    const portPid = findPidOnPort(targetPort);
+    if (portPid) return { running: true, pid: portPid };
+    return { running: false, pid };
   }
 
   const portPid = findPidOnPort(targetPort);

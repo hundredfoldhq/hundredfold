@@ -15,6 +15,7 @@ import { inspectHome } from "../home-state.js";
 import { HOME_MOVE_PENDING, writePendingMove } from "../home-pending.js";
 import { settleInstanceEnv } from "../canonical-env.js";
 import { OLD } from "../../shared/legacy/names.js";
+import { startStandInGateway, startStranger, stopStandIns } from "../../gateway/__tests__/helpers/stand-in-gateway.js";
 
 /** A real-shaped host: an older build's home with a sessions database, an attachment, a department stage
  *  directory beside it, Claude conversations filed under both working directories, a registry entry and
@@ -180,6 +181,22 @@ describe("leaving a home where it is", () => {
     expect(outcome).toMatchObject({ kind: "kept", home: legacyHome(), reason: expect.stringContaining("is running") });
     expect(fs.lstatSync(legacyHome()).isDirectory()).toBe(true);
     expect(backups).toHaveLength(0);
+  });
+
+  it("reads whether one is running from the home's own pid files", async () => {
+    seedHome(legacyHome());
+    const pidFile = path.join(legacyHome(), "gateway.pid");
+    const { gatewayRunning: _injected, ...probing } = deps;
+
+    fs.writeFileSync(pidFile, String(await startStandInGateway(legacyHome())));
+    expect(await renameHomeIfNeeded(legacyHome(), probing)).toMatchObject({ kind: "kept", reason: expect.stringContaining("is running") });
+
+    // What a crash leaves, once another process holds the number.
+    const stranger = await startStranger();
+    fs.writeFileSync(pidFile, String(stranger));
+    fs.writeFileSync(path.join(legacyHome(), "gateway.json"), JSON.stringify({ port: 8099, secret: "s", pid: stranger, identities: { [stranger]: "an earlier boot:1" } }));
+    expect(await renameHomeIfNeeded(legacyHome(), probing)).toMatchObject({ kind: process.platform === "linux" ? "moved" : "kept" });
+    await stopStandIns();
   });
 
   it("does not move a home it could not take a snapshot of", async () => {
