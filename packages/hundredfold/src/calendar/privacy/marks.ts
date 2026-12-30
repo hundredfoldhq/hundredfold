@@ -66,6 +66,19 @@ export function boardsOfSession(db: DatabaseType, sessionId: string): string[] {
 }
 
 /**
+ * These boards in the order the session was marked with them. One it carries by its Todo's link alone has no mark yet and
+ * comes last, which is where the mark it is about to be given would put it.
+ */
+export function inMarkOrder(db: DatabaseType, sessionId: string, boards: readonly string[]): string[] {
+  const rows = db.prepare("SELECT department AS board, first_at AS firstAt FROM session_private_marks WHERE session_id = ?")
+    .all(sessionId) as Array<{ board: string; firstAt: string }>;
+  const firstAt = new Map(rows.map((row) => [row.board, row.firstAt]));
+  const unmarked = "\uffff";
+  const order = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+  return [...boards].sort((a, b) => order(firstAt.get(a) ?? unmarked, firstAt.get(b) ?? unmarked) || order(a, b));
+}
+
+/**
  * The personal board a person's own employee's session carries as its own (call C84): the department its employee is in, while
  * that employee is still the person's and the person an active owner or an active board member. Undefined for any other session, one of a stray, and one
  * whose employee has since gone: those carry their marks as today.

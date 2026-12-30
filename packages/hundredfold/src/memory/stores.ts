@@ -11,6 +11,11 @@ export function namespaceOf(db: Database, store: StoreId): string | null {
   return (db.prepare("SELECT namespace FROM memory_stores WHERE id = ?").pluck().get(store) as string | undefined) ?? null;
 }
 
+/** Every store that has been used. */
+export function storesInUse(db: Database): StoreId[] {
+  return db.prepare("SELECT id FROM memory_stores ORDER BY id").pluck().all() as StoreId[];
+}
+
 /** A store comes into being on first use, and keeps the namespace it was made with. */
 export function ensureStore(db: Database, store: StoreId, now: Date): void {
   db.prepare("INSERT INTO memory_stores (id, namespace, created_at) VALUES (?, ?, ?) ON CONFLICT(id) DO NOTHING")

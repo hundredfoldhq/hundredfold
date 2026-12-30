@@ -1,5 +1,6 @@
 /** How a memory request is refused (contracts/memory-api.md, "Errors"). */
-import type { NoMemory } from "./scope.js";
+import type { NoMemory, SessionScope } from "./scope.js";
+import { unbrokenName } from "./store-names.js";
 import type { MemoryErrorCode, StoreId } from "./types.js";
 
 export type RefusalCode = Exclude<MemoryErrorCode, "pinned"> | "identify_session" | "private_mark" | "not_allowed";
@@ -13,8 +14,8 @@ export interface About {
   target?: string;
   entryId?: string;
   /**
-   * The request named a store that is closed or is none, or an entry that is in no store or a closed one. The line says
-   * which of those it was to nobody, so it holds neither the name nor the id.
+   * The request named a store that the caller may not read or that is none, or an entry that is in no store or in such a
+   * one. The line says which of those it was to nobody, so it holds neither the name nor the id.
    */
   unnamed?: true;
 }
@@ -34,9 +35,23 @@ export const IDENTIFY_SESSION =
   + "x-hundredfold-session-capability: $HUNDREDFOLD_SESSION_CAPABILITY.";
 
 export const NO_MEMORY: Record<NoMemory, string> = {
-  private: "Memory is not available to this session yet, because it works with a private board.",
   dedicated: "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.",
 };
+
+export const NOWHERE_TO_WRITE = "This session carries private content of more than one board, so it has nowhere to write.";
+
+/** The write store's name as the session may be told it, `shown` deciding how a name is written. */
+export function writeStoreName(scope: SessionScope, shown: (store: string) => string): string {
+  if (scope.writeStore === null) return "no store";
+  return scope.writeHidden ? "a private store" : shown(scope.writeStore);
+}
+
+/** A marked session asked for a memory write outside its private store (FR-015). The same words whatever it named. */
+export const privateMark = (scope: SessionScope, about: About = {}): Refused => forbidden("private_mark",
+  scope.writeStore === null
+    ? NOWHERE_TO_WRITE
+    : `This session carries private content, so it writes to ${writeStoreName(scope, unbrokenName)} and nowhere else.`,
+  about);
 
 export const forbidden = (code: RefusalCode, message: string, about: About = {}): Refused =>
   new Refused(403, code, message, { record: true, ...about });

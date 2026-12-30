@@ -9,7 +9,7 @@ import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
-import { NO_MEMORY } from "./refusals.js";
+import { NO_MEMORY, NOWHERE_TO_WRITE, writeStoreName } from "./refusals.js";
 import { sessionScope, type SessionScope } from "./scope.js";
 import { promptName } from "./store-names.js";
 
@@ -32,6 +32,7 @@ export function toldScope(config: HundredfoldConfig | undefined, sessionId: stri
 }
 
 function because({ rule, todoId }: SessionScope): string {
+  if (rule === "mark") return "because this session works with private content";
   if (rule === "scope") return "because this session is scoped to that department";
   if (rule === "todo") return `because this session started on ${todoId} on that board`;
   if (rule === "employee") return "because that is your department";
@@ -53,10 +54,13 @@ const TOOL_HOW = "Long-term memory is kept by the gateway; use the `memory` tool
 export function memorySection(scope: SessionScope, attached: boolean): string {
   if (scope.noMemory !== null) return `## Memory\n${NO_MEMORY[scope.noMemory]}`;
   const forCompany = scope.mayName.length ? ' To save something the whole company needs, write with store "company".' : "";
+  const writes = scope.writeStore === null
+    ? `- ${NOWHERE_TO_WRITE}`
+    : `- You write to **${writeStoreName(scope, promptName)}**, ${because(scope)}.${forCompany}`;
   return [
     "## Memory",
     attached ? TOOL_HOW : HTTP_HOW,
-    `- You write to **${promptName(scope.writeStore)}**, ${because(scope)}.${forCompany}`,
+    writes,
     `- You recall from ${recalls(scope)}. No other store is available to you.`,
     "- Save one fact at a time, in your own words, with what a later reader needs. Never save secrets.",
   ].join("\n");
@@ -81,10 +85,8 @@ const TOOL_NOTICE_HOW = `Long-term memory is kept by the gateway; use the \`memo
  * never have heard how to reach memory, so the line also says that.
  */
 export function memoryNotice(scope: SessionScope, introduce?: { attached: boolean }): string {
-  if (scope.noMemory !== null) {
-    const now = scope.noMemory === "private" ? "This session now works with private content, so memory is not available to it yet." : NO_MEMORY.dedicated;
-    return `${MEMORY_NOTICE_LABEL} ${now}`;
-  }
+  if (scope.noMemory !== null) return `${MEMORY_NOTICE_LABEL} ${NO_MEMORY[scope.noMemory]}`;
   const how = introduce ? ` ${introduce.attached ? TOOL_NOTICE_HOW : HTTP_NOTICE_HOW}` : "";
-  return `${MEMORY_NOTICE_LABEL} You now write to ${promptName(scope.writeStore)}, ${because(scope)}. You recall from ${recalls(scope)}.${how}`;
+  const writes = scope.writeStore === null ? NOWHERE_TO_WRITE : `You now write to ${writeStoreName(scope, promptName)}, ${because(scope)}.`;
+  return `${MEMORY_NOTICE_LABEL} ${writes} You recall from ${recalls(scope)}.${how}`;
 }

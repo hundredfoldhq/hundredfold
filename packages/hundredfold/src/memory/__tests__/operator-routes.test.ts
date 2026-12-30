@@ -187,14 +187,15 @@ describe("reindex", () => {
     expect(jobs().map((job) => job.entry_id).sort()).toEqual(["a1", "a2", "a3", "s1"]);
   });
 
-  it("leaves a private board's store out of all, and refuses it by name", async () => {
+  it("indexes a private board's store again under all without counting it, and refuses it by name", async () => {
     await adopt({ store: "vault", namespace: "vault-bank", entries: [row("v1")] });
     await adopt();
-    await hide("vault");
+    (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, "vault", { personalOwner: "user:somebody" });
     expect((await reindex()).body).toEqual({ stores: 1, queued: 3 });
+    // A server that lost its data lost this store's too.
+    expect(jobs().map((job) => job.entry_id).sort()).toEqual(["a1", "a2", "a3", "v1"]);
     const named = await reindex({ store: "vault" });
     expect([named.status, named.body.code]).toEqual([403, "store_not_available"]);
-    expect(jobs().map((job) => job.entry_id)).not.toContain("v1");
   });
 });
 

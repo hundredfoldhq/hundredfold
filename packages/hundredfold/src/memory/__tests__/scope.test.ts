@@ -35,7 +35,8 @@ describe("the first rule that applies", () => {
     const { session, todo } = await w.working("support-agent", "platform");
     expect(scopeOf(session.id)).toEqual({
       writeStore: "board:platform", rule: "todo", noMemory: null, because: `this session started on ${todo}, on the Platform board`,
-      recall: ["board:platform", "company"], mayName: ["company"], todoId: todo, refusalStore: "board:platform",
+      recall: ["board:platform", "company"], mayName: ["company"], privates: [], marked: false, writeHidden: false,
+      todoId: todo, refusalStore: "board:platform",
     });
   });
 
@@ -305,11 +306,11 @@ describe("an open department's agent giving itself work in another department", 
     expect(writes(outsider)).toEqual(["todo", "board:walled"]);
   });
 
-  it("is told of the private board, not the dedicated department, when it is both", async () => {
+  it("has no memory when the dedicated department's board is private too, marked or not", async () => {
     const outsider = (await w.working("support-agent", "walled")).session.id;
     (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, "walled");
     await scoped("dedicated", async () => {
-      expect(scopeOf(outsider)).toMatchObject({ writeStore: null, noMemory: "private", because: "this session works with a private board" });
+      expect(scopeOf(outsider)).toMatchObject({ writeStore: null, noMemory: "dedicated", recall: [], privates: [], refusalStore: "board:walled" });
     });
   });
 });
@@ -430,83 +431,113 @@ describe("a Todo that moves to another board", () => {
   const unlink = (sessionId: string) => w.h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(sessionId);
   const move = (todo: string, department: string) => w.h.db.prepare("UPDATE work_items SET department = ? WHERE id = ?").run(department, todo);
 
-  it("has no memory once its Todo is on a private board, linked to it or not", async () => {
+  it("is marked once its linked Todo is on a private board, and writes there though it may not read it", async () => {
     const made = await started();
     move(made.todo, "vault");
     await privately("vault");
-    unlink(made.id);
-    expect(scopeOf(made.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:vault" });
+    expect(scopeOf(made.id)).toMatchObject({
+      writeStore: "board:vault", rule: "mark", writeHidden: true, recall: ["board:support", "company"], privates: [],
+    });
   });
 
-  it("has no memory when it started on a private board, and moving the Todo off it opens none", async () => {
+  it("goes by its own rules when the private board it started on is one it may not read and it carries no mark", async () => {
     await privately("vault");
     const { session, todo } = await w.working("support-agent", "vault");
-    expect(scopeOf(session.id).rule).toBe("unavailable");
+    expect(scopeOf(session.id)).toMatchObject({ rule: "mark", writeStore: "board:vault", writeHidden: true });
     move(todo, "support");
     unlink(session.id);
-    expect(scopeOf(session.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:vault" });
-  });
-
-  it("has none, scoped or not, when the board its Todo started on was private and the Todo has left it", async () => {
-    await privately("vault");
-    // A scoped session's rule gives its own department, so only the board recorded at the pin closes memory here.
-    const session = w.session("walled-agent");
-    const todo = w.todo("walled");
-    store.linkSession(todo, session.id, "operator", "execute", { via: "dispatch" });
-    move(todo, "vault");
-    await start(session.id);
-    move(todo, "walled");
-    unlink(session.id);
-    expect(scopeOf(session.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:vault" });
-  });
-
-  it("has none when the board it started on is made private after the Todo left it", async () => {
-    const made = await started();
-    move(made.todo, "platform");
-    await privately("support");
-    expect(scopeOf(made.id)).toMatchObject({ writeStore: null, rule: "unavailable", refusalStore: "board:support" });
+    // Unlinked with no mark recorded: rule 3's store is not readable, so rule 4 applies (FR-005a).
+    expect(scopeOf(session.id)).toMatchObject({ rule: "employee", writeStore: "board:support", marked: false });
   });
 });
 
-describe("a session with no memory until private stores are built (plan M14)", () => {
-  const none = (refusalStore: string) => ({
-    writeStore: null, rule: "unavailable", because: "this session works with a private board", recall: [], mayName: [], refusalStore,
-  });
-  const hide = async (department: string) => (await import("../../calendar/__tests__/private-boards-fixture.js")).makePrivate(w.h.db, department);
+describe("private stores", () => {
+  const fixture = () => import("../../calendar/__tests__/private-boards-fixture.js");
+  const privately = async (department: string, personalOwner?: string) =>
+    (await fixture()).makePrivate(w.h.db, department, personalOwner ? { personalOwner } : {});
+  const mark = async (sessionId: string, department: string, at?: string) => {
+    (await fixture()).markSession(w.h.db, sessionId, department);
+    if (at) w.h.db.prepare("UPDATE session_private_marks SET first_at = ? WHERE session_id = ? AND department = ?").run(at, sessionId, department);
+  };
+  const grant = async (department: string, employee: string) => (await fixture()).grantEmployee(w.h.db, department, employee);
 
-  it("is one marked with a private board, whatever its rules would give", async () => {
-    await hide("vault");
+  it("puts the mark ahead of every rule: the session writes to the marked board's store", async () => {
+    await privately("vault");
+    const session = w.session("vault-agent");
+    await mark(session.id, "vault");
+    expect(scopeOf(session.id)).toMatchObject({
+      writeStore: "board:vault", rule: "mark", because: "this session works with private content", marked: true, writeHidden: false,
+      recall: ["board:vault", "company"], mayName: [], privates: ["board:vault"], refusalStore: "board:vault",
+    });
+  });
+
+  it("gives a marked session that is no member its write store unnamed, and nothing of it to recall", async () => {
+    await privately("vault");
     const session = w.session("support-agent");
-    (await import("../../calendar/__tests__/private-boards-fixture.js")).markSession(w.h.db, session.id, "vault");
-    expect(scopeOf(session.id)).toMatchObject(none("board:vault"));
+    await mark(session.id, "vault");
+    expect(scopeOf(session.id)).toMatchObject({
+      writeStore: "board:vault", writeHidden: true, recall: ["board:support", "company"], mayName: [], privates: [],
+    });
   });
 
-  it("is one whose Todo, employee or scope gives a private board, which never falls through to the company", async () => {
-    const onTodo = await w.working("support-agent", "vault");
-    const byEmployee = w.session("vault-agent");
+  it("recalls no private store of an employee of a private department until it is named (FR-005a)", async () => {
+    await privately("vault");
+    const session = w.session("vault-agent");
+    expect(scopeOf(session.id)).toMatchObject({
+      writeStore: "board:vault", rule: "employee", marked: false, recall: ["company"], mayName: ["company"], privates: ["board:vault"],
+    });
+  });
+
+  it("writes, with two marks, to the board whose every reader may read the other", async () => {
+    await privately("vault");
+    await privately("platform");
+    // Everyone on platform is on vault, and not everyone on vault is on platform: what was read on vault may not go to vault's readers.
+    await grant("vault", "platform-agent");
+    const session = w.session("platform-agent");
+    await mark(session.id, "vault", "2026-01-01T00:00:00.000Z");
+    await mark(session.id, "platform", "2026-02-01T00:00:00.000Z");
+    expect(scopeOf(session.id)).toMatchObject({ writeStore: "board:platform", recall: ["board:platform", "board:vault", "company"] });
+  });
+
+  it("writes, when both fit, to the board it was marked with first, whatever the names sort as", async () => {
+    await privately("vault");
+    await privately("platform");
+    await grant("vault", "platform-agent");
+    await grant("platform", "vault-agent");
+    const session = w.session("platform-agent");
+    await mark(session.id, "vault", "2026-01-01T00:00:00.000Z");
+    await mark(session.id, "platform", "2026-02-01T00:00:00.000Z");
+    expect(scopeOf(session.id).writeStore).toBe("board:vault");
+  });
+
+  it("has nowhere to write with marks of two boards neither of which may take the other's", async () => {
+    // Each department's agent is on its own board and not on the other's.
+    await privately("vault");
+    await privately("platform");
+    const session = w.session("support-agent");
+    await mark(session.id, "vault");
+    await mark(session.id, "platform");
+    expect(scopeOf(session.id)).toMatchObject({
+      writeStore: null, rule: "mark", noMemory: null, recall: ["board:support", "company"], refusalStore: "board:platform",
+    });
+  });
+
+  it("turns private while a session works on it: marked through its link, on the next request", async () => {
+    const { session } = await w.working("support-agent", "vault");
+    expect(scopeOf(session.id)).toMatchObject({ rule: "todo", writeStore: "board:vault", marked: false, recall: ["board:vault", "company"] });
+    await privately("vault");
+    expect(scopeOf(session.id)).toMatchObject({ rule: "mark", writeStore: "board:vault", writeHidden: true, recall: ["board:support", "company"] });
+  });
+
+  it("gives a session acting for a user their personal store to name, and a scoped one only its department's", async () => {
+    await privately("vault", "@operator");
+    const chat = w.session("support-agent");
     const scoped = w.session("walled-agent");
-    await hide("vault");
-    expect(scopeOf(onTodo.session.id)).toMatchObject(none("board:vault"));
-    expect(scopeOf(byEmployee.id)).toMatchObject(none("board:vault"));
-    await hide("walled");
-    expect(scopeOf(scoped.id)).toMatchObject(none("board:walled"));
-  });
-
-  it("files a refusal under the first private board by name when it carries several", async () => {
-    await hide("vault");
-    await hide("platform");
-    const session = w.session("support-agent");
-    const fixture = await import("../../calendar/__tests__/private-boards-fixture.js");
-    fixture.markSession(w.h.db, session.id, "vault");
-    fixture.markSession(w.h.db, session.id, "platform");
-    expect(scopeOf(session.id).refusalStore).toBe("board:platform");
-  });
-
-  it("is a person's own agent, marked or not", async () => {
-    await hide("vault");
-    const session = w.session("support-agent");
-    w.h.db.prepare("INSERT INTO personal_employee_sessions (session_id, employee, department, person, created_at) VALUES (?, 'support-agent', 'vault', '@operator', '2026-01-01')").run(session.id);
-    expect(scopeOf(session.id)).toMatchObject(none("board:vault"));
+    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+    for (const id of [chat.id, scoped.id]) recordRequester(w.h.db, id, { person: "@operator", source: "started", scopeBoard: null });
+    expect(scopeOf(chat.id).privates).toEqual(["board:vault"]);
+    expect(scopeOf(chat.id).recall).toEqual(["board:support", "company"]);
+    expect(scopeOf(scoped.id).privates).toEqual([]);
   });
 
   it("is nothing at all for a held session", async () => {
