@@ -1,7 +1,7 @@
 /** Reads what one closing transaction did to a note. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Cut, Mark, Path, Run, Step, UnitId } from "./change-types.js"
+import type { Cut, Mark, Path, Place, Run, Step, UnitId } from "./change-types.js"
 import {
   addSpan,
   createdBefore,
@@ -30,6 +30,9 @@ export interface Candidate {
   whole: boolean
   /** The text whose end it is. */
   of?: Y.AbstractType<unknown>
+  /** The block whose text it is and, for a whole block's, where that block stood or was put. */
+  block: string
+  place?: Place
 }
 
 /** A child list that lost references, as it was. */
@@ -73,13 +76,14 @@ export function signatureOf(value: unknown, attributes: unknown): string {
   return JSON.stringify([value, Object.entries(attributes as object).sort(([a], [b]) => a.localeCompare(b))])
 }
 
-function candidate(list: Unit[], of: Sequence): Candidate | null {
+function candidate(list: Unit[], of: Sequence, block: string): Candidate | null {
   if (!list.length || list.some((unit) => typeof unit.value !== "string")) return null
   return {
     signature: list.map((unit) => signatureOf(unit.value, unit.attributes)),
     ids: list.map(idOf),
     whole: false,
     of: of as Y.AbstractType<unknown>,
+    block,
   }
 }
 
@@ -238,18 +242,20 @@ function noteElements(step: Step, runs: Run[]): void {
 function readSequence(type: Sequence, path: Path, context: Context): void {
   const { was, own, reading } = context
   const isText = type instanceof Y.Text
+  // Only a block's own text is split and joined.
+  const isBody = isText && path.length === 2 && path[1] === "prop:text"
   const diff = diffSequence(type, was, own)
   for (const { units: taken, left, right, atEnd } of diff.cuts) {
     const cut: Cut = { path, kind: isText ? "text" : "list", runs: runsOf(taken, isText, was), left, right }
     reading.step.cuts.push(cut)
     // Taken from the end of its text: it may turn up as another's, as a split makes it do.
-    const end = atEnd && isText ? candidate(taken, type) : null
+    const end = atEnd && isBody ? candidate(taken, type, path[0]) : null
     if (end) reading.gone.push(end)
   }
   const runs = runsOf(diff.puts, isText, live)
   notePuts(reading.step, idsIn({ kind: isText ? "text" : "list", runs }))
   if (!isText) noteElements(reading.step, runs)
-  const tail = isText ? candidate(diff.tail, type) : null
+  const tail = isBody ? candidate(diff.tail, type, path[0]) : null
   if (tail) reading.come.push(tail)
   reading.step.marks.push(...marksOf(diff.kept))
 }

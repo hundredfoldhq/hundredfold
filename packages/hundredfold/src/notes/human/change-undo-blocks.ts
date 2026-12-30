@@ -71,7 +71,7 @@ function oldKind(context: UndoContext, gone: Removed, came: Added): Snap | null 
   const now = snapshot(block, live)
   if (!isDeepStrictEqual(without(now, skip), without(expected(context, came), skip))) return null
   const text = entryOf(now, "prop:text")
-  return text ? withEntry(gone.snap, "prop:text", text) : filtered(gone.snap, current(context))
+  return text ? withEntry(gone.snap, "prop:text", text) : filtered(gone.snap, current(context, gone.id))
 }
 
 /** Puts the old block where the new one stands, with the new one's children. */
@@ -117,9 +117,14 @@ export function undoKindChanges(context: UndoContext): Swapped {
     for (const id of chain.slice(1)) swapped.fresh.add(id)
     swapped.pairs.set(newId, { gone, came, chain })
     const snap = oldKind(context, gone, came)
-    if (snap) swapBack(context, gone, came, snap)
+    if (snap) {
+      swapBack(context, gone, came, snap)
+      continue
+    }
     // The kind stays: what belonged under the old block belongs under the new one.
-    else context.renames.set(gone.id, newId)
+    context.renames.set(gone.id, newId)
+    if (context.blocks.has(newId)) context.leave(newId, "setting")
+    else context.leave(gone.id, "gone")
   }
   return swapped
 }
@@ -188,11 +193,14 @@ function refStill(context: UndoContext, id: string, to: Ref): { parent: string; 
 /** A moved block that is still where the change put it, and has somewhere to go back to. */
 function lift(context: UndoContext, id: string, { from, to }: Net): Placement | null {
   if (!from || !context.blocks.has(id)) return null
-  // A block whose old parent is gone stays where it is.
-  if (!context.blocks.has(context.block(from.parent))) return null
   const placement = { id, place: from, up: [] }
-  if (!to) return parentsOf(context.blocks).has(id) ? null : placement
-  return refStill(context, id, to) ? { ...placement, to } : null
+  // A block whose old parent is gone, or that somebody else has moved since, stays where it is.
+  if (context.blocks.has(context.block(from.parent))) {
+    if (!to && !parentsOf(context.blocks).has(id)) return placement
+    if (to && refStill(context, id, to)) return { ...placement, to }
+  }
+  context.leave(id, "moved")
+  return null
 }
 
 /** The parent a block is to be put back under: its own, else the nearest one above that is left. */
@@ -242,6 +250,7 @@ function takeOut(context: UndoContext, { id, to }: Placement): void {
 function putBack(context: UndoContext, { id, place }: Placement, home: string): void {
   // With its note gone the nearest block above is the page, which holds no content of its own.
   const parent = mayStand(context.blocks, id, home) ? home : (homeFor(context.blocks, id) ?? home)
+  if (parent !== context.block(place.parent)) context.leave(id, "moved")
   const children = childList(context.blocks, parent)?.toArray() ?? []
   const index = parent === context.block(place.parent) ? indexFor(children, place) : children.length
   context.restored(place.ref, addRef(context.blocks, parent, id, index))
@@ -274,7 +283,7 @@ function liftSwapped(context: UndoContext, { pairs }: Swapped): Placement[] {
 /** Removed blocks come back without children: each child is then put back by its own place. */
 function revive(context: UndoContext, id: string, { from, up, removed }: Net): Placement | null {
   if (!removed || context.blocks.has(id)) return null
-  createBlock(context, id, filtered(removed.snap, current(context)))
+  createBlock(context, id, filtered(removed.snap, current(context, id)))
   return from ? { id, place: from, up } : null
 }
 
@@ -295,6 +304,7 @@ export function undoTree(context: UndoContext, swapped: Swapped): void {
   }
   placements.push(...liftSwapped(context, swapped))
   const homes = settle(context, placements)
+  for (const { id } of placements) if (!homes.has(id)) context.leave(id, "moved")
   // In the order they stood in, so that a sibling is back before the one that goes after it.
   const going = placements.filter(({ id }) => homes.has(id)).sort((a, b) => a.place.index - b.place.index)
   for (const placement of going) takeOut(context, placement)
@@ -314,4 +324,5 @@ export function removeAdded(context: UndoContext, swapped: Swapped): void {
       return false
     })
   }
+  for (const { id } of waiting) context.leave(id, "kept")
 }

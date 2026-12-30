@@ -96,6 +96,16 @@ export interface Step {
   marks: Mark[]
 }
 
+/**
+ * Part of a change that an undo left standing. `kept`: something the change put in is still there. `gone`:
+ * something it took out could not be brought back. `moved`: a block is not where it was. `setting`: a setting,
+ * kind or formatting somebody has changed since.
+ */
+export interface Left {
+  block: string
+  what: "kept" | "gone" | "moved" | "setting"
+}
+
 export interface ChangeRecord {
   version: 1
   steps: Step[]

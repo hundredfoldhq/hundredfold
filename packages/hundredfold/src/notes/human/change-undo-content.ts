@@ -28,7 +28,7 @@ interface Spot {
 type Item = ReturnType<typeof unitsIn>[number]
 
 /** A unit the change copied elsewhere comes back as its copy is now, and not at all if that is gone. */
-export function current(context: UndoContext): (id: UnitId, run: Run) => Run | null {
+export function current(context: UndoContext, block: string): (id: UnitId, run: Run) => Run | null {
   return (id, run) => {
     // It is where it was, under another id: there is nothing to bring back.
     if (context.passed.has(unitKey(id))) return null
@@ -36,7 +36,11 @@ export function current(context: UndoContext): (id: UnitId, run: Run) => Run | n
     if (original && context.restoring.has(unitKey(original))) return null
     const atStart = context.copiedByChange.get(unitKey(id))
     if (atStart === undefined) return run
-    if (!atStart) return null
+    if (!atStart) {
+      // Somebody removed it from where the change had put it.
+      if (!context.typed.has(unitKey(id))) context.leave(block, "gone")
+      return null
+    }
     const copy = context.find(context.follow(id)) ?? atStart
     const items = typeof copy.value === "string" ? copy.value : [snapshot(copy.value, live)]
     return [id[0], id[1], items, copy.attributes]
@@ -103,10 +107,11 @@ function insertUnits(context: UndoContext, { seq, index }: Spot, items: Item[]):
 }
 
 function restoreCut(context: UndoContext, cut: Cut): void {
-  const items = unitsIn(filtered({ kind: cut.kind, runs: cut.runs }, current(context)))
+  const items = unitsIn(filtered({ kind: cut.kind, runs: cut.runs }, current(context, cut.path[0])))
   if (!items.length) return
   const spot = spotFor(context, cut)
   if (spot) insertUnits(context, spot, items)
+  else if (items.some((item) => !context.typed.has(unitKey(item.id)))) context.leave(cut.path[0], "gone")
 }
 
 /** Neighbouring indexes in one sequence, as ranges, last first. */
@@ -150,7 +155,10 @@ function removePuts(context: UndoContext, step: Step): void {
   const whole = ids.filter((id) => {
     const snap = elements.get(unitKey(id))
     const found = snap && context.find(id)
-    return found ? untouched(found.value, snap) : false
+    if (!found) return false
+    if (untouched(found.value, snap)) return true
+    context.leave(context.blockOf(found.seq as Y.AbstractType<unknown>), "kept")
+    return false
   })
   removeUnits(context, whole)
 }
@@ -158,9 +166,9 @@ function removePuts(context: UndoContext, step: Step): void {
 const same = (a: Snap | undefined, b: Snap | undefined): boolean =>
   a && b ? isDeepStrictEqual(plain(a), plain(b)) : a === b
 
-function setBack(context: UndoContext, map: Y.Map<unknown>, { key, before }: ValueChange): void {
+function setBack(context: UndoContext, map: Y.Map<unknown>, { path, key, before }: ValueChange): void {
   if (!before) return void map.delete(key)
-  const snap = filtered(before, current(context))
+  const snap = filtered(before, current(context, path[0]))
   map.set(key, build(snap))
   linkCopies(snap, map.get(key), context.restored)
 }
@@ -174,8 +182,12 @@ function revertValue(context: UndoContext, change: ValueChange): void {
   if (same(now, change.after)) return setBack(context, map, change)
   // A text put in place of another and typed in since: the old words go back in front of the new ones.
   const text = map.get(change.key)
-  if (change.before?.kind !== "text" || change.after?.kind !== "text" || !(text instanceof Y.Text)) return
-  const items = unitsIn(filtered(change.before, current(context)))
+  if (change.before?.kind !== "text" || change.after?.kind !== "text" || !(text instanceof Y.Text)) {
+    // Somebody set it since. There is nothing left to do if they set it to what it was.
+    if (!same(now, change.before)) context.leave(change.path[0], "setting")
+    return
+  }
+  const items = unitsIn(filtered(change.before, current(context, change.path[0])))
   insertUnits(context, { seq: text, index: 0 }, items)
 }
 
@@ -236,9 +248,14 @@ export function revertFormatting(context: UndoContext): void {
   for (const group of alike(netMarks(context.record))) {
     const { key, before, after } = group[0]
     if (isDeepStrictEqual(before, after)) continue
-    const found = context.locate(group.map((mark) => context.follow(mark.id)))
-    const still = [...found.values()].filter((unit) => isDeepStrictEqual(unit.attributes[key] ?? null, after))
-    format(still, key, before)
+    const found = [...context.locate(group.map((mark) => context.follow(mark.id))).values()]
+    const holds = (unit: Found, value: unknown) => isDeepStrictEqual(unit.attributes[key] ?? null, value)
+    for (const unit of found) {
+      if (!holds(unit, after) && !holds(unit, before)) {
+        context.leave(context.blockOf(unit.seq as Y.AbstractType<unknown>), "setting")
+      }
+    }
+    format(found.filter((unit) => holds(unit, after)), key, before)
   }
 }
 
@@ -284,16 +301,28 @@ export function revertSettings(context: UndoContext): Set<ValueChange> {
 /** Last of all: the copies of everything that is now back where it was. */
 export function removeCopies(context: UndoContext): void {
   const copies: UnitId[] = []
+  const stranded: UnitId[] = []
   for (const [key, original] of context.movedByChange) {
+    // Text that ended where it began is not a copy of anything that is to go back.
+    if (context.passed.has(unitKey(original))) continue
     const back = context.back.get(unitKey(original))
-    if (!back) continue
     const copy = context.follow(key.split(":").map(Number) as UnitId)
+    if (!back) {
+      stranded.push(copy)
+      continue
+    }
     // A copy that was itself put back is the text that is wanted.
     if (unitKey(copy) === unitKey(back)) continue
     addCopy(context.made, copy, back)
     copies.push(copy)
   }
   removeUnits(context, copies)
+  // A kind that stayed keeps its text, and that is reported as the kind.
+  const swapped = new Set(context.renames.values())
+  for (const { seq } of context.locate(stranded).values()) {
+    const block = context.blockOf(seq as Y.AbstractType<unknown>)
+    if (!swapped.has(block)) context.leave(block, "kept")
+  }
 }
 
 /** The formatting of everything a step took out, by id. */

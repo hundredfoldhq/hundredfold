@@ -144,8 +144,9 @@ function othersEdit({ world, rng, changed, ops }: Round, count: number): Others 
 function assertExact({ world, before, changed, record }: Round): void {
   const undone = undoChange(world.server, record, [], {})
   expect(comparable(assertCopiesAgree(world))).toEqual(comparable(before))
-  const stored = JSON.parse(JSON.stringify(undone)) as ChangeRecord
-  undoChange(world.server, stored, [], {})
+  expect(undone.left, "reported as left undone").toEqual([])
+  const stored = JSON.parse(JSON.stringify(undone.record)) as ChangeRecord
+  expect(undoChange(world.server, stored, [], {}).left, "reported as left undone by redo").toEqual([])
   expect(comparable(assertCopiesAgree(world))).toEqual(comparable(changed))
 }
 

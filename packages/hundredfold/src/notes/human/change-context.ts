@@ -1,6 +1,6 @@
 /** What one undo knows as it goes: where things are now, and what it has put back under new ids. */
 import * as Y from "yjs"
-import type { ChangeRecord, Copy, Path, UnitId } from "./change-types.js"
+import type { ChangeRecord, Copy, Left, Path, UnitId } from "./change-types.js"
 import { addCopy, idsIn, spanIds, unitKey, units, live, type Sequence, type Unit } from "./change-values.js"
 import { blocksOf, type Blocks } from "./change-tree.js"
 
@@ -36,6 +36,9 @@ export class UndoContext {
   /** Text that did not move in the end: what it is called now, and what it was called on the way. */
   readonly stayed: Set<string>
   readonly passed: Set<string>
+  /** What the change itself typed: losing it is not losing anything that was there before. */
+  readonly typed: Set<string>
+  private readonly unfinished = new Map<string, Left>()
   /** Blocks the change made. One that stays keeps the settings the change left it with. */
   readonly added: Set<string>
   /** By the id something had, the one this undo put it back under. */
@@ -63,9 +66,30 @@ export class UndoContext {
     const taken = takenBy(record)
     this.rememberCopies(taken)
     this.rememberMoves(taken)
+    const puts = record.steps.flatMap((step) => spanIds(step.puts).map(unitKey))
+    this.typed = new Set(puts.filter((key) => !this.movedByChange.has(key) && !this.stayed.has(key)))
     for (const step of record.steps) {
       for (const { kind, runs } of step.cuts) this.willRestore(idsIn({ kind, runs }))
     }
+  }
+
+  /** Notes that part of the change in `block` stays undone. */
+  leave(block: string, what: Left["what"]): void {
+    const id = this.block(block)
+    this.unfinished.set(JSON.stringify([id, what]), { block: id, what })
+  }
+
+  get left(): Left[] {
+    return [...this.unfinished.values()]
+  }
+
+  /** The block that holds `type`. */
+  blockOf(type: Y.AbstractType<unknown>): string {
+    let current = type
+    while (current._item && current._item.parent !== (this.blocks as unknown)) {
+      current = current._item.parent as Y.AbstractType<unknown>
+    }
+    return current._item?.parentSub ?? ""
   }
 
   willRestore(ids: UnitId[]): void {

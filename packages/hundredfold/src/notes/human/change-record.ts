@@ -4,7 +4,7 @@ import type * as Y from "yjs"
 import type { Added, ChangeRecord, Copy, Move, Place, Removed, Snap, Step, UnitId } from "./change-types.js"
 import { addCopy, addSpan, spanIds, unitKey, unitsIn } from "./change-values.js"
 import { readTransaction, signatureOf, type Candidate, type Reading } from "./change-diff.js"
-import { blocksOf, parentsOf, placeOf, type Blocks, type ChildRef } from "./change-tree.js"
+import { blocksOf, isWithin, parentsOf, placeOf, type Blocks, type ChildRef } from "./change-tree.js"
 
 /** How many unmatched runs and blocks are remembered while a change is still being made. */
 const WINDOW = 100
@@ -90,6 +90,14 @@ function fromTheStart(reading: Reading, first: Map<string, ChildRef[]>): void {
   }
 }
 
+const wholeText = ({ id, snap }: Removed | Added, place: Place | undefined): Candidate => ({
+  signature: textSignature(snap),
+  ids: textUnits(snap).map((unit) => unit.id),
+  whole: true,
+  block: id,
+  place,
+})
+
 function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildRef[]>): Map<string, Place> {
   readBlockLists(reading)
   // Where removed blocks stood when they went, which says whether a new block took their place.
@@ -109,13 +117,12 @@ function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildR
     if (block.place) block.up = ancestorsBefore(reading, parents, block.place.parent)
     const text = textUnits(block.snap)
     if (text.length && text.every((unit) => typeof unit.value === "string")) {
-      reading.gone.push({ signature: textSignature(block.snap), ids: text.map((u) => u.id), whole: true })
+      reading.gone.push(wholeText(block, atRemoval.get(block.id)))
     }
   }
   for (const block of step.added) {
     block.place = madePlace(reading, block.id)
-    const text = textUnits(block.snap)
-    if (text.length) reading.come.push({ signature: textSignature(block.snap), ids: text.map((u) => u.id), whole: true })
+    if (textUnits(block.snap).length) reading.come.push(wholeText(block, block.place))
   }
   return atRemoval
 }
@@ -129,10 +136,24 @@ function copied(gone: Candidate, come: Candidate): boolean {
 }
 
 /** The new block went in just before the old one, or into the gap the old one left. */
-function tookPlace(gone: Removed, came: Added, at: Place | undefined): boolean {
-  const place = came.place as Place
-  if (place.next[0] === gone.id) return true
-  return !!at && at.prev[0] === place.prev[0] && at.next[0] === place.next[0]
+function tookPlace(gone: string, place: Place, at: Place | undefined): boolean {
+  if (place.next[0] === gone) return true
+  return !!at && at.parent === place.parent && at.prev[0] === place.prev[0] && at.next[0] === place.next[0]
+}
+
+/**
+ * Whether the two ends of a copy stand as the editor leaves them: a split puts the new block right after the
+ * old one or first inside it, a join takes the block that follows or is first inside, and a change of kind
+ * puts one block in another's place. Text that only happens to be the same is left where it is.
+ */
+function shaped(blocks: Blocks, gone: Candidate, come: Candidate): boolean {
+  if (gone.whole && come.whole) return !!come.place && tookPlace(gone.block, come.place, gone.place)
+  const place = gone.whole ? gone.place : come.place
+  const other = gone.whole ? come.block : gone.block
+  if (!place) return false
+  if (!place.prev.length) return place.parent === other
+  // A join appends to the last block inside the one before, a split puts the new one directly after.
+  return gone.whole ? isWithin(blocks, other, place.prev[0]) : place.prev[0] === other
 }
 
 /** A new block in another's place, with its text and another kind. */
@@ -142,7 +163,7 @@ function replaces(gone: Removed, came: Added, at: Place | undefined): boolean {
   if (isDeepStrictEqual(flavour(gone.snap), flavour(came.snap))) return false
   // An empty block taken away beside a new one that holds no text at all is two edits, not one conversion.
   if (!entryOf(gone.snap, "prop:text") !== !entryOf(came.snap, "prop:text")) return false
-  return isDeepStrictEqual(textSignature(gone.snap), textSignature(came.snap)) && tookPlace(gone, came, at)
+  return isDeepStrictEqual(textSignature(gone.snap), textSignature(came.snap)) && tookPlace(gone.id, came.place, at)
 }
 
 const onlyCharacters = (step: Step): boolean =>
@@ -192,7 +213,7 @@ export class ChangeRecorder {
     for (const [id, place] of placeBlocks(blocks, reading, this.lists)) this.atRemoval.set(id, place)
     if (isEmpty(reading.step)) return
     for (const id of spanIds(reading.step.puts)) this.own.add(unitKey(id))
-    this.matchText(reading)
+    this.matchText(blocks, reading)
     this.matchBlocks(reading.step)
     const last = this.steps.at(-1)
     if (last && onlyCharacters(last) && onlyCharacters(reading.step)) join(last, reading.step)
@@ -214,7 +235,7 @@ export class ChangeRecorder {
     return returned
   }
 
-  private matchText(reading: Reading): void {
+  private matchText(blocks: Blocks, reading: Reading): void {
     // Text that has itself gone since is no place for a copy: without this, typing and deleting within one
     // change would read as text copied onto itself, or back onto where it came from.
     const removed = new Set(reading.gone.flatMap((gone) => gone.ids.map(unitKey)))
@@ -222,7 +243,7 @@ export class ChangeRecorder {
     this.gone.push(...reading.gone)
     this.come.push(...reading.come.filter((come) => !come.ids.some((id) => removed.has(unitKey(id)))))
     this.come = this.come.filter((come) => {
-      const index = this.gone.findIndex((gone) => copied(gone, come))
+      const index = this.gone.findIndex((gone) => copied(gone, come) && shaped(blocks, gone, come))
       if (index < 0) return true
       this.link(this.gone[index], come)
       this.gone.splice(index, 1)

@@ -48,7 +48,7 @@
  * undo leaves it.
  */
 import type * as Y from "yjs"
-import type { ChangeRecord } from "./change-types.js"
+import type { ChangeRecord, Left } from "./change-types.js"
 import { UndoContext } from "./change-context.js"
 import { ChangeRecorder } from "./change-record.js"
 import { findBreaks, repairTree } from "./repair.js"
@@ -64,7 +64,7 @@ import {
 
 export { ChangeRecorder } from "./change-record.js"
 export { findBreaks, repairOrigin, repairTree, stillBroken, type Break } from "./repair.js"
-export type { ChangeRecord } from "./change-types.js"
+export type { ChangeRecord, Left } from "./change-types.js"
 
 function apply(context: UndoContext): void {
   revertFormatting(context)
@@ -77,10 +77,17 @@ function apply(context: UndoContext): void {
   removeAdded(context, swapped)
 }
 
+export interface Undone {
+  /** The record of the undo, which can itself be undone, and belongs in `later` for any other. */
+  record: ChangeRecord
+  /** What could not be undone, for the page to say so. */
+  left: Left[]
+}
+
 /**
  * Undoes `record` in one transaction with `origin`, then repairs the tree if it was sound before. `later` is
  * every record made to the document since, oldest first: changes, undos, restores, repairs and a change still
- * being made. Answers with the record of the undo, which can itself be undone.
+ * being made.
  * Must not be called from inside a transaction.
  */
 export function undoChange(
@@ -88,7 +95,7 @@ export function undoChange(
   record: ChangeRecord,
   later: readonly ChangeRecord[],
   origin: object,
-): ChangeRecord {
+): Undone {
   if (doc._transaction) throw new Error("A change cannot be undone from inside a transaction")
   // A tree that is already broken may be halfway through a change of kind, which is not for an undo to judge.
   const sound = findBreaks(doc).length === 0
@@ -108,5 +115,6 @@ export function undoChange(
   const copies = context.lasting()
   if (sound) copies.push(...repairTree(doc).copies)
   // The undo knows what it copied, so nothing matched by content is needed.
-  return { ...undone, copies, returned: { ids: [], was: [] } }
+  const inverse = { ...undone, copies, returned: { ids: [], was: [] } }
+  return { record: inverse, left: context.left }
 }
