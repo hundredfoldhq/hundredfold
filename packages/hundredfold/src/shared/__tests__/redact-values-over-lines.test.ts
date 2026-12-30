@@ -135,6 +135,8 @@ describe("a quote that was never closed", () => {
     ["a later string", `password: "abc\n${LOG}say "hello" end`, `password: [REDACTED]\n${LOG}say "hello" end`],
     ["a later call", `API_KEY="abc\n${LOG}foo("bar")\nmore`, `API_KEY=[REDACTED]\n${LOG}foo("bar")\nmore`],
     ["an apostrophe", `password: 'abc\n${LOG}it's done`, `password: [REDACTED]\n${LOG}it's done`],
+    ["a later line's key", 'password: "abc\nuser: "bob"\nnext: stays\nhost: "x"', 'password: [REDACTED]\nuser: "bob"\nnext: stays\nhost: "x"'],
+    ["a cut line of a search", 'src/a.ts:1:  password: "abcdef...\nsrc/b.ts:9:  const user = "bob";', 'src/a.ts:1:  password: [REDACTED]\nsrc/b.ts:9:  const user = "bob";'],
   ])("hides its own line, not up to %s", (_name, input, expected) => {
     expect(redactText(input)).toBe(expected);
     expect(redactLargeText(input + PADDING)).toBe(expected + PADDING);
@@ -160,6 +162,13 @@ describe("the start of a long text", () => {
 
   it.each(['DB_PASSWORD="one\n', "export API_TOKEN='one\n", 'password: "one\n', 'tool --token "one\n', 'tool --db-password "one\n', 'tool "--token" "one\n', '["--token", "one\n'])("shows nothing of a value that runs past the part read: %j", (head) => {
     expect(redactedStart(`${head}${BODY}${head.includes("'") ? "'" : '"'}\nafter`, 500)).not.toContain("zz1");
+  });
+
+  it("is not shown where the part read for it ends in a backslash", () => {
+    const head = 'tool --token "one\n';
+    // The preview reads 1,524 characters for a 500 character one.
+    const text = `${head}${"zz1 line\n".repeat(100)}${"z".repeat(1_523 - head.length - 900)}${B}${BODY}"\nafter`;
+    expect(redactedStart(text, 500)).not.toContain("zz1");
   });
 
   it("is not cut short by a quote that is never closed", () => {

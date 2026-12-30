@@ -77,7 +77,8 @@ const CLOSING_QUOTE = [/(?<![ \t([{,+])"(?=[\s;&|<>(),}\]]|$)|"(?=[\r\n]|$)/y, /
  * quote of that kind further on can close one. Past that, it may show the lines of a value that runs past what was read.
  */
 function lengthBeforeOpenValue(text: string, max: number): number {
-  const head = text.slice(0, max + OPEN_VALUE_CONTEXT);
+  // Not ending in a backslash, which would escape the quote added below.
+  const head = text.slice(0, max + OPEN_VALUE_CONTEXT).replace(/(?<!\\)\\+$/, "");
   let safe: string | undefined;
   let length = max;
   for (const closing of CLOSING_QUOTE) {
