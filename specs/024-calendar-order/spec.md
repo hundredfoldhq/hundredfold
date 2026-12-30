@@ -21,7 +21,7 @@ after the repeating morning walk. There are two separate settings, "Comes after"
 - **Pair**: one day's Todo from the earlier repeat and the one from the later repeat that it is matched with.
 - **Planned time**: a Todo's work blocks on the calendar, or its fixed time.
 - **Fully planned**: a Todo has work left, and all of it has planned time that has not ended.
-- **Missed**: a Todo's planned time has ended, it is not done, and it has no new planned time yet.
+- **Missed**: a Todo's planned time has ended, it has work left, and it has no new planned time yet.
 - **Set aside**: an order that is kept and shown, but that the calendar no longer follows.
 - **Placed by hand**: a block a person dragged, pinned or gave a time to.
 
@@ -242,8 +242,8 @@ pages and the At risk list.
 - **FR-012**: Fixed times and blocks placed by hand MUST NOT be moved by an order. Where the later one is held in place by one,
   and both are on the same calendar, the earlier one MUST be placed before it if there is room.
 - **FR-013**: When work competes for time on one calendar, the earlier one MUST take its turn as if it were at least as urgent, by
-  deadline and by priority, as the most urgent Todo there that waits for it. So MUST its open sub-Todos. It gains its turn and nothing else: it MUST NOT gain
-  a hard deadline's right to use buffers or time outside its schedule.
+  deadline and by priority, as the most urgent Todo there that waits for it. So MUST its open sub-Todos.
+  They gain their turn and nothing else: they MUST NOT gain a hard deadline's right to use buffers or time outside their schedule.
 - **FR-014**: A scheduler run's change that breaks an order MUST be refused like any other broken rule, with the reason.
 - **FR-015**: An earlier one that is done MUST NOT hold anything back, whenever it was done.
 - **FR-016**: When the earlier one is open and not fully planned, the later one MUST be placed by this table. A due date counts
