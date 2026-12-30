@@ -32,6 +32,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../remote-stage.js")>();
   return {
     ...actual,
+    buildSshSpawnArgs: vi.fn(actual.buildSshSpawnArgs),
     ensureRemoteReady: vi.fn(async (_target: unknown, _remote: unknown, opts: Record<string, unknown>) => {
       hoisted.readyCalls.push(opts);
       return hoisted.ready ? { ready: true, facts: hoisted.facts } : { ready: false, reason: "build-box is asleep" };
@@ -51,6 +52,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
 });
 
 import { MusecodeEngine } from "../musecode.js";
+import { buildSshSpawnArgs } from "../remote-stage.js";
 import type { EngineRunOpts, ResolvedMcpConfig } from "../../shared/types.js";
 import { FAKE, ctx, requests, sent, starts, useFakeMuse } from "./helpers/fake-muse-harness.js";
 import { readLaunch } from "./helpers/read-launch.js";
@@ -127,6 +129,7 @@ describe("a remote agent's turn", () => {
     expect(start.env.HUNDREDFOLD_GATEWAY_URL).toBe("http://127.0.0.1:41234");
     expect(sent("session/start")[0]).toMatchObject({ workspaceRoot: remoteCwd, approvalMode: "allowAll" });
 
+    expect(buildSshSpawnArgs).toHaveBeenLastCalledWith(expect.objectContaining({ sessionId: "s1" }));
     expect(hoisted.readyCalls).toEqual([{ engine: "musecode", allowWake: false }]);
     expect(hoisted.prepareCalls[0]).toMatchObject({ engine: "musecode", hundredfoldSessionId: "s1", gatewayPort: 7777 });
   });
