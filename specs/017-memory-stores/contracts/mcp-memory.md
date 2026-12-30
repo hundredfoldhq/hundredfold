@@ -5,14 +5,14 @@ Built into the belt only when `memory.enabled` is true. `buildTools` takes `memo
 a held session's list. Every op calls
 memory-api.md with the session's identity headers; the gateway decides everything.
 
-Measured on the built tool: +135 tokens (pi), +129 (rpc), +132 (openai), alone or beside the calendar; the
-manifest with memory on is 5,094 / 4,677 / 4,828 tokens, and 5,282 / 4,859 / 5,013 with the calendar too.
+Measured on the built tool: +149 tokens (pi), +143 (rpc), +146 (openai), alone or beside the calendar; the
+manifest with memory on is 5,108 / 4,691 / 4,842 tokens, and 5,296 / 4,873 / 5,027 with the calendar too.
 
 ```json
 { "name": "memory",
-  "description": "Recall or write long-term memory. The gateway picks the store from your session; results name it. store: company, or a private store listed under Memory (recalling one marks this session private).",
+  "description": "Recall or write long-term memory. The gateway picks the store from your session; results name it. store: company, or a private store listed under Memory (recalling one marks this session private). pin puts an entry in later sessions' instructions.",
   "inputSchema": { "type": "object", "required": ["op"], "properties": {
-    "op": { "type": "string", "enum": ["recall", "write", "edit", "archive"] },
+    "op": { "type": "string", "enum": ["recall", "write", "edit", "archive", "pin", "unpin"] },
     "text": { "type": "string", "description": "Query, or the memory." },
     "id": { "type": "string" },
     "store": { "type": "string" },
@@ -26,6 +26,7 @@ manifest with memory on is 5,094 / 4,677 / 4,828 tokens, and 5,282 / 4,859 / 5,0
 | `write` | `text` | `POST /entries` | `Saved to Support (mem_…).` A deposit: `Stored (mem_…).` |
 | `edit` | `id`, `text` | `GET` then `PATCH /entries/:id` | `Updated mem_….` |
 | `archive` | `id` | `GET` then `POST …/archive` | `Archived mem_….` |
+| `pin`, `unpin` | `id` | `PUT /entries/:id/pin` | `Pinned mem_….` / `Unpinned mem_….` |
 
 An entry is always one line: line breaks, other control characters and text-direction overrides in it are written out
 (`\n`, `\u2028`), so no text can pass for another entry or for the words around it. The store's name is read from

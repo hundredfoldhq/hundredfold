@@ -38,6 +38,30 @@ beforeEach(() => {
 });
 
 describe.each(WIRE_ENGINES)("%s", (engine) => {
+  it("is given its store's pinned entries on its first prompt, and no notice for one pinned since", async () => {
+    const pinned = async (text: string) => {
+      const made = await w.person("POST", "/api/memory/entries", { text, store: "support" });
+      expect((await w.person("PUT", `/api/memory/entries/${made.body.id}/pin`, { pinned: true })).status).toBe(200);
+    };
+    await pinned("the refund limit is 100");
+    const { session } = driver.working(engine);
+    const conversation = await conversationOf(engine);
+    const first = await driver.turn(session, "start the work", { sessionId: conversation });
+    const opening = await wireText(engine, first, "start the work");
+    expect(opening).toContain("### Pinned");
+    // Some engines send it inside JSON, so the quotes round it are not looked for.
+    expect(opening).toContain("the refund limit is 100");
+
+    await pinned("release day is Thursday");
+    const second = await driver.turn(session, "carry on please");
+    expect(second.resumeSessionId).toBe(conversation);
+    const resumed = await wireText(engine, second, "carry on please");
+    expect(resumed).not.toContain("[Memory changed]");
+    // Claude Code is given its instructions again on every start, so the new pin is there; the others resume without them.
+    if (engine === "claude") expect(resumed).toContain("release day is Thursday");
+    else expect(resumed).not.toContain("release day is Thursday");
+  }, 30_000);
+
   it("is told of its memory on its first prompt, and on a resumed one that its employee moved", async () => {
     const { session } = driver.working(engine);
     const conversation = await conversationOf(engine);

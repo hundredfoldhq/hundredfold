@@ -137,7 +137,7 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 | `PATCH /entries/:id` (1) | S, P | `{ text?, kind?, version }` | `{ entry }` |
 | `POST /entries/:id/archive` (1) | S, P | `{ version }` | `{ entry }` |
 | `POST /entries/:id/restore` (1) | P | `{ version }` | `{ entry }` |
-| `PUT /entries/:id/pin` (2) | P | `{ pinned }` | `{ entry }` |
+| `PUT /entries/:id/pin` (2) | S, P | `{ pinned }` | `{ entry }`. A session, only as below (phase 5) |
 | `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store, whatever the target, without `confirm`: `409 confirm_move` (below) |
 | `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
 
@@ -156,6 +156,12 @@ in `GET /activity`, is an opaque string, `mac_<12 hex>`: it says nothing of orde
 or archives those of its write store and company, pinned ones excepted (`403 not_allowed`). An entry in a private store is `404` on all of
 these routes, `409`'s `current` included, unless the session is marked with that store and is a
 member. Naming the store in a recall is what marks it; an id never does.
+
+**Pin, for a session (phase 5).** It pins and unpins only entries of the store it writes to, and only while it is not
+marked. Another store's entry is `403 not_allowed`; a marked session's refusal is `403` too. So a session never pins in a
+private store: unmarked it cannot reach that store's entries by id, and marked it may not pin. A pin puts the entry into
+the instructions of every session that recalls the store (contracts/instructions.md), and unpinning lets the session
+edit or archive the entry as any other. Activity shows each pin and unpin with who made it.
 
 **Pin, move and delete, for a person.** A pin changes neither `version` nor `strength`: it changes no words, and a
 pinned entry is simply never faded. Asking for what already is answers the entry and records nothing. Pinning an

@@ -149,7 +149,7 @@ first copy anyway.
 | M9 | One refusal text for "not allowed" and "does not exist" | FR-007, FR-021 |
 | M10 | Any unmarked write into a private store is a deposit | one path, so its answer cannot depend on what the caller may read (FR-014) |
 | M11 | Strength is computed, not stored: `base × 2^(−days ÷ halfLife)` with `halfLife = H × min(1 + recalls, 8)`, `H` 60 days for facts and 14 for logs; archived under 0.05 | needs no nightly rewrite. A fact never recalled is archived after about 260 days, a log after about 60; one recalled seven times halves in 480. Constants, not settings (Principle V) |
-| M12 | Only people pin, until pinned entries are injected (phase 5) | a pin puts text into every session's instructions |
+| M12 | Only people pin until pinned entries are injected (phase 5). From then a session also pins and unpins, only in the store it writes to and only while not marked | a pin puts text into every session's instructions, so a session reaches no other store's, and never a private one |
 | M13 | Integration branch `feat/memory-stores`, one release PR to `main` per phase | each unit is its own PR and review; `main` only gets whole phases, with memory off by default |
 | M14 | **Lifted in phase 3.** Phases 1 and 2 ship without private stores, and private boards are in use already. So until K1 a private board's store is closed to **every caller on every route**, as source and as destination: naming it answers `store_not_available`, an entry in it is `not_found` by id, `adopt` refuses it, and it is left out of lists, counts, Activity and live updates, for its members and the operator too. A session that is marked, or whose rule 2, 3 or 4 gives a private board, has no memory at all and does not fall through, which would file a private department's memories under company. One function in `G/memory/access.ts` answers "is this store closed", asked on each request, so a board made private after its store was used closes at once | fails closed |
 | M15 | A mark restricts and never grants. Reading always asks `Visibility.canReadBoard` | 013 lets a marked session reply to a requester who is not a member, which marks them. If the mark were a right to read, that reply would open the store |
@@ -243,7 +243,7 @@ tokens each. Without the tool the section gives the whole request, and its limit
 | Refused text leaks through Activity | never recorded; the target store's name is shown only to its readers |
 | An unmarked session gets private content by reply | the mark travels (spec 013), except a person's own agent's own board |
 | The backend is open to the network | refused at start, on every reconnect and by a check every 60 s (FR-018). A server reopened without auth between two calls can be sent entry text and the key for up to 60 s |
-| Prompt injection through stored text | recall returns entries as quoted data with their writer; only people pin (M12) |
+| Prompt injection through stored text | recall and the Pinned part give entries as quoted data with their writer, one line each, with nothing that ends a line or opens a tag. A session pins only in its own unmarked store (M12), but a session whose own store is the company's can put text into every session's instructions, and Activity is where that is seen |
 
 **What this cannot enforce**, and the docs say so plainly:
 

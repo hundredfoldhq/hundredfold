@@ -116,7 +116,7 @@ const STATUS: Record<MemoryErrorCode, number> = {
 
 /** What the service would not do, as the contract says it. */
 function serviceAnswer(call: MemoryCall, error: MemoryError): void {
-  if (error.code === "pinned") throw forbidden("not_allowed", "This entry is pinned, so only a person may change it.", { entryId: call.id });
+  if (error.code === "pinned") throw forbidden("not_allowed", "This entry is pinned. Only a person may change a pinned entry.", { entryId: call.id });
   const current = error.current ? { ...privateRead(call, [error.current.store]), current: presentEntry(call.presenting, error.current) } : {};
   json(call.res, { error: error.message, code: error.code, ...current }, STATUS[error.code]);
 }

@@ -305,7 +305,7 @@ export function buildContext(opts: BuildContextOptions): string {
     sections.push({ tier: Tier.ESSENTIAL, required: true, ...included });
   }
   sections.push(...(departmentScopeSections(opts) as Section[]));
-  for (const section of memorySections(opts)) sections.push({ tier: Tier.ESSENTIAL, required: true, summary: section.content, ...section });
+  for (const section of memorySections(opts)) sections.push({ tier: Tier.ESSENTIAL, required: true, ...section });
 
   // ── STANDARD: Relationship-scoped role orientation ──────────
   const hundredfoldMcpAttached = opts.hundredfoldMcpAttached === true;

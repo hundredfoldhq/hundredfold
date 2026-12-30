@@ -14,6 +14,8 @@ export interface RequestAccess {
   read: StoreId[];
   /** The stores it may change an entry of. */
   change: StoreId[];
+  /** The stores it may pin and unpin in. A pin puts an entry into the instructions of every session that recalls the store. */
+  pin: StoreId[];
   /** A session's memory rules; null for a person, and for a held session, which has none. */
   scope: SessionScope | null;
   /** Whose readers see a refusal. `concerned` is the store a person named or the entry's. */
@@ -29,7 +31,9 @@ function sessionAccess(db: Database, session: Session): RequestAccess {
   // write store's alone (FR-033, FR-015).
   const read = scope?.recall ?? [];
   const change = scope?.marked ? read.filter((store) => store === scope.writeStore) : read;
-  return { by, read, change, scope, filedUnder: () => scope?.refusalStore ?? null };
+  // It pins in the store it writes to, and only while unmarked. A private store is never one: unmarked, it cannot read it.
+  const pin = scope?.marked ? [] : change.filter((store) => store === scope?.writeStore);
+  return { by, read, change, pin, scope, filedUnder: () => scope?.refusalStore ?? null };
 }
 
 /** The slot a person writes as. A device with no account is the operator until the operator's account is confirmed. */
@@ -40,10 +44,12 @@ function personSlot(db: Database, userId: string | undefined): string | null {
 
 function userAccess(db: Database, userId: string | undefined): RequestAccess {
   const read = personStores(db, userId);
+  const change = read.filter((store) => personStoreRole(db, userId, store) !== "viewer");
   return {
     by: { kind: "person", id: personSlot(db, userId) },
     read,
-    change: read.filter((store) => personStoreRole(db, userId, store) !== "viewer"),
+    change,
+    pin: change,
     scope: null,
     filedUnder: (concerned) => concerned,
   };

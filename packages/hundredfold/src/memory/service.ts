@@ -53,7 +53,7 @@ export interface ChangeInput {
 
 /** An edit or an archive. A pinned entry is refused both unless `allowPinned` is passed. */
 export type PinGuardedInput = ChangeInput & {
-  /** Only people pin (plan M12), so a caller passes this for a person and for nobody else. */
+  /** Only a person changes a pinned entry (plan M12), so a caller passes this for a person and for nobody else. */
   allowPinned?: boolean;
 };
 
@@ -100,7 +100,7 @@ export interface MemoryService {
   settle(input: SettleInput): TouchedStores | null;
   /** File a suggestion, or answer the id of the same one already filed. */
   suggest(input: Raise): string;
-  /** Only people pin, so a caller calls this for a person alone. The entry must be live. */
+  /** A caller asks who may pin first (`request-access.ts`). The entry must be live. */
   pin(input: PinInput): MemoryEntry;
   /** Delete an archived entry for good: its text leaves the entry, its history and the word index. */
   remove(input: ChangeInput): void;

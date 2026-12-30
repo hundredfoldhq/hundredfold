@@ -239,6 +239,8 @@ default, replacing state files read by hand.
    instructions contain it; a session on B does not.
 2. **Given** an entry pinned in a private store, **When** any unmarked session starts, **Then**
    its instructions do not contain it.
+3. **Given** a session that is not marked, **When** it pins or unpins an entry of the store it
+   writes to, **Then** it is done and Activity shows it; in any other store it is refused.
 
 ### Edge Cases
 
@@ -426,7 +428,8 @@ default, replacing state files read by hand.
   coordinator's chat among them, keeps what it may write today. This applies only where
   memory is on.
 - **FR-035**: In the last phase, pinned entries MUST be put in the instructions of sessions by
-  scope, within a fixed size, with a note when some were left out.
+  scope, within a fixed size, with a note when some were left out. From then a session that is
+  not marked MAY pin and unpin in the store it writes to.
 
 **Connector routing**
 

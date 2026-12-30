@@ -11,6 +11,7 @@ import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { offeredDeposit, personName, privateBoardOfStore } from "./access.js";
+import { pinnedPart } from "./pinned-section.js";
 import { NO_MEMORY, NOWHERE_TO_WRITE } from "./refusals.js";
 import { sessionScope, type SessionScope } from "./scope.js";
 import { promptName, promptText } from "./store-names.js";
@@ -155,10 +156,30 @@ export function memorySection(told: Told, attached: boolean): string {
   ].join("\n");
 }
 
-/** The section of the session's system prompt, as `buildContext` takes it; none when it is told nothing. */
-export function memorySections(opts: { config?: HundredfoldConfig; sessionId?: string; hundredfoldMcpAttached?: boolean }): Array<{ marker: string; content: string }> {
+/** The pinned entries for the section, when there are any. Like the rest of it, they never fail the turn. */
+function pinned(sessionId: string, told: Told): ReturnType<typeof pinnedPart> {
+  try {
+    return pinnedPart(initDb(), sessionId, told);
+  } catch (error) {
+    logger.warn(`Session ${sessionId}: could not read its pinned memories, so its instructions have none: ${error instanceof Error ? error.message : error}`);
+    return null;
+  }
+}
+
+/**
+ * The section of the session's system prompt, as `buildContext` takes it; none when it is told nothing. `summary` is
+ * what stands for it when the prompt is over its limit.
+ */
+export function memorySections(opts: { config?: HundredfoldConfig; sessionId?: string; hundredfoldMcpAttached?: boolean }): Array<{ marker: string; content: string; summary: string }> {
   const told = toldMemory(opts.config, opts.sessionId);
-  return told ? [{ marker: "## Memory", content: memorySection(told, opts.hundredfoldMcpAttached === true) }] : [];
+  if (!told) return [];
+  const rules = memorySection(told, opts.hundredfoldMcpAttached === true);
+  const part = pinned(opts.sessionId!, told);
+  return [{
+    marker: "## Memory",
+    content: part ? `${rules}\n\n${part.text}` : rules,
+    summary: part ? `${rules}\n\n${part.summary}` : rules,
+  }];
 }
 
 const HTTP_NOTICE_WORDS = 'POST {"query":"…"} to $HUNDREDFOLD_GATEWAY_URL/api/memory/recall, or {"text":"…"} to /api/memory/entries, '

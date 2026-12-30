@@ -142,7 +142,7 @@ export function Notices({ viewer, quotable, outcomes, open, onOpen }: {
   )
 }
 
-const PINNED_NOTE = "Pinned entries never fade and are never archived. Only people can pin."
+const PINNED_NOTE = "Pinned entries never fade and are never archived. New chats are given them. Agents can pin too."
 
 /** A section of entries. `controls` is its search, order and filters, drawn for the screen it is on. */
 export function EntriesList({ controls, ...content }: ContentProps & { controls: React.ReactNode }) {
