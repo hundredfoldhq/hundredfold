@@ -8,7 +8,7 @@ import {
   memoryApi, MemoryApiError, type MemoryDetailWire, type MemoryEntryWire, type MemoryKind, type MemoryListWire,
 } from "@/lib/memory-api"
 import { refreshMemory } from "@/lib/memory-refresh"
-import { keepEdit, markUnsettled, settleEdit, settleFailedEdit } from "./edit-draft"
+import { keepEdit, refusedEdit, sentEdit, settleEdit, unansweredEdit } from "./edit-draft"
 import { forget, record } from "./outcomes"
 
 export type EntryAction =
@@ -101,28 +101,28 @@ interface Sent {
   id: string
   action: EntryAction
   about?: string
+  /** A save went out while an earlier one was still owed a read. */
+  owing?: boolean
 }
 
 /** A save that was not made leaves nothing in the draft that only says what the entry does. */
-async function settleUnsaved(client: QueryClient, viewer: string, id: string, error: unknown): Promise<void> {
-  if (refused(error)) {
-    const now = error.current ?? client.getQueryData<MemoryDetailWire>(entryKey(id))?.entry
-    if (now) settleFailedEdit(viewer, id, now)
-    return
-  }
+async function settleUnsaved(client: QueryClient, { viewer, id, owing }: Sent, error: unknown): Promise<void> {
+  const cached = client.getQueryData<MemoryDetailWire>(entryKey(id))?.entry
+  if (refused(error)) return refusedEdit(viewer, id, owing === true, error.current, cached)
   // It may have been made all the same, which the next read says (use-entry.ts). One is asked for before the save counts
-  // as answered, so no other is sent meanwhile.
-  markUnsettled(viewer, id, true)
+  // as answered, so what is offered then goes by it.
+  unansweredEdit(viewer, id, cached)
   await client.refetchQueries({ queryKey: entryKey(id), exact: true })
 }
 
-async function failed(client: QueryClient, { viewer, id, action, about }: Sent, error: unknown): Promise<void> {
+async function failed(client: QueryClient, sent: Sent, error: unknown): Promise<void> {
+  const { viewer, id, action, about } = sent
   const current = error instanceof MemoryApiError ? error.current : undefined
   if (current) {
     await client.cancelQueries({ queryKey: entryKey(id), exact: true })
     client.setQueryData<MemoryDetailWire>(entryKey(id), (old) => old && patched(old, current))
   }
-  if (action.type === "save") await settleUnsaved(client, viewer, id, error)
+  if (action.type === "save") await settleUnsaved(client, sent, error)
   record(viewer, { entryId: id, ok: false, words: failureWords(action, error), about })
   // The entry, or what may be done to it, is not what the page thought.
   refreshMemory(client)
@@ -134,14 +134,14 @@ export function sendAction(client: QueryClient, sent: Sent): Promise<boolean> | 
   const mutationKey = actionKey(id)
   if (client.isMutating({ mutationKey, exact: true }) > 0) return null
   forget(viewer, id)
-  if (action.type === "save") markUnsettled(viewer, id, false)
+  const asked = action.type === "save" ? { ...sent, owing: sentEdit(viewer, id, action.patch) } : sent
   // A read on its way could be answered "no such entry" while the delete is still to be.
   if (action.type === "delete") void client.cancelQueries({ queryKey: entryKey(id), exact: true })
   const mutation = client.getMutationCache().build<Answer, unknown, EntryAction, unknown>(client, {
     mutationKey,
     mutationFn: () => request(id, action),
-    onSuccess: (answer) => succeeded(client, sent, answer),
-    onError: (error) => failed(client, sent, error),
+    onSuccess: (answer) => succeeded(client, asked, answer),
+    onError: (error) => failed(client, asked, error),
   })
   return mutation.execute(action).then(() => true, () => false)
 }

@@ -20,6 +20,7 @@ import { appViewPushed } from "@/components/shell/tabs/app-tabs"
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import { MemoryApiError } from "@/lib/memory-api"
 import { refreshMemory } from "@/lib/memory-refresh"
+import { draftKey, keepDraft } from "../draft-storage"
 import { forget } from "../outcomes"
 import MemoryPage from "../page"
 import { useSeenActors } from "../use-activity"
@@ -353,7 +354,7 @@ describe("editing", () => {
     expect(textBox().value).toBe("fact one")
   })
 
-  it("leaves an unsettled draft to the next save's answer once one is sent", async () => {
+  it("leaves a draft owed a read to the next save's answer once one is sent", async () => {
     const answer = await putBack()
     api.entry.mockRejectedValue(new Error("down"))
     await answer.fail()
@@ -370,6 +371,119 @@ describe("editing", () => {
     await act(async () => next.resolve({ entry: change("one", { text: "third words" }) }))
     await settled()
     expect(textBox().value).toBe("fact one")
+  })
+
+  const unreadable = () => api.entry.mockRejectedValue(new Error("down"))
+  /** A save of new words, the Kind left alone, that was not made and could not be asked about. */
+  const textOnlyLost = async (meanwhile: () => void = () => {}) => {
+    const answer = await saving(() => type("new words"))
+    meanwhile()
+    unreadable()
+    await answer.fail()
+  }
+  const sentLast = () => api.edit.mock.calls.at(-1)
+
+  it("sends what was put back rather than close over it, while nobody can say what the entry says", async () => {
+    await lostAndUnreadable()
+    api.edit.mockRejectedValue(new Error("down"))
+    await press("Save")
+    await waitFor(() => expect(client.isMutating()).toBe(0), { timeout: 4000 })
+    expect(sentLast()).toEqual(["one", { text: "fact one", kind: "fact", version: 1 }])
+    expect(textBox().value).toBe("fact one")
+  })
+
+  /** A read held back until `answer` is called; every other one fails. */
+  const slowRead = async () => {
+    const slow = deferred<MemoryDetailWire>()
+    const before = held.get("one")!
+    api.entry.mockReturnValueOnce(slow.promise)
+    await act(async () => refreshMemory(client))
+    return () => act(async () => slow.resolve(before))
+  }
+
+  it("is not settled by a read that began before the latest unanswered save", async () => {
+    const first = await saving(() => type("new words"))
+    unreadable()
+    await first.fail()
+    await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 4000 })
+    const late = await slowRead()
+    const second = deferred<{ entry: MemoryEntryWire }>()
+    api.edit.mockReturnValue(second.promise)
+    type("third words")
+    await press("Save")
+    await screen.findByRole("button", { name: "Saving…" })
+    type("fact one")
+    await act(async () => second.reject(new Error("down")))
+    await late()
+    // The second save was made after all.
+    change("one", { text: "third words" })
+    await back()
+    expect(textBox().value).toBe("fact one")
+  })
+
+  it("nor by one that began while the save was on its way", async () => {
+    const answer = await saving(() => type("new words"))
+    const late = await slowRead()
+    type("fact one")
+    unreadable()
+    await answer.fail()
+    await late()
+    change("one", { text: "new words" })
+    await back()
+    expect(textBox().value).toBe("fact one")
+  })
+
+  it("leaves what is owed a read alone when a refusal sends no entry", async () => {
+    await lostAndUnreadable()
+    api.edit.mockRejectedValue(refusal(401, "unauthorized"))
+    await press("Save")
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    await back()
+    expect(textBox().value).toBe("fact one")
+  })
+
+  /** The entry could be read again, and somebody had set its Kind: the words alone are still to be saved. */
+  const followsTheirKind = async () => {
+    change("one", { kind: "log" })
+    await back()
+    expect(picked("Log")).toBe("true")
+    api.edit.mockResolvedValue({ entry: held.get("one")!.entry })
+    await press("Save")
+    await settled()
+    expect(sentLast()).toEqual(["one", { text: "new words", version: 2 }])
+  }
+
+  it("does not keep a Kind put back that the unanswered save never sent", async () => {
+    await textOnlyLost()
+    pick("Log")
+    pick("Fact")
+    await followsTheirKind()
+  })
+
+  it("nor one put back while that save was still on its way", async () => {
+    await textOnlyLost(() => { pick("Log"); pick("Fact") })
+    await followsTheirKind()
+  })
+
+  it("keeps a Kind put back that the unanswered save did send", async () => {
+    const answer = await saving(() => pick("Log"))
+    unreadable()
+    await answer.fail()
+    change("one", { kind: "log" })
+    pick("Log")
+    pick("Fact")
+    await back()
+    expect(picked("Fact")).toBe("true")
+  })
+
+  it("reads a draft that an earlier build left owed a read", async () => {
+    keepDraft(draftKey("operator", "one"), JSON.stringify({ text: { was: "fact one", now: "fact one" }, kind: null, unsettled: true }))
+    open()
+    await waitFor(() => expect(textBox().value).toBe("fact one"))
+    await settled()
+    await theyChange(detail(entry("one", { text: "their words", version: 2 })))
+    await waitFor(() => expect(textBox().value).toBe("their words"))
+    expect(screen.queryByText("This entry changed while you were editing.")).toBeNull()
   })
 
   it("asks for an entry it was refused over no more than once", async () => {

@@ -2,7 +2,7 @@
  * edited. It holds only what was changed: a field nobody typed in follows the entry, so a save never puts back what
  * somebody else has since changed. While a save is on its way, a field typed back to what the entry still says is kept:
  * the entry is about to say something else. A save that fails drops it again. One that went unanswered may have been made,
- * so its draft is unsettled, and kept whole, until the entry is read again. */
+ * so the draft keeps what it sent until the entry is read again. */
 import { useMemo } from "react"
 import type { MemoryEntryWire, MemoryKind } from "@/lib/memory-api"
 import { draftKey, keepDraft, readDraft, useDraftText } from "./draft-storage"
@@ -11,8 +11,9 @@ export interface EditDraft {
   /** The text typed, and the entry's text it was typed over. */
   text: { was: string; now: string } | null
   kind: MemoryKind | null
-  /** A save went unanswered, and the entry has not been read since. */
-  unsettled?: boolean
+  /** The fields of a save that is not answered for: the entry may say them or not, until it is read by someone who began
+   *  after that save did. `token` says which save. */
+  owed?: { token: string; text: boolean; kind: boolean }
 }
 
 export const NO_CHANGE: EditDraft = { text: null, kind: null }
@@ -34,25 +35,26 @@ const clashes = (text: EditDraft["text"], entry: Words, sending: string | undefi
   text !== null && entry.text !== text.was && entry.text !== text.now && entry.text.trim() !== sending?.trim()
 
 /** The draft laid over the entry as it is now. `sending` is the text of a save on its way. */
-export function mergeEdit({ text, kind }: EditDraft, entry: Words, sending?: string): MergedEdit {
+export function mergeEdit({ text, kind, owed }: EditDraft, entry: Words, sending?: string): MergedEdit {
   const mine = { text: text?.now ?? entry.text, kind: kind ?? entry.kind }
   return {
     ...mine,
     clash: clashes(text, entry, sending),
+    // What an unanswered save sent is sent again if held: the entry read before it says nothing of what needs saving.
     patch: {
-      ...(mine.text !== entry.text ? { text: mine.text } : {}),
-      ...(mine.kind !== entry.kind ? { kind: mine.kind } : {}),
+      ...(mine.text !== entry.text || (owed?.text && text) ? { text: mine.text } : {}),
+      ...(mine.kind !== entry.kind || (owed?.kind && kind) ? { kind: mine.kind } : {}),
     },
   }
 }
 
 export function typedText(draft: EditDraft, entry: Words, now: string, saving = false): EditDraft {
   const was = draft.text?.was ?? entry.text
-  return { ...draft, text: !saving && !draft.unsettled && now === was && was === entry.text ? null : { was, now } }
+  return { ...draft, text: !saving && !draft.owed?.text && now === was && was === entry.text ? null : { was, now } }
 }
 
 export const pickedKind = (draft: EditDraft, entry: Words, kind: MemoryKind, saving = false): EditDraft =>
-  ({ ...draft, kind: !saving && !draft.unsettled && kind === entry.kind ? null : kind })
+  ({ ...draft, kind: !saving && !draft.owed?.kind && kind === entry.kind ? null : kind })
 
 /** What is left of a draft once `saved` is what the entry says: whatever was typed after the save was sent. Null: nothing. */
 export function leftAfter({ text, kind }: EditDraft, sent: MergedEdit["patch"], saved: Words): EditDraft | null {
@@ -68,7 +70,9 @@ function parse(raw: string): EditDraft | null {
     const value = JSON.parse(raw || "null") as Partial<EditDraft> | null
     if (!value) return null
     const text = typeof value.text?.was === "string" && typeof value.text.now === "string" ? value.text : null
-    return { text, kind: value.kind === "fact" || value.kind === "log" ? value.kind : null, unsettled: value.unsettled === true }
+    // A tab may hold a draft from before this said which fields: it is owed for both.
+    const owed = value.owed ?? ((value as { unsettled?: boolean }).unsettled ? { token: "earlier", text: true, kind: true } : undefined)
+    return { text, kind: value.kind === "fact" || value.kind === "log" ? value.kind : null, owed }
   } catch {
     return null
   }
@@ -82,15 +86,49 @@ export const readEdit = (viewer: string, id: string): EditDraft | null => parse(
 export const keepEdit = (viewer: string, id: string, draft: EditDraft | null): void =>
   keepDraft(keyOf(viewer, id), draft && JSON.stringify(draft))
 
+/** The drafts with a save on its way, which no read settles. Not kept: a page loaded again has sent none. */
+const onTheWay = new Set<string>()
+
+/** A save of `patch` is going out. Says whether an earlier one was still owed a read. */
+export function sentEdit(viewer: string, id: string, patch: MergedEdit["patch"]): boolean {
+  onTheWay.add(keyOf(viewer, id))
+  const draft = readEdit(viewer, id)
+  if (!draft) return false
+  // What an earlier one sent and is still held goes out with this one (mergeEdit), so this patch says it all.
+  const owed = { token: Math.random().toString(36).slice(2), text: patch.text !== undefined, kind: patch.kind !== undefined }
+  keepEdit(viewer, id, { ...draft, owed })
+  return !!draft.owed
+}
+
 /** Called when a save comes back, which may be once the editor is gone. A draft thrown away meanwhile stays gone. */
 export function settleEdit(viewer: string, id: string, sent: MergedEdit["patch"], saved: Words): void {
+  onTheWay.delete(keyOf(viewer, id))
   const draft = readEdit(viewer, id)
   if (draft) keepEdit(viewer, id, leftAfter(draft, sent, saved))
 }
 
-export function markUnsettled(viewer: string, id: string, unsettled: boolean): void {
+/** The gateway refused a save. `current` is the entry as it sent it, `cached` as the page last read it. */
+export function refusedEdit(viewer: string, id: string, owing: boolean, current: Words | undefined, cached: Words | undefined): void {
+  onTheWay.delete(keyOf(viewer, id))
+  // Without the entry, what an earlier save is owed for cannot be told from a copy read before it.
+  const entry = current ?? (owing ? undefined : cached)
+  if (entry) settleFailedEdit(viewer, id, entry)
+}
+
+/** A save went unanswered. A field it did not send, put back to what the entry says, is no change. */
+export function unansweredEdit(viewer: string, id: string, cached: Words | undefined): void {
+  onTheWay.delete(keyOf(viewer, id))
   const draft = readEdit(viewer, id)
-  if (draft && !!draft.unsettled !== unsettled) keepEdit(viewer, id, { ...draft, unsettled })
+  if (!draft?.owed) return
+  const { owed } = draft
+  const text = !owed.text && draft.text?.now === cached?.text ? null : draft.text
+  const kind = !owed.kind && draft.kind === cached?.kind ? null : draft.kind
+  keepEdit(viewer, id, { text, kind, owed })
+}
+
+/** What a read beginning now would settle: nothing while a save is on its way. */
+export function owedRead(viewer: string, id: string): string | undefined {
+  return onTheWay.has(keyOf(viewer, id)) ? undefined : readEdit(viewer, id)?.owed?.token
 }
 
 /** Called when a save fails, with the entry as it is by then. A field that says what the entry does is no change any
