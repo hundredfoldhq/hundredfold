@@ -24,6 +24,7 @@ import { calendarConfigProblems, calendarSecretEnvNames } from "./calendar-confi
 import { workGrantsConfigProblems } from "../work-grants/config.js";
 import { remoteMcpProblems } from "./remote-mcp-config.js";
 import { proxyTrustProblems } from "./proxy-trust-config.js";
+import { warnAboutAppLinksProblems } from "./app-links-config.js";
 import { warnAboutHookProblems } from "./board-hooks-config.js";
 import { nameAliases } from "./codename.js";
 import { readGatewayFileBinding, type GatewayBinding } from "./gateway-file-binding.js";
@@ -156,6 +157,7 @@ export function loadConfig(): HundredfoldConfig {
   const config = parseConfig(fs.readFileSync(CONFIG_PATH, "utf-8"));
   warnAboutHookProblems(config.hooks);
   warnAboutVoiceProblems(config.voice);
+  warnAboutAppLinksProblems(config.gateway?.appLinks);
   warnAboutRemovedEngineBlocks(config);
   // Every other process the gateway starts drops these variables (child-env.ts).
   setOpencodeAccountKeyEnv(stagedOpencodeAccounts(config).map((account) => account.keyEnv!));

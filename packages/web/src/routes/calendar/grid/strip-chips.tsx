@@ -1,7 +1,7 @@
 import { forwardRef, useRef, useState } from "react"
 import { useNavigate } from "react-router-dom"
 import type { CalendarWire, DeadlineWire } from "@/lib/calendar-api"
-import { Flag, Repeat, TriangleAlert } from "@/components/ui/icon"
+import { Check, Flag, Repeat, TriangleAlert } from "@/components/ui/icon"
 import { useTimeZone } from "@/hooks/use-time-zone"
 import { boardLook, boardProps } from "../board"
 import { Anchored } from "../detail/anchored"
@@ -59,10 +59,16 @@ export const DueLine = ({ deadline }: { deadline: DeadlineWire }) => (
   <span className="cal-due" data-testid="deadline-chip" data-late={lateFlag(deadline)}><DueFace deadline={deadline} roomy size={14} /></span>
 )
 
-const Icon = ({ entry, size }: { entry: AnyTimeEntry; size: number }) => (entry.kind === "event" ? null : <Repeat size={size} aria-hidden />)
+const isDoneEntry = (entry: AnyTimeEntry): boolean => entry.kind === "todo" && entry.done === true
+
+function Icon({ entry, size }: { entry: AnyTimeEntry; size: number }) {
+  if (entry.kind === "event") return null
+  return isDoneEntry(entry) ? <Check size={size} aria-hidden /> : <Repeat size={size} aria-hidden />
+}
 
 const anyProps = (entry: AnyTimeEntry) => ({
   className: "cal-any", ...boardProps(entry.board), "data-real": entry.kind === "todo" || entry.kind === "start" ? "" : undefined, "data-event": entry.kind === "event" ? "" : undefined,
+  "data-done": isDoneEntry(entry) ? "" : undefined,
 })
 
 export const AnyTimeFace = ({ entry }: { entry: AnyTimeEntry }) => <span {...anyProps(entry)}><Icon entry={entry} size={14} /><span>{entry.title}</span></span>

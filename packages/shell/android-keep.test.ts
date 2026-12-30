@@ -71,6 +71,13 @@ function declaredByBridge(): string[] {
   })
 }
 
+// The browser hand-off makes one call, so it is read on its own.
+const handOffClass = "run.hundredfold.shell.BrowserHandOff"
+const handOffRust = uncommented(read("src/android_browser.rs"))
+const handOffKotlin = uncommented(
+  read(`gen/android/app/src/main/java/${handOffClass.replaceAll(".", "/")}.kt`),
+)
+
 /** Classes whose every public method `proguard-rules.pro` keeps under its own name. */
 const keptWhole = [...rules.matchAll(/-keep\s+class\s+([\w.]+)\s*\{\s*public\s+<methods>;\s*\}/g)].map(
   (match) => match[1],
@@ -88,15 +95,25 @@ describe("Android release build", () => {
     expect(declaredByBridge()).toEqual(expect.arrayContaining(called))
   })
 
+  it("keeps the browser hand-off, and the one method Rust calls on it", () => {
+    expect(keptWhole).toContain(handOffClass)
+    expect(handOffRust.match(/\bcall_method\b/g)).toHaveLength(1)
+    expect(handOffRust).toMatch(
+      /\bcall_method\s*\(\s*hand_off\.object\.as_obj\(\)\s*,\s*"open"\s*,\s*"\(Ljava\/lang\/String;\)Z"/,
+    )
+    expect(members(handOffKotlin)).toMatch(/^\s*fun open\(url: String\): Boolean\b/m)
+  })
+
   it("reaches Kotlin by name only in ways read above", () => {
     const sources = readdirSync(join(root, "src"), { recursive: true, encoding: "utf8" })
       .filter((file) => file.endsWith(".rs"))
       .map((file) => [file, uncommented(read(join("src", file)))])
-    const using = (pattern: RegExp) => sources.filter(([, text]) => pattern.test(text)).map(([file]) => file)
+    const using = (pattern: RegExp) =>
+      sources.filter(([, text]) => pattern.test(text)).map(([file]) => file).sort()
     // Other JNI ways to find, build or call a Java class. Nothing here reads them.
     const unread =
       /\b(call_(static|nonvirtual)_method(_unchecked)?|call_method_unchecked|get(_static)?_method_id|new_object(_unchecked)?|find_class|load_class|from_reflected_method)\b/
     expect(using(unread)).toEqual([])
-    expect(using(/\bcall_method\b/)).toEqual(["android.rs"])
+    expect(using(/\bcall_method\b/)).toEqual(["android.rs", "android_browser.rs"])
   })
 })

@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const restartPage = vi.fn()
-vi.mock("../restart-page", () => ({ restartPage: () => restartPage() }))
+vi.mock("../restart-page", () => ({ restartPage: (path?: string) => restartPage(path) }))
 
 import { nativeGatewayProfiles, restoreNativeGatewayState } from "../native-gateway-bootstrap"
 import { bridgeFixture } from "./native-gateway-fixtures"

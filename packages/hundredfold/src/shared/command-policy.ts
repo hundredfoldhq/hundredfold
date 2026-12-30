@@ -108,17 +108,32 @@ function isProtectedRemovalTarget(operand: string): boolean {
   return home ? stack.length === 0 || (stack.length === 1 && GLOB_CHARS.test(stack[0]!)) : isProtectedBelowRoot(stack);
 }
 
-/** Words that start a command line without being its command, and the options of each that take a value. */
+/**
+ * Words that start a command line without being its command, and the options of
+ * each that take a value. A wrapper that only changes how a command runs belongs
+ * here, or the policy judges the wrapper and never sees the command.
+ */
 const COMMAND_PREFIXES: ReadonlyMap<string, ReadonlySet<string>> = new Map(Object.entries({
-  sudo: new Set(["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T"]),
-  doas: new Set(["-u", "-C"]),
-  env: new Set(["-u", "-C", "-S"]),
-  nice: new Set(["-n"]),
-  ionice: new Set(["-c", "-n", "-p"]),
-  nohup: new Set(), exec: new Set(), command: new Set(), builtin: new Set(), time: new Set(), stdbuf: new Set(),
+  sudo: new Set([
+    "-u", "-g", "-C", "-D", "-h", "-p", "-r", "-R", "-t", "-U", "-T", "--user", "--group", "--close-from", "--chdir",
+    "--host", "--prompt", "--role", "--chroot", "--type", "--other-user", "--command-timeout",
+  ]),
+  doas: new Set(["-u", "-C", "-a"]),
+  env: new Set(["-u", "-C", "-S", "-a", "--unset", "--chdir", "--argv0"]),
+  nice: new Set(["-n", "--adjustment"]),
+  ionice: new Set(["-c", "-n", "-p", "-P", "-u", "--class", "--classdata", "--pid", "--pgid", "--uid"]),
+  time: new Set(["-f", "-o", "--format", "--output"]),
+  exec: new Set(["-a"]),
+  timeout: new Set(["-k", "-s", "--kill-after", "--signal"]),
+  stdbuf: new Set(["-i", "-o", "-e", "--input", "--output", "--error"]),
+  chrt: new Set(["-T", "-P", "-D", "--sched-runtime", "--sched-period", "--sched-deadline"]),
+  flock: new Set(["-w", "-E", "--timeout", "--wait", "--conflict-exit-code"]),
+  setsid: new Set(), taskset: new Set(), nohup: new Set(), command: new Set(), builtin: new Set(),
   // Shell keywords that precede a command on the same line.
   then: new Set(), do: new Set(), else: new Set(), elif: new Set(), if: new Set(), while: new Set(), until: new Set(), "!": new Set(), "{": new Set(),
 }));
+/** Wrappers with one argument of their own between their options and the command: a duration, a priority, a CPU mask, a lock file. */
+const PREFIXES_WITH_AN_OPERAND = new Set(["timeout", "chrt", "taskset", "flock"]);
 const ELEVATING_PREFIXES = new Set(["sudo", "doas"]);
 
 /**
@@ -130,8 +145,76 @@ function commandName(word: string): string {
   return word.replace(/['"\\]/g, "").replace(/^.*\//, "").toLowerCase();
 }
 
-/** One command's words, with any `VAR=value`, `sudo`/`env`/`nice`… prefix and its options removed. */
-function stripCommandPrefix(words: readonly string[]): { words: string[]; elevated: boolean } {
+/** How many words `option` takes up: two when its value is the word after it. */
+function optionWidth(option: string, valueOptions: ReadonlySet<string>): number {
+  // GNU tools take any unambiguous prefix of a long option; `--name=value` is one word, and `--` ends the options.
+  if (option.startsWith("--")) return option.length > 2 && [...valueOptions].some((name) => name.startsWith(option)) ? 2 : 1;
+  // In a cluster (`-vk 5`), the first letter that takes a value takes the rest of the word, or else the next one.
+  // Not `S` there: what `env -iS` splits is the command itself.
+  const value = [...option].findIndex((letter, i) => i > 0 && (letter !== "S" || option === "-S") && valueOptions.has(`-${letter}`));
+  return value === option.length - 1 ? 2 : 1;
+}
+
+/** Quoting in one word: `$'…'`, `'…'`, `"…"` (or `$"…"`) and a backslash escape, each with its inside captured. `$$` is none. */
+const QUOTING = /\$\$|\$'((?:\\[\s\S]|[^'\\])*)'?|'([^']*)'?|\$?"((?:\\[\s\S]|[^"\\])*)"?|\\([\s\S]?)/g;
+const ANSI_ESCAPES: Record<string, string> = { n: "\n", t: "\t", r: "\r" };
+
+/** A word as the shell hands it to the command: its quotes and escapes removed. */
+function unquoted(word: string): string {
+  return word.replace(QUOTING, (match, ansi?: string, single?: string, double?: string, escaped?: string) => {
+    if (match === "$$") return match;
+    if (ansi !== undefined) return ansi.replace(/\\([\s\S])/g, (_escape, letter: string) => ANSI_ESCAPES[letter] ?? letter);
+    if (single !== undefined) return single;
+    if (double !== undefined) return double.replace(/\\([$`"\\\n])/g, (_escape, letter: string) => (letter === "\n" ? "" : letter));
+    return escaped === "\n" ? "" : escaped!;
+  });
+}
+
+/** What `env -S` splits into a command line, if `words[i]` is that option. It is read as `env`'s own arguments, the words after it included. */
+function envSplitScript(words: readonly string[], i: number): string | undefined {
+  const option = unquoted(words[i]!);
+  const long = /^(--s[a-z-]*)(?:=([\s\S]*))?$/.exec(option);
+  const short = /^-[i0v]*S([\s\S]*)$/.exec(option);
+  if (!short && !(long && "--split-string".startsWith(long[1]!))) return undefined;
+  const attached = short ? short[1] : long![2];
+  const rest = words.slice(i + (attached ? 1 : 2));
+  return ["env", attached || unquoted(words[i + 1] ?? ""), ...rest].join(" ");
+}
+
+/** What `flock <file> -c '…'` hands to a shell, if `words[i]` is that `-c`. */
+function flockScript(words: readonly string[], i: number): string | undefined {
+  return words[i] === "-c" || words[i] === "--command" ? unquoted(words[i + 1] ?? "") : undefined;
+}
+
+/** Where the options of a prefix that start at `words[i]` end. */
+function afterOptions(words: readonly string[], i: number, valueOptions: ReadonlySet<string>): number {
+  while (i < words.length) {
+    const option = words[i]!.replace(/['"\\]/g, "");
+    if (!option.startsWith("-")) break;
+    i += optionWidth(option, valueOptions);
+  }
+  return i;
+}
+
+/** The script a prefix hands on: by `env -S` among its options (`words[from]` to `words[to]`), or `flock -c` after them. */
+function prefixScript(name: string, words: readonly string[], from: number, to: number): string | undefined {
+  if (name === "flock") return flockScript(words, to);
+  if (name !== "env") return undefined;
+  for (let i = from; i < Math.min(to, words.length); i++) {
+    const script = envSplitScript(words, i);
+    if (script !== undefined) return script;
+  }
+  return undefined;
+}
+
+/**
+ * One command's words, with any redirection, `VAR=value`, `sudo`/`env`/`timeout`…
+ * prefix and its own arguments removed, and the scripts a prefix hands on.
+ */
+function stripCommandPrefix(commandLine: readonly string[]): { words: string[]; elevated: boolean; scripts: string[] } {
+  // A redirection may stand anywhere, before the command too (`2>/dev/null rm …`).
+  const words = withoutRedirections(commandLine);
+  const scripts: string[] = [];
   let i = 0;
   let elevated = false;
   while (i < words.length) {
@@ -140,14 +223,23 @@ function stripCommandPrefix(words: readonly string[]): { words: string[]; elevat
       i++;
       continue;
     }
-    const name = commandName(word);
+    // Homebrew installs the coreutils wrappers with a `g` in front.
+    const name = commandName(word).replace(/^g(?=(?:nice|stdbuf|timeout)$)/, "");
     const prefix = COMMAND_PREFIXES.get(name);
     if (!prefix) break;
     if (ELEVATING_PREFIXES.has(name)) elevated = true;
-    i++;
-    while (words[i]?.startsWith("-")) i += prefix.has(words[i]!) ? 2 : 1;
+    const from = i + 1;
+    i = afterOptions(words, from, prefix);
+    if (PREFIXES_WITH_AN_OPERAND.has(name)) i++;
+    // `chrt` alone of these also takes a `--` between its priority and the command.
+    if (name === "chrt" && words[i] === "--") i++;
+    // The first script holds every word after it, so a later one is found inside
+    // it, and looking no further keeps a long line of them linear.
+    if (scripts.length > 0) continue;
+    const script = prefixScript(name, words, from, i);
+    if (script) scripts.push(script);
   }
-  return { words: words.slice(i), elevated };
+  return { words: words.slice(i), elevated, scripts };
 }
 
 /** What `rm`'s arguments ask for: whether it recurses, and the paths it names (`--` ends the options; GNU `rm` takes options after paths too). */
@@ -167,17 +259,40 @@ function parseRmArgs(args: readonly string[]): { recursive: boolean; operands: s
   return { recursive, operands };
 }
 
-/** A redirection operator written as a word of its own (`>`, `2>>`, `<`, `>|`, `&>`): the word after it is a file, not an argument. */
-const REDIRECTION = /^(?:\d*|&)(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
+/** A redirection operator standing alone (`>`, `2>>`, `<`, `>|`, `&>`, `{fd}>`): the word after it is a file, not an argument. */
+const REDIRECTION = /^(?:\d*|&|\{[A-Za-z_]\w*\})(?:[<>]|>>|>\||<>|<<-?|<<<|[<>]&)$/;
 
-/** `args` without redirection operators that stand alone and the file each names (`> /dev/null`). */
+/** The pieces of a shell word: a redirection operator (captured), or a run up to the next unquoted `<` or `>`. */
+const REDIRECTION_SPLIT = /(<<-|[<>]+[&|]?)|(?:\$\$|\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|\$\{[^{}]*\}|\$|[^'"\\<>$]+)+/g;
+/** What, alone in front of an operator, is part of it: `2>`, `&>`, `{fd}>`. */
+const DESCRIPTOR = /^(?:\d+|&|\{[A-Za-z_]\w*\})$/;
+
+/** A word's parts. The shell ends a word at an unquoted `<` or `>`: `'a b'>log` is `'a b'`, `>` and `log`. */
+function splitAtRedirections(word: string): string[] {
+  if (!/[<>]/.test(word)) return [word];
+  const parts: string[] = [];
+  for (const [piece, operator] of word.matchAll(REDIRECTION_SPLIT)) {
+    if (operator && parts.length === 1 && DESCRIPTOR.test(parts[0]!)) parts[0] += piece;
+    else parts.push(piece);
+  }
+  return parts;
+}
+
+/** `args` without redirections and the files they name, written apart (`> /dev/null`) or together (`2>/dev/null`). */
 function withoutRedirections(args: readonly string[]): string[] {
+  const parts = args.flatMap(splitAtRedirections);
   const kept: string[] = [];
-  for (let i = 0; i < args.length; i++) {
-    if (REDIRECTION.test(args[i]!)) i++;
-    else kept.push(args[i]!);
+  for (let i = 0; i < parts.length; i++) {
+    if (REDIRECTION.test(parts[i]!)) i++;
+    else kept.push(parts[i]!);
   }
   return kept;
+}
+
+/** The files `words` redirect to or from. A here-document's delimiter and a here-string's text are none. */
+function redirectionTargets(words: readonly string[]): string[] {
+  const parts = words.flatMap(splitAtRedirections);
+  return parts.filter((_part, i) => i > 0 && REDIRECTION.test(parts[i - 1]!) && !parts[i - 1]!.includes("<<"));
 }
 
 /** The reason `rm …` (its arguments) is refused, if it removes a protected target recursively. */
@@ -185,6 +300,44 @@ function recursiveRemovalReason(args: readonly string[], elevated: boolean): str
   const { recursive, operands } = parseRmArgs(withoutRedirections(args));
   if (!recursive || !operands.some(isProtectedRemovalTarget)) return undefined;
   return elevated ? SUDO_RM_REFUSAL : RM_REFUSAL;
+}
+
+/** A quoted string, `$$` (so that a quote after it is not read as `$'…'`), an
+ *  escape, a comment (captured, with the delimiter before it) or one other
+ *  character, read across lines so that a quote inside a comment opens no
+ *  string. An escaped space or `;` starts no comment. */
+const SCRIPT_COMMENT_SCAN = /\$\$|\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
+
+/** The offsets in `text` at which a comment ends. */
+function commentEnds(text: string): number[] {
+  return [...text.matchAll(SCRIPT_COMMENT_SCAN)].filter((match) => match[1]).map((match) => match.index + match[0].length);
+}
+
+/** `text` without its comments, its quotes followed across lines. */
+function withoutComments(text: string): string {
+  return text.replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? comment.slice(0, comment.indexOf("#")) : piece));
+}
+
+/**
+ * `text` with its continued lines joined only where the shell joins them: a line
+ * that ends in an odd number of backslashes runs into the next one, unless it
+ * ends in a comment. Any other backslash ending a line is set off from the
+ * newline, so that no later reading joins there. A comment is looked for across
+ * the whole text and in the line alone, and either finding one is enough: an
+ * apostrophe in a heredoc cannot then hide it.
+ */
+function joinContinuedLines(text: string): string {
+  if (!text.includes("\\\n")) return text;
+  const ends = new Set(commentEnds(text));
+  // The lookbehind starts a match only at the head of a run, which keeps a long run linear.
+  return text.replace(/(?<!\\)\\+\n/g, (run: string, offset: number) => {
+    // An even number of backslashes: they escape each other, and continue nothing.
+    if (run.length % 2 === 1) return `${run.slice(0, -1)} \n`;
+    const newline = offset + run.length - 1;
+    const line = text.slice(text.lastIndexOf("\n", newline - 1) + 1, newline);
+    const comment = ends.has(newline) || commentEnds(line).length > 0;
+    return run.slice(0, -2) + (comment ? " \n" : " ");
+  });
 }
 
 /**
@@ -244,28 +397,132 @@ function commandWords(segment: string, shellReading: boolean): string[] {
  * a comment (captured), or any other single character. Only a `#` that starts
  * a word outside quotes begins a comment, so `"a #b"` and `x\ #y` are words.
  */
-const COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
+const COMMENT_SCAN = /\$\$|\$'(?:\\[\s\S]|[^'\\])*'?|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|\s)#[\s\S]*)|[\s\S]/g;
 
 /** `segment` without its trailing comment, if it has one. */
 function withoutComment(segment: string): string {
   return segment.replace(COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? "" : piece));
 }
 
-/** The reason `text` is refused as a destructive command, if any of its commands is. */
+/**
+ * Every way the destructive rules read `text`. Both the text's and the shell's
+ * reading are taken with every ending backslash joined, and again joined as the
+ * shell joins. Over several lines the shell's reading is also taken without
+ * comments (an apostrophe in one opens no string) and of each line alone (nor
+ * does one in a heredoc swallow the rest). A removal that any reading finds is
+ * refused, so a further reading can only refuse more. `commands` are the words
+ * to judge; `segments` are the same commands as written, to find scripts in.
+ */
+function destructiveReadings(text: string): { commands: string[][]; segments: Set<string> } {
+  const shell = joinContinuedLines(text);
+  const texts = shell === text ? [text] : [text, shell];
+  const quoted = shell.includes("\n") ? [...texts, withoutComments(shell), ...shell.split("\n")] : texts;
+  const asText = texts.flatMap((read) => commandSegments(read));
+  const asShell = quoted.flatMap((read) => quotedCommandSegments(read));
+  return {
+    commands: [...asText.map((segment) => commandWords(segment, false)), ...asShell.map((segment) => commandWords(segment, true))],
+    segments: new Set([...asText, ...asShell]),
+  };
+}
+
+/** How many words after a shell option are its value: `-o pipefail`, `-euo pipefail`, `--rcfile x`. */
+function shellOptionValues(option: string): number {
+  if (option.startsWith("--")) return option === "--rcfile" || option === "--init-file" ? 1 : 0;
+  return option.match(/[oO]/g)?.length ?? 0;
+}
+
+/** The script a shell's arguments give it with `-c`: its first word that is not an option. */
+function commandString(args: readonly string[]): string | undefined {
+  let wanted = false;
+  let i = 0;
+  for (; i < args.length; i++) {
+    const arg = unquoted(args[i]!);
+    if (arg === "--" || arg === "-") {
+      i++;
+      break;
+    }
+    if (!/^[-+]./.test(arg)) break;
+    wanted ||= /^-[^-]*c/.test(arg);
+    i += shellOptionValues(arg);
+  }
+  return wanted ? unquoted(args[i] ?? "") : undefined;
+}
+
+/** The text of each here-string (`<<< '…'`) among `words`. */
+function hereStrings(words: readonly string[]): string[] {
+  const parts = words.flatMap(splitAtRedirections);
+  return parts.flatMap((part, i) => (/^\d*<<<$/.test(part) ? [unquoted(parts[i + 1] ?? "")] : []));
+}
+
+/** What `su -c '…'` hands to the user's shell. */
+function suScript(args: readonly string[]): string | undefined {
+  for (let i = 0; i < args.length; i++) {
+    const match = /^(?:-[flmpP]*c|--(?:session-)?command(?:=|$))([\s\S]*)$/.exec(unquoted(args[i]!));
+    if (match) return match[1] || unquoted(args[i + 1] ?? "");
+  }
+  return undefined;
+}
+
+/** The scripts one command hands to a shell as text, to be judged as if typed. */
+function handedScripts(commandLine: readonly string[]): { scripts: string[]; elevated: boolean } {
+  const stripped = stripCommandPrefix(commandLine);
+  const { words, elevated } = stripped;
+  let { scripts } = stripped;
+  const name = commandName(words[0] ?? "");
+  const args = words.slice(1);
+  // `eval` runs its arguments joined by spaces.
+  if (name === "eval") scripts.push((args[0] === "--" ? args.slice(1) : args).map(unquoted).join(" "));
+  else if (name === "su") scripts.push(suScript(args) ?? "");
+  // Not spread into a call: a line can hold more here-strings than a call takes arguments.
+  else if (SHELLS.has(name)) scripts = scripts.concat(commandString(args) ?? "", hereStrings(commandLine));
+  else {
+    // What `grant run` is asked to run is handed on too, so that a grant inside `bash -c` or `eval` hides nothing.
+    const run = grantRunIn(words);
+    if (run) scripts.push(run.script ?? "", run.command.join(" "));
+  }
+  return { scripts: scripts.filter(Boolean), elevated };
+}
+
+/** The reason one command (its words) is refused as destructive, if it is. */
+function refusedCommandReason(commandLine: readonly string[], elevatedOutside: boolean): string | undefined {
+  const { words, elevated } = stripCommandPrefix(commandLine);
+  if (words.length === 0) return undefined;
+  const name = commandName(words[0]!);
+  const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), elevated || elevatedOutside) : undefined;
+  if (reason) return reason;
+  return DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" ")) ? DISK_REFUSAL : undefined;
+}
+
+/** The reason a command of this one script is refused; what the script hands on to a shell is added to `inner`. */
+function scriptReason(script: string, elevated: boolean, inner: Map<string, boolean>): string | undefined {
+  const { commands, segments } = destructiveReadings(script);
+  for (const command of commands) {
+    const reason = refusedCommandReason(command, elevated);
+    if (reason) return reason;
+  }
+  for (const segment of segments) {
+    const handed = handedScripts(commandWords(segment, true));
+    for (const next of handed.scripts) inner.set(next, elevated || handed.elevated || (inner.get(next) ?? false));
+  }
+  return undefined;
+}
+
+/**
+ * The reason `text` is refused as a destructive command, if any of its commands
+ * is, or any command of a script one of them hands to a shell (`bash -c`,
+ * `eval`…), {@link MAX_SCRIPT_DEPTH} deep. Each script is judged once however
+ * many readings find it, which keeps nesting from multiplying the work.
+ */
 function destructiveCommandReason(text: string): string | undefined {
-  const readings = [
-    ...commandSegments(text).map((segment) => commandWords(segment, false)),
-    ...quotedCommandSegments(text).map((segment) => commandWords(segment, true)),
-  ];
-  for (const raw of readings) {
-    const { words, elevated } = stripCommandPrefix(raw);
-    if (words.length === 0) continue;
-    const name = commandName(words[0]!);
-    if (name === "rm") {
-      const reason = recursiveRemovalReason(words.slice(1), elevated);
+  // Each script with whether it runs under `sudo`.
+  let pending = new Map([[text, false]]);
+  for (let depth = 0; depth <= MAX_SCRIPT_DEPTH && pending.size > 0; depth++) {
+    const inner = new Map<string, boolean>();
+    for (const [script, elevated] of pending) {
+      const reason = scriptReason(script, elevated, inner);
       if (reason) return reason;
     }
-    if (DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" "))) return DISK_REFUSAL;
+    pending = inner;
   }
   return undefined;
 }
@@ -497,10 +754,6 @@ const HOME_ASSIGNMENT = new RegExp(`^(?:${nameAliases((n) => n.upper).join("|")}
 const HOME_REFERENCE = new RegExp(`\\$\\{?(?:${nameAliases((n) => n.upper).join("|")})_HOME`);
 /** `${VAR:-default}` and its kin: the variable's name and the default are captured. */
 const PARAMETER_DEFAULT = /\$\{([A-Za-z_]\w*):?[-=?+]([^{}]*)\}/g;
-/** A quoted string, an escape, a comment (captured, with the delimiter before
- *  it) or one other character, read across lines so that a quote inside a
- *  comment opens no string. An escaped space or `;` starts no comment. */
-const SCRIPT_COMMENT_SCAN = /'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?|((?:^|[\s;&|()])#[^\n]*)|[\s\S]/g;
 /** Text whose every quote is closed. Each alternative starts differently, so a
  *  failing match cannot backtrack: this runs inside the gateway's hook handler. */
 const QUOTES_CLOSED = /^(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|\\$|[^'"\\])*$/;
@@ -641,13 +894,17 @@ function homeAfter(segment: string, current: string): string {
   return values.filter((value) => value && !HOME_REFERENCE.test(value)).pop() ?? current;
 }
 
-/** A command's words after its prefixes, `timeout 30` included. That one is not
- *  in {@link COMMAND_PREFIXES}, which the removal rules read too. */
+/** A command's words after its prefixes. */
 function launchedWords(segment: string): string[] {
-  const { words } = stripCommandPrefix(commandWords(segment, true));
-  if (commandName(words[0] ?? "") !== "timeout") return words;
-  const duration = words.findIndex((word, i) => i > 0 && /^\d/.test(word));
-  return stripCommandPrefix(words.slice(duration + 1)).words;
+  return stripCommandPrefix(commandWords(segment, true)).words;
+}
+
+/** The words in front of the command a segment launches: its wrappers and what they were given, such as the file
+ *  `flock` locks or `time -o` writes. Assignments are left out: they open nothing. */
+function wrapperWords(segment: string): string[] {
+  // Without redirections, as `launchedWords` is, so that the two line up.
+  const words = withoutRedirections(commandWords(segment, true));
+  return words.slice(0, words.length - launchedWords(segment).length).filter((word) => !ENV_ASSIGNMENT.test(word));
 }
 
 /** `words` with any `grant run … --` in front removed: the program the shell is really starting. */
@@ -725,8 +982,7 @@ function namedWords(segment: string): string[] {
  * every database; any other command is held to the registry itself, since in a
  * log line or a script `x.db` is more often a word than a file.
  */
-function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | undefined {
-  const command = commandName(grantedWords(launchedWords(segment))[0] ?? "");
+function liveDatabaseNamed(segment: string, roots: DatabaseRoots, command: string): string | undefined {
   const named = (word: string): string | undefined => {
     if (ROOTED_WORD.test(word) && !PWD_VARIABLE.test(word)) return namesLiveDatabase(word, roots) ? word : undefined;
     if (SEARCH_TOOLS.has(command)) return undefined;
@@ -738,6 +994,19 @@ function liveDatabaseNamed(segment: string, roots: DatabaseRoots): string | unde
     if (found) return found;
   }
   return undefined;
+}
+
+/**
+ * The live database one command opens from this host, if any. The local shell
+ * opens what a command redirects, and a wrapper runs here, whatever the command
+ * is, so their files are judged even where its words are not: an `ssh`'s name
+ * files on its target, and a search tool's are text to look for.
+ */
+function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolean): string | undefined {
+  const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment)];
+  const opened = liveDatabaseNamed(here.join(" "), roots, "");
+  if (opened || !local) return opened;
+  return liveDatabaseNamed(segment, roots, commandName(grantedWords(launchedWords(segment))[0] ?? ""));
 }
 
 /** The script a `bash -c '…'` or `grant run --shell '…'` runs, which starts in the directory the shell is in. */
@@ -813,16 +1082,14 @@ function remoteDatabaseReason(text: string, opts: CommandPolicyOptions | undefin
 /** `text` without its comments and with its `\`-continued lines joined. Comments
  *  go first: a quote in one would otherwise join the next line to it. */
 function scriptText(text: string): string {
-  return text
-    .replace(SCRIPT_COMMENT_SCAN, (piece, comment: string | undefined) => (comment ? comment.slice(0, comment.indexOf("#")) : piece))
-    .replace(/\\\n/g, " ");
+  return withoutComments(text).replace(/\\\n/g, " ");
 }
 
 /** The reason one command is refused: for a database it names, or for one that
  *  a script inside it does. An `ssh` still runs its `"$( )"` on this host. */
 function commandDatabaseReason(segment: string, substitutions: readonly string[], roots: DatabaseRoots, depth: number): string | undefined {
   const local = !runsOverSsh(segment);
-  const named = local ? liveDatabaseNamed(segment, roots) : undefined;
+  const named = liveDatabaseOpened(segment, roots, local);
   if (named) return liveDatabaseReason(named);
   if (depth === MAX_SCRIPT_DEPTH) return undefined;
   const script = local ? shellScript(segment) : undefined;

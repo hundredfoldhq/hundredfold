@@ -7,29 +7,38 @@
 //! X11, an `xdg-activation` token on Wayland) and hands it to the browser with the URL. macOS and
 //! Windows already bring the browser forward when they launch it, so they keep the plugin.
 //!
-//! On Android the plugin waits for an answer that is given on the main thread, which is where the web view asks whether
-//! to follow a link: called there, it waited for ever and the app froze. So there the link is opened from another thread.
+//! On Android a plain request to open an address this app handles comes straight back to the app, so that
+//! one is sent to a browser (android_browser.rs). That does not go through the plugin, which must not be called here on
+//! Android: it waits for an answer given on the main thread, where the web view asks whether to follow a link, and the
+//! app froze.
 
 use tauri::{AppHandle, Runtime, Url};
+#[cfg(not(target_os = "android"))]
 use tauri_plugin_opener::OpenerExt;
 
 pub fn open<R: Runtime>(app: &AppHandle<R>, url: &Url) {
-    #[cfg(target_os = "linux")]
-    if open_with_activation(app, url) {
-        return;
+    // The address is left out of the log: it may hold something private.
+    if launch(app, url).is_err() {
+        eprintln!("The link could not be opened");
     }
-    #[cfg(target_os = "android")]
-    {
-        let (app, url) = (app.clone(), url.clone());
-        std::thread::spawn(move || open_with_plugin(&app, &url));
-    }
-    #[cfg(not(target_os = "android"))]
-    open_with_plugin(app, url);
 }
 
-fn open_with_plugin<R: Runtime>(app: &AppHandle<R>, url: &Url) {
-    if let Err(error) = app.opener().open_url(url.as_str(), None::<&str>) {
-        eprintln!("The link could not be opened: {error}");
+/// Hands the address to a browser, and says whether something took it.
+pub fn launch<R: Runtime>(app: &AppHandle<R>, url: &Url) -> Result<(), ()> {
+    #[cfg(target_os = "android")]
+    {
+        let _ = app;
+        crate::android_browser::open(url.as_str())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        #[cfg(target_os = "linux")]
+        if open_with_activation(app, url) {
+            return Ok(());
+        }
+        app.opener()
+            .open_url(url.as_str(), None::<&str>)
+            .map_err(|_| ())
     }
 }
 
@@ -40,8 +49,8 @@ fn open_with_activation<R: Runtime>(app: &AppHandle<R>, url: &Url) -> bool {
     use crate::MAIN_WINDOW;
     use tauri::Manager;
 
-    // Both callers run inside the web view's own navigation callbacks, on the GTK thread; anything else
-    // must not touch GTK.
+    // Every caller runs on the GTK thread (the web view's navigation callbacks and a command that is not
+    // `async`); anything else must not touch GTK.
     if !gtk::is_initialized_main_thread() {
         return false;
     }
