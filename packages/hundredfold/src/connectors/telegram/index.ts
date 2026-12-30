@@ -17,7 +17,7 @@ import { deriveSessionKey, buildReplyContext, isOldTelegramMessage } from "./thr
 import { escapeTelegramMarkdown, formatResponse, stripTelegramMarkdown } from "./format.js";
 import { AlbumGate, type Album, type Lookup } from "./album.js";
 import { recordSender, senderOf, type BotChat } from "../shared/sent-by.js";
-import { TypingIndicators } from "./typing.js";
+import { ChatTyping, TurnTyping, type Typing } from "./typing.js";
 import { addressesEmployees, leadingAddress } from "../shared/address.js";
 import { logger } from "../../shared/logger.js";
 import { TMP_DIR } from "../../shared/paths.js";
@@ -47,7 +47,7 @@ export class TelegramConnector implements Connector {
   private readonly bootTimeMs = Date.now();
   private started = false;
   private lastError: string | null = null;
-  private readonly typing = new TypingIndicators((chat) => this.bot.sendChatAction(chat, "typing"));
+  private readonly typing: Typing;
   private readonly auth?: TelegramAuth;
   /** Whether a message may name the employee it is for. */
   private readonly addressEmployees: boolean;
@@ -72,6 +72,8 @@ export class TelegramConnector implements Connector {
     this.bot = new TelegramBot(config.botToken, { polling: false });
     this.ignoreOldMessagesOnBoot = config.ignoreOldMessagesOnBoot !== false;
     this.addressEmployees = addressesEmployees(config);
+    const show = (chat: string) => this.bot.sendChatAction(chat, "typing");
+    this.typing = this.addressEmployees ? new TurnTyping(show) : new ChatTyping(show);
     this.allowedUsers =
       config.allowFrom && config.allowFrom.length > 0
         ? new Set(config.allowFrom)
@@ -526,6 +528,10 @@ export class TelegramConnector implements Connector {
 
   async setTypingStatus(channelId: string, threadTs: string | undefined, status: string): Promise<void> {
     await this.typing.set(channelId, threadTs ?? "", Boolean(status));
+  }
+
+  turnEnded(target: Target): void {
+    this.typing.turnEnded(target.channel, target.thread || target.messageTs || "");
   }
 
   async addReaction(_target: Target, _emoji: string): Promise<void> {

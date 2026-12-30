@@ -81,7 +81,12 @@ export async function refuse(msg: IncomingMessage, why: Refusal, connector: Conn
   try {
     await tell(msg, why, connector);
   } finally {
-    removeSpentDownloads(msg.attachments.flatMap((attachment) => attachment.localPath ?? []));
+    try {
+      removeSpentDownloads(msg.attachments.flatMap((attachment) => attachment.localPath ?? []));
+    } catch (err) {
+      // What still needs them could not be read, so they are left where they are.
+      logger.warn(`Kept the files of a refused message: ${err instanceof Error ? err.message : err}`);
+    }
   }
 }
 

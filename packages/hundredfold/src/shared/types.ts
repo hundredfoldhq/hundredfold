@@ -535,6 +535,8 @@ export interface Connector {
   removeReaction(target: Target, emoji: string): Promise<void>;
   editMessage(target: Target, text: string): Promise<void>;
   setTypingStatus?(channelId: string, threadTs: string | undefined, status: string): Promise<void>;
+  /** The turn answering `target` is over, however it ended. A stopped or reset one never clears its typing status. */
+  turnEnded?(target: Target): void;
   onMessage(handler: (msg: IncomingMessage) => void): void;
   getEmployee?(): string | undefined;
 }

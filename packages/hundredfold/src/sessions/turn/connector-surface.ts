@@ -31,30 +31,17 @@ async function deliver(connector: Connector, target: Target, text: string, onFai
   });
 }
 
-/** One turn's typing status, as last set. */
-function typingStatus(connector: Connector, target: Target, decorate: boolean) {
-  const threadTs = target.thread || target.messageTs;
-  let shown = false;
-  const set = async (status: string): Promise<void> => {
-    if (!decorate || !connector.setTypingStatus) return;
-    shown = status !== "";
-    await connector.setTypingStatus(target.channel, threadTs, status).catch(() => {});
-  };
-  return { set, end: async (): Promise<void> => { if (shown) await set(""); } };
-}
-
-export interface ConnectorTurnSurface extends TurnSurface {
-  /** The turn is over, however it ended. One that was stopped or reset is never `settled`, so its typing status is taken down here. */
-  ended(): Promise<void>;
-}
-
 /** Carry a turn over a chat connector: reactions, typing status, and replies. */
-export function createConnectorTurnSurface(options: ConnectorTurnSurfaceOptions): ConnectorTurnSurface {
+export function createConnectorTurnSurface(options: ConnectorTurnSurfaceOptions): TurnSurface {
   const { connector, target, decorate } = options;
   const capabilities = connector.getCapabilities();
+  const threadTs = target.thread || target.messageTs;
   let deliveryError: string | null = null;
 
-  const typing = typingStatus(connector, target, decorate);
+  const setTyping = async (status: string): Promise<void> => {
+    if (!decorate || !connector.setTypingStatus) return;
+    await connector.setTypingStatus(target.channel, threadTs, status).catch(() => {});
+  };
   const react = async (add: readonly string[], remove: readonly string[]): Promise<void> => {
     if (!decorate || !capabilities.reactions) return;
     for (const emoji of remove) await connector.removeReaction(target, emoji).catch(() => {});
@@ -64,7 +51,7 @@ export function createConnectorTurnSurface(options: ConnectorTurnSurfaceOptions)
   return {
     async started() {
       await react([RUNNING_REACTION], []);
-      await typing.set(THINKING_STATUS);
+      await setTyping(THINKING_STATUS);
     },
     delta() {
       // Chat connectors post whole messages; there is no live view to stream into.
@@ -73,11 +60,11 @@ export function createConnectorTurnSurface(options: ConnectorTurnSurfaceOptions)
     notice: (text) => deliver(connector, target, text, () => {}),
     reply: (text) => deliver(connector, target, text, (message) => { deliveryError = message; }),
     async waiting(active: boolean) {
-      await typing.set(active ? "" : THINKING_STATUS);
+      await setTyping(active ? "" : THINKING_STATUS);
       await react(active ? [WAITING_REACTION] : [RUNNING_REACTION], active ? [RUNNING_REACTION] : [WAITING_REACTION]);
     },
     async settled(receipt: TurnReceipt) {
-      await typing.set("");
+      await setTyping("");
       await react([], [RUNNING_REACTION, WAITING_REACTION]);
       options.emit?.("session:completed", {
         sessionId: receipt.session.id,
@@ -89,6 +76,5 @@ export function createConnectorTurnSurface(options: ConnectorTurnSurfaceOptions)
         durationMs: receipt.durationMs,
       });
     },
-    ended: () => typing.end(),
   };
 }

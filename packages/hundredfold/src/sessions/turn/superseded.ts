@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
 import { initDb } from "../../shared/db.js";
-import { logger } from "../../shared/logger.js";
 import { TMP_DIR } from "../../shared/paths.js";
 import { getSession, updateSession } from "../registry.js";
 import type { JsonObject, Session } from "../../shared/types.js";
@@ -115,18 +114,11 @@ function filesOwedToAnySession(): Set<string> {
 /**
  * Remove those of `files` a connector downloaded (into the gateway's tmp directory) that no held message is still
  * owed, in any session. A held one outlives the turn it arrived on, until the turn that carries it has ended.
- * Never throws: when what is owed cannot be read, the files are left where they are.
  */
 export function removeSpentDownloads(files: readonly string[]): void {
   const downloads = files.filter((file) => path.resolve(file).startsWith(TMP_DIR + path.sep));
   if (downloads.length === 0) return;
-  let owed: Set<string>;
-  try {
-    owed = filesOwedToAnySession();
-  } catch (err) {
-    logger.warn(`Kept ${downloads.length} downloaded file(s), as what still needs them could not be read: ${err instanceof Error ? err.message : err}`);
-    return;
-  }
+  const owed = filesOwedToAnySession();
   for (const file of downloads) {
     if (owed.has(file)) continue;
     try {

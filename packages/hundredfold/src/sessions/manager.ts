@@ -315,7 +315,7 @@ export class SessionManager {
         announceUsageWarnings: session.source !== "cron",
       }, surface);
     } finally {
-      await surface.ended();
+      connector.turnEnded?.(target);
       // Clean up temp attachment files downloaded from the connector, less any an interrupt still holds.
       removeSpentDownloads(attachments);
 
