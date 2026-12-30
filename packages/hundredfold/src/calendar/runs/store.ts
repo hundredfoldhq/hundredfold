@@ -159,6 +159,21 @@ export const costSince = (db: DatabaseType, owner: string, since: string): numbe
 export const skippedSince = (db: DatabaseType, owner: string, reason: SkipReason, since: string): boolean =>
   db.prepare("SELECT 1 FROM calendar_runs WHERE owner = ? AND skip_reason = ? AND started_at >= ? AND summary IS NULL").get(owner, reason, since) !== undefined;
 
+/* ── What a run's words can name (FR-078) ───────────────────────────────────── */
+
+export function recordRunTodos(db: DatabaseType, runId: string, todoIds: readonly string[]): void {
+  const record = db.prepare("INSERT OR IGNORE INTO calendar_run_todos (run_id, todo_id) VALUES (?, ?)");
+  for (const todoId of todoIds) record.run(runId, todoId);
+}
+
+/** Run `to` is given words of run `from`'s, which can name whatever that one's could. */
+export function inheritRunTodos(db: DatabaseType, from: string, to: string): void {
+  db.prepare("INSERT OR IGNORE INTO calendar_run_todos (run_id, todo_id) SELECT ?, todo_id FROM calendar_run_todos WHERE run_id = ?").run(to, from);
+}
+
+export const runTodos = (db: DatabaseType, runId: string): string[] =>
+  db.prepare("SELECT todo_id FROM calendar_run_todos WHERE run_id = ?").pluck().all(runId) as string[];
+
 /* ── The owed run (FR-055) ──────────────────────────────────────────────────── */
 
 export function setRunRequested(db: DatabaseType, owner: string, at: string | null): void {

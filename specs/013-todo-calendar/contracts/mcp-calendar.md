@@ -71,8 +71,10 @@ another session).
 Estimates set by a run are always `suggested` (FR-013).
 
 A block's `reason` written by an earlier run (`blocks[].reason` in the context, `applied[].before.reason` in the submit reply)
-is given only where the calendar's owner may read all that earlier run was shown; otherwise it is empty, with
-`reasonWithheld: true`. A run given those words carries everything the earlier one was shown.
+is given only where the calendar's owner may read, at that moment, every Todo the earlier run's words can name
+(`calendar_run_todos`) and every private board its session carries; otherwise it is empty, with `reasonWithheld: true`. A run
+with no Todo recorded counts as unreadable to an owner who is kept from anything. A run given those words takes over both.
+This covers what a run is told. A person reading a run's words is answered by the session's private boards, as before.
 
 ## Personal agents (proposed, calls C82 and C84)
 

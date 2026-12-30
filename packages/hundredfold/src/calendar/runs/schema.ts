@@ -29,6 +29,14 @@ CREATE TABLE IF NOT EXISTS calendar_runs (
   at_risk     TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(at_risk))
 )`;
 
+/** The Todos a run's words can name: those it was shown, and those of every earlier run whose words it was given. */
+export const CALENDAR_RUN_TODOS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_run_todos (
+  run_id  TEXT NOT NULL,
+  todo_id TEXT NOT NULL,
+  PRIMARY KEY (run_id, todo_id)
+)`;
+
 export const CALENDAR_RUN_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   {
     name: "calendar_runs",
@@ -39,6 +47,7 @@ CREATE INDEX IF NOT EXISTS idx_calendar_runs_owner ON calendar_runs(owner, start
 CREATE INDEX IF NOT EXISTS idx_calendar_runs_session ON calendar_runs(session_id);
 CREATE INDEX IF NOT EXISTS idx_calendar_runs_owner_session ON calendar_runs(owner, session_id) WHERE session_id IS NOT NULL;`,
   },
+  { name: "calendar_run_todos", tableDdl: CALENDAR_RUN_TODOS_TABLE_DDL, ddl: `${CALENDAR_RUN_TODOS_TABLE_DDL};` },
 ];
 
 const isInstant = (value: string | null): boolean => value === null || Number.isFinite(Date.parse(value));

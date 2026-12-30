@@ -4,6 +4,8 @@ import { at, blocksOf, call, dropPlanner, emptyCalendar, expectStatus, MONDAY, p
 import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
 vi.mock("../../shared/models.js", async (original) => ({ ...await original<object>(), engineAvailable: () => true }));
+// A run on a member's calendar waits for the check of its engine's version (sessions/held); these tests are about its words.
+vi.mock("../../sessions/held/turn-gate.js", async (original) => ({ ...await original<object>(), heldEngineMayRun: () => true, heldRunVerdict: () => ({ ok: true }) }));
 
 /** What the app's scheduler line, its history and its Undo are answered with (T046b, T063), and to whom. */
 
@@ -306,13 +308,17 @@ describe("an earlier run's words, given to a later run", () => {
     return { open, secret, blockId: block!.id };
   }
 
-  async function nextRun(open: string, blockId: string, why = "Later still") {
-    // A run of a calendar nothing has changed on is skipped.
+  /** A run of a calendar nothing has changed on is skipped, so the last one's record of it is blanked. */
+  async function freshRun(owner?: string) {
     h.db.prepare("UPDATE calendar_runs SET fingerprint = ''").run();
-    const run = await fireRun(h);
+    return fireRun(h, owner);
+  }
+
+  async function nextRun(open: string, blockId: string, owner?: string) {
+    const run = await freshRun(owner);
     const told = await contextOf(run.sessionId);
     const block = told.blocks.find((row: { id?: string }) => row.id === blockId);
-    const done = await submitAs(run.sessionId, { changes: [move(open, blockId, "15:00", "16:00", why)], summary: "Moved it." });
+    const done = await submitAs(run.sessionId, { changes: [move(open, blockId, "15:00", "16:00", "Later still")], summary: "Moved it." });
     return { block, before: done.applied[0].before, replies: JSON.stringify([told, done]) };
   }
 
@@ -341,13 +347,87 @@ describe("an earlier run's words, given to a later run", () => {
 
   it("stay kept where a later run repeats them without having been shown the Todo itself", async () => {
     const { open, blockId } = await movedBeside(false);
-    h.db.prepare("UPDATE calendar_runs SET fingerprint = ''").run();
     // This one submits without reading the context, so all it has of the other Todo is what the reply says was there before.
-    const second = await fireRun(h);
+    const second = await freshRun();
     const done = await submitAs(second.sessionId, { changes: [move(open, blockId, "15:00", "16:00", `${WHY}, again`)], summary: "Moved it." });
     expect(done.applied[0].before).toMatchObject({ reason: WHY });
     hide("home");
     expect((await nextRun(open, blockId)).replies).not.toContain("zebrafish");
+  });
+
+  it("are kept from it once a Todo it was shown has moved to a board the owner is off", async () => {
+    const { open, secret, blockId } = await movedBeside(false);
+    hide("elsewhere");
+    h.db.prepare("UPDATE work_items SET department = 'elsewhere' WHERE id = ?").run(secret);
+    const later = await nextRun(open, blockId);
+    expect(later.replies).not.toContain("zebrafish");
+    expect(later.block).toMatchObject({ reason: "", reasonWithheld: true });
+  });
+
+  it("are not kept for a Todo the run's replies never named", async () => {
+    const open = await placedTodo("open");
+    const old = await placedTodo("zebrafish", { estimateMin: 60 }, { department: "home" });
+    // Finished, its time all past: it is still planned around, and no reply to a run names it.
+    h.db.prepare("UPDATE calendar_work_blocks SET \"start\" = ?, \"end\" = ? WHERE todo_id = ?")
+      .run("2020-01-06T09:00:00.000Z", "2020-01-06T10:00:00.000Z", old);
+    h.db.prepare("UPDATE work_items SET status = 'done' WHERE id = ?").run(old);
+    const [block] = await blocksOf(open);
+    await applied([move(open, block!.id, "14:00", "15:00", "Better later")]);
+    hide("home");
+    expect((await nextRun(open, block!.id)).block).toMatchObject({ reason: "Better later" });
+  });
+
+  /** A board member who holds a role on two boards, their calendar on, and a run that wrote `WHY` naming the second. */
+  async function membersRun(name: string) {
+    const { createUser } = await import("../../accounts/users.js");
+    const { upsertGrant } = await import("../../accounts/board-members.js");
+    const { updateOwnerSettings } = await import("../store.js");
+    const member = createUser(h.db, { email: `${name}@example.test`, displayName: name, passwordHash: null, createdBy: "@operator", instanceRole: "member" });
+    for (const department of ["platform", "research"]) {
+      upsertGrant(h.db, { userId: member.id, department, role: "collaborator", grantedBy: "@operator" });
+    }
+    const owner = `user:${member.id}`;
+    updateOwnerSettings(h.db, owner, { enabled: true }, h.context.getConfig());
+    const mine = async (title: string, department: string) => {
+      const id = await placedTodo(title, { estimateMin: 60 }, { department });
+      const item = (await expectStatus(call("GET", `/api/work-items/${id}`), 200)).workItem;
+      await expectStatus(call("PATCH", `/api/work-items/${id}`, { humanAssignee: owner, expectedVersion: item.version }), 200);
+      await settle();
+      return id;
+    };
+    const open = await mine("open", "platform");
+    await mine("zebrafish", "research");
+    const run = await fireRun(h, owner);
+    const [block] = (await contextOf(run.sessionId)).blocks.filter((row: { todoId?: string }) => row.todoId === open);
+    await submitAs(run.sessionId, { changes: [move(open, block.id, "14:00", "15:00", WHY)], summary: "Moved it." });
+    return { userId: member.id, owner, open, blockId: block.id as string, runId: run.runId };
+  }
+
+  it("are kept from a member's run once the member has lost a role on a board it was shown", async () => {
+    const { removeGrant } = await import("../../accounts/board-members.js");
+    const { userId, owner, open, blockId } = await membersRun("rae");
+    removeGrant(h.db, userId, "research");
+    const later = await nextRun(open, blockId, owner);
+    expect(later.replies).not.toContain("zebrafish");
+    expect(later.block).toMatchObject({ reason: "", reasonWithheld: true });
+    expect(later.before).toMatchObject({ reason: "", reasonWithheld: true });
+  });
+
+  it("are given to a member's run while the member keeps both roles", async () => {
+    const { owner, open, blockId } = await membersRun("sol");
+    expect((await nextRun(open, blockId, owner)).block).toMatchObject({ reason: WHY });
+  });
+
+  it("are not given to a member's run where nothing says what the earlier one was shown", async () => {
+    const { owner, open, blockId, runId } = await membersRun("kit");
+    h.db.prepare("DELETE FROM calendar_run_todos WHERE run_id = ?").run(runId);
+    expect((await nextRun(open, blockId, owner)).block).toMatchObject({ reason: "", reasonWithheld: true });
+  });
+
+  it("are still given to the operator's run there while no board is private", async () => {
+    const { open, blockId } = await movedBeside(false);
+    h.db.prepare("DELETE FROM calendar_run_todos").run();
+    expect((await nextRun(open, blockId)).block).toMatchObject({ reason: WHY });
   });
 });
 

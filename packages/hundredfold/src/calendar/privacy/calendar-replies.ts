@@ -3,9 +3,9 @@ import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
 import { doneAhead } from "../done-ahead.js";
 import type { calendarView } from "../range.js";
-import { readRun } from "../runs/store.js";
+import { inheritRunTodos, readRun, runTodos } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
-import { inheritShown, recordMarks } from "./marks.js";
+import { recordMarks } from "./marks.js";
 import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
 import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
@@ -91,16 +91,21 @@ export function blockReason(
 }
 
 /**
- * An earlier run's reason as the run in session `to` may be given it: only when the calendar's owner (`visibility`) may
- * read all the earlier one was shown, as `blockReason` asks for a person. `to` then carries what that one was shown.
+ * An earlier run's reason as the run `to` may be given it: only when the calendar's owner (`visibility`) may read every
+ * Todo that run's words can name, asked now, and every private board its session carries. With no Todo recorded for it,
+ * what it was shown is not known, so an owner who is kept from anything is not given it. `to` then carries the same.
  */
 export function earlierReason(
-  db: DatabaseType, visibility: Visibility, to: string, { runId, reason }: { runId: string | null; reason: string },
+  db: DatabaseType, visibility: Visibility, to: { runId: string; sessionId: string },
+  { runId, reason }: { runId: string | null; reason: string },
 ): { reason: string } & Withheld {
-  const from = runId && reason ? readRun(db, runId)?.sessionId : undefined;
-  if (!from) return { reason };
-  if (!hearRunSession(db, visibility, from, new Set())) return { reason: "", reasonWithheld: true };
-  inheritShown(db, from, to);
+  if (!runId || !reason) return { reason };
+  const from = readRun(db, runId)?.sessionId;
+  const named = runTodos(db, runId);
+  const readable = named.length > 0 ? named.every((id) => visibility.canReadTodo(id)) : !visibility.active;
+  if (!readable || !hearRunSession(db, visibility, from, new Set())) return { reason: "", reasonWithheld: true };
+  inheritRunTodos(db, runId, to.runId);
+  recordMarks(db, to.sessionId, privateBoardsCarried(db, { sessions: from ? [{ id: from }] : [] }));
   return { reason };
 }
 

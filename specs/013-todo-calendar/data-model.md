@@ -213,6 +213,16 @@ become `interrupted`. The monthly cost cap sums what the owner's runs this calen
 cost: `cost_usd`, or what the turn ledger (`engine_spend`) has for the run's session when
 that is more, because a stopped turn is counted after its run has closed.
 
+### `calendar_run_todos` (FR-078)
+
+| Column | Type | Rules |
+|---|---|---|
+| run_id | text | A `calendar_runs` id; primary key with `todo_id` |
+| todo_id | text | A Todo the run's words can name |
+
+The Todos `calendar_run_context` named to the run, and those of every earlier run whose words it was given. An earlier run's
+words go to a later run only where the calendar's owner may read every one of them. Rows are only ever added.
+
 ### `calendar_changes` (FR-072)
 | column | type | notes |
 |---|---|---|
@@ -325,9 +335,6 @@ agent outside the department gets no row.)*
 | session_id, department | text | PK |
 | first_at | text | |
 | last_at | text | The last read of that board; a connector anchor's write window runs from it (C34) |
-
-A scheduler run's session also has a row for each board it was shown that is not private yet. Nothing reads such a row until
-the board is made private, so that the run's words are then kept from whoever may not read it.
 
 Written when the gateway returns private-board content to an identified session: a Todo,
 comment, attachment, calendar title or brief, or the words on a member's calendar (call C44). Never removed during the session's life.

@@ -693,7 +693,7 @@ export class CalendarRuns {
     return {
       // What a block said before is an earlier run's words; the run's record keeps them whole.
       applied: changes.map((change) => (isBlockImage(change.before)
-        ? { ...change, before: { ...change.before, ...earlierReason(db, reader, sessionId, change.before) } } : change)),
+        ? { ...change, before: { ...change.before, ...earlierReason(db, reader, { runId: run.id, sessionId }, change.before) } } : change)),
       rejected: checked.rejected,
       atRisk: atRisk.filter((item) => reader.canReadTodo(item.todoId)),
     };

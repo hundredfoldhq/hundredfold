@@ -6,7 +6,7 @@ import type { PlacerBlock, PlacerResult, PlacerSnapshot, PlacerTodo } from "../p
 import { listBusy, type WorkBlock } from "../placement-store.js";
 import { earlierReason } from "../privacy/calendar-replies.js";
 import { calendarsNamedIn, privateBoardsCarried } from "../privacy/detect.js";
-import { recordMarks, recordShown } from "../privacy/marks.js";
+import { recordMarks } from "../privacy/marks.js";
 import type { Visibility } from "../privacy/readable.js";
 import { projectsNamed } from "../project-names.js";
 import { buildSnapshot } from "../snapshot.js";
@@ -14,6 +14,7 @@ import type { CalendarConfigSource } from "../store.js";
 import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
 import { titlesOf } from "../titles.js";
 import { ownerSettings } from "./config.js";
+import { recordRunTodos } from "./store.js";
 
 /**
  * What a run is told about its calendar (contracts/mcp-calendar.md, `calendar_run_context`). It acts for the calendar's
@@ -85,6 +86,10 @@ function proposalOf(result: PlacerResult, readable: ReadonlySet<string>) {
   };
 }
 
+/** The Todos a reply's entries name. */
+const todosIn = (entries: ReadonlyArray<object>): string[] =>
+  entries.flatMap((entry) => ("todoId" in entry && typeof entry.todoId === "string" ? [entry.todoId] : []));
+
 const RULES = [
   "Only auto-scheduled Todos; never a pinned block, a fixed time, a block with work done or one that has started.",
   "Blocks sit on 5-minute steps, inside the Todo's schedule and after its start date, clear of busy time, days off, buffers and other blocks.",
@@ -131,12 +136,13 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     overrides: snapshot.overrides,
     busy: busyAhead(db, owner, snapshot, now),
     external: meetingsAhead(snapshot, now),
-    blocks: blocksAhead(snapshot, now, readable, (block) => ({ ...block, ...earlierReason(db, visibility, sessionId, block) })),
+    blocks: blocksAhead(snapshot, now, readable, (block) => ({ ...block, ...earlierReason(db, visibility, { runId, sessionId }, block) })),
     todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "", placeOf(todo.id))),
     proposal: proposalOf(place(snapshot, at, "replan"), readable),
   };
   // The session has read these boards: what it may then write or say is held to them (FR-078).
-  recordShown(db, sessionId, readableIds);
   recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds, eventsOf: calendarsNamedIn(db, context) }));
+  // What it writes may name any Todo it was just given: a later run's owner has to be able to read them all.
+  recordRunTodos(db, runId, todosIn([...context.todos, ...context.blocks, ...Object.values(context.proposal).flat()]));
   return context;
 }

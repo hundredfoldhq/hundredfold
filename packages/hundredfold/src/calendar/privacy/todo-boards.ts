@@ -11,16 +11,6 @@ export function boardsOfTodos(db: DatabaseType, todoIds: readonly string[]): str
   return todoIds.length > 0 ? db.prepare(BOARDS_OF_TODOS_SQL).pluck().all(JSON.stringify(todoIds)) as string[] : [];
 }
 
-const DEPARTMENTS_SQL = `
-SELECT DISTINCT root.department FROM work_items item
-  JOIN work_items root ON root.id = item.root_id
- WHERE item.id IN (SELECT value FROM json_each(?)) AND root.department IS NOT NULL`;
-
-/** The boards these Todos are on, private or not. */
-export function departmentsOfTodos(db: DatabaseType, todoIds: readonly string[]): string[] {
-  return todoIds.length > 0 ? db.prepare(DEPARTMENTS_SQL).pluck().all(JSON.stringify(todoIds)) as string[] : [];
-}
-
 const ON_PERSONAL_SQL = `
 SELECT item.id FROM work_items item
   JOIN work_items root ON root.id = item.root_id
