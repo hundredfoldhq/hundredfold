@@ -147,6 +147,30 @@ describe("transcript redaction of the session capability", () => {
     }
   });
 
+  /* The value takes the written line break after it, and the next line's name with it: that line is read again alone. */
+  const ASSIGNED: Record<string, (value: string) => string> = {
+    "as the shell has it": (v) => `HUNDREDFOLD_SESSION_CAPABILITY=${v}`,
+    "with spaces": (v) => `SESSION_CAPABILITY = ${v}`,
+    "in camel case": (v) => `sessionCapability=${v}`,
+  };
+
+  for (const [label, assigned] of Object.entries(ASSIGNED)) {
+    it(`hides it and the cookie on the next line of a JSON string: ${label}`, () => {
+      const cookie = "c00kie-Zk4Tq8Wn2Lp6";
+      for (const header of [`Cookie: sid=${cookie}`, `Set-Cookie: sid=${cookie}; Path=/`]) {
+        for (const lineBreak of ["\n", "\r\n"]) {
+          const text = JSON.stringify({ out: `${assigned(VALUES[0])}${lineBreak}${header}` });
+          for (const shown of [text, JSON.stringify({ stdout: text })]) {
+            for (const hidden of [redactText(shown), redactLargeText(shown)]) {
+              expect(hidden, shown).not.toContain(cookie);
+              expect(hidden, shown).not.toContain(VALUES[0]);
+            }
+          }
+        }
+      }
+    });
+  }
+
   it("leaves other uses of the word alone", () => {
     const plain = JSON.stringify({ blockKind: "capability", capabilities: ["chat"], capability: "image" });
     expect(redactText(plain)).toBe(plain);
