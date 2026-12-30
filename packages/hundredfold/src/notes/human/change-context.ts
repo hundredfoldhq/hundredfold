@@ -23,6 +23,8 @@ export class UndoContext {
   readonly blocks: Blocks
   /** Ids this undo gave to content it put back, for later undos to follow. */
   readonly made: Copy[] = []
+  /** Blocks this undo put in place of others: old id, new id. */
+  readonly swapped: [string, string][] = []
   /** By a block's former id, the one it has now: kinds changed since, or changed back by this undo. */
   readonly renames = new Map<string, string>()
   /**
@@ -40,6 +42,8 @@ export class UndoContext {
   readonly passed: Set<string>
   /** What the change itself typed: losing it is not losing anything that was there before. */
   readonly typed: Set<string>
+  /** Everything the change itself removed. */
+  readonly taken: Set<string>
   private readonly unfinished = new Map<string, Left>()
   /** Blocks the change made. One that stays keeps the settings the change left it with. */
   readonly added: Set<string>
@@ -66,9 +70,9 @@ export class UndoContext {
       expand(change.copies, this.copies)
       for (const [old, fresh] of change.replaced) if (change !== record) this.renames.set(old, fresh)
     }
-    const taken = takenBy(record)
-    this.rememberCopies(taken)
-    this.rememberMoves(taken)
+    this.taken = takenBy(record)
+    this.rememberCopies(this.taken)
+    this.rememberMoves(this.taken)
     const puts = record.steps.flatMap((step) => spanIds(step.puts).map(unitKey))
     this.typed = new Set(puts.filter((key) => !this.movedByChange.has(key) && !this.stayed.has(key)))
     for (const step of record.steps) {
@@ -125,13 +129,26 @@ export class UndoContext {
   }
 
   /**
-   * The copies this undo made that are still there when it ends. One it made and removed again must not read,
-   * to a later undo, as a copy that somebody else has deleted.
+   * The copies this undo made that are still there when it ends, each from what it was copied from to where it
+   * ended up: this undo may copy something and then move the copy on. One it made and removed again must not
+   * read, to a later undo, as a copy that somebody else has deleted.
    */
   lasting(): Copy[] {
-    const pairs = this.made.flatMap(([client, clock, toClient, toClock, length]) =>
+    const made = this.made.flatMap(([client, clock, toClient, toClock, length]) =>
       Array.from({ length }, (_, i) => [[client, clock + i], [toClient, toClock + i]] as [UnitId, UnitId]),
     )
+    const onward = new Map(made.map(([from, to]) => [unitKey(from), to]))
+    const end = (id: UnitId): UnitId => {
+      let current = id
+      const seen = new Set<string>()
+      for (let next = onward.get(unitKey(current)); next; next = onward.get(unitKey(current))) {
+        if (seen.has(unitKey(next))) break
+        seen.add(unitKey(current))
+        current = next
+      }
+      return current
+    }
+    const pairs = made.map(([from, to]) => [from, end(to)] as const)
     const found = this.locate(pairs.map(([, to]) => to))
     const copies: Copy[] = []
     for (const [from, to] of pairs) if (found.has(unitKey(to))) addCopy(copies, from, to)

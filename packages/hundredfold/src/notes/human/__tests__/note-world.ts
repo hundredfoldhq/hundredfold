@@ -108,15 +108,22 @@ function turn(store: Store, { id, newId }: Extract<Op, { kind: "turn" }>): void 
   }
 }
 
-type Run<K extends Op["kind"]> = (store: Store, op: Extract<Op, { kind: K }>, world: World) => void
+/** `between` marks where one thing a person does ends and the next begins. */
+type Run<K extends Op["kind"]> = (
+  store: Store,
+  op: Extract<Op, { kind: K }>,
+  world: World,
+  between: () => void,
+) => void
 
 const runs: { [K in Op["kind"]]: Run<K> } = {
   add: (store, op, world) => addTo(world, store, op),
   delete: (store, { id }) => store.deleteBlock(model(store, id)),
-  regret(store, { id }) {
+  regret(store, { id }, _world, between) {
     store.captureSync()
     store.deleteBlock(model(store, id))
     store.captureSync()
+    between()
     store.undo()
   },
   move(store, { id, parent: to, index }) {
@@ -153,8 +160,30 @@ const runs: { [K in Op["kind"]]: Run<K> } = {
   bold: (store, { id, at, length, on }) => model(store, id).text?.format(at, length, { bold: on || null }),
 }
 
-export function run(world: World, person: Person, op: Op): void {
-  ;(runs[op.kind] as Run<Op["kind"]>)(person.store, op, world)
+/** Runs `work` so that all it does goes out as one update, as the page sends what a person does. */
+export function asOne(world: World, person: Person, work: (between: () => void) => void): void {
+  const { offline } = person
+  let from = person.held.length
+  const close = (): void => {
+    const made = person.held.splice(from)
+    if (made.length) person.held.push(made.length > 1 ? Y.mergeUpdates(made) : made[0])
+    from = person.held.length
+  }
+  person.offline = true
+  work(close)
+  close()
+  person.offline = offline
+  if (!offline) send(world, person)
+}
+
+/**
+ * One thing `person` does, sent as one update, or, `apart`, each of its transactions on its own, which no page
+ * does and which only has to be safe.
+ */
+export function run(world: World, person: Person, op: Op, apart = false): void {
+  const go = (between: () => void) => (runs[op.kind] as Run<Op["kind"]>)(person.store, op, world, between)
+  if (apart) go(() => {})
+  else asOne(world, person, go)
 }
 
 /** Runs `work` and records what reaches the gateway from `person` as one change. */
@@ -197,7 +226,7 @@ export function read(doc: Y.Doc): Note {
     const text = raw.get("prop:text")
     if (text instanceof Y.Text) {
       block.text = (text.toDelta() as Delta[]).flatMap((part) =>
-        [...part.insert].map((c) => ({ c, bold: part.attributes?.bold === true })),
+        part.insert.split("").map((c) => ({ c, bold: part.attributes?.bold === true })),
       )
     }
     if (raw.has("prop:type")) block.type = raw.get("prop:type") as string
@@ -217,7 +246,7 @@ export function openWorld(library: BlockSuite, seed: Op[], salt = 0): World {
   author.spaceDoc.clientID = client()
   author.addBlock("affine:page", { id: "page" })
   author.addBlock("affine:note", { id: "note" }, "page")
-  for (const op of seed) (runs[op.kind] as Run<Op["kind"]>)(author, op, world)
+  for (const op of seed) (runs[op.kind] as Run<Op["kind"]>)(author, op, world, () => {})
   Y.applyUpdate(world.server, Y.encodeStateAsUpdate(author.spaceDoc), "seed")
   author.close()
   for (const name of ["agent", "ben", "cam"]) join(world, name)

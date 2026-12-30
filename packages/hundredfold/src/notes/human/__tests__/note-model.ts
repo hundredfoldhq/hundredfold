@@ -1,12 +1,14 @@
 /**
  * A plain model of a note, its edits, and what `changes.ts` says an undo leaves. It shares no code with the
- * module under test. Every character typed is different, so a character is known by what it is, wherever
- * split, join or a change of kind has taken it.
+ * module under test. A character is known by the number it was given when it was typed, never by what it is,
+ * wherever split, join or a change of kind has taken it.
  */
 
 export interface Char {
   c: string
   bold: boolean
+  /** Which character this is. One read off a document has none. */
+  id?: number
 }
 
 export interface Block {
@@ -40,8 +42,9 @@ export type Op =
   | { kind: "bold"; id: string; at: number; length: number; on: boolean }
 
 let stamps = 0
+let typedSoFar = 0
 
-const plainChars = (text: string): Char[] => [...text].map((c) => ({ c, bold: false }))
+const plainChars = (text: string): Char[] => [...text].map((c) => ({ c, bold: false, id: ++typedSoFar }))
 
 export const clone = (note: Note): Note => ({ blocks: structuredClone(note.blocks) })
 
@@ -160,9 +163,9 @@ export interface Spot {
   char: Char
 }
 
-export function charsOf(note: Note): Map<string, Spot> {
-  const all = new Map<string, Spot>()
-  for (const [block, { text }] of note.blocks) for (const char of text ?? []) all.set(char.c, { block, char })
+export function charsOf(note: Note): Map<number, Spot> {
+  const all = new Map<number, Spot>()
+  for (const [block, { text }] of note.blocks) for (const char of text ?? []) all.set(char.id!, { block, char })
   return all
 }
 
@@ -175,6 +178,8 @@ interface Undo {
   now: Note
   renamed: Renamed
   result: Note
+  /** Some text the change took out has nowhere to go back to. */
+  stranded: boolean
 }
 
 function follow({ result, renamed }: Undo, id: string): string {
@@ -197,9 +202,9 @@ function undoTurn({ before, changed, result }: Undo, op: Extract<Op, { kind: "tu
   result.blocks.delete(op.newId)
 }
 
-function removeChar(note: Note, c: string): void {
+function removeChar(note: Note, id: number): void {
   for (const block of note.blocks.values()) {
-    const index = block.text?.findIndex((char) => char.c === c) ?? -1
+    const index = block.text?.findIndex((char) => char.id === id) ?? -1
     if (index >= 0) block.text?.splice(index, 1)
   }
 }
@@ -213,10 +218,10 @@ function restoreBlocks(undo: Undo): string[] {
   for (const [id, old] of before.blocks) {
     if (changed.blocks.has(id) || result.blocks.has(id)) continue
     const text = old.text?.flatMap((char) => {
-      if (!moved.has(char.c)) return [{ ...char }]
-      const spot = present.get(char.c)
+      if (!moved.has(char.id!)) return [{ ...char }]
+      const spot = present.get(char.id!)
       if (!spot) return []
-      removeChar(result, char.c)
+      removeChar(result, char.id!)
       return [spot.char]
     })
     result.blocks.set(id, { ...old, text, children: [] })
@@ -226,13 +231,13 @@ function restoreBlocks(undo: Undo): string[] {
 }
 
 /** Where a character that left `block` goes back to: after what stood before it, wherever that is now. */
-function homeOf(undo: Undo, block: string, index: number, taken: Set<string>): Block | undefined {
+function homeOf(undo: Undo, block: string, index: number, taken: Set<number>): Block | undefined {
   const { before, result } = undo
   const text = before.blocks.get(block)?.text as Char[]
   const present = charsOf(result)
-  const left = text.slice(0, index).reverse().find((char) => !taken.has(char.c))
-  const right = text.slice(index + 1).find((char) => !taken.has(char.c))
-  const holder = (char?: Char) => char && present.get(char.c)?.block
+  const left = text.slice(0, index).reverse().find((char) => !taken.has(char.id!))
+  const right = text.slice(index + 1).find((char) => !taken.has(char.id!))
+  const holder = (char?: Char) => char && present.get(char.id!)?.block
   const id = holder(left) ?? (result.blocks.has(follow(undo, block)) ? follow(undo, block) : holder(right))
   return id ? result.blocks.get(id) : undefined
 }
@@ -244,14 +249,15 @@ function restoreText(undo: Undo): void {
   const present = charsOf(now)
   for (const [id, old] of before.blocks) {
     if (!changed.blocks.has(id) || !old.text) continue
-    const stayed = new Set((changed.blocks.get(id) as Block).text?.map((char) => char.c))
-    const taken = new Set(old.text.filter((char) => !stayed.has(char.c)).map((char) => char.c))
+    const stayed = new Set((changed.blocks.get(id) as Block).text?.map((char) => char.id!))
+    const taken = new Set(old.text.filter((char) => !stayed.has(char.id!)).map((char) => char.id!))
     old.text.forEach((char, index) => {
-      if (!taken.has(char.c)) return
-      const spot = moved.has(char.c) ? present.get(char.c) : { char: { ...char } }
+      if (!taken.has(char.id!)) return
+      const spot = moved.has(char.id!) ? present.get(char.id!) : { char: { ...char } }
       const home = spot && homeOf(undo, id, index, taken)
+      if (spot && !home) undo.stranded = true
       if (!spot || !home) return
-      removeChar(result, char.c)
+      removeChar(result, char.id!)
       home.text?.push(spot.char)
     })
   }
@@ -272,9 +278,9 @@ function undoSettings(undo: Undo): void {
 function undoBold({ before, changed, result }: Undo): void {
   const set = charsOf(changed)
   const present = charsOf(result)
-  for (const [c, { char }] of charsOf(before)) {
-    const made = set.get(c)?.char
-    const now = present.get(c)?.char
+  for (const [id, { char }] of charsOf(before)) {
+    const made = set.get(id)?.char
+    const now = present.get(id)?.char
     if (made && now && made.bold !== char.bold && now.bold === made.bold) now.bold = char.bold
   }
 }
@@ -379,15 +385,18 @@ function removeAdded({ before, changed, result }: Undo): void {
 /** Removes the characters the change typed, wherever they are now. */
 function removeTyped({ before, changed, result }: Undo): void {
   const old = charsOf(before)
-  for (const c of charsOf(changed).keys()) if (!old.has(c)) removeChar(result, c)
+  for (const id of charsOf(changed).keys()) if (!old.has(id)) removeChar(result, id)
 }
 
-/** What the note should be after undoing `ops`, which took it from `before` to `changed`; it is `now`. */
-export function undoModel(before: Note, ops: Op[], changed: Note, now: Note, renamed: Renamed): Note {
-  const undo: Undo = { before, changed, now, renamed, result: clone(now) }
+/**
+ * What the note should be after undoing `ops`, which took it from `before` to `changed`; it is `now`. Where
+ * text has nowhere to go back to, the module may keep some of the change's own, which this does not say.
+ */
+export function undoModel(before: Note, ops: Op[], changed: Note, now: Note, renamed: Renamed) {
+  const undo: Undo = { before, changed, now, renamed, result: clone(now), stranded: false }
   if (ops[0].kind === "turn") {
     undoTurn(undo, ops[0])
-    return undo.result
+    return undo
   }
   const back = restoreBlocks(undo)
   const lifted = liftMoved(undo, back)
@@ -395,14 +404,17 @@ export function undoModel(before: Note, ops: Op[], changed: Note, now: Note, ren
     const parent = parentOf(before, id) as string
     return { id, index: (before.blocks.get(parent) as Block).children.indexOf(id) }
   })
-  // Those going back to their own parent first, in the order they stood in, then those that have lost it.
-  const away = ({ id }: Placement) => Number(homeFor(undo, id) !== follow(undo, parentOf(before, was(undo, id)) as string))
-  const going = [...restored, ...lifted].sort((a, b) => away(a) - away(b) || a.index - b.index)
+  // Those going back to their own parent first, in the order they stood in, then those that have lost it, the
+  // children of one old parent together.
+  const parentWas = ({ id }: Placement) => parentOf(before, was(undo, id)) as string
+  const away = (one: Placement) => Number(homeFor(undo, one.id) !== follow(undo, parentWas(one)))
+  const family = (a: Placement, b: Placement) => (away(a) ? parentWas(a).localeCompare(parentWas(b)) : 0)
+  const going = [...restored, ...lifted].sort((a, b) => away(a) - away(b) || family(a, b) || a.index - b.index)
   for (const { id } of going) putBack(undo, id)
   undoSettings(undo)
   restoreText(undo)
   removeTyped(undo)
   undoBold(undo)
   removeAdded(undo)
-  return undo.result
+  return undo
 }

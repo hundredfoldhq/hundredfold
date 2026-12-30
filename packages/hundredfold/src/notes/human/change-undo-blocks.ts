@@ -92,6 +92,7 @@ function swapBack(context: UndoContext, gone: Removed, came: Added, snap: Snap):
   blocks.delete(came.id)
   for (const { child, ref } of children) context.restored(ref, addRef(blocks, gone.id, child))
   context.renames.set(came.id, gone.id)
+  context.swapped.push([came.id, gone.id])
 }
 
 /** A block converted twice in one change went from its first id to its last. */
@@ -336,11 +337,12 @@ export function undoTree(context: UndoContext, swapped: Swapped): void {
   const homes = settle(context, placements)
   for (const { id } of placements) if (!homes.has(id)) context.leave(id, "moved")
   // In the order they stood in, so that a sibling is back before the one that goes after it. Those that have
-  // lost their parent go last, to the end of wherever they land.
+  // lost their parent go last, to the end of wherever they land, those of one old parent together.
   const away = ({ id, place }: Placement) => Number(homes.get(id) !== context.block(place.parent))
+  const family = (a: Placement, b: Placement) => (away(a) ? a.place.parent.localeCompare(b.place.parent) : 0)
   const going = placements
     .filter(({ id }) => homes.has(id))
-    .sort((a, b) => away(a) - away(b) || a.place.index - b.place.index)
+    .sort((a, b) => away(a) - away(b) || family(a, b) || a.place.index - b.place.index)
   for (const placement of going) takeOut(context, placement)
   for (const placement of going) putBack(context, placement, homes.get(placement.id) as string)
 }

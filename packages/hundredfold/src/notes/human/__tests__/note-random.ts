@@ -27,12 +27,23 @@ export interface Random {
   below(n: number): number
   pick<T>(list: T[]): T
   chance(share: number): boolean
-  /** Characters nobody has used yet in this round. */
+  /** `length` characters nobody has used yet in this round, or that many words or letters. */
   text(length: number): string
   id(): string
 }
 
-export function random(seed: number): Random {
+/**
+ * Characters that are all different show where each one went. Ordinary words and two letters and a space say
+ * the same things over and over, which is how a copy could be seen where there is none.
+ */
+export type Alphabet = "unique" | "words" | "letters"
+
+const SAID: Record<Exclude<Alphabet, "unique">, string[]> = {
+  words: ["the ", "report ", "is ", "set ", "and ", "code ", "to ", "a ", "done", "ok "],
+  letters: ["a", "b", " "],
+}
+
+export function random(seed: number, alphabet: Alphabet = "unique"): Random {
   let state = seed >>> 0
   let chars = 0
   let ids = 0
@@ -49,7 +60,10 @@ export function random(seed: number): Random {
     below,
     pick: (list) => list[below(list.length)],
     chance: (share) => next() < share,
-    text: (length) => String.fromCharCode(...Array.from({ length }, () => 0x4e00 + chars++)),
+    text: (length) =>
+      Array.from({ length }, () =>
+        alphabet === "unique" ? String.fromCharCode(0x4e00 + chars++) : SAID[alphabet][below(SAID[alphabet].length)],
+      ).join(""),
     id: () => `b${++ids}`,
   }
 }
@@ -193,4 +207,46 @@ export function around(note: Note, op: Op): Set<string> {
     for (const child of note.blocks.get(id)!.children) near.add(child)
   }
   return near
+}
+
+const textOf = (note: Note, id: string): string => note.blocks.get(id)!.text!.map((char) => char.c).join("")
+
+/** What was taken out, the end of it, or something else. */
+function echo(rng: Random, removed: string): string {
+  if (rng.chance(0.4)) return rng.text(1 + rng.below(3))
+  return rng.chance(0.6) ? removed : removed.slice(rng.below(removed.length))
+}
+
+/**
+ * Text taken out and other text written beside it, often saying the same: the end of a block erased and a block
+ * added after it, a block deleted and more typed on the one before, or a block replaced by a new one.
+ */
+export function rewriteOps(note: Note, rng: Random, apply: (op: Op) => void, near: Set<string> = new Set()): Op[] {
+  const id = choose(rng, texts(note).filter((one) => textOf(note, one)), near)
+  if (!id) return []
+  const parent = parentOf(note, id) as string
+  const list = siblings(note, id)
+  const [index, above] = [list.indexOf(id), list[list.indexOf(id) - 1]]
+  const { flavour, type } = note.blocks.get(id)!
+  const text = textOf(note, id)
+  const roll = rng.below(3)
+  const ops: Op[] = []
+  const then = (op: Op): void => {
+    ops.push(op)
+    apply(op)
+  }
+  if (roll === 0) {
+    const at = rng.below(text.length)
+    then({ kind: "erase", id, at, length: text.length - at })
+    then({ kind: "add", id: rng.id(), parent, index: index + 1, flavour, text: echo(rng, text.slice(at)) })
+  } else if (roll === 1 && above && note.blocks.get(above)!.text) {
+    then({ kind: "delete", id })
+    then({ kind: "type", id: above, at: textOf(note, above).length, text: echo(rng, text) })
+  } else {
+    // Of its own kind, so that it is not a change of kind.
+    const plain = type === (flavour === "affine:list" ? "bulleted" : "text")
+    then({ kind: "delete", id })
+    then({ kind: "add", id: rng.id(), parent, index, flavour, text: plain ? echo(rng, text) : rng.text(2) })
+  }
+  return ops
 }

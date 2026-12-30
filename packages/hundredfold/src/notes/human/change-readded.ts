@@ -1,32 +1,38 @@
 /**
  * A block taken out and put back within one change, as the editor's own undo does, was never gone: what is in it
  * has new ids. Whatever came back different was edited on the way, which one update holding all of it does not
- * show, so it is read off the two and recorded as any other edit.
+ * show, so it is read off the two: what stands the same at the start and at the end of a text is what was there
+ * all along, and what lies between was cut and put.
  */
 import { isDeepStrictEqual } from "node:util"
 import type { Path, Snap, Step, UnitId } from "./change-types.js"
 import { marksOf } from "./change-diff.js"
-import { edited, unbroken, type Pair } from "./change-match.js"
 import { append, plain, unitKey, unitsIn } from "./change-values.js"
 
 type MapSnap = Extract<Snap, { kind: "map" }>
 type SequenceSnap = Extract<Snap, { kind: "text" | "list" }>
-export type Item = ReturnType<typeof unitsIn>[number]
+type Item = ReturnType<typeof unitsIn>[number]
 
 export interface Readded {
   step: Step
   /** `old` is called `fresh` now, and nothing else about it has changed. */
   rename: (old: UnitId, fresh: UnitId) => void
-  /** What went from the end of a block's own text and what came there, either of which may be a copy. */
-  ends: (went: Item[], came: Item[]) => void
 }
 
 const signature = ({ value }: Item): string => JSON.stringify(typeof value === "string" ? value : plain(value))
 
-function aligned(before: Item[], after: Item[]): Pair[] {
+/** Positions in the old sequence and in the new one of what stayed at its two ends. */
+function aligned(before: Item[], after: Item[]): [number, number][] {
   const [gone, come] = [before.map(signature), after.map(signature)]
-  const whole = unbroken(gone, come)
-  return whole.length ? whole : edited(gone, come)
+  const shorter = Math.min(gone.length, come.length)
+  let start = 0
+  while (start < shorter && gone[start] === come[start]) start++
+  let end = 0
+  while (end < shorter - start && gone[gone.length - 1 - end] === come[come.length - 1 - end]) end++
+  return [
+    ...Array.from({ length: start }, (_, i): [number, number] => [i, i]),
+    ...Array.from({ length: end }, (_, i): [number, number] => [gone.length - end + i, come.length - end + i]),
+  ]
 }
 
 const unit = ({ id: [client, clock], attributes }: Item) => ({ client, clock, value: null, attributes })
@@ -64,9 +70,6 @@ function compareSequences(readded: Readded, path: Path, before: SequenceSnap, af
     }
   }
   cutsFrom(readded, path, before.kind, old, stayed)
-  if (path.length !== 2 || path[1] !== "prop:text") return
-  const [from, to] = pairs.at(-1) ?? [-1, -1]
-  readded.ends(old.slice(from + 1), now.slice(to + 1))
 }
 
 /** Compares what is at `path` with what was, where the two can be edited into each other. */
@@ -98,10 +101,10 @@ export function takenBack(
   block: string,
   before: Snap,
   after: Snap,
-  { step, ends }: Omit<Readded, "rename">,
+  step: Step,
 ): Map<string, [UnitId, UnitId]> {
   const renamed = new Map<string, [UnitId, UnitId]>()
   const rename = (old: UnitId, fresh: UnitId) => void renamed.set(unitKey(fresh), [old, fresh])
-  if (before.kind === "map" && after.kind === "map") compareMaps({ step, ends, rename }, [block], before, after)
+  if (before.kind === "map" && after.kind === "map") compareMaps({ step, rename }, [block], before, after)
   return renamed
 }

@@ -19,7 +19,6 @@ import {
   type Sequence,
 } from "./change-values.js"
 import type { Found, UndoContext } from "./change-context.js"
-import { edited, unbroken } from "./change-match.js"
 
 interface Spot {
   seq: Sequence
@@ -150,24 +149,75 @@ function putRuns(context: UndoContext): { ids: UnitId[]; chars: string[]; block:
   return [...runs.values()].flat()
 }
 
+/** Whether all of `part` is in `whole`, in order, whatever else stands between. */
+function inOrder(part: string, whole: string): boolean {
+  let at = 0
+  for (let i = 0; i < whole.length && at < part.length; i++) if (whole[i] === part[at]) at++
+  return at === part.length
+}
+
+/** A run cut into the stretches that were put in at once, which have ids in a row. */
+function stretches({ ids, chars }: { ids: UnitId[]; chars: string[] }): string[] {
+  const found: string[] = []
+  ids.forEach(([client, clock], i) => {
+    const before = ids[i - 1]
+    if (before?.[0] === client && before[1] + 1 === clock) found[found.length - 1] += chars[i]
+    else found.push(chars[i])
+  })
+  return found
+}
+
 /**
  * Text the change took out, whose old home is gone, may be what it put elsewhere without that being known:
- * edits made at once can hide where a copy was taken from. There it stays.
+ * a long update can hide where a copy was taken from. A run of the change's text that could be what is left of
+ * it stays, all of it: one holding all the lost text in order, or a stretch that is nothing but lost text.
  */
 export function keepStranded(context: UndoContext): void {
   const cuts = context.record.steps.flatMap((step) => step.cuts)
-  const lost = cuts.filter((cut) => cut.kind === "text" && !spotFor(context, cut)).map((cut) => losable(context, cut))
-  if (!lost.some((chars) => chars.length)) return
-  const runs = putRuns(context)
-  for (const chars of lost.filter((one) => one.length)) {
-    for (const run of runs) {
-      const whole = unbroken(chars, run.chars)
-      const pairs = whole.length ? whole : edited(chars, run.chars)
-      if (!pairs.length) continue
-      for (const [, at] of pairs) context.stayed.add(unitKey(run.ids[at]))
-      context.leave(run.block, "kept")
-      break
+  const lost = cuts
+    .filter((cut) => cut.kind === "text" && !spotFor(context, cut))
+    .map((cut) => losable(context, cut).join(""))
+    .filter((text) => text)
+  if (!lost.length) return
+  for (const run of putRuns(context)) {
+    const whole = run.chars.join("")
+    const parts = stretches(run)
+    if (!lost.some((text) => inOrder(text, whole) || parts.some((part) => inOrder(part, text)))) continue
+    for (const id of run.ids) context.stayed.add(unitKey(id))
+    context.leave(run.block, "kept")
+  }
+}
+
+/** The blocks of `step` that lost text which is not known to have been copied anywhere. */
+function uncopied(context: UndoContext, step: Step): string[] {
+  const lost = ({ id, value }: Item): boolean => {
+    const key = unitKey(id)
+    const known = context.copiedByChange.has(key) || context.typed.has(key) || context.passed.has(key)
+    return typeof value === "string" && !known
+  }
+  const cut = step.cuts.filter(({ kind, runs }) => kind === "text" && unitsIn({ kind, runs }).some(lost))
+  const removed = step.removed.filter(({ snap }) => {
+    const text = snap.kind === "map" ? snap.entries.find(([key]) => key === "prop:text")?.[1] : undefined
+    return !!text && unitsIn(text).some(lost)
+  })
+  return [...cut.map(({ path }) => path[0]), ...removed.map(({ id }) => id)]
+}
+
+/**
+ * A copy that was not known comes back as its original, whatever has been done to it since. Where a change took
+ * blocks in or out, lost text it is not known to have copied, and somebody has since deleted text it put in,
+ * what comes back may be what they deleted.
+ */
+export function noteReturned(context: UndoContext): void {
+  for (const step of context.record.steps) {
+    if (!step.removed.length && !step.added.length) continue
+    const blocks = uncopied(context, step)
+    const gone = (id: UnitId): boolean => {
+      const key = unitKey(id)
+      const known = context.movedByChange.has(key) || context.stayed.has(key) || context.taken.has(key)
+      return !known && !context.find(context.follow(id))
     }
+    if (blocks.length && spanIds(step.puts).some(gone)) blocks.forEach((block) => context.leave(block, "back"))
   }
 }
 
@@ -228,7 +278,6 @@ function setBack(context: UndoContext, map: Y.Map<unknown>, { path, key, before 
   linkCopies(snap, map.get(key), context.restored)
 }
 
-/** A setting goes back only if it still holds what the change set. */
 /** A text put in place of another and typed in since: the old words go back in front of the new ones. */
 function putOldWords(context: UndoContext, text: unknown, { path, before, after }: ValueChange): boolean {
   if (before?.kind !== "text" || after?.kind !== "text" || !(text instanceof Y.Text)) return false
@@ -237,7 +286,7 @@ function putOldWords(context: UndoContext, text: unknown, { path, before, after 
   return true
 }
 
-/** Sets one value back as long as it is still what the change made it. */
+/** A setting goes back only if it still holds what the change set. */
 function revertValue(context: UndoContext, change: ValueChange): void {
   if (change.path.length === 1 && context.added.has(change.path[0])) return
   const map = context.resolve(change.path)

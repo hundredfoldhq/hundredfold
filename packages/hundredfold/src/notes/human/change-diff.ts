@@ -1,7 +1,8 @@
 /** Reads what one closing transaction did to a note. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Cut, Mark, Path, Place, Snap, Step, UnitId } from "./change-types.js"
+import type { Cut, Mark, Path, Snap, Step, UnitId } from "./change-types.js"
+import type { TextRun } from "./change-match.js"
 import {
   addSpan,
   append,
@@ -23,21 +24,6 @@ import {
 } from "./change-values.js"
 import type { Blocks, ChildRef } from "./change-tree.js"
 
-/** A run of text that went or came, which may be one end of a copy. */
-export interface Candidate {
-  /** One entry for each character, without its formatting, which can be changed on the way. */
-  signature: string[]
-  formats: Record<string, unknown>[]
-  ids: UnitId[]
-  /** A whole block's text, removed with it or made with it. Otherwise the end of a text. */
-  whole: boolean
-  /** The text whose end it is. */
-  of?: Y.AbstractType<unknown>
-  /** The block whose text it is and, for a whole block's, where that block stood or was put. */
-  block: string
-  place?: Place
-}
-
 /** A child list that lost references, as it was. */
 export interface Gone {
   parent: string
@@ -52,8 +38,9 @@ export interface Reading {
   made: Map<string, { parent: string; after: ChildRef[]; index: number }>
   /** Each child list this transaction touched or removed, as it was. */
   lists: Map<string, ChildRef[]>
-  gone: Candidate[]
-  come: Candidate[]
+  /** By block, what was taken from the end of its text, and what was put there. */
+  cuts: Map<string, TextRun>
+  tails: Map<string, TextRun>
 }
 
 interface Context {
@@ -75,15 +62,13 @@ const emptyStep = (): Step => ({
   marks: [],
 })
 
-function candidate(list: Unit[], of: Sequence, block: string): Candidate | null {
+function textRun(list: Unit[], of: Sequence): TextRun | null {
   if (!list.length || list.some((unit) => typeof unit.value !== "string")) return null
   return {
-    signature: list.map((unit) => JSON.stringify(unit.value)),
-    formats: list.map((unit) => unit.attributes),
+    text: list.map((unit) => unit.value).join(""),
     ids: list.map(idOf),
-    whole: false,
-    of: of as Y.AbstractType<unknown>,
-    block,
+    formats: list.map((unit) => unit.attributes),
+    of,
   }
 }
 
@@ -262,8 +247,8 @@ function readCuts(cuts: SequenceDiff["cuts"], type: Sequence, path: Path, { was,
     const cut: Cut = { path, kind: isText ? "text" : "list", runs: runsOf(taken, isText, was), left, right }
     reading.step.cuts.push(cut)
     // Taken from the end of its text: it may turn up as another's, as a split makes it do.
-    const end = atEnd && isBody(type, path) ? candidate(taken, type, path[0]) : null
-    if (end) reading.gone.push(end)
+    const end = atEnd && isBody(type, path) ? textRun(taken, type) : null
+    if (end) reading.cuts.set(path[0], end)
   }
 }
 
@@ -275,8 +260,8 @@ function readSequence(type: Sequence, path: Path, context: Context): void {
   const put: Snap = { kind: isText ? "text" : "list", runs: runsOf(diff.puts, isText, live) }
   notePuts(reading.step, idsIn(put))
   noteElements(reading.step, put)
-  const tail = isBody(type, path) ? candidate(diff.tail, type, path[0]) : null
-  if (tail) reading.come.push(tail)
+  const tail = isBody(type, path) ? textRun(diff.tail, type) : null
+  if (tail) reading.tails.set(path[0], tail)
   append(reading.step.marks, marksOf(diff.kept))
 }
 
@@ -318,8 +303,8 @@ export function readTransaction(blocks: Blocks, tr: Y.Transaction, own: Set<stri
     lost: new Map(),
     made: new Map(),
     lists: new Map(),
-    gone: [],
-    come: [],
+    cuts: new Map(),
+    tails: new Map(),
   }
   const context: Context = { tr, was: visibleBefore(tr), own, reading }
   for (const [type, keys] of tr.changed) {

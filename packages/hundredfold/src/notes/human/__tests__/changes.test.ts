@@ -298,7 +298,7 @@ describe("a change of kind", () => {
   it.each(conversions)("sent as one merged update is one transaction with a sound tree: $order", ({ from }) => {
     on([from, paragraph("child", "under", "a")], ({ world, agent }) => {
       agent.offline = true
-      run(world, agent, { kind: "turn", id: "a", newId: "n" })
+      run(world, agent, { kind: "turn", id: "a", newId: "n" }, true)
       expect(agent.held.length).toBe(2)
       const merged = Y.mergeUpdates(agent.held.splice(0))
       let transactions = 0
@@ -406,12 +406,13 @@ describe("edits that arrive as one update", () => {
     })
   })
 
-  it("keeps split text whose old block is gone, even when more was typed into it", () => {
+  it("keeps split text whose old block is gone, all of it when more was typed into it", () => {
     on([paragraph("a", "hello world")], ({ world, agent, ben }) => {
       const record = merged(world, agent, ...typedAndSplit)
       const later = [change(world, ben, { kind: "delete", id: "a" })]
-      undo(world, record, later)
-      expect(textOf(world.server, "b")).toBe("world")
+      expect(undo(world, record, later).left).toContainEqual({ block: "b", what: "kept" })
+      // The new block is not only what was cut, so no copy is known: the run that holds it stays whole.
+      expect(textOf(world.server, "b")).toBe("world!")
     })
   })
 
@@ -421,7 +422,7 @@ describe("edits that arrive as one update", () => {
     { kind: "join", id: "c" },
   ]
 
-  it("undoes two joins made together, and leaves deleted what others deleted since", () => {
+  it("undoes two joins made together, and brings both blocks back if what they were joined to is gone", () => {
     on(seeds, ({ world, agent }) => {
       expect(undo(world, merged(world, agent, ...twoJoins)).left).toEqual([])
       expect(["a", "b", "c"].map((id) => textOf(world.server, id))).toEqual(["one ", "two ", "three"])
@@ -429,18 +430,21 @@ describe("edits that arrive as one update", () => {
     on(seeds, ({ world, agent, ben }) => {
       const record = merged(world, agent, ...twoJoins)
       const later = [change(world, ben, { kind: "delete", id: "a" })]
-      undo(world, record, later)
-      expect(["b", "c"].map((id) => textOf(world.server, id))).toEqual(["", ""])
+      // What went on the end of the first is both texts at once, which is no one block's: no copy is known.
+      const { left } = undo(world, record, later)
+      expect(left).toContainEqual({ block: "b", what: "back" })
+      expect(["b", "c"].map((id) => textOf(world.server, id))).toEqual(["two ", "three"])
     })
   })
 
-  it("follows text joined to a block that was then split, in one update", () => {
+  it("loses nothing of text joined to a block that was then split, in one update", () => {
     const seed = [paragraph("a", "abc"), paragraph("b", "de", "note", 1)]
     on(seed, ({ world, agent, ben }) => {
       const record = merged(world, agent, { kind: "join", id: "b" }, { kind: "split", id: "a", at: 1, newId: "c" })
       const later = [change(world, ben, { kind: "delete", id: "c" })]
-      undo(world, record, later)
-      expect(textOf(world.server, "b")).toBe("")
+      expect(undo(world, record, later).left).toContainEqual({ block: "b", what: "back" })
+      // No copy is known of a block's text with more before it, so what was deleted from the copy comes back.
+      expect(["a", "b"].map((id) => textOf(world.server, id))).toEqual(["abc", "de"])
     })
   })
 
@@ -638,7 +642,7 @@ describe("repair", () => {
       theirs.send()
       receive(world, cam)
       cam.offline = true
-      run(world, cam, { kind: "turn", id: "d", newId: "n" })
+      run(world, cam, { kind: "turn", id: "d", newId: "n" }, true)
       // The first half arrives: the block is gone and its child is listed by nobody.
       const [first, second] = cam.held.splice(0)
       Y.applyUpdate(world.server, first)
@@ -657,7 +661,7 @@ describe("repair", () => {
       expect(before.map((one) => one.block)).toEqual(["c"])
       receive(world, cam)
       cam.offline = true
-      run(world, cam, { kind: "turn", id: "n", newId: "m" })
+      run(world, cam, { kind: "turn", id: "n", newId: "m" }, true)
       Y.applyUpdate(world.server, cam.held[0])
       repairTree(world.server, stillBroken(before, findBreaks(world.server)))
       // The real break is mended; the child the new half has still to take over is left alone.

@@ -1,7 +1,7 @@
 /** The block tree of a note: a map of blocks, each with a list of its children's ids. */
 import * as Y from "yjs"
 import type { Place, UnitId } from "./change-types.js"
-import { append, live, units, type Sequence } from "./change-values.js"
+import { live, units, type Sequence } from "./change-values.js"
 
 export type Blocks = Y.Map<Y.Map<unknown>>
 
@@ -41,19 +41,6 @@ export function parentsOf(blocks: Blocks): Map<string, string[]> {
     }
   }
   return parents
-}
-
-export function isWithin(blocks: Blocks, id: string, ancestor: string): boolean {
-  const seen = new Set<string>()
-  const queue = [ancestor]
-  while (queue.length) {
-    const next = queue.pop() as string
-    if (next === id) return true
-    if (seen.has(next)) continue
-    seen.add(next)
-    append(queue, childList(blocks, next)?.toArray() ?? [])
-  }
-  return false
 }
 
 /** Where `siblings[index]` stands. */

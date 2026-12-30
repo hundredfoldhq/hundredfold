@@ -66,12 +66,14 @@
 import type * as Y from "yjs"
 import type { ChangeRecord, Left } from "./change-types.js"
 import { UndoContext } from "./change-context.js"
-import { ChangeRecorder } from "./change-record.js"
+import { ChangeRecorder, type Stated } from "./change-record.js"
+import { append } from "./change-values.js"
 import { findBreaks, repairTree } from "./repair.js"
 import { removeAdded, undoKindChanges, undoTree } from "./change-undo-blocks.js"
 import {
   keepStranded,
   noteReformatting,
+  noteReturned,
   reformatRestored,
   removeCopies,
   revertFormatting,
@@ -79,11 +81,13 @@ import {
   undoContent,
 } from "./change-undo-content.js"
 
-export { ChangeRecorder } from "./change-record.js"
+export { ChangeRecorder, type Stated } from "./change-record.js"
 export { findBreaks, repairOrigin, repairTree, stillBroken, type Break } from "./repair.js"
 export type { ChangeRecord, Left } from "./change-types.js"
 
 function apply(context: UndoContext): void {
+  // Before anything is moved: what others have deleted is read off the note as they left it.
+  noteReturned(context)
   revertFormatting(context)
   const swapped = undoKindChanges(context)
   undoTree(context, swapped)
@@ -118,7 +122,9 @@ export function undoChange(
   // A tree that is already broken may be halfway through a change of kind, which is not for an undo to judge.
   const sound = findBreaks(doc).length === 0
   const context = new UndoContext(doc, record, later)
-  const recorder = new ChangeRecorder()
+  // An undo knows what it copies, so nothing is read off the text it writes.
+  const stated: Stated = { copies: [], replaced: context.swapped }
+  const recorder = new ChangeRecorder(stated)
   const listen = (tr: Y.Transaction) => {
     if (tr.origin === origin) recorder.add(tr)
   }
@@ -128,12 +134,10 @@ export function undoChange(
   } finally {
     doc.off("afterTransaction", listen)
   }
+  append(stated.copies, context.lasting())
   const undone = recorder.record()
   if (undone.steps[0]) noteReformatting(context, undone.steps[0])
-  // What the undo knows it copied, over what the recorder matched: where the change's own copy was never
-  // linked, the match says that the text the undo took out is the text it brought back.
-  const copies = [...undone.copies, ...context.lasting()]
-  if (sound) copies.push(...repairTree(doc).copies)
+  const copies = sound ? [...undone.copies, ...repairTree(doc).copies] : undone.copies
   const inverse = { ...undone, copies, returned: { ids: [], was: [] } }
   return { record: inverse, left: context.left }
 }
