@@ -1,5 +1,6 @@
 import { get, patch } from "./api"
 import type { BoardHueWire, SeriesRuleWire } from "./calendar-api"
+import type { OrderOp, OrdersWire } from "./orders"
 
 /* A Todo's scheduling fields (specs/013-todo-calendar/contracts/calendar-api.md, "Todo scheduling fields"). The
  * routes answer only while the calendar is enabled. */
@@ -87,6 +88,8 @@ export interface TodoScheduleWire {
   repeat?: RepeatWire | null
   /** Its board and that board's colour; absent from a gateway that does not send it. */
   board?: BoardHueWire | null
+  /** What it comes after and before; absent from a gateway that does not send it. */
+  orders?: OrdersWire
   /** On a write that turned Auto-schedule off: the change one Undo takes back, with the blocks that went with it. */
   changeId?: string
   version: number
@@ -97,6 +100,8 @@ export type SchedulePatchWire = Partial<Pick<TodoScheduleWire,
   "dailyCapMin" | "scheduleId" | "deadlineKind" | "fixedStart" | "fixedDurationMin" | "preferredTime" | "preferredFlexMin">> & {
   /** Take the Todo off the calendar: every block that has not started goes, pinned ones too, and Auto-schedule goes off. */
   removeFromCalendar?: true
+  /** Changes to what the Todo comes after (lib/orders.ts). */
+  orders?: OrderOp[]
 }
 
 export interface CalendarScheduleWire {

@@ -231,7 +231,10 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     void pickers.patchField({ startAt: null }).then((saved) => { if (saved) raiseNotice({ level: "success", title: "Start date cleared" }) })
   }, [pickers])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
-  const relations = useTaskRelations({ detail, editable: caps.operatorControls, failWith })
+  const relations = useTaskRelations({
+    detail, editable: caps.operatorControls, orderable: caps.schedule, failWith,
+    cancel: caps.operatorControls ? () => pickers.transitionTo("cancelled", { cascade: closeGate.openDescendants > 0 }) : undefined,
+  })
   const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => raiseNotice({ level: "error", title: `Couldn't attach ${filenames.join(", ")}` }), onRefused: (title) => raiseNotice({ level: "error", title }) })
 
   // ── Board context (the crumb's back affordance) ───────────────────────────

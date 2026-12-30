@@ -1,4 +1,5 @@
 import type { SeriesInput, SeriesRuleWire, SeriesWire, Weekday } from "@/lib/calendar-api"
+import { draftOps, type OrderDraft } from "@/lib/orders"
 import { DEFAULT_FLEX } from "@/lib/preferred-time"
 import { noProjectRef, refDepartment } from "@/lib/project-ref"
 import type { Typed } from "@/routes/todos/task-page/schedule/editors"
@@ -60,6 +61,8 @@ export interface SeriesForm extends TemplateFields {
   endsOn: string
   stackLimit: string
   paused: boolean
+  /** Changes to what it comes after, held until Save. */
+  orders: OrderDraft[]
 }
 
 function templateFields({ template }: SeriesWire): TemplateFields {
@@ -90,7 +93,7 @@ const blankForm = (today: string, board: string, parentId: string): SeriesForm =
   title: "", board, parentId, parentWas: false, project: "", projectWas: "", projectArchived: false, kind: "must_do", freq: "weekly", interval: "1", days: [], monthDay: "", fixedTime: "",
   preferredTime: "", preferredFlex: String(DEFAULT_FLEX), preferredWas: false,
   // Left out, both are the owner's configured defaults.
-  estimateMin: null, startsOn: today, endsOn: "", stackLimit: "", paused: false,
+  estimateMin: null, startsOn: today, endsOn: "", stackLimit: "", paused: false, orders: [],
   ...PLAIN, was: PLAIN, typed: {},
 })
 
@@ -155,6 +158,7 @@ export function seriesForm(series: SeriesWire | undefined, today: string, board:
     endsOn: series.endsOn ?? "",
     stackLimit: String(series.stackLimit),
     paused: series.paused,
+    orders: [],
     ...was,
     was,
     typed: {},
@@ -260,6 +264,7 @@ export function seriesInput(form: SeriesForm): SeriesInput | string {
     startsOn: form.startsOn,
     endsOn: form.endsOn || null,
     paused: form.paused,
+    ...(form.orders.length > 0 ? { orders: draftOps(form.orders) } : {}),
   }
 }
 

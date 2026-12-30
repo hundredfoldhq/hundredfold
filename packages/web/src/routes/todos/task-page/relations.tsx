@@ -1,7 +1,14 @@
-import { useEffect, useMemo, useRef, useState } from "react"
+import { useMemo, useRef, useState } from "react"
 import { Plus, X } from "@/components/ui/icon"
-import { api, type WorkItemCompactWire, type WorkItemRelationKindWire, type WorkItemRelationWire } from "@/lib/api"
+import type { WorkItemRelationKindWire, WorkItemRelationWire } from "@/lib/api"
+import { heldBy, NO_ORDERS, type AfterOrderWire, type OrderDraft, type OrdersWire } from "@/lib/orders"
+import { HeldChoices } from "@/routes/calendar/orders/held-choices"
+import { useFocusAfter } from "@/routes/calendar/orders/use-focus-after"
 import { StatusCircle } from "../state-glyph"
+import { AfterRow, AsideAction, BeforeRow, linkNote, ROW, ROW_CONTROL, ROW_LABEL, RowLine, type Act } from "./order-rows"
+import { AddForm } from "./relation-add"
+import { useIsTaskMobile } from "./use-task-mobile"
+import type { TodoOrders } from "./use-todo-orders"
 
 /* The relations section (design-doc §7.2.9, mock task-detail.html): inset rows
  * — kind label (Blocks in orange, the one tinted kind: it gates others' work)
@@ -9,7 +16,8 @@ import { StatusCircle } from "../state-glyph"
  * grows a kind picker + item search. Four visible kinds over three wire kinds:
  * "Blocked by" is an incoming `blocks` edge, so adding one writes the edge on
  * the OTHER item. A Todo with no relations draws nothing until one is being
- * added; without `editing` the section only reads. */
+ * added; without `editing` the section only reads. With the calendar on, the
+ * order it has there is among them (order-rows.tsx). */
 
 export type RelationDisplayKind = "blocks" | "blocked-by" | "relates" | "duplicates"
 
@@ -19,66 +27,135 @@ export function relationDisplayLabel(relation: WorkItemRelationWire): string {
   return "Relates to"
 }
 
-const ADD_KINDS: Array<{ key: RelationDisplayKind; label: string }> = [
-  { key: "blocks", label: "Blocks" },
-  { key: "blocked-by", label: "Blocked by" },
-  { key: "relates", label: "Relates to" },
-  { key: "duplicates", label: "Duplicates" },
-]
-
 export interface RelationEditing {
   /** 0 while no relation is being added; each further request to add one raises it, and the search takes focus. */
   addRequest: number
   onStartAdd: () => void
   onCancelAdd: () => void
-  /** (srcId, kind, dstId) — "blocked by" callers swap src/dst before the wire. */
-  onAdd: (srcId: string, kind: WorkItemRelationKindWire, dstId: string) => void
-  onRemove: (relation: WorkItemRelationWire) => void
+  /** (srcId, kind, dstId) — "blocked by" callers swap src/dst before the wire. Absent, with `onRemove`, for one who may not link. */
+  onAdd?: (srcId: string, kind: WorkItemRelationKindWire, dstId: string) => void
+  onRemove?: (relation: WorkItemRelationWire) => void
+}
+
+export interface RelationOrders {
+  todo: TodoOrders
+  /** A change made on a row, rather than in a form that says why it was refused itself. */
+  fail: (error: unknown) => void
+  /** "Cancel this one too", for who may. */
+  cancel?: () => void
+}
+
+const linkedTo = (relation: WorkItemRelationWire): string | undefined =>
+  (relation.kind === "blocks" && relation.direction === "in" ? relation.other.id : undefined)
+
+/** The orders split by where they show: what a "Blocked by" row says of its link, and the rows of their own. */
+function arrange(orders: OrdersWire, relations: readonly WorkItemRelationWire[]) {
+  const linked = new Set(relations.map(linkedTo))
+  const links = new Map<string, AfterOrderWire>()
+  const after: AfterOrderWire[] = []
+  for (const entry of orders.after) {
+    if (entry.kind === "blocked_by" && entry.earlier && linked.has(entry.earlier.id)) links.set(entry.earlier.id, entry)
+    else after.push(entry)
+  }
+  // A link the other way is already a "Blocks" row.
+  return { links, after, before: orders.before.filter((entry) => entry.kind !== "blocked_by") }
+}
+
+const rowKey = (entry: AfterOrderWire): string => entry.earlier?.id ?? entry.id
+
+/** The order rows' changes, and where each leaves the focus. */
+function useOrderActions(section: React.RefObject<HTMLElement | null>, orders: RelationOrders | undefined) {
+  const focusOn = useFocusAfter(section, '[data-testid="relation-add"]')
+  // Once a row has been removed here the section stays, so the focus has somewhere to go when it was the last.
+  const [kept, setKept] = useState(false)
+  const change = (drafts: OrderDraft[], then: () => void) => void orders?.todo.apply(drafts).then(then).catch(orders.fail)
+  return {
+    kept,
+    focusOn,
+    act: ((entry, drafts) => change(drafts, () => focusOn(rowKey(entry)))) satisfies Act,
+    remove(rows: readonly AfterOrderWire[], index: number) {
+      const next = rows[index + 1] ?? rows[index - 1]
+      change([{ do: "remove", order: rows[index].id }], () => {
+        setKept(true)
+        focusOn(next ? rowKey(next) : null)
+      })
+    },
+  }
+}
+
+function Held({ id, orders }: { id: string; orders: RelationOrders }) {
+  const sheet = useIsTaskMobile()
+  const held = heldBy(orders.todo.orders)
+  if (!orders.todo.orders.held || held.length === 0) return null
+  return (
+    <HeldChoices
+      held={held} later="todo" exclude={new Set([id])} sheet={sheet} apply={orders.todo.apply}
+      drop={orders.cancel && { label: "Cancel this one too", run: orders.cancel }}
+    />
+  )
 }
 
 export function RelationsSection({
   id,
   relations,
   editing,
+  orders,
 }: {
   id: string
   relations: WorkItemRelationWire[]
   editing?: RelationEditing
+  /** Absent with the calendar off, and for who may not change this Todo's schedule. */
+  orders?: RelationOrders
 }) {
   const rows = useMemo(
     () => [...relations].sort((a, b) => relationDisplayLabel(a).localeCompare(relationDisplayLabel(b))),
     [relations],
   )
-  const adding = !!editing && editing.addRequest > 0
+  const section = useRef<HTMLElement>(null)
+  const actions = useOrderActions(section, orders)
+  const { links, after, before } = arrange(orders?.todo.orders ?? NO_ORDERS, relations)
+  const empty = rows.length + after.length + before.length === 0
 
-  if (rows.length === 0 && !adding) return null
+  if (empty && !isAdding(editing) && !actions.kept) return null
 
   return (
-    <section data-testid="task-relations">
+    <section ref={section} data-testid="task-relations">
       <SectionKicker />
+      {orders && <Held id={id} orders={orders} />}
       {rows.map((relation) => (
-        <RelationRow key={`${relation.kind}-${relation.direction}-${relation.other.id}`} relation={relation} onRemove={editing?.onRemove} />
+        <RelationRow
+          key={`${relation.kind}-${relation.direction}-${relation.other.id}`} relation={relation} onRemove={editing?.onRemove}
+          order={links.get(linkedTo(relation) ?? "")} act={actions.act}
+        />
       ))}
-      {editing && (adding ? <AddForm id={id} editing={editing} /> : <AddRow onClick={editing.onStartAdd} />)}
+      {orders && after.map((entry, index) => <AfterRow key={entry.id} entry={entry} todo={orders.todo} act={actions.act} onRemove={() => actions.remove(after, index)} />)}
+      {before.map((entry) => <BeforeRow key={`before-${entry.id}`} entry={entry} />)}
+      {editing && <AddControl id={id} editing={editing} todo={orders?.todo} onAdded={actions.focusOn} />}
     </section>
   )
 }
 
-function RelationRow({ relation, onRemove }: { relation: WorkItemRelationWire; onRemove?: (relation: WorkItemRelationWire) => void }) {
+const isAdding = (editing: RelationEditing | undefined): boolean => !!editing && editing.addRequest > 0
+
+function AddControl({ id, editing, todo, onAdded }: { id: string; editing: RelationEditing; todo?: TodoOrders; onAdded: (earlier: string) => void }) {
+  return isAdding(editing) ? <AddForm id={id} editing={editing} todo={todo} onAdded={onAdded} /> : <AddRow onClick={editing.onStartAdd} />
+}
+
+function RelationRow({ relation, onRemove, order, act }: {
+  relation: WorkItemRelationWire
+  onRemove?: (relation: WorkItemRelationWire) => void
+  /** What the calendar makes of a "Blocked by" link. */
+  order?: AfterOrderWire
+  act: Act
+}) {
   const label = relationDisplayLabel(relation)
+  const note = order && linkNote(order)
   return (
-    <div
-      data-testid={`relation-row-${relation.other.id}`}
-      className="group/rel -mx-2.5 flex min-h-9 items-center gap-2.5 rounded-[10px] px-2.5 py-[5px] text-[13.5px] hover:bg-[var(--fill-quaternary)]"
-    >
-      <span
-        className={`w-[116px] flex-none pl-[30px] max-sm:w-[92px] max-sm:pl-0 ${
-          label === "Blocks" ? "text-[var(--system-orange)]" : "text-[var(--text-tertiary)]"
-        }`}
-      >
+    <div data-testid={`relation-row-${relation.other.id}`} data-order-row={linkedTo(relation)} className={ROW}>
+      <span className={`${ROW_LABEL} ${label === "Blocks" ? "text-[var(--system-orange)]" : "text-[var(--text-tertiary)]"}`}>
         {label}
       </span>
-      <span className="flex min-w-0 items-center gap-[7px]">
+      <span className="flex min-w-[140px] flex-1 items-center gap-[7px]">
         <StatusCircle status={relation.other.status} size={16} />
         <span
           className="whitespace-nowrap text-[11px] text-[var(--text-tertiary)]"
@@ -88,132 +165,25 @@ function RelationRow({ relation, onRemove }: { relation: WorkItemRelationWire; o
         </span>
         <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">{relation.other.title}</span>
       </span>
-      {onRemove && (
-        <button
-          type="button"
-          aria-label={`Remove ${label} ${relation.other.id}`}
-          data-testid={`relation-remove-${relation.other.id}`}
-          onClick={() => onRemove(relation)}
-          className="focus-outline ml-auto grid size-6 flex-none place-items-center rounded-md text-[var(--text-quaternary)] opacity-0 outline-none transition-opacity hover:text-[var(--text-secondary)] focus-visible:opacity-100 group-hover/rel:opacity-100 pointer-coarse:size-11 pointer-coarse:opacity-100"
-        >
-          <X size={12} aria-hidden />
-        </button>
-      )}
-    </div>
-  )
-}
-
-function AddForm({ id, editing }: { id: string; editing: RelationEditing }) {
-  const [kind, setKind] = useState<RelationDisplayKind>("blocks")
-  const [query, setQuery] = useState("")
-  const results = useRelationSearch(id, query)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  // A frame later: asked for from the More menu, the closing menu hands focus back to its button first.
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => inputRef.current?.focus())
-    return () => window.cancelAnimationFrame(frame)
-  }, [editing.addRequest])
-
-  const submit = (other: WorkItemCompactWire) => {
-    if (kind === "blocked-by") editing.onAdd(other.id, "blocks", id)
-    else editing.onAdd(id, kind, other.id)
-    editing.onCancelAdd()
-  }
-
-  return (
-    <div
-      className="-mx-2.5 rounded-[10px] bg-[var(--fill-quaternary)] p-2"
-      data-testid="relation-add-form"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") editing.onCancelAdd()
-      }}
-    >
-      <div className="flex flex-wrap items-center gap-1.5 pb-1.5">
-        {ADD_KINDS.map((option) => (
-          <button
-            key={option.key}
-            type="button"
-            data-testid={`relation-kind-${option.key}`}
-            aria-pressed={kind === option.key}
-            onClick={() => setKind(option.key)}
-            className={`focus-outline h-6 rounded-full px-2.5 text-[11.5px] font-medium outline-none pointer-coarse:h-9 ${
-              kind === option.key
-                ? "bg-[var(--fill-secondary)] text-[var(--text-primary)]"
-                : "text-[var(--text-tertiary)] hover:bg-[var(--fill-tertiary)]"
-            }`}
-          >
-            {option.label}
-          </button>
-        ))}
-        <button
-          type="button"
-          aria-label="Cancel adding a relation"
-          data-testid="relation-add-cancel"
-          onClick={editing.onCancelAdd}
-          className="focus-outline ml-auto grid size-6 flex-none place-items-center rounded-md text-[var(--text-tertiary)] outline-none hover:bg-[var(--fill-tertiary)] pointer-coarse:size-9"
-        >
-          <X size={12} aria-hidden />
-        </button>
-      </div>
-      <input
-        ref={inputRef}
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-        placeholder="Search todos…"
-        aria-label="Search todos to relate"
-        data-testid="relation-search"
-        className="w-full rounded-full bg-[var(--fill-tertiary)] px-3 py-1.5 text-[13px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-quaternary)] pointer-coarse:py-2.5 pointer-coarse:text-[16px]"
-      />
-      {results.length > 0 && (
-        <div className="mt-1.5 flex flex-col">
-          {results.map((item) => (
+      {(order || onRemove) && (
+        <span className="ml-auto flex flex-none items-center gap-1">
+          {order && <AsideAction entry={order} label={label} act={act} />}
+          {onRemove && (
             <button
-              key={item.id}
               type="button"
-              data-testid={`relation-result-${item.id}`}
-              onClick={() => submit(item)}
-              className="focus-outline flex min-h-8 items-center gap-2 rounded-lg px-2 text-left text-[13px] outline-none hover:bg-[var(--fill-tertiary)] pointer-coarse:min-h-11"
+              aria-label={`Remove ${label} ${relation.other.id}`}
+              data-testid={`relation-remove-${relation.other.id}`}
+              onClick={() => onRemove(relation)}
+              className={`focus-outline grid size-6 flex-none place-items-center rounded-md text-[var(--text-quaternary)] outline-none hover:text-[var(--text-secondary)] pointer-coarse:size-11 ${ROW_CONTROL}`}
             >
-              <StatusCircle status={item.status} size={16} />
-              <span className="text-[11px] text-[var(--text-tertiary)]" style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}>
-                {item.id}
-              </span>
-              <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">{item.title}</span>
+              <X size={12} aria-hidden />
             </button>
-          ))}
-        </div>
+          )}
+        </span>
       )}
+      {note && <RowLine>{note}</RowLine>}
     </div>
   )
-}
-
-/** Todos matching what is typed, never the Todo itself; nothing until two characters are typed. */
-function useRelationSearch(id: string, query: string): WorkItemCompactWire[] {
-  const [results, setResults] = useState<WorkItemCompactWire[]>([])
-  useEffect(() => {
-    const text = query.trim()
-    if (text.length < 2) {
-      setResults([])
-      return
-    }
-    let cancelled = false
-    const timer = window.setTimeout(() => {
-      void api
-        .searchWorkItems({ text, limit: 6 })
-        .then((page) => {
-          if (!cancelled) setResults(page.workItems.filter((item) => item.id !== id))
-        })
-        .catch(() => {
-          if (!cancelled) setResults([])
-        })
-    }, 200)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [query, id])
-  return results
 }
 
 function SectionKicker() {
