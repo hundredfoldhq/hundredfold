@@ -73,14 +73,14 @@ function writtenWithin(file: string, ms: number): boolean {
 
 /**
  * Whether the port shows that the process the record names is still the gateway. Holding the recorded
- * port does, whatever its command looks like. Not holding it says otherwise only of a process nothing
- * else is known about, and only once the record is older than a gateway takes to start.
+ * port does, whatever its command looks like. Where neither the command nor the port says so, a process
+ * whose command cannot be read still counts until the record is older than a gateway takes to start.
  */
 function portShowsGateway(candidate: Candidate, unreadable: boolean): boolean {
   const { pid, info, recordFile, ifUnreadable } = candidate;
   const listens = typeof info?.port === "number" ? pidListensOn(pid, info.port) : undefined;
-  if (listens || !unreadable) return listens === true;
-  return (listens === undefined && ifUnreadable) || writtenWithin(recordFile, BOOT_MS);
+  if (listens === undefined && ifUnreadable) return true;
+  return listens === true || (unreadable && writtenWithin(recordFile, BOOT_MS));
 }
 
 /** Whether a live process is a gateway of the home, by its command, its environment and the port it holds. */
@@ -91,7 +91,8 @@ function runsAsGateway(candidate: Candidate, disowned: boolean): boolean {
   // The record says this number was someone else's. A daemon given it again, after a reboot, has its
   // PID file before its own record: it is taken only when its environment names this home.
   if (disowned) return named === "this";
-  if (named === "another") return false;
+  // An empty command is a process that has ended, whose port cannot be read either.
+  if (named === "another" || command === "") return false;
   if (command !== undefined && isGatewayCommandLine(command)) return true;
   // Only the PID file names it: a daemon that has no record yet, or has withdrawn it to shut down.
   if (info?.pid !== pid) return command === undefined;
@@ -112,7 +113,7 @@ function isPidOfAnotherProcess(pid: unknown): pid is number {
  * and the record's has to hold the port.
  *
  * `ifUnreadable` is for a caller that moves, rewrites or deletes the home on a "no": a live process
- * counts where nothing about it can be read, and another user's is judged like one of this user's.
+ * counts where the port it holds cannot be read, and another user's is judged like one of this user's.
  */
 export function isGatewayPidOfHome(home: string, pid: unknown, { ifUnreadable = false } = {}): boolean {
   if (!isPidOfAnotherProcess(pid)) return false;
@@ -126,7 +127,8 @@ export function isGatewayPidOfHome(home: string, pid: unknown, { ifUnreadable = 
     && runsAsGateway({ pid, identity, info, recordFile, ifUnreadable }, says === "identity");
 }
 
-function readPidFile(home: string): number | undefined {
+/** The number in the PID file: undefined with no file to read, NaN when it holds none. */
+export function readPidFile(home: string): number | undefined {
   try {
     return Number.parseInt(fs.readFileSync(path.join(home, "gateway.pid"), "utf-8"), 10);
   } catch {

@@ -150,7 +150,11 @@ describe("a gateway whose record holds no identity", () => {
     vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error("not permitted"), { code: "EPERM" }); });
 
     expect(isGatewayPidOfHome(home, gateway, { ifUnreadable: true })).toBe(true);
-    expect(isGatewayPidOfHome(home, stranger, { ifUnreadable: true })).toBe(false);
+    // Nothing holds the port. Elsewhere lsof does not say so of a process it may not look into.
+    if (process.platform === "linux") {
+      writeRecord({ pid: stranger });
+      expect(isGatewayPidOfHome(home, stranger, { ifUnreadable: true })).toBe(false);
+    }
   });
 
   itNeedsProc("is not a process that has ended and is not yet collected", async () => {

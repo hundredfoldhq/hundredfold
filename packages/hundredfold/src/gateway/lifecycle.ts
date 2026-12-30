@@ -20,7 +20,7 @@ import { withOpencodeAccountKeys } from "../shared/child-env.js";
 import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
 import { parseNetstatListeners, readNetstatTable } from "./netstat.js";
 import { launchUnderway, recordLaunch } from "./launch-record.js";
-import { isGatewayPidOfHome } from "./home-gateway.js";
+import { isGatewayPidOfHome, readPidFile } from "./home-gateway.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { parseNetstatAddress } from "./netstat.js";
@@ -36,7 +36,7 @@ export async function startForeground(config: HundredfoldConfig): Promise<void> 
   let shuttingDown = false;
   // At exit and no sooner: until then this gateway may still hold the port. Nothing else withdraws the file
   // when a signal ends the daemon, as at a reboot, and the number is another process's after it.
-  process.on("exit", withdrawPidFile);
+  process.on("exit", () => removePidFileOf(process.pid));
 
   const shutdown = async () => {
     if (shuttingDown) {
@@ -67,15 +67,19 @@ const IF_STOPPED_FLAG = "--if-stopped";
 /** Whether this daemon was told to give way and another launch is under way. It then withdraws its PID file. */
 export function daemonGivesWay(argv: string[] = process.argv): boolean {
   if (!argv.includes(IF_STOPPED_FLAG) || !launchUnderway(HUNDREDFOLD_HOME_IDENTITY)) return false;
-  withdrawPidFile();
+  removePidFileOf(process.pid);
   return true;
 }
 
-/** Remove the PID file if it names this process. */
-function withdrawPidFile(): void {
+/**
+ * Remove the PID file if it still names `pid`. It may go at any moment, as the gateway it names exits, or
+ * name a fresh daemon already; one that cannot be removed is stale and is judged as that when it is read.
+ */
+function removePidFileOf(pid: number): void {
+  if (!Object.is(readPidFile(HUNDREDFOLD_HOME), pid)) return;
   try {
-    if (fs.readFileSync(PID_FILE, "utf-8").trim() === String(process.pid)) fs.unlinkSync(PID_FILE);
-  } catch { /* no PID file to withdraw */ }
+    fs.rmSync(PID_FILE, { force: true });
+  } catch { /* best effort */ }
 }
 
 /** Built layout puts this file at dist/src/gateway/; the fallback covers the rest. */
@@ -335,8 +339,8 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
   const targetPort = port ?? resolvePort();
 
   // Try PID file first
-  if (fs.existsSync(PID_FILE)) {
-    const pid = parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10);
+  const pid = readPidFile(HUNDREDFOLD_HOME);
+  if (pid !== undefined) {
     const portOwner = lookupPidOnPort(targetPort);
     const commandLooksLikeGateway = pidLooksLikeGateway(pid);
     // A PID file copied along with another instance's home names that instance's
@@ -352,7 +356,7 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
             ? `PID file points to ${pid}, but port ${targetPort} ownership could not be verified and the process does not look like Hundredfold. Cleaning up stale PID file.`
             : `PID file points to ${pid}, but port ${targetPort} is owned by ${portOwner.pid}. Cleaning up stale PID file.`,
       );
-      fs.unlinkSync(PID_FILE);
+      removePidFileOf(pid);
     } else {
       assertPidBelongsToThisInstance(pid, targetPort, options);
       try {
@@ -363,7 +367,7 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
         const code = (err as NodeJS.ErrnoException).code;
         if (code === "ESRCH") {
           logger.warn(`Process ${pid} not found. Cleaning up stale PID file.`);
-          fs.unlinkSync(PID_FILE);
+          removePidFileOf(pid);
         } else {
           throw err;
         }
@@ -426,16 +430,7 @@ export async function stopAndWait(
     const portOwner = lookupPidOnPort(targetPort);
     if (!shouldSignalPidFileProcess(pid, portOwner, pidLooksLikeGateway(pid))) {
       logger.warn(`Process ${pid} no longer verifies as the gateway for port ${targetPort} after SIGTERM — not force-killing it`);
-      try {
-        if (
-          fs.existsSync(PID_FILE) &&
-          parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10) === pid
-        ) {
-          fs.unlinkSync(PID_FILE);
-        }
-      } catch {
-        // best-effort cleanup; a leftover stale file self-heals (see signalGateway)
-      }
+      removePidFileOf(pid);
       return true;
     }
     assertPidBelongsToThisInstance(pid, targetPort, options);
@@ -455,16 +450,7 @@ export async function stopAndWait(
 
   // Only remove the PID file if it still refers to the process we stopped —
   // a fresh daemon may have overwritten it already.
-  try {
-    if (
-      fs.existsSync(PID_FILE) &&
-      parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10) === pid
-    ) {
-      fs.unlinkSync(PID_FILE);
-    }
-  } catch {
-    // best-effort cleanup; a leftover stale file self-heals (see signalGateway)
-  }
+  removePidFileOf(pid);
   return true;
 }
 
@@ -687,8 +673,8 @@ export interface GatewayStatus {
 export function getStatus(port?: number): GatewayStatus {
   const targetPort = port ?? resolvePort();
 
-  if (fs.existsSync(PID_FILE)) {
-    const pid = parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10);
+  const pid = readPidFile(HUNDREDFOLD_HOME);
+  if (pid !== undefined) {
     if (isGatewayPidOfHome(HUNDREDFOLD_HOME, pid)) return { running: true, pid };
     // Stale PID file — fall back to port check.
     const portPid = findPidOnPort(targetPort);

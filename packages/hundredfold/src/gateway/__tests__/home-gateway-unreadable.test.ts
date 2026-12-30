@@ -20,19 +20,37 @@ const writeRecord = ({ old = true, recorded = pid } = {}): void => {
 };
 const running = (ifUnreadable: boolean): boolean => isHomeGatewayRunning(home, { ifUnreadable });
 
+const makeHome = async (): Promise<void> => {
+  home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "home-gateway-unreadable-")));
+  pid = await startStranger();
+};
+const cleanUp = async (): Promise<void> => {
+  vi.unstubAllGlobals();
+  vi.mocked(pidListensOn).mockReset();
+  await stopStandIns();
+  fs.rmSync(home, { recursive: true, force: true });
+};
+
+/** Another user's process, or one whose descriptors are closed to us: its command is read, its port is not. */
+describe.skipIf(process.platform === "win32")("where the port a process holds cannot be read", () => {
+  beforeEach(makeHome);
+  afterEach(cleanUp);
+
+  it("answers ifUnreadable for a command that is not one we know", () => {
+    answer(undefined);
+    writeRecord({ old: false });
+    expect(running(false)).toBe(false);
+    expect(running(true)).toBe(true);
+  });
+});
+
 /** Windows: neither an identity, a command line nor an environment is read, so the port is all there is. */
 describe("where nothing can be read of a process", () => {
   beforeEach(async () => {
-    home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "home-gateway-unreadable-")));
-    pid = await startStranger();
+    await makeHome();
     vi.stubGlobal("process", Object.create(process, { platform: { value: "win32" } }));
   });
-  afterEach(async () => {
-    vi.unstubAllGlobals();
-    vi.mocked(pidListensOn).mockReset();
-    await stopStandIns();
-    fs.rmSync(home, { recursive: true, force: true });
-  });
+  afterEach(cleanUp);
 
   it.each([true, false])("takes the recorded process that holds the recorded port (ifUnreadable %s)", (ifUnreadable) => {
     answer(true);
