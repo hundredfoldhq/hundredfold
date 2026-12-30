@@ -154,19 +154,16 @@ describe("transcript redaction of the session capability", () => {
     "in camel case": (v) => `sessionCapability=${v}`,
   };
 
+  const COOKIE = "c00kie-Zk4Tq8Wn2Lp6";
+  const NEXT_LINES = [`Cookie: sid=${COOKIE}`, `Set-Cookie: sid=${COOKIE}; Path=/`].flatMap((header) => [`\n${header}`, `\r\n${header}`]);
+
   for (const [label, assigned] of Object.entries(ASSIGNED)) {
     it(`hides it and the cookie on the next line of a JSON string: ${label}`, () => {
-      const cookie = "c00kie-Zk4Tq8Wn2Lp6";
-      for (const header of [`Cookie: sid=${cookie}`, `Set-Cookie: sid=${cookie}; Path=/`]) {
-        for (const lineBreak of ["\n", "\r\n"]) {
-          const text = JSON.stringify({ out: `${assigned(VALUES[0])}${lineBreak}${header}` });
-          for (const shown of [text, JSON.stringify({ stdout: text })]) {
-            for (const hidden of [redactText(shown), redactLargeText(shown)]) {
-              expect(hidden, shown).not.toContain(cookie);
-              expect(hidden, shown).not.toContain(VALUES[0]);
-            }
-          }
-        }
+      const texts = NEXT_LINES.map((nextLine) => JSON.stringify({ out: `${assigned(VALUES[0])}${nextLine}` }));
+      for (const shown of [...texts, ...texts.map((stdout) => JSON.stringify({ stdout }))]) {
+        const hidden = `${redactText(shown)}\n${redactLargeText(shown)}`;
+        expect(hidden, shown).not.toContain(COOKIE);
+        expect(hidden, shown).not.toContain(VALUES[0]);
       }
     });
   }
