@@ -18,7 +18,10 @@ a note, and the change shows on the page as it happens. Cover what a real notes 
   people need to be different. Agents have their own, in Markdown. Human notes are made for people, and agents can read
   them.
 
-What this spec takes from that answer:
+- Q: Can agents change human notes, or only read them? → A: Yes, live, with one-click undo, and a lock that makes a note
+  read-only for agents.
+
+What this spec takes from the first answer:
 
 - There are two kinds of note, side by side in Notes. Neither is a copy of the other.
 - Agent notes stay as they are today. Only human notes get the new page and canvas.
@@ -74,7 +77,8 @@ the app, and finds it again by a word in it.
 ### User Story 2 - See an agent's changes as they happen (Priority: P1)
 
 The operator has a human note open. An agent updates it. The agent's name shows, the blocks it changed are marked, and the
-text appears. The operator keeps typing and loses nothing. How far agents may go in a human note is FR-009.
+text appears. The operator keeps typing and loses nothing. A note the operator has locked
+stays as they left it.
 
 **Why this priority**: without it, the operator and an agent cannot work on one page together.
 
@@ -91,7 +95,9 @@ with the note tools it has today. Both browsers end the same, with everyone's wo
    version it read is no longer held, it is told to read again and nothing changes.
 4. **Given** an agent's change, **When** the operator presses undo on it, **Then** only that change is reversed, even if
    others have edited since.
-5. **Given** an agent in a closed department, **When** it lists, reads or edits, **Then** it reaches only that
+5. **Given** a locked note, **When** an agent tries to change it by any route, **Then** the change is refused, the agent is
+   told the note is locked, and the note is the same.
+6. **Given** an agent in a closed department, **When** it lists, reads or edits, **Then** it reaches only that
    department's notes, as today.
 
 ---
@@ -167,6 +173,8 @@ The operator opens a human note's history, sees who changed what and when, agent
 
 - **An agent looks for a human note with a shell**: it is not in `knowledge/`, so the agent has to use the note tools or
   search. The note tools' results say so.
+- **The operator locks a note while an agent is changing it**: changes already shown stay and can be undone. Later ones are
+  refused.
 - **Two agents save the same agent note**: the second is told to read again, as today.
 - **An agent is unsure where to write**: a new note from an agent is an agent note, unless it was asked for a human one.
 - **The connection drops while typing**: typing continues, the page says it is offline, and the words merge on return.
@@ -200,9 +208,10 @@ The operator opens a human note's history, sees who changed what and when, agent
   read the note. Nobody's accepted words may be lost.
 - **FR-008**: Every change to a human note MUST carry who made it: the person, or the agent and its chat. Open notes MUST
   show an agent's name and the blocks it changed.
-- **FR-009**: Agents MUST be able to read human notes. Agents MAY change them [NEEDS CLARIFICATION: at once with undo,
-  only as suggestions the operator accepts, or not at all?].
-- **FR-010**: Agents MUST be able to read canvas text, and to add and connect cards as far as FR-009 lets them.
+- **FR-009**: An agent's change to a human note MUST take effect at once, and the operator MUST be able to undo it in one
+  click. The operator MUST be able to lock any human note. Agents can read a locked note but not change it, and only the
+  operator can lock or unlock.
+- **FR-010**: Agents MUST be able to read canvas text, and to add and connect cards in a note that is not locked.
 - **FR-011**: An agent in a closed department MUST NOT list, find or read a human note unless it is in that department's
   folder. This is the limit agent notes have today, and it MUST hold for live documents, history and search.
 
@@ -252,7 +261,7 @@ The operator opens a human note's history, sees who changed what and when, agent
 ### Key Entities
 
 - **Agent note**: a Markdown file, as today.
-- **Human note**: title, folder, blocks, canvas elements, created and changed (when, by whom).
+- **Human note**: locked or not, title, folder, blocks, canvas elements, created and changed (when, by whom).
 - **Block**: a lasting id, kind, content, order.
 - **Canvas element**: a card, shape or connector, with a position.
 - **Change**: who, which chat, when, which blocks, and enough to undo it.
