@@ -33,13 +33,14 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T010 Tables (`G/notes/human/schema.ts`), made at boot on a new and an existing database, on Windows too.
 - [ ] T011 `G/notes/human/authors.ts` and `text_authors`: Todos, comments, projects, repeating Todos, cron jobs and both kinds of
       hook, by every route that writes one: the app, tools, members, members' own agents, the command line, custom apps and
-      Google Calendar. Todos the gateway makes copy their source. Tests: an edit after an unknown writer keeps the unknown;
+      Google Calendar. Todos the gateway makes take the writers their source has now. Tests: an edit after an unknown writer keeps the unknown;
       a job switched off and on, or changed on disk; a project described by a member; a comment edited by another owner; an
       agent that repeats a member's words. Existing Todo, cron and hook tests stay as they are.
 - [ ] T012 `session_note_people`, as a required argument of every function that writes `session_people`, and the one function in
       P7 that joins it with the Todo's writers. Tests: each start with the gateway's own words says `nobody`; a chat from
       before the upgrade reaches nothing once the operator is confirmed; a personal agent's chat after a reply that carries
-      a member's words; a chat let go by its Todo; a hook whose link to its Todo was refused; a wake that quotes a child.
+      a member's words; a chat let go by its Todo, or whose Todo
+      changes project; a hook whose link to its Todo was refused; a wake that quotes a child.
       Personal agents are judged exactly as before.
 - [ ] T013 `G/notes/human/access.ts` (P7): people, then each row of the FR-031 table, then closed departments. One test for each
       cell, and for: another person commenting on the Todo after the chat started; a deleted comment; an unrecorded author
@@ -108,7 +109,9 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T061 Notes in the board members' app, through their own router and socket lists; the four tools for their own agents, for
       human notes only.
 - [ ] T062 Removing, disabling and demoting an account, and handing the operator over (data-model.md, last section).
-- [ ] T063 The remote connector: its person's notes, and the private notice.
+- [ ] T063 The remote connector: its person's notes, and the private notice. Tests: a reply that carries a member's words closes
+      notes to it, and an hour later they open again; a chat it started within that hour stays closed; a second reply starts
+      the hour again (FR-031).
 
 ## Stage 8: before it reaches `main`
 

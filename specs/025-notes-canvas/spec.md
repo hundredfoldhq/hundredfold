@@ -318,7 +318,7 @@ editing; both type while an agent edits; the owner takes the access back, and th
   - wrote or edited the title or body of the Todo it works on, or the name or description of that Todo's project, or
     wrote or edited a comment on it. This is judged each time it reaches for a note, so a restart changes nothing. Text
     since edited out or deleted still counts for a chat that could have read it;
-  - wrote or edited the prompt of the cron job or hook that started it, or set that hook off;
+  - wrote or edited the name or prompt of the cron job or hook that started it, or set that hook off;
   - is behind the chat that started it, messaged it, or that it is a copy of.
 
   Where an agent wrote any of that text, everyone behind that agent's chat counts as having written it. Where the gateway
@@ -327,7 +327,7 @@ editing; both type while an agent edits; the owner takes the access back, and th
   unknown or was not recorded counts as somebody else once the operator's account is confirmed. That is never the same as
   nobody. An author is recorded for the exact text they wrote, so a prompt changed outside the app has none.
 
-  The operator MUST be able to **take on** a cron job or hook as their own after seeing its prompt, whether its author is
+  The operator MUST be able to **take on** a cron job or hook as their own after seeing its name and prompt, whether its author is
   unrecorded or somebody else, and a Todo whose writer was not recorded. That covers only the text they were shown: if it
   has changed since, it is refused and shown again. It never covers text on a Todo, or its project's, that somebody else
   is known to have written. It does not open notes to a chat that had already started. It is accepted only where the
@@ -347,6 +347,10 @@ editing; both type while an agent edits; the owner takes the access back, and th
 
   The middle column also needs nobody except that person to be behind the chat.
 
+  A remote connector has one chat for life, so its person cannot start a new one. On that chat only, somebody added by a
+  reply or a message stops counting one hour after they were last added. Its person always counts. What the chat starts or
+  messages within the hour carries them as usual.
+
 - **FR-032**: To anybody who may not read a note, every route MUST answer as if it did not exist: lists, search and its
   index, history, links, live updates, exports, notices, the agents' tools, and chats that read it. In particular:
   - Its pictures and exports MUST NOT go in the shared file store, whose list every owner and agent can read.
@@ -364,7 +368,8 @@ editing; both type while an agent edits; the owner takes the access back, and th
 - **FR-035**: Before the operator's first human note, and on every open note, the app MUST say that the company's agents
   can read and edit it. It and the help MUST say what is not stopped: an agent can repeat a note elsewhere, and something
   it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
-  instructions, skills and agent notes, which another instance owner can edit. On a Todo that somebody else wrote on, or
+  instructions, skills and agent notes, which another instance owner can edit. So can somebody's words that a remote
+  connector's own app still holds after the hour in FR-031. On a Todo that somebody else wrote on, or
   whose project they described, the app MUST say that its agents cannot reach the operator's notes. Where the writer was
   only not recorded, it MUST say that instead, and offer to take the Todo on.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or

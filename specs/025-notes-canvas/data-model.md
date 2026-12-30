@@ -59,7 +59,7 @@ Giving access ends every change still being typed, so none has text in its recor
 ## Who wrote the instructions
 
 **`text_authors`** (`kind`, `ref`, `person`, `at`, `until`, `fingerprint`): `kind` is todo (title and body), comment, project
-(name and description), series, cron, board_hook or calendar_hook. A row for everybody who wrote or edited it. When an agent
+(name and description), series, cron (name and prompt), board_hook or calendar_hook (the same). A row for everybody who wrote or edited it. When an agent
 wrote it, a row for everyone behind its chat, for notes (plan.md, P7). The rows are never in a job's or hook's own file, which
 anybody with a shell could write.
 
@@ -68,7 +68,8 @@ anybody with a shell could write.
 - **On a read**: if the text now does not match the newest fingerprint, or has none, `unrecorded` counts as well.
 - **Rows are never removed.** `until` is set only by taking the text on. A chat that started before `until` still counts the
   row.
-- **Made by the gateway**: a cron job's Todo and a repeating Todo's occurrence copy the rows of their source. A Todo from a
+- **Made by the gateway**: a cron job's Todo and a repeating Todo's occurrence get the writers of their source who count at
+  that moment, not rows closed by `until`, with a fingerprint of the Todo's own text. A Todo from a
   calendar event or a custom app gets `unrecorded`.
 - **Comments from before this table**: the account that wrote it, if that was kept (`work-items/comment-meta.ts:84`) and the
   comment was never edited. Otherwise `unrecorded`.
@@ -85,8 +86,12 @@ started is not changed by it: it may have read a comment that is gone and could 
 **`session_note_people`** (`session_id`, `person`, `at`): everybody behind a chat, for notes, apart from the writers of the Todo
 it works on now. Rows are only added. Written beside `session_people` by the same functions, from an argument they must be
 given, and before the early return for a personal agent's chat. The gateway's own words add `nobody`. No rows means
-`unrecorded`, and the first write to such a chat adds `unrecorded` too. The remote connector's one lasting chat starts its list
-from its verified email, as it starts `session_people`.
+`unrecorded`, and the first write to such a chat adds `unrecorded` too. `at` moves forward each time somebody is added again.
+
+The remote connector's one lasting chat starts its list from its verified email, as it starts `session_people`. The email always
+counts. Anybody else on that chat counts for one hour after `at`, the time its marks are handed on for
+(`calendar/privacy/marks.ts:15`): in every other chat the way back is a new chat, and this one has none. What it starts or
+messages in that hour gets them in full, and keeps them.
 
 ## Marks
 

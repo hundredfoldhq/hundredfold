@@ -45,6 +45,7 @@ Lines verified against `origin/main` at `2acf85fda`. `G/` = `packages/hundredfol
 | `G/calendar/privacy/personal-employees.ts:92` | `onlyPersonBehind`: everybody behind is this person, or nobody | **reused** as the one test both ways ask |
 | `G/calendar/privacy/session-people.ts:75` | who is behind a chat. It leaves out who wrote its instructions, on purpose | **unchanged**. Its module gains a list of its own for notes |
 | `G/calendar/privacy/people-writes.ts:18` | `recordWriters`, which adds nobody to a personal agent's chat | the notes list is written before that early return |
+| `G/gateway/remote-mcp/principal.ts:17`, `G/calendar/privacy/marks.ts:15` | the connector's one chat for each email, and the hour it hands marks on for | the same hour for who is behind it |
 | `G/calendar/privacy/marks.ts:17`, `:98`, `:109` | a chat's private marks, copied and handed on. By board | gains marks by note, in the same functions |
 | `G/calendar/privacy/session-access.ts:34`, `:55` | who may open or list a chat; 42 uses across the gateway | **extended** here, so these callers follow |
 | `G/calendar/privacy/detect.ts:130` | `privateBoardsCarried`: what a reply, frame or message carries, by board | gains the notes carried, for the three rows below |
@@ -196,7 +197,8 @@ are judged by it, and it leaves people out on purpose: who wrote a hook, and who
 - A chat with no rows is "not recorded". It is never read as nobody.
 - When the gateway quotes a Todo, as hooks and the wake for settled children do, that Todo's writers are added, whether or not
   the chat is linked to it.
-- When a chat lets go of a Todo, the Todo's writers are copied into its list first.
+- When a chat lets go of a Todo, or its Todo moves to another project, the writers it had are copied into its list first.
+- The remote connector's one chat lasts for life, so whoever a reply adds to it counts for an hour, as its marks do.
 
 *Writers of text* are kept with a fingerprint of the text: Todos, comments, projects, repeating Todos, cron jobs and hooks.
 
@@ -205,7 +207,7 @@ are judged by it, and it leaves people out on purpose: who wrote a hook, and who
 - A writer is recorded only if the text changed. Switching a job off and on records nobody.
 - The gateway reloads `cron/jobs.json` whenever it changes on disk (`G/gateway/watcher.ts:136`), so a name kept in that file
   would prove nothing.
-- A Todo the gateway makes takes the writers of its source. Without that, a job the operator took on would be refused, because
+- A Todo the gateway makes takes the writers its source has now. Without that, a job the operator took on would be refused, because
   each run works on a new Todo.
 
 ### P8. Chats that read a note are marked by note
