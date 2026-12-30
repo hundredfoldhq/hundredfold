@@ -180,6 +180,40 @@ describe("a day skipped long ago", () => {
   });
 });
 
+describe("a day skipped long ago, where only the earlier one still says what it was for", () => {
+  const monthLater = () => vi.setSystemTime(new Date(at("2027-02-03", "10:00")));
+  /** Opened again, and looked at at once by the one look that asks for it, before anything else has run. */
+  function reopenAndLook(seriesId: string, todoId: string): void {
+    s.transition(todoId, "backlog", "operator", { human: true });
+    s.series.sweepOneSeries({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, seriesId, todoId);
+  }
+
+  it("comes back though the order has been removed since", async () => {
+    const { earlier, later: series, E, L } = await pair({ kind: "must_do" });
+    await skip(E);
+    const { orders } = (await s.ok(s.h.operator("GET", "/api/calendar/series"))).series.find((row: { id: string }) => row.id === series);
+    await s.ok(s.h.operator("PATCH", `/api/calendar/series/${series}`, { orders: [{ do: "remove", order: orders.after[0].id }] }));
+    await settled();
+    monthLater();
+    reopenAndLook(earlier, E);
+    expect(s.statusOf(L)).toBe("backlog");
+  });
+
+  it("brings a whole chain back in that one look", async () => {
+    const extra = { kind: "must_do", stackLimit: 100 };
+    const [a, b, c] = [await s.repeat("First", "operator", extra), await s.repeat("Second", "operator", extra), await s.repeat("Third", "operator", extra)];
+    await s.order(b, a);
+    await s.order(c, b);
+    await s.quiet();
+    const [A, B, C] = [s.today(a), s.today(b), s.today(c)];
+    await skip(A);
+    expect([s.statusOf(B), s.statusOf(C)]).toEqual(["cancelled", "cancelled"]);
+    monthLater();
+    reopenAndLook(a, A);
+    expect([s.statusOf(B), s.statusOf(C)]).toEqual(["backlog", "backlog"]);
+  });
+});
+
 describe("what is left alone", () => {
   it("drops nothing under \"Comes after\" where other repeats are under \"Must come after\"", async () => {
     await pair();

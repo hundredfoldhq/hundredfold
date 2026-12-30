@@ -138,6 +138,20 @@ describe("setting an order", () => {
     expect(statuses(later)).toEqual(["cancelled", "backlog"]);
   });
 
+  it("holds no day back for an earlier one that was skipped before it", async () => {
+    const [a, b] = [await s.repeat("Warm-up"), await s.repeat("Set up")];
+    const later = await s.repeat("Practice", "operator", mustDo(0));
+    await s.order(later, a);
+    await s.quiet();
+    const [A, B, L] = [s.today(a), s.today(b), s.today(later)];
+    await skip(A);
+    await skip(B);
+    await s.order(later, b);
+    await s.reopen("operator", A);
+    await settled();
+    expect(s.statusOf(L)).toBe("backlog");
+  });
+
   it("is not undone from the list of changes, so no Undo drops a day", async () => {
     const pair = await twoDays();
     await skip(s.today(pair.earlier));
