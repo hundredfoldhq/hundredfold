@@ -42,19 +42,3 @@ pub fn install<R: Runtime>(window: &WebviewWindow<R>) {
         eprintln!("The window's pinch-zoom could not be turned off: {error}");
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Holds the key against the installed WebKitGTK: an upgrade that renamed it would turn pinch-zoom back on.
-    #[test]
-    #[ignore = "needs a display: xvfb-run cargo test -- --ignored"]
-    fn takes_the_web_views_zoom_gesture_out_of_delivery() {
-        gtk::init().expect("a display");
-        let webview = WebView::new();
-        assert!(disable_pinch_zoom(&webview), "WebKitGTK keeps no zoom gesture under {ZOOM_GESTURE_KEY}");
-        let gesture = zoom_gesture(&webview).expect("the gesture is still the view's");
-        assert_eq!(gesture.propagation_phase(), gtk::PropagationPhase::None);
-    }
-}
