@@ -148,7 +148,7 @@ const image = (series: Series) => ({
 });
 
 /** What of a repeating Todo becomes the words of each Todo it makes. */
-const seriesText = ({ template }: Series) => [template.title, template.body];
+export const seriesText = ({ template }: Series) => [template.title, template.body];
 
 /** Add a series, or write it over the one with its id; returns the new version. */
 export function writeSeries(db: DatabaseType, set: ChangeSet, series: Series, writers?: TextWriters): number {

@@ -3,6 +3,7 @@ import { orgRegistry } from "../gateway/org-registry.js";
 import { seriesProjectAsked, writeProjectOf } from "../gateway/project-ref-request.js";
 import { json } from "../gateway/route-helpers.js";
 import { checkAssignee } from "../gateway/todo-assignee.js";
+import { UNRECORDED_WRITERS, writersNow, type TextWriters } from "../notes/human/authors.js";
 import { initDb } from "../shared/db.js";
 import { boardOfTodo } from "../work-items/board-of.js";
 import { isDepartmentArchived } from "../work-items/department-archive.js";
@@ -23,7 +24,7 @@ import { toldSeriesProject, withSeriesProject } from "./series-project.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
-  listSeriesUnder, readSeries, rearmAfterChange, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
+  listSeriesUnder, readSeries, rearmAfterChange, seriesText, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
@@ -446,6 +447,26 @@ function requireFields(body: Body): void {
   }
 }
 
+/** Everybody recorded for the repeat a new one is made from. One that is gone, or that the caller may not read, cannot be told. */
+function sourceWriters({ r, db, caller }: Write, id: string): TextWriters {
+  const source = readSeries(db, id);
+  const readable = source && source.endedAt === null && readsBoardOf(r, db, caller, source) && resolveCalendarOwner(caller, source.owner).ok;
+  return readable ? writersNow(db, { kind: "series", ref: id }, seriesText(source)) : UNRECORDED_WRITERS;
+}
+
+/**
+ * Who wrote a new repeat's words (specs/025-notes-canvas, FR-030). One made from another names it in `copyOf` (Add another
+ * time), and takes its writers with whoever makes it, who may never have read what it says. The app always sends `copyOf`,
+ * empty for none, so a person's request without it may come from an older page that copied and could not say.
+ */
+function newSeriesWriters(write: Write): TextWriters {
+  const maker = write.r.deps.writers?.() ?? UNRECORDED_WRITERS;
+  const copyOf = write.r.route.url.searchParams.get("copyOf");
+  if (copyOf) return [...maker, ...sourceWriters(write, copyOf)];
+  const olderPage = copyOf === null && write.caller.kind === "person" && !write.caller.gateway;
+  return olderPage ? [...maker, ...UNRECORDED_WRITERS] : maker;
+}
+
 async function createSeries(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const owner = write && ownerFor(r, write.caller, write.body.owner);
@@ -466,7 +487,8 @@ async function createSeries(r: CalendarRequest): Promise<void> {
   };
   const filled = applyBody(write, blank, now);
   const series = { ...filled, owedFrom: runningPeriodStart(filled.rule, filled.startsOn, localDate(now, zone)) };
-  const version = commitChangeSet(write.db, owner, author(write, owner), (set) => writeSeries(write.db, set, series, r.deps.writers?.()));
+  const writers = newSeriesWriters(write);
+  const version = commitChangeSet(write.db, owner, author(write, owner), (set) => writeSeries(write.db, set, series, writers));
   sweepOneSeries({ db: write.db, config, now }, series.id);
   json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version }, 201);
 }

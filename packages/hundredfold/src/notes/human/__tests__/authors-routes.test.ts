@@ -248,6 +248,36 @@ describe("repeating Todos", () => {
     expect(made.length).toBeGreaterThan(0);
     for (const todo of made) expect(recorded("todo", todo)).toEqual(["@operator"]);
   });
+
+  const repeat = (title: string) => ({ board: "ops", template: { title, body: "Read the notes" }, rule: { freq: "daily", interval: 1 }, kind: "must_do" });
+  const make = async (send: () => Promise<{ body: any }>) => (await send()).body.series.id as string;
+  const writersOfSeries = (id: string) => recorded("series", id).sort();
+  const onOwnCalendar = async (member: Member) => asMember(member, "PATCH", "/api/calendar/settings", { enabled: true });
+
+  it("gives a repeat made from another everybody recorded for that one, with whoever makes it", async () => {
+    await onOwnCalendar(owner);
+    const source = await make(() => asMember(owner, "POST", "/api/calendar/series?copyOf=", repeat("Stretch")));
+    // Somebody else had a hand in it.
+    authors.recordText(h.db, { kind: "series", ref: source }, null, ["Stretch", "Read the notes"], [person(other)]);
+    const copy = await make(() => asMember(owner, "POST", `/api/calendar/series?copyOf=${source}`, repeat("Stretch")));
+    expect(writersOfSeries(copy)).toEqual([person(owner), person(other)].sort());
+  });
+
+  it("reads a source that is gone, or that the caller may not read, as unrecorded", async () => {
+    const gone = await make(() => asMember(owner, "POST", "/api/calendar/series?copyOf=no-such-repeat", repeat("Walk")));
+    expect(writersOfSeries(gone)).toEqual([person(owner), "unrecorded"].sort());
+    await onOwnCalendar(other);
+    const theirs = await make(() => asMember(other, "POST", "/api/calendar/series?copyOf=", repeat("Run")));
+    const copy = await make(() => asMember(owner, "POST", `/api/calendar/series?copyOf=${theirs}`, repeat("Run")));
+    expect(writersOfSeries(copy)).toEqual([person(owner), "unrecorded"].sort());
+  });
+
+  it("does not record only the person for a request from a page that cannot say what it copied", async () => {
+    const fresh = await make(() => asMember(owner, "POST", "/api/calendar/series?copyOf=", repeat("Swim")));
+    expect(writersOfSeries(fresh)).toEqual([person(owner)]);
+    const older = await make(() => asMember(owner, "POST", "/api/calendar/series", repeat("Swim")));
+    expect(writersOfSeries(older)).toEqual([person(owner), "unrecorded"].sort());
+  });
 });
 
 const hook = (name: string, prompt: string, event = "todo.created") => ({ name, event, enabled: false, action: { spawn: { employee: "alice", prompt } } });
