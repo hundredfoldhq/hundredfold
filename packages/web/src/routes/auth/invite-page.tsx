@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react"
 import { AccountPageFrame, passwordProblem, PasswordFields } from "@/components/auth/account-page-parts"
-import { AccountField, ErrorBanner, LINK_UNUSABLE, submitClass } from "@/components/auth/account-form-parts"
+import { AccountField, LINK_UNUSABLE, submitClass } from "@/components/auth/account-form-parts"
 import { AuthStateIcon, AuthStateLabel } from "@/components/auth/auth-motion"
 import { useLinkFlow } from "@/components/auth/use-link-flow"
 import { SignedInGate } from "@/components/auth/signed-in-notice"
@@ -8,6 +8,7 @@ import { Check, User } from "@/components/ui/icon"
 import { gatewayTransport } from "@/lib/gateway-transport"
 import { accountsApi, BOARD_ROLE_HINT, BOARD_ROLE_LABEL, forgetFragmentToken, takeFragmentToken, type InviteInspectWire } from "@/lib/accounts-api"
 import { PRODUCT_NAME } from "@/lib/brand"
+import { Banner } from "@/components/ui/banner"
 
 const NAME_MAX = 80
 
@@ -36,7 +37,7 @@ function InviteFlow({ token }: { token: string | null }) {
   if (phase.kind === "unusable") {
     return (
       <AccountPageFrame title="Invite link">
-        <ErrorBanner>{LINK_UNUSABLE}</ErrorBanner>
+        <Banner level="error" aria-live="polite" className="animate-auth-reveal">{LINK_UNUSABLE}</Banner>
       </AccountPageFrame>
     )
   }
@@ -44,7 +45,7 @@ function InviteFlow({ token }: { token: string | null }) {
     return (
       <AccountPageFrame title="Invite link">
         <div className="flex flex-col gap-[var(--space-3)]">
-          <ErrorBanner>{flow.failedText}</ErrorBanner>
+          <Banner level="error" aria-live="polite" className="animate-auth-reveal">{flow.failedText}</Banner>
           <button type="button" onClick={() => void flow.retry()} disabled={flow.retryBlocked} className={submitClass}>
             Try again
           </button>
@@ -146,7 +147,7 @@ function InviteForm({ info, submit }: { info: InviteInspectWire; submit: Submit 
           describedBy={form.message ? errorId : undefined}
         />
 
-        {form.message && <ErrorBanner id={errorId}>{form.message}</ErrorBanner>}
+        {form.message && <Banner level="error" id={errorId} aria-live="polite" className="animate-auth-reveal">{form.message}</Banner>}
 
         <button type="submit" disabled={form.busy} aria-label={form.busy ? "Creating your account" : "Create account"} className={submitClass}>
           <AuthStateIcon busy={form.busy} idleIcon={Check} size={16} />

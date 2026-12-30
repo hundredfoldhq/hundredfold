@@ -63,6 +63,7 @@ import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
 import { onComposerFocusRequest } from "./composer-focus"
 import { SessionsPending, TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
+import { raiseNotice } from "@/lib/notices"
 
 /* Todo detail (spec 014 US3): the title, the description in full, then one tab row
  * (Comments · Activity · Sub-tasks · Sessions · Files), beside a rail of properties
@@ -161,23 +162,14 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
   const history = useHistory(detail, sessions)
 
-  // ── Transient refusal callout — always the gateway's words; renders above the picker sheet, which is where the refusals it reports come from ──
-  const [callout, setCallout] = useState<string | null>(null)
-  const calloutTimer = useRef<number | null>(null)
-  const announce = useCallback((message: string) => {
-    setCallout(message)
-    if (calloutTimer.current !== null) window.clearTimeout(calloutTimer.current)
-    calloutTimer.current = window.setTimeout(() => setCallout(null), 6000)
-  }, [])
-  useEffect(() => () => {
-    if (calloutTimer.current !== null) window.clearTimeout(calloutTimer.current)
-  }, [])
   const copyId = useCallback(() => {
     if (!id) return
     void copyText(id).then((result) => {
-      announce(result.status === "performed" ? `Copied ${id}` : "Couldn't copy the ID")
+      raiseNotice(result.status === "performed"
+        ? { key: "copy", level: "success", title: `Copied ${id}` }
+        : { key: "copy", level: "error", title: "Couldn't copy the ID" })
     })
-  }, [id, announce])
+  }, [id])
 
   // ── Pickers (one open at a time; §7.3) ────────────────────────────────────
   const itemNode = useMemo(() => (id ? nodeOf(rootNode, id) : undefined), [rootNode, id])
@@ -197,7 +189,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     memberMode: caps.memberMode,
     board: rootNode ? rootNode.department : item?.department ?? null,
     mobile,
-    announce,
     root: scrollRef,
     subTodos: countSubTodos(itemNode),
     onNewProject: setNewProjectIn,
@@ -213,8 +204,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const qc = useQueryClient()
   const failWith = useCallback(
     (fallback: string) => (error: unknown) =>
-      announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : fallback)),
-    [announce],
+      raiseNotice({ level: "error", title: operatorSafeTodoError(error, error instanceof ApiError ? error.message : fallback) }),
+    [],
   )
   const dispatchTodo = useMutation({
     mutationFn: () => api.dispatchTodo(id!),
@@ -222,29 +213,31 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       await qc.invalidateQueries({ queryKey: ["work-item-sessions", id ?? ""] })
       // A press on an armed Todo starts it now and drops the arm: the rail's clock goes with it.
       if (detail?.scheduledDispatch) void invalidateTodoCaches(qc, id!)
-      announce(caps.memberMode ? "Started" : result.reused ? "Dispatcher is already working" : "Dispatcher started")
+      raiseNotice(!caps.memberMode && result.reused
+        ? { level: "info", title: "Dispatcher is already working" }
+        : { level: "success", title: caps.memberMode ? "Started" : "Dispatcher started" })
     },
     // A member is told in the gateway's own plain words, not the operator's "message their session".
-    onError: (error) => announce(caps.memberMode && error instanceof ApiError ? error.message : operatorSafeTodoError(error, error instanceof ApiError ? error.message : caps.memberMode ? "Couldn't start it" : "Couldn't start the Dispatcher")),
+    onError: (error) => raiseNotice({ level: "error", title: caps.memberMode && error instanceof ApiError ? error.message : operatorSafeTodoError(error, error instanceof ApiError ? error.message : caps.memberMode ? "Couldn't start it" : "Couldn't start the Dispatcher") }),
   })
   // Cancelling a scheduled dispatch clears the start date it set. That one write disarms it too (the gateway drops the arm
   // with the date), and nothing is left holding the Todo until that date, which disarming alone would leave.
   const cancelScheduledDispatch = useCallback(() => {
-    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
-  }, [pickers, announce])
+    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) raiseNotice({ level: "success", title: "Scheduled dispatch cancelled" }) })
+  }, [pickers])
   // A member takes the start date off a Todo of their own personal board (a repeating Todo's next one is made with its day): the same write, and the
   // gateway drops any arm with it. Setting a date stays the operator's.
   const clearStartDate = useCallback(() => {
-    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) announce("Start date cleared") })
-  }, [pickers, announce])
+    void pickers.patchField({ startAt: null }).then((saved) => { if (saved) raiseNotice({ level: "success", title: "Start date cleared" }) })
+  }, [pickers])
   const { childStatus, childAssign, addSubTask } = useSubTaskMutations({ id, rootId, item, failWith })
   const relations = useTaskRelations({ detail, editable: caps.operatorControls, failWith })
-  const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => announce(`Couldn't attach ${filenames.join(", ")}`), onRefused: announce })
+  const attachments = useTaskAttachments({ id, enabled: !!item, onError: failWith, onUploadFailures: (filenames) => raiseNotice({ level: "error", title: `Couldn't attach ${filenames.join(", ")}` }), onRefused: (title) => raiseNotice({ level: "error", title }) })
 
   // ── Board context (the crumb's back affordance) ───────────────────────────
-  const keep = useKeepWorkItem(announce)
-  const dispatchSubTask = useDispatchWorkItem(announce)
-  const scheduleSubTask = useScheduleDispatchWorkItem(announce)
+  const keep = useKeepWorkItem()
+  const dispatchSubTask = useDispatchWorkItem()
+  const scheduleSubTask = useScheduleDispatchWorkItem()
   // A member's Todo that left their boards has no board of theirs to name: its crumb leads back to one they hold, not to "Everything".
   const memberBoard = member ? memberGrants?.[0]?.department : undefined
   const boardKeyRaw = routeState.fromBoard ?? item?.department ?? memberBoard ?? "everything"
@@ -483,7 +476,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                         mobile={mobile}
                         barHidden={describing || relations.adding}
                         isDark={isDark}
-                        announce={announce}
                         visibleToMembers={visibleToMembers}
                         creatorReader={creatorReader}
                         focusCommentId={commentTarget}
@@ -539,16 +531,6 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
       {pickers.mobileSheet}
       {newProjectIn !== null && (
         <LazyNewProjectDialog department={newProjectIn} locked onClose={() => setNewProjectIn(null)} onMade={(made) => pickers.commitProject(made.department, made)} />
-      )}
-
-      {callout && (
-        <div
-          role="status"
-          data-testid="task-callout"
-          className="pointer-events-none fixed bottom-6 left-1/2 z-[130] -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]"
-        >
-          {callout}
-        </div>
       )}
     </TaskFrame>
     </TodoDetachProvider>

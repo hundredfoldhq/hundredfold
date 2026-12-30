@@ -1,20 +1,19 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { memberIdOf } from "../../work-items/member-identity.js";
+import { doneAhead } from "../done-ahead.js";
 import { personSlots, Visibility } from "../privacy/readable.js";
-import { addDays, DAY_MS, MINUTE_MS } from "../time.js";
+import { addDays, LOOK_BACK_MS, MINUTE_MS } from "../time.js";
 import { CALENDAR_OF_TODO_SQL } from "../todo-schedule.js";
 import type { SyncKind } from "./events-store.js";
 import type { EventShape } from "./shape.js";
 
 /**
  * What Hundredfold's own calendar in Google should hold for one owner: work blocks, fixed-time Todos and deadlines
- * of open Todos (FR-061). Everything here is read from the tables, so the same answer is given until one of them
+ * of open Todos (FR-061), without the blocks done before they began, which hold no time. Everything here is read from the tables, so the same answer is given until one of them
  * changes. A fixed-time Todo linked to an external event is already in the user's calendar and is not written again.
  */
 
 export const HIDDEN_TITLE = "Busy (Hundredfold)";
-/** How far back events are written, and read. Older ones are left as they are. */
-export const LOOK_BACK_MS = 7 * DAY_MS;
 const DEADLINE_MIN = 15;
 
 export type OwnKind = Exclude<SyncKind, "link">;
@@ -70,7 +69,8 @@ interface Row { todoId: string; title: string; version: number }
 function blocks(query: WantedQuery, since: string): Wanted[] {
   const title = titler(query);
   const rows = query.db.prepare(BLOCKS_SQL).all({ owner: query.owner, since }) as Array<Row & { ref: string; start: string; end: string }>;
-  return rows.map((row) => ({
+  const free = new Set(doneAhead(query.db, query.owner, query.now).map(({ id }) => id));
+  return rows.filter((row) => !free.has(row.ref)).map((row) => ({
     kind: "block", ref: row.ref, todoId: row.todoId, busy: true, version: row.version,
     shape: { title: title(row.todoId, row.title), start: row.start, end: row.end, allDay: false },
   }));

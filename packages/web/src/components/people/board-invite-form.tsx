@@ -7,6 +7,7 @@ import { BOARD_ROLE_HINT, type BoardRole, type InviteResultWire } from "@/lib/ac
 import { accountsErrorText } from "./errors"
 import { IssuedLink } from "./issued-link"
 import { endpoints, HEADING, rank, roleOptions, type ShareMode } from "./share-support"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 function useBoardInvite(department: string, mode: ShareMode, ceiling: BoardRole, onSent: () => Promise<void>) {
   const [email, setEmail] = useState("")
@@ -36,9 +37,9 @@ function InviteResult({ result, onDismiss }: { result: InviteResultWire | null; 
   if (!result) return null
   if (result.granted === true) {
     return (
-      <p role="status" data-testid="share-granted" className="mt-3 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
+      <InlineMessage level="success" data-testid="share-granted" className="mt-3">
         They already have an account, so they now have access. There is no link to send.
-      </p>
+      </InlineMessage>
     )
   }
   return (
@@ -88,7 +89,7 @@ export function BoardInviteForm({ department, mode, ceiling, onSent }: {
         <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{BOARD_ROLE_HINT[invite.role]}</p>
       </form>
       <div ref={outcome}>
-        {invite.error && <p role="alert" data-testid="share-invite-error" className="mt-2 text-[length:var(--text-footnote)] text-[var(--system-red)]">{invite.error}</p>}
+        {invite.error && <InlineMessage level="error" data-testid="share-invite-error" className="mt-2">{invite.error}</InlineMessage>}
         <InviteResult result={invite.result} onDismiss={invite.clearResult} />
       </div>
     </section>

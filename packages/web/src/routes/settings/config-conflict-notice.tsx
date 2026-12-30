@@ -1,5 +1,6 @@
 import { RotateCcw } from "@/components/ui/icon"
 import { Button } from "@/components/ui/button"
+import { Banner } from "@/components/ui/banner"
 
 /**
  * config.yaml moved under an open page.
@@ -15,16 +16,19 @@ export function ConfigConflictNotice({ message, remedy, onReload }: {
   onReload: () => void
 }) {
   return (
-    <div
+    <Banner
+      level="warning"
       data-config-conflict
-      className="mb-[var(--space-4)] flex flex-col items-start gap-[var(--space-2)] rounded-[var(--radius-lg)] bg-warning-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--warning-soft-foreground)]"
+      className="mb-[var(--space-4)]"
+      action={
+        <Button variant="secondary" size="sm" aria-label="Reload config" onClick={onReload}>
+          <RotateCcw size={15} aria-hidden />
+          Reload
+        </Button>
+      }
     >
-      <span>{message}</span>
-      {remedy && <span className="text-[var(--text-secondary)]">{remedy}</span>}
-      <Button variant="secondary" size="sm" aria-label="Reload config" onClick={onReload}>
-        <RotateCcw size={15} aria-hidden />
-        Reload
-      </Button>
-    </div>
+      <p>{message}</p>
+      {remedy && <p className="text-[var(--text-secondary)]">{remedy}</p>}
+    </Banner>
   )
 }

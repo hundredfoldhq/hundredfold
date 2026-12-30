@@ -2,6 +2,8 @@
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "android")]
+mod android_browser;
 #[cfg(any(target_os = "linux", target_os = "android", target_os = "ios"))]
 mod app_frame;
 mod commands;
@@ -93,6 +95,20 @@ const BRIDGE_SCRIPT: &str = r#"
         return internals.invoke('stream', { input, onEvent: on_event });
       },
       forget: (input) => invoke('forget', input),
+      links: Object.freeze({
+        take: () => internals.invoke('app_link_take', {}),
+        onWaiting: async (callback) => {
+          const event = 'app-link://waiting';
+          const target = { kind: 'Window', label: internals.metadata.currentWindow.label };
+          const handler = internals.transformCallback(() => { callback(); });
+          const eventId = await internals.invoke('plugin:event|listen', { event, target, handler });
+          return () => {
+            internals.unregisterCallback(handler);
+            internals.invoke('plugin:event|unlisten', { event, eventId }).catch(() => {});
+          };
+        },
+        openInBrowser: (input) => invoke('app_link_open_in_browser', input),
+      }),
       credentialStoreStatus: () => internals.invoke('credential_store_status', {}),
       readWorkspaceState: () => internals.invoke('workspace_state_read', {}),
       writeWorkspaceState: (input) => invoke('workspace_state_write', input),
@@ -270,6 +286,7 @@ pub fn run() {
         commands::NativeState::new().expect("the native gateway client could not be initialized");
     let builder = tauri::Builder::default()
         .manage(native_state)
+        .manage(deep_link::PendingLink::default())
         .plugin(tauri_plugin_deep_link::init())
         .plugin(tauri_plugin_opener::init());
 
@@ -293,6 +310,8 @@ pub fn run() {
         commands::credential_store_status,
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
+        deep_link::app_link_take,
+        deep_link::app_link_open_in_browser,
         download::save_to_downloads,
         local_gateway::local_gateway_check,
         local_gateway::local_gateway_start,
@@ -314,6 +333,8 @@ pub fn run() {
         commands::credential_store_status,
         workspace_state::workspace_state_read,
         workspace_state::workspace_state_write,
+        deep_link::app_link_take,
+        deep_link::app_link_open_in_browser,
         voice::voice_start,
         voice::voice_stop,
         voice::voice_ptt,
@@ -414,7 +435,7 @@ pub fn run() {
                     probe::open(app.handle())?;
                 }
             }
-            deep_link::route_into(app.handle(), window);
+            deep_link::watch(app.handle());
             Ok(())
         })
         .run(tauri::generate_context!())
@@ -438,6 +459,15 @@ mod tests {
         assert_eq!(script.contains("voiceResume"), cfg!(mobile));
         assert_eq!(script.contains("phoneNotices"), cfg!(mobile));
         assert!(!script.contains("/*voice*/"));
+    }
+
+    #[test]
+    fn the_bridge_offers_links_on_every_platform() {
+        let script = bridge_script(false);
+        assert!(script.contains("links: Object.freeze({"));
+        for command in ["app_link_take", "app_link_open_in_browser"] {
+            assert!(script.contains(command), "{command}");
+        }
     }
 
     #[test]

@@ -7,10 +7,11 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { when } from "../labels"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { markDone } from "../mark-done"
-import { eventToMark } from "../model"
+import { eventToMark, isEventDone } from "../model"
 import { dayShort, zoned } from "../time"
 import { useCalendarWrite } from "../use-calendar"
 import { ActionList, type BlockAction } from "./action-list"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export interface EventDetailProps {
   event: ExternalWire
@@ -92,11 +93,10 @@ const SAID = "cal-said2"
 
 /** What the event does to the plan, how much of it is done, and why a Todo cannot be made of it. */
 function Notes({ event, note }: { event: ExternalWire; note: string | null }) {
-  const done = event.todoId && event.blockId && (event.doneMin ?? 0) >= lengthOf(event)
   return (
     <>
       {note && <p className={SAID}>{note}</p>}
-      {done && <p className={SAID}>Done: {formatMinutes(lengthOf(event))} counted</p>}
+      {isEventDone(event) && <p className={SAID}>Done: {(event.doneMin ?? 0) >= lengthOf(event) ? `${formatMinutes(lengthOf(event))} counted` : "its Todo is done"}</p>}
       {event.allDay && !event.todoId && <p className={SAID}>An all-day event has no time for a Todo to take.</p>}
     </>
   )
@@ -108,7 +108,7 @@ export function EventDetail({ event, owner, calendarZone, sheet, onClose }: Even
   const navigate = useNavigate()
   const write = useCalendarWrite(event.todoId)
   const note = noteOn(event)
-  const ref = useKeptFocus(`${event.todoId ?? ""} ${event.ignored} ${event.doneMin ?? 0}`)
+  const ref = useKeptFocus(`${event.todoId ?? ""} ${event.ignored} ${event.doneMin ?? 0} ${event.todoDone ?? false}`)
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(event.todoId!)}`) }
   return (
     <div ref={ref} tabIndex={-1} className="cal cal-pop outline-none" data-testid="event-detail">
@@ -121,7 +121,7 @@ export function EventDetail({ event, owner, calendarZone, sheet, onClose }: Even
       <Notes event={event} note={note} />
       <ActionList actions={actionsOn(event, eventRef(event, owner), write)} sheet={sheet} disabled={write.pending} />
       {event.todoId && <div className="cal-pop__f"><span className="cal-grow" /><button type="button" className="cal-bt cal-bt--quiet max-[700px]:!h-11 max-[700px]:flex-1" onClick={openTodo}>Open Todo</button></div>}
-      {write.error && <p role="alert" className="cal-err">{write.error}</p>}
+      {write.error && <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{write.error}</InlineMessage>}
     </div>
   )
 }

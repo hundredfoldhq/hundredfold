@@ -10,6 +10,7 @@ import {
   updatePartialToolDetail,
 } from "./registry.js";
 import { saveToolDetail } from "./tool-details.js";
+import { redactToolDelta } from "../shared/tool-detail.js";
 import { storeToolImages } from "../gateway/tool-image-store.js";
 
 function scopeBlockEnvelopeForTurn(
@@ -200,7 +201,8 @@ export function createPartialStreamWriter(sessionId: string, attemptToken = ""):
       liveWriters.set(sessionId, registration);
       // The whole of a call's detail belongs to the store, not to the stream.
       const { toolFull, toolImages, ...stripped } = received;
-      let delta: StreamDelta = stripped;
+      // Redacted here, so the row and the live view it is handed back to agree.
+      let delta: StreamDelta = redactToolDelta(stripped);
       // Thinking and the answer's text are separate rows: a change from one to the other closes the open block.
       if (delta.type === "thinking") {
         if (curRole !== "thinking") {

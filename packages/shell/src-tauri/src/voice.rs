@@ -23,7 +23,7 @@ use std::{
     collections::VecDeque,
     sync::{
         atomic::{AtomicU64, Ordering},
-        Arc, Mutex,
+        Arc, Condvar, Mutex,
     },
     time::{Duration, Instant},
 };
@@ -90,8 +90,8 @@ pub enum PlatformCommand {
 /// C-ABI functions exported by Swift. Platform code reports back through
 /// [`platform_capture`] and [`platform_event`].
 pub trait AudioPlatform: Send + Sync + 'static {
-    /// Ask for microphone (and notification) access. Blocks until answered. `permission-denied` means
-    /// the person refused; anything that kept the question from being asked or answered is its own error.
+    /// Ask for microphone access (Android also asks for notification access, which voice does not
+    /// need). Blocks until answered. `permission-denied` means the person refused; anything that kept the question from being asked or answered is its own error.
     fn request_permissions(&self) -> Result<(), NativeError>;
     /// Start the audio session (Android: the foreground service). Capture runs
     /// from here on; frames are dropped by the session until the gateway is
@@ -117,14 +117,55 @@ fn platform() -> Option<Arc<dyn AudioPlatform>> {
     None
 }
 
-/// What the answer to a permission prompt means for the start. `None` is a prompt nothing answered
-/// in time: nobody refused, so it is not reported as a refusal.
+/// What the answer to a permission prompt means for the start. `None` is a prompt nothing answered,
+/// whether interrupted or left open too long: nobody refused, so it is not reported as a refusal.
 #[cfg_attr(not(target_os = "android"), allow(dead_code))]
 pub(crate) fn permission_answer(granted: Option<bool>) -> Result<(), NativeError> {
     match granted {
         Some(true) => Ok(()),
         Some(false) => Err(NativeError::permission_denied()),
         None => Err(NativeError::transport()),
+    }
+}
+
+/// A permission prompt that the platform answers later, from another thread.
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+pub(crate) struct PermissionPrompt {
+    /// `None` while the prompt is open, `Some(None)` once it closed with nobody answering.
+    answer: Mutex<Option<Option<bool>>>,
+    closed: Condvar,
+}
+
+#[cfg_attr(not(target_os = "android"), allow(dead_code))]
+impl PermissionPrompt {
+    pub(crate) const fn new() -> Self {
+        Self {
+            answer: Mutex::new(None),
+            closed: Condvar::new(),
+        }
+    }
+
+    /// Opens the prompt and blocks until it closes, at most `timeout`.
+    pub(crate) fn ask(
+        &self,
+        timeout: Duration,
+        open: impl FnOnce() -> Result<(), NativeError>,
+    ) -> Result<(), NativeError> {
+        *self.answer.lock().map_err(|_| NativeError::transport())? = None;
+        open()?;
+        let guard = self.answer.lock().map_err(|_| NativeError::transport())?;
+        let (guard, _) = self
+            .closed
+            .wait_timeout_while(guard, timeout, |answer| answer.is_none())
+            .map_err(|_| NativeError::transport())?;
+        permission_answer(guard.flatten())
+    }
+
+    pub(crate) fn answer(&self, granted: Option<bool>) {
+        if let Ok(mut answer) = self.answer.lock() {
+            *answer = Some(granted);
+            self.closed.notify_all();
+        }
     }
 }
 
@@ -2372,6 +2413,39 @@ mod tests {
         assert_eq!(code(Some(true)), Ok(()));
         assert_eq!(code(Some(false)), Err("permission-denied"));
         assert_eq!(code(None), Err("transport-failed"));
+    }
+
+    #[test]
+    fn a_prompt_closed_with_no_answer_ends_the_wait_without_reporting_a_refusal() {
+        use std::time::{Duration, Instant};
+        let prompt = Arc::new(super::PermissionPrompt::new());
+        let ask = |granted| {
+            let answering = prompt.clone();
+            prompt
+                .ask(Duration::from_secs(60), move || {
+                    std::thread::spawn(move || answering.answer(granted));
+                    Ok(())
+                })
+                .map_err(|error| error.code)
+        };
+        let began = Instant::now();
+        assert_eq!(ask(None), Err("transport-failed"));
+        assert!(
+            began.elapsed() < Duration::from_secs(30),
+            "the answer ended the wait"
+        );
+        // The same prompt is asked again by the next start, with nothing left over from the last.
+        assert_eq!(ask(Some(true)), Ok(()));
+        assert_eq!(ask(Some(false)), Err("permission-denied"));
+    }
+
+    #[test]
+    fn a_prompt_left_open_is_not_reported_as_a_refusal() {
+        let prompt = super::PermissionPrompt::new();
+        let code = prompt
+            .ask(std::time::Duration::from_millis(10), || Ok(()))
+            .map_err(|error| error.code);
+        assert_eq!(code, Err("transport-failed"));
     }
 
     /// Tests that drive a whole run touch the process-wide stuck-platform flag: one at a time.

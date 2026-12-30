@@ -14,7 +14,8 @@ Python 3.10 or newer. [Set up voice mode](voice-setup.md) first.
 4. Pause when you have finished. After about a second of silence your words are sent.
 
 The line above the message box shows whether the agent is listening, thinking or speaking. While it thinks you hear a soft note,
-and while it uses a tool you hear a pair of notes.
+and while it uses a tool you hear a pair of notes. With Claude and opencode it also reads out the short description of a
+tool call that has one, such as a shell command's.
 
 On a new chat, the first thing you say becomes the first message. The agent, engine and model are the ones you picked.
 
@@ -67,6 +68,10 @@ voice:
 | Hundredfold app on Android | Voice carries on. A notification has a **Stop** button |
 | Safari on an iPhone or iPad | Voice pauses. When you come back, you hear any reply you missed and it listens again. It may ask for a tap first |
 | Browser on Android | Some browsers carry on and some pause, as on an iPhone |
+
+The Android app asks for the microphone and for notifications, and voice mode needs only the microphone. If you refuse
+notifications, Android hides the voice notification, so there is no **Stop** button on the lock screen: stop voice mode in the
+app, or stop the app from Android's list of active apps.
 
 A phone call pauses voice mode. See [the desktop and phone apps](desktop-and-mobile.md) for how to get the app.
 

@@ -1,3 +1,5 @@
+import { latestNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -124,6 +126,7 @@ function renderTask(path = "/todos/TSK-12", state?: Record<string, unknown>) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={[state ? { pathname: path, state } : path]}>
         <Routes>
           <Route path="/todos/:todoId" element={<TaskPage />} />
@@ -410,7 +413,7 @@ describe("the task page", () => {
     await screen.findByTestId("task-title")
     fireEvent.click(screen.getByTestId("task-copy-id"))
     await waitFor(() => expect(writeClipboardText).toHaveBeenCalledWith("TSK-12"))
-    expect(screen.getByTestId("task-callout").textContent).toBe("Copied TSK-12")
+    expect(latestNotice()).toBe("Copied TSK-12")
 
     writeClipboardText.mockClear()
     fireEvent.pointerDown(screen.getByTestId("task-crumb-more"), { button: 0, ctrlKey: false })
@@ -426,7 +429,7 @@ describe("the task page", () => {
     await screen.findByTestId("task-title")
     fireEvent.click(screen.getByTestId("task-copy-id-mobile"))
     await waitFor(() => expect(writeClipboardText).toHaveBeenCalledWith("TSK-12"))
-    expect(screen.getByTestId("task-callout").textContent).toBe("Copied TSK-12")
+    expect(latestNotice()).toBe("Copied TSK-12")
   })
 
   it("renders the document and persistent properties on first paint without a Details toggle", async () => {

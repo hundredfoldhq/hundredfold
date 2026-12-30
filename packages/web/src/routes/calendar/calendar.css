@@ -50,7 +50,6 @@
 .cal-bar__nav { display: flex; flex: none; margin-left: 8px; }
 .cal-grow { flex: 1; }
 .cal-side__day > .cal-grow { display: flex; min-width: 0; padding-right: 2px; }
-.cal-said { flex: none; padding: 0 20px 8px; font-size: 12.5px; color: var(--warning-soft-foreground); }
 /* A pane split beside another gives up words before it gives up controls. */
 @container cal-main (max-width: 860px) {
   .cal-bar h1 { font-size: 18px; }
@@ -109,6 +108,7 @@
 .cal-due[data-late], button.cal-due[data-late]:hover { background: color-mix(in oklab, var(--danger) 14%, var(--surface)); color: var(--danger-soft-foreground); }
 .cal-any { border: 1px dashed color-mix(in oklab, var(--b) 70%, var(--surface)); color: var(--cal-tint-ink); }
 .cal-any[data-real] { border: 0; background: var(--b); font-weight: 500; color: #fff; }
+.cal-any[data-real][data-done] { background: var(--cal-tint); color: var(--cal-tint-ink); }
 .cal-any[data-event] { border: 1px solid color-mix(in oklab, var(--foreground) 34%, var(--surface)); color: var(--foreground); }
 
 .cal-scroll { position: relative; flex: 1; min-height: 0; overflow: hidden auto; overflow-anchor: none; border-top: 1px solid var(--cal-rule2); scrollbar-gutter: stable; scrollbar-width: thin; scrollbar-color: var(--cal-rule2) transparent; }
@@ -264,7 +264,6 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-facts dt { color: var(--cal-ink2); }
 .cal-facts dd { margin: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .cal-said2 { font-size: 12px; line-height: 17px; color: var(--cal-ink2); }
-.cal-err { font-size: 12.5px; line-height: 17px; color: var(--warning-soft-foreground); }
 
 /* ── Month ──────────────────────────────────────────────────────────────────── */
 .cal-month { display: flex; flex: 1; flex-direction: column; min-height: 0; }
@@ -422,6 +421,8 @@ button.cal-ghost { display: flex; align-items: flex-start; }
 .cal-ag__quiet .cal-ag__n { grid-column: 1; }
 .cal-ag__note { padding: 16px 20px 20px; font-size: 13px; color: var(--cal-ink2); }
 .cal-ag__note:empty { padding-block: 40px; }
+/* The read that failed is a warning; the note's own ink would otherwise win over the message's. */
+.cal-ag__note[data-inline-message="warning"] { color: var(--warning-soft-foreground); }
 /* Where there is room the detail is on the title's line, and wraps under it only when the line is full. */
 @container cal-ag (min-width: 700px) {
   .cal-ag .cal-pl__r > span:last-of-type { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; overflow-wrap: anywhere; }

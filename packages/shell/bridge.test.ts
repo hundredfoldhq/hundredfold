@@ -135,3 +135,58 @@ describe("native bridge drop guard", () => {
     expect(library).toMatch(/#\[cfg\(not\(desktop\)\)\]\nconst DROP_GUARD: &str = "";/)
   })
 })
+
+describe("native bridge links", () => {
+  function links() {
+    const calls: [string, unknown][] = []
+    const callbacks = new Map<number, () => void>()
+    const unregistered: number[] = []
+    const internals = {
+      metadata: { currentWindow: { label: "main" } },
+      transformCallback: (callback: () => void) => {
+        callbacks.set(callbacks.size + 1, callback)
+        return callbacks.size
+      },
+      unregisterCallback: (id: number) => { unregistered.push(id) },
+      invoke: (command: string, args: unknown) => {
+        calls.push([command, args])
+        return Promise.resolve(command === "plugin:event|listen" ? 7 : null)
+      },
+    }
+    const page: Record<string, unknown> = { __TAURI_INTERNALS__: internals }
+    new Function("window", script)(page)
+    const bridge = page.__HUNDREDFOLD_NATIVE__ as {
+      links: {
+        take(): Promise<string | null>
+        onWaiting(callback: () => void): Promise<() => void>
+        openInBrowser(input: { url: string }): Promise<void>
+      }
+    }
+    return { links: bridge.links, calls, callbacks, unregistered }
+  }
+
+  it("takes a link and hands an address to the browser through the shell's commands", async () => {
+    const shell = links()
+    await shell.links.take()
+    await shell.links.openInBrowser({ url: "https://gateway.example/" })
+    expect(shell.calls).toEqual([
+      ["app_link_take", {}],
+      ["app_link_open_in_browser", { input: { url: "https://gateway.example/" } }],
+    ])
+  })
+
+  it("calls back while it listens for a waiting link, on the main window's event", async () => {
+    const shell = links()
+    let waiting = 0
+    const stop = await shell.links.onWaiting(() => { waiting += 1 })
+    expect(shell.calls).toEqual([
+      ["plugin:event|listen", { event: "app-link://waiting", target: { kind: "Window", label: "main" }, handler: 1 }],
+    ])
+    shell.callbacks.get(1)!()
+    expect(waiting).toBe(1)
+
+    stop()
+    expect(shell.unregistered).toEqual([1])
+    expect(shell.calls.at(-1)).toEqual(["plugin:event|unlisten", { event: "app-link://waiting", eventId: 7 }])
+  })
+})

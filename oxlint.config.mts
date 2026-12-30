@@ -131,6 +131,9 @@ export const enforcement: OxlintOverride[] = [
     // same layer, so each overlay and tab role keeps one primitive.
     files: WEB_SOURCES,
     rules: {
+      // The Apple shells' web view draws none of the browser's dialogs: `confirm` answers no, `prompt` null and
+      // `alert` shows nothing. Ask with `lib/ask.ts`, tell with `raiseNotice`.
+      "no-alert": "error",
       "no-restricted-imports": [
         "error",
         {

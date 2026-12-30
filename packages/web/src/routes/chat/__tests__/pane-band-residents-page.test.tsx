@@ -1,5 +1,7 @@
+import { findNotice, noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, waitFor, within } from '@testing-library/react'
+import { fireEvent, waitFor, within, render } from '@testing-library/react'
 import { WORKING_SET_STORAGE_KEY } from '../working-set'
 import { apiMocks, gateway, pane, renderRoute, sessionIds } from './multi-pane-page-harness'
 
@@ -43,10 +45,11 @@ describe('pane-owned former header residents', () => {
     expect(pane('d')).toBe(paneD)
   })
 
-  it('anchors copy feedback inside the focused pane, one pane or several', async () => {
+  it('copies the focused chat and says so, one pane or several', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined)
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     persistPanes(['a', 'b'], 'a', ['b', 'a'])
+    render(<Notices />)
     const multi = renderRoute()
     await waitFor(() => expect(pane('b').textContent).toContain('transcript-b'))
     fireEvent.click(pane('b'))
@@ -57,10 +60,8 @@ describe('pane-owned former header residents', () => {
     fireEvent.keyDown(window, { key: 'c' })
 
     await waitFor(() => expect(apiMocks.getSession).toHaveBeenCalledWith('b'))
-    const toast = await within(pane('b')).findByTestId('chat-pane-copy-toast')
-    expect(toast.className).toContain('bottom-4')
-    expect(within(pane('a')).queryByTestId('chat-pane-copy-toast')).toBeNull()
-    expect(document.querySelector('[data-chat-page-copy-toast]')).toBeNull()
+    expect(await findNotice()).toBe('Copied the chat')
+    expect(writeText).toHaveBeenCalledTimes(1)
     multi.unmount()
 
     gateway.listeners.clear()
@@ -68,8 +69,7 @@ describe('pane-owned former header residents', () => {
     renderRoute()
     await waitFor(() => expect(pane('a').textContent).toContain('transcript-a'))
     fireEvent.keyDown(window, { key: 'c' })
-    const onlyToast = await within(pane('a')).findByTestId('chat-pane-copy-toast')
-    expect(onlyToast.className).toContain('bottom-4')
-    expect(document.querySelector('[data-chat-page-copy-toast]')).toBeNull()
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(2))
+    expect(noticeTitles()).toEqual(['Copied the chat'])
   })
 })

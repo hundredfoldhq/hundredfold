@@ -1,5 +1,7 @@
 // The dialogs and the phone sheet, each photographed open (an attachment opens in a view tab: todo-file). They sit in their own file so
 // screens.mjs stays small; it spreads them into SCREENS.
+import { openChatMenu } from './chat-menu.mjs'
+
 const BOARD_READY = 'Draft the release checklist'
 
 const visible = (page, testIds) =>
@@ -8,6 +10,14 @@ const visible = (page, testIds) =>
 async function openNewTodo(page) {
   await visible(page, ['todo-new', 'todo-new-fab']).click()
   await page.getByTestId('todo-new-title').waitFor({ state: 'visible', timeout: 10_000 })
+}
+
+/** Picks an item from the open chat's menu and waits for the question it asks. */
+async function askFromChatMenu(page, item) {
+  await openChatMenu(page)
+  await page.getByRole('menuitem', { name: item }).click()
+  await page.getByTestId('ask-dialog').waitFor({ state: 'visible', timeout: 10_000 })
+  await page.waitForTimeout(500)
 }
 
 async function openSprintPlanner(page, narrow) {
@@ -23,6 +33,23 @@ async function openSprintPlanner(page, narrow) {
 }
 
 export const DIALOG_SCREENS = [
+  {
+    // Deleting a chat asks first: the pane's menu on a wide window, the header's on a phone.
+    name: 'ask-delete',
+    title: 'Delete a chat, the confirmation',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: 'Add a step for the changelog',
+    prepare: (page) => askFromChatMenu(page, /^delete session/i),
+  },
+  {
+    // Renaming from a pane's menu asks for the new title; a phone's header menu has no Rename.
+    name: 'ask-rename',
+    viewports: ['desktop'],
+    title: 'Rename a chat',
+    url: (f) => `/?session=${f.chatSession}`,
+    ready: 'Add a step for the changelog',
+    prepare: (page) => askFromChatMenu(page, 'Rename'),
+  },
   {
     // A dialog whose chunk cannot be fetched: it closes and says so on the app's notice surface.
     name: 'notice',

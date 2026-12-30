@@ -5,8 +5,10 @@ import { Button } from "@/components/ui/button"
 import { preloadDialogPopup } from "@/components/ui/dialog"
 import { LoadBoundary, useIdlePreload } from "@/components/ui/lazy-overlay"
 import { api, type OnboardingStatus } from "@/lib/api"
+import { askConfirm } from "@/lib/ask"
 import { queryKeys } from "@/lib/query-keys"
 import { Section } from "./shared"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const loadWizard = () => import("@/components/onboarding-wizard").then((m) => ({ default: m.OnboardingWizard }))
 const OnboardingWizard = lazy(loadWizard)
@@ -45,8 +47,8 @@ function useRerunOnboarding() {
   return { rerun, failed, closeWizard, rerunOnboarding }
 }
 
-function resetAllSettings(resetAll: () => void) {
-  if (window.confirm("Reset all settings to defaults?")) {
+async function resetAllSettings(resetAll: () => void) {
+  if (await askConfirm({ title: "Reset all settings to defaults?", action: "Reset", destructive: true })) {
     localStorage.removeItem("hundredfold-settings")
     localStorage.removeItem("hundredfold-theme")
     resetAll()
@@ -75,16 +77,16 @@ export function ResetSection({ resetAll }: { resetAll: () => void }) {
         <Button
           variant="ghost"
           className="text-[var(--danger-soft-foreground)] [--button-bg:var(--danger-soft)] [--button-bg-hover:var(--danger-soft-hover)]"
-          onClick={() => resetAllSettings(resetAll)}
+          onClick={() => void resetAllSettings(resetAll)}
         >
           <Trash2 size={15} />
           Reset All Settings
         </Button>
       </div>
       {failed ? (
-        <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">
+        <InlineMessage level="error">
           Couldn&apos;t load your setup. Check that the gateway is running, then try again.
-        </p>
+        </InlineMessage>
       ) : null}
       {rerun ? (
         <LoadBoundary what="The setup wizard" onFailed={closeWizard}>

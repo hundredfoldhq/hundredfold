@@ -17,6 +17,7 @@ import {
   type ServedModels,
 } from "./model-map-model"
 import { targetEngineOf, type MapReach } from "./model-map-reach"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const LABEL_CLASS = "text-[length:var(--text-caption1)] text-[var(--text-tertiary)]"
 
@@ -77,9 +78,9 @@ function MapRow({ engine, from, to, targets, problem, onRetarget, onRemove }: {
         </Button>
       </div>
       {problem && (
-        <p data-model-map-problem={from} className="px-[var(--space-2)] text-[length:var(--text-caption2)] text-[var(--danger-soft-foreground)]">
+        <InlineMessage level="error" size="caption" data-model-map-problem={from} className="px-[var(--space-2)]">
           {problem}
-        </p>
+        </InlineMessage>
       )}
     </div>
   )

@@ -5,6 +5,7 @@ import { AuthStateIcon, AuthStateLabel } from "./auth-motion"
 import { BrandMark } from "@/components/brand-mark-image"
 import { PRODUCT_NAME } from "@/lib/brand"
 import { SignInForm } from "./sign-in-form"
+import { Banner } from "@/components/ui/banner"
 
 type PairingMode = "code" | "token"
 type PairingFlow = "cli" | "web" | null
@@ -56,7 +57,7 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
   }
 
   return (
-    <main className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
+    <main data-auth-screen className="h-dvh overflow-y-auto bg-background text-[var(--text-primary)] flex items-start sm:items-center justify-center px-[var(--space-4)] py-[max(var(--safe-top),var(--space-8))]">
       <section className="w-full max-w-[560px] rounded-[var(--radius-xl)] bg-surface p-[var(--space-6)] shadow-surface">
         <div className="mb-[var(--space-5)] flex items-center gap-[var(--space-3)] px-[var(--space-4)]">
           <BrandMark size={44} className="shrink-0" />
@@ -157,9 +158,9 @@ export function PairingScreen({ authState, pairing, error, onPair, onSignIn }: P
           </button>
 
           {visibleError && (
-            <div id={errorId} role="alert" aria-live="polite" className="animate-auth-reveal rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-3)] py-[var(--space-2)] text-[length:var(--text-footnote)] text-danger-soft-foreground">
+            <Banner level="error" id={errorId} aria-live="polite" className="animate-auth-reveal">
               {visibleError}
-            </div>
+            </Banner>
           )}
 
           <button

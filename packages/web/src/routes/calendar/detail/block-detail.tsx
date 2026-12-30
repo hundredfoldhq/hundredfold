@@ -6,7 +6,7 @@ import { useTimeZone } from "@/hooks/use-time-zone"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { boardLook, boardProps } from "../board"
 import { WITHHELD } from "../labels"
-import { blockToMark, isDone, isMovable } from "../model"
+import { blockMinutes, blockToMark, isDone, isMovable } from "../model"
 import { todayIn, zoned } from "../time"
 import { ActionList, type BlockAction } from "./action-list"
 import { AutoSchedule, BlockFacts, useBlockSchedule } from "./block-facts"
@@ -14,6 +14,7 @@ import { MoveFields } from "./move-fields"
 import { QuickFixes } from "./quick-fixes"
 import { useOccurrences } from "../use-series"
 import { useBlockActions, type BlockActions } from "./use-block-actions"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export interface BlockDetailProps {
   block: BlockWire
@@ -97,6 +98,9 @@ function Move({ block, actions, onClose }: { block: BlockWire; actions: BlockAct
   )
 }
 
+/** What a done block says of itself: the time counted on it, or, where less than all of it was, that its Todo is done. */
+const doneText = (block: BlockWire): string => (block.doneMin >= blockMinutes(block) ? `${formatMinutes(block.doneMin)} counted` : "its Todo is done")
+
 function Actions({ block, sheet = false, onClose, actions, owner }: BlockDetailProps & { actions: BlockActions }) {
   const navigate = useNavigate()
   // A sheet has the room to have it open.
@@ -109,7 +113,7 @@ function Actions({ block, sheet = false, onClose, actions, owner }: BlockDetailP
   const openTodo = () => { onClose(); void navigate(`/todos/${encodeURIComponent(block.todoId!)}`) }
   return (
     <>
-      {isDone(block) && <p className="cal-said2">Done: {formatMinutes(block.doneMin)} counted</p>}
+      {isDone(block) && <p className="cal-said2">Done: {doneText(block)}</p>}
       <ActionList actions={actionsFor(block, actions, skippable, pieceMin)} sheet={sheet} disabled={actions.pending} />
       {movable && moving && <Move block={block} actions={actions} onClose={onClose} />}
       <div className="cal-pop__f">
@@ -117,7 +121,7 @@ function Actions({ block, sheet = false, onClose, actions, owner }: BlockDetailP
         <span className="cal-grow max-[700px]:hidden" />
         <button type="button" className="cal-bt cal-bt--quiet max-[700px]:!h-11 max-[700px]:flex-1" onClick={openTodo}>Open Todo</button>
       </div>
-      {actions.error && <p role="alert" className="cal-err">{actions.error}</p>}
+      {actions.error && <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{actions.error}</InlineMessage>}
     </>
   )
 }

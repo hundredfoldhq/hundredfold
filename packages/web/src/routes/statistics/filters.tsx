@@ -15,6 +15,7 @@ import {
   type UsageRequest,
   type UsageView,
 } from "./usage-view"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const FILTER_LABELS: Record<UsageFilter, string> = {
   engine: "Engine",
@@ -62,9 +63,9 @@ function CustomRange({ from, to, today, onCommit }: { from: string; to: string; 
         <Input id={toId} type="date" className="h-11" max={today} value={draft.to} aria-invalid={!valid} onChange={(event) => change({ ...draft, to: event.target.value })} />
       </div>
       {!valid ? (
-        <p role="alert" className="basis-full text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">
+        <InlineMessage level="error" size="caption" className="basis-full">
           Pick a start on or before the end, no more than 33 years apart.
-        </p>
+        </InlineMessage>
       ) : null}
     </div>
   )
@@ -86,9 +87,9 @@ function RangeRow({ view, update, range }: { view: UsageView; update: Update; ra
 function WidenedNote({ request }: { request: UsageRequest | null }) {
   if (!request?.widenedFrom) return null
   return (
-    <p role="status" data-testid="bucket-widened" className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">
+    <InlineMessage level="info" size="caption" data-testid="bucket-widened">
       Grouped by {request.bucket}, not {request.widenedFrom}: this range would pass {USAGE_MAX_BUCKETS} {request.widenedFrom}s.
-    </p>
+    </InlineMessage>
   )
 }
 

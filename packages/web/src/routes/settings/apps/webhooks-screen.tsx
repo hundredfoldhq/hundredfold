@@ -10,6 +10,8 @@ import type { AppRow, AppWebhook } from '@/apps/types'
 import { APPS_KEY } from '@/apps/use-apps'
 import { copyText } from '@/platform'
 import { WebhookHistory } from './webhook-history'
+import { Banner } from '@/components/ui/banner'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 /**
  * Settings › Apps › an app's webhooks (FR-038, FR-039): each address, which holds its secret and so is drawn masked
@@ -17,7 +19,6 @@ import { WebhookHistory } from './webhook-history'
  */
 
 const NOTE = 'text-[length:var(--text-caption1)] leading-[1.4] text-[var(--text-tertiary)]'
-const DANGER = 'text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]'
 
 /** The address with its secret, the last step of the path, covered. */
 export function maskedAddress(url: string): string {
@@ -42,7 +43,7 @@ function Address({ hook }: { hook: AppWebhook }) {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="secondary" size="sm" aria-label={`Copy the ${hook.name} address`} onClick={() => void copy()}>Copy</Button>
         <Button variant="ghost" size="sm" aria-pressed={shown} aria-label={`${shown ? 'Hide' : 'Reveal'} the ${hook.name} address`} onClick={() => setShown(!shown)}>{shown ? 'Hide' : 'Reveal'}</Button>
-        <span role="status" className={copied === 'failed' ? DANGER : NOTE}>{copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Could not copy. Select the address instead.' : ''}</span>
+        <InlineMessage level={copied === 'failed' ? 'error' : 'info'} role="status" size="caption" as="span">{copied === 'copied' ? 'Copied' : copied === 'failed' ? 'Could not copy. Select the address instead.' : ''}</InlineMessage>
       </div>
     </div>
   )
@@ -61,8 +62,8 @@ function Rotate({ appId, name }: { appId: string; name: string }) {
         <Button variant="ghost" size="sm" className="self-start text-[var(--text-secondary)]" aria-label={`Replace the ${name} address`} onClick={() => setAsking(true)}>
           New address…
         </Button>
-        {rotate.isSuccess ? <span role="status" className={NOTE}>New address made. The old one no longer works.</span> : null}
-        {rotate.error ? <span role="alert" className={DANGER}>{rotate.error.message}</span> : null}
+        {rotate.isSuccess ? <InlineMessage level="success" size="caption" as="span" className="leading-[1.4]">New address made. The old one no longer works.</InlineMessage> : null}
+        {rotate.error ? <InlineMessage level="error" size="caption" as="span">{rotate.error.message}</InlineMessage> : null}
       </div>
     )
   }
@@ -106,7 +107,7 @@ export function WebhooksScreen({ app, onBack }: { app: AppRow; onBack: () => voi
           </Button>
           {app.enabled ? null : <p className={NOTE}>{name} is off, so these addresses answer “not found” until it is turned on.</p>}
           {query.isLoading ? <p className={NOTE}>Loading…</p> : null}
-          {query.error ? <p role="alert" className={DANGER}>{query.error.message}</p> : null}
+          {query.error ? <Banner level="error">{query.error.message}</Banner> : null}
           {query.data?.length === 0 ? <p className={NOTE}>{name} has no webhooks.</p> : null}
           {query.data?.map((hook) => <Webhook key={hook.name} appId={app.id} hook={hook} />)}
           <p className={NOTE}>Anyone who has an address can call it. Keep it to the service that should.</p>

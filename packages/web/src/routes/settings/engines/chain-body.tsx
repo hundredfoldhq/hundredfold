@@ -5,6 +5,7 @@ import { subjectProblems } from "@/hooks/use-fallback-chains"
 import { ChainEditor } from "./chain-editor"
 import { shownChain, type ChainItem } from "./chain-links"
 import type { RowFields } from "./chain-row"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export interface ChainBodyProps {
   /** The chain as config states it. */
@@ -40,7 +41,7 @@ export function ChainBody(props: ChainBodyProps) {
   // before its answer would save the bare names' links and drop what they expand to.
   if (shown.legacy && !props.subject) {
     return props.chainsFailed
-      ? <p data-chain-unreadable role="alert" className="mt-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-secondary)]">The gateway could not say how this chain runs, so it can't be edited here. Reload to try again.</p>
+      ? <InlineMessage level="warning" role="alert" size="caption" data-chain-unreadable className="mt-[var(--space-2)]">The gateway could not say how this chain runs, so it can't be edited here. Reload to try again.</InlineMessage>
       : <p data-chain-loading className="mt-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Loading the chain as it runs…</p>
   }
   return (

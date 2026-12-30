@@ -8,6 +8,7 @@ import { TODO_WRITE_KEY } from "@/lib/query-keys"
 import { operatorSafeTodoError } from "@/lib/todos"
 import { invalidateTodoCaches, maximumTodoVersion, newTodoEditRequest, patchTodoInListCaches, saveTodoDetailRemote } from "../todo-edit-request"
 import type { CardProjects } from "./project-menu"
+import { raiseNotice } from "@/lib/notices"
 
 /* Put a Todo in a project from the board: the Todo page's own write (a ref in `department`, through the version-fenced
  * edit lane), shown on the card at once and put back, with the gateway's words, if it is refused. */
@@ -17,7 +18,7 @@ interface Move {
   project: ProjectWire | null
 }
 
-export function useMoveToProject(announce: (message: string) => void, sheet: boolean): CardProjects {
+export function useMoveToProject(sheet: boolean): CardProjects {
   const qc = useQueryClient()
   const list = useProjectList()
   const { mutate } = useMutation({
@@ -33,7 +34,7 @@ export function useMoveToProject(announce: (message: string) => void, sheet: boo
     }),
     onError: (cause, _variables, context) => {
       context?.undo()
-      announce(operatorSafeTodoError(cause, cause instanceof ApiError ? cause.message : "Couldn't move it to that project"))
+      raiseNotice({ level: "error", title: operatorSafeTodoError(cause, cause instanceof ApiError ? cause.message : "Couldn't move it to that project") })
     },
     onSettled: (_data, _error, { item }) => {
       void invalidateTodoCaches(qc, item.id)

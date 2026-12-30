@@ -26,6 +26,7 @@
  */
 
 import type { ForegroundWork } from "../shared/types.js";
+import { redactedStart } from "../shared/tool-detail.js";
 import { partChunkLine } from "./opencode-protocol.js";
 
 /** One event from `GET /api/event`. */
@@ -329,7 +330,7 @@ const DESCRIPTION_MAX = 200;
 
 function clipped(value: unknown): string | null {
   const text = str(value)?.trim();
-  return text ? text.slice(0, DESCRIPTION_MAX) : null;
+  return text ? redactedStart(text, DESCRIPTION_MAX) : null;
 }
 
 /**

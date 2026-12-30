@@ -240,6 +240,16 @@ describe("an event made into a Todo", () => {
     expect(h.db.prepare("SELECT progress_min FROM todo_schedule WHERE todo_id = ?").pluck().get(todoId)).toBe(30);
   });
 
+  it("reads as done once its Todo is, the block it stood for gone or not", async () => {
+    const todoId = await eventTodo();
+    await settle();
+    expect((await drawn()).external[0]).not.toHaveProperty("todoDone");
+    const { transition } = await import("../../work-items/transitions.js");
+    transition(todoId, "done", "operator", { human: true, manual: true });
+    await settle();
+    expect((await drawn()).external[0]).toEqual(expect.objectContaining({ todoId, todoDone: true }));
+  });
+
   it("says nothing of the block for an event that is not linked", async () => {
     await eventTodo();
     await settle();

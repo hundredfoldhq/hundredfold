@@ -12,6 +12,8 @@ import { slugTitle } from "@/lib/department-name"
 import { engineDisplayName } from "@/lib/engine-names"
 import { CALENDAR_KEY } from "@/routes/calendar/use-calendar"
 import { FieldBlock, FieldRow, SettingsSelect } from "../../shared"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The planner (spec 013, personal-department.md section 4; call C86): the scheduler as an employee of the person's own, so that
  * they can ask it why a block moved. A calendar that was on before has none, and the app offers it with one button. */
@@ -93,12 +95,12 @@ function Offer({ owner }: { owner?: string }) {
         <Button disabled={make.isPending} onClick={() => { setRefused(null); make.mutate() }}>Add the planner</Button>
       </div>
       {refused && (
-        <div role="alert" className="flex flex-col gap-1 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]" data-testid="planner-refused">
+        <Banner level="error" data-testid="planner-refused">
           <p>{refusalText(refused)}</p>
           {refused.problems.length > 0 && <ul className="list-disc pl-5">{refused.problems.map((problem) => <li key={problem} className="break-words">{problem}</li>)}</ul>}
-        </div>
+        </Banner>
       )}
-      {make.isError && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{make.error.message}</p>}
+      {make.isError && <InlineMessage level="error">{make.error.message}</InlineMessage>}
     </FieldBlock>
   )
 }

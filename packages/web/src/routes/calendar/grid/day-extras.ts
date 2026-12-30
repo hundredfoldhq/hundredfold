@@ -22,21 +22,24 @@ interface Entry {
 export type AnyTimeEntry =
   | (Entry & { kind: "event"; event: ExternalWire })
   | (Entry & { kind: "preview"; preview: PreviewWire })
-  /** A real Todo, and so drawn as work. */
-  | (Entry & { kind: "todo"; todoId: string })
+  /** A real Todo, and so drawn as work: pale once it is done. */
+  | (Entry & { kind: "todo"; todoId: string; done?: true })
   /** A real Todo of a repeat that starts its employee: a line on its day at the time it starts, taking none of the person's. */
   | (Entry & { kind: "start"; todoId: string })
 
 const ofEvent = (event: ExternalWire): AnyTimeEntry =>
   ({ kind: "event", key: event.id, title: event.title ?? "Busy", board: NO_BOARD, words: ["All day", eventSub(event)].join(", "), event })
 
-/** Open occurrences whose day it is, of repeats with no set time, that hold no block. */
+/** Occurrences whose day it is, open or done, of repeats with no set time, that hold no block. A skipped one is not listed. */
 function todosOn(day: string, data: CalendarWire, series: readonly SeriesWire[]): AnyTimeEntry[] {
   // One that starts its employee has its own line, with its time.
   const placed = new Set([...data.blocks.map((block) => block.todoId), ...(data.starts ?? []).map((start) => start.todoId)])
   return series.filter((one) => one.fixedTime === null && !one.private).flatMap((one) => one.occurrences
-    .filter((occurrence) => occurrence.periodStart === day && occurrence.closedAt === null && !placed.has(occurrence.todoId))
-    .map(({ todoId }): AnyTimeEntry => ({ kind: "todo", key: todoId, title: seriesTitle(one), board: boardLook(data, one.board, one.project), words: [todoId, "repeating", "any time"].join(", "), todoId })))
+    .filter((occurrence) => occurrence.periodStart === day && (occurrence.closedAt === null || occurrence.outcome === "done") && !placed.has(occurrence.todoId))
+    .map(({ todoId, closedAt }): AnyTimeEntry => ({
+      kind: "todo", key: todoId, title: seriesTitle(one), board: boardLook(data, one.board, one.project), todoId,
+      words: [todoId, "repeating", closedAt === null ? "any time" : "done"].join(", "), ...(closedAt === null ? {} : { said: "Done", done: true }),
+    })))
 }
 
 /** When a start happens, as a person says it: its hour, or that it comes as its day begins. */

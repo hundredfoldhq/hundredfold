@@ -20,7 +20,7 @@ import type { GoogleAuth } from "./oauth.js";
 import { pullCalendars } from "./pull.js";
 import { pushOwnEvents } from "./push.js";
 import { reconcileOwnEvents } from "./reconcile.js";
-import { LOOK_BACK_MS } from "./wanted.js";
+import { LOOK_BACK_MS } from "../time.js";
 
 /**
  * Two-way sync of each connected calendar (plan §4): every two minutes, on request and before a scheduler run. One

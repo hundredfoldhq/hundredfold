@@ -1,7 +1,9 @@
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useRef, useState } from "react"
 import { describe, expect, it, vi } from "vitest"
+import { raiseNotice } from "@/lib/notices"
+import { Notices } from "../notices"
 import { AnchoredPopover, Popover, PopoverContent, PopoverTrigger } from "../popover"
 
 function Example({ onOpenChange }: { onOpenChange?: (open: boolean) => void }) {
@@ -55,6 +57,19 @@ describe("Popover", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
     expect(onOpenChange).toHaveBeenLastCalledWith(false)
     await waitFor(() => expect(document.activeElement).toBe(trigger()))
+  })
+
+  it("stays open when a notice over the page is dismissed", async () => {
+    render(<><Notices /><Example /></>)
+    await userEvent.click(trigger())
+    await screen.findByRole("dialog")
+    act(() => raiseNotice({ title: "Link copied" }))
+
+    // Within the notice: React Aria puts a hidden Dismiss of its own in the popover.
+    await userEvent.click(within(screen.getByRole("status")).getByRole("button", { name: "Dismiss" }))
+
+    expect(screen.queryByText("Link copied")).toBeNull()
+    expect(screen.getByRole("dialog")).toBeTruthy()
   })
 
   it("opens from Space as well", async () => {

@@ -17,9 +17,11 @@ import { SHELL_SCREENS } from './screens-shell.mjs'
 import { TODOS_SCREENS } from './screens-todos.mjs'
 import { CALENDAR_SCREENS, GRID_SCREENS } from './screens-calendar.mjs'
 import { CALENDAR_LOOK_SCREENS } from './screens-calendar-look.mjs'
+import { NOTICE_SCREENS } from './screens-notices.mjs'
 import { PLANNED_SCREENS } from './screens-planned.mjs'
 import { CONTROL_SCREENS } from './screens-controls.mjs'
 import { USAGE_SCREENS } from './screens-usage.mjs'
+import { MESSAGE_SCREENS } from './screens-messages.mjs'
 
 /**
  * One screen to photograph. Said here because the list is too long for TypeScript to work out by itself.
@@ -405,7 +407,9 @@ export const SCREENS = [
   ...CONTROL_SCREENS,
   ...SHELL_SCREENS,
   ...TODOS_SCREENS,
+  ...NOTICE_SCREENS,
   ...USAGE_SCREENS,
+  ...MESSAGE_SCREENS,
 ]
 
 /** @type {Array<'light' | 'dark'>} */

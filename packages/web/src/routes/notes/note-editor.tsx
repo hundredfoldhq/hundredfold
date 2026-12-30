@@ -1,6 +1,6 @@
 import { Button } from "@/components/ui/button"
 import { useCallback, useEffect, useRef, useState } from "react"
-import { Check, ChevronLeft, PenLine, RotateCcw, ShieldAlert } from "@/components/ui/icon"
+import { Check, ChevronLeft, PenLine } from "@/components/ui/icon"
 import { ApiError, api } from "@/lib/api"
 import { MarkdownView } from "@/components/markdown-view"
 import { cn } from "@/lib/utils"
@@ -12,6 +12,7 @@ import {
   persistNoteDraft,
 } from "./note-content"
 import { NoteMic } from "./note-mic"
+import { Banner } from "@/components/ui/banner"
 
 type SavePhase = "saved" | "unsaved" | "saving" | "conflict" | "error"
 
@@ -353,20 +354,15 @@ export function NoteEditor({
       </div>
 
       {(editor.phase === "conflict" || editor.phase === "error") && (
-        <div
-          role="status"
+        <Banner
+          level={editor.phase === "conflict" ? "warning" : "error"}
           aria-label={editor.phase === "conflict" ? "Note changed elsewhere" : "Note save paused"}
-          className="absolute inset-x-4 top-14 z-20 mx-auto flex max-w-[680px] items-center gap-3 rounded-[var(--radius-lg)] bg-overlay p-3 shadow-overlay lg:top-16"
-        >
-          {editor.phase === "conflict" ? (
-            <ShieldAlert size={20} className="shrink-0 text-[var(--system-orange)]" aria-hidden />
-          ) : (
-            <RotateCcw size={20} className="shrink-0 text-[var(--system-orange)]" aria-hidden />
+          // It floats over the note, so its soft ground sits on an opaque one.
+          className={cn(
+            "absolute inset-x-4 top-14 z-20 mx-auto max-w-[680px] bg-overlay p-3 shadow-overlay lg:top-16",
+            editor.phase === "conflict" ? "bg-[linear-gradient(var(--warning-soft),var(--warning-soft))]" : "bg-[linear-gradient(var(--danger-soft),var(--danger-soft))]",
           )}
-          <p className="min-w-0 flex-1 text-pretty text-[length:var(--text-footnote)] text-[var(--text-secondary)]">
-            {editor.message}
-          </p>
-          {editor.phase === "conflict" && (
+          action={editor.phase === "conflict" ? (
             <div className="flex shrink-0 gap-1">
               <Button variant="ghost" size="sm" aria-label="Reload remote note" onClick={() => { void editor.reload() }}>
                 Reload
@@ -375,8 +371,10 @@ export function NoteEditor({
                 Overwrite
               </Button>
             </div>
-          )}
-        </div>
+          ) : undefined}
+        >
+          {editor.message}
+        </Banner>
       )}
 
       <NoteMic onTranscript={insertDictation} />

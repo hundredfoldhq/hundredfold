@@ -5,11 +5,11 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { archiveDoneSessions, type ArchiveDoneSessionsResult } from "@/lib/archive-done-api"
 import { raiseNotice } from "@/lib/notices"
 import { queryKeys } from "@/lib/query-keys"
-import { archiveDoneQuestion, archiveDoneToast, archiveDoneWork } from "./archive-done-copy"
+import { archiveDoneQuestion, archiveDoneNotice, archiveDoneWork } from "./archive-done-copy"
 
 /* The confirm step of the "Archive Done Sessions" command. It asks the gateway for a dry run first, so the number it states is what
  * the real call will do (a session that went busy meanwhile is counted again by the real call, which answers
- * what it did and is the number the toast carries). Loaded on first use: the board sits close to its size budget. */
+ * what it did and is the number the notice carries). Loaded on first use: the board sits close to its size budget. */
 
 type Phase =
   | { kind: "counting" }
@@ -36,7 +36,7 @@ function useArchiveDone(department: string | undefined, onDone: () => void) {
     setPhase({ kind: "archiving", counts })
     archiveDoneSessions(department ? { department } : {}).then(
       (done) => {
-        raiseNotice({ title: archiveDoneToast(done) })
+        raiseNotice({ level: "success", title: archiveDoneNotice(done) })
         void qc.invalidateQueries({ queryKey: queryKeys.sessions.all })
         onDone()
       },

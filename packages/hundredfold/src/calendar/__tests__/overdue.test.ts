@@ -87,7 +87,8 @@ describe("overdue", () => {
 describe("nextBlock", () => {
   const block = async (todoId: string, day: string, from: string, to: string, doneMin = 0) => {
     const made = await expectStatus(call("POST", "/api/calendar/blocks", { todoId, start: at(day, from), end: at(day, to) }), 201);
-    if (doneMin > 0) await expectStatus(call("PATCH", `/api/calendar/blocks/${made.block.id}`, { doneMin }), 200);
+    // Written on the row: marking the Todo's only work done through the route would close it, and these are about open ones.
+    if (doneMin > 0) db.prepare("UPDATE calendar_work_blocks SET done_min = ? WHERE id = ?").run(doneMin, made.block.id);
   };
   const open = async (title: string, dueAt: string) => {
     const id = await createTodo({ title, dueAt });

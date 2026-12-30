@@ -20,6 +20,7 @@ import { DueSheet } from "./due-sheet"
 import { PhoneTop } from "./phone-top"
 import { useSlideSwipe } from "./use-slide-swipe"
 import { useSwipe } from "./use-swipe"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** An hour of the phone's day is this tall: a quarter of an hour is 24px, the least a block is drawn (WCAG 2.5.8), and a short block's touch area reaches up to 44px. */
 const PX_PER_HOUR = 96
@@ -79,7 +80,7 @@ export function PhoneCalendar() {
     <EditorHost page><div className="cal cal-ph" data-tabs={useContext(UnderStripContext) ? "" : undefined} data-testid="calendar-page">
       <PhoneTop view={view} onView={setView} day={day} data={read.data} owner={owner} onDrop={drop} />
       {read.isError && !read.data && <ReadFailed error={read.error} onRetry={() => void read.refetch()} />}
-      {error && <p role="alert" className="cal-said">{error}</p>}
+      {error && <InlineMessage level="warning" role="alert" className="flex-none px-5 pb-2 text-[12.5px]">{error}</InlineMessage>}
       {view === "day" && <DayHome {...home} />}
       {view === "agenda" && <TabAgenda owner={owner} sheet onOpenDay={openDay} />}
       {view === "month" && <SmallMonth owner={owner} selected={selected} onSelect={select} sheet focusable />}

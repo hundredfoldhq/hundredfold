@@ -10,6 +10,7 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { useSettings } from "@/routes/settings-provider"
 import { cleanPreview } from "@/lib/clean-preview"
 import { queryKeys } from "@/lib/query-keys"
+import { raiseNotice } from "@/lib/notices"
 import { useSessions, usePinnedSessions, useSessionCounts, useSessionSearch, useUpdateSession, useDeleteSession, useBulkDeleteSessions, useDuplicateSession, useArchiveSession, useUnarchiveSession, useStopSession } from "@/hooks/use-sessions"
 import { usePins, useTogglePin } from "@/hooks/use-pins"
 import {
@@ -888,7 +889,7 @@ export function ChatSidebar({
     // A partial batch must not look like a full one: the selection clearing is
     // otherwise indistinguishable from "everything archived".
     if (failed.length > 0) {
-      window.alert(`${failed.length} of ${ids.length} chats could not be archived. Stop a running or waiting chat first, then try again.`)
+      raiseNotice({ level: "error", title: `${failed.length} of ${ids.length} chats could not be archived`, description: "Stop a running or waiting chat first, then try again." })
     }
   }
 
@@ -900,7 +901,7 @@ export function ChatSidebar({
       onSessionsRemoved?.(ids)
       if (selectedId && ids.includes(selectedId)) onNewChat()
     } catch {
-      window.alert("Bulk delete failed. Nothing was deleted.")
+      raiseNotice({ level: "error", title: "Bulk delete failed. Nothing was deleted." })
     }
     exitSelection()
   }
@@ -1241,7 +1242,7 @@ export function ChatSidebar({
         renameCancelledRef.current = false
       }
     } catch (err: any) {
-      window.alert(`Duplicate failed: ${err.message || "Unknown error"}`)
+      raiseNotice({ level: "error", title: "Duplicate failed", description: err.message || "Unknown error" })
     }
   }, [duplicateSessionMutation, onDuplicate, onSelect])
 

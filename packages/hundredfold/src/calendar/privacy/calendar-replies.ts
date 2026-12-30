@@ -1,6 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
+import { doneAhead } from "../done-ahead.js";
 import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
@@ -95,7 +96,7 @@ const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
 function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number], heard: Set<string>) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
   if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, heard) };
-  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, ...busy } = marked as typeof marked & { preferredTime?: string };
+  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone, ...busy } = marked as typeof marked & { preferredTime?: string };
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
 }
@@ -141,12 +142,13 @@ function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarVi
  */
 function externalReply(db: DatabaseType, visibility: Visibility, owner: string, events: CalendarView["external"]) {
   const mine = events.length > 0 && readsExternalEvents(db, visibility.reader, owner);
-  return events.map(({ calendarId, eventId, title, todoId, blockId, doneMin, calendarIgnored, ...times }) => {
+  return events.map(({ calendarId, eventId, title, todoId, blockId, doneMin, todoDone, calendarIgnored, ...times }) => {
     if (!mine) return times;
     // A Todo made from it on a board the reader is not on carries its title.
     if (todoId && !visibility.canReadTodo(todoId)) return { ...times, calendarId, eventId, calendarIgnored };
     // Which block holds a linked Todo's time, and how much is done, go with the Todo's id and no further.
-    return { ...times, calendarId, eventId, calendarIgnored, title, ...(todoId ? { todoId, ...(blockId ? { blockId, doneMin } : {}) } : {}) };
+    const todo = todoId ? { todoId, ...(blockId ? { blockId, doneMin } : {}), ...(todoDone ? { todoDone } : {}) } : {};
+    return { ...times, calendarId, eventId, calendarIgnored, title, ...todo };
   });
 }
 
@@ -198,7 +200,9 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   const heard = new Set<string>();
-  const blocks = view.blocks.map((block) => blockReply(db, visibility, block, heard));
+  // Time that was done before it began is free, so to a reader who may not know what it was it is not there.
+  const free = new Set(doneAhead(db, calendar.owner, Date.now()).map(({ id }) => id));
+  const blocks = view.blocks.filter((block) => readable(block) || !free.has(block.id)).map((block) => blockReply(db, visibility, block, heard));
   const changedSinceSeen = view.changedSinceSeen.filter(readable).map((entry) => {
     const runId = entry.reason && entry.actor.startsWith(RUN_ACTOR) ? entry.actor.slice(RUN_ACTOR.length) : undefined;
     return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard)

@@ -870,6 +870,21 @@ describe("a repeat that starts its agent: a line on its day, never a block", () 
     expect(screen.queryByRole("button", { name: /TSK-12, repeating, any time/ })).toBeNull()
   })
 
+  const closed = (outcome: "done" | "skipped_by_person") =>
+    seriesFixture({ occurrences: [{ ...seriesFixture().occurrences[0]!, periodStart: TODAY, closedAt: `${TODAY}T08:00:00.000Z`, outcome }] })
+
+  it("stays on its day once it is done, said and drawn as done", async () => {
+    show(<DesktopCalendar withLists={false} />, [closed("done")])
+    const line = await screen.findByRole("button", { name: /TSK-10, repeating, done$/ })
+    expect(line.hasAttribute("data-done")).toBe(true)
+  })
+
+  it("is not listed once it is skipped", async () => {
+    show(<DesktopCalendar withLists={false} />, [closed("skipped_by_person"), seriesFixture({ id: "ser_2" })], { previews: [preview()] })
+    await screen.findByRole("button", { name: /^Stretch, Repeating, not a Todo yet/ })
+    expect(screen.queryByRole("button", { name: /TSK-10/ })).toBeNull()
+  })
+
   it("is said by a repeat to come too: when it starts, though its Todo is not made yet", async () => {
     show(<DesktopCalendar withLists={false} />, [none], { previews: [preview()] })
     expect(await screen.findByRole("button", { name: "Stretch, Repeating, not a Todo yet, starts at 09:30" })).toBeTruthy()

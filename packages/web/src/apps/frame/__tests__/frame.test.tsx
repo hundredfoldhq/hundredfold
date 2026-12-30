@@ -3,6 +3,7 @@ import { HOST_VERBS } from '../../sdk/host-permissions'
 import { appSdkFor } from '../../sdk/app'
 import * as app from '../../sdk/app'
 import { appsBlockedHere, appsRunInFrame } from '../../native-block'
+import { openAppStorage, openStorageFrames, resetAppStorage } from '../app-storage'
 import { createAppFrame } from '../create-frame'
 import { readLook } from '../mount'
 import { FRAME_SANDBOX, READY_MESSAGE, CONNECT_MESSAGE, EXPOSED_MESSAGE } from '../protocol'
@@ -79,6 +80,28 @@ describe('an app’s frame', () => {
     window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source: frame.element.contentWindow }))
     expect(posted).toHaveBeenCalledWith({ type: CONNECT_MESSAGE }, '*', [expect.anything()])
     frame.dispose()
+  })
+
+  it('is sent what its app stored, keeps what it writes, and hears the app’s other frames until it closes', async () => {
+    localStorage.clear()
+    resetAppStorage()
+    const other = openAppStorage('meal-prep', vi.fn())
+    other.write({ area: 'local', key: 'count', value: '1' })
+    const frame = createAppFrame(document.body, { appId: 'meal-prep', name: 'Meal prep', source: 'src', task: { kind: 'view', part: 'page', path: '/' } }, 'Meal prep')
+    const source = frame.element.contentWindow!
+    const posted = vi.spyOn(source, 'postMessage').mockImplementation(() => undefined)
+    window.dispatchEvent(new MessageEvent('message', { data: { type: READY_MESSAGE }, source }))
+    const port = (posted.mock.calls[0] as unknown as [unknown, string, MessagePort[]])[2][0]!
+    const heard: { type: string; change?: unknown; storage?: unknown }[] = []
+    port.onmessage = (event: MessageEvent) => heard.push(event.data)
+    await vi.waitFor(() => expect(heard.find(({ type }) => type === 'load')?.storage).toEqual({ local: [['count', '1']], session: [] }))
+    port.postMessage({ type: 'storage', change: { area: 'local', key: 'count', value: '2' } })
+    await vi.waitFor(() => expect(other.read().local).toEqual([['count', '2']]))
+    const change = { area: 'local', key: 'count', value: '3' } as const
+    other.write(change)
+    await vi.waitFor(() => expect(heard).toContainEqual({ type: 'storage', change }))
+    frame.dispose()
+    expect(openStorageFrames('meal-prep')).toBe(1)
   })
 
   it('is given no app, and is taken down, when it finds the shell in its window', () => {
