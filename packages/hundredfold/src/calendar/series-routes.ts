@@ -27,7 +27,7 @@ import { toldSeriesProject, withSeriesProject } from "./series-project.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
-  listSeriesUnder, readSeries, rearmAfterChange, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
+  listSeriesUnder, readSeries, rearmAfterChange, seriesView, settleAround, settleBeforeChange, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
@@ -272,7 +272,10 @@ function viewFor(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, s
     // A repeat under a Todo goes where that Todo goes, which can be a board this caller is not told of.
     return { ...withheldSeries(view), board: visibility.mayNameBoard(series.board) ? series.board : "", project: null, orders: NO_ORDERS };
   }
-  return { ...view, project: toldSeriesProject(db, series, visibility), orders: orders.ofSeries(series) };
+  return {
+    ...view, occurrences: orders.ofDays(view.occurrences),
+    project: toldSeriesProject(db, series, visibility), orders: orders.ofSeries(series),
+  };
 }
 
 /* ── Orders ─────────────────────────────────────────────────────────────────── */
@@ -565,15 +568,16 @@ async function patchSeries(r: CalendarRequest): Promise<void> {
   const ops = readOrders(write.body, false);
   const now = Date.now();
   const next = editsSeries(write.body) ? changedSeries(write, named, now) : undefined;
+  const ctx = { db: write.db, config: r.deps.getConfig(), now };
+  settleBeforeChange(ctx);
   saveSeries(write, series.owner, (set) => {
     if (next) writeSeries(write.db, set, next);
     // Judged on the series as this save leaves it: one that now starts an agent takes no order.
     return orderSeries(write, next ?? series, ops, set);
   });
   const version = changeVersion(write.db, "series", series.id);
-  const ctx = { db: write.db, config: r.deps.getConfig(), now };
   if (next) rearmAfterChange(ctx, series, readSeries(write.db, series.id)!);
-  sweepOneSeries({ ...ctx, afterSave: true }, series.id);
+  sweepOneSeries({ ...ctx, afterSave: true }, series.id, { changedBy: author(write, series.owner) });
   json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, tellingAt(r, write.db, write.caller, now)), version });
 }
 
@@ -588,7 +592,10 @@ async function removeSeries(r: CalendarRequest): Promise<void> {
   // Whatever skipping on its own would refuse this caller is left open: a board they may not read or write, live work.
   const visibility = r.deps.visibility();
   const mayClose = closeOpen ? (todoId: string) => visibility.canReadTodo(todoId) && r.deps.mayClose(todoId) && r.deps.liveWork(todoId) === undefined : undefined;
-  json(r.res, { deleted: true, ...endSeries(write.db, authorOf(write.caller, series.owner, reason), series, mayClose) });
+  const by = authorOf(write.caller, series.owner, reason);
+  const ctx = { db: write.db, config: r.deps.getConfig(), now: Date.now() };
+  const ended = settleAround(ctx, series.id, by, () => endSeries(write.db, by, series, mayClose));
+  json(r.res, { deleted: true, ...ended });
 }
 
 function listOwnSeries(r: CalendarRequest): void {

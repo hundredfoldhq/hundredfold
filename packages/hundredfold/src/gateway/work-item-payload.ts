@@ -46,12 +46,17 @@ export function visibleRelations(todoId: string, canSee: CanSee | undefined): Wo
   return canSee ? relations.filter((relation) => canSee(relation.other.id)) : relations;
 }
 
-/** An event's detail without the ids of hidden Todos, however deeply it nests them. */
+/**
+ * An event's detail without the ids of hidden Todos, however deeply it nests them. What a day was `skippedFor` is null
+ * instead, so that the move still reads as one of a pair.
+ */
 function withoutHidden(value: unknown, canSee: CanSee): unknown {
   if (Array.isArray(value)) return value.filter((entry) => !hiddenId(entry, canSee)).map((entry) => withoutHidden(entry, canSee));
   if (!value || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).filter(([, entry]) => !hiddenId(entry, canSee))
-    .map(([key, entry]) => [key, withoutHidden(entry, canSee)]));
+  return Object.fromEntries(Object.entries(value).flatMap(([key, entry]) => {
+    if (!hiddenId(entry, canSee)) return [[key, withoutHidden(entry, canSee)]];
+    return key === "skippedFor" ? [[key, null]] : [];
+  }));
 }
 
 /** A Todo's history without the Todos the reader may not see: a relation event naming one goes, others lose the id. */
