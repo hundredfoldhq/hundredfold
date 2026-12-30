@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
+import { ApiError } from "@/lib/api"
 
 const api = vi.hoisted(() => ({ list: vi.fn(), stores: vi.fn(), status: vi.fn() }))
 vi.mock("@/lib/memory-api", () => ({ memoryApi: api }))
@@ -62,6 +63,33 @@ describe("the writers offered to the operator", () => {
     operatorAccount.mockResolvedValue(account({}))
     expect(await writers()).toEqual(["Anyone", "Mia Member", "Operator"])
     expect(await picked("Operator")).toBe("@operator")
+  })
+
+  // With the calendar off there is no such read; it may also fail, or not have answered yet.
+  const unanswered: [string, () => Promise<unknown>][] = [
+    ["is not there, with the calendar off", () => Promise.reject(new ApiError(404, "The calendar is not enabled", "calendar_disabled"))],
+    ["fails", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ["has not answered yet", () => new Promise(() => {})],
+  ]
+  describe.each(unanswered)("when the read of who is the operator %s", (_name, answer) => {
+    it.each([1, 2])("offers Operator and no owner under their own id (%i owners)", async (count) => {
+      operatorAccount.mockImplementation(answer)
+      accounts.listPeople.mockResolvedValue([...owners.slice(0, count).map((each) => person(each.id, each.displayName, "owner")), person("mia", "Mia Member")])
+      expect(await writers()).toEqual(["Anyone", "Mia Member", "Operator"])
+      expect(await picked("Operator")).toBe("@operator")
+    })
+  })
+
+  it("still offers an owner whose own entry is loaded, calendar or none", async () => {
+    operatorAccount.mockRejectedValue(new ApiError(404, "The calendar is not enabled", "calendar_disabled"))
+    const written = {
+      id: "one", store: "company", storeName: "Company", private: false, text: "fact one", kind: "fact",
+      writer: { kind: "person", id: "user:oscar", name: "Oscar Owner" }, sessionId: null, sessionTitle: null, todoId: null, project: null,
+      deposited: false, createdAt: "2026-01-05T10:00:00.000Z", updatedAt: "2026-01-05T10:00:00.000Z", version: 1, strength: 0.9,
+      recallCount: 0, lastUsedAt: null, pinned: false, archivedAt: null, archivedReason: null, movedFrom: null, indexed: true,
+    }
+    api.list.mockResolvedValue({ entries: [written], nextCursor: null, total: 1, degraded: false })
+    expect(await writers()).toEqual(["Anyone", "Mia Member", "Operator", "Oscar Owner"])
   })
 
   it("offers another owner under their own id", async () => {

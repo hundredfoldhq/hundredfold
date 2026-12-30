@@ -3,14 +3,14 @@
 import { useMemo, useRef, useState } from "react"
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query"
 import { memoryApi, type MemoryEntryWire, type MemoryListWire, type MemoryWho } from "@/lib/memory-api"
-import { refused, REPEATS, reread } from "@/lib/memory-refresh"
+import { recorded, refused, REPEATS, reread } from "@/lib/memory-refresh"
 import { isMasked } from "./labels"
 import { listQuery, MAX_FOUND, PAGE_SIZE, searchText, type MemoryFilters, type MemoryState } from "./filters"
 
 export const MEMORY_KEY = ["memory"] as const
 
-/** A return to the page reads it again: what agents remember changes while nobody is looking. A refused read is not
- *  repeated (lib/memory-refresh.ts). */
+/** A return to the page reads it again: what agents remember changes while nobody is looking. A refusal that was
+ *  recorded is not repeated (lib/memory-refresh.ts). */
 export const FRESH = { staleTime: 10_000, refetchOnMount: true, ...REPEATS } as const
 
 /**
@@ -175,6 +175,6 @@ export function useMemoryStatus(enabled: boolean) {
     queryFn: memoryApi.status,
     enabled,
     ...FRESH,
-    refetchInterval: (query) => (!refused(query.state.error) && query.state.data && query.state.data.backend.state !== "ok" ? 30_000 : false),
+    refetchInterval: (query) => (!recorded(query.state.error) && query.state.data && query.state.data.backend.state !== "ok" ? 30_000 : false),
   })
 }

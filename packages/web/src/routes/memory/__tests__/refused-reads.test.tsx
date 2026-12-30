@@ -100,6 +100,30 @@ describe.each(READS)("$name that was refused", ({ at, read, refusal, again }) =>
     expect(read()).toHaveBeenCalledTimes(1)
   })
 
+  it("is asked for once more when who may read a store has changed", async () => {
+    read().mockRejectedValue(refusal())
+    open(at)
+    await waitFor(() => expect(read()).toHaveBeenCalled())
+    await settled()
+    await act(async () => refreshMemory(client, true))
+    await settled()
+    expect(read()).toHaveBeenCalledTimes(2)
+    await byItself()
+    expect(read()).toHaveBeenCalledTimes(2)
+  })
+
+  it("is asked for once more when that changed while its first answer was on its way", async () => {
+    let refuse!: (error: unknown) => void
+    read().mockReturnValueOnce(new Promise((_yes, no) => { refuse = no })).mockRejectedValue(refusal())
+    open(at)
+    await waitFor(() => expect(read()).toHaveBeenCalled())
+    await act(async () => refreshMemory(client, true))
+    await act(async () => refreshMemory(client))
+    await act(async () => refuse(refusal()))
+    await settled()
+    expect(read()).toHaveBeenCalledTimes(2)
+  })
+
   it("is still asked for again after any other failure", async () => {
     read().mockRejectedValue(new Error("down"))
     open(at)
@@ -131,5 +155,60 @@ describe("an entry deleted while it is open", () => {
     fireEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "Close details" }))
     fireEvent.click(await screen.findByRole("button", { name: /fact one/ }))
     await waitFor(() => expect(api.entry).toHaveBeenCalledTimes(3))
+  })
+})
+
+describe("an entry written under while it is opened again after a refusal", () => {
+  it("is read once more when that answer is in", async () => {
+    const detail = (text: string) => ({ entry: { ...listed, text }, history: [], can: { edit: false, move: [], archive: false, restore: false, pin: false, delete: false } })
+    api.list.mockResolvedValue({ entries: [listed], nextCursor: null, total: 1, degraded: false })
+    api.entry.mockResolvedValue(detail("old words"))
+    open("/memory?entry=one")
+    const panel = () => screen.getByRole("complementary")
+    await screen.findByText("old words")
+    api.entry.mockRejectedValue(gone())
+    await written()
+    expect(api.entry).toHaveBeenCalledTimes(2)
+    fireEvent.click(within(panel()).getByRole("button", { name: "Close details" }))
+    let answer!: (value: unknown) => void
+    api.entry.mockReturnValueOnce(new Promise((yes) => { answer = yes })).mockResolvedValue(detail("new words"))
+    fireEvent.click(await screen.findByRole("button", { name: /fact one/ }))
+    await waitFor(() => expect(api.entry).toHaveBeenCalledTimes(3))
+    await act(async () => refreshMemory(client))
+    expect(api.entry).toHaveBeenCalledTimes(3)
+    await act(async () => answer(detail("old words")))
+    await settled()
+    expect(api.entry).toHaveBeenCalledTimes(4)
+    expect(await within(panel()).findByText("new words")).toBeTruthy()
+  })
+})
+
+describe("memory turned off and on again", () => {
+  // Every route answers 404 while it is off, with no code: nothing that is recorded.
+  const off = () => new ApiError(404, "Not found")
+
+  it("is still polled for the search server's state after a poll that found it off", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      api.status.mockResolvedValue({ enabled: true, backend: { type: "mem0", state: "down", error: null }, pendingJobs: 0, oldestPendingAt: null })
+      open("/memory")
+      await screen.findByText(/The search server is not answering/)
+      api.status.mockRejectedValue(off())
+      await act(() => vi.advanceTimersByTimeAsync(31_000))
+      const asked = api.status.mock.calls.length
+      await act(() => vi.advanceTimersByTimeAsync(31_000))
+      expect(api.status.mock.calls.length).toBeGreaterThan(asked)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([["the status", () => api.status], ["the stores", () => api.stores], ["the list", () => api.list]])("has %s read again", async (_name, read) => {
+    read().mockRejectedValue(off())
+    open("/memory")
+    await waitFor(() => expect(read()).toHaveBeenCalledTimes(2))
+    await settled()
+    await written()
+    expect(read().mock.calls.length).toBeGreaterThan(2)
   })
 })

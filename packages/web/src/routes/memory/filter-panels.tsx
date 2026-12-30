@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { Input } from "@/components/ui/input"
 import { useOrg } from "@/hooks/use-employees"
+import { useOperatorSelf } from "@/hooks/use-operator-self"
 import { usePersonChoices } from "@/hooks/use-person-choices"
 import { useMember } from "@/hooks/use-principal"
 import { useProjectList } from "@/hooks/use-projects"
@@ -59,13 +60,16 @@ type WriterProps = PanelProps & { seen: ReadonlyMap<string, MemoryWho> }
 const seenNames = (seen: ReadonlyMap<string, MemoryWho>) => new Map([...seen].map(([id, who]) => [id, whoName(who)]))
 
 /**
- * The accounts that write as `@operator` rather than under their own id: every owner until one is confirmed as the
- * operator, then that one alone. Null while that is not known, when no person can be offered under the right id.
+ * The accounts that write as `@operator`, so are not offered under their own id: every owner until one is confirmed as
+ * the operator, then that one alone, which `named` then is. Which it is takes the operator-account read. Until that
+ * answers, and where it cannot (there is none with the calendar off), no owner is offered: the choice might find nothing.
  */
-function useOperatorAccounts(asked: boolean): readonly { id: string; displayName: string }[] | null {
-  const { data, isError } = useOperatorAccount(asked)
-  if (!data) return !asked || isError ? [] : null
-  return data.confirmed ? data.choices.filter((each) => each.id === data.accountId) : data.choices
+function useOperatorAccounts(asked: boolean): { accounts: readonly { id: string }[]; named: string | null } {
+  const { data } = useOperatorAccount(asked)
+  const { owners } = useOperatorSelf()
+  if (!data) return { accounts: owners, named: null }
+  const accounts = data.confirmed ? data.choices.filter((each) => each.id === data.accountId) : data.choices
+  return { accounts, named: accounts.length === 1 ? accounts[0]!.displayName : null }
 }
 
 /** The operator may be offered every agent and person, beside whoever wrote what is loaded. */
@@ -75,9 +79,9 @@ function OperatorWriterPanel({ filters, onChange, seen }: WriterProps) {
   const own = useOperatorAccounts(asked)
   const known = seenNames(seen)
   for (const employee of org.data?.employees ?? []) known.set(employee.name, employee.displayName || employee.name)
-  for (const person of own ? people : []) if (!own!.some((each) => each.id === person.id)) known.set(`user:${person.id}`, person.displayName)
+  for (const person of people) if (!own.accounts.some((each) => each.id === person.id)) known.set(`user:${person.id}`, person.displayName)
   // Always offered, and once: with one account behind it, its name is what that person looks for.
-  known.set(OPERATOR_ASSIGNEE, own?.length === 1 ? `Operator (${own[0]!.displayName})` : "Operator")
+  known.set(OPERATOR_ASSIGNEE, own.named === null ? "Operator" : `Operator (${own.named})`)
   return <WriterList filters={filters} onChange={onChange} known={known} />
 }
 

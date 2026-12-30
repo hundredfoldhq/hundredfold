@@ -4,6 +4,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useQueryInvalidation } from '../use-query-invalidation'
 import { queryKeys } from '@/lib/query-keys'
+import { ApiError } from '@/lib/api'
 import type { GatewayEvent, GatewayEventListener } from '@hundredfold/gateway-events'
 
 let listener: ((event: string, payload: unknown) => void) | undefined
@@ -62,6 +63,23 @@ describe('company + session:created invalidation', () => {
     act(() => listener?.('company:changed', { entity: 'project', action: 'changed', id: 'support:renewals' }))
     await act(async () => vi.advanceTimersByTimeAsync(1_000))
     expect(calledWithKey(invalidate, ['memory'])).toBe(true)
+  })
+
+  it('reads memory that was refused again when a department changes, and not when an entry does', async () => {
+    const { client } = setup()
+    const read = vi.fn().mockRejectedValue(new ApiError(403, 'That store is not available to you.', 'store_not_available'))
+    const stop = new QueryObserver(client, { queryKey: ['memory', 'list', 'x'], queryFn: read, retry: false }).subscribe(() => {})
+    await act(async () => vi.advanceTimersByTimeAsync(10))
+    act(() => listener?.('company:changed', { entity: 'memory', action: 'changed' }))
+    await act(async () => vi.advanceTimersByTimeAsync(1_000))
+    expect(read).toHaveBeenCalledTimes(1)
+    act(() => {
+      listener?.('company:changed', { entity: 'memory', action: 'changed' })
+      listener?.('company:changed', { entity: 'department', action: 'changed', id: 'side-project' })
+    })
+    await act(async () => vi.advanceTimersByTimeAsync(1_000))
+    expect(read).toHaveBeenCalledTimes(2)
+    stop()
   })
 
   it('refetches the department list and every open department when a department changes', async () => {
