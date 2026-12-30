@@ -210,7 +210,8 @@ so its reasons can mention them and the operator's own rules can refer to them.
 - **A request larger than the grant budget** is reduced to it and says so. It does not wait for ever.
 - **A small request behind a large one**: see FR-008; neither can be starved.
 - **A grant that never ends** (a server, a watch mode) is stopped at the time limit, recorded as timed out.
-- **The host loses power**: after a restart the queue is empty and interrupted grants are recorded as lost.
+- **The host loses power**: after a restart, grants that were running are recorded as lost. Waiting ones hold nobody up: they are passed
+  over, and recorded as given up once their ten minutes have run out.
 - **Two gateways, or a person, on one host** share one queue, because the queue belongs to the host. If the gateways set
   different numbers, the smaller applies, and both show it. Turning the feature off on one leaves the other's sessions as
   they are.
