@@ -63,7 +63,9 @@ Nothing shows a note until this stage is reviewed.
       person's `since`. A test searches every byte sent to a new reader for text removed before. Gives an undo every record
       made since, the change still being typed included, and closes a person's change only once the tree is sound (P5).
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
-      again within 5 seconds (SC-010). Members through `addGuarded`.
+      again within 5 seconds (SC-010). Members through `addGuarded`. The gateway confirms what it has applied, so that the
+      page knows which words are still at risk. Check whether the plain `y-protocols` sync gives the page that, for example by
+      comparing state vectors, before adding a message of its own.
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
       too; quotes and list items with lists, code and tables in them. Write down which of those the editor can hold: if whole
@@ -94,6 +96,10 @@ Nothing shows a note until this stage is reviewed.
       directly (FR-020). The page sends what one task of the browser changed as one update (`Y.mergeUpdates`), because a
       change of kind is two writes; the gateway does not rely on it. The editor's store does not notice a block that is
       removed and put back in one update, so the page reloads that block.
+      Before the page applies what arrives, it keeps the text of blocks changed here that the gateway has not confirmed. If
+      one of them is removed by what arrives, the page shows the offer (spec.md, Edge Cases). It is held in the open page's
+      memory only, never in the browser's storage (FR-032). Tests: online at the same moment; ten minutes offline; the block
+      replaced by a change of kind and not removed.
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
       The notice says when part of a change could not be undone.
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same

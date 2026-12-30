@@ -40,12 +40,16 @@
  *   kind, because that is how the editor makes one.
  * - A removed block that others removed concurrently is brought back: the record cannot tell the two apart.
  *
- * Known limit: what somebody types into a block at the moment another person removes it goes with the block.
- * Yjs drops the block's content with it, the remover's record was made without the words, and undoing the
- * removal brings the block back as the remover saw it.
+ * Words the document cannot keep: what somebody types into a block while another person, who has not seen it,
+ * removes the block. A join removes a block, and so does a change of kind that puts a new one in its place (a
+ * paragraph made a list item or back, a list made numbered), so those lose the words too. A change of a
+ * paragraph's own type (a heading, a quote) keeps the block. Yjs drops a removed block's content with it, the
+ * remover's record was made without the words, and undoing brings the block back as the remover saw it. It is
+ * for the page, which still has the words, to offer them back.
  *
  * A split or a change of kind made on a block somebody else removes at the same moment reaches the document as
- * a new block with nothing taken from anywhere, so undoing it takes the new block and its copied text away.
+ * a new block with nothing taken from anywhere, so undoing it takes the new block and its copied text away:
+ * the other person's removal stands.
  *
  * Not followed: text a person brings back with their editor's own undo is new text to this module, so an
  * undo leaves it.

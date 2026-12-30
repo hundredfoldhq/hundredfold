@@ -239,15 +239,6 @@ describe("blocks", () => {
     })
   })
 
-  it("loses what is typed into a block while another person removes it", () => {
-    on([paragraph("a", "1")], ({ world, agent, ben }) => {
-      const typing = offline(world, ben, { kind: "type", id: "a", at: 1, text: "23" })
-      const record = change(world, agent, { kind: "delete", id: "a" })
-      undo(world, record, [typing.send()])
-      expect(textOf(world.server, "a")).toBe("1")
-    })
-  })
-
   it("keeps a block added inside one that others removed at the same moment", () => {
     on([paragraph("a", "1")], ({ world, agent, ben }) => {
       const adding = offline(world, ben, paragraph("b", "kept", "a"))
@@ -308,6 +299,50 @@ describe("a change of kind", () => {
       expect(transactions).toBe(1)
       expect(findBreaks(world.server)).toEqual([])
       expect(recorder.record().replaced).toEqual([["a", "n"]])
+    })
+  })
+})
+
+/** Words typed at the end of a block by somebody who has not yet seen what another person did to it. */
+describe("words typed into a block while another person changes it", () => {
+  const before = paragraph("x", "before")
+  const after = (op: Op): Op => ({ ...op, index: 1 }) as Op
+  const cases: { does: string; seed: Op; op: Op; left: string }[] = [
+    { does: "removes it", seed: paragraph("a", "1"), op: { kind: "delete", id: "a" }, left: "before" },
+    {
+      does: "turns the paragraph into a list item",
+      seed: paragraph("a", "1"),
+      op: { kind: "turn", id: "a", newId: "n" },
+      left: "before1",
+    },
+    {
+      does: "turns the list item into a paragraph",
+      seed: list("a", "1"),
+      op: { kind: "turn", id: "a", newId: "n" },
+      left: "before1",
+    },
+    { does: "joins it to the one above", seed: paragraph("a", "1"), op: { kind: "join", id: "a" }, left: "before1" },
+  ]
+  const words = (doc: Y.Doc): string => [...read(doc).blocks.keys()].map((id) => textOf(doc, id)).join("")
+
+  it.each(cases)("are not in the note when the other person $does", ({ seed, op, left }) => {
+    on([before, after(seed)], ({ world, agent, ben }) => {
+      const typing = offline(world, ben, { kind: "type", id: "a", at: 1, text: "23" })
+      change(world, agent, op)
+      typing.send()
+      expect(words(world.server)).toBe(left)
+    })
+  })
+
+  it.each<{ does: string; op: Op }>([
+    { does: "splits it", op: { kind: "split", id: "a", at: 0, newId: "b" } },
+    { does: "moves it", op: { kind: "move", id: "a", parent: "x", index: 0 } },
+  ])("stay when the other person $does", ({ op }) => {
+    on([before, after(paragraph("a", "1"))], ({ world, agent, ben }) => {
+      const typing = offline(world, ben, { kind: "type", id: "a", at: 1, text: "23" })
+      change(world, agent, op)
+      typing.send()
+      expect(words(world.server)).toContain("23")
     })
   })
 })
