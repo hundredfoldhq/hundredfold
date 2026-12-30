@@ -291,6 +291,9 @@ React file.
 - An unmounted editor left undo managers on the note (the store's, and one for each table cell and code block). They are
   destroyed from outside. One belonging to text that was removed while the editor was open is not found, and stays with
   the document until the document goes; a patch to `affine-rich-text` would close that.
+- Read-only is patchy: the store is marked and the text fields heed it, but key bindings delete selected text and a
+  frame's title opens to be typed over. `read-only.ts` refuses the events that lead to an edit. It holds the editor
+  still; who may change a note is for the gateway to decide.
 
 **For later tasks**
 

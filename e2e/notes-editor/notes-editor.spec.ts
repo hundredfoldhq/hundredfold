@@ -462,3 +462,45 @@ test('code is highlighted in the languages the app knows, and another keeps its 
   await language('py')
   await expect.poll(() => codeColours(page)).toBeGreaterThan(1)
 })
+
+test('a read-only note is changed by no key, double-click, paste or drop', async ({ page }) => {
+  const held = () => page.evaluate(() => JSON.stringify(window.notesEditor.doc.getMap('blocks').toJSON()))
+  const press = async (...keys: string[]) => {
+    for (const key of keys) await page.keyboard.press(key)
+  }
+  const EDITING_KEYS = ['Delete', 'Backspace', 'Enter', 'Tab', 'x']
+
+  await open(page, '?readonly=1')
+  const before = await held()
+  await page.getByText('Measure the hall').click({ clickCount: 3 })
+  await press(...EDITING_KEYS, 'Control+d', 'Control+b', 'Control+x', 'Control+z')
+  await page.evaluate(() => {
+    const clipboard = new DataTransfer()
+    clipboard.setData('text/plain', 'pasted words')
+    document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
+  })
+  await page.waitForTimeout(500)
+  expect(await held()).toBe(before)
+
+  await page.evaluate(() => window.notesEditor.mount('canvas', true))
+  await expect(page.locator('affine-edgeless-root')).toBeVisible()
+  // A frame's title, which opens its editor on a double-click.
+  await page.locator('affine-frame-title').dblclick()
+  await press('x', 'Enter')
+  // A card, a shape, then everything.
+  await page.mouse.dblclick(200, 135)
+  await press(...EDITING_KEYS)
+  await press('Escape')
+  await page.mouse.click(770, 110)
+  await press('ArrowRight', 'Control+d', ...EDITING_KEYS)
+  await page.mouse.click(1150, 700)
+  await press('Control+a', 'f', 'Control+g', '[', 'Delete')
+  await page.evaluate(() => {
+    const files = new DataTransfer()
+    files.items.add(new File(['x'], 'dropped.txt', { type: 'text/plain' }))
+    const target = document.elementFromPoint(1100, 750)!
+    for (const kind of ['dragenter', 'dragover', 'drop']) target.dispatchEvent(new DragEvent(kind, { dataTransfer: files, bubbles: true, cancelable: true, clientX: 1100, clientY: 750 }))
+  })
+  await page.waitForTimeout(500)
+  expect(await held()).toBe(before)
+})

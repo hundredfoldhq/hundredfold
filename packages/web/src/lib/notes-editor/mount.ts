@@ -12,6 +12,7 @@ import './editor.css'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
 import { forgetImageProxy } from './outside'
+import { holdStill } from './read-only'
 import { openWorkspace } from './workspace'
 
 export interface NoteEditorOptions {
@@ -102,6 +103,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   // The host element mounts its scope when it joins the document and unmounts it when it leaves, so calling
   // either here would do it twice, and every tool would then act twice.
   const std = new BlockStdScope({ store, extensions: editorExtensions(mode, options.dark) })
+  if (options.readOnly) holdStill(std, host)
   container.append(std.render())
 
   let mounted = true
