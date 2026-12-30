@@ -165,8 +165,9 @@ async function failureChecks() {
     await page.getByText("The new Todo dialog couldn't load. Reload the page and try again.").first().waitFor({ timeout: 5000 })
     assert((await page.locator('[data-testid="todo-new-loading"]').count()) === 0, 'scrim left behind')
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
-    // Firefox reports the deliberately aborted chunk as a page error; any other page error still fails.
-    const unexpected = errors.filter((error) => !/(error loading|Failed to fetch) dynamically imported module: .*\/new-todo-dialog-(?!lazy-)[^/]+\.js/.test(error))
+    // The refused chunk can be reported as a page error: by its own name, or by global search's, which imports it
+    // and may still be loading in the background. Any other page error still fails.
+    const unexpected = errors.filter((error) => !/(error loading|Failed to fetch) dynamically imported module: .*\/(new-todo-dialog-(?!lazy-)|global-search-)[^/]+\.js/.test(error))
     assert(unexpected.length === 0, `page errors: ${unexpected}`)
   })
   await check('the sprint planner chunk cannot be fetched: it closes and says so, each time it is asked for', async () => {
