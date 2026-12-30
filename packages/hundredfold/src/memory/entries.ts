@@ -1,7 +1,6 @@
 import type { Database } from "better-sqlite3";
 import { queueDelete } from "./outbox.js";
 import { namespaceOf } from "./stores.js";
-import { staleSuggestions } from "./suggestions.js";
 import { strengthAt } from "./strength.js";
 import type { ArchivedReason, EntryKind, MemoryEntry, StoreId, WriterKind } from "./types.js";
 
@@ -63,8 +62,7 @@ export function toEntry(row: EntryRow, stores: readonly StoreId[], now: Date): M
 
 /**
  * Archive a live entry: it leaves recall, loses its pin and its copy in the backend. The reference is cleared in the
- * same transaction that queues the delete, so a later put always adds. What was suggested about it no longer stands.
- * Call inside a transaction.
+ * same transaction that queues the delete, so a later put always adds. Call inside a transaction.
  */
 export function archiveRow(db: Database, row: EntryRow, reason: ArchivedReason, now: Date): void {
   const at = now.toISOString();
@@ -72,7 +70,6 @@ export function archiveRow(db: Database, row: EntryRow, reason: ArchivedReason, 
     `UPDATE memory_entries SET archived_at = ?, archived_reason = ?, pinned_at = NULL, pinned_by = NULL,
        index_ref = NULL, index_state = 'none', version = version + 1, updated_at = ? WHERE id = ?`,
   ).run(at, reason, at, row.id);
-  staleSuggestions(db, row.id);
   if (row.index_ref !== null) {
     queueDelete(db, { entryId: row.id, ref: row.index_ref, namespace: namespaceOf(db, row.store) }, now);
   }
