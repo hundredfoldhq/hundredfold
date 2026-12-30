@@ -26,6 +26,7 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 - [ ] T007 Type, select, paste and use an input method on a real Android phone, an iPhone, and the desktop app on Linux,
       macOS and Windows. Write down what fails before stage 4 starts (FR-024). After T004. Try a phone closing the page in the
       background with words typed offline: they are lost (FR-032), and the help says so (T075).
+- [ ] T008 Once the left-out parts are cut from the build, make the function list of research section 8 again and read what is new.
 
 ## Stage 2: who may reach a note (US7; FR-011, 018, 030–036)
 

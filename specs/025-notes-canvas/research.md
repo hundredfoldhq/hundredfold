@@ -484,13 +484,14 @@ read, and it is not counted among the unread below.
 | The other packages, second half | 170 | 6 | 0 |
 
 **Checked again.** A second reviewer drew 40 of the 655 functions marked own work at random (33 of them shipped), and
-read the 21 shipped ones with the most algorithm in them. No copy found. A sample that size would most likely miss a
+read the 21 shipped ones with the most algorithm in them. No copy found. Of the last two groups it drew 40 of the 319 marked own work, and read them and the 24 others with the
+most algorithm in them. No copy found. A sample that size would most likely miss a
 handful of wrong verdicts, so this finds no fault with the reading and does not show the list is clean.
 
 All 1,135 functions on the list have been read. The list was made before the last of the parts we leave out are cut from
 the build; after that it is to be made again, and whatever is new on it read.
 
-Two were left as **cannot tell**, both with a small suspicion: the download through a temporary link in
+Besides those since replaced or dropped, two were left as **cannot tell**, both with a small suspicion: the download through a temporary link in
 `file-exporter.ts`, which is how [a Stack Overflow answer](https://stackoverflow.com/a/18197341) does it and is hardly
 anybody's, and the drawing of the rotate and resize cursors in `affine-widget-edgeless-selected-rect/src/utils.ts`, for
 which no source was found.
