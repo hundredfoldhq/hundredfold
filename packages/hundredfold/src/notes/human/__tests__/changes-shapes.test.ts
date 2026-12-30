@@ -422,10 +422,10 @@ describe("a text replaced by code", () => {
       ] satisfies Op[],
     },
     {
-      does: "splits a block and replaces the new one's text",
+      does: "splits a block and replaces the new one's text with some of the same letters",
       work: [
         { kind: "split", id: "a", at: 4, newId: "n" },
-        { kind: "replace", id: "n", text: "xyz" },
+        { kind: "replace", id: "n", text: "row" },
       ] satisfies Op[],
     },
     {
@@ -468,6 +468,21 @@ describe("words of the change's own that may be what is left of lost ones", () =
     on(seed, {}, (stage) => {
       const record = written(stage.world, stage.agent, work, true)
       expect(deleted(stage, record)).toEqual({ b: "Notes: call the bank", n: " then book a room" })
+    })
+  })
+
+  // The block the change joined away comes back without what was typed in it, which stays where it went.
+  it("are kept once when typed into a block that was then joined to another", () => {
+    on([add("x", "lost words"), add("a", "one", 1), add("b", "two", 2)], {}, ({ world, agent, ben }) => {
+      const typedThenJoined: Op[] = [
+        { kind: "erase", id: "x", at: 0, length: 10 },
+        { kind: "type", id: "b", at: 3, text: "low" },
+        { kind: "join", id: "b" },
+      ]
+      const record = written(world, agent, typedThenJoined, false)
+      const later = [written(world, ben, [{ kind: "delete", id: "x" }], false)]
+      undoChange(world.server, record, later, {})
+      expect(texts(world)).toEqual({ a: "onelow", b: "two" })
     })
   })
 
