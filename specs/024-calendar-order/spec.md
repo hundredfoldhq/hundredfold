@@ -20,7 +20,7 @@ after the repeating morning walk. There are two separate settings, "Comes after"
   does not touch.
 - **Pair**: one day's Todo from the earlier repeat and the one from the later repeat that it is matched with.
 - **Planned time**: a Todo's work blocks on the calendar, or its fixed time.
-- **Fully planned**: all the work a Todo has left has planned time that has not ended.
+- **Fully planned**: a Todo has work left, and all of it has planned time that has not ended.
 - **Missed**: a Todo's planned time has ended, it is not done, and it has no new planned time yet.
 - **Set aside**: an order that is kept and shown, but that the calendar no longer follows.
 - **Placed by hand**: a block a person dragged, pinned or gave a time to.
@@ -182,6 +182,8 @@ pages and the At risk list.
 ### Edge Cases
 
 - **A loop.** An order that would close a loop is refused, and the message names the Todos in it (FR-004).
+- **Todos under one parent.** Two sub-Todos of the same Todo, or two repeats that make their Todos under it, can be ordered like
+  any others. That is not a loop. This is one: X comes after P, and a sub-Todo of P comes after X.
 - **A chain: A, then B, then C.** Each order is judged by its own setting, and only against the Todo it names. When B is held or
   has no time, C is placed by FR-016 like any Todo whose earlier one has none.
   When A's day is skipped, B's is dropped only if B must come after A, and C's only if C must also come after B. When B is
@@ -221,9 +223,10 @@ pages and the At risk list.
   follow one day's Todo from it.
 - **FR-003**: Both ends MUST show the order, the earlier one as the other's "Comes before".
 - **FR-004**: An order that would close a loop MUST be refused with the loop named. "Comes after", "Must come after" and "Blocked
-  by" are checked together. One day's Todo counts as its repeat, and a sub-Todo as part of the Todo above it. A "Blocked by" link
-  MUST be refused only where it is refused today: one that closes a loop only by this wider check is kept, is set aside, and
-  says so. So is any such link that exists already, two days of one repeat included.
+  by" are checked together, and one day's Todo counts as its repeat. Setting B after A closes a loop only when A, or a Todo below
+  A, already has to wait for B, directly or through others (FR-019). A "Blocked by" link MUST be refused only where it is refused
+  today: one that closes a loop only by this wider check is kept, is set aside, and says so. Where links that exist already make
+  a loop between them, the newest is set aside. One set aside for this reason counts again once the loop is gone.
 - **FR-005**: One pair MUST have at most one of the two settings. Setting the other replaces it.
 - **FR-006**: Setting an order MUST need the right to edit the later one and to read the earlier one.
 - **FR-007**: Agents MUST be able to read, set and remove an order where they can already edit the Todo or the repeat.
@@ -239,7 +242,7 @@ pages and the At risk list.
 - **FR-012**: Fixed times and blocks placed by hand MUST NOT be moved by an order. Where the later one is held in place by one,
   and both are on the same calendar, the earlier one MUST be placed before it if there is room.
 - **FR-013**: When work competes for time on one calendar, the earlier one MUST take its turn as if it were at least as urgent, by
-  deadline and by priority, as the most urgent Todo there that waits for it. It gains its turn and nothing else: it MUST NOT gain
+  deadline and by priority, as the most urgent Todo there that waits for it. So MUST its open sub-Todos. It gains its turn and nothing else: it MUST NOT gain
   a hard deadline's right to use buffers or time outside its schedule.
 - **FR-014**: A scheduler run's change that breaks an order MUST be refused like any other broken rule, with the reason.
 - **FR-015**: An earlier one that is done MUST NOT hold anything back, whenever it was done.
@@ -250,9 +253,10 @@ pages and the At risk list.
   | The earlier one | "Must come after" and "Blocked by" | "Comes after" |
   | --- | --- | --- |
   | Has never had a planned time | After its due date; no time when there is none | As if there were no order |
+  | Has no work left, but is not marked done | After its due date; no time when there is none | As if there were no order |
   | Is only partly planned | After its due date and its last planned time; no time when it has no due date | After its last planned time |
-  | Is missed, one-off | After its due date; no time when there is none | The same |
-  | Is missed, one of a pair between repeats | No time | As if there were no order (FR-021) |
+  | Is missed, in any order that is not between two repeats | After its due date; no time when there is none | The same |
+  | Is missed, in an order between two repeats | No time | As if there were no order (FR-021) |
 
   "No time" means that the later one keeps no automatically placed time and says what it is waiting for (FR-041).
 - **FR-017**: With no order set and no "Blocked by" link, the plan MUST be exactly what it is today.
@@ -286,7 +290,8 @@ pages and the At risk list.
   repeat**, which works as deleting a repeat does today.
 - **FR-034**: An order MUST NOT stop a person from doing the later one or marking it done.
 - **FR-035**: Setting an order aside MUST be open to anyone who may edit the later one. For "Blocked by", the link itself stays, and
-  who may remove it does not change.
+  who may remove it does not change. Anyone who may edit the later one MUST also be able to make an order that a person set aside
+  count again.
 - **FR-036**: When the cancelled or skipped Todo is reopened before a choice is made, the question MUST go away and the order count again. A
   choice already made MUST stand.
 - **FR-037**: A blocker that was cancelled before this feature is released MUST NOT hold anything.
