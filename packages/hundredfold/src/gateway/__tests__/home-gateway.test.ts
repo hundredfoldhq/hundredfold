@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startStandInGateway, startStranger, stopStandIns } from "./helpers/stand-in-gateway.js";
+import { startStandInForeground, startStandInGateway, startStranger, stopStandIns } from "./helpers/stand-in-gateway.js";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "home-gateway-")));
 const home = path.join(root, "home");
@@ -123,6 +123,14 @@ describe("whose gateway a pid is", () => {
     const pid = await startStandInGateway(path.join(root, "elsewhere"));
 
     expect(isGatewayPidOfHome(home, pid)).toBe(false);
+  });
+
+  it("is this home's for a foreground start whose environment names the launching shell's home", async () => {
+    const pid = await startStandInForeground(path.join(root, "shell-home"));
+    writeRecord({ pid });
+
+    expect(isHomeGatewayRunning(home)).toBe(true);
+    expect(await removed()).toBe(false);
   });
 
   it("is not another home's when a copied record names it", async () => {

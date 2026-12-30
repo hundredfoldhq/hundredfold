@@ -26,6 +26,18 @@ export function startStandInGateway(home: string): Promise<number> {
   return start([entry], env);
 }
 
+/**
+ * A live process that passes for a foreground `-i other start`: its environment is the launching
+ * shell's, which names `shellHome` whichever home the command serves.
+ */
+export function startStandInForeground(shellHome: string): Promise<number> {
+  const entry = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "stand-in-")), "hundredfold.js");
+  fs.writeFileSync(entry, IDLE);
+  const env: NodeJS.ProcessEnv = { PATH: process.env.PATH ?? "" };
+  setEnv(env, "HOME", shellHome);
+  return start([entry, "-i", "other", "start"], env);
+}
+
 /** A live process that is no gateway: what holds a dead gateway's number after a reboot. */
 export function startStranger(): Promise<number> {
   return start(["-e", IDLE], { PATH: process.env.PATH ?? "" });

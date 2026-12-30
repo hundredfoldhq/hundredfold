@@ -71,7 +71,10 @@ beforeEach(() => {
   };
   saveInstances([{ id: "i1", name: `${OLD.codename}-john`, port: 8099, home: legacyHome(), createdAt: "2026-01-01T00:00:00.000Z" }], { registryPath });
 });
-afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+afterEach(async () => {
+  await stopStandIns();
+  fs.rmSync(root, { recursive: true, force: true });
+});
 
 describe("moving an older build's home", () => {
   it("moves a real-shaped home, leaves a link, and carries every conversation, the stage root, the registry and the snapshots with it", async () => {
@@ -196,7 +199,6 @@ describe("leaving a home where it is", () => {
     fs.writeFileSync(pidFile, String(stranger));
     fs.writeFileSync(path.join(legacyHome(), "gateway.json"), JSON.stringify({ port: 8099, secret: "s", pid: stranger, identities: { [stranger]: "an earlier boot:1" } }));
     expect(await renameHomeIfNeeded(legacyHome(), probing)).toMatchObject({ kind: process.platform === "linux" ? "moved" : "kept" });
-    await stopStandIns();
   });
 
   it("does not move a home it could not take a snapshot of", async () => {

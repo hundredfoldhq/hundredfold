@@ -35,15 +35,27 @@ function recordSays(info: GatewayInfo | null, identity: string, pid: number): "a
   return Object.keys(info.identities ?? {}).length > 0 ? "identity" : "nothing";
 }
 
+/**
+ * The home a daemon's environment names. Only a daemon's says which home it serves: it is set as the
+ * daemon is started, while a foreground `start` keeps its shell's, whatever `-i` chose. Off Linux it is
+ * read from ps, which cuts a path at a space, so there it can confirm a home and never rule one out.
+ */
+function homeNamedBy(pid: number, command: string, identity: string): "this" | "another" | "unsaid" {
+  if (!command.includes("daemon-entry.js")) return "unsaid";
+  const owner = readProcessHundredfoldHome(pid);
+  if (owner.status !== "found") return "unsaid";
+  if (owner.identity === identity) return "this";
+  return process.platform === "linux" ? "another" : "unsaid";
+}
+
 /** Whether the command and environment of `pid` are those of a gateway of the home `identity`. */
 function runsAsGatewayOf(pid: number, identity: string, disowned: boolean): boolean {
-  const owner = readProcessHundredfoldHome(pid);
-  if (owner.status === "found" && owner.identity !== identity) return false;
   const command = commandLineOf(pid);
+  const named = homeNamedBy(pid, command, identity);
   // The record says this number was someone else's. A daemon given it again, after a reboot, has its
-  // PID file before its own record: it is taken only when both its command and its home say so.
-  if (disowned) return owner.status === "found" && isGatewayCommandLine(command);
-  return command === "" || isGatewayCommandLine(command);
+  // PID file before its own record: it is taken only when its environment names this home.
+  if (disowned) return named === "this";
+  return named !== "another" && (command === "" || isGatewayCommandLine(command));
 }
 
 function isPidOfAnotherProcess(pid: unknown): pid is number {
@@ -55,7 +67,7 @@ function isPidOfAnotherProcess(pid: unknown): pid is number {
  *
  * The identity gateway.json records for its own pid settles it. Any other pid (there is no record, it
  * holds no identity, or the PID file is ahead of it) has to be a live process of this user's that runs
- * a gateway's command and names no other home. Where the command cannot be read, the number is taken.
+ * a gateway's command and is not another home's daemon. Where the command cannot be read, the number is taken.
  *
  * `ifUnreadable` is `isRecordedGatewayRunning`'s.
  */

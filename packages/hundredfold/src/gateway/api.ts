@@ -1602,7 +1602,7 @@ function workspaceDisplayName(instance: Instance): string {
   return slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : PRODUCT_NAME;
 }
 
-async function defaultWorkspaceRunning(instance: Instance, current: boolean): Promise<boolean> {
+export async function defaultWorkspaceRunning(instance: Instance, current: boolean): Promise<boolean> {
   if (current) return true;
   const info = readGatewayInfo(path.join(instance.home, "gateway.json"));
   if (info && info.port !== instance.port) return false;
