@@ -139,7 +139,7 @@ function readLines(told: Told): string[] {
     lines.push(`- You act for ${actsFor}. To file something personal for them without reading their store, write with store "personal". It tells you only that it was stored.`);
   }
   if (scope.marked && scope.writeStore !== null) lines.push("- This session can save memory nowhere else.");
-  else if (!scope.marked && more) lines.push("- Once marked, this session can no longer save to shared memory.");
+  else if (!scope.marked && more) lines.push("- Once marked, this session can't save to shared memory or other private stores.");
   return lines;
 }
 

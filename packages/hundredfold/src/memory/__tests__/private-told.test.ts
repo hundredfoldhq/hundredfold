@@ -56,7 +56,7 @@ const byName = (id: string) => `store "${id}"`;
 
 const SAVE = "- Save one fact at a time, in your own words, with what a later reader needs. Never save secrets.";
 const COMPANY_TOO = ' To save something the whole company needs, write with store "company".';
-const ONCE = "- Once marked, this session can no longer save to shared memory.";
+const ONCE = "- Once marked, this session can't save to shared memory or other private stores.";
 const NOWHERE_ELSE = "- This session can save memory nowhere else.";
 const READING = "Reading one marks this session private for good: only that board's members can open it.";
 const UNREADABLE = "- Your writes go to a private store you cannot read; you are told only that they were stored.";
@@ -340,6 +340,35 @@ describe.each(["claude", "opencode"])("the notice on a %s session", (engine) => 
     reply(p.member(), session);
     expect(await next(session)).toBe("[Memory changed] You now write to a private store, because this session works with private content. You recall from Support and Company.");
     expect(await next(session)).toBeUndefined();
+  });
+
+  it.each(["agent's grant", "person's membership"])("is silent when the %s on a board it may name comes or goes, and refuses a lost one as not there", async (which) => {
+    const { upsertGrant, removeGrant } = await import("../../accounts/board-members.js");
+    p.hide("vault");
+    const session = await started();
+    const person = await w.h.join(`${engine}-${which.split("'")[0]}@example.test`, "collaborator", "support", "Noor");
+    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+    recordRequester(w.h.db, session, { person: `user:${person.userId}`, source: "started", scopeBoard: null });
+    const byAgent = which === "agent's grant";
+    const join = () => (byAgent ? p.grant("vault", "support-agent")
+      : upsertGrant(w.h.db, { userId: person.userId, department: "vault", role: "viewer", grantedBy: "@operator" }));
+    const leave = () => (byAgent ? w.h.db.prepare("DELETE FROM board_employee_grants WHERE department = 'vault'").run()
+      : removeGrant(w.h.db, person.userId, "vault"));
+    const listed = `Vault, ${byName("board:vault")}`;
+    expect(section(session)).not.toContain(listed);
+    join();
+    expect(section(session)).toContain(listed);
+    expect(await next(session)).toBeUndefined();
+    leave();
+    expect(section(session)).not.toContain("Vault");
+    expect(await next(session)).toBeUndefined();
+    const asks = [(store: string) => p.recall(session, store), (store: string) => w.as(session, "POST", "/api/memory/entries", { text: "x", store })];
+    for (const ask of asks) {
+      const [lost, invented] = [await ask("board:vault"), await ask("board:no-such")];
+      expect([lost.status, lost.body.code]).toEqual([403, "store_not_available"]);
+      expect(lost.body).toEqual(invented.body);
+    }
+    expect(p.entries()).toEqual([]);
   });
 
   it("tells a session that read a store by naming it, on its next turn", async () => {

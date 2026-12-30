@@ -347,7 +347,9 @@ mark for it:
   nothing about the store, and marks nothing.
 - **What a session is told** (`memory/instructions.ts`) names only stores it may read, a personal store by its owner. A session
   that is marked while it runs is told on its next turn (`memory/told.ts`), in the prompt each engine gets, a usage-limit retry and
-  a fallback link included. A person's own agent is told of its own board's mark by its instructions alone.
+  a fallback link included. A person's own agent is told of its own board's mark by its instructions alone. A running chat is
+  not told when it gains or loses another private store it may name. A new chat's section lists them, and asking for one it may
+  no longer read is refused as if it did not exist.
 
 A board that is opened again takes its store with it: the mark stops counting and the entries are a department's.
 

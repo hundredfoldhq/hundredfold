@@ -204,10 +204,10 @@ of a private store the chat may not read. That can change while the chat runs, f
 - memory is turned off and on;
 - the agent moves to another department, or a department is made dedicated.
 
-The next message to the chat then carries one line, starting `[Memory changed]`, that says what applies now. A chat that is
-already running is not told that it has gained or lost another private store it may name: a new chat's section lists them, and
-naming one it may not read is refused with the reason. A chat that has just
-read something private, itself or by being sent it, is told that it is private from then on and where it can still save.
+The next message to the chat then carries one line, starting `[Memory changed]`, that says what applies now. A chat that has
+just read something private, itself or by being sent it, is told that it is private from then on and where it can still save.
+A running chat is not told when it gains or loses another private store it may name. A new chat's section lists them, and
+asking for one it may no longer read is refused as if it did not exist.
 
 Some chats keep the instructions they started with, so that line is all they are told: a Claude Code chat while its process is
 running, and chats on opencode and other engines that read instructions only when a conversation starts. The next message says it
@@ -236,8 +236,8 @@ private from the start. A chat reads one by naming it. What it gets is marked pr
 
 ### After a chat has read something private
 
-It can no longer save to shared memory. A new entry, an edit or an archive in the company store or an open department's is
-refused, and Activity records the refusal. It saves to the private store instead.
+It can no longer save to shared memory, or to another board's private store. A new entry, an edit or an archive in the company
+store or an open department's is refused, and Activity records the refusal. It saves to the private store instead.
 
 Of what it writes, only memory is limited: its notes, messages, delegations and other boards stay as they were. It is asked to
 keep what it read to itself, and nothing checks that it does. The chat itself can be opened only by the board's people, so it also

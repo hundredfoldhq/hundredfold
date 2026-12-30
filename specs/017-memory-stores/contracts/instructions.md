@@ -44,7 +44,7 @@ After the recall line, in this order:
 ```text
 - You may read these private stores by naming them: Alex (personal), store "board:personal"; Vault, store "board:vault". Reading one marks this session private for good: only that board's members can open it.
 - You act for Alex. To file something personal for them without reading their store, write with store "personal". It tells you only that it was stored.
-- Once marked, this session can no longer save to shared memory.
+- Once marked, this session can't save to shared memory or other private stores.
 ```
 
 The list holds every private store the session may read and does not recall by default. "No other store is available
@@ -97,9 +97,9 @@ Where the session's own store is private and it is not marked yet, the "You now 
 "Writes there are stored without showing you what it holds. To read it, name it (store "board:support"); that marks this
 session private for good." after its first sentence: a conversation that keeps its first section learns it nowhere else.
 
-A running conversation is not told of a change in which other private stores it may name (the change is judged on the
-write store, the recall list and whether the company may be named). A new conversation's section lists them, and a
-refusal gives the reason.
+A notice is owed when where the session writes, what it recalls by default, its mark, or whether it may name company
+changes. A running chat is not told when it gains or loses another private store it may name. A new chat's section lists
+them, and asking for one it may no longer read is refused as if it did not exist.
 
 A board is named only when the session may read it; otherwise "a private board".
 
