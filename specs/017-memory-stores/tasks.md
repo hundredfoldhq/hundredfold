@@ -122,9 +122,9 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 - [x] T022a [I] `DELETE /entries/:id` (FR-047, plan M19). Tests: live and pinned entries refused; no memory table holds the text after, the full-text index included (SC-010, the `_data` blocks read directly); a `put` or `delete` in flight; a private board's store closed (plan M14); the Activity line stays; a session refused
 - [x] T023 [J] Page shell: route, nav item, the board member's link, app page, command, feature flag; store switcher and URL state
 - [x] T024 [J] List, search and filters, paging, adding an entry
-- [ ] T025 [J] Details: text, history, provenance, edit with conflict, archive, restore, pin, move, delete for good
-- [ ] T026 [J] Pinned, Archive and Activity tabs
-- [ ] T027 [J] Phone layouts and the Hero conformance pass
+- [x] T025 [J] Details: text, history, provenance, edit with conflict, archive, restore, pin, move, delete for good
+- [x] T026 [J] Pinned, Archive and Activity tabs
+- [x] T027 [J] Phone layouts and the Hero conformance pass
 - [ ] T028 Principal: quickstart 8, phase 2 to main
 
 ## Phase 3

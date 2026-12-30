@@ -74,9 +74,10 @@ function privateBoardBehind(db: Database, session: Session, department: string |
 
 /**
  * The dedicated department on whose Todo a session from outside it started, if any. Only that department's own agents may
- * hold its Todos, and rule 2 gives them its store; but a session with no employee can be put on one. It gets no memory:
- * neither that store, nor the next rule's, which would file the department's work under the company. Asked live, so it
- * closes too when a department is made dedicated.
+ * hold its Todos, and rule 2 gives them its store. No other session can be started on one now (`department-boundary`),
+ * so this is for those started before the department was made dedicated. Such a session gets no memory: neither that
+ * store, nor the next rule's, which would file the department's work under the company. Asked live, so it closes as
+ * soon as a department is made dedicated.
  */
 function dedicatedElsewhere({ rule }: Applying, { board }: Pinned): string | undefined {
   return rule !== "scope" && board !== null && departmentScope(board) === "dedicated" ? board : undefined;
