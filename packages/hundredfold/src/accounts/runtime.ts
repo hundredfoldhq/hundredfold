@@ -7,7 +7,7 @@ import { createBudgetWarner, LOGIN_MAX_INSTANCE, type BudgetWarner } from "./log
 import { requestUserToken } from "./cookie.js";
 import { createMemberSocketRegistry, type MemberSocketRegistry } from "./member-sockets.js";
 import { createHashLimiter, globalHashLimiter, type HashLimiter } from "./passwords.js";
-import { listGrantsForUser, type BoardGrant } from "./board-members.js";
+import { listGrantsForUser, onBoardGrantChanged, type BoardGrant } from "./board-members.js";
 import { onUserSessionsRevoked, resolveUserSession, touchUserSession } from "./user-sessions.js";
 import type { UserRecord } from "./users.js";
 
@@ -60,7 +60,8 @@ export interface AccountsRuntimeOptions {
 export function createAccountsRuntime(opts: AccountsRuntimeOptions): AccountsRuntime {
   const now = opts.now ?? Date.now;
   const memberSockets = createMemberSocketRegistry({ getDb: opts.getDb, authRequired: opts.authRequired, now });
-  const stopListening = onUserSessionsRevoked(() => { memberSockets.sweep(); });
+  const stopRevocations = onUserSessionsRevoked(() => { memberSockets.sweep(); });
+  const stopGrants = onBoardGrantChanged((userId) => memberSockets.accessChanged(userId));
 
   function resolvePrincipal(req: RequestLike): Principal {
     // 1. An operator credential wins over a user cookie on the same request, exactly as it works today.
@@ -96,7 +97,7 @@ export function createAccountsRuntime(opts: AccountsRuntimeOptions): AccountsRun
     resolvePrincipal,
     boardsOf: (userId) => listGrantsForUser(opts.getDb(), userId),
     onConfigReload() { if (!opts.authRequired()) memberSockets.closeAll(); },
-    dispose: stopListening,
+    dispose: () => { stopRevocations(); stopGrants(); },
   };
 }
 
