@@ -10,7 +10,7 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 
 ## Stage 1: prove what the rest stands on
 
-- [ ] T001 Changes and undo for whole blocks (`G/notes/human/changes.ts`): add, move, nest, split, join and delete a block,
+- [x] T001 Changes and undo for whole blocks (`G/notes/human/changes.ts`): add, move, nest, split, join and delete a block,
       and change its kind, undone after somebody else edited. Random rounds against a plain model, with a seed printed on
       failure. If deleting or moving cannot be undone exactly, stop and bring it to the plan (P5).
 - [ ] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks

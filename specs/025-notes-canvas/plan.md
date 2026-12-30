@@ -166,8 +166,8 @@ within 250 ms. After a crash, an open page sends again whatever the gateway lack
 Each change stores which characters it put in, what it took out and from where, and the old values of what it set. Undo
 removes the characters that are still there, puts back what was taken out, and restores a value only if it is still the one
 that change set. Others' later typing is untouched. Tested in 2,000 random rounds with somebody typing before and after: none
-wrong. That test covered text in one block. Adding, moving and deleting whole blocks is the first task of the live document,
-before anything is built on it.
+wrong. That test covered text in one block. Whole blocks (add, delete, move, nest, split, join, change of kind, settings
+and text) are undone by `changes.ts` and checked against a plain model of the rules, 2,000 random rounds for each kind.
 
 A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.
 A person's change closes only once the tree is sound, or after the repair.
