@@ -101,7 +101,7 @@ const moveCard = async (id, to) => {
   await page.getByTestId(`board-move-${id}`).tap()
   await page.getByRole('menu').waitFor({ timeout: 5_000 })
   await page.getByRole('menuitemradio', { name: to }).tap()
-  await page.getByTestId('board-callout').waitFor({ timeout: 5_000 })
+  await page.locator('[data-notice]').first().waitFor({ timeout: 5_000 })
 }
 
 console.log(`board move frames (${isChromium ? 'Chromium' : 'Firefox'}, ${VIEWPORT.width}x${VIEWPORT.height}, touch, ${MOVES} moves)`)

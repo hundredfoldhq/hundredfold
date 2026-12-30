@@ -1,3 +1,5 @@
+import { latestNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -75,6 +77,7 @@ function renderTodo(item: WorkItemFullWire, root: WorkItemFullWire = item) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={[`/todos/${item.id}`]}>
         <Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>
       </MemoryRouter>
@@ -178,7 +181,7 @@ describe("the Project row", () => {
     await waitFor(() => expect(screen.getByTestId("rail-project").textContent).toContain("Website"))
     await openRow("rail-project")
     fireEvent.click(await screen.findByTestId("project-option-platform:billing"))
-    await waitFor(() => expect(screen.getByTestId("task-callout").textContent).toContain("is archived and takes no new Todos"))
+    await waitFor(() => expect(latestNotice()).toContain("is archived and takes no new Todos"))
   })
 })
 

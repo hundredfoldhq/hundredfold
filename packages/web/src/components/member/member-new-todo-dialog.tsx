@@ -8,6 +8,7 @@ import { api } from "@/lib/api"
 import { useDraftProject } from "@/routes/todos/projects/use-draft-project"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { operatorSafeTodoError } from "@/lib/todos"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 interface MemberNewTodoDialogProps {
   department: string
@@ -76,7 +77,7 @@ export function MemberNewTodoDialog({ department, project: seeded, parentId, onC
           <Input autoFocus aria-label="Title" placeholder="What needs doing?" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} className="max-md:h-11" />
           <Textarea aria-label="Description" placeholder="Details (optional)" value={body} onChange={(e) => setBody(e.target.value)} rows={4} />
           <ProjectSelect project={project} />
-          {error && <div role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">{error}</div>}
+          {error && <InlineMessage level="error" as="div">{error}</InlineMessage>}
           <div className="flex justify-end gap-2">
             <button type="button" onClick={onClose} className={DIALOG_CANCEL_CLASS}>Cancel</button>
             <button type="submit" disabled={busy || !title.trim()} data-testid="member-new-todo-create" className={DIALOG_ACTION_CLASS}>

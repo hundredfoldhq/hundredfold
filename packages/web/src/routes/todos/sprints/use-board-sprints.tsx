@@ -5,6 +5,7 @@ import { SprintStrip } from "./sprint-strip"
 import type { CardSprints } from "./sprint-card-menu"
 import { usePlannerState } from "./use-planner-state"
 import { sprintErrorMessage, useSetWorkItemSprint, useSprints } from "./use-sprints"
+import { raiseNotice } from "@/lib/notices"
 
 /* The planner is only needed once someone opens it, so it stays out of the board chunk and loads on first open. */
 const SprintsPanel = lazy(() => import("./sprints-panel").then((module) => ({ default: module.SprintsPanel })))
@@ -16,18 +17,17 @@ const QUIET_TEXT_CLASS = "px-[var(--space-3)] py-3 text-[length:var(--text-footn
  * offers. The board mounts `strip`, draws `planner` in place of its body when there is one, hands `openPlanner` to its
  * filter controls, and gives `cardSprints` to the card menu. */
 
-export function useBoardSprints({ filters, setFilters, mobile, announce }: {
+export function useBoardSprints({ filters, setFilters, mobile }: {
   filters: TodoFilters
   setFilters: (next: TodoFilters) => void
   mobile: boolean
-  announce: (message: string) => void
 }) {
   const { planner: plannerState, setPlanner } = usePlannerState()
   const sprints = useSprints(!mobile)
   const openSprints = useMemo(() => (sprints.data ?? []).filter((sprint) => sprint.status !== "closed"), [sprints.data])
   const onMoveError = useCallback(
-    (error: unknown) => announce(sprintErrorMessage(error, "The gateway refused to move the Todo to that sprint")),
-    [announce],
+    (error: unknown) => raiseNotice({ level: "error", title: sprintErrorMessage(error, "The gateway refused to move the Todo to that sprint") }),
+    [],
   )
   const setSprint = useSetWorkItemSprint()
   const cardSprints = useMemo<CardSprints | undefined>(

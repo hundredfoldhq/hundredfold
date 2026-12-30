@@ -124,7 +124,6 @@ describe("the board header's count", () => {
         openCount={4}
         blockedTotal={1}
         filters={{ status: "open" }}
-        announce={() => {}}
         scopeCount={scopeCount}
       />,
       { wrapper },

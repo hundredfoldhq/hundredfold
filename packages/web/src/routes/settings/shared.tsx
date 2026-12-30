@@ -3,6 +3,7 @@ import { ChevronDownIcon } from "@/components/ui/icon"
 import { Input } from "@/components/ui/input"
 import { ToggleSwitch as UiToggleSwitch } from "@/components/ui/toggle-switch"
 import { cn } from "@/lib/utils"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 // ---------------------------------------------------------------------------
 // A settings group: its heading, then a well of field rows
@@ -82,7 +83,7 @@ export function FieldRow({
 }: {
   label: string
   /** A quiet line under the label, saying what the setting does. */
-  hint?: string
+  hint?: React.ReactNode
   children: React.ReactNode
 }) {
   const controlId = `field-${useId()}`
@@ -114,7 +115,7 @@ export function FieldNote({ children }: { children: React.ReactNode }) {
 
 /** Why what was typed in a field has not been saved, under that field. */
 export function FieldRefusal({ children }: { children: React.ReactNode }) {
-  return <p role="alert" className="pt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{children}</p>
+  return <InlineMessage level="error" size="caption" className="pt-[var(--space-1)]">{children}</InlineMessage>
 }
 
 export function SettingsInput({

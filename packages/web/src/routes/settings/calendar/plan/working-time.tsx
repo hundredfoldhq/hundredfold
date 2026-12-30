@@ -11,6 +11,7 @@ import { isPhone } from "../is-phone"
 import { ScheduleEditor } from "./schedule-editor"
 import { hoursLines } from "./schedule-form"
 import { zoneLabel, zoneNames } from "./time-zones"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 type Write = ReturnType<typeof useCalendarWrite>
 
@@ -92,7 +93,7 @@ export function WorkingTime({ settings, schedules, zoneRow = true }: { settings:
         </Button>
       </FieldBlock>
       {write.error && !editing && (
-        <FieldBlock><p role="alert" className="text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">{write.error}</p></FieldBlock>
+        <FieldBlock><InlineMessage level="error">{write.error}</InlineMessage></FieldBlock>
       )}
       {editing && (
         <ScheduleEditor

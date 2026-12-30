@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button"
 import { RefreshCw } from "@/components/ui/icon"
 import { api, type EngineLogin, type LoginRetry, type StoppedSession } from "@/lib/api"
 import { agoLabel } from "./format"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** Sessions named before the rest are behind "Show all". */
 const NAMED = 4
@@ -161,7 +162,7 @@ export function LoginRetryPanel({ login, renewShown, now, onRetry }: { login: En
       <HiddenStops login={login} />
       {needed ? <RetryButton busy={busy} onPress={press} /> : null}
       <div role="status">{report ? <Report retry={report} waiting={stopped.length} renew={renewShown ? undefined : login.renew} /> : null}</div>
-      {error ? <p role="alert" className="pt-[var(--space-3)] text-[var(--danger-soft-foreground)]">Could not start the retry: {error}</p> : null}
+      {error ? <InlineMessage level="error" className="pt-[var(--space-3)]">Could not start the retry: {error}</InlineMessage> : null}
     </div>
   )
 }

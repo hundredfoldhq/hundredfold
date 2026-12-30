@@ -16,6 +16,7 @@ import { stopAndWait, startDaemon, waitForDashboardReady, waitForPortFree, waitF
 import { closeLogger, configureLogger, logger } from "../shared/logger.js";
 import { restartEntryOptionsFromArgv } from "./restart-entry-options.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
+import { leaveSessionScope } from "../work-grants/session-scope.js";
 
 // stdio is ignored in detached mode — surface crashes to the log file instead of
 // letting them vanish.
@@ -37,6 +38,8 @@ async function continuesFromMovedHome(env: NodeJS.ProcessEnv = process.env): Pro
 }
 
 async function main(): Promise<number> {
+  // Before the old gateway stops any session: the helper may have been started from inside one.
+  const stuckInSession = leaveSessionScope();
   const options = restartEntryOptionsFromArgv();
   const loadedConfig = loadConfig();
   const config = {
@@ -44,6 +47,7 @@ async function main(): Promise<number> {
     gateway: { ...loadedConfig.gateway, port: options.port },
   };
   configureLogger({ level: config.logging.level, stdout: false, file: true });
+  if (stuckInSession) logger.warn(stuckInSession);
   const port = options.port;
   const takePort = options.takePort;
 

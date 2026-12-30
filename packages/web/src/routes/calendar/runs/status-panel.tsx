@@ -12,6 +12,7 @@ import { answerBeside, type SchedulerState } from "./run-text"
 import type { RunsView } from "./runs-dialog"
 import { changesHeading, changeSpanText, syncFault } from "./status-text"
 import { useRunNow } from "./use-runs"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export interface StatusProps {
   data: CalendarWire
@@ -57,7 +58,7 @@ function Google({ sync }: { sync: SyncWire }) {
       <dt>Google</dt>
       <dd>
         {sync.lastError
-          ? <span role="alert" className="cal-err"><b>Google Calendar isn&apos;t syncing:</b> {syncFault(sync, where)} {sync.lastSyncAt ? `Last ${synced.toLowerCase()}` : synced}.</span>
+          ? <InlineMessage level="warning" role="alert" as="span" className="text-[12.5px] leading-[17px]"><b>Google Calendar isn&apos;t syncing:</b> {syncFault(sync, where)} {sync.lastSyncAt ? `Last ${synced.toLowerCase()}` : synced}.</InlineMessage>
           : synced}
       </dd>
     </>
@@ -69,11 +70,11 @@ function OverCapacity({ days, owner }: { days: DayModel[]; owner: string | undef
   const write = useCalendarWrite()
   const [moved, setMoved] = useState<string | null>(null)
   const day = days.find((other) => other.load?.level === "over")
-  if (!day?.load) return moved ? <p role="status">{moved}</p> : null
+  if (!day?.load) return moved ? <InlineMessage level="success">{moved}</InlineMessage> : null
   const over = formatMinutes(Math.max(0, day.load.plannedMin - day.load.freeMin))
   return (
     <section aria-label="Over capacity" className="flex flex-col items-start gap-2 border-t border-[var(--separator)] pt-2.5">
-      <p><b className="font-semibold">{dayShort(day.day)} is over capacity{over === "0m" ? "" : ` by ${over}`}.</b>{write.error && <span role="alert" className="cal-err"> {write.error}</span>}</p>
+      <p><b className="font-semibold">{dayShort(day.day)} is over capacity{over === "0m" ? "" : ` by ${over}`}.</b>{write.error && <InlineMessage level="warning" role="alert" as="span" className="text-[12.5px] leading-[17px]"> {write.error}</InlineMessage>}</p>
       <button type="button" className={SMALL} disabled={write.pending} onClick={() => write.run(() => deferDayLoad(owner, day.day), () => setMoved(`Moved work off ${dayShort(day.day)}`))}>
         <ArrowRight size={13} aria-hidden />Move lowest-priority work
       </button>
@@ -104,7 +105,7 @@ function Actions({ owner, changed, now, onHistory, onSeen }: { owner: string | u
   const write = useCalendarWrite()
   return (
     <>
-      {write.error && <p role="alert" className="cal-err">{write.error}</p>}
+      {write.error && <InlineMessage level="warning" role="alert" className="text-[12.5px] leading-[17px]">{write.error}</InlineMessage>}
       <div className="cal-pop__f">
         <button type="button" className={PLAIN} disabled={write.pending} onClick={() => write.run(() => replanFromNow(owner))}><RefreshCw size={14} aria-hidden />Re-plan from now</button>
         {changed && <button type="button" className={PLAIN} disabled={write.pending} onClick={() => write.run(() => markChangesSeen(owner), onSeen)}><Check size={14} aria-hidden />Mark reviewed</button>}
@@ -146,7 +147,7 @@ export function StatusPanel({ data, owner, days, state, go, onClose }: StatusPro
         <Google sync={data.sync} />
       </dl></div>
       {state.held && <Problems problems={configProblems} runsHeld={runsHeld} />}
-      {answer && <p role="alert" className="text-[12px]">{answer}</p>}
+      {answer && <InlineMessage level="warning" role="alert" className="text-[12px]">{answer}</InlineMessage>}
       <OverCapacity days={days} owner={owner} />
       <Actions owner={owner} changed={changes.length > 0} now={now} onHistory={() => go({ at: "runs" })} onSeen={onClose} />
     </div>

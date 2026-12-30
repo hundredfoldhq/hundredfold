@@ -1,3 +1,5 @@
+import { findNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -64,6 +66,7 @@ const detailOf = (over: Partial<WorkItemFullWire>): WorkItemDetailWire => ({
 
 const wrap = (view: React.ReactNode, at = "/todos/TSK-12") => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <Notices />
     <MemoryRouter initialEntries={[at]}>{view}</MemoryRouter>
   </QueryClientProvider>,
 )
@@ -219,7 +222,7 @@ describe("the page of a Todo on a personal board", () => {
       calls.dispatchTodo.mockResolvedValue({ workItemId: "TSK-12", status: "running", reused: true })
       const rail = await openPage({ personalBoard: true, assignee: "ada", status: "in_review" }, REFUSED)
       await user.click(await rail.findByTestId("rail-dispatch"))
-      expect((await screen.findByTestId("task-callout")).textContent).toBe("Started")
+      expect(await findNotice()).toBe("Started")
     })
 
     it("shows the gateway's plain words when a start is refused for a run that is live", async () => {
@@ -227,7 +230,7 @@ describe("the page of a Todo on a personal board", () => {
       calls.dispatchTodo.mockRejectedValue(new ApiError(409, "Your agent is already working on this Todo.", "TODO_ALREADY_EXECUTING"))
       const rail = await openPage({ personalBoard: true, assignee: "ada" }, REFUSED)
       await user.click(await rail.findByTestId("rail-dispatch"))
-      expect((await screen.findByTestId("task-callout")).textContent).toBe("Your agent is already working on this Todo.")
+      expect(await findNotice()).toBe("Your agent is already working on this Todo.")
     })
 
     it("points the Sessions tab to the agent's chats only for one of their own", async () => {
@@ -286,7 +289,7 @@ describe("the page of a Todo on a personal board", () => {
       const rail = await openPage({ personalBoard: true, assignee: "ada", status: "in_review" }, REFUSED)
       await user.click(await rail.findByTestId("rail-assignee-clear"))
       await waitFor(() => expect(calls.updateWorkItem).toHaveBeenCalled())
-      expect((await screen.findByTestId("task-callout")).textContent).toMatch(/cannot unassign it while it is executing/)
+      expect(await findNotice()).toMatch(/cannot unassign it while it is executing/)
     })
 
     it("keeps the page editable while their agent works and after it finishes", async () => {

@@ -47,7 +47,6 @@ import { ChatPaneTitleBar, paneTitleBarState, paneViewControls } from '@/compone
 import { usePaneShownDoc, usePaneTabId, usePaneTabsKeep } from '@/components/chat/pane-tabs-context'
 import { DocView } from '@/components/chat/doc-view'
 import { docViewTestId } from '@/components/chat/doc-view-test-id'
-import { ChatCopyToast } from '@/components/chat/chat-copy-toast'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useOnboardingSeed } from '@/components/chat/use-onboarding-seed'
 
@@ -120,7 +119,7 @@ interface ChatPaneProps {
   paneEmployee?: string
   /** False when closing this pane would do nothing (a lone composer with nothing behind it): its title bar offers no close. */
   closeOffered?: boolean
-  onClose?: () => void; sessionActions?: PaneSessionActions; paneBackTo?: { label: string; onClick: () => void }; copyNotice?: boolean
+  onClose?: () => void; sessionActions?: PaneSessionActions; paneBackTo?: { label: string; onClick: () => void }
 }
 export function ChatPane({
   sessionId, isActive, onFocus,
@@ -146,7 +145,7 @@ export function ChatPane({
   multiPane = false,
   terminal = false,
   paneTitle, paneEmployee,
-  onClose, closeOffered = true, sessionActions, paneBackTo, copyNotice,
+  onClose, closeOffered = true, sessionActions, paneBackTo,
 }: ChatPaneProps) {
   const seedFromOnboarding = useOnboardingSeed(sessionId, pendingUserMessage)
   // Sending from a pane is the operator working in that chat: a preview tab for it becomes a kept one.
@@ -735,7 +734,6 @@ export function ChatPane({
       {titleBar ? (
         <ChatPaneTitleBar {...titleBarState} {...titleBarViewControls} active={isActive} backTo={paneBackTo} onClose={closeOffered ? onClose : undefined} sessionActions={sessionId ? sessionActions : undefined} viewMode={viewMode} />
       ) : null}
-      {multiPane && copyNotice ? <ChatCopyToast placement="pane" /> : null}
       {showSessionHydration && !shownFile && <ChatHydrationOverlay />}
 
       <div ref={paneRef} style={PANE_ROW}>

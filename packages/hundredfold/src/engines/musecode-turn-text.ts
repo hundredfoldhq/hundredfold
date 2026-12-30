@@ -1,4 +1,5 @@
 import type { StreamDelta, TurnTokenUsage } from "../shared/types.js";
+import { redactedInputStart, redactedStart } from "../shared/tool-detail.js";
 import { mergeTokenUsage } from "../shared/turn-usage.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
 
@@ -194,13 +195,22 @@ export function addTokenUsage(a: TokenUsage | undefined, b: TokenUsage | undefin
   };
 }
 
+/** The short `input` of a call's arguments. They are JSON as a rule, where a key can say that its value is secret. */
+function argsStart(args: string): string {
+  try {
+    return redactedInputStart(JSON.parse(args), 200);
+  } catch {
+    return redactedStart(args, 200);
+  }
+}
+
 export function toolUseDelta(entry: ToolItem, toolId: string): StreamDelta {
   return {
     type: "tool_use",
     content: describeMuseToolCall(entry.name, entry.args),
     ...(entry.name ? { toolName: entry.name } : {}),
     toolId,
-    ...(entry.args ? { input: entry.args.slice(0, 200) } : {}),
+    ...(entry.args ? { input: argsStart(entry.args) } : {}),
   };
 }
 
@@ -228,7 +238,7 @@ export function toolResultDelta(entry: ToolItem, toolId: string, item: Record<st
   const activityReceiptId = extractActivityReceiptId(output, { isError: status !== "completed" });
   return {
     type: "tool_result",
-    content: output.slice(0, 500),
+    content: redactedStart(output, 500),
     ...(entry.name ? { toolName: entry.name } : {}),
     toolId,
     ...(activityReceiptId ? { activityReceiptId } : {}),

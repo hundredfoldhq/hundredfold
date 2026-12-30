@@ -70,7 +70,6 @@ describe("the archive dialog", () => {
         openCount={0}
         blockedTotal={0}
         filters={{ status: "open" }}
-        announce={() => {}}
       />,
     ))
   }

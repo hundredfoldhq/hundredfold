@@ -17,6 +17,10 @@ try {
   // to dynamic imports that run only after the guard passes.
   assertNativeRuntime(logStartFailure);
 
+  // Before anything else: a gateway started from inside a session must outlive that session's stop.
+  const { leaveSessionScope } = await import("../work-grants/session-scope.js");
+  const stuckInSession = leaveSessionScope();
+
   const { loadConfig } = await import("../shared/config.js");
   const { daemonGivesWay, startForeground } = await import("./lifecycle.js");
   const { reportRegistryFault } = await import("../shared/registry-fault.js");
@@ -34,6 +38,8 @@ try {
     logger.error(`Unhandled promise rejection: ${msg}`);
     reportRegistryFault(reason, "unhandled rejection");
   });
+
+  if (stuckInSession) logger.warn(stuckInSession);
 
   const config = loadConfig();
   if (daemonGivesWay()) {

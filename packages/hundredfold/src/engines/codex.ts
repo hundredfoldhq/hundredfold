@@ -6,6 +6,7 @@ import path from "node:path";
 import { spawn, type ChildProcess } from "node:child_process";
 import type { InterruptibleEngine, EngineRunOpts, EngineResult, StreamDelta, ResolvedMcpConfig, McpServerStdioConfig } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
+import { redactedStart } from "../shared/tool-detail.js";
 import { resolveBin } from "../shared/resolve-bin.js";
 import { CODEX_HOMES_DIR } from "../shared/paths.js";
 import { buildEngineChildEnv } from "../shared/child-env.js";
@@ -19,6 +20,7 @@ import {
 } from "./codex-transcript.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { builtinMcpNames, findBuiltinMcp, isBuiltinMcpName } from "../mcp/builtin-name.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 
 // Hard backstop so a genuinely stuck turn (no terminal event ever) can't hang
@@ -580,7 +582,8 @@ export class CodexEngine implements InterruptibleEngine {
     const usageAtTurnStart = usageBefore(opts.resumeSessionId, transcriptSessionsDir);
 
     return new Promise((resolve, reject) => {
-      const proc = spawn(bin, args, {
+      const launched = sessionLaunch(bin, args, sessionId, cleanEnv);
+      const proc = spawn(launched.bin, launched.args, {
         cwd: opts.cwd,
         env: cleanEnv,
         stdio: ["pipe", "pipe", "pipe"],
@@ -1007,7 +1010,7 @@ export class CodexEngine implements InterruptibleEngine {
           delta: {
             type: "tool_result",
             content: output
-              ? `${command} (exit ${exitCode}): ${output.slice(0, 500)}`
+              ? `${command} (exit ${exitCode}): ${redactedStart(output, 500)}`
               : `${command} (exit ${exitCode})`,
           },
         };

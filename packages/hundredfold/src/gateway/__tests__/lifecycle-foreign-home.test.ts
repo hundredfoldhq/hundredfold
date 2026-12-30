@@ -23,7 +23,7 @@ const { assertPortTakeoverAllowed, getStatus, portOwnedByThisInstance, stop } = 
 const { PID_FILE, GATEWAY_INFO_FILE, HUNDREDFOLD_HOME_IDENTITY } = await import("../../shared/paths.js");
 const { pidBelongsToAnotherHome, readProcessHundredfoldHome, reapableGatewayPids } = await import("../process-home.js");
 const { readGatewayInfo, writeGatewayInfo } = await import("../gateway-info.js");
-const { readProcessIdentity } = await import("../process-identity.js");
+const { readProcessIdentity } = await import("../recorded-process.js");
 
 // Every port lookup walks the whole process table (lsof on macOS, /proc on Linux): up to a
 // second per call on a busy host, and these tests make several. The default 5s test

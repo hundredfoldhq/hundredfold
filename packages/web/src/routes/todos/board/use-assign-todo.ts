@@ -13,6 +13,7 @@ import {
   patchTodoInListCaches,
   saveTodoDetailRemote,
 } from "../todo-edit-request"
+import { raiseNotice } from "@/lib/notices"
 
 /* Assign a Todo from the board, without opening it: the right-click menu's "Assign to" rows and the card's assignee circle
  * (board/assign-menu.tsx). The two slots a Todo has are written the way the Todo page writes them (task-page/use-task-pickers.tsx),
@@ -46,7 +47,7 @@ function shownAfter(item: WorkItemCompactWire, change: AssignChange): Partial<Wo
   return { humanAssignee: change.person }
 }
 
-export function useAssignWorkItem(announce: (message: string) => void) {
+export function useAssignWorkItem() {
   const qc = useQueryClient()
 
   const mutation = useMutation({
@@ -72,7 +73,7 @@ export function useAssignWorkItem(announce: (message: string) => void) {
     onMutate: ({ item, change }) => ({ undo: patchTodoInListCaches(qc, item.id, shownAfter(item, change)) }),
     onError: (cause, _variables, context) => {
       context?.undo()
-      announce(operatorSafeTodoError(cause, cause instanceof ApiError ? cause.message : REFUSED))
+      raiseNotice({ level: "error", title: operatorSafeTodoError(cause, cause instanceof ApiError ? cause.message : REFUSED) })
     },
     onSettled: (_data, _error, { item }) => {
       void invalidateTodoCaches(qc, item.id)

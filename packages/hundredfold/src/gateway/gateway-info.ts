@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import crypto from "node:crypto";
-import { readProcessIdentity } from "./process-identity.js";
+import { readProcessIdentity } from "./recorded-process.js";
 
 export interface GatewayInfo {
   port: number;

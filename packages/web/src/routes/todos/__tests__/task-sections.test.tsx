@@ -1,3 +1,5 @@
+import { latestNotice, noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -142,6 +144,7 @@ function renderTask(path = "/todos/TSK-12") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
+      <Notices />
       <CascadeCloseHost />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
@@ -158,8 +161,9 @@ function renderActivity(detail: WorkItemDetailWire, mobile = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter>
-        <CommentsSection detail={detail} byName={new Map()} mobile={mobile} announce={vi.fn()} />
+        <CommentsSection detail={detail} byName={new Map()} mobile={mobile} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -373,7 +377,7 @@ describe("relations", () => {
     fireEvent.click(screen.getByTestId("relation-add"))
     await pick("blocks", "TSK-9")
 
-    await waitFor(() => expect(screen.getByTestId("task-callout").textContent).toBe(why))
+    await waitFor(() => expect(latestNotice()).toBe(why))
     expect(screen.getByTestId("relation-row-TSK-9").textContent).toContain("Blocked by")
     expect(screen.getAllByTestId("relation-row-TSK-9")).toHaveLength(1)
   })
@@ -386,7 +390,7 @@ describe("relations", () => {
     fireEvent.click(await screen.findByTestId("relation-remove-MKT-7"))
 
     await waitFor(() => expect(screen.queryByTestId("task-relations")).toBeNull())
-    expect(screen.queryByTestId("task-callout")).toBeNull()
+    expect(noticeTitles()).toEqual([])
   })
 
   it("gives way to a request for the comment composer on a phone, where the form holds the bar aside", async () => {

@@ -51,7 +51,7 @@ describe("debug log platform operations", () => {
 
   it("falls back to clipboard for unsupported sharing", async () => {
     const said = vi.fn()
-    registerNoticeSink(said)
+    restores.push(registerNoticeSink(said))
     const adapter = useResults({
       "sharing.share": { status: "unsupported" },
       "clipboard.copy": { status: "performed" },
@@ -61,7 +61,7 @@ describe("debug log platform operations", () => {
     await shareDebugLog()
 
     expect(adapter.calls.map((call) => call.kind)).toEqual(["sharing.share", "clipboard.copy"])
-    expect(said).toHaveBeenCalledWith(expect.objectContaining({ title: "Debug log copied to clipboard (1 entries)" }))
+    expect(said).toHaveBeenCalledWith({ level: "success", title: "Debug log copied to clipboard (1 entries)" })
   })
 
   it("offers a manual copy when both operations fail", async () => {

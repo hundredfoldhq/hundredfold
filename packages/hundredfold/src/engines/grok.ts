@@ -22,7 +22,9 @@ import {
   toolNameFromGrokUpdate,
 } from "./grok-json.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 import { extractToolImages } from "../shared/tool-images.js";
+import { redactedStart } from "../shared/tool-detail.js";
 
 export const GROK_SESSIONS_DIR = path.join(os.homedir(), ".grok", "sessions");
 
@@ -180,11 +182,14 @@ function textFromUnknown(value: unknown): string {
   return direct ? stripReasoningMarkup(direct) : textFromContent(obj.content);
 }
 
+/** Far more than `compactText` keeps: it folds whitespace after, and marks what it cuts. */
+const REDACT_BEFORE_COMPACT = 20_000;
+
 function toolResultTextFromGrokUpdate(update: Record<string, unknown>): string {
   const contentText = textFromUnknown(update.content);
-  if (contentText) return compactText(contentText);
+  if (contentText) return compactText(redactedStart(contentText, REDACT_BEFORE_COMPACT));
   const rawOutputText = textFromUnknown(update.rawOutput);
-  if (rawOutputText) return compactText(rawOutputText);
+  if (rawOutputText) return compactText(redactedStart(rawOutputText, REDACT_BEFORE_COMPACT));
   const status = stringField(update, ["status", "type", "outcome"]);
   return status ? compactText(status) : "Done";
 }
@@ -391,7 +396,7 @@ export function parseGrokJsonLine(line: string): GrokParsedLine | null {
   if (eventType.includes("tool") && (eventType.includes("end") || eventType.includes("result") || eventType.includes("complete"))) {
     const content = textFromUnknown(obj.result) || stringField(obj, ["output", "content"]) || "Done";
     return {
-      deltas: [{ type: "tool_result", content: content.slice(0, 500), toolName, toolId: stringField(obj, ["toolCallId", "tool_call_id", "id"]) }, ...deltas],
+      deltas: [{ type: "tool_result", content: redactedStart(content, 500), toolName, toolId: stringField(obj, ["toolCallId", "tool_call_id", "id"]) }, ...deltas],
       sessionId,
       terminal: false,
       contextTokens,
@@ -511,13 +516,15 @@ export class GrokEngine implements InterruptibleEngine {
         cleanupGrokProjectMcpConfig(grokMcp);
       };
 
-      const proc = spawn(bin, args, {
+      // GRS-018/GRS-017: the per-session caller identity rides the grok CHILD
+      // env (grok forwards its full env to the MCP servers it spawns), because
+      // the SHARED .grok/config.toml must stay byte-identical across concurrent
+      // sessions and can never carry a per-session value (grok-mcp.ts doc).
+      const env = { ...this.buildCleanEnv(trackingId), ...grokHundredfoldSessionEnv(opts.resolvedMcp) };
+      const launched = sessionLaunch(bin, args, trackingId, env);
+      const proc = spawn(launched.bin, launched.args, {
         cwd: opts.cwd,
-        // GRS-018/GRS-017: the per-session caller identity rides the grok CHILD
-        // env (grok forwards its full env to the MCP servers it spawns), because
-        // the SHARED .grok/config.toml must stay byte-identical across concurrent
-        // sessions and can never carry a per-session value (grok-mcp.ts doc).
-        env: { ...this.buildCleanEnv(trackingId), ...grokHundredfoldSessionEnv(opts.resolvedMcp) },
+        env,
         stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
       });

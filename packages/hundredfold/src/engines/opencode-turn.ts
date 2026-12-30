@@ -3,7 +3,7 @@ import { mergeTokenUsage, usageField } from "../shared/turn-usage.js";
 import { isBillingFailureMessage } from "../shared/engine-failure.js";
 import { isRateLimitMessage } from "../shared/rateLimit.js";
 import { extractActivityReceiptId } from "../shared/activity-receipts.js";
-import { patchHunks, toolEndParts, toolStartParts } from "../shared/tool-detail.js";
+import { patchHunks, redactedStart, toolEndParts, toolStartParts } from "../shared/tool-detail.js";
 import { extractToolImages } from "../shared/tool-images.js";
 import {
   asRecord,
@@ -184,7 +184,7 @@ export class OpencodeTurn {
     const toolImages = failed ? [] : extractToolImages(state.attachments);
     return {
       type: "tool_result",
-      content: output.slice(0, 500),
+      content: redactedStart(output, 500),
       ...identity,
       ...(toolImages.length > 0 ? { toolImages } : {}),
       ...(activityReceiptId ? { activityReceiptId } : {}),

@@ -5,6 +5,7 @@ import { Switch } from "@/components/ui/switch"
 import { addDatedReset, deleteDatedReset, setDatedResetAutoUse, setDatedResetState, type DatedResetsAnswer } from "@/lib/api-dated-resets"
 import type { DatedReset, DatedResetKind, DatedResetsView } from "@/lib/api-engine-limits"
 import { expiryLabel } from "@/routes/limits/format"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /**
  * A local Claude account's one-off limit resets, on its card on the Engines page: the ones held with their use-by
@@ -98,7 +99,7 @@ function AddForm({ account, busy, write, onDone }: { account: string; busy: bool
         Use by
         <Input type="datetime-local" aria-label="Use by" value={useBy} onChange={(event) => setUseBy(event.target.value)} />
       </label>
-      {past ? <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--system-red)]">That time has passed.</p> : null}
+      {past ? <InlineMessage level="error" size="caption">That time has passed.</InlineMessage> : null}
       <div className="flex gap-[var(--space-2)]">
         <Button size="sm" type="submit" disabled={busy || past || Number.isNaN(at)}>Save reset</Button>
         <Button size="sm" type="button" variant="ghost" onClick={onDone}>Cancel</Button>
@@ -139,7 +140,7 @@ export function DatedResetsControl({ account, label, reading }: { account: strin
         <div><Button size="sm" variant={quiet ? "ghost" : "outline"} aria-label={`Add a reset on ${label}`} onClick={() => setAdding(true)}>Add a reset</Button></div>
       )}
       {quiet ? null : <AutoUse account={account} label={label} view={view} busy={busy} write={write} />}
-      {error ? <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--system-red)]">{error}</p> : null}
+      {error ? <InlineMessage level="error" size="caption">{error}</InlineMessage> : null}
     </div>
   )
 }

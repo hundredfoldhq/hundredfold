@@ -13,6 +13,7 @@ import { ThreadCardBand, threadCardClass } from "@/components/chat/thread-card-f
 import { formatRelativeTime } from "@/routes/todos/util"
 import { ContextText, DetailText } from "./decision-text"
 import { useAnswerDecision, type AnswerDecisionState, type DecisionNotice } from "./use-answer-decision"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /**
  * The decision card: one component on every surface (concept A, stacked rows).
@@ -137,18 +138,18 @@ function Result({ decision }: { decision: DecisionWire }) {
 function NoticeLine({ notice, decision }: { notice: DecisionNotice; decision: DecisionWire }) {
   if (notice.kind === "error") {
     return (
-      <div role="alert" data-testid="decision-notice" className="flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5">
-        <AlertTriangle aria-hidden size={16} className="mt-0.5 flex-none text-[var(--system-red)]" />
+      <InlineMessage level="error" as="div" data-testid="decision-notice" className="flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5">
+        <AlertTriangle aria-hidden size={16} className="mt-0.5 flex-none" />
         <p className="min-w-0 text-[var(--text-primary)] [overflow-wrap:anywhere]">{notice.message}</p>
-      </div>
+      </InlineMessage>
     )
   }
   const title = notice.kind === "gone"
     ? "The session that asked this is gone"
     : decision.state === "withdrawn" ? "Already withdrawn" : "Already answered"
   return (
-    <div role="status" data-testid="decision-notice" className="flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5">
-      <AlertTriangle aria-hidden size={16} className="mt-0.5 flex-none text-[var(--system-orange)]" />
+    <InlineMessage level="warning" as="div" data-testid="decision-notice" className="flex items-start gap-2 text-[length:var(--text-subheadline)] leading-5">
+      <AlertTriangle aria-hidden size={16} className="mt-0.5 flex-none" />
       <div className="min-w-0 [overflow-wrap:anywhere]">
         <p className="font-[var(--weight-semibold)] text-[var(--text-primary)]">{title}</p>
         <p className="text-[var(--text-secondary)]">
@@ -157,7 +158,7 @@ function NoticeLine({ notice, decision }: { notice: DecisionNotice; decision: De
             : `${notice.tried.kind === "option" ? "Your choice" : "Your answer"}, ${notice.tried.text}, was not sent.`}
         </p>
       </div>
-    </div>
+    </InlineMessage>
   )
 }
 

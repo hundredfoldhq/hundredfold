@@ -9,6 +9,7 @@ import type { CommandMode, CommandObject } from "./use-command"
 import type { TodoWorkbench } from "./use-todo-workbench"
 import { WorkbenchField } from "./workbench"
 import type { Verb } from "./verbs"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The preview pane, in command mode. It says which verb is armed and what it is
  * pointed at before it offers a control, so nothing here can act on a Todo the
@@ -20,7 +21,6 @@ const KICKER = "text-[length:var(--text-caption1)] font-semibold text-[var(--tex
 const TITLE = "mt-2.5 text-[19px] font-medium leading-[1.28] tracking-[-0.014em] text-[var(--text-primary)]"
 const META = "mt-2.5 flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--text-tertiary)]"
 const QUIET = "mt-3.5 text-[13px] leading-[1.45] text-[var(--text-tertiary)]"
-const ERROR = "mt-2 text-[12.5px] leading-[1.4] text-[var(--system-red)]"
 const PRIMARY = "mt-3.5 inline-flex min-h-[34px] items-center gap-1.5 rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-3.5 text-[13px] font-medium text-[var(--accent-soft-foreground)] outline-none focus-visible:bg-[var(--accent)] focus-visible:text-[var(--accent-contrast)] disabled:opacity-40"
 
 function Notice({ children }: { children: ReactNode }) {
@@ -77,12 +77,12 @@ function RunForm({ row }: { row: CommandObject }) {
         {triggered ? "Triggered" : trigger.isPending ? "Starting…" : "Run now"}
       </button>
       {triggered && (
-        <p className={QUIET} data-testid="command-run-done">Triggered — the run lands in the log a beat later.</p>
+        <InlineMessage level="success" data-testid="command-run-done" className="mt-3.5 text-[13px] leading-[1.45]">Triggered — the run lands in the log a beat later.</InlineMessage>
       )}
       {trigger.isError && (
-        <p className={ERROR} data-testid="command-run-error">
+        <InlineMessage level="error" data-testid="command-run-error" className="mt-2 text-[12.5px] leading-[1.4]">
           {trigger.error instanceof Error ? trigger.error.message : "Couldn't trigger the job"}
-        </p>
+        </InlineMessage>
       )}
     </>
   )
@@ -184,7 +184,7 @@ export function CommandPane({ mode, workbench, onCreateTodo }: CommandPaneProps)
       {heading && <h2 className={TITLE}>{heading}</h2>}
       {object && <ObjectMeta row={object} live={workbench?.status} />}
       <CommandForm verb={verb} mode={mode} workbench={workbench} onCreateTodo={onCreateTodo} />
-      {workbench?.error && <p className={ERROR} data-testid="command-error">{workbench.error}</p>}
+      {workbench?.error && <InlineMessage level="error" data-testid="command-error" className="mt-2 text-[12.5px] leading-[1.4]">{workbench.error}</InlineMessage>}
     </div>
   )
 }

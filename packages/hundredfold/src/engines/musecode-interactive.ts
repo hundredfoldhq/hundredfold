@@ -11,6 +11,7 @@ import { PtyStreamManager, createPtyHandle, setCapped } from "./pty-stream.js";
 import type { PtyControlEvent, PtyIdleSpawnOpts, PtySnapshotSubscription, PtyViewEngine } from "./pty-view-engine.js";
 import { buildMuseViewArgs, type MuseViewArgs } from "./musecode-view-args.js";
 import { isRemoteTarget } from "../shared/remote-target.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 /** Why a work turn cannot run on the terminal view's engine. */
 export const MUSECODE_VIEW_ONLY =
@@ -207,11 +208,13 @@ export class MusecodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
     const { bin, view } = this.launchFor(hundredfoldSessionId, opts);
     const geom = this.lastGeom.get(hundredfoldSessionId) ?? { cols: 120, rows: 40 };
     logger.info(`MusecodeInteractiveEngine spawning ${bin} ${opts.engineSessionId ? "resume" : "(new conversation)"} (geom: ${geom.cols}x${geom.rows})`);
-    const proc = pty.spawn(bin, view.args, {
+    const env = { ...this.buildEnv(hundredfoldSessionId), ...view.env };
+    const launched = sessionLaunch(bin, view.args, hundredfoldSessionId, env);
+    const proc = pty.spawn(launched.bin, launched.args, {
       name: "xterm-256color",
       ...geom,
       cwd: opts.cwd || HUNDREDFOLD_HOME,
-      env: { ...this.buildEnv(hundredfoldSessionId), ...view.env },
+      env,
     });
     const handle = createPtyHandle(proc);
     this.streams.attach(hundredfoldSessionId, proc);

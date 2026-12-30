@@ -3,7 +3,7 @@ import fs from "node:fs";
 import { HUNDREDFOLD_HOME_IDENTITY, resolveHomeIdentity } from "../shared/paths.js";
 import { recordedByAnotherHome, startupGatewayPids, type GatewayInfo } from "./gateway-info.js";
 import { envAliases } from "../shared/codename-env.js";
-import { isOwnPidOrThread, readProcessIdentity } from "./process-identity.js";
+import { isOwnPidOrThread, readProcessIdentity } from "./recorded-process.js";
 
 export type ProcessHundredfoldHomeLookup =
   | { status: "found"; hundredfoldHome: string; identity: string }

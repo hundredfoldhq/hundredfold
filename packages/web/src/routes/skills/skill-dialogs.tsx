@@ -5,9 +5,8 @@ import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
+import { Banner } from "@/components/ui/banner"
 
-const ERROR_CLASS =
-  "mt-3 rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
 
 interface SkillDialogProps {
   name: string
@@ -40,7 +39,7 @@ export function CopySkillDialog({ name, onClose }: SkillDialogProps) {
             Name
             <Input data-testid="skill-copy-name" value={draft} autoFocus spellCheck={false} autoCapitalize="none" onChange={(event) => setDraft(event.target.value)} className="mt-1" />
           </label>
-          {copy.isError && <div role="alert" className={ERROR_CLASS}>{failure(copy.error)}</div>}
+          {copy.isError && <Banner level="error" className="mt-3">{failure(copy.error)}</Banner>}
           <div className="mt-4 flex justify-end gap-2">
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
             <Button type="submit" data-testid="skill-copy-confirm" disabled={!next || copy.isPending}>
@@ -72,7 +71,7 @@ export function RemoveSkillDialog({ name, onClose }: SkillDialogProps) {
       <DialogContent className="sm:max-w-[400px]" showCloseButton={false}>
         <DialogTitle>Remove “{name}”?</DialogTitle>
         <DialogDescription>Its folder is deleted from this gateway, and agents can no longer load it. This can't be undone.</DialogDescription>
-        {remove.isError && <div role="alert" className={ERROR_CLASS}>{failure(remove.error)}</div>}
+        {remove.isError && <Banner level="error" className="mt-3">{failure(remove.error)}</Banner>}
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button variant="destructive" data-testid="skill-remove-confirm" disabled={remove.isPending || remove.isSuccess} onClick={() => remove.mutate()}>

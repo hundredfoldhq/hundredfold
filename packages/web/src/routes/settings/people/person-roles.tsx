@@ -14,8 +14,9 @@ import {
 import { SettingsSelect } from "../shared"
 import { OwnerWarning } from "./instance-invites"
 import { useRefreshPeople } from "./use-people"
-import { ERROR, NOTE, SUBHEAD } from "./styles"
+import { NOTE, SUBHEAD } from "./styles"
 import { useDepartmentName } from "@/hooks/use-department-name"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 const INSTANCE_ROLE_OPTIONS = [
   { value: "member", label: "Member" },
@@ -66,7 +67,7 @@ function InstanceRoleControl({ person }: { person: PersonWire }) {
           {person.displayName} stops being a co-operator. Their operator devices are signed out; they keep only the boards they were shared.
         </p>
       )}
-      {error && <p role="alert" data-testid={`instance-role-error-${person.id}`} className={ERROR}>{error}</p>}
+      {error && <InlineMessage level="error" className="mt-2" data-testid={`instance-role-error-${person.id}`}>{error}</InlineMessage>}
       {dirty && <ApplyRow promoting={promoting} blocked={promoting && !understood} pending={change.isPending} onApply={apply} onCancel={() => choose(person.instanceRole)} />}
     </section>
   )
@@ -123,7 +124,7 @@ function BoardRoleRow({ person, grant }: { person: PersonWire; grant: BoardGrant
           />
         </div>
       </div>
-      {error && <p role="alert" className={ERROR}>{error}</p>}
+      {error && <InlineMessage level="error" className="mt-2">{error}</InlineMessage>}
     </li>
   )
 }

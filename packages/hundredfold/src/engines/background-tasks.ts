@@ -1,6 +1,7 @@
 import type { HookPayload } from "../gateway/hook-registry.js";
 import type { BackgroundTaskWait } from "../shared/session-waits.js";
 import { monitorEventNotices } from "./task-notifications.js";
+import { redactedStart } from "../shared/tool-detail.js";
 
 /** One background task the engine is waiting on, as the hook stream described its launch. */
 interface TaskRecord {
@@ -19,10 +20,11 @@ export type LaunchedTask = Omit<TaskRecord, "lastOutput">;
 const DESCRIPTION_MAX = 200;
 const COMMAND_MAX = 500;
 
+/** What the launch said, redacted before it is cut: the record is shown in the session's waits and kept with the session. */
 function clip(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
   const text = value.trim();
-  return text ? text.slice(0, max) : null;
+  return text ? redactedStart(text, max) : null;
 }
 
 function record(value: unknown): Record<string, unknown> | undefined {
@@ -37,10 +39,12 @@ function monitorCommand(input: Record<string, unknown> | undefined): string | nu
 type Fields = Record<string, unknown> | undefined;
 
 /** A foreground command the CLI moved to the background: Ctrl+B in the terminal (`backgroundedByUser`),
- *  a turn abort, or a message that had to reach the model (verified on 2.1.330: the answer carries
- *  `backgroundTaskId` and one of these flags, and the call's input says nothing of the background). */
+ *  a turn abort, a message that had to reach the model (verified on 2.1.330), or its timeout running out
+ *  (`timedOutAfterMs`, verified on 2.1.358). The answer carries `backgroundTaskId` and one of these, and
+ *  the call's input says nothing of the background. */
 function movedToBackground(response: Fields): boolean {
-  return response?.backgroundedByUser === true || response?.backgroundedByTurnAbort === true || response?.backgroundedToDeliverMessage === true;
+  return response?.backgroundedByUser === true || response?.backgroundedByTurnAbort === true || response?.backgroundedToDeliverMessage === true
+    || typeof response?.timedOutAfterMs === "number";
 }
 
 function launchedProcess(input: Fields, response: Fields, base: Pick<LaunchedTask, "description" | "startedAt">): LaunchedTask | null {

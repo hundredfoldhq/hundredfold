@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react"
+import { useMemo } from "react"
 import { useHumanMentions } from "@/hooks/use-human-mentions"
 import { humanTag, scanMentions, withPersonNames } from "@/lib/mentions"
 import { Check, MessageSquareText } from "@/components/ui/icon"
@@ -24,6 +24,7 @@ import { useCardCloseGate } from "./pickers/close-gate"
 import { useOpenDetails, useSetWorkItemStatus } from "./use-todos"
 import { NeedsYouDecisionEntry } from "./needs-you-decision"
 import { displayNameOf, formatRelativeTime, stopMoveOf } from "./util"
+import { dismissNotice, raiseNotice } from "@/lib/notices"
 
 /* Todos v2 slice 6 stage C — the Attention inbox restyled to the approved
  * states mock (states.html §1, design-doc §6): a LIST, never a board. Kickers
@@ -311,17 +312,15 @@ export function NeedsYouView({
   }
 
   // Route…/Unblock… commit through the operator PUT lane; a refusal surfaces
-  // the gateway's words in the view's own transient callout.
+  // the gateway's words in a notice.
   const setStatus = useSetWorkItemStatus()
-  const [callout, setCallout] = useState<string | null>(null)
   const onTransition = (id: string, status: WorkItemStatusWire, cascade?: boolean) => {
-    setCallout(null)
+    dismissNotice("needs-move")
     runConfirmingCascade(cascade, id, status, () => setStatus.mutate(
       { id, status, cascade },
       {
         onError: (error) => {
-          setCallout(operatorSafeTodoError(error, "The gateway refused the move"))
-          window.setTimeout(() => setCallout(null), 6000)
+          raiseNotice({ key: "needs-move", level: "error", title: operatorSafeTodoError(error, "The gateway refused the move") })
         },
       },
     ))
@@ -369,16 +368,6 @@ export function NeedsYouView({
           ))}
         </section>
       ))}
-
-      {callout && (
-        <div
-          role="status"
-          data-testid="needs-callout"
-          className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-[var(--radius-lg)] bg-overlay px-4 py-2.5 shadow-overlay text-[length:var(--text-footnote)] text-[var(--text-primary)]"
-        >
-          {callout}
-        </div>
-      )}
     </div>
   )
 }
