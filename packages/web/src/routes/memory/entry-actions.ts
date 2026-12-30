@@ -8,7 +8,7 @@ import {
   memoryApi, MemoryApiError, type MemoryDetailWire, type MemoryEntryWire, type MemoryKind, type MemoryListWire,
 } from "@/lib/memory-api"
 import { refreshMemory } from "@/lib/memory-refresh"
-import { keepEdit, settleEdit } from "./edit-draft"
+import { keepEdit, settleEdit, settleFailedEdit } from "./edit-draft"
 import { forget, record } from "./outcomes"
 
 export type EntryAction =
@@ -105,6 +105,12 @@ async function failed(client: QueryClient, { viewer, id, action, about }: Sent, 
   if (current) {
     await client.cancelQueries({ queryKey: entryKey(id), exact: true })
     client.setQueryData<MemoryDetailWire>(entryKey(id), (old) => old && patched(old, current))
+  }
+  if (action.type === "save") {
+    // Unanswered, it may have been saved all the same. Read before it counts as answered, so no other is sent meanwhile.
+    if (!current) await client.refetchQueries({ queryKey: entryKey(id), exact: true })
+    const now = client.getQueryData<MemoryDetailWire>(entryKey(id))
+    if (now) settleFailedEdit(viewer, id, now.entry)
   }
   record(viewer, { entryId: id, ok: false, words: failureWords(action, error), about })
   // The entry, or what may be done to it, is not what the page thought.

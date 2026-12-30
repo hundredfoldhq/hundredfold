@@ -418,7 +418,9 @@ describe("a slow add", () => {
     const answer = held<typeof added>()
     api.add.mockReturnValue(answer.promise)
     open(at)
-    await screen.findByRole("radio", { name: "Support" })
+    // With no store in the address, none is offered first: there are two to pick from.
+    const support = await screen.findByRole("radio", { name: "Support" })
+    if (!at.includes("store=")) fireEvent.click(support)
     fireEvent.change(textBox(), { target: { value: "Slow one" } })
     fireEvent.click(screen.getByRole("button", { name: "Add entry" }))
     await screen.findByRole("button", { name: "Adding…" })
@@ -435,6 +437,33 @@ describe("a slow add", () => {
     expect(search().value).toBe("export")
     expect(await screen.findByText("Added to Support.")).toBeTruthy()
     expect(document.activeElement).toBe(search())
+  })
+
+  const radio = (name: string) => screen.getByRole("radio", { name }) as HTMLElement
+  const reopen = async () => {
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Add entry" })).toBeNull())
+    fireEvent.click(screen.getByRole("button", { name: "Add" }))
+    await screen.findByRole("button", { name: "Add entry" })
+  }
+
+  it("keeps a store and a Kind picked while it was on its way", async () => {
+    const answer = await sent()
+    fireEvent.click(radio("Company"))
+    fireEvent.click(radio("Log"))
+    await act(async () => answer.resolve(added))
+    await reopen()
+    expect(textBox().value).toBe("")
+    expect((radio("Company") as HTMLInputElement).checked).toBe(true)
+    expect(radio("Log").getAttribute("aria-checked")).toBe("true")
+  })
+
+  it("keeps a Kind picked meanwhile, without holding on to the store it was sent to", async () => {
+    const answer = await sent("/memory?add=1")
+    fireEvent.click(radio("Log"))
+    await act(async () => answer.resolve(added))
+    await reopen()
+    expect(radio("Log").getAttribute("aria-checked")).toBe("true")
+    expect((radio("Support") as HTMLInputElement).checked).toBe(false)
   })
 
   it("that fails once the form is closed says so, and again in the form", async () => {

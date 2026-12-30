@@ -249,10 +249,16 @@ describe("editing", () => {
     first()
     await press("Save")
     await screen.findByRole("button", { name: "Saving…" })
-    return async (saved: Partial<MemoryEntryWire>) => {
+    const answered = async (saved: Partial<MemoryEntryWire>) => {
       await act(async () => answer.resolve({ entry: change("one", saved) }))
       await settled()
     }
+    return Object.assign(answered, {
+      fail: async (error: unknown = new Error("down")) => {
+        await act(async () => answer.reject(error))
+        await settled()
+      },
+    })
   }
   const pick = (kind: "Fact" | "Log") => fireEvent.click(screen.getByRole("radio", { name: kind }))
   const picked = (kind: "Fact" | "Log") => screen.getByRole("radio", { name: kind }).getAttribute("aria-checked")
@@ -279,6 +285,63 @@ describe("editing", () => {
     await answer({ text: "new words", kind: "log" })
     expect(textBox().value).toBe("fact one")
     expect(picked("Fact")).toBe("true")
+  })
+
+  /** Words and a Kind changed, saved, and put back before the save is answered. */
+  const putBack = async () => {
+    const answer = await saving(() => { type("new words"); pick("Log") })
+    type("fact one")
+    pick("Fact")
+    return answer
+  }
+  /** Whatever is changed after the failed save, a Save that follows sends nothing over it. */
+  const followsTheirs = async () => {
+    await theyChange(detail(entry("one", { text: "their words", kind: "log", version: 3 })))
+    await waitFor(() => expect(textBox().value).toBe("their words"))
+    expect(picked("Log")).toBe("true")
+    expect(screen.queryByText("This entry changed while you were editing.")).toBeNull()
+    await press("Save")
+    await settled()
+    expect(api.edit).toHaveBeenCalledTimes(1)
+  }
+
+  it("drops what was put back, once the save fails, rather than undo a later change with it", async () => {
+    const answer = await putBack()
+    await answer.fail()
+    expect(textBox().value).toBe("fact one")
+    await followsTheirs()
+  })
+
+  it("drops it too where the gateway cannot be read either", async () => {
+    const answer = await putBack()
+    api.entry.mockRejectedValue(new Error("down"))
+    await answer.fail()
+    await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 4000 })
+    api.entry.mockImplementation(async (id: string) => held.get(id))
+    await followsTheirs()
+  })
+
+  it("keeps what was put back where the save was made and only its answer lost", async () => {
+    const answer = await putBack()
+    // Saved all the same: the words put back now differ from the entry's, and are still to be saved.
+    change("one", { text: "new words", kind: "log" })
+    await answer.fail()
+    expect(textBox().value).toBe("fact one")
+    await press("Save mine instead")
+    await settled()
+    expect(api.edit.mock.calls.at(-1)).toEqual(["one", { text: "fact one", kind: "fact", version: 2 }])
+  })
+
+  it("keeps what differs from the entry as a refusal gave it", async () => {
+    const answer = await putBack()
+    const theirs = change("one", { text: "their words", kind: "fact" })
+    await answer.fail(refusal(409, "version_conflict", theirs))
+    // The Kind is what they have, so it follows the entry. The words are not, so they stay.
+    expect(textBox().value).toBe("fact one")
+    await theyChange(detail(entry("one", { text: "their words", kind: "log", version: 3 })))
+    await press("Save mine instead")
+    await settled()
+    expect(api.edit.mock.calls.at(-1)).toEqual(["one", { text: "fact one", version: 3 }])
   })
 
   it("does not take its own save, seen before it is answered, for somebody else's", async () => {

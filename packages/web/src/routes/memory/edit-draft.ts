@@ -1,7 +1,7 @@
 /* An edit that is not saved yet, kept per viewer and entry (see draft-storage.ts). While there is one, the entry is being
  * edited. It holds only what was changed: a field nobody typed in follows the entry, so a save never puts back what
  * somebody else has since changed. While a save is on its way, a field typed back to what the entry still says is kept:
- * the entry is about to say something else. */
+ * the entry is about to say something else. A save that fails drops it again. */
 import { useMemo } from "react"
 import type { MemoryEntryWire, MemoryKind } from "@/lib/memory-api"
 import { draftKey, keepDraft, readDraft, useDraftText } from "./draft-storage"
@@ -83,6 +83,15 @@ export const keepEdit = (viewer: string, id: string, draft: EditDraft | null): v
 export function settleEdit(viewer: string, id: string, sent: MergedEdit["patch"], saved: Words): void {
   const draft = readEdit(viewer, id)
   if (draft) keepEdit(viewer, id, leftAfter(draft, sent, saved))
+}
+
+/** Called when a save fails, with the entry as it is by then. A field that says what the entry does is no change any
+ *  more, and kept it would be sent over one made later. */
+export function settleFailedEdit(viewer: string, id: string, entry: Words): void {
+  const draft = readEdit(viewer, id)
+  if (!draft) return
+  const text = draft.text?.now === entry.text ? null : draft.text
+  keepEdit(viewer, id, { text, kind: draft.kind === entry.kind ? null : draft.kind })
 }
 
 export function useEditDraft(viewer: string, id: string): EditDraft | null {
