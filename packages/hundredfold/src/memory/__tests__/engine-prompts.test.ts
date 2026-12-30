@@ -77,7 +77,8 @@ describe.each(WIRE_ENGINES)("%s", (engine) => {
     expect(second.resumeSessionId).toBe(conversation);
     const resumed = await wireText(engine, second, "carry on please");
     expect(resumed).toContain(`[Memory changed] You now write to Platform, because that is your department. You recall from Platform and Company.`);
-    // Claude Code is given its system prompt on every start, so the section there is the new one; the others resume without it.
+    // This is what an engine is passed, not what it sends on. Claude Code is passed its system prompt on every start, so the
+    // section there is the new one, though 2.1.358 resumes with the first it recorded. The others are passed none.
     if (engine !== "claude") expect(resumed).not.toContain("## Memory");
   }, 30_000);
 });

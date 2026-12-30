@@ -344,9 +344,9 @@ see them.
   can unpin it first.
 - **Moving an entry takes its pin off.** A pin is for one store's chats. Pin it again where it lands if it belongs in
   front of those too.
-- **When a change shows.** A new or removed pin reaches new chats. An open chat is not told, and keeps the list it was
-  given until it is compacted: opencode then gets the current one, and Claude Code gets it the next time its process starts
-  after that. So unpinning or deleting an entry does not take its text out of a chat that already has it.
+- **When a change shows.** A new or removed pin reaches new chats. A chat already running is not told, and keeps the
+  instructions it started with, on any engine, though one that is compacted may be given the current list. So unpinning or
+  deleting an entry does not take its text out of a chat that already has it.
 - **Entries you pinned before this version** are now listed in new chats too. Until then a pin only stopped an entry
   fading, so look through **Pinned** after updating.
 
