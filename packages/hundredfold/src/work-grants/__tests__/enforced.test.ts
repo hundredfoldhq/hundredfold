@@ -361,6 +361,25 @@ describe.skipIf(skipped !== null)("grant run with the enforced backend", { timeo
     expect(found).toMatchObject({ status: 0, stdout: "ran\n" });
   });
 
+  it("leaves no scope behind when systemd-run ends between making it and starting the supervisor", async () => {
+    const bin = path.join(host.root, "bin");
+    const made = path.join(host.root, "made");
+    fs.mkdirSync(bin);
+    const real = execFileSync("sh", ["-c", "command -v systemd-run"], { encoding: "utf-8", stdio: "pipe" }).trim();
+    fs.writeFileSync(path.join(bin, "systemd-run"), `#!/bin/sh
+for word; do case $word in --unit=*) unit=$word;; --slice=*) slice=$word;; esac; done
+'${real}' --user --scope --quiet --collect "$unit" "$slice" -- sleep 25 </dev/null >/dev/null 2>&1 3>&- &
+until systemctl --user is-active --quiet "\${unit#--unit=}"; do sleep 0.05; done
+echo "\${unit#--unit=}" > '${made}'
+kill -INT $$
+`, { mode: 0o755 });
+    const found = await host.run({ shell: "exit 4" }, [], { env: { PATH: `${bin}:${process.env.PATH}` } }).done;
+    expect(found.status, found.stderr).toBe(130);
+    const unit = fs.readFileSync(made, "utf-8").trim();
+    await until(() => spawnSync("systemctl", ["--user", "is-active", "--quiet", unit]).status !== 0, 5_000);
+    expect((await host.rows())[0]).toMatchObject({ state: "cancelled", exitCode: 130 });
+  });
+
   it("falls back, and ends the row, when systemd-run cannot be started", async () => {
     const bin = path.join(host.root, "bin");
     fs.mkdirSync(bin);

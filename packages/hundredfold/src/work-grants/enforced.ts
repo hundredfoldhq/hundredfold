@@ -107,7 +107,7 @@ export function runInScope(host: GrantHost, spec: SuperviseSpec): Promise<ScopeR
   });
 }
 
-/** Stops the scope of a grant whose supervisor has gone. */
+/** Stops the scope of a grant whose supervisor has gone, or never came. */
 export function stopGrantScope(host: GrantHost, grantId: string): void {
   stopUnit(grantUnitNames(host.unitPrefix).grantScope(grantId), systemdEnv(host.env));
 }

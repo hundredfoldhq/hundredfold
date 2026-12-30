@@ -241,6 +241,8 @@ function endCancelled({ host }: Request, database: Database.Database, id: string
 /** The scope ended without the supervisor saying the work started: why, from the row and from who was told to stop. */
 async function didNotStart(request: Request, database: Database.Database, id: string, { status, killed }: ScopeResult): Promise<number> {
   await signalsHandled();
+  // A `systemd-run` ended just as systemd made its scope leaves one that never had a process, which systemd keeps.
+  stopGrantScope(request.host, id);
   const row = getGrant(database, id) as GrantRow;
   if (row.state === "cancelled" || request.stop.told || killed) {
     return endCancelled(request, database, id, (row.state === "cancelled" && row.reason) || STOPPED_FIRST);

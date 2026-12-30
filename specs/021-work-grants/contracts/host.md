@@ -78,8 +78,8 @@ another one.
   grants keep their caps, and `sessionCpus` and `sessionsCpus` stay as the `enforced` policies give them.
 - `session.env`, written by `sync` for the prelude to read: the effective `sessionCpus`, worked out from the `enforced` policies only and
   "no limit" when there are none, and the folder that holds the `hundredfold` command (not the folder of the script in `cli`). Removed with the last policy.
-- `grants.db`: WAL, with commits flushed to disk (`synchronous = FULL`), so a power cut loses no grant from the record. Only the
-  `seen_at` a waiting caller writes at each look is not. A `grants` table, below, and a `meta` table with a random database id, the
+- `grants.db`: WAL, with commits flushed to disk (`synchronous = FULL`), so a power cut loses no grant from the record (on a Mac
+  the drive may still hold the newest ones in its own cache). Only the `seen_at` a waiting caller writes at each look is not. A `grants` table, below, and a `meta` table with a random database id, the
   counters behind `seq` and `revision`, and the previous load sample.
 
 ```
