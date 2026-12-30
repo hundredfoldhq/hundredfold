@@ -250,9 +250,18 @@ This finds code that says where it came from. Code copied without a word about i
 or BSD-3-Clause, with one exception below. The `@blocksuite/*` npm packages carry no licence file, so the same file holds
 AFFiNE's MIT notice. `@blocksuite/icons` has its own.
 
-- **One snippet from Stack Overflow.** `getBezierCurveBoundingBox` in `global/src/gfx/curve.ts`, used by connectors, follows
-  answer 14429749 closely, which is CC BY-SA 4.0. That is not a permissive licence, so the function is replaced by one of
-  our own with `pnpm patch`.
+- **One function from Stack Overflow.** `getBezierCurveBoundingBox` in `global/src/gfx/curve.ts`, used by connectors,
+  follows [answer 14429749](https://stackoverflow.com/a/14429749) closely. That answer is under CC BY-SA 4.0, which is not a
+  permissive licence, though it names earlier work as its source. We do not ship it. Ours
+  (`packages/web/src/lib/notes-editor-patches/bezier-bounds.ts`) was written from a description of what the function must
+  return, by somebody who had seen neither the package nor the answer. A Vite plugin
+  (`packages/hundredfold/scripts/swap-bezier-bounds.mjs`) puts it in the old one's place when the file is loaded, because a
+  patch would quote what it removes. The build fails if the function is not where the plugin looks, or if a copy of the
+  file is bundled unswapped. Nothing specific to the old function survives minifying, so the check is on the swap.
+- **tldraw's vector maths** (`global/src/gfx/model/vec.ts`) names commit
+  [`24cad6959f59`](https://github.com/tldraw/tldraw/tree/24cad6959f59f93e20e556d018c391fd89d4ecca) of 3 December 2022. At that
+  commit `LICENSE.md` is the MIT licence, and `packages/vec/package.json` (version 1.8.0) declares `MIT`. tldraw's later
+  licence does not reach that copy.
 - Other Stack Overflow links mark a workaround or an idiom of a few lines, not copied code. `number2roman` cites a gist with
   no licence: it is the usual greedy table, which there is no other way to write.
 - **No fonts are in the packages.** The font list in `affine-shared/src/services/font-loader/config.ts` points at AFFiNE's
