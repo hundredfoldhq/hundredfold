@@ -138,6 +138,25 @@ test('each block of a page can be made', async ({ page }) => {
   expect(made.some((block) => block.startsWith('attachment'))).toBe(true)
 })
 
+test('a picture named in pasted text is not fetched from anywhere', async ({ page }) => {
+  await page.route(/pictures\.example|workers\.dev/, (route) => route.abort())
+  await open(page, '?empty=1')
+  await lastLine(page).click()
+  const paste = (data: Record<string, string>) =>
+    page.evaluate((data) => {
+      const clipboard = new DataTransfer()
+      for (const [kind, value] of Object.entries(data)) clipboard.setData(kind, value)
+      document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: clipboard, bubbles: true, cancelable: true }))
+    }, data)
+  await paste({ 'text/html': '<p>from a page</p><img src="https://pictures.example/cat.png">', 'text/plain': 'from a page' })
+  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('from a page')
+  await lastLine(page).click()
+  await paste({ 'text/plain': '![dog](https://pictures.example/dog.png) and words' })
+  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('and words')
+  // The check after each test finds any request that left, once a fetch has had time to start.
+  await page.waitForTimeout(1500)
+})
+
 test('each thing on a canvas can be made, one for each action', async ({ page }) => {
   await open(page, '?empty=1&mode=canvas')
   const drag = async (from: [number, number], to: [number, number]) => {
