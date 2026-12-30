@@ -1,9 +1,97 @@
-import { defineConfig, type Plugin, type ProxyOptions } from 'vite'
+import { defineConfig, normalizePath, transformWithEsbuild, type Plugin, type PluginOption, type ProxyOptions } from 'vite'
 import react from '@vitejs/plugin-react-swc'
+import { vanillaExtractPlugin } from '@vanilla-extract/vite-plugin'
 import { VitePWA } from 'vite-plugin-pwa'
 import fs from 'node:fs'
 import path from 'node:path'
 import { CODENAME } from '../hundredfold/src/shared/codename-constant'
+import { blankAffineLogos, shippedCodeCheck } from '../hundredfold/scripts/shipped-code-check.mjs'
+import { swapFunctions } from '../hundredfold/scripts/swap-functions.mjs'
+
+/**
+ * What it takes to compile the notes editor (`@blocksuite/*`), which is published as TypeScript source with its
+ * styles in `.css.ts` files. Its classes are written for class fields that are assigned after a constructor's
+ * parameter properties, so its files, and only its files, are compiled that way; its decorators are lowered here
+ * too, since Rollup cannot read them.
+ */
+export function notesEditorSources(): PluginOption[] {
+  const editorSource = /\/node_modules\/@blocksuite\/(?!.*\.css\.ts$).*\.ts$/
+  const lower: Plugin = {
+    name: 'hundredfold-notes-editor-sources',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!editorSource.test(id)) return
+      return transformWithEsbuild(code, id, { target: 'es2022', tsconfigRaw: { compilerOptions: { useDefineForClassFields: false } } })
+    },
+  }
+  // The document store brings three single-function lodash packages, which look for Node's `global`. The bundler
+  // answers that with a helper it shares out of the app's React file, which the app would then download for the
+  // editor's sake. `globalThis` needs none.
+  const lodashGlobal: Plugin = {
+    name: 'hundredfold-notes-editor-lodash-global',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/\/node_modules\/lodash\.[a-z]+\/index\.js$/.test(id)) return
+      return { code: code.replace("typeof global == 'object' && global && global.Object === Object && global", 'globalThis'), map: null }
+    },
+  }
+  // Ahead of `lower`, so that it reads the file as published.
+  const swaps = swapFunctions(path.resolve(__dirname, 'src/lib/notes-editor-patches'))
+  // The highlighter's main entry would put a file in the build for every language and theme it has.
+  const highlighter: Plugin = {
+    name: 'hundredfold-notes-editor-highlighter',
+    enforce: 'pre',
+    resolveId: (source) => (source === 'shiki' ? path.resolve(__dirname, 'src/lib/notes-editor/shiki.ts') : null),
+  }
+  return [swaps, blankAffineLogos(), lower, lodashGlobal, highlighter, vanillaExtractPlugin()]
+}
+
+/**
+ * The notes editor's place in the app's build.
+ *
+ * No screen imports it yet, so it is emitted here: it is compiled, sized and licence-checked with everything else.
+ * Rollup is told it loads after the app, which keeps what both use in the app's own files.
+ *
+ * The service worker downloads `assets/index-*` at start, and many of the editor's own files would be called
+ * that. So a file of that name the editor uses is named `editor-index-*`, unless the app itself imports it outright
+ * at start.
+ */
+function notesEditorChunk(): Plugin {
+  // As Vite spells module ids: with forward slashes, on Windows too.
+  const page = normalizePath(path.resolve(__dirname, 'index.html'))
+  const entry = normalizePath(path.resolve(__dirname, 'src/lib/notes-editor/index.ts'))
+  let editor = new Set<string>()
+  let start = new Set<string>()
+  return {
+    name: 'hundredfold-notes-editor-chunk',
+    apply: 'build',
+    buildStart() {
+      this.emitFile({ type: 'chunk', id: entry, name: 'notes-editor', implicitlyLoadedAfterOneOf: [page], preserveSignature: 'exports-only' })
+    },
+    renderStart() {
+      const reach = (from: string, lazyToo: boolean): Set<string> => {
+        const seen = new Set<string>()
+        const queue = [from]
+        for (let id = queue.pop(); id !== undefined; id = queue.pop()) {
+          if (seen.has(id)) continue
+          seen.add(id)
+          const info = this.getModuleInfo(id)
+          if (info) queue.push(...info.importedIds, ...(lazyToo ? info.dynamicallyImportedIds : []))
+        }
+        return seen
+      }
+      editor = reach(entry, true)
+      start = reach(page, false)
+    },
+    outputOptions(options) {
+      const editors = (ids: string[]) => ids.some((id) => editor.has(id)) && !ids.some((id) => start.has(id))
+      return {
+        ...options,
+        chunkFileNames: (chunk) => (chunk.name === 'index' && editors(chunk.moduleIds) ? 'assets/editor-[name]-[hash].js' : 'assets/[name]-[hash].js'),
+      }
+    },
+  }
+}
 
 /**
  * The service worker's warm-up script, written with the codename in its cache name. It cannot live in
@@ -140,6 +228,9 @@ export default defineConfig(() => {
   return {
     plugins: [
       react(),
+      shippedCodeCheck(),
+      notesEditorSources(),
+      notesEditorChunk(),
       preloadUiFont(),
       shellWarmScript(),
       pdfjsData(),
@@ -211,6 +302,8 @@ export default defineConfig(() => {
       }),
     ],
     resolve: { alias: appAliases },
+    // A worker is bundled apart from the app, and would get the editor's packages as published.
+    worker: { plugins: () => [shippedCodeCheck(), ...notesEditorSources()] },
     build: {
       outDir: 'out',
       emptyOutDir: true,

@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Notes editor (development)</title>
+    <style>
+      /* The app locks the page and scrolls inside panels; this page is one panel. */
+      body { margin: 0; }
+      #editor { position: fixed; inset: 0; background: var(--bg-secondary); }
+    </style>
+  </head>
+  <body>
+    <div id="editor"></div>
+    <script type="module" src="./notes-editor.ts"></script>
+  </body>
+</html>

@@ -223,3 +223,361 @@ with came from the sample data. Two browsers and the scripted agent were live. U
   compared or merged, and that is a test in T041.
 
 **Not tried**: phones, a name that is too long, more than three people, HTML, footnotes, maths, pictures, labels on arrows.
+
+## 7. The editor in the web build
+
+Built and measured on the branch that added it (T002, T003).
+
+**Size**, gzip at level 6:
+
+| | Raw | Gzip |
+| --- | --- | --- |
+| Downloaded to open the editor | 3.48 MB | 1.02 MB |
+| Of that, the editor's one main file and its styles | 3.35 MB | 0.98 MB |
+| Fetched only when used: code languages, PDF export and copy-as-picture | 3.06 MB | 0.53 MB |
+| `packages/web/out` without the editor | 11.0 MB | 4.7 MB |
+| `packages/web/out` with it | 17.4 MB | 6.2 MB |
+
+Opening it took 4.53 MB (1.25 MB gzip) while the parts a note does not have were still in the build. The published
+package grows by the last two rows' difference, 6.4 MB unpacked. It was 12.6 MB while the editor brought
+every language and theme of its highlighter: `shiki` now resolves to a module of ours (`shiki.ts`) with the languages
+the app highlights elsewhere, and the two themes the code block uses. A block in another language is plain text and
+keeps its name.
+
+**Left out of the build.** A part that is not registered still ships while anything imports it. `LEFT_OUT` in
+`packages/hundredfold/scripts/swap-functions.mjs` puts a small module of ours in place of the entry file of each:
+databases, the data views (the largest, about 1 MB before minifying), embeds, link cards, loose canvas text and the
+renderers of linked documents, and takes the maths and footnote parsers out of the Markdown adapter, whose pasted text
+is now kept as written instead of dropped. The web build fails if a deeper file of one of them is bundled
+(`shipped-code-check.mjs`). PDF export is still in, fetched only when used.
+
+What stays of the parts left out, sizes before minifying:
+
+| Stays | Size | Why |
+| --- | --- | --- |
+| The mind map's data model | 35 KB | One of the canvas's element models, which the canvas, its keys and its root block ask about by class |
+| Formats for maths, links to documents, mentions and footnotes | 9 KB | The text formatting imports each; stand-ins are registered under their names |
+| Data schemas of databases, link cards, callouts, frame references, loose text and linked documents | 6 KB | The model package exports them all in one list |
+| Helpers for pasting a callout or a frame reference, and for links to documents | 8 KB | Each is imported among others that are used, and is inert without its block |
+
+Three pieces of code that stay were checked for a way to reach them from a note:
+
+- **The mind map's keys and helpers** (1 KB). A stored or pasted note can hold a mind map, though nothing here draws it
+  as one. Its shapes answered Tab, Enter and two buttons by adding another node. All are now off. The arrow keys still
+  move between its nodes, which changes nothing in the note.
+- **`insertLinkedNode`** (under 1 KB). Brackets typed twice around selected words call it only when the linked-document
+  widget is there, and it is not: the words stay, in brackets.
+- **The maths shortcut of typed Markdown** (5 KB, with its format) is replaced by one that never fires.
+
+The browser test holds each.
+
+The largest things in the download that are no part of P1's list: the code highlighter's pattern engine (640 KB), the
+HTML parser for pasting (270 KB), the icon set (200 KB).
+
+**Start-up download** (FR-022, SC-005), the build before the editor against the build with it:
+
+| | Before | After |
+| --- | --- | --- |
+| Service worker list | 18 entries | the same 18 |
+| Preloaded by `index.html` | the same files | |
+| Main script | 244,944 bytes (82,315 gzip) | 244,996 bytes (82,345 gzip) |
+| Stylesheet, vendor scripts, fonts, icons, manifest | | the same size, byte for byte |
+
+The 52 bytes are one more file name in the bundler's table of files to fetch for a lazy screen: code highlighting that
+the app and the editor share now has a file of its own. No code was added to the start.
+
+`pnpm --filter @hundredfold/web perf:budget`, which CI runs on every build, holds this: it compares the names of the
+files fetched at start with the list in `perf-budgets.json`, taken from the build before the editor, and fails if one
+of them holds editor code or style.
+
+Getting there took three things in `vite.config.ts`: the editor is told to the bundler as loading after the app, so
+that what both use stays in the app's files; its files that would be called `index-*`, which the service worker
+downloads, are named `editor-index-*`; and three small lodash packages it brings no longer pull a `global` shim into the
+React file.
+
+**What it needed besides**
+
+- `@toeverything/theme` is overridden to a module of ours (`packages/web/src/lib/notes-editor/theme`). A test reads the
+  installed editor's sources and fails on a name the module does not define. The canvas stores plain colours, so it
+  gets hex values that mirror the app's tokens; the stylesheet names the tokens themselves.
+- `engine-strict` is off: `@blocksuite/icons` declares `node <23` in every release, and pnpm checks that before any
+  hook can change it. It is the only package this adds whose range excludes Node 24. pnpm 10.6.4 only warns about the
+  root's own `engines` when it is not strict, so a `preinstall` script stops an install under another Node.
+- The packages are TypeScript source. Their files are compiled with class fields assigned as they expect, and
+  `pnpm typecheck` drops the errors tsc reports inside them, keeping every error reported anywhere else.
+- Parts that are left out are still named by parts that are in: formats for maths, references, footnotes and mentions,
+  the canvas text tool's shortcut, and toolbar actions for groups, linked documents, databases and link cards. Each has a
+  stand-in or an override in `left-out.ts`.
+- Some are offered whether or not they are registered, and are taken off there too: the card tool's link card (on its
+  button and in its menu, both inside shadow roots), the slash menu's `PDF` entry, a file card's embedded view and the
+  picture's turn into a file card, a frame's "Insert into Page", and the loose text offered at the end of a dragged
+  arrow. No file is shown embedded, whatever a note says of it. The browser test lists what the slash menu, the card menu, the
+  dragged-out panel, the shape and connector tool menus, and the toolbars of a link, text, a picture, a file, a shape, a
+  connector and a frame offer, so a new entry in those fails it. It does not list the toolbars of a card, of several
+  things, of a pen stroke, a table or a code block, or the block menu.
+- A group could still be made by a key, and by locking two things at once. The canvas is now given a create service
+  that refuses a group, so each thing is locked by itself.
+- A web address pasted on a canvas would become a link card, and so nothing was pasted. It becomes a card holding the
+  address as a link (`pasted-address.ts`).
+- The editor only logs much of what goes wrong inside it, so the browser test fails on console errors too.
+- Pasting HTML or Markdown that names a web picture made the editor fetch it at once, first through an image proxy run by
+  the editor's authors. It now fetches nothing from another site, and the picture is left out until T031 adds loading
+  on a click. The package's image proxy and link preview service are not used either, and a note that already holds a
+  link or a web picture asks nobody for anything when opened.
+- The package's list of canvas faces is fetched from two other hosts. Every face name it can ask for is given the app's
+  own Inter instead, and the choice of face is taken off the shape and connector toolbars.
+- An unmounted editor left undo managers on the note (the store's, and one for each table cell and code block). They are
+  destroyed from outside. One belonging to text that was removed while the editor was open is not found, and stays with
+  the document until the document goes; a patch to `affine-rich-text` would close that.
+- Read-only is patchy: the store is marked and the text fields heed it, but key bindings delete selected text, a
+  frame's title opens to be typed over and a dropped file is written. `read-only.ts` refuses the events that lead to
+  an edit. It holds the editor still; who may change a note is for the gateway to decide.
+
+**For later tasks**
+
+- T004: one of the app's utility classes, `.border`, matched a class of the editor's and framed its cards. One rule undoes
+  it. Scoping the editor's styles does not stop the app's from reaching in, so the pages need looking at both ways.
+- T031: under `pnpm dev` the editor does not load (the app itself does). Vite pre-bundles the editor's packages
+  without the two steps their sources need. It takes leaving them out of pre-bundling, listing the CommonJS packages
+  under them, and running their compile step before React's. A production build is not affected.
+- T025: pictures and files stay in memory, with the document, until the gateway stores them.
+- The editor is opened for tests and pictures by a page of its own: `pnpm --filter @hundredfold/web run notes-editor`,
+  then `/dev/notes-editor.html`. It is in no shipped build.
+
+## 8. The licence audit of the editor's packages
+
+**What was looked at.** The published `@blocksuite/*` 0.22.4 packages (69 editor packages and `@blocksuite/icons` 2.2.17),
+installed with `--ignore-scripts` into an empty directory. The web build compiles each package's `src/`, so that is what was
+read: 2,458 TypeScript files, about 236,000 lines.
+
+**How, so that it can be repeated.** Over every `*/src`:
+
+1. Search for `copyright`, `licen`, `MIT`, `BSD`, `Apache`, `@author`, `adapted`, `ported`, `copied`, `taken`, `based on`,
+   `inspired`, `credit`, `derived`, `inlined`, `source:`, and for links to GitHub, gists, Stack Overflow and blogs.
+2. List every URL, and read each one that could be where code came from.
+3. List the directories that hold a whole library (`perfect-freehand`, `rough`, `points-on-curve`, `points-on-path`,
+   `path-data-parser`, `figma-squircle`) and their licence files.
+4. Search for fonts, pictures, WASM and base64 data among the files.
+5. Check each project's own licence file, and for tldraw the licence at the commit the file names.
+
+This finds code that says where it came from. Code copied without a word about it would not show.
+
+**What was found.** The search above, the sweep below and the reading after it each found what the one before had missed.
+Code from others that may be shipped is credited, with its holder and licence, in
+`packages/web/src/lib/notes-editor-notices/NOTICE.md`, which the notices script copies into the shipped notices. The
+`@blocksuite/*` npm packages carry no licence file, so the same file holds AFFiNE's MIT notice. `@blocksuite/icons` has its
+own. Not everything borrowed is MIT, BSD or Apache: the following is not shipped.
+
+| What | In | Why not |
+| --- | --- | --- |
+| The hand-drawn style: rough.js, with points-on-curve, points-on-path and path-data-parser | `affine-block-surface/src/utils/` | rough.js is published as MIT, and its README says core algorithms were adapted from [Handy](https://github.com/gicentre/handy), which is LGPL-3.0-or-later. Seven functions match Handy's. We make no claim about whether rough.js's licence is valid; we ship none of it |
+| `getBezierCurveBoundingBox` | `global/src/gfx/curve.ts` | [Stack Overflow answer 14429749](https://stackoverflow.com/a/14429749), CC BY-SA 4.0 |
+| `hasIntersection` | `affine-components/src/hover/middlewares/safe-area.ts` | [answer 24392281](https://stackoverflow.com/a/24392281), CC BY-SA 4.0 |
+| `htmlToElement` | `affine-components/src/toast/html-to-element.ts` | [answer 35385518](https://stackoverflow.com/a/35385518), an earlier revision, CC BY-SA |
+| `distToSegment` and its helpers | `global/src/gfx/math.ts` | [answer 1501725](https://stackoverflow.com/a/1501725), CC BY-SA 4.0, with no comment naming it |
+| `lineEllipseIntersects` | `global/src/gfx/math.ts` | [an article](https://raw.org/math/computer-graphics/line-segment-ellipse-intersection/) with no licence, which the code calls its reference |
+| `number2roman` | `affine-block-list/src/utils/get-number-prefix.ts` | [a gist](https://gist.github.com/imilu/00f32c61e50b7ca296f91e9d96d8e976) with no licence |
+| `number2letter` | the same file | [Stack Overflow answer 8241071](https://stackoverflow.com/a/8241071), CC BY-SA 3.0, with no comment naming it |
+| `Polyline.pointAt` and `pointAtLen` | `global/src/gfx/polyline.ts` | From AntV X6, whose file follows JointJS, which is MPL-2.0 |
+| `PriorityQueue` | `affine-block-surface/src/utils/priority-queue.ts` | Course code, found in [a copy](https://gist.github.com/Prottoy2938/5bf843aedf613c1ea38f352a62bd5752) with no licence |
+| `getFilenameFromContentDisposition` | `affine-shared/src/utils/file/header-value-parser.ts` | Source not found, but written unlike the code around it |
+
+Ours are in `packages/web/src/lib/notes-editor-patches/`, each written from a description of what it must do, by somebody
+who had seen neither the package nor the source. A Vite plugin (`packages/hundredfold/scripts/swap-functions.mjs`) puts
+them in the old ones' places as the files are loaded, in the app's build and its web workers', because a patch would quote
+what it removes. The build fails if something is not where the plugin looks, or if a copy of its file is bundled
+unswapped. Nothing specific to most of them survives minifying, so the check is on the swap. The toast's parser is given
+only its own constant markup: a toast's message is set as text.
+
+The hand-drawn style is the only loss a person could notice. A shape or connector stored as hand-drawn is drawn plain, and
+the stored value is kept. It is compared in pictures of every shape and connector end, light and dark, at three zooms.
+
+- **The other Stack Overflow links** were each compared with the answer or, for a question, its answers. They point at a
+  browser quirk or a single standard call (`offsetParent`, `matches(':hover')`, an Android `beforeinput` workaround, a CSS
+  `overflow` rule, a TypeScript typing trick), with no code of the answer's beyond that. The wheel function that links
+  answer 13650579 is Excalidraw's, not the answer's.
+- **tldraw's vector maths** (`global/src/gfx/model/vec.ts`) names commit
+  [`24cad6959f59`](https://github.com/tldraw/tldraw/tree/24cad6959f59f93e20e556d018c391fd89d4ecca) of 3 December 2022. At that
+  commit `LICENSE.md` is the MIT licence, and `packages/vec/package.json` (version 1.8.0) declares `MIT`. tldraw's later
+  licence does not reach that copy.
+- **No fonts are in the packages.** The font list in `affine-shared/src/services/font-loader/config.ts` points at AFFiNE's
+  server and at cdnfonts.com. Inter, Kalam, Lora, Poppins, Bebas Neue and Orelega One are under the SIL Open Font License.
+  Satoshi is under Fontshare's own licence, which does not allow passing the files on. The editor is not to load this list
+  (FR-020), and none of these files may be added to the build.
+- **AFFiNE's logo is in `@blocksuite/icons`**, as `Logo1Icon` to `Logo4Icon`. No editor package names them, but `data-view`
+  and `affine-components` look icons up by name, which brings the whole set into the build. A Vite plugin empties the four
+  as the file is loaded.
+- **AFFiNE's name is in a few strings** (preview pictures of the slash menu, and the import dialog). None of those parts is
+  registered, and none of the strings is in the build.
+- **The editor's proxy and link preview defaults** were addresses on AFFiNE's workers. Both are now empty (a patch), and a
+  link preview with no service asks nobody, `api.fxtwitter.com` included. No address of AFFiNE's or of a font host is left in
+  the build. With no proxy, the package gives a card or a footnote the picture's own address, so the browser would load it
+  from that site. Neither is registered; loading from other sites has to be dealt with before either is.
+
+**The check** (`packages/hundredfold/scripts/shipped-code-check.mjs`) is a Vite plugin. It fails the build when a chunk or a
+stylesheet comes from AFFiNE's commercial directories, an `@affine/*` package or `@toeverything/theme`, and when a built file
+holds AFFiNE's name, a logo file or one of those logo drawings, or an address of AFFiNE's servers or of a font host. It reads names and text, so a logo redrawn as a picture
+under another name would pass. Proven on 2026-12-30 by planting in the real build a file under `packages/backend/server`, a
+`@toeverything/theme` file, a logo file and AFFiNE's name: each failed it, and the first real build failed on the logo
+drawings and the worker address.
+
+### The sweep of every comment
+
+The reading above missed copies, so every comment was also listed by a script, to be run again when the version changes. It
+takes every `@blocksuite/*` package in the lockfile, parses each source file under `src/`, and keeps each comment that holds
+a web address or one of the words in `WORDS`, including comments inside stylesheets written as template strings. No other
+package by the editor's authors is installed: their theme is replaced by ours and was not opened.
+
+On 0.22.4: 70 packages, 2,460 files, 3,227 comments, 326 hits, 112 of them with an address. 28 hits point at somebody
+else's code. The other 298 are documentation, standards and issue links, or the words used in their ordinary sense.
+
+Looked at and not counted as copies: a CSS triangle's generated values (apps.eky.hk), a two-line scribble workaround
+(mikepk.com), the constant from a paper in `shape/rect.ts`, a top-level-domain list and pattern, and links beside single
+standard calls.
+
+**What it cannot find**: code copied without a comment, or whose comment has neither an address nor one of the words. A
+copy that dropped its source cannot be told from the authors' own work by searching.
+
+To run it: `node sweep.mjs <repository> <directory with typescript@5 installed>`, after `pnpm install`. The repository's own
+TypeScript has no parser to call.
+
+```js
+// node sweep.mjs <repository root> <directory with typescript@5 installed>: every comment in the editor packages' sources holding an address or a word of attribution.
+import fs from 'node:fs'
+import path from 'node:path'
+import { createRequire } from 'node:module'
+
+const root = path.resolve(process.argv[2])
+// TypeScript 5, for its parser: the repository's own version has none to call.
+const ts = createRequire(path.resolve(process.argv[3], 'package.json'))('typescript')
+const store = path.join(root, 'node_modules/.pnpm')
+const lock = fs.readFileSync(path.join(root, 'pnpm-lock.yaml'), 'utf8')
+const names = [...new Set([...lock.matchAll(/^  '(@blocksuite\/[^@']+)@([^'(]+)':/gm)].map((m) => `${m[1]}@${m[2]}`))]
+const WORDS = /\b(from|based on|adapted|copied|copy of|borrowed|stolen|taken|inspired|credits?|port(ed)? (of|from)|see|ref|licen[cs]ed?|copyright|author)\b|©/i
+const ADDRESS = /\b(https?:\/\/|www\.|github\.com|stackoverflow\.com)[^\s)>\]'"`]*/gi
+
+function comments(file, text) {
+  if (file.endsWith('.css')) return [...text.matchAll(/\/\*[\s\S]*?\*\//g)].map((m) => [m.index, m[0]])
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+  const found = new Map()
+  const add = (ranges) => ranges?.forEach((r) => found.set(r.pos, text.slice(r.pos, r.end)))
+  const walk = (node) => {
+    add(ts.getLeadingCommentRanges(text, node.pos))
+    add(ts.getTrailingCommentRanges(text, node.end))
+    // A stylesheet written as a template string has comments of its own.
+    if (ts.isTemplateLiteral(node)) for (const m of node.getText().matchAll(/\/\*[\s\S]*?\*\//g)) found.set(node.getStart() + m.index, m[0])
+    node.getChildren().forEach(walk)
+  }
+  walk(source)
+  // Neighbouring line comments are one comment.
+  const merged = []
+  for (const [pos, body] of [...found].sort((a, b) => a[0] - b[0])) {
+    const last = merged.at(-1)
+    if (last && body.startsWith('//') && last[1].startsWith('//') && /^\s*$/.test(text.slice(last[0] + last[1].length, pos))) last[1] = text.slice(last[0], pos + body.length)
+    else merged.push([pos, body])
+  }
+  return merged
+}
+
+let files = 0
+let total = 0
+const hits = []
+for (const id of names) {
+  const [, name, version] = id.match(/^(.+)@([^@]+)$/)
+  const dir = fs.readdirSync(store).filter((d) => d === `${name.replace('/', '+')}@${version}` || d.startsWith(`${name.replace('/', '+')}@${version}_`)).sort()[0]
+  if (!dir) throw new Error(`not installed: ${id}`)
+  const source = path.join(store, dir, 'node_modules', name, 'src')
+  for (const entry of fs.readdirSync(source, { recursive: true })) {
+    if (!/\.(ts|tsx|js|mjs|css)$/.test(entry)) continue
+    const file = path.join(source, entry)
+    const text = fs.readFileSync(file, 'utf8')
+    files++
+    for (const [pos, body] of comments(file, text)) {
+      total++
+      const addresses = body.match(ADDRESS) ?? []
+      if (!addresses.length && !WORDS.test(body)) continue
+      hits.push({ file: `${name.replace('@blocksuite/', '')}/src/${entry}`, line: text.slice(0, pos).split('\n').length, addresses, body: body.replace(/\s*\n\s*(\*|\/\/)?\s*/g, ' ').slice(0, 300) })
+    }
+  }
+}
+console.log(JSON.stringify({ packages: names.length, files, comments: total, hits }))
+```
+
+### Reading the functions
+
+A search cannot see a copy without a comment, so functions were then read.
+
+**The list.** Every `.ts` file of an `@blocksuite/*` package that the bundler puts in the build or a worker, parsed with
+TypeScript 5. From them, every function still in the bundler's output after it drops unused code, that uses nothing of the
+editor's own: no `this`, and nothing imported or declared beside it but values and functions that pass the same test. Added
+whatever that test says: `global/src/gfx`, `affine-block-surface/src/utils`, `affine-gfx-connector/src` and
+`affine-components/src/color-picker/utils.ts`. Outside those four, functions of four lines or fewer are skipped. Features
+that are left out (databases, data views, maths, mentions, links to documents, footnotes, mind maps, templates, embeds,
+bookmarks, callouts) were not on the first one.
+So outside the four places, a function that uses `this` or the editor's state was never on the list: it has not been
+read, and it is not counted among the unread below.
+
+**Read**, each function given one of: own work, a known source with its licence, or cannot tell.
+
+| Group | Functions | Found borrowed and not already dealt with | Of those, not shipped |
+| --- | --- | --- | --- |
+| `global/src/gfx` | 255 | 27 | 2 |
+| The rest of the four places | 281 | 23 | 12 |
+| `affine-shared` and `std` | 265 | 6 | 0 |
+| The other packages, first half | 164 | 7 | 1 |
+| The other packages, second half | 170 | 6 | 0 |
+
+**Checked again.** A second reviewer drew 40 of the 655 functions marked own work at random (33 of them shipped), and
+read the 21 shipped ones with the most algorithm in them. No copy found. Of the last two groups it drew 40 of the 319 marked own work, and read them and the 24 others with the
+most algorithm in them. No copy found. A sample that size would most likely miss a
+handful of wrong verdicts, so this finds no fault with the reading and does not show the list is clean.
+
+All 1,135 functions on the list have been read. The list was made again once the parts we leave out had been cut from
+the build, this time skipping nothing for the feature it belongs to. It holds 1,036 functions. 16 were not on the first
+list, which had skipped them by file path although they still ship (mind map, callout, database and embed code among
+them). A second reviewer read the 16 and found no copy.
+
+Besides those since replaced or dropped, two were left as **cannot tell**, both with a small suspicion: the download through a temporary link in
+`file-exporter.ts`, which is how [a Stack Overflow answer](https://stackoverflow.com/a/18197341) does it and is hardly
+anybody's, and the drawing of the rotate and resize cursors in `affine-widget-edgeless-selected-rect/src/utils.ts`, for
+which no source was found.
+
+**What is left over, an open risk.** Code copied without credit can still be in what was not on the list, or among the
+functions read and taken for the authors' own. A reader cannot prove that anything is original. The editor's authors often leave a
+source unnamed, so what was not read, and any new version, should be assumed to hold some.
+
+## 9. Security fixes in `blocksuite/` since 0.22.4
+
+**What was looked at.** `toeverything/AFFiNE` at `216fe12f2701`, a sparse checkout of `blocksuite/` only:
+`git log -p v0.22.4..HEAD -- blocksuite`, leaving out tests, docs and the playground (281 commits). The added and removed
+lines were searched for sanitising, HTML and SVG writing, `window.open`, links, URL schemes, frames, proxies and messages.
+The link, clipboard, adapter, attachment, resource and paragraph files were also compared with the 0.22.4 packages.
+
+**Carried**
+
+| Commit | What it fixes | How it reaches us |
+| --- | --- | --- |
+| [`c5d622531`](https://github.com/toeverything/AFFiNE/commit/c5d622531) | A link's scheme was not checked: `normalizeUrl` returned `javascript:` and `data:` addresses as they were, and a card opened its address with `window.open`, without `noopener`. Link previews and footnotes did the same | A link in a stored or pasted note: text links. Bookmark cards and footnotes run the same code, but are not registered yet |
+| [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page | Block ids come from the shared document, which anybody who may edit can write |
+
+**Left out**
+
+| Commit | What it is | Why |
+| --- | --- | --- |
+| `4eed92ceb`, `bcbde16c0`, `93d43f3c0` | Tighter frames for embeds of other sites | No embed is registered (P1) |
+| `d500e472f`, `154d9e975`, `49dbee612`, `a0eeed0cd` | SVG sanitising for PDF export and diagrams | Neither is in 0.22.4 or registered |
+| `233004f86` (outline, templates) | Sanitising in the outline panel and templates | Neither is registered |
+| `4e5ed5af8`, `5fb1c11a9` | The image and link proxy of a self-hosted AFFiNE | We use no proxy, and the default that pointed at AFFiNE's own is emptied (FR-020) |
+| `d74087fdc` | Quoting of the clipboard's snapshot attribute | The value's alphabet has no quote in it, so nothing can break out |
+| `17ec76540`, `0b1a44863`, `ac37d07e7`, `8d72e4dc2`, `fe5d6c0c0` | Sanitising inside new importers | New features, not in 0.22.4 |
+
+**Advisories** (`pnpm audit` over the repository's whole tree, 2026-12-30, compared with the same over the branch without the
+editor). These are the ones the editor adds; the rest were there already.
+
+| Package | Severity | Why it stays |
+| --- | --- | --- |
+| `vitest`, `@vitest/mocker`, `tinypool` | critical, moderate | A test runner that `data-view` and others list as a dependency. No editor source imports it, so it is not built in |
+| `zod` below 4 | high | Memory use on a very large pasted structure, in the reader's own page only. The editor needs version 3 |
+| `minimatch` | moderate | Matches block names that the code defines |
+| `css-what` | moderate | Used by the build's style compiler, on our own styles |
+| `katex`, `remark-math`, `micromark-extension-math` | low | Needs a page that is already open to prototype pollution |

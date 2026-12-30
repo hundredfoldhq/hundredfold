@@ -13,19 +13,20 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 - [ ] T001 Changes and undo for whole blocks (`G/notes/human/changes.ts`): add, move, nest, split, join and delete a block,
       and change its kind, undone after somebody else edited. Random rounds against a plain model, with a seed printed on
       failure. If deleting or moving cannot be undone exactly, stop and bring it to the plan (P5).
-- [ ] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks
+- [x] T002 [P] The editor in the web build: `@blocksuite/affine` 0.22.4 pinned, our workspace and container, only the blocks
       in P1. Record the size of its chunks and that the start-up download is the same (FR-022, SC-005).
-- [ ] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
+- [x] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
 - [ ] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
       Chromium, Firefox and Safari (FR-023). After T002.
-- [ ] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
+- [x] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
       research section 2, and write their notices where the script finds them; check every font; a check that fails the build
       if a package or file from AFFiNE's commercial directories is present (FR-027, FR-028); no AFFiNE name or logo in the
       build (FR-029).
-- [ ] T006 [P] Read AFFiNE's changes since 0.22.4 in the packages we use for security fixes, and carry them with `pnpm patch`.
+- [x] T006 [P] Read AFFiNE's changes since 0.22.4 in the packages we use for security fixes, and carry them with `pnpm patch`.
 - [ ] T007 Type, select, paste and use an input method on a real Android phone, an iPhone, and the desktop app on Linux,
       macOS and Windows. Write down what fails before stage 4 starts (FR-024). After T004. Try a phone closing the page in the
       background with words typed offline: they are lost (FR-032), and the help says so (T075).
+- [x] T008 Once the left-out parts are cut from the build, make the function list of research section 8 again and read what is new.
 
 ## Stage 2: who may reach a note (US7; FR-011, 018, 030–036)
 
@@ -96,6 +97,9 @@ Nothing shows a note until this stage is reviewed.
       a page with unsent words closes (FR-032);
       Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
       directly (FR-020).
+      Known limit from T002: each table cell or code block removed while the editor is open leaves its undo manager on the
+      note until the note goes. Measure a long-open page here.
+      Also from T002: make the editor load under `pnpm dev` ([research.md](research.md), "For later tasks").
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
       to the byte (FR-006, SC-007), and the shipped `notes` skill

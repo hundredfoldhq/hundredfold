@@ -1,0 +1,38 @@
+diff --git a/src/paragraph-block.ts b/src/paragraph-block.ts
+index 4f8edd2a017bc773ce7746c7d14ad10ec35df605..9c409ffcbc3bb7a0ea62dd0272076305b7b4beba 100644
+--- a/src/paragraph-block.ts
++++ b/src/paragraph-block.ts
+@@ -27,7 +27,6 @@ import { html, nothing, type TemplateResult } from 'lit';
+ import { query, state } from 'lit/decorators.js';
+ import { classMap } from 'lit/directives/class-map.js';
+ import { styleMap } from 'lit/directives/style-map.js';
+-import { unsafeHTML } from 'lit/directives/unsafe-html.js';
+ 
+ import { ParagraphBlockConfigExtension } from './paragraph-block-config.js';
+ import { paragraphBlockStyles } from './styles.js';
+@@ -235,15 +234,18 @@ export class ParagraphBlockComponent extends CaptionedBlockComponent<ParagraphBl
+ 
+     let style = html``;
+     if (this.model.props.type$.value.startsWith('h') && collapsed) {
++      const collapsedSiblingStyles = collapsedSiblings
++        .map(
++          sibling => `
++            [data-block-id="${sibling.id}"] {
++              display: none !important;
++            }
++          `
++        )
++        .join('\n');
+       style = html`
+         <style>
+-          ${collapsedSiblings.map(sibling =>
+-            unsafeHTML(`
+-              [data-block-id="${sibling.id}"] {
+-                display: none !important;
+-              }
+-            `)
+-          )}
++          ${collapsedSiblingStyles}
+         </style>
+       `;
+     }

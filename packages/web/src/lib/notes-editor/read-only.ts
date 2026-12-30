@@ -1,0 +1,31 @@
+/**
+ * Holds a read-only note still. The editor marks its store read-only and its text fields heed that, but many of its
+ * key bindings and pop-up editors do not: they delete selected text, or open a frame's title to be typed over. So
+ * the events that lead to an edit are refused before any part of the editor sees them.
+ */
+import type { BlockStdScope } from '@blocksuite/affine/std'
+
+/** What leads to an edit. Selecting, copying and scrolling do not pass this way, or are let through below. */
+const EDITS = new Set(['keyDown', 'beforeInput', 'paste', 'cut', 'drop'])
+
+/** Keys that change nothing: leaving a selection, holding the hand tool, and with Control or Command, select all, copy and zoom. */
+const PLAIN_KEYS = new Set(['Escape', ' '])
+const COMMAND_KEYS = new Set(['a', 'c', '0', '1', '+', '=', '-'])
+
+const harmless = (event: Event): boolean =>
+  event instanceof KeyboardEvent && (event.ctrlKey || event.metaKey ? COMMAND_KEYS.has(event.key) : PLAIN_KEYS.has(event.key))
+
+export function holdStill(std: BlockStdScope, host: HTMLElement): void {
+  const run = std.event.run
+  std.event.run = (name, context, runners) => {
+    if (EDITS.has(name) && !harmless(context.get('defaultState').event)) return
+    run.call(std.event, name, context, runners)
+  }
+  // Some parts listen on the page for themselves: a frame's title for the second click, the file blocks for a drop.
+  host.addEventListener('dblclick', (event) => event.stopPropagation(), { capture: true })
+  host.addEventListener('drop', (event) => {
+    // Cancelled as well, or the browser would open the dropped file in the note's place.
+    event.preventDefault()
+    event.stopPropagation()
+  }, { capture: true })
+}
