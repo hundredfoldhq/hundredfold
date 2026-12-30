@@ -10,10 +10,12 @@ const handlers: Record<string, (msg: unknown) => Promise<void>> = {};
 /** What the bot posted, in order. */
 const posted: Array<{ chat: string; text: string; id: number }> = [];
 let nextBotMessage = 1_000;
+let botId = 999;
+const recordings = { unheard: new Set<string>() };
 
 vi.mock("node-telegram-bot-api", () => ({
   default: vi.fn(function (this: any) {
-    this.getMe = async () => ({ id: 999, username: "Test_Bot" });
+    this.getMe = async () => ({ id: botId, username: "Test_Bot" });
     this.startPolling = () => {};
     this.on = (name: string, handler: (msg: unknown) => Promise<void>) => { handlers[name] = handler; };
     this.sendMessage = async (chat: string, text: string) => {
@@ -29,7 +31,14 @@ vi.mock("node-telegram-bot-api", () => ({
   }),
 }));
 
-createTestHome("hundredfold-connector-address-");
+vi.mock("../../voice/dictation.js", () => ({
+  DictationError: class extends Error {},
+  liveDictationUnavailableReason: () => undefined,
+  transcribeAudioFile: async (file: string) => ([...recordings.unheard].some((name) => file.includes(name)) ? "" : "spoken words"),
+}));
+
+const home = createTestHome("hundredfold-connector-address-");
+fs.writeFileSync(path.join(home, "org", "dev.yaml"), "name: dev\ndisplayName: Dev Lead\nengine: claude\npersona: fixture\n");
 const { initDb } = await import("../../shared/db.js");
 const { TMP_DIR } = await import("../../shared/paths.js");
 const registry = await import("../../sessions/registry.js");
@@ -43,6 +52,8 @@ const scope = await import("../../work-items/department-scope.js");
 const identity = await import("../../mcp/identity.js");
 const api = await import("../api.js");
 
+const CHAT = { connector: "telegram", bot: "999", channel: "42" };
+const who = (id: string, channel = "42") => senderOf({ ...CHAT, channel }, id)?.employee;
 const employee = (name: string): Employee => ({ name, engine: "claude", persona: "fixture" }) as never;
 let roster = new Map<string, Employee>();
 const runs: EngineRunOpts[] = [];
@@ -88,6 +99,7 @@ const last = () => posted[posted.length - 1]!;
 const session = (key = "telegram:42") => registry.getSessionBySessionKey(key);
 const sessionKeys = () => (initDb().prepare("SELECT session_key FROM sessions ORDER BY session_key").pluck().all() as string[]);
 const unreachable = (name: string) => `No employee called "${name}" can be reached from here. Your message was not delivered.`;
+const UNREACHABLE_REPLY = "No employee by that name can be reached from here. Your message was not delivered.";
 
 beforeAll(() => { fs.mkdirSync(TMP_DIR, { recursive: true }); initDb(); });
 
@@ -96,6 +108,8 @@ beforeEach(() => {
   roster = new Map(["dev", "writer", "locked", "mine"].map((name) => [name, employee(name)]));
   posted.length = 0;
   runs.length = 0;
+  botId = 999;
+  recordings.unheard.clear();
   scope.setEmployeeDepartmentResolver((name) => (name === "locked" ? "vault" : undefined));
   scope.setDepartmentScopeResolver((department) => (department === "vault" ? "scoped" : "open"));
   recordPersonalEmployee(initDb(), { employee: "mine", department: "home", person: "operator", fingerprint: "f" });
@@ -181,7 +195,9 @@ describe("a reply to an employee's message", () => {
 
     expect(sessionKeys()).toEqual(["telegram:42:@dev"]);
     expect(runs[1]!.sessionId).toBe(runs[0]!.sessionId);
-    expect(runs[1]!.prompt).toBe(`[In reply to this message from dev: "${answer.text}"]\n\nship it`);
+    expect(answer.text).toBe("Dev Lead\nanswer 1");
+    // The words are given without the name that headed them.
+    expect(runs[1]!.prompt).toBe('[In reply to this message from dev: "answer 1"]\n\nship it');
     expect(runs[1]!.typedText).toBe("ship it");
   });
 
@@ -190,7 +206,7 @@ describe("a reply to an employee's message", () => {
     await send("@dev fix the build");
     const answer = last();
     await send("@writer describe this", replyingTo(answer.id));
-    expect(runs[1]!.prompt).toContain(`from dev: "${answer.text}"`);
+    expect(runs[1]!.prompt).toContain('from dev: "answer 1"');
     expect(runs[1]!.sessionId).toBe(session("telegram:42:@writer")!.id);
 
     await send("@ghost describe this", replyingTo(answer.id));
@@ -224,7 +240,7 @@ describe("a reply to an employee's message", () => {
 
     await send("ship it", replyingTo(answer.id));
 
-    expect(last().text).toBe(unreachable("dev"));
+    expect(last().text).toBe(UNREACHABLE_REPLY);
     expect(runs).toHaveLength(1);
     expect(sessionKeys()).toEqual(["telegram:42:@dev"]);
   });
@@ -244,7 +260,7 @@ describe("commands", () => {
     await send("/status", replyingTo(answer.id));
     expect(last().text).toContain(`Session: ${session("telegram:42:@dev")!.id}`);
     // What the gateway answers for that session is that employee's too.
-    expect(senderOf("telegram", "42", String(last().id))).toBe("dev");
+    expect(who(String(last().id))).toBe("dev");
 
     await send("/new", replyingTo(last().id));
     expect(sessionKeys()).toEqual(["telegram:42"]);
@@ -266,7 +282,7 @@ describe("with addressing off, or a connector bound to an employee", () => {
     ["bound", { addressEmployees: true, employee: "writer" }, "writer"],
   ])("routes as before when %s", async (_, settings, to) => {
     // A record left from when it was on changes nothing.
-    recordSender("telegram", "42", "77", "dev");
+    recordSender(CHAT, "77", "dev");
     const { send } = await start(settings);
     await send("@dev fix it");
     await send("@ghost hi");
@@ -275,7 +291,7 @@ describe("with addressing off, or a connector bound to an employee", () => {
     expect(sessionKeys()).toEqual(["telegram:42"]);
     expect(session()!.employee).toBe(to);
     expect(runs.map((run) => run.prompt)).toEqual(["@dev fix it", "@ghost hi", "go"]);
-    expect(posted.every((message) => senderOf("telegram", "42", String(message.id)) === undefined)).toBe(true);
+    expect(posted.every((message) => who(String(message.id)) === undefined)).toBe(true);
   });
 });
 
@@ -286,11 +302,13 @@ describe("what an employee sends by other ways", () => {
     const { connector } = await start();
     const connectors = new Map<string, Connector>([["telegram", connector]]);
 
-    await deliverConnectorReply({ source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev" }, "follow-up", connectors);
-    expect(senderOf("telegram", "42", String(last().id))).toBe("dev");
+    await deliverConnectorReply(
+      { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev", sessionKey: "telegram:42:@dev" }, "follow-up", connectors,
+    );
+    expect(who(String(last().id))).toBe("dev");
 
     await deliverCronAnswer({ id: "s", transportMeta: delivery, replyContext: null, employee: "writer" }, "the report", connectors);
-    expect(senderOf("telegram", "42", String(last().id))).toBe("writer");
+    expect(who(String(last().id))).toBe("writer");
   });
 
   it("is theirs when their cron job delivers it, and nobody's when the job names no employee", async () => {
@@ -303,9 +321,9 @@ describe("what an employee sends by other ways", () => {
     }, cron, as ? { employee: as } : {});
 
     await fire("cron:a:1", roster.get("dev"));
-    expect(senderOf("telegram", "42", String(last().id))).toBe("dev");
+    expect(who(String(last().id))).toBe("dev");
     await fire("cron:b:1");
-    expect(senderOf("telegram", "42", String(last().id))).toBeUndefined();
+    expect(who(String(last().id))).toBeUndefined();
   });
 
   it("is theirs when their session posts through the send route, and a reply reaches them", async () => {
@@ -333,20 +351,195 @@ describe("what an employee sends by other ways", () => {
     } as never).id;
 
     const theirs = await post(asSession(row("web:dev", "dev")));
-    expect(senderOf("telegram", "42", theirs)).toBe("dev");
-    expect(senderOf("telegram", "42", await post(asSession(row("web:main"))))).toBeUndefined();
-    expect(senderOf("telegram", "42", await post({ authorization: `Bearer ${context.gatewayAuthToken}` }))).toBeUndefined();
+    expect(who(theirs)).toBe("dev");
+    expect(who(await post(asSession(row("web:main"))))).toBeUndefined();
+    expect(who(await post({ authorization: `Bearer ${context.gatewayAuthToken}` }))).toBeUndefined();
 
     await send("thanks", replyingTo(Number(theirs)));
     expect(runs[0]!.sessionId).toBe(session("telegram:42:@dev")!.id);
   });
 
   it("is forgotten, oldest first, past what is remembered for one chat", () => {
-    for (let id = 1; id <= REMEMBERED_PER_CHAT + 2; id += 1) recordSender("telegram", "42", String(id), "dev");
-    recordSender("telegram", "43", "1", "dev");
+    for (let id = 1; id <= REMEMBERED_PER_CHAT + 2; id += 1) recordSender(CHAT, String(id), "dev");
+    recordSender({ ...CHAT, channel: "43" }, "1", "dev");
 
-    expect(senderOf("telegram", "42", "2")).toBeUndefined();
-    expect(senderOf("telegram", "42", "3")).toBe("dev");
-    expect(senderOf("telegram", "43", "1")).toBe("dev");
+    expect(who("2")).toBeUndefined();
+    expect(who("3")).toBe("dev");
+    expect(who("1", "43")).toBe("dev");
+  });
+});
+
+describe("who is named above an answer", () => {
+  it("heads what an addressed employee's session answers, commands included, and not the transcript", async () => {
+    const { send } = await start();
+    await send("hello");
+    expect(last().text).toBe("answer 1");
+    await send("@dev one");
+    expect(last().text).toBe("Dev Lead\nanswer 2");
+    await send("@writer two");
+    expect(last().text).toBe("writer\nanswer 3");
+    await send("@dev /model opus");
+    expect(last().text.startsWith("Dev Lead\nModel updated")).toBe(true);
+    await send("/new", replyingTo(last().id));
+    expect(last().text).toBe("Dev Lead\nSession reset. Starting fresh.");
+
+    const stored = initDb().prepare("SELECT content FROM messages").pluck().all() as string[];
+    expect(stored.join(" ")).not.toContain("Dev Lead");
+  });
+
+  it("heads a follow-up, and neither a cron delivery nor what the send tool posts", async () => {
+    const { connector } = await start();
+    const connectors = new Map<string, Connector>([["telegram", connector]]);
+    const relay = { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "dev" };
+
+    await deliverConnectorReply({ ...relay, sessionKey: "telegram:42:@dev" }, "follow-up", connectors);
+    expect(last().text).toBe("Dev Lead\nfollow-up");
+
+    await deliverCronAnswer({ id: "s", transportMeta: { deliveryConnector: "telegram", deliveryChannel: "42" }, replyContext: null, employee: "dev" }, "the report", connectors);
+    expect(last().text).toBe("the report");
+  });
+});
+
+describe("a chat's own session that carries the employee its connector was bound to", () => {
+  it("answers as nobody, directly or relayed, so a reply stays in it", async () => {
+    await (await start({ employee: "writer" })).send("hello");
+    const unbound = await start();
+    await unbound.send("still there?");
+    expect(last().text).toBe("answer 2");
+    expect(who(String(last().id))).toBeUndefined();
+
+    await deliverConnectorReply(
+      { source: "telegram", connector: "telegram", replyContext: { chatId: 42 }, employee: "writer", sessionKey: "telegram:42" },
+      "a follow-up",
+      new Map([["telegram", unbound.connector]]),
+    );
+    expect(who(String(last().id))).toBeUndefined();
+
+    await unbound.send("and then?", replyingTo(last().id));
+    expect(sessionKeys()).toEqual(["telegram:42"]);
+    expect(runs[2]!.sessionId).toBe(runs[0]!.sessionId);
+  });
+});
+
+describe("another bot put under the same connector", () => {
+  it("finds nothing of its predecessor's, so a reply to its own message is not an employee's", async () => {
+    await (await start()).send("@dev fix the build");
+    const theirs = last().id;
+
+    botId = 1_234;
+    nextBotMessage = theirs;
+    const other = await start();
+    await other.send("hello");
+    expect(last().id).toBe(theirs);
+    await other.send("and you", replyingTo(theirs));
+
+    expect(runs[2]!.sessionId).toBe(session()!.id);
+    expect(runs[2]!.prompt).toBe("and you");
+  });
+});
+
+describe("when who a message is for cannot be worked out", () => {
+  const NOT_DELIVERED = "Who this message is for could not be worked out, so it was not delivered. Please send it again.";
+
+  it("says so when the record cannot be read, and still delivers what names its employee", async () => {
+    const { send } = await start();
+    initDb().exec("ALTER TABLE connector_sent_messages RENAME TO mislaid");
+    try {
+      await send("yes", { reply_to_message: { message_id: 3, text: "x" } });
+      expect(posted.map((message) => message.text)).toEqual([NOT_DELIVERED]);
+      expect(sessionKeys()).toEqual([]);
+
+      await send("@writer yes", { reply_to_message: { message_id: 3, text: "x" } });
+      expect(sessionKeys()).toEqual(["telegram:42:@writer"]);
+    } finally {
+      initDb().exec("ALTER TABLE mislaid RENAME TO connector_sent_messages");
+    }
+  });
+
+  it("says so when the roster cannot be asked", async () => {
+    const { send } = await start();
+    roster.values = () => { throw new Error("roster unreadable"); };
+    await send("@nobody hi");
+    expect(posted.map((message) => message.text)).toEqual([NOT_DELIVERED]);
+    expect(sessionKeys()).toEqual([]);
+  });
+
+  it("copes with an employee file that names a number", async () => {
+    roster.set(2024 as never, employee(2024 as never));
+    const { send } = await start();
+    await send("@ghost hi");
+    expect(last().text).toBe(unreachable("ghost"));
+    await send("@2024 hi");
+    expect(sessionKeys()).toEqual(["telegram:42:@2024"]);
+  });
+});
+
+describe("names that differ only in capitals", () => {
+  it("are told apart exactly, and reach nobody when neither is written exactly", async () => {
+    roster.set("Writer", employee("Writer"));
+    const { send } = await start();
+    await send("@WRITER hi");
+    expect(last().text).toBe(unreachable("WRITER"));
+    await send("@Writer hi");
+    expect(sessionKeys()).toEqual(["telegram:42:@Writer"]);
+  });
+});
+
+describe("an album", () => {
+  // Telegram never reuses an album's id, and a refusal of one is remembered.
+  const audio = (id: string) => ({ media_group_id: "recordings", audio: { file_id: id, duration: 1 } });
+
+  it("is still refused aloud when the part that carries the caption never arrives to be", async () => {
+    recordings.unheard.add("broken");
+    const { send } = await start();
+    await Promise.all([
+      send(undefined, { ...audio("broken"), caption: "@ghost listen" }),
+      send(undefined, audio("fine")),
+      send(undefined, audio("fine-too")),
+    ]);
+    expect(posted.filter((message) => message.text === unreachable("ghost"))).toHaveLength(1);
+  });
+
+  it("is decided for its own chat only", async () => {
+    const { send } = await start();
+    await Promise.all([
+      send(undefined, { media_group_id: "g", photo: [{ file_id: "one" }], caption: "@dev look" }),
+      send(undefined, { media_group_id: "g", photo: [{ file_id: "two" }], chat: { id: 43, type: "group" } }),
+    ]);
+    await eventually(() => runs.length === 2);
+    expect(sessionKeys()).toEqual(["telegram:42:@dev", "telegram:43"]);
+  });
+
+  it("takes a part that arrives late to the same employee", async () => {
+    const { send } = await start();
+    await send(undefined, { media_group_id: "g", photo: [{ file_id: "one" }], caption: "@dev look" });
+    await send(undefined, { media_group_id: "g", photo: [{ file_id: "two" }] });
+    expect(sessionKeys()).toEqual(["telegram:42:@dev"]);
+    expect(runs).toHaveLength(2);
+  });
+});
+
+describe("what surrounds a routed message", () => {
+  it("removes the files of a refused one", async () => {
+    const before = fs.readdirSync(TMP_DIR).length;
+    const { send } = await start();
+    await send(undefined, { caption: "@ghost look", photo: [{ file_id: "picture" }] });
+    expect(fs.readdirSync(TMP_DIR)).toHaveLength(before);
+  });
+
+  it("titles a chat that a reply opens by what was written", async () => {
+    recordSender(CHAT, "77", "dev");
+    const { send } = await start();
+    await send("what changed?", { reply_to_message: { message_id: 77, text: "Nightly report" } });
+    expect(session("telegram:42:@dev")!.title).not.toContain("In reply");
+    expect(runs[0]!.prompt).toContain("Nightly report");
+  });
+
+  it("sends a reply that starts with the bot's own name to the employee replied to", async () => {
+    const { send } = await start();
+    await send("@dev fix it");
+    await send("@test_bot yes", replyingTo(last().id));
+    expect(runs[1]!.sessionId).toBe(runs[0]!.sessionId);
+    expect(runs[1]!.prompt).toContain("@test_bot yes");
   });
 });

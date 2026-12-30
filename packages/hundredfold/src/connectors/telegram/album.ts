@@ -7,12 +7,22 @@ export interface AlbumPart {
   answers?: string;
 }
 
+/** Who the album is for, as far as its parts say. */
 export interface Album {
-  /** Whether this part is the album's first, the one that speaks for it where something is said once. */
-  first: boolean;
   /** The caption that addresses the album: the earliest that starts with `@`. */
   addressText?: string;
   answers?: string;
+}
+
+/** How long after its last part an album's answer still holds for one arriving late. */
+const KEPT_MS = 60_000;
+
+function read(parts: AlbumPart[]): Album {
+  const inOrder = [...parts].sort((a, b) => a.messageId - b.messageId);
+  return {
+    addressText: inOrder.find((part) => part.addressText?.trimStart().startsWith("@"))?.addressText,
+    answers: inOrder.find((part) => part.answers)?.answers,
+  };
 }
 
 /**
@@ -20,29 +30,32 @@ export interface Album {
  * further part has arrived for a moment, then told what the whole album says.
  */
 export class AlbumGate {
-  private readonly albums = new Map<string, { parts: AlbumPart[]; waiting: Array<() => void>; timer?: ReturnType<typeof setTimeout> }>();
+  private readonly waiting = new Map<string, { parts: AlbumPart[]; releases: Array<(album: Album) => void>; timer?: ReturnType<typeof setTimeout> }>();
+  private readonly told = new Map<string, { album: Album; at: number }>();
 
   constructor(private readonly quietMs = 1_000) {}
 
   /** Call as the part arrives, before anything is awaited for it. */
   join(key: string, part: AlbumPart): Promise<Album> {
-    const album = this.albums.get(key) ?? { parts: [], waiting: [] };
-    this.albums.set(key, album);
-    album.parts.push(part);
-    const answer = new Promise<Album>((resolve) => {
-      album.waiting.push(() => {
-        const parts = [...album.parts].sort((a, b) => a.messageId - b.messageId);
-        resolve({
-          first: parts[0]!.messageId === part.messageId,
-          addressText: parts.find((p) => p.addressText?.trimStart().startsWith("@"))?.addressText,
-          answers: parts.find((p) => p.answers)?.answers,
-        });
-      });
-    });
-    clearTimeout(album.timer);
-    album.timer = setTimeout(() => {
-      this.albums.delete(key);
-      for (const release of album.waiting) release();
+    for (const [other, { at }] of this.told) if (Date.now() - at > KEPT_MS) this.told.delete(other);
+    const earlier = this.told.get(key);
+    if (earlier) {
+      // Too late to be waited for: it follows the album, and adds only what the album had not said.
+      const own = read([part]);
+      const album = { addressText: earlier.album.addressText ?? own.addressText, answers: earlier.album.answers ?? own.answers };
+      this.told.set(key, { album, at: Date.now() });
+      return Promise.resolve(album);
+    }
+    const held = this.waiting.get(key) ?? { parts: [], releases: [] };
+    this.waiting.set(key, held);
+    held.parts.push(part);
+    const answer = new Promise<Album>((resolve) => held.releases.push(resolve));
+    clearTimeout(held.timer);
+    held.timer = setTimeout(() => {
+      this.waiting.delete(key);
+      const album = read(held.parts);
+      this.told.set(key, { album, at: Date.now() });
+      for (const release of held.releases) release(album);
     }, this.quietMs);
     return answer;
   }

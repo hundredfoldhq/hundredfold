@@ -16,8 +16,8 @@ describe("AlbumGate", () => {
     expect(settled).toBe(false);
     await vi.advanceTimersByTimeAsync(100);
 
-    expect(await first).toEqual({ first: true, addressText: "@dev look", answers: undefined });
-    expect(await second).toEqual({ first: false, addressText: "@dev look", answers: undefined });
+    expect(await first).toEqual({ addressText: "@dev look", answers: undefined });
+    expect(await second).toEqual({ addressText: "@dev look", answers: undefined });
   });
 
   it("takes the earliest caption that names somebody, whatever order the parts arrive in", async () => {
@@ -27,11 +27,27 @@ describe("AlbumGate", () => {
     void gate.join("1:a", { messageId: 11, addressText: "@one", answers: "dev" });
     await vi.advanceTimersByTimeAsync(1_000);
 
-    expect(await plain).toEqual({ first: true, addressText: "@one", answers: "dev" });
-    expect(await later).toMatchObject({ first: false, addressText: "@one" });
+    expect(await plain).toEqual({ addressText: "@one", answers: "dev" });
+    expect(await later).toMatchObject({ addressText: "@one" });
   });
 
-  it("keeps albums apart, and starts afresh for one seen again later", async () => {
+  it("gives a part that arrives late the album's answer at once, and adds only what the album had not said", async () => {
+    const gate = new AlbumGate(1_000);
+    const early = gate.join("1:a", { messageId: 1, addressText: "@dev look" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await early;
+
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(await gate.join("1:a", { messageId: 2, addressText: "@writer", answers: "writer" }))
+      .toEqual({ addressText: "@dev look", answers: "writer" });
+
+    const quiet = gate.join("1:b", { messageId: 3, addressText: "" });
+    await vi.advanceTimersByTimeAsync(1_000);
+    await quiet;
+    expect((await gate.join("1:b", { messageId: 4, addressText: "@dev" })).addressText).toBe("@dev");
+  });
+
+  it("keeps albums apart, and forgets one after a minute", async () => {
     const gate = new AlbumGate(1_000);
     const one = gate.join("1:a", { messageId: 1, addressText: "@dev" });
     const two = gate.join("2:a", { messageId: 2 });
@@ -39,8 +55,9 @@ describe("AlbumGate", () => {
     expect((await one).addressText).toBe("@dev");
     expect((await two).addressText).toBeUndefined();
 
+    await vi.advanceTimersByTimeAsync(61_000);
     const again = gate.join("1:a", { messageId: 3 });
     await vi.advanceTimersByTimeAsync(1_000);
-    expect(await again).toEqual({ first: true, addressText: undefined, answers: undefined });
+    expect(await again).toEqual({ addressText: undefined, answers: undefined });
   });
 });

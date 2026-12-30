@@ -1,15 +1,17 @@
 import { CronConnector } from "../connectors/cron/index.js";
 import type { Connector, Session, Target } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
+import { markSender, type Speaking } from "../sessions/connector-sender.js";
 
 /** Sources whose turns have no originating chat channel to relay back into. `talk` is for stored
  *  rows: sessions the retired voice assistant opened keep that source. `app` is a custom app's side session. */
 const NON_CONNECTOR_SOURCES = new Set(["web", "talk", "cron", "app"]);
 
-/** Where a session's answer goes, marked as its employee's so that a reply to it can go back to them. */
-function targetOf(connector: Connector, session: { replyContext: Session["replyContext"]; employee?: string | null }): Target {
+/** Where a session's answer goes, marked with whose it is. */
+function targetOf(connector: Connector, session: Speaking & { replyContext: Session["replyContext"] }): Target {
   const target = connector.reconstructTarget(session.replyContext!);
-  return session.employee ? { ...target, sentBy: session.employee } : target;
+  markSender(target, session);
+  return target;
 }
 
 /**
@@ -21,7 +23,7 @@ function targetOf(connector: Connector, session: { replyContext: Session["replyC
  * swallowed so delivery failure never breaks completion.
  */
 export async function deliverConnectorReply(
-  session: Pick<Session, "source" | "connector" | "replyContext"> & { id?: string; employee?: string | null },
+  session: Pick<Session, "source" | "connector" | "replyContext"> & { id?: string; employee?: string | null; sessionKey?: string },
   text: string,
   connectors: Map<string, Connector>,
 ): Promise<void> {

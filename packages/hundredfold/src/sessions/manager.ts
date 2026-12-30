@@ -42,6 +42,7 @@ export { maybeRevertEngineOverride };
 import { runTurn } from "./turn/runner.js";
 import { removeSpentDownloads } from "./turn/superseded.js";
 import { noteAttachments } from "./attachment-notes.js";
+import { markSender, withQuote } from "./connector-sender.js";
 import { resolveTurnHierarchy } from "./turn/preflight.js";
 import { createConnectorTurnSurface } from "./turn/connector-surface.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -150,10 +151,10 @@ export class SessionManager {
   }
 
   async route(msg: IncomingMessage, connector: Connector, opts: RouteOptions = {}): Promise<{ sessionId: string } | void> {
-    if (await this.handleCommand(msg, connector, opts.employee?.name)) return;
+    if (await this.handleCommand(msg, connector, opts.employee)) return;
     // After the commands, which match on exactly what the sender wrote.
     const written = msg.text;
-    msg = noteAttachments(msg);
+    msg = withQuote(noteAttachments(msg));
     if (refusePersonalEmployeeSession(msg, opts.employee?.name, connector)) return;
 
     let session = getSessionBySessionKey(msg.sessionKey);
@@ -200,7 +201,7 @@ export class SessionManager {
 
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
-    if (session.employee) target.sentBy = session.employee;
+    markSender(target, session, opts.employee?.displayName);
 
     const attachmentPaths = msg.attachments
       .map((attachment) => attachment.localPath)
@@ -325,11 +326,11 @@ export class SessionManager {
     }
   }
 
-  async handleCommand(msg: IncomingMessage, connector: Connector, employee?: string): Promise<boolean> {
+  async handleCommand(msg: IncomingMessage, connector: Connector, employee?: Employee): Promise<boolean> {
     const text = msg.text.trim();
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
-    if (employee) target.sentBy = employee;
+    markSender(target, { employee: employee?.name, sessionKey: msg.sessionKey, source: msg.source }, employee?.displayName);
 
     if (text === "/new" || text.startsWith("/new ")) {
       this.resetSession(msg.sessionKey);

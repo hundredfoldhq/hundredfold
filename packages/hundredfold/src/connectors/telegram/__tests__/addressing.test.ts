@@ -52,6 +52,8 @@ const incoming = (messageId: number, extra: Record<string, unknown>) => handlers
   ...extra,
 });
 
+const who = (id: string, channel = "42") => senderOf({ connector: "telegram", bot: "999", channel }, id)?.employee;
+
 const target = (sentBy?: string) => ({ channel: "42", ...(sentBy ? { sentBy } : {}) });
 
 describe("Telegram: who sent what", () => {
@@ -61,16 +63,16 @@ describe("Telegram: who sent what", () => {
     await connector.sendMessage(target("dev"), "a".repeat(9_000));
     const last = nextId - 1;
     expect(last).toBeGreaterThan(first);
-    for (let id = first; id <= last; id += 1) expect(senderOf("telegram", "42", String(id))).toBe("dev");
+    for (let id = first; id <= last; id += 1) expect(who(String(id))).toBe("dev");
 
     const replied = await connector.replyMessage(target("writer"), "done");
-    expect(senderOf("telegram", "42", replied!)).toBe("writer");
+    expect(who(replied!)).toBe("writer");
   });
 
   it("is not recorded for a message no employee sent", async () => {
     const { connector } = await open();
     const id = await connector.sendMessage(target(), "hello");
-    expect(senderOf("telegram", "42", id!)).toBeUndefined();
+    expect(who(id!)).toBeUndefined();
   });
 
   it.each([
@@ -82,7 +84,7 @@ describe("Telegram: who sent what", () => {
 
     const { connector, received } = await open(extra);
     const id = await connector.sendMessage(target("dev"), "hello");
-    expect(senderOf("telegram", "42", id!)).toBeUndefined();
+    expect(who(id!)).toBeUndefined();
     await incoming(1, { text: "@writer hi", reply_to_message: { message_id: Number(earlier) } });
     expect(received[0]).not.toHaveProperty("answersEmployee");
     expect(received[0]).not.toHaveProperty("addressText");
@@ -140,7 +142,7 @@ describe("Telegram: where an address is looked for", () => {
       incoming(8, { media_group_id: "g", photo: [{ file_id: "one" }] }),
       incoming(9, { media_group_id: "g", photo: [{ file_id: "two" }], caption: "@dev compare" }),
     ]);
-    expect(received.map((msg) => [msg.addressText, msg.albumFollower, msg.attachments.length]))
-      .toEqual([["@dev compare", false, 1], ["@dev compare", true, 1]]);
+    expect(received.map((msg) => [msg.addressText, msg.album, msg.attachments.length]))
+      .toEqual([["@dev compare", "42:g", 1], ["@dev compare", "42:g", 1]]);
   });
 });

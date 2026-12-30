@@ -214,6 +214,8 @@ open (plan Q5); until it is answered they are refused, as today.
    reached.
 5. **Given** something an employee posted to the chat by itself or from a cron job, **When** the user
    replies to it, **Then** that employee receives the reply with the text it answers.
+6. **Given** an addressed employee, **When** its session answers, **Then** the answer is headed by its
+   display name, and a reply to it gives the employee the answer without that line.
 
 ---
 
@@ -448,7 +450,16 @@ default, replacing state files read by hand.
     as before. The employee is given the text of the message replied to.
   - A message starting with the bot's own @username is not an address, the whole name compared
     ignoring case, even where an employee shares it. Every other `@name` at the start is one.
-  - An employee who cannot be reached is answered in the same words as an unknown name.
+  - An employee who cannot be reached is answered in the same words as an unknown name. A refused
+    reply names nobody, since its sender typed no name.
+  - A chat's own session records no sender, even where it still carries the employee its connector
+    was once bound to. A record belongs to the bot that sent the message.
+  - What an addressed employee's session answers in the chat (turn answers, follow-ups, command
+    answers) MUST start with its display name on a line of its own, on the first message only of an
+    answer sent in several. It is added on sending, so it is in no transcript, escaped for the
+    message's formatting, kept to one line and within the length limit, and left out of the text
+    given with a reply. The main assistant's answers, `send_connector_message` and cron deliveries
+    are not labelled. With the setting off or the connector bound, messages are unchanged.
 
 **Memory page**
 

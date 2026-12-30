@@ -31,7 +31,7 @@ describe("the table of who sent each message", () => {
     const db = new Database(path.join(tmp, "fresh.db"));
     migrate.migrateWorkItemsSchema(db, "absent");
     expect(shape(storedSql(db))).toBe(shape(schema.CONNECTOR_SENT_MESSAGES_TABLE_DDL));
-    expect(columns(db)).toBe("connector channel message_id employee sent_at");
+    expect(columns(db)).toBe("connector bot channel message_id employee labelled sent_at");
     expect(() => migrate.verifyCurrentWorkItemSchema(db)).not.toThrow();
     db.close();
   });
@@ -52,13 +52,15 @@ describe("the table of who sent each message", () => {
 });
 
 describe("recordSender and senderOf", () => {
-  it("keep a message's sender apart by connector and chat", () => {
-    sentBy.recordSender("telegram", "1", "7", "dev");
-    sentBy.recordSender("telegram", "2", "7", "writer");
+  it("keep a message's sender apart by connector, bot and chat", () => {
+    const chat = { connector: "telegram", bot: "1", channel: "1" };
+    sentBy.recordSender(chat, "7", "dev", true);
+    sentBy.recordSender({ ...chat, channel: "2" }, "7", "writer");
 
-    expect(sentBy.senderOf("telegram", "1", "7")).toBe("dev");
-    expect(sentBy.senderOf("telegram", "2", "7")).toBe("writer");
-    expect(sentBy.senderOf("telegram-two", "1", "7")).toBeUndefined();
-    expect(sentBy.senderOf("telegram", "1", "8")).toBeUndefined();
+    expect(sentBy.senderOf(chat, "7")).toEqual({ employee: "dev", labelled: true });
+    expect(sentBy.senderOf({ ...chat, channel: "2" }, "7")).toEqual({ employee: "writer", labelled: false });
+    expect(sentBy.senderOf({ ...chat, connector: "telegram-two" }, "7")).toBeUndefined();
+    expect(sentBy.senderOf({ ...chat, bot: "2" }, "7")).toBeUndefined();
+    expect(sentBy.senderOf(chat, "8")).toBeUndefined();
   });
 });

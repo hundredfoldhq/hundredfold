@@ -559,8 +559,12 @@ export interface IncomingMessage {
   answersEmployee?: string;
   /** The words of that message, which the session that gets the reply may never have seen. */
   answeredText?: string;
-  /** Set on a part of an album that is not its first, so what is said about the album is said once. */
-  albumFollower?: boolean;
+  /** Put ahead of `text` for the session: those words, once it is known who gets them. */
+  quote?: string;
+  /** Who the replied-to message is from could not be looked up. */
+  lookupFailed?: boolean;
+  /** The album this message is a part of, so what is said about an album is said once. */
+  album?: string;
   /** Names of files the sender attached that could not be downloaded, so the turn is told they are missing. */
   failedAttachments?: string[];
   raw: unknown;
@@ -581,6 +585,8 @@ export interface Target {
   replyContext?: ReplyContext;
   /** The employee whose message is being sent, so a reply to it can go back to them. */
   sentBy?: string;
+  /** The employee's display name, to head the message with where the connector labels answers. */
+  label?: string;
 }
 
 export interface EngineSessionRef {

@@ -16,3 +16,13 @@ export function leadingAddress(text: string | undefined): LeadingAddress | undef
 export function addressesEmployees(settings: { addressEmployees?: unknown; employee?: unknown }): boolean {
   return settings.addressEmployees === true && !settings.employee;
 }
+
+/** The key of an employee's own session for a chat, apart from the chat's own and from every other employee's. */
+export function addressedSessionKey(chatKey: string, employee: string): string {
+  return `${chatKey}:@${employee}`;
+}
+
+/** A display name as the line that heads an employee's answer: free text, so kept to one short line. */
+export function labelLine(name: string): string {
+  return [...name.replace(/[\s\p{Cc}]+/gu, " ").trim()].slice(0, 64).join("");
+}

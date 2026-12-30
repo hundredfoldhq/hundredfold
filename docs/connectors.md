@@ -73,6 +73,11 @@ Press **Reload** beside **Connector Instances** after you change it. Then:
   you replied to. This covers its answers, what it posted to the chat by itself and what its cron jobs delivered.
 - If you do both, the `@name` you type wins.
 
+**The name above an answer.** An agent you addressed answers with its display name on a line of its own, above its first
+message, so you can see who you would be replying to. What the agent posted to the chat by itself and what its cron jobs
+delivered carry no name, because that text is the agent's own. A reply to one still goes to the agent that sent it. The main
+assistant's answers carry no name either.
+
 Each agent has its own chat for each Telegram chat, apart from your main assistant's. A message with neither goes to the main
 assistant, as before. So does a reply to anything no agent sent, such as a message from the main assistant or a refusal.
 
@@ -81,10 +86,14 @@ before you turned this on, is routed as if the setting were off.
 
 **Names that can't be reached.** If no agent has the name, or it belongs to an agent in a
 [scoped department](departments.md) or on a [personal board](private-boards.md), the bot says so in the same words and no agent
-gets the message. The same happens when you reply to an agent that has since been renamed or removed.
+gets the message. It does the same, without repeating the name, when you reply to an agent that can't be reached, such as one
+since renamed or removed.
 
-**The bot's own username is not an address.** A message that starts with `@your_bot` is treated as if the setting were off, even
-if an agent has that name, so give the agent another one. Every other `@name` at the start counts, a person's username included:
+If you give the connector another bot, replies to what the old one sent are no longer followed.
+
+**The bot's own username is not an address.** A message that starts with `@your_bot` names nobody, even if an agent has that
+name, so give the agent another one. It goes to the main assistant, or, if it is a reply to an agent's message, to that agent.
+Every other `@name` at the start counts, a person's username included:
 in a group where the bot sees every message, it answers those too.
 
 What is addressed or sent as a reply:
