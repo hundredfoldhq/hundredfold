@@ -14,7 +14,7 @@ import { assertWritableTodo, grantedBoard, grantedTodo, requireBoardRole, requir
 import type { MemberRouteContext } from "./member-context.js";
 import { BODY_MAX_BYTES, readObject, refuseUnsupported } from "./member-input.js";
 import { memberWorkItem, viewerOf } from "./member-serialise.js";
-import { actorOf, announce, answerWriteError } from "./member-writes.js";
+import { actorOf, announce, answerWriteError, writersOfMember } from "./member-writes.js";
 
 /**
  * Projects on a board member's routes (specs/018-todo-projects/contracts/http.md): any member lists those of the boards
@@ -62,14 +62,14 @@ async function answerWrite(ctx: MemberRouteContext, department: string | undefin
 /** `POST /api/member/boards/:department/projects`: the board's owner. */
 export async function createMemberProject(ctx: MemberRouteContext): Promise<void> {
   const department = ctx.params.department;
-  await answerWrite(ctx, department, (body) => createFromBody(ctx.deps.emit, department!, body, actorOf(ctx)));
+  await answerWrite(ctx, department, (body) => createFromBody(ctx.deps.emit, department!, body, actorOf(ctx), writersOfMember(ctx)));
 }
 
 /** A write to a project by id: a project that is not there is a 404, as one of a board the member does not hold is. */
 const ownerOfProject = (write: typeof updateFromBody) => async (ctx: MemberRouteContext): Promise<void> => {
   const project = findProject(initDb(), ctx.params.id ?? "");
   if (!project) return notFound(ctx.res);
-  await answerWrite(ctx, project.department, (body) => write(ctx.deps.emit, project.id, body));
+  await answerWrite(ctx, project.department, (body) => write(ctx.deps.emit, project.id, body, writersOfMember(ctx)));
 };
 
 export const patchMemberProject = ownerOfProject(updateFromBody);

@@ -2,6 +2,7 @@ import type { IncomingMessage as HttpRequest } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { requestPerson } from "../accounts/request-account.js";
 import type { Starter } from "../calendar/privacy/personal-employees.js";
+import { writersOfPerson, writersOfSession, type TextWriters } from "../notes/human/authors.js";
 import { personSlots, type Reader } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
@@ -100,4 +101,17 @@ export function behindCaller(
   caller: { kind: "operator" } | { kind: "session"; session: Pick<Session, "id"> },
 ): Behind {
   return caller.kind === "session" ? behindSession(db, caller.session.id) : behindRequestOf(req, context);
+}
+
+/** Who wrote the text a route's caller hands in (notes/human/authors.ts): the person behind the request, or everybody behind the session. */
+export function writersOfCaller(
+  db: DatabaseType, req: HttpRequest, context: ApiContext,
+  caller: { kind: "operator" } | { kind: "session"; session: Pick<Session, "id"> },
+): TextWriters {
+  return caller.kind === "session" ? writersOfSession(db, caller.session.id) : writersOfRequest(req, context);
+}
+
+/** The same for a route no session may call: the person behind the request. */
+export function writersOfRequest(req: HttpRequest, context: ApiContext): TextWriters {
+  return writersOfPerson(requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken));
 }

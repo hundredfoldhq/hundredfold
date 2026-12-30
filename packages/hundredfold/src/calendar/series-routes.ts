@@ -466,7 +466,7 @@ async function createSeries(r: CalendarRequest): Promise<void> {
   };
   const filled = applyBody(write, blank, now);
   const series = { ...filled, owedFrom: runningPeriodStart(filled.rule, filled.startsOn, localDate(now, zone)) };
-  const version = commitChangeSet(write.db, owner, author(write, owner), (set) => writeSeries(write.db, set, series));
+  const version = commitChangeSet(write.db, owner, author(write, owner), (set) => writeSeries(write.db, set, series, r.deps.writers?.()));
   sweepOneSeries({ db: write.db, config, now }, series.id);
   json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, now), version }, 201);
 }
@@ -504,7 +504,7 @@ async function patchSeries(r: CalendarRequest): Promise<void> {
   checkBoardMove(write, named, changed.board);
   const today = localDate(now, ownerTimeZone(write.db, series.owner, r.deps.getConfig()));
   const next = { ...changed, owedFrom: owedFromAfter(write.db, series, changed, today) };
-  const version = commitChangeSet(write.db, series.owner, author(write, series.owner), (set) => writeSeries(write.db, set, next));
+  const version = commitChangeSet(write.db, series.owner, author(write, series.owner), (set) => writeSeries(write.db, set, next, r.deps.writers?.()));
   const ctx = { db: write.db, config: r.deps.getConfig(), now };
   rearmAfterChange(ctx, series, readSeries(write.db, series.id)!);
   sweepOneSeries({ ...ctx, afterSave: true }, series.id);

@@ -7,6 +7,8 @@ import { ENGINE_NAMES, isKnownEngine } from "../shared/models.js";
 import { isWalkEngine, readRules, runnerModelMatches, withRunnerOverrides, WALK_ENGINES } from "../board-walk/settings.js";
 import { logger } from "../shared/logger.js";
 import { canonicalCronJobId, loadJobs, saveJobs } from "../cron/jobs.js";
+import { recordCronJobs, type TextWriters } from "../notes/human/authors.js";
+import { initDb } from "../shared/db.js";
 import { summarizeCronRun } from "../cron/run-summary.js";
 import { reloadScheduler } from "../cron/scheduler.js";
 import { validateCronSchedule } from "../cron/validation.js";
@@ -19,7 +21,7 @@ import { readJsonlTail } from "./jsonl-tail.js";
 import { readJsonBody } from "./http-helpers.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
-import { behindRequestOf } from "./starter.js";
+import { behindRequestOf, writersOfRequest } from "./starter.js";
 
 function cronJobSummary(job: Record<string, unknown>, lastRun: unknown): Record<string, unknown> {
   return {
@@ -152,7 +154,13 @@ function reservedIdRefusal(id: unknown): string | undefined {
     : undefined;
 }
 
-async function createJob(req: HttpRequest, res: ServerResponse, config: HundredfoldConfig): Promise<void> {
+/** Save the jobs as a route changed them, and who wrote what it changed (notes/human/authors.ts). */
+function saveWritten(before: CronJob[], jobs: CronJob[], writers: TextWriters): void {
+  saveJobs(jobs);
+  recordCronJobs(initDb(), before, jobs, writers);
+}
+
+async function createJob(req: HttpRequest, res: ServerResponse, config: HundredfoldConfig, writers: TextWriters): Promise<void> {
   const _parsed = await readJsonBody(req, res);
   if (!_parsed.ok) return;
   const body = _parsed.body as any;
@@ -177,13 +185,14 @@ async function createJob(req: HttpRequest, res: ServerResponse, config: Hundredf
   const invalid = jobError(newJob, config) ?? twinError(newJob, jobs);
   if (invalid) return badRequest(res, invalid);
   if (personalRefused(res, newJob)) return;
+  const before = [...jobs];
   jobs.push(newJob);
-  saveJobs(jobs);
+  saveWritten(before, jobs, writers);
   reloadScheduler(jobs);
   json(res, newJob, 201);
 }
 
-async function updateJob(req: HttpRequest, res: ServerResponse, id: string, config: HundredfoldConfig): Promise<void> {
+async function updateJob(req: HttpRequest, res: ServerResponse, config: HundredfoldConfig, { id, writers }: { id: string; writers: TextWriters }): Promise<void> {
   const jobs = loadJobs();
   const idx = jobs.findIndex((j) => j.id === id);
   if (idx === -1) return notFound(res);
@@ -199,18 +208,20 @@ async function updateJob(req: HttpRequest, res: ServerResponse, id: string, conf
   const invalid = jobError(merged, config);
   if (invalid) return badRequest(res, invalid);
   if (personalRefused(res, merged)) return;
+  const before = [...jobs];
   jobs[idx] = merged;
-  saveJobs(jobs);
+  saveWritten(before, jobs, writers);
   reloadScheduler(jobs);
   json(res, merged);
 }
 
-function deleteJob(res: ServerResponse, id: string): void {
+function deleteJob(res: ServerResponse, id: string, writers: TextWriters): void {
   const jobs = loadJobs();
   const idx = jobs.findIndex((j) => j.id === id);
   if (idx === -1) return notFound(res);
+  const before = [...jobs];
   const removed = jobs.splice(idx, 1)[0];
-  saveJobs(jobs);
+  saveWritten(before, jobs, writers);
   reloadScheduler(jobs);
   json(res, { deleted: removed.id, name: removed.name });
 }
@@ -259,16 +270,16 @@ async function handleCronWrites(
 ): Promise<boolean> {
   const { method, pathname } = route;
   if (method === "POST" && pathname === "/api/cron") {
-    await createJob(req, res, context.getConfig());
+    await createJob(req, res, context.getConfig(), writersOfRequest(req, context));
     return true;
   }
   const job = matchRoute("/api/cron/:id", pathname);
   if (method === "PUT" && job) {
-    await updateJob(req, res, job.id, context.getConfig());
+    await updateJob(req, res, context.getConfig(), { id: job.id, writers: writersOfRequest(req, context) });
     return true;
   }
   if (method === "DELETE" && job) {
-    deleteJob(res, job.id);
+    deleteJob(res, job.id, writersOfRequest(req, context));
     return true;
   }
   const trigger = matchRoute("/api/cron/:id/trigger", pathname);

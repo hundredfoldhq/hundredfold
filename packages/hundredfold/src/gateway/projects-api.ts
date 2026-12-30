@@ -1,5 +1,6 @@
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
 import { requestPerson } from "../accounts/request-account.js";
+import { writersOfPerson, type TextWriters } from "../notes/human/authors.js";
 import { ownsBoard } from "../calendar/privacy/board-move.js";
 import { privateBoards, type Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
@@ -41,7 +42,7 @@ export interface ProjectsApiDeps {
   visibility: () => Visibility;
 }
 
-type Run = (department: string, body: Record<string, unknown>, createdBy: string) => ProjectAnswer;
+type Run = (department: string, body: Record<string, unknown>, createdBy: string, writers: TextWriters) => ProjectAnswer;
 
 interface WriteTarget {
   /** The department the write is about, or undefined when there is none. */
@@ -60,10 +61,10 @@ const BY_ID = [
 
 function writeTarget(method: string, pathname: string, emit: ApiContext["emit"]): WriteTarget | undefined {
   const create = method === "POST" ? matchRoute("/api/departments/:slug/projects", pathname) : null;
-  if (create) return { department: () => registered(create.slug!), run: (department, body, createdBy) => createFromBody(emit, department, body, createdBy) };
+  if (create) return { department: () => registered(create.slug!), run: (department, body, createdBy, writers) => createFromBody(emit, department, body, createdBy, writers) };
   for (const [verb, route, write] of BY_ID) {
     const id = verb === method ? matchRoute(route, pathname)?.id : undefined;
-    if (id !== undefined) return { department: () => findProject(initDb(), id)?.department, run: (_department, body) => write(emit, id, body) };
+    if (id !== undefined) return { department: () => findProject(initDb(), id)?.department, run: (_department, body, _createdBy, writers) => write(emit, id, body, writers) };
   }
   return undefined;
 }
@@ -97,7 +98,7 @@ export async function handleProjectsApi(req: HttpRequest, res: ServerResponse, {
   if (refusedAsNotOwner(res, department, actor.slots)) return true;
   const body = await readBody(req, res);
   if (!body) return true;
-  const answer = target.run(department, body, actor.by);
+  const answer = target.run(department, body, actor.by, writersOfPerson(person));
   json(res, answer.body, answer.status);
   return true;
 }
