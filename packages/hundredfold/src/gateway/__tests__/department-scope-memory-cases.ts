@@ -80,8 +80,9 @@ export const MEMORY_CASES: Record<string, CaseBuilder> = {
   "GET /api/memory/entries": forPeople("/api/memory/entries"),
   "GET /api/memory/stores": forPeople("/api/memory/stores"),
   "GET /api/memory/activity": forPeople("/api/memory/activity"),
-  // So are these.
-  "PUT /api/memory/entries/:id/pin": byId("PUT", "/pin", 403, { pinned: true }),
+  // A session pins in its own store.
+  "PUT /api/memory/entries/:id/pin": byId("PUT", "/pin", 200, { pinned: true }),
+  // These are for people.
   "POST /api/memory/entries/:id/move": byId("POST", "/move", 403, { store: "company", version: 1 }),
   "DELETE /api/memory/entries/:id": byId("DELETE", "", 403, { version: 1, confirm: true }),
   // Moving many at once is the operator's, and the review list is for people.
