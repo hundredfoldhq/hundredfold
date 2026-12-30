@@ -72,6 +72,17 @@ describe.each(["claude", "opencode"] as const)("on a %s session", (engine) => {
     expect(lines(platform).map((line) => line.slice(2, 18))).toEqual([theirs, company]);
   });
 
+  it("gives each line of one list its own writer", async () => {
+    const session = await onSupport();
+    const theirs = await w.write(session, "the refund limit is 100");
+    await bySession(session, theirs);
+    const persons = await pinned("support", "ask before closing a ticket");
+    expect(lines(await onSupport()).map((line) => line.replace(/ · \d{4}-\d\d-\d\d\] .*$/, ""))).toEqual([
+      `- ${persons} [Support · Operator`,
+      `- ${theirs} [Support · support-agent`,
+    ]);
+  });
+
   it("is not there at all, byte for byte, with nothing pinned in what the session recalls", async () => {
     const session = await onSupport();
     const before = build(session);

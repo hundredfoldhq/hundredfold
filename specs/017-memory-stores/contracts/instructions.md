@@ -93,10 +93,10 @@ Entries pinned in the stores you recall, people's pins first, then agents', each
   keeps the pins it was given from it, as it keeps what it recalled.
 - By engine: most are given the prompt on a fresh conversation only. opencode is given the prompt as it then is once more
   after a compaction. Measured with Claude Code 2.1.358: the gateway passes the newly built prompt on every start, and the
-  CLI resumes with the first one it recorded, through a restart and a change of model; its first start after a compaction
-  takes the new one. That is the engine's behaviour and may change in a later version, so nothing here depends on it: the
-  prompt is always built from what the session may read at that moment, and with nothing changed the part is byte for byte
-  the same.
+  CLI resumes with the first one it recorded, through a restart and a change of model; a start that comes after a
+  compaction and before the next message takes the new one. That is the engine's behaviour and may change in a later
+  version, so nothing here depends on it: the prompt is always built from what the session may read at that moment, and
+  with nothing changed the part is byte for byte the same.
 - Entries pinned before this version are put into instructions too, though a pin then only stopped fading.
 
 ## The change notice
