@@ -3042,48 +3042,91 @@ function earlyHeaderSpans(text: string): Span[] {
 
 /** A space within a cookie header: as it is, escaped, a tab as a string writes it, or a continuation. */
 const COOKIE_GAP = String.raw`(?:\\{0,16}[ \t]|\\{1,16}t|${CONTINUATION})`;
-/** A request's cookie header, or with `set-` a response's, up to its first pair. */
-const COOKIE_HEADER = new RegExp(String.raw`(set-)?cookie${COOKIE_GAP}{0,8}\\{0,16}:`, "gi");
-/** A cookie's name, its `=`, and a quote that opens its value. */
-const COOKIE_NAME = new RegExp(String.raw`${COOKIE_GAP}{0,8}[\w!#$%&*+.^|~-]{1,256}=(\\{0,7}["'])?`, "y");
+/**
+ * A request's cookie header, or with `set-` a response's, up to its first pair. A word of its own, so that
+ * `parseCookie:` is none; the letter of a written break before it is no part of it.
+ */
+const COOKIE_NAMED = String.raw`(?:(?<![a-z])|(?<=\\[nrt]))(set-)?cookie${COOKIE_GAP}{0,8}\\{0,16}:`;
+const COOKIE_HEADER = new RegExp(COOKIE_NAMED, "gi");
+/** A cookie's name, its `=`, and a quote that opens its value. Servers take more in a name than the standard does. */
+const COOKIE_NAME = new RegExp(String.raw`${COOKIE_GAP}{0,8}[^\s;=,"'\\(){}<>]{1,256}=(\\{0,7}["'])?`, "y");
 /** Characters of a cookie's value, and a `'` or a comma that the value goes on after. */
 const COOKIE_VALUE = /[^\s;,"'\\]+|[,'](?=[^\s;,"'\\)\]}])/y;
+/** What a quoted value holds, spaces too. */
+const COOKIE_QUOTED = { '"': /[^"\\\r\n]*/y, "'": /[^'\\\r\n]*/y };
 const COOKIE_QUOTE = /\\{0,7}["']/y;
-const COOKIE_NEXT = new RegExp(String.raw`${COOKIE_GAP}{0,8}\\{0,16};`, "y");
+/** Where the next cookie of a header can start, or what ends the search for it: the line, or the next header. */
+const nextCookie = (separator: string): RegExp => new RegExp(String.raw`(${separator})|\r|\n|(?<!\\)\\+[nr]|${COOKIE_NAMED}`, "gi");
+/** A request's cookies are parted by `;`. */
+const NEXT_COOKIE = nextCookie(";");
+/** A response's `;` parts its attributes: several of them joined into one line are parted by `,`. */
+const NEXT_SET_COOKIE = nextCookie(",");
 
-/** The values of the cookies in cookie headers. Of a `Set-Cookie`, the first: the rest are its attributes. */
+/** Where the value of the cookie at `at` stands, and where the text goes on. None where no `name=` starts there. */
+function cookieAt(text: string, at: number): { value: Span; end: number } | undefined {
+  COOKIE_NAME.lastIndex = at;
+  const name = COOKIE_NAME.exec(text);
+  if (!name) return undefined;
+  const from = COOKIE_NAME.lastIndex;
+  const quote = name[1]?.slice(-1) as keyof typeof COOKIE_QUOTED | undefined;
+  let to = from;
+  if (quote) to = endOf(COOKIE_QUOTED[quote], text, from) ?? from;
+  else for (let next = endOf(COOKIE_VALUE, text, to); next !== undefined; next = endOf(COOKIE_VALUE, text, to)) to = next;
+  return { value: [from, to], end: quote ? (endOf(COOKIE_QUOTE, text, to) ?? to) : to };
+}
+
+/** Past the next `separator` of the header's line, where `pattern` finds one. */
+function pastSeparator(text: string, at: number, pattern: RegExp): number | undefined {
+  pattern.lastIndex = at;
+  const found = pattern.exec(text);
+  return found?.[1] ? pattern.lastIndex : undefined;
+}
+
+/** The values of one header's cookies, from `at`, the next of them found by `next`. */
+function headerCookieSpans(text: string, at: number, next: RegExp): Span[] {
+  const spans: Span[] = [];
+  for (let from: number | undefined = at; from !== undefined; ) {
+    const cookie = cookieAt(text, from);
+    if (cookie) spans.push(cookie.value);
+    from = pastSeparator(text, cookie?.end ?? from, next);
+  }
+  return spans;
+}
+
+/**
+ * The values of the cookies in cookie headers. A pair that is none (`flag`) does not end the header. Of a
+ * `Set-Cookie`, the first pair of each cookie: the rest are its attributes.
+ */
 function cookieSpans(text: string): Span[] {
   const spans: Span[] = [];
   let read = 0;
   for (const m of text.matchAll(COOKIE_HEADER)) {
     // A name inside a value already read.
     if (m.index < read) continue;
-    let at: number | undefined = m.index + m[0].length;
-    while (at !== undefined) {
-      COOKIE_NAME.lastIndex = at;
-      const name = COOKIE_NAME.exec(text);
-      if (!name) break;
-      const from = COOKIE_NAME.lastIndex;
-      let to = from;
-      for (let next = endOf(COOKIE_VALUE, text, to); next !== undefined; next = endOf(COOKIE_VALUE, text, to)) to = next;
-      if (to > from) spans.push([from, to]);
-      read = to;
-      const closed = name[1] ? (endOf(COOKIE_QUOTE, text, to) ?? to) : to;
-      at = m[1] ? undefined : endOf(COOKIE_NEXT, text, closed);
-    }
+    const found = headerCookieSpans(text, m.index + m[0].length, m[1] ? NEXT_SET_COOKIE : NEXT_COOKIE);
+    append(spans, found.filter(([from, to]) => to > from));
+    read = found.at(-1)?.[1] ?? read;
   }
   return spans;
 }
 
 /** A line break as a string writes it. Matched from the first backslash of its run, or a long run would be quadratic. */
 const WRITTEN_LINE_BREAK = /(?<!\\)\\+(?:r\\+)?n/g;
+/** A name that the rules for an assignment take a value after. */
+const ASSIGNED_NAME = String.raw`(?:token|secret|pass|pwd|_key)\w{0,64}`;
+/** A space, or a tab as a string writes it. */
+const SPACE_OR_TAB = String.raw`(?:\s|\\{1,16}t)`;
+/** Curl's `-u` and `-U`, also behind other flags: `-vu`. */
+const USER_FLAG = String.raw`(?<![\w-])-[\w#]{0,24}u`;
 /** What stands before the last word of a line, when a rule takes that word, and any written break glued to it, as a value. */
 const BEFORE_TAKEN_WORD = new RegExp(
-  String.raw`(?:Bearer|Basic|x-api-key\s*:|(?:token|secret|pass|pwd|_key)\w{0,64}\s*=|${SECRET_OPTION_NAME}|--user|--proxy-user|\s-[\w#]{0,24}u)\\{0,16}\s*$`,
+  String.raw`(?:Bearer|Basic|x-api-key\s*:|${ASSIGNED_NAME}(?:\\*["'])?${SPACE_OR_TAB}{0,16}=|${SECRET_OPTION_NAME}|--user|--proxy-user|${USER_FLAG})\\{0,16}${SPACE_OR_TAB}{0,16}$`,
   "i",
 );
 /** Or what that word itself holds: `API_TOKEN=x`, `--password=x`, `x-api-key:x`, `-ume:x`. */
-const TAKEN_WORD = new RegExp(String.raw`(?:token|secret|pass|pwd|_key)\w{0,64}=|x-api-key:|${SECRET_OPTION_NAME}=|^-[\w#]{0,24}u(?=[^:]*:)`, "i");
+const TAKEN_WORD = new RegExp(String.raw`${ASSIGNED_NAME}(?:\\{1,16}t){0,4}=|x-api-key:|${SECRET_OPTION_NAME}=|${USER_FLAG}(?=[^:\s]{0,256}:)`, "i");
+/** What a line holds if any rule hides a part of it when it stands alone. Most lines that a value runs over do not. */
+const MAY_HOLD_SECRET = /[:=_-]|eyJ|AKIA|ASIA/;
 
 /**
  * Where `shown`, which is `text` with parts of it replaced by a mark, has the marks. What stands between two marks
@@ -3107,7 +3150,17 @@ function replacedSpans(text: string, shown: string): Span[] {
 function takesNextLine(line: string, taken: boolean): boolean {
   let at = line.length;
   while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
-  return (at === 0 && taken) || TAKEN_WORD.test(line.slice(at)) || BEFORE_TAKEN_WORD.test(line.slice(Math.max(0, at - 64), at));
+  // `secret =x`: the `=` that opens the last word belongs to the name before it.
+  const end = line[at] === "=" ? at + 1 : at;
+  return (at === 0 && taken) || TAKEN_WORD.test(line.slice(at)) || BEFORE_TAKEN_WORD.test(line.slice(Math.max(0, end - 64), end));
+}
+
+/**
+ * What `line`, which starts at `from` in its text, has to hide besides: read by itself where the value before it has
+ * `taken` its first word, else only the late options.
+ */
+function writtenLineFinds(line: string, from: number, taken: boolean, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
+  return taken && MAY_HOLD_SECRET.test(line) ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line), ...lateOptionSpans(line)];
 }
 
 /** What `line`, which starts at `from` in its text, has hidden when it is read by itself, inside the strings open there. */
@@ -3139,7 +3192,7 @@ function writtenLineSpans(text: string): Span[] {
     const whole = text.slice(from, breaks[next]?.index ?? text.length);
     // Bounded, as `redactLargeText` bounds what is read at once.
     const line = whole.slice(0, REDACT_CHUNK);
-    const found = taken ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line), ...lateOptionSpans(line)];
+    const found = writtenLineFinds(line, from, taken, openAt, lenientAt);
     append(spans, found.map(([a, b]): Span => [a + from, b + from]));
     taken = takesNextLine(whole, taken);
   }

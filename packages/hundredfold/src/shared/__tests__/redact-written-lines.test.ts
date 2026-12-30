@@ -33,6 +33,11 @@ describe("a line that a string writes, after a value that can take its name", ()
     "curl -u me:abc",
     "curl -vu me:abc",
     "curl -U me:abc",
+    "-u me:abc",
+    "curl http://h.test \\\n  -u me:abc",
+    "secret =abc",
+    "export TOKEN =abc",
+    "password\t= abc",
   ];
   const AFTER = [
     `password: ${VALUE}`,
@@ -48,6 +53,15 @@ describe("a line that a string writes, after a value that can take its name", ()
   it.each(BEFORE)("is read by itself after %s", (before) => {
     for (const after of AFTER) {
       for (const between of ["\n", "\r\n", "\nbbbb2222\n", "\n\n"]) expectHidden(`${before}${between}${after}`);
+    }
+  });
+
+  it("is read by itself after a name with a spaced `=` and nothing else, in a JSON string", () => {
+    for (const before of ["secret =", "token\t="]) {
+      for (const after of AFTER) {
+        const dump = JSON.stringify({ out: `${before}\n${after}` });
+        expect(redactText(dump), dump).not.toContain(VALUE);
+      }
     }
   });
 
@@ -83,6 +97,16 @@ describe("a cookie header", () => {
     ["a value with a quote and a comma in it", `Cookie: session=ab'cd,${VALUE}`],
     ["after an empty value", `Cookie: a=; session=${VALUE}`],
     ["a response's", `Set-Cookie: session=${VALUE}; Path=/; HttpOnly`],
+    ["after a value in JSON", `Cookie: prefs={"v":1}; session=${VALUE}`],
+    ["after a value with a space", `Cookie: name=John Smith; session=${VALUE}`],
+    ["after a name with brackets", `Cookie: a[0]=x; session=${VALUE}`],
+    ["a name with brackets", `Cookie: a[0]=${VALUE}`],
+    ["after a flag", `Cookie: flag; session=${VALUE}`],
+    ["after a quoted value with a space", `Cookie: a="x y"; session=${VALUE}`],
+    ["a quoted value with a space", `Cookie: session="x ${VALUE}"`],
+    ["the second of two joined responses'", `set-cookie: theme=dark; Path=/, session=${VALUE}; HttpOnly`],
+    ["after a date in a response's", `Set-Cookie: a=b; Expires=Wed, 09 Jun 2027 10:18:14 GMT, session=${VALUE}`],
+    ["a second header on the line", `set-cookie: a=b; Path=/ then Cookie: session=${VALUE}`],
   ])("is hidden: %s", (_label, text) => {
     expectHidden(text);
     expectHidden(`true\n${text}`);
@@ -94,7 +118,12 @@ describe("a cookie header", () => {
   });
 
   it("leaves alone what names no pair", () => {
-    for (const text of ["Cookie: string;", "the Cookie: header is checked", "Cookie:\ntheme=dark"]) expect(redactText(text)).toBe(text);
+    const texts = ["Cookie: string;", "the Cookie: header is checked", "Cookie:\ntheme=dark", "Cookie: string;\nconst a=b;"];
+    for (const text of texts) expect(redactText(text)).toBe(text);
+  });
+
+  it("is a word of its own", () => {
+    for (const text of ["parseCookie: s=>s.split(';')", "onSetCookie: e=>{ done(e) }"]) expect(redactText(text)).toBe(text);
   });
 });
 
@@ -112,7 +141,7 @@ describe("a header of the gateway's own continued with a backslash", () => {
 
 describe("reading written lines", () => {
   it("stays linear on many of them", () => {
-    for (const unit of ["x-api-key: a\\n", "--token a\\n", "secret=\\n", "\\n--oauth2-bearer ", "a\\n", "\\n\\t ", "\\", "Cookie: a=cookie:", "Cookie: a=b; "]) {
+    for (const unit of ["x-api-key: a\\n", "--token a\\n", "secret=\\n", "\\n--oauth2-bearer ", "a\\n", "\\n\\t ", "\\", "Cookie: a=cookie:", "Cookie: a=b; ", "cookie:", "cookie: a;", "set-cookie: a,", "Cookie: a=1; b; "]) {
       const text = unit.repeat(Math.ceil(100_000 / unit.length));
       const started = performance.now();
       redactLargeText(text);
