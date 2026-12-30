@@ -147,6 +147,21 @@ describe("filing a suggestion", () => {
     }
   });
 
+  it("answers a session that may only deposit there the same for a personal store whether or not it is there", async () => {
+    const dana = await w.h.join("dana@example.test", "collaborator", "support", "Dana");
+    const chat = p.actingFor(`user:${dana.userId}`, "support-agent", "support");
+    const entry = put("company");
+    const ask = async (target: string) => {
+      const reply = await w.as(chat, "POST", "/api/memory/suggestions", { entryId: entry, target });
+      return [reply.status, reply.body];
+    };
+    const without = [await ask("personal"), await ask("board:personal")];
+    expect(without[0]![0]).toBe(403);
+    expect((await w.as(chat, "POST", "/api/memory/entries", { text: "likes tea", store: "personal" })).status).toBe(201);
+    const slug = w.h.db.prepare("SELECT department FROM board_privacy WHERE personal_owner = ?").pluck().get(`user:${dana.userId}`) as string;
+    expect([await ask("personal"), await ask(`board:${slug}`)]).toEqual(without);
+  });
+
   it("is a session's for what its scope covers, and a marked one's only in its private store", async () => {
     const { session } = await w.working("support-agent", "support");
     const as = (method: string, url: string, body?: unknown) => w.as(session.id, method, url, body);
@@ -231,6 +246,27 @@ describe("deciding", () => {
     expect(row(secret).store).toBe("board:support");
   });
 
+  it("answers stale to every decision on a move whose target its decider may no longer see", async () => {
+    const entry = put("company");
+    put("board:support");
+    const id = await suggest(entry, "support");
+    p.hideFromAll("support");
+    const asked = [{ id, decision: "accept" }, { id, decision: "reject" }, { id, decision: "change", target: "platform" }];
+    expect(await results(asked)).toEqual(Array(3).fill({ id, ok: false, code: "stale" }));
+    expect([row(entry).store, stateOf(id)]).toEqual(["company", "open"]);
+  });
+
+  it("looks through every batch for a move to confirm before it does any of them", async () => {
+    const decisions: Array<{ id: string; decision: string }> = [];
+    for (let at = 0; at < 30; at += 1) decisions.push({ id: await suggest(put("company", `fact ${at}`), "support"), decision: "reject" });
+    const secret = put("board:vault", "a vault fact");
+    p.hide("vault");
+    decisions.push({ id: await suggest(secret, "support"), decision: "accept" });
+    const asked = await decide(decisions);
+    expect([asked.status, asked.body.code]).toEqual([409, "confirm_move"]);
+    expect(w.h.db.prepare("SELECT DISTINCT state FROM memory_suggestions").pluck().all()).toEqual(["open"]);
+  });
+
   it("cannot accept a flag that names no store, and takes one with change", async () => {
     const entry = put("company");
     const id = service.suggest({ entry: { id: entry, text: row(entry).text as string }, kind: "personal", target: null, source: "check" });
@@ -264,7 +300,6 @@ describe("deleting for good", () => {
     const newer = put("company", "the quokka password");
     const move = await suggest(older, "support", w.person, "the quokka password belongs to support");
     service.suggest({ entry: { id: newer, text: "the quokka password" }, kind: "duplicate", target: older, source: "check" });
-    w.h.db.prepare("INSERT INTO memory_checks (entry_id, personal_version) VALUES (?, 1)").run(older);
     service.archive({ stores: ["company"], id: older, version: 1, by: PERSON });
     service.remove({ stores: ["company"], id: older, version: 2, by: PERSON });
     expect(stateOf(move)).toBeUndefined();

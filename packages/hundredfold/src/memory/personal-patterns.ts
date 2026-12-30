@@ -54,10 +54,19 @@ function passesLuhn(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-/** 13 to 19 digits, whole or in groups, from a card network's first digit, with a valid check digit. */
+/**
+ * 13 to 19 digits, whole or in groups, from a card network's first digit. The first takes a run as far as it goes; the
+ * others stop where a card does, so that an expiry written after the number is not read as part of it.
+ */
+const CARD_SHAPES: readonly RegExp[] = [
+  /(?<![\w-])[2-6](?:[ -]?\d){12,18}(?![\w-])/gu,
+  /(?<![\w-])[2-6]\d{12,18}(?![\w-])/gu,
+  /(?<![\w-])[2-6]\d{3}([ -])\d{4}\1\d{4}\1\d{4}(?![\w-])/gu,
+  /(?<![\w-])3[47]\d{2}([ -])\d{6}\1\d{5}(?![\w-])/gu,
+];
+
 function hasCardNumber(text: string): boolean {
-  return [...text.matchAll(/(?<![\w-])[2-6](?:[ -]?\d){12,18}(?![\w-])/gu)]
-    .some(([found]) => passesLuhn(found.replace(/\D/g, "")));
+  return CARD_SHAPES.some((shape) => [...text.matchAll(shape)].some(([found]) => passesLuhn(found.replace(/\D/g, ""))));
 }
 
 /** An IBAN's check: the first four characters moved to the end, letters as numbers, leave 1 over 97. */

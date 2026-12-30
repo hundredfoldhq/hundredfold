@@ -15,7 +15,8 @@ export interface MoveReaders {
 
 /** Who will be able to read any of these stores. */
 export function moveReaders({ db, presenting }: MemoryCall, targets: readonly StoreId[]): MoveReaders {
-  const all = [...new Set(targets.flatMap((store) => storeReaders(db, store)))];
+  // Each store is asked once: this reads every account.
+  const all = [...new Set([...new Set(targets)].flatMap((store) => storeReaders(db, store)))];
   const told = all.filter((identity) => presenting.viewer.toldAs(identity) === identity);
   const others = all.length - told.length;
   return { readers: told.map((identity) => personName(db, identity)).sort(), ...(others > 0 ? { otherReaders: others } : {}) };

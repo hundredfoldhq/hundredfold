@@ -17,7 +17,7 @@ import { recallEntries, type RecallInput, type RecallResult } from "./recall.js"
 import { forgetDeletedWords } from "./search-index.js";
 import { reindexStore } from "./reindex.js";
 import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
-import { closeSuggestion, forgetSuggestions, raiseSuggestion, staleSuggestions, type Raise } from "./suggestions.js";
+import { closeSuggestion, forgetSuggestions, raiseSuggestion, recheckDuplicatesOf, staleSuggestions, type Raise } from "./suggestions.js";
 import { checkKind, checkText, MAX_TEXT_LENGTH, MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
 export { checkText, MAX_TEXT_LENGTH };
@@ -222,6 +222,7 @@ function restore(context: Context, input: ChangeInput): MemoryEntry {
     `UPDATE memory_entries SET archived_at = NULL, archived_reason = NULL, strength_base = 1, strength_at = ?,
        updated_at = ?, version = version + 1, index_state = 'pending' WHERE id = ?`,
   ).run(at, at, row.id);
+  recheckDuplicatesOf(db, row.id);
   queuePut(db, row.id, now);
   log(context, { action: "restore", entryId: row.id, store: row.store, by: input.by });
   context.changed.push(["restored", row.id, row.store]);

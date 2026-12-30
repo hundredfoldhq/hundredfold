@@ -119,13 +119,40 @@ CREATE INDEX IF NOT EXISTS idx_memory_suggestions_entry ON memory_suggestions(en
 CREATE INDEX IF NOT EXISTS idx_memory_suggestions_target ON memory_suggestions(target);
 CREATE INDEX IF NOT EXISTS idx_memory_suggestions_newest ON memory_suggestions(state, created_at, id);`;
 
-/** Which version of each entry the background checks have looked at, so that a change is looked at again. */
+/**
+ * What the background checks have still to look at, so that an idle pass reads no entry. Triggers keep it: a new entry,
+ * and every new version of one, is due again. An entry of a private store stays due for the personal check, which reads
+ * it once the store is shared. `duplicate_tried` orders the deposits that could not be compared behind the rest.
+ */
 export const MEMORY_CHECKS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS memory_checks (
-  entry_id          TEXT PRIMARY KEY,
-  personal_version  INTEGER,
-  duplicate_version INTEGER
+  entry_id        TEXT PRIMARY KEY,
+  store           TEXT NOT NULL,
+  personal_due    INTEGER NOT NULL CHECK (personal_due IN (0, 1)),
+  duplicate_due   INTEGER NOT NULL CHECK (duplicate_due IN (0, 1)),
+  duplicate_tried INTEGER
 )`;
+
+/** Not `INSERT OR REPLACE`: in a trigger, the conflict clause of the statement that fired it wins. */
+const dueTrigger = (name: string, when: string): string => `
+CREATE TRIGGER IF NOT EXISTS ${name} ${when} ON memory_entries BEGIN
+  DELETE FROM memory_checks WHERE entry_id = new.id;
+  INSERT INTO memory_checks (entry_id, store, personal_due, duplicate_due)
+    VALUES (new.id, new.store, new.archived_at IS NULL, new.archived_at IS NULL AND new.deposited = 1);
+END;`;
+
+/** The last statement queues what was saved before this table was made. */
+const MEMORY_CHECKS_EXTRAS_DDL = `
+CREATE INDEX IF NOT EXISTS idx_memory_checks_personal ON memory_checks(store) WHERE personal_due = 1;
+CREATE INDEX IF NOT EXISTS idx_memory_checks_duplicate ON memory_checks(duplicate_tried) WHERE duplicate_due = 1;
+${dueTrigger("memory_checks_new", "AFTER INSERT")}
+${dueTrigger("memory_checks_changed", "AFTER UPDATE OF version")}
+CREATE TRIGGER IF NOT EXISTS memory_checks_gone AFTER DELETE ON memory_entries BEGIN
+  DELETE FROM memory_checks WHERE entry_id = old.id;
+END;
+INSERT INTO memory_checks (entry_id, store, personal_due, duplicate_due)
+  SELECT id, store, archived_at IS NULL, archived_at IS NULL AND deposited = 1 FROM memory_entries
+   WHERE NOT EXISTS (SELECT 1 FROM memory_checks);`;
 
 /** In creation order. Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
 export const MEMORY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
@@ -135,7 +162,7 @@ export const MEMORY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl:
   { name: "memory_activity", tableDdl: MEMORY_ACTIVITY_TABLE_DDL, ddl: `${MEMORY_ACTIVITY_TABLE_DDL};${MEMORY_ACTIVITY_INDEX_DDL}` },
   { name: "session_memory_scope", tableDdl: SESSION_MEMORY_SCOPE_TABLE_DDL, ddl: `${SESSION_MEMORY_SCOPE_TABLE_DDL};` },
   { name: "memory_suggestions", tableDdl: MEMORY_SUGGESTIONS_TABLE_DDL, ddl: `${MEMORY_SUGGESTIONS_TABLE_DDL};${MEMORY_SUGGESTIONS_INDEX_DDL}` },
-  { name: "memory_checks", tableDdl: MEMORY_CHECKS_TABLE_DDL, ddl: `${MEMORY_CHECKS_TABLE_DDL};` },
+  { name: "memory_checks", tableDdl: MEMORY_CHECKS_TABLE_DDL, ddl: `${MEMORY_CHECKS_TABLE_DDL};${MEMORY_CHECKS_EXTRAS_DDL}` },
 ];
 
 /** Word search over entry text: FTS5 with external content, kept current by triggers (the `work_items_fts` pattern). */

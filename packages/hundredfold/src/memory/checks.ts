@@ -1,7 +1,7 @@
 /**
  * The background checks that raise suggestions (research R7, R8): entries of shared stores that look personal, and
- * deposits that say what an older entry of the same store says. `memory_checks` holds which version of each entry was
- * looked at, so a check picks up where it stopped and looks again at what has changed. Nothing here runs in a request:
+ * deposits that say what an older entry of the same store says. `memory_checks` holds what is still due, so a check
+ * picks up where it stopped, looks again at what has changed, and reads nothing when there is nothing to do. Nothing here runs in a request:
  * a depositor is answered before anything is compared, and learns nothing of it. An entry's text goes to the memory
  * backend and nowhere else (FR-045), and a check writes no Activity and announces nothing.
  */
@@ -12,9 +12,8 @@ import { isPrivateStore } from "./access.js";
 import { MemoryBackendError, type MemoryBackend, type MemoryHit } from "./backend/types.js";
 import { findEntry, type EntryRow } from "./entries.js";
 import { personalSign } from "./personal-patterns.js";
-import { namespaceOf } from "./stores.js";
+import { namespaceOf, storesInUse } from "./stores.js";
 import { raiseSuggestion } from "./suggestions.js";
-import type { StoreId } from "./types.js";
 
 const PERSONAL_BATCH = 100;
 const DUPLICATE_BATCH = 20;
@@ -29,34 +28,24 @@ export const NEAR_SHARE = 0.95;
 const NEAREST = 6;
 const MAX_TERMS = 8;
 
-type Check = "personal_version" | "duplicate_version";
-
-/** Live entries this check has not looked at as they are now. */
-function due(db: Database, check: Check, where: string, limit: number): EntryRow[] {
-  return db.prepare(
-    `SELECT e.* FROM memory_entries AS e LEFT JOIN memory_checks AS c ON c.entry_id = e.id
-      WHERE e.archived_at IS NULL ${where} AND c.${check} IS NOT e.version LIMIT ?`,
-  ).all(limit) as EntryRow[];
-}
-
-function looked(db: Database, check: Check, row: EntryRow): void {
-  db.prepare(
-    `INSERT INTO memory_checks (entry_id, ${check}) VALUES (?, ?) ON CONFLICT(entry_id) DO UPDATE SET ${check} = excluded.${check}`,
-  ).run(row.id, row.version);
-}
-
 /** Flag what looks personal among the shared stores' entries. Answers how many it looked at. */
 export function checkPersonal(db: Database, now: Date, limit = PERSONAL_BATCH): number {
   return db.transaction(() => {
-    const rows = due(db, "personal_version", "", limit);
-    const shared = new Map<StoreId, boolean>();
-    for (const row of rows) {
-      if (!shared.has(row.store)) shared.set(row.store, !isPrivateStore(db, row.store));
-      const sign = shared.get(row.store) ? personalSign(row.text) : null;
-      if (sign) raiseSuggestion(db, { entry: row, kind: "personal", target: null, source: "check", note: sign }, now);
-      looked(db, "personal_version", row);
+    const due = db.prepare("SELECT entry_id FROM memory_checks WHERE personal_due = 1 AND store = ? LIMIT ?").pluck();
+    const done = db.prepare("UPDATE memory_checks SET personal_due = 0 WHERE entry_id = ?");
+    let looked = 0;
+    // A private store's entries are left due, and are not read here at all.
+    for (const store of storesInUse(db).filter((used) => !isPrivateStore(db, used))) {
+      if (looked >= limit) break;
+      for (const id of due.all(store, limit - looked) as string[]) {
+        const row = findEntry(db, id);
+        const sign = row ? personalSign(row.text) : null;
+        if (sign) raiseSuggestion(db, { entry: row!, kind: "personal", target: null, source: "check", note: sign }, now);
+        done.run(id);
+        looked += 1;
+      }
     }
-    return rows.length;
+    return looked;
   }).immediate();
 }
 
@@ -79,34 +68,55 @@ function exactMatch(db: Database, row: EntryRow): EntryRow | undefined {
 const isOlder = (other: EntryRow, row: EntryRow): boolean =>
   other.created_at < row.created_at || (other.created_at === row.created_at && other.id < row.id);
 
+/** Whether an entry of the store written before this one is still on its way into the index. */
+function olderPending(db: Database, row: EntryRow): boolean {
+  return db.prepare(
+    `SELECT 1 FROM memory_entries INDEXED BY idx_memory_entries_pending
+      WHERE store = ? AND index_state = 'pending' AND (created_at, id) < (?, ?) LIMIT 1`,
+  ).get(row.store, row.created_at, row.id) !== undefined;
+}
+
+interface Finding {
+  other: EntryRow;
+  note: string;
+}
+
+const same = (other: EntryRow | undefined): Finding | undefined =>
+  (other ? { other, note: "Says the same as an older entry." } : undefined);
+
 /**
- * The nearest older entry the backend puts close enough. The row decides which store a hit is in. None when the backend
- * did not answer with the deposit's own copy, since there is then nothing to measure against.
+ * The nearest older entry the backend puts close enough, or null for none. The row decides which store a hit is in.
+ * Undefined while it cannot be told: the backend did not answer with the deposit's own copy, so there is nothing to
+ * measure against, or nothing was found and an older entry is not indexed yet.
  */
-function nearMatch(db: Database, row: EntryRow, hits: readonly MemoryHit[]): EntryRow | undefined {
+function nearMatch(db: Database, row: EntryRow, hits: readonly MemoryHit[]): Finding | null | undefined {
   const byRef = db.prepare("SELECT * FROM memory_entries WHERE index_ref = ?");
   const own = hits.find((hit) => hit.ref === row.index_ref);
   if (!own || own.score <= 0) return undefined;
   for (const hit of hits.filter((found) => found.score >= own.score * NEAR_SHARE).sort((a, b) => b.score - a.score)) {
     const other = byRef.get(hit.ref) as EntryRow | undefined;
-    if (other && other.id !== row.id && other.store === row.store && other.archived_at === null && isOlder(other, row)) return other;
+    if (other && other.id !== row.id && other.store === row.store && other.archived_at === null && isOlder(other, row)) {
+      return { other, note: "Says nearly the same as an older entry." };
+    }
   }
-  return undefined;
+  return olderPending(db, row) ? undefined : null;
 }
 
-/** Record what was found, unless the deposit has changed since it was read. */
-function settle(db: Database, read: EntryRow, find: (row: EntryRow) => { other: EntryRow; note: string } | null, now: Date): void {
-  db.transaction(() => {
+/**
+ * Record what was found, and that the deposit has been compared. False, recording nothing, when it cannot be told yet or
+ * the deposit has changed since it was read, which made it due again.
+ */
+function settle(db: Database, read: EntryRow, find: (row: EntryRow) => Finding | null | undefined, now: Date): boolean {
+  return db.transaction(() => {
     const row = findEntry(db, read.id);
-    if (!row || row.version !== read.version) return;
+    if (!row || row.version !== read.version) return false;
     const found = find(row);
+    if (found === undefined) return false;
     if (found) raiseSuggestion(db, { entry: row, kind: "duplicate", target: found.other.id, source: "check", note: found.note }, now);
-    looked(db, "duplicate_version", row);
+    db.prepare("UPDATE memory_checks SET duplicate_due = 0 WHERE entry_id = ?").run(row.id);
+    return true;
   }).immediate();
 }
-
-const same = (other: EntryRow | undefined) => (other ? { other, note: "Says the same as an older entry." } : null);
-const nearly = (other: EntryRow | undefined) => (other ? { other, note: "Says nearly the same as an older entry." } : null);
 
 export interface Checking {
   db: Database;
@@ -115,35 +125,57 @@ export interface Checking {
   now: () => Date;
 }
 
-/** Answers false when the deposit has to wait for the backend. */
+/** Answers false when the deposit has to wait. */
 async function checkDeposit({ db, backend, now }: Checking, row: EntryRow): Promise<boolean> {
-  if (exactMatch(db, row)) {
-    settle(db, row, (current) => same(exactMatch(db, current)), now());
-    return true;
-  }
+  if (exactMatch(db, row)) return settle(db, row, (current) => same(exactMatch(db, current)), now());
   const namespace = namespaceOf(db, row.store);
   // Its own copy is what the others are measured against, so it waits to be indexed.
   if (!backend || namespace === null || row.index_state !== "indexed") return false;
   const hits = await backend.search(namespace, row.text, NEAREST);
-  settle(db, row, (current) => nearly(nearMatch(db, current, hits)), now());
-  return true;
+  return settle(db, row, (current) => nearMatch(db, current, hits), now());
 }
 
-/** Look for what each deposit repeats. Answers how many were settled. */
+/** Behind every deposit that has not waited, and those that have waited longer. */
+function waits(db: Database, entryId: string): void {
+  db.prepare(
+    `UPDATE memory_checks SET duplicate_tried =
+       1 + coalesce((SELECT max(duplicate_tried) FROM memory_checks WHERE duplicate_due = 1), 0) WHERE entry_id = ?`,
+  ).run(entryId);
+}
+
+/**
+ * Look for what each deposit repeats, those never tried first. One that cannot be compared holds up no other: a text the
+ * backend refuses is passed over, and after any other failure the rest of the batch is compared by its words alone.
+ * Answers how many were settled.
+ */
 export async function checkDuplicates(checking: Checking, limit = DUPLICATE_BATCH): Promise<number> {
+  const { db } = checking;
+  const due = db.prepare(
+    `SELECT e.* FROM memory_checks AS c CROSS JOIN memory_entries AS e ON e.id = c.entry_id
+      WHERE c.duplicate_due = 1 ORDER BY c.duplicate_tried LIMIT ?`,
+  ).all(limit) as EntryRow[];
+  let { backend } = checking;
+  let failure: string | null = null;
   let settled = 0;
-  for (const row of due(checking.db, "duplicate_version", "AND e.deposited = 1", limit)) {
+  for (const row of due) {
+    let done = false;
     try {
-      if (await checkDeposit(checking, row)) settled += 1;
+      done = await checkDeposit({ ...checking, backend }, row);
     } catch (error) {
       // The message of another error could quote what was sent.
-      const why = error instanceof MemoryBackendError ? error.message : "the backend could not be searched";
-      logger.warn(`memory: the duplicate check stopped: ${why}`);
-      break;
+      failure = error instanceof MemoryBackendError ? error.message : "the backend could not be searched";
+      if (!(error instanceof MemoryBackendError && error.kind === "refused")) backend = null;
     }
+    if (done) settled += 1;
+    else waits(db, row.id);
   }
+  if (failure !== null) logger.warn(`memory: the duplicate check could not compare every deposit: ${failure}`);
   return settled;
 }
+
+/** Whether a deposit is still to be tried for the first time. */
+const untried = (db: Database): boolean =>
+  db.prepare("SELECT 1 FROM memory_checks WHERE duplicate_due = 1 AND duplicate_tried IS NULL LIMIT 1").get() !== undefined;
 
 export interface CheckerDeps {
   backend: () => MemoryBackend | null;
@@ -181,7 +213,8 @@ export class Checker {
   private async pass(): Promise<void> {
     const db = initDb();
     const flagged = checkPersonal(db, this.deps.now());
-    const compared = await checkDuplicates({ db, backend: this.deps.backend(), now: this.deps.now });
-    if (flagged < PERSONAL_BATCH && compared < DUPLICATE_BATCH) this.restUntil = this.deps.now().getTime() + IDLE_MS;
+    await checkDuplicates({ db, backend: this.deps.backend(), now: this.deps.now });
+    // Deposits that are waiting are tried again after the rest, and not at once.
+    if (flagged < PERSONAL_BATCH && !untried(db)) this.restUntil = this.deps.now().getTime() + IDLE_MS;
   }
 }

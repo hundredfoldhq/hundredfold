@@ -238,29 +238,42 @@ function decide(call: MemoryCall, asked: Asked, confirm: boolean, tally: Tally):
   tally.results.push({ id: asked.id, ok: true });
 }
 
-/** Where the decisions would move entries out of private stores to, as things stand. */
-function leavingFor(call: MemoryCall, userId: string | undefined, decisions: readonly Asked[]): StoreId[] {
+/** The store this decision would move an entry to out of a private store, if it would. */
+function leavingFor(call: MemoryCall, userId: string | undefined, asked: Asked): StoreId | null {
   const { db } = call;
-  return decisions.flatMap((asked) => {
-    // Judged in one go, so only what is in a private store is looked into.
-    const entryId = findSuggestion(db, asked.id)?.entry_id;
-    const store = entryId === undefined ? undefined : findEntry(db, entryId)?.store;
-    if (store === undefined || !isPrivateStore(db, store)) return [];
-    const plan = planOf(call, userId, asked);
-    return typeof plan !== "string" && leavesPrivate(call, plan) ? [plan.to!] : [];
+  // Only what is in a private store is looked into.
+  const entryId = findSuggestion(db, asked.id)?.entry_id;
+  const store = entryId === undefined ? undefined : findEntry(db, entryId)?.store;
+  if (store === undefined || !isPrivateStore(db, store)) return null;
+  const plan = planOf(call, userId, asked);
+  return typeof plan !== "string" && leavesPrivate(call, plan) ? plan.to! : null;
+}
+
+/**
+ * Look through the decisions, a batch at a time, for any that would take an entry out of a private store unconfirmed, and
+ * answer 409 when one would. Undefined once the request has been answered, else the request as it stands now.
+ */
+async function askToConfirm(call: MemoryCall, decisions: readonly Asked[]): Promise<MemoryCall | undefined> {
+  const targets = new Set<StoreId>();
+  const now = await inBatches(call, { items: decisions, size: BATCH }, (at, batch) => {
+    const userId = personOnly(at, REVIEW_IS_FOR_PEOPLE);
+    for (const asked of batch) {
+      const to = leavingFor(at, userId, asked);
+      if (to !== null) targets.add(to);
+    }
   });
+  if (!now || targets.size === 0) return now;
+  json(now.res, confirmMoveBody(now, [...targets], { moving: "these entries", them: "them" }), 409);
+  return undefined;
 }
 
 export async function decideReview(call: MemoryCall): Promise<void> {
-  const userId = personOnly(call, REVIEW_IS_FOR_PEOPLE);
+  personOnly(call, REVIEW_IS_FOR_PEOPLE);
   const { decisions, confirm } = decisionsOf(call.input);
-  const leaving = confirm ? [] : leavingFor(call, userId, decisions);
-  if (leaving.length > 0) {
-    json(call.res, confirmMoveBody(call, leaving, { moving: "these entries", them: "them" }), 409);
-    return;
-  }
+  const asking = confirm ? call : await askToConfirm(call, decisions);
+  if (!asking) return;
   const tally: Tally = { results: [], touched: new Set() };
-  const now = await inBatches(call, { items: decisions, size: BATCH }, (at, batch) => {
+  const now = await inBatches(asking, { items: decisions, size: BATCH }, (at, batch) => {
     for (const asked of batch) decide(at, asked, confirm, tally);
   }).finally(() => announceStores("updated", tally.touched));
   if (now) json(now.res, { results: tally.results });

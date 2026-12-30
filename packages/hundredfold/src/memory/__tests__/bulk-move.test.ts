@@ -226,6 +226,30 @@ describe("a run cut short", () => {
   });
 });
 
+describe("a target lost while a run is under way", () => {
+  it.each([
+    ["is hidden from the caller", () => p.hideFromAll("support"), "store_not_available"],
+    ["has its department archived", () => {
+      w.h.db.prepare("INSERT INTO department_archives (slug, archived_at) VALUES ('support', '2027-01-01T00:00:00.000Z')").run();
+    }, "store_closed"],
+  ])("takes no more once it %s", async (_how, lose, reason) => {
+    const ids = Array.from({ length: 60 }, (_, at) => put("company", `fact number ${at}`));
+    (await import("../../work-items/store.js")).ensureDepartmentRegistered("support");
+    const real = service.moveMany;
+    const spy = vi.spyOn(service, "moveMany").mockImplementationOnce((input) => {
+      const touched = real(input);
+      lose();
+      return touched;
+    });
+    const reply = await moves({ to: "support", ids });
+    spy.mockRestore();
+    expect([reply.status, reply.body.moved]).toEqual([200, 25]);
+    expect(reply.body.skipped).toHaveLength(35);
+    expect(new Set(reply.body.skipped.map((skip: { reason: string }) => skip.reason))).toEqual(new Set([reason]));
+    expect(storesOf(ids).filter((store) => store === "company")).toHaveLength(35);
+  });
+});
+
 describe("with memory off", () => {
   it("is not there", async () => {
     const config = w.h.context.config;

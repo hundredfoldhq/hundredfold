@@ -2,7 +2,7 @@
  * The background checks: which entries of a shared store are flagged as personal, which deposits are found to repeat an
  * older entry, and that neither says anything to anyone but the store's readers. All names are invented.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { MemoryChange } from "../live.js";
 import type { MemoryWorld } from "./api-world.js";
 import type { PrivateWorld } from "./private-world.js";
@@ -47,6 +47,7 @@ async function put(store: string, text: string, deposit = false): Promise<string
   return id;
 }
 
+const due = (id: string) => w.h.db.prepare("SELECT duplicate_due FROM memory_checks WHERE entry_id = ?").pluck().get(id);
 const now = () => new Date("2027-02-01T00:00:00.000Z");
 const compare = (using: InMemoryBackend | null = backend) => checks.checkDuplicates({ db: w.h.db, backend: using, now });
 
@@ -67,6 +68,43 @@ describe("the personal-looking check", () => {
     p.hide("vault");
     checks.checkPersonal(w.h.db, now());
     expect(suggestions()).toEqual([]);
+  });
+
+  it("flags what was saved while its store was private, once it is shared", async () => {
+    await put("board:vault", "my daughter's school is closed on Friday");
+    p.hide("vault");
+    const open = await put("company", "my salary is paid on the 25th");
+    // A private entry is not read, and takes no place in the batch.
+    expect(checks.checkPersonal(w.h.db, now(), 1)).toBe(1);
+    expect(suggestions().map((found) => found.entry_id)).toEqual([open]);
+    w.h.db.exec("DELETE FROM board_privacy; DELETE FROM board_employee_grants");
+    expect(checks.checkPersonal(w.h.db, now())).toBe(1);
+    expect(suggestions()).toHaveLength(2);
+  });
+
+  it("does not flag again what somebody has filed elsewhere", async () => {
+    await put("company", "my doctor is on Tuesdays");
+    checks.checkPersonal(w.h.db, now());
+    const id = w.h.db.prepare("SELECT id FROM memory_suggestions").pluck().get() as string;
+    const reply = await w.person("POST", "/api/memory/review/decide", { decisions: [{ id, decision: "change", target: "support" }] });
+    expect(reply.body.results).toEqual([{ id, ok: true }]);
+    expect(checks.checkPersonal(w.h.db, now())).toBe(1);
+    expect(suggestions().map((found) => found.state)).toEqual(["changed"]);
+  });
+
+  it("finds nothing to read once everything has been looked at, by its own indexes", async () => {
+    await put("company", "the heron rota changes on Monday", true);
+    const prepare = vi.spyOn(w.h.db, "prepare");
+    checks.checkPersonal(w.h.db, now());
+    await compare();
+    const reads = prepare.mock.calls.map(([sql]) => sql as string).filter((sql) => /^\s*SELECT[^]*memory_checks/.test(sql));
+    prepare.mockRestore();
+    const plans = reads.map((sql) => (w.h.db.prepare(`EXPLAIN QUERY PLAN ${sql}`)
+      .all(...Array(sql.split("?").length - 1).fill("company")) as Array<{ detail: string }>).map((step) => step.detail).join("; "));
+    expect(plans).toHaveLength(2);
+    expect(plans[0]).toMatch(/idx_memory_checks_personal/);
+    expect(plans[1]).toMatch(/idx_memory_checks_duplicate/);
+    expect(plans.join()).not.toMatch(/TEMP B-TREE/);
   });
 
   it("looks again at what has changed, and does not raise a rejected flag until the text does", async () => {
@@ -130,11 +168,88 @@ describe("the duplicate-deposit check", () => {
     await put("company", "the gate code is on the noticeboard", true);
     const waiting = await put("company", "spare badges are at reception", true);
     expect(await compare(null)).toBe(1);
-    expect(w.h.db.prepare("SELECT count(*) FROM memory_checks WHERE entry_id = ? AND duplicate_version IS NOT NULL").pluck().get(waiting)).toBe(0);
+    expect(due(waiting)).toBe(1);
     backend.state = "down";
     expect(await compare()).toBe(0);
     backend.state = "ok";
     expect(await compare()).toBe(1);
+  });
+
+  it("is not held up by deposits that are waiting to be indexed", async () => {
+    for (const text of ["alpha is first", "bravo is second"]) {
+      const id = await put("company", text, true);
+      w.h.db.prepare("UPDATE memory_entries SET index_ref = NULL, index_state = 'pending' WHERE id = ?").run(id);
+    }
+    await put("company", "the gate code is on the noticeboard");
+    await put("company", "the gate code is on the noticeboard", true);
+    const two = () => checks.checkDuplicates({ db: w.h.db, backend, now }, 2);
+    expect([await two(), await two()]).toEqual([0, 1]);
+    expect(suggestions()).toHaveLength(1);
+  });
+
+  it.each([
+    // What the backend refuses is its own text's fault; after any other failure the rest are compared by their words.
+    ["refused" as const, 2],
+    ["unreachable" as const, 1],
+  ])("goes on to the other deposits after a search that answers %s", async (kind, found) => {
+    const { MemoryBackendError } = await import("../backend/types.js");
+    await put("company", "spare badges are kept at the front desk");
+    const bad = await put("company", "this one is never answered", true);
+    await put("company", "spare badges are kept at the desk", true);
+    await put("company", "the gate code is on the noticeboard");
+    await put("company", "the gate code is on the noticeboard", true);
+    const search = backend.search.bind(backend);
+    backend.search = async (namespace, query, limit) => {
+      if (query === "this one is never answered") throw new MemoryBackendError(kind, "no");
+      return search(namespace, query, limit);
+    };
+    expect(await compare()).toBe(found);
+    expect(due(bad)).toBe(1);
+  });
+
+  it("leaves a deposit due when the backend does not answer with its own copy", async () => {
+    await put("company", "spare badges are kept at the front desk");
+    const near = await put("company", "spare badges are kept at the desk", true);
+    const search = backend.search.bind(backend);
+    backend.search = async () => [];
+    expect([await compare(), due(near)]).toEqual([0, 1]);
+    backend.search = search;
+    expect([await compare(), due(near), suggestions().length]).toEqual([1, 0, 1]);
+  });
+
+  it("compares a deposit again when an older entry was not indexed yet", async () => {
+    const older = await put("company", "spare badges are kept at the front desk");
+    const ref = w.h.db.prepare("SELECT index_ref FROM memory_entries WHERE id = ?").pluck().get(older);
+    w.h.db.prepare("UPDATE memory_entries SET index_ref = NULL, index_state = 'pending' WHERE id = ?").run(older);
+    const near = await put("company", "spare badges are kept at the desk", true);
+    expect([await compare(), due(near), suggestions()]).toEqual([0, 1, []]);
+    w.h.db.prepare("UPDATE memory_entries SET index_ref = ?, index_state = 'indexed' WHERE id = ?").run(ref, older);
+    expect([await compare(), suggestions().map((found) => found.target)]).toEqual([1, [older]]);
+  });
+
+  it("finds a pair again after the older entry's kind changes, or it is archived and restored", async () => {
+    const older = await put("company", "the gate code is on the noticeboard");
+    await put("company", "the gate code is on the noticeboard", true);
+    await compare();
+    service.edit({ stores: ["company"], id: older, version: 1, kind: "log", by: PERSON });
+    await compare();
+    expect(suggestions().map((found) => found.state)).toEqual(["stale", "open"]);
+    service.archive({ stores: ["company"], id: older, version: 2, by: PERSON });
+    await compare();
+    service.restore({ stores: ["company"], id: older, version: 3, by: PERSON });
+    await compare();
+    expect(suggestions().map((found) => found.state)).toEqual(["stale", "stale", "open"]);
+  });
+
+  it("does not raise an accepted pair again when the newer entry is restored", async () => {
+    await put("company", "the gate code is on the noticeboard");
+    const newer = await put("company", "the gate code is on the noticeboard", true);
+    await compare();
+    const id = w.h.db.prepare("SELECT id FROM memory_suggestions").pluck().get() as string;
+    await w.person("POST", "/api/memory/review/decide", { decisions: [{ id, decision: "accept" }] });
+    const version = w.h.db.prepare("SELECT version FROM memory_entries WHERE id = ?").pluck().get(newer) as number;
+    service.restore({ stores: ["company"], id: newer, version, by: PERSON });
+    expect([await compare(), suggestions().map((found) => found.state)]).toEqual([1, ["accepted"]]);
   });
 
   it("tells a private store's duplicate to its readers only, and sends its text to the backend alone", async () => {

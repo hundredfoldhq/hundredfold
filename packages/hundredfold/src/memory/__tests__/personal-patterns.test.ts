@@ -15,6 +15,13 @@ describe("the personal-looking check (research R7)", () => {
     expect(recall).toBeGreaterThanOrEqual(0.8);
   });
 
+  it("reads a card number that has its expiry after it", () => {
+    for (const text of ["Card 4111 1111 1111 1111 09/29 cvv 123", "4111111111111111 09/29", "3782 822463 10005 09/29"]) {
+      expect([text, personalSign(text)]).toEqual([text, "Looks personal: it holds a bank-card or account number."]);
+    }
+    expect(personalSign("Build 4111 1111 1111 1113 07/29 passed")).toBeNull();
+  });
+
   it("never quotes the entry in its reason", () => {
     for (const text of flagged(PERSONAL)) expect(personalSign(text)).toMatch(/^Looks personal: it (speaks of|holds)[^0-9@]*\.$/);
   });
