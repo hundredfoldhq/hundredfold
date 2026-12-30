@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { isPrivateBoard } from "./private-board.js";
 import { privateBoards, Visibility, type Reader } from "./readable.js";
 import { slotsOfPerson, type PersonInput } from "./request-person.js";
 import { closedOwnerOf, opensClosed } from "./run-sessions.js";
@@ -29,17 +30,38 @@ function todosNamed(event: string, payload: Record<string, unknown>): string[] {
   return named(changed, payload.workItemId, block.todoId, block.workItemId, record(block.target).workItemId);
 }
 
+/** A project's or a department's frame names no Todo: the department it names decides who receives it. */
+function boardsNamed(event: string, payload: Record<string, unknown>): string[] {
+  if (event !== "company:changed") return [];
+  if (payload.entity === "project") return named(payload.department);
+  return payload.entity === "department" ? named(payload.id) : [];
+}
+
 function carriedBy(event: string, payload: Record<string, unknown>): CarriedContent {
   const session = typeof payload.sessionId === "string" ? getSession(payload.sessionId) : undefined;
-  // A project's frame names no Todo: its department decides who receives it.
-  const boards = event === "company:changed" && payload.entity === "project" ? named(payload.department) : [];
+  const boards = boardsNamed(event, payload);
   return { todos: todosNamed(event, payload), boards, ...(session ? { sessions: [session] } : {}) };
 }
 
-/** A Todo that has left the boards a socket reads is dropped from its view; the frame names only the id. */
-function departure(visibility: Visibility, event: string, payload: Record<string, unknown>): Frame | null {
-  const moved = event === "company:changed" && payload.entity === "todo" && payload.fromDepartment !== undefined;
-  if (!moved || !visibility.canReadBoard(payload.fromDepartment as string | null)) return null;
+const movedTodo = (event: string, payload: Record<string, unknown>): boolean =>
+  event === "company:changed" && payload.entity === "todo" && payload.fromDepartment !== undefined;
+
+/** The private board a moved Todo's frame says it left. The Todo itself may now be on a board everyone reads. */
+function privateBoardLeft(db: DatabaseType, event: string, payload: Record<string, unknown>): string | undefined {
+  const left = payload.fromDepartment;
+  return movedTodo(event, payload) && typeof left === "string" && isPrivateBoard(db, left) ? left : undefined;
+}
+
+/**
+ * What a socket is told in place of a frame about a board it is not on. A department's frame still arrives, naming no
+ * department, so that a list holding a board which has just been made private is read again and drops it. A Todo that
+ * has left the boards the socket reads is dropped from its view; that frame names only the id. Anything else is nothing.
+ */
+function standIn(visibility: Visibility, event: string, payload: Record<string, unknown>): Frame | null {
+  if (event === "company:changed" && payload.entity === "department") {
+    return { event, payload: { entity: "department", action: "changed", id: "" } };
+  }
+  if (!movedTodo(event, payload) || !visibility.canReadBoard(payload.fromDepartment as string | null)) return null;
   return { event, payload: { entity: "todo", action: "removed", id: payload.id } };
 }
 
@@ -54,13 +76,18 @@ export function privateFrameFilter(db: DatabaseType, event: string, data: unknow
     return (reader) => (reader.kind === "person" && reader.slots.includes(payload.owner as string) ? { event, payload: data } : null);
   }
   const owner = typeof payload.sessionId === "string" ? closedOwnerOf(db, payload.sessionId) : undefined;
-  const boards = privateBoards(db).size > 0 ? privateBoardsCarried(db, carriedBy(event, payload)) : [];
-  if (boards.length === 0 && owner === undefined) return undefined;
+  const anyPrivate = privateBoards(db).size > 0;
+  const boards = anyPrivate ? privateBoardsCarried(db, carriedBy(event, payload)) : [];
+  const left = anyPrivate ? privateBoardLeft(db, event, payload) : undefined;
+  if (boards.length === 0 && owner === undefined && left === undefined) return undefined;
   return (reader) => {
     // A scheduler run's, or a member's chat's, frames are for who may open it (calls C38 and C97), and only then a matter of boards.
     if (owner !== undefined && !opensClosed(reader, owner)) return null;
     const visibility = new Visibility(db, reader);
-    return boards.every((board) => visibility.canReadBoard(board)) ? { event, payload: data } : departure(visibility, event, payload);
+    if (!boards.every((board) => visibility.canReadBoard(board))) return standIn(visibility, event, payload);
+    if (left === undefined || visibility.canReadBoard(left)) return { event, payload: data };
+    const { fromDepartment: _unnamed, ...rest } = payload;
+    return { event, payload: rest };
   };
 }
 

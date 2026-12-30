@@ -34,7 +34,8 @@ export type CompanyChangedEvent =
     entity: "todo"; action: string; id: string; sessionId?: string
     /** Absent only on a `removed` frame, which tells a board member that a Todo left what they can read and names nothing else. */
     version?: number; value?: JsonObject
-    /** The department the Todo's board was before a write that moved it (a department change, an assignment that derived one, a reparent). A board member's feed uses it to say a card left their board. */
+    /** The department the Todo's board was before a write that moved it (a department change, an assignment that derived one, a reparent). A board member's feed uses it to say a card left their board.
+     *  An operator socket is not sent it when that board is private and the socket's reader is not on it. */
     fromDepartment?: string | null
   }
   /** A sprint changed: created, renamed, started, completed or deleted, or a
@@ -44,7 +45,8 @@ export type CompanyChangedEvent =
   | { entity: "sprint"; action: string; id: string }
   /** A department's definition (its `department.yaml` and the scope it carries) was
    *  loaded, changed or refused. A listener refetches the department list. `id` is
-   *  the department's slug. */
+   *  the department's slug. A socket whose reader is not on the department's private
+   *  board is sent `action: "changed"` with an empty `id`, which names none. */
   | { entity: "department"; action: string; id: string }
   /** A department's project was created, renamed, archived or brought back. A listener refetches projects and Todo
    *  lists, which name them. It carries the project's id and department and never its name. */

@@ -89,6 +89,31 @@ describe("the operator's socket broadcast", () => {
       .toEqual({ entity: "todo", action: "removed", id: secret });
   });
 
+  it("tells a socket off a private board that some department changed, naming none", () => {
+    for (const action of ["created", "updated", "changed", "archived", "unarchived"]) {
+      const payload = { entity: "department", action, id: "home" };
+      expect(sent("company:changed", payload, reader(holder))?.payload, action).toEqual(payload);
+      for (const who of [reader(), reader(outsider), undefined]) {
+        expect(sent("company:changed", payload, who)?.payload, action).toEqual({ entity: "department", action: "changed", id: "" });
+      }
+    }
+    const ordinary = { entity: "department", action: "updated", id: "ops" };
+    expect(sent("company:changed", ordinary, undefined)?.payload).toEqual(ordinary);
+  });
+
+  it("does not name the private board a Todo left to a socket off it", () => {
+    const moved = changed(open, { fromDepartment: "home" });
+    expect(sent("company:changed", moved, reader(holder))?.payload).toEqual(moved);
+    for (const who of [reader(), undefined]) expect(sent("company:changed", moved, who)?.payload).toEqual(changed(open));
+    // Between two private boards, a socket on the destination alone gets the Todo and not where it was.
+    makePrivate(db, "ops", { personalOwner: `user:${outsider}` });
+    expect(sent("company:changed", moved, reader(outsider))?.payload).toEqual(changed(open));
+    expect(sent("company:changed", moved, reader())).toBeNull();
+    // A board everyone reads is still named.
+    const fromOrdinary = changed(open, { fromDepartment: "design" });
+    expect(sent("company:changed", fromOrdinary, reader(outsider))?.payload).toEqual(fromOrdinary);
+  });
+
   it("sends everything else to every socket, byte for byte as before", () => {
     for (const [event, payload] of [["company:changed", changed(open)], ["config:reloaded", {}], ["session:updated", { sessionId: "none" }]] as const) {
       expect(sent(event, payload, undefined)?.payload).toEqual(payload);
