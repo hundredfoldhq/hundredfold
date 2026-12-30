@@ -100,7 +100,6 @@ export const viewExtensions = new ViewExtensionManager([
   RootViewExtension,
   LinkViewExtension,
   InlinePresetViewExtension,
-  LeftOut,
   NoOutsideServices,
   // The order of the widgets is the order they stack in.
   DragHandleViewExtension,
@@ -115,6 +114,8 @@ export const viewExtensions = new ViewExtensionManager([
   EdgelessSelectedRectViewExtension,
   EdgelessDraggingAreaViewExtension,
   EdgelessToolbarViewExtension,
+  // Last: it replaces things the ones above register.
+  LeftOut,
 ])
 
 // Text on the canvas is drawn by script and names a face such as `blocksuite:surface:Inter`. The package would fetch

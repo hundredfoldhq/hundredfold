@@ -41,8 +41,26 @@
   border-width: 0;
 }
 
-/* The card tool's Link button makes a link card, which is one of the parts left out. It is the second of the
-   menu's three buttons (picture, link, file). */
-.human-note edgeless-note-menu edgeless-tool-icon-button:nth-of-type(2) {
-  display: none;
+/*
+ * In dark the app's separators are too faint for lines that are part of a note, and a card painted as the canvas
+ * is cannot be told from it. So the canvas takes the page's ground, which leaves a card raised above it, and the
+ * card's edge, the frame's, the table's, the quote's and the divider are drawn from the text colour.
+ */
+[data-theme='dark'] .human-note {
+  --note-rule: color-mix(in oklab, var(--text-primary) 18%, transparent);
+  --affine-divider-color: var(--note-rule);
+  --affine-quote-color: var(--note-rule);
+  --affine-v2-table-border: var(--note-rule);
+  --affine-v2-layer-insideBorder-border: var(--note-rule);
+  --affine-v2-edgeless-frame-border-default: color-mix(in oklab, var(--text-primary) 30%, transparent);
+}
+
+/* The grid is a gradient whose ground is painted over the background colour, so both are given. */
+[data-theme='dark'] .human-note .edgeless-background {
+  background-color: var(--bg);
+  background-image: radial-gradient(var(--affine-edgeless-grid-color) 1px, var(--bg) 1px);
+}
+
+[data-theme='dark'] .human-note edgeless-note-background {
+  outline: 1px solid color-mix(in oklab, var(--text-primary) 22%, transparent);
 }

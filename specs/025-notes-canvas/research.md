@@ -232,14 +232,17 @@ Built and measured on the branch that added it (T002, T003).
 
 | | Raw | Gzip |
 | --- | --- | --- |
-| Downloaded to open the editor: four script files and one small stylesheet | 4.58 MB | 1.27 MB |
-| Of that, the editor's one main file | 4.45 MB | 1.23 MB |
-| Fetched only when used: 240 files, most of them one code language each, with PDF export and copy-as-picture | 8.15 MB | 1.54 MB |
-| `packages/web/out` before | 11.0 MB | 4.7 MB |
-| `packages/web/out` after | 23.6 MB | 7.5 MB |
+| Downloaded to open the editor | 4.56 MB | 1.27 MB |
+| Of that, the editor's one main file and its styles | 4.43 MB | 1.22 MB |
+| Fetched only when used: code languages, PDF export and copy-as-picture | 2.94 MB | 0.49 MB |
+| `packages/web/out` without the editor | 11.0 MB | 4.7 MB |
+| `packages/web/out` with it | 18.5 MB | 6.5 MB |
 
-The published package grows by the last two rows' difference. Nothing has been trimmed yet: databases, data views and
-PDF export are not registered, but the editor's own imports still bring their code.
+The published package grows by the last two rows' difference, 7.5 MB unpacked. It was 12.6 MB while the editor brought
+every language and theme of its highlighter: `shiki` now resolves to a module of ours (`shiki.ts`) with the languages
+the app highlights elsewhere, and the two themes the code block uses. A block in another language is plain text and
+keeps its name. Databases, data views and PDF export are not registered, but the editor's own imports still bring their
+code.
 
 **Start-up download** (FR-022, SC-005), the build before the editor against the build with it:
 
@@ -268,12 +271,17 @@ React file.
   installed editor's sources and fails on a name the module does not define. The canvas stores plain colours, so it
   gets hex values that mirror the app's tokens; the stylesheet names the tokens themselves.
 - `engine-strict` is off: `@blocksuite/icons` declares `node <23` in every release, and pnpm checks that before any
-  hook can change it.
+  hook can change it. It is the only package this adds whose range excludes Node 24. pnpm 10.6.4 only warns about the
+  root's own `engines` when it is not strict, so a `preinstall` script stops an install under another Node.
 - The packages are TypeScript source. Their files are compiled with class fields assigned as they expect, and
   `pnpm typecheck` drops the errors tsc reports inside them, keeping every error reported anywhere else.
 - Parts that are left out are still named by parts that are in: formats for maths, references, footnotes and mentions,
   the canvas text tool's shortcut, and toolbar actions for groups, linked documents, databases and link cards. Each has a
   stand-in or an override in `left-out.ts`.
+- Some are offered whether or not they are registered, and are taken off there too: the card tool's link card (on its
+  button and in its menu, both inside shadow roots), the slash menu's `PDF` entry, a file card's embedded view and the
+  picture's turn into a file card. No file is shown embedded, whatever a note says of it. The browser test lists what
+  every menu and toolbar offers, so a new entry fails it.
 - Pasting HTML or Markdown that names a web picture made the editor fetch it at once, first through an image proxy run by
   the editor's authors. It now fetches nothing from another site, and the picture is left out until T031 adds loading
   on a click. The package's image proxy and link preview service are not used either, and a note that already holds a

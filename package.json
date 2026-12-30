@@ -6,6 +6,7 @@
     "node": ">=24 <25"
   },
   "scripts": {
+    "preinstall": "node -e \"if (process.versions.node.split('.')[0] !== '24') { console.error('This repository needs Node 24 (engines in package.json), not ' + process.versions.node); process.exit(1) }\"",
     "build": "turbo build && node scripts/sync-web-dist.mjs",
     "dev": "turbo dev",
     "site:dev": "pnpm --filter @hundredfold/site site:dev",

@@ -37,7 +37,13 @@ export function notesEditorSources(): PluginOption[] {
   }
   // Ahead of `lower`, so that it reads the file as published.
   const swaps = swapFunctions(path.resolve(__dirname, 'src/lib/notes-editor-patches'))
-  return [swaps, blankAffineLogos(), lower, lodashGlobal, vanillaExtractPlugin()]
+  // The highlighter's main entry would put a file in the build for every language and theme it has.
+  const highlighter: Plugin = {
+    name: 'hundredfold-notes-editor-highlighter',
+    enforce: 'pre',
+    resolveId: (source) => (source === 'shiki' ? path.resolve(__dirname, 'src/lib/notes-editor/shiki.ts') : null),
+  }
+  return [swaps, blankAffineLogos(), lower, lodashGlobal, highlighter, vanillaExtractPlugin()]
 }
 
 /**

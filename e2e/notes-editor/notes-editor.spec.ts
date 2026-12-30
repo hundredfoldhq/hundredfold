@@ -159,7 +159,7 @@ test('each block of a page can be made', async ({ page }) => {
 test('a picture named in pasted text is not fetched from anywhere', async ({ page }) => {
   await page.route(/pictures\.example|workers\.dev/, (route) => route.abort())
   await open(page, '?empty=1')
-  await lastLine(page).click()
+  await writeOnLastLine(page, 'First ')
   const paste = (data: Record<string, string>) =>
     page.evaluate((data) => {
       const clipboard = new DataTransfer()
@@ -168,7 +168,7 @@ test('a picture named in pasted text is not fetched from anywhere', async ({ pag
     }, data)
   await paste({ 'text/html': '<p>from a page</p><img src="https://pictures.example/cat.png">', 'text/plain': 'from a page' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('from a page')
-  await lastLine(page).click()
+  await writeOnLastLine(page, ' then ')
   await paste({ 'text/plain': '![dog](https://pictures.example/dog.png) and words' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('and words')
   // The check after each test finds any request that left, once a fetch has had time to start.
@@ -233,16 +233,131 @@ test('each thing on a canvas can be made, one for each action', async ({ page })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('a card')
 })
 
-test('nothing left out of a note is offered or can be reached by a key', async ({ page }) => {
+/** What a menu or a toolbar offers: the names of the entries on screen, sorted, as their order is not the point. */
+const offered = (page: Page, selector: string) =>
+  page.locator(selector).evaluateAll((items) =>
+    items
+      .filter((item) => item.getClientRects().length > 0)
+      .map((item) => {
+        const tip = (item as unknown as { tooltip?: unknown }).tooltip
+        return item.getAttribute('data-testid') ?? item.getAttribute('aria-label') ?? (typeof tip === 'string' ? tip : item.textContent!.trim())
+      })
+      .sort(),
+  )
+
+const sorted = (names: string[]) => [...names].sort()
+/** A toolbar's buttons and the entries of its More menu. */
+const only = (buttons: string[], more: string[]) => ({ buttons: sorted(buttons), more: sorted(more) })
+
+/** The floating toolbar of what is selected: its buttons, then what its More menu holds. */
+async function toolbarOffers(page: Page): Promise<{ buttons: string[]; more: string[] }> {
+  const bar = page.locator('affine-toolbar-widget editor-toolbar')
+  await expect(bar).toBeVisible()
+  const buttons = await offered(page, 'affine-toolbar-widget editor-toolbar editor-icon-button')
+  await bar.locator('editor-menu-button[aria-label="More menu"]').click()
+  await expect(page.locator('affine-toolbar-widget editor-menu-action').filter({ visible: true }).first()).toBeVisible()
+  return { buttons, more: await offered(page, 'affine-toolbar-widget editor-menu-action') }
+}
+
+/** Adds a file or a picture to the canvas from the card tool's menu, and leaves the pointer tool on. */
+async function addToCanvas(page: Page, entry: 'Image' | 'File', file: { name: string; mimeType: string; buffer: Buffer }) {
+  await open(page, '?empty=1&mode=canvas')
+  await page.locator('edgeless-note-senior-button edgeless-toolbar-button').click()
+  const chooser = page.waitForEvent('filechooser')
+  await page.locator('edgeless-note-menu edgeless-tool-icon-button').nth(entry === 'Image' ? 0 : 2).click()
+  await (await chooser).setFiles(file)
+}
+
+const HEADINGS = ['Heading 1', 'Heading 2', 'Heading 3', 'Heading 4', 'Heading 5', 'Heading 6']
+const LISTS = ['Bulleted List', 'Numbered List', 'To-do List']
+
+test('the slash menu and the card menu offer what a note can hold and nothing else', async ({ page }) => {
   await open(page, '?empty=1')
   await writeOnLastLine(page, 'Offered ')
   await type(page, '/')
   const menu = page.locator('affine-slash-menu')
   await expect(menu.getByTestId('Table')).toBeVisible()
-  const offered = await menu.locator('icon-button[data-testid], affine-menu-button[data-testid]').evaluateAll((items) => items.map((item) => item.getAttribute('data-testid')!))
-  expect(offered.filter((name) => /database|kanban|mind|template|embed|link|youtube|github|figma|loom|callout|latex|equation|group/i.test(name))).toEqual([])
-  await page.keyboard.press('Escape')
+  // A submenu is drawn outside the menu's element, with entries of the same class.
+  const entries = '.slash-menu-item'
+  expect(await offered(page, entries)).toEqual(
+    sorted([
+      'Text', ...HEADINGS.slice(0, 3), 'Other Headings', 'Code Block', 'Quote', 'Divider', ...LISTS,
+      'Bold', 'Italic', 'Underline', 'Strikethrough', 'Table', 'Image', 'Attachment',
+      'Today', 'Tomorrow', 'Yesterday', 'Now', 'Move Up', 'Move Down', 'Copy', 'Duplicate', 'Delete',
+    ]),
+  )
+  await menu.getByTestId('Other Headings').hover()
+  await expect(page.getByTestId('Heading 6').filter({ visible: true }).first()).toBeVisible()
+  const withSubMenu = new Set(await offered(page, entries))
+  expect([...withSubMenu].filter((name) => name.startsWith('Heading'))).toEqual(HEADINGS)
+  // The 27 above and the three headings the submenu adds.
+  expect(withSubMenu.size).toBe(30)
 
+  await open(page, '?empty=1&mode=canvas')
+  const tool = page.locator('edgeless-note-senior-button')
+  // The button's own picture: a card with text and one with a heading, and none with a link.
+  await expect(tool.locator('.link')).toHaveCSS('display', 'none')
+  await tool.locator('edgeless-toolbar-button').click()
+  await expect
+    .poll(() => offered(page, 'edgeless-note-menu edgeless-tool-icon-button'))
+    .toEqual(sorted(['Image', 'File', 'Text', ...HEADINGS, 'Code Block', 'Quote', ...LISTS]))
+})
+
+const COPIES = ['copy', 'duplicate']
+const ORDER = ['create-frame', 'bring-to-front', 'bring-forward', 'send-backward', 'send-to-back', ...COPIES]
+
+test('no toolbar offers a link card, an embedded view, a database or a file to open', async ({ page }) => {
+  await page.route(/\.example|workers\.dev/, (route) => route.abort())
+  await open(page, '?held=1')
+  await page.getByText('a page elsewhere').hover()
+  expect(await toolbarOffers(page)).toEqual(only(['copy-link', 'edit', 'More'], ['remove-link', 'delete']))
+
+  await open(page)
+  await page.getByText('What we want to finish').click({ clickCount: 3 })
+  expect(await toolbarOffers(page)).toEqual(
+    only(['bold', 'code', 'italic', 'link', 'strike', 'underline', 'Conversions', 'highlight', 'More'], [...COPIES, 'delete']),
+  )
+
+  await open(page)
+  await page.locator('affine-image img').click()
+  expect(await toolbarOffers(page)).toEqual(only(['download', 'caption', 'More'], [...COPIES, 'delete']))
+
+  await open(page)
+  // The first click on a page puts the caret on it; the next takes the card.
+  await page.locator('affine-attachment').click()
+  await page.locator('affine-attachment').click()
+  expect(await toolbarOffers(page)).toEqual(only(['Rename', 'replace', 'download', 'caption', 'More'], [...COPIES, 'refresh', 'delete']))
+
+  await addToCanvas(page, 'Image', { name: 'dot.png', mimeType: 'image/png', buffer: PIXEL })
+  expect(await toolbarOffers(page)).toEqual(only(['download', 'caption', 'draw-connector', 'lock', 'More'], [...ORDER, 'reload', 'delete']))
+
+  await addToCanvas(page, 'File', { name: 'paper.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
+  await page.locator('affine-edgeless-attachment').click()
+  expect(await toolbarOffers(page)).toEqual(only(['replace', 'download', 'caption', 'draw-connector', 'lock', 'Card style', 'More'], [...ORDER, 'reload', 'delete']))
+
+  await open(page, '?mode=canvas')
+  // A shape, which names no choice of typeface.
+  await page.mouse.click(770, 110)
+  expect(await toolbarOffers(page)).toEqual(
+    only(['Switch shape type', 'Color', 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More'], [...ORDER, 'delete']),
+  )
+})
+
+test('a file the note says to show embedded is a card all the same', async ({ page }) => {
+  await open(page)
+  await expect(page.locator('affine-attachment')).toContainText('shopping-list.txt')
+  await page.evaluate(() => {
+    const blocks = window.notesEditor.doc.getMap('blocks')
+    const file = [...blocks.values()].find((block) => (block as Map<string, unknown>).get('sys:flavour') === 'affine:attachment') as Map<string, unknown>
+    file.set('prop:type', 'application/pdf')
+    file.set('prop:embed', true)
+  })
+  await page.waitForTimeout(1500)
+  await expect(page.locator('affine-attachment')).toContainText('shopping-list.txt')
+  await expect(page.locator('iframe, object, embed, video, audio')).toHaveCount(0)
+})
+
+test('nothing left out of a note can be reached by a key', async ({ page }) => {
   await open(page, '?mode=canvas')
   await page.mouse.click(1150, 500)
   // Every shortcut of the canvas, among them those of the tools that are not there.
@@ -318,4 +433,32 @@ test('it can be taken away at once, and after its element has gone', async ({ pa
     }
   })
   await expect(page.locator('editor-host')).toHaveCount(0)
+})
+
+/** How many colours the code block's text is drawn in: one when nothing is highlighted. */
+const codeColours = (page: Page) =>
+  page.locator('affine-code rich-text [data-v-text="true"]').evaluateAll((pieces) => new Set(pieces.map((piece) => getComputedStyle(piece).color)).size)
+
+test('code is highlighted in the languages the app knows, and another keeps its name', async ({ page }) => {
+  await open(page)
+  const language = (name?: string) =>
+    page.evaluate((name) => {
+      const blocks = window.notesEditor.doc.getMap('blocks')
+      const code = [...blocks.values()].find((block) => (block as Map<string, unknown>).get('sys:flavour') === 'affine:code') as Map<string, unknown>
+      if (name !== undefined) code.set('prop:language', name)
+      return code.get('prop:language')
+    }, name)
+  await expect.poll(() => codeColours(page)).toBeGreaterThan(1)
+
+  // Opened again, as a note written elsewhere would be.
+  await language('cobol')
+  await page.evaluate(() => window.notesEditor.mount('page'))
+  await expect(page.locator('affine-code')).toContainText('const area')
+  await expect.poll(() => codeColours(page)).toBe(1)
+  await page.waitForTimeout(1000)
+  expect(await language()).toBe('cobol')
+
+  // A short name is read as the language it stands for.
+  await language('py')
+  await expect.poll(() => codeColours(page)).toBeGreaterThan(1)
 })

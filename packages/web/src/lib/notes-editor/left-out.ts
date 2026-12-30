@@ -8,15 +8,21 @@
  *
  * The canvas's `t` shortcut picks a tool for loose text, which is not one of the canvas's things, and picking a
  * tool that is not there throws. A tool of that name goes straight back to the pointer.
+ *
+ * And its menus offer some of those parts whether or not they are registered: link cards, embedded views of a
+ * stored file, and a choice of canvas face. Each is taken off here.
  */
+import { AttachmentEmbedConfigIdentifier } from '@blocksuite/affine/blocks/attachment'
 import { DefaultTool } from '@blocksuite/affine/blocks/surface'
 import { ViewExtensionProvider, type ViewExtensionContext } from '@blocksuite/affine/ext-loader'
+import { createIdentifierFromConstructor } from '@blocksuite/affine/global/di'
 import { ToolbarModuleExtension } from '@blocksuite/affine/shared/services'
-import { BlockFlavourIdentifier } from '@blocksuite/affine/std'
+import { BlockFlavourIdentifier, StdIdentifier, type BlockStdScope } from '@blocksuite/affine/std'
 import { BaseTool } from '@blocksuite/affine/std/gfx'
 import { InlineMarkdownExtension, InlineSpecExtension } from '@blocksuite/affine/std/inline'
 import type { ExtensionType } from '@blocksuite/affine/store'
-import { html } from 'lit'
+import { SlashMenuExtension } from '@blocksuite/affine/widgets/slash-menu'
+import { css, html, type CSSResult, type LitElement } from 'lit'
 import { z } from 'zod'
 
 const FORMATS = ['latex', 'reference', 'footnote', 'mention']
@@ -38,18 +44,22 @@ const replaceMathsShortcut: ExtensionType = {
 }
 
 /**
- * Toolbar actions that lead to a part left out: a group, a link to another document, a database, or a link
- * turned into a card or an embed, and the choice of canvas face, of which there is one. An override with the
- * same id and `when: false` takes each off.
+ * Toolbar actions that lead to a part left out: a group, a link to another document, a database, a link turned
+ * into a card or an embed, a stored file shown embedded, a picture turned into a file card (whose way back is the
+ * embedded view), and the choice of canvas face, of which there is one. An override with the same id and
+ * `when: false` takes each off.
  */
 const OFF_TOOLBARS: Record<string, { id: string; actions?: string[] }[]> = {
   // Selected text and blocks on a page or in a card.
   'affine:note': [{ id: 'd.convert-to-database' }, { id: 'e.convert-to-linked-doc' }],
   'affine:link': [{ id: 'c.conversions' }],
+  'affine:image': [{ id: 'b.conversions' }],
+  'affine:attachment': [{ id: 'b.conversions' }],
+  'affine:surface:attachment': [{ id: 'b.conversions' }],
   // Anything selected on the canvas.
   'affine:surface:*': [{ id: 'c.add-group' }, { id: 'd.conversions' }, { id: 'Z.a.selection', actions: ['b.create-group'] }],
-  'affine:surface:shape': [{ id: 'a.font' }],
-  'affine:surface:connector': [{ id: 'a.font' }],
+  'affine:surface:shape': [{ id: 'g.text-a.font' }],
+  'affine:surface:connector': [{ id: 'g.text-a.font' }],
 }
 
 const off = (id: string) => ({ id, when: false, run: () => {} })
@@ -63,6 +73,62 @@ const toolbarsWithoutThem: ExtensionType[] = Object.entries(OFF_TOOLBARS).map(([
   }),
 )
 
+/**
+ * No stored file is shown embedded: each is a card to download, whatever the note says of it. Without this a PDF,
+ * a video or a sound could be played from inside the page.
+ */
+const noEmbeddedFiles: ExtensionType = {
+  setup: (di) => {
+    for (const name of ['image', 'pdf', 'video', 'audio']) {
+      di.override(AttachmentEmbedConfigIdentifier(name), () => ({ name, check: () => false }))
+    }
+  },
+}
+
+/** The slash menu without its `PDF` entry, which is a second way to attach a file, named for its embedded view. */
+class NoteSlashMenu extends SlashMenuExtension {
+  constructor(std: BlockStdScope) {
+    super(std)
+    const { items } = this.config
+    this.config = { items: (ctx) => (typeof items === 'function' ? items(ctx) : items).filter((item) => item.name !== 'PDF') }
+  }
+}
+
+const slashMenuWithoutThem: ExtensionType = {
+  setup: (di) => di.override(createIdentifierFromConstructor<SlashMenuExtension>(SlashMenuExtension), NoteSlashMenu, [StdIdentifier]),
+}
+
+/**
+ * Takes away something an element of the editor draws inside its own shadow root, where no page stylesheet
+ * reaches. The element has to be defined, and it counts for elements made from then on.
+ */
+function hideInside(tag: string, rule: CSSResult) {
+  const element = customElements.get(tag) as unknown as typeof LitElement
+  element.elementStyles.push(rule)
+}
+
+interface Highlighting {
+  model: { props: { language$: { value: string | null } } }
+  langs: { id: string; name: string; aliases?: string[] }[]
+  highlightTokens$: { value: unknown[] }
+  _updateHighlightTokens(): void
+}
+
+/**
+ * A code block whose language is not on the list drops the name from the note as soon as it is shown. Here the name
+ * stays, and the code is plain text.
+ */
+function keepUnknownLanguages() {
+  const { prototype } = customElements.get('affine-code') as unknown as { prototype: Highlighting }
+  const highlight = prototype._updateHighlightTokens
+  prototype._updateHighlightTokens = function (this: Highlighting) {
+    const written = this.model.props.language$.value
+    const known = written === null || this.langs.some(({ id, name, aliases }) => id === written || name === written || aliases?.includes(written))
+    if (known) highlight.call(this)
+    else this.highlightTokens$.value = []
+  }
+}
+
 class NoCanvasTextTool extends BaseTool {
   static override toolName = 'text'
 
@@ -75,9 +141,18 @@ class NoCanvasTextTool extends BaseTool {
 export class LeftOut extends ViewExtensionProvider {
   override name = 'note-left-out'
 
+  override effect() {
+    super.effect()
+    keepUnknownLanguages()
+    // The card tool's link card: a picture of one on the toolbar's button, and the button that makes one, the
+    // second of the menu's first group (picture, link, file).
+    hideInside('edgeless-note-senior-button', css`.link { display: none }`)
+    hideInside('edgeless-note-menu', css`.button-group-container:first-child edgeless-tool-icon-button:nth-of-type(2) { display: none }`)
+  }
+
   override setup(context: ViewExtensionContext) {
     super.setup(context)
-    context.register([...standIns, replaceMathsShortcut, ...toolbarsWithoutThem])
+    context.register([...standIns, replaceMathsShortcut, ...toolbarsWithoutThem, noEmbeddedFiles, slashMenuWithoutThem])
     if (this.isEdgeless(context.scope)) context.register(NoCanvasTextTool)
   }
 }
