@@ -146,9 +146,8 @@ function NoticeCard({ notice, onDismiss }: { notice: Notice; onDismiss: () => vo
         'shadow-[var(--shadow-overlay)] motion-safe:animate-pop-in',
       )}
     >
-      {/* Over a description, nudged down to the first line's centre rather than its box:
-          `items-start` aligns the two tops, and a 6px dot against footnote
-          leading reads high without it. */}
+      {/* Over a description, nudged down to the first line's centre: `items-start` aligns the two tops, and a 6px
+          dot against footnote leading reads high without it. */}
       <span
         aria-hidden
         className={cn('size-1.5 shrink-0 rounded-full', notice.description && 'mt-[7px]')}
