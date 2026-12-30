@@ -149,6 +149,6 @@ nothing from memory: it is cut from the phase 3 branch.
 
 ## Phase 5
 
-- [ ] T043 [P] The Pinned section within its limit; sessions may pin and unpin in their own unmarked store through the tool (re-measure the budget); Activity shows it; private pins only in sessions marked for that store
-- [ ] T044 [P] Docs: moving `state.md` lines to pinned entries; the note tools stay
+- [x] T043 [P] The Pinned section within its limit; sessions may pin and unpin in their own unmarked store through the tool (re-measure the budget); Activity shows it; private pins only in sessions marked for that store
+- [x] T044 [P] Docs: moving `state.md` lines to pinned entries; the note tools stay
 - [ ] T045 Principal: a session on each of two boards shows its own pins only; phase 5 to main
