@@ -4,6 +4,9 @@ import { Scalar, isMap, isScalar, isSeq, parseDocument, type Document } from "ya
 import { LEGACY_CODENAME, NAMES, type Names } from "../shared/codename.js";
 import { orgMcpKey } from "../shared/wire-names.js";
 import { writeConfigFile } from "../shared/config-document.js";
+import { resolveHomeIdentity } from "../shared/home.js";
+import { readGatewayInfo, recordedByAnotherHome } from "../gateway/gateway-info.js";
+import { isRecordedGatewayRunning } from "../gateway/recorded-process.js";
 
 /**
  * Switching one instance over to this build's codename: the part of a rename that only the operator can
@@ -229,18 +232,17 @@ function twinEntriesEdit(file: string, text: string, names: Names): Edit | undef
   };
 }
 
+function readPidFile(file: string): number | undefined {
+  const text = readText(file);
+  return text === undefined ? undefined : Number.parseInt(text, 10);
+}
+
 function defaultGatewayRunning(home: string): boolean {
-  return ["gateway.pid", "gateway.json"].some((name) => {
-    try {
-      const raw = fs.readFileSync(path.join(home, name), "utf-8").trim();
-      const pid = name.endsWith(".json") ? (JSON.parse(raw) as { pid?: number }).pid : Number.parseInt(raw, 10);
-      if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) return false;
-      process.kill(pid, 0);
-      return true;
-    } catch (error) {
-      return (error as NodeJS.ErrnoException).code === "EPERM";
-    }
-  });
+  const info = readGatewayInfo(path.join(home, "gateway.json"));
+  // A record copied along with another home names that home's gateway, and so does a PID file that agrees with it.
+  const copied = recordedByAnotherHome(info, resolveHomeIdentity(home));
+  return [readPidFile(path.join(home, "gateway.pid")), info?.pid].some((pid) =>
+    pid !== process.pid && !(copied && pid === info?.pid) && isRecordedGatewayRunning(copied ? null : info, pid));
 }
 
 function blockers(options: SwitchoverOptions, names: Names): string[] {

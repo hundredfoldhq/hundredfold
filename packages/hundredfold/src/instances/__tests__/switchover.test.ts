@@ -13,6 +13,7 @@ import { SWITCHOVER_RECEIPT, planSwitchover, readSwitchoverReceipt, switchOver, 
 import { stampVersionInYaml } from "../../migrations/version-marker.js";
 import { OLD } from "../../shared/legacy/names.js";
 import { expectPosixMode } from "../../shared/test-support/posix-mode.js";
+import { readProcessIdentity } from "../../gateway/recorded-process.js";
 
 let root: string;
 let home: string;
@@ -177,5 +178,42 @@ describe("switching an instance over", () => {
     await switchOver({ ...options, apply: true });
     expect((yaml.load(read("config.yaml")) as any).acme).toEqual({ mcpServerName: "acme" });
     expect(stampVersionInYaml(read("config.yaml"), "1.0.0")).toMatchObject({ ok: true });
+  });
+});
+
+describe("whether a gateway is running at the home", () => {
+  /** A live process that is not this one: the switch-over never counts its own pid. */
+  const pid = process.ppid;
+  const refusal = async (): Promise<string[]> =>
+    (await switchOver({ ...options, apply: true, gatewayRunning: undefined })).blockers.filter((reason) => reason.includes("a gateway is running"));
+  const record = (value: object): void => write(path.join(home, "gateway.json"), JSON.stringify({ port: 8099, secret: "s", pid, ...value }));
+
+  it.skipIf(process.platform === "win32")("is true of the process the record kept an identity for", async () => {
+    record({ identities: { [pid]: readProcessIdentity(pid) } });
+    write(path.join(home, "gateway.pid"), String(pid));
+    expect(await refusal()).toHaveLength(1);
+  });
+
+  it.skipIf(process.platform === "win32")("is not true of another process that holds the recorded pid", async () => {
+    record({ identities: { [pid]: "an earlier boot" } });
+    write(path.join(home, "gateway.pid"), String(pid));
+    expect(await refusal()).toEqual([]);
+  });
+
+  it("is true of a live pid in a record without identities, or in a PID file alone", async () => {
+    record({});
+    expect(await refusal()).toHaveLength(1);
+
+    fs.rmSync(path.join(home, "gateway.json"));
+    fs.rmSync(path.join(home, ".migration-backups"), { recursive: true, force: true });
+    write(path.join(home, "gateway.pid"), String(pid));
+    write(path.join(home, "skills", "triage", "SKILL.md"), `Call mcp__${OLD.codename}__list_employees.\n`);
+    expect(await refusal()).toHaveLength(1);
+  });
+
+  it("is not true of the gateway a record copied from another home names", async () => {
+    record({ home: path.join(root, ".acme") });
+    write(path.join(home, "gateway.pid"), String(pid));
+    expect(await refusal()).toEqual([]);
   });
 });

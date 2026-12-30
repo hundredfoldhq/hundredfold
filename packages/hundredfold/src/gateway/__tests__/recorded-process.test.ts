@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { isOwnPidOrThread, readProcessIdentity } from "../recorded-process.js";
+import { isOwnPidOrThread, isRecordedGatewayRunning, readProcessIdentity } from "../recorded-process.js";
 import { readGatewayInfo } from "../gateway-info.js";
 import { updateGatewayPtyPids, writeGatewayInfo } from "../gateway-info-writer.js";
 
@@ -10,6 +10,8 @@ const itNeedsIdentity = it.skipIf(process.platform === "win32");
 const itNeedsProc = it.skipIf(process.platform !== "linux");
 /** Above the largest pid Linux or macOS hands out. */
 const NO_SUCH_PID = 2 ** 30;
+
+afterEach(() => { vi.restoreAllMocks(); });
 
 function tempRecord(): string {
   return path.join(fs.mkdtempSync(path.join(os.tmpdir(), "gw-identity-")), "gateway.json");
@@ -67,5 +69,45 @@ describe("gateway.json identities", () => {
 
     updateGatewayPtyPids(file, []);
     expect(Object.keys(readGatewayInfo(file)!.identities!)).toEqual([String(process.pid)]);
+  });
+});
+
+describe("isRecordedGatewayRunning", () => {
+  const record = (pid: number, identities?: Record<string, string>) => ({ pid, identities });
+  const mine = () => readProcessIdentity(process.pid)!;
+
+  itNeedsIdentity("knows the process the record kept an identity for", () => {
+    expect(isRecordedGatewayRunning(record(process.pid, { [process.pid]: mine() }), process.pid)).toBe(true);
+  });
+
+  itNeedsIdentity("does not take another process that holds the number for it", () => {
+    expect(isRecordedGatewayRunning(record(process.pid, { [process.pid]: "an earlier boot" }), process.pid)).toBe(false);
+  });
+
+  it("does not take a number the record kept identities beside, but none for", () => {
+    expect(isRecordedGatewayRunning(record(process.pid, { [NO_SUCH_PID]: "gone" }), process.pid)).toBe(false);
+  });
+
+  it.each([
+    ["a record with no identities", record(process.pid)],
+    ["a record from Windows, whose identities are empty", record(process.pid, {})],
+    ["a PID file whose pid the record does not name", record(NO_SUCH_PID, { [NO_SUCH_PID]: "gone" })],
+    ["no record", null],
+  ])("goes by liveness for %s", (_case, info) => {
+    expect(isRecordedGatewayRunning(info, process.pid)).toBe(true);
+    expect(isRecordedGatewayRunning(info, NO_SUCH_PID)).toBe(false);
+  });
+
+  it("takes no other user's process", () => {
+    vi.spyOn(process, "kill").mockImplementation(() => { throw Object.assign(new Error("not permitted"), { code: "EPERM" }); });
+
+    expect(isRecordedGatewayRunning(null, process.pid)).toBe(false);
+  });
+
+  it.each([undefined, "12", 0, -1, 1.5])("never signals %s", (pid) => {
+    const kill = vi.spyOn(process, "kill").mockImplementation(() => true);
+
+    expect(isRecordedGatewayRunning(null, pid)).toBe(false);
+    expect(kill).not.toHaveBeenCalled();
   });
 });

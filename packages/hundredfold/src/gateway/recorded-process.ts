@@ -1,5 +1,8 @@
 import fs from "node:fs";
 import { processStartTime } from "../work-grants/process-identity.js";
+import type { GatewayInfo } from "./gateway-info.js";
+
+// shared/paths.ts loads this through instances/current-port.ts: nothing here may load child_process.
 
 /**
  * What gateway.json keeps beside a pid, to tell the process recorded from whatever holds the
@@ -26,4 +29,41 @@ export function readProcessIdentity(pid: number): string | undefined {
  */
 export function isOwnPidOrThread(pid: number): boolean {
   return pid === process.pid || fs.existsSync(`/proc/self/task/${pid}`);
+}
+
+/** Whether the process that holds `pid` now is the one `info` recorded under it. */
+export function isRecordedProcess(info: Partial<GatewayInfo> | null | undefined, pid: number): boolean {
+  const recorded = info?.identities?.[pid];
+  return recorded !== undefined && readProcessIdentity(pid) === recorded;
+}
+
+function isPid(pid: unknown): pid is number {
+  return Number.isSafeInteger(pid) && (pid as number) > 0;
+}
+
+/** Another user's process (EPERM) has a reused pid. */
+function isLiveProcessOfOurs(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `pid`, as a home's gateway.json or PID file names it, is that home's gateway and running.
+ * Both files outlive a crash, and after a reboot the number belongs to whatever started since.
+ *
+ * With no identity to compare, any live process of this user's is taken for it: a record from an
+ * older build or from Windows holds none, and a PID file may name a gateway that has not written
+ * its record yet.
+ */
+export function isRecordedGatewayRunning(info: Partial<GatewayInfo> | null | undefined, pid: unknown): boolean {
+  if (!isPid(pid)) return false;
+  const identities = info?.identities ?? {};
+  if (identities[pid] !== undefined) return isRecordedProcess(info, pid);
+  // The record keeps identities and has none for its own pid: its holder is not shown to be it.
+  if (info?.pid === pid && Object.keys(identities).length > 0) return false;
+  return isLiveProcessOfOurs(pid);
 }
