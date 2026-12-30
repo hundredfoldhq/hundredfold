@@ -158,6 +158,35 @@ export interface PlacerSettings {
   dayLoadWarnPercent: number
 }
 
+/**
+ * One order that counts, as facts about this calendar: `later`'s own work goes after the work of `members`
+ * (specs/024-calendar-order/data-model.md). Which orders count is settled before the placer is asked.
+ */
+export interface PlacerOrder {
+  later: string
+  /** Told back in results by id alone, never in words. */
+  earlier: string
+  /**
+   * The Todos on this calendar whose time and remaining work are the earlier one's: itself, unless only its sub-Todos have work, and
+   * its open sub-Todos. Empty when none of its work is here.
+   */
+  members: readonly string[]
+  /** "Must come after" or "Blocked by"; false for "Comes after". */
+  must: boolean
+  /** Some of its work is not on this calendar, or its time may not be used: it is never fully planned. */
+  partial?: true
+  /** The earlier one's due date; absent when it has none or it may not be used. */
+  due?: PlacerDate
+  /** Between two repeats. A missed earlier one then gives no time (FR-016). */
+  pair?: true
+  /** The later one gets no time: it is held, or its earlier one may not be read. */
+  hold?: true
+  /** The earlier one is a fixed-time repeat's day with no Todo yet: the end of the time reserved for it. */
+  plannedUntil?: Instant
+  /** The later one is such a day: where it starts. The earlier one is tried in front of it (FR-012). */
+  laterStart?: Instant
+}
+
 export interface PlacerSnapshot {
   /** The owner's zone. */
   timeZone: string
@@ -180,6 +209,8 @@ export interface PlacerSnapshot {
   reserved?: readonly { start: Instant; end: Instant }[]
   /** Every Todo that has a block, a fixed time, a deadline or auto-scheduling, closed ones included. */
   todos: readonly PlacerTodo[]
+  /** The orders that count here. Absent when there are none, so a snapshot without them reads as it did before. */
+  orders?: readonly PlacerOrder[]
   buffers: PlacerBuffers
   settings: PlacerSettings
 }
@@ -221,6 +252,8 @@ export interface RiskReason {
     pinnedMin: number
     todos: { todoId: string; min: number }[]
   }
+  /** An order keeps the work from starting sooner. */
+  order?: true
   text: string
 }
 
@@ -246,11 +279,15 @@ export type UnplacedWhy =
   | "no_single_slot"
   /** Its sprint is planned and has not started: nothing is placed for it until it does. */
   | "sprint_not_started"
+  /** What it comes after is not done, and gives no time it could start from. */
+  | "waiting_for_order"
 
 export interface Unplaced {
   todoId: string
   min: number
   why: UnplacedWhy
+  /** With `waiting_for_order`: the earlier ones that give no time. */
+  waitsFor?: readonly string[]
 }
 
 export interface ConflictWith {
@@ -261,10 +298,14 @@ export interface ConflictWith {
 
 export type AtRiskItem =
   | { kind: "deadline"; todoId: string; state: Exclude<DeadlineState, "on_track">; shortfallMin: number }
-  | { kind: "unplaced"; todoId: string; min: number; why: UnplacedWhy }
+  | { kind: "unplaced"; todoId: string; min: number; why: UnplacedWhy; waitsFor?: readonly string[] }
   | { kind: "needs_estimate"; todoId: string }
   /** `blockId` is null for a fixed block this result adds. */
   | { kind: "conflict"; todoId: string; blockId: string | null; with: ConflictWith }
+  /** An order that is not kept, once for each, on its later one: `blockId` starts before `earlier` ends. */
+  | { kind: "out_of_order"; todoId: string; blockId: string | null; earlier: string }
+  /** Its earlier one was cancelled, and a person is to choose. Never the placer's own finding: `read.ts` adds it. */
+  | { kind: "held"; todoId: string; earlier: string }
 
 export type LoadLevel = "ok" | "near" | "over"
 
