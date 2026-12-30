@@ -4,7 +4,6 @@ import { expandBusy, place } from "../placer/place.js";
 import { boardNamesOfTodos } from "../board-hues.js";
 import type { PlacerBlock, PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
 import { listBusy, type WorkBlock } from "../placement-store.js";
-import { earlierReason } from "../privacy/calendar-replies.js";
 import { calendarsNamedIn, privateBoardsCarried } from "../privacy/detect.js";
 import { recordMarks } from "../privacy/marks.js";
 import type { Visibility } from "../privacy/readable.js";
@@ -14,6 +13,7 @@ import type { CalendarConfigSource } from "../store.js";
 import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
 import { titlesOf } from "../titles.js";
 import { ownerSettings } from "./config.js";
+import { earlierReasons } from "./earlier-words.js";
 import { recordRunTodos } from "./store.js";
 
 /**
@@ -118,6 +118,7 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   const placeOf = placesOf(db, visibility, readableIds);
   const at = new Date(now).toISOString();
   const settings = ownerSettings(owner);
+  const reasonOf = earlierReasons(db, visibility, { runId, sessionId });
   const context = {
     runId,
     owner,
@@ -136,7 +137,7 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     overrides: snapshot.overrides,
     busy: busyAhead(db, owner, snapshot, now),
     external: meetingsAhead(snapshot, now),
-    blocks: blocksAhead(snapshot, now, readable, (block) => ({ ...block, ...earlierReason(db, visibility, { runId, sessionId }, block) })),
+    blocks: blocksAhead(snapshot, now, readable, (block) => ({ ...block, ...reasonOf(block) })),
     todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "", placeOf(todo.id))),
     proposal: proposalOf(place(snapshot, at, "replan"), readable),
   };

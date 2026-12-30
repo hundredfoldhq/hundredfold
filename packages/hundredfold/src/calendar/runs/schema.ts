@@ -29,12 +29,20 @@ CREATE TABLE IF NOT EXISTS calendar_runs (
   at_risk     TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(at_risk))
 )`;
 
-/** The Todos a run's words can name: those it was shown, and those of every earlier run whose words it was given. */
+/** The Todos a run was shown, any of which its words can name. */
 export const CALENDAR_RUN_TODOS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS calendar_run_todos (
   run_id  TEXT NOT NULL,
   todo_id TEXT NOT NULL,
   PRIMARY KEY (run_id, todo_id)
+)`;
+
+/** The earlier runs whose words a run was given: its own can name whatever theirs could. */
+export const CALENDAR_RUN_WORDS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS calendar_run_words (
+  run_id      TEXT NOT NULL,
+  from_run_id TEXT NOT NULL,
+  PRIMARY KEY (run_id, from_run_id)
 )`;
 
 export const CALENDAR_RUN_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
@@ -48,6 +56,7 @@ CREATE INDEX IF NOT EXISTS idx_calendar_runs_session ON calendar_runs(session_id
 CREATE INDEX IF NOT EXISTS idx_calendar_runs_owner_session ON calendar_runs(owner, session_id) WHERE session_id IS NOT NULL;`,
   },
   { name: "calendar_run_todos", tableDdl: CALENDAR_RUN_TODOS_TABLE_DDL, ddl: `${CALENDAR_RUN_TODOS_TABLE_DDL};` },
+  { name: "calendar_run_words", tableDdl: CALENDAR_RUN_WORDS_TABLE_DDL, ddl: `${CALENDAR_RUN_WORDS_TABLE_DDL};` },
 ];
 
 const isInstant = (value: string | null): boolean => value === null || Number.isFinite(Date.parse(value));

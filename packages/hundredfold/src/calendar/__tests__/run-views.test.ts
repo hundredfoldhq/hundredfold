@@ -380,14 +380,53 @@ describe("an earlier run's words, given to a later run", () => {
     },
   );
 
-  it("stay kept where a later run repeats them without having been shown the Todo itself", async () => {
-    const { open, blockId } = await movedBeside(false);
-    // This one submits without reading the context, so all it has of the other Todo is what the reply says was there before.
+  /**
+   * A first run wrote `WHY`, then the Todo it names was finished and left the calendar. A second run, shown the words and
+   * not the Todo, repeats them on the block.
+   */
+  async function repeatedOnceGone({ privateFirst = false, unrecorded = false } = {}) {
+    const open = await placedTodo("open");
+    const secret = await placedTodo("zebrafish", { estimateMin: 60 }, { department: "home" });
+    // Not the operator's personal board, which every run of their calendar carries whatever it was shown.
+    if (privateFirst) makePrivate(h.db, "home");
+    const [[block], [other]] = [await blocksOf(open), await blocksOf(secret)];
+    // The other Todo's time is the later one, so nothing is moved up, and given a new reason, once it is finished.
+    const first = await applied([move(open, block!.id, "14:00", "15:00", WHY), move(secret, other!.id, "16:00", "17:00")]);
+    if (unrecorded) h.db.prepare("DELETE FROM calendar_run_todos WHERE run_id = ?").run(first.runId);
+    await expectStatus(call("PUT", `/api/work-items/${secret}/status`, { status: "done" }), 200);
+    await settle();
+    // A finished Todo's time stays on the calendar unseen, and marks a run's session with its board, until that goes too.
+    h.db.prepare("DELETE FROM calendar_work_blocks WHERE todo_id = ?").run(secret);
     const second = await freshRun();
-    const done = await submitAs(second.sessionId, { changes: [move(open, blockId, "15:00", "16:00", `${WHY}, again`)], summary: "Moved it." });
-    expect(done.applied[0].before).toMatchObject({ reason: WHY });
+    const told = await contextOf(second.sessionId);
+    expect(told.blocks.find((row: { id?: string }) => row.id === block!.id)).toMatchObject({ reason: WHY });
+    expect(JSON.stringify(told)).not.toContain(secret);
+    await submitAs(second.sessionId, { changes: [move(open, block!.id, "15:00", "16:00", `${WHY}, again`)], summary: "Moved it." });
+    return { open, blockId: block!.id as string };
+  }
+
+  it.each([["was shown the Todo", false], ["is from before that was recorded", true]])(
+    "stay kept once a later run has repeated them, where the run they came from %s",
+    async (_name, unrecorded) => {
+      const { open, blockId } = await repeatedOnceGone({ unrecorded });
+      hide("home");
+      const later = await nextRun(open, blockId);
+      expect(later.replies).not.toContain("zebrafish");
+      expect(later.block).toMatchObject({ reason: "", reasonWithheld: true });
+    },
+  );
+
+  it("are still given once a later run has repeated them, while the owner may read them all", async () => {
+    const { open, blockId } = await repeatedOnceGone({ privateFirst: true });
+    expect((await nextRun(open, blockId)).block).toMatchObject({ reason: `${WHY}, again` });
+  });
+
+  it("carry their private boards on to the run that repeats them, for the people who read it", async () => {
+    const { blockId } = await repeatedOnceGone({ privateFirst: true });
+    const read = async () => (await readCalendar()).blocks.find((row: { id: string }) => row.id === blockId);
+    expect(await read()).toMatchObject({ reason: `${WHY}, again` });
     hide("home");
-    expect((await nextRun(open, blockId)).replies).not.toContain("zebrafish");
+    expect(await read()).toMatchObject({ reason: "", reasonWithheld: true });
   });
 
   it("are kept from it once a Todo it was shown has moved to a board the owner is off", async () => {

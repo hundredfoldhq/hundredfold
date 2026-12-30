@@ -218,10 +218,19 @@ that is more, because a stopped turn is counted after its run has closed.
 | Column | Type | Rules |
 |---|---|---|
 | run_id | text | A `calendar_runs` id; primary key with `todo_id` |
-| todo_id | text | A Todo the run's words can name |
+| todo_id | text | A Todo `calendar_run_context` named to the run |
 
-The Todos `calendar_run_context` named to the run, and those of every earlier run whose words it was given. An earlier run's
-words go to a later run only where the calendar's owner may read every one of them. Rows are only ever added.
+A run with no row is one from before this was recorded, or that never read its context: what it was shown is not known. Rows are only ever added.
+
+### `calendar_run_words` (FR-078)
+
+| Column | Type | Rules |
+|---|---|---|
+| run_id | text | A `calendar_runs` id; primary key with `from_run_id` |
+| from_run_id | text | An earlier run whose words this one was given |
+
+A run's words can name any Todo it was shown, and any that the runs it was given words of could name, followed back when they are
+read. An earlier run's words go to a later run only where the calendar's owner may read every one. Rows are only ever added.
 
 ### `calendar_changes` (FR-072)
 | column | type | notes |

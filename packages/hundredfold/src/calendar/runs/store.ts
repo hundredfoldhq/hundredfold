@@ -166,13 +166,22 @@ export function recordRunTodos(db: DatabaseType, runId: string, todoIds: readonl
   for (const todoId of todoIds) record.run(runId, todoId);
 }
 
-/** Run `to` is given words of run `from`'s, which can name whatever that one's could. */
-export function inheritRunTodos(db: DatabaseType, from: string, to: string): void {
-  db.prepare("INSERT OR IGNORE INTO calendar_run_todos (run_id, todo_id) SELECT ?, todo_id FROM calendar_run_todos WHERE run_id = ?").run(to, from);
+/** Run `to` was given words of run `from`'s, so its own can name whatever those could. */
+export function recordWordsGiven(db: DatabaseType, from: string, to: string): void {
+  db.prepare("INSERT OR IGNORE INTO calendar_run_words (run_id, from_run_id) VALUES (?, ?)").run(to, from);
 }
 
-export const runTodos = (db: DatabaseType, runId: string): string[] =>
-  db.prepare("SELECT todo_id FROM calendar_run_todos WHERE run_id = ?").pluck().all(runId) as string[];
+/** What is recorded of run after run, each statement prepared once: a calendar's runs can go back for years. */
+export function runWordsReader(db: DatabaseType) {
+  const shown = db.prepare("SELECT todo_id FROM calendar_run_todos WHERE run_id = ?").pluck();
+  const given = db.prepare("SELECT from_run_id FROM calendar_run_words WHERE run_id = ?").pluck();
+  return {
+    /** The Todos a run was itself shown; none for a run from before they were recorded. */
+    shownTo: (runId: string) => shown.all(runId) as string[],
+    /** The runs whose words it was given. */
+    givenTo: (runId: string) => given.all(runId) as string[],
+  };
+}
 
 /* ── The owed run (FR-055) ──────────────────────────────────────────────────── */
 
