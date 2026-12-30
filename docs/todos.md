@@ -80,6 +80,9 @@ mark. **Dispatch** still works. Use this for work you will do yourself.
 An agent moves its finished work to **In review** and writes a comment saying what it did. You read it, then move the Todo to **Done** or
 send it back. See [Review finished work](needs-you.md#review-finished-work).
 
+If you move a card to **Done** from its menu by mistake, press **Undo** on the message at the foot of the board. It stays for a
+few seconds.
+
 If a Todo still has open sub-Todos, the menu says how many moving it to **Done** will close with it. You can't cancel a Todo until its
 sub-Todos are closed.
 
