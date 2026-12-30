@@ -283,7 +283,8 @@ describe("words of a store the viewer no longer reads", () => {
     expect(JSON.parse(readDraft(key))).toMatchObject({ from: { store: "board:vault", private: true } })
     await press("Save")
     fireEvent.change(screen.getByRole("textbox", { name: "Text" }), { target: { value: "first, and more" } })
-    // What is left of the draft once the save is in is still that store's.
+    // What is left of the draft once the save is in is still that store's, before the entry is read again.
+    api.entry.mockReturnValue(new Promise(() => {}))
     await act(async () => saved({ entry: { ...next, text: "first", version: 3 } }))
     await waitFor(() => expect(JSON.parse(readDraft(key))).toMatchObject({ text: { now: "first, and more" }, from: { store: "board:vault" } }))
   })
