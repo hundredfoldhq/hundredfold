@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft, waiting on five answers (see [Clarifications](#clarifications)). No plan yet.
+**Status**: Draft, waiting on four answers (see [Clarifications](#clarifications)). No plan yet.
 
 **Input**: Some Todos depend on the order they are done in, repeating Todos included. The calendar and the automatic
 scheduler should support that in general, not for one pair only. Example: a repeating lunchtime walk is always placed
@@ -61,19 +61,14 @@ Agreed before this specification:
 - Q: Does automatic scheduling respect "Blocked by"? → A: Yes. A Todo is placed after the Todo that blocks it.
 - Q: Is the `Blocked` column part of this? → A: No.
 
+Answered while clarifying:
+
+- Q: When the order clashes with something else, which one wins? → A: The order wins over preferred times and deadlines. Fixed
+  times and blocks placed by hand win over the order, and the clash is shown. The earlier one is given time as if it were as
+  urgent as the later one. No minimum or maximum gap.
+
 **Open.** The requirements below are written with the recommended answer, and name the question they rest on, so a
 different answer changes only those.
-
-**Question 1: When the order clashes with something else, which one wins?** It decides whether "always after" is true.
-
-| Option | Description |
-| --- | --- |
-| **A (recommended)** | The order wins over preferred times and deadlines. Fixed times and blocks placed by hand win over the order, and the clash is shown. The earlier one is given time as if it were as urgent as the later one. No minimum or maximum gap for now |
-| B | "Must come after" and "Blocked by" as in A, but "Comes after" is only a preference and gives way to deadlines and preferred times |
-| C | As A, with an optional minimum gap ("at least 2 hours after") |
-
-Why A: the example says "always", and moving the earlier one up avoids most deadline clashes. A preferred time already
-keeps two repeats apart on an ordinary day. A gap can be added later without changing anything else.
 
 **Question 2: What happens when the earlier one's time passes and it was not marked done?** This is the everyday case,
 because people forget to tick things off, and the scheduler then plans the earlier one again later in the day.
@@ -256,11 +251,11 @@ pages and the At risk list.
 - **FR-010**: Automatic scheduling MUST place all of the later one's work after the end of the earlier one's last planned time,
   for "Comes after", "Must come after" and "Blocked by", in every way work is placed: a new placement, a repair, a re-plan, work
   moving up into freed time, and the coming days of a repeat.
-- **FR-011**: The order MUST win over preferred times and over soft and hard deadlines (Question 1).
+- **FR-011**: The order MUST win over preferred times and over soft and hard deadlines.
 - **FR-012**: Fixed times and blocks placed by hand MUST NOT be moved by an order. Where the later one is held in place by one,
-  the earlier one MUST be placed before it if there is room (Questions 1 and 5).
+  the earlier one MUST be placed before it if there is room (Question 5).
 - **FR-013**: When work competes for time, the earlier one MUST be treated as at least as urgent as the most urgent Todo that
-  waits for it, by deadline and by priority (Question 1).
+  waits for it, by deadline and by priority.
 - **FR-014**: A scheduler run's change that breaks an order MUST be refused like any other broken rule, with the reason.
 - **FR-015**: An earlier one that is done MUST NOT hold anything back, whenever it was done.
 - **FR-016**: When the earlier one is open and has no planned time, a later one under "Must come after" or "Blocked by" MUST be
@@ -333,6 +328,6 @@ pages and the At risk list.
 ## Out of Scope
 
 - The `Blocked` column, and releasing Todos from it.
-- Minimum or maximum gaps, unless Question 1 is answered with C.
+- Minimum or maximum gaps.
 - "Finish together", "start together" and other kinds of dependency.
 - Planning one person's work around the time on another person's calendar.

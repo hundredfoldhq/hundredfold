@@ -31,7 +31,6 @@
 
 ## Notes
 
-- Five questions are open. They are listed together under Clarifications, not asked one at a time, because they are answered
-  outside a live session. Requirements that rest on one name it.
+- The questions still open are listed under Clarifications. Requirements that rest on one name it.
 - "What exists today" cites code on purpose, as this repository's specifications do. The requirements themselves name none.
 - Next: record the answers, then `/speckit-plan`.
