@@ -2923,6 +2923,8 @@ const QUOTED_NAME = new RegExp(
 );
 /** One of the gateway's own headers, up to a value on its line: the rules for a header's plain value do not name it. */
 const OWN_PLAIN = new RegExp(String.raw`${OWN_HEADER}[ \t]*:[ \t]*${CONTINUATIONS}(?=\S)`, "gi");
+/** One of them continued: a rule for a line's value takes the backslash before the one for a header reads it. */
+const OWN_CONTINUED = new RegExp(String.raw`${OWN_HEADER}[ \t]*:[ \t]*(?:${CONTINUATION}${INDENT})+${VALUE_START}`, "gi");
 /** What may also be glued to a quoted header here, as the `-k` of `"x-api-key:"-k`. */
 const WIDE_GLUED_TO_QUOTE = /[\w$"'-]/y;
 
@@ -3038,9 +3040,123 @@ function earlyHeaderSpans(text: string): Span[] {
   });
 }
 
+/** A space within a cookie header: as it is, escaped, a tab as a string writes it, or a continuation. */
+const COOKIE_GAP = String.raw`(?:\\{0,16}[ \t]|\\{1,16}t|${CONTINUATION})`;
+/** A request's cookie header, or with `set-` a response's, up to its first pair. */
+const COOKIE_HEADER = new RegExp(String.raw`(set-)?cookie${COOKIE_GAP}{0,8}\\{0,16}:`, "gi");
+/** A cookie's name, its `=`, and a quote that opens its value. */
+const COOKIE_NAME = new RegExp(String.raw`${COOKIE_GAP}{0,8}[\w!#$%&*+.^|~-]{1,256}=(\\{0,7}["'])?`, "y");
+/** Characters of a cookie's value, and a `'` or a comma that the value goes on after. */
+const COOKIE_VALUE = /[^\s;,"'\\]+|[,'](?=[^\s;,"'\\)\]}])/y;
+const COOKIE_QUOTE = /\\{0,7}["']/y;
+const COOKIE_NEXT = new RegExp(String.raw`${COOKIE_GAP}{0,8}\\{0,16};`, "y");
+
+/** The values of the cookies in cookie headers. Of a `Set-Cookie`, the first: the rest are its attributes. */
+function cookieSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  let read = 0;
+  for (const m of text.matchAll(COOKIE_HEADER)) {
+    // A name inside a value already read.
+    if (m.index < read) continue;
+    let at: number | undefined = m.index + m[0].length;
+    while (at !== undefined) {
+      COOKIE_NAME.lastIndex = at;
+      const name = COOKIE_NAME.exec(text);
+      if (!name) break;
+      const from = COOKIE_NAME.lastIndex;
+      let to = from;
+      for (let next = endOf(COOKIE_VALUE, text, to); next !== undefined; next = endOf(COOKIE_VALUE, text, to)) to = next;
+      if (to > from) spans.push([from, to]);
+      read = to;
+      const closed = name[1] ? (endOf(COOKIE_QUOTE, text, to) ?? to) : to;
+      at = m[1] ? undefined : endOf(COOKIE_NEXT, text, closed);
+    }
+  }
+  return spans;
+}
+
+/** A line break as a string writes it. Matched from the first backslash of its run, or a long run would be quadratic. */
+const WRITTEN_LINE_BREAK = /(?<!\\)\\+(?:r\\+)?n/g;
+/** What stands before the last word of a line, when a rule takes that word, and any written break glued to it, as a value. */
+const BEFORE_TAKEN_WORD = new RegExp(
+  String.raw`(?:Bearer|Basic|x-api-key\s*:|(?:token|secret|pass|pwd|_key)\w{0,64}\s*=|${SECRET_OPTION_NAME}|--user|--proxy-user|\s-[\w#]{0,24}u)\\{0,16}\s*$`,
+  "i",
+);
+/** Or what that word itself holds: `API_TOKEN=x`, `--password=x`, `x-api-key:x`, `-ume:x`. */
+const TAKEN_WORD = new RegExp(String.raw`(?:token|secret|pass|pwd|_key)\w{0,64}=|x-api-key:|${SECRET_OPTION_NAME}=|^-[\w#]{0,24}u(?=[^:]*:)`, "i");
+
+/**
+ * Where `shown`, which is `text` with parts of it replaced by a mark, has the marks. What stands between two marks
+ * may be found in more than one place: each replaced part is taken from the first it can start to the last it can end.
+ */
+function replacedSpans(text: string, shown: string): Span[] {
+  if (text === shown) return [];
+  const [head, ...kept] = shown.split(/\[REDACTED(?: PRIVATE KEY)?\]/);
+  const tail = kept.pop() ?? "";
+  const starts = [head.length];
+  for (const part of kept) starts.push(text.indexOf(part, starts[starts.length - 1]) + part.length);
+  const ends = [text.length - tail.length];
+  for (let i = kept.length - 1; i >= 0; i -= 1) ends.unshift(text.lastIndexOf(kept[i], ends[0] - kept[i].length));
+  return starts.map((from, i): Span => [from, ends[i]]);
+}
+
+/**
+ * Whether a rule can take what follows `line` for more of its last value. `taken` says so of the line before, whose
+ * value goes on over a line with no space in it.
+ */
+function takesNextLine(line: string, taken: boolean): boolean {
+  let at = line.length;
+  while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
+  return (at === 0 && taken) || TAKEN_WORD.test(line.slice(at)) || BEFORE_TAKEN_WORD.test(line.slice(Math.max(0, at - 64), at));
+}
+
+/** What `line`, which starts at `from` in its text, has hidden when it is read by itself, inside the strings open there. */
+function lineAloneSpans(line: string, from: number, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
+  const outer = [...openAt(from)];
+  const late = lateSpans(line);
+  return replacedSpans(line, hideLast(redactPart(line, outer, lenientAt ? [...lenientAt(from)] : outer, late), late));
+}
+
+/**
+ * What the lines that a string writes (`\\n`) have to hide besides what is found in the whole text. There, the break's
+ * letter stands before a line's first word, so a late option is not seen; and the last value of the line before can
+ * take a name, so such a line is read by itself. These places are only added: no rule reads other text for them.
+ */
+function writtenLineSpans(text: string): Span[] {
+  const breaks = [...text.matchAll(WRITTEN_LINE_BREAK)];
+  if (breaks.length === 0) return [];
+  const openAt = openStrings(text, []);
+  const lenientAt = WORD_ENDS_IN_QUOTE.test(text) ? openStrings(text, [], endsWord) : undefined;
+  const spans: Span[] = [];
+  let taken = takesNextLine(text.slice(0, breaks[0].index), false);
+  let from = 0;
+  for (let i = 0; i < breaks.length; i += 1) {
+    // A break within the indent of the line before it.
+    if (breaks[i].index < from) continue;
+    from = pastBreaks(text, breaks[i].index + breaks[i][0].length);
+    let next = i + 1;
+    while (next < breaks.length && breaks[next].index < from) next += 1;
+    const whole = text.slice(from, breaks[next]?.index ?? text.length);
+    // Bounded, as `redactLargeText` bounds what is read at once.
+    const line = whole.slice(0, REDACT_CHUNK);
+    const found = taken ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line), ...lateOptionSpans(line)];
+    append(spans, found.map(([a, b]): Span => [a + from, b + from]));
+    taken = takesNextLine(whole, taken);
+  }
+  return spans;
+}
+
+/** The places that are hidden after every rule has read the text, in the order that they start in. */
+function addedSpans(text: string): Span[] {
+  const spans = lateSpans(text);
+  append(spans, writtenLineSpans(text));
+  if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
+  return spans.sort((a, b) => a[0] - b[0]);
+}
+
 export function redactText(input: string): string {
   const text = String(input ?? "");
-  const late = lateSpans(text);
+  const late = addedSpans(text);
   return hideLast(redactPart(text, [], [], late), late);
 }
 
@@ -3058,6 +3174,7 @@ function hideLast(text: string, late: Span[]): string {
   // All over the same text: hidden first, a header's credential could be the option that another goes by.
   const last = lateOptionSpans(hidden);
   append(last, credentialHeaderSpans(hidden));
+  append(last, cookieSpans(hidden));
   append(last, late);
   return redactSpans(hidden, last.map((span) => overKeyMark(hidden, overMark(hidden, span))));
 }
@@ -3713,7 +3830,7 @@ export function redactLargeText(input: string): string {
   const isCurls = curlCommands(withoutKeys);
   const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
-  const lateIn = spansInOrder(lateSpans(withoutKeys));
+  const lateIn = spansInOrder(addedSpans(withoutKeys));
   const late: Span[] = [];
   let carryLate: Span[] = [];
   let kept = 0;
