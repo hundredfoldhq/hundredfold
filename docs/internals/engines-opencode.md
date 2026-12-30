@@ -357,6 +357,9 @@ opencode run --format json --dangerously-skip-permissions \
   [-m provider/model] [-s <session>]
 ```
 
+On OpenCode 2 the command also has `--standalone`, `PWD` is set to the session's folder (`run` takes the folder it works in from
+`PWD`, which otherwise says where the gateway was started), and a turn with MCP servers is started through a launcher, below.
+
 The prompt goes on **stdin**, never argv: `run` takes its message as trailing positionals, so a prompt beginning with a dash would be read as a flag, and a long one would run into `ARG_MAX`.
 
 opencode emits one JSON event per stdout line:
@@ -440,6 +443,29 @@ the staged servers connected, plus one second: a session created straight
 after `connected` could still miss their tools. A server that does not
 connect within the bootstrap budget is logged (`MCP server(s) not
 connected`), and the turn runs without its tools.
+
+### MCP tools in `run` mode (OpenCode 2)
+
+2.x builds each model request from the tools registered at that moment, and `run` sends the prompt without waiting for MCP
+servers; 1.x waits for them itself. A plugin cannot hold it back: once a plugin's package is cached, its `setup` runs before the
+MCP servers are even registered. So the gateway starts such a turn through `assets/opencode/run-with-tools.mjs`, which:
+
+1. starts a private `opencode serve` on the loopback with a one-off password;
+2. waits until the staged servers have connected for the folder the turn works in (a resumed session keeps the folder it was made
+   in), plus one second, as server mode does;
+3. runs the same command with `--server` in place of `--standalone`, passing stdin, stdout and the exit code through;
+4. stops the server.
+
+A warm turn takes about a second longer for it. A server that fails to connect costs its tools; one still `pending` after 30
+seconds no longer holds the turn, nor does one that is still not listed 15 seconds after the server's first answer (its list starts
+out empty). A 5xx is a server still booting; a 4xx for the folder means it is gone. A server that exits before it is ready is
+started again, twice at most: several starting together in a new home race to create the database, and the losers exit. If `opencode serve`
+still does not answer, the command runs as before, with `--standalone`.
+The password is in the environment of the turn's own shell tool and of MCP servers that opencode launches from its own config, as
+in server mode. A remote host is sent its own copy of the script, so its `hundredfold` install does not matter.
+
+Not covered: a gateway running on Windows (a kill would not reach the launcher's children), and a turn whose `cliFlags` choose a
+server (`--server`, `--no-standalone`).
 
 ---
 

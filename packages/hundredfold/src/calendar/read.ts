@@ -3,6 +3,7 @@ import { heldChangeLabels } from "../gateway/held/annotation.js";
 import { ANY_TIME_FLEX } from "./preferred-time.js";
 import { isPlaced } from "./apply.js";
 import { blockChangesSince, type CalendarChange } from "./changes.js";
+import { doneAhead } from "./done-ahead.js";
 import { ignoredCalendars, listEvents, readExternalEvents } from "./google/events-store.js";
 import { externalId } from "./google/shape.js";
 import { listBusy, listOverrides, type BusyBlock, type DayOverride } from "./placement-store.js";
@@ -66,7 +67,7 @@ interface BlockExtras {
 const doneOf = (status: string | undefined): { todoDone?: true } => (status === "done" ? { todoDone: true } : {});
 
 function blocksIn(
-  query: PlacementQuery, snapshot: PlacerSnapshot, titles: Map<string, string>, states: Map<string, string>, linked: ReadonlySet<string>,
+  query: PlacementQuery, blocks: readonly PlacerBlock[], titles: Map<string, string>, states: Map<string, string>, linked: ReadonlySet<string>,
 ) {
   const stored = query.db.prepare(
     `SELECT block.id, block.reason, todo.status, ts.estimate_min AS estimateMin, ts.estimate_kind AS estimateKind, pt.time AS preferredTime, pt.flex_min AS preferredFlexMin
@@ -76,7 +77,7 @@ function blocksIn(
   ).all(query.owner) as BlockExtras[];
   const extras = new Map(stored.map((block) => [block.id, block]));
   const seenTwice = (block: PlacerBlock) => block.source === "fixed" && linked.has(block.todoId);
-  return snapshot.blocks.filter(overlapping(query.range)).filter((block) => !seenTwice(block)).map((block) => ({
+  return blocks.filter(overlapping(query.range)).filter((block) => !seenTwice(block)).map((block) => ({
     id: block.id, todoId: block.todoId, title: titles.get(block.todoId) ?? null, start: block.start, end: block.end,
     source: block.source, pinned: block.pinned, doneMin: block.doneMin, deadlineState: states.get(block.todoId) ?? null,
     estimateMin: extras.get(block.id)?.estimateMin ?? null, estimateKind: extras.get(block.id)?.estimateKind ?? null,
@@ -216,17 +217,19 @@ export function placementView(query: PlacementQuery): PlacementView {
   const result = isPlaced(db, owner, config) ? place(snapshot, at, "repair") : undefined;
   const states = new Map((result?.deadlines ?? []).map((status) => [status.todoId, status.state]));
   leaveUnmarked(db, states, snapshot.timeZone);
-  const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...snapshot.blocks.map((block) => block.todoId)]);
+  // Those done before they began hold no time, so the placer has none of them: they are still what was planned, and shown.
+  const blocks = [...snapshot.blocks, ...doneAhead(db, owner, now)].sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
+  const titles = titlesOf(db, [...snapshot.todos.map((todo) => todo.id), ...blocks.map((block) => block.todoId)]);
   const days = datesOf(range, snapshot.timeZone);
   // Time another calendar keeps by hand for this one's Todos is planned work too: it holds the Todo, and is when it is next planned.
   const planned = [...snapshot.blocks, ...(snapshot.elsewhere ?? [])];
-  const external = externalIn(db, owner, snapshot.timeZone, range, snapshot.blocks);
+  const external = externalIn(db, owner, snapshot.timeZone, range, blocks);
   return {
     external,
     overrides: listOverrides(db, owner).filter((override) => override.date >= days.first && override.date <= days.last)
       .map(({ date, kind, ranges, reason }) => ({ date, kind, ranges, reason })),
     busy: busyIn(listBusy(db, owner), snapshot, range),
-    blocks: blocksIn(query, snapshot, titles, states, new Set(external.flatMap(({ todoId }) => todoId ?? []))),
+    blocks: blocksIn(query, blocks, titles, states, new Set(external.flatMap(({ todoId }) => todoId ?? []))),
     atRisk: result ? atRiskView(result, titles) : [],
     days: (result?.days ?? []).filter((day) => day.date >= days.first && day.date <= days.last),
     changedSinceSeen: changedSinceSeen(db, owner, now),

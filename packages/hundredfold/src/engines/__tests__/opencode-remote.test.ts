@@ -49,6 +49,7 @@ const hoisted = vi.hoisted(() => ({
   reaps: [] as { handle: Record<string, unknown>; engineName: string; spawnsSoFar: number }[],
   /** Flipped by one case to prove an unready host never reaches spawn. */
   ready: true,
+  runLauncher: undefined as { script: string; servers: string[] } | undefined,
   /** Flipped by one case to drop the staged opencode config. */
   withConfig: true,
   /** What the host's `opencode --version` said, as its facts carry it. */
@@ -164,6 +165,7 @@ vi.mock("../remote-stage.js", async (importOriginal) => {
         sessionHome: REMOTE_HOME,
         envFilePath: `${REMOTE_HOME}/tmp/session-env.sh`,
         ...(hoisted.withConfig ? { opencodeConfigPath: `${REMOTE_HOME}/tmp/opencode.json` } : {}),
+        ...(hoisted.runLauncher ? { opencodeRunLauncher: hoisted.runLauncher } : {}),
       };
     }),
   };
@@ -309,6 +311,16 @@ describe("OpencodeEngine — a remote agent's turn runs on the other machine", (
     // A self-upgrade mid-session would swap the binary under a conversation
     // opencode is still holding in its own store on that host.
     expect(command).toContain("OPENCODE_DISABLE_AUTOUPDATE='1'");
+  });
+
+  it("starts the host's opencode through the run launcher when one was staged, with the host's node", async () => {
+    hoisted.opencodeVersion = "2.0.29";
+    hoisted.runLauncher = { script: `${REMOTE_HOME}/tmp/opencode-run.mjs`, servers: ["hundredfold"] };
+    await engine().run(runOpts());
+    hoisted.runLauncher = undefined;
+
+    expect(remoteCommand()).toContain(`'/home/builder/.nvm/versions/node/v22.22.3/bin/node' '${REMOTE_HOME}/tmp/opencode-run.mjs' '["hundredfold"]' '${REMOTE_BIN}' 'run'`);
+    expect(hoisted.prepareCalls.at(-1)).toMatchObject({ opencodeRunTurn: true });
   });
 
   it("sets OPENCODE_DISABLE_FFF by default and leaves it out when disableFff is off", async () => {

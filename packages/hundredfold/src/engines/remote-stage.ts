@@ -30,6 +30,7 @@ import type { OpencodeAccountStaging } from "./opencode-accounts.js";
 import { opencodeApiOf } from "./opencode-version.js";
 import { commandPolicyPluginEntry } from "./opencode-command-policy.js";
 import { commandTimeoutPluginEntry, remoteAssetsDir } from "./opencode-command-timeout.js";
+import { mcpServersToAwait, runLauncherSource } from "./opencode-run-launcher.js";
 import { parseOpencodeVersion } from "../shared/opencode-bin-version.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { readHostAsset, relayStampShellCheck } from "../shared/host-assets.js";
@@ -1300,6 +1301,8 @@ export interface PrepareRemoteSessionOpts {
   /** opencode only: list Hundredfold's command-timeout plugin in the staged config
    *  (opencode-command-timeout.ts), from this host's own hundredfold install. */
   opencodeCommandTimeout?: boolean;
+  /** opencode only: a `run` turn, which on 2.x is started through a launcher copied to the host (opencode-run-launcher.ts). */
+  opencodeRunTurn?: boolean;
   /** opencode only: the declared accounts. Each gets a `provider` block in the staged config, and its key
    *  goes into a 0600 file of its own (never the command line, never the session-env file the terminal
    *  view sources too). */
@@ -1353,6 +1356,8 @@ export interface RemoteOpencodeStaging extends RemoteSessionStagingBase {
    *  unauthenticated. opencode generates its own session ids, so sessions
    *  sharing that one store cannot collide the way pi's would. */
   opencodeConfigPath?: string;
+  /** A 2.x `run` turn with MCP servers: the launcher copied to the host, and the servers it waits for. */
+  opencodeRunLauncher?: { script: string; servers: string[] };
   /** Remote path of the 0600 file exporting the declared accounts' keys, staged when the session has accounts.
    *  Sourced by the remote `run` and `serve` commands alone: the terminal view's `opencode attach` is a client
    *  of that server and holds no key. Not {@link RemoteSessionStagingBase.envFilePath}, which the view sources. */
@@ -1505,14 +1510,29 @@ async function stageOpencodeBatch(
     ...(scope ? { scoped: scopedRemoteOpencodeConfig(scope.department, scope.realStageDir), departmentFileRoots: remoteDepartmentFileRoots(opts.target) } : {}),
   });
   const accountKeysFilePath = opts.opencodeAccounts ? await stageAccountKeysFile(destination, sessionHome, opts.opencodeAccounts.env) : undefined;
+  const runLauncher = await stageRunLauncher(opts, base, resolvedMcp);
   const scoped = scope ? scopedOpencodeStaging(scope.realStageDir, scopedDirs, sessionHome, staged, destination) : undefined;
   return {
     ...base,
     engine: "opencode",
     ...(staged ? { opencodeConfigPath: staged.configPath } : {}),
     ...(accountKeysFilePath ? { accountKeysFilePath } : {}),
+    ...(runLauncher ? { opencodeRunLauncher: runLauncher } : {}),
     ...(scoped ? { scoped } : {}),
   };
+}
+
+/** Copy the run launcher into the session's own folder, so it does not depend on the host's install; nothing but for a `run` turn with a server to wait for. */
+async function stageRunLauncher(
+  opts: PrepareRemoteSessionOpts,
+  { destination, sessionHome }: RemoteSessionStagingBase,
+  resolvedMcp: ResolvedMcpConfig | undefined,
+): Promise<RemoteOpencodeStaging["opencodeRunLauncher"]> {
+  const servers = opts.opencodeRunTurn ? mcpServersToAwait(opencodeApiOf(opts.facts.opencodeVersion), resolvedMcp) : [];
+  if (servers.length === 0) return undefined;
+  const script = path.posix.join(sessionHome, "tmp", "opencode-run.mjs");
+  await stageRemoteFile(destination, script, fs.readFileSync(runLauncherSource(), "utf-8"));
+  return { script, servers };
 }
 
 /** A scoped session's staging as the pool reads it back against, or a refusal when the config or the folders did not come out: a scoped server is never started without them. */
