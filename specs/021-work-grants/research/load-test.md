@@ -15,8 +15,9 @@ with the feature off and the OpenCode stop cases ran at `5ba284e47`. The agent r
 | | | |
 |---|---|---|
 | SC-001, limits under load | **met** | Each kind of limit was pressed and held, and the same work without the feature went over it |
-| SC-002, reserve and status | **met** | An idle session is 6.1 times slower with the session ceiling full (no target) |
-| SC-003, mixed endings | **met; `grant cancel` missed the 5 s limit** | 142 requests, none held, running or missing. One `grant cancel` in 12 cleared in 5.5 s |
+| SC-002, reserve and status | **met** | The reserve command took 1.15 times as long as on the idle machine (1.5 allowed), 8.3 times without the feature |
+| SC-003, mixed endings | **missed: 3 of 142 requests lost from the record** | A hard reset of the machine lost the newest 3 requests: the record is not flushed to disk at each write. Nothing stayed held or running |
+| Five seconds until nothing is left (user story 1) | **missed after `hundredfold stop`** | 134 of the 136 timed endings were inside it. The 2 grants of the stopped gateway's sessions took 34 s, nearly all of it the `stop` command starting under emulation |
 | SC-004, agents run tests under a grant | **met, on an earlier build** | 20 of 20 (at least 19 asked), at `82d5a0edb`. The Claude Code hook, the rules for what is wrapped and the skill text changed before `5ba284e47`, and the runs were not repeated |
 | SC-005, off is unchanged | **met, three accepted differences** | See below |
 
@@ -29,112 +30,143 @@ every limit. The run without the feature is the same work with no limit. CPU tim
 Two shorter measurements followed, each with and without: a 2 CPU grant alone with 4 busy threads, and one session alone
 with the all-sessions limit raised to 2, so that its own limit of 1 is the one in the way.
 
+The heavy work goes on until the last measurement of SC-002 is over, and the results are refused unless every one of
+those measurements lies wholly inside it. Everything in this section, the endings below and the timing of `grant cancel`
+come from one run of `drive.sh all`.
+
 A guest under emulation cannot see time its host kept it waiting, so the host's side was sampled too. The host's load was
-9 to 16, and it gave the machine its 4 CPUs while all four were busy.
+1.3 to 9.3. While the machine was full without the feature the host gave it its 4 CPUs (median 4.0, fewest 3.96 over 5 s),
+and never less than 1.08 while the one-CPU command was timed on the idle machine. Two limits of that check: it lets the
+host fall about 10% short, which would matter only for a ratio close to 1.5, and a host that was slow in all three idle
+measurements but not under load would go unseen.
 
 ### SC-001: most CPUs used over any 30 s window
 
 | What | Limit | Allowed (+5%) | With | | Without |
 |---|---|---|---|---|---|
-| One command alone (a grant of 1 CPU) | 1 | 1.05 | 1.002 | met | 3.935 |
-| A grant of 2 CPUs alone | 2 | 2.10 | 2.003 | met | 3.980 |
-| One session alone (all sessions may use 2) | 1 | 1.05 | 1.002 | met | 3.970 |
-| All grants | 2 | 2.10 | 1.965 | met | 2.224 |
-| All sessions | 1 | 1.05 | 1.004 | met | 3.617 |
-| Each of three sessions | 1 | 1.05 | 0.445 | within: the all-sessions limit held them lower | 1.241 |
-| Grant of command 1 | 1 | 1.05 | 1.002 | within | 0.556, within too |
-| Grant of command 2 | 1 | 1.05 | 0.918 | within | 0.556, within too |
-| Grant of command 3 | 2 | 2.10 | 1.965 | within | 0.559, within too |
-| Grant of command 4 | 1 | 1.05 | 0.925 | within | 0.558, within too |
+| One command alone (a grant of 1 CPU) | 1 | 1.05 | 1.002 | met | 3.903 |
+| A grant of 2 CPUs alone | 2 | 2.10 | 2.003 | met | 3.986 |
+| One session alone (all sessions may use 2) | 1 | 1.05 | 1.002 | met | 3.977 |
+| All grants | 2 | 2.10 | 1.983 | met | 2.241 |
+| All sessions | 1 | 1.05 | 1.003 | met | 2.830 |
+| Each of three sessions | 1 | 1.05 | 0.384 | within | 0.968, within too |
+| Grant of command 1 | 1 | 1.05 | 0.979 | within | 0.566, within too |
+| Grant of command 2 | 1 | 1.05 | 0.983 | within | 0.559, within too |
+| Grant of command 3 (asked for 2, was given the 1 that was free) | 1 | 1.05 | 0.998 | within | 0.561, within too |
+| Grant of command 4 | 1 | 1.05 | 0.994 | within | 0.557, within too |
 
-The last four rows show nothing by themselves: without the feature, four commands and three sessions share 4 CPUs, so
-none of them reaches its grant's size anyway. A grant's own limit is shown by the first two rows.
+The last five rows show nothing by themselves: without the feature, four commands and three sessions share 4 CPUs, so
+none of them reaches its limit anyway. A grant's own limit and a session's are shown by the first three rows.
 
 A limit that is never reached looks like one that holds, so only windows that used at least 95% of it show anything:
 
 | What | Windows at 95% or more |
 |---|---|
 | A grant of 2 CPUs alone, one session alone | all 17 of each |
-| All grants (2 CPUs) | 64 of 273 |
-| Grants of commands 1 and 3 | all of their windows (64 and 63) |
-| Grants of commands 2 and 4 | **none** of 63: they ran together while the sessions had their 1 CPU and the unlimited probe and gateway took more than 1, so the machine was full |
-| All sessions (1 CPU) | 242 of 273 |
-| Without the feature, the whole machine (4 CPUs) | 234 of 248 |
+| All grants (2 CPUs) | 101 of 207 |
+| Grants of commands 1 and 2 | 15 of 92 each |
+| Grants of commands 3 and 4 | all 63 of each |
+| All sessions (1 CPU) | all 207 |
+| Without the feature, the whole machine (4 CPUs) | all 524 |
 
 ### SC-002: the reserve, the status request, and a session doing nothing heavy
 
 | What | Idle | Loaded, with | Ratio | | Loaded, without | Ratio without |
 |---|---|---|---|---|---|---|
-| One-CPU command in the reserve, ms (median of 9) | 5565 | 6025 | 1.08 | met | 21956 | 3.95 |
-| The same, slowest of 9 | 5984 | 7536 | 1.35 | | 49972 | |
-| Gateway status, slowest ms (under 1000) | 187 | 135 | 133 asked, 0 failed | met | 1029 | 121 asked, 0 failed |
-| Idle session starts a small program, ms (median of 10, no target) | 446 | 2713 | **6.1** | | 385 | 0.86 |
+| One-CPU command in the reserve, ms (median of 9) | 5726 | 6609 | 1.15 | met | 47780 | 8.34 |
+| The same, slowest of 9 | 6651 | 7480 | 1.31 | | 51889 | |
+| Gateway status, slowest ms (under 1000) | 130 | 154 | 49 asked, 0 failed | met | 1697 | 256 asked, 0 failed |
+| Idle session starts a small program, ms (median of 10, no target) | 435 | 2239 | **5.15** | | 2539 | 7.84 |
 
-"Idle" is the faster of the two idle measurements. Without the feature the reserve command misses its target four times
-over. The status request goes over 1 s only just (1029 ms), so that row shows less.
+The one-CPU command was timed on the idle machine three times: with the feature off (5726 ms), on (5954) and on again
+after the load (5793). They are at most 4% apart, and the ratios use the fastest. The idle session's ratios each use the
+idle measurement of their own kind, 435 ms with the feature and 324 without. In both runs the gateway and the one-CPU
+command were in the same place, outside every limit.
 
-**A session that is doing nothing heavy gets slower when other sessions fill the all-sessions limit**: it shares that
-1 CPU with them. Here a small program took 6.1 times as long to start (2.1 to 6.1 s over ten starts). Without the feature
-it did not slow down. On a machine that runs many sessions, raise `sessionsCpus`.
+**A session that is doing nothing heavy still gets slower when other sessions fill the all-sessions limit**: it shares
+that 1 CPU with them. Here a small program took 5.15 times as long to start (1.8 to 3.2 s over ten starts). Without the
+feature it slowed down more, 7.84 times, as everything did. On a machine that runs many sessions, raise `sessionsCpus`.
 
-The four commands took 288, 101, 194 and 100 s from asking to ending with grants, which includes waiting in line, and 93
-to 94 s without. All ended with exit code 0.
+The four commands took 128, 128, 216 and 216 s from asking to ending with grants, which includes waiting in line, and 538
+to 539 s without; each works until the measurements are over, so these are not a comparison of speed. All ended with exit
+code 0.
 
 ## SC-003: mixed endings
 
-142 requests, on a gateway with 2 CPUs for grants at 1 each, ended in mixed ways. An ending was sent only once the
-command's work was running, or the request was waiting. At the end no scope was held, the gateway's record had no grant
-open, `grant list` was empty, and every request was in both records with the same state (SC-003 asks for at least 50).
+142 requests, on a gateway with 2 CPUs for grants at 1 each, ended in mixed ways (SC-003 asks for at least 50). An ending
+was sent only once the command's work was running, or the request was waiting. At the end no scope was held, the gateway's
+record had no grant open and `grant list` was empty. 139 requests were in both records with the same state. **The other 3
+were in neither.**
+
+"Cleared" is the time until neither the grant's scope nor any process of the command was left, counted from the moment
+the ending was asked for.
 
 | How it was to end | Requests | Ended as | Slowest to clear, s |
 |---|---|---|---|
-| Finished | 9 | 9 `finished` | 0.3 |
-| Failed (exit 3, returned to the caller) | 9 | 9 `failed` | 0.4 |
-| Caller killed | 9 | 6 running: `cancelled`. 3 waiting: `gave-up` once the kept place ran out | 0.4 |
-| Agent stopped (also with the grant in a background job, and with the engine killed) | 9 | 9 `cancelled` | 1.0 |
-| Gateway stopped with the normal command | 4 | The 2 of its sessions: `cancelled`, "its session's engine ended". The 2 a person asked for: `finished` | 0.3 |
-| Gateway killed | 4 | 4 `finished`: the work goes on without the gateway | 0.4 |
-| Stopped as the work starts | 82 | 82 `cancelled`, exit 130 | 5.5 for `grant cancel`, under 1 otherwise (see below) |
-| Around those (2 timing a start, 8 holders killed to free the CPU) | 10 | 2 `finished`, 8 `cancelled` | |
+| Finished | 9 | 9 `finished` | 0.5 |
+| Failed (exit 3, returned to the caller) | 9 | 9 `failed` | 0.5 |
+| Caller killed | 9 | 6 running: `cancelled`. 3 waiting: `gave-up` once the kept place ran out | 0.4 (CPUs free after 0.6) |
+| Agent stopped (also with the grant in a background job, and with the engine killed) | 9 | 9 `cancelled` | 0.8 |
+| Gateway stopped with the normal command: its sessions' grants, 1 running and 1 waiting | 2 | 2 `cancelled`, "its session's engine ended" | **34.3** |
+| The same: grants a person asked for, 1 running and 1 waiting | 2 | 2 `finished`: they go on without the gateway | 0.4 |
+| Gateway killed | 4 | 4 `finished`: the work goes on without the gateway | 0.5 |
+| Stopped as the work starts | 82 | 82 `cancelled`, exit 130 | 4.9 for `grant cancel`, 0.5 otherwise |
+| Around those (2 timing a start, 8 holders killed to free the CPU) | 10 | 2 `finished`, 8 `cancelled` | 0.5 (CPUs free after 0.7) |
 | Machine rebooted: 2 running, 1 waiting | 3 | 3 `cancelled` | not timed |
-| Machine reset (no shutdown): 2 running, 1 waiting | 3 | 2 `lost`, 1 `gave-up` | not timed |
+| Machine reset (no shutdown): 2 running, 1 waiting | 3 | **3 not in the record** | not timed |
 
-The work of both running grants was checked alive while the gateway was down. The one stopped with its session is the
-spec's rule: grants of sessions that a restart stops end with them. After a restart of the machine, nothing of the
-commands was running before the gateway was back.
+What went on without the gateway was checked at work while the gateway was down. After a restart of the machine, nothing
+of the commands was running before the gateway was back.
 
 The 82 stops as the work starts are 62 Ctrl-C typed at a real terminal (every 25 ms across the measured start time, for
 a plain command and for `--shell`), 16 Ctrl-C or `grant cancel` 0 to 800 ms after the grant said it started, and 4
 `grant cancel` of a waiting request as its turn came.
 
+### Lost from the record after a reset
+
+The machine was reset, as by its power button, about 48 s after the last of three requests was made. Afterwards none of the
+three was in the host's record or the gateway's. The spec wants them recorded as lost.
+
+The host's record is a SQLite database in WAL mode, opened without setting `synchronous`. The SQLite build in use then
+does not flush each write to disk, so a power cut loses whatever the system had not written back yet. How much that is
+depends on timing. A separate check in the same machine wrote 10 rows to each of two small databases, reset it straight
+away, and did so three times. The one opened as the record is kept none of its 30 rows. The one with `synchronous = FULL`
+kept all 30. The product itself was not changed or tried with that setting.
+
+A clean reboot lost nothing, and neither did killing the gateway.
+
 ### The five seconds
 
-User story 1 allows five seconds from an ending until nothing it started is left. Every other ending here was well inside
-that, the slowest at 1.0 s. `grant cancel`, counted from the command being run, **missed it**:
+User story 1 allows five seconds from an ending until nothing it started is left and its CPUs are free. One watch looked
+at both from the moment the ending was asked for. A control shows that it can miss: a process left behind for 4.0 s was
+seen for 4.1 s. Of the 136 timed endings, 134 were inside the five seconds.
 
-- In the full run all 12 read 5.2 to 6.7 s. That run looked for the work only after the command had returned, so each
-  figure is an upper bound.
-- The script was changed to watch while the command runs, and the stops as the work starts were run again, all 92, in a
-  fresh machine. The 12 cancels cleared in up to 5.5 s, and **one, at 5.5 s, was over** (the next slowest was 4.9 s). In
-  one of the 12 the waiting work never started. The commands returned about 0.3 s after the work had gone, so looking
-  late explains little of the difference between the two runs; times are uneven under emulation.
-- The time goes on the command itself. In a separate probe (`load-test/vm/guest/cancel-time.mjs`, 9 times each),
-  `grant list` took 3.3 s from start to finish on this machine (3.2 to 3.7). `grant cancel` had its request in the record
-  after 3.3 s (3.0 to 4.2), and the work was gone 0.3 s after that (at most 0.5). Real hardware starts the command much
-  faster; that was not measured.
+- **`hundredfold stop` missed it**: the two grants of the gateway's own sessions were gone after 34.2 and 34.3 s, counted
+  from before the command was run. The command took 34.6 s in all. The gateway logged that it was shutting down near the
+  end of that, and the two grants ended 0.4 and 0.6 s later. In a separate check on this machine, `hundredfold stop` with
+  no gateway to stop took 27 to 33 s (6 times); on the 64-CPU build host it took 1.7 s (3 times).
+- **`grant cancel` met it, without much to spare**: all 12 cleared in 3.8 to 4.9 s (median 4.5), counted from the
+  command being run. In one of the 12 the waiting work never started. Under emulation most of that is the command
+  starting. Measured 9 times each in the same run (`load-test/vm/guest/cancel-time.mjs`), `grant list` took 3.7 s from
+  start to finish (3.2 to 4.1). `grant cancel` had its request in the record after 3.8 s (3.5 to 4.1), and the work was
+  gone 0.3 s after that (at most 0.4).
+- On the 64-CPU build host at load 1 to 3, with `5ba284e47` built, `grant list` with an empty record took 0.21 to 0.22 s
+  from start to finish, 5 times. That is `grant list`, not a timed cancel.
+- Ctrl-C cleared in at most 0.5 s, all 70 times.
 
 ### Stopping an OpenCode session, after the last fixes
 
-OpenCode 2.0.32 in server mode on the enforced backend, on the build host with a stand-in model. Each case was run twice,
-and all 8 left nothing held or running: no grant open, no unit of the gateway's left listed, none of the session's
-processes.
+OpenCode 2.0.32 in server mode on the enforced backend, on the build host with a stand-in model. Each case was run
+twice. All 8 left nothing held or running, looked at 35 s after that one stop and before any clean-up: no grant open, no
+unit of the gateway's left listed, and none of the session's processes. Where a new message followed the stop, its new
+server was there, but nothing from before the stop, no request and no tests.
 
-| Stopped while the command was | A new message right behind the stop | Grant ended as | Tests gone, s | Old server gone, s |
-|---|---|---|---|---|
-| running | no | `cancelled`, "stopped", exit 130 | 1.1 | 2.1 |
-| running | yes: answered by a new server | `cancelled`, "stopped", exit 130 | 1.1 | 2.1 |
-| waiting | no | `cancelled`, "interrupted while waiting" | under 0.1 | 2.1 |
-| waiting | yes: answered by a new server | `cancelled`, "interrupted while waiting" | 0.1 | 2.1 |
+| Stopped while the command was | A new message right behind the stop | Grant ended as | Tests gone, s | Request gone, s | Old server gone, s |
+|---|---|---|---|---|---|
+| running | no | `cancelled`, "stopped", exit 130 | 1.0 and 1.1 | 1.1 | 2.1 |
+| running | yes: answered by a new server | `cancelled`, "stopped", exit 130 | 1.1 | 1.1 | 2.1 |
+| waiting | no | `cancelled`, "interrupted while waiting" | none ran | 1.1 and under 0.1 | 2.1 |
+| waiting | yes: answered by a new server | `cancelled`, "interrupted while waiting" | none ran | 1.1 and under 0.1 | 2.1 |
 
 ## SC-004: agents asked only to "run the tests"
 
