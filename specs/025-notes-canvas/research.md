@@ -54,7 +54,7 @@ of them; ignoring them loses their edits.
 ## 3. Proof of concept
 
 Throwaway code, not in this repository: AFFiNE's MIT editor (npm 0.22.4) drawn inside this app's real Notes page in a
-sandbox instance, with a live-document service of about 130 lines written from scratch on Yjs (MIT).
+sandbox instance, with a live-document service of under 100 lines written from scratch on Yjs (MIT).
 
 | Check | Result |
 | --- | --- |
