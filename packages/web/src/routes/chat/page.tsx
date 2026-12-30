@@ -889,8 +889,10 @@ function ChatPage() {
     return () => clearTimeout(timer)
   }, [listOpen])
   // The delete keys are for the chat in front. A new chat, a page or a document over it hides it, and the
-  // focused session is then only the last chat shown.
-  const deletableId = focusedTabId && !isChatTabId(focusedTabId) ? null : focusedSessionId
+  // focused session is then only the last chat shown. Below the desktop width the Open beside picker, which is
+  // no tab, covers it too.
+  const chatCovered = Boolean(focusedTabId && !isChatTabId(focusedTabId)) || (viewport.mobile && gridPicker.paneKey !== null)
+  const deletableId = chatCovered ? null : focusedSessionId
   const deleteSession = {
     run: () => {
       if (!deletableId) return

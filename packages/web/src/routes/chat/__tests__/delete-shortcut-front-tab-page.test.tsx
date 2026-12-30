@@ -7,7 +7,7 @@ import { answerAsk, renderAskHost, stubBrowserDialogs } from '@/test/ask'
 import { loadSplitLayout, persistSplitLayout } from '../layout/split-layout-storage'
 import { createSplitLayout, groupsOf } from '../layout/split-layout'
 import { isNewChatTabId } from '../layout/tab-kind'
-import { apiMocks, chatTabsMock, gateway, renderRoute, sessionIds } from './multi-pane-page-harness'
+import { apiMocks, chatTabsMock, gateway, openChatBeside, renderRoute, sessionIds } from './multi-pane-page-harness'
 
 vi.mock('@/components/chat/doc-view', () => ({ DocView: () => <div data-testid="doc-view-probe" /> }))
 
@@ -66,6 +66,28 @@ describe.each([['wide', 1440], ['narrow', 720]])('the delete shortcut in a %s wi
 
     expect(screen.queryByTestId('ask-dialog')).toBeNull()
     expect(apiMocks.deleteSession).not.toHaveBeenCalled()
+  })
+
+  // Below the desktop width the picker covers the chat without being one of the layout's tabs.
+  it.runIf(width < 1024)('does nothing while the Open beside picker covers the chat, and asks again once it is gone', async () => {
+    await openPage(['a'], 'a', '/?session=a')
+    await openChatBeside()
+    await screen.findByTestId('session-picker-search')
+    await settle()
+
+    expect(await press('Backspace')).toBe(true)
+    expect(screen.queryByTestId('ask-dialog')).toBeNull()
+    expect(apiMocks.deleteSession).not.toHaveBeenCalled()
+
+    // The way out at this width: back to the chat list, which closes the picker, then the chat again.
+    fireEvent.click(screen.getByRole('button', { name: 'Back to chats' }))
+    await waitFor(() => expect(screen.queryByTestId('session-picker-search')).toBeNull())
+    fireEvent.click(screen.getByTestId('list-row-a'))
+    await settle()
+
+    expect(await press('Backspace')).toBe(false)
+    await answerAsk('Delete')
+    await waitFor(() => expect(apiMocks.deleteSession).toHaveBeenCalledWith('a'))
   })
 
   it('still asks for, and deletes, the chat in front', async () => {
