@@ -106,6 +106,16 @@ describe("remote live-database refusal", () => {
     expect(actionOf(command)).toBe("block");
   });
 
+  // The backticks or the heredoc remove one more level of escapes than the quotes show.
+  it.each([
+    `x=\`bash -c "bash -c \\\\$'cd ${MOUNT}/sessions && sqlite3 registry.db'"\``,
+    `\`hundredfold grant run -- bash -c "bash -c \\\\$'cd ${MOUNT}/sessions && sqlite3 registry.db'"\``,
+    `bash <<EOF\nbash -c "bash -c \\\\$'cd ${MOUNT}/sessions && sqlite3 registry.db'"\nEOF`,
+    `bash -c "bash <<EOF\nbash -c \\\\$'cd ${MOUNT}/sessions && sqlite3 registry.db'\nEOF"`,
+  ])("refuses a relative open two shells down in what is unescaped first: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
   it.each([
     "sqlite3 /tmp/x.db",
     "sqlite3 /srv/agents/main/app/data/app.db 'select 1'",

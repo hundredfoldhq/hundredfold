@@ -977,7 +977,15 @@ interface DatabaseRoots {
   exact: boolean;
   /** Set once a script would be read differently that way. */
   differs: { found: boolean };
+  /** Whether this script, or one it is in, holds a backtick or a heredoc (see {@link UNESCAPING}). */
+  unescaped: boolean;
 }
+
+/**
+ * A backtick or a heredoc. The shell removes a level of escapes from what is in one before it reads the quotes there,
+ * and no reading here does, so a script inside, however deep, is not certain to be what {@link unquoted} makes of it.
+ */
+const UNESCAPING = /`|<</;
 
 function databaseRoots(mount: string, opts: CommandPolicyOptions, ansi = false): DatabaseRoots {
   const root = normalizeRemotePath(mount);
@@ -992,6 +1000,7 @@ function databaseRoots(mount: string, opts: CommandPolicyOptions, ansi = false):
     ansi,
     exact: ansi,
     differs: { found: false },
+    unescaped: false,
   };
 }
 
@@ -1280,8 +1289,8 @@ function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolea
  * stripped or, when `exact`, as the shell unquotes it, which follows quotes of
  * its own (`'\''`, `\"`) and reaches what an `eval` runs and the shells a
  * `find` starts. The two are never mixed, as unquoting a script that stripping
- * had misread refuses what neither reading does, except with `ansi` for a shell's
- * script holding a backtick: a substitution inside quotes is seen only once stripped.
+ * had misread refuses what neither reading does, except with `ansi` where the
+ * command is `unescaped`: neither reading is certain there, so both are judged.
  */
 function shellScripts(segment: string, roots: DatabaseRoots): string[] {
   const granted = grantRunOf(commandWords(segment, true))?.script;
@@ -1310,7 +1319,7 @@ function scriptReadings(script: string, roots: DatabaseRoots, launched: boolean)
   const exact = unquoted(script);
   if (exact !== stripped) roots.differs.found = true;
   if (!roots.exact) return [stripped];
-  return roots.ansi && launched && stripped.includes("`") ? [...new Set([stripped, exact])] : [exact];
+  return roots.ansi && launched && roots.unescaped ? [...new Set([stripped, exact])] : [exact];
 }
 
 /** Whether this command is an `ssh`, whose paths name files on its target: the
@@ -1402,9 +1411,9 @@ function commandDatabaseReason(segment: string, substitutions: readonly string[]
 /** {@link remoteDatabaseReason} for one script, starting from what `initial` says
  *  the shell knows. A subshell's changes to that end with its parenthesis. */
 function scriptDatabaseReason(text: string, initial: DatabaseRoots, depth = 0): string | undefined {
-  let roots = initial;
+  const script = scriptText(text, initial.ansi);
+  let roots = { ...initial, unescaped: initial.unescaped || UNESCAPING.test(text) || UNESCAPING.test(script) };
   const outer: DatabaseRoots[] = [];
-  const script = scriptText(text, roots.ansi);
   const substitutions = quotedSubstitutions(script);
   const commands = separatedCommands(script);
   let next = 0;
