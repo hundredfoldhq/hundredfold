@@ -53,9 +53,18 @@ export function reread(client: QueryClient, query: Query, accessChanged = false)
   void query.fetch(undefined, { cancelRefetch: false }).then(again, again)
 }
 
+/**
+ * The older entry of a duplicate (routes/memory/review) cannot change under its row, since a write to it takes the
+ * suggestion away. With agents writing often it would otherwise be read again for every row at every write.
+ */
+const stands = (query: Query, accessChanged: boolean) => !accessChanged && query.queryKey[1] === "older"
+
 /** `accessChanged`: who may read a store may be different now, so what was refused is asked for once more. */
 export function refreshMemory(client: QueryClient, accessChanged = false): void {
-  const left = client.getQueryCache().findAll({ queryKey: ["memory"], predicate: leftAlone })
-  void client.invalidateQueries({ queryKey: ["memory"], predicate: (query) => (accessChanged || mayRepeat(query)) && !leftAlone(query) })
+  const left = client.getQueryCache().findAll({ queryKey: ["memory"], predicate: (query) => leftAlone(query) && !stands(query, accessChanged) })
+  void client.invalidateQueries({
+    queryKey: ["memory"],
+    predicate: (query) => (accessChanged || mayRepeat(query)) && !leftAlone(query) && !stands(query, accessChanged),
+  })
   for (const query of left) reread(client, query, accessChanged)
 }

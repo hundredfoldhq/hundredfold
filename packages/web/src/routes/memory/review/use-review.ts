@@ -3,12 +3,12 @@
 import { useEffect, useMemo } from "react"
 import { useMutationState, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query"
 import { memoryApi, MemoryApiError, type MemoryReviewWire, type SuggestionCounts, type SuggestionKind } from "@/lib/memory-api"
-import { refreshMemory, refused } from "@/lib/memory-refresh"
+import { refreshMemory, refused, REPEATS } from "@/lib/memory-refresh"
 import { reviewCountsKey, useOnReturn } from "../review-counts"
 import { EVERY_TIME, MEMORY_KEY, useCursorPages } from "../use-memory"
 import { PAGE_SIZE } from "../filters"
-import { readReview, writeReview, type Miss } from "./state"
-import type { Plan } from "./words"
+import { readReview, writeReview, type Ask, type Miss } from "./state"
+import { leavingPrivate, type Plan } from "./words"
 
 const NO_COUNTS: SuggestionCounts = { move: 0, personal: 0, duplicate: 0 }
 
@@ -41,9 +41,15 @@ export function useReviewList(store: string | null, kind: SuggestionKind | null)
   return { ...list, rows, counts: shown, hasMore: !gone && list.hasMore }
 }
 
-/** The entry a duplicate repeats, to be shown beside it. */
+/**
+ * The entry a duplicate repeats, to be shown beside it. Read once for as long as its row is up: an edit, a move or an
+ * archive of it takes the suggestion with it, so only a change of who may read what asks again (lib/memory-refresh.ts).
+ */
 export function useOlder(id: string | null) {
-  return useQuery({ queryKey: [...MEMORY_KEY, "older", id], queryFn: () => memoryApi.entry(id!), enabled: id !== null, ...EVERY_TIME })
+  return useQuery({
+    queryKey: [...MEMORY_KEY, "older", id], queryFn: () => memoryApi.entry(id!), enabled: id !== null,
+    staleTime: Infinity, gcTime: 0, retry: REPEATS.retry, refetchOnWindowFocus: false, refetchOnReconnect: false,
+  })
 }
 
 const decideKey = (viewer: string) => [...MEMORY_KEY, "decide", viewer]
@@ -54,10 +60,10 @@ function drop(client: QueryClient, ids: ReadonlySet<string>): void {
   client.setQueriesData<InfiniteData<MemoryReviewWire>>({ queryKey: [...MEMORY_KEY, "review"] }, (data) => data && { ...data, pages: data.pages.map(without) })
 }
 
-/** What was decided, and the list as it stood then. */
-export type Sent = Plan & { listed: readonly string[] }
+/** What was decided, the list as it stood then, and the opening of the tab that asked. */
+export type Sent = Plan & { listed: readonly string[]; by: symbol }
 
-async function succeeded(client: QueryClient, viewer: string, made: Sent, results: readonly { id: string; ok: boolean; code?: string }[]): Promise<void> {
+async function succeeded(client: QueryClient, viewer: string, made: Sent, results: Results): Promise<void> {
   const answered = new Map(results.map((result) => [result.id, result]))
   const misses: Miss[] = []
   const gone = new Set<string>()
@@ -80,16 +86,53 @@ async function succeeded(client: QueryClient, viewer: string, made: Sent, result
   refreshMemory(client)
 }
 
+/** The stores could not be read before a yes was sent, so nothing was. */
+class Unchecked extends Error {}
+
+/** Refusals that come before any decision. The rest can arrive with some of them made: they are applied in batches. */
+const BEFORE_ANY = new Set(["bad_request", "too_long"])
+
 function failedWords(error: unknown): string {
-  if (error instanceof MemoryApiError && error.status < 500) return `Nothing was decided. ${error.message}`
-  return "The gateway did not answer, so this may not have been done. Look at the list before trying again."
+  if (error instanceof Unchecked) return "Nothing was decided: what would move could not be checked. Try again."
+  if (error instanceof MemoryApiError && BEFORE_ANY.has(error.code ?? "")) return `Nothing was decided. ${error.message}`
+  return "The gateway did not answer for all of this, so some of it may not have been done. Look at the list before trying again."
+}
+
+/** The plan with what is in a private store by now marked so, whatever it was when the list was read. */
+async function asNow(made: Sent): Promise<Sent> {
+  const hidden = new Set((await memoryApi.stores()).filter((store) => store.private).map((store) => store.id))
+  const marked = (row: Sent["sent"][number]) => (hidden.has(row.entry.store) ? { ...row, entry: { ...row.entry, private: true } } : row)
+  return { ...made, sent: made.sent.map(marked) }
+}
+
+type Results = readonly { id: string; ok: boolean; code?: string }[]
+type Answer = { made: Sent; results: Results } | { ask: Ask }
+
+/**
+ * Sends the decisions, or answers with the question to be put first. `yes` is a question that was answered yes: it covers
+ * what it quoted and nothing else, so where more would now leave a private store they are sent unconfirmed again.
+ */
+async function carryOut(made: Sent, yes: boolean): Promise<Answer> {
+  let sending = made
+  let confirm: true | undefined
+  if (yes) {
+    sending = await asNow(made).catch(() => { throw new Unchecked() })
+    const quoted = new Set(leavingPrivate(made).map(({ row }) => row.id))
+    if (leavingPrivate(sending).every(({ row }) => quoted.has(row.id))) confirm = true
+  }
+  // All skipped: there is nothing to ask.
+  if (sending.decisions.length === 0) return { made: sending, results: [] }
+  try {
+    return { made: sending, results: (await memoryApi.decide(sending.decisions, confirm)).results }
+  } catch (error) {
+    if (!(error instanceof MemoryApiError) || error.code !== "confirm_move") throw error
+    // Nothing was done, rejections included. Where the stores cannot be read now, the yes reads them.
+    const asked = await asNow(sending).catch(() => sending)
+    return { ask: { ...asked, readers: error.readers ?? [], otherReaders: error.otherReaders ?? 0, changed: yes } }
+  }
 }
 
 function failed(client: QueryClient, viewer: string, made: Sent, error: unknown): void {
-  // Nothing was done, rejections included: it is a question.
-  if (error instanceof MemoryApiError && error.code === "confirm_move") {
-    return writeReview(viewer, { result: null, ask: { ...made, readers: error.readers ?? [], otherReaders: error.otherReaders ?? 0 } })
-  }
   writeReview(viewer, {
     ask: null,
     result: { verb: made.verb, done: 0, missed: 0, skipped: made.skipped, failed: failedWords(error) },
@@ -97,22 +140,30 @@ function failed(client: QueryClient, viewer: string, made: Sent, error: unknown)
   refreshMemory(client)
 }
 
+interface Sending {
+  made: Sent
+  /** The question this answers yes to. */
+  yes: boolean
+}
+
 /** True once the decisions are answered, false when what came of them is a question or a failure. Null while one is on its way. */
-function send(client: QueryClient, viewer: string, made: Sent, confirm?: true): Promise<boolean> | null {
+function send(client: QueryClient, viewer: string, { made, yes }: Sending): Promise<boolean> | null {
   const mutationKey = decideKey(viewer)
   if (client.isMutating({ mutationKey, exact: true }) > 0) return null
-  const mutation = client.getMutationCache().build<{ results: { id: string; ok: boolean; code?: string }[] }, unknown, Sent, unknown>(client, {
+  const mutation = client.getMutationCache().build<Answer, unknown, Sent, unknown>(client, {
     mutationKey,
-    // All skipped: there is nothing to ask.
-    mutationFn: async () => (made.decisions.length === 0 ? { results: [] } : memoryApi.decide(made.decisions, confirm)),
-    onSuccess: ({ results }) => succeeded(client, viewer, made, results),
+    mutationFn: () => carryOut(made, yes),
+    onSuccess: async (answer) => {
+      if ("ask" in answer) return writeReview(viewer, { result: null, ask: answer.ask })
+      await succeeded(client, viewer, answer.made, answer.results)
+    },
     onError: (error) => failed(client, viewer, made, error),
   })
-  return mutation.execute(made).then(() => true, () => false)
+  return mutation.execute(made).then((answer) => !("ask" in answer), () => false)
 }
 
 export function useDecide(viewer: string) {
   const client = useQueryClient()
   const pending = useMutationState({ filters: { mutationKey: decideKey(viewer), exact: true, status: "pending" }, select: () => true }).length > 0
-  return { pending, send: (made: Sent, confirm?: true) => send(client, viewer, made, confirm) }
+  return { pending, send: (made: Sent, yes = false) => send(client, viewer, { made, yes }) }
 }

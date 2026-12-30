@@ -7,6 +7,9 @@ import type { MemoryEntryWire, MemoryReviewWire, MemoryStoreWire, MemorySuggesti
 
 const api = vi.hoisted(() => ({ list: vi.fn(), stores: vi.fn(), status: vi.fn(), entry: vi.fn(), review: vi.fn(), decide: vi.fn() }))
 vi.mock("@/lib/memory-api", async (original) => ({ ...(await original<object>()), memoryApi: api }))
+// One request takes 5,000: a test lowers it rather than drawing that many rows.
+const most = vi.hoisted(() => ({ decisions: 5000 }))
+vi.mock("../review/words", async (original) => ({ ...(await original<object>()), get MAX_DECISIONS() { return most.decisions } }))
 const who = vi.hoisted(() => ({ viewer: 0 }))
 // A viewer of its own each time: what the tab keeps outlives the page, as it does in the app.
 vi.mock("@/hooks/use-principal", () => ({ useMember: () => null, usePrincipal: () => ({ user: { id: `viewer-${who.viewer}` } }) }))
@@ -87,6 +90,7 @@ beforeAll(async () => { await preloadDialogPopup() })
 beforeEach(() => {
   who.viewer += 1
   device.phone = false
+  most.decisions = 5000
   vi.clearAllMocks()
   nextCursor = null
   listed = [move("refunds"), personal("lena"), duplicate("webhook")]
@@ -105,7 +109,7 @@ describe("the list", () => {
     expect(await screen.findByText("the older copy")).toBeTruthy()
     const kinds = within(screen.getByRole("group", { name: "Suggestion type" }))
     expect(kinds.getAllByRole("button").map((button) => button.textContent)).toEqual(["All 3", "Move 1", "Looks personal 1", "Duplicate 1"])
-    expect(screen.getByRole("navigation", { name: "Memory sections" }).textContent).toContain("Review 3 to decide")
+    expect(screen.getByRole("navigation", { name: "Memory sections" }).textContent).toContain("Review 3 waiting")
     screen.getByRole("button", { name: /^Review\s*3/ })
     fireEvent.click(kinds.getByRole("button", { name: "Move 1" }))
     await waitFor(() => expect(screen.queryByText("fact lena")).toBeNull())
@@ -133,7 +137,7 @@ describe("the list", () => {
 
   it("has the tab's count on the other sections too", async () => {
     open("/memory")
-    expect(await screen.findByRole("button", { name: /^Review\s*3\s*to decide$/ })).toBeTruthy()
+    expect(await screen.findByRole("button", { name: /^Review\s*3\s*waiting$/ })).toBeTruthy()
   })
 
   it("reads again when the window is returned to", async () => {
@@ -344,6 +348,206 @@ describe("out of a private store", () => {
     api.stores.mockResolvedValue(STORES.filter((each) => each.id !== "board:personal"))
     await act(async () => refreshMemory(client, true))
     await waitFor(() => expect(screen.queryByText("the dentist is on Friday")).toBeNull())
+  })
+})
+
+const section = (name: RegExp) => fireEvent.click(within(screen.getByRole("navigation", { name: "Memory sections", hidden: true })).getByRole("button", { name, hidden: true }))
+/** A promise settled by hand, for a request still on its way. */
+function held<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (error: unknown) => void
+  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+const nowPrivate = (id: string) => api.stores.mockResolvedValue(STORES.map((each) => (each.id === id ? { ...each, private: true } : each)))
+
+describe("a yes covers what was shown", () => {
+  const fromSupport = () => move("rota", { entry: entry("rota", { store: "board:support", storeName: "Support" }), target: "company" })
+
+  beforeEach(() => {
+    listed = [diary("one"), fromSupport()]
+    api.decide.mockReset()
+    decides()
+  })
+
+  async function ask() {
+    open()
+    await screen.findByText("fact rota")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 2" }))
+    fireEvent.click(bulk().getByRole("button", { name: "Accept" }))
+    return within(await screen.findByRole("dialog"))
+  }
+
+  it("asks again, unconfirmed, where another store has become private under the question", async () => {
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"])).mockRejectedValueOnce(confirmMove(["Ada", "Bo"]))
+    const dialog = await ask()
+    expect(dialog.queryByText("fact rota")).toBeNull()
+    nowPrivate("board:support")
+    fireEvent.click(dialog.getByRole("button", { name: "Move and let them read it" }))
+    await waitFor(() => expect(screen.getByRole("dialog").textContent).toContain("fact rota"))
+    expect(sent()[1]).toEqual([sent()[0]![0], undefined])
+    expect(screen.getByRole("dialog").textContent).toContain("has changed since you were asked")
+    expect(document.activeElement).toBe(within(screen.getByRole("dialog")).getByRole("button", { name: "Cancel" }))
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Move and let them read it" }))
+    await waitFor(() => expect(said()).toContain("2 accepted."))
+    expect(sent()[2]![1]).toBe(true)
+  })
+
+  it("quotes what became private since the list was read, the first time it asks", async () => {
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"]))
+    open()
+    await screen.findByText("fact rota")
+    nowPrivate("board:support")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 2" }))
+    fireEvent.click(bulk().getByRole("button", { name: "Accept" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText("fact rota")).toBeTruthy()
+    expect(dialog.getByText("the dentist is on Friday")).toBeTruthy()
+  })
+
+  it("sends nothing on a yes it cannot check", async () => {
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"]))
+    const dialog = await ask()
+    api.stores.mockRejectedValue(new Error("offline"))
+    fireEvent.click(dialog.getByRole("button", { name: "Move and let them read it" }))
+    await waitFor(() => expect(said()).toContain("Nothing was decided: what would move could not be checked."))
+    expect(sent()).toHaveLength(1)
+  })
+
+  it.each([["at once", false], ["after it has been left", true]])("is not put to a later opening of the tab (answered %s)", async (_, late) => {
+    const answer = held<never>()
+    api.decide.mockReset()
+    api.decide.mockReturnValue(answer.promise)
+    open()
+    await screen.findByText("fact rota")
+    await waitFor(() => expect(row("fact rota").getByRole("button", { name: "Accept" })).toBeTruthy())
+    fireEvent.click(row("the dentist is on Friday").getByRole("button", { name: "Accept" }))
+    if (!late) {
+      await act(async () => answer.reject(confirmMove(["Ada"])))
+      await screen.findByRole("dialog")
+    }
+    section(/^Entries/)
+    if (late) await act(async () => answer.reject(confirmMove(["Ada"])))
+    section(/^Review/)
+    await screen.findByText("fact rota")
+    await settled()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+})
+
+describe("what is said when the whole request fails", () => {
+  it.each([
+    ["the caller was lost part-way", new MemoryApiError(403, "Send x-hundredfold-caller-session.", "identify_session"), /may not have been done/],
+    ["it was refused before any", new MemoryApiError(400, "decisions must be a list.", "bad_request"), /Nothing was decided\. decisions must be a list\./],
+  ])("where %s", async (_, error, words) => {
+    api.decide.mockRejectedValue(error)
+    open()
+    await screen.findByText("fact refunds")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 3" }))
+    fireEvent.click(bulk().getByRole("button", { name: "Reject" }))
+    await waitFor(() => expect(said()).toMatch(words))
+    expect(said()).not.toContain("x-hundredfold")
+    if (error.code !== "bad_request") expect(said()).not.toContain("Nothing was decided")
+  })
+})
+
+describe("while the list is being read again", () => {
+  it("does not say there is nothing where every loaded row was decided and more wait", async () => {
+    listed = [move("first")]
+    nextCursor = "more"
+    open()
+    await screen.findByText("fact first")
+    await waitFor(() => expect(row("fact first").getByRole("button", { name: "Accept" })).toBeTruthy())
+    await settled()
+    api.review.mockReturnValue(new Promise(() => {}))
+    fireEvent.click(row("fact first").getByRole("button", { name: "Accept" }))
+    await waitFor(() => expect(said()).toContain("Accepted."))
+    expect(screen.getByText("Loading suggestions…")).toBeTruthy()
+    expect(screen.queryByText("Nothing to review")).toBeNull()
+  })
+
+  it("does not bring a decided row back with a next page that was on its way", async () => {
+    listed = [move("first"), move("second")]
+    nextCursor = "more"
+    open()
+    await screen.findByText("fact first")
+    await waitFor(() => expect(row("fact first").getByRole("button", { name: "Reject" })).toBeTruthy())
+    await settled()
+    const next = held<MemoryReviewWire>()
+    api.review.mockImplementation((query: URLSearchParams) => (query.get("cursor") ? next.promise : new Promise(() => {})))
+    fireEvent.click(screen.getByRole("button", { name: "Load more" }))
+    fireEvent.click(row("fact first").getByRole("button", { name: "Reject" }))
+    await waitFor(() => expect(screen.queryByText("fact first")).toBeNull())
+    await act(async () => next.resolve({ suggestions: [move("third")], counts: { move: 2, personal: 0, duplicate: 0 }, nextCursor: null }))
+    expect(screen.queryByText("fact first")).toBeNull()
+  })
+
+  it("reads the older entry of a duplicate again only when who may read may have changed", async () => {
+    open()
+    await screen.findByText("the older copy")
+    await settled()
+    await act(async () => refreshMemory(client))
+    await settled()
+    fireEvent.click(row("fact refunds").getByRole("button", { name: "Reject" }))
+    await waitFor(() => expect(said()).toContain("Rejected."))
+    await settled()
+    expect(api.entry).toHaveBeenCalledTimes(1)
+    api.entry.mockRejectedValue(new MemoryApiError(404, "There is no such entry.", "not_found"))
+    await act(async () => refreshMemory(client, true))
+    expect(await screen.findByText("The older entry could not be read.")).toBeTruthy()
+    expect(screen.queryByText("the older copy")).toBeNull()
+  })
+})
+
+describe("guards", () => {
+  it("opens Move … to only when it is asked for", async () => {
+    listed = [move("first"), move("second")]
+    open()
+    await screen.findByText("fact first")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 2" }))
+    fireEvent.click(bulk().getByRole("button", { name: "Change destination…" }))
+    await screen.findByRole("dialog")
+    listed = [move("third")]
+    await act(async () => refreshMemory(client))
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+    await screen.findByText("fact third")
+    pick("fact third")
+    expect(bulk().getByText("1 selected")).toBeTruthy()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("selects no more than one request takes, and says so", async () => {
+    most.decisions = 2
+    open()
+    await screen.findByText("fact refunds")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select the first 2" }))
+    expect(bulk().getByText("2 selected")).toBeTruthy()
+    expect((screen.getByRole("checkbox", { name: "Select: fact webhook" }) as HTMLInputElement).disabled).toBe(true)
+    fireEvent.click(bulk().getByRole("button", { name: "Reject" }))
+    await waitFor(() => expect(sent()[0]![0]).toHaveLength(2))
+  })
+
+  it("quotes no kept row before the stores it may be from have been read", async () => {
+    listed = [diary("one")]
+    decides({ "s-one": "stale" })
+    const first = open()
+    await screen.findByText("the dentist is on Friday")
+    await waitFor(() => expect(row("the dentist is on Friday").getByRole("button", { name: "Reject" })).toBeTruthy())
+    fireEvent.click(row("the dentist is on Friday").getByRole("button", { name: "Reject" }))
+    await waitFor(() => expect(said()).toContain("Not rejected."))
+    first.unmount()
+    api.stores.mockReturnValue(new Promise(() => {}))
+    open()
+    expect(await screen.findByText("Nothing to review")).toBeTruthy()
+    expect(document.body.textContent).not.toContain("dentist")
+  })
+
+  it("marks a pinned entry, which accepting a duplicate archives all the same", async () => {
+    listed = [duplicate("kept")]
+    listed[0]!.entry.pinned = true
+    open()
+    await screen.findByText("fact kept")
+    expect(row("fact kept").getByText("Pinned")).toBeTruthy()
   })
 })
 

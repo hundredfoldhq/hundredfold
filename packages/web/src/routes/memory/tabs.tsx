@@ -9,7 +9,7 @@ export function MemoryTabs({ tab, onTab, waiting }: { tab: MemoryTab; onTab: (ne
       {MEMORY_TABS.map((each) => (
         <button key={each} type="button" className="mem-tab" aria-current={each === tab ? "page" : undefined} onClick={() => onTab(each)}>
           {LABEL[each]}
-          {each === "review" && waiting > 0 && <>{" "}<span className="mem-tab__n">{waiting.toLocaleString("en-GB")}<span className="sr-only"> to decide</span></span></>}
+          {each === "review" && waiting > 0 && <>{" "}<span className="mem-tab__n">{waiting.toLocaleString("en-GB")}<span className="sr-only"> waiting</span></span></>}
         </button>
       ))}
     </nav>

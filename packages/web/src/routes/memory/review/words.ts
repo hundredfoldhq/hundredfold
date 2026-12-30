@@ -53,6 +53,15 @@ export function plan(verb: Verb, rows: readonly MemorySuggestionWire[], target?:
   return made
 }
 
+/** The rows of a plan that would move out of a private store, and where each would go. */
+export function leavingPrivate({ verb, target, sent }: Plan): Array<{ row: MemorySuggestionWire; to: string }> {
+  if (verb !== "accept" && verb !== "change") return []
+  return sent.flatMap((row) => {
+    const to = target ?? row.target
+    return row.entry.private && row.kind !== "duplicate" && to ? [{ row, to }] : []
+  })
+}
+
 export const skippedCount = ({ noStore, duplicate, there }: Skipped): number => noStore + duplicate + there
 
 const DONE: Record<Verb, string> = { accept: "accepted", change: "moved", reject: "rejected", keep: "kept where it is" }

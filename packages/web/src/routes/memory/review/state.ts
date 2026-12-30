@@ -29,6 +29,8 @@ export interface Result {
 export interface Ask extends Sent {
   readers: string[]
   otherReaders: number
+  /** A yes was given and more would have moved than was shown, so it is asked again. */
+  changed: boolean
 }
 
 export interface Held {

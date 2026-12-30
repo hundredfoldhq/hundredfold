@@ -121,7 +121,9 @@ function useAfresh(viewer: string, asked: string, selection: Selection): void {
   }, [viewer, asked, selection])
   useEffect(() => () => {
     const { result, misses, ask } = readReview(viewer)
-    if (result && !result.failed && !misses.length && !ask) clearReview(viewer)
+    // A question is not kept: who would read it may be others by the time the tab is opened again.
+    if (ask) writeReview(viewer, { ask: null })
+    if (result && !result.failed && !misses.length) clearReview(viewer)
   }, [viewer])
 }
 
@@ -130,10 +132,70 @@ const keptRows = (misses: readonly Miss[], { quotable, store, kind }: ReviewTabP
   misses.filter(({ code, suggestion }) => code === "stale" && quotable.has(suggestion.entry.store)
     && (store === null || suggestion.entry.store === store) && (kind === null || suggestion.kind === kind))
 
+/** What the tab holds of the last decisions, without a question that another opening of it asked. */
+function useHeld(viewer: string) {
+  const held = useReview(viewer)
+  const [by] = useState(() => Symbol("review tab"))
+  return { by, held: held.ask && held.ask.by !== by ? { ...held, ask: null } : held }
+}
+
+interface DecidingIn extends Omit<LandingIn, "chosen"> {
+  viewer: string
+  by: symbol
+  selection: Selection
+  send: ReturnType<typeof useDecide>["send"]
+}
+
+/** What the buttons do. */
+function useDeciding({ viewer, by, selection, send, ...seen }: DecidingIn) {
+  const { rows, held, pending, list: box, said } = seen
+  const landing = useLanding({ rows, held, pending, chosen: selection.chosen.length, list: box, said })
+  const placeOf = (id: string) => itemsIn(box.current).findIndex((item) => item.dataset.suggestion === id)
+  const planned = (verb: Verb, asked: readonly MemorySuggestionWire[], target?: string): Sent =>
+    ({ ...plan(verb, asked, target), listed: itemsIn(box.current).map((item) => item.dataset.suggestion!), by })
+  const run = (made: Sent, yes?: boolean) => {
+    // What was said of these last time is not what will be said now.
+    if (!pending) writeReview(viewer, { misses: held.misses.filter((miss) => !made.of.includes(miss.suggestion.id)) })
+    void send(made, yes)?.then((answered) => { if (answered) selection.drop(made.of) })
+  }
+  return {
+    decideOne: (row: MemorySuggestionWire, verb: Verb, target?: string) => {
+      landing.current = { row: row.id, index: placeOf(row.id) }
+      run(planned(verb, [row], target))
+    },
+    decideMany: (verb: Verb, target?: string) => {
+      if (pending) return
+      landing.current = "said"
+      run(planned(verb, selection.chosen, target))
+    },
+    yes: ({ readers: _readers, otherReaders: _others, changed: _changed, ...made }: Ask) => run(made, true),
+    no: () => {
+      landing.current = null
+      writeReview(viewer, { ask: null })
+    },
+    dismiss: () => {
+      clearReview(viewer)
+      // The button that asked goes with what it dismissed.
+      focusOn(box.current)
+    },
+    dismissRow: (miss: Miss) => {
+      landing.current = { row: miss.suggestion.id, index: placeOf(miss.suggestion.id) }
+      writeReview(viewer, { misses: held.misses.filter((each) => each !== miss) })
+    },
+  }
+}
+
+/** Whether "Move … to" is open. It closes with the last of what it was opened for, or the next tick would open it again. */
+function useChoosing(picked: number) {
+  const [choosing, setChoosing] = useState(false)
+  useEffect(() => { if (picked === 0) setChoosing(false) }, [picked])
+  return { choosing, setChoosing }
+}
+
 function useReviewTab(props: ReviewTabProps) {
   const { viewer, stores, unread, store, kind } = props
   const list = useReviewList(store, kind)
-  const held = useReview(viewer)
+  const { by, held } = useHeld(viewer)
   const { pending, send } = useDecide(viewer)
   const ready = unread === null
   const readOnly = new Set(stores.filter((each) => each.role === "viewer").map((each) => each.id))
@@ -141,43 +203,10 @@ function useReviewTab(props: ReviewTabProps) {
   useAfresh(viewer, JSON.stringify([store, kind]), selection)
   const box = useRef<HTMLDivElement>(null)
   const said = useRef<HTMLDivElement>(null)
-  const landing = useLanding({ rows: list.rows, held, pending, chosen: selection.chosen.length, list: box, said })
-  const [choosing, setChoosing] = useState(false)
-
-  const planned = (verb: Verb, rows: readonly MemorySuggestionWire[], target?: string): Sent =>
-    ({ ...plan(verb, rows, target), listed: itemsIn(box.current).map((item) => item.dataset.suggestion!) })
-  const run = (made: Sent, confirm?: true) => {
-    // What was said of these last time is not what will be said now.
-    if (!pending) writeReview(viewer, { misses: held.misses.filter((miss) => !made.of.includes(miss.suggestion.id)) })
-    void send(made, confirm)?.then((answered) => { if (answered) selection.drop(made.of) })
-  }
-  const decideOne = (row: MemorySuggestionWire, verb: Verb, target?: string) => {
-    landing.current = { row: row.id, index: itemsIn(box.current).findIndex((item) => item.dataset.suggestion === row.id) }
-    run(planned(verb, [row], target))
-  }
-  const decideMany = (verb: Verb, target?: string) => {
-    if (pending) return
-    landing.current = "said"
-    run(planned(verb, selection.chosen, target))
-  }
-  const yes = ({ readers: _readers, otherReaders: _others, ...made }: Ask) => run(made, true)
-  const no = () => {
-    landing.current = null
-    writeReview(viewer, { ask: null })
-  }
-  const dismiss = () => {
-    clearReview(viewer)
-    // The button that asked goes with what it dismissed.
-    focusOn(box.current)
-  }
-  const dismissRow = (miss: Miss) => {
-    landing.current = { row: miss.suggestion.id, index: itemsIn(box.current).findIndex((item) => item.dataset.suggestion === miss.suggestion.id) }
-    writeReview(viewer, { misses: held.misses.filter((each) => each !== miss) })
-  }
-  const gone = keptRows(held.misses, props)
+  const deciding = useDeciding({ viewer, by, selection, send, rows: list.rows, held, pending, list: box, said })
   return {
-    ...props, list, held, pending, ready, selection, box, said, choosing, setChoosing, decideOne, decideMany, yes, no, dismiss, dismissRow, gone,
-    name: storeNamer(stores, unread),
+    ...props, ...deciding, ...useChoosing(selection.chosen.length), list, held, pending, ready, selection, box, said,
+    gone: keptRows(held.misses, props), name: storeNamer(stores, unread),
   }
 }
 
@@ -320,11 +349,13 @@ function Contents({ tab }: { tab: Tab }) {
   const box = tab.box
   const arrived = (first: number) => rowAt(box.current, first + gone.length)
   const items = inPlace(list.rows, gone)
+  const total = tab.kind ? list.counts[tab.kind] : SUGGESTION_KINDS.reduce((sum, kind) => sum + list.counts[kind], 0)
   if (items.length === 0) {
     if (list.error) return <Failed tab={tab} />
-    return list.isPending ? <LoadingRows label="Loading suggestions…" /> : <Nothing kind={tab.kind} />
+    // Every row loaded can be decided while more wait: that is not "nothing" until the next read says so.
+    const coming = list.isPending || list.hasMore || (list.retrying && total > 0)
+    return coming ? <LoadingRows label="Loading suggestions…" /> : <Nothing kind={tab.kind} />
   }
-  const total = tab.kind ? list.counts[tab.kind] : SUGGESTION_KINDS.reduce((sum, kind) => sum + list.counts[kind], 0)
   return (
     <>
       <ul className="mem-sugs">

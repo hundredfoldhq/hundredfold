@@ -3,7 +3,9 @@ import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import { AlertTriangle, ArrowRight, Check, Copy, Lock, SquareArrowRight, User, X } from "@/components/ui/icon"
 import type { MemorySuggestionWire, MemoryStoreWire, SuggestionKind } from "@/lib/memory-api"
+import { refused } from "@/lib/memory-refresh"
 import type { NameStore } from "../history"
+import { StateMark } from "../state-mark"
 import { ChangeStore } from "./change-store"
 import { useOlder } from "./use-review"
 import { KIND_LABEL, missWords, SOURCE_LABEL, type Verb } from "./words"
@@ -28,7 +30,9 @@ function StoreTag({ id, name, stores }: Named & { id: string }) {
 /** The older entry stays and the newer one is archived, so both are shown. */
 function Pair({ row }: { row: MemorySuggestionWire }) {
   const older = useOlder(row.target)
-  const stays = older.data?.entry.text ?? (older.isError ? "The older entry could not be read." : "Loading…")
+  // What was read is not shown once the gateway has said no to it.
+  const text = refused(older.error) ? undefined : older.data?.entry.text
+  const stays = text ?? (older.isError ? "The older entry could not be read." : "Loading…")
   return (
     <dl className="mem-diff mem-sug__pair">
       <div><dt>Stays</dt><dd>{stays}</dd></div>
@@ -56,6 +60,7 @@ function Body({ row, miss, stores, name, showPair }: Named & { row: MemorySugges
     <>
       <p className="mem-sug__h">
         <span className="mem-sug__kind"><Icon size={12} aria-hidden />{KIND_LABEL[row.kind]}</span>
+        {row.entry.pinned && <StateMark entry={row.entry} />}
         <span className="mem-sug__src">{SOURCE_LABEL[row.source]}</span>
       </p>
       {miss && <p className="mem-sug__miss"><AlertTriangle size={12} aria-hidden /><span>{missWords(miss.verb, miss.code)}</span></p>}

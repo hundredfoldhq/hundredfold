@@ -158,9 +158,9 @@ at the top to see only its entries. Where suggestions come from is under [Sort a
 |---|---|---|
 | **Move** | The entry, the store it is in and the store suggested | **Accept**, **Change…** to another store, or **Reject** |
 | **Looks personal** | The entry. No store is suggested | **Choose store** to move it, or **Keep here** |
-| **Duplicate** | The older entry, which stays, and the newer copy | **Accept** to archive the newer copy, or **Reject** |
+| **Duplicate** | The older entry, which stays, and the newer copy | **Accept** to archive the newer copy, pinned or not, or **Reject** |
 
-A rejected suggestion isn't made again unless the entry's text changes.
+A pinned entry is marked **Pinned** on its row. A rejected suggestion isn't made again unless the entry's text changes.
 
 To decide several at once, tick them and use **Accept**, **Change destination…** or **Reject**. **Select all** ticks what
 is loaded; where there is more, it says so, and **Load more** brings the rest. One go takes at most 5,000. A bulk accept
@@ -171,9 +171,9 @@ If accepting or changing would move anything out of a [private store](#private-s
 who will be able to read it. Nothing at all is done until you say yes, your rejections included.
 
 You are only shown a suggestion when you can read both the entry and the store it suggests. A board's viewer sees its
-suggestions and can't decide them. The list is read when you open the tab, when you come back to the window, and after a
-decision, so a new suggestion doesn't appear while you are looking. If someone else decides one first, yours says there
-was nothing left to decide.
+suggestions and can't decide them. Nothing announces a new suggestion: it shows the next time the list is read, which is when
+you open the tab, come back to the window or decide something, and also when anything in memory changes. If someone else
+decides one first, yours says there was nothing left to decide.
 
 ### Private stores on the page
 

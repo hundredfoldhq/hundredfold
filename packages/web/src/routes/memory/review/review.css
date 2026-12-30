@@ -31,7 +31,7 @@
 .mem-sug__b { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; }
 .mem-sug__h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 0.75rem; line-height: 1.5rem; }
 .mem-sug__kind { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
-.mem-sug__src { color: var(--muted); }
+.mem-sug__src { margin-left: auto; color: var(--muted); }
 .mem-sug__miss { display: flex; align-items: flex-start; gap: 4px; font-size: 0.75rem; font-weight: 600; line-height: 1.45; color: var(--warning-soft-foreground); }
 .mem-sug__miss > svg { flex: none; margin-top: 2px; }
 .mem-sug__t { font-size: 0.875rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
