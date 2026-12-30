@@ -75,9 +75,18 @@ Who may write is what those routes ask today, of the later one. The earlier one 
     are the repeat's;
 - a block the reader may not open has none of these.
 
-In the operator's attention queue a held Todo has `attentionLane: "held"`, unless its deadline is at risk too, when it has
-`"deadline"`. A held repeat puts its earliest open day's Todo there, one at a time; while it has no open day it is told only under
-At risk and on the repeat. A web view that filters the queue by lane has to know `held`.
+`attentionLane` on a Todo, which clients filter on, has one new value, `held`: a Todo held for a choice, in the operator's
+attention queue. Where more than one would do:
+
+| The held Todo is also | `attentionLane` |
+| --- | --- |
+| at risk of its deadline | `held`, never `deadline` |
+| `blocked` | `operator`, as without the hold |
+| parked | `recovering`, as without the hold |
+| `recovering`, `manager` or `operator` by its recovery or review | that lane, as without the hold |
+
+A held repeat puts its earliest open day's Todo there, one at a time; while it has no open day it is told only under At risk and
+on the repeat.
 
 A scheduler run's context has `proposal.orders`, `[{ "todoId", "comesAfter", "must"? }]`, for the Todos whose names it is given,
 and one more rule in `rules`; both are absent where there are none.

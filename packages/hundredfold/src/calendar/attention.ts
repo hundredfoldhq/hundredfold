@@ -46,9 +46,9 @@ export function calendarLanesOf(todoIds: readonly string[]): Map<string, Calenda
   const listed = (clause: string) => initDb()
     .prepare(`SELECT work_items.id FROM work_items WHERE work_items.id IN (SELECT value FROM json_each(?)) AND ${clause}`)
     .pluck().all(JSON.stringify(todoIds)) as string[];
-  const held = listed(heldSql()).map((id) => [id, "held"] as const);
-  // One that is both says it is at risk, which has its quick fixes.
-  return new Map<string, CalendarLane>([...held, ...listed(DEADLINE_AT_RISK_SQL).map((id) => [id, "deadline"] as const)]);
+  const deadline = listed(DEADLINE_AT_RISK_SQL).map((id) => [id, "deadline"] as const);
+  // One that is both says it is held: it gets no time until somebody chooses, so its deadline waits on that.
+  return new Map<string, CalendarLane>([...deadline, ...listed(heldSql()).map((id) => [id, "held"] as const)]);
 }
 
 /** The calendar's lane, when nothing else has put the Todo on somebody's desk. */

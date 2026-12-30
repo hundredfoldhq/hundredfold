@@ -8,6 +8,7 @@ import { at, call, expectStatus, MONDAY, planned, readCalendar, settle, startCal
 import { sessionHeaders, writeScopedOrg } from "../../gateway/__tests__/department-scope-harness.js";
 import { clean, close, link, order, repeat, repeatOrder, scheduleOf, todo, unlink, write } from "../orders/__tests__/harness.js";
 import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
+import { writeStopCause } from "../../work-items/stop-cause.js";
 
 type Harness = Awaited<ReturnType<typeof startCalendar>>;
 type Row = Record<string, any>;
@@ -102,6 +103,29 @@ describe("a held Todo", () => {
     expect((await onDesk()).filter(([, lane]) => lane === "held")).toEqual([[d, "held"]]);
     await unlink(c, d);
     expect(await atRisk()).toEqual([]);
+  });
+
+  it("says it is held where its deadline is at risk too", async () => {
+    const before = await todo("Write");
+    const later = await planned("Send", { estimateMin: 30 }, { department: "platform", dueAt: at(MONDAY, "17:00") });
+    await order(later, before, "must_after");
+    await close(before, "cancelled");
+    harness.repair.run("@operator");
+    await settle();
+    const state = db.prepare("SELECT state FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(later);
+    expect(["at_risk", "will_miss"]).toContain(state);
+    expect(await onDesk()).toContainEqual([later, "held"]);
+  });
+
+  it.each<[string, string | null, string]>([
+    ["blocked", null, "operator"],
+    ["parked", "2027-01-05T09:00:00.000Z", "recovering"],
+  ])("keeps the lane it has where it is %s", async (_, parkedUntil, lane) => {
+    const { later } = await holding();
+    await expectStatus(call("POST", `/api/work-items/${later}/status`, { status: "blocked" }), 200);
+    if (parkedUntil) writeStopCause(db, later, { parkedUntil }, new Date().toISOString());
+    expect(await onDesk()).toContainEqual([later, lane]);
+    expect((await atRisk()).map((row) => row.split(" ")[0])).toEqual([later]);
   });
 
   it("can still be worked on, marked done and closed", async () => {
