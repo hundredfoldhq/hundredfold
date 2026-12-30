@@ -1037,17 +1037,37 @@ function grantedBy(segment: string): string[] {
 }
 
 /**
+ * An `ssh` cut inside the quote that opens the script it sends, with only options
+ * that neither run a program nor open a named file on this host. Others do
+ * (`ProxyCommand`, `LocalCommand`, `-E`, `-F`, `-i`), so none is assumed safe, nor
+ * is a quoted word that could be one: ssh takes options after the host too.
+ */
+const PLAIN_SSH_CUT_IN_SCRIPT =
+  /^(?:\S*\/)?ssh(?:\s+(?:-[46AaCfKkNnqsTtVvXxYy]+|-[lp]\s*[\w.-]+|-o\s*(?:BatchMode|ConnectTimeout|ServerAliveCountMax|ServerAliveInterval|StrictHostKeyChecking)=[\w-]+))*\s+\w[\w.@-]*(?:\s+\w[\w./:=-]*(?:\s+[\w./:=-]+)*)?\s+(?:"(?![-\\$])(?:\\[\s\S]|[^"\\])*|'(?![-\\$])[^']*)$/;
+
+/** What runs on this host from inside double quotes and only `$( )` is read for: backticks, bash 5.3's `${ cmd; }`. */
+const UNREAD_SUBSTITUTION = /`|\$\{[\s|]/;
+
+/** A second line, or anything the shell expands. */
+const NOT_PLAIN_DATA = /[\n`$]/;
+
+/**
  * What the text's reading leaves of a granted `ssh` in `segment` (one command as
  * the shell reads it) after cutting inside its quotes: `ssh host "a; b"` down to
  * `ssh host "a`. Judged alone, that unclosed quote would make it a local command,
- * which the whole one, judged too, is not. One holding a backtick keeps that half:
- * in the ssh's double quotes it runs on this host, and only `$( )` is read there.
+ * which the whole one, judged too, is not.
+ *
+ * A half is kept unless it is plain and the whole has no substitution only the
+ * half would catch. Unless the whole also starts the text (`first`), its line may
+ * be heredoc data: there a quote hides neither `$( )` nor the lines after it, so
+ * it must then be one line with no expansion at all.
  */
-function cutShort(segment: string, granted: readonly string[]): string[] {
-  const whole = granted.filter((command) => !command.includes("`") && runsOverSsh(command));
+function cutShort(segment: string, granted: readonly string[], first: boolean): string[] {
+  const keepsHalf = first ? UNREAD_SUBSTITUTION : NOT_PLAIN_DATA;
+  const whole = granted.filter((command) => !keepsHalf.test(command) && runsOverSsh(command));
   if (whole.length === 0) return [];
   return commandSegments(segment).flatMap(grantedBy)
-    .filter((part) => !QUOTES_CLOSED.test(part) && whole.some((command) => command.startsWith(part)));
+    .filter((part) => PLAIN_SSH_CUT_IN_SCRIPT.test(part) && whole.some((command) => command.startsWith(part)));
 }
 
 /**
@@ -1060,7 +1080,10 @@ function cutShort(segment: string, granted: readonly string[]): string[] {
 function grantedCommands(text: string, ansi = false): string[] {
   if (ansi) return [...new Set(quotedCommandSegments(withPlainStrings(text)).flatMap(grantedBy))];
   const asShell = quotedCommandSegments(text).map((segment) => ({ segment, granted: grantedBy(segment) }));
-  const cut = new Set(asShell.flatMap(({ segment, granted }) => cutShort(segment, granted)));
+  const opening = text.trimStart();
+  const cut = new Set(
+    asShell.flatMap(({ segment, granted }) => cutShort(segment, granted, opening.startsWith(segment.trimStart()))),
+  );
   const asText = commandSegments(text).flatMap(grantedBy).filter((command) => !cut.has(command));
   return [...new Set([...asText, ...asShell.flatMap(({ granted }) => granted)])];
 }

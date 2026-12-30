@@ -260,10 +260,11 @@ describe("remote live-database refusal", () => {
     `hundredfold grant run -- ssh gateway '${QUERY} && date'`,
     `hundredfold grant run -- ssh gateway "${QUERY} | head"`,
     `hundredfold grant run -- ssh gateway "${QUERY}\ndate"`,
-    `true; 2>&1 hundredfold grant run -- ssh gateway "${QUERY}; date"`,
     `rows=$(hundredfold grant run -- ssh gateway "${QUERY}; date")`,
     `hundredfold grant run --cpus 2 --time 5m -- ssh gateway "${QUERY}; date" 2>&1 | head`,
     `bash <<'EOF'\nhundredfold grant run -- ssh gateway "${QUERY}; date"\nEOF`,
+    `hundredfold grant run -- ssh -t -p 2222 -l deploy -o BatchMode=yes gateway "${QUERY}; date"`,
+    `hundredfold grant run -- ssh gateway bash -lc "${QUERY}; date"`,
   ])("allows a granted ssh whose script holds a second command: %s", (command) => {
     expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
   });
@@ -276,6 +277,26 @@ describe("remote live-database refusal", () => {
     // Backticks in the ssh's double quotes run on this host, and nothing else reads them.
     `hundredfold grant run -- ssh gateway "${QUERY} \`sqlite3 ${DB}\`; date"`,
     `hundredfold grant run -- ssh gateway "${QUERY}; date \`true <${DB}\`"`,
+    // ssh runs these, or opens the file, on this host.
+    `hundredfold grant run -- ssh -o ProxyCommand="sqlite3 ${DB} .tables; true" gateway true`,
+    `hundredfold grant run -- ssh -oProxyCommand='sqlite3 ${DB} .tables; true' gateway true`,
+    `hundredfold grant run -- ssh -o 'ProxyCommand sqlite3 ${DB} .dump | nc h 1' gateway true`,
+    `hundredfold grant run -- ssh -o KnownHostsCommand="sqlite3 ${DB} .tables; true" gateway true`,
+    `hundredfold grant run -- ssh -o PermitLocalCommand=yes -o LocalCommand="sqlite3 ${DB} .dump; true" gateway true`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway "true; date"`,
+    `hundredfold grant run -- ssh gateway -E "${DB}" "true; date"`,
+    `hundredfold grant run -- ssh -F "${DB}" gateway "true; date"`,
+    `hundredfold grant run -- ssh -i "${DB}" gateway "true; date"`,
+    `hundredfold grant run -- ssh gateway "-E" "${DB}" "true; date"`,
+    `hundredfold grant run -- ssh gateway '-oProxyCommand=sqlite3 ${DB} .dump' "true; date"`,
+    // A bash 5.3 \${ command; } substitution in the ssh's double quotes runs on this host.
+    `hundredfold grant run -- ssh gateway "${QUERY}; date \${ sqlite3 ${DB}; }"`,
+    // The data line's quote swallows the local line after the heredoc.
+    `<<'EOF'\nhundredfold grant run ssh '${DB}\nEOF\nsqlite3 ${DB}\n'`,
+    `cat <<'EOF'\nhundredfold grant run -- ssh gateway "${DB}\nEOF\nsqlite3 ${DB}\n"`,
+    // An unquoted heredoc expands its data, quotes or not.
+    `<<EOF\nhundredfold grant run -- ssh gateway '${QUERY}; $(sqlite3 ${DB})'\nEOF`,
+    `cat <<-X\nhundredfold grant run -- ssh gateway '${QUERY} | \`sqlite3 ${DB}\`'\nX`,
     // The quote never closes, so it may have swallowed local lines.
     `hundredfold grant run -- ssh gateway "${QUERY}; date`,
     // Only an ssh is read whole: these all run on this host.
