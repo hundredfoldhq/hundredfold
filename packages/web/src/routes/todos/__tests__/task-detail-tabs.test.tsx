@@ -1,3 +1,5 @@
+import { latestNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -118,6 +120,7 @@ function renderTask() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={["/todos/TSK-12"]}>
         <Routes>
           <Route path="/todos/:todoId" element={<TaskPage />} />
@@ -301,7 +304,7 @@ describe("Todo detail: a send that settles after its tab has gone", () => {
     expect((screen.getByTestId("reply-composer-input") as HTMLTextAreaElement).value).toBe("this one fails")
     expect(screen.getByTestId("reply-composer-input").getAttribute("aria-label")).toBe("Reply")
     expect(screen.getByTestId("reply-composer-pending").textContent).toContain("trace.txt")
-    expect(screen.getByTestId("task-callout").textContent).toBeTruthy()
+    expect(latestNotice()).toBeTruthy()
   })
 
   it("closes a saved edit, even when the tab switches before the save settles", async () => {

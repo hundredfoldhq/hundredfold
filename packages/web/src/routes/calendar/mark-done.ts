@@ -5,9 +5,6 @@ import { BoardMoveCancelled } from "@/lib/private-board-move-confirm"
 import type { Markable } from "./model"
 import { writeError, type useCalendarWrite } from "./use-calendar"
 
-/** Long enough to notice the wrong card was marked, or that the rest of the day moved up, and reach for Undo. */
-const UNDO_MS = 8_000
-
 /** The write, with a refusal said in a notice: the card that asked may have left the list by the time it is known. */
 export const told = (write: Promise<unknown>, title: string) => write.catch((cause: unknown) => {
   if (!(cause instanceof BoardMoveCancelled)) raiseNotice({ title, description: writeError(cause), level: "error" })
@@ -38,5 +35,5 @@ export async function markDone(write: ReturnType<typeof useCalendarWrite>, targe
   const marked = (await patchBlock(target.blockId, { doneMin: target.length })) ?? {}
   const undo = () => write.run(() => told(unmark(target, marked), `Couldn't undo: ${title}`))
   const description = marked.todoClosed ? "Its Todo is done too" : marked.todoKept && `Its Todo stays open: ${marked.todoKept}`
-  raiseNotice({ title: `Marked done: ${title}`, ...(description ? { description } : {}), action: { label: "Undo", run: undo }, dismissAfterMs: UNDO_MS })
+  raiseNotice({ title: `Marked done: ${title}`, ...(description ? { description } : {}), action: { label: "Undo", run: undo } })
 }

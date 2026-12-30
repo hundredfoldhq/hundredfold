@@ -71,7 +71,7 @@ function renderCards(thread: WorkItemCommentWire[] = THREAD, focusCommentId: str
   const page = (mobile: boolean) => (
     <QueryClientProvider client={client}>
       <MemoryRouter><SessionDirectoryProvider directory={DIRECTORY}>
-        <CommentsSection detail={detail} byName={new Map()} mobile={mobile} announce={vi.fn()} focusCommentId={focusCommentId} />
+        <CommentsSection detail={detail} byName={new Map()} mobile={mobile} focusCommentId={focusCommentId} />
       </SessionDirectoryProvider></MemoryRouter>
     </QueryClientProvider>
   )

@@ -40,7 +40,6 @@ function renderHeader(board: BoardId, rows: DepartmentSummaryWire[] = department
           openCount={1}
           blockedTotal={0}
           filters={{ status: "open" }}
-          announce={() => {}}
         />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -93,7 +92,6 @@ describe("Share for a board owner in the member shell", () => {
         openCount={1}
         blockedTotal={0}
         filters={{ status: "open" }}
-        announce={() => {}}
       />
     )
     render(

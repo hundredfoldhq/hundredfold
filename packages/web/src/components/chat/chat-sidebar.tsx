@@ -83,6 +83,7 @@ import type { HiddenTreeSignal } from "@/components/chat/session-tree-row"
 import type { ChatSidebarProps } from "@/components/chat/chat-sidebar-types"
 import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
 import { useDepartmentName } from "@/hooks/use-department-name"
+import { raiseNotice } from "@/lib/notices"
 
 export type { SidebarOrder } from "@/components/chat/chat-sidebar-types"
 
@@ -888,7 +889,7 @@ export function ChatSidebar({
     // A partial batch must not look like a full one: the selection clearing is
     // otherwise indistinguishable from "everything archived".
     if (failed.length > 0) {
-      window.alert(`${failed.length} of ${ids.length} chats could not be archived. Stop a running or waiting chat first, then try again.`)
+      raiseNotice({ level: "error", title: `${failed.length} of ${ids.length} chats could not be archived`, description: "Stop a running or waiting chat first, then try again." })
     }
   }
 
@@ -900,7 +901,7 @@ export function ChatSidebar({
       onSessionsRemoved?.(ids)
       if (selectedId && ids.includes(selectedId)) onNewChat()
     } catch {
-      window.alert("Bulk delete failed. Nothing was deleted.")
+      raiseNotice({ level: "error", title: "Bulk delete failed. Nothing was deleted." })
     }
     exitSelection()
   }
@@ -1241,7 +1242,7 @@ export function ChatSidebar({
         renameCancelledRef.current = false
       }
     } catch (err: any) {
-      window.alert(`Duplicate failed: ${err.message || "Unknown error"}`)
+      raiseNotice({ level: "error", title: "Duplicate failed", description: err.message || "Unknown error" })
     }
   }, [duplicateSessionMutation, onDuplicate, onSelect])
 

@@ -1,4 +1,6 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react'
+import { noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
+import { fireEvent, screen, waitFor , render } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -287,7 +289,6 @@ describe('typing into a connector field', () => {
     let written = () => {}
     apiMocks.updateConfig.mockReturnValue(new Promise((resolve) => { written = () => resolve({ revision: 'rev-2' }) }))
     apiMocks.reloadConnectors.mockResolvedValue({ started: [], stopped: [], errors: [] })
-    vi.stubGlobal('alert', vi.fn())
     const { user } = await open()
 
     await user.type(slackUsers(), 'U1')
@@ -302,14 +303,13 @@ describe('typing into a connector field', () => {
 
   it('does not reload connectors when the change before it was refused', async () => {
     apiMocks.updateConfig.mockRejectedValue(new Error('disk full'))
-    const said = vi.fn()
-    vi.stubGlobal('alert', said)
+    render(<Notices />)
     const { user } = await open()
 
     await user.type(slackUsers(), 'U1')
     await user.click(reloadConnectors())
 
-    await waitFor(() => expect(said).toHaveBeenCalledWith('Not reloaded: the last change was not saved'))
+    await waitFor(() => expect(noticeTitles()).toContain('Not reloaded: the last change was not saved'))
     expect(apiMocks.reloadConnectors).not.toHaveBeenCalled()
   })
 

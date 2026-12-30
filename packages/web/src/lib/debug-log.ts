@@ -2,6 +2,7 @@
 // `dlog()` calls and dumped via the "Share debug log" button in the mobile more
 // menu. Cap is small so a long session doesn't hog memory.
 
+import { raiseNotice } from "@/lib/notices";
 import { copyText, getPlatform, share } from "@/platform";
 import { PRODUCT_NAME } from "@/lib/brand"
 
@@ -45,7 +46,7 @@ export async function shareDebugLog(): Promise<void> {
 
   const copied = await copyText(payload);
   if (copied.status === "performed") {
-    alert(`Debug log copied to clipboard (${buf.length} entries)`);
+    raiseNotice({ level: "success", title: `Debug log copied to clipboard (${buf.length} entries)` });
     return;
   }
   // Last resort: dump into a textarea and tell the user to copy manually.

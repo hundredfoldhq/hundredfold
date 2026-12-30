@@ -1,3 +1,4 @@
+import { registerNoticeSink } from "../notices"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { clearDebugLog, dlog, shareDebugLog } from "../debug-log"
 import { createPlatform, type OperationResult, type Runtime } from "@/platform/contracts"
@@ -45,8 +46,8 @@ describe("debug log platform operations", () => {
   })
 
   it("falls back to clipboard for unsupported sharing", async () => {
-    const alert = vi.fn()
-    vi.stubGlobal("alert", alert)
+    const said = vi.fn()
+    restores.push(registerNoticeSink(said))
     const adapter = useResults({
       "sharing.share": { status: "unsupported" },
       "clipboard.copy": { status: "performed" },
@@ -56,7 +57,7 @@ describe("debug log platform operations", () => {
     await shareDebugLog()
 
     expect(adapter.calls.map((call) => call.kind)).toEqual(["sharing.share", "clipboard.copy"])
-    expect(alert).toHaveBeenCalledWith("Debug log copied to clipboard (1 entries)")
+    expect(said).toHaveBeenCalledWith({ level: "success", title: "Debug log copied to clipboard (1 entries)" })
   })
 
   it("offers a manual copy when both operations fail", async () => {

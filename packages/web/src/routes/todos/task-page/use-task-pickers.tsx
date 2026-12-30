@@ -45,12 +45,13 @@ import { offeredDepartments } from "../pickers/department-filters"
 import { agentOf } from "../assignee-circles"
 import { personLane } from "./person-route"
 import { OPERATOR_ASSIGNEE } from "../util"
+import { raiseNotice } from "@/lib/notices"
 
 /* Todos v2 slice 6 — the task page's picker wiring: ONE picker open at a time,
  * one content component per property rendered in the popover shell (desktop —
  * superimposing its rail row, polish law 1) or the bottom-sheet shell (mobile
  * chips, law 4). Commits are optimistic; a server refusal snaps the value back
- * (cache invalidation) and surfaces the gateway's words via `announce`. */
+ * (cache invalidation) and says the gateway's words in a notice. */
 
 export type PickerKey = "status" | "priority" | "assignee" | "person" | "labels" | "start" | "due" | "department" | "project" | "dispatchLater"
 
@@ -113,7 +114,6 @@ export function useTaskPickers({
   memberMode = false,
   board = null,
   mobile,
-  announce,
   root,
   subTodos = 0,
   onNewProject,
@@ -128,7 +128,6 @@ export function useTaskPickers({
   /** The Todo's root board: the people a person picker offers have access to it. */
   board?: string | null
   mobile: boolean
-  announce: (message: string) => void
   /** This view's own subtree: two Todos can be open side by side, each with its own rail. */
   root: RefObject<HTMLElement | null>
   /** Sub-Todos at any level, which the Project picker says go with this Todo. */
@@ -176,11 +175,11 @@ export function useTaskPickers({
           // The board's refusal idiom: mapped safe copy where a code exists,
           // otherwise the gateway's own words for a typed API refusal.
           onError: (error) =>
-            announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "The gateway refused the move")),
+            raiseNotice({ level: "error", title: operatorSafeTodoError(error, error instanceof ApiError ? error.message : "The gateway refused the move") }),
         },
       )
     },
-    [id, qc, setStatus, announce],
+    [id, qc, setStatus],
   )
 
   const transitionTo = useCallback(
@@ -191,7 +190,7 @@ export function useTaskPickers({
     [id, commitStatus],
   )
 
-  const sendEdit = useQueuedTodoEdit(id, (error) => announce(operatorSafeTodoError(error, memberMode && error instanceof ApiError ? error.message : "Couldn't save this Todo")))
+  const sendEdit = useQueuedTodoEdit(id, (error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, memberMode && error instanceof ApiError ? error.message : "Couldn't save this Todo") }))
 
   /** `shown` is what the page draws until the gateway answers, where that differs from what it is sent. */
   const patchField = useCallback(
@@ -199,7 +198,7 @@ export function useTaskPickers({
       if (!id || !detail) return Promise.resolve(false)
       const version = detail.workItem.version
       if (!isPositiveTodoVersion(version)) {
-        announce("This Todo is missing an authoritative version — reload before editing.")
+        raiseNotice({ level: "error", title: "This Todo is missing an authoritative version — reload before editing." })
         return Promise.resolve(false)
       }
       qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
@@ -207,7 +206,7 @@ export function useTaskPickers({
       )
       return sendEdit({ todoId: id, patch, version })
     },
-    [id, detail, qc, announce, sendEdit],
+    [id, detail, qc, sendEdit],
   )
 
   const projects = useProjectList()
@@ -239,9 +238,9 @@ export function useTaskPickers({
     if (!id || assignee === null) return patchField({ assignee })
     qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) => (current ? { ...current, workItem: { ...current.workItem, assignee, ...(assignee === OPERATOR_ASSIGNEE ? { humanAssignee: current.workItem.humanAssignee ?? OPERATOR_ASSIGNEE } : {}) } } : current))
     api.assignWorkItem(id, assignee)
-      .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't assign this Todo")))
+      .catch((error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't assign this Todo") }))
       .finally(() => void invalidateTodoCaches(qc, id))
-  }, [id, qc, announce, patchField])
+  }, [id, qc, patchField])
 
   /** The person responsible is a label of responsibility: it starts nothing, and a board member names it through their own
    *  route. The operator's choice that leaves what assign-to-the-operator or unassign leaves goes through that route (`personLane`). */
@@ -255,9 +254,9 @@ export function useTaskPickers({
     }
     qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) => (current ? { ...current, workItem: { ...current.workItem, humanAssignee: person } } : current))
     api.setWorkItemPerson(id, person)
-      .catch((error) => announce(operatorSafeTodoError(error, "Couldn't set the person")))
+      .catch((error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, "Couldn't set the person") }))
       .finally(() => void invalidateTodoCaches(qc, id))
-  }, [id, memberMode, qc, announce, patchField, commitAssignee, detail])
+  }, [id, memberMode, qc, patchField, commitAssignee, detail])
 
   const dispatchLater = useQueuedDispatchLater(id)
 
@@ -268,9 +267,9 @@ export function useTaskPickers({
     qc.setQueryData<WorkItemDetailWire>(["work-item", id], (current) =>
       current ? { ...current, scheduledDispatch: { at, by: "operator" }, workItem: { ...current.workItem, startAt: at, startDateOnly: false } } : current)
     dispatchLater({ todoId: id, at })
-      .then(() => announce(`Dispatch scheduled for ${formatWhen(at, new Date(), zone)}`))
-      .catch((error) => announce(operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch")))
-  }, [id, qc, announce, dispatchLater, zone])
+      .then(() => raiseNotice({ level: "success", title: `Dispatch scheduled for ${formatWhen(at, new Date(), zone)}` }))
+      .catch((error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, error instanceof ApiError ? error.message : "Couldn't schedule the dispatch") }))
+  }, [id, qc, dispatchLater, zone])
 
   // Only the label that changed is named, so one an agent puts on meanwhile is not dropped. The scope sends a Todo's
   // changes in the order they were made: a label ticked and unticked ends unticked. A read that began before the last of
@@ -284,7 +283,7 @@ export function useTaskPickers({
       await qc.cancelQueries({ queryKey: ["work-item", todoId], exact: true })
       qc.setQueryData<WorkItemDetailWire>(["work-item", todoId], (current) => current && { ...current, labels: withLabel(current.labels ?? [], label, on) })
     },
-    onError: (error) => announce(operatorSafeTodoError(error, "Couldn't update the labels")),
+    onError: (error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, "Couldn't update the labels") }),
     onSettled: (_data, _error, { todoId }) => {
       // This write is still counted here, unless the page has gone to another Todo since and taken its key along.
       if (qc.isMutating({ mutationKey: [...TODO_WRITE_KEY, "labels", todoId] }) <= 1) void invalidateTodoCaches(qc, todoId)
@@ -308,7 +307,7 @@ export function useTaskPickers({
           value={dispatchPickerValue(detail, zone)}
           onCommit={(at) => {
             if (at) commitDispatchLater(at)
-            else if (clearable) void patchField({ startAt: null }).then((saved) => { if (saved) announce("Scheduled dispatch cancelled") })
+            else if (clearable) void patchField({ startAt: null }).then((saved) => { if (saved) raiseNotice({ level: "success", title: "Scheduled dispatch cancelled" }) })
           }}
           {...(clearable ? { clearLabel: "Clear start date" } : {})}
           onDone={close}
@@ -352,7 +351,7 @@ export function useTaskPickers({
       }
       return renderers[key]()
     },
-    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabel, commitDispatchLater, board, announce, zone, projects, manageable, commitProject, commitDepartment, subTodos, onNewProject],
+    [detail, close, memberCreator, openChildren, openDescendants, transitionTo, patchField, commitDate, commitAssignee, commitPerson, employees, departments, commitLabel, commitDispatchLater, board, zone, projects, manageable, commitProject, commitDepartment, subTodos, onNewProject],
   )
 
   /** The superimposed row index (law 1): the current value's option row sits

@@ -57,7 +57,7 @@ function show(detail: WorkItemDetailWire) {
   return render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <CommentsAndHistory detail={detail} byName={new Map([["mason", { name: "mason", displayName: "Mason" } as never]])} mobile={false} announce={vi.fn()} />
+        <CommentsAndHistory detail={detail} byName={new Map([["mason", { name: "mason", displayName: "Mason" } as never]])} mobile={false} />
       </MemoryRouter>
     </QueryClientProvider>,
   )
