@@ -87,14 +87,15 @@ Entries pinned in the stores you recall, people's pins first, then agents', each
 - A prompt over `context.maxChars` keeps the rules and replaces the entries with how many there are.
 - A pin, an unpin or a change to a pinned entry is **not** a change of the session's rules: no notice is owed, and no
   copy of what a conversation was given is kept.
-- A new or removed pin reaches new conversations. A running one keeps the instructions it started with, on any engine. So
-  unpinning or deleting an entry does not take its text out of a conversation that has it, and neither does losing access
-  to its store.
-- Measured with Claude Code 2.1.358: the gateway passes the newly built prompt on every start, and the CLI resumes with
-  the first one it recorded, through a restart and a change of model; after a compaction its next start takes the new one,
-  as opencode is given the prompt as it then is. That is the engine's behaviour and may change in a later version, so
-  nothing here depends on it: the prompt is always built from what the session may read at that moment, and with nothing
-  changed the part is byte for byte the same.
+- A new or removed pin reaches new conversations, and an open one at the earliest after it is compacted. So unpinning or
+  deleting an entry does not take its text out of a conversation that has it. A conversation that loses access to a store
+  keeps the pins it was given from it, as it keeps what it recalled.
+- By engine: most are given the prompt on a fresh conversation only. opencode is given the prompt as it then is once more
+  after a compaction. Measured with Claude Code 2.1.358: the gateway passes the newly built prompt on every start, and the
+  CLI resumes with the first one it recorded, through a restart and a change of model; its first start after a compaction
+  takes the new one. That is the engine's behaviour and may change in a later version, so nothing here depends on it: the
+  prompt is always built from what the session may read at that moment, and with nothing changed the part is byte for byte
+  the same.
 - Entries pinned before this version are put into instructions too, though a pin then only stopped fading.
 
 ## The change notice
