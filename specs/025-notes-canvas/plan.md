@@ -274,6 +274,7 @@ their own name and a pair of tabs.
 | A route or feed forgets to ask about notes, and shows one | The access test goes over every route and socket that exists. A new one fails it until somebody says what it shows |
 | A way of starting a chat forgets who wrote its instructions | The argument is required, so it does not compile. A chat with no rows counts as "not recorded", which is somebody else |
 | The editor is not maintained on npm | It is pinned, patchable, and MIT; building from source stays possible |
+| The editor holds code copied from others without credit | What ships was read and replaced or credited ([research.md](research.md)). A read cannot prove there is no more. The version changes only after the same audit is done again |
 | Undo of whole blocks is not proven | First task of the live document. If it fails, undo restores a version of the block instead, and the spec says so |
 | Typing on phones and in the desktop app on Linux | Tried on real ones in the first web stage, not at the end |
 | `registry.db` grows | Old versions are compressed and dropped after 90 days. Pictures are files. Measured on a year of made-up notes |

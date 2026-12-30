@@ -72,6 +72,12 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
       who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.
+- [ ] T026 Words that arrive for a block that has since been replaced (FR-007). A change of kind and a join make a new block and
+      copy the text, and the record says which character became which (T001). So when an update puts text beside characters
+      that were copied, the gateway puts that text beside their copies, under the name of whoever typed it. Before T022.
+      First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
+      a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
+      person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
 
@@ -147,5 +153,5 @@ Nothing shows a note until this stage is reviewed.
 
 ## Order
 
-Stage 1 first. Stages 2 and 3 can then run side by side; T022 and T024 wait for T013. Stage 4 needs both. Stages 5, 6 and 7
+Stage 1 first. Stages 2 and 3 can then run side by side; T022 and T024 wait for T013, and T022 for T026. Stage 4 needs both. Stages 5, 6 and 7
 need stage 4 and not each other. Stage 8 is last, and T070 is started in stage 2 and grows with each stage.
