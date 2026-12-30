@@ -1,7 +1,8 @@
 /* An edit that is not saved yet, kept per viewer and entry (see draft-storage.ts). While there is one, the entry is being
  * edited. It holds only what was changed: a field nobody typed in follows the entry, so a save never puts back what
  * somebody else has since changed. While a save is on its way, a field typed back to what the entry still says is kept:
- * the entry is about to say something else. A save that fails drops it again. */
+ * the entry is about to say something else. A save that fails drops it again. One that went unanswered may have been made,
+ * so its draft is unsettled, and kept whole, until the entry is read again. */
 import { useMemo } from "react"
 import type { MemoryEntryWire, MemoryKind } from "@/lib/memory-api"
 import { draftKey, keepDraft, readDraft, useDraftText } from "./draft-storage"
@@ -10,6 +11,8 @@ export interface EditDraft {
   /** The text typed, and the entry's text it was typed over. */
   text: { was: string; now: string } | null
   kind: MemoryKind | null
+  /** A save went unanswered, and the entry has not been read since. */
+  unsettled?: boolean
 }
 
 export const NO_CHANGE: EditDraft = { text: null, kind: null }
@@ -45,11 +48,11 @@ export function mergeEdit({ text, kind }: EditDraft, entry: Words, sending?: str
 
 export function typedText(draft: EditDraft, entry: Words, now: string, saving = false): EditDraft {
   const was = draft.text?.was ?? entry.text
-  return { ...draft, text: !saving && now === was && was === entry.text ? null : { was, now } }
+  return { ...draft, text: !saving && !draft.unsettled && now === was && was === entry.text ? null : { was, now } }
 }
 
 export const pickedKind = (draft: EditDraft, entry: Words, kind: MemoryKind, saving = false): EditDraft =>
-  ({ ...draft, kind: !saving && kind === entry.kind ? null : kind })
+  ({ ...draft, kind: !saving && !draft.unsettled && kind === entry.kind ? null : kind })
 
 /** What is left of a draft once `saved` is what the entry says: whatever was typed after the save was sent. Null: nothing. */
 export function leftAfter({ text, kind }: EditDraft, sent: MergedEdit["patch"], saved: Words): EditDraft | null {
@@ -65,7 +68,7 @@ function parse(raw: string): EditDraft | null {
     const value = JSON.parse(raw || "null") as Partial<EditDraft> | null
     if (!value) return null
     const text = typeof value.text?.was === "string" && typeof value.text.now === "string" ? value.text : null
-    return { text, kind: value.kind === "fact" || value.kind === "log" ? value.kind : null }
+    return { text, kind: value.kind === "fact" || value.kind === "log" ? value.kind : null, unsettled: value.unsettled === true }
   } catch {
     return null
   }
@@ -83,6 +86,11 @@ export const keepEdit = (viewer: string, id: string, draft: EditDraft | null): v
 export function settleEdit(viewer: string, id: string, sent: MergedEdit["patch"], saved: Words): void {
   const draft = readEdit(viewer, id)
   if (draft) keepEdit(viewer, id, leftAfter(draft, sent, saved))
+}
+
+export function markUnsettled(viewer: string, id: string, unsettled: boolean): void {
+  const draft = readEdit(viewer, id)
+  if (draft && !!draft.unsettled !== unsettled) keepEdit(viewer, id, { ...draft, unsettled })
 }
 
 /** Called when a save fails, with the entry as it is by then. A field that says what the entry does is no change any

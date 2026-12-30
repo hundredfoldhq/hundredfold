@@ -32,7 +32,7 @@ type Dialog = "move" | "delete" | null
 function useEntryPanel({ id, viewer, onClose }: EntryPanelProps) {
   const actions = useEntryActions(viewer, id)
   const outcome = useOutcomes(viewer).find((each) => each.entryId === id) ?? null
-  const read = useEntry(id, actions.pending?.type === "delete" || outcome?.deleted === true)
+  const read = useEntry(viewer, id, actions.pending?.type === "delete" || outcome?.deleted === true)
   const draft = useEditDraft(viewer, id)
   const [dialog, setDialog] = useState<Dialog>(null)
   // Set for as long as there is an editor, however it goes: saved, cancelled or thrown away.

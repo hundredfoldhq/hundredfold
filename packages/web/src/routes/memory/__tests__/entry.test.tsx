@@ -316,9 +316,67 @@ describe("editing", () => {
     const answer = await putBack()
     api.entry.mockRejectedValue(new Error("down"))
     await answer.fail()
+    await back()
+    await followsTheirs()
+  })
+
+  /** The gateway is back after reads that failed, and the entry is read. */
+  const back = async () => {
     await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 4000 })
     api.entry.mockImplementation(async (id: string) => held.get(id))
-    await followsTheirs()
+    await act(async () => refreshMemory(client))
+    await settled()
+  }
+  /** Saved, the answer lost, and nothing answering for a while after. */
+  const lostAndUnreadable = async () => {
+    const answer = await putBack()
+    change("one", { text: "new words", kind: "log" })
+    api.entry.mockRejectedValue(new Error("down"))
+    await answer.fail()
+    return answer
+  }
+
+  it("keeps what was put back where neither the answer nor the entry could be had at first", async () => {
+    await lostAndUnreadable()
+    await back()
+    expect(textBox().value).toBe("fact one")
+    await press("Save mine instead")
+    await settled()
+    expect(api.edit.mock.calls.at(-1)).toEqual(["one", { text: "fact one", kind: "fact", version: 2 }])
+  })
+
+  it("keeps words typed back while nobody can say what the entry says", async () => {
+    await lostAndUnreadable()
+    type("something else")
+    type("fact one")
+    await back()
+    expect(textBox().value).toBe("fact one")
+  })
+
+  it("leaves an unsettled draft to the next save's answer once one is sent", async () => {
+    const answer = await putBack()
+    api.entry.mockRejectedValue(new Error("down"))
+    await answer.fail()
+    await waitFor(() => expect(client.isFetching()).toBe(0), { timeout: 4000 })
+    const next = deferred<{ entry: MemoryEntryWire }>()
+    api.edit.mockReturnValue(next.promise)
+    type("third words")
+    await press("Save")
+    await screen.findByRole("button", { name: "Saving…" })
+    type("fact one")
+    api.entry.mockImplementation(async (id: string) => held.get(id))
+    await act(async () => refreshMemory(client))
+    await waitFor(() => expect(client.isFetching()).toBe(0))
+    await act(async () => next.resolve({ entry: change("one", { text: "third words" }) }))
+    await settled()
+    expect(textBox().value).toBe("fact one")
+  })
+
+  it("asks for an entry it was refused over no more than once", async () => {
+    const answer = await saving(() => type("new words"))
+    const read = api.entry.mock.calls.length
+    await answer.fail(refusal(403, "not_allowed"))
+    expect(api.entry.mock.calls.length).toBe(read + 1)
   })
 
   it("keeps what was put back where the save was made and only its answer lost", async () => {

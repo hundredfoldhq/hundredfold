@@ -16,7 +16,15 @@ const WORD = /([\p{L}\p{N}\p{M}]+)/u
 export function Marked({ text, query }: { text: string; query: string }) {
   const words = new Set(query.toLowerCase().split(WORD).filter((word, index) => index % 2 === 1 && word.length > 1))
   if (words.size === 0) return <>{text}</>
-  return <>{text.split(WORD).map((part, index) => (words.has(part.toLowerCase()) ? <mark key={index} className="mem-hl">{part}</mark> : part))}</>
+  // What lies between two marks is one piece: a node for every word of a long row makes opening one slow.
+  const pieces: ReactNode[] = []
+  let plain = ""
+  text.split(WORD).forEach((part, index) => {
+    if (!words.has(part.toLowerCase())) return void (plain += part)
+    pieces.push(plain, <mark key={index} className="mem-hl">{part}</mark>)
+    plain = ""
+  })
+  return <>{[...pieces, plain].filter((piece) => piece !== "")}</>
 }
 
 interface RowProps {

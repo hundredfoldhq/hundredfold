@@ -373,6 +373,14 @@ describe("a search's words in a row", () => {
     await waitFor(() => expect([...document.querySelectorAll("mark")].map((mark) => mark.textContent)).toEqual(["to", "export", "To", "finance"]))
     expect(document.querySelector(".mem-row__t")!.textContent).toBe("Customers are told to export reports, not exports. To: finance.")
   })
+
+  it("leave what lies between them as one piece, so a long row costs no more to draw", async () => {
+    api.list.mockResolvedValue(listed([entry("one", { text: "export the monthly reports for every finance team, then export again" })]))
+    open("/memory?q=export")
+    await waitFor(() => expect(document.querySelectorAll("mark")).toHaveLength(2))
+    // Mark, the words between, mark, the rest.
+    expect(document.querySelector(".mem-row__t")!.childNodes).toHaveLength(4)
+  })
 })
 
 describe("further entries that do not come", () => {
