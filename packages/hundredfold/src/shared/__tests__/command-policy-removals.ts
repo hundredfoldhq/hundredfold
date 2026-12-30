@@ -247,6 +247,23 @@ export const REFUSED_REMOVALS: string[] = [
   "rm -rf $'a\\' #' /",
   // `$$` is the shell's own number, so the quote after it is an ordinary one, where a backslash escapes nothing.
   "rm -rf $$'\\' ' #' /",
+  // `\'` inside `$'…'` is an escaped quote, so a script quoted inside one is read where bash ends it.
+  "bash -c $'bash -c \\'rm -rf /\\''",
+  "bash -c $'sh -c \\'rm -rf /\\''",
+  "sh -c $'bash -c \\'rm -rf /\\''",
+  "bash -c $'cd /; sh -c \\'rm -rf /\\''",
+  "bash -c $'echo \\'a\\'\\nrm -rf /'",
+  "eval $'bash -c \\'rm -rf /\\''",
+  "bash <<< $'bash -c \\'rm -rf /\\''",
+  "timeout 60 bash -c $'bash -c \\'rm -rf /\\''",
+  "x=\"$(bash -c $'bash -c \\'rm -rf /\\'')\"",
+  "cat <<'EOF'\nit's\nEOF\nbash -c $'bash -c \\'rm -rf /\\''",
+  "echo 'cost $'; bash -c $'bash -c \\'rm -rf /\\''",
+  "bash -c \"bash -c \\$'bash -c \\\\'rm -rf /\\\\''\"",
+  // The same quote written as a code.
+  "bash -c $'bash -c \\x27rm -rf /\\x27'",
+  "bash -c $'bash -c \\047rm -rf /\\047'",
+  "bash -c $'bash -c \\u0027rm -rf /\\u0027'",
 ];
 
 /** Specific targets, and commands that only look like a removal: allowed. */
@@ -363,6 +380,11 @@ export const ALLOWED_REMOVALS: string[] = [
     "for (const s of samples) console.log(/rm\\s+-rf\\s+\\//.test(s));",
     "EOF",
   ].join("\n"),
+  // The same nesting around a specific removal, or around words that only mention one.
+  "bash -c $'bash -c \\'rm -rf /tmp/x\\''",
+  "bash -c $'echo \\'rm -rf /\\''",
+  "git commit -m $'refuse \\'rm -rf /\\''",
+  "printf $'\\U7fffffff\\x\\u\\0'",
 ];
 
 /** Other disk-destructive commands, refused wherever they sit. */
@@ -378,4 +400,5 @@ export const REFUSED_DISK_COMMANDS: string[] = [
   "2>/dev/null dd if=/dev/zero of=/dev/sda",
   "bash -c 'mkfs /dev/sdb'",
   "eval 'dd if=/dev/zero of=/dev/sda'",
+  "bash -c $'bash -c \\'mkfs /dev/sdb\\''",
 ];

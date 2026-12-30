@@ -57,6 +57,8 @@ describe("remote live-database refusal", () => {
     `ssh gateway uptime # check it's up\nsqlite3 ${DB} .tables`,
     `ssh gateway uptime # say "hello\nsqlite3 ${DB}`,
     `ssh gateway echo $'it\\'s'\nsqlite3 ${DB}`,
+    // `\\'` ends no `$'…'`, so what follows the string runs here.
+    `ssh gateway echo $'\\'' ; sqlite3 ${DB} ; echo ''\\'`,
     // An escaped space starts no comment, so the next command still runs.
     `echo a\\ #b; sqlite3 ${DB}`,
     // The local shell opens what is redirected, though an ssh's words name files on its target.

@@ -169,6 +169,38 @@ function unquoted(word: string): string {
   });
 }
 
+/** A `$'…'` string, its inside and closing quote captured, or else something in which a `$'` is only text: `$$`, another string, an escape. */
+const ANSI_STRING = /\$\$|\$'((?:\\[\s\S]|[^'\\])*)('?)|'[^']*'?|"(?:\\[\s\S]|[^"\\])*"?|\\[\s\S]?/g;
+/** An escape inside `$'…'`: a character by its code (hex, Unicode or octal), or one letter or mark. */
+const ANSI_CODE = /\\(?:x[0-9a-fA-F]{1,2}|u[0-9a-fA-F]{1,4}|U[0-9a-fA-F]{1,8}|[0-7]{1,3}|[\s\S])/g;
+
+/** What bash reads for one escape; one not read here stays as written. */
+function ansiCharacter(escape: string): string {
+  const body = escape.slice(1);
+  if (`\\'"?`.includes(body)) return body;
+  const hex = /^[xuU]/.test(body);
+  const code = parseInt(hex ? body.slice(1) : body, hex ? 16 : 8);
+  // A letter (`\n`) has no code. Past the last code point `fromCodePoint` throws, and a throw in the hook lets the command run.
+  return code <= 0x10ffff ? String.fromCodePoint(code) : (ANSI_ESCAPES[body] ?? escape);
+}
+
+/** `text` with each closed `$'…'` written as a plain single-quoted string, its own quotes as `'\''`. */
+function withoutAnsiQuotes(text: string): string {
+  return text.replace(ANSI_STRING, (match, inside?: string, close?: string) =>
+    close ? `'${inside!.replace(ANSI_CODE, ansiCharacter).replaceAll("'", "'\\''")}'` : match);
+}
+
+/**
+ * `text` as written and, where it holds a `$'…'`, with those rewritten as plain
+ * quotes: the scanners below end a single-quoted string at its first `'`, but
+ * `\'` ends no `$'…'`. Rewritten whole, and line by line so that an apostrophe
+ * in a heredoc hides none. Judged as well as the text, never instead of it.
+ */
+function quotingReadings(text: string): string[] {
+  if (!text.includes("$'")) return [text];
+  return [...new Set([text, withoutAnsiQuotes(text), text.split("\n").map(withoutAnsiQuotes).join("\n")])];
+}
+
 /** What `env -S` splits into a command line, if `words[i]` is that option. It is read as `env`'s own arguments, the words after it included. */
 function envSplitScript(words: readonly string[], i: number): string | undefined {
   const option = unquoted(words[i]!);
@@ -494,7 +526,8 @@ function scriptReason(script: string, elevated: boolean, inner: Map<string, bool
     const reason = refusedCommandReason(command, elevated);
     if (reason) return reason;
   }
-  for (const segment of segments) {
+  // Each command is rewritten on its own too, which reaches one inside `"$( )"`.
+  for (const segment of [...segments].flatMap(quotingReadings)) {
     const handed = handedScripts(commandWords(segment, true));
     for (const next of handed.scripts) inner.set(next, elevated || handed.elevated || (inner.get(next) ?? false));
   }
@@ -512,7 +545,8 @@ function destructiveCommandReason(text: string): string | undefined {
   let pending = new Map([[text, false]]);
   for (let depth = 0; depth <= MAX_SCRIPT_DEPTH && pending.size > 0; depth++) {
     const inner = new Map<string, boolean>();
-    for (const [script, elevated] of pending) {
+    const readings = [...pending].flatMap(([script, elevated]) => quotingReadings(script).map((reading) => [reading, elevated] as const));
+    for (const [script, elevated] of readings) {
       const reason = scriptReason(script, elevated, inner);
       if (reason) return reason;
     }
@@ -1097,6 +1131,15 @@ export function evaluateWritePathPolicy(filePath: string, opts?: CommandPolicyOp
   return reason ? { action: "block", reason } : { action: "allow" };
 }
 
+/** The reason a remote session's rules refuse any reading of `text`. */
+function remoteReason(text: string, opts: CommandPolicyOptions | undefined): string | undefined {
+  for (const reading of quotingReadings(text)) {
+    const reason = remoteDatabaseReason(reading, opts) ?? remoteContainmentReason(reading, opts);
+    if (reason) return reason;
+  }
+  return undefined;
+}
+
 export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptions): CommandPolicyDecision {
   const text = String(command ?? "").trim();
   if (!text) return { action: "allow" };
@@ -1105,7 +1148,7 @@ export function evaluateCommandPolicy(command: string, opts?: CommandPolicyOptio
   if (SECRET_PATH.test(text) && EXFIL.test(text)) {
     return { action: "block", reason: "Refusing command that appears to exfiltrate secret files" };
   }
-  const remote = remoteDatabaseReason(text, opts) ?? remoteContainmentReason(text, opts);
+  const remote = remoteReason(text, opts);
   if (remote) return { action: "block", reason: remote };
   return { action: "allow" };
 }
