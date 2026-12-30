@@ -125,7 +125,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 - [x] T025 [J] Details: text, history, provenance, edit with conflict, archive, restore, pin, move, delete for good
 - [x] T026 [J] Pinned, Archive and Activity tabs
 - [x] T027 [J] Phone layouts and the Hero conformance pass
-- [ ] T028 Principal: quickstart 8, phase 2 to main
+- [x] T028 Principal: quickstart 8, phase 2 to main
 
 ## Phase 3
 
