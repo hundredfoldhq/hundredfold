@@ -2626,7 +2626,7 @@ function lateValue(text: string, m: RegExpExecArray, readersAt: (at: number) => 
  * the next line. Read before the other rules, as `password="one` is an assignment, whose rule takes the opening quote,
  * and hidden after them (`hideLast`).
  */
-function overLinesSpans(text: string, reading: keyof Around): Span[] {
+function overLinesSpans(text: string, reading: keyof Around, option = LATE_OPTION): Span[] {
   if (!text.includes("\n")) return [];
   const spans: Span[] = [];
   const closeOnAnyLine = closeFinder(text, "lines");
@@ -2636,7 +2636,7 @@ function overLinesSpans(text: string, reading: keyof Around): Span[] {
   const strings = readAround(text, []);
   const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings[OTHER_READING[reading]](at), closeOf, wider: true, literal: { found: false } });
   let read = 0;
-  for (const m of text.matchAll(LATE_OPTION)) {
+  for (const m of text.matchAll(option)) {
     const from = m.index + m[0].length;
     if (from < read || endsItem(text, m)) continue;
     const { value, around, held } = lateValue(text, m, readersAt);
@@ -2852,12 +2852,243 @@ function moreOptionSpans(text: string): Span[] {
   return spans;
 }
 
-/** What is read of the late options' values before the other rules, sorted. `hideLast` hides it. */
-function lateSpans(text: string): Span[] {
-  if (!HAS_LATE_OPTION.test(text)) return [];
+/** A `"` or a `'` that is not escaped, as a level none of the JSON or printed strings around it: the shell's own. */
+const SHELL_QUOTES: readonly string[] = [`0"`, "0'"];
+
+/** A command substitution inside double quotes, whose own quotes close nothing outside it. One level of them. */
+const SUBSTITUTION = String.raw`\$\((?:[^()"'\\]|\\[^]|"(?:[^"\\]|\\[^])*"|'[^']*')*\)`;
+const DOUBLE_QUOTED = String.raw`"(?:[^"\\$]|\\[^]|\$(?!\()|${SUBSTITUTION})*"`;
+/** A quoted run as the shell reads it, `$'it\'s'` among them. */
+const SHELL_RUN = new RegExp(String.raw`\$'(?:[^'\\]|\\[^])*'|'[^']*'|${DOUBLE_QUOTED}`, "y");
+/** What of a shell word stands outside quotes. An operator ends it here: what runs on past one is read by other rules. */
+const SHELL_BARE = /(?:[^\s"'\\;&|<>()$]|\\[^\r\n]|\$(?![('"]))+/y;
+/** What may follow a word, and a quoted run of it where the readings of the strings around it differ. */
+const AFTER_SHELL_WORD = /$|[\s;&|<>)]/y;
+/** How far a value is read by the rules below: past it, one long unclosed quote would be read for every name. */
+const WORD_REACH = 4096;
+
+/**
+ * Where the shell word at `from` ends, when it has a quoted run and each closes. With `strict`, each run has to end as
+ * a word does, so that the quote which closes a string is not taken to open one: `{"a":"x --token ","b":1}`.
+ */
+function shellWordEnd(text: string, from: number, strict: boolean): number | undefined {
+  const read = text.slice(0, from + WORD_REACH);
+  let at = from;
+  let quoted = false;
+  for (;;) {
+    const run = endOf(SHELL_RUN, read, at);
+    if (run === undefined) {
+      const bare = endOf(SHELL_BARE, read, at);
+      if (bare === undefined) break;
+      at = bare;
+      continue;
+    }
+    if (read[at] === "'" && isContraction(read, at)) return undefined;
+    if (strict && !standsFrom(AFTER_SHELL_WORD, read, run)) return undefined;
+    at = run;
+    quoted = true;
+  }
+  return quoted && standsFrom(AFTER_SHELL_WORD, text, at) ? at : undefined;
+}
+
+/** What the rules for one quoted run read otherwise than the shell: `$'it\'s'`, `"$(cat "a")"`, `"a\"b"`, a line break. */
+const HARD_TO_READ = /\$\(|\\|\n/;
+
+/** Where the line of a place starts. Asked in order of place, so that a long line is searched once. */
+function lineStarts(text: string): (at: number) => number {
+  let start = 0;
+  let next = text.indexOf("\n");
+  return (at) => {
+    while (next >= 0 && next < at) {
+      start = next + 1;
+      next = text.indexOf("\n", start);
+    }
+    return start;
+  };
+}
+
+/**
+ * The value of an option that stands in no string, as the whole text reads, taken as the shell takes it: `$'it\'s x'`,
+ * `"$(cat "a b")"`, and a `"` after a string of the lines before, which from its line's start reads as closing one.
+ */
+function shellValueSpans(text: string, option: RegExp): Span[] {
+  const spans: Span[] = [];
+  const { line, overLines } = readAround(text, []);
+  // A reader of its own, as each is asked in order of place.
+  const atLineStart = readAround(text, []).overLines;
+  const lineStart = lineStarts(text);
+  const isInString = (key: string): boolean => SHELL_QUOTES.includes(key);
+  let read = 0;
+  for (const m of text.matchAll(option)) {
+    const from = m.index + m[0].length;
+    if (from < read) continue;
+    // A string of the lines before that ends on this one is read from the line's start as one that opens here.
+    const isAfterLines = atLineStart(lineStart(m.index)).some(isInString);
+    const misread = line(from).some(isInString) || isAfterLines;
+    if (overLines(from).some(isInString)) continue;
+    const end = shellWordEnd(text, from, misread);
+    // Any other is left to the other rules, which keep its quotes.
+    if (end === undefined || !(misread || HARD_TO_READ.test(text.slice(from, end)))) continue;
+    spans.push([from, end]);
+    read = end;
+  }
+  return spans;
+}
+
+/** The quoted value of a list's item that runs over a line break: `["--token", "one` and `two"]` on the next line. */
+const ITEM_RUN = new RegExp(String.raw`(?:"[^"\\]*(?:\\[^][^"\\]*)*"|'[^'\\]*(?:\\[^][^'\\]*)*')(?=\s{0,200}(?:[,\])}]|$))`, "y");
+
+function listItemSpans(text: string, item: OptionItem): Span[] {
+  const spans: Span[] = [];
+  for (const m of text.matchAll(item.plain)) {
+    // Written inside a JSON string, its line breaks are written too, and the other rules read it.
+    if (m[2] !== "") continue;
+    const from = m.index + m[0].length - 1;
+    // No further than the next quote that is not escaped, which the next item opens at the latest.
+    const end = endOf(ITEM_RUN, text, from);
+    if (end !== undefined && text.slice(from, end).includes("\n")) spans.push([from + 1, end - 1]);
+  }
+  return spans;
+}
+
+/** A value in double quotes, in a command inside them, after an escaped line continuation: `--token \\` then `\"x\"`. */
+const ESCAPED_CONTINUATION = new RegExp(String.raw`(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})[ \t]{1,64}\\\\\r?\n[ \t]{0,64}\\(["'])`, "gi");
+
+function escapedContinuationSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  for (const m of text.matchAll(ESCAPED_CONTINUATION)) {
+    const from = m.index + m[0].length;
+    const to = text.slice(from, from + WORD_REACH).indexOf(`\\${m[1]}`);
+    if (to > 0) spans.push([from, from + to]);
+  }
+  return spans;
+}
+
+/** curl's token in splices, up to the splice that ends its word: it may hold an operator, a line break or an apostrophe. */
+const SPLICED_BEARER = new RegExp(String.raw`(?<![\w-])--oauth2-bearer${OPTION_SEPARATOR}(${SPLICE.source})`, "gi");
+const SPLICE_AT_WORD_END = /(?=[\s"']|$)/y;
+
+function splicedBearerSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  for (const m of text.matchAll(SPLICED_BEARER)) {
+    const splice = m[m.length - 1];
+    const from = m.index + m[0].length;
+    const read = text.slice(from, from + VALUE_REACH);
+    for (let at = read.indexOf(splice); at >= 0; at = read.indexOf(splice, at + 1)) {
+      if (!standsFrom(SPLICE_AT_WORD_END, text, from + at + splice.length)) continue;
+      spans.push([from, from + at]);
+      break;
+    }
+  }
+  return spans;
+}
+
+/** A name whose value can be quoted over lines, and whether its match is of a secret. */
+interface NamedValue {
+  name: RegExp;
+  isSecret: (m: RegExpExecArray) => boolean;
+}
+
+const isSecretLine = (m: RegExpExecArray): boolean => !/^authorization\b/i.test(m[2]) && SECRET_KEY_RE.test(m[2]) && !isCodePrefix(m[1]);
+
+const NAMED_VALUES: readonly NamedValue[] = [
+  { name: ASSIGNMENT, isSecret: (m) => ENV_SECRET_NAME.test(m[1]) },
+  { name: LINE_PAIR, isSecret: isSecretLine },
+  ...GREP_PAIRS.map((name) => ({ name, isSecret: isSecretLine })),
+  { name: MARKED_LINE_PAIR, isSecret: (m) => isSecretLineName(m[2]) },
+];
+
+/** What stops the text glued to such a value's closing quote: what follows it stays. */
+const ENDS_NAMED_VALUE = /$|[\s;&|<>(),}\]]/y;
+
+/** Where the text glued to a value's closing quote, from `end`, stops. */
+function gluedEnd(text: string, end: number, strings: ValueStrings, closeOf: CloseFinder): number {
+  let at = end;
+  while (!standsFrom(ENDS_NAMED_VALUE, text, at)) {
+    const next = valuePiece(text, at, { first: false, inSplices: false, bare: false }, strings, closeOf).end;
+    if (next === undefined || next <= at) break;
+    at = next;
+  }
+  return at;
+}
+
+/**
+ * Where the value at `from` ends, when it opens with a quote and runs over a line break inside it. `open` are the
+ * strings around it, in either reading: each misses some that the other finds.
+ */
+function quotedOverLinesEnd(text: string, from: number, open: readonly string[], closeOf: CloseFinder): number | undefined {
+  const token = readQuote(text, text[from] === "$" ? from + 1 : from);
+  if (!token.quote) return undefined;
+  const endsOpen = (quote: Quote): boolean => open.includes(quote.key) && standsFrom(PAST_A_STRING, text, quote.end);
+  // Nor is a quote whose very next one ends such a string: `grep "PASSWORD='" .env`.
+  if (endsOpen(token) || endsOpen(readQuote(text, token.end))) return undefined;
+  const end = closeOf(token.end, token, open)?.end;
+  if (end === undefined || !text.slice(from, end).includes("\n")) return undefined;
+  return gluedEnd(text, end, { line: open, overLines: open, both: open }, closeOf);
+}
+
+/**
+ * The values of assignments and `name:` lines that open with a quote and run over a line break inside it, which the
+ * rules that find those names read only to the break. One that would leave a string around the name is not taken:
+ * `const a = "x PASSWORD=";` and the next line's quote are no pair.
+ */
+function namedValueSpans(text: string): Span[] {
+  if (!text.includes("\n")) return [];
+  const spans: Span[] = [];
+  const closeOf = closeFinder(text, "word");
+  for (const { name, isSecret } of NAMED_VALUES) {
+    const { line, overLines } = readAround(text, []);
+    let read = 0;
+    for (const m of text.matchAll(name)) {
+      const from = m.index + m[0].length;
+      if (from < read || !isSecret(m)) continue;
+      const end = quotedOverLinesEnd(text, from, [...new Set([...line(from), ...overLines(from)])], closeOf);
+      if (end === undefined) continue;
+      spans.push([from, end]);
+      read = end;
+    }
+  }
+  return spans;
+}
+
+const ANY_SECRET_OPTION_NAME = `(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})`;
+const HAS_SECRET_OPTION = new RegExp(ANY_SECRET_OPTION_NAME, "i");
+/**
+ * `tool "--token" "x"`: `--token` or the like with its name quoted, after a word of a command, and a quoted value. A list
+ * or a sentence that only names the option has neither.
+ */
+const QUOTED_SECRET_OPTION = new RegExp(
+  String.raw`(?<![\w-])(?<=[\w./=-][ \t]{1,16}(${SPLICE.source}|\\{0,16}["']))${SECRET_OPTION_NAME}(\1)(${OPTION_SEPARATOR})(?=\$?\\{0,16}["'])`,
+  "gi",
+);
+/** `--token` and the like, read as the late options are. */
+const SECRET_LATE_OPTION = lateOption(SECRET_OPTION_NAME);
+const ANY_LATE_OPTION = lateOption(ANY_SECRET_OPTION_NAME);
+const ANY_OPTION_ITEM = [SECRET_OPTION_ITEM, ...LATE_READINGS.map(({ item }) => item)];
+
+/** What the options' values hold that the rules reading them do not take. */
+function optionValueSpans(text: string): Span[] {
+  if (!HAS_SECRET_OPTION.test(text)) return [];
   const spans = moreOptionSpans(text);
-  append(spans, overLinesSpans(text, "line"));
-  append(spans, overLinesSpans(text, "overLines"));
+  for (const reading of ["line", "overLines"] as const) {
+    append(spans, overLinesSpans(text, reading));
+    append(spans, overLinesSpans(text, reading, SECRET_LATE_OPTION));
+    append(spans, lateWordSpans(text, QUOTED_SECRET_OPTION, reading));
+  }
+  append(spans, shellValueSpans(text, ANY_LATE_OPTION));
+  for (const item of ANY_OPTION_ITEM) append(spans, listItemSpans(text, item));
+  append(spans, escapedContinuationSpans(text));
+  append(spans, splicedBearerSpans(text));
+  return spans;
+}
+
+/**
+ * What is read of values before the other rules, sorted: of the options, and of what runs over a line break. Read from
+ * the text as given, since a rule that takes a value's first line takes its opening quote. `hideLast` hides it.
+ */
+function lateSpans(text: string): Span[] {
+  const spans = optionValueSpans(text);
+  append(spans, namedValueSpans(text));
   return spans.sort((a, b) => a[0] - b[0]);
 }
 

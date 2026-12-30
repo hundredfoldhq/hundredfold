@@ -60,13 +60,24 @@ const ARRAY_LIMITS = [20, 8, 4, 3, 2, 1];
 /** How near the end of a part read nothing is kept: a secret there may have lost what names it, which came after. */
 const CUT_CONTEXT = 8_192;
 
+/** How many characters `a` and `b` start with alike. */
+function sharedLength(a: string, b: string): number {
+  let at = 0;
+  while (at < a.length && a[at] === b[at]) at += 1;
+  return at;
+}
+
 /** The first `max` characters of `text`, redacted. Redaction comes first: a cut can part a secret from what names it. */
 export function redactedStart(text: string, max: number): string {
   const read = max + 2 * CUT_CONTEXT;
   if (text.length <= read) return redactLargeText(text).slice(0, max);
   // Redaction shortens what it reads, which can bring the end of the part read in among the first `max` characters.
-  const safe = redactLargeText(text.slice(0, read));
-  const kept = Math.max(0, Math.min(max, safe.length - CUT_CONTEXT));
+  const part = text.slice(0, read);
+  const safe = redactLargeText(part);
+  // A quoted value that runs past the part read is not known to be one without its closing quote. With one of either
+  // kind added it is, and what then differs is not shown.
+  const closed = ['"', "'"].map((quote) => sharedLength(safe, redactLargeText(part + quote)));
+  const kept = Math.max(0, Math.min(max, safe.length - CUT_CONTEXT, ...closed));
   return kept < max ? `${safe.slice(0, kept)}…` : safe.slice(0, max);
 }
 
