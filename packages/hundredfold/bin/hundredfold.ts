@@ -16,6 +16,7 @@ import { resolveHundredfoldHome } from "../src/shared/home.js";
 import { assertCommandAllowedInHome } from "../src/cli/remote-stage-guard.js";
 import { settleHomeForCommand } from "../src/cli/settle-home.js";
 import { registerDoctorCommand } from "../src/cli/doctor-command.js";
+import { grantRunMistake, registerGrantCommand } from "../src/cli/grant-command.js";
 import { registerFallbackCommand } from "../src/cli/opencode-fallback-command.js";
 import { appArgv } from "../src/cli/app-argv.js";
 
@@ -31,11 +32,8 @@ async function keepStdoutForJson(command: Command): Promise<void> {
   if (command.opts().json) (await import("../src/shared/logger.js")).logToStderr();
 }
 
-// Pre-parse to set HUNDREDFOLD_HOME before any module imports resolve paths
-program.hook("preAction", async (thisCommand, actionCommand) => {
-  const opts = thisCommand.opts();
-  const command = actionCommand.name();
-  assertContainerPrimaryCommand(command, opts.instance, process.env);
+/** The container's service start is marked for one `setup` or `start`, not for what they run. */
+function spendContainerStartMark(command: string): void {
   if (
     process.env.HUNDREDFOLD_CONTAINER === "1"
     && process.env._HUNDREDFOLD_CONTAINER_SERVICE_START === "1"
@@ -43,6 +41,16 @@ program.hook("preAction", async (thisCommand, actionCommand) => {
   ) {
     delete process.env._HUNDREDFOLD_CONTAINER_SERVICE_START;
   }
+}
+
+// Pre-parse to set HUNDREDFOLD_HOME before any module imports resolve paths
+program.hook("preAction", async (thisCommand, actionCommand) => {
+  // `grant` reads no instance home, and hands its environment on to the work untouched.
+  if (actionCommand.parent?.name() === "grant") return;
+  const opts = thisCommand.opts();
+  const command = actionCommand.name();
+  assertContainerPrimaryCommand(command, opts.instance, process.env);
+  spendContainerStartMark(command);
   // Verify the native addons load on this system BEFORE any command pulls one in,
   // so a binary that does not fit prints one clear instruction instead of a
   // cryptic boot crash. Runs for real commands only (not --version/--help).
@@ -215,6 +223,7 @@ program
   });
 
 registerDoctorCommand(program);
+registerGrantCommand(program);
 registerFallbackCommand(program);
 
 // Remote-execution subcommands (hundredfold remote status|wake).
@@ -339,4 +348,12 @@ export function isDirectExecution(moduleUrl: string, argvPath: string | undefine
   }
 }
 
-if (isDirectExecution(import.meta.url, process.argv[1])) await program.parseAsync(appArgv(process.argv));
+if (isDirectExecution(import.meta.url, process.argv[1])) {
+  const mistake = grantRunMistake(process.argv);
+  if (mistake) {
+    console.error(`hundredfold grant: ${mistake}`);
+    process.exitCode = 2;
+  } else {
+    await program.parseAsync(appArgv(process.argv));
+  }
+}

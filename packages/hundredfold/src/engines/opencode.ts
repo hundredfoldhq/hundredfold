@@ -38,6 +38,7 @@ import { localOpencodeVersion } from "../shared/opencode-bin-version.js";
 import { SUPPORT_INSTALL_NOTICE, type OpencodeSupportInstall } from "./opencode-support-install.js";
 import { accountsOnceStaged, awaitsAccountModels, mayBeUnserved, unservedTurnResult } from "./opencode-model-served.js";
 import { resolveBin } from "../shared/resolve-bin.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 interface LiveProcess extends RemoteRun {
   proc: ChildProcess;
@@ -199,6 +200,14 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     const { toolBoundary } = slot.turn;
     if (!toolBoundary) return "unsupported";
     return await interruptAtToolBoundary({ toolBoundary, interrupt: (why) => slot.turn!.interrupt(why) }, reason, opts);
+  }
+
+  /**
+   * After a stop's `kill`: the session's server goes with the scope the stop ends, once the turn it cut short is over.
+   * Resolves when the scope may be ended; null when no server of the session's is in one. See `OpencodeServerPool.retire`.
+   */
+  retireServer(sessionId: string): Promise<void> | null {
+    return this.servers?.retire(sessionId, this.serverTurns.get(sessionId)?.over ?? Promise.resolve()) ?? null;
   }
 
   /** Stop a turn still waiting for its account's models; false when the session has no such wait. */
@@ -468,7 +477,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     trackingId: string,
     onStream: ((delta: StreamDelta) => void) | null,
   ): Promise<EngineResult> {
-    const slot: ServerTurnSlot = {};
+    let end!: () => void;
+    const slot: ServerTurnSlot = { over: new Promise((resolve) => { end = resolve; }) };
     this.serverTurns.set(trackingId, slot);
     try {
       const server = await this.serverForTurn(slot, opts, trackingId);
@@ -479,6 +489,7 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
       return turn;
     } finally {
       if (this.serverTurns.get(trackingId) === slot) this.serverTurns.delete(trackingId);
+      end();
       for (const listener of this.serverTurnEndListeners) listener(trackingId);
     }
   }
@@ -641,7 +652,8 @@ export class OpencodeEngine implements BoundaryInterruptibleEngine, SteerableEng
     onStream: ((delta: StreamDelta) => void) | null,
   ): Promise<EngineResult> {
     return new Promise((resolve, reject) => {
-      const proc = spawn(plan.bin, plan.args, {
+      const launched = plan.remote ? plan : sessionLaunch(plan.bin, plan.args, trackingId, plan.env);
+      const proc = spawn(launched.bin, launched.args, {
         cwd: plan.cwd,
         env: plan.env,
         stdio: ["pipe", "pipe", "pipe"],
@@ -840,6 +852,8 @@ async function turnForServer(server: OpencodeServer, slot: ServerTurnSlot, opts:
 /** A server-mode turn from its start: the interrupt that arrived before it had
  *  a server, and the turn once it has one. */
 interface ServerTurnSlot {
+  /** Resolves once the turn is over, its interrupt included. */
+  over: Promise<void>;
   interrupted?: string;
   /** Wakes a turn still waiting for its server when it is interrupted. */
   wake?: () => void;

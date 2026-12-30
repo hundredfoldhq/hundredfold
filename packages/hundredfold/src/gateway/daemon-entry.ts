@@ -12,6 +12,10 @@ import { assertNativeRuntime } from "../shared/runtime-guard.js";
 // the guard passes.
 assertNativeRuntime();
 
+// Before anything else: a gateway started from inside a session must outlive that session's stop.
+const { leaveSessionScope } = await import("../work-grants/session-scope.js");
+const stuckInSession = leaveSessionScope();
+
 const { loadConfig } = await import("../shared/config.js");
 const { daemonGivesWay, startForeground } = await import("./lifecycle.js");
 const { logger } = await import("../shared/logger.js");
@@ -31,6 +35,8 @@ process.on("unhandledRejection", (reason) => {
   logger.error(`Unhandled promise rejection: ${msg}`);
   reportRegistryFault(reason, "unhandled rejection");
 });
+
+if (stuckInSession) logger.warn(stuckInSession);
 
 const config = loadConfig();
 if (daemonGivesWay()) {

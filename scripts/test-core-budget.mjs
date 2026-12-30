@@ -30,6 +30,10 @@ import path from "node:path";
  * both stay: nice 19 makes a run yield to whatever else wants the CPU, the budget
  * bounds how much memory and how many ports all the runs hold at once.
  *
+ * A run under a work grant, or inside a session's CPU allowance, is already held to its share
+ * by the machine, and leases nothing: the pool counts everyone's leases against the CPUs this run
+ * can see, so under a cap it could be given none and wait on other people's runs.
+ *
  * HUNDREDFOLD_TEST_GLOBAL_CORES=0 disables the budget; HUNDREDFOLD_TEST_RUN_CORES sets the
  * per-run ceiling; HUNDREDFOLD_TEST_RESERVED_CORES the cores held back.
  */
@@ -65,7 +69,7 @@ export function poolSize(cpus, reserved = RESERVED_CORES) {
  * Either way the pool never exceeds the machine's core count.
  */
 export function coreBudget(env = process.env, cpus = os.availableParallelism()) {
-  if (env.CI) return { global: 0, perRun: 0 };
+  if (env.CI || env.HUNDREDFOLD_GRANT_CPUS || env.HUNDREDFOLD_SESSION_CPUS) return { global: 0, perRun: 0 };
   const pinned = positiveInt(env.HUNDREDFOLD_TEST_GLOBAL_CORES, undefined, { allowZero: true });
   if (pinned === 0) return { global: 0, perRun: 0 };
   const reserved = positiveInt(env.HUNDREDFOLD_TEST_RESERVED_CORES, RESERVED_CORES, { allowZero: true });

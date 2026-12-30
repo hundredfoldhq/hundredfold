@@ -337,6 +337,7 @@ export default defineConfig({
         collapsed: true,
         items: [
           { text: 'Run an agent on another machine', link: '/remote-execution' },
+          { text: 'Work grants', link: '/work-grants' },
           { text: 'Desktop and phone apps', link: '/desktop-and-mobile' },
           { text: 'Behind a proxy or tunnel', link: '/behind-a-proxy' },
           { text: 'Several instances', link: '/instances' },

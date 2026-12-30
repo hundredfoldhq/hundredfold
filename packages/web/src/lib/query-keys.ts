@@ -6,6 +6,11 @@ export const TODO_QUERY_FRESHNESS = { staleTime: 10_000, refetchOnMount: true } 
 
 export const queryKeys = {
   pins: ['pins'] as const,
+  workGrants: {
+    all: ['work-grants'] as const,
+    overview: ['work-grants', 'overview'] as const,
+    history: (range: string) => ['work-grants', 'history', range] as const,
+  },
   sessions: {
     all: ['sessions'] as const,
     search: (q: string) => ['sessions', 'search', q] as const,
