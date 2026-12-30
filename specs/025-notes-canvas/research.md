@@ -502,7 +502,7 @@ editor's own: no `this`, and nothing imported or declared beside it but values a
 whatever that test says: `global/src/gfx`, `affine-block-surface/src/utils`, `affine-gfx-connector/src` and
 `affine-components/src/color-picker/utils.ts`. Outside those four, functions of four lines or fewer are skipped. Features
 that are left out (databases, data views, maths, mentions, links to documents, footnotes, mind maps, templates, embeds,
-bookmarks, callouts) are not on it.
+bookmarks, callouts) were not on the first one.
 So outside the four places, a function that uses `this` or the editor's state was never on the list: it has not been
 read, and it is not counted among the unread below.
 
@@ -521,8 +521,10 @@ read the 21 shipped ones with the most algorithm in them. No copy found. Of the 
 most algorithm in them. No copy found. A sample that size would most likely miss a
 handful of wrong verdicts, so this finds no fault with the reading and does not show the list is clean.
 
-All 1,135 functions on the list have been read. The list was made before the last of the parts we leave out are cut from
-the build; after that it is to be made again, and whatever is new on it read.
+All 1,135 functions on the list have been read. The list was made again once the parts we leave out had been cut from
+the build, this time skipping nothing for the feature it belongs to. It holds 1,036 functions. 16 were not on the first
+list, which had skipped them by file path although they still ship (mind map, callout, database and embed code among
+them). A second reviewer read the 16 and found no copy.
 
 Besides those since replaced or dropped, two were left as **cannot tell**, both with a small suspicion: the download through a temporary link in
 `file-exporter.ts`, which is how [a Stack Overflow answer](https://stackoverflow.com/a/18197341) does it and is hardly
