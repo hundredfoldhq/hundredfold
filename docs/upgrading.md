@@ -147,15 +147,12 @@ disk, so you can use it as a guide when you write the app.
 Going back to the old version after the home has moved takes several manual steps. They are in the
 [contributor notes](internals/upgrading.md#rolling-back).
 
-## From the upstream project
+## Move from Jinn
 
-Hundredfold is a fork of an MIT-licensed project, which these docs call upstream. [NOTICE](../NOTICE) names it and gives the credit.
-Upstream marked itself as not maintained on 13 November 2026, at version 0.33.4.
+A Jinn home has the old name, so move it with the steps in [From a release with the old name](#from-a-release-with-the-old-name).
+We have not tested a move from Jinn 0.33.4, its last version, so keep the backup until you have checked your data.
 
-An upstream home has the old name, so move it with the steps in [From a release with the old name](#from-a-release-with-the-old-name).
-We have not tested a move from upstream's last version, so keep the backup until you have checked your data.
-
-Three things in upstream are not in Hundredfold:
+Three things in Jinn are not in Hundredfold:
 
 | Gone | What to use |
 |---|---|

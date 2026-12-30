@@ -8,9 +8,7 @@ const escape = (text) => text.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
 const upstreamName = escape(LEGACY.upstreamName);
 const codename = escape(LEGACY.codename);
 
-const readme = /^README\.md$/;
 const licence = /^(?:packages\/[^/]+\/)?(?:LICENSE|NOTICE)$/;
-const siteFooter = /^site\/\.vitepress\/theme\/CityPage\.vue$/;
 const portalName = escape(LEGACY.portalName);
 
 /**
@@ -19,9 +17,9 @@ const portalName = escape(LEGACY.portalName);
  */
 const KEEP = [
   // The credit the licence asks for, in the files that carry it.
-  { pattern: new RegExp(`fork of \\[?${upstreamName}\\]?`, "g"), files: [readme, licence, siteFooter] },
-  { pattern: new RegExp(`${upstreamName} Contributors`, "g"), files: [readme, licence] },
-  { pattern: new RegExp(`hristo2612/${codename}`, "g"), files: [readme, licence] },
+  { pattern: new RegExp(`fork of \\[?${upstreamName}\\]?`, "g"), files: [licence] },
+  { pattern: new RegExp(`${upstreamName} Contributors`, "g"), files: [licence] },
+  { pattern: new RegExp(`hristo2612/${codename}`, "g"), files: [licence] },
   // The old command a package still installs, so a script that runs it keeps working for the compatibility window.
   { pattern: new RegExp(`"${codename}": "\\./dist/bin/legacy-forwarder\\.js"`, "g"), files: [/^packages\/hundredfold\/package\.json$/] },
   // What an instance with no portal name of its own is materialized as, said once in each generated migration record.
