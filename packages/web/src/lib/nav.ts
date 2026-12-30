@@ -49,7 +49,8 @@ const BASE_NAV_ITEMS: NavItem[] = [
   { id: "settings", href: "/settings", label: "Settings", icon: Settings },
 ]
 
-const NOTES_NAV_ITEM: NavItem = { id: "notes", href: "/notes", label: "Notes", icon: NotebookPen }
+/** The phone draws this as a link. The desktop rail does not: there Notes is a section (pill-nav.tsx). */
+export const NOTES_NAV_ITEM: NavItem = { id: "notes", href: "/notes", label: "Notes", icon: NotebookPen }
 
 /** Listed only while work grants are on. */
 const WORK_NAV_ITEM: NavItem = { id: "work", href: "/work", label: "Work", icon: Layers3 }

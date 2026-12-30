@@ -11,9 +11,13 @@ export const CONSOLES_SECTION = 'consoles'
  *  as Consoles is; the calendar's own tab has an address (`/calendar`), the section does not. */
 export const CALENDAR_SECTION = 'calendar'
 
+/** The Notes section: the rail's Notes item, whose sidebar is the folders and the note list. Its address
+ *  (`/notes`) belongs to the Notes tab, which draws the open note. */
+export const NOTES_SECTION = 'notes'
+
 /**
- * The section the rail has selected (plan D10): Chats, Consoles or Calendar, the rail items with a sidebar of their
- * own. It decides which sidebar the workspace shows and which of those rail items reads as current. It is the
+ * The section the rail has selected (plan D10): Chats, Consoles, Calendar or Notes, the rail items with a sidebar of
+ * their own. It decides which sidebar the workspace shows and which of those rail items reads as current. It is the
  * shell's state, not the layout's: picking one changes only the sidebar.
  * A page in the rail (Todos, Org, ...) is no section: opening one only opens or focuses that page's tab, so the
  * sidebar and the current item stay where they were and nothing shifts.
@@ -26,10 +30,13 @@ export interface ShellSection {
   /** Whether the calendar sidebar is open in the Calendar section: its own fold too. */
   calendarOpen?: boolean
   setCalendarOpen?(open: boolean): void
+  /** Whether the notes list is open in the Notes section: its own fold too. */
+  notesOpen?: boolean
+  setNotesOpen?(open: boolean): void
   /** Whether the app's panel is open in an app section (`app:<id>`): its own fold, kept per app. */
   appPanelOpen?: boolean
   setAppPanelOpen?(open: boolean): void
-  /** The rail picked `section`: Chats, Consoles, Calendar or an app with a panel. */
+  /** The rail picked `section`: Chats, Consoles, Calendar, Notes or an app with a panel. */
   pick(section: string): void
   /** Where the rail item for `href` goes: the page's tab as it was left when it is open, else `href`. */
   addressOf(href: string): string
@@ -55,11 +62,12 @@ export function sectionSidebarShowing(shell: ShellSection, section: string, chat
   if (shell.section !== section) return false
   if (section === CONSOLES_SECTION) return shell.consolesOpen !== false
   if (section === CALENDAR_SECTION) return shell.calendarOpen !== false
+  if (section === NOTES_SECTION) return shell.notesOpen !== false
   if (isAppSection(section)) return shell.appPanelOpen !== false
   return chatsOpen
 }
 
-/** A press on a rail item that owns a sidebar (Chats, Consoles, Calendar, an app's panel). It folds the sidebar when that item's is
+/** A press on a rail item that owns a sidebar (Chats, Consoles, Calendar, Notes, an app's panel). It folds the sidebar when that item's is
  *  already showing, through `toggleSidebar` (the workspace's one toggle, the shortcut's too); otherwise it picks the
  *  section, which opens its sidebar, so a folded one unfolds and another item's is switched to and kept open. */
 export function activateRailSection(shell: ShellSection, section: string, chatsOpen: boolean, toggleSidebar: (() => void) | undefined): void {
@@ -67,11 +75,16 @@ export function activateRailSection(shell: ShellSection, section: string, chatsO
   else shell.pick(section)
 }
 
-/** The section a link's history state asks the workspace to open on: the rail's Consoles or Calendar item, pressed on
- *  a page outside the workspace (or More's Consoles row). */
+/** A section with a sidebar other than the chat list's. */
+function isOwnSidebarSection(section: unknown): section is string {
+  return section === CONSOLES_SECTION || section === CALENDAR_SECTION || section === NOTES_SECTION || (typeof section === 'string' && isAppSection(section))
+}
+
+/** The section a link's history state asks the workspace to open on: the rail's Consoles, Calendar or Notes item,
+ *  pressed on a page outside the workspace (or More's Consoles row). */
 export function sectionAsked(state: unknown): string | null {
   const section = (state as { section?: unknown } | null)?.section
-  return section === CONSOLES_SECTION || section === CALENDAR_SECTION || (typeof section === 'string' && isAppSection(section)) ? section : null
+  return isOwnSidebarSection(section) ? section : null
 }
 
 const LAST_SIDEBAR_KEY = 'hundredfold-shell-sidebar'
@@ -81,7 +94,7 @@ const LAST_SIDEBAR_KEY = 'hundredfold-shell-sidebar'
 export function lastSidebarSection(): string {
   try {
     const kept = localStorage.getItem(LAST_SIDEBAR_KEY)
-    return kept === CONSOLES_SECTION || kept === CALENDAR_SECTION || (kept !== null && isAppSection(kept)) ? kept : CHATS_SECTION
+    return isOwnSidebarSection(kept) ? kept : CHATS_SECTION
   } catch { return CHATS_SECTION }
 }
 
@@ -89,10 +102,13 @@ export function rememberSidebarSection(section: string): void {
   try { localStorage.setItem(LAST_SIDEBAR_KEY, section) } catch { /* private mode: the next load opens on Chats */ }
 }
 
-/** The section the workspace opens on at `pathname`. The chat address is Chats; any other address is a page, which
- *  has no sidebar of its own, so it opens on the last sidebar used. */
+/** The section the workspace opens on at `pathname`. The chat address is Chats and a Notes address is Notes, whose
+ *  list is how its tab is browsed; any other address is a page, which has no sidebar of its own, so it opens on the
+ *  last sidebar used. */
 export function sectionForPath(pathname: string): string {
-  return pathname.replace(/^\/+/, '').split('/')[0] ? lastSidebarSection() : CHATS_SECTION
+  const root = pathname.replace(/^\/+/, '').split('/')[0]
+  if (!root) return CHATS_SECTION
+  return root === NOTES_SECTION ? NOTES_SECTION : lastSidebarSection()
 }
 
 /** Whether the page at `pathname` draws the calendar as it opens: its tab, or its sidebar beside another page. */
