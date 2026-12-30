@@ -25,11 +25,11 @@ describe("the MCP session capability key across a power cut", () => {
 
   async function load() {
     const identity = await import("../identity.js");
-    const log = { warn: vi.fn<(message: string) => void>(), error: vi.fn<(message: string) => void>() };
-    // The gateway hands its log in at start, on a home that has no key yet.
-    identity.prepareSessionCapabilityKey(log, path.join(home, "start", "secrets", "key"));
-    return { identity, log, warn: log.warn, error: log.error };
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    return { identity, warn };
   }
+
+  const startLog = () => ({ warn: vi.fn<(message: string) => void>(), error: vi.fn<(message: string) => void>() });
 
   function leave(content: string): void {
     fs.mkdirSync(secrets, { recursive: true });
@@ -55,12 +55,13 @@ describe("the MCP session capability key across a power cut", () => {
 
   it("replaces an empty key at start, before any session asks", async () => {
     leave("");
-    const { identity, log, warn } = await load();
+    const { identity } = await load();
+    const log = startLog();
 
     identity.prepareSessionCapabilityKey(log, keyFile);
 
     expect(fs.readFileSync(keyFile, "utf-8")).toMatch(STORED_KEY);
-    expect(warn).toHaveBeenCalledTimes(1);
+    expect(log.warn).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -69,12 +70,13 @@ describe("the MCP session capability key across a power cut", () => {
     ["blank but written", "\n"],
   ])("leaves a key that is %s in place and fails with a clear error", async (_name, content) => {
     leave(content);
-    const { identity, log, error } = await load();
+    const { identity } = await load();
+    const log = startLog();
 
     expect(() => identity.ensureSessionCapability("session-a", keyFile))
       .toThrow(`Invalid MCP session capability key at ${keyFile} (delete the file`);
     expect(() => identity.prepareSessionCapabilityKey(log, keyFile)).not.toThrow();
-    expect(error).toHaveBeenCalledWith(expect.stringContaining(keyFile));
+    expect(log.error).toHaveBeenCalledWith(expect.stringContaining(keyFile));
     expect(fs.readFileSync(keyFile, "utf-8")).toBe(content);
   });
 
@@ -84,8 +86,10 @@ describe("the MCP session capability key across a power cut", () => {
     const sync = fs.fsyncSync;
     const link = fs.linkSync;
     vi.spyOn(fs, "fsyncSync").mockImplementation((fd) => {
-      steps.push(fs.fstatSync(fd).isDirectory() ? "sync directory" : "sync file");
+      const step = fs.fstatSync(fd).isDirectory() ? "sync directory" : "sync file";
+      // Recorded once it has happened: a refused sync is not a step.
       sync(fd);
+      steps.push(step);
     });
     vi.spyOn(fs, "linkSync").mockImplementation((from, to) => {
       steps.push("name");
@@ -94,7 +98,7 @@ describe("the MCP session capability key across a power cut", () => {
 
     identity.ensureSessionCapability("session-a", keyFile);
 
-    // Windows cannot open a directory to sync it.
+    // Windows cannot sync a directory.
     expect(steps).toEqual(process.platform === "win32" ? ["sync file", "name"] : ["sync file", "name", "sync directory"]);
   });
 

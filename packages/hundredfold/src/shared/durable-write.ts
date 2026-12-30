@@ -9,7 +9,7 @@ import path from "node:path";
  * it was, or whole. Every file written here is readable by the gateway's user alone.
  */
 
-/** Sync a file or a directory where the platform can: Windows cannot open a directory to sync it. */
+/** Sync a file or a directory where the platform can: Windows cannot sync a directory. */
 export function fsyncBestEffort(target: string): void {
   try {
     const fd = fs.openSync(target, "r");
