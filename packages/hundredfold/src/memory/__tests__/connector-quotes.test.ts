@@ -182,6 +182,17 @@ describe("a reply that quotes private words marks the chat it goes to", () => {
   });
 });
 
+describe("a cron job's answer that is delivered later, as after a sign-in", () => {
+  it("carries what its session had read", async () => {
+    const { deliverCronAnswer } = await import("../../gateway/connector-reply.js");
+    const id = p.member("vault", "support-agent");
+    const delivery = { deliveryConnector: "telegram", deliveryChannel: "42" };
+    await deliverCronAnswer({ id, employee: "support-agent", replyContext: null, transportMeta: delivery }, SECRET, w.h.context.connectors);
+    await gateway.say("keep that", posted.at(-1)!);
+    await handedOver(DEV);
+  });
+});
+
 describe("a reply that quotes nothing private marks nothing", () => {
   it("from a chat or a cron job that has read nothing private", async () => {
     await gateway.say("keep that", await gateway.fire());
