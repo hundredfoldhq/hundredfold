@@ -16,6 +16,8 @@ interface FindTest {
 export interface FindCommand {
   starts: string[];
   tests: FindTest[];
+  /** The tests in front of a `-prune`: what they hold for is not searched. */
+  pruned: FindTest[];
   /** `-o`, `,` or a parenthesis: not every test has to hold. */
   grouped: boolean;
   /** Whether a `-type` leaves regular files out. */
@@ -29,7 +31,7 @@ export interface FindCommand {
 /** Reads the arguments of a `find`, as written. */
 export function readFind(args: readonly string[]): FindCommand {
   const plain = args.map(unquote);
-  const find: FindCommand = { starts: [], tests: [], grouped: false, skipsFiles: false, maxDepth: Infinity, deletes: false, runs: [] };
+  const find: FindCommand = { starts: [], tests: [], pruned: [], grouped: false, skipsFiles: false, maxDepth: Infinity, deletes: false, runs: [] };
   let i = readStarts(find, plain);
   let negated = false;
   while (i < plain.length) {
@@ -73,6 +75,7 @@ function readTest(find: FindCommand, plain: readonly string[], at: number, negat
   else {
     if (/^(?:-o|-or|,|\()$/.test(word)) find.grouped = true;
     else if (word === "-delete") find.deletes = true;
+    else if (word === "-prune") find.pruned.push(...find.tests.splice(0));
     return at + 1;
   }
   return at + 2;
@@ -85,12 +88,16 @@ function readTest(find: FindCommand, plain: readonly string[], at: number, negat
  */
 export function findSelects(find: FindCommand, printed: string, depth: number, matches: (pattern: string, name: string) => boolean): boolean {
   if (depth > find.maxDepth) return false;
-  const holds = (test: FindTest): boolean => {
-    const name = test.wholePath ? printed : printed.replace(/^.*\//, "");
+  const holdsFor = (test: FindTest, file: string): boolean => {
+    const name = test.wholePath ? file : file.replace(/^.*\//, "");
     // `*` matches a `/` in these patterns, so it is made an ordinary character.
     const [pattern, text] = [test.pattern, name].map((part) => part.replaceAll("/", "\u0001"));
     return test.ignoreCase ? matches(pattern!.toLowerCase(), text!.toLowerCase()) : matches(pattern!, text!);
   };
+  const holds = (test: FindTest): boolean => holdsFor(test, printed);
+  const parts = printed.split("/");
+  const directories = Array.from({ length: Math.min(depth, parts.length) }, (_, i) => parts.slice(0, parts.length - i).join("/"));
+  if (find.pruned.some((test) => directories.some((directory) => holdsFor(test, directory) !== test.negated))) return false;
   const wanted = find.tests.filter((test) => !test.negated);
   if (find.grouped) return wanted.length === 0 || wanted.some(holds);
   return !find.skipsFiles && find.tests.every((test) => holds(test) !== test.negated);

@@ -1245,10 +1245,16 @@ function liveDatabaseNamedHere({ segment, whole, rest }: ScriptCommand, roots: D
  */
 function liveDatabaseOpened(command: ScriptCommand, roots: DatabaseRoots, ssh: SshLocalPart | undefined): string | undefined {
   const { segment, whole } = command;
+  const plain = whole.replace(/['"\\]/g, "");
+  const found = !ssh && /find/i.test(plain) ? liveDatabaseFound(segment, roots) : undefined;
   // Every word looked at below is a piece of this text without its quotes, so most commands are settled here.
-  if (!DATABASE_OR_PATTERN.test(whole.replace(/['"\\]/g, ""))) return undefined;
-  const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment), ...(ssh?.files ?? [])];
-  return liveDatabaseNamed(here.join(" "), roots, "") ?? (ssh ? undefined : (liveDatabaseNamedHere(command, roots) ?? liveDatabaseFound(segment, roots)));
+  if (found || !DATABASE_OR_PATTERN.test(plain)) return found;
+  const here = [...redirectionTargets(commandWords(segment, true)), ...wrapperWords(segment)];
+  const named = liveDatabaseNamed(here.join(" "), roots, "");
+  if (named) return named;
+  // In `ssh $HOST ls -l <path>` the shell may leave no host, and `-l` is then read as an option of the `ssh`. The
+  // gateway's own path is far more likely to be the remote command's, and is not the live database here.
+  return ssh ? liveDatabaseNamed(ssh.files.join(" "), mountRoots(roots), "") : liveDatabaseNamedHere(command, roots);
 }
 
 /** Commands that open none of the files they are given. */

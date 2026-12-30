@@ -946,7 +946,8 @@ and keep the copies from step 4 for diagnosis.
   registry under the mount and it deletes or hands on what it finds. It does
   not see a `cd` or a variable set by an earlier command, one whose value it
   cannot read from the text (`cd -`, `popd`, `d=$(…)`, a `for` loop's), a brace
-  group inside another, what `find … | xargs` passes on, or a script file that
+  group inside another, what `find … | xargs` passes on, a file named below a
+  directory a `find` selects (`-exec sqlite3 {}/registry.db`), or a script file that
   opens a database. It also loses track of a `cd` before a `case … esac` in the
   same `( )`, and of one in a `bash -c` run by `timeout` with an option that
   takes a number (`timeout -k 5 30`). The remote command of an `ssh` is not
