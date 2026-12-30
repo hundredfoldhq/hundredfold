@@ -33,6 +33,8 @@ export interface PlanBlock extends Span {
   pinned: boolean
   doneMin: number
   record?: true
+  /** One the snapshot says to add as it is, which nothing moves. */
+  stands?: true
   /** Why this pass placed or changed it; null for a block left as it was. */
   reason: string | null
 }
@@ -638,7 +640,7 @@ function reconsiderAway(state: State, job: Job, work: Workload): Workload {
 /** Work that may slide forward: what the pass may move or has just placed, and not work aimed at a time of day. */
 function sliders(state: State, jobs: ReadonlyMap<string, Job>): Array<{ block: PlanBlock; job: Job }> {
   return state.kept
-    .filter((block) => block.start >= state.calendar.now && (state.moves.has(block) || (block.id === null && block.source === "placer")))
+    .filter((block) => block.start >= state.calendar.now && (state.moves.has(block) || (block.id === null && block.source === "placer" && !block.stands)))
     .flatMap((block) => {
       const job = jobs.get(block.todoId)
       return job?.schedulable && !job.preferred ? [{ block, job }] : []
@@ -730,6 +732,13 @@ function makeWay(state: State, jobs: readonly Job[], found: ReadonlyMap<string, 
   }
 }
 
+/** The blocks the snapshot says to add as they are. */
+function addStanding(state: State): void {
+  for (const { todoId, start, end, reason } of state.calendar.snapshot.standing ?? []) {
+    keep(state, { id: null, todoId, start: toMin(start), end: toMin(end), source: "placer", pinned: false, doneMin: 0, reason, stands: true })
+  }
+}
+
 /** Each existing block kept, released or left to move, and each job in the order it is given time. */
 function takeStock(calendar: Calendar, options: PassOptions): { state: State; jobs: Job[] } {
   const { snapshot } = calendar
@@ -739,6 +748,7 @@ function takeStock(calendar: Calendar, options: PassOptions): { state: State; jo
   const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map(), moves: new Set(), jobs, after }
   const byId = new Map(jobs.map((job) => [job.todo.id, job]))
   const existing = snapshot.blocks.map(toPlanBlock)
+  addStanding(state)
   // Held by another calendar, and no more to this one than time that is taken and work that is planned.
   snapshot.elsewhere?.forEach((block) => keep(state, toPlanBlock(block)))
   // Time order, so each job's movable blocks are judged and trimmed earliest first.

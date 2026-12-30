@@ -85,14 +85,14 @@ function workOf(world: World, earlier: string): OrderTodo[] {
   return onlyBelow ? below : [item, ...below];
 }
 
-function runFor(query: OrdersQuery, world: World): Run {
-  const days = memoById((seriesId) => repeatDays(query, world.end(seriesId)!.series!));
+/** What is read once, however many sets of coming days are asked about. */
+type Shared = Pick<Run, "world" | "reads" | "days" | "work">;
+
+function sharedBy(query: Omit<OrdersQuery, "coming">, world: World): Shared {
   return {
-    ...query,
     world,
     reads: memoById(ownerReadsEndOf(query.db, query.owner)),
-    days,
-    subjects: memoById((later) => subjectsOf(query, world, later)),
+    days: memoById((seriesId) => repeatDays(query, world.end(seriesId)!.series!)),
     work: memoById((earlier) => workOf(world, earlier)),
   };
 }
@@ -180,18 +180,43 @@ function onePerPair(entries: readonly PlacerOrder[]): PlacerOrder[] {
   return [...found.values()];
 }
 
-/** The orders that count on one calendar. Nothing at all is read for a company with no order and no link. */
-export function calendarOrders(query: OrdersQuery): CalendarOrders {
+/** A day to come that must come after one that is not shown is not shown either, and nothing is ordered against one that is not. */
+function withoutDropped({ orders, dropped }: CalendarOrders, coming: ReadonlySet<string>): CalendarOrders {
+  const gone = new Set(dropped);
+  if (gone.size === 0) return { orders, dropped };
+  for (;;) {
+    const next = orders.filter((order) => order.must && gone.has(order.earlier) && coming.has(order.later) && !gone.has(order.later));
+    if (next.length === 0) break;
+    next.forEach((order) => gone.add(order.later));
+  }
+  return { orders: orders.filter((order) => !gone.has(order.later) && !gone.has(order.earlier)), dropped: [...gone] };
+}
+
+function ordersFor(run: Run): CalendarOrders {
   const result: CalendarOrders = { orders: [], dropped: [] };
-  const world = orderWorld(query.db, query.now);
-  if (world.edges.length === 0) return result;
-  const run = runFor(query, world);
-  for (const edge of world.edges) {
+  for (const edge of run.world.edges) {
     for (const subject of run.subjects(edge.later)) {
       const facts = factsFor(run, edge, subject);
       if (facts === "dropped") result.dropped.push(subject.id);
       else if (facts) result.orders.push(facts);
     }
   }
-  return { ...result, orders: onePerPair(result.orders) };
+  const coming = new Set((run.coming ?? []).map((day) => day.id));
+  return withoutDropped({ ...result, orders: onePerPair(result.orders) }, coming);
 }
+
+/**
+ * The orders that count on one calendar, for whichever days to come the caller plans: what is read of the Todos is read
+ * once for all of them. Nothing at all is read for a company with no order and no link.
+ */
+export function orderReader(query: Omit<OrdersQuery, "coming">): (coming?: readonly ComingDay[]) => CalendarOrders {
+  const world = orderWorld(query.db, query.now);
+  if (world.edges.length === 0) return () => ({ orders: [], dropped: [] });
+  const shared = sharedBy(query, world);
+  return (coming) => {
+    const asked = { ...query, coming };
+    return ordersFor({ ...asked, ...shared, subjects: memoById((later) => subjectsOf(asked, world, later)) });
+  };
+}
+
+export const calendarOrders = (query: OrdersQuery): CalendarOrders => orderReader(query)(query.coming);

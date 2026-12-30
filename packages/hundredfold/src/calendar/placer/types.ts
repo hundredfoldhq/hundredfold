@@ -189,6 +189,14 @@ export interface PlacerOrder {
   laterStart?: Instant
 }
 
+/** A block a placement is to have as it is: planned already, and not yet written down. */
+export interface PlacerStanding {
+  todoId: string
+  start: Instant
+  end: Instant
+  reason: string
+}
+
 export interface PlacerSnapshot {
   /** The owner's zone. */
   timeZone: string
@@ -209,6 +217,11 @@ export interface PlacerSnapshot {
    * block is, so other work is not planned there and moved when the Todo comes. Nothing is placed, kept or moved for it.
    */
   reserved?: readonly { start: Instant; end: Instant }[]
+  /**
+   * Blocks to add as they are, before anything else is placed (research R3): where an earlier one of an order goes, found
+   * before the days to come that wait for it were reserved, which would otherwise push it out of its place.
+   */
+  standing?: readonly PlacerStanding[]
   /** Every Todo that has a block, a fixed time, a deadline or auto-scheduling, closed ones included. */
   todos: readonly PlacerTodo[]
   /** The orders that count here. Absent when there are none, so a snapshot without them reads as it did before. */

@@ -5,13 +5,15 @@ import { SETS_TIME } from "./change-log.js";
 import { holdingBlocks } from "./done-ahead.js";
 import { readExternalEvents, removedSlots } from "./google/events-store.js";
 import { OPERATOR_SLOT_SQL } from "./operator-mode.js";
+import { comingDays, previewId } from "./orders/coming.js";
+import { calendarOrders, orderReader, type CalendarOrders, type ComingDay } from "./orders/resolve.js";
 import { listBusy, listOverrides, type WorkBlock } from "./placement-store.js";
 import { handPlaced } from "./placer/pass.js";
 import type { PlaceMode, PlacerBlock, PlacerDate, PlacerExternalEvent, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
 import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
 import { planPreviews, type PreviewPlan } from "./preview-plan.js";
 import { ownerSettings, placerBuffers, placerSettings } from "./runs/config.js";
-import { seriesPreviews, type PlannedTimes, type PreviewQuery } from "./series-preview.js";
+import { seriesPreviews, type PlannedTimes, type PreviewQuery, type SeriesPreview } from "./series-preview.js";
 import { listSchedules, ownerTimeZone, readCalendarOwner, type CalendarConfigSource } from "./store.js";
 import { addDays, localDate } from "./time.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
@@ -48,6 +50,7 @@ interface TodoRow {
   preferredTime: string | null;
   preferredFlexMin: number | null;
   periodStart: string | null;
+  periodEnd: string | null;
   sprintStatus: string | null;
   sprintReason: string | null;
 }
@@ -76,6 +79,7 @@ const TODOS_SQL = `
     ts.fixed_start AS fixedStart, ts.fixed_duration_min AS fixedDurationMin,
     pt.time AS preferredTime, pt.flex_min AS preferredFlexMin,
     (SELECT period_start FROM calendar_occurrences o WHERE o.todo_id = work_items.id) AS periodStart,
+    (SELECT due_at FROM calendar_occurrences o WHERE o.todo_id = work_items.id) AS periodEnd,
     ${SPRINT_STATUS_SQL} AS sprintStatus,
     CASE WHEN ${SPRINT_STATUS_SQL} = 'planned' THEN ${CARRIED_SQL} END AS sprintReason
   FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
@@ -142,14 +146,26 @@ export function placerExternal(events: readonly ExternalEvent[], todos: readonly
 }
 
 /**
- * The time the next occurrences of the owner's fixed-time repeats will take, within the planning horizon and before
- * their Todos exist: the placer plans around it, so the real Todo takes its time with nothing else moving. A repeat with
- * no set time reserves none.
+ * The days of the owner's fixed-time repeats within the planning horizon that have no Todo yet, each with the time its Todo
+ * will take: the placer plans around it, so the real Todo takes its time with nothing else moving. A repeat with no set time
+ * reserves none.
  */
-function reservedTimes(query: Omit<PreviewQuery, "lastDate" | "fixedOnly">, timeZone: string, horizonDays: number) {
+function fixedDays(query: Omit<PreviewQuery, "lastDate" | "fixedOnly">, timeZone: string, horizonDays: number): ComingDay[] {
   const lastDate = addDays(localDate(query.now, timeZone), horizonDays);
-  return seriesPreviews({ ...query, lastDate, fixedOnly: true })
-    .flatMap((preview) => (preview.start && preview.end ? [{ start: preview.start, end: preview.end }] : []));
+  return comingDays(seriesPreviews({ ...query, lastDate, fixedOnly: true }).filter((preview) => preview.start && preview.end));
+}
+
+/** The time those days take, but for one that is not shown. */
+function reservedTimes(days: readonly ComingDay[], { dropped }: CalendarOrders) {
+  const gone = new Set(dropped);
+  return days.filter((day) => !gone.has(day.id)).map(({ start, end }) => ({ start: start!, end: end! }));
+}
+
+/** The previews that are shown: not a day that must come after a Todo that was skipped or cancelled. */
+export function shownPreviews(db: DatabaseType, owner: string, config: CalendarConfigSource, now: number, previews: SeriesPreview[]): SeriesPreview[] {
+  if (previews.length === 0) return previews;
+  const gone = new Set(calendarOrders({ db, owner, config, now, coming: comingDays(previews) }).dropped);
+  return gone.size === 0 ? previews : previews.filter((preview) => !gone.has(previewId(preview.seriesId, preview.date)));
 }
 
 export interface Snapshot {
@@ -193,6 +209,9 @@ function withRecords(db: DatabaseType, blocks: WorkBlock[], now: number): Placer
 
 interface Assembled extends Snapshot {
   zone: string;
+  orders: (coming?: readonly ComingDay[]) => CalendarOrders;
+  fixed: readonly ComingDay[];
+  periodEnds: ReadonlyMap<string, string>;
 }
 
 function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource, given: readonly ExternalEvent[] | undefined, now: number): Assembled {
@@ -201,12 +220,21 @@ function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource,
   const rows = db.prepare(TODOS_SQL).all({ owner }) as TodoRow[];
   const removed = removedSlots(db, owner);
   const operatorSlot = db.prepare(`SELECT ${OPERATOR_SLOT_SQL}`).pluck().get() as string | null;
-  const todos = rows.map((row) => ({ ...placerTodo(row, owner, known, owner === operatorSlot), periodStart: row.periodStart ?? undefined, avoid: removed.get(row.id) ?? [] }));
+  const periodEnds = new Map(rows.flatMap((row) => (row.periodEnd ? [[row.id, row.periodEnd] as const] : [])));
   const timeZone = ownerTimeZone(db, owner, config);
   const events = given ?? readExternalEvents(db, owner, timeZone);
   const own = ownerSettings(owner);
   const settings = placerSettings(own);
-  const reserved = reservedTimes({ db, owner, config, now }, timeZone, settings.horizonDays);
+  const fixed = fixedDays({ db, owner, config, now }, timeZone, settings.horizonDays);
+  const ordersFor = orderReader({ db, config, owner, now });
+  const found = ordersFor(fixed);
+  const reserved = reservedTimes(fixed, found);
+  // Only an order asks when a period ends, so a calendar with none reads as it did before there were any.
+  const ordered = found.orders.length > 0;
+  const todos = rows.map((row) => ({
+    ...placerTodo(row, owner, known, owner === operatorSlot), periodStart: row.periodStart ?? undefined,
+    ...(ordered && row.periodEnd ? { periodEnd: row.periodEnd } : {}), avoid: removed.get(row.id) ?? [],
+  }));
   const snapshot: PlacerSnapshot = {
     timeZone,
     defaultScheduleId: readCalendarOwner(db, owner)?.defaultScheduleId ?? schedules[0]?.id ?? "",
@@ -220,21 +248,23 @@ function assemble(db: DatabaseType, owner: string, config: CalendarConfigSource,
     ...(owner === OPERATOR_ASSIGNEE && operatorSlot ? { elsewhere: heldOnOwnName(db, operatorSlot, now) } : {}),
     ...(reserved.length > 0 ? { reserved } : {}),
     todos,
+    ...(ordered ? { orders: found.orders } : {}),
     buffers: placerBuffers(own),
     settings,
   };
   const moved = new Set(rows.filter((row) => !isClosed(row.status) && row.calendar !== owner).map((row) => row.id));
-  return { snapshot, moved, zone: timeZone };
+  return { snapshot, moved, zone: timeZone, orders: ordersFor, fixed, periodEnds };
 }
 
 /** What the plan of the occurrences to come adds to a snapshot: the time they hold back, and the time a made Todo takes. */
 function withPlan(snapshot: PlacerSnapshot, plan: PreviewPlan): PlacerSnapshot {
-  if (plan.times.size === 0 && plan.keeps.size === 0) return snapshot;
+  if (plan.times.size === 0 && plan.keeps.size === 0 && plan.standing.length === 0) return snapshot;
   const held = [...plan.times.values()].flat();
   const reserved = [...(snapshot.reserved ?? []), ...held];
   return {
     ...snapshot,
     ...(reserved.length > 0 ? { reserved } : {}),
+    ...(plan.standing.length > 0 ? { standing: plan.standing } : {}),
     todos: snapshot.todos.map((todo) => (plan.keeps.has(todo.id) ? { ...todo, keeps: plan.keeps.get(todo.id) } : todo)),
   };
 }
@@ -250,12 +280,13 @@ export function buildSnapshot(db: DatabaseType, owner: string, config: CalendarC
  * reader of the calendar has it as `buildSnapshot` gives it, without them.
  */
 export function buildPlanningSnapshot(db: DatabaseType, owner: string, config: CalendarConfigSource, now: number, mode: PlaceMode): Snapshot {
-  const { snapshot, moved, zone } = assemble(db, owner, config, undefined, now);
-  return { snapshot: withPlan(snapshot, planPreviews({ db, owner, config, now, zone, base: snapshot, mode }, snapshot.todos)), moved };
+  const { snapshot, moved, zone, orders, fixed, periodEnds } = assemble(db, owner, config, undefined, now);
+  const input = { db, owner, config, now, zone, base: snapshot, mode, orders, fixed, periodEnds, places: true };
+  return { snapshot: withPlan(snapshot, planPreviews(input, snapshot.todos)), moved };
 }
 
 /** The time each occurrence of the owner's repeats with no fixed time is shown at, which a repair now would hold back for it. */
 export function plannedPreviews(db: DatabaseType, owner: string, config: CalendarConfigSource, now: number): PlannedTimes {
-  const { snapshot, zone } = assemble(db, owner, config, undefined, now);
-  return planPreviews({ db, owner, config, now, zone, base: snapshot, mode: "repair" }, snapshot.todos).times;
+  const { snapshot, zone, orders, fixed, periodEnds } = assemble(db, owner, config, undefined, now);
+  return planPreviews({ db, owner, config, now, zone, base: snapshot, mode: "repair", orders, fixed, periodEnds }, snapshot.todos).times;
 }

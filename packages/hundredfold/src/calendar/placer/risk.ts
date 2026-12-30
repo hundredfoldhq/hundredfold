@@ -229,7 +229,7 @@ export function atRiskList(calendar: Calendar, pass: Pass, deadlines: DeadlineSt
     .filter((item) => !NOT_A_FAULT.has(item.why))
     .map((item): AtRiskItem => ({ kind: "unplaced", ...item }))
   const guesses = pass.jobs.filter(needsEstimate).map((job): AtRiskItem => ({ kind: "needs_estimate", todoId: job.todo.id }))
-  const outOfOrder = brokenOrders(calendar, pass.blocks).map(({ later, earlier, blockId }): AtRiskItem => ({ kind: "out_of_order", todoId: later, blockId, earlier }))
+  const outOfOrder = brokenOrders(calendar, pass.blocks, pass.jobs).map(({ later, earlier, blockId }): AtRiskItem => ({ kind: "out_of_order", todoId: later, blockId, earlier }))
   return [...late, ...waiting, ...guesses, ...conflicts(calendar, pass), ...outOfOrder]
 }
 

@@ -3,6 +3,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import type { HookActor } from "../board-hooks/types.js";
 import { logger } from "../shared/logger.js";
 import { keepSides, type Held } from "./privacy/words.js";
+import { prepared } from "./prepared.js";
 
 /**
  * Every write to a calendar is a change set (FR-072): the writes and their `calendar_changes` rows commit together,
@@ -114,12 +115,13 @@ export function announceDeadlineChanges(db: DatabaseType, owner: string, moves: 
 }
 
 export function changeVersion(db: DatabaseType, entity: ChangeEntity, entityId: string): number {
-  return db.prepare("SELECT COUNT(*) FROM calendar_changes WHERE entity = ? AND entity_id = ?").pluck().get(entity, entityId) as number;
+  return prepared(db, "SELECT COUNT(*) AS n FROM calendar_changes WHERE entity = ? AND entity_id = ?").pluck().get(entity, entityId) as number;
 }
 
 function insertChange(db: DatabaseType, change: CalendarChange): void {
   const json = (value: Record<string, unknown> | null) => (value === null ? null : JSON.stringify(value));
-  db.prepare(
+  prepared(
+    db,
     `INSERT INTO calendar_changes (id, owner, at, actor, source, entity, entity_id, before, after, reason)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(change.id, change.owner, change.at, change.actor, change.source, change.entity, change.entityId,

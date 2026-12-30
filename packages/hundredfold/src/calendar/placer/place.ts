@@ -9,7 +9,7 @@ import type { Job } from "./order.js"
 import type { OpenTime } from "./freed.js"
 import { runPass, type Pass, type PlanBlock } from "./pass.js"
 import { atRiskList, dayLoads, deadlineStatuses, hardAtRisk, unplacedWork } from "./risk.js"
-import type { Instant, PlaceMode, PlacerAdd, PlacerBlock, PlacerMove, PlacerRemove, PlacerResult, PlacerSnapshot } from "./types.js"
+import type { Instant, PlaceMode, PlacerAdd, PlacerBlock, PlacerMove, PlacerRemove, PlacerResult, PlacerSnapshot, PlacerStanding } from "./types.js"
 import { toInstant, toMin } from "../time.js"
 
 export { expandBusy } from "./repeat.js"
@@ -115,6 +115,17 @@ export function placeSince(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMo
 export function place(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): PlacerResult {
   const { open: _open, ...result } = placeSince(snapshot, now, mode, undefined)
   return result
+}
+
+/**
+ * The blocks a placement of `snapshot` in `mode` would add, with the reason for each: where a Todo goes before the days to
+ * come that wait for it are reserved (`calendar/preview-orders.ts`). Nothing is applied.
+ */
+export function trialBlocks(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): PlacerStanding[] {
+  const calendar = buildCalendar(snapshot, Math.ceil(Date.parse(now) / 60_000))
+  const pass = runPass(calendar, { mode, urgent: dryRun(calendar).urgent, until: () => calendar.horizonEnd })
+  return pass.blocks.filter((block) => block.id === null && block.source === "placer")
+    .map((block) => ({ todoId: block.todoId, ...spanOf(block), reason: block.reason! }))
 }
 
 /**
