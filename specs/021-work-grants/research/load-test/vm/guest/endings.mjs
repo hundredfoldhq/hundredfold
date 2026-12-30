@@ -70,8 +70,8 @@ const working = (tag) => processesWith(`work.mjs ${tag} `).concat(leftBy(tag));
  *         started, has no recorded end and its caller is there. A scope left behind with nothing in it holds none:
  *         those are counted apart, as `emptyScopes`
  * These are stamped after the look, so they are at most one look late and never early. It also keeps whether
- * the process that the work leaves behind, and the scope, were ever seen: a watch that cannot see them would
- * find everything clear at once.
+ * the process that the work leaves behind, and the scope with something in it, were ever seen: a watch that
+ * cannot see them would find everything clear at once.
  */
 const watches = new Map();
 let looking = false;
@@ -97,8 +97,7 @@ function look() {
     // The record was busy. The next look counts, which makes the time later, not earlier.
     return;
   }
-  const scopes = new Set(scopesIn(GRANTS));
-  const holding = new Set([...scopes].filter((scope) => populated(`${GRANTS}/${scope}`)));
+  const holding = new Set(scopesIn(GRANTS).filter((scope) => populated(`${GRANTS}/${scope}`)));
   const processes = processesWith("");
   const now = performance.now();
   for (const [tag, watch] of watches) {
@@ -106,8 +105,8 @@ function look() {
     const work = left || processes.some(isWork(tag));
     const all = work || processes.some(({ line }) => line.includes(`work.mjs ${tag} `));
     const row = rows.findLast((found) => found.command.includes(`${tag} `));
-    const scope = Boolean(row) && scopes.has(`hundredfold-grant-${row.id}.scope`);
-    const held = Boolean(row) && (holding.has(`hundredfold-grant-${row.id}.scope`)
+    const scope = Boolean(row) && holding.has(`hundredfold-grant-${row.id}.scope`);
+    const held = Boolean(row) && (scope
       || (row.started_at !== null && row.ended_at === null && processes.some(({ pid }) => pid === row.caller_pid)));
     if (left) watch.leftBehindSeen = true;
     if (scope) watch.scopeSeen = true;
@@ -505,14 +504,17 @@ async function verdict() {
 }
 
 async function gatewayUp() {
-  const starts = await startGateway();
-  ledger.gatewayEndedAsItStarted = (ledger.gatewayEndedAsItStarted ?? 0) + Math.max(0, starts - 1);
+  ledger.gatewayEndedAsItStarted ??= [];
+  for (const ended of await startGateway([], { again: true })) {
+    ledger.gatewayEndedAsItStarted.push({ step, requests: ledger.entries.length, ...ended });
+    if (!ended.ownThread) note(`the gateway ${ended.pid} ended as it started (${step}), and none of the process ids it signals (${ended.recorded.join(", ") || "none"}) could be a thread of its own`);
+  }
 }
 
 /** Units with nothing in them, looked at before a restart of the machine takes them: every request has long ended. */
 async function countEmptyScopes() {
   await sleep(5000);
-  ledger.emptyScopes = scopesIn(GRANTS).filter((scope) => !populated(`${GRANTS}/${scope}`));
+  ledger.emptyScopes = scopesIn(GRANTS).filter((scope) => !populated(`${GRANTS}/${scope}`) && fs.existsSync(`${GRANTS}/${scope}`));
   log(`grant scopes left with nothing in them: ${ledger.emptyScopes.length}`);
 }
 
