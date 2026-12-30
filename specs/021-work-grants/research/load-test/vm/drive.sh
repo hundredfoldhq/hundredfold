@@ -70,6 +70,7 @@ if [ "$what" = endings ] || [ "$what" = all ]; then
   done
   step "verdict" "endings.mjs verdict \$HOME/ledger.json" endings
   in_vm cat ledger.json > "$out/ledger.json"
+  step "where a cancel spends its time" "cancel-time.mjs" cancel-time
 fi
 # Only the stops sent as the work starts, which the endings include.
 if [ "$what" = starting ]; then

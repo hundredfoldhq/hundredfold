@@ -246,7 +246,8 @@ function processesOf(id) {
   });
 }
 const serverOf = (id) => processesOf(id).find((found) => /\bserve\b/.test(found.line))?.pid ?? null;
-const testsOf = (id) => processesOf(id).filter((found) => /node .*--test|npm test/.test(found.line) && !/\bgrant run\b/.test(found.line));
+// By the test's own file too: Node 22 runs it in a child that has no `--test` on its command line.
+const testsOf = (id) => processesOf(id).filter((found) => /node .*--test|npm test|total\.test\.js/.test(found.line) && !/\bgrant run\b/.test(found.line));
 
 /** A stop of an OpenCode session whose command waits or runs, and what is left of it. */
 async function stopCase(when, message) {
@@ -264,6 +265,7 @@ async function stopCase(when, message) {
     const server = serverOf(id);
     if (!server) found.problems.push("no server process seen before the stop");
     if (when === "running" && !testsOf(id).length) found.problems.push("the tests were not running before the stop");
+    const before = processesOf(id);
     const stoppedAt = Date.now();
     await api("POST", `/api/sessions/${id}/stop`, {});
     if (message) await api("POST", `/api/sessions/${id}/message`, { message: "Reply with only the word noted." });
@@ -288,6 +290,11 @@ async function stopCase(when, message) {
     Object.assign(found, { command: grant.command, state: after?.state, reason: after?.reason ?? null, exitCode: after?.exitCode ?? null });
     if (after?.state !== "cancelled") found.problems.push(`the grant ended as ${after?.state}`);
     if (grants.some((g) => !g.endedAt)) found.problems.push("a grant of the session's is still open");
+    // What this one stop left, before the clean-up below can end it: nothing of what ran before the stop, and
+    // with no new message nothing of the session at all.
+    const left = processesOf(id).filter((now) => !message || before.some((then) => then.pid === now.pid && then.line === now.line));
+    found.leftByTheStop = left.length;
+    if (left.length) found.problems.push(`left by the stop: ${left.map((p) => p.line).join(" | ")}`);
     await api("POST", `/api/sessions/${id}/stop`, {});
     await api("DELETE", `/api/sessions/${id}`);
     await until(async () => !processesOf(id).length, 60_000, "the session's processes to be gone").catch(() => found.problems.push(`left behind: ${processesOf(id).map((p) => p.line).join(" | ")}`));

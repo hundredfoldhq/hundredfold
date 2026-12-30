@@ -5,6 +5,10 @@
 // four commands that each want the whole machine ask for grants (twice as many as fit); one asks for 2.
 // CPU is read from each control group's cpu.stat once a second.
 //
+// The load goes on until everything has been measured, with the feature and without: the commands end once a
+// file says so, and the sessions once the commands have. When each measurement was taken is kept beside its
+// result, and report.mjs refuses one that was not taken under the whole load.
+//
 // The gateway and the one-CPU command each sit in a scope of their own in the slice where the load without
 // the feature goes. That is where they have to hold their own: a login session's scope, outside the user
 // manager, is kept its share however many threads run inside it, with the feature or without.
@@ -16,14 +20,13 @@ import os from "node:os";
 import { promisify } from "node:util";
 import {
   api, ENV, GUEST, HOME_DIR, log, LT, populated, run, scopesIn, scriptDone, setGrants, setupGateway, sleep, sliceDir, startGateway,
-  startSession, stopGateway, stopSession, usageUs, userRoot,
+  startSession, stopGateway, stopSession, until, usageUs, userRoot,
 } from "./lib.mjs";
 
 const out = process.argv[2];
 const NUMBERS = { grantCpus: 2, grantSize: 1, sessionCpus: 1, sessionsCpus: 1 };
 const THREADS = os.cpus().length;
 const COMMAND_SECONDS = 90;
-const SESSION_SECONDS = 260;
 // Times the one-CPU command is run for each figure; its median is taken.
 const RESERVE_RUNS = 9;
 const node = `${LT}/node`;
@@ -43,6 +46,13 @@ const times = async (n, make) => {
   for (let at = 0; at < n; at++) found.push(await make());
   return found;
 };
+
+/** What `make` gives, and when it was made, on the clock the samples are on. */
+async function timed(make) {
+  const from = performance.now();
+  const value = await make();
+  return { value, from, to: performance.now() };
+}
 
 /** A status request from outside every limit, timed. */
 async function statusMs() {
@@ -110,43 +120,59 @@ async function solo(granted, root) {
   return Math.max(0, ...Object.entries(most).filter(([name]) => name.startsWith(`${granted ? "grants" : "plain"}/`)).map(([, cpus]) => cpus));
 }
 
+const spans = (measurements) => measurements.map(({ from, to }) => ({ from, to }));
+
 /** The whole load, with grants or without, and what is measured while it runs. */
 async function loaded(granted, root, rounds) {
-  const burn = (seconds, tag) => `${node} ${GUEST}/burn.mjs ${THREADS} ${seconds} ${tag}`;
   // Without the feature each piece still gets a group of its own, with no limit, so it can be measured.
   const inGroup = (unit, words) => `systemd-run --user --scope --quiet --collect --slice=without.slice --unit=${unit} -- ${words}`;
   const stamp = Date.now().toString(36);
+  const [measured, over] = [`${LT}/run/measured-${stamp}`, `${LT}/run/over-${stamp}`];
   const sampling = sampler(root);
   const sessions = [];
   for (let at = 0; at < 3; at++) {
-    const work = burn(SESSION_SECONDS, `session-${at}`);
+    const work = `${node} ${GUEST}/burn.mjs ${THREADS} 0 session-${at} ${over}`;
     sessions.push(await startSession(`busy-${at}`, granted ? work : inGroup(`session-${at}-${stamp}`, work)));
   }
   await sleep(15_000);
-  const began = performance.now();
-  const commands = [0, 1, 2, 3].map((at) => {
-    const words = [node, `${GUEST}/burn.mjs`, String(THREADS), String(COMMAND_SECONDS), `command-${at}`];
+  const busy = (slice, start) => scopesIn(sliceDir(root, slice)).filter((scope) => scope.startsWith(start) && populated(`${sliceDir(root, slice)}/${scope}`)).length;
+  const command = (at) => {
+    const began = performance.now();
+    const words = [node, `${GUEST}/burn.mjs`, String(THREADS), String(COMMAND_SECONDS), `command-${at}`, measured];
     const child = granted
       ? run(`${LT}/bin/hundredfold`, ["grant", "run", ...(at === 2 ? ["--cpus", "2"] : []), "--", ...words], { stdio: ["ignore", "ignore", fs.openSync(`${LT}/run/command-${at}.err`, "w")] })
       : run("systemd-run", ["--user", "--scope", "--quiet", "--collect", "--slice=without.slice", `--unit=command-${at}-${stamp}`, "--", ...words]);
     return new Promise((resolve) => child.on("exit", (code) => resolve({ code, seconds: Math.round((performance.now() - began) / 1000) })));
-  });
+  };
+  // The first two fill the grants, 1 CPU each, before the other two ask and wait. Without the feature all four run.
+  const commands = [command(0), command(1)];
+  await until(() => (granted ? busy("hundredfold-grants", "") : busy("without", "command-")) === 2, 120_000, "the first two commands to run");
+  commands.push(command(2), command(3));
+  await until(() => (granted
+    ? busy("hundredfold-sessions", "") >= 3 && busy("hundredfold-grants", "") === 2
+    : busy("without", "session-") === 3 && busy("without", "command-") === 4), 120_000, "the whole load to run");
   await sleep(20_000);
   log("under load: the reserve, the status request, the idle session");
   const asked = [];
-  const polling = setInterval(() => asked.push(statusMs().catch(() => -1)), 2000);
-  const reserve = await times(RESERVE_RUNS, () => fixed(rounds));
+  const polling = setInterval(() => asked.push(timed(() => statusMs().catch(() => -1))), 2000);
+  const reserve = await times(RESERVE_RUNS, () => timed(() => fixed(rounds)));
   const where = await placed();
-  const idle = await idleSession(granted ? undefined : (words) => inGroup(`idle-${stamp}`, words));
-  const ended = await Promise.all(commands);
+  const idle = await timed(() => idleSession(granted ? undefined : (words) => inGroup(`idle-${stamp}`, words)));
   clearInterval(polling);
   // Those still waiting for an answer count too: theirs are the slow ones.
   const status = await Promise.all(asked);
+  // A sample or two more with everything still at work, so that the last measurement has one on each side.
+  await sleep(3000);
+  fs.writeFileSync(measured, "");
+  log("measured: the commands may end");
+  const ended = await Promise.all(commands);
+  fs.writeFileSync(over, "");
   sampling.stop();
   for (const { id } of sessions) await stopSession(id);
   await sleep(10_000);
   return {
-    windows: windows(sampling.samples), reserveMs: reserve, statusMs: status, idleSessionMs: idle, commands: ended, placed: where,
+    windows: windows(sampling.samples), reserveMs: reserve.map(({ value }) => value), statusMs: status.map(({ value }) => value), idleSessionMs: idle.value,
+    taken: { reserve: spans(reserve), status: spans(status), idleSession: spans([idle]) }, commands: ended, placed: where,
     said: granted ? [0, 1, 2, 3].map((at) => fs.readFileSync(`${LT}/run/command-${at}.err`, "utf8").trim()) : undefined,
     samples: sampling.samples,
   };

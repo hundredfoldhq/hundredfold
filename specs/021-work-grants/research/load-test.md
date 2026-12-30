@@ -17,7 +17,7 @@ with the feature off and the OpenCode stop cases ran at `5ba284e47`. The agent r
 | SC-001, limits under load | **met** | Each kind of limit was pressed and held, and the same work without the feature went over it |
 | SC-002, reserve and status | **met** | An idle session is 6.1 times slower with the session ceiling full (no target) |
 | SC-003, mixed endings | **met; `grant cancel` missed the 5 s limit** | 142 requests, none held, running or missing. One `grant cancel` in 12 cleared in 5.5 s |
-| SC-004, agents run tests under a grant | **met** | 20 of 20 (at least 19 asked) |
+| SC-004, agents run tests under a grant | **met, on an earlier build** | 20 of 20 (at least 19 asked), at `82d5a0edb`. The Claude Code hook, the rules for what is wrapped and the skill text changed before `5ba284e47`, and the runs were not repeated |
 | SC-005, off is unchanged | **met, three accepted differences** | See below |
 
 ## SC-001 and SC-002: the limits under load
@@ -139,7 +139,8 @@ processes.
 ## SC-004: agents asked only to "run the tests"
 
 20 fresh sessions, 10 on each engine, each given those three words, on a small invented repository whose test
-takes about four seconds. The agent runs used the skill text of
+takes about four seconds. They ran at `82d5a0edb`; `claude-hook.ts`, `wrap.ts` and the skill's `SKILL.md` changed
+after that and before `5ba284e47`. The agent runs used the skill text of
 [pull request 1148](https://github.com/hundredfoldhq/hundredfold/pull/1148). A run counts when its grant finished with
 exit code 0 and the output of that granted command, with both tests passed, reached the model (`load-test/agents/score.mjs`,
 run again over the recorded conversations).
@@ -198,8 +199,9 @@ The same on both engines.
 every program started, its arguments, environment, standard input and files, and the skills listed.
 
 The branch at `5ba284e47` against `main` at `167e98e77`, both of which start every remote program through a POSIX shell.
-With no `workGrants` section and with it switched off, 61 of 61 engine starts and 812 of 812 programs run are the same,
-as are the skills listed and the systemd units asked for (none). Three things differ in both cases:
+With no `workGrants` section and with it switched off, 61 of 61 engine starts are the same, as are the skills listed and
+the systemd units asked for (none). So are 812 of 812 programs run: with it switched off in the one run made, with no
+section in one run of three (the other two are explained below). Three things differ in both cases:
 
 - `GET /api/features` answers `workGrantsEnabled: false` as well, which the page needs.
 - `docs/skills.md` in the instance home lists `work-grants` as present only while grants are on.
@@ -279,10 +281,9 @@ node load-test/off/compare.mjs main.json branch.json     # and again with `off`
 # The throwaway machine: load test and mixed endings
 VM_IMAGE=<ubuntu cloud image> load-test/vm/drive.sh <vm dir> <built checkout> <result dir> all   # one machine at a time; it runs at nice 10
 #   the load part also writes <result dir>/host.txt: the CPUs the host really gave the machine (vm/host-sample.sh)
-node load-test/vm/report.mjs <result dir>/load.json <result dir>/ledger.json
-#   only the stops as the work starts: the same drive.sh with `starting` in place of `all`
-#   where a `grant cancel` spends its time, in a machine left up with KEEP=1:
-load-test/vm/vm.sh ssh <vm dir> agent 'cd lt && ./node guest/cancel-time.mjs'
+node load-test/vm/report.mjs <result dir>/load.json <result dir>/ledger.json <result dir>/host.txt   # exit 1 when anything was missed
+#   <result dir>/cancel-time.log: where a `grant cancel` spends its time
+#   only the stops as the work starts, while working on the scripts: `starting` in place of `all`
 
 # Agent runs, on a machine whose real unit names and grant state are free; costs model calls
 GRANTS_LOCK=<lock file> CLAUDE_CONFIG_DIR=<signed-in profile> OPENCODE2_BIN=<binary> OPENCODE_API_KEY=<key> \
