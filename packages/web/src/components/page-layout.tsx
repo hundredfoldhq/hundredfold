@@ -87,21 +87,25 @@ function PaletteTypeAhead({ onType, onCancel }: { onType: (update: (typed: strin
   return null
 }
 
-/** One opening of the palette: remounted by every `openSearch` call, so each starts from its own request. */
+/** One opening of the palette: remounted by every `openSearch` call, so each starts from its own request. If its
+ *  chunk (or one it imports) cannot be fetched, the person is told and the request is dropped, so the page keeps
+ *  its keys. */
 function PaletteHost({ request, onClosed, onCancel }: { request: SearchOverlayRequest; onClosed: () => void; onCancel: () => void }) {
   const [typed, setTyped] = useState("")
   // Once open the palette owns its own state, so the text typed while it loaded seeds it once, as it mounts.
   const initialQuery = typed === "" ? request.query : (request.query ?? "") + typed
   return (
-    <Suspense fallback={<PaletteTypeAhead onType={setTyped} onCancel={onCancel} />}>
-      <GlobalSearch
-        initialOpen
-        initialMode={request.mode}
-        initialScope={request.scope}
-        initialQuery={initialQuery}
-        onClosed={onClosed}
-      />
-    </Suspense>
+    <LoadBoundary what="The command palette" onFailed={onCancel}>
+      <Suspense fallback={<PaletteTypeAhead onType={setTyped} onCancel={onCancel} />}>
+        <GlobalSearch
+          initialOpen
+          initialMode={request.mode}
+          initialScope={request.scope}
+          initialQuery={initialQuery}
+          onClosed={onClosed}
+        />
+      </Suspense>
+    </LoadBoundary>
   )
 }
 
@@ -113,7 +117,8 @@ function DeferredGlobalSearch() {
   // the first-paint / pre-interaction waterfall. A key press before this fires
   // still opens instantly — the request mounts (and imports) on demand.
   useEffect(() => runAfterLoad(() => {
-    void loadGlobalSearch()
+    // A failed warm-up says nothing: nobody has asked for the palette yet, and opening it reports its own failure.
+    void loadGlobalSearch().catch(() => {})
   }), [])
 
   if (!mounted) return null
