@@ -1,6 +1,6 @@
 # Research: Notes as live pages with a canvas
 
-Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional* are settled in the plan.
+Checked on 2026-12-30 against `main` at e146adfb8. Decisions marked *provisional* are settled in the plan.
 
 ## 1. What exists
 
@@ -10,7 +10,7 @@ Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional
 | `packages/web/src/routes/notes/note-editor.tsx:94`, `:356` | The conflict, and its "Reload" / "Overwrite" choice |
 | `packages/hundredfold/src/notes/store.ts:373`, `:460`, `:573` | List, create and update. One file per note, whole-body writes, a SHA-256 revision |
 | `packages/hundredfold/src/notes/store.ts:617`, `:681`, `:730` | Agents' knowledge search and read, over the files in `knowledge/` and `docs/` |
-| `packages/hundredfold/src/gateway/api.ts:2171`, `:2190`, `:2209` | The notes routes |
+| `packages/hundredfold/src/gateway/api.ts:2183`, `:2191`, `:2202`, `:2221` | The notes routes |
 | `packages/hundredfold/src/mcp/note-tools.ts` | The agents' four tools. `update_note` takes the revision it read, and a body or an append |
 | `packages/hundredfold/src/mcp/server.ts:127` | The tools ship only when Notes is on |
 | `packages/hundredfold/src/mcp/__tests__/tool-manifest-budget.test.ts:11`, `:390` | The tool text budget: 4960, with the largest form at 4959 |
@@ -18,11 +18,11 @@ Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional
 | `packages/hundredfold/src/gateway/watcher.ts:97` | Department instructions are read from `knowledge/` and watched |
 | `packages/hundredfold/src/apps/host/notes.ts:32` | Custom apps list, read and create notes |
 | `packages/hundredfold/src/accounts/member-calendar-routes.ts:234` | Members do not get Notes |
-| `packages/hundredfold/src/calendar/privacy/readable.ts:24` | Who is reading: a person, a chat through the person it acts for, or nobody |
+| `packages/hundredfold/src/calendar/privacy/readable.ts:25` | Who is reading: a person, a chat through the person it acts for, or nobody |
 | `packages/hundredfold/src/calendar/privacy/detect.ts:130` | Which private boards a chat has read from. By board only: a note has no such mark yet |
 | `packages/hundredfold/src/calendar/privacy/session-access.ts:34` | A chat is closed to people who cannot read what it carries |
 | `docs/internals/private-boards.md` | The rules private boards enforce, and those they cannot |
-| `packages/web/src/hooks/use-query-invalidation.ts:222` | An agent's change arrives as a refetch |
+| `packages/web/src/hooks/use-query-invalidation.ts:229` | An agent's change arrives as a refetch |
 | `packages/hundredfold/src/voice/runtime.ts:157` | A second WebSocket server beside the gateway's own: the pattern for a live connection |
 | `packages/hundredfold/scripts/third-party-notices.mjs:30` | Notices are generated, and a licence that is not on the permissive list fails the run |
 | `packages/web/src/routes/todos/task-page/live-body-editor.tsx:2` | A TipTap editor already used for Todo bodies. Page only: no canvas |
@@ -30,6 +30,14 @@ Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional
 **The main finding.** `knowledge/*.md` is not only the Notes page's storage. Agents' search, department instructions, custom
 apps, backups, git, and any agent with a shell all read or write those files directly. Dropping the files breaks every one
 of them; ignoring them loses their edits. The operator's answer settles it: those files are the agents' notes and stay.
+
+**In flight on 2026-12-30.** Two open changes the plan has to follow:
+
+- https://github.com/hundredfoldhq/hundredfold/pull/1190 moves the note list into the shared sidebar and turns Notes on by
+  default. Human notes then need a place in that sidebar, and reach every instance that has not turned Notes off.
+- https://github.com/hundredfoldhq/hundredfold/pull/1141 and the changes after it add memory stores: short facts that agents
+  save and recall. They are neither agent notes nor human notes. Their marks on private chats are the closest thing to what D7
+  needs, and the plan should extend those marks instead of adding another kind.
 
 ## 2. AFFiNE's licences
 

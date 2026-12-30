@@ -2,7 +2,7 @@
 
 **Feature Branch**: `spec/notes-canvas`
 
-**Created**: 2026-12-30, against `main` at 1d90bf288
+**Created**: 2026-12-30, against `main` at e146adfb8
 
 **Status**: Draft, clarified. Plan and tasks to follow.
 
@@ -37,7 +37,7 @@ What it takes from the third:
 
 ## Problem
 
-Notes is where the operator and the agents keep what should outlast a chat. Checked on `main` at 1d90bf288:
+Notes is where the operator and the agents keep what should outlast a chat. Checked on `main` at e146adfb8:
 
 - One format serves two readers. Agents want plain text they can search, compare and edit. People want a page.
 - Writing a note means writing Markdown in a plain text box (`packages/web/src/routes/notes/note-editor.tsx:323`). Reading
@@ -45,7 +45,7 @@ Notes is where the operator and the agents keep what should outlast a chat. Chec
 - Two writers collide. Each save replaces the whole body against the revision it read
   (`packages/hundredfold/src/notes/store.ts:573`). If an agent saves while the operator is typing, the page stops saving
   and offers "Reload" or "Overwrite" (`note-editor.tsx:94`, `:356`): one side's words go.
-- An agent's change arrives as a refetch (`packages/web/src/hooks/use-query-invalidation.ts:222`). Nothing says which
+- An agent's change arrives as a refetch (`packages/web/src/hooks/use-query-invalidation.ts:229`). Nothing says which
   agent changed what.
 - There is no history, and a note cannot be moved or deleted in the app (`docs/notes.md`, "Limits").
 - There is nowhere to lay ideas out side by side.
@@ -298,7 +298,8 @@ editing; both type while an agent edits; the owner takes the access back, and th
   app board members have. The canvas on a phone MAY be view-only.
 - **FR-025**: The page view MUST meet WCAG 2.2 AA, with keyboard and screen reader. Everything on a canvas MUST also be
   reachable as text.
-- **FR-026**: Notes stays off by default, as today.
+- **FR-026**: Human notes MUST follow the one setting Notes has today (`gateway.notesEnabled`), whatever its default is, and
+  MUST NOT add a second.
 
 **Licence**
 
