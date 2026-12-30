@@ -52,7 +52,7 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 | --- | --- | --- |
 | 4401 | signed out | as everywhere in the app |
 | 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |
-| 4404 | deleted | says so; the owner is offered Restore |
+| 4404 | deleted | the owner is told so and offered Restore. Everybody else is told what 4403 tells them |
 | 4409 | the gateway has a newer version | reloads before it writes |
 
 Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or

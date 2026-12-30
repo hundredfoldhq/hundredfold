@@ -84,7 +84,8 @@ arrow a7 -> b2: if they say yes
 The gateway compares `body` with the text that `expectedRevision` stands for, and merges only the difference. `append` adds
 at the end of the page, before the canvas block. A `canvas` block in the appended text only adds: its cards and arrows join
 the ones there, and nothing is removed. Its arrows may name cards already there. A `card` line with a name already there
-refuses the save, as a line that cannot be read does: to change a card, send `body`.
+refuses the save, as a line that cannot be read does: to change a card, send `body`. So does a `text` line. An arrow that is
+already there is left as one.
 
 | Case | Answer |
 | --- | --- |

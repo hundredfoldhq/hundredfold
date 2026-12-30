@@ -24,7 +24,8 @@ task they test. No task changes a contract by itself: it goes back to the plan.
       build (FR-029).
 - [ ] T006 [P] Read AFFiNE's changes since 0.22.4 in the packages we use for security fixes, and carry them with `pnpm patch`.
 - [ ] T007 Type, select, paste and use an input method on a real Android phone, an iPhone, and the desktop app on Linux,
-      macOS and Windows. Write down what fails before stage 4 starts (FR-024). After T004.
+      macOS and Windows. Write down what fails before stage 4 starts (FR-024). After T004. Try a phone closing the page in the
+      background with words typed offline: they are lost (FR-032), and the help says so (T075).
 
 ## Stage 2: who may reach a note (US7; FR-011, 018, 030–036)
 
@@ -63,7 +64,8 @@ Nothing shows a note until this stage is reviewed.
       again within 5 seconds (SC-010). Members through `addGuarded`.
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
-      too; quotes and list items with lists, code and tables in them. Everything Markdown cannot say is
+      too; quotes and list items with lists, code and tables in them. Write down which of those the editor can hold: if whole
+      quotes and items often end up as code, bring it to the plan. Everything Markdown cannot say is
       kept when its block is not touched. Random rounds as in SC-003, then with two agents.
 - [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds.
@@ -104,7 +106,7 @@ Nothing shows a note until this stage is reviewed.
 
 - [ ] T040 Page and canvas of one note, cards, shapes, arrows, pen, frames; view-only on a phone.
 - [ ] T041 The `canvas` block for agents: read, add, connect, reword, remove; a bad line changes nothing;
-      `append` with a block only adds. The block never shows on the page as code.
+      `append` with a block only adds, refuses a `text` line, and leaves one arrow where the same one is there. The block never shows on the page as code.
 - [ ] T042 Everything on a canvas readable as text, in reading order (FR-025).
 
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)
