@@ -30,9 +30,16 @@ describe("the history line of a skip for an earlier Todo", () => {
     expect(whisperOf(skip({})).text).toBe("changed status Blocked → Cancelled")
   })
 
-  it("stays in the history once the Todo is brought back, which reads as a plain move", () => {
+  it("stays in the history once the Todo is brought back, which says why it moved", () => {
     expect(buildActivity({ events: [skip({ skippedFor: "TSK-7" }), back], runs: [] }).map((item) => item.id)).toEqual(["e2", "e3"])
-    expect(whisperOf(back).text).toBe("changed status Cancelled → Blocked")
+    expect(whisperOf(back).text).toBe("brought it back, as nothing it must come after is skipped now")
+  })
+
+  it("reads a reopening by hand, or an undone close, as the plain move it is", () => {
+    const moved = (fromStatus: "cancelled" | "done", detail: Record<string, unknown>) =>
+      whisperOf(event("e4", "status_change", "2026-03-06T11:00:00.000Z", { fromStatus, toStatus: "backlog", detail })).text
+    expect(moved("cancelled", {})).toBe("changed status Cancelled → To do")
+    expect(moved("done", { undoneClose: "e2" })).toBe("changed status Done → To do")
   })
 
   it("leaves the Todo stopped for what it was stopped for before", () => {

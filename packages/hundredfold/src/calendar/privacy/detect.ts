@@ -58,11 +58,17 @@ export function calendarsNamedIn(db: DatabaseType, body: unknown): string[] {
   return namesEvents(reply) || (memberIdOf(owner) !== undefined && givesWords(db, owner, reply)) ? [owner] : [];
 }
 
-/** A repeat an order names by its title (`EndRef`, calendar/orders/view.ts), which says nothing of its board. */
+interface Named { type?: unknown; id?: unknown; seriesId?: unknown; title?: unknown; private?: unknown }
+
+/**
+ * A repeat named with no board beside it: by an order (`EndRef`, calendar/orders/view.ts), or by its id and title, as a
+ * calendar lists what is held and the days to come. A withheld one has no title and says `private`.
+ */
 function collectNamedRepeats(value: unknown, found: Set<string>): void {
   if (!value || typeof value !== "object") return;
-  const { type, id } = value as { type?: unknown; id?: unknown };
+  const { type, id, seriesId, title, private: withheld } = value as Named;
   if (type === "series" && typeof id === "string") found.add(id);
+  if (typeof seriesId === "string" && typeof title === "string" && title !== "" && withheld !== true) found.add(seriesId);
   for (const entry of Object.values(value)) collectNamedRepeats(entry, found);
 }
 
@@ -75,7 +81,7 @@ function namedRepeatBoards(db: DatabaseType, body: unknown): string[] {
 
 /**
  * The boards of the repeating Todos a reply carries: its `series`, what a listed change to one was before and after, and
- * those an order names.
+ * those named elsewhere in it.
  */
 export function seriesBoardsIn(db: DatabaseType, body: unknown): string[] {
   const { series, changes } = (body ?? {}) as { series?: unknown; changes?: unknown };

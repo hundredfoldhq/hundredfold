@@ -27,22 +27,32 @@ const STATE_WORDS: Readonly<Record<OrderState, string | null>> = {
   above_or_below: "not counted: one is above the other",
   done: "done",
   before_orders: "cancelled long ago, so nothing waits for it",
-  not_planned: "not counted: not on the calendar",
+  not_planned: "not counted: the later one is not on the calendar",
   held: "cancelled",
   cancelled: "cancelled",
   loop: "set aside by the calendar: it would make a loop",
 };
 
-const note = (state: OrderState): string => (STATE_WORDS[state] ? `, ${STATE_WORDS[state]}` : "");
+/** A line told from the earlier end has the later one as its subject, so what is true of the earlier one says so. */
+const BEFORE_STATE_WORDS: Readonly<Record<OrderState, string | null>> = {
+  ...STATE_WORDS,
+  gone: "no longer counts: this one was deleted",
+  done: "this one is done",
+  before_orders: "this one was cancelled long ago, so nothing waits for it",
+  held: "this one was cancelled",
+  cancelled: "this one was cancelled",
+};
+
+const note = (words: typeof STATE_WORDS, state: OrderState): string => (words[state] ? `, ${words[state]}` : "");
 
 /** One that is its repeat's is changed there, not on this Todo. */
 const where = (from: "series" | undefined): string => (from ? ", set on its repeat" : "");
 
 const afterLine = ({ id, kind, state, from, earlier }: AfterEntry): string =>
-  `${AFTER_KINDS[kind]} ${endWords(earlier)} [${id}]${note(state)}${where(from)}`;
+  `${AFTER_KINDS[kind]} ${endWords(earlier)} [${id}]${note(STATE_WORDS, state)}${where(from)}`;
 
 const beforeLine = ({ id, kind, state, from, later }: BeforeEntry): string =>
-  `${endWords(later)} ${BEFORE_KINDS[kind]} [${id}]${note(state)}${where(from)}`;
+  `${endWords(later)} ${BEFORE_KINDS[kind]} [${id}]${note(BEFORE_STATE_WORDS, state)}${where(from)}`;
 
 /** A line for each order, both ways round, under the line of what has them; nothing where there is none. */
 export function ordersText(orders: OrdersReply | undefined, indent = ""): string {

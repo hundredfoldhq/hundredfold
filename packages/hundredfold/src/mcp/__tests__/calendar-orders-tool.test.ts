@@ -86,6 +86,27 @@ describe("a Todo's orders", () => {
     expect(replaced).toContain(`\nMust come after ${draft} Draft [${idIn(replaced, "ord")}]`);
   });
 
+  it.each(["done", "cancelled"])("says from the earlier end that this one is %s, not the later one", async (status) => {
+    const [write, send, post] = [await todo("Write"), await todo("Send"), await todo("Post")];
+    await setTodo(send, { orders: [{ do: "set", earlier: write, kind: "after" }] });
+    await setTodo(post, { orders: [{ do: "set", earlier: write, kind: "must_after" }] });
+    await expectStatus(call("POST", `/api/work-items/${write}/status`, { status }), 200);
+    const said = status === "done" ? "this one is done" : "this one was cancelled";
+    const lines = (await setTodo(write)).split("\n").slice(1).map((line) => line.replace(/\[ord_[0-9a-f-]+\]/, "[order]"));
+    expect(lines).toHaveLength(2);
+    expect(lines).toEqual(expect.arrayContaining([`${send} Send comes after it [order], ${said}`, `${post} Post must come after it [order], ${said}`]));
+    // From the later end the same words would follow the earlier one's name, which they are true of.
+    expect(await setTodo(send)).toMatch(new RegExp(`Comes after ${write} Write \\[\\S+\\], ${status}$`));
+  });
+
+  it("names the later one as the one that is not on the calendar, from both ends", async () => {
+    const [write, send] = [await todo("Write"), await todo("Send")];
+    await link(write, send);
+    const said = `[link:${write}], not counted: the later one is not on the calendar`;
+    expect((await setTodo(send)).split("\n").slice(1)).toEqual([`Blocked by ${write} Write ${said}`]);
+    expect((await setTodo(write)).split("\n").slice(1)).toEqual([`${send} Send is blocked by it ${said}`]);
+  });
+
   it("says a held one is for a person, and a closed one is only said to be cancelled", async () => {
     const [write, send, post] = [await todo("Write"), await todo("Send"), await todo("Post")];
     await setTodo(send, { orders: [{ do: "set", earlier: write, kind: "must_after" }] });
@@ -177,6 +198,47 @@ describe("a private board's words", () => {
     const listed = await repeats({ board: "platform" }, listing.client);
     expect(listed).toContain(`Comes after "zebrafish walk" (repeat ${secret})`);
     expect(listing.marks()).toEqual(["side-project"]);
+    expect(listed).toMatch(PRIVATE);
+  });
+
+  /** A read of the days after today, which name a repeat by its id and title and by no board. */
+  const coming = (client: McpClient) => client.calendar({ op: "read", from: "2027-01-05", to: "2027-01-10" });
+  const finishToday = async () => {
+    for (const id of db.prepare("SELECT todo_id FROM calendar_occurrences").pluck().all() as string[]) {
+      await expectStatus(call("POST", `/api/work-items/${id}/status`, { status: "done" }), 200);
+    }
+  };
+
+  it("warn whoever reads a private repeat's days to come", async () => {
+    await newRepeat("zebrafish walk", { board: "side-project", template: { title: "zebrafish walk", estimateMin: 30 } });
+    await finishToday();
+    makePrivate(db, "side-project");
+    grantEmployee(db, "side-project", "eng-dev");
+    const listing = await reader();
+    const listed = await coming(listing.client);
+    expect(listed).toContain("zebrafish walk");
+    expect(listed).toMatch(PRIVATE);
+    expect(listing.marks()).toEqual(["side-project"]);
+  });
+
+  it("take a repeat's board from a row only where the row says its title", async () => {
+    const id = idIn(await newRepeat("zebrafish walk", { board: "side-project" }), "ser");
+    const { seriesBoardsIn } = await import("../../calendar/privacy/detect.js");
+    expect(seriesBoardsIn(db, { previews: [{ seriesId: id, title: "zebrafish walk", private: false }] })).toEqual(["side-project"]);
+    expect(seriesBoardsIn(db, { previews: [{ seriesId: id, title: "", private: true }], atRisk: [{ seriesId: id, title: null }] })).toEqual([]);
+  });
+
+  it("warn whoever is told a private repeat is held", async () => {
+    const write = await todo("Write");
+    await newRepeat("zebrafish walk", { board: "side-project", orders: [{ do: "set", earlier: write, kind: "must_after" }] });
+    await finishToday();
+    await expectStatus(call("POST", `/api/work-items/${write}/status`, { status: "cancelled" }), 200);
+    makePrivate(db, "side-project");
+    grantEmployee(db, "side-project", "eng-dev");
+    const listing = await reader();
+    const listed = await coming(listing.client);
+    expect(listed).toContain("zebrafish walk");
+    expect(listed).toContain(write);
     expect(listed).toMatch(PRIVATE);
   });
 
