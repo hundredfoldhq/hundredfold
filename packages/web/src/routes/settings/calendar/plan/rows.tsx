@@ -2,6 +2,7 @@ import { useState } from "react"
 import { Input } from "@/components/ui/input"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { FIELD_CLASS, FieldRow, SettingsSelect, ToggleSwitch } from "../../shared"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The form's rows. Each change is saved as it is made, like the rest of Settings. */
 
@@ -113,7 +114,7 @@ export function TypedNumberRow({ label, hint, unit, value, min, whole, onChange 
         />
         <span className="shrink-0 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{unit}</span>
       </div>
-      {problem && <p role="alert" className="pt-1 text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{problem}</p>}
+      {problem && <InlineMessage level="error" size="caption" className="pt-1">{problem}</InlineMessage>}
     </FieldRow>
   )
 }

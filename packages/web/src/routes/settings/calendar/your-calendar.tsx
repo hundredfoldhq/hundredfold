@@ -7,6 +7,7 @@ import { CalendarDialog } from "@/routes/calendar/editors/calendar-dialog"
 import { FieldBlock, Section } from "../shared"
 import { isPhone } from "./is-phone"
 import type { GoogleCalendarActions } from "./use-google-calendar"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** Turning one's own calendar off. It deletes nothing, so what there is to confirm is what stops until it is on again. */
 function TurnOff({ busy, error, onTurnOff }: { busy: boolean; error?: string; onTurnOff: () => Promise<boolean> }) {
@@ -45,7 +46,7 @@ function TurnOff({ busy, error, onTurnOff }: { busy: boolean; error?: string; on
               <li>Agents cannot add or move anything on it.</li>
             </ul>
           </div>
-          {failed && error && <p role="alert" className="text-[13px] text-[var(--danger-soft-foreground)]">{error}</p>}
+          {failed && error && <InlineMessage level="error" className="text-[13px]">{error}</InlineMessage>}
           <div className="flex justify-end gap-2 max-[700px]:flex-col-reverse">
             <Button variant="secondary" onClick={() => setOpen(null)} className="max-[700px]:w-full">Cancel</Button>
             <Button variant="destructive-soft" disabled={busy} onClick={() => void turnOff()} className="max-[700px]:w-full">Turn off</Button>

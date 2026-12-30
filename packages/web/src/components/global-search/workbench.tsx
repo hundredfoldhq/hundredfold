@@ -4,6 +4,7 @@ import { STATUS_LABEL } from "@/lib/todos"
 import { StatusCircle } from "@/routes/todos/state-glyph"
 import type { TodoQuickPickerKey } from "@/routes/todos/pickers/use-todo-quick-pickers"
 import { WORKBENCH_PREFIX, type TodoWorkbench } from "./use-todo-workbench"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The preview's write half, for Todo rows only. Three things the operator can
  * do without leaving the overlay — move it, hand it over, say something — laid
@@ -122,9 +123,9 @@ export function Workbench({ workbench }: { workbench: TodoWorkbench }) {
       </div>
       <Composer workbench={workbench} />
       {workbench.error && (
-        <p className="mt-2 text-[12.5px] leading-[1.4] text-[var(--system-red)]" data-testid="workbench-error">
+        <InlineMessage level="error" data-testid="workbench-error" className="mt-2 text-[12.5px] leading-[1.4]">
           {workbench.error}
-        </p>
+        </InlineMessage>
       )}
     </div>
   )

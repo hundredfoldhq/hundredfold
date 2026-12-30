@@ -67,6 +67,7 @@ import {
 } from "./shared"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Banner } from "@/components/ui/banner"
 
 // ---------------------------------------------------------------------------
 // Main settings page
@@ -352,11 +353,9 @@ export default function SettingsPage() {
               Loading gateway config...
             </div>
           ) : configError ? (
-            <div
-              className="mb-[var(--space-6)] rounded-[var(--radius-lg)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
-            >
+            <Banner level="error" className="mb-[var(--space-6)]">
               Failed to load config: {configError}
-            </div>
+            </Banner>
           ) : (
             <>
               {shown("branding") && <BrandingSection portal={portal} saving={brandingSaves > 0} save={saveBranding} />}

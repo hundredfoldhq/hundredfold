@@ -5,6 +5,7 @@ import { useDepartment } from "@/hooks/use-department"
 import { isConfined, type DepartmentDefinitionWire, type DepartmentScopeWire } from "@/lib/department-api"
 import { ScopeSection, SCOPE_TEXT } from "@/components/org/department-scope-section"
 import { departmentTitleOf } from "@/lib/department-name"
+import { Banner } from "@/components/ui/banner"
 
 /* The department panel, opened from a department's group box on the org tree.
  * It shows what the department's `department.yaml` says and how the gateway reads it.
@@ -80,14 +81,10 @@ function McpProblems({ problems }: { problems: Array<{ server: string; reason: s
 
 function RefusedNotice({ error, scope }: { error: string; scope: DepartmentScopeWire }) {
   return (
-    <div
-      role="alert"
-      data-testid="department-definition-error"
-      className="rounded-[var(--radius-md)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-caption1)] text-danger-soft-foreground"
-    >
+    <Banner level="error" data-testid="department-definition-error">
       <strong className="font-[var(--weight-semibold)]">department.yaml was refused:</strong> {error}.{" "}
       The department stays {SCOPE_TEXT[scope].name.toLowerCase()} until the file is fixed.
-    </div>
+    </Banner>
   )
 }
 
@@ -214,7 +211,7 @@ export interface DepartmentPanelProps {
 export function DepartmentPanel({ slug, onSelectEmployee }: DepartmentPanelProps) {
   const query = useDepartment(slug)
   if (query.isLoading) return <p className={`${MUTED} py-[var(--space-8)] text-center`}>Loading...</p>
-  if (query.isError || !query.data) return <p role="alert" className={`${MUTED} py-[var(--space-8)] text-center`}>This department could not be loaded.</p>
+  if (query.isError || !query.data) return <Banner level="error" className="my-[var(--space-8)]">This department could not be loaded.</Banner>
   const department = query.data
 
   return (

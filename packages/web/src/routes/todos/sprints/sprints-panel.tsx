@@ -4,6 +4,7 @@ import type { SprintWire } from "@/lib/sprint-api"
 import { CompletePanel } from "./sprint-complete-panel"
 import { CreateSprintForm } from "./sprint-create-form"
 import { sprintDates, useDeleteSprint, useSprints, useStartSprint, sprintErrorMessage } from "./use-sprints"
+import { Banner } from "@/components/ui/banner"
 
 /* The sprint planner: a panel of the board's tab that takes the board's body, with a way back to it. It creates
  * sprints, starts the next one, and completes the running one. Completing is the step with consequences, so it opens
@@ -17,7 +18,6 @@ const ROW_BUTTON_CLASS =
   "focus-outline inline-flex h-[30px] flex-none items-center gap-1.5 rounded-full px-3 text-[12px] font-medium outline-none transition-colors disabled:opacity-50"
 const QUIET_BUTTON_CLASS = `${ROW_BUTTON_CLASS} bg-[var(--fill-tertiary)] text-[var(--text-secondary)] hover:bg-[var(--fill-secondary)]`
 const ACCENT_BUTTON_CLASS = `${ROW_BUTTON_CLASS} bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)] hover:bg-[var(--fill-secondary)]`
-const ERROR_CLASS = "rounded-[var(--radius-md)] p-[10px_13px] text-[length:var(--text-footnote)] text-[var(--system-red)]"
 const QUIET_TEXT_CLASS = "px-1 py-3 text-[length:var(--text-footnote)] text-[var(--text-tertiary)]"
 
 export interface SprintsPanelProps {
@@ -125,9 +125,9 @@ function SprintsState({ query }: { query: ReturnType<typeof useSprints> }) {
 
 function ErrorNote({ message }: { message: string }) {
   return (
-    <div role="alert" data-testid="sprints-error" className={ERROR_CLASS} style={{ background: "color-mix(in srgb, var(--system-red) 8%, transparent)" }}>
+    <Banner level="error" data-testid="sprints-error">
       {message}
-    </div>
+    </Banner>
   )
 }
 

@@ -53,9 +53,9 @@ describe("parseSubagentTranscript", () => {
   });
 
   it("reads a result given as text blocks and marks an error", () => {
-    const failed = line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: [{ type: "text", text: "no " }, { type: "text", text: "such file" }] }] } });
+    const failed = line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: [{ type: "text", text: "exit 1" }, { type: "text", text: "no such file" }] }] } });
     const [, tool] = parseSubagentTranscript([prompt, call, failed]);
-    expect(tool).toMatchObject({ result: "no such file", isError: true });
+    expect(tool).toMatchObject({ result: "exit 1\nno such file", isError: true });
   });
 
   it("summarises a call by its command, path or pattern, else its input", () => {
@@ -73,6 +73,75 @@ describe("parseSubagentTranscript", () => {
     const [tool, text] = parseSubagentTranscript([longCall, longResult, longText]);
     expect((tool as { result: string }).result).toHaveLength(4_001);
     expect((text as { text: string }).text).toHaveLength(20_001);
+  });
+});
+
+describe("secrets in a tool call's short input and result", () => {
+  /** A URL's password, placed so that a cut at `max` falls before the `@` that says it is one. */
+  function cutBeforeAt(max: number): string {
+    const head = "postgres://admin:zz1secret";
+    return `${"x".repeat(max - head.length - 1)} ${head}@db.invalid/app`;
+  }
+
+  const use = (input: unknown) => line({ type: "assistant", message: { content: [{ type: "tool_use", id: "tu1", name: "Bash", input }] } });
+  const reply = (content: unknown) => line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", content }] } });
+  const shown = (input: unknown, content: unknown = "ok") =>
+    parseSubagentTranscript([use(input), reply(content)])[0] as { input: string; result: string };
+
+  it("redacts the input", () => {
+    expect(shown({ command: "mysql --password zz1secret" }).input).toBe("mysql --password [REDACTED]");
+  });
+
+  it("redacts an input shown as JSON", () => {
+    expect(shown({ password: "zz1secret", depth: 2 }).input).toBe('{"password":"[REDACTED]","depth":2}');
+  });
+
+  it("redacts the result", () => {
+    expect(shown({ command: "env" }, "PASSWORD=zz2secret").result).toBe("PASSWORD=[REDACTED]");
+  });
+
+  // Built here so that no token-shaped text sits in the file.
+  const tokens = [`ghp_${"a1B2".repeat(9)}`, `AKIA${"QWERTY12".repeat(2)}`];
+
+  it("redacts a token that starts a line of an input shown as JSON", () => {
+    for (const token of tokens) {
+      expect(shown({ script: `echo\n${token}` }).input).toBe('{"script":"echo\\n[REDACTED]"}');
+      expect(shown({ steps: [{ run: `echo\t${token}` }] }).input).not.toContain(token);
+    }
+  });
+
+  it("redacts a token that starts a later block of a result", () => {
+    for (const token of tokens) {
+      const content = [{ type: "text", text: "token is" }, { type: "text", text: token }];
+      expect(shown({ command: "env" }, content).result).toBe("token is\n[REDACTED]");
+    }
+  });
+
+  it("redacts the input before cutting it", () => {
+    expect(shown({ command: cutBeforeAt(2_000) }).input).not.toContain("zz1secret");
+    expect(shown({ script: cutBeforeAt(2_000) }).input).not.toContain("zz1secret");
+  });
+
+  it("redacts the result before cutting it", () => {
+    expect(shown({ command: "env" }, cutBeforeAt(4_000)).result).not.toContain("zz1secret");
+  });
+
+  it("marks an input and a result that are still too long once redacted", () => {
+    const long = `mysql --password zz1secret ${"word ".repeat(10_000)}`;
+    const tool = shown({ command: long }, long);
+    expect(tool.input).toHaveLength(2_001);
+    expect(tool.result).toHaveLength(4_001);
+    expect(tool.input.endsWith("…")).toBe(true);
+    expect(tool.result.endsWith("…")).toBe(true);
+    const json = shown({ script: long }).input;
+    expect(json).toHaveLength(2_001);
+    expect(json.endsWith("…")).toBe(true);
+  });
+
+  it("marks nothing as cut where redaction made the text fit", () => {
+    const tool = shown({ command: `tool --password ${"q".repeat(2_500)}` }, `PASSWORD=${"q".repeat(5_000)}`);
+    expect(tool.input).toBe("tool --password [REDACTED]");
+    expect(tool.result).toBe("PASSWORD=[REDACTED]");
   });
 });
 

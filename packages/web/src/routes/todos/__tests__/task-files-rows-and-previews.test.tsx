@@ -1,3 +1,5 @@
+import { noticeTitles } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -131,11 +133,12 @@ describe("the Files tab cards", () => {
   })
 
   it.each([["failed", "Couldn't save this file"], ["retry", "Tap again to save"], ["unavailable", "Saving isn't available here"]])(
-    "says on the card, in an installed app, when a save comes back %s", async (outcome, words) => {
+    "says in a notice, in an installed app, when a save comes back %s", async (outcome, words) => {
       save.mockResolvedValue({ outcome })
+      render(<Notices />)
       show([shots[0]], vi.fn(), true)
       fireEvent.click(screen.getByRole("button", { name: "Download a.png" }))
-      await waitFor(() => expect(within(screen.getByTestId("attachment-row-wia_000000000010")).getByRole("status").textContent).toBe(words))
+      await waitFor(() => expect(noticeTitles()).toEqual([words]))
     })
 })
 

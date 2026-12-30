@@ -9,6 +9,7 @@ import { engineDisplayName } from "@/lib/engine-names"
 import { ChainModelSelect } from "./chain-model-select"
 import { isGroupItem, itemLabel, noModelLabel, profileOptionsFor, withEngine, withModel, withProfile, type ChainItem, type OpencodeAccountRef } from "./chain-links"
 import { GroupTarget } from "./chain-group"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** A row's icon button: ghost, at the 34px the rows are laid out for. */
 export const ROW_BUTTON_CLASS = "size-[34px] min-h-0 text-[var(--text-tertiary)] hover:text-[var(--text-primary)]"
@@ -167,9 +168,9 @@ export function ChainRow({ rowId, link, index, count, fields, problems, expanded
       </div>
       {expanded && <ExpandedNote />}
       {problems.map((problem) => (
-        <p key={problem} data-chain-problem role="alert" className="px-[var(--space-2)] text-[length:var(--text-caption2)] text-[var(--danger-soft-foreground)]">
+        <InlineMessage key={problem} level="error" size="caption" data-chain-problem className="px-[var(--space-2)]">
           {problem}
-        </p>
+        </InlineMessage>
       ))}
     </div>
   )

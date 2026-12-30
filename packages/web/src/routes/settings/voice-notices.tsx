@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react"
 import { api } from "@/lib/api"
 import { parseVoiceConfig } from "@/lib/voice/config"
+import { Banner } from "@/components/ui/banner"
 
 /** What the gateway says is wrong with the voice config as it runs: speaking switched off, or a listening model going away. */
 export function VoiceNotices() {
@@ -21,12 +22,8 @@ export function VoiceNotices() {
   }, [])
 
   return notices.map((notice) => (
-    <div
-      key={notice}
-      role="status"
-      className="mt-[var(--space-3)] rounded-[var(--radius-md)] border border-[var(--system-orange)] p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--text-primary)] break-words"
-    >
+    <Banner key={notice} level="warning" className="mt-[var(--space-3)]">
       {notice}
-    </div>
+    </Banner>
   ))
 }

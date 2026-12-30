@@ -8,6 +8,8 @@ import { APPS_KEY } from '@/apps/use-apps'
 import type { AppRow as Row, AppSettings } from '@/apps/types'
 import { ToggleSwitch } from '../shared'
 import { AppSettingsForm } from './settings-form'
+import { Banner } from '@/components/ui/banner'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 const STATUS: Record<Row['status'], { label: string; className: string }> = {
   ok: { label: 'Running', className: 'bg-success-soft text-[var(--success-soft-foreground)]' },
@@ -49,8 +51,8 @@ function Identity({ app }: { app: Row }) {
           <span className="truncate">{app.id}</span>
           {background ? <><span aria-hidden>·</span><span data-testid={`app-background-${app.id}`}>{BACKGROUND[background.state]}</span></> : null}
         </span>
-        {app.error ? <span data-testid={`app-error-${app.id}`} className="whitespace-pre-wrap text-[length:var(--text-caption1)] leading-[1.4] text-[var(--danger-soft-foreground)]">{app.error}</span> : null}
-        {background?.error ? <span className="text-[length:var(--text-caption1)] leading-[1.4] text-[var(--danger-soft-foreground)]">{background.error}</span> : null}
+        {app.error ? <InlineMessage level="error" size="caption" as="span" data-testid={`app-error-${app.id}`} className="whitespace-pre-wrap leading-[1.4]">{app.error}</InlineMessage> : null}
+        {background?.error ? <InlineMessage level="error" size="caption" as="span" className="leading-[1.4]">{background.error}</InlineMessage> : null}
         {app.warnings.map((warning) => (
           <span key={warning} data-testid={`app-warning-${app.id}`} className="text-[length:var(--text-caption1)] leading-[1.4] text-[var(--text-secondary)]">{warning}</span>
         ))}
@@ -64,7 +66,7 @@ function Settings({ app }: { app: Row }) {
   const key = [...APPS_KEY, 'settings', app.id]
   const query = useQuery({ queryKey: key, queryFn: () => appsApi.settings(app.id) })
   if (query.isLoading) return <p className="px-4 py-3 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Loading settings…</p>
-  if (query.isError || !query.data) return <p role="alert" className="px-4 py-3 text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">{query.error instanceof Error ? query.error.message : 'Could not read the settings.'}</p>
+  if (query.isError || !query.data) return <Banner level="error" className="mx-4 my-3">{query.error instanceof Error ? query.error.message : 'Could not read the settings.'}</Banner>
   return (
     <div className="px-4">
       <AppSettingsForm

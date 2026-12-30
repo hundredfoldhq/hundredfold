@@ -33,7 +33,7 @@ function thread(comment: boolean, phone: { barHidden?: boolean } | null = null) 
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <TodoCapabilitiesProvider value={{ ...OPERATOR_CAPABILITIES, comment }}>
-          <CommentsSection detail={detail} byName={new Map()} mobile={phone !== null} barHidden={phone?.barHidden} announce={() => {}} />
+          <CommentsSection detail={detail} byName={new Map()} mobile={phone !== null} barHidden={phone?.barHidden} />
         </TodoCapabilitiesProvider>
       </MemoryRouter>
     </QueryClientProvider>

@@ -12,13 +12,14 @@ import { engineDisplayName } from "@/lib/engine-names"
 import { accountsErrorText } from "./errors"
 import { RemoveControl } from "./remove-control"
 import { HEADING } from "./share-support"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* A person's own employees, on their personal board (spec 013, personal-department.md section 4; call C88): added, changed and
  * removed here and nowhere else, never by a session. The gateway decides who may: several owners that share the operator, and
  * a board member, are refused, and the section says why instead of offering a form that cannot work. */
 
 const NOTE = "text-[length:var(--text-footnote)] text-[var(--text-tertiary)]"
-const ERROR = "text-[length:var(--text-footnote)] text-[var(--system-red)]"
 const LABEL = "text-[12px] font-medium text-[var(--text-secondary)]"
 
 export const OWN_EMPLOYEES_KEY = ["own-employees"] as const
@@ -106,7 +107,7 @@ export function EmployeeForm({ employee, busy, error, onSave, onCancel, picker, 
         <span className={LABEL} id={`${ids}-engine`}>Engine and model</span>
         <div>{picker ? picker({ value: chosen, onChange: setChosen, labelId: `${ids}-engine` }) : <ModelSelectorRow mode="new" value={chosen} onChange={setChosen} />}</div>
       </div>
-      {error && <p role="alert" className={ERROR} data-testid="own-employee-error">{error}</p>}
+      {error && <InlineMessage level="error" data-testid="own-employee-error">{error}</InlineMessage>}
       <div className="flex items-center justify-end gap-2">
         <Button type="button" variant="ghost" onClick={onCancel}>Cancel</Button>
         <Button type="submit" disabled={busy || !ready}>{employee ? "Save" : "Add"}</Button>
@@ -182,7 +183,7 @@ export function OwnEmployees() {
   const { save, remove } = useChanges(() => { setEditing(null); section.current?.focus() }, () => section.current?.focus())
   if (list.isPending) return <p className={NOTE}>Loading…</p>
   if (isUnsettled(list.error)) return <NotYet />
-  if (list.isError) return <p role="alert" className={ERROR}>{accountsErrorText(list.error, "Couldn't load your agents.")}</p>
+  if (list.isError) return <Banner level="error">{accountsErrorText(list.error, "Couldn't load your agents.")}</Banner>
   const employees = list.data
   const busy = save.isPending || remove.isPending
   const form = (name: string | null, employee?: OwnEmployeeWire) => (
@@ -204,7 +205,7 @@ export function OwnEmployees() {
           <Row key={employee.name} employee={employee} busy={busy} onChange={() => { save.reset(); setEditing(employee.name) }} onRemove={() => remove.mutate(employee.name)} />
         ))}
       </ul>
-      {remove.isError && <p role="alert" className={`mt-2 ${ERROR}`}>{accountsErrorText(remove.error)}</p>}
+      {remove.isError && <InlineMessage level="error" className="mt-2">{accountsErrorText(remove.error)}</InlineMessage>}
       {editing === "new" ? <div className="mt-2">{form(null)}</div> : (
         <div className="mt-2">
           <Button ref={adding} variant="secondary" disabled={editing !== null} onClick={() => { save.reset(); setEditing("new") }}>Add an agent</Button>

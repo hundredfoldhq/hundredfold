@@ -86,6 +86,8 @@ function useDismissOutside(containerRef: React.RefObject<HTMLElement | null>, on
     const onPointerDown = (event: PointerEvent) => {
       const container = containerRef.current
       if (!container || container.contains(event.target as Node)) return
+      // A notice lies over the picker, often saying why it refused: dismissing it leaves the picker open.
+      if (event.target instanceof Element && event.target.closest("[data-notices]")) return
       // A field's own list or month is drawn on a layer of its own, and is still this picker.
       if (!(fieldOpen(container) && inAnOverlay(event.target as Node))) onClose()
     }

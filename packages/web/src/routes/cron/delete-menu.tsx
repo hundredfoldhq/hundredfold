@@ -11,6 +11,7 @@ import {
 import { SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS } from "@/components/chat/session-row-menu"
 import { api } from "@/lib/api"
 import { Button } from "@/components/ui/button"
+import { Banner } from "@/components/ui/banner"
 
 /* design-cron §2 — deleting a job is the one cron action with no undo, so it
  * sits behind the same `⋯` grammar the chat sidebar already uses: always
@@ -26,8 +27,6 @@ const TRIGGER_CLASS = {
 
 /** The cron error style: the danger soft tint and its ink, as the detail page
  *  reports a failed trigger. */
-const DELETE_ERROR_CLASS =
-  "mt-4 rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
 
 function DeleteConfirmDialog({ name, open, onCancel, onConfirm, pending, error }: {
   name: string
@@ -51,13 +50,9 @@ function DeleteConfirmDialog({ name, open, onCancel, onConfirm, pending, error }
           It stops running and leaves the list for good. Its run history is kept. To pause it instead, disable it.
         </DialogDescription>
         {error != null && (
-          <div
-            role="alert"
-            data-testid="cron-delete-error"
-            className={DELETE_ERROR_CLASS}
-          >
+          <Banner level="error" data-testid="cron-delete-error" className="mt-4">
             {error instanceof Error ? error.message : "Couldn't delete the job"}
-          </div>
+          </Banner>
         )}
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={onCancel}>

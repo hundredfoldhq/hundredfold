@@ -11,6 +11,7 @@ import { TickHistory } from "./tick-history"
 import { UsageCard } from "./usage-card"
 import { capacityGlance } from "./usage-projection"
 import { WalkOverview } from "./walk-overview"
+import { Banner } from "@/components/ui/banner"
 
 /**
  * Auto-Dispatch: what the board walk is doing, where the Claude allowance is
@@ -91,9 +92,9 @@ export default function AutoDispatchPage() {
       >
         <div className="grid grid-cols-1 gap-[var(--space-8)]">
           {live.error && (
-            <div role="alert" className="rounded-[var(--radius-lg)] bg-danger-soft px-4 py-3 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+            <Banner level="error">
               {live.error}
-            </div>
+            </Banner>
           )}
           <Body live={live} usage={usage} />
         </div>

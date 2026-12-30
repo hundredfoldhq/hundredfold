@@ -34,7 +34,7 @@ function renderThread(thread: WorkItemCommentWire[]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
-      <CommentsSection detail={detail} byName={new Map()} mobile={false} announce={vi.fn()} />
+      <CommentsSection detail={detail} byName={new Map()} mobile={false} />
     </QueryClientProvider>,
   )
 }

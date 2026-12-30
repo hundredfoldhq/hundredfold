@@ -2,6 +2,7 @@ import type React from "react"
 import type { EngineLimitAccountSnapshot } from "@/lib/api"
 import { useEngineLimits } from "@/routes/limits/use-engine-limits"
 import type { OpencodeAccountSettings } from "./chain-model"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 function usageLimitsText(account: OpencodeAccountSettings): string | null {
   const table = account.usageLimits?.monthlyUsd
@@ -52,7 +53,7 @@ function Row({ name, account, live }: { name: string; account: OpencodeAccountSe
         {limits && <Field name="Limits">{limits}</Field>}
       </dl>
       {live?.problems?.map((problem, i) => (
-        <div key={`${i}-${problem}`} className="mt-[var(--space-1)] text-[var(--warning-soft-foreground)]" data-testid="account-problem">{problem}</div>
+        <InlineMessage key={`${i}-${problem}`} level="warning" as="div" data-testid="account-problem" className="mt-[var(--space-1)]">{problem}</InlineMessage>
       ))}
     </div>
   )

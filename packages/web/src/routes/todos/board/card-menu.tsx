@@ -43,7 +43,7 @@ import { DispatchLaterDialog, DispatchLaterItems, type CardDispatchLater } from 
  * choice goes through the board's own move, so a gated move shows with its
  * reason and cannot be chosen, a Done over open sub-tasks says it also closes
  * them and sends the cascade (as the task page's status picker does), and a
- * refusal says why in the board's callout.
+ * refusal says why in a notice.
  * The menu is the one the tab right-click menus use (ui/context-menu).
  *
  * ONE menu for the whole board, opened at the pointer, rather than a context

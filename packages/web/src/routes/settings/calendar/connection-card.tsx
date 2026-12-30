@@ -1,4 +1,4 @@
-import { AlertTriangle, Calendar, Clock } from "@/components/ui/icon"
+import { Calendar, Clock } from "@/components/ui/icon"
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { syncGoogle, type GoogleStatusWire } from "@/lib/google-calendar-api"
@@ -7,6 +7,7 @@ import { FieldBlock, Section } from "../shared"
 import { ConnectSteps } from "./connect-steps"
 import { Disconnect } from "./disconnect-dialog"
 import type { GoogleCalendarActions } from "./use-google-calendar"
+import { Banner } from "@/components/ui/banner"
 
 /** Each state in words as well as colour. */
 const STATES = {
@@ -22,10 +23,9 @@ function Problem({ status }: { status: GoogleStatusWire }) {
   if (!problem) return null
   return (
     <FieldBlock>
-      <div role="alert" className="flex gap-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft p-[var(--space-3)] text-[var(--danger-soft-foreground)]">
-        <AlertTriangle size={16} className="mt-px shrink-0" aria-hidden />
-        <p className="min-w-0 break-words text-[length:var(--text-footnote)]">{problem}</p>
-      </div>
+      <Banner level="error">
+        {problem}
+      </Banner>
     </FieldBlock>
   )
 }

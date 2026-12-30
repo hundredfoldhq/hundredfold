@@ -5,6 +5,8 @@ import { hasAppPageBehind, VIEW_NO_TAB_STATE, viewHref, type GatewayFileRef } fr
 import type { Message } from '@/lib/conversations'
 import { resolveDeepLink } from '@/components/chat/chat-route-helpers'
 import type { BoardTabHost, OpenSubagent, OpenTodo, OpenViewTab, OpenTodoBoardTab } from '@/components/chat/file-open-context'
+import { isPhoneOrTablet } from '@/lib/app-shell'
+import { mdMinWidth } from '@/lib/tab-layout-width'
 import type { useSplitWorkingSet } from './layout/use-split-working-set'
 import { groupOfSession } from './layout/split-layout'
 import { handOnBoardView } from './layout/board-view'
@@ -21,6 +23,10 @@ type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
 export function useNewChatTabOpener(openNewChat: SplitWorkingSet['openNewChat']) {
   return useCallback((employee: string | null, fromEmpty = false) => {
     if (!openNewChat(employee, fromEmpty)) return false
+    // Not on a phone with no agent named yet: the on-screen keyboard would cover the picker the new chat opens on.
+    // The device as well as the width: a narrow desktop window has no such keyboard, and there an unfocused composer
+    // leaves what is typed to the global shortcuts. Not the pointer: Android calls a stylus screen's "fine".
+    if (employee === null && window.innerWidth < mdMinWidth() && isPhoneOrTablet()) return true
     // Ready to type, as the route composer is: the new chat's pane is the active one once it lands.
     requestAnimationFrame(() => requestAnimationFrame(() => {
       document.querySelector<HTMLElement>('[data-chat-pane-active="true"] [data-chat-textarea]')?.focus()

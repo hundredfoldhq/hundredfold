@@ -1,3 +1,5 @@
+import { findNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
@@ -99,6 +101,7 @@ function renderBoard(path: string) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route path="/todos/b/:board" element={<TodoBoardPage />} />
@@ -324,7 +327,7 @@ describe("the phone board's keep control", () => {
     await screen.findByTestId("todo-list-row-TSK-1")
 
     fireEvent.click(await phoneRow("TSK-1"))
-    const callout = await screen.findByTestId("board-callout")
-    expect(callout.textContent).toContain("refused")
+    const said = await findNotice()
+    expect(said).toContain("refused")
   })
 })

@@ -17,7 +17,7 @@ import { NoneOfYourOwn } from "../none-of-your-own"
 /* Todos v2 slice 6 — the picker CONTENTS (design-doc §7.3): one component per
  * property, rendered by either shell (popover desktop / bottom sheet mobile).
  * Selection commits optimistically; a server refusal snaps back with the
- * gateway's words (the page's callout). Status is the one property with a
+ * gateway's words (in a notice). Status is the one property with a
  * legality rule behind it, and lives in status-picker-content.tsx. */
 
 export interface PickerContentProps {

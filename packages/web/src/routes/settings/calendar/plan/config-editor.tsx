@@ -1,11 +1,11 @@
 import { useRef } from "react"
 import { Button } from "@/components/ui/button"
-import { TriangleAlert } from "@/components/ui/icon"
 import type { CalendarConfigWire, ConfigIssueWire } from "@/lib/calendar-config-api"
 import { cn } from "@/lib/utils"
 import { FieldBlock, Section } from "../../shared"
 import { FileChanged } from "./file-changes"
 import type { PlanEditor } from "./use-plan-config"
+import { Banner } from "@/components/ui/banner"
 
 const LINE = "font-mono text-[length:var(--text-footnote)] leading-5"
 
@@ -39,9 +39,8 @@ function Problem({ issue, text, onGo }: { issue: ConfigIssueWire; text: string; 
 function Problems({ issues, text, saved, onGo }: { issues: ConfigIssueWire[]; text: string; saved: boolean; onGo: (line: number) => void }) {
   if (issues.length === 0) return null
   return (
-    <div role="alert" className="flex gap-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
-      <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
-      <div className="flex min-w-0 flex-1 flex-col gap-[var(--space-2)]">
+    <Banner level="error">
+      <div className="flex min-w-0 flex-col gap-[var(--space-2)]">
         <p>
           {saved
             ? "Scheduler runs are on hold until this is fixed. Your calendar still works, on the last good settings."
@@ -51,7 +50,7 @@ function Problems({ issues, text, saved, onGo }: { issues: ConfigIssueWire[]; te
           {issues.map((issue) => <Problem key={`${issue.line}:${issue.message}`} issue={issue} text={text} onGo={onGo} />)}
         </ul>
       </div>
-    </div>
+    </Banner>
   )
 }
 

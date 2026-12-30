@@ -4,6 +4,8 @@ import { Input } from "@/components/ui/input"
 import { useAccountBoost, useStartAccountBoost, useStopAccountBoost } from "@/hooks/use-account-boost"
 import type { ActiveBoost, BoostAccount } from "@/lib/api-account-boost"
 import { expiryLabel } from "@/routes/limits/format"
+import { InlineMessage } from "@/components/ui/inline-message"
+import { Banner } from "@/components/ui/banner"
 
 /**
  * The temporary account boost, on Settings > Engines and on the Engines page: while it is on, every new session starts on the
@@ -35,12 +37,12 @@ export function AccountBoostBanner() {
   const now = Date.now()
   const paused = boost.status === "paused"
   return (
-    <div
+    <Banner
+      level="info"
       data-account-boost-banner={boost.status}
-      role="status"
-      className="mb-[var(--space-3)] flex flex-wrap items-center justify-between gap-[var(--space-3)] rounded-[var(--radius-md)] bg-[var(--accent-fill)] px-[var(--space-3)] py-[var(--space-2)]"
+      className="mb-[var(--space-3)]"
+      action={<Button size="sm" variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}>Stop boost</Button>}
     >
-      <div className="min-w-0 text-[length:var(--text-footnote)] text-[var(--text-primary)]">
         <span className="font-[var(--weight-semibold)]">{paused ? "Boost paused" : "Boost on"}</span>
         {": "}
         {paused ? bannerPaused(boost) : `new sessions start on ${boost.label}`}.
@@ -48,9 +50,7 @@ export function AccountBoostBanner() {
         <span data-account-boost-ends>{expiryLabel(boost.endsAt, now)}</span>
         {boost.endsAtSource === "reset" && boost.window ? ` (its ${boost.window} window resets)` : ""}.
         <span className="block text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{WINDOW_NOTE}</span>
-      </div>
-      <Button size="sm" variant="outline" disabled={stop.isPending} onClick={() => stop.mutate()}>Stop boost</Button>
-    </div>
+    </Banner>
   )
 }
 
@@ -144,7 +144,7 @@ function StartForm({ account, replaces }: { account: BoostAccount; replaces: str
     >
       <p className="text-[length:var(--text-caption1)] text-[var(--text-secondary)]">New sessions start on {account.label} until:</p>
       <EndChoice account={account} mode={mode} custom={custom} onMode={setMode} onCustom={setCustom} />
-      {start.isError ? <p role="alert" className="text-[length:var(--text-caption1)] text-[var(--system-red)]">{start.error.message}</p> : null}
+      {start.isError ? <InlineMessage level="error" size="caption">{start.error.message}</InlineMessage> : null}
       <div className="flex gap-[var(--space-2)]">
         <Button size="sm" type="submit" disabled={!valid || start.isPending}>Start boost</Button>
         <Button size="sm" type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>

@@ -10,7 +10,8 @@ import * as React from "react"
  *
  * Listens in the capture phase, so a handler that stops propagation cannot hide
  * the press from it. `isInside` says which targets belong to the overlay (its
- * surface, its trigger, and for a menu its submenus).
+ * surface, its trigger, and for a menu its submenus). A notice lies over the page
+ * and is about something else, so a press on one closes nothing.
  */
 export function useClosesOnOutsidePress({
   isOpen,
@@ -28,6 +29,7 @@ export function useClosesOnOutsidePress({
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node | null
       if (target && inside.current(target)) return
+      if (target instanceof Element && target.closest("[data-notices]")) return
       close()
     }
     document.addEventListener("pointerdown", onPointerDown, true)

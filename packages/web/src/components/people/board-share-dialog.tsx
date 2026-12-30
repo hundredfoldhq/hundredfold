@@ -20,6 +20,7 @@ import { BoardEmployees } from "./board-employees"
 import { BoardInviteForm } from "./board-invite-form"
 import { RemoveControl } from "./remove-control"
 import { ceilingOf, endpoints, HEADING, rank, roleOptions, type ShareMode } from "./share-support"
+import { Banner } from "@/components/ui/banner"
 
 export type { ShareMode }
 
@@ -104,14 +105,6 @@ function rosterKey(mode: ShareMode, department: string) {
   return ["board-roster", mode, department] as const
 }
 
-function ErrorBanner({ message }: { message: string }) {
-  return (
-    <div role="alert" data-testid="share-error" className="mt-3 rounded-[var(--radius-md)] bg-[color-mix(in_srgb,var(--system-red)_10%,transparent)] px-3 py-2 text-[length:var(--text-footnote)] text-[var(--system-red)]">
-      {message}
-    </div>
-  )
-}
-
 /** Who is on a board and who may be added: people, and on a private board its employees. */
 export function BoardShareDialog({ people = true, employees = false, personal = false, ...props }: BoardShareDialogProps) {
   const { department, mode, open, onClose } = props
@@ -162,7 +155,7 @@ function BoardPeople({ department, mode, ownRole, selfUserId, isCreator, open, o
       <DialogDescription>
         People you add see this board and nothing else. Each one has a role that decides what they can do on it.
       </DialogDescription>
-      {error && <ErrorBanner message={error} />}
+      {error && <Banner level="error" data-testid="share-error" className="mt-3">{error}</Banner>}
       <MembersList
         section={members}
         roster={roster}
@@ -196,7 +189,7 @@ function MembersList({ section, roster, mode, ceiling, selfUserId, isCreator, bu
     <section ref={section} tabIndex={-1} aria-label="Members" className="mt-4">
       <h3 className={HEADING}>Members</h3>
       {roster.isPending && <p className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">Loading…</p>}
-      {roster.isError && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">{accountsErrorText(roster.error, "Couldn't load the members.")}</p>}
+      {roster.isError && <Banner level="error">{accountsErrorText(roster.error, "Couldn't load the members.")}</Banner>}
       {roster.isSuccess && members.length === 0 && <p className="text-[length:var(--text-footnote)] text-[var(--text-tertiary)]">Nobody has been added to this board yet.</p>}
       <ul className="flex flex-col gap-2">
         {members.map((member) => (

@@ -101,8 +101,8 @@ export const board: Floor = {
   height: 1126,
   wall: [966, 306, 396, 542],
   title: 'Every job is on the board.',
-  body: 'Work lives in Todos, not in a chat you have to keep open. Each one has an owner, a status, a discussion and a history. Agents take work from the board, hand parts to each other, and move it to In review when it’s ready for you.',
-  links: [['Todos', '/todos'], ['Delegation', '/delegation']],
+  body: 'Work lives in Todos, not in a chat you have to keep open. Each one has an owner, a status, a discussion and a history. Agents take work from the board, hand parts to each other, and move it to In review when it’s ready for you. A department can group its Todos into projects.',
+  links: [['Todos', '/todos'], ['Projects', '/projects'], ['Delegation', '/delegation']],
   shot: { file: 'todos-board-light.webp', alt: 'The Todo board, with cards in To do, Blocked, In progress, In review and Closed columns.', box: [88, 334, 830, 488], crop: [0, 0, 1], tablet: [0.055, 0.2, 0.55, 1.333], phone: [0.243, 0.2, 0.355, 1.1] },
 }
 
@@ -142,7 +142,7 @@ export const engines: Floor = {
   wall: [91, 66, 469, 489],
   title: 'Eight engines, side by side.',
   body: 'Hundredfold adds no AI of its own. It runs the real tools, on your own accounts. When one reaches its usage limit, a fallback chain moves the work to the next engine or account on your list.',
-  links: [['Engines', '/engines'], ['Fallback chains', '/fallback-chains']],
+  links: [['Engines', '/engines'], ['Fallback chains', '/fallback-chains'], ['Limit resets', '/usage-limits#use-claude-s-weekly-limit-reset-automatically']],
   shot: { file: 'engines-light.webp', alt: 'The Engines page, showing how much of each account’s usage limits has been used.', box: [588, 88, 744, 464], crop: [0.13, 0.085, 0.775], tablet: [0.135, 0.11, 0.508, 1.52], phoneFile: 'engines-phone-light.webp', phone: [0, 0.172, 1, 0.697] },
 }
 

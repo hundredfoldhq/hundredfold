@@ -3,6 +3,7 @@ import { api } from "@/lib/api"
 import type { DictationProblem } from "@/hooks/use-stt"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /**
  * Shown when a dictation mic (Notes) is tapped while voice mode's speech engine is off or
@@ -59,7 +60,7 @@ export function DictationUnavailableModal({ open, problem, onClose }: DictationU
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription className="[overflow-wrap:anywhere]">{description}</DialogDescription>
         </DialogHeader>
-        {install === "failed" && <p role="alert" className="text-[length:var(--text-footnote)] text-[var(--system-red)]">{FAILED}</p>}
+        {install === "failed" && <InlineMessage level="error">{FAILED}</InlineMessage>}
         <DialogFooter>
           <Button variant={offered ? "secondary" : "default"} onClick={close}>
             Close
