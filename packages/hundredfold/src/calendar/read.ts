@@ -6,11 +6,13 @@ import { blockChangesSince, type CalendarChange } from "./changes.js";
 import { doneAhead } from "./done-ahead.js";
 import { ignoredCalendars, listEvents, readExternalEvents } from "./google/events-store.js";
 import { externalId } from "./google/shape.js";
+import { heldOn } from "./orders/held.js";
 import { listBusy, listOverrides, type BusyBlock, type DayOverride } from "./placement-store.js";
 import { expandBusy, place } from "./placer/place.js";
 import type { PlacerBlock, PlacerResult, PlacerSnapshot, UnplacedWhy } from "./placer/types.js";
 import type { Range } from "./range.js";
 import { periodEndDues } from "./series-due.js";
+import { readSeries } from "./series.js";
 import { buildSnapshot } from "./snapshot.js";
 import type { CalendarConfigSource } from "./store.js";
 import { DAY_MS, localDate, MINUTE_MS, toInstant, zoneOf } from "./time.js";
@@ -85,6 +87,15 @@ function blocksIn(
     ...doneOf(extras.get(block.id)?.status),
     // The reply says which are private and narrows what a reader may not see (privacy/calendar-replies.ts).
     private: false, reason: extras.get(block.id)?.reason ?? "",
+  }));
+}
+
+/** What is held here, which the placer cannot find: a held Todo has no order left to break. */
+function heldRows(db: DatabaseType, owner: string, now: number) {
+  const held = heldOn(db, owner, now);
+  const titles = titlesOf(db, held.filter((item) => !item.seriesId).map((item) => item.todoId));
+  return held.map((item) => ({
+    kind: "held" as const, ...item, title: (item.seriesId ? readSeries(db, item.seriesId)?.template.title : titles.get(item.todoId)) ?? null,
   }));
 }
 
@@ -230,7 +241,7 @@ export function placementView(query: PlacementQuery): PlacementView {
       .map(({ date, kind, ranges, reason }) => ({ date, kind, ranges, reason })),
     busy: busyIn(listBusy(db, owner), snapshot, range),
     blocks: blocksIn(query, blocks, titles, states, new Set(external.flatMap(({ todoId }) => todoId ?? []))),
-    atRisk: result ? atRiskView(result, titles) : [],
+    atRisk: result ? [...atRiskView(result, titles), ...heldRows(db, owner, now)] : [],
     days: (result?.days ?? []).filter((day) => day.date >= days.first && day.date <= days.last),
     changedSinceSeen: changedSinceSeen(db, owner, now),
     states,

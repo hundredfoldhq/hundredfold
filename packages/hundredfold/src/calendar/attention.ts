@@ -1,9 +1,11 @@
 import { initDb } from "../shared/db.js";
+import { isTodoId } from "../work-items/id.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
+import { heldTodoIds } from "./orders/held.js";
 
 /**
- * A deadline at risk on the operator's calendar is something for the operator to look at (plan call C12). With the
- * instance switch off nothing of the calendar shows (C20): the switch is read with each list, and the stored states
+ * A deadline at risk on the operator's calendar is something for the operator to look at (plan call C12), and so is a Todo
+ * held there for a choice. With the instance switch off nothing of the calendar shows (C20): the switch is read with each list, and the stored states
  * are left to the repair sweep.
  */
 
@@ -18,16 +20,29 @@ const DEADLINE_AT_RISK_SQL = `(work_items.status NOT IN ('done', 'cancelled') AN
   SELECT 1 FROM calendar_deadline_states d WHERE d.todo_id = work_items.id AND d.owner = '${OPERATOR_ASSIGNEE}'
     AND d.state IN ('at_risk', 'will_miss')))`;
 
-/** A clause of the operator's attention queue, for a query on `work_items`. */
-export const deadlineAttentionSql = (): string => (calendarOn() ? DEADLINE_AT_RISK_SQL : "0");
-
-/** Which of these Todos have a deadline at risk, in one query for a whole page of them. */
-export function deadlineLanesOf(todoIds: readonly string[]): Set<string> {
-  const sql = `SELECT work_items.id FROM work_items WHERE work_items.id IN (SELECT value FROM json_each(?)) AND ${deadlineAttentionSql()}`;
-  return new Set(initDb().prepare(sql).pluck().all(JSON.stringify(todoIds)) as string[]);
+/** Held Todos (research R8). Which they are is worked out as the calendar works it out, and named in the query. */
+function heldSql(): string {
+  const ids = heldTodoIds(initDb(), OPERATOR_ASSIGNEE, Date.now()).filter(isTodoId);
+  return ids.length > 0 ? `work_items.id IN (${ids.map((id) => `'${id}'`).join(", ")})` : "0";
 }
 
-/** `deadline` when nothing else has put the Todo on somebody's desk and its deadline is at risk. */
-export function deadlineLane(todoId: string, page: ReadonlySet<string> = deadlineLanesOf([todoId])): "deadline" | null {
-  return page.has(todoId) ? "deadline" : null;
+/** A clause of the operator's attention queue, for a query on `work_items`. */
+export const calendarAttentionSql = (): string => (calendarOn() ? `(${DEADLINE_AT_RISK_SQL} OR ${heldSql()})` : "0");
+
+export type CalendarLane = "deadline" | "held";
+
+/** Which of these Todos the calendar puts on the operator's desk, and why, in two queries for a whole page of them. */
+export function calendarLanesOf(todoIds: readonly string[]): Map<string, CalendarLane> {
+  if (!calendarOn()) return new Map();
+  const listed = (clause: string) => initDb()
+    .prepare(`SELECT work_items.id FROM work_items WHERE work_items.id IN (SELECT value FROM json_each(?)) AND ${clause}`)
+    .pluck().all(JSON.stringify(todoIds)) as string[];
+  const held = listed(heldSql()).map((id) => [id, "held"] as const);
+  // One that is both says it is at risk, which has its quick fixes.
+  return new Map<string, CalendarLane>([...held, ...listed(DEADLINE_AT_RISK_SQL).map((id) => [id, "deadline"] as const)]);
+}
+
+/** The calendar's lane, when nothing else has put the Todo on somebody's desk. */
+export function calendarLane(todoId: string, page: ReadonlyMap<string, CalendarLane> = calendarLanesOf([todoId])): CalendarLane | null {
+  return page.get(todoId) ?? null;
 }
