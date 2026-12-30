@@ -91,13 +91,8 @@ describe("the agents on a private board", () => {
   it("removes one only once asked again", async () => {
     api.removeBoardEmployee.mockResolvedValue([])
     show(<BoardEmployees department="mine" mode="operator" personal={false} />)
-    const held = (name: string) => fireEvent.keyDown(screen.getByRole("button", { name }), { key: "Enter", repeat: true })
-    await screen.findByRole("button", { name: "Remove Planner" })
-    // A held Enter neither asks nor takes the question back: only a fresh press does.
-    expect(held("Remove Planner")).toBe(false)
-    fireEvent.click(screen.getByRole("button", { name: "Remove Planner" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Remove Planner" }))
     expect(api.removeBoardEmployee).not.toHaveBeenCalled()
-    expect(held("Cancel")).toBe(false)
     fireEvent.click(screen.getByRole("button", { name: "Remove" }))
     expect(await screen.findByText("No agent has been added to this board yet.")).toBeTruthy()
     expect(api.removeBoardEmployee).toHaveBeenCalledWith("mine", "planner")

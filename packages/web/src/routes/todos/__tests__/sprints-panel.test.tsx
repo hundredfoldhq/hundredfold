@@ -8,6 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemListWire, WorkItemStatusWire } from "@/lib/api"
 import type { SprintWire } from "@/lib/sprint-api"
 import { filtersToSearchParams } from "@/lib/todo-filters"
+import { guardHeldKeys } from "@/lib/held-key"
 import { TabHostContext, TabStateContext } from "@/components/shell/tabs/tab-state"
 import { TODOS_TAB_ID, todoBoardTabId } from "@/routes/chat/layout/core-tab-ids"
 import { clearBoardScrollCache } from "../board/board-route"
@@ -141,6 +142,24 @@ describe("the sprint planner in the Todos tab", () => {
     mount()
     const panel = await screen.findByTestId("sprints-panel")
     expect(await within(panel).findByTestId("sprint-complete-panel")).toBeTruthy()
+  })
+
+  it("is not closed by the repeats of the Enter that opened it", async () => {
+    const stop = guardHeldKeys()
+    seedTodosTabLocation({ kind: "everything" }, filtersToSearchParams({ status: "open", fields: { sprint: { values: [ACTIVE.id] } } }).toString())
+    mount()
+    const actions = await screen.findByTestId("sprint-strip-actions")
+    fireEvent.pointerDown(actions, { button: 0, pointerType: "mouse" })
+    fireEvent.click(actions)
+    const complete = await screen.findByTestId("sprint-strip-complete")
+    fireEvent.keyDown(complete, { key: "Enter" })
+    fireEvent.click(complete)
+    // In a browser the panel takes focus on its way back, under the key still held.
+    const back = await screen.findByTestId("sprints-panel-close")
+
+    expect(fireEvent.keyDown(back, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(back, { key: "Enter" })).toBe(true)
+    stop()
   })
 
   it("Complete sprint on the strip opens the planner on that sprint's complete step", async () => {

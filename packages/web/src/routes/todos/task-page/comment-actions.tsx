@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react"
 import { Trash2 } from "@/components/ui/icon"
-import { ignoreHeldKey } from "@/lib/held-key"
 
 /* Reply, Edit and Delete directly under a comment's bubble. Delete asks first, in place. */
 
@@ -78,7 +77,7 @@ function DeleteControl({ commentId, busy, confirming, setConfirming, onDelete }:
   }
   if (!confirming) {
     return (
-      <button ref={deleteRef} type="button" data-testid={`activity-delete-${commentId}`} disabled={busy} onClick={() => setConfirming(true)} onKeyDownCapture={ignoreHeldKey} className={`ml-auto ${DANGER}`}>
+      <button ref={deleteRef} type="button" data-testid={`activity-delete-${commentId}`} disabled={busy} onClick={() => setConfirming(true)} className={`ml-auto ${DANGER}`}>
         <Trash2 size={12} aria-hidden />
         Delete
       </button>
@@ -90,7 +89,6 @@ function DeleteControl({ commentId, busy, confirming, setConfirming, onDelete }:
       aria-label="Confirm deleting this comment"
       data-testid={`activity-delete-confirm-${commentId}`}
       className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-x-3.5 gap-y-0.5"
-      onKeyDownCapture={ignoreHeldKey}
       onKeyDown={(event) => escapeTo(event, cancel)}
     >
       <span role="alert" className="max-[700px]:basis-full max-[700px]:text-right">Delete this comment?</span>

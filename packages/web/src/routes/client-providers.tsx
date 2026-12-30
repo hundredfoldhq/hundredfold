@@ -29,6 +29,9 @@ import { AppPaletteCommands } from "@/apps/palette-commands"
 // A board member's whole app, loaded only for one: the operator's bundle never carries it.
 const MemberRoot = lazy(() => import("@/routes/member/member-root"))
 
+// A held Enter or Space never answers what focus moved to under it, on any screen. Fetched at once, off the first load.
+void import("@/lib/held-key").then((held) => held.guardHeldKeys()).catch(() => {})
+
 export function QueryInvalidationBridge() {
   useQueryInvalidation()
   return null
