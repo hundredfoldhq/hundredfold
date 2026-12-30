@@ -55,6 +55,9 @@ import { ToolbarViewExtension } from '@blocksuite/affine/widgets/toolbar/view'
 import { ViewportOverlayViewExtension } from '@blocksuite/affine/widgets/viewport-overlay/view'
 import interLatin from '@/fonts/inter-latin-var.woff2?url'
 import { LeftOut } from './left-out'
+import { keepFetchesHere } from './outside'
+
+keepFetchesHere()
 
 export const storeExtensions = new StoreExtensionManager([
   FoundationStoreExtension,
