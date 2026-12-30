@@ -66,33 +66,6 @@ export function findSuggestion(db: Database, id: string): SuggestionRow | undefi
   return db.prepare("SELECT * FROM memory_suggestions WHERE id = ?").get(id) as SuggestionRow | undefined;
 }
 
-/**
- * What this entry says, or whether it is there, has changed, so the deposits once found to repeat it are compared again.
- * A change of their own makes them due without this.
- */
-export function recheckDuplicatesOf(db: Database, entryId: string): void {
-  db.prepare(
-    `UPDATE memory_checks SET duplicate_due = 1, duplicate_waits = 0, duplicate_at = 0 WHERE entry_id IN
-       (SELECT s.entry_id FROM memory_suggestions AS s JOIN memory_entries AS e ON e.id = s.entry_id
-         WHERE s.target = ? AND s.kind = 'duplicate' AND e.archived_at IS NULL)`,
-  ).run(entryId);
-}
-
-/** The entry was edited, moved or archived, so nothing open about it, or naming it as a duplicate, still stands. */
-export function staleSuggestions(db: Database, entryId: string): void {
-  recheckDuplicatesOf(db, entryId);
-  // `+state` keeps this on the two entry indexes. By state it would read every open suggestion for each entry that moves.
-  db.prepare(
-    `UPDATE memory_suggestions SET state = 'stale'
-      WHERE +state = 'open' AND (entry_id = @entryId OR (kind = 'duplicate' AND target = @entryId))`,
-  ).run({ entryId });
-}
-
-/** The entry is deleted for good: nothing about it is kept, and no note that may quote it. */
-export function forgetSuggestions(db: Database, entryId: string): void {
-  db.prepare("DELETE FROM memory_suggestions WHERE entry_id = @entryId OR (kind = 'duplicate' AND target = @entryId)").run({ entryId });
-}
-
 /** `open` becomes what was decided. False when it is no longer open. */
 export function closeSuggestion(
   db: Database,

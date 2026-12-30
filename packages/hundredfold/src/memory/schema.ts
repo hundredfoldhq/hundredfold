@@ -155,6 +155,32 @@ INSERT INTO memory_checks (entry_id, store, personal_due, duplicate_due)
   SELECT id, store, archived_at IS NULL, archived_at IS NULL AND deposited = 1 FROM memory_entries
    WHERE NOT EXISTS (SELECT 1 FROM memory_checks);`;
 
+/** The deposits once found to repeat this entry, to be compared again. `entry` is how the statement names its id. */
+export const recheckDuplicatesSql = (entry: string): string => `UPDATE memory_checks SET duplicate_due = 1, duplicate_waits = 0, duplicate_at = 0 WHERE entry_id IN
+    (SELECT s.entry_id FROM memory_suggestions AS s JOIN memory_entries AS e ON e.id = s.entry_id
+      WHERE s.target = ${entry} AND s.kind = 'duplicate' AND e.archived_at IS NULL)`;
+
+/**
+ * What is open about this entry, or names it as a duplicate, goes stale. The unary plus keeps this on the two entry
+ * indexes: by state it would read every open suggestion for each entry that moves.
+ */
+export const staleSuggestionsSql = (entry: string): string => `UPDATE memory_suggestions SET state = 'stale'
+   WHERE +state = 'open' AND (entry_id = ${entry} OR (kind = 'duplicate' AND target = ${entry}))`;
+
+/**
+ * What no longer stands once its entry changes. An edit, a move, an archive or a restore gives the entry a new version,
+ * and deleting for good leaves nothing about it, no note that may quote it included. These are triggers so that they hold
+ * for whatever writes the entry, an older version that knows nothing of suggestions among them.
+ */
+const MEMORY_SUGGESTIONS_TRIGGERS_DDL = `
+CREATE TRIGGER IF NOT EXISTS memory_suggestions_stale AFTER UPDATE OF version ON memory_entries BEGIN
+  ${recheckDuplicatesSql("new.id")};
+  ${staleSuggestionsSql("new.id")};
+END;
+CREATE TRIGGER IF NOT EXISTS memory_suggestions_gone AFTER DELETE ON memory_entries BEGIN
+  DELETE FROM memory_suggestions WHERE entry_id = old.id OR (kind = 'duplicate' AND target = old.id);
+END;`;
+
 /** In creation order. Added after every table before it, so it goes at the very end of `V2_ADDITIVE_TABLES`. */
 export const MEMORY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   { name: "memory_stores", tableDdl: MEMORY_STORES_TABLE_DDL, ddl: `${MEMORY_STORES_TABLE_DDL};` },
@@ -163,7 +189,7 @@ export const MEMORY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl:
   { name: "memory_activity", tableDdl: MEMORY_ACTIVITY_TABLE_DDL, ddl: `${MEMORY_ACTIVITY_TABLE_DDL};${MEMORY_ACTIVITY_INDEX_DDL}` },
   { name: "session_memory_scope", tableDdl: SESSION_MEMORY_SCOPE_TABLE_DDL, ddl: `${SESSION_MEMORY_SCOPE_TABLE_DDL};` },
   { name: "memory_suggestions", tableDdl: MEMORY_SUGGESTIONS_TABLE_DDL, ddl: `${MEMORY_SUGGESTIONS_TABLE_DDL};${MEMORY_SUGGESTIONS_INDEX_DDL}` },
-  { name: "memory_checks", tableDdl: MEMORY_CHECKS_TABLE_DDL, ddl: `${MEMORY_CHECKS_TABLE_DDL};${MEMORY_CHECKS_EXTRAS_DDL}` },
+  { name: "memory_checks", tableDdl: MEMORY_CHECKS_TABLE_DDL, ddl: `${MEMORY_CHECKS_TABLE_DDL};${MEMORY_CHECKS_EXTRAS_DDL}${MEMORY_SUGGESTIONS_TRIGGERS_DDL}` },
 ];
 
 /** Word search over entry text: FTS5 with external content, kept current by triggers (the `work_items_fts` pattern). */
