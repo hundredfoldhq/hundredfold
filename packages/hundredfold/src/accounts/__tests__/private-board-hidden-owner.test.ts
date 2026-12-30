@@ -16,8 +16,10 @@ let a: Owner;
 let b: Owner;
 let mel: Member;
 let openBefore: any[];
+let movedOff: string;
+let openRoot: string;
 
-const A_BOARDS = /heron.?merger|kestrel.?unit/i;
+const A_BOARDS = /heron.?merger|kestrel.?unit|plover.?cell/i;
 const B_BOARDS = /osprey.?deal/i;
 
 const get = (who: Owner, url: string) => asOwner(h, who, "GET", url);
@@ -39,15 +41,26 @@ beforeAll(async () => {
   fs.mkdirSync(org, { recursive: true });
   // Reports across departments, so the roster's warnings spell its department out.
   fs.writeFileSync(path.join(org, "kes.yaml"), "name: kes\ndisplayName: Kes\ndepartment: kestrel-unit\nrank: employee\nreportsTo: alice\nengine: claude\nmodel: sonnet\npersona: test agent\n");
+  const cell = path.join(h.home, "org", "plover-cell");
+  fs.mkdirSync(cell, { recursive: true });
+  fs.writeFileSync(path.join(cell, "department.yaml"), "scope: scoped\n");
+  fs.writeFileSync(path.join(cell, "plo.yaml"), "name: plo\ndisplayName: Plo\ndepartment: plover-cell\nrank: employee\nengine: claude\nmodel: sonnet\npersona: test agent\n");
   const { refreshOrg } = await import("../../gateway/org-registry.js");
   refreshOrg(h.context.getConfig());
   const { createSession } = await import("../../sessions/registry.js");
   createSession({ engine: "claude", source: "web", sourceRef: "web:kes", employee: "kes" } as never);
   // A department is on the listing from its first Todo.
   await asOwner(h, a, "POST", "/api/work-items", { title: "a Todo", department: "kestrel-unit" });
-  openBefore = await listed(b);
   await makeBoard(a, "Heron Merger");
+  expect((await asOwner(h, a, "PATCH", "/api/departments/plover-cell", { private: true })).status).toBe(200);
   await makeBoard(b, "Osprey Deal");
+  // A sub-task moved off the board onto an open one keeps the department it was made in.
+  const todo = async (body: Record<string, unknown>) => (await asOwner(h, a, "POST", "/api/work-items", body)).body.workItem.id as string;
+  const root = await todo({ title: "Root", department: "heron-merger" });
+  movedOff = await todo({ title: "Quokka survey", department: "heron-merger", parentId: root });
+  openRoot = await todo({ title: "Open root", department: "ops" });
+  expect((await asOwner(h, a, "PUT", `/api/work-items/${movedOff}/parent`, { parentId: openRoot, confirm: true })).status).toBe(200);
+  openBefore = await listed(b);
 }, 60_000);
 afterAll(async () => { await h.close(); });
 
@@ -65,7 +78,7 @@ describe("an open department that is made private", () => {
     expect((await asOwner(h, a, "PATCH", "/api/departments/kestrel-unit", { private: true })).status).toBe(200);
     expect((await get(a, "/api/departments/kestrel-unit")).body.department).toEqual({ ...before, private: true });
     expect(await row(a, "kestrel-unit")).toMatchObject({ private: true, owned: true, todoCount: 1 });
-    expect(await row(a, "heron-merger")).toMatchObject({ displayName: "Heron Merger", private: true, owned: true, todoCount: 1 });
+    expect(await row(a, "heron-merger")).toMatchObject({ displayName: "Heron Merger", private: true, owned: true, todoCount: 3 });
     for (const slug of ["kestrel-unit", "heron-merger"]) {
       const refused = await get(b, `/api/departments/${slug}`);
       const unknown = await get(b, "/api/departments/no-such-department");
@@ -120,6 +133,17 @@ describe("a private board, to the owner who is not on it", () => {
     expect((await get(a, "/api/departments/heron-merger")).body).toEqual(before);
   });
 
+  it("answers those routes word for word as a board that does not exist", async () => {
+    for (const [method, route, body] of [
+      ["GET", "/api/departments/:slug"], ["PATCH", "/api/departments/:slug", { displayName: "x" }], ["POST", "/api/departments/:slug/archive", { confirm: true }],
+      ["GET", "/api/boards/:slug/members"], ["POST", "/api/boards/:slug/invites", { email: "x@example.test", role: "viewer" }],
+      ["GET", "/api/boards/:slug/employees"], ["PUT", "/api/boards/:slug/employees/alice"], ["DELETE", "/api/boards/:slug/employees/alice"],
+    ] as const) {
+      const [hidden, missing] = [await asOwner(h, b, method, route.replace(":slug", "heron-merger"), body), await asOwner(h, b, method, route.replace(":slug", "no-such-board"), body)];
+      expect([hidden.status, hidden.text], `${method} ${route}`).toEqual([missing.status, missing.text]);
+    }
+  });
+
   it("is named on no route that serves a read, in either direction", async () => {
     const ids: Ids = {
       todos: h.db.prepare("SELECT id FROM work_items").pluck().all() as string[], sessions: h.db.prepare("SELECT id FROM sessions").pluck().all() as string[],
@@ -144,6 +168,57 @@ describe("a private board, to the owner who is not on it", () => {
   }, 30_000);
 });
 
+describe("a sub-task moved off a private board onto an open one", () => {
+  it("is read by everybody, with the board it came from told only to who is on it", async () => {
+    const page = async (who: Owner) => get(who, `/api/work-items/${movedOff}`);
+    expect((await page(a)).body.workItem.department).toBe("heron-merger");
+    expect((await page(b)).body.workItem).toMatchObject({ title: "Quokka survey", department: null });
+    for (const url of [`/api/work-items/${movedOff}`, `/api/work-items/${openRoot}/tree`, `/api/work-items?rootDepartment=ops`, "/api/search/work-items?text=quokka", "/api/search/global?q=quokka"]) {
+      const reply = await get(b, url);
+      expect([reply.status, reply.text.includes("Quokka survey"), A_BOARDS.test(reply.text)], url).toEqual([200, true, false]);
+    }
+    const written = await asOwner(h, b, "POST", `/api/work-items/${movedOff}/status`, { status: "executing" });
+    expect([written.status, A_BOARDS.test(written.text)]).toEqual([200, false]);
+  });
+});
+
+describe("a private board another instance owner is on without owning it", () => {
+  let slug: string;
+  let invite: string;
+  const members = async () => (await get(a, `/api/boards/${slug}/members`)).body.members.map((member: any) => [member.userId, member.role]).sort();
+
+  beforeAll(async () => {
+    slug = (await asOwner(h, a, "POST", "/api/boards", { name: "Curlew Pact" })).body.department;
+    const add = (email: string, role: string) => asOwner(h, a, "POST", `/api/boards/${slug}/invites`, { email, role });
+    await add(b.email, "viewer");
+    await add(mel.email, "viewer");
+    invite = (await add("later@example.test", "viewer")).body.invite.id;
+  });
+
+  it("is read by them, and who is on it is not theirs to change", async () => {
+    const before = await members();
+    expect(before).toContainEqual([b.id, "viewer"]);
+    expect((await get(b, `/api/boards/${slug}/members`)).status).toBe(200);
+    const refused = [
+      await asOwner(h, b, "PATCH", `/api/boards/${slug}/members/${b.id}`, { role: "owner" }),
+      await asOwner(h, b, "DELETE", `/api/boards/${slug}/members/${a.id}`),
+      await asOwner(h, b, "DELETE", `/api/boards/${slug}/members/${mel.userId}`),
+      await asOwner(h, b, "POST", `/api/boards/${slug}/invites`, { email: b.email, role: "owner" }),
+      await asOwner(h, b, "DELETE", `/api/boards/${slug}/invites/${invite}`),
+    ];
+    expect(refused.map((reply) => [reply.status, reply.body.code])).toEqual(refused.map(() => [403, "not_board_owner"]));
+    expect((await asOwner(h, b, "DELETE", `/api/people/invites/${invite}`)).status).toBe(404);
+    expect((await asOwner(h, b, "PATCH", "/api/org/employees/alice", { department: slug })).body.code).toBe("private_board");
+    expect(await members()).toEqual(before);
+    expect((await get(a, `/api/boards/${slug}/members`)).body.invites.map((open: any) => open.id)).toEqual([invite]);
+  });
+
+  it("is theirs to change once its owner makes them one", async () => {
+    expect((await asOwner(h, a, "PATCH", `/api/boards/${slug}/members/${b.id}`, { role: "owner" })).status).toBe(200);
+    expect((await asOwner(h, b, "DELETE", `/api/boards/${slug}/members/${mel.userId}`)).status).toBe(200);
+  });
+});
+
 describe("an agent of a department that is a private board", () => {
   const agent = async (who: Owner) => (await get(who, "/api/org")).body.employees.find((employee: any) => employee.name === "kes");
   const move = (who: Owner, name: string, department: string) => asOwner(h, who, "PATCH", `/api/org/employees/${name}`, { department });
@@ -155,13 +230,21 @@ describe("an agent of a department that is a private board", () => {
   });
 
   it("is not moved off the board, nor another onto it, by the owner who is not on it", async () => {
-    for (const [name, to] of [["kes", "ops"], ["alice", "kestrel-unit"]] as const) {
+    for (const [name, to] of [["kes", "ops"], ["alice", "kestrel-unit"], ["alice", "kestrel-unit "], ["alice", "\tkestrel-unit"]] as const) {
       const refused = await move(b, name, to);
       expect([refused.status, refused.body.code, A_BOARDS.test(refused.text)], name).toEqual([409, "private_board", false]);
     }
+    expect((await get(a, "/api/org/employees/alice")).body.department).toBe("ops");
     const renamed = await asOwner(h, b, "PATCH", "/api/org/employees/kes", { displayName: "Kes" });
     expect([renamed.status, renamed.body.employee.department]).toEqual([200, ""]);
     expect((await agent(a)).department).toBe("kestrel-unit");
+  });
+
+  it("is refused a change its scoped department does not allow without that department being named", async () => {
+    const change = (who: Owner) => asOwner(h, who, "PATCH", "/api/org/employees/plo", { engine: "pi" });
+    const [told, untold] = [await change(a), await change(b)];
+    expect([told.status, told.text.includes("plover-cell")], told.text).toEqual([409, true]);
+    expect([untold.status, A_BOARDS.test(untold.text)]).toEqual([409, false]);
   });
 });
 

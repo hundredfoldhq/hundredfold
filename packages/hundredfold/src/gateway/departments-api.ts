@@ -24,7 +24,7 @@ import { strandedByScopeChange, strandingMessage } from "./department-scope/stra
 import { droppedByScopeChange } from "./department-scope/scope-change.js";
 import { orgRegistry, refreshOrg } from "./org-registry.js";
 import { projectsByDepartment, type DepartmentProject } from "./project-wire.js";
-import { operatorActor, setBoardPrivacy } from "./private-boards.js";
+import { operatorActor, setBoardPrivacy, type BoardHost } from "./private-boards.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import type { ApiContext } from "./api.js";
 
@@ -114,11 +114,13 @@ function forReader(rows: DepartmentRow[], reader: Reader | undefined): Departmen
   const db = initDb();
   const boards = privateBoards(db);
   if (!reader || boards.size === 0) return rows;
+  const visibility = new Visibility(db, reader);
   return rows.flatMap((row) => {
     const board = boards.get(row.slug);
     if (!board) return [row];
     // `owned` is what offers a person the private setting on a board that is theirs.
-    if (!isMember(db, reader, board)) return [];
+    // The Dispatcher of a Todo there is told of the board and not of what is on it.
+    if (!isMember(db, reader, board)) return visibility.mayBeToldOf(row.slug) ? [{ ...row, todoCount: 0 }] : [];
     return [reader.kind === "person" && ownsBoard(db, reader.slots, board) ? { ...row, owned: true } : row];
   });
 }
@@ -171,7 +173,7 @@ function privacyFields(board: { personalOwner: string | null } | undefined): Boa
 }
 
 /** A department exists when it has a registry row, a directory under `org/`, a definition file, or an employee whose `department:` names it. */
-function knownDepartment(slug: string, context: ApiContext): boolean {
+function knownDepartment(slug: string, context: Pick<BoardHost, "getConfig">): boolean {
   if (initDb().prepare("SELECT 1 FROM departments WHERE slug = ?").get(slug)) return true;
   if (departmentSlugsWithFiles().includes(slug)) return true;
   // A department may exist only as an employee's `department:` field; the org tree groups it, so its panel must open.
@@ -184,7 +186,7 @@ function knownDepartment(slug: string, context: ApiContext): boolean {
 }
 
 /** Whether `slug` names a department the gateway knows: a well-formed slug that `knownDepartment` accepts. Board sharing asks this so it agrees with the departments API. */
-export function isKnownDepartmentSlug(slug: string, context: ApiContext): boolean {
+export function isKnownDepartmentSlug(slug: string, context: Pick<BoardHost, "getConfig">): boolean {
   return SLUG.test(slug) && knownDepartment(slug, context);
 }
 
@@ -390,7 +392,7 @@ export async function handleDepartmentsApi(req: HttpRequest, res: ServerResponse
 
 /** A private board the reader is not on is as unknown to them as a department that does not exist, on every route (FR-075). */
 function hiddenBoard(slug: string, reader: () => Reader): boolean {
-  return !new Visibility(initDb(), reader).canReadBoard(slug);
+  return !new Visibility(initDb(), reader).mayBeToldOf(slug);
 }
 
 /** GET and PATCH /api/departments/:slug; `false` when the path is neither. */

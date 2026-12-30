@@ -34,12 +34,19 @@ every route:
 - `GET /api/departments` leaves it out. `/api/departments/:slug`, its archive routes and everything under `/api/boards/:department`
   answer `404`, as for a department that does not exist.
 - `GET /api/org` leaves out its directory. Its department's agents stay in the roster with an empty `department`, there and in
-  Statistics. Moving an agent onto the board or off it is `409 private_board`.
+  Statistics. Moving an agent onto a private board or off it is its owner's to decide: `409 private_board` to anybody else.
+- A sub-task moved off the board onto an open one keeps its own department, which reads as `null`
+  (`gateway/hidden-department-names.ts`).
 - `GET /api/people` and `/api/people/invites` leave out roles on it and invites to it, and so does the list of what confirming the
   operator's account closes.
 
+An instance owner who is on the board without owning it reads who is on it and changes nothing: the `/api/boards/:department` routes
+that invite, remove or change a role answer `403 not_board_owner`. The Dispatcher the gateway starts for a Todo there is told of the
+board (`Visibility.mayBeToldOf`), since it has to know whose department the work is.
+
 While no operator's account is confirmed, every owner stands for the operator and is told of the operator's boards. A new board whose
-name is taken still gets a numbered slug, which says that something goes by that name.
+name is taken still gets a numbered slug, which says that something goes by that name, and a Todo
+moved off the board keeps its id, whose prefix was made from the board's name.
 
 ## A person's own agents
 

@@ -5,6 +5,7 @@ import { memberIdentity } from "../work-items/member-identity.js";
 import { getWorkItem } from "../work-items/store.js";
 import { listGrantsForUser } from "./board-members.js";
 import { boardsOfRequest } from "./routes-boards.js";
+import { managesBoard } from "../calendar/privacy/board-move.js";
 import { initialsOf } from "./initials.js";
 import {
   INVITE_TTL_MS, OWNER_INVITE_TTL_MS, RESET_TTL_MS, getTokenById, issueToken, listPendingInvites, revokeOpenInvites,
@@ -225,6 +226,10 @@ async function createInstanceInvite(ctx: AccountRouteContext): Promise<void> {
 const hiddenInvite = (ctx: AccountRouteContext, invite: { department: string | null }): boolean =>
   !boardsOfRequest(ctx).canReadBoard(invite.department);
 
+/** Taking an invite back changes who is on its board, which on a private one is its owner's alone. */
+const managesInvite = (ctx: AccountRouteContext, invite: { department: string | null }): boolean =>
+  invite.department === null || managesBoard(ctx.rt.getDb(), boardsOfRequest(ctx).reader, invite.department);
+
 function listInvites(ctx: AccountRouteContext): void {
   const open = listPendingInvites(ctx.rt.getDb(), { now: ctx.rt.now() }).filter((invite) => !hiddenInvite(ctx, invite));
   json(ctx.res, { invites: open.map(inviteView) });
@@ -233,7 +238,7 @@ function listInvites(ctx: AccountRouteContext): void {
 function revokeInvite(ctx: AccountRouteContext, id: string): void {
   const db = ctx.rt.getDb();
   const record = getTokenById(db, id);
-  if (!record || record.purpose !== "invite" || hiddenInvite(ctx, record) || tokenState(record, ctx.rt.now()) !== "valid" || !revokeToken(db, id, ctx.rt.now())) {
+  if (!record || record.purpose !== "invite" || hiddenInvite(ctx, record) || !managesInvite(ctx, record) || tokenState(record, ctx.rt.now()) !== "valid" || !revokeToken(db, id, ctx.rt.now())) {
     return notFound(ctx.res);
   }
   json(ctx.res, { status: "ok" });

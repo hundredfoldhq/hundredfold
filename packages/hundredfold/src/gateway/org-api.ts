@@ -10,7 +10,7 @@ import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import { claudeProfileWire } from "../shared/claude-profile.js";
 import type { ApiContext } from "./api.js";
 import { departmentScopeOf } from "./department-registry.js";
-import { hiddenBoardMoveRefusal, withoutHiddenDepartment, withoutHiddenWarnings } from "./org-hidden-boards.js";
+import { withoutHiddenDepartment, withoutHiddenName, withoutHiddenWarnings } from "./org-hidden-boards.js";
 import { departmentChangeRefusal, scopedEmployeeRefusal } from "./org-department-check.js";
 import { strandedByEmployeeMove, strandingMessage } from "./department-scope/stranding.js";
 import type { Starter } from "../calendar/privacy/personal-employees.js";
@@ -62,7 +62,7 @@ export async function orgPayload(context: ApiContext, readsPersona?: PersonaRead
   const departments = entries
     .filter((e) => e.isDirectory())
     .map((e) => e.name)
-    .filter((slug) => boards?.canReadBoard(slug) ?? true);
+    .filter((slug) => boards?.mayBeToldOf(slug) ?? true);
 
   const { orgRegistry } = await import("./org-registry.js");
   const { resolveOrgHierarchy } = await import("./org-hierarchy.js");
@@ -163,9 +163,10 @@ async function planEmployeePatch(context: ApiContext, name: string, body: Record
   const result = validateEmployeeUpdate(context.getConfig(), current, split.fields);
   if (!result.ok) return refusal(400, result.error || "invalid update");
 
-  const personal = (await import("./org-personal.js")).personalEmployeeUpdateRefusal(name, current, result.updates!.department);
-  const barred = personal ?? hiddenBoardMoveRefusal(current.department, result.updates!.department, boards);
-  const refused = employeeUpdateRefusal(name, current, result.updates!, context.getConfig().remote, barred);
+  const { personalEmployeeUpdateRefusal, privateBoardMoveRefusal } = await import("./org-personal.js");
+  const barred = personalEmployeeUpdateRefusal(name, current, result.updates!.department)
+    ?? privateBoardMoveRefusal(current.department, result.updates!.department, boards.reader);
+  const refused = withoutHiddenName(employeeUpdateRefusal(name, current, result.updates!, context.getConfig().remote, barred), current.department, boards);
   if (refused) return { ok: false, status: 409, body: refused };
 
   if (!split.apply) return { ok: true, updates: result.updates!, cascade: undefined };

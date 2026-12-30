@@ -23,7 +23,7 @@ A person with a board role, who is not an instance owner, can make private only 
 
 ## Choose who is on it
 
-- **People:** press **Share board** and invite them. The roles are the same as on [any shared board](people.md#what-each-role-can-do).
+- **People:** press **Share board** and invite them. Only an owner of the board can. The roles are the same as on [any shared board](people.md#what-each-role-can-do).
 - **Agents:** the agents of the board's department are on it. To add another, press **Share board**. An agent you add can read and change
   the board's Todos and be given them to work on.
 
@@ -101,6 +101,7 @@ account hands their private boards, but not their personal board, to the operato
 ## What it does not stop
 
 - **A name that is taken.** A new board with the same name as a private one gets a number at the end of its address, such as `plans-2`.
+- **The number of a Todo you move off it.** It keeps the letters it began with, which come from the board's name.
 - **The person who runs the machine.** They can open the database and read everything.
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.
 - **An agent repeating what it read.** It is asked not to, and nothing checks.

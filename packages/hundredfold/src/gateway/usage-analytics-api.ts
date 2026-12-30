@@ -77,7 +77,7 @@ async function getUsageAnalytics(res: ServerResponse, url: URL, context: ApiCont
   const departments = new Map<string, string>();
   // An agent of a private board the reader is not on counts as in no department: naming its own would name the board.
   const boards = visibility();
-  for (const [name, employee] of orgRegistry(context.getConfig())) departments.set(name, boards.canReadBoard(employee.department) ? employee.department ?? "" : "");
+  for (const [name, employee] of orgRegistry(context.getConfig())) departments.set(name, boards.mayBeToldOf(employee.department) ? employee.department ?? "" : "");
   // Someone clicking through filters leaves requests behind: one whose client has gone is dropped, queued or running.
   let gone = res.destroyed;
   res.on("close", () => { gone = !res.writableFinished; });

@@ -10,6 +10,7 @@ import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./rout
 import type { BoardActor, BoardAnswer } from "../calendar/privacy/boards.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import type { ApiContext } from "./api.js";
+import { isKnownDepartmentSlug } from "./departments-api.js";
 
 /**
  * The operator's board routes. Every one is operator-only (control-plane-routes.ts): a board's privacy and who is on it
@@ -38,17 +39,18 @@ async function createFromRequest(req: HttpRequest, res: ServerResponse, make: (n
   return answer(make((parsed.body as { name?: unknown }).name));
 }
 
-/** A private board the asker is not on answers as one that does not exist. */
-const hiddenFrom = (actor: BoardActor, department: string): boolean =>
-  !new Visibility(initDb(), { kind: "person", slots: actor.slots }).canReadBoard(department);
+/** A private board the asker is not on, and a board that does not exist: the two answer alike. */
+const unknownTo = ({ host, actor }: Asker, department: string): boolean =>
+  !isKnownDepartmentSlug(department, host) || !new Visibility(initDb(), { kind: "person", slots: actor().slots }).canReadBoard(department);
 
 /** The employees granted on a private board; `false` when the path is none of those routes. */
-function handleGrantRoutes(res: ServerResponse, { method, pathname }: ParsedRoute, { host, actor }: Asker, answer: Answer): boolean {
+function handleGrantRoutes(res: ServerResponse, { method, pathname }: ParsedRoute, asked: Asker, answer: Answer): boolean {
+  const { host, actor } = asked;
   const list = method === "GET" ? matchRoute("/api/boards/:department/employees", pathname) : null;
-  if (list && hiddenFrom(actor(), list.department!)) return notFound(res), true;
+  if (list && unknownTo(asked, list.department!)) return notFound(res), true;
   if (list) return answer(listEmployeesOn(actor(), list.department!));
   const one = method === "PUT" || method === "DELETE" ? matchRoute("/api/boards/:department/employees/:employee", pathname) : null;
-  if (one && hiddenFrom(actor(), one.department!)) return notFound(res), true;
+  if (one && unknownTo(asked, one.department!)) return notFound(res), true;
   if (one) return answer(setEmployeeOn(host, actor(), one.department!, one.employee!, method === "PUT"));
   return false;
 }
