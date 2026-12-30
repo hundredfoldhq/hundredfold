@@ -28,6 +28,8 @@ export interface Candidate {
   ids: UnitId[]
   /** A whole block's text, removed with it or made with it. Otherwise the end of a text. */
   whole: boolean
+  /** The text whose end it is. */
+  of?: Y.AbstractType<unknown>
 }
 
 /** A child list that lost references, as it was. */
@@ -71,12 +73,13 @@ export function signatureOf(value: unknown, attributes: unknown): string {
   return JSON.stringify([value, Object.entries(attributes as object).sort(([a], [b]) => a.localeCompare(b))])
 }
 
-function candidate(list: { id: UnitId; value: unknown; attributes: unknown }[], whole: boolean): Candidate | null {
+function candidate(list: Unit[], of: Sequence): Candidate | null {
   if (!list.length || list.some((unit) => typeof unit.value !== "string")) return null
   return {
     signature: list.map((unit) => signatureOf(unit.value, unit.attributes)),
-    ids: list.map((unit) => unit.id),
-    whole,
+    ids: list.map(idOf),
+    whole: false,
+    of: of as Y.AbstractType<unknown>,
   }
 }
 
@@ -240,13 +243,13 @@ function readSequence(type: Sequence, path: Path, context: Context): void {
     const cut: Cut = { path, kind: isText ? "text" : "list", runs: runsOf(taken, isText, was), left, right }
     reading.step.cuts.push(cut)
     // Taken from the end of its text: it may turn up as another's, as a split makes it do.
-    const end = atEnd && isText ? candidate(taken.map((u) => ({ ...u, id: idOf(u) })), false) : null
+    const end = atEnd && isText ? candidate(taken, type) : null
     if (end) reading.gone.push(end)
   }
   const runs = runsOf(diff.puts, isText, live)
   notePuts(reading.step, idsIn({ kind: isText ? "text" : "list", runs }))
   if (!isText) noteElements(reading.step, runs)
-  const tail = isText ? candidate(diff.tail.map((u) => ({ ...u, id: idOf(u) })), false) : null
+  const tail = isText ? candidate(diff.tail, type) : null
   if (tail) reading.come.push(tail)
   reading.step.marks.push(...marksOf(diff.kept))
 }

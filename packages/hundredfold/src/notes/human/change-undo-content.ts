@@ -1,7 +1,7 @@
 /** Undoes what a step did to text, lists and settings. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
-import type { Cut, Mark, Run, Snap, Step, UnitId, ValueChange } from "./change-types.js"
+import type { ChangeRecord, Cut, Mark, Run, Snap, Step, UnitId, ValueChange } from "./change-types.js"
 import {
   addCopy,
   addSpan,
@@ -30,6 +30,8 @@ type Item = ReturnType<typeof unitsIn>[number]
 /** A unit the change copied elsewhere comes back as its copy is now, and not at all if that is gone. */
 export function current(context: UndoContext): (id: UnitId, run: Run) => Run | null {
   return (id, run) => {
+    // It is where it was, under another id: there is nothing to bring back.
+    if (context.passed.has(unitKey(id))) return null
     const original = context.movedByChange.get(unitKey(id))
     if (original && context.restoring.has(unitKey(original))) return null
     const atStart = context.copiedByChange.get(unitKey(id))
@@ -140,7 +142,9 @@ function removePuts(context: UndoContext, step: Step): void {
   const elements = new Map(
     step.elements.map(([client, clock, snap]) => [unitKey(context.follow([client, clock])), snap]),
   )
-  const own = spanIds(step.puts).filter((id) => !context.movedByChange.has(unitKey(id)))
+  const own = spanIds(step.puts).filter(
+    (id) => !context.movedByChange.has(unitKey(id)) && !context.stayed.has(unitKey(id)),
+  )
   const ids = own.map((id) => context.follow(id))
   removeUnits(context, ids.filter((id) => !elements.has(unitKey(id))))
   const whole = ids.filter((id) => {
@@ -149,14 +153,6 @@ function removePuts(context: UndoContext, step: Step): void {
     return found ? untouched(found.value, snap) : false
   })
   removeUnits(context, whole)
-}
-
-function revertMark(context: UndoContext, mark: Mark): void {
-  const found = context.locate(spanIds(mark.spans).map((id) => context.follow(id)))
-  const still = [...found.values()].filter((unit) => isDeepStrictEqual(unit.attributes[mark.key] ?? null, mark.after))
-  for (const [seq, list] of ranges(still)) {
-    for (const [index, length] of list) (seq as Y.Text).format(index, length, { [mark.key]: mark.before })
-  }
 }
 
 const same = (a: Snap | undefined, b: Snap | undefined): boolean =>
@@ -183,6 +179,108 @@ function revertValue(context: UndoContext, change: ValueChange): void {
   insertUnits(context, { seq: text, index: 0 }, items)
 }
 
+/** What the whole change did to one character's formatting. */
+interface NetMark {
+  /** The first id the character had in the change. */
+  id: UnitId
+  key: string
+  before: unknown
+  after: unknown
+}
+
+/** A character the change both copied and formatted went from how it began to how it was left. */
+function netMarks(record: ChangeRecord): NetMark[] {
+  const began = new Map<string, UnitId>()
+  for (const [client, clock, toClient, toClock, length] of record.copies) {
+    for (let i = 0; i < length; i++) {
+      const from: UnitId = [client, clock + i]
+      began.set(unitKey([toClient, toClock + i]), began.get(unitKey(from)) ?? from)
+    }
+  }
+  const nets = new Map<string, NetMark>()
+  for (const { spans, key, before, after } of record.steps.flatMap((step) => step.marks)) {
+    for (const unit of spanIds(spans)) {
+      const id = began.get(unitKey(unit)) ?? unit
+      const name = JSON.stringify([id, key])
+      const net = nets.get(name)
+      if (net) net.after = after
+      else nets.set(name, { id, key, before, after })
+    }
+  }
+  return [...nets.values()]
+}
+
+function format(found: Iterable<Found>, key: string, value: unknown): void {
+  for (const [seq, list] of ranges(found)) {
+    for (const [index, length] of list) (seq as Y.Text).format(index, length, { [key]: value })
+  }
+}
+
+/** Marks that do the same thing, so that neighbours are formatted together. */
+function alike(marks: NetMark[]): NetMark[][] {
+  const groups = new Map<string, NetMark[]>()
+  for (const mark of marks) {
+    const name = JSON.stringify([mark.key, mark.before, mark.after])
+    const group = groups.get(name)
+    if (group) group.push(mark)
+    else groups.set(name, [mark])
+  }
+  return [...groups.values()]
+}
+
+/**
+ * Formatting goes back where it still is as the change left it. This runs before anything is brought back
+ * from a copy, which carries its copy's formatting.
+ */
+export function revertFormatting(context: UndoContext): void {
+  for (const group of alike(netMarks(context.record))) {
+    const { key, before, after } = group[0]
+    if (isDeepStrictEqual(before, after)) continue
+    const found = context.locate(group.map((mark) => context.follow(mark.id)))
+    const still = [...found.values()].filter((unit) => isDeepStrictEqual(unit.attributes[key] ?? null, after))
+    format(still, key, before)
+  }
+}
+
+/**
+ * Characters brought back from the record itself have the formatting they were taken out with, which need not
+ * be how the change left them. Nobody else can have formatted them since, so they go back to how they began.
+ */
+export function reformatRestored(context: UndoContext): void {
+  for (const group of alike(netMarks(context.record))) {
+    const ids = group.flatMap(({ id }) => {
+      const back = context.copiedByChange.has(unitKey(id)) ? undefined : context.back.get(unitKey(id))
+      return back ? [back] : []
+    })
+    format(context.locate(ids).values(), group[0].key, group[0].before)
+  }
+}
+
+const isSetting = (snap: Snap | undefined): boolean => !snap || snap.kind === "json"
+
+/**
+ * A plain setting the change set more than once went from what it first held to what it was left with.
+ * Undone a step at a time, somebody else's choice of a value it only passed through would be taken back.
+ * Answers with the changes dealt with here; the rest hold content and go back step by step.
+ */
+export function revertSettings(context: UndoContext): Set<ValueChange> {
+  const settings = new Map<string, ValueChange[]>()
+  for (const change of context.record.steps.flatMap((step) => step.values)) {
+    const name = JSON.stringify([change.path, change.key])
+    const list = settings.get(name)
+    if (list) list.push(change)
+    else settings.set(name, [change])
+  }
+  const done = new Set<ValueChange>()
+  for (const list of settings.values()) {
+    if (!list.every(({ before, after }) => isSetting(before) && isSetting(after))) continue
+    for (const change of list) done.add(change)
+    const net = { ...list[0], after: list[list.length - 1].after }
+    if (!same(net.before, net.after)) revertValue(context, net)
+  }
+  return done
+}
+
 /** Last of all: the copies of everything that is now back where it was. */
 export function removeCopies(context: UndoContext): void {
   const copies: UnitId[] = []
@@ -196,16 +294,6 @@ export function removeCopies(context: UndoContext): void {
     copies.push(copy)
   }
   removeUnits(context, copies)
-}
-
-/**
- * Formatting goes back before anything is brought back from a copy, which carries its copy's formatting.
- * It goes back again with each step, for characters that were not there the first time.
- */
-export function revertFormatting(context: UndoContext): void {
-  for (const step of [...context.record.steps].reverse()) {
-    for (const mark of [...step.marks].reverse()) revertMark(context, mark)
-  }
 }
 
 /** The formatting of everything a step took out, by id. */
@@ -246,9 +334,8 @@ export function noteReformatting(context: UndoContext, step: Step): void {
   }
 }
 
-export function undoContent(context: UndoContext, step: Step): void {
-  for (const change of [...step.values].reverse()) revertValue(context, change)
+export function undoContent(context: UndoContext, step: Step, settled: Set<ValueChange>): void {
+  for (const change of [...step.values].reverse()) if (!settled.has(change)) revertValue(context, change)
   for (const cut of [...step.cuts].reverse()) restoreCut(context, cut)
-  for (const mark of [...step.marks].reverse()) revertMark(context, mark)
   removePuts(context, step)
 }

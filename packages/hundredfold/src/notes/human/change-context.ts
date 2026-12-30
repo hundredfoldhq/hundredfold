@@ -33,6 +33,9 @@ export class UndoContext {
    * took out must not bring it back a second time.
    */
   readonly restoring = new Set<string>()
+  /** Text that did not move in the end: what it is called now, and what it was called on the way. */
+  readonly stayed: Set<string>
+  readonly passed: Set<string>
   /** Blocks the change made. One that stays keeps the settings the change left it with. */
   readonly added: Set<string>
   /** By the id something had, the one this undo put it back under. */
@@ -50,6 +53,8 @@ export class UndoContext {
     later: readonly ChangeRecord[],
   ) {
     this.blocks = blocksOf(doc)
+    this.stayed = new Set(spanIds(record.returned.ids).map(unitKey))
+    this.passed = new Set(spanIds(record.returned.was).map(unitKey))
     this.added = new Set(record.steps.flatMap((step) => step.added.map((block) => block.id)))
     for (const change of [record, ...later]) {
       expand(change.copies, this.copies)
@@ -65,7 +70,8 @@ export class UndoContext {
 
   willRestore(ids: UnitId[]): void {
     for (const id of ids) {
-      if (!this.movedByChange.has(unitKey(id))) this.restoring.add(unitKey(id))
+      const key = unitKey(id)
+      if (!this.movedByChange.has(key) && !this.passed.has(key)) this.restoring.add(key)
     }
   }
 
@@ -166,9 +172,11 @@ export class UndoContext {
     for (const [client, clock, toClient, toClock, length] of this.record.copies) {
       for (let i = 0; i < length; i++) {
         const key = unitKey([client, clock + i])
+        const to: UnitId = [toClient, toClock + i]
+        if (this.stayed.has(unitKey(to))) continue
         // A copy of a copy is still the older text: split twice, or converted twice, in one change.
         const original = this.movedByChange.get(key) ?? (putIn.has(key) ? null : ([client, clock + i] as UnitId))
-        if (original && taken.has(key)) this.movedByChange.set(unitKey([toClient, toClock + i]), original)
+        if (original && taken.has(key)) this.movedByChange.set(unitKey(to), original)
       }
     }
   }

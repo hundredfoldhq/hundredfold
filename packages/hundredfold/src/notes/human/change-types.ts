@@ -40,6 +40,8 @@ export interface Ref {
 export interface Move {
   id: string
   from?: Place
+  /** The parents above `from.parent`, nearest first. */
+  up?: string[]
   to?: Ref
 }
 
@@ -100,4 +102,9 @@ export interface ChangeRecord {
   copies: Copy[]
   /** Blocks whose kind was changed by putting a new block in their place: old id, new id. */
   replaced: [string, string][]
+  /**
+   * Text the change took out of a `Y.Text` and ended by putting back into it, as a split and a join do:
+   * it did not move. `ids` are what it is called now, `was` what it was called on the way.
+   */
+  returned: { ids: Span[]; was: Span[] }
 }

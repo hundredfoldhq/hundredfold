@@ -72,9 +72,7 @@ function oldKind(context: UndoContext, gone: Removed, came: Added): Snap | null 
   const now = snapshot(block, live)
   if (!isDeepStrictEqual(without(now, skip), without(expected(context, came), skip))) return null
   const text = entryOf(now, "prop:text")
-  if (!text) return filtered(gone.snap, current(context))
-  if (entryOf(gone.snap, "prop:text")) return withEntry(gone.snap, "prop:text", text)
-  return idsIn(text).length ? null : gone.snap
+  return text ? withEntry(gone.snap, "prop:text", text) : filtered(gone.snap, current(context))
 }
 
 /** Puts the old block where the new one stands, with the new one's children. */
@@ -159,17 +157,19 @@ function netChanges(context: UndoContext): Map<string, Net> {
     for (const block of step.added) added.add(block.id)
     for (const block of step.removed) {
       if (passing(block)) continue
+      // `up` goes with `from`: both are from where the change first found the block.
       const net = nets.get(block.id) ?? { from: block.place, up: block.up }
-      nets.set(block.id, { ...net, up: block.up, removed: block, to: undefined })
+      nets.set(block.id, { ...net, removed: block, to: undefined })
     }
-    for (const { id, from, to } of step.moves) {
+    for (const { id, from, up = [], to } of step.moves) {
       // A block the change made has no earlier place to go back to.
       if (added.has(id) && !nets.has(id)) continue
-      const net = nets.get(id) ?? { from, up: [] }
+      const net = nets.get(id) ?? { from, up }
       // A change of kind lists a child under the new block before it drops the old one, so losing some
       // other reference says nothing about the one the block was left with.
       const lostIt = from && net.to && unitKey(from.ref) === unitKey(net.to.ref)
-      nets.set(id, { ...net, from: net.from ?? from, to: to ?? (lostIt ? undefined : net.to) })
+      const start = net.from ? net : { from, up }
+      nets.set(id, { ...net, from: start.from, up: start.up, to: to ?? (lostIt ? undefined : net.to) })
     }
   }
   return nets
@@ -233,10 +233,12 @@ function liftSwapped(context: UndoContext, { pairs }: Swapped): Placement[] {
   return [...pairs].flatMap(([newId, { gone, came, chain }]) => {
     const own = moves.filter((move) => chain.includes(move.id))
     if (!own.length) return []
-    const from = own.find((move) => move.from)?.from ?? gone.place
+    // Only a move made under the first id starts from where the change found the block.
+    const moved = own.find((move) => move.id === chain[0] && move.from)
+    const { from, up = [] } = moved ?? { from: gone.place, up: gone.up }
     const to = own.filter((move) => move.id === newId && move.to).at(-1)?.to ?? came.place
     const id = context.blocks.has(gone.id) ? gone.id : newId
-    const lifted = to && lift(context, id, { from, up: gone.up, to })
+    const lifted = to && lift(context, id, { from, up, to })
     return lifted ? [lifted] : []
   })
 }

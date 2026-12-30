@@ -99,7 +99,11 @@ function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildR
   }))
   fromTheStart(reading, first)
   const { step } = reading
-  const parents = step.removed.length ? parentsOf(blocks) : new Map<string, string[]>()
+  step.moves = movesOf(reading)
+  const parents = step.removed.length || step.moves.length ? parentsOf(blocks) : new Map<string, string[]>()
+  for (const move of step.moves) {
+    if (move.from) move.up = ancestorsBefore(reading, parents, move.from.parent)
+  }
   for (const block of step.removed) {
     block.place = lostPlace(reading, block.id)
     if (block.place) block.up = ancestorsBefore(reading, parents, block.place.parent)
@@ -113,7 +117,6 @@ function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildR
     const text = textUnits(block.snap)
     if (text.length) reading.come.push({ signature: textSignature(block.snap), ids: text.map((u) => u.id), whole: true })
   }
-  step.moves = movesOf(reading)
   return atRemoval
 }
 
@@ -137,6 +140,8 @@ function replaces(gone: Removed, came: Added, at: Place | undefined): boolean {
   if (!gone.place || !came.place || gone.place.parent !== came.place.parent) return false
   const flavour = (snap: Snap) => entryOf(snap, "sys:flavour")
   if (isDeepStrictEqual(flavour(gone.snap), flavour(came.snap))) return false
+  // An empty block taken away beside a new one that holds no text at all is two edits, not one conversion.
+  if (!entryOf(gone.snap, "prop:text") !== !entryOf(came.snap, "prop:text")) return false
   return isDeepStrictEqual(textSignature(gone.snap), textSignature(came.snap)) && tookPlace(gone, came, at)
 }
 
@@ -154,6 +159,13 @@ function join(into: Step, step: Step): void {
   for (const id of spanIds(step.puts)) addSpan(into.puts, id)
 }
 
+/** Where a copied character started, and what it has been called since. */
+interface Trail {
+  was: UnitId[]
+  from?: Candidate["of"]
+  at?: Candidate["of"]
+}
+
 /**
  * Records one change: hand it every transaction of that change, from the document's `afterTransaction`
  * and no later, because Yjs drops deleted content straight after.
@@ -162,6 +174,8 @@ export class ChangeRecorder {
   private readonly steps: Step[] = []
   private readonly copies: Copy[] = []
   private readonly replaced: [string, string][] = []
+  /** By the id a copy of older text has now. */
+  private readonly trails = new Map<string, Trail & { id: UnitId }>()
   private gone: Candidate[] = []
   private come: Candidate[] = []
   /** Blocks of the last transaction that moved any, which the next may be the other half of. */
@@ -169,6 +183,7 @@ export class ChangeRecorder {
   private added: Added[] = []
   private readonly atRemoval = new Map<string, Place>()
   private readonly lists = new Map<string, ChildRef[]>()
+  /** Characters the change typed: not ones it copied from text that was already there. */
   private readonly own = new Set<string>()
 
   add(tr: Y.Transaction): void {
@@ -185,7 +200,18 @@ export class ChangeRecorder {
   }
 
   record(): ChangeRecord {
-    return structuredClone({ version: 1, steps: this.steps, copies: this.copies, replaced: this.replaced })
+    const { steps, copies, replaced } = this
+    return structuredClone({ version: 1, steps, copies, replaced, returned: this.returned() })
+  }
+
+  private returned(): ChangeRecord["returned"] {
+    const returned: ChangeRecord["returned"] = { ids: [], was: [] }
+    for (const { id, was, from, at } of this.trails.values()) {
+      if (!from || from !== at) continue
+      addSpan(returned.ids, id)
+      for (const old of was) addSpan(returned.was, old)
+    }
+    return returned
   }
 
   private matchText(reading: Reading): void {
@@ -207,8 +233,19 @@ export class ChangeRecorder {
   }
 
   private link(gone: Candidate, come: Candidate): void {
-    const from = gone.ids.length - come.ids.length
-    come.ids.forEach((id: UnitId, i) => addCopy(this.copies, gone.ids[from + i], id))
+    const offset = gone.ids.length - come.ids.length
+    come.ids.forEach((id: UnitId, i) => {
+      const old = gone.ids[offset + i]
+      addCopy(this.copies, old, id)
+      const key = unitKey(old)
+      // A copy of older text is older text, and can anchor what is later taken from beside it.
+      if (this.own.has(key)) return
+      this.own.delete(unitKey(id))
+      const trail = this.trails.get(key)
+      this.trails.delete(key)
+      const was = [...(trail?.was ?? []), old]
+      this.trails.set(unitKey(id), { id, was, from: trail ? trail.from : gone.of, at: come.of })
+    })
   }
 
   /** A change of kind is two transactions, one after the other: a block in and a block out. */

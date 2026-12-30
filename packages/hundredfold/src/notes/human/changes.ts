@@ -16,7 +16,10 @@
  *   which, so an undo is given the records made after it and follows them. A character the change copied
  *   comes back only if its copy is still there, so what others deleted from the copy stays deleted. The copy
  *   goes only once the original is back: if its old home is gone, the text stays where it is.
- * - Formatting and settings go back only where they still hold what the change set.
+ * - Text the change took out of a block and ended by putting back into it, as a split and a join do, has not
+ *   moved: it is neither brought back nor taken out, and whoever moved it since keeps it where they put it.
+ * - Formatting and settings go back only where they are still as the change left them. One the change set
+ *   more than once goes back to what it was before the change, and only from what the change left it at.
  *
  * Blocks
  * - A block the change added is removed only if it then holds nothing: no text, no child, and every setting
@@ -31,6 +34,8 @@
  * - A change of kind made by putting a new block in the old one's place is turned back with the text and
  *   children the new block has now. If somebody has since changed a setting of the new block, or changed its
  *   kind again, the new kind stays.
+ * - An empty block put exactly where the change takes away an empty block of another kind reads as a change of
+ *   kind, because that is how the editor makes one.
  * - A removed block that others removed concurrently is brought back: the record cannot tell the two apart.
  *
  * Not followed: text a person brings back with their editor's own undo is new text to this module, so an
@@ -42,7 +47,14 @@ import { UndoContext } from "./change-context.js"
 import { ChangeRecorder } from "./change-record.js"
 import { repairTree } from "./change-tree.js"
 import { removeAdded, undoKindChanges, undoTree } from "./change-undo-blocks.js"
-import { noteReformatting, removeCopies, revertFormatting, undoContent } from "./change-undo-content.js"
+import {
+  noteReformatting,
+  reformatRestored,
+  removeCopies,
+  revertFormatting,
+  revertSettings,
+  undoContent,
+} from "./change-undo-content.js"
 
 export { ChangeRecorder } from "./change-record.js"
 export { repairTree } from "./change-tree.js"
@@ -52,7 +64,9 @@ function apply(context: UndoContext): void {
   revertFormatting(context)
   const swapped = undoKindChanges(context)
   undoTree(context, swapped)
-  for (const step of [...context.record.steps].reverse()) undoContent(context, step)
+  const settled = revertSettings(context)
+  for (const step of [...context.record.steps].reverse()) undoContent(context, step, settled)
+  reformatRestored(context)
   removeCopies(context)
   removeAdded(context, swapped)
 }
@@ -85,5 +99,5 @@ export function undoChange(
   const copies = context.lasting()
   repairTree(doc, origin)
   // The undo knows what it copied, so nothing matched by content is needed.
-  return { ...undone, copies }
+  return { ...undone, copies, returned: { ids: [], was: [] } }
 }
