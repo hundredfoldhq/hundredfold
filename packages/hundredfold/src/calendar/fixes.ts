@@ -7,7 +7,7 @@ import { addDays, formatClock, formatDay, formatDuration, GRID_MIN, toInstant, t
  * with that one thing changed, and offered only when the deadline comes out better.
  */
 
-export type FixKind = "move_deadline" | "make_hard" | "shorten_estimate" | "free_block" | "raise_priority";
+export type FixKind = "move_deadline" | "make_hard" | "shorten_estimate" | "free_block" | "raise_priority" | "set_aside_order";
 
 export interface Fix {
   kind: FixKind;
@@ -20,6 +20,8 @@ export interface Fix {
   blockId?: string;
   busyId?: string;
   title?: string;
+  /** `set_aside_order`: every order between the two. */
+  orderIds?: string[];
   /** Where the fix leaves the deadline. */
   state: DeadlineState;
   shortfallMin: number;
@@ -37,6 +39,8 @@ export interface FixInput {
   busyTitles: readonly NamedBusy[];
   /** Whose blocks a fix may offer to unpin, when the reader may not see every Todo here. All are still placed. */
   mayUnpin?: (todoId: string) => boolean;
+  /** The orders that hold the Todo back, by the earlier one (`orders/between.ts`). */
+  holding?: ReadonlyArray<{ earlier: string; orderIds: string[] }>;
 }
 
 const RANK: Record<DeadlineState, number> = { on_track: 0, at_risk: 1, will_miss: 2, missed: 3 };
@@ -174,6 +178,14 @@ function freeBusy(search: Search): Fix[] {
   }).filter((fix) => fix !== undefined);
 }
 
+function setAsideOrder(search: Search): Fix[] {
+  const { snapshot, todoId, holding = [] } = search;
+  return holding.map(({ earlier, orderIds }) => {
+    const orders = snapshot.orders!.filter((order) => order.later !== todoId || order.earlier !== earlier);
+    return checked(search, { kind: "set_aside_order", orderIds }, { ...snapshot, orders });
+  }).filter((fix) => fix !== undefined);
+}
+
 const best = (fixes: Fix[]): Fix[] =>
   [...fixes].sort((a, b) => RANK[a.state] - RANK[b.state] || a.shortfallMin - b.shortfallMin).slice(0, 2);
 
@@ -186,7 +198,7 @@ export function quickFixes(input: FixInput): Fix[] {
   if (status.state === "missed") return moveDeadline(search);
   const fixes = [
     ...moveDeadline(search), ...makeHard(search), ...shortenEstimate(search),
-    ...best([...freeBusy(search), ...unpinBlocks(search)]), ...raisePriority(search),
+    ...best([...freeBusy(search), ...unpinBlocks(search)]), ...raisePriority(search), ...setAsideOrder(search),
   ];
   return fixes.sort((a, b) => RANK[a.state] - RANK[b.state]);
 }
@@ -203,5 +215,6 @@ export function fixText(fix: Fix, zoneName: string): string {
   if (fix.kind === "make_hard") return "make the deadline hard, so work may go outside the schedule";
   if (fix.kind === "shorten_estimate") return `shorten the estimate to ${formatDuration(fix.estimateMin!)}`;
   if (fix.kind === "raise_priority") return "raise the priority";
+  if (fix.kind === "set_aside_order") return "set aside the order that keeps it waiting";
   return fix.busyId ? `free “${fix.title ?? "Busy"}”` : "unpin a work block";
 }
