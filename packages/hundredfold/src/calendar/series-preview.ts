@@ -99,13 +99,13 @@ function unmade(series: Series, reading: Reading): Array<{ date: string; over: b
   const made = known.periods.get(series.id);
   const early = known.early.get(series.id);
   const dates = periodStarts(series.rule, series.startsOn, firstOwed(series, today), reading.lastDate, series.endsOn);
-  const room = series.kind === "must_do" ? series.stackLimit - (known.open.get(series.id) ?? 0) : Infinity;
+  let room = series.kind === "must_do" ? series.stackLimit - (known.open.get(series.id) ?? 0) : Infinity;
   const owed: Array<{ date: string; over: boolean }> = [];
-  let waited = 0;
   for (const date of dates) {
-    if (early?.has(date)) waited++;
+    // A day made early takes its place in the line when its turn comes.
+    if (early?.has(date)) room--;
     if (made?.has(date)) continue;
-    if (owed.length + waited >= room) break;
+    if (owed.length >= room) break;
     // A period that begins after today cannot be over.
     const over = date <= today && periodEnd(series, zone, date).end <= now;
     // A skippable one that is over is skipped when its successor is due: it is never made (FR-045).
