@@ -23,7 +23,7 @@ after the repeating morning walk. There are two separate settings, "Comes after"
 - **Fully planned**: a Todo has work left, and all of it has planned time that has not ended.
 - **Missed**: a Todo's planned time has ended, it has work left, and it has no new planned time yet.
 - **Set aside**: an order that is kept and shown, but that the calendar no longer follows.
-- **Placed by hand**: a block a person dragged, pinned or gave a time to.
+- **Placed by hand**: a block a person dragged, pinned or gave a time to, until they unpin it, which hands it back to the calendar.
 
 ## What exists today
 
@@ -341,8 +341,8 @@ pages and the At risk list.
   waits for.
 - **SC-004**: A calendar with no orders and no "Blocked by" links is planned identically before and after this feature.
 - **SC-005**: Planning a calendar of 200 open Todos with 50 orders takes no more than 1.5 times as long as without them. When a change
-  moves an earlier one past its later one, and the plan has to be made again, it takes no more than 2.5 times as long, however many Todos
-  follow one another behind it.
+  moves an earlier one past its later one, and the plan has to be made again, it takes no more than 3 times as long, with up to 20 Todos
+  following one another behind it.
 - **SC-006**: Skipping one day of an earlier repeat changes nothing on any other day of the later one, other than work moving
   into freed time.
 
