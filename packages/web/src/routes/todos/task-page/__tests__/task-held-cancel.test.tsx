@@ -3,7 +3,7 @@ import "@/test/preload-menus"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, Route, Routes } from "react-router-dom"
-import { describe, expect, it, vi } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemFullWire, WorkItemTreeNodeWire } from "@/lib/api"
 import TaskPage from "../task-page"
 
@@ -45,22 +45,35 @@ const item: WorkItemFullWire = {
   createdAt: "2026-01-01T00:00:00.000Z", updatedAt: "2026-01-01T00:00:00.000Z", closedAt: null,
 }
 
+function open(children: WorkItemTreeNodeWire[] = []) {
+  calls.getWorkItem.mockResolvedValue({ workItem: item, spendUsd: 0, events: [], relations: [] })
+  calls.getWorkItemTree.mockResolvedValue({ tree: { root: { ...item, children } as WorkItemTreeNodeWire, totals: { backlog: 1 }, spendUsd: 0 } })
+  calls.setWorkItemStatus.mockResolvedValue({ workItem: { ...item, status: "cancelled", version: 4 } })
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={["/todos/TSK-1"]}>
+        <Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  )
+}
+
+beforeEach(() => vi.clearAllMocks())
+
 describe("cancelling a held Todo from its page", () => {
   it("sends a plain cancel, which the gateway takes", async () => {
-    calls.getWorkItem.mockResolvedValue({ workItem: item, spendUsd: 0, events: [], relations: [] })
-    calls.getWorkItemTree.mockResolvedValue({ tree: { root: { ...item, children: [] } as WorkItemTreeNodeWire, totals: { backlog: 1 }, spendUsd: 0 } })
-    calls.setWorkItemStatus.mockResolvedValue({ workItem: { ...item, status: "cancelled", version: 4 } })
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
-    render(
-      <QueryClientProvider client={client}>
-        <MemoryRouter initialEntries={["/todos/TSK-1"]}>
-          <Routes><Route path="/todos/:todoId" element={<TaskPage />} /></Routes>
-        </MemoryRouter>
-      </QueryClientProvider>,
-    )
+    open()
     fireEvent.click(await screen.findByRole("button", { name: "Cancel this one too" }))
     await waitFor(() => expect(calls.setWorkItemStatus).toHaveBeenCalled())
     const [id, status, , options] = calls.setWorkItemStatus.mock.calls[0]
-    expect([id, status, options?.cascade]).toEqual(["TSK-1", "cancelled", undefined])
+    expect([id, status, options?.cascade ?? false]).toEqual(["TSK-1", "cancelled", false])
+  })
+
+  it("is not offered over an open sub-Todo, which the gateway would refuse", async () => {
+    open([{ ...item, id: "TSK-3", parentId: "TSK-1", depth: 1, children: [] } as WorkItemTreeNodeWire])
+    await screen.findByText("1 sub-Todo still open")
+    expect(screen.getByRole("button", { name: "Cancel this one too" })).toHaveProperty("disabled", true)
+    expect(calls.setWorkItemStatus).not.toHaveBeenCalled()
   })
 })
