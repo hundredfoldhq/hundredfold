@@ -88,6 +88,19 @@ describe("in front of what stays put", () => {
     expect([timesOf(plan, "S1"), timesOf(plan, "S2")]).toEqual([["4 09:00-10:00"], ["4 10:00-12:00"]])
   })
 
+  it("leaves the room a sub-Todo was tried in to others, once the other sub-Todo does not fit", () => {
+    const todos = [todo("S1", { estimateMin: 90, priority: 3 }), todo("S2", { estimateMin: 180 }), todo("U"), todo("L"), todo("M")]
+    const blocks = [
+      block("m-S1", "S1", at(4, "13:00"), at(4, "14:30")),
+      block("m-S2", "S2", at(5, "09:00"), at(5, "12:00")),
+      block("m-U", "U", at(5, "13:00"), at(5, "14:00")),
+      pinned("L", "11:00", "12:00"),
+      pinned("M", "12:00", "13:00"),
+    ]
+    const { plan } = run(snapshot({ todos, blocks, orders: [after("L", "P", PARTS), after("M", "U")] }))
+    expect(timesOf(plan, "U")).toEqual(["4 09:00-10:00"])
+  })
+
   it("pulls no sub-Todo off its preferred time when the other does not fit in front", () => {
     const todos = [todo("S1", { preferred: { time: "14:00", flexMin: 60 } }), todo("S2", { estimateMin: 180 }), todo("L", { fixed: { start: at(4, "12:00"), durationMin: 60 } })]
     const { plan } = run(snapshot({ todos, orders: [after("L", "P", { ...PARTS, must: false })] }))
