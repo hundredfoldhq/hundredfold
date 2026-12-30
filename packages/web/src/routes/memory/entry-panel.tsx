@@ -165,25 +165,39 @@ function Details({ panel, data, props }: { panel: Panel; data: MemoryDetailWire;
   )
 }
 
-function Dialogs({ panel, data, props }: { panel: Panel; data: MemoryDetailWire; props: EntryPanelProps }) {
+interface DialogProps {
+  panel: Panel
+  data: MemoryDetailWire
+  props: EntryPanelProps
+}
+
+function Moving({ panel, data, props }: DialogProps) {
+  const { pending, outcome, setDialog } = panel
+  // Asked of this viewer and not answered yet, or answered and on its way.
+  const ask = outcome?.ask ?? (pending?.type === "move" ? pending.ask : undefined)
+  const move = (store: string, storeName: string) => {
+    void panel.run({ type: "move", store, storeName, version: data.entry.version, ask })?.then((done) => { if (done) setDialog(null) })
+  }
+  // A question put aside is not reported as a failure later.
+  const close = () => {
+    if (ask) forget(props.viewer, data.entry.id)
+    setDialog(null)
+  }
+  return (
+    <MoveDialog
+      entry={data.entry} stores={props.stores} unread={props.unread} onRetry={props.onRetryStores} retrying={props.retryingStores}
+      phone={props.phone} moving={pending?.type === "move"} failure={outcome && !outcome.ok ? outcome.words : null} ask={ask}
+      onClose={close} onMove={move}
+    />
+  )
+}
+
+function Dialogs({ panel, data, props }: DialogProps) {
   const { dialog, pending, outcome, setDialog } = panel
   const failure = outcome && !outcome.ok ? outcome.words : null
   const close = () => setDialog(null)
   const then = (sent: Promise<boolean> | null) => void sent?.then((done) => { if (done) close() })
-  if (dialog === "move") {
-    // Asked of this viewer and not answered yet, or answered and on its way.
-    const ask = outcome?.ask ?? (pending?.type === "move" ? pending.ask : undefined)
-    const move = (store: string, storeName: string) => then(panel.run({ type: "move", store, storeName, version: data.entry.version, ask }))
-    return (
-      <MoveDialog
-        entry={data.entry} stores={props.stores} unread={props.unread} onRetry={props.onRetryStores} retrying={props.retryingStores}
-        phone={props.phone} moving={pending?.type === "move"} failure={failure} ask={ask}
-        // A question put aside is not reported as a failure later.
-        onClose={() => { if (ask) forget(props.viewer, data.entry.id); close() }}
-        onMove={move}
-      />
-    )
-  }
+  if (dialog === "move") return <Moving panel={panel} data={data} props={props} />
   if (dialog === "delete") {
     return (
       <DeleteDialog

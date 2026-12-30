@@ -128,22 +128,15 @@ function MoveOut({ entry, ask, moving, onMove, onClose }: Pick<MoveDialogProps, 
   )
 }
 
-export function MoveDialog(props: MoveDialogProps) {
-  const { entry, stores, phone, moving, failure, ask, onMove, onClose } = props
+/** The first step: where it is to go. */
+function ChooseStore(props: MoveDialogProps) {
+  const { entry, stores, moving, failure, onMove, onClose } = props
   const [picked, setPicked] = useState<string | null>(null)
   const chosen = stores.find((store) => store.id === picked && store.id !== entry.store && takesEntries(store)) ?? null
   // Picked, and then closed or taken from this viewer.
   const gone = picked !== null && picked !== entry.store && chosen === null && !props.unread
-  // One dialog for both steps, so that the focus stays in it.
-  if (ask) {
-    return (
-      <Confirm phone={phone} title={`Move this out of ${entry.storeName}?`} onClose={onClose}>
-        <MoveOut entry={entry} ask={ask} moving={moving} onMove={onMove} onClose={onClose} />
-      </Confirm>
-    )
-  }
   return (
-    <Confirm phone={phone} title="Move entry" onClose={onClose}>
+    <>
       <p className="mem-dlg__p mem-say--quiet">It keeps its history. Agents recall it from the new store from now on.</p>
       <Stores {...props} picked={chosen?.id ?? null} onPick={setPicked} />
       <Problems gone={gone} failure={failure} />
@@ -153,6 +146,16 @@ export function MoveDialog(props: MoveDialogProps) {
           {moveWords(moving, chosen)}
         </Button>
       </div>
+    </>
+  )
+}
+
+export function MoveDialog(props: MoveDialogProps) {
+  const { entry, ask, phone, onClose } = props
+  // One dialog for both steps, so that the focus stays in it.
+  return (
+    <Confirm phone={phone} title={ask ? `Move this out of ${entry.storeName}?` : "Move entry"} onClose={onClose}>
+      {ask ? <MoveOut {...props} ask={ask} /> : <ChooseStore {...props} />}
     </Confirm>
   )
 }
