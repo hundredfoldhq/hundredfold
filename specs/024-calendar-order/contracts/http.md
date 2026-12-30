@@ -66,12 +66,18 @@ Who may write is what those routes ask today, of the later one. The earlier one 
 - a block has `outOfOrder: true` when its order with another block is not kept: both blocks do (FR-042);
 - `unscheduled[].reason` may be `waiting_for_order`, with `waitsFor` as `earlier` above;
 - `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above: one entry for each two Todos out of order, on the later one, naming both.
-  A held repeat is one `held` entry, with the repeat's id as both `todoId` and `seriesId` and its title; its days get none of their own.
   A held Todo with a block placed by hand is `held` alone, not also `out_of_order`;
+- a `held` entry has exactly one of two ids, which is how a reader tells them apart, as with previews:
+  - a Todo: `{ "kind": "held", "todoId": "ACM-13", "title": "Send", "earlier": … }`;
+  - a repeat: `{ "kind": "held", "seriesId": "ser_…", "title": "Practice", "earlier": … }`, with no `todoId`. There is one for
+    the repeat, and its days get none for the repeat's own order; a day held by an order or link of its own still has its row.
+    It is told only to a reader of that repeat, so never to a session held to one department, and its `board` and `project`
+    are the repeat's;
 - a block the reader may not open has none of these.
 
 In the operator's attention queue a held Todo has `attentionLane: "held"`, unless its deadline is at risk too, when it has
-`"deadline"`. A held repeat puts its earliest open day's Todo there. A web view that filters the queue by lane has to know `held`.
+`"deadline"`. A held repeat puts its earliest open day's Todo there, one at a time; while it has no open day it is told only under
+At risk and on the repeat. A web view that filters the queue by lane has to know `held`.
 
 A scheduler run's context has `proposal.orders`, `[{ "todoId", "comesAfter", "must"? }]`, for the Todos whose names it is given,
 and one more rule in `rules`; both are absent where there are none.

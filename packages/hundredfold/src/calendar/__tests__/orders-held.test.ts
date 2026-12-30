@@ -5,28 +5,38 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { at, call, expectStatus, MONDAY, planned, readCalendar, settle, startCalendar, stopCalendar } from "./placement-harness.js";
+import { sessionHeaders, writeScopedOrg } from "../../gateway/__tests__/department-scope-harness.js";
 import { clean, close, link, order, repeat, repeatOrder, scheduleOf, todo, unlink, write } from "../orders/__tests__/harness.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "./private-boards-fixture.js";
 
 type Harness = Awaited<ReturnType<typeof startCalendar>>;
+type Row = Record<string, any>;
+/** The held rows of a calendar reply. */
+const held = (view: Row): Row[] => (view.atRisk as Row[]).filter((item) => item.kind === "held");
+/** The repeat's Todos, earliest period first. */
+const daysOf = (seriesId: string) =>
+  db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? ORDER BY period_start").pluck().all(seriesId) as string[];
+const queued = async () => (await import("../orders/held.js")).heldTodoIds(db, "@operator", Date.now());
 let harness: Harness;
 let db: DatabaseType;
 
 beforeAll(async () => {
   harness = await startCalendar();
   db = harness.db;
+  writeScopedOrg();
+  (await import("../../gateway/org-registry.js")).refreshOrg(harness.context.getConfig());
 });
 
 afterAll(stopCalendar);
 beforeEach(async () => {
   await settle();
   clean(db);
+  clearPrivacy(db);
 });
 
 /** Held rows under At risk, as `todo waits-for`. */
 const atRisk = async (): Promise<string[]> =>
-  ((await readCalendar()).atRisk as Array<{ kind: string; todoId: string; earlier: unknown }>)
-    .filter((item) => item.kind === "held")
-    .map((item) => `${item.todoId} ${typeof item.earlier === "string" ? item.earlier : (item.earlier as { id: string }).id}`);
+  held(await readCalendar()).map((item) => `${item.todoId ?? item.seriesId} ${(item.earlier as { id: string }).id}`);
 
 const onDesk = async (): Promise<Array<[string, string]>> => {
   const reply = await expectStatus(call("GET", "/api/work-items?needsAttentionFor=me"), 200);
@@ -36,7 +46,7 @@ const onDesk = async (): Promise<Array<[string, string]>> => {
 const scheduled = (title: string, extra: Record<string, unknown> = {}) => planned(title, { estimateMin: 30, ...extra }, { department: "platform" });
 
 /** `send` comes after `write` by one of the three ways, and `write` is cancelled. */
-async function held(kind: "must_after" | "link" = "must_after") {
+async function holding(kind: "must_after" | "link" = "must_after") {
   const [before, later] = [await todo("Write"), await scheduled("Send")];
   if (kind === "link") await link(before, later);
   else await order(later, before, "must_after");
@@ -46,7 +56,7 @@ async function held(kind: "must_after" | "link" = "must_after") {
 
 describe("a held Todo", () => {
   it.each(["must_after", "link"] as const)("is under At risk and on the desk, held by %s", async (kind) => {
-    const { before, later } = await held(kind);
+    const { before, later } = await holding(kind);
     expect(await atRisk()).toEqual([`${later} ${before}`]);
     expect(await onDesk()).toContainEqual([later, "held"]);
   });
@@ -75,7 +85,7 @@ describe("a held Todo", () => {
     ["it is cancelled too", ({ later }) => close(later, "cancelled")],
     ["it is marked done", ({ later }) => close(later, "done")],
   ])("is no longer held once %s", async (_, end) => {
-    const ids = await held();
+    const ids = await holding();
     await end(ids);
     expect(await atRisk()).toEqual([]);
     expect((await onDesk()).filter(([, lane]) => lane === "held")).toEqual([]);
@@ -94,24 +104,91 @@ describe("a held Todo", () => {
     expect(await atRisk()).toEqual([]);
   });
 
-  it("is told once for a repeat, however many days it has", async () => {
-    const before = await todo("Write");
-    const practice = await repeat("Practice", { stackLimit: 3, leadMin: 3 * 24 * 60 });
-    await repeatOrder(practice.id, before, "must_after");
-    await close(before, "cancelled");
-    expect(await atRisk()).toEqual([`${practice.id} ${before}`]);
-    const days = db.prepare("SELECT todo_id FROM calendar_occurrences WHERE series_id = ? ORDER BY period_start").pluck().all(practice.id) as string[];
-    expect(days.length).toBeGreaterThan(1);
-    // Each day is at risk of its deadline as well, which is what its lane then says; the repeat asks once, on its first day.
-    const { heldTodoIds } = await import("../orders/held.js");
-    expect(heldTodoIds(db, "@operator", Date.now())).toEqual([days[0]]);
-    expect((await onDesk()).map(([id]) => id)).toContain(days[0]);
+  it("can still be worked on, marked done and closed", async () => {
+    const { later } = await holding();
+    for (const status of ["executing", "done"]) await expectStatus(call("POST", `/api/work-items/${later}/status`, { status }), 200);
+    const other = await holding("link");
+    await expectStatus(call("POST", `/api/work-items/${other.later}/status`, { status: "cancelled" }), 200);
+  });
+});
+
+/** `Practice` must come after `Write`, which is cancelled, with several days open. */
+async function heldRepeat(extra: Record<string, unknown> = {}) {
+  const before = await todo("Write");
+  const practice = await repeat("Practice", { stackLimit: 3, leadMin: 3 * 24 * 60, ...extra });
+  await repeatOrder(practice.id, before, "must_after");
+  await close(before, "cancelled");
+  return { before, seriesId: practice.id as string };
+}
+
+describe("a held repeat", () => {
+  it("is one row that names the repeat and no Todo, with the repeat's board", async () => {
+    const { before, seriesId } = await heldRepeat();
+    expect(daysOf(seriesId).length).toBeGreaterThan(1);
+    const rows = held(await readCalendar());
+    expect(rows).toEqual([{
+      kind: "held", seriesId, title: "Practice", board: "platform",
+      earlier: { type: "todo", id: before, title: "Write", status: "cancelled" },
+    }]);
+    const listed = (await expectStatus(call("GET", "/api/calendar/series"), 200)).series as Row[];
+    expect(listed.find((one) => one.id === seriesId)!.orders.after.map((entry: Row) => entry.state)).toEqual(["held"]);
   });
 
-  it("can still be worked on, marked done and closed", async () => {
-    const { later } = await held();
-    for (const status of ["executing", "done"]) await expectStatus(call("POST", `/api/work-items/${later}/status`, { status }), 200);
-    const other = await held("link");
-    await expectStatus(call("POST", `/api/work-items/${other.later}/status`, { status: "cancelled" }), 200);
+  it("leaves a day's row to what holds that day itself", async () => {
+    const { before, seriesId } = await heldRepeat();
+    const [, second] = daysOf(seriesId) as [string, string];
+    const other = await todo("Tune");
+    await link(other, second);
+    await close(other, "cancelled");
+    expect((await atRisk()).sort()).toEqual([`${seriesId} ${before}`, `${second} ${other}`].sort());
+    expect(await queued()).toContain(second);
+  });
+
+  it("is on the desk as its earliest open day, and as the next one once that is closed", async () => {
+    const { before, seriesId } = await heldRepeat();
+    const [first, second] = daysOf(seriesId) as [string, string];
+    expect(await queued()).toEqual([first]);
+    expect((await onDesk()).map(([id]) => id)).toContain(first);
+    await close(first, "done");
+    expect(await queued()).toEqual([second]);
+    expect((await onDesk()).map(([id]) => id)).not.toContain(first);
+    expect(await atRisk()).toEqual([`${seriesId} ${before}`]);
+  });
+
+  it("is under At risk alone while no day of it is open", async () => {
+    const { before, seriesId } = await heldRepeat({ startsOn: "2027-01-25", leadMin: 0 });
+    expect(daysOf(seriesId)).toEqual([]);
+    expect(await atRisk()).toEqual([`${seriesId} ${before}`]);
+    expect(await queued()).toEqual([]);
+    expect((await onDesk()).filter(([, lane]) => lane === "held")).toEqual([]);
+  });
+});
+
+describe("who is told of a held repeat", () => {
+  /** The operator's calendar as a session of `employee` reads it. */
+  const readAs = (employee: string) => {
+    const { id } = harness.registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee } as never);
+    return call("GET", `/api/calendar?owner=@operator&from=${MONDAY}&to=2027-01-10`, undefined, sessionHeaders(id));
+  };
+
+  it("is an employee granted on its private board, and no other", async () => {
+    const { seriesId } = await heldRepeat();
+    makePrivate(db, "platform", { personalOwner: "@operator" });
+    grantEmployee(db, "platform", "eng-dev");
+    const granted = await readAs("eng-dev");
+    expect(granted.status).toBe(200);
+    expect(held(granted.body)).toEqual([expect.objectContaining({ seriesId, title: "Practice" })]);
+    const other = await readAs("eng-qa");
+    expect(other.status).toBe(200);
+    expect(held(other.body)).toEqual([]);
+    expect(JSON.stringify(other.body.atRisk)).not.toContain("Practice");
+    expect(JSON.stringify(other.body.atRisk)).not.toContain(seriesId);
+  });
+
+  it("is no session held to a department, which is refused the calendar", async () => {
+    await heldRepeat();
+    const reply = await readAs("side-dev");
+    expect(reply.status).toBe(403);
+    expect(JSON.stringify(reply.body)).not.toContain("Practice");
   });
 });

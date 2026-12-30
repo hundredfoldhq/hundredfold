@@ -157,6 +157,35 @@ describe("the Planned line, for one who may not open the earlier Todo", () => {
   });
 });
 
+describe("a held repeat on a member's calendar", () => {
+  const heldOf = (view: Row): Row[] => (view.atRisk as Row[]).filter((item) => item.kind === "held");
+
+  it("is told to the member who reads the repeat and to their agent, and not once they lose its board", async () => {
+    const board = (await h.operator("POST", "/api/boards", { name: "Rehearsals" })).body.department as string;
+    const { upsertGrant, removeGrant } = await import("../../accounts/board-members.js");
+    upsertGrant(h.db, { userId: mia.userId, department: board, role: "collaborator", grantedBy: "@operator" });
+    const before = await made("Book the hall");
+    const body = { board, template: { title: "Rehearse" }, rule: { freq: "daily", interval: 1 }, kind: "must_do", startsOn: new Date().toISOString().slice(0, 10) };
+    const created = await h.as(mia, "POST", "/api/calendar/series", body);
+    expect(created.status, created.text).toBe(201);
+    const seriesId = created.body.series.id as string;
+    const ordered = await h.as(mia, "PATCH", `/api/calendar/series/${seriesId}`, { orders: [{ do: "set", earlier: before, kind: "must_after" }] });
+    expect(ordered.status, ordered.text).toBe(200);
+    expect((await h.operator("POST", `/api/work-items/${before}/status`, { status: "cancelled" })).status).toBe(200);
+
+    const agent = agentSession();
+    for (const read of [asMia, asAgent(agent)]) {
+      const rows = heldOf((await read()).view);
+      expect(rows).toEqual([expect.objectContaining({ seriesId, title: "Rehearse", board })]);
+      expect(rows[0]).not.toHaveProperty("todoId");
+    }
+
+    removeGrant(h.db, mia.userId, board);
+    expect((await h.as(mia, "GET", `/api/calendar/series/${seriesId}`)).status).not.toBe(200);
+    expect(heldOf((await asMia()).view)).toEqual([]);
+  });
+});
+
 describe("a person granted the board but not the calendar", () => {
   it("is shown the orders of a Todo, and nothing of why the calendar gives it no time", async () => {
     const { write, send, titles } = await pair();

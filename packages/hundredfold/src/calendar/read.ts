@@ -108,9 +108,10 @@ function blocksIn(query: PlacementQuery, blocks: readonly PlacerBlock[], { title
 /** What is held here, which the placer cannot find: a held Todo has no order left to break. */
 function heldRows(db: DatabaseType, owner: string, now: number) {
   const held = heldOn(db, owner, now);
-  const titles = titlesOf(db, held.filter((item) => !item.seriesId).map((item) => item.todoId));
+  const titles = titlesOf(db, held.flatMap((item) => item.todoId ?? []));
   return held.map((item) => ({
-    kind: "held" as const, ...item, title: (item.seriesId ? readSeries(db, item.seriesId)?.template.title : titles.get(item.todoId)) ?? null,
+    kind: "held" as const, ...item,
+    title: (item.seriesId === undefined ? titles.get(item.todoId) : readSeries(db, item.seriesId)?.template.title) ?? null,
   }));
 }
 

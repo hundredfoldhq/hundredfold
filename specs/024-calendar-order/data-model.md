@@ -121,7 +121,7 @@ A later one from a repeat, while its period is running, is placed no later than 
 | --- | --- |
 | `UnplacedWhy` | `waiting_for_order`, with `waitsFor`: the earlier ids that keep it without time, which are those of its latest floor. Said when it would get more time without its orders |
 | `AtRiskItem` | `{ kind: "out_of_order", todoId, blockId, earlier }`, once for each entry of `orders`, on the later one |
-| `AtRiskItem` | `{ kind: "held", todoId, earlier }` for a Todo; a held repeat once, with its id as `todoId` and `seriesId`, and on the repeat |
+| `AtRiskItem` | `{ kind: "held", todoId, earlier }`. A held repeat is not one: the calendar's view adds `{ kind: "held", seriesId, earlier }` for it, with no `todoId`, and tells it on the repeat too. `todoId` stays required on the placer's `AtRiskItem` and on `runAtRisk` |
 | `RiskReason` | `order: true` when the start came from an order, and its text says "it comes after another Todo" |
 | `FixKind` | `set_aside_order`, with the ids of every order between the two |
 | Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo |

@@ -142,16 +142,23 @@ function pairRow(db: DatabaseType, visibility: Visibility, item: Extract<AtRiskR
   return busyConflict(item.with.id, getWorkItem(item.with.id)?.title ?? null, blockId ?? null);
 }
 
-function atRiskRow(db: DatabaseType, visibility: Visibility, item: AtRiskRow, tell: TellEnd) {
+function atRiskRow(db: DatabaseType, visibility: Visibility, item: AtRiskRow) {
   if (item.kind === "conflict" && item.with.kind === "todo") return pairRow(db, visibility, item);
-  // A held repeat is read by whoever may read the repeat.
-  const readable = "seriesId" in item && item.seriesId ? tell(item.seriesId) !== null : visibility.canReadTodo(item.todoId);
-  return readable ? item : undefined;
+  // A held repeat names no Todo, and `ofReadRepeats` has already left it out for whoever may not read the repeat.
+  if (item.todoId === undefined) return item;
+  return visibility.canReadTodo(item.todoId) ? item : undefined;
 }
 
+/**
+ * A held repeat is shown to whoever may read the repeat and to nobody else. Asked of every reply, private boards or none:
+ * a member can lose a board that is not private, and a session held to a department reads no repeat.
+ */
+const ofReadRepeats = (items: CalendarView["atRisk"], tell: TellEnd): CalendarView["atRisk"] =>
+  items.filter((item) => item.todoId !== undefined || tell(item.seriesId!) !== null);
+
 /** Items about a hidden Todo go. Several hidden blocks over one of the reader's read as one stretch of busy time. */
-function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarView["atRisk"], tell: TellEnd) {
-  const rows = items.flatMap((item) => atRiskRow(db, visibility, item, tell) ?? []);
+function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarView["atRisk"]) {
+  const rows = items.flatMap((item) => atRiskRow(db, visibility, item) ?? []);
   return [...new Map(rows.map((row) => [JSON.stringify(row), row])).values()];
 }
 
@@ -226,12 +233,13 @@ function named(view: CalendarView, tell: TellEnd) {
 /** Without a `tell` no earlier end is named to anybody. */
 export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView, tell: TellEnd = () => null) {
   const ends = named(calendar, tell);
+  const risks = ofReadRepeats(calendar.atRisk, tell);
   const endsOfRisk = <T extends object>(items: readonly T[]) =>
     items.map((item) => ("earlier" in item ? { ...item, earlier: tell(item.earlier as string) } : item));
   const view = {
     ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external),
     previews: previewsReply(db, visibility, calendar.previews),
-    blocks: ends.blocks, unscheduled: ends.unscheduled, atRisk: endsOfRisk(calendar.atRisk),
+    blocks: ends.blocks, unscheduled: ends.unscheduled, atRisk: endsOfRisk(risks),
   };
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
@@ -253,7 +261,7 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
     overdue: view.overdue.filter(readable),
     starts: view.starts.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
-    atRisk: endsOfRisk(atRiskReply(db, visibility, calendar.atRisk, tell)),
+    atRisk: endsOfRisk(atRiskReply(db, visibility, risks)),
     lastRun: lastRunReply(db, visibility, view.lastRun),
     changedSinceSeen,
   };

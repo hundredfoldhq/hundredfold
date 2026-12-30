@@ -7,24 +7,24 @@ import { isOpen, orderWorld, type World } from "./states.js";
  * told once, on the repeat, and on no day of it.
  */
 
-export interface Held {
-  /** The held Todo, or the repeat's id. */
-  todoId: string;
-  seriesId?: string;
-  /** The cancelled Todo it waits for. */
-  earlier: string;
-}
+/**
+ * A held Todo, or a held repeat: exactly one of the two ids, so that nothing takes a repeat for a Todo. `earlier` is the
+ * cancelled Todo it waits for.
+ */
+export type Held = { earlier: string } & ({ todoId: string; seriesId?: never } | { seriesId: string; todoId?: never });
+
+type Later = { todoId: string; seriesId?: never } | { seriesId: string; todoId?: never };
 
 /** Only a cancelled earlier one holds anything, so nothing more is read while there is none. */
 const ANY_SQL = `SELECT EXISTS (SELECT 1 FROM calendar_orders o JOIN work_items e ON e.id = o.earlier_id AND e.status = 'cancelled')
   OR EXISTS (SELECT 1 FROM work_item_relations r JOIN work_items e ON e.id = r.src_id AND e.status = 'cancelled' WHERE r.kind = 'blocks')`;
 
 /** The later end as it is held on `owner`'s calendar, or nothing. */
-function laterOf(world: World, owner: string, id: string): Pick<Held, "todoId" | "seriesId"> | undefined {
+function laterOf(world: World, owner: string, id: string): Later | undefined {
   const end = world.end(id);
   if (end?.series) {
     const calendar = scheduleOwnerOf({ owner: end.series.owner }, { humanAssignee: null });
-    return calendar === owner && end.series.endedAt === null ? { todoId: id, seriesId: id } : undefined;
+    return calendar === owner && end.series.endedAt === null ? { seriesId: id } : undefined;
   }
   return end && isOpen(end) && end.todo!.calendar === owner ? { todoId: id } : undefined;
 }
@@ -41,11 +41,13 @@ export function heldOn(db: DatabaseType, owner: string, now: number): Held[] {
   return [...found.values()];
 }
 
-const FIRST_OPEN_SQL = "SELECT todo_id FROM calendar_occurrences WHERE series_id = ? AND closed_at IS NULL ORDER BY period_start LIMIT 1";
+/** By the Todo's own status too: an occurrence is marked closed by the sweep that follows, not as its Todo closes. */
+const FIRST_OPEN_SQL = `SELECT o.todo_id FROM calendar_occurrences o JOIN work_items w ON w.id = o.todo_id
+  WHERE o.series_id = ? AND o.closed_at IS NULL AND w.status NOT IN ('done', 'cancelled') ORDER BY o.period_start LIMIT 1`;
 
 /** The Todo that stands for each held one on somebody's desk: a repeat's earliest open day, once. */
 export function heldTodoIds(db: DatabaseType, owner: string, now: number): string[] {
-  const ids = heldOn(db, owner, now).map(({ todoId, seriesId }) =>
-    (seriesId ? (db.prepare(FIRST_OPEN_SQL).pluck().get(seriesId) as string | undefined) : todoId));
+  const ids = heldOn(db, owner, now).map((held) =>
+    (held.seriesId === undefined ? held.todoId : (db.prepare(FIRST_OPEN_SQL).pluck().get(held.seriesId) as string | undefined)));
   return [...new Set(ids.filter((id): id is string => id !== undefined))];
 }
