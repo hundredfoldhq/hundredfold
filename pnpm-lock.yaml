@@ -227,6 +227,12 @@ importers:
       '@blocksuite/affine':
         specifier: 0.22.4
         version: 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)(yjs@13.6.33)
+      '@blocksuite/affine-widget-edgeless-selected-rect':
+        specifier: 0.22.4
+        version: 0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
+      '@blocksuite/affine-widget-edgeless-zoom-toolbar':
+        specifier: 0.22.4
+        version: 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@dagrejs/dagre':
         specifier: ^2.0.4
         version: 2.0.4
@@ -242,6 +248,9 @@ importers:
       '@internationalized/date':
         specifier: ^3.12.4
         version: 3.12.4
+      '@preact/signals-core':
+        specifier: ^1.15.0
+        version: 1.15.0
       '@react-aria/ssr':
         specifier: ^3.10.1
         version: 3.10.1(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -290,6 +299,9 @@ importers:
       emojilib:
         specifier: ^4.0.2
         version: 4.0.2
+      lit:
+        specifier: ^3.3.2
+        version: 3.3.3
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
@@ -323,6 +335,9 @@ importers:
       remark-gfm:
         specifier: ^4.0.1
         version: 4.0.1
+      rxjs:
+        specifier: ^7.8.2
+        version: 7.8.2
       tailwind-merge:
         specifier: ^3.5.0
         version: 3.5.0
@@ -332,6 +347,15 @@ importers:
       tw-animate-css:
         specifier: 1.4.0
         version: 1.4.0
+      y-protocols:
+        specifier: ^1.0.7
+        version: 1.0.7(yjs@13.6.33)
+      yjs:
+        specifier: ^13.6.33
+        version: 13.6.33
+      zod:
+        specifier: ^3.25.76
+        version: 3.25.76
     devDependencies:
       '@phosphor-icons/core':
         specifier: 2.1.1

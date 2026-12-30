@@ -1,0 +1,48 @@
+/* The two containers the editor looks for by class name: it scrolls inside one and pans inside the other. */
+.human-note {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  color: var(--text-primary);
+  font-family: var(--font-ui);
+}
+
+.human-note * {
+  box-sizing: border-box;
+}
+
+.human-note .affine-page-viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden auto;
+  container: viewport / inline-size;
+}
+
+.human-note .affine-edgeless-viewport {
+  position: relative;
+  display: block;
+  flex: 1;
+  min-height: 0;
+  overflow: clip;
+  container: viewport / inline-size;
+}
+
+.human-note .page-editor,
+.human-note .edgeless-editor-container {
+  display: block;
+  height: 100%;
+}
+
+/* The editor marks its cards `border`, which is also one of the app's utility classes, and that one draws a
+   frame in the text colour around them. */
+.human-note .affine-block-component.border {
+  border-width: 0;
+}
+
+/* The card tool's Link button makes a link card, which is one of the parts left out. It is the second of the
+   menu's three buttons (picture, link, file). */
+.human-note edgeless-note-menu edgeless-tool-icon-button:nth-of-type(2) {
+  display: none;
+}
