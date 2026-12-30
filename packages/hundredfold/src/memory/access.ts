@@ -42,11 +42,14 @@ export function depositPerson(db: Database, session: Session): string | undefine
   return accountIsOn(db, person) ? person : undefined;
 }
 
-/** What a person is called. The operator has a name once an account is confirmed as theirs. */
+/**
+ * What a person is called. The operator has a name once an account is confirmed as theirs. A personal board outlives its
+ * owner's account, so an account that is gone has no name, and is nobody else's.
+ */
 export function personName(db: Database, person: string): string {
-  const mode = operatorMode(db);
-  const userId = memberIdOf(person) ?? (mode.closed ? mode.account : null);
-  return (userId ? getUserById(db, userId)?.displayName : undefined) ?? "the operator";
+  const mode = person === OPERATOR_ASSIGNEE ? operatorMode(db) : null;
+  const userId = mode ? (mode.closed ? mode.account : null) : memberIdOf(person);
+  return (userId ? getUserById(db, userId)?.displayName : undefined) ?? (mode ? "the operator" : "a former user");
 }
 
 /**

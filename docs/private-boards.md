@@ -34,8 +34,8 @@ An agent that isn't on the board can't find its Todos, and work on the board can
 When an agent reads something from a private board, its chat becomes private to that board's people from then on. The same goes for the
 chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why.
 
-Such a chat can no longer save to shared [memory](memory.md#after-a-chat-has-read-something-private). That is the only thing it is
-refused. The agent is told to keep what it read to itself, and Hundredfold does not check what else it writes, so it could still
+Such a chat can no longer save to shared [memory](memory.md#after-a-chat-has-read-something-private). Of what it writes, only
+memory is limited, and it can't ask a question in its own chat when the operator is not on the board. The agent is told to keep what it read to itself, and Hundredfold does not check what else it writes, so it could still
 repeat it in a comment, a note or a message elsewhere.
 
 ## Make agents of your own
@@ -91,7 +91,7 @@ was said.
 | | Who can see it |
 |---|---|
 | Todos, comments and files on a private board | The people and agents on it |
-| What is in the board's [memory store](memory.md#private-and-personal-stores) | The people and agents on it, and chats acting for one of them |
+| What is in the board's [memory store](memory.md#private-and-personal-stores) | The people and agents on it, and chats acting for one of them (a chat started on a Todo, on that Todo's board alone) |
 | A private board somebody else owns | You can't open it, even as an instance owner |
 | That the board exists, its name, and who is on it | Instance owners, in **Settings > People** |
 | What work on it costs | Instance owners, in [Statistics](statistics.md), as totals with no titles or text |

@@ -56,7 +56,7 @@ const byName = (id: string) => `store "${id}"`;
 
 const SAVE = "- Save one fact at a time, in your own words, with what a later reader needs. Never save secrets.";
 const COMPANY_TOO = ' To save something the whole company needs, write with store "company".';
-const ONCE = "- Once marked, this session can save memory only to that private store.";
+const ONCE = "- Once marked, this session can no longer save to shared memory.";
 const NOWHERE_ELSE = "- This session can save memory nowhere else.";
 const READING = "Reading one marks this session private for good: only that board's members can open it.";
 const UNREADABLE = "- Your writes go to a private store you cannot read; you are told only that they were stored.";
@@ -121,6 +121,31 @@ describe("the private lines of the Memory section", () => {
         restore();
       }
     }
+  });
+
+  it("does not call the store of an account that is gone the operator's", () => {
+    // A personal board outlives its owner's account, and so does a grant on it.
+    p.hideFromAll("vault");
+    w.h.db.prepare("UPDATE board_privacy SET personal_owner = 'user:gone' WHERE department = 'vault'").run();
+    p.grant("vault", "support-agent");
+    const session = w.session("support-agent").id;
+    expect(bullets(session)[2]).toBe(`- You may read these private stores by naming them: a former user (personal), ${byName("board:vault")}. ${READING}`);
+    expect(section(session)).not.toContain("operator");
+  });
+
+  it("names no store it may not read in what a session is told it received", () => {
+    // A closed department's agent is held to its own department's private store, whatever else it is granted on.
+    p.hide("walled");
+    p.hide("vault");
+    p.grant("vault", "walled-agent");
+    const session = w.session("walled-agent").id;
+    marks.recordMarks(w.h.db, session, ["walled"]);
+    marks.recordMarks(w.h.db, session, ["vault"]);
+    const rules = instructions.toldMemory(w.h.context.getConfig(), session)!;
+    expect(rules.scope.received).toEqual(["board:walled"]);
+    const told = instructions.memoryNotice(rules, { newlyMarked: true });
+    expect(told).toContain("received private content from Walled, so");
+    expect(`${told} ${section(session)}`).not.toContain("Vault");
   });
 
   it("offers the deposit alone to a session that acts for someone whose board it is not on", () => {

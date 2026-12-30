@@ -29,7 +29,8 @@ API instead of the tool.
 
 Phase 3 adds, each only when it is true. A personal store is named by its owner, as "Alex (personal)", since every
 personal board has the same name; only the section and the notice do this. The owner's name is cleaned and cut as a
-board's is, before "(personal)" is added; an owner with no name that shows leaves the store's own. A private store is passed by its id,
+board's is, before "(personal)" is added; an owner with no name that shows leaves the store's own, and one whose
+account is gone is "a former user". A private store is passed by its id,
 `board:<slug>`: its name is not an id, and `personal` alone is the store of whoever the session acts for.
 
 Where the session's own store is private and it is not marked yet, a line follows the write line:
@@ -43,7 +44,7 @@ After the recall line, in this order:
 ```text
 - You may read these private stores by naming them: Alex (personal), store "board:personal"; Vault, store "board:vault". Reading one marks this session private for good: only that board's members can open it.
 - You act for Alex. To file something personal for them without reading their store, write with store "personal". It tells you only that it was stored.
-- Once marked, this session can save memory only to that private store.
+- Once marked, this session can no longer save to shared memory.
 ```
 
 The list holds every private store the session may read and does not recall by default. "No other store is available
@@ -91,6 +92,14 @@ It names the private stores it may read whose boards the session holds a mark of
 a person's own agent. Where that is more than the one store it writes to, the last sentence names the write store
 instead of "that store". With no such mark (the session is private only through its Todo's board, which marks nothing
 for good), or once the conversation has heard it is marked, the line is "You now write to …" as for any change.
+
+Where the session's own store is private and it is not marked yet, the "You now write to …" line carries the section's
+"Writes there are stored without showing you what it holds. To read it, name it (store "board:support"); that marks this
+session private for good." after its first sentence: a conversation that keeps its first section learns it nowhere else.
+
+A running conversation is not told of a change in which other private stores it may name (the change is judged on the
+write store, the recall list and whether the company may be named). A new conversation's section lists them, and a
+refusal gives the reason.
 
 A board is named only when the session may read it; otherwise "a private board".
 

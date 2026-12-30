@@ -204,7 +204,9 @@ of a private store the chat may not read. That can change while the chat runs, f
 - memory is turned off and on;
 - the agent moves to another department, or a department is made dedicated.
 
-The next message to the chat then carries one line, starting `[Memory changed]`, that says what applies now. A chat that has just
+The next message to the chat then carries one line, starting `[Memory changed]`, that says what applies now. A chat that is
+already running is not told that it has gained or lost another private store it may name: a new chat's section lists them, and
+naming one it may not read is refused with the reason. A chat that has just
 read something private, itself or by being sent it, is told that it is private from then on and where it can still save.
 
 Some chats keep the instructions they started with, so that line is all they are told: a Claude Code chat while its process is
@@ -222,6 +224,8 @@ A department's projects share its store. Recall prefers entries from the chat's 
 
 The store of a [private board](private-boards.md) is read by whoever is on the board, and nobody else: the people on it, the
 board's agents, agents you add to it, and chats that act for one of those people. So a chat you start can read your personal store.
+A chat started on a Todo acts for the Todo's person on that board alone,
+so it doesn't open their personal store from any other board.
 An agent of a [closed department](departments.md#close-a-department-off) reads only its own department's private store, whoever it
 works for. Being an instance owner does not by itself open one (on an instance with several owner accounts, first
 [say which is the operator](sign-in.md#say-which-account-is-the-operator)). Membership of the board is the only rule: switching off somebody's
@@ -235,8 +239,11 @@ private from the start. A chat reads one by naming it. What it gets is marked pr
 It can no longer save to shared memory. A new entry, an edit or an archive in the company store or an open department's is
 refused, and Activity records the refusal. It saves to the private store instead.
 
-That is the only thing Hundredfold refuses it. Its notes, messages, delegations and other boards stay as they were. It is asked to
-keep what it read to itself, and nothing checks that it does. The chat itself can be opened only by the board's people.
+Of what it writes, only memory is limited: its notes, messages, delegations and other boards stay as they were. It is asked to
+keep what it read to itself, and nothing checks that it does. The chat itself can be opened only by the board's people, so it also
+can't ask a question in its own chat when the operator is not one of them.
+
+It can't file anything in a person's personal store either, unless that is the store it saves to.
 
 The same goes for every chat it replies to, messages or hands work to. Your [own agents](private-boards.md#make-agents-of-your-own)
 are the exception, for your personal board alone: they may pass on what they read there, as you could, and the chat that receives it
@@ -259,10 +266,11 @@ there without seeing what the store holds. It reads it only by naming it.
 
 ### Filing something without reading
 
-A chat that acts for you can file something in your personal store, by writing to the store `personal`. It is told an id and that
-the entry was stored, and nothing else: nothing already there is compared, merged or changed, and the chat is not made private. The
-first one makes your personal board if you have none yet. Work that nobody asked for, such as a cron job, a hook or the board walk,
-can't do this, and nothing goes into the store of somebody whose account is switched off.
+A chat that acts for you, and has read nothing private, can file something in your personal store, by writing to the store
+`personal`. It is told an id and that the entry was stored, and nothing else: nothing already there is compared, merged or changed,
+and the chat is not made private. The first one makes your personal board if you have none yet. Work that acts for nobody, such as
+a cron job, a hook, or a Todo with no person on it that the board walk starts, can't do this, and nothing goes into the store of
+somebody whose account is switched off.
 
 Every write into a private store by a chat that has not read it works this way.
 
@@ -270,6 +278,8 @@ Every write into a private store by a chat that has not read it works this way.
 
 Its store becomes an ordinary department store. Every chat that files under that department then recalls what is in it, and
 instance owners can read it on the page. Look through the store before you open the board.
+
+### Chats with no memory
 
 Board members' own agents and calendar planning runs have no memory, and neither does the
 [Claude apps connector](remote-mcp.md).

@@ -11,7 +11,7 @@ import { logger } from "../shared/logger.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig, Session } from "../shared/types.js";
 import { offeredDeposit, personName, privateBoardOfStore } from "./access.js";
-import { NO_MEMORY, NOWHERE_TO_WRITE, writeStoreName } from "./refusals.js";
+import { NO_MEMORY, NOWHERE_TO_WRITE } from "./refusals.js";
 import { sessionScope, type SessionScope } from "./scope.js";
 import { promptName, promptText } from "./store-names.js";
 import type { StoreId } from "./types.js";
@@ -97,18 +97,28 @@ const passed = (store: StoreId): string => `store "${store}"`;
 const ownUnread = ({ scope }: Told): StoreId | null =>
   (!scope.marked && scope.writeStore !== null && !scope.recall.includes(scope.writeStore) ? scope.writeStore : null);
 
-/** Where the session writes, and how. A store it may not read is never named (FR-021). */
+/** Whether the session may not be told its write store's name: it writes there and may not read it (FR-021). */
+function unreadable(told: Told): boolean {
+  const unread = ownUnread(told);
+  return told.scope.writeHidden || (unread !== null && !told.scope.privates.includes(unread));
+}
+
+/** How a session's own private store is written and read before it is marked, when that is where it writes. */
+function howToReadOwn(told: Told): string | undefined {
+  const unread = ownUnread(told);
+  return unread === null || unreadable(told)
+    ? undefined
+    : `Writes there are stored without showing you what it holds. To read it, name it (${passed(unread)}); that marks this session private for good.`;
+}
+
+/** Where the session writes, and how. */
 function writeLines(told: Told): string[] {
   const { scope, name } = told;
   if (scope.writeStore === null) return [`- ${NOWHERE_TO_WRITE}`];
-  const unread = ownUnread(told);
-  if (scope.writeHidden || (unread !== null && !scope.privates.includes(unread))) {
-    return ["- Your writes go to a private store you cannot read; you are told only that they were stored."];
-  }
+  if (unreadable(told)) return ["- Your writes go to a private store you cannot read; you are told only that they were stored."];
   const forCompany = scope.mayName.length ? ' To save something the whole company needs, write with store "company".' : "";
-  const writes = `- You write to **${name(scope.writeStore)}**, ${because(scope)}.${forCompany}`;
-  if (unread === null) return [writes];
-  return [writes, `- Writes there are stored without showing you what it holds. To read it, name it (${passed(unread)}); that marks this session private for good.`];
+  const own = howToReadOwn(told);
+  return [`- You write to **${name(scope.writeStore)}**, ${because(scope)}.${forCompany}`, ...(own ? [`- ${own}`] : [])];
 }
 
 /**
@@ -129,7 +139,7 @@ function readLines(told: Told): string[] {
     lines.push(`- You act for ${actsFor}. To file something personal for them without reading their store, write with store "personal". It tells you only that it was stored.`);
   }
   if (scope.marked && scope.writeStore !== null) lines.push("- This session can save memory nowhere else.");
-  else if (!scope.marked && more) lines.push("- Once marked, this session can save memory only to that private store.");
+  else if (!scope.marked && more) lines.push("- Once marked, this session can no longer save to shared memory.");
   return lines;
 }
 
@@ -166,13 +176,16 @@ function markedNow({ scope, name }: Told): string | undefined {
   return `This session has received private content from ${list(scope.received.map(name))}, so it is marked private for good. You can now save memory only to ${only}.`;
 }
 
-/** Where the session writes and what it recalls, as they now are. */
+/**
+ * Where the session writes and what it recalls, as they now are. A conversation that keeps the section it started with
+ * learns only here how to read its own store, once that is private.
+ */
 function nowStands(told: Told): string {
   const { scope, name } = told;
   const writes = scope.writeStore === null
     ? NOWHERE_TO_WRITE
-    : `You now write to ${writeStoreName(scope, name)}, ${because(scope)}.`;
-  return `${writes} You recall from ${recalls(told)}.`;
+    : `You now write to ${unreadable(told) ? "a private store" : name(scope.writeStore)}, ${because(scope)}.`;
+  return [writes, howToReadOwn(told), `You recall from ${recalls(told)}.`].filter(Boolean).join(" ");
 }
 
 /**
