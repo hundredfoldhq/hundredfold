@@ -11,6 +11,7 @@ import type * as Y from 'yjs'
 import './editor.css'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
+import { forgetImageProxy } from './outside'
 import { openWorkspace } from './workspace'
 
 export interface NoteEditorOptions {
@@ -76,6 +77,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   const mode = options.mode === 'canvas' ? 'edgeless' : 'page'
   const workspace = openWorkspace(options.doc, storeExtensions)
   const { store } = workspace
+  forgetImageProxy(store)
   store.readonly = options.readOnly
   if (!store.root) {
     workspace.close()

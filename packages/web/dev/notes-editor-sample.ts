@@ -78,3 +78,19 @@ export async function fillSample(store: Store, card: string): Promise<void> {
   await page(store, card)
   canvas(store)
 }
+
+/** Where the note below points. None of these hosts may ever be asked for anything by opening it. */
+export const ELSEWHERE = { page: 'https://elsewhere.example/page', picture: 'https://pictures.example/held.png' }
+
+/** A note that already holds a link, a picture that is on the internet and a file that would run if opened. */
+export async function fillHeld(store: Store, card: string): Promise<void> {
+  const linked = new Text([{ insert: 'a page elsewhere', attributes: { link: ELSEWHERE.page } }])
+  store.addBlock('affine:paragraph', { text: linked }, card)
+  store.addBlock('affine:image', { sourceId: ELSEWHERE.picture, width: 320, height: 160 }, card)
+  const file = new File(['<script>window.opener?.postMessage("ran", "*")</script>'], 'page.html', { type: 'text/html' })
+  const sourceId = await store.blobSync.set(file)
+  store.addBlock('affine:attachment', { sourceId, name: file.name, size: file.size, type: file.type }, card)
+  const drawing = new File(['<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><script>1</script></svg>'], 'drawing.svg', { type: 'image/svg+xml' })
+  store.addBlock('affine:image', { sourceId: await store.blobSync.set(drawing), width: 40, height: 40 }, card)
+  canvas(store)
+}

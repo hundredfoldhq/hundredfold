@@ -2,12 +2,13 @@
  * The notes editor on a sample document, on a page of its own, for browser tests and pictures. It is built only
  * by `vite.notes-editor.config.ts`: no screen of the app leads here and none of it is in the shipped build.
  *
- *   ?mode=page|canvas  &dark=1  &readonly=1  &empty=1  &manual=1 (mount nothing until asked)
+ *   ?mode=page|canvas  &dark=1  &readonly=1  &empty=1  &held=1 (a note that points elsewhere)
+ *   &manual=1 (mount nothing until asked)
  */
 import * as Y from 'yjs'
 import '@/routes/app.css'
 import { loadNoteEditor, type NoteEditor } from '@/lib/notes-editor'
-import { fillSample } from './notes-editor-sample'
+import { fillHeld, fillSample } from './notes-editor-sample'
 
 const params = new URLSearchParams(location.search)
 const dark = params.get('dark') === '1'
@@ -16,7 +17,8 @@ document.documentElement.dataset.theme = dark ? 'dark' : 'light'
 const [{ mountNoteEditor }, { seedNote }] = await Promise.all([loadNoteEditor(), import('@/lib/notes-editor/seed')])
 
 const doc = new Y.Doc()
-await seedNote(doc, params.get('empty') === '1' ? undefined : fillSample)
+const sample = params.get('held') === '1' ? fillHeld : fillSample
+await seedNote(doc, params.get('empty') === '1' ? undefined : sample)
 
 const element = document.getElementById('editor')!
 let editor: NoteEditor | null = null
