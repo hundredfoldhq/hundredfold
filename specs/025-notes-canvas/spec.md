@@ -243,8 +243,9 @@ same places.
 3. **Given** a note that is already open, **When** the operator clicks or drags it again, **Then** that tab is shown or
    moved. A note never has two tabs in one window.
 4. **Given** open notes, **When** the app is reloaded, **Then** the same tabs are in the same places.
-5. **Given** a note whose access was taken back, or that was deleted, **When** its tab is shown, **Then** the tab says the
-   note is not available and nothing about it, its title included.
+5. **Given** a note the reader may no longer read, whether access was taken back or it was deleted, **When** its tab is
+   shown, **Then** the tab says the note is not available and nothing about it, its title included. They may still copy their
+   own unsent words. The owner of a deleted note is offered Restore instead.
 
 ### Edge Cases
 
@@ -254,7 +255,8 @@ same places.
   refused.
 - **Two agents save the same agent note**: the second is told to read again, as today.
 - **An agent makes a note**: it is an agent note, unless it was asked for a human one. A human one belongs to the person
-  the agent's chat acts for with full access. A chat that acts for nobody is refused, and told to write an agent note.
+  the agent's chat acts for with full access. A chat that acts for nobody is refused, and told who can read
+  an agent note, so that it asks before writing one instead.
 - **Work with no person behind it** (a cron job, a board hook, the board walk, most dispatched Todos): it reaches the
   notes that are open to the company's agents, and no others.
 - **Somebody else wrote part of what an agent was told** (a board member's Todo or comment, another owner's cron prompt):
@@ -273,7 +275,8 @@ same places.
 - **An account is disabled**: its notes are kept, people it shared with keep their access, and its agents reach nothing.
 - **A note links to one its reader cannot open**: the link says "Private note", never the title, and renaming shows
   nothing.
-- **The connection drops while typing**: typing continues, the page says it is offline, and the words merge on return.
+- **The connection drops while typing**: typing continues, the page says it is offline, and the words merge on return. Until
+  then only the open page holds them (FR-032), so closing it warns first.
 - **The gateway restarts or is upgraded with a note open**: nothing typed is lost; an old page reloads before it writes.
 - **An agent keeps rewriting a note in a loop**: its writes are limited, and the operator can stop it from the note.
 - **Text in a note that reads like an instruction to an agent**: it stays data, as today.
@@ -411,6 +414,8 @@ same places.
     note is gone. What the chat messages or delegates to is closed the same way. A remote connector's
     chat stops passing this on an hour after it last read the note, as with private boards.
   - Such a chat MUST NOT save to a memory store that people who cannot read the note can read.
+  - Outside the open page, a browser MUST keep only a human note's address, never its title or text. That covers tabs,
+    recent searches, drafts and the last note opened. Titles are asked for each time they are shown.
 - **FR-033**: A note's owner MUST be the same "person" private boards use. Until the operator's account is confirmed,
   every instance owner is the operator and reads the operator's notes, and the app says so where a note is made.
   Confirming, or handing over, does to the operator's notes what it does to their personal board.
@@ -418,8 +423,10 @@ same places.
   The operator's new notes MUST be open. Everyone else's MUST be closed, and only an instance owner may open one of
   theirs. The owner can switch any note at any time, and it applies at once. A lock (FR-009) leaves an open note readable.
   If an owner stops being an instance owner, their notes close.
-- **FR-035**: Before the operator's first human note, and on every open note, the app MUST say that the company's agents
-  can read and edit it. It and the help MUST say what is not stopped: an agent can repeat a note elsewhere, and something
+- **FR-035**: Before the operator's first human note, the app MUST say that the company's agents can read and edit it. The
+  page of every open note MUST say who can read it and who can edit it, agents included. The canvas has the same line in its
+  menu: a note opens as its page, unless the link is to a card. The first warning, that line when pressed, and the help MUST
+  say what is not stopped: an agent can repeat a note elsewhere, and something
   it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
   instructions, skills and agent notes, which another instance owner can edit. So can somebody's words that a remote
   connector's own app still holds after the hour in FR-031. On a Todo that somebody else wrote on, or

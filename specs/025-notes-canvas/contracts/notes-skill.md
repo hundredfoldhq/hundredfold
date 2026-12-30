@@ -31,7 +31,8 @@ sure, write an agent note and say where it is.
 
 - `list_notes` and `search_knowledge` leave people's notes out. Start the query with `people:` to look in them: `people:`
   lists them, `people: launch` searches them.
-- Look there only when the task needs it. Reading a person's note closes this chat to anybody who may not read that note.
+- Look there only when the task needs it. Every person's note you read, list or find by searching closes this chat to
+  anybody who may not read that note. Search for a few exact words, and avoid a bare `people:`.
 - A link to a note, `/notes/people/<id>`, is the address `people/<id>.md`.
 - A note you may not read answers as if it did not exist. Say that you cannot open it. Do not look for another way in.
 
@@ -40,8 +41,8 @@ sure, write an agent note and say where it is.
 Write ordinary Markdown. It becomes the rich page by itself: headings, lists, tasks, tables, quotes, code, links and dividers
 turn into real ones. There is no other format to learn and nothing to convert.
 
-`create_note { title, body, folder: "people:" }` makes a note for the person this chat works for. If the chat works for nobody
-it is refused: write an agent note.
+`create_note { title, body, folder: "people:" }` makes a note for the person this chat works for. If it is refused, tell the
+person who asked. Every owner and agent can read an agent note, so write one in its place only if they agree.
 
 To put cards on the canvas, end the body with one block:
 
@@ -54,6 +55,9 @@ To put cards on the canvas, end the body with one block:
 
 `page` is the page itself. Give each new card a name of your own. Leave the block out to leave the canvas as it is.
 
+If the note already has a `canvas` block, keep every line of it and add yours. A line you leave out is removed. To only add,
+use `append` with a block that holds just the new lines: it removes nothing.
+
 ## Safe update rule
 
 Before every update, read it before updating and pass its returned revision as expectedRevision. If the revision conflicts,
@@ -64,7 +68,10 @@ In a person's note:
 - Send back the whole body you read with only your change in it. The gateway merges just that, while they type.
 - Change what you were asked to change. Do not tidy their words.
 - "Its owner has locked this note" means stop. Tell them what you would have changed.
+- If you have been stopped in a note, treat it as locked.
 - They see your change at once, with your name on it, and can undo it. If it is undone, do not put it back.
+- You cannot share, lock, unlock, delete or restore a note, or open or close it to agents. Only its owner can, in the app.
+  Tell them; do not try another way.
 
 ## Writing guidance
 

@@ -61,7 +61,9 @@ Nothing shows a note until this stage is reviewed.
       person's `since`. A test searches every byte sent to a new reader for text removed before.
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
       again within 5 seconds (SC-010). Members through `addGuarded`.
-- [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against the text the agent read. Everything Markdown cannot say is
+- [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
+      the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
+      too; quotes and list items with lists, code and tables in them. Everything Markdown cannot say is
       kept when its block is not touched. Random rounds as in SC-003, then with two agents.
 - [ ] T024 `routes.ts` for a person's own notes: make, read, title, folder, delete, restore, purge, lock, undo, stop.
       `human-notes:changed` in the feeds.
@@ -74,12 +76,16 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T030 The sidebar's one list and its filter, the overview, and an agent note's frame, as in
       [screens.md](contracts/screens.md) (FR-037, FR-038, FR-039). Deleted, private and locked marks. It follows today's one
       setting (FR-026). A member sees no agent notes and no Agents filter (FR-018).
-- [ ] T037 The note's bar, the line that says who can open it, and who else is here (FR-005, FR-035, FR-040). Tests: the reader
+- [ ] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
+      every row of the line's table, the operator not yet confirmed included; pressing it says what is not stopped; the reader
       is never shown to themselves, with the note open in two of their own windows too; an agent goes when it stops.
 - [ ] T038 A tab for each note, as in [screens.md](contracts/screens.md), "Tabs", and one icon for a note everywhere (FR-043,
-      FR-044). Tests: a preview never replaces a chat; one tab for each note; a stored layout holds no title; a note that is
-      gone or closed says nothing of itself; an old `/notes/...` link opens its tab. `docs/workspace.md` says notes are tabs.
+      FR-044). Tests: a preview never replaces a chat; one tab for each note; a stored layout holds no title; on
+      `action: "gone"` the tab, the sidebar and the overview drop the title they hold in memory too, and the owner of a
+      deleted note gets Restore; an old `/notes/...` link and a `/notes/people/<id>` one each open the right tab. `docs/workspace.md` says notes are tabs.
 - [ ] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
+      no draft in the browser's storage, unlike today's editor (`W/routes/notes/note-content.ts:21`), and a warning before
+      a page with unsent words closes (FR-032);
       Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
       directly (FR-020).
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
@@ -97,13 +103,16 @@ Nothing shows a note until this stage is reviewed.
 ## Stage 5: the canvas (US4; FR-010)
 
 - [ ] T040 Page and canvas of one note, cards, shapes, arrows, pen, frames; view-only on a phone.
-- [ ] T041 The `canvas` block for agents: read, add, connect, reword, remove; a bad line changes nothing. The
-      block never shows on the page as code.
+- [ ] T041 The `canvas` block for agents: read, add, connect, reword, remove; a bad line changes nothing;
+      `append` with a block only adds. The block never shows on the page as code.
 - [ ] T042 Everything on a canvas readable as text, in reading order (FR-025).
 
 ## Stage 6: find, keep, take away (US5, US6; FR-013, 015, 016, 017)
 
-- [ ] T050 [P] The index, Notes search, the command palette, and `people:` for agents. A result opens at its block.
+- [ ] T050 [P] The index, Notes search, the command palette, and `people:` for agents. A result opens at its block. The
+      palette's recent items keep a title in the browser today (`W/components/global-search/rows.ts:57`): for a human note
+      they keep the address, and ask for the title (FR-032). Test: open a shared note from the palette, take access back,
+      and neither the palette nor the browser's storage has its title. The same for a deleted note.
 - [ ] T051 [P] History: changes and versions, restoring one.
 - [ ] T052 [P] An agent note into a human note: preview, nothing dropped silently, the original untouched; files the gateway
       reads and `docs/` not offered.

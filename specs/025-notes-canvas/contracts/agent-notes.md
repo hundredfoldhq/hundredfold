@@ -36,7 +36,7 @@ format to ask for.
 
 | Markdown | In the note |
 | --- | --- |
-| `#` to `######` | headings. A first `#` line that repeats the title is left out |
+| `#` to `######` | headings. Only when a note is made, by `create_note` or by copying an agent note, a first `#` line that repeats the title is left out. `update_note` keeps it |
 | `-`, `1.`, `- [ ]`, nested | bullets, numbers and tasks that can be ticked |
 | table | a table. Bold, code and links in cells are kept |
 | `>` | a quote |
@@ -44,12 +44,16 @@ format to ask for.
 | `---` | a divider |
 | bold, italic, struck, code, link | the same |
 | link to another note's address | a link to that note |
-| `![text](address)` | a picture from the internet, which loads when clicked (FR-020) |
+| `![text](address)` | a picture from the internet, which loads when clicked (FR-020). With the address `read_note` gave for a picture in this note, that picture |
+| a picture with any other address, such as a file's path, or one in a table cell | the same characters, as plain text. The gateway never opens the path |
+| a list, code or a table inside a quote or a list item | stays inside it where the editor can hold it. Otherwise the whole quote or item is kept as written, in a code block, and never split |
+| a footnote mark, maths or a tag such as `<br>` within a sentence | the same characters, as plain text, where they were |
 | the `canvas` block | cards and arrows on the canvas |
-| anything else: HTML, footnotes, maths, front matter | kept as it was written, in a code block. Never dropped (FR-013) |
+| any other block: HTML, a footnote's text, maths, front matter | kept as it was written, in a code block. Never dropped (FR-013) |
 
-Read back, the text is the same, but not always letter for letter: spacing between lists and a code language's short name
-may differ. So the revision always stands for the text `read_note` gave, not for the text that was sent.
+Read back, every word is there and in the same order, but not always letter for letter. Spacing between lists and a code
+language's short name may differ, and a block with no rich form comes back inside a code fence. Sending back what `read_note`
+gave, unchanged, changes nothing in the note. The revision always stands for the text `read_note` gave, not for the text that was sent.
 
 ## The canvas block
 
@@ -78,7 +82,9 @@ arrow a7 -> b2: if they say yes
 `update_note { path, expectedRevision, title?, body? | append? }`
 
 The gateway compares `body` with the text that `expectedRevision` stands for, and merges only the difference. `append` adds
-at the end of the page, before the canvas block.
+at the end of the page, before the canvas block. A `canvas` block in the appended text only adds: its cards and arrows join
+the ones there, and nothing is removed. Its arrows may name cards already there. A `card` line with a name already there
+refuses the save, as a line that cannot be read does: to change a card, send `body`.
 
 | Case | Answer |
 | --- | --- |
@@ -92,8 +98,8 @@ at the end of the page, before the canvas block.
 ## Making one
 
 `create_note { title, body?, folder: "people:" }` makes a human note for the person the chat acts for with full access. For
-anybody else it is refused: "This chat acts for nobody, so write an agent note." Without that folder it makes an agent note,
-as today. `people:` cannot be a real folder's name on Windows; a real one elsewhere can still be written to by its files.
+anybody else it is refused: "This chat acts for nobody, so it cannot make a person's note. Every owner and agent can read an
+agent note." Without that folder it makes an agent note, as today. `people:` cannot be a real folder's name on Windows; a real one elsewhere can still be written to by its files.
 
 ## Never for an agent
 

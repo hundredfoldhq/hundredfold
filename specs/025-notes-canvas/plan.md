@@ -257,6 +257,9 @@ their own name and a pair of tabs.
 - A note is a new kind of tab, `note:`, beside the twelve the app has (`W/components/shell/tabs/registry.ts:290`). Today every
   note shares the one Notes page tab (`W/components/shell/tabs/app-tabs.ts:63`), which stays for the overview. Its address does
   not change, so old links open the right tab.
+- A human note's link is `/notes/people/<id>`, and `#<block>` after it goes to a block or a card. Today's links start `all`,
+  `f` or `n` after `/notes/`, so none can be mistaken for it. It is read before the rule that puts `knowledge/` in front of a
+  path (`W/routes/notes/notes-route.ts:40`).
 - Dragging uses what chats and consoles use (`W/routes/chat/chat-session-dnd.ts:39`). The layout refuses most tabs dragged in from
   outside (`W/routes/chat/layout/tab-kind.ts:60`), so notes are added to those it takes.
 - The preview rule for chats takes chats only (`W/routes/chat/layout/split-layout.ts:683`). Notes get the same rule beside it: a

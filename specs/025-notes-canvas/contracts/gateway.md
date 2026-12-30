@@ -9,8 +9,8 @@ remote connector.
 | Route | Who | What |
 | --- | --- | --- |
 | `GET /api/human-notes` | person | own notes, and those shared with them |
-| `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }` |
-| `POST /api/human-notes/preview` | operator | `{ fromNote }`: what cannot be carried over (FR-013) |
+| `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }`. `fromNote` is refused to a person who may not read agent notes, and for a file FR-015 names |
+| `POST /api/human-notes/preview` | person who may read agent notes | `{ fromNote }`: what cannot be carried over (FR-013). The same refusals |
 | `GET /api/human-notes/:id` | who may read | details, the caller's role, and the text for the first draw |
 | `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner | |
 | `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges |

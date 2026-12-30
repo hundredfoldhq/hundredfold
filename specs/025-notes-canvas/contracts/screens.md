@@ -72,8 +72,19 @@ The bar holds five things at most, left to right:
 | Share | The owner only |
 | More | Canvas, lock, hide from agents, history, move, export, delete |
 
-Under the title, one quiet line says who can open the note: "Only you and the company's agents can open this". It changes
-with sharing, locking and hiding. On the canvas it is the first line of More. This is how FR-035 is met on an open note.
+Under the title, one quiet line says who can read and who can edit the note (FR-035):
+
+| The note | The line |
+| --- | --- |
+| The operator's, as made | "Only you and the company's agents can read and edit this" |
+| Locked, whoever owns it | Agents move to "can read it", as in "Only you can edit this. The company's agents can read it" |
+| Closed to the company's agents, or a board member's own | "Only you, and agents working for you, can read and edit this" |
+| Shared | The people come after "you", by name up to two and then as a number. Who can only read is said apart: "Ana can read it" |
+| The operator's, before their account is confirmed | The other owners are named, because they can read it too (FR-033) |
+| Somebody else's, shared with the reader | Whose it is, what the reader may do, and whether the company's agents can read or edit it |
+
+Pressing the line shows everyone who can open the note and what each may do, and below that what is not stopped, in the words
+the help uses. On the canvas the same line is the first in More.
 
 **Who else is here**
 
@@ -99,6 +110,9 @@ with sharing, locking and hiding. On the canvas it is the first line of More. Th
 
 It looks like the file it is: a frame with the file's name in code letters, when it changed, and **Edit Markdown**, which
 opens today's editor. The bar holds where it is, **Copy to my notes** (FR-013) and More. No Share, no canvas, nobody else here.
+
+**Copy to my notes** is there for everyone who gets agent notes, and the copy belongs to whoever pressed it. It is left out on
+the files FR-015 names.
 
 ## On a phone
 
