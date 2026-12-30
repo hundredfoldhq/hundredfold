@@ -2,7 +2,7 @@ import { useRef } from "react"
 import { useNavigate } from "react-router-dom"
 import type { CalendarWire, DeadlineWire } from "@/lib/calendar-api"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
-import { Flag, Repeat, TriangleAlert } from "@/components/ui/icon"
+import { Check, Flag, Repeat, TriangleAlert } from "@/components/ui/icon"
 import { boardLook } from "../board"
 import { Anchored } from "../detail/anchored"
 import { EventDetail } from "../detail/event-detail"
@@ -73,7 +73,7 @@ export function DueSheet({ day, data, owner, zone, onClose }: SheetProps) {
         {any.map((entry) => {
           if (entry.kind === "preview") return <RepeatRow key={entry.key} entry={entry} owner={owner} line={anyLine(entry)} />
           if (entry.kind === "event") return <EventRow key={entry.key} entry={entry} data={data} owner={owner} line={anyLine(entry)} />
-          return <button key={entry.key} type="button" className="cal-mi" onClick={() => open(entry.todoId)}><Repeat size={20} aria-hidden /><span><b>{entry.title}</b><small>{anyLine(entry)}</small></span></button>
+          return <button key={entry.key} type="button" className="cal-mi" onClick={() => open(entry.todoId)}>{entry.kind === "todo" && entry.done ? <Check size={20} aria-hidden /> : <Repeat size={20} aria-hidden />}<span><b>{entry.title}</b><small>{anyLine(entry)}</small></span></button>
         })}
       </DialogContent>
     </Dialog>

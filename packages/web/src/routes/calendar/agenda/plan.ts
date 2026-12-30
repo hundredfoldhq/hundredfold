@@ -174,6 +174,8 @@ function isEveryday(item: CalendarItem, { left, recurring }: Reading): boolean {
 }
 
 function isEverydayAny(entry: AnyTimeEntry, { left }: Reading): boolean {
+  // What was done is told of its own day.
+  if (entry.kind === "todo" && entry.done) return false
   if (entry.kind === "todo" || entry.kind === "start") return left.todoIds.has(entry.todoId)
   return entry.kind === "preview" && left.seriesIds.has(entry.preview.seriesId)
 }

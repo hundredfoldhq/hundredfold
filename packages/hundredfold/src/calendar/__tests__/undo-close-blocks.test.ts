@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, blocksOf, call, createTodo, emptyCalendar, expectStatus, MONDAY, planned, settle, spans, startCalendar, stopCalendar } from "./placement-harness.js";
 
-/** Closing a Todo takes its coming blocks off the calendar a moment later. Undoing the close puts them back. */
+/** Closing a Todo gives up the time of its coming blocks, which stay where they are. Undoing the close has them hold it again. */
 
 type Harness = Awaited<ReturnType<typeof startCalendar>>;
 let h: Harness;
@@ -17,11 +17,12 @@ beforeEach(() => {
 
 const move = (id: string, body: Record<string, unknown>) => expectStatus(call("PUT", `/api/work-items/${id}/status`, body), 200);
 const close = async (id: string) => {
+  const before = await plan(id);
   await move(id, { status: "done" });
-  // The repair that takes the blocks runs a moment after the close.
+  // The repair that gives up their time runs a moment after the close.
   vi.setSystemTime(Date.now() + 1_000);
   await settle();
-  expect(await blocksOf(id)).toEqual([]);
+  expect(await plan(id)).toEqual(before);
 };
 const undo = async (id: string) => {
   await move(id, { status: "backlog", undoClose: true });
@@ -70,9 +71,10 @@ async function familyAndAfter() {
 }
 
 const closeFamily = async (family: string[]) => {
+  const before = await plan(...family);
   await move(family[0]!, { status: "done", cascade: true });
   await later();
-  expect(await plan(...family)).toEqual(family.map(() => []));
+  expect(await plan(...family)).toEqual(before);
 };
 
 describe("the blocks of a Todo whose close was undone", () => {
@@ -114,13 +116,13 @@ describe("the blocks of a Todo whose close was undone", () => {
     expect(spans(await blocksOf(todo))).toEqual(["04 10:00-11:00"]);
   });
 
-  it("stay away when their time has passed", async () => {
+  it("are still where they were when their time has passed", async () => {
     const todo = await createTodo({ title: "Undone late" });
     await place(todo, "14:00", "15:00");
     await close(todo);
     vi.setSystemTime(new Date(at(MONDAY, "16:00")));
     await undo(todo);
-    expect(await blocksOf(todo)).toEqual([]);
+    expect(await plan(todo)).toEqual([["04 14:00-15:00"]]);
   });
 
   it("stay away when busy time was added over them meanwhile", async () => {
@@ -280,7 +282,8 @@ describe.each([["undone", { undoClose: true }], ["opened again", {}]] as const)(
     const before = await plan(...ids);
     await move(ids[0]!, { status: "done" });
     await later();
-    expect(await plan(ids[0]!)).not.toEqual([before[0]]);
+    // One under way ends with its Todo; one to come stays where it is.
+    expect(await plan(ids[0]!)).toEqual([before[0]![0] === "04 09:00-10:00" ? ["04 09:00-09:20"] : before[0]]);
     await reopen(ids[0]!);
     expect(await plan(...ids)).toEqual(before);
   });
@@ -344,7 +347,7 @@ describe("an undone close whose plan can't go back whole", () => {
       other = await handPlaced("B", "10:30", "11:30");
       await busy("10:00", "10:30");
     });
-    expect(await plan(todo)).toEqual([[]]);
+    expect(await plan(todo)).toEqual([["04 10:00-11:00"]]);
     await undo(todo);
     await repairAgain();
     expect(await plan(todo, other)).toEqual([["04 10:00-11:00"], ["04 10:30-11:30"]]);
