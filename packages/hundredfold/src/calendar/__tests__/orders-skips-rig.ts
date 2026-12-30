@@ -73,14 +73,19 @@ export async function startSkips() {
     return (await ok(request, 201)).series.id as string;
   }
 
+  /** The clock moves on after an order: only a skip made later than it takes a day with it. */
   const order = async (later: string, earlier: string, kind: "after" | "must_after" = "must_after") => {
     vi.setSystemTime(Date.now() + 1_000);
-    return ok(h.operator("PATCH", `/api/calendar/series/${later}`, { orders: [{ do: "set", earlier, kind }] }));
+    const reply = await ok(h.operator("PATCH", `/api/calendar/series/${later}`, { orders: [{ do: "set", earlier, kind }] }));
+    vi.setSystemTime(Date.now() + 1_000);
+    return reply;
   };
 
   /** An order no route would take from one caller, as between two people's calendars, written as `orders/store.ts` keeps one. */
-  const orderRow = (later: string, earlier: string): void =>
-    void insertOrder(db, { later, earlier, kind: "must_after" }, { by: "@operator", at: new Date().toISOString() });
+  const orderRow = (later: string, earlier: string): void => {
+    insertOrder(db, { later, earlier, kind: "must_after" }, { by: "@operator", at: new Date().toISOString() });
+    vi.setSystemTime(Date.now() + 1_000);
+  };
 
   const days = (seriesId: string) => db.prepare(`SELECT todo_id AS todoId, period_start AS date, outcome, closed_at AS closedAt, reopened_at AS reopenedAt
     FROM calendar_occurrences WHERE series_id = ? ORDER BY period_start`).all(seriesId) as

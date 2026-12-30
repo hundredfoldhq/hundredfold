@@ -55,16 +55,6 @@ describe("skipping the earlier one of a pair", () => {
     expect(rows()).toEqual(before);
   });
 
-  it("is caught up with by the next sweep where nothing did it at the time", async () => {
-    const earlier = await s.repeat("Warm-up");
-    const later = await s.repeat("Practice");
-    await s.skip("operator", s.today(earlier));
-    await s.quiet();
-    await s.order(later, earlier);
-    s.sweep();
-    expect(s.statusOf(s.today(later))).toBe("cancelled");
-  });
-
   it("follows a chain in one sweep", async () => {
     const [a, b, c] = [await s.repeat("First"), await s.repeat("Second"), await s.repeat("Third")];
     await s.order(b, a);

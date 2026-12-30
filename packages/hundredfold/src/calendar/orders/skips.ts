@@ -9,7 +9,7 @@ import { hasOpenBelow, liveWorkOn } from "../series-live-work.js";
 import { readSeries, type Occurrence, type OccurrenceOutcome, type Series, type SweepContext } from "../series.js";
 import { MINUTE_MS } from "../time.js";
 import { matchedDay, repeatDays, waitingDay, type RepeatDays } from "./pairs.js";
-import { isSeriesId, memoById, type Edge } from "./rows.js";
+import { isSeriesId, memoById, takesLaterDay, type Edge } from "./rows.js";
 import { orderWorld } from "./states.js";
 
 /**
@@ -109,8 +109,8 @@ const moverOf = (db: DatabaseType, todoId: string): Mover | undefined => moverFr
 const releaserOf = (db: DatabaseType, earlier: readonly string[]): Mover | undefined =>
   moverFrom(db.prepare(LATEST_REOPENING_SQL).get(JSON.stringify(earlier)) as Move | undefined) ?? moverOf(db, earlier[0]!);
 
-const statusOf = (db: DatabaseType, todoId: string): string | undefined =>
-  db.prepare("SELECT status FROM work_items WHERE id = ?").pluck().get(todoId) as string | undefined;
+const closeOf = (db: DatabaseType, todoId: string): { status: string; closedAt: string | null } | undefined =>
+  db.prepare("SELECT status, closed_at AS closedAt FROM work_items WHERE id = ?").get(todoId) as { status: string; closedAt: string | null } | undefined;
 
 /** A repeat is moved only while its calendar is on and its owner is there, as the sweep makes and closes nothing otherwise. */
 const movable = ({ db, config }: SweepContext, series: Series): boolean => isPlaced(db, series.owner, config) && ownerIsActive(db, series.owner);
@@ -146,12 +146,16 @@ type DaysOf = (seriesId: string) => RepeatDays;
 
 const daysReader = (ctx: SweepContext): DaysOf => memoById((seriesId) => repeatDays(ctx, readSeries(ctx.db, seriesId)!));
 
-/** The Todos of the earlier repeats' days matched with this day of a later one, over the orders `edges`. */
-function matchedTodos(days: DaysOf, later: string, edges: readonly Edge[] | undefined, date: string): string[] {
+/** The Todo of an earlier repeat's day matched with a later one's, and the order that matches them. */
+interface Matched { edge: Edge; todoId: string }
+
+/** Those of this day of a later repeat, over the orders `edges`. */
+function matchedTodos(days: DaysOf, later: string, edges: readonly Edge[] | undefined, date: string): Matched[] {
   return (edges ?? []).flatMap((edge) => {
     const earlier = days(edge.earlier);
     const matched = matchedDay(days(later), earlier, date);
-    return (matched === undefined ? undefined : earlier.todoOn(matched)) ?? [];
+    const todoId = matched === undefined ? undefined : earlier.todoOn(matched);
+    return todoId === undefined ? [] : [{ edge, todoId }];
   });
 }
 
@@ -163,11 +167,14 @@ const WORKED_ON_SQL = `
   WHERE c.rowid = ${latestMoveRow("@earlier")} LIMIT 1`;
 
 /**
- * The cancelled Todo a later repeat's day is to be skipped for, if there is one among those matched with it. Work that was
- * under way when that one was cancelled stays open, though it has paused since.
+ * The cancelled Todo a later repeat's day is to be skipped for, if there is one among those matched with it: one cancelled
+ * before the order counted takes nothing. Work that was under way when it was cancelled stays open, though it has paused since.
  */
-function skippedBy(db: DatabaseType, matched: readonly string[], later: string): string | undefined {
-  return matched.find((earlier) => statusOf(db, earlier) === "cancelled" && db.prepare(WORKED_ON_SQL).get({ later, earlier }) === undefined);
+function skippedBy(db: DatabaseType, matched: readonly Matched[], later: string): string | undefined {
+  return matched.find(({ edge, todoId }) => {
+    const earlier = closeOf(db, todoId);
+    return earlier?.status === "cancelled" && takesLaterDay(edge, earlier.closedAt) && db.prepare(WORKED_ON_SQL).get({ later, earlier: todoId }) === undefined;
+  })?.todoId;
 }
 
 function skipOne(ctx: SweepContext, moves: PairMoves, series: Series, occurrence: Occurrence, earlier: string): boolean {
@@ -278,7 +285,7 @@ function releaseOf(ctx: SweepContext, day: Returnable, { pairs, days }: Returns)
   if (!series || series.endedAt !== null || !movable(ctx, series)) return undefined;
   const matched = matchedTodos(days, series.id, pairs().get(series.id), day.periodStart);
   if (skippedBy(ctx.db, matched, day.todoId) !== undefined) return undefined;
-  const mover = releaserOf(ctx.db, [day.earlier, ...matched]);
+  const mover = releaserOf(ctx.db, [day.earlier, ...matched.map(({ todoId }) => todoId)]);
   return mover && { series, mover };
 }
 

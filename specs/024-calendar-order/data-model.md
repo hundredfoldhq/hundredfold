@@ -11,6 +11,7 @@ keys, and a reader tolerates a missing Todo or repeat.
 | `later_id` | TEXT, not null | A Todo id, or a repeat's `ser_…` |
 | `earlier_id` | TEXT, not null | The same |
 | `kind` | TEXT, `after` or `must_after` | "Comes after", "Must come after" |
+| `must_since` | TEXT, null for `after` | When it last began to count as "Must come after": written when it is made so, when its kind changes to that, and when it is counted again. A pair's later day is skipped only for an earlier Todo closed after it (research R6) |
 | `set_aside_by`, `set_aside_at` | TEXT, both null or both set | A person's choice (FR-035) |
 | `created_by`, `created_at` | TEXT, not null | Which of two is newer decides a loop (FR-004) |
 

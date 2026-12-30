@@ -4,7 +4,7 @@ import { periodEnd } from "../series.js";
 import type { CalendarConfigSource } from "../store.js";
 import { matchedDay, repeatDays, type RepeatDays } from "./pairs.js";
 import { ownerReadsEndOf, type ReadsEnd } from "./readers.js";
-import { isSeriesId, memoById, type Edge } from "./rows.js";
+import { isSeriesId, memoById, takesLaterDay, type Edge } from "./rows.js";
 import { orderWorld, type World } from "./states.js";
 import type { OrderTodo } from "./todos.js";
 import { lastEndOn, membersOn, workOf } from "./work.js";
@@ -134,7 +134,7 @@ function pairFacts(run: Run, edge: Edge, subject: Subject, base: Base): Facts {
   const item = run.world.todos.get(todoId);
   if (!item || item.status === "done") return undefined;
   // A day that must come after a cancelled one goes with it: one with a Todo is skipped by the sweep, one to come is not shown.
-  if (item.status === "cancelled") return base.must && !subject.todoId ? "dropped" : undefined;
+  if (item.status === "cancelled") return base.must && !subject.todoId && takesLaterDay(edge, item.closedAt) ? "dropped" : undefined;
   return todoFacts(run, item, { ...base, earlier: todoId });
 }
 

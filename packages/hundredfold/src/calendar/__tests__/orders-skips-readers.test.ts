@@ -47,6 +47,8 @@ async function skippedPair(earlierBoard: string, laterBoard = "platform") {
   const earlier = await daily("Warm-up", { board: earlierBoard });
   const later = await daily("Practice", { board: laterBoard });
   await repeatOrder(later.id, earlier.id, "must_after");
+  // Only a skip made later than the order takes a day with it.
+  vi.setSystemTime(Date.now() + 1_000);
   await expectStatus(call("POST", `/api/calendar/occurrences/${earlier.todo}/skip`, {}), 200);
   sweep();
   expect(days(later.id)[0]!.outcome).toBe("skipped");

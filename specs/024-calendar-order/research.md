@@ -177,7 +177,7 @@ the calendar is `SERIES_AUTHOR`. Passed on as it stands, `operator` would read a
 of `sweepOneSeries` for that repeat and those that wait for it. A close by a person reaches it through `occurrenceChanged`. A skip by the
 calendar itself does not raise that, and needs no event, as the same sweep goes on to it. For each pair:
 
-- the order is "Must come after" and counts, the earlier Todo is cancelled, and the later one is open and not live (`liveWorkOn`,
+- the order is "Must come after" and counts, the earlier Todo was cancelled since it has (`must_since`, below), and the later one is open and not live (`liveWorkOn`,
   `hasOpenBelow`) and has no `reopened_at`: skip it. A chain is followed in the same call. A later repeat that is paused is not
   skipped, as its open days stay as they are (specs/013-todo-calendar, FR-048), and nor is one that was deleted, whose Todos were
   left to be done. Work that was being worked on or in review when the earlier one was cancelled, or has been since, is not
@@ -186,6 +186,14 @@ calendar itself does not raise that, and needs no event, as the same sweep goes 
   unless its repeat was deleted, it is skippable and its period is over, or another earlier one of the day would still skip it.
   Occurrences closed in the last 14 days are looked at (`RECENT_CLOSED_DAYS`), and, whatever their age, those matched with or
   skipped for the Todo that raised the look.
+
+**Only what is skipped from then on** (FR-037's rule, applied to one order; FR-008 still holds, as the order counts at once).
+`calendar_orders.must_since` is written when the order is made as "Must come after", when its kind changes to that, and when it is
+counted again, with the moment of that write; setting the same kind again on one that counts leaves it. A later day is skipped only
+when the earlier Todo's close is later than it. At or before it the pair is as if there were no order, so a repeat ordered after
+today's was already skipped goes ahead today. `created_at` cannot serve, as it covers neither a change of kind nor counting again,
+and it decides which order is newer in a loop. The sweep and the coming days that are not shown (`resolve.ts`) ask it through one
+function, so that no day is hidden and then made. Bringing back does not look at it.
 
 A person who reopens the later one by hand, with its earlier one still skipped, means it: `reopened_at` is set as today, and it is not
 skipped again.

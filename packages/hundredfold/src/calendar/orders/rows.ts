@@ -15,6 +15,8 @@ export interface Edge {
   kind: EdgeKind;
   createdAt: string;
   setAside: boolean;
+  /** An order's alone: when it last began to count as "Must come after". */
+  mustSince?: string | null;
 }
 
 export const isSeriesId = (id: string): boolean => id.startsWith("ser_");
@@ -36,7 +38,7 @@ export const linkId = (earlier: string): string => `link:${earlier}`;
 export const hiddenLinkId = (createdAt: string): string => `link:at:${createdAt}`;
 
 const ORDERS_SQL = `SELECT id, later_id AS later, earlier_id AS earlier, kind, created_at AS createdAt,
-  set_aside_at IS NOT NULL AS setAside FROM calendar_orders`;
+  set_aside_at IS NOT NULL AS setAside, must_since AS mustSince FROM calendar_orders`;
 
 /** A row set aside counts only for a link that is older than it, so a link removed and added again starts afresh. */
 const LINKS_SQL = `SELECT r.src_id AS earlier, r.dst_id AS later, r.created_at AS createdAt,
@@ -78,16 +80,25 @@ export function linksOfLater(db: DatabaseType, later: string): Edge[] {
 
 export interface Who { by: string; at: string }
 
+/**
+ * Whether the cancelling of a pair's earlier Todo at `closedAt` takes the later day with it (FR-031): only one made since
+ * the order has counted as "Must come after". At or before that, the day goes ahead as if there were no order, so that
+ * setting an order cancels nothing for what was skipped before anyone asked for it.
+ */
+export const takesLaterDay = ({ mustSince }: Pick<Edge, "mustSince">, closedAt: string | null | undefined): boolean =>
+  (closedAt ?? "") > (mustSince ?? "");
+
 export function insertOrder(db: DatabaseType, order: { later: string; earlier: string; kind: OrderKind }, who: Who): string {
   const id = `ord_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
-  db.prepare("INSERT INTO calendar_orders (id, later_id, earlier_id, kind, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(id, order.later, order.earlier, order.kind, who.by, who.at);
+  db.prepare("INSERT INTO calendar_orders (id, later_id, earlier_id, kind, must_since, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+    .run(id, order.later, order.earlier, order.kind, order.kind === "must_after" ? who.at : null, who.by, who.at);
   return id;
 }
 
-/** The same order under another setting, or counting again: it keeps the age that decides a loop. */
-export function updateOrder(db: DatabaseType, id: string, kind: OrderKind): void {
-  db.prepare("UPDATE calendar_orders SET kind = ?, set_aside_by = NULL, set_aside_at = NULL WHERE id = ?").run(kind, id);
+/** The same order under another setting, or counting again, from `at`: it keeps the age that decides a loop. */
+export function updateOrder(db: DatabaseType, id: string, kind: OrderKind, at: string): void {
+  db.prepare("UPDATE calendar_orders SET kind = @kind, must_since = CASE WHEN @kind = 'must_after' THEN @at END, set_aside_by = NULL, set_aside_at = NULL WHERE id = @id")
+    .run({ id, kind, at });
 }
 
 export function deleteOrder(db: DatabaseType, id: string): void {
@@ -103,10 +114,11 @@ export function setAsideEdge(db: DatabaseType, edge: Edge, who: Who): void {
   db.prepare("UPDATE calendar_orders SET set_aside_by = ?, set_aside_at = ? WHERE id = ?").run(who.by, who.at, edge.id);
 }
 
-export function countAgain(db: DatabaseType, edge: Edge): void {
+export function countAgain(db: DatabaseType, edge: Edge, at: string): void {
   if (edge.kind === "blocked_by") {
     db.prepare("DELETE FROM calendar_links_set_aside WHERE earlier_id = ? AND later_id = ?").run(edge.earlier, edge.later);
     return;
   }
-  db.prepare("UPDATE calendar_orders SET set_aside_by = NULL, set_aside_at = NULL WHERE id = ?").run(edge.id);
+  db.prepare("UPDATE calendar_orders SET must_since = CASE WHEN kind = 'must_after' THEN ? END, set_aside_by = NULL, set_aside_at = NULL WHERE id = ?")
+    .run(at, edge.id);
 }
