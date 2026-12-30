@@ -9,12 +9,14 @@ const under = <T extends string>(prefix: string, names: readonly T[], value: (na
 /** Canvas swatches. Each key is read once per theme, and a shape keeps the pair it was made with. */
 function canvasColours(p: Palette): Record<string, string> {
   const hues = ['red', 'orange', 'yellow', 'green', 'blue', 'purple', 'magenta'] as const
-  const swatch = (hue: (typeof HUES)[number], percent: number) => p.tint(p[hue], percent, p.surface)
+  // A shape's label is black in both themes, so its fill is laid over white and stays light in the dark one too.
+  const fill = (hue: (typeof HUES)[number], percent: number) => p.tint(p[hue], percent, '#ffffff')
   return {
     ...Object.fromEntries(hues.map((hue) => [`edgeless/palette/heavy/${hue}`, p[hue]])),
-    ...Object.fromEntries([...hues, 'grey' as const].map((hue) => [`edgeless/palette/medium/${hue}Medium`, swatch(hue, 60)])),
-    ...Object.fromEntries([...hues, 'grey' as const].map((hue) => [`edgeless/palette/light/${hue}Light`, swatch(hue, 25)])),
-    ...under('edgeless/note', hues, (hue) => swatch(hue, 18)),
+    ...Object.fromEntries([...hues, 'grey' as const].map((hue) => [`edgeless/palette/medium/${hue}Medium`, fill(hue, 60)])),
+    ...Object.fromEntries([...hues, 'grey' as const].map((hue) => [`edgeless/palette/light/${hue}Light`, fill(hue, 25)])),
+    // A card's text follows the theme, so its ground does too.
+    ...under('edgeless/note', hues, (hue) => p.tint(p[hue], 18, p.surface)),
     'edgeless/note/white': p.surface,
     'edgeless/palette/black': p.ink,
     'edgeless/palette/white': p.surface,

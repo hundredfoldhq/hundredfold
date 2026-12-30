@@ -14,7 +14,7 @@ function hueVariables(p: Palette): Record<string, string> {
     ...named(HUES, (hue) => [`--affine-text-highlight-${hue}`, p.tint(p[hue], 28)]),
     ...named(HUES, (hue) => [`--affine-text-highlight-foreground-${hue}`, p[hue]]),
     ...named(HUES, (hue) => [`--affine-palette-line-${hue}`, p[hue]]),
-    ...named(HUES, (hue) => [`--affine-palette-shape-${hue}`, p.tint(p[hue], 40, p.surface)]),
+    ...named(HUES, (hue) => [`--affine-palette-shape-${hue}`, p.tint(p[hue], 55, '#ffffff')]),
     ...named(HUES, (hue) => [`--affine-multi-players-${hue}`, p[hue]]),
     ...named(HUES, (hue) => [`--affine-tag-${hue}`, p.tint(p[hue], 18, p.surface)]),
     '--affine-palette-line-black': p.ink,
