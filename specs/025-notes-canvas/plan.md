@@ -177,6 +177,8 @@ typing in it is kept. Only those shapes are followed; text retyped or pasted els
 given `later`: everything recorded after the change, which is other changes, undos, restores, repairs and a change still
 being typed. It says what it could not take back: a block kept or moved because others used it, one that is gone, a setting
 somebody else has changed since. The rules are written at the top of `changes.ts`.
+One update that holds a long run of edits, as from a page that was offline, can hide where text was copied to. What others
+typed still stays, but what they deleted from such a copy comes back with the original.
 
 An undo repairs the tree at once only if it was sound before it. If it was broken, the undo leaves the break alone, and
 `live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most.
