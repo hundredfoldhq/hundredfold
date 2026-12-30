@@ -2,7 +2,11 @@ import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import type { ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, renderHook } from "@testing-library/react"
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react"
+import { MemoryRouter } from "react-router-dom"
+import { api } from "@/lib/api"
+import { InTab } from "@/components/shell/in-tab"
+import { PAGE_ROUTE_ELEMENTS } from "@/components/shell/page-routes"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NAV_ITEMS, MOBILE_TAB_ITEMS, OVERFLOW_HREFS, navigationFor } from "@/lib/nav"
 import { queryKeys } from "@/lib/query-keys"
@@ -47,6 +51,15 @@ describe("Notes navigation", () => {
       label: "Notes",
       href: "/notes",
     }))
+  })
+})
+
+describe("a Notes address with Notes off", () => {
+  it("says so in its tab, where a redirect would leave it blank", async () => {
+    vi.spyOn(api, "getFeatures").mockResolvedValue({ notesEnabled: false, calendarEnabled: false, memoryEnabled: false })
+    render(<MemoryRouter initialEntries={["/notes"]}><InTab>{PAGE_ROUTE_ELEMENTS["notes-list"]}</InTab></MemoryRouter>)
+
+    await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Notes are turned off."))
   })
 })
 

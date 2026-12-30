@@ -3,6 +3,7 @@ import { useInRouterContext, useLocation, useNavigate } from "react-router-dom"
 import { useOpenTodosTab } from "@/components/chat/file-open-context"
 import { useFeatures } from "@/hooks/use-features"
 import { openSearchResult } from "@/components/global-search/static-pages"
+import { LoadBoundary } from "@/components/ui/lazy-overlay"
 import { closeShortcutOverlay, toggleShortcutOverlay, useShortcutOverlayOpen } from "@/lib/shortcut-overlay-store"
 import { useAvailableCommands, useRegisterCommands } from "@/lib/commands"
 import { useShellSection } from "@/components/shell/shell-section"
@@ -40,7 +41,11 @@ function ShellCommands() {
     'reload-window': { run: () => window.location.reload() },
   })
   if (!overlayOpen) return null
-  return <Suspense fallback={null}><ShortcutOverlay commands={commands} onClose={closeShortcutOverlay} /></Suspense>
+  return (
+    <LoadBoundary what="The keyboard shortcuts card" onFailed={closeShortcutOverlay}>
+      <Suspense fallback={null}><ShortcutOverlay commands={commands} onClose={closeShortcutOverlay} /></Suspense>
+    </LoadBoundary>
+  )
 }
 
 const STATISTICS_PATH = "/statistics"

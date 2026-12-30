@@ -15,6 +15,7 @@ import { memoryOn } from "../shared/memory-config.js";
 import { copyPinnedTodo } from "../memory/pin.js";
 import { memoryAfterCompaction } from "../memory/told.js";
 import { handleMemoryApi, refuseUnverifiedMemoryCaller } from "../memory/routes.js";
+import { notesOn } from "../shared/notes-config.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -1742,7 +1743,7 @@ export async function handleApiRequest(
     if (method === "GET" && pathname === "/api/features") {
       const config = context.getConfig();
       return json(res, {
-        notesEnabled: config.gateway.notesEnabled === true,
+        notesEnabled: notesOn(config),
         calendarEnabled: calendarOn(config),
         memoryEnabled: memoryOn(config),
         workGrantsEnabled: workGrantsOn(config),
@@ -1750,7 +1751,7 @@ export async function handleApiRequest(
     }
 
     if (pathname === "/api/notes" || pathname === "/api/notes/read") {
-      if (context.getConfig().gateway.notesEnabled !== true) {
+      if (!notesOn(context.getConfig())) {
         return json(res, { error: "Notes are not enabled" }, 404);
       }
     }

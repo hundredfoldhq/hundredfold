@@ -1,6 +1,7 @@
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { calendarOn } from "../shared/calendar-config.js";
 import { memoryOn } from "../shared/memory-config.js";
+import { notesOn } from "../shared/notes-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import {
@@ -62,13 +63,13 @@ function resultsForKind(kind: SearchKind, parsed: ParsedQuery, request: GlobalSe
   if (kind === "skill") return searchEntities(kind, skillCandidates(), words, limit);
   // The Memory page is a person's: a session's search does not offer it.
   const memory = request.visibility.reader.kind === "person" && memoryOn(config);
-  return searchEntities(kind, pageCandidates(config.gateway.notesEnabled === true, calendarOn(config), { work: workGrantsOn(config), memory }), words, limit);
+  return searchEntities(kind, pageCandidates(notesOn(config), calendarOn(config), { work: workGrantsOn(config), memory }), words, limit);
 }
 
 /** Notes are a gated feature; when it is off the kind does not exist, exactly as
  *  `GET /api/notes` 404s rather than returning an empty list. */
 function kindsFor(request: GlobalSearchRequest): SearchKind[] {
-  const enabled = SEARCH_KINDS.filter((kind) => kind !== "note" || request.config.gateway.notesEnabled === true);
+  const enabled = SEARCH_KINDS.filter((kind) => kind !== "note" || notesOn(request.config));
   return request.scope ? enabled.filter((kind) => kind === request.scope) : enabled;
 }
 

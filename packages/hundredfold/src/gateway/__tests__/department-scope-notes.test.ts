@@ -1,4 +1,4 @@
-import { as, call, home, sessionOf, startScopedHarness } from "./department-scope-harness.js";
+import { as, call, context, home, sessionOf, startScopedHarness } from "./department-scope-harness.js";
 import fs from "node:fs";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -32,6 +32,8 @@ const full = (p: string) => (p.startsWith("knowledge/") ? p : `knowledge/${p}`);
 
 beforeAll(async () => {
   await startScopedHarness();
+  const base = context.getConfig;
+  context.getConfig = () => ({ ...base(), gateway: { ...base().gateway, notesEnabled: false } });
   write("knowledge/state.md", `# State\n${TERM} current picture\n`);
   write("knowledge/employees/side-dev.md", `# side-dev\n${TERM}\n`);
   write("docs/guide.md", `# Guide\n${TERM}\n`);
