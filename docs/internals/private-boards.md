@@ -36,10 +36,10 @@ every route but the two that answer the configuration as it is written, `GET /ap
   answer `404`, as for a department that does not exist.
 - `GET /api/org` leaves out its directory. Its department's agents stay in the roster with an empty `department`, there and in
   Statistics. Moving an agent onto a private board or off it is its owner's to decide: `409 private_board` to anybody else.
-- A sub-task moved off the board onto an open one keeps its own department, which reads as `null`
-  (`gateway/hidden-department-names.ts`).
+- A sub-task moved off the board onto an open one keeps its own department, which reads as `null`, and so does the board in the log
+  of any Todo that was moved off it (`gateway/hidden-department-names.ts`).
 - A refusal says "a private department" where it would name it. The same module does this to every refusal, at the point where a
-  reply is sent.
+  reply is sent. It replaces what the caller typed as well, so a slug guessed right is confirmed by the refusal that quotes it.
 - The roster in an agent's prompt leaves the department out as the org tools do (`sessions/context/private-departments.ts`).
 - `GET /api/people` and `/api/people/invites` leave out roles on it and invites to it, and so does the list of what confirming the
   operator's account closes.

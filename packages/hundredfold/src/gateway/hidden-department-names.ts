@@ -10,7 +10,8 @@ import type { ParsedRoute, ResWithEncoding } from "./route-helpers.js";
  */
 const ROUTES = ["work-items", "search", "sessions", "calendar", "sprints", "decisions", "delegations", "auto-dispatch", "board-walk", "hooks/runs", "work-grants"]
   .map((name) => `/api/${name}`);
-const DEPARTMENT_KEYS = new Set(["department", "fromDepartment", "rootDepartment", "scopeDepartment"]);
+/** A field that holds a department: any with the word in its name, so one added later is covered, and `movedTo` of a Todo's log. */
+const DEPARTMENT_KEY = /department|^movedTo$/i;
 
 const isPlain = (value: object): value is Record<string, unknown> => {
   const proto = Object.getPrototypeOf(value) as unknown;
@@ -27,7 +28,7 @@ export function withoutDepartments(value: unknown, hidden: ReadonlySet<string>):
 }
 
 function fieldsWithout(row: Record<string, unknown>, hidden: ReadonlySet<string>): Record<string, unknown> {
-  const isHidden = (key: string, child: unknown) => DEPARTMENT_KEYS.has(key) && typeof child === "string" && hidden.has(child);
+  const isHidden = (key: string, child: unknown) => DEPARTMENT_KEY.test(key) && typeof child === "string" && hidden.has(child);
   const changed = Object.entries(row).flatMap(([key, child]) => {
     const told = isHidden(key, child) ? null : withoutDepartments(child, hidden);
     return told === child ? [] : [[key, told] as const];

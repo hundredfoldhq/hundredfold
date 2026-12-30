@@ -18,6 +18,7 @@ let mel: Member;
 let openBefore: any[];
 let movedOff: string;
 let openRoot: string;
+let movedRoot: string;
 
 const A_BOARDS = /heron.?merger|kestrel.?unit|plover.?cell/i;
 const B_BOARDS = /osprey.?deal/i;
@@ -78,6 +79,14 @@ beforeAll(async () => {
   movedOff = await todo({ title: "Quokka survey", department: "heron-merger", parentId: root });
   openRoot = await todo({ title: "Open root", department: "ops" });
   expect((await asOwner(h, a, "PUT", `/api/work-items/${movedOff}/parent`, { parentId: openRoot, confirm: true })).status).toBe(200);
+  // One moved whole, from a scoped private board to another private one and then onto an open one, while an agent works on it.
+  movedRoot = await todo({ title: "Numbat survey", department: "plover-cell" });
+  createSession({ engine: "claude", source: "web", sourceRef: "web:plo", employee: "plo", workItemId: movedRoot } as never);
+  h.db.prepare("UPDATE sessions SET work_item_id = ?, scope_department = 'plover-cell' WHERE employee = 'plo'").run(movedRoot);
+  for (const department of ["heron-merger", "ops"]) {
+    const moved = await asOwner(h, a, "POST", `/api/work-items/${movedRoot}/department`, { department, confirm: true });
+    expect([moved.status, moved.text]).toEqual([200, expect.stringContaining(department)]);
+  }
   openBefore = await listed(b);
 }, 60_000);
 afterAll(async () => { await h.close(); });
@@ -175,12 +184,27 @@ describe("a private board, to the owner who is not on it", () => {
   it("is named by the configuration alone where that names it", async () => {
     const config = path.join(h.home, "config.yaml");
     fs.writeFileSync(config, "gateway:\n  port: 7999\n  todoDepartments:\n    allowed: [ops, heron-merger]\nengines:\n  default: claude\n  claude:\n    bin: claude\n    model: sonnet\n");
+    h.context.config.hooks = [{ name: "tell", event: "todo.status_changed", match: { department: "heron-merger" }, action: { spawn: { employee: "alice", prompt: "go" } } }];
     try {
-      expect(await naming(b, A_BOARDS)).toEqual(["200 /api/config"]);
+      expect((await naming(b, A_BOARDS)).sort()).toEqual(["200 /api/config", "200 /api/hooks"]);
     } finally {
+      delete h.context.config.hooks;
       fs.rmSync(config, { force: true });
     }
   }, 30_000);
+});
+
+describe("another owner's personal board", () => {
+  it("is on the list of what confirming their account closes for them alone", async () => {
+    const personal = async (who: Owner) => (await get(who, "/api/boards/personal")).body.department as string;
+    const [mine, theirs] = [await personal(a), await personal(b)];
+    const closes = async (who: Owner) => {
+      const reply = await get(who, `/api/calendar/operator-account/closing?accountId=${b.id}`);
+      return [reply.status, (reply.body.boards as any[]).filter((board) => board.kind === "personal").map((board) => board.department)];
+    };
+    expect(await closes(b)).toEqual([200, [theirs]]);
+    expect(await closes(a)).toEqual([200, [mine]]);
+  });
 });
 
 describe("a sub-task moved off a private board onto an open one", () => {
@@ -194,6 +218,23 @@ describe("a sub-task moved off a private board onto an open one", () => {
     }
     const written = await asOwner(h, b, "POST", `/api/work-items/${movedOff}/status`, { status: "executing" });
     expect([written.status, A_BOARDS.test(written.text)]).toEqual([200, false]);
+  });
+});
+
+describe("a Todo moved off a private board onto an open one", () => {
+  it("is read by everybody, with the boards in its log told only to who is on them", async () => {
+    const log = async (who: Owner) => {
+      const reply = await get(who, `/api/work-items/${movedRoot}`);
+      const details = (reply.body.events as any[]).map((event) => event.detail ?? {});
+      return {
+        status: reply.status,
+        named: A_BOARDS.test(reply.text),
+        moves: details.filter((detail) => "departmentBefore" in detail).map((detail) => [detail.departmentBefore, detail.department]),
+        left: details.filter((detail) => detail.reason === "left-department").map((detail) => [detail.department, detail.movedTo]),
+      };
+    };
+    expect(await log(a)).toEqual({ status: 200, named: true, moves: [["plover-cell", "heron-merger"], ["heron-merger", "ops"]], left: [["plover-cell", "heron-merger"]] });
+    expect(await log(b)).toEqual({ status: 200, named: false, moves: [[null, null], [null, "ops"]], left: [[null, null]] });
   });
 });
 
