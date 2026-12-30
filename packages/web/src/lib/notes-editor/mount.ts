@@ -2,7 +2,7 @@
  * The editor itself. It is large, so this module is only ever reached through `loadNoteEditor`.
  */
 import { ColorScheme } from '@blocksuite/affine/model'
-import { DocModeExtension, ThemeExtensionIdentifier, type DocModeProvider } from '@blocksuite/affine/shared/services'
+import { DocModeExtension, EditorSettingExtension, ThemeExtensionIdentifier, type DocModeProvider } from '@blocksuite/affine/shared/services'
 import { BlockStdScope } from '@blocksuite/affine/std'
 import type { ExtensionType, Store } from '@blocksuite/affine/store'
 import { signal } from '@preact/signals-core'
@@ -74,6 +74,8 @@ function editorExtensions(mode: 'page' | 'edgeless', dark: boolean): ExtensionTy
   return [
     ...viewExtensions.get(mode),
     DocModeExtension(modes),
+    // The editor's own settings, all left as they are. Dragging a block by its handle fails without them.
+    EditorSettingExtension({ setting$: signal({}) }),
     { setup: (di) => di.override(ThemeExtensionIdentifier, () => ({ getAppTheme: () => theme, getEdgelessTheme: () => theme })) },
   ]
 }

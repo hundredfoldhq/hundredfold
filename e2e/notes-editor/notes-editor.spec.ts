@@ -3,7 +3,7 @@
  * a page and as a canvas, takes typing, makes every block a note can hold and no other, leaves nothing behind
  * when it is taken away, asks no other site for anything, and opens no tab.
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 /** What the development page puts on `window.notesEditor`. */
 interface Harness {
@@ -495,6 +495,54 @@ test('nothing offers to draw by hand, a shape or connector stored that way inclu
     await page.locator(tool).click({ position: { x: 20, y: 10 } })
     await expect.poll(() => offered(page, 'edgeless-slide-menu edgeless-tool-icon-button, edgeless-connector-menu edgeless-tool-icon-button')).toEqual(sorted([...entries]))
   }
+})
+
+/** The words of the first card's blocks, in their order. */
+const cardWords = (page: Page) =>
+  page.evaluate(() => {
+    const blocks = window.notesEditor.doc.getMap('blocks')
+    const card = [...blocks.values()].find((block) => block.get('sys:flavour') === 'affine:note')!
+    const children = card.get('sys:children') as { toArray(): string[] }
+    return children.toArray().map((id) => String((blocks.get(id) as Map<string, unknown>).get('prop:text') ?? ''))
+  })
+
+/** Takes a block by the handle that shows beside it and lets it go at `to`. */
+async function dragByHandle(page: Page, block: Locator, to: { x: number; y: number }): Promise<void> {
+  const at = (await block.boundingBox())!
+  await page.mouse.move(at.x + at.width / 3, at.y + at.height / 2, { steps: 5 })
+  const handle = page.locator('affine-drag-handle-widget .affine-drag-handle-container')
+  await expect(handle).toBeVisible()
+  const from = (await handle.boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2, { steps: 5 })
+  await page.mouse.down()
+  await page.mouse.move(from.x + 20, from.y + 30, { steps: 5 })
+  await page.mouse.move(to.x, to.y, { steps: 20 })
+  // Where it will land is drawn before it may be let go.
+  await expect(page.locator('affine-drop-indicator').first()).toBeAttached()
+  await page.mouse.up()
+}
+
+test('a block is moved by dragging its handle, on a page and out of a card', async ({ page }) => {
+  await open(page)
+  const block = (words: string) => page.locator('affine-list, affine-paragraph').filter({ hasText: words }).last()
+  const above = async (words: string) => {
+    const box = (await block(words).boundingBox())!
+    return { x: box.x + 30, y: box.y + 2 }
+  }
+  const order = async (...words: string[]) => (await cardWords(page)).filter((text) => words.includes(text))
+
+  await dragByHandle(page, block('Fill the cracks'), await above('Order the paint'))
+  await expect.poll(() => order('Order the paint', 'Fill the cracks')).toEqual(['Fill the cracks', 'Order the paint'])
+  await dragByHandle(page, block('Measure twice, cut once.'), await above('This week'))
+  await expect.poll(() => order('This week', 'Measure twice, cut once.')).toEqual(['Measure twice, cut once.', 'This week'])
+
+  await open(page, '?mode=canvas')
+  // The first click takes the card, the next goes into its text.
+  await page.mouse.click(200, 135)
+  await page.mouse.click(200, 135)
+  await dragByHandle(page, block('This week'), { x: 1000, y: 700 })
+  await expect.poll(async () => (await blocks(page)).filter((kind) => kind === 'note')).toHaveLength(2)
+  expect(await cardWords(page)).not.toContain('This week')
 })
 
 test('a file the note says to show embedded is a card all the same', async ({ page }) => {
