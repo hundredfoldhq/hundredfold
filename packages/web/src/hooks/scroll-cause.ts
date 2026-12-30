@@ -14,6 +14,9 @@
 /** How long after a wheel notch, a key or a lifted finger its scroll can still arrive. */
 export const READER_INPUT_WINDOW_MS = 500
 
+/** How long pins wait after the reader asks to go up, so their scroll can start. */
+export const PIN_HOLD_MS = 200
+
 /** Keys that move a scroller towards its start, alone and with Shift. */
 const UPWARD_KEYS = new Set(['ArrowUp', 'PageUp', 'Home'])
 const UPWARD_SHIFT_KEYS = new Set(['Tab', ' '])
@@ -29,6 +32,12 @@ export interface ScrollCause {
    * own animation was left behind.
    */
   movedWithoutReader: (outrun: boolean) => boolean
+  /**
+   * The reader has only just asked to go up. A browser animates that scroll, and
+   * a pin written before it has moved cancels it, so content that keeps arriving
+   * would hold them at the bottom for as long as it does.
+   */
+  holdsPins: () => boolean
   /** The position and layout as they stand are accounted for. */
   record: () => void
   /** The reader asked for the bottom: what they did before that is spent. */
@@ -49,6 +58,7 @@ type Listener = [EventTarget, string, (event: Event) => void]
 
 interface ReaderInput {
   readerDriving: () => boolean
+  holdsPins: () => boolean
   forgetInput: () => void
   dispose: () => void
 }
@@ -59,11 +69,17 @@ interface Layout {
   dispose: () => void
 }
 
-function watchReaderInput(node: HTMLElement): ReaderInput {
+function watchReaderInput(node: HTMLElement, onHoldEnd: () => void): ReaderInput {
   let pressing = false
   let touchFrom = 0
   let askedAt = -Infinity
-  const asked = () => { askedAt = performance.now() }
+  let holding = 0
+  // What was held back is owed once the hold ends: nothing may arrive after it.
+  const asked = () => {
+    askedAt = performance.now()
+    window.clearTimeout(holding)
+    holding = window.setTimeout(onHoldEnd, PIN_HOLD_MS)
+  }
   const fingerY = (event: Event) => (event as TouchEvent).touches?.[0]?.clientY ?? 0
   const listeners: Listener[] = [
     [node, 'wheel', (event) => { if ((event as WheelEvent).deltaY < 0) asked() }],
@@ -80,8 +96,12 @@ function watchReaderInput(node: HTMLElement): ReaderInput {
   for (const [target, type, listener] of listeners) target.addEventListener(type, listener, { passive: true })
   return {
     readerDriving: () => pressing || performance.now() - askedAt < READER_INPUT_WINDOW_MS,
-    forgetInput: () => { askedAt = -Infinity },
-    dispose: () => { for (const [target, type, listener] of listeners) target.removeEventListener(type, listener) },
+    holdsPins: () => performance.now() - askedAt < PIN_HOLD_MS,
+    forgetInput: () => { askedAt = -Infinity; window.clearTimeout(holding) },
+    dispose: () => {
+      window.clearTimeout(holding)
+      for (const [target, type, listener] of listeners) target.removeEventListener(type, listener)
+    },
   }
 }
 
@@ -122,11 +142,12 @@ function watchLayout(node: HTMLElement): Layout {
   }
 }
 
-export function watchScrollCause(node: HTMLElement): ScrollCause {
-  const input = watchReaderInput(node)
+export function watchScrollCause(node: HTMLElement, onHoldEnd: () => void): ScrollCause {
+  const input = watchReaderInput(node, onHoldEnd)
   const layout = watchLayout(node)
   return {
     movedWithoutReader: (outrun) => !input.readerDriving() && (outrun || layout.layoutChanged()),
+    holdsPins: input.holdsPins,
     forgetInput: input.forgetInput,
     record: layout.record,
     dispose: () => { input.dispose(); layout.dispose() },

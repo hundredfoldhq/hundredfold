@@ -165,6 +165,9 @@ export function useStickToBottom({
     }
   }, [pinNow, record])
 
+  /** Whether content that arrives now may move the view. */
+  const mayPin = useCallback(() => followRef.current && !causeRef.current?.holdsPins(), [])
+
   /**
    * Deals with a scroll event that is not the reader's, and says whether it was one.
    *
@@ -211,7 +214,9 @@ export function useStickToBottom({
   // Keyed on `el` so it (re)attaches when the scroller mounts in a later render.
   useEffect(() => {
     if (!el) return
-    const cause = watchScrollCause(el)
+    const cause = watchScrollCause(el, () => {
+      if (followRef.current && !animatingRef.current) pinToEnd(el)
+    })
     causeRef.current = cause
     record(el)
 
@@ -263,7 +268,7 @@ export function useStickToBottom({
       cause.dispose()
       causeRef.current = null
     }
-  }, [el, threshold, record, notTheReaders])
+  }, [el, threshold, record, pinToEnd, notTheReaders])
 
   // ── Follow on growth — synchronous, before paint, so streaming never detaches. ──
   useLayoutEffect(() => {
@@ -276,7 +281,7 @@ export function useStickToBottom({
       seenCountRef.current += messageCount - prevCount
     }
     if (followRef.current) {
-      pinToEnd(node)
+      if (mayPin()) pinToEnd(node)
       seenCountRef.current = messageCount
       if (unreadCount !== 0) setUnreadCount(0)
     } else {
@@ -284,17 +289,17 @@ export function useStickToBottom({
     }
     prevCountRef.current = messageCount
     prevLatestKeyRef.current = latestKey
-  }, [el, streamingText, messageCount, latestKey, pinToEnd])
+  }, [el, streamingText, messageCount, latestKey, pinToEnd, mayPin])
 
   // ── Viewport resize / mobile keyboard: re-pin when following (RO on the container). ──
   useEffect(() => {
     if (!el || typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(() => {
-      if (followRef.current && elRef.current) pinNow(elRef.current)
+      if (mayPin() && elRef.current) pinNow(elRef.current)
     })
     ro.observe(el)
     return () => ro.disconnect()
-  }, [el, pinNow])
+  }, [el, pinNow, mayPin])
 
   // ── Rendered content growth: image/media decode can change scrollHeight without
   // changing messageCount or streamingText. Keep following users truly pinned.
@@ -303,11 +308,11 @@ export function useStickToBottom({
     const content = el.firstElementChild
     if (!(content instanceof Element)) return
     const ro = new ResizeObserver(() => {
-      if (followRef.current && elRef.current) pinToEnd(elRef.current)
+      if (mayPin() && elRef.current) pinToEnd(elRef.current)
     })
     ro.observe(content)
     return () => ro.disconnect()
-  }, [el, pinToEnd])
+  }, [el, pinToEnd, mayPin])
 
   // ── Tab return: re-sync (rAF is throttled in background tabs, so don't rely on it). ──
   useEffect(() => {

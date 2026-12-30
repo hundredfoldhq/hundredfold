@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { render, act, fireEvent } from '@testing-library/react'
-import { READER_INPUT_WINDOW_MS } from '@/hooks/scroll-cause'
+import { PIN_HOLD_MS, READER_INPUT_WINDOW_MS } from '@/hooks/scroll-cause'
 import { type CapturedObserver, dist, Harness, stubScrollEnvironment } from './stick-harness'
 
 /**
@@ -159,5 +159,35 @@ describe('useStickToBottom — the jump arrow while content is arriving', () => 
     el.scrollTop += 50
     deliver()
     expect(follows()).toBe(true)
+  })
+})
+
+describe('useStickToBottom — content arriving as the reader starts to scroll up', () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  const arrive = (content: number, relayout: (next: { content: number }) => void) => {
+    relayout({ content })
+    act(() => { observers.forEach((o) => o.cb([], {} as ResizeObserver)) })
+  }
+
+  it('leaves the position alone until their scroll has had time to start', () => {
+    const { el, relayout, scrollUp, follows } = mount()
+    const before = el.scrollTop
+    fireEvent.keyDown(document.body, { key: 'PageUp' })
+    arrive(1100, relayout)
+    expect(el.scrollTop).toBe(before)
+    scrollUp(40)
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+    expect(follows()).toBe(false)
+  })
+
+  it('catches up once the hold ends if nothing scrolled', () => {
+    const { el, relayout } = mount()
+    fireEvent.wheel(el, { deltaY: -40 })
+    arrive(1100, relayout)
+    expect(dist(el)).toBe(100)
+    act(() => { vi.advanceTimersByTime(PIN_HOLD_MS) })
+    expect(dist(el)).toBe(0)
   })
 })

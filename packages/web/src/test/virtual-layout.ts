@@ -245,8 +245,9 @@ export function installVirtualLayout(
     return node
   }
 
-  const scrollTo = (top: number) => {
-    fireEvent.wheel(scroller(), { deltaY: -100 })
+  // A reader's scroll arrives with their input: a wheel, turned up unless said otherwise.
+  const scrollTo = (top: number, deltaY = -100) => {
+    fireEvent.wheel(scroller(), { deltaY })
     scroller().scrollTop = top
     fireEvent.scroll(scroller())
   }
@@ -261,7 +262,7 @@ export function installVirtualLayout(
     ...rowQueries(scroller, targets, viewportHeight),
     scrollTop: () => (state.hidden ? 0 : state.top),
     scrollTo,
-    scrollToBottom: () => scrollTo(contentHeight()),
+    scrollToBottom: () => scrollTo(contentHeight(), 100),
     hide: () => { state.hidden = true },
     show: ({ scrollTopLost = false } = {}) => {
       state.hidden = false
