@@ -64,6 +64,14 @@ async function onlySkipsFromNowOn({ earlier, later }: { earlier: string; later: 
   expect(statuses(later)).toEqual(["backlog", "cancelled"]);
 }
 
+describe("an order with no date to count from", () => {
+  it("takes no day where it does not count now, and any where it is a link", async () => {
+    const { takesLaterDay } = await import("../orders/rows.js");
+    expect(takesLaterDay({ mustSince: null }, "2027-01-04T08:00:00.000Z")).toBe(false);
+    expect(takesLaterDay({}, "2027-01-04T08:00:00.000Z")).toBe(true);
+  });
+});
+
 describe("setting an order", () => {
   /** The days of `seriesId` the calendar shows as still to come, over this week. */
   const toCome = async (seriesId: string): Promise<string[]> =>
@@ -125,6 +133,22 @@ describe("setting an order", () => {
     await change(pair.later, "remove");
     await skip(s.today(pair.earlier));
     await s.order(pair.later, pair.earlier);
+    await onlySkipsFromNowOn(pair);
+  });
+
+  it.each(["earlier", "later"] as const)("does the same where the %s repeat started an agent for a while, and the order counts again by itself", async (which) => {
+    const pair = await twoDays();
+    await s.order(pair.later, pair.earlier);
+    const title = which === "earlier" ? "Warm-up" : "Practice";
+    const save = async (extra: Record<string, unknown>) => {
+      vi.setSystemTime(Date.now() + 1_000);
+      await s.ok(s.h.operator("PATCH", `/api/calendar/series/${pair[which]}`, { template: { title, estimateMin: 30, ...extra } }));
+      vi.setSystemTime(Date.now() + 1_000);
+    };
+    await save({ assignee: "alice", autoStart: true });
+    await skip(s.today(pair.earlier));
+    expect(statuses(pair.later)).toEqual(["backlog", "backlog"]);
+    await save({ assignee: null, autoStart: false });
     await onlySkipsFromNowOn(pair);
   });
 

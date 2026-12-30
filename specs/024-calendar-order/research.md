@@ -164,7 +164,8 @@ that of whoever released the day, by what asked for the look that finds it free:
 - one of its earlier Todos opened again: whoever opened that one, which need not be the one it was skipped for.
 - a change to an order or a repeat, where another earlier one still held the day after that: whoever made the change
   (`changedBy`). Named after the earlier reopening, a member who removes an order or deletes a repeat would start what only
-  the operator may. A save, a delete and the quick fix each settle the pairs before they answer, so they know who asked.
+  the operator may. A save, a delete and the quick fix each settle the pairs before they answer, so they know who asked. They
+  also bring back first what was free already, so that a day somebody else released is not taken for theirs.
 - a later sweep, after a calendar was off or the gateway stopped: it cannot tell what released the day. On a board member's
   calendar the move is theirs, as the calendar acts for them there (`causeOfSeries`), and it starts nobody. On any other it is that of
   the last to open an earlier one again.
@@ -198,7 +199,9 @@ calendar itself does not raise that, and needs no event, as the same sweep goes 
 
 **Only what is skipped from then on** (FR-037's rule, applied to one order; FR-008 still holds, as the order counts at once).
 `calendar_orders.must_since` is written when the order is made as "Must come after", when its kind changes to that, and when it is
-counted again, with the moment of that write; setting the same kind again on one that counts leaves it. A later day is skipped only
+counted again, with the moment of that write; setting the same kind again on one that counts leaves it. Between repeats an order
+can also stop counting and start again with nobody touching it, as when one of the two starts an agent for a while. So
+`settlePairs` first clears it on an order that does not count now, and dates one that counts and has none. A later day is skipped only
 when the earlier Todo's close is later than it. At or before it the pair is as if there were no order, so a repeat ordered after
 today's was already skipped goes ahead today. `created_at` cannot serve, as it covers neither a change of kind nor counting again,
 and it decides which order is newer in a loop. The sweep and the coming days that are not shown (`resolve.ts`) ask it through one

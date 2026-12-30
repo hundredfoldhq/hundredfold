@@ -27,7 +27,7 @@ import { toldSeriesProject, withSeriesProject } from "./series-project.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
-  listSeriesUnder, readSeries, rearmAfterChange, seriesView, settleAfterChange, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
+  listSeriesUnder, readSeries, rearmAfterChange, seriesView, settleAround, settleBeforeChange, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
@@ -568,13 +568,14 @@ async function patchSeries(r: CalendarRequest): Promise<void> {
   const ops = readOrders(write.body, false);
   const now = Date.now();
   const next = editsSeries(write.body) ? changedSeries(write, named, now) : undefined;
+  const ctx = { db: write.db, config: r.deps.getConfig(), now };
+  settleBeforeChange(ctx);
   saveSeries(write, series.owner, (set) => {
     if (next) writeSeries(write.db, set, next);
     // Judged on the series as this save leaves it: one that now starts an agent takes no order.
     return orderSeries(write, next ?? series, ops, set);
   });
   const version = changeVersion(write.db, "series", series.id);
-  const ctx = { db: write.db, config: r.deps.getConfig(), now };
   if (next) rearmAfterChange(ctx, series, readSeries(write.db, series.id)!);
   sweepOneSeries({ ...ctx, afterSave: true }, series.id, { changedBy: author(write, series.owner) });
   json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, tellingAt(r, write.db, write.caller, now)), version });
@@ -592,8 +593,8 @@ async function removeSeries(r: CalendarRequest): Promise<void> {
   const visibility = r.deps.visibility();
   const mayClose = closeOpen ? (todoId: string) => visibility.canReadTodo(todoId) && r.deps.mayClose(todoId) && r.deps.liveWork(todoId) === undefined : undefined;
   const by = authorOf(write.caller, series.owner, reason);
-  const ended = endSeries(write.db, by, series, mayClose);
-  settleAfterChange({ db: write.db, config: r.deps.getConfig(), now: Date.now() }, series.id, by);
+  const ctx = { db: write.db, config: r.deps.getConfig(), now: Date.now() };
+  const ended = settleAround(ctx, series.id, by, () => endSeries(write.db, by, series, mayClose));
   json(r.res, { deleted: true, ...ended });
 }
 

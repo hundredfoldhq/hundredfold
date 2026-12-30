@@ -7,7 +7,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 
 /**
  * `later_id` and `earlier_id` are each a Todo id or a repeating Todo's `ser_…`. Which of two rows is newer decides a loop.
- * `must_since` is when the order last began to count as "Must come after": only a skip made later takes a day with it.
+ * `must_since` is when the order last began to count as "Must come after": only a skip made later takes a day with it. Null while it does not count.
  */
 export const CALENDAR_ORDERS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS calendar_orders (

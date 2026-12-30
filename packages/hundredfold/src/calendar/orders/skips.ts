@@ -11,7 +11,7 @@ import { hasOpenBelow, liveWorkOn } from "../series-live-work.js";
 import { readSeries, type Occurrence, type OccurrenceOutcome, type Series, type SweepContext } from "../series.js";
 import { MINUTE_MS } from "../time.js";
 import { matchedDay, repeatDays, waitingDay, type RepeatDays } from "./pairs.js";
-import { isSeriesId, memoById, takesLaterDay, type Edge } from "./rows.js";
+import { dateMustAfter, isSeriesId, memoById, takesLaterDay, type Edge } from "./rows.js";
 import { orderWorld } from "./states.js";
 
 /**
@@ -153,11 +153,26 @@ const movable = ({ db, config }: SweepContext, series: Series): boolean => isPla
 
 const ANY_PAIR_SQL = "SELECT 1 FROM calendar_orders WHERE kind = 'must_after' AND later_id GLOB 'ser_*' AND earlier_id GLOB 'ser_*' LIMIT 1";
 
+const isPair = (edge: Edge): boolean => edge.kind === "must_after" && isSeriesId(edge.later) && isSeriesId(edge.earlier);
+
+/**
+ * Between repeats an order can stop counting and start again with nobody touching it: one of the two starts an agent for a
+ * while, or a loop comes and goes. It then takes only what is skipped from here on, as one just set does (FR-031).
+ */
+function datePairs({ db, now }: SweepContext): void {
+  if (db.prepare(ANY_PAIR_SQL).get() === undefined) return;
+  const world = orderWorld(db, now);
+  for (const edge of world.edges.filter(isPair)) {
+    const counts = world.stateOf(edge) === "counts";
+    if (counts !== (edge.mustSince !== null)) dateMustAfter(db, edge.id, counts ? new Date(now).toISOString() : null);
+  }
+}
+
 /** The "Must come after" orders between repeats that count, by the later repeat: those of `of` and of what waits for it. */
 function pairsBelow({ db, now }: SweepContext, of: string | undefined): Map<string, Edge[]> {
   if (db.prepare(ANY_PAIR_SQL).get() === undefined) return new Map();
   const world = orderWorld(db, now);
-  const pairs = world.edges.filter((edge) => edge.kind === "must_after" && isSeriesId(edge.later) && isSeriesId(edge.earlier) && world.stateOf(edge) === "counts");
+  const pairs = world.edges.filter((edge) => isPair(edge) && world.stateOf(edge) === "counts");
   const reached = new Set(of === undefined ? pairs.map((edge) => edge.earlier) : [of]);
   for (let size = -1; size !== reached.size;) {
     size = reached.size;
@@ -350,11 +365,17 @@ function bringBack(ctx: SweepContext, raised: Set<string>, changedBy: ChangeAuth
   return returned;
 }
 
+/** Bring back what is free already, before a change to an order or a repeat: what the look after it finds is what it released. */
+export function bringBackBefore(ctx: SweepContext): void {
+  bringBack(ctx, new Set(), undefined);
+}
+
 /**
  * Skip and bring back until every pair is as it should be: a chain is followed in the same call. A day is skipped for a
  * cancelled Todo and brought back for one that is not, so no move here is ever taken back by the next.
  */
 export function settlePairs(ctx: SweepContext, moves: PairMoves, scope: SettleScope = {}): Settled {
+  datePairs(ctx);
   const settled: Settled = { skipped: 0, broughtBack: 0 };
   const raised = new Set(scope.raisedBy === undefined ? [] : [scope.raisedBy]);
   for (;;) {

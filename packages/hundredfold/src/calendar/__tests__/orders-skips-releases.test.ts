@@ -98,8 +98,8 @@ describe("a day released by a change, after somebody else opened an earlier one 
   it("names the session of an agent that makes it", async () => {
     const { b, later, L } = await heldByOne("operator");
     const author = s.authorOf("agent");
-    s.h.db.prepare("DELETE FROM calendar_orders WHERE later_id = ? AND earlier_id = ?").run(later, b);
-    s.series.settleAfterChange({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, later, author);
+    s.series.settleAround({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, later, author, () =>
+      s.h.db.prepare("DELETE FROM calendar_orders WHERE later_id = ? AND earlier_id = ?").run(later, b));
     expect(await returned(L)).toBe("employee:alice");
     expect(lastMove(L).detail).toMatchObject({ actorSessionId: author.sessionId });
   });
@@ -155,5 +155,29 @@ describe("a day released while nobody looked", () => {
     expect(s.statusOf(L)).toBe("backlog");
     expect(lastMove(L).actor).toBe(member());
     expect(s.setOff(L)).toEqual(NOTHING);
+  });
+
+  /** B's repeat is deleted, or its Todo opened again, by the member while their calendar was off; it is on again and nothing has looked since. */
+  const unseen = {
+    "deleted the earlier repeat": async ({ b }: { b: string }) => send("member", "DELETE", `/api/calendar/series/${b}`),
+    "opened the earlier one again": async ({ B }: { B: string }) => s.reopen("member", B),
+  };
+
+  const writes: Record<string, [Method, Record<string, unknown>?]> = { saves: ["PATCH", { template: { title: "Water the plants", estimateMin: 45 } }], deletes: ["DELETE"] };
+  const cases = Object.keys(unseen).flatMap((released) => Object.keys(writes).map((write) => [released, write])) as Array<[keyof typeof unseen, string]>;
+
+  it.each(cases)("is the member's who %s, though the operator %s a repeat of their own before anything looks", async (released, write) => {
+    const other = await s.repeat("Water the plants");
+    const held = await heldByOne();
+    await send("member", "PATCH", "/api/calendar/settings", { enabled: false });
+    await unseen[released](held);
+    await s.quiet();
+    s.h.db.prepare("UPDATE calendar_owners SET enabled = 1 WHERE owner = ?").run(member());
+    expect(s.statusOf(held.L)).toBe("cancelled");
+    s.forget();
+    const [method, body] = writes[write]!;
+    await send("operator", method, `/api/calendar/series/${other}`, body);
+    expect(await returned(held.L)).toBe(member());
+    expect(s.setOff(held.L)).toMatchObject({ automations: 0, boardHooks: 0 });
   });
 });

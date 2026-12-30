@@ -14,7 +14,7 @@ import { noteSeriesCause } from "./causes.js";
 import { commitChangeSet, changeVersion, type ChangeAuthor, type ChangeSet } from "./changes.js";
 import { actorOfChange, SERIES_ACTOR } from "./hooks/actor.js";
 import { makeEarlierDays, stackedCount, type DayMaker } from "./orders/early.js";
-import { settlePairs, type PairMoves, type SettleScope } from "./orders/skips.js";
+import { bringBackBefore, settlePairs, type PairMoves, type SettleScope } from "./orders/skips.js";
 import { ownerIsActive } from "./owner-active.js";
 import { deleteBlock, listBlocks, newId, type WorkBlock } from "./placement-store.js";
 import { armOccurrence, leaveOpen, occurrenceStart, rearmOccurrences, seriesArmer, startsEmployee, type OccurrenceStart, type Rearmed, type SeriesChange } from "./series-start.js";
@@ -620,9 +620,25 @@ export function sweepOneSeries(ctx: SweepContext, seriesId: string, askedBy: Ask
   return { made: swept.made, skipped: swept.skipped + settlePairsQuietly(ctx, { of: seriesId, ...askedBy }) };
 }
 
-/** A series was deleted, or an order of it set aside, with nothing of it to make: what that releases returns in the name of who did it. */
-export function settleAfterChange(ctx: SweepContext, seriesId: string, changedBy: ChangeAuthor): void {
-  if (calendarOn(ctx.config)) settlePairsQuietly(ctx, { of: seriesId, changedBy });
+/** Ahead of a change to a series or its orders, so that a day somebody else had released already is not taken for the change's. */
+export function settleBeforeChange(ctx: SweepContext): void {
+  if (!calendarOn(ctx.config)) return;
+  try {
+    bringBackBefore(ctx);
+  } catch (error) {
+    logger.warn(`[calendar] bringing skipped days back failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/**
+ * Make a change to a series, or to its orders, that leaves nothing of it to make: deleting it, or setting its orders aside. What
+ * that releases returns in the name of who did it.
+ */
+export function settleAround<T>(ctx: SweepContext, seriesId: string | undefined, changedBy: ChangeAuthor, change: () => T): T {
+  settleBeforeChange(ctx);
+  const done = change();
+  if (seriesId !== undefined && calendarOn(ctx.config)) settlePairsQuietly(ctx, { of: seriesId, changedBy });
+  return done;
 }
 
 /* ── Views ──────────────────────────────────────────────────────────────────── */

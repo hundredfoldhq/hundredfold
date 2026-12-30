@@ -15,7 +15,7 @@ export interface Edge {
   kind: EdgeKind;
   createdAt: string;
   setAside: boolean;
-  /** An order's alone: when it last began to count as "Must come after". */
+  /** An order's alone: when it last began to count as "Must come after"; null while it does not. */
   mustSince?: string | null;
 }
 
@@ -86,7 +86,12 @@ export interface Who { by: string; at: string }
  * setting an order cancels nothing for what was skipped before anyone asked for it.
  */
 export const takesLaterDay = ({ mustSince }: Pick<Edge, "mustSince">, closedAt: string | null | undefined): boolean =>
-  (closedAt ?? "") > (mustSince ?? "");
+  mustSince !== null && (closedAt ?? "") > (mustSince ?? "");
+
+/** Date an order that counts again by itself, or take the date from one that does not count now (`at` null). */
+export function dateMustAfter(db: DatabaseType, id: string, at: string | null): void {
+  db.prepare("UPDATE calendar_orders SET must_since = ? WHERE id = ?").run(at, id);
+}
 
 export function insertOrder(db: DatabaseType, order: { later: string; earlier: string; kind: OrderKind }, who: Who): string {
   const id = `ord_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
