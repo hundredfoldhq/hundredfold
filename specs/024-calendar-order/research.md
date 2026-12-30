@@ -13,8 +13,9 @@ check at boot forbids adding a column to a shipped table (`migrate.ts`), so that
 
 ## R2. Whose turn it is
 
-**Decision**: with orders, each job's turn is the better of its own and that of every job that waits for it, part by part: at-risk
-hard deadline, due date, priority. Jobs are sorted by that, then walked so that a job is taken only after everything it waits for.
+**Decision**: a job's turn is what `byUrgency` compares: at-risk hard deadline, due date, priority. With orders, each job takes the best
+whole turn among its own and those of the jobs that wait for it. Taking the best of each part would rank it above every Todo that
+waits. Jobs are sorted by that, then walked so that a job is taken only after everything it waits for.
 An earlier parent's open sub-Todos take the same turn. The borrowed due date is for sorting only: `Job.dueAt`, `hard` and the tiers a
 hard deadline may use are the job's own (FR-013).
 
@@ -25,18 +26,41 @@ With no orders `byUrgency` answers as it does today, by the same code.
 A repair keeps every block that is still valid, and places the rest. Where an earlier one ends is known only once it has been placed,
 which is after the later one's blocks were kept.
 
-**Decision**: run the pass. For each later one the placer may move, compare its blocks with where its earlier ones ended up. If
-any starts too soon, or it must now have no time, run the pass again with those blocks let go before anything is filled. Repeat until
-nothing is broken. The set only grows, and it cannot be larger than the later ones there are, so it ends. A calendar that is in order
+**Decision**: first let go what is broken as it stands: blocks the placer may move that start before their earlier one's standing blocks
+end. This settles the common case, an order added to a finished plan, in one pass. Then run the pass, and compare each later one's
+blocks with where its earlier ones ended up. If any starts too soon, or it must now have no time, run the pass again with those blocks
+let go before anything is filled. Repeat until nothing is broken. The set only grows, and it cannot be larger than the later ones there are, so it ends. A calendar that is in order
 is placed in one pass, exactly as it would be without this.
 
-Within a pass, a job's order gives it an earliest start, or says it gets no time. That is asked at the job's own turn, when all of its
-earlier ones are settled, and used by every step that finds it time: `keepPreviewTime`, `reconsiderAway`, `fillJob`, `releaseLate`
-and `slideOne`. A block in the freeze window is let go too: an order that is broken counts as a clash (spec, edge cases).
+Within a pass, a job's order gives it an earliest start, or says it gets no time. `keepPreviewTime`, `reconsiderAway` and `fillJob` ask at
+the job's own turn, when all of its earlier ones are settled, and `slideOne` asks when it moves a block. `releaseLate` runs for every
+job before any is filled, so it asks of the blocks that stand at that moment. If that was wrong, the comparison after the pass finds
+it. A block in the freeze window is let go too: an order that is broken counts as a clash (spec, edge cases).
 
 A later one that stays where it is (a fixed time, a hand-placed block, one no longer scheduled automatically) gives its earlier ones a
 latest end. An earlier one is tried in front of that first, and only if all of its work fits there does it go there. The latest end is
 passed up a chain less the work of each one between.
+
+**What it promises**: after one repair no order is broken, other than where FR-012 allows, and repeated repairs settle. It does not promise
+that a second repair changes nothing. A later one with a preferred time may see a nearer place only once an earlier one has slid up,
+which happens at the end of a pass, and the next repair moves it. The placer does the same today without orders. A prototype placed
+833 calendars with 3,653 orders added: no order was left broken, there were at most 4 passes, and nothing went round in circles.
+
+**Time an order kept empty counts as freed.** The placer slides work only into time that was not open at the last placement
+(`freed.ts`), and time in front of a waiting Todo was open all along. So `OpenTime` also carries each later one's floor. When that floor
+falls, because the earlier one was done early, moved up or was set aside, the open time between the new floor and the old one counts as
+freed for that later one alone. Like the rest of `OpenTime` it is kept in memory, and is lost on a restart.
+
+**Previews and Todos in one placement.** Previews are planned before the calendar itself and their time is reserved. A re-plan gives
+them only what a person placed, so a real earlier Todo is missing there, as is one with no block yet in a repair. When an order runs
+from such a Todo to a preview:
+
+1. the calendar is placed once without the previews that wait for it;
+2. the blocks this gives the earlier Todo are handed to the preview placement as standing;
+3. the previews are planned and reserved, and the calendar is placed.
+
+The reserved time is after the earlier Todo's, so it does not push that Todo out. What a person is shown is always planned from the
+blocks as they are, so a preview is never shown before its earlier Todo even if step 3 moves that Todo.
 
 **Rejected**: placing later ones in a second sweep over the finished calendar. The time they leave would stay empty until the next
 repair, and an earlier one could not use it.
@@ -50,12 +74,21 @@ after the later repeat's day before `d`. The days of each are those it has rows 
 gives, from the same functions the sweep and the previews use. For the later repeat's first day, which has none before it, the gap to
 its next day is used in place of the gap before.
 
-A paused or ended repeat, and one that starts an agent, gives no days beyond the rows it has.
+A repeat that makes no Todos now gives no days beyond the rows it has: one that is paused, ended or starts an agent, has a problem
+(`seriesProblem`), or whose owner or calendar is off (`sweepOne`'s own tests). Nor does a skippable day that is over and was never made.
 
-**A real Todo never waits for a preview**: in the sweep, a repeat's `leadMin` counts as the longest of its own and that of every
-repeat that waits for it, along the chain. A later one's day is never before its earlier one's, so the earlier Todo then exists
-whenever the later one does. The exception is an earlier must-do repeat whose stack is full. Its day counts as open with no planned
-time, due at the end of its period.
+**A real Todo does not wait for a preview**: before the sweep makes a later repeat's Todo, it makes the matched earlier day's, up the
+chain, and only that day. Saving an order does the same for the later repeat's open Todos. It uses the earlier repeat's own
+`createOccurrence`, after its own owed days, while its stack has room, and only when both are on one person's calendar.
+
+**One rule for a matched day that still has no Todo** (its stack is full, it is on another person's calendar, or its day has not begun in
+its owner's time zone): it counts as open with no planned time, due at the end of its period.
+
+**Rejected**: treating the earlier repeat's lead time as the longest in the chain. A weekly follower with a lead of 14 days would make 14
+daily Todos early, and fill a must-do's stack with days to come.
+
+**A later repeat with a fixed time** has no Todo and no preview for the placer on its coming days, only reserved time. The order then
+carries that start (`laterStart`), so that the earlier one is tried in front of it (FR-012).
 
 ## R5. "Had its turn", and "missed"
 
@@ -73,25 +106,65 @@ in it, and an undo writes to it.
 
 ## R6. Skipping a pair's later one, and bringing it back
 
-**Decision**: at the end of each sweep, and when an occurrence closes, `skips.ts` looks at each pair under "Must come after" whose
-earlier Todo is cancelled and whose later Todo is open and not live (`liveWorkOn`, `hasOpenBelow`). It cancels the later one through
-`cancelOccurrence`, whose event gains `skippedFor: <earlier Todo>`. A chain is followed in the same sweep.
+**What exists**: `undoClose` takes back a move into `done` only (`undo-close.ts`). A move into `cancelled` keeps no record of the status it
+came from or of what it cleared, and only a person may leave it, for `backlog` or `in_review`. Nothing undoes a skip today: the way back is to
+open the Todo again.
 
-When a Todo leaves `cancelled`, each later one whose last move is a skip with that `skippedFor` is opened through the close's own undo
-and `restoreOccurrence`, which does not set `reopened_at`. `reopenRows` (`series.ts:398`) sets that mark for any Todo it finds open
-again, so the row is restored in the same transaction as the Todo's move, before a reconcile can see it.
+**Decision**: `transition()` gains two options that only the calendar passes. No route's body sets either.
+
+- `skippedFor: <earlier Todo>`, with a move into `cancelled`. The event keeps it, and keeps `detail.closed` as a move into `done` does:
+  the block record, the stop's cause, the decision that was withdrawn and the dispatch that was dropped.
+- `undoSkip: <earlier Todo>`. It is legal only when the Todo's latest move is a skip for that same Todo, and only to the status that skip
+  took it from. It needs no `human`: the authority is that of whoever opened the earlier one, which did. It runs `restoreClosed`, so the
+  occurrence is open again in the same transaction, with no `reopened_at`. Its event names the close in `undoneClose`, so the calendar puts
+  the blocks back as it does for an undone close.
+
+A person's own way back does not change: they open a skipped Todo again. No "undo the skip" is added.
+
+**When it runs**: `settlePairs`, in `orders/skips.ts`, compares what is stored with what should be. It runs at the end of `sweepSeries`, and
+of `sweepOneSeries` for the repeats that wait for that one. A close by a person reaches it through `occurrenceChanged`. A skip by the
+calendar itself does not raise that, and needs no event, as the same sweep goes on to it. For each pair:
+
+- the order is "Must come after" and counts, the earlier Todo is cancelled, and the later one is open and not live (`liveWorkOn`,
+  `hasOpenBelow`) and has no `reopened_at`: skip it. A chain is followed in the same call.
+- the later one's latest move is a skip for a Todo that is no longer cancelled: bring it back, whatever has become of the order since,
+  unless it is skippable and its period is over. Only occurrences closed in the last 14 days are looked at (`RECENT_CLOSED_DAYS`), or
+  since the earlier one was closed when that is what raised it.
 
 A person who reopens the later one by hand, with its earlier one still skipped, means it: `reopened_at` is set as today, and it is not
 skipped again.
+
+**Run as a prototype** against the real modules, from `backlog` and from `blocked`: status, block times, block record and sprint came back,
+`reopened_at` stayed empty, and the next day's sweep skipped it as usual. `undoClose`, an agent's reopen, another earlier Todo's id, and a
+later cancel by a person were each refused.
 
 ## R7. How orders are read and written
 
 **Decision**: a field `orders` on `PATCH /api/work-items/:id/schedule` and on `POST` and `PATCH /api/calendar/series`, holding
 operations, and a field `orders` on what those answer. See [contracts/http.md](contracts/http.md).
 
-**Why**: who may edit the later one is exactly who may use those routes, for a person, a member, a member's agent, a session and the
-remote connector. New routes would each need placing in six registries. The agent tool passes `args` through to both, so agents get it
-with no change to the manifest (its size is pinned at `tool-manifest-budget.test.ts:406`).
+**Why**: who may edit the later one is exactly who may use those routes. New routes would each need placing in six registries. The agent
+tool passes `args` through to both, so agents get it with no change to the manifest (its size is pinned at
+`tool-manifest-budget.test.ts:406`).
+
+**The earlier end needs a check of its own.** Those routes judge the Todo in the path. The department gate does too: it checks a link's other
+end (`relateInDepartment`), but `/schedule` is a plain `todo` row, and `canReadTodo` knows nothing of departments. One function,
+`readsEnd` in `orders/readers.ts`, answers it for writing, for reading and for a loop's words:
+
+- a Todo: `canReadTodo` of the caller's own visibility (a member's reads by their boards), and for a department-scoped session also that the
+  Todo's root is in its department;
+- a repeat: the caller may use the calendar it is on (`resolveCalendarOwner`) and read its board and parent. A scoped session reads none,
+  as it cannot today.
+
+It is a required field of `ScheduleWriteContext`, so no caller can leave it out. There are five: `routes.ts:303`, `plan-routes.ts:126`,
+`undo-change.ts:440`, `google/context.ts:61` (which writes no orders, so its answer is always no) and `accounts/member-calendar.ts:86`. The
+series routes use the same function.
+
+**Why in the handler and not the gate**: the gate rewrites one id in a request. It cannot tell a handler which ends to leave out of an
+answer, and its redactor hides ids but leaves titles as they are.
+
+**No links are written.** "Wait for another Todo" on a "Blocked by" adds "Must come after". Adding a link would give members a power they
+do not have.
 
 **Why operations and not a list**: a list sent whole would remove an order its sender was not shown.
 
@@ -99,13 +172,31 @@ with no change to the manifest (its size is pinned at `tool-manifest-budget.test
 
 **Decision**: worked out, not stored. A Todo or repeat is held when an earlier Todo it must come after, or is blocked by, is cancelled,
 that order is not set aside, and the Todo was cancelled after orders began (`meta.calendar_orders_since`). Reopening the earlier one
-ends it. For a link, only a later one that is scheduled automatically can be held (FR-038): most links are between Todos no calendar
+ends it. For a link, only a later one that takes part in the calendar can be held (FR-038): most links are between Todos no calendar
 plans.
 
-It is asked in three places: under **At risk**, on the Todo's or repeat's page, and in the operator's attention queue. Nothing is sent
-to a connector: a cancelled Todo is no emergency.
+It is asked in three places: under **At risk**, on the Todo's or repeat's page, and in the operator's attention queue. Being held sends
+nothing to a connector: a cancelled Todo is no emergency.
+
+**Deadline warnings are not changed.** A Todo that an order leaves without time, held or waiting, and that will miss its deadline for it, is
+warned of as any other, and the warning says it comes after another Todo. That includes the first repair after the upgrade. The
+calendar already puts all new ones in one message, with a limit on how many it names (`warnings.ts`).
 
 ## R9. Speed
 
 A snapshot reads all orders and the open links once, and keeps those reachable from the calendar's own Todos and repeats. A second pass
-runs only when an order is broken. SC-005's test times both.
+runs only when an order is broken by the placement itself, as what is broken from the start is let go first (R3).
+
+An untuned prototype took 1.3 times as long with 50 orders kept and 1.7 times with one broken; SC-005 allows 1.5. So unit B times it, before
+anything is built on the design. If it cannot be met there, unit C does not start until the design or the limit is settled.
+
+## R10. The change log, and undo
+
+**Decision**: an order's change is a row of its own in the change set, on its later one: `todo_schedule` or `series`, holding the order's id,
+kind and operation. It never holds the earlier one's id or name.
+
+**Why its own row**: an undo compares a `todo_schedule` image with the stored fields (`undo-change.ts`, `isStill`). An image that also held
+orders would match nothing, and the other fields saved with it would lose their Undo.
+
+The row itself is not undone from the list, as a change to a repeat is not today, and the refusal says to change the order where it was
+set (A7).

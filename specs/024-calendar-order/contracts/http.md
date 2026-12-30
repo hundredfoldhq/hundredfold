@@ -18,9 +18,10 @@ It is a list of 1 to 20 operations, done in turn, all or none, with the rest of 
 | `{ "do": "remove", "order": <ref> }` | Removes one of the two settings. A "Blocked by" link is removed where it is today |
 | `{ "do": "set_aside", "order": <ref> }` | "Go ahead anyway" |
 | `{ "do": "count", "order": <ref> }` | Makes one a person set aside count again |
-| `{ "do": "replace", "order": <ref>, "earlier": "ACM-30" }` | "Wait for another Todo": sets it aside and adds one of the same kind |
+| `{ "do": "replace", "order": <ref>, "earlier": "ACM-30" }` | "Wait for another Todo": sets it aside and adds one of the same kind, or `must_after` when it is a "Blocked by" link |
 
-`<ref>` is the order's `id` as the reply gave it, or its earlier id. Doing again what is already so changes nothing and succeeds.
+`<ref>` is the order's `id` as the reply gave it, or the id of its earlier one if the caller may read that. A link's `id` is `link:` and its
+earlier Todo's id. When the reader may not open that Todo, it is `link:at:` and the moment the link was made. Doing again what is already so changes nothing and succeeds.
 
 | Refused with | When |
 | --- | --- |
@@ -32,7 +33,8 @@ It is a list of 1 to 20 operations, done in turn, all or none, with the rest of 
 | 409 `calendar_order_takes_no_time` | Either is a repeat that starts an agent (A5) |
 | 409 `calendar_order_ended` | The earlier one is a repeat that was deleted, or a Todo that is cancelled |
 
-Who may write is what those routes ask today. The earlier one must be readable by the caller and by the calendar's owner.
+Who may write is what those routes ask today, of the later one. The earlier one must be readable by the caller and by the calendar's owner
+(research R7, `readsEnd`). For a session held to one department, a Todo outside it and every repeat answer 404, as an unknown one does.
 
 ## Reading
 
@@ -43,7 +45,7 @@ Who may write is what those routes ask today. The earlier one must be readable b
   "orders": {
     "after": [
       { "id": "ord_1", "kind": "after", "state": "counts", "earlier": { "type": "series", "id": "ser_1", "title": "Warm-up" } },
-      { "id": "link:88", "kind": "blocked_by", "state": "held", "earlier": { "type": "todo", "id": "ACM-12", "title": "Write", "status": "cancelled" } },
+      { "id": "link:ACM-12", "kind": "blocked_by", "state": "held", "earlier": { "type": "todo", "id": "ACM-12", "title": "Write", "status": "cancelled" } },
       { "id": "ord_9", "kind": "must_after", "state": "counts", "earlier": null }
     ],
     "before": [ { "id": "ord_4", "kind": "after", "state": "counts", "later": { "type": "todo", "id": "ACM-40", "title": "Send", "status": "backlog" } } ],
@@ -52,7 +54,7 @@ Who may write is what those routes ask today. The earlier one must be readable b
 }
 ```
 
-- `earlier: null` is one the reader may not open. In `before` such an order is left out, as a link to a hidden Todo is.
+- `earlier: null` is one the reader may not open, by the same rule as for writing. Its kind and state are told, and nothing else. In `before` such an order is left out, as a link to a hidden Todo is.
 - A day's Todo from a repeat also lists its repeat's orders, with `"from": "series"` and, in `earlier`, the matched day's Todo. They are
   changed on the repeat.
 - `state` is data-model.md's. `orders` is `{ "after": [], "before": [], "held": false }` when there are none.
@@ -62,7 +64,7 @@ Who may write is what those routes ask today. The earlier one must be readable b
 - a block has `after`: the earlier ones that set where it is, as `earlier` above, only when there are any;
 - a block has `outOfOrder: true` when its order with another block is not kept: both blocks do (FR-042);
 - `unscheduled[].reason` may be `waiting_for_order`, with `waitsFor` as `earlier` above;
-- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above;
+- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above: one entry for each order, on the later one, naming both;
 - a block the reader may not open has none of these.
 
 `planned` for a Todo: `not_scheduled` with `why: "waiting_for_order"` and `text: "waiting for ACM-12 Write"`, or
@@ -71,6 +73,8 @@ Who may write is what those routes ask today. The earlier one must be readable b
 `GET` and `POST /api/work-items/:id/deadline-fixes`: a fix may be `{ "kind": "set_aside_order", "orderId": "ord_1" }`.
 
 `PATCH /api/calendar/blocks/:id` answers `changeId` for a move, as it does for marking done, so that the notice can offer **Undo**.
+
+`GET /api/calendar/changes`: a change to an order is an entry that says so, with no earlier id and `undoable: false`.
 
 ## Frames
 

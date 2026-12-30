@@ -124,8 +124,8 @@ writing first, even though sending is due sooner.
    blocked Todo's deadline where there is room.
 2. **Given** the blocker's work is split into three blocks, **When** the blocked Todo is planned, **Then** it starts after the
    last of them.
-3. **Given** the blocker is marked done early, **When** the plan is updated, **Then** the blocked Todo may move up into the
-   freed time.
+3. **Given** the blocker is marked done early, **When** the plan is updated, **Then** the blocked Todo moves up into the time the
+   order had kept from it, as work moves into any freed time.
 4. **Given** the blocker has no planned time, and no due date still to come, **When** the blocked Todo is planned, **Then** it gets no time and
    says which Todo it is waiting for.
 5. **Given** the blocker's time has passed, it is not done and it has no new time, **When** the plan is updated, **Then** the
@@ -149,8 +149,8 @@ read both days and the held Todo.
 
 1. **Given** two repeats, **When** Wednesday's earlier one is skipped or cancelled, **Then** Wednesday's later one is skipped
    with the reason "Skipped because … was skipped", and Thursday's pair is as it was.
-2. **Given** that skip, **When** the person undoes it or reopens the earlier one, **Then** the later one that was dropped with it
-   comes back.
+2. **Given** that skip, **When** the person reopens the earlier one, **Then** the later one that was dropped with it comes back as
+   it was.
 3. **Given** two one-off Todos, **When** the earlier one is cancelled, **Then** the later one stays open, holds no planned time,
    and offers **Go ahead anyway**, **Wait for another Todo** and **Cancel this one too**.
 4. **Given** the earlier one is planned again for 15:00, **When** the plan is updated, **Then** the later one moves after it.
@@ -173,7 +173,7 @@ pages and the At risk list.
 
 1. **Given** a block placed later because of an order, **When** the person opens it, **Then** its reason names the earlier Todo.
 2. **Given** two fixed times in the wrong order, **When** the order is set, **Then** neither moves, the person is told at once,
-   and both are listed under **At risk** as out of order.
+   both are marked, and the order is listed once under **At risk**, naming both.
 3. **Given** a block dragged ahead of its earlier one, **When** the earlier one can still be moved in front, **Then** it is moved,
    and nothing is marked.
 4. **Given** a later one that will miss its deadline because of the order, **When** the warning is shown, **Then** it says so, and
@@ -193,8 +193,9 @@ pages and the At risk list.
 - **An overdue earlier one that stays open** ("Must-do"). Under "Must come after", Monday's later one goes on waiting for Monday's
   earlier one. If the later repeat is skippable, Monday's is skipped as usual when Tuesday's is due. Under "Comes after", Monday's
   later one goes ahead (FR-021). Neither holds back Tuesday's pair.
-- **The earlier repeat is paused, has ended or is deleted.** It has no Todos on those days, so the later one has no match and
-  goes ahead. Once it is deleted the order no longer counts, and the later repeat says so until somebody removes it.
+- **The earlier repeat is paused, has ended, is deleted or can make no Todos** (its board is archived, or its calendar is off). It
+  has no Todos on those days, so the later one has no match and goes ahead. Once it is deleted the order no longer counts, and the
+  later repeat says so until somebody removes it.
 - **One end is not scheduled automatically.** Its fixed time or hand-placed blocks still count as its planned time.
 - **The earlier one's sprint has not started.** It has no planned time, so FR-016 applies.
 - **The earlier one is on another person's calendar.** Its planned time is not used, as that would tell the reader when the
@@ -206,6 +207,8 @@ pages and the At risk list.
   still move.
 - **No time left that day.** A later one from a repeat gets no time and says why. An order never moves it out of its own period
   while that period is running. Once the period is over, an open one is overdue and is planned as any overdue one is.
+- **The earlier repeat will make that day's Todo, but has not yet** (too many of its Todos are open, or the day has not begun where
+  its owner is). The Todo counts as open with no planned time, due at the end of its day or period, so FR-016 applies.
 - **A repeat with an order is later set to start an agent.** It no longer takes time on the calendar, so its orders are set aside,
   and both ends say so. They count again if it takes time again.
 - **A one-off Todo that follows one day's Todo of a repeat.** This is an order between two Todos. If that day's Todo is skipped,
@@ -229,7 +232,9 @@ pages and the At risk list.
   today: one that closes a loop only by this wider check is kept, is set aside, and says so. Where links that exist already make
   a loop between them, the newest is set aside. One set aside for this reason counts again once the loop is gone.
 - **FR-005**: One pair MUST have at most one of the two settings. Setting the other replaces it.
-- **FR-006**: Setting an order MUST need the right to edit the later one and to read the earlier one.
+- **FR-006**: Setting an order MUST need the right to edit the later one and to read the earlier one. An agent held to one
+  department reads only that department's Todos here, and no repeats. A repeat can be read by whoever may use the calendar it is on
+  and read its board.
 - **FR-007**: Agents MUST be able to read, set and remove an order where they can already edit the Todo or the repeat.
 - **FR-008**: An order on a repeat MUST take effect at once for its open Todos as well as for the days to come.
 
@@ -280,11 +285,14 @@ pages and the At risk list.
 - **FR-031**: Under "Must come after" between two repeats, when the earlier one of a pair is skipped or cancelled, by a person or
   by the calendar, the later one of that pair MUST be skipped with a reason that names it. Other days MUST NOT change. One that is
   being worked on, is in review or has open sub-Todos MUST stay open.
-- **FR-032**: Undoing or reopening the earlier one MUST bring back a later one that was skipped only because of it.
+- **FR-032**: Reopening the earlier one MUST bring back a later one that was skipped only because of it, as it was before the skip:
+  its status, and its planned time where that is still free. The calendar MUST still skip it as usual later on. One whose own period
+  is over, and which the calendar would therefore skip again at once, stays skipped.
 - **FR-033**: In every other order under "Must come after" or "Blocked by", when the earlier Todo is cancelled or skipped, the
   later one MUST stay open, give up its planned time except blocks placed by hand, and ask the person to choose:
   - **Go ahead anyway** sets the order aside.
-  - **Wait for another Todo** sets the order aside and adds one of the same kind to the Todo chosen.
+  - **Wait for another Todo** sets the order aside and adds one of the same kind to the Todo chosen. In place of a "Blocked by" link it
+    adds "Must come after", which acts the same on the calendar and adds no link.
   - **Cancel this one too** cancels the later Todo.
 
   Where the later one is a repeat, it is asked about once, none of its days get time until then, and the third choice is **End the
@@ -296,15 +304,16 @@ pages and the At risk list.
 - **FR-036**: When the cancelled or skipped Todo is reopened before a choice is made, the question MUST go away and the order count again. A
   choice already made MUST stand.
 - **FR-037**: A blocker that was cancelled before this feature is released MUST NOT hold anything.
-- **FR-038**: Under "Blocked by", a later one that is not scheduled automatically and has no order set by hand MUST NOT be held or
-  asked about: it takes no part in the calendar.
+- **FR-038**: Under "Blocked by", a later one that takes no part in the calendar MUST NOT be held or asked about: one that is not
+  scheduled automatically, has no planned time and has no order set by hand. One with a fixed time or a block placed by hand takes
+  part.
 
 **What people see**
 
 - **FR-040**: A block placed because of an order MUST say so in its reason, naming the earlier one.
 - **FR-041**: A Todo with no time because of an order MUST say "waiting for" and name the earlier one.
 - **FR-042**: An order that cannot be kept MUST be marked on both blocks as "Out of order", in words and not by colour alone, and
-  listed under **At risk**.
+  listed once under **At risk**, naming both. For a coming day whose Todos do not exist yet, this starts when they are made.
 - **FR-043**: Dragging a block out of order MUST be allowed, and the notice that follows MUST offer **Undo**.
 - **FR-044**: A deadline at risk because of an order MUST say so, and setting the order aside MUST be one of its quick fixes.
 - **FR-045**: The name, the times and the dates of a Todo a person may not read MUST NOT be shown or be possible to work out through
@@ -337,11 +346,13 @@ pages and the At risk list.
   Todo between columns.
 - **A2.** Existing "Blocked by" links start to count at release. An automatically scheduled Todo with an open blocker may move, and
   one whose blocker has neither a planned time nor a due date still to come loses its time and says what it is waiting for. The
-  recent-changes list shows both. Blockers cancelled before release change nothing (FR-037).
+  recent-changes list shows both. One with a due date that it will now miss is warned of like any other deadline, in the one message
+  the calendar sends for all of them. Blockers cancelled before release change nothing (FR-037).
 - **A3.** The later one starts after all of the earlier one's work, not after its first block.
 - **A4.** The usual break and buffer between blocks still applies, and no further gap is added.
 - **A5.** Repeats that start an agent take no time on the calendar, so in this version they cannot be either end of an order.
 - **A6.** No arrows or lines are drawn between blocks. The reason and the marker are enough for a first version.
+- **A7.** The recent-changes list shows that an order was changed, but does not undo it. It is changed back where it was set.
 
 ## Out of Scope
 

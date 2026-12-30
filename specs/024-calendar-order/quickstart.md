@@ -14,7 +14,7 @@ and a private board the member is not on.
 **Blocked work** (US2)
 
 6. "Send" is blocked by "Write", both 1h, both on auto-schedule, "Send" added first and due sooner. "Write" is planned first.
-7. Mark "Write" done early. "Send" moves up. Undo. Both are back.
+7. Mark "Write" done early. "Send" moves up to now, not only into the time "Write" had. Undo. Both are back.
 8. Turn off auto-schedule on "Write" and remove it from the calendar. "Send" has no time and says "waiting for … Write". Give "Write" a
    due date: "Send" is planned after it.
 9. Cancel "Write". "Send" is under At risk and in Attention, and asks. Try each of the three choices.
@@ -22,12 +22,19 @@ and a private board the member is not on.
 **Must come after** (US3)
 
 10. Change step 1's order to **Must come after**. Skip Wednesday's Warm-up: Wednesday's Practice is skipped and says why; Thursday is as
-    it was. Undo the skip: both are back, and an unticked Practice is still skipped at the end of its day.
+    it was. Open Wednesday's Warm-up again: Practice comes back at the time it had, and is still skipped at the end of its day if it is
+    not ticked.
 11. Let today's Warm-up pass unticked. Practice moves behind its new time.
+
+**A fixed later one, and lead times** (US1)
+
+11a. Give Practice a fixed time of 12:00 and Warm-up no preferred time. On every coming day Warm-up is before 12:00 where there is room.
+11b. Make Practice weekly with 14 days' lead and Warm-up daily with none. Only the matched Warm-ups are made early.
+11c. Re-plan from now, then let a repair run: nothing changes, and no coming Practice is before its Warm-up.
 
 **When it cannot be kept** (US4)
 
-12. Give "Write" a fixed time after a fixed time of "Send". Neither moves; both say "Out of order"; At risk lists it once.
+12. Give "Write" a fixed time after a fixed time of "Send". Neither moves; both say "Out of order"; At risk lists it once, naming both.
 13. Drag "Send" to before "Write", with room in front: "Write" moves in front, and the notice offers **Undo**. Again with no room: both
     stay and are marked.
 14. A deadline that the order makes late says so, and its quick fixes offer to set the order aside.
@@ -37,6 +44,9 @@ and a private board the member is not on.
 
 16. The owner loses the board an earlier Todo is on. The later one says "a Todo you can't open". Move that Todo's block and its due date,
     as somebody who can: nothing on the owner's calendar changes.
+
+17. An agent held to one department sets an order to another department's Todo: "not found", as for an id that does not exist. A Todo of its
+    own department that already has such an order shows it with no name. A board member gets the same for a board they are not on.
 
 **Phone and keyboard**: steps 1, 9 and 13 at 390×844 (moving with the sheet), and step 1 with the keyboard alone.
 

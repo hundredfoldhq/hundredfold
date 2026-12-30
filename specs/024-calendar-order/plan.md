@@ -11,7 +11,7 @@ those rows. Before the placer runs, one module turns all of them into plain fact
 wait for which, and how. The placer stays pure. It takes Todos earlier-first, starts each one after what it waits for, and lets go
 of what breaks an order. Skipping a pair's later one, and bringing it back, happen in the sweep that already skips repeats.
 
-Three additive tables, one `meta` row, no new route, no agent tool and no config key.
+Three additive tables, one `meta` row, two internal options on `transition()`, no new route, no agent tool and no config key.
 
 ## What exists today
 
@@ -20,8 +20,9 @@ Checked on this branch with `main` at `1d90bf288` merged in. Paths are under `pa
 | `path:line` | What it is | Used how |
 | --- | --- | --- |
 | `C/snapshot.ts:69`, `:198`, `:242`, `:252` | The query for the placer's Todos, and the snapshots a read and a placement use | Both gain `orders`, left out when there are none (FR-017) |
-| `C/preview-plan.ts:111`, `C/placer/place.ts:125` | Plans the coming days of repeats as if they were Todos | Given the orders between previews and Todos |
+| `C/preview-plan.ts:111`, `C/placer/place.ts:125` | Plans the coming days of repeats as if they were Todos, before the calendar itself | Given the orders between previews and Todos, and where a real earlier Todo goes (R3) |
 | `C/placer/types.ts:161`, `:238`, `:262` | The placer's snapshot, why work has no time, and the at-risk items | One field, one reason, two item kinds |
+| `C/placer/freed.ts:14`, `:30` | What was open at the last placement, and what has opened since | Also each later one's floor, so that time an order kept empty is filled when the order lets go (R3) |
 | `C/placer/order.ts:85` | Who gets time first | Its answer is re-sorted when there are orders (R2) |
 | `C/placer/pass.ts:648` | One placement: keep, trim, fill, slide | Orders are asked at each step (R3) |
 | `C/placer/pass.ts:410` | Lets a block go when its work now fits before the deadline | The pattern for moving an earlier one in front of a fixed later one |
@@ -33,6 +34,9 @@ Checked on this branch with `main` at `1d90bf288` merged in. Paths are under `pa
 | `C/repair-service.ts:48`, `:119`, `:135` | Which calendars a Todo's change reaches | Also those of the Todos and repeats that wait for it |
 | `C/series.ts:356`, `:440`, `:473`, `:563` | Make, skip and end a repeat's Todos; one repeat's sweep | Pairs are skipped after both repeats are made (R6) |
 | `C/occurrence-dispatch.ts:36` | Opens an occurrence whose close was undone, and leaves `reopened_at` alone | Reused to bring a skipped later one back (R6) |
+| `hundredfold/src/work-items/transitions.ts:160`, `hundredfold/src/work-items/undo-close.ts:70`, `:96` | The one way a status changes, and how a move into `done` is taken back; a move into `cancelled` is not | Two options for the calendar alone: a skip that keeps what it cleared, and taking that skip back (R6) |
+| `C/undo-change.ts:440`, `C/routes.ts:303`, `C/plan-routes.ts:126`, `C/google/context.ts:61`, `hundredfold/src/accounts/member-calendar.ts:86` | The five callers of `writeSchedule` | Each says which earlier ends its caller may read (R7) |
+| `hundredfold/src/gateway/department-scope/gate.ts:156`, `hundredfold/src/gateway/department-scope/rules.ts:67` | Holds a link's other end to the session's department; `/schedule` checks the Todo in its path only | Not changed: the earlier end is checked where it is read (R7) |
 | `C/series-preview.ts:90`, `:184` | Which days of a repeat are still to come | The other half of matching days (R4) |
 | `C/schedule-patch.ts:47`, `C/series-routes.ts:277` | The fields a Todo's schedule and a repeat accept | One more field on each: `orders` (R7) |
 | `C/todo-schedule.ts:131`, `C/series.ts:608` | What a Todo's schedule and a repeat answer | One more field on each |
@@ -82,14 +86,17 @@ journeys in a sandbox instance. **Performance**: SC-005. **Scale**: 200 open Tod
 | --- | --- | --- |
 | P1 | Orders live in a table of their own, not as kinds of link | R1: a link joins Todos only, and its kinds are held by a CHECK that would need the table rebuilt |
 | P2 | One module (`orders/resolve.ts`) turns rows, links, sub-Todos and matched days into facts; the placer gets only orders that count | The privacy and calendar rules stay out of the placer |
-| P3 | The placer takes Todos earlier-first, and an earlier one borrows the turn of the most urgent one that waits for it | R2, FR-013 |
-| P4 | A pass that finds an order broken runs again with only the blocks that broke it let go | R3: a calendar in order is never touched, and a second repair changes nothing |
+| P3 | The placer takes Todos earlier-first, and an earlier one borrows the whole turn of the most urgent one that waits for it | R2, FR-013 |
+| P4 | What is broken as it stands is let go first, and a pass that still finds an order broken runs again with only those blocks let go | R3: a calendar in order is never touched, no order is broken after one repair, and repeated repairs settle |
 | P5 | "Had its turn" is written down when the time has passed | R5: a block that ended unworked is let go once its work is placed again |
 | P6 | Whether an order counts is worked out, never stored, except what a person set aside | A loop that goes, a reopened Todo and a repeat that takes time again count again by themselves |
-| P7 | An earlier repeat's Todo is made no later than the one that waits for it | R4: otherwise a real Todo would wait for a day that is only a preview, which a read of the calendar does not plan |
-| P8 | A later one skipped for its earlier one is opened again without `reopened_at` | R6: that mark would stop the calendar ever skipping it again |
-| P9 | Orders are read and changed through the two routes that change a Todo's schedule and a repeat, as operations | R7: their access rules apply as they are, and a list sent whole would drop an order its sender cannot see |
+| P7 | A later repeat's Todo has its matched earlier day made first, and no other day | R4: otherwise a real Todo would wait for a day that is only a preview, which a read of the calendar does not plan |
+| P8 | A pair's skip keeps what it took from the Todo, and only the calendar can take it back, without `reopened_at` | R6: nothing takes back a move into `cancelled` today, and that mark would stop the calendar ever skipping it again |
+| P9 | Orders are read and changed through the two routes that change a Todo's schedule and a repeat, as operations | R7: their access rules cover the later one, and a list sent whole would drop an order its sender cannot see |
 | P10 | Nothing stored names the earlier one in words | FR-045: a block's stored reason says "after what it comes after", and the name is added for each reader |
+| P11 | One function, required by every writer, says whether a caller may read an earlier end | R7: those routes check only the Todo in the path, and nothing there knows of departments |
+| P12 | The calendar never adds a "Blocked by" link | R7: it would give members a power they do not have |
+| P13 | An order's change is a row of its own in the change log, and is not undone from there | R10: in the same image, it would break Undo for the fields saved with it |
 
 ## Order of work
 
@@ -102,10 +109,13 @@ A usable first version is units A to D with orders set through the API. The scre
 | Risk | Answer |
 | --- | --- |
 | Existing "Blocked by" links change plans on the day it ships | FR-037 and A2; the pull request says so for the release notes; SC-004's test runs the placer's whole fixture set with and without the feature |
-| A repair that never settles | P4 only ever adds to what it lets go, so it ends; an invariant test repairs twice and expects no change, over random calendars |
+| A repair that never settles | P4 only ever adds to what it lets go, so it ends. A test over random calendars repairs until nothing changes and fails past a small number of repairs |
+| Planning takes too long with orders | SC-005 is timed in unit B, before anything is built on it (R9) |
+| Opening Todos by itself reaches further than meant | R6: legal only from a skip the calendar made, for the same earlier Todo. Prototyped, and reviewed by the principal reviewer |
+| An agent reads another department's Todo through an order | R7, P11; tested on read, on write and in a loop's words |
 | Moving an earlier one in front of a fixed later one, back and forth | It is let go only when all of its work fits in front, as `releaseLate` does |
 | A private Todo's times leak through where a later one is put | FR-045: an earlier one its reader cannot open gives the placer no time and no date. Tested by reading the plan before and after its times change |
-| The later one is dropped for a skip somebody undoes | R6, tested for each way back: undo, reopen, and the undo of a cascade |
+| The later one is dropped for a skip somebody takes back | R6, tested from each status it can have had |
 | `pass.ts` grows past its size floor | The rules are in `placer/after.ts`; `pass.ts` gains calls |
 
 ## Project Structure
@@ -115,6 +125,7 @@ packages/hundredfold/src/calendar/orders/
   schema.ts      # the three tables and the marker
   store.ts       # read and write rows; the operations of contracts/http.md
   graph.ts       # who has to wait for whom, and loops
+  readers.ts     # which ends a caller may read
   pairs.ts       # matching the days of two repeats
   resolve.ts     # rows, links, sub-Todos and pairs, as the placer's facts
   skips.ts       # dropping and bringing back a pair's later one

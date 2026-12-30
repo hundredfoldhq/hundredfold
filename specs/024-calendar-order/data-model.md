@@ -41,7 +41,7 @@ Worked out each time, in this sequence. The first that holds is the order's `sta
 | `above_or_below` | Two Todos, one above the other | None. Only an existing link can be this |
 | `done` | The earlier Todo is done | None |
 | `before_orders` | A link whose earlier Todo was cancelled before `calendar_orders_since` | None |
-| `not_planned` | A link whose later Todo is not scheduled automatically (FR-038) | None |
+| `not_planned` | A link whose later Todo is not scheduled automatically, has no planned time and has no row in `calendar_orders` (FR-038) | None |
 | `held` | The earlier Todo is cancelled, and it is a link or "Must come after" | The later one gets no time and the person is asked (FR-033) |
 | `cancelled` | The earlier Todo is cancelled, "Comes after" | None (FR-030) |
 | `loop` | Taking orders oldest first, this one closes a loop | None; it says so |
@@ -73,14 +73,17 @@ interface PlacerOrder {
   pair?: true
   /** The later one gets no time: a held Todo, or an earlier one that may not be read. */
   hold?: true
-  /** The end of a fixed time that is reserved for a day with no Todo yet. */
+  /** The earlier one is a fixed-time repeat's day with no Todo yet: the end of the time reserved for it. */
   plannedUntil?: Instant
+  /** The later one is such a day: where it starts. The earlier one is tried in front of it (FR-012). */
+  laterStart?: Instant
 }
 ```
 
-`PlacerSnapshot.orders` is absent when there are none.
+`PlacerSnapshot.orders` is absent when there are none. `OpenTime` gains `floors`, each later one's floor at the last placement (research R3).
 
 - A pair whose earlier one had its turn, under "Comes after", is left out (FR-021).
+- A matched day with no Todo yet, which its repeat will make, has no members, is `partial`, and is `due` at the end of its period (research R4).
 - An earlier Todo on another calendar has no members and is `partial` (spec, edge cases).
 - One whose reader may not open it: `hold` under `must`, left out otherwise (FR-045). The reader is the calendar's owner.
 - `@operator` and the operator's own account are one calendar: `elsewhere` blocks count as the member's (FR-018).
@@ -111,4 +114,6 @@ A later one from a repeat, while its period is running, is placed no later than 
 | `AtRiskItem` | `{ kind: "held", todoId, earlier }` for a Todo; a held repeat is told on the repeat |
 | `RiskReason` | `order: true` when the start came from an order, and its text says "it comes after another Todo" |
 | `FixKind` | `set_aside_order`, with the order's id |
-| Close event detail | `skippedFor` |
+| Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo |
+| Event of the move back | `undoneClose`, as an undo of a close has |
+| Change log | A row of its own for each order changed, with no earlier id (research R10) |
