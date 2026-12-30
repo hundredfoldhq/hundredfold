@@ -159,8 +159,9 @@ function shaped(blocks: Blocks, gone: Candidate, come: Candidate): boolean {
 /** A new block in another's place, with its text and another kind. */
 function replaces(gone: Removed, came: Added, at: Place | undefined): boolean {
   if (!gone.place || !came.place || gone.place.parent !== came.place.parent) return false
-  const flavour = (snap: Snap) => entryOf(snap, "sys:flavour")
-  if (isDeepStrictEqual(flavour(gone.snap), flavour(came.snap))) return false
+  // A numbered list made from a bulleted one is a new block of the same flavour.
+  const kind = (snap: Snap) => [entryOf(snap, "sys:flavour"), entryOf(snap, "prop:type")]
+  if (isDeepStrictEqual(kind(gone.snap), kind(came.snap))) return false
   // An empty block taken away beside a new one that holds no text at all is two edits, not one conversion.
   if (!entryOf(gone.snap, "prop:text") !== !entryOf(came.snap, "prop:text")) return false
   return isDeepStrictEqual(textSignature(gone.snap), textSignature(came.snap)) && tookPlace(gone.id, came.place, at)
