@@ -3,7 +3,7 @@
 import { useEffect, useMemo } from "react"
 import { useMutationState, useQuery, useQueryClient, type InfiniteData, type QueryClient } from "@tanstack/react-query"
 import { memoryApi, MemoryApiError, type MemoryReviewWire, type SuggestionCounts, type SuggestionKind } from "@/lib/memory-api"
-import { refreshMemory, refused, REPEATS } from "@/lib/memory-refresh"
+import { recorded, refreshMemory, refused, REPEATS } from "@/lib/memory-refresh"
 import { reviewCountsKey, useOnReturn } from "../review-counts"
 import { EVERY_TIME, MEMORY_KEY, useCursorPages } from "../use-memory"
 import { PAGE_SIZE } from "../filters"
@@ -41,15 +41,21 @@ export function useReviewList(store: string | null, kind: SuggestionKind | null)
   return { ...list, rows, counts: shown, hasMore: !gone && list.hasMore }
 }
 
+/** A read that failed is made again on return, unless it was refused. One that answered stands. */
+const unread = ({ state }: { state: { data: unknown; error: unknown } }) => state.data === undefined && !recorded(state.error)
+
 /**
- * The entry a duplicate repeats, to be shown beside it. Read once for as long as its row is up: an edit, a move or an
- * archive of it takes the suggestion with it, so only a change of who may read what asks again (lib/memory-refresh.ts).
+ * The entry a duplicate repeats, to be shown beside it. Read once for each suggestion: an edit, a move or an archive of
+ * it takes the suggestion with it, so only a change of who may read what asks again (lib/memory-refresh.ts). The next
+ * suggestion about the same entry reads it afresh, since its row may arrive in the answer that drops this one.
  */
-export function useOlder(id: string | null) {
-  return useQuery({
-    queryKey: [...MEMORY_KEY, "older", id], queryFn: () => memoryApi.entry(id!), enabled: id !== null,
-    staleTime: Infinity, gcTime: 0, retry: REPEATS.retry, refetchOnWindowFocus: false, refetchOnReconnect: false,
+export function useOlder(suggestion: string, id: string | null) {
+  const read = useQuery({
+    queryKey: [...MEMORY_KEY, "older", id, suggestion], queryFn: () => memoryApi.entry(id!), enabled: id !== null,
+    staleTime: Infinity, gcTime: 0, retry: REPEATS.retry, refetchOnWindowFocus: unread, refetchOnReconnect: unread,
   })
+  useOnReturn(() => void read.refetch({ cancelRefetch: false }), read.isError && !recorded(read.error))
+  return read
 }
 
 const decideKey = (viewer: string) => [...MEMORY_KEY, "decide", viewer]
@@ -98,15 +104,31 @@ function failedWords(error: unknown): string {
   return "The gateway did not answer for all of this, so some of it may not have been done. Look at the list before trying again."
 }
 
-/** The plan with what is in a private store by now marked so, whatever it was when the list was read. */
+/**
+ * The plan as the stores stand now: what is in a private one is marked so, whatever it was when the list was read, and
+ * what is in one the viewer has lost since is left out, to be neither quoted nor sent.
+ */
 async function asNow(made: Sent): Promise<Sent> {
-  const hidden = new Set((await memoryApi.stores()).filter((store) => store.private).map((store) => store.id))
-  const marked = (row: Sent["sent"][number]) => (hidden.has(row.entry.store) ? { ...row, entry: { ...row.entry, private: true } } : row)
-  return { ...made, sent: made.sent.map(marked) }
+  const listed = new Map((await memoryApi.stores()).map((store) => [store.id, store]))
+  const kept = made.sent.flatMap((row, at) => {
+    const store = listed.get(row.entry.store)
+    if (!store) return []
+    return [{ row: store.private ? { ...row, entry: { ...row.entry, private: true } } : row, decision: made.decisions[at]! }]
+  })
+  return { ...made, sent: kept.map((each) => each.row), decisions: kept.map((each) => each.decision) }
 }
 
 type Results = readonly { id: string; ok: boolean; code?: string }[]
 type Answer = { made: Sent; results: Results } | { ask: Ask }
+
+/** The question to put where the gateway wants a yes. Nothing was done, rejections included. */
+async function question(sending: Sent, refusal: MemoryApiError, changed: boolean): Promise<Ask> {
+  // Where the stores cannot be read now, the yes reads them.
+  const asked = await asNow(sending).catch(() => sending)
+  // All that would have moved is in a store lost meanwhile, so there is nothing to put a question about.
+  if (asked.sent.length < sending.sent.length && leavingPrivate(asked).length === 0) throw new Unchecked()
+  return { ...asked, readers: refusal.readers ?? [], otherReaders: refusal.otherReaders ?? 0, changed }
+}
 
 /**
  * Sends the decisions, or answers with the question to be put first. `yes` is a question that was answered yes: it covers
@@ -126,9 +148,7 @@ async function carryOut(made: Sent, yes: boolean): Promise<Answer> {
     return { made: sending, results: (await memoryApi.decide(sending.decisions, confirm)).results }
   } catch (error) {
     if (!(error instanceof MemoryApiError) || error.code !== "confirm_move") throw error
-    // Nothing was done, rejections included. Where the stores cannot be read now, the yes reads them.
-    const asked = await asNow(sending).catch(() => sending)
-    return { ask: { ...asked, readers: error.readers ?? [], otherReaders: error.otherReaders ?? 0, changed: yes } }
+    return { ask: await question(sending, error, yes) }
   }
 }
 

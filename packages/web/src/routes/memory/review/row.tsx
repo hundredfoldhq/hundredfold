@@ -29,7 +29,7 @@ function StoreTag({ id, name, stores }: Named & { id: string }) {
 
 /** The older entry stays and the newer one is archived, so both are shown. */
 function Pair({ row }: { row: MemorySuggestionWire }) {
-  const older = useOlder(row.target)
+  const older = useOlder(row.id, row.target)
   // What was read is not shown once the gateway has said no to it.
   const text = refused(older.error) ? undefined : older.data?.entry.text
   const stays = text ?? (older.isError ? "The older entry could not be read." : "Loading…")

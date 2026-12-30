@@ -1,6 +1,6 @@
 /* The Review tab: what is asked of the API, what is said of the answers, and what is kept only while it may be. */
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
 import { MemoryRouter } from "react-router-dom"
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MemoryEntryWire, MemoryReviewWire, MemoryStoreWire, MemorySuggestionWire } from "@/lib/memory-api"
@@ -414,6 +414,34 @@ describe("a yes covers what was shown", () => {
     expect(sent()).toHaveLength(1)
   })
 
+  it("leaves out of a late question what is in a store lost meanwhile", async () => {
+    const answer = held<never>()
+    api.decide.mockReturnValueOnce(answer.promise)
+    open()
+    await screen.findByText("fact rota")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 2" }))
+    fireEvent.click(bulk().getByRole("button", { name: "Accept" }))
+    api.stores.mockResolvedValue(STORES.filter((each) => each.id !== "board:personal").map((each) => (each.id === "board:support" ? { ...each, private: true } : each)))
+    await act(async () => answer.reject(confirmMove(["Ada"])))
+    const dialog = await screen.findByRole("dialog")
+    expect(dialog.textContent).toContain("fact rota")
+    expect(dialog.textContent).not.toContain("dentist")
+    fireEvent.click(within(dialog).getByRole("button", { name: "Move and let them read it" }))
+    await waitFor(() => expect(sent()).toHaveLength(2))
+    expect(sent()[1]).toEqual([[sent()[0]![0][1]], true])
+  })
+
+  it("asks nothing where all that would move is in a store lost meanwhile", async () => {
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"]))
+    open()
+    await screen.findByText("fact rota")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 2" }))
+    api.stores.mockResolvedValue(STORES.filter((each) => each.id !== "board:personal"))
+    fireEvent.click(bulk().getByRole("button", { name: "Accept" }))
+    await waitFor(() => expect(said()).toContain("Nothing was decided"))
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
   it.each([["at once", false], ["after it has been left", true]])("is not put to a later opening of the tab (answered %s)", async (_, late) => {
     const answer = held<never>()
     api.decide.mockReset()
@@ -496,6 +524,60 @@ describe("while the list is being read again", () => {
     await act(async () => refreshMemory(client, true))
     expect(await screen.findByText("The older entry could not be read.")).toBeTruthy()
     expect(screen.queryByText("the older copy")).toBeNull()
+  })
+
+  it("does not read the older entry a second time for a write made while it was loading", async () => {
+    const answer = held<unknown>()
+    api.entry.mockReturnValue(answer.promise)
+    open()
+    await screen.findByText("Loading…")
+    await act(async () => refreshMemory(client))
+    await act(async () => answer.resolve({ entry: entry("older", { text: "the older copy" }), history: [], can: {} }))
+    expect(await screen.findByText("the older copy")).toBeTruthy()
+    await settled()
+    expect(api.entry).toHaveBeenCalledTimes(1)
+  })
+
+  it("reads the older entry afresh for a new suggestion about it", async () => {
+    open()
+    await screen.findByText("the older copy")
+    await settled()
+    api.entry.mockResolvedValue({ entry: entry("older", { text: "the older copy, edited" }), history: [], can: {} })
+    listed = [{ ...duplicate("webhook"), id: "s-again" }]
+    await act(async () => refreshMemory(client))
+    expect(await screen.findByText("the older copy, edited")).toBeTruthy()
+  })
+})
+
+describe("an older entry that could not be read", () => {
+  it.each([
+    ["a live update", () => refreshMemory(client)],
+    ["the window taking focus", () => void window.dispatchEvent(new Event("focus"))],
+    ["the tab being shown", () => void window.dispatchEvent(new Event("visibilitychange"))],
+    ["the connection coming back", () => { onlineManager.setOnline(false); onlineManager.setOnline(true) }],
+  ])("is read again on %s, and then left alone", async (_, happens) => {
+    api.entry.mockRejectedValue(new Error("restarting"))
+    open()
+    await screen.findByText("The older entry could not be read.", {}, { timeout: 3000 })
+    await settled()
+    api.entry.mockReset()
+    api.entry.mockResolvedValue({ entry: entry("older", { text: "the older copy" }), history: [], can: {} })
+    await act(async () => happens())
+    expect(await screen.findByText("the older copy")).toBeTruthy()
+    await settled()
+    await act(async () => happens())
+    await settled()
+    expect(api.entry).toHaveBeenCalledTimes(1)
+  })
+
+  it("is not asked for again where it was refused", async () => {
+    api.entry.mockRejectedValue(new MemoryApiError(404, "There is no such entry.", "not_found"))
+    open()
+    await screen.findByText("The older entry could not be read.")
+    await settled()
+    await act(async () => { window.dispatchEvent(new Event("focus")); window.dispatchEvent(new Event("visibilitychange")); refreshMemory(client) })
+    await settled()
+    expect(api.entry).toHaveBeenCalledTimes(1)
   })
 })
 
