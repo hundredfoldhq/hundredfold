@@ -96,11 +96,27 @@ const hold = (page) =>
       if (animation instanceof CSSTransition) animation.finish()
       else {
         animation.pause()
-        animation.currentTime = 0
+        // One driven by scrolling has no time to set, and stands where the scroll is.
+        if (animation.timeline instanceof DocumentTimeline) animation.currentTime = 0
       }
     }
   })
+/**
+ * Lays the whole page out again, by making it a pixel narrower and then as it was. WebKit can keep a box a few pixels
+ * short of where a fresh layout puts it until something else moves it, which would be read as the editor's doing.
+ */
+const layOutAgain = (page) =>
+  page.evaluate(async () => {
+    const frame = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const root = document.documentElement
+    const was = root.style.width
+    root.style.width = `${root.clientWidth - 1}px`
+    await frame()
+    root.style.width = was
+    await frame()
+  })
 const reading = async (page) => {
+  await layOutAgain(page)
   await hold(page)
   return page.evaluate(computedStyles, roots)
 }
@@ -109,7 +125,7 @@ function report(label, found) {
   if (found.length === 0) return
   failures.push(`${label}: ${found.length}`)
   console.log(`${label}: ${found.length} differences`)
-  for (const line of found.slice(0, 12)) console.log(`  ${line}`)
+  for (const line of found.slice(0, 12)) console.log(`  ${line.length > 400 ? `…${line.slice(-400)}` : line}`)
 }
 
 async function compare(screen, theme, viewport) {
@@ -144,10 +160,18 @@ async function compare(screen, theme, viewport) {
     await page.addScriptTag({ url: '/__notes-editor/overlay.js', type: 'module' })
     await page.waitForFunction(() => window.notesOverlay !== undefined)
     await page.waitForLoadState('networkidle')
-    // What the screen was still doing when it was ready has finished.
-    await page.waitForTimeout(1000)
-
-    const without = await reading(page)
+    // Off whatever was last clicked, which the editor would cover, and so take the pointer's tint from.
+    await page.mouse.move(1, viewport.height - 1)
+    // The first reading is taken once the screen has stopped changing by itself: two in a row that agree.
+    let without = await reading(page)
+    for (let tries = 0; ; tries++) {
+      await page.waitForTimeout(500)
+      const next = await reading(page)
+      const changing = differences(without, next)
+      without = next
+      if (changing.length === 0) break
+      if (tries === 20) throw new Error(`the screen never stops changing: ${changing[0]}`)
+    }
     const open = async (mode) => {
       await page.evaluate((mode) => window.notesOverlay.open(mode), mode)
       await page.locator(mode === 'page' ? '#notes-editor-overlay affine-table' : '#notes-editor-overlay affine-frame-title').first().waitFor()
