@@ -209,15 +209,18 @@ function uncopied(context: UndoContext, step: Step): string[] {
  * what comes back may be what they deleted.
  */
 export function noteReturned(context: UndoContext): void {
+  const theirs = (id: UnitId): boolean => {
+    const key = unitKey(id)
+    return !context.movedByChange.has(key) && !context.stayed.has(key) && !context.taken.has(key)
+  }
   for (const step of context.record.steps) {
     if (!step.removed.length && !step.added.length) continue
     const blocks = uncopied(context, step)
-    const gone = (id: UnitId): boolean => {
-      const key = unitKey(id)
-      const known = context.movedByChange.has(key) || context.stayed.has(key) || context.taken.has(key)
-      return !known && !context.find(context.follow(id))
-    }
-    if (blocks.length && spanIds(step.puts).some(gone)) blocks.forEach((block) => context.leave(block, "back"))
+    if (!blocks.length) continue
+    // All at once: a search for each character would take a long text's length squared.
+    const put = spanIds(step.puts).filter(theirs).map((id) => context.follow(id))
+    const there = context.locate(put)
+    if (put.some((id) => !there.has(unitKey(id)))) blocks.forEach((block) => context.leave(block, "back"))
   }
 }
 

@@ -824,3 +824,41 @@ describe("hand-made shapes", () => {
     expect(String(columns.get(0).get("name"))).toBe(" theirs")
   })
 })
+
+describe("a long change", () => {
+  const paragraphs = (ids: string[], words: string) =>
+    ids.map((id, i) => block("affine:paragraph", id, [], { text: new Y.Text(words.slice(i, i + 1000)) }))
+
+  // The bounds are loose, for a busy machine. Work that grew with a text's length squared would pass neither.
+  it("is recorded and undone in time when fifty blocks of a thousand characters are replaced", () => {
+    const words = "the plan is to send a report on every order that came in this week ".repeat(40)
+    const old = Array.from({ length: 50 }, (_, i) => `o${i}`)
+    const made = old.map((_, i) => `n${i}`)
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note", old),
+      ...paragraphs(old, words),
+    )
+    const blocks = doc.getMap<Y.Map<unknown>>("blocks")
+    const recorder = new ChangeRecorder()
+    let recording = 0
+    doc.on("afterTransaction", (tr) => {
+      if (tr.origin !== "agent") return
+      const from = performance.now()
+      recorder.add(tr, { oneAction: true })
+      recording += performance.now() - from
+    })
+    doc.transact(() => {
+      const children = blocks.get("note")!.get("sys:children") as Y.Array<string>
+      children.delete(0, children.length)
+      for (const id of old) blocks.delete(id)
+      for (const [id, one] of paragraphs(made, words.slice(7))) blocks.set(id, one as Y.Map<unknown>)
+      children.push(made)
+    }, "agent")
+    const record = recorder.record()
+    const from = performance.now()
+    expect(undoChange(doc, record, [], {}).left).toEqual([])
+    expect(performance.now() - from).toBeLessThan(10_000)
+    expect(recording).toBeLessThan(2_000)
+  }, 60_000)
+})

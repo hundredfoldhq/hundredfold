@@ -16,16 +16,28 @@
  *   which, so an undo is given the records made after it and follows them. A character the change copied
  *   comes back only if its copy is still there, so what others deleted from the copy stays deleted. The copy
  *   goes only once the original is back: if its old home is gone, the text stays where it is.
- * - One update can hold a whole run of edits, as from a page that was offline, and does not say what was copied
- *   from where. Copies are then recognised by their characters and by where the blocks stand, which is exact
- *   for one action of the editor and can miss one in a longer run, say a block un-nested and then joined.
- *   What others typed still stays. What they deleted from a missed copy comes back with the original, and
- *   where the old home of text the change took out is gone, the same text is not removed from where the change
- *   put it.
  * - Text the change took out of a block and ended by putting back into it, as a split and a join do, has not
  *   moved: it is neither brought back nor taken out, and whoever moved it since keeps it where they put it.
+ * - Where text the change took out has nowhere to go back to, a run of the change's own text that could be
+ *   what is left of it stays, all of it.
  * - Formatting and settings go back only where they are still as the change left them. One the change set
  *   more than once goes back to what it was before the change, and only from what the change left it at.
+ *
+ * Which text is a copy
+ * - A copy is looked for only in a transaction its caller marks as one action: what one thing a person did
+ *   made, and nothing else. Without the mark nothing is taken for a copy. What the gateway writes itself
+ *   states what it copied.
+ * - Only the shapes the editor makes are copies, each unbroken and character for character, in the places the
+ *   shape needs (`change-match.ts`). Where two could be the source, or two the copy, neither is taken. A
+ *   change of kind may also be two marked transactions, one straight after the other, with the same text in
+ *   the same place. Nothing is guessed from likeness, and nothing else is carried between transactions.
+ * - A copy that is not taken can cost an undo its exactness and never anybody's words: what others deleted
+ *   from it comes back, or the change's own text stays. `back` says where that may have happened.
+ * - No copy is taken where typing, or several pasted paragraphs, replace a selection that spans blocks: what
+ *   was kept of the last block arrives in one piece with what is new.
+ * - A mark on a transaction that holds more than one action is believed. Edits can then spell out a shape that
+ *   nobody made, and the harm falls on the text written in that transaction, with one exception: if it also
+ *   moves another person's words to where they read as a copy of a third text, undoing that text takes them.
  *
  * Blocks
  * - A block the change took out and put back, as the editor's own undo does, was never gone: what was done to
@@ -33,8 +45,9 @@
  * - A block the change added is removed only if it then holds nothing: no text, no child, and every setting
  *   as the change made it. Otherwise it stays with what others put in it, set as the change left it.
  * - A block the change removed comes back, unless a block with its id is there again. If its parent is gone,
- *   it goes to the nearest parent above that is left, at the end. A parent whose kind has been changed since
- *   is not gone: its replacement is the parent.
+ *   it goes to the nearest parent above that is left, at the end, the children of one old parent together and
+ *   in the order they stood in. A parent whose kind has been changed since is not gone: its replacement is the
+ *   parent.
  * - A block the change moved goes back only if it is still where the change put it. If somebody else moved or
  *   removed it, or its old parent is gone, or going back would put it inside itself, it stays. A block somebody
  *   has since changed the kind of is still that block: its replacement goes back.
