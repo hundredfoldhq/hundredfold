@@ -81,6 +81,16 @@ async function slash(page: Page, name: string): Promise<void> {
 
 const lastLine = (page: Page) => page.locator('affine-paragraph rich-text').last()
 
+/**
+ * Clicks into the last line and types `words` there, which puts it in a state to take `/`. The slash menu listens for
+ * the caret to move, which it may not yet do for a key pressed right after a click.
+ */
+async function writeOnLastLine(page: Page, words: string): Promise<void> {
+  await lastLine(page).click()
+  await type(page, words)
+  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain(words)
+}
+
 test('the page and the canvas both open, light and dark', async ({ page }) => {
   for (const query of ['', '?dark=1']) {
     await open(page, query)
@@ -132,7 +142,7 @@ test('each block of a page can be made', async ({ page }) => {
     ['image', { name: 'dot.png', mimeType: 'image/png', buffer: PIXEL }],
     ['attachment', { name: 'words.txt', mimeType: 'text/plain', buffer: Buffer.from('words') }],
   ] as const) {
-    await lastLine(page).click()
+    await writeOnLastLine(page, ` with ${name} `)
     const chooser = page.waitForEvent('filechooser')
     await slash(page, name)
     await (await chooser).setFiles(file)
@@ -225,11 +235,7 @@ test('each thing on a canvas can be made, one for each action', async ({ page })
 
 test('nothing left out of a note is offered or can be reached by a key', async ({ page }) => {
   await open(page, '?empty=1')
-  await lastLine(page).click()
-  // The menu listens for the caret to move, which it may not yet do for a key pressed right after the click: words
-  // first, and `/` once they are in the note.
-  await type(page, 'Offered ')
-  await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('Offered')
+  await writeOnLastLine(page, 'Offered ')
   await type(page, '/')
   const menu = page.locator('affine-slash-menu')
   await expect(menu.getByTestId('Table')).toBeVisible()
