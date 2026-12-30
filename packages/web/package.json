@@ -66,6 +66,7 @@
     "@vitejs/plugin-react-swc": "^4",
     "axe-core": "4.14.0",
     "jsdom": "^29.0.0",
+    "lit": "^3.2.0",
     "postcss": "^8.5.0",
     "sharp": "^0.35.0",
     "tailwindcss": "^4.1.0",
