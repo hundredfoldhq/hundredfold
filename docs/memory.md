@@ -150,10 +150,13 @@ tells the operator why.
 
 ### Private and personal stores
 
-The store of a [private board](private-boards.md) is shown with a lock, to the board's members alone. That includes your
-personal board's store, which no other person can read. The operator sees nobody else's: not the store, its entries or counts,
-nor what Activity says happened in it. The page says who reads a private store, and on your personal store links to
-**Agents on this board**, where you choose which agents have access to your personal board.
+On this page the store of a [private board](private-boards.md) is shown with a lock, and only to the board's members. That
+includes your personal board's store; owner accounts that share the operator share that board and its store. The operator sees
+nobody else's: not the store, its entries or counts, nor what Activity says happened in it.
+
+Agents are a wider group. An agent working for a member, such as one in a chat they start, can read the store when it asks for
+it by name. The page says so on each private store, and on your personal store links to **Agents on this board**, which lists
+the agents on your personal board.
 
 Moving an entry out of a private store shows it to whoever reads the store it goes to, so the page names those people first and
 moves it only when you confirm. People you share no board with are counted rather than named. Moving an entry into a private
