@@ -28,13 +28,13 @@ field ships.
 | 400 | `bad_request` | a missing or wrong field, named in `error` |
 | 403 | `identify_session` | above |
 | 403 | `store_not_available` | the named store is not one this caller may use this way. The same text whether or not it exists: "That store is not available to this session. It writes to <write store> and recalls <stores>." For a person: "That store is not available to you." |
-| 403 | `private_mark` | a marked session asked for a memory write outside its private store. Until phase 3, any request of a session plan M14 leaves without memory |
+| 403 | `private_mark` | a marked session asked for a memory write outside its private store. The same text whatever it named: "This session carries private content, so it writes to <write store> and nowhere else." |
 | 403 | `not_allowed` | the caller may read the entry but not do this to it |
 | 404 | `not_found` | no such entry, or one in a store the caller may not read |
 | 409 | `version_conflict` | body adds `current` (the entry) |
 | 409 | `store_closed` | the department is archived: no new entry, move into it or adoption. What it holds can still be edited, archived, restored, moved out and deleted |
 | 409 | `not_archived` | deleting for good an entry that is not archived |
-| 409 | `confirm_move` | a move out of a private store without `confirm`; adds `readers` |
+| 409 | `confirm_move` | a move out of a private store without `confirm`; adds `readers` and, when there are any, `otherReaders` |
 | 409 | `namespace_in_use` | see `POST /adopt` |
 | 413 | `too_long` | text over 4,000 characters |
 
@@ -43,8 +43,8 @@ have asked. A request another gate answers first (a held session's, or a scoped 
 never reaches memory and is not recorded there. A `404` for an entry's id is recorded too; the caller is told the same
 whether there is such an entry or not.
 
-A refusal over a store that is closed or is none, or over an entry that is in a closed store or in none, is filed
-alike: its `target` is "another store" and its `entryId` null, and it holds no name or id. A session's is filed under
+A refusal over a store the caller may not read or that is none, or over an entry that is in such a store or in none,
+is filed alike, by name or by id, for a session and for a person: its `target` is "another store" and its `entryId` null, and it holds no name or id. A session's is filed under
 its write store as every refusal of a session is. A person's is filed under `company`, so only those who read the
 company's store see it. A member does not, their own refusals included.
 
@@ -89,10 +89,13 @@ on which the viewer would see null, and `total` does not count it.
 `{id, name}`), `deposit` (`{ "store": "personal", "for": "<person's name>" }` when it acts for
 someone) and `marked`.
 
-Until phase 3, a session plan M14 leaves without memory gets `writeStore` null, `rule` `unavailable`,
-`because` "this session works with a private board", and empty lists. So does, in every phase, one that FR-005c
-leaves without memory, with `because` "this session works on a Todo of a dedicated department that is not its own";
-its other requests are refused with `not_allowed`.
+A session that FR-005c leaves without memory gets `writeStore` null, `rule` `unavailable`, `because` "this session
+works on a Todo of a dedicated department that is not its own", and empty lists; its other requests are refused
+with `not_allowed`.
+
+`private` lists every private store the session is a member of, its write store among them. `mayName` is empty for a
+marked session, which may still name in a recall anything it recalls or is a member of. A scoped session is held to its
+department's private store, whatever the person it acts for may read; it may still deposit for that person.
 
 `recall` follows FR-008. With marks of several private boards and no single store that fits,
 `writeStore` is null. For a marked session that is not a member `writeStore` is
@@ -120,7 +123,7 @@ Request: `{ "text": "…", "kind"?: "fact", "store"?: "…" }`. A person must na
 Answer `201`: `{ "id": "mem_…", "stored": true, "store": "board:support", "storeName": "Support", "rule": "todo" }`
 `rule` is as in `GET /scope`, or `named` when the request named the store, as a person's always does.
 
-A **deposit** (phase 3) answers `201` with exactly `{ "id": "mem_…", "stored": true }`. It is every
+A **deposit** answers `201` with exactly `{ "id": "mem_…", "stored": true }`. It is every
 write into a private store by a session that is not both marked with that store and a member of it:
 one naming `personal`, one naming a private store it may read, one whose own store is private
 (FR-005a), and one marked without being a member (FR-005b).
@@ -134,8 +137,14 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 | `POST /entries/:id/archive` (1) | S, P | `{ version }` | `{ entry }` |
 | `POST /entries/:id/restore` (1) | P | `{ version }` | `{ entry }` |
 | `PUT /entries/:id/pin` (2) | P | `{ pinned }` | `{ entry }` |
-| `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store without `confirm`: `409 confirm_move` with `readers` (names of who will be able to read it) |
+| `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store, whatever the target, without `confirm`: `409 confirm_move` (below) |
 | `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
+
+**`confirm_move`.** `readers` is the names of the people who will be able to read the target store, as far as the
+mover may be told of them (the operator: all of them; a board member: those who share a board with them), and
+`otherReaders` is how many more there are, left out when none. A target the mover may not use is
+`store_not_available`, answered before any reader is named. A session reading, editing or archiving an entry of a
+private store is answered with `privateNotice` too, its `409` included.
 
 `can` is absent for sessions. `history` holds changes only: refusals are in Activity. A line's `id`, here and
 in `GET /activity`, is an opaque string, `mac_<12 hex>`: it says nothing of order or of how many lines there are.
@@ -222,7 +231,8 @@ field. The page, its nav item and a member's link are drawn only while it is tru
 They read the stores of the boards they have a grant on, never the company's. A viewer only reads: naming a store to
 write or move into is `403 store_not_available`, and changing an entry `403 not_allowed`. A collaborator or owner
 writes, edits, archives, restores and pins, and moves between two stores they can write. Delete for good is `403
-not_allowed` for every member until private boards have their stores (FR-047).
+not_allowed` for every member in the store of an open board, and is a private board's owner's in its own
+(FR-047).
 
 **A member is told of a person only when they share a board with them.** Any other writer or actor reads as
 `{ "kind": "person", "id": "member", "name": "A member" }`, and a writer's id that is no one they may be told of
@@ -240,7 +250,9 @@ worked on.
 
 `{ enabled, backend: { type, state: "ok"|"down"|"open"|"unauthorised", error }, pendingJobs, oldestPendingAt }`
 
-`oldestPendingAt` is when the longest-waiting job was queued.
+`oldestPendingAt` is when the longest-waiting job was queued. Both count only the jobs of stores the operator may
+read, a removal from a private store's namespace among those left out. `backend.error` says what a call to the backend
+met by its method and route, and never carries an id, a store or text of any job.
 
 ### `POST /adopt` (O, phase 1)
 
@@ -272,6 +284,10 @@ alone. Batches after the first must name the same namespace for the store
 its namespace also records the server in use as the one it is indexed on, so the next start does not
 index the bank again; later batches leave that alone.
 
+A private store takes no bank: naming one is `store_not_available`, for its members too. Its namespace and its
+entries' ids would otherwise be words somebody chose, which `namespace_in_use` and the reason for a rejected id could
+then confirm to somebody who guessed them.
+
 ### `POST /reindex` (O, phase 1)
 
 For a server that lost its data at the same address, which the gateway cannot notice. (A changed address
@@ -279,7 +295,9 @@ is reindexed without being asked.) Used by `hundredfold memory reindex [--store 
 `adopt` is.
 
 Request: `{ "store"?: "company" }`; every store without it. Answer: `{ stores, queued }`, how many stores
-and entries. It sends nothing itself: it queues the live entries that have a copy in the index, and
+and entries. Without `store`, **stores the operator cannot read are reindexed too and are not counted**, and the
+command says so in those words on every such run, whether or not there are any. Naming one is `store_not_available`.
+It sends nothing itself: it queues the live entries that have a copy in the index, and
 `GET /status` counts them down. Repeating it before they have run queues nothing twice.
 
 ### `POST /moves` (O, phase 4)
