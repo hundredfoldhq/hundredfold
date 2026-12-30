@@ -27,11 +27,12 @@ A repair keeps every block that is still valid, and places the rest. Where an ea
 which is after the later one's blocks were kept.
 
 **Decision**: first let go what is broken as it stands: blocks the placer may move that start before their earlier one's standing blocks
-end. Every later one is judged against the blocks as they stood, and then all of them are let go together. Taken one at a time, letting go
-of the second in a chain would hide that the third is broken, and a chain of 10 would take 4 passes, not 2. This settles the common case, an order added to a finished plan, in one pass. Then run the pass, and compare each later one's
-blocks with where its earlier ones ended up. If any starts too soon, or it must now have no time, run the pass again with those blocks
-let go before anything is filled. Repeat until nothing is broken. The set only grows, and it cannot be larger than the later ones there are, so it ends. A calendar that is in order
-is placed in one pass, exactly as it would be without this.
+end. Every later one is judged against the blocks as they stood, and then all of them are let go together. Taken one at a time, letting
+go of the second in a chain would hide that the third is broken, and a chain of 10 would take 4 passes, not 2 (both counting the dry
+run). This settles the common case, an order added to a finished plan, with no pass more than without orders. Then run the pass, and
+compare each later one's blocks with where its earlier ones ended up. If any starts too soon, or it must now have no time, run the pass
+again with those blocks let go before anything is filled. Repeat until nothing is broken. The set only grows, and it cannot be larger
+than the later ones there are, so it ends. A calendar that is in order is placed in one pass, exactly as it would be without this.
 
 Within a pass, a job's order gives it an earliest start, or says it gets no time. `keepPreviewTime`, `reconsiderAway` and `fillJob` ask at
 the job's own turn, when all of its earlier ones are settled, and `slideOne` asks when it moves a block. `releaseLate` runs for every
@@ -118,9 +119,9 @@ in it, and an undo writes to it.
 
 ## R6. Skipping a pair's later one, and bringing it back
 
-**What exists**: `undoClose` takes back a move into `done` only (`undo-close.ts`). A move into `cancelled` keeps no record of the status it
-came from or of what it cleared, and only a person may leave it, for `backlog` or `in_review`. Nothing undoes a skip today: the way back is to
-open the Todo again.
+**What exists**: `undoClose` takes back a move into `done` only (`undo-close.ts`). A move into `cancelled` keeps no record of the status
+it came from or of what it cleared, and only a person may leave it, for `backlog` or `in_review`. Nothing undoes a skip today: the way
+back is to open the Todo again.
 
 **Decision**: `transition()` gains two options that only the calendar passes. No route's body sets either.
 
@@ -133,12 +134,12 @@ open the Todo again.
 
 A person's own way back does not change: they open a skipped Todo again. No "undo the skip" is added.
 
-**Whose move it is**: that of whoever moved the earlier one, as a cascade's is. `settlePairs` reads the earlier Todo's latest move and passes
-on its actor, and in the detail its `actorSessionId`, `actorEmployee` and `onBehalfOf`. Every rule about members reads these: `transition()`
-starts no automation and queues no parent wake for one (`transitions.ts:312`, `:332`), and a board hook counts a member's employee as the
-member (`board-hooks/actor.ts:48`). A chain inherits them step by step. Moved as the calendar, a member's skip would start agents that a
-member may not start. A skip by the calendar itself is the calendar's, as today. The change log's row stays the calendar's, and
-`skippedFor` says why the Todo moved.
+**Whose move it is**: that of whoever moved the earlier one, as a cascade's is. `settlePairs` reads the earlier Todo's latest move and
+passes on its actor, and in the detail its `actorSessionId`, `actorEmployee` and `onBehalfOf`. Every rule about members reads these:
+`transition()` starts no automation and queues no parent wake for one (`transitions.ts:312`, `:332`), and a board hook counts a member's
+employee as the member (`board-hooks/actor.ts:48`). A chain inherits them step by step. Moved as the calendar, a member's skip would
+start agents that a member may not start. A skip by the calendar itself is the calendar's, as today. The change log's row stays the
+calendar's, and `skippedFor` says why the Todo moved.
 
 **When it runs**: `settlePairs`, in `orders/skips.ts`, compares what is stored with what should be. It runs at the end of `sweepSeries`, and
 of `sweepOneSeries` for the repeats that wait for that one. A close by a person reaches it through `occurrenceChanged`. A skip by the
@@ -166,8 +167,8 @@ operations, and a field `orders` on what those answer. See [contracts/http.md](c
 tool passes `args` through to both, so agents get it with no change to the manifest (its size is pinned at
 `tool-manifest-budget.test.ts:406`).
 
-**The earlier end needs a check of its own.** Those routes judge the Todo in the path. The department gate does too: it checks a link's other
-end (`relateInDepartment`), but `/schedule` is a plain `todo` row, and `canReadTodo` knows nothing of departments. One function,
+**The earlier end needs a check of its own.** Those routes judge the Todo in the path. The department gate does too: it checks a link's
+other end (`relateInDepartment`), but `/schedule` is a plain `todo` row, and `canReadTodo` knows nothing of departments. One function,
 `readsEnd` in `orders/readers.ts`, answers it for writing, for reading and for a loop's words:
 
 - a Todo: `canReadTodo` of the caller's own visibility (a member's reads by their boards), and for a department-scoped session also that the
@@ -212,8 +213,8 @@ anything is built on the design. If it cannot be met there, unit C does not star
 
 ## R10. The change log, and undo
 
-**Decision**: an order's change is a row of its own in the change set, on its later one: `todo_schedule` or `series`, holding the order's id,
-kind and operation. It never holds the earlier one's id or name.
+**Decision**: an order's change is a row of its own in the change set, on its later one: `todo_schedule` or `series`, holding the
+order's id, kind and operation. It never holds the earlier one's id or name.
 
 **Why its own row**: an undo compares a `todo_schedule` image with the stored fields (`undo-change.ts`, `isStill`). An image that also held
 orders would match nothing, and the other fields saved with it would lose their Undo.

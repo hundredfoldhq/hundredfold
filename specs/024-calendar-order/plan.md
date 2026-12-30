@@ -15,7 +15,7 @@ Three additive tables, one `meta` row, two internal options on `transition()`, n
 
 ## What exists today
 
-Checked on this branch with `main` at `1d90bf288` merged in. Paths are under `packages/`; `C/` is `hundredfold/src/calendar/`.
+Checked on this branch with `main` at `32f981521` merged in. Paths are under `packages/`; `C/` is `hundredfold/src/calendar/`.
 
 | `path:line` | What it is | Used how |
 | --- | --- | --- |
@@ -36,7 +36,7 @@ Checked on this branch with `main` at `1d90bf288` merged in. Paths are under `pa
 | `C/occurrence-dispatch.ts:36` | Opens an occurrence whose close was undone, and leaves `reopened_at` alone | Reused to bring a skipped later one back (R6) |
 | `hundredfold/src/work-items/transitions.ts:160`, `hundredfold/src/work-items/undo-close.ts:70`, `:96` | The one way a status changes, and how a move into `done` is taken back; a move into `cancelled` is not | Two options for the calendar alone: a skip that keeps what it cleared, and taking that skip back (R6) |
 | `C/undo-change.ts:440`, `C/routes.ts:303`, `C/plan-routes.ts:126`, `C/google/context.ts:61`, `hundredfold/src/accounts/member-calendar.ts:86` | The five callers of `writeSchedule` | Each says which earlier ends its caller may read (R7) |
-| `hundredfold/src/gateway/department-scope/gate.ts:156`, `hundredfold/src/gateway/department-scope/rules.ts:67` | Holds a link's other end to the session's department; `/schedule` checks the Todo in its path only | Not changed: the earlier end is checked where it is read (R7) |
+| `hundredfold/src/gateway/department-scope/gate.ts:157`, `hundredfold/src/gateway/department-scope/rules.ts:67` | Holds a link's other end to the session's department; `/schedule` checks the Todo in its path only | Not changed: the earlier end is checked where it is read (R7) |
 | `C/series-preview.ts:90`, `:184` | Which days of a repeat are still to come | The other half of matching days (R4) |
 | `C/schedule-patch.ts:47`, `C/series-routes.ts:277` | The fields a Todo's schedule and a repeat accept | One more field on each: `orders` (R7) |
 | `C/todo-schedule.ts:131`, `C/series.ts:608` | What a Todo's schedule and a repeat answer | One more field on each |
