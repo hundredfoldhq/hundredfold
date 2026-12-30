@@ -119,7 +119,11 @@ Nothing shows a note until this stage is reviewed.
       paste of several blocks at the cursor moves the text after the cursor to the end of the last block pasted (it adds
       its blocks after a wait, so it may arrive as two updates, which only misses the copy).
       Also from T001: in the editor, `# ` or `> ` typed on a list item empties it (`affine-block-paragraph/src/markdown.ts`
-      takes the block out before it copies its text). Mend that here, and give `change-match.ts` the shortcut.
+      takes the block out before it copies its text). It loses what a person wrote, so it is mended before the page ships,
+      with a browser test for `# ` and `> ` on a list item with text in it. AFFiNE has not mended it (looked on 2026-12-30:
+      the file at `216fe12f2701` does the same, and 0.22.4 is the newest release), so it is a small patch of our own in
+      `patches/`. Then give `change-match.ts` the shortcut, and change the test that pins today's behaviour
+      (`changes-shapes.test.ts`): it repeats the editor's steps by hand, so it does not fail by itself.
       The editor's store does not notice a block that is
       removed and put back in one update, so the page reloads that block.
       Before the page applies what arrives, it keeps the text of blocks changed here that the gateway has not confirmed. If
@@ -178,7 +182,8 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T070 The access test (SC-009): every route, socket, event and tool there is, as each kind of person and chat. It reads the
       routes from the tables the gateway uses. Prove it fails by opening one route on purpose.
 - [ ] T071 A security review of its own, by somebody who built none of it: access, marks, the socket, pasted and stored HTML,
-      `javascript:` links, SVG files, picture addresses, and what a hostile editor can put in a document.
+      `javascript:` links, SVG files, picture addresses, what a hostile editor can put in a document, and what a false mark for
+      one action can do (P5).
 - [ ] T072 WCAG 2.2 AA on the page, with a keyboard and two screen readers (FR-025).
 - [ ] T073 Upgrade a copied instance: every file in `knowledge/` the same, and today's tools and routes answer the same
       (SC-004). A year of made-up notes: size of the database, time to start, time to open.

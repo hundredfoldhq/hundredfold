@@ -186,19 +186,22 @@ worst brings deleted text back or leaves the change's own standing. Only a page 
 (T031), and the gateway passes it on only for that update alone (T022). An agent's save and whatever else arrives are never
 marked. What the gateway writes itself states what it copied.
 
+The gateway takes a mark as given, since it cannot see what one input event did. A mark on an update that holds more than
+one action costs the text written in that update, with one exception: if the same update also moves another person's words
+onto a spot where they spell a copy of a third text, an undo of that third text takes them. Whoever can send such an update
+could delete those words outright. The undo that takes them can itself be undone, and a version kept since they were
+written holds them.
+
 So an undo is given `later`: everything recorded after the change, which is other changes, undos, restores, repairs and a
 change still being typed. It says what it could not take back: a block kept or moved because others used it, one that is
 gone, a setting somebody else has changed since, and text that is back although somebody has deleted it since from what may
 have been a copy. The rules are written at the top of `changes.ts`.
 
-Limits:
+One limit:
 
 - Typing over a selection that spans blocks, and pasting several paragraphs over one, say nothing of where the rest of the
   last block went. Undo brings that block back whole and others' words stay, but what they deleted from it since comes
   back too. A page could state the copy itself if this turns out to matter.
-- A mark on an update that holds more than one action is trusted like any other. Its harm falls on the text written in that
-  update, with one exception: if the same update also moves another person's words onto a spot where they spell a copy of
-  a third text, an undo of that third text takes them.
 
 An undo repairs the tree at once only if it was sound before it. If it was broken, the undo leaves the break alone, and
 `live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most.

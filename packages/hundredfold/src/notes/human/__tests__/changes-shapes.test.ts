@@ -289,9 +289,11 @@ describe("the editor's shapes", () => {
     expect(undone(two, { then: true }).texts).toEqual({ a: "one two", m: "four", b: "three four" })
   })
 
-  // 0.22.4 takes the block out before it copies its text, so there is nothing to take for a copy. An upgrade
-  // that keeps the words makes this fail: the shortcut then needs its own entry.
-  it("finds no words to follow when a heading shortcut is typed on a list item", () => {
+  // This pins the editor's present behaviour in 0.22.4, which is a bug: it takes the block out before it copies
+  // its text, so the words are lost and there is nothing to follow. `headingShortcut` repeats those steps by hand,
+  // so mending the editor does not fail this: whoever mends it changes both, and gives the shortcut its own entry
+  // in `change-match.ts`.
+  it("pins the editor as it is: a heading shortcut on a list item leaves no words to follow", () => {
     on([add("a", "#rest", 0, "affine:list")], {}, ({ world, agent }) => {
       const record = act(world, agent, (store) => headingShortcut(store, "a", "#"))
       expect(texts(world)).toEqual({ n: "" })
@@ -316,6 +318,33 @@ describe("the editor's shapes", () => {
       })
       flush(world, agent)
       expect(recorder.record().replaced).toEqual(replaced)
+    })
+  })
+})
+
+describe("a mark on an update that holds more than one action", () => {
+  // What it can cost somebody else, as `changes.ts` states: the added block is deleted, and in the same update
+  // another block's words are joined on where the added ones would have gone, spelling what they spelt.
+  it.each([
+    { sent: "marked", claim: true, after: "top " },
+    { sent: "unmarked", claim: false, after: "top ok" },
+  ])("can take words moved onto a copy's place, and the undo can be undone: $sent", ({ claim, after }) => {
+    on([add("a", "top "), add("m", "mid", 1), add("c", "ok", 2)], {}, ({ world, agent, ben }) => {
+      const added = written(world, agent, [add("n", "ok", 1)], false)
+      const both = act(
+        world,
+        ben,
+        (store) => {
+          store.deleteBlock(block(store, "n"))
+          block(store, "a").text!.join(block(store, "c").text!)
+          store.deleteBlock(block(store, "c"))
+        },
+        claim,
+      )
+      const undone = undoChange(world.server, added, [both], {})
+      expect(texts(world)).toEqual({ a: after, m: "mid" })
+      undoChange(world.server, undone.record, [], {})
+      expect(texts(world).a).toBe("top ok")
     })
   })
 })
