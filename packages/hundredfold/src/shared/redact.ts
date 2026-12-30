@@ -1,7 +1,7 @@
 import { ARGS_FIELD, commandLineSpans, curlListFirstSpans, curlListSpans, holdsPassword, namesCurl, redactCurlItems } from "./redact-curl-list.js";
 import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
-const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth)/i;
+const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|bootstrap[_-]?grant(?![_-]?[a-z]))/i;
 
 const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY/i;
 
@@ -78,7 +78,7 @@ function isOptionValue(before: unknown, item: unknown): boolean {
  * A JSON key that names a secret by its last word: `token`, `access_token`, `clientSecret`, `api-key`.
  * Matched on the word's end, not inside it, so `author` and `tokens` (a count) stay as they are.
  */
-const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth)$/i;
+const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth|bootstrapgrant)$/i;
 
 function isSecretJsonKey(key: string): boolean {
   return SECRET_JSON_KEY_END.test(key.replace(/[_.-]/g, ""));
@@ -2149,8 +2149,8 @@ function pastSplices(text: string, close: RunClose, opening: Quote, around: read
 const GLUED_TO_QUOTE = /[\w$"']/y;
 
 /** Whether such a part starts at `at`. A splice there that opens no run closes the string that the header is in. */
-function opensGluedPart(text: string, at: number): boolean {
-  if (!standsFrom(GLUED_TO_QUOTE, text, at)) return false;
+function opensGluedPart(text: string, at: number, gluedTo = GLUED_TO_QUOTE): boolean {
+  if (!standsFrom(gluedTo, text, at)) return false;
   return !standsFrom(AT_SPLICE, text, at) || splicedRun(text, at) !== undefined;
 }
 
@@ -2161,6 +2161,8 @@ interface CredentialReaders {
   closeOf: CloseFinder;
   spliceCloseOf: CloseFinder;
   wordCloseOf: CloseFinder;
+  /** What may be glued to the closing quote of a credential, where that is more than `GLUED_TO_QUOTE`. */
+  gluedTo?: RegExp;
 }
 
 /** What to hide of the quoted credential that `m` heads, and how far that reads. None where it is left as it is. */
@@ -2175,7 +2177,7 @@ function credentialSpans(text: string, m: RegExpExecArray, readers: CredentialRe
   const isOneWord = !/\s/.test(text.slice(from, close.start));
   // A token has no space. Where there is one, the quote may be a later string's, and a command stand before it.
   if (!isOneWord && /authorization/i.test(m[0])) return undefined;
-  const isGlued = isOneWord && opensGluedPart(text, close.end);
+  const isGlued = isOneWord && opensGluedPart(text, close.end, readers.gluedTo);
   // A quote before a letter or a digit opens a later string: this header's own was never closed.
   if (!isGlued && !mayFollowString(text, close.end)) return undefined;
   const spans: Span[] = close.start > from ? [[from, close.start]] : [];
@@ -2188,9 +2190,9 @@ function credentialSpans(text: string, m: RegExpExecArray, readers: CredentialRe
  * What `quotedHeaderSpans` leaves of a quoted credential: an `Authorization` token, an apostrophe spliced into the
  * value, and what is glued to the closing quote where the value has no space.
  */
-function quotedCredentialSpans(text: string, outer: readonly string[], pattern = QUOTED_CREDENTIAL): Span[] {
+function quotedCredentialSpans(text: string, outer: readonly string[], pattern = QUOTED_CREDENTIAL, gluedTo = GLUED_TO_QUOTE): Span[] {
   const spans: Span[] = [];
-  const readers = { ...readAround(text, outer), closeOf: closeFinder(text), spliceCloseOf: closeFinder(text), wordCloseOf: closeFinder(text) };
+  const readers = { ...readAround(text, outer), closeOf: closeFinder(text), spliceCloseOf: closeFinder(text), wordCloseOf: closeFinder(text), gluedTo };
   let read = 0;
   for (const m of text.matchAll(pattern)) {
     // A header inside what was hidden: read again for each, a long run of them would take quadratic time.
@@ -2628,40 +2630,107 @@ function proxyUserSpans(text: string): Span[] {
 
 /** A space between the parts of a header: as it is, escaped for the shell, or a break or a tab as a string writes it. */
 const HEADER_GAP = String.raw`(?:\\{0,16}\s|\\{3,16}(?:r\\{1,16})?n|\\{1,16}t)`;
+/** A header's colon, also escaped for the shell: `x-api-key\:k`. */
+const HEADER_COLON = String.raw`\\{0,16}:`;
+/** The gateway's own headers whose whole value is a credential, under any codename. */
+const OWN_HEADER = "x-[a-z0-9]{1,32}-(?:hook-secret|bootstrap-grant)";
+/** Those, and an API key's. */
+const KEY_HEADER = `(?:x-api-key|${OWN_HEADER})`;
+/** A text that may name a header that carries a credential. */
+const NAMES_CREDENTIAL_HEADER = /x-api-key|-hook-secret|-bootstrap-grant|authorization/i;
 /** A header that carries a credential, up to the credential. */
 const CREDENTIAL_HEADER = new RegExp(
-  String.raw`(?:x-api-key${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
+  String.raw`(?:${KEY_HEADER}${HEADER_GAP}{0,8}${HEADER_COLON}${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}${HEADER_COLON}${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
   "gi",
 );
 /** A line break or a tab as a string writes it, whose letter is no part of the word after it. */
 const ENDS_IN_WRITTEN_BREAK = /\\[nrt]$/;
-/** Curl's `-H`, also behind other flags, with the header glued to it. */
+/** Curl's `-H`, also behind other flags. */
 const GLUED_HEADER_FLAG = String.raw`-${FLAGS_BEFORE_USER}{0,24}H`;
+/** Such a flag with the header glued to it. */
 const ENDS_IN_GLUED_FLAG = new RegExp(String.raw`(?:(?<![\w-])|(?<=\\[nrt]))${GLUED_HEADER_FLAG}$`);
-/** `QUOTED_CREDENTIAL` where the quote opens before the flag, as an item of a list has it: `"-Hx-api-key: k"`. */
-const QUOTED_GLUED_CREDENTIAL = new RegExp(
-  String.raw`(\\{0,7}["'])${GLUED_HEADER_FLAG}(?:x-api-key[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
+/** The flag that gives curl a header, and what stands between the two. */
+const GIVES_HEADER = String.raw`\s(?:${GLUED_HEADER_FLAG}|--header)(?:${COMMAND_GAP}|=)?`;
+/** A quoted header's name, up to its value. */
+const CREDENTIAL_NAME = String.raw`(?:${KEY_HEADER}[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`;
+/** `QUOTED_CREDENTIAL` with every such flag and header. */
+const QUOTED_FLAGGED_CREDENTIAL = new RegExp(String.raw`${GIVES_HEADER}(\\{0,7}["'])${CREDENTIAL_NAME}`, "gi");
+/** And where the quote opens before the flag, as an item of a list has it: `"-Hx-api-key: k"`. */
+const QUOTED_GLUED_CREDENTIAL = new RegExp(String.raw`(\\{0,7}["'])${GLUED_HEADER_FLAG}${CREDENTIAL_NAME}`, "gi");
+/** A space between two items of a list, also as a string writes it. */
+const ITEM_GAP = String.raw`(?:\s|\\{1,7}[nrt]){0,16}`;
+/** And where the header is an item of its own, after the flag's: `["-H", "x-api-key: k"]`, `["--header=x-api-key: k"]`. */
+const LISTED_CREDENTIAL = new RegExp(
+  String.raw`(\\{0,7}["'])(?:--header=|(?<=(?:${GLUED_HEADER_FLAG}|--header)\\{0,7}["']${ITEM_GAP},${ITEM_GAP}\\{0,7}["']))${CREDENTIAL_NAME}`,
   "gi",
 );
+/** A quote that opens after the header's colon, with the scheme in it: `-H Authorization:' Bearer k'`. */
+const QUOTED_SCHEME = new RegExp(String.raw`${GIVES_HEADER}Authorization:(\\{0,7}["'])[ \t]*(?:Bearer|Basic)[ \t]+`, "gi");
+/** A header whose name alone is quoted, up to its value: `-H "x-api-key":\ k`. */
+const QUOTED_NAME = new RegExp(
+  String.raw`${GIVES_HEADER}(\\{0,7}["'])(?:${KEY_HEADER}\1${HEADER_COLON}${HEADER_GAP}{0,8}|Authorization\1${HEADER_COLON}${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
+  "gi",
+);
+/** One of the gateway's own headers, up to a value on its line: the rules for a header's plain value do not name it. */
+const OWN_PLAIN = new RegExp(String.raw`${OWN_HEADER}[ \t]*:[ \t]*${CONTINUATIONS}(?=\S)`, "gi");
+/** What may also be glued to a quoted header here, as the `-k` of `"x-api-key:"-k`. */
+const WIDE_GLUED_TO_QUOTE = /[\w$"'-]/y;
+
+/** How many `$(...)` before a credential are read past, and how long each can be. */
+const SUBSTITUTIONS = 4;
+const SUBSTITUTION_REACH = 256;
+/** What starts a literal part of a word, after a substitution. */
+const LITERAL_PART = /[\w.~+/=-]/y;
+
+/** Where the `$(...)` that opens at `at` ends. None where it does not close within reach. */
+function substitutionEnd(text: string, at: number): number | undefined {
+  let depth = 1;
+  let i = at + 2;
+  for (const end = Math.min(i + SUBSTITUTION_REACH, text.length); i < end && depth > 0; i += 1) {
+    if (text[i] === "(") depth += 1;
+    else if (text[i] === ")") depth -= 1;
+  }
+  return depth > 0 ? undefined : i;
+}
 
 /**
- * The credential of a header that the other rules do not see: one whose spaces are escaped, as
- * `Authorization:\ Bearer\ x`, or one glued to its flag, as `-HAuthorization: Bearer x`.
+ * Where the literal part of a credential starts: at `from`, or past the `$(...)` that it is written after. None where
+ * a command's output is all there is, which is not written here.
  */
-function credentialHeaderSpans(text: string): Span[] {
-  if (!/x-api-key|authorization/i.test(text)) return [];
-  const spans = quotedCredentialSpans(text, [], QUOTED_GLUED_CREDENTIAL);
+function literalStart(text: string, from: number): number | undefined {
+  let at = from;
+  for (let read = 0; read < SUBSTITUTIONS && text.startsWith("$(", at); read += 1) {
+    const end = substitutionEnd(text, at);
+    if (end === undefined) return undefined;
+    at = end;
+  }
+  return at === from || standsFrom(LITERAL_PART, text, at) ? at : undefined;
+}
+
+/** A value in quotes, which the rules for a header's plain value stop at. */
+const QUOTED_VALUE = /\\{0,7}["'][\w$]/y;
+
+/** Whether the header that `m` matches, with no quote of its own, is one that the other rules leave. */
+function isUnreadHeader(text: string, m: RegExpExecArray): boolean {
+  if (ENDS_IN_GLUED_FLAG.test(text.slice(Math.max(0, m.index - 32), m.index))) return true;
+  // A written break's letter stands before the name, so no `\b` is there for the other rules.
+  if (ENDS_IN_WRITTEN_BREAK.test(text.slice(Math.max(0, m.index - 2), m.index))) return true;
+  if (/\w/.test(text.charAt(m.index - 1))) return false;
+  // A header with plain spaces and no quoted value is theirs.
+  return m[0].includes("\\") || standsFrom(QUOTED_VALUE, text, m.index + m[0].length);
+}
+
+/** The credential after each header that `pattern` reads up to it, read as the shell reads a word. */
+function bareCredentialSpans(text: string, pattern: RegExp, isRead: (m: RegExpExecArray) => boolean): Span[] {
+  const spans: Span[] = [];
   const closeOf = closeFinder(text);
   const { line, overLines } = readAround(text, []);
   let read = 0;
-  for (const m of text.matchAll(CREDENTIAL_HEADER)) {
-    const from = m.index + m[0].length;
-    // What a command prints is not written here.
-    if (from < read || text.startsWith("$(", from)) continue;
-    const isGlued = ENDS_IN_GLUED_FLAG.test(text.slice(Math.max(0, m.index - 32), m.index));
-    // A header with plain spaces that stands by itself is the other rules'.
-    const isInWord = /\w/.test(text.charAt(m.index - 1)) && !ENDS_IN_WRITTEN_BREAK.test(text.slice(Math.max(0, m.index - 2), m.index));
-    if (!isGlued && (isInWord || !m[0].includes("\\"))) continue;
+  for (const m of text.matchAll(pattern)) {
+    const after = m.index + m[0].length;
+    if (after < read || !isRead(m)) continue;
+    const from = literalStart(text, after);
+    if (from === undefined) continue;
     const around = line(m.index);
     const value = bearerToken(text, from, { around, overLines: overLines(m.index), closeOf, wider: true, literal: { found: false } });
     const found = withinStrings(text, from, value.end, around, value.spans);
@@ -2670,6 +2739,53 @@ function credentialHeaderSpans(text: string): Span[] {
     read = found.reduce((end, span) => Math.max(end, span[1]), from);
   }
   return spans;
+}
+
+/**
+ * The credential of a header that the other rules do not see: one of the gateway's own, one whose spaces or colon
+ * are escaped, as `Authorization:\ Bearer\ x`, one glued to its flag, as `-HAuthorization: Bearer x`, one after a
+ * written line break, or one quoted where those rules do not look for the quote.
+ */
+function credentialHeaderSpans(text: string): Span[] {
+  if (!NAMES_CREDENTIAL_HEADER.test(text)) return [];
+  const spans: Span[] = [];
+  for (const pattern of [QUOTED_FLAGGED_CREDENTIAL, QUOTED_GLUED_CREDENTIAL, LISTED_CREDENTIAL, QUOTED_SCHEME]) {
+    append(spans, quotedCredentialSpans(text, [], pattern, WIDE_GLUED_TO_QUOTE));
+  }
+  append(spans, bareCredentialSpans(text, CREDENTIAL_HEADER, (m) => isUnreadHeader(text, m)));
+  append(spans, bareCredentialSpans(text, QUOTED_NAME, () => true));
+  append(spans, bareCredentialSpans(text, OWN_PLAIN, () => true));
+  return spans;
+}
+
+/** What the rule for a key, or a token, takes as its value: it reads over a written break, as that is no space. */
+const HEADER_RUN = /x-api-key\s*:\s*[^\s'"]+|Authorization\s*:\s*(?:Bearer|Basic)\s+[^\s,;]+/gi;
+/** A quoted header that holds only its name, with a value glued after it that starts with a dash. */
+const DASH_AFTER_NAME = new RegExp(String.raw`${GIVES_HEADER}(\\{0,7}["'])${KEY_HEADER}[ \t]*:[ \t]*\1(?=-)`, "gi");
+/** An option, or the command, that a rule of the last pass goes by. */
+const LAST_PASS_WORD = /--(?:oauth2-bearer|proxy-user|user)|-[#\w]{0,24}u(?![\w-])|curl/i;
+
+/**
+ * The credentials that are found before any rule replaces a part of the text: of a header after a written break whose
+ * name the value before it takes, as `Bearer a\nx-api-key: k` has it, and of `DASH_AFTER_NAME`, whose quote the rule
+ * for a key takes. The rest is `credentialHeaderSpans`, read last. None that holds a header's name, or a word, which is
+ * read then: hidden first, it would not be there.
+ */
+function earlyHeaderSpans(text: string): Span[] {
+  if (!NAMES_CREDENTIAL_HEADER.test(text)) return [];
+  const runs = [...text.matchAll(HEADER_RUN)];
+  let next = 0;
+  // Asked in the order of the headers, so the runs are passed once.
+  const isTaken = (m: RegExpExecArray): boolean => {
+    while (next < runs.length && runs[next].index + runs[next][0].length <= m.index) next += 1;
+    return next < runs.length && runs[next].index < m.index && ENDS_IN_WRITTEN_BREAK.test(text.slice(m.index - 2, m.index));
+  };
+  const spans = bareCredentialSpans(text, CREDENTIAL_HEADER, isTaken);
+  append(spans, bareCredentialSpans(text, DASH_AFTER_NAME, () => true));
+  return spans.filter(([from, to]) => {
+    const found = text.slice(from, to);
+    return !LAST_PASS_WORD.test(found) && !NAMES_CREDENTIAL_HEADER.test(found);
+  });
 }
 
 export function redactText(input: string): string {
@@ -2759,6 +2875,7 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   append(tails, fromWhole?.listSpans ?? []);
   append(tails, escapedKeySpliceSpans(s));
   append(tails, urlPasswordSpans(s));
+  append(tails, earlyHeaderSpans(s));
   s = hideHeaderValue(s, API_KEY_HEADER, tails);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
   s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, tails);
