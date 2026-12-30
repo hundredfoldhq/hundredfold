@@ -45,9 +45,32 @@ export interface BlockSuite {
 
 const PARENTS = ["affine:note", "affine:paragraph", "affine:list"]
 
-/* eslint-disable @typescript-eslint/no-explicit-any -- the package's own types do not check under this tsconfig */
-function schemas({ defineBlockSchema }: any): unknown[] {
-  const content = (flavour: string, props: (internal: any) => object) =>
+/** The part of the package used here. Its own types do not check under this tsconfig, so it is described. */
+interface Library {
+  defineBlockSchema(schema: {
+    flavour: string
+    props: (internal: { Text: () => unknown }) => object
+    metadata: { version: number; role: string; parent?: string[] }
+  }): unknown
+  TestWorkspace: new (options: { id: string }) => Workspace
+  Text: new (content: string) => unknown
+}
+
+interface Workspace {
+  meta: { initialize(): void }
+  doc: Y.Doc
+  createDoc(id: string): {
+    spaceDoc: Y.Doc
+    load(): void
+    getStore(options: { extensions: unknown[] }): Omit<Store, "close"> & {
+      schema: { register(schemas: unknown[]): void }
+      dispose(): void
+    }
+  }
+}
+
+function schemas({ defineBlockSchema }: Library): unknown[] {
+  const content = (flavour: string, props: Parameters<Library["defineBlockSchema"]>[0]["props"]) =>
     defineBlockSchema({
       flavour,
       props,
@@ -66,7 +89,7 @@ function schemas({ defineBlockSchema }: any): unknown[] {
   ]
 }
 
-function wrap(library: any): BlockSuite {
+function wrap(library: Library): BlockSuite {
   const blocks = schemas(library)
   let docs = 0
   return {
@@ -83,7 +106,7 @@ function wrap(library: any): BlockSuite {
           doc.spaceDoc.destroy()
           workspace.doc.destroy()
         },
-      }) as Store
+      })
     },
     text: (content) => new library.Text(content) as Text,
   }

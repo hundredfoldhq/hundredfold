@@ -107,6 +107,20 @@ const wholeText = ({ id, snap }: Removed | Added, place: Place | undefined): Can
   place,
 })
 
+function placeRemoved(
+  reading: Reading,
+  parents: Map<string, string[]>,
+  block: Removed,
+  atRemoval: Place | undefined,
+): void {
+  block.place = lostPlace(reading, block.id)
+  if (block.place) block.up = ancestorsBefore(reading, parents, block.place.parent)
+  const text = textUnits(block.snap)
+  if (text.length && text.every((unit) => typeof unit.value === "string")) {
+    reading.gone.push(wholeText(block, atRemoval))
+  }
+}
+
 function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildRef[]>): Map<string, Place> {
   readBlockLists(reading)
   // Where removed blocks stood when they went, which says whether a new block took their place.
@@ -121,14 +135,7 @@ function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildR
   for (const move of step.moves) {
     if (move.from) move.up = ancestorsBefore(reading, parents, move.from.parent)
   }
-  for (const block of step.removed) {
-    block.place = lostPlace(reading, block.id)
-    if (block.place) block.up = ancestorsBefore(reading, parents, block.place.parent)
-    const text = textUnits(block.snap)
-    if (text.length && text.every((unit) => typeof unit.value === "string")) {
-      reading.gone.push(wholeText(block, atRemoval.get(block.id)))
-    }
-  }
+  for (const block of step.removed) placeRemoved(reading, parents, block, atRemoval.get(block.id))
   for (const block of step.added) {
     block.place = madePlace(reading, block.id)
     if (textUnits(block.snap).length) reading.come.push(wholeText(block, block.place))
@@ -150,6 +157,14 @@ function tookPlace(gone: string, place: Place, at: Place | undefined): boolean {
   return !!at && at.parent === place.parent && at.prev[0] === place.prev[0] && at.next[0] === place.next[0]
 }
 
+/** A join appends to the last block inside the one before, a split puts the new one directly after. */
+function follows(blocks: Blocks, place: Place, whole: string, other: string, joined: boolean): boolean {
+  // Edits made at once can leave a block listed twice, and so among its own earlier siblings.
+  const before = place.prev.find((id) => id !== whole)
+  if (!before) return place.parent === other
+  return joined ? isWithin(blocks, other, before) : before === other
+}
+
 /**
  * Whether the two ends of a copy stand as the editor leaves them: a split puts the new block right after the
  * old one or first inside it, a join takes the block that follows or is first inside, and a change of kind
@@ -160,12 +175,7 @@ function shaped(blocks: Blocks, gone: Candidate, come: Candidate): boolean {
   const whole = gone.whole ? gone : come
   const other = gone.whole ? come.block : gone.block
   const place = gone.whole ? gone.place : (come.place ?? listing(blocks, come.block))
-  if (!place) return false
-  // Edits made at once can leave a block listed twice, and so among its own earlier siblings.
-  const before = place.prev.find((id) => id !== whole.block)
-  if (!before) return place.parent === other
-  // A join appends to the last block inside the one before, a split puts the new one directly after.
-  return gone.whole ? isWithin(blocks, other, before) : before === other
+  return !!place && follows(blocks, place, whole.block, other, gone.whole)
 }
 
 /** Where a block stands that was listed before it was there, as one brought back after edits made at once. */

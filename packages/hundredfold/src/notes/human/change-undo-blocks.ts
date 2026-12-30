@@ -1,6 +1,6 @@
 /** Undoes what a step did to the block tree. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
-import type { Added, Place, Ref, Removed, Snap } from "./change-types.js"
+import type { Added, Move, Place, Ref, Removed, Snap } from "./change-types.js"
 import {
   build,
   filtered,
@@ -147,6 +147,21 @@ interface Net {
   removed?: Removed
 }
 
+function netRemoval(nets: Map<string, Net>, block: Removed): void {
+  // `up` goes with `from`: both are from where the change first found the block.
+  const net = nets.get(block.id) ?? { from: block.place, up: block.up }
+  nets.set(block.id, { ...net, removed: block, to: undefined })
+}
+
+function netMove(nets: Map<string, Net>, { id, from, up = [], to }: Move): void {
+  const net = nets.get(id) ?? { from, up }
+  // A change of kind lists a child under the new block before it drops the old one, so losing some
+  // other reference says nothing about the one the block was left with.
+  const lostIt = from && net.to && unitKey(from.ref) === unitKey(net.to.ref)
+  const start = net.from ? net : { from, up }
+  nets.set(id, { ...net, from: start.from, up: start.up, to: to ?? (lostIt ? undefined : net.to) })
+}
+
 /**
  * A change that moved a block twice is one move, from where it began to where it ended: undone a step at a
  * time it could stop halfway, somewhere the block only passed through.
@@ -159,22 +174,9 @@ function netChanges(context: UndoContext): Map<string, Net> {
   const passing = (block: Removed) => added.has(block.id) && idsIn(block.snap).every((id) => putIn.has(unitKey(id)))
   for (const step of context.record.steps) {
     for (const block of step.added) added.add(block.id)
-    for (const block of step.removed) {
-      if (passing(block)) continue
-      // `up` goes with `from`: both are from where the change first found the block.
-      const net = nets.get(block.id) ?? { from: block.place, up: block.up }
-      nets.set(block.id, { ...net, removed: block, to: undefined })
-    }
-    for (const { id, from, up = [], to } of step.moves) {
-      // A block the change made has no earlier place to go back to.
-      if (added.has(id) && !nets.has(id)) continue
-      const net = nets.get(id) ?? { from, up }
-      // A change of kind lists a child under the new block before it drops the old one, so losing some
-      // other reference says nothing about the one the block was left with.
-      const lostIt = from && net.to && unitKey(from.ref) === unitKey(net.to.ref)
-      const start = net.from ? net : { from, up }
-      nets.set(id, { ...net, from: start.from, up: start.up, to: to ?? (lostIt ? undefined : net.to) })
-    }
+    for (const block of step.removed) if (!passing(block)) netRemoval(nets, block)
+    // A block the change made has no earlier place to go back to.
+    for (const move of step.moves) if (!added.has(move.id) || nets.has(move.id)) netMove(nets, move)
   }
   return nets
 }
@@ -287,22 +289,28 @@ function revive(context: UndoContext, id: string, { from, up, removed }: Net): P
   return from ? { id, place: from, up } : null
 }
 
+/** Removed blocks come back first: a moved one may be going back into one of them. */
+function reviveAll(context: UndoContext, nets: [string, Net][]): Placement[] {
+  for (const [, { removed }] of nets) if (removed) context.willRestore(idsIn(removed.snap))
+  return nets.flatMap(([id, net]) => revive(context, id, net) ?? [])
+}
+
+function liftAll(context: UndoContext, nets: [string, Net][], swapped: Swapped): Placement[] {
+  return nets.flatMap(([id, net]) => {
+    if (net.removed || partOfSwap(id, net, swapped)) return []
+    return lift(context, id, net) ?? []
+  })
+}
+
 /** Brings back removed blocks and returns moved ones. */
 export function undoTree(context: UndoContext, swapped: Swapped): void {
   const nets = [...netChanges(context)]
-  const placements: Placement[] = []
-  for (const [id, { removed }] of nets) {
-    if (removed && !swapped.old.has(id)) context.willRestore(idsIn(removed.snap))
-  }
-  for (const [id, net] of nets) {
-    const back = swapped.old.has(id) ? null : revive(context, id, net)
-    if (back) placements.push(back)
-  }
-  for (const [id, net] of nets) {
-    const lifted = net.removed || partOfSwap(id, net, swapped) ? null : lift(context, id, net)
-    if (lifted) placements.push(lifted)
-  }
-  placements.push(...liftSwapped(context, swapped))
+  const standing = nets.filter(([id]) => !swapped.old.has(id))
+  const placements = [
+    ...reviveAll(context, standing),
+    ...liftAll(context, nets, swapped),
+    ...liftSwapped(context, swapped),
+  ]
   const homes = settle(context, placements)
   for (const { id } of placements) if (!homes.has(id)) context.leave(id, "moved")
   // In the order they stood in, so that a sibling is back before the one that goes after it.

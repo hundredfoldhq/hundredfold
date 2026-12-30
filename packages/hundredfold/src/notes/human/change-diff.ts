@@ -145,6 +145,10 @@ function formatted(attributes: Record<string, unknown>, format: Y.ContentFormat)
   return next
 }
 
+/** The formatting in force after an item, seen the way it is or is not part of. */
+const through = (attributes: Record<string, unknown>, item: Y.Item, seen: boolean): Record<string, unknown> =>
+  seen && item.content instanceof Y.ContentFormat ? formatted(attributes, item.content) : attributes
+
 /** Every countable unit, seen both ways, in document order. */
 function* bothViews(type: Sequence, was: Visible): Generator<{ old?: Unit; now?: Unit; item: Y.Item }> {
   let before: Record<string, unknown> = {}
@@ -152,10 +156,8 @@ function* bothViews(type: Sequence, was: Visible): Generator<{ old?: Unit; now?:
   for (let item = type._start; item; item = item.right) {
     const inOld = was(item)
     const inNow = live(item)
-    if (item.content instanceof Y.ContentFormat) {
-      if (inOld) before = formatted(before, item.content)
-      if (inNow) after = formatted(after, item.content)
-    }
+    before = through(before, item, inOld)
+    after = through(after, item, inNow)
     if (!item.countable || (!inOld && !inNow)) continue
     const content = item.content.getContent()
     for (let i = 0; i < content.length; i++) {
@@ -190,9 +192,9 @@ function diffSequence(type: Sequence, was: Visible, own: Set<string>): SequenceD
       open = undefined
       for (const cut of diff.cuts) cut.atEnd = false
       if (!own.has(unitKey(idOf(now)))) {
-        for (const cut of unanchored) cut.right = idOf(now)
-        unanchored = []
         last = idOf(now)
+        unanchored.forEach((cut) => (cut.right = last))
+        unanchored = []
       }
       diff.tail = []
       diff.kept.push({ old, now })
@@ -239,23 +241,30 @@ function noteElements(step: Step, runs: Run[]): void {
   }
 }
 
-function readSequence(type: Sequence, path: Path, context: Context): void {
-  const { was, own, reading } = context
+/** Only a block's own text is split and joined. */
+const isBody = (type: Sequence, path: Path): boolean =>
+  type instanceof Y.Text && path.length === 2 && path[1] === "prop:text"
+
+function readCuts(cuts: SequenceDiff["cuts"], type: Sequence, path: Path, { was, reading }: Context): void {
   const isText = type instanceof Y.Text
-  // Only a block's own text is split and joined.
-  const isBody = isText && path.length === 2 && path[1] === "prop:text"
-  const diff = diffSequence(type, was, own)
-  for (const { units: taken, left, right, atEnd } of diff.cuts) {
+  for (const { units: taken, left, right, atEnd } of cuts) {
     const cut: Cut = { path, kind: isText ? "text" : "list", runs: runsOf(taken, isText, was), left, right }
     reading.step.cuts.push(cut)
     // Taken from the end of its text: it may turn up as another's, as a split makes it do.
-    const end = atEnd && isBody ? candidate(taken, type, path[0]) : null
+    const end = atEnd && isBody(type, path) ? candidate(taken, type, path[0]) : null
     if (end) reading.gone.push(end)
   }
+}
+
+function readSequence(type: Sequence, path: Path, context: Context): void {
+  const { was, own, reading } = context
+  const isText = type instanceof Y.Text
+  const diff = diffSequence(type, was, own)
+  readCuts(diff.cuts, type, path, context)
   const runs = runsOf(diff.puts, isText, live)
   notePuts(reading.step, idsIn({ kind: isText ? "text" : "list", runs }))
   if (!isText) noteElements(reading.step, runs)
-  const tail = isBody ? candidate(diff.tail, type, path[0]) : null
+  const tail = isBody(type, path) ? candidate(diff.tail, type, path[0]) : null
   if (tail) reading.come.push(tail)
   reading.step.marks.push(...marksOf(diff.kept))
 }

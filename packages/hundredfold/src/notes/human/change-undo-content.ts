@@ -174,21 +174,24 @@ function setBack(context: UndoContext, map: Y.Map<unknown>, { path, key, before 
 }
 
 /** A setting goes back only if it still holds what the change set. */
+/** A text put in place of another and typed in since: the old words go back in front of the new ones. */
+function putOldWords(context: UndoContext, text: unknown, { path, before, after }: ValueChange): boolean {
+  if (before?.kind !== "text" || after?.kind !== "text" || !(text instanceof Y.Text)) return false
+  const items = unitsIn(filtered(before, current(context, path[0])))
+  insertUnits(context, { seq: text, index: 0 }, items)
+  return true
+}
+
+/** Sets one value back as long as it is still what the change made it. */
 function revertValue(context: UndoContext, change: ValueChange): void {
   if (change.path.length === 1 && context.added.has(change.path[0])) return
   const map = context.resolve(change.path)
   if (!(map instanceof Y.Map)) return
   const now = map.has(change.key) ? snapshot(map.get(change.key), live) : undefined
   if (same(now, change.after)) return setBack(context, map, change)
-  // A text put in place of another and typed in since: the old words go back in front of the new ones.
-  const text = map.get(change.key)
-  if (change.before?.kind !== "text" || change.after?.kind !== "text" || !(text instanceof Y.Text)) {
-    // Somebody set it since. There is nothing left to do if they set it to what it was.
-    if (!same(now, change.before)) context.leave(change.path[0], "setting")
-    return
-  }
-  const items = unitsIn(filtered(change.before, current(context, change.path[0])))
-  insertUnits(context, { seq: text, index: 0 }, items)
+  if (putOldWords(context, map.get(change.key), change)) return
+  // Somebody set it since. There is nothing left to do if they set it to what it was.
+  if (!same(now, change.before)) context.leave(change.path[0], "setting")
 }
 
 /** What the whole change did to one character's formatting. */
