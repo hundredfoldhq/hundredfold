@@ -1,0 +1,82 @@
+# Contract: orders over HTTP
+
+No new route. All of it answers 404 `calendar_disabled` while the calendar is off, as today.
+
+## Writing
+
+`orders` on three bodies that exist:
+
+- `PATCH /api/work-items/:id/schedule` (needs `expectedVersion`, as today). The Todo is the later one.
+- `PATCH /api/calendar/series/:id`. The repeat is the later one.
+- `POST /api/calendar/series`: `set` only.
+
+It is a list of 1 to 20 operations, done in turn, all or none, with the rest of the body.
+
+| Operation | Does |
+| --- | --- |
+| `{ "do": "set", "earlier": "ACM-12", "kind": "after" \| "must_after" }` | Adds the order, or changes its kind |
+| `{ "do": "remove", "order": <ref> }` | Removes one of the two settings. A "Blocked by" link is removed where it is today |
+| `{ "do": "set_aside", "order": <ref> }` | "Go ahead anyway" |
+| `{ "do": "count", "order": <ref> }` | Makes one a person set aside count again |
+| `{ "do": "replace", "order": <ref>, "earlier": "ACM-30" }` | "Wait for another Todo": sets it aside and adds one of the same kind |
+
+`<ref>` is the order's `id` as the reply gave it, or its earlier id. Doing again what is already so changes nothing and succeeds.
+
+| Refused with | When |
+| --- | --- |
+| 400 `calendar_invalid` / `todo_invalid_patch` | Not a known operation, more than 20, the same end twice, an order that is not this one's, `kind` missing |
+| 404 `calendar_not_found` | The earlier one does not exist, or the caller may not read it: the same answer |
+| 409 `calendar_order_loop` | It would close a loop. `error` names the Todos and repeats in it that the caller may read, and "a Todo you can't open" for each other |
+| 409 `calendar_order_above_or_below` | One is above the other |
+| 409 `calendar_order_needs_day` | A Todo after a whole repeat (FR-002) |
+| 409 `calendar_order_takes_no_time` | Either is a repeat that starts an agent (A5) |
+| 409 `calendar_order_ended` | The earlier one is a repeat that was deleted, or a Todo that is cancelled |
+
+Who may write is what those routes ask today. The earlier one must be readable by the caller and by the calendar's owner.
+
+## Reading
+
+`orders` on `GET` and `PATCH /api/work-items/:id/schedule`, and on each repeat in `GET /api/calendar/series` and its writes:
+
+```json
+{
+  "orders": {
+    "after": [
+      { "id": "ord_1", "kind": "after", "state": "counts", "earlier": { "type": "series", "id": "ser_1", "title": "Warm-up" } },
+      { "id": "link:88", "kind": "blocked_by", "state": "held", "earlier": { "type": "todo", "id": "ACM-12", "title": "Write", "status": "cancelled" } },
+      { "id": "ord_9", "kind": "must_after", "state": "counts", "earlier": null }
+    ],
+    "before": [ { "id": "ord_4", "kind": "after", "state": "counts", "later": { "type": "todo", "id": "ACM-40", "title": "Send", "status": "backlog" } } ],
+    "held": true
+  }
+}
+```
+
+- `earlier: null` is one the reader may not open. In `before` such an order is left out, as a link to a hidden Todo is.
+- A day's Todo from a repeat also lists its repeat's orders, with `"from": "series"` and, in `earlier`, the matched day's Todo. They are
+  changed on the repeat.
+- `state` is data-model.md's. `orders` is `{ "after": [], "before": [], "held": false }` when there are none.
+
+`GET /api/calendar`:
+
+- a block has `after`: the earlier ones that set where it is, as `earlier` above, only when there are any;
+- a block has `outOfOrder: true` when its order with another block is not kept: both blocks do (FR-042);
+- `unscheduled[].reason` may be `waiting_for_order`, with `waitsFor` as `earlier` above;
+- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above;
+- a block the reader may not open has none of these.
+
+`planned` for a Todo: `not_scheduled` with `why: "waiting_for_order"` and `text: "waiting for ACM-12 Write"`, or
+`"waiting for a Todo you can't open"`. It is one of the reasons told only to a reader of the calendar.
+
+`GET` and `POST /api/work-items/:id/deadline-fixes`: a fix may be `{ "kind": "set_aside_order", "orderId": "ord_1" }`.
+
+`PATCH /api/calendar/blocks/:id` answers `changeId` for a move, as it does for marking done, so that the notice can offer **Undo**.
+
+## Frames
+
+A change to an order is told as a change to both its ends, by id alone, as a change to a Todo's schedule is.
+
+## Agents
+
+`calendar` with `op: "set_todo"` or `op: "repeat"` and `args: { "orders": [ … ] }`. The tool's schema does not change. The replies say
+each order in words. The calendar skill explains the operations.

@@ -1,0 +1,114 @@
+# Data Model: Order Between Todos on the Calendar
+
+Three tables, all additive, registered at the very end of `V2_ADDITIVE_TABLES`. Like the calendar's others they have no foreign
+keys, and a reader tolerates a missing Todo or repeat.
+
+## `calendar_orders`
+
+| Column | Type | Meaning |
+| --- | --- | --- |
+| `id` | TEXT, primary key, `ord_…` | Names the order in a request, so one whose earlier end a person cannot see can still be removed |
+| `later_id` | TEXT, not null | A Todo id, or a repeat's `ser_…` |
+| `earlier_id` | TEXT, not null | The same |
+| `kind` | TEXT, `after` or `must_after` | "Comes after", "Must come after" |
+| `set_aside_by`, `set_aside_at` | TEXT, both null or both set | A person's choice (FR-035) |
+| `created_by`, `created_at` | TEXT, not null | Which of two is newer decides a loop (FR-004) |
+
+Unique on `(later_id, earlier_id)` (FR-005). Index on `earlier_id`. CHECK `later_id <> earlier_id`.
+
+## `calendar_links_set_aside`
+
+`earlier_id`, `later_id`, `set_aside_by`, `set_aside_at`; primary key on the first two. For a "Blocked by" link. It counts only while
+the link exists and is older than the row, so a link removed and added again starts afresh.
+
+## `calendar_turns`
+
+`todo_id` primary key, `ended_at`. Research R5.
+
+## `meta.calendar_orders_since`
+
+Written once, when the tables are first made. Todos cancelled before it hold nothing (FR-037).
+
+## Whether an order counts
+
+Worked out each time, in this sequence. The first that holds is the order's `state`.
+
+| `state` | When | Effect |
+| --- | --- | --- |
+| `gone` | An end no longer exists, or the earlier repeat was deleted | None; the later one says so |
+| `set_aside` | A person set it aside | None |
+| `takes_no_time` | Either end is a repeat that starts an agent | None |
+| `above_or_below` | Two Todos, one above the other | None. Only an existing link can be this |
+| `done` | The earlier Todo is done | None |
+| `before_orders` | A link whose earlier Todo was cancelled before `calendar_orders_since` | None |
+| `not_planned` | A link whose later Todo is not scheduled automatically (FR-038) | None |
+| `held` | The earlier Todo is cancelled, and it is a link or "Must come after" | The later one gets no time and the person is asked (FR-033) |
+| `cancelled` | The earlier Todo is cancelled, "Comes after" | None (FR-030) |
+| `loop` | Taking orders oldest first, this one closes a loop | None; it says so |
+| `counts` | Otherwise | Given to the placer |
+
+For an order between two repeats, `done`, `held` and `cancelled` do not apply to the order itself but to each pair, where a cancelled
+earlier Todo drops the later one (FR-031) or does nothing (FR-030).
+
+## Who has to wait for whom (loops)
+
+Nodes are Todos and repeats; a repeat's Todo is its repeat. An edge from the later one to each earlier one, and from every Todo to each
+open sub-Todo. Setting L after E is refused when E already reaches L. It is refused separately when one is above the other.
+
+## What the placer is given
+
+```ts
+interface PlacerOrder {
+  later: string
+  /** Told back in results; never in words. */
+  earlier: string
+  /** The Todos on this calendar whose time and remaining work are the earlier one's: itself, unless only its sub-Todos have work, and its open sub-Todos. */
+  members: readonly string[]
+  must: boolean
+  /** Some of its work is not on this calendar, or its time may not be used: never fully planned. */
+  partial?: true
+  /** The earlier one's due date; absent when it may not be used. */
+  due?: PlacerDate
+  /** Between two repeats. A missed one then gives no time (FR-016). */
+  pair?: true
+  /** The later one gets no time: a held Todo, or an earlier one that may not be read. */
+  hold?: true
+  /** The end of a fixed time that is reserved for a day with no Todo yet. */
+  plannedUntil?: Instant
+}
+```
+
+`PlacerSnapshot.orders` is absent when there are none.
+
+- A pair whose earlier one had its turn, under "Comes after", is left out (FR-021).
+- An earlier Todo on another calendar has no members and is `partial` (spec, edge cases).
+- One whose reader may not open it: `hold` under `must`, left out otherwise (FR-045). The reader is the calendar's owner.
+- `@operator` and the operator's own account are one calendar: `elsewhere` blocks count as the member's (FR-018).
+
+## The floor of a later one
+
+From its orders, by the state of `members`. "Work left" is a job's `need`; a fixed time is all of its Todo's work; a Todo that is not
+scheduled automatically and has no estimate is fully planned by any block it has.
+
+| The earlier one | `must` | not `must` |
+| --- | --- | --- |
+| Fully planned | Its last end | Its last end |
+| No work left, not done | Due date, or none | No floor |
+| Never planned | Due date, or none | No floor |
+| Partly planned | The later of the two; none without a due date | Its last end |
+| Missed, `pair` | None | Not given to the placer |
+| Missed, otherwise | Due date, or none | Due date, or none |
+
+"Due date" is only one still to come. "None" means no time. With several orders the latest floor holds, and one "none" is enough.
+A later one from a repeat, while its period is running, is placed no later than its period's end.
+
+## New values elsewhere
+
+| Where | Value |
+| --- | --- |
+| `UnplacedWhy` | `waiting_for_order`, with `waitsFor`: the earlier ids that gave no time |
+| `AtRiskItem` | `{ kind: "out_of_order", todoId, blockId, earlier }`, once for each order, on the later one |
+| `AtRiskItem` | `{ kind: "held", todoId, earlier }` for a Todo; a held repeat is told on the repeat |
+| `RiskReason` | `order: true` when the start came from an order, and its text says "it comes after another Todo" |
+| `FixKind` | `set_aside_order`, with the order's id |
+| Close event detail | `skippedFor` |

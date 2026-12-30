@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Clarified with the operator on 2026-12-30. No plan yet.
+**Status**: Clarified with the operator on 2026-12-30. Built from [plan.md](plan.md) and [tasks.md](tasks.md).
 
 **Input**: Some Todos depend on the order they are done in, repeating Todos included. The calendar and the automatic
 scheduler should support that in general, not for one pair only. Example: a repeating lunchtime walk is always placed
@@ -194,7 +194,7 @@ pages and the At risk list.
   earlier one. If the later repeat is skippable, Monday's is skipped as usual when Tuesday's is due. Under "Comes after", Monday's
   later one goes ahead (FR-021). Neither holds back Tuesday's pair.
 - **The earlier repeat is paused, has ended or is deleted.** It has no Todos on those days, so the later one has no match and
-  goes ahead. Deleting it removes the order, and the later repeat says so.
+  goes ahead. Once it is deleted the order no longer counts, and the later repeat says so until somebody removes it.
 - **One end is not scheduled automatically.** Its fixed time or hand-placed blocks still count as its planned time.
 - **The earlier one's sprint has not started.** It has no planned time, so FR-016 applies.
 - **The earlier one is on another person's calendar.** Its planned time is not used, as that would tell the reader when the
@@ -204,7 +204,8 @@ pages and the At risk list.
   you can't open". Under "Comes after" it is placed as if there were no order.
 - **The later one is about to start.** Breaking an order counts as a clash does today, so a block inside the freeze window may
   still move.
-- **No time left that day.** A later one from a repeat gets no time and says why. It is not moved into another day.
+- **No time left that day.** A later one from a repeat gets no time and says why. An order never moves it out of its own period
+  while that period is running. Once the period is over, an open one is overdue and is planned as any overdue one is.
 - **A repeat with an order is later set to start an agent.** It no longer takes time on the calendar, so its orders are set aside,
   and both ends say so. They count again if it takes time again.
 - **A one-off Todo that follows one day's Todo of a repeat.** This is an order between two Todos. If that day's Todo is skipped,
@@ -295,6 +296,8 @@ pages and the At risk list.
 - **FR-036**: When the cancelled or skipped Todo is reopened before a choice is made, the question MUST go away and the order count again. A
   choice already made MUST stand.
 - **FR-037**: A blocker that was cancelled before this feature is released MUST NOT hold anything.
+- **FR-038**: Under "Blocked by", a later one that is not scheduled automatically and has no order set by hand MUST NOT be held or
+  asked about: it takes no part in the calendar.
 
 **What people see**
 
