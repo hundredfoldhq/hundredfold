@@ -119,7 +119,7 @@ function set(w: Writing, earlier: string, kind: OrderKind): OrderChange[] {
   const current = orderBetween(w.db, w.later, earlier);
   if (current && current.kind === kind && !current.setAside) return [];
   refuseFollowing(w, earlier);
-  if (current) updateOrder(w.db, current.id, kind);
+  if (current) updateOrder(w.db, current.id, kind, w.who.at);
   const id = current?.id ?? insertOrder(w.db, { later: w.later, earlier, kind }, w.who);
   return [{ order: id, kind, op: "set", earlier }];
 }
@@ -171,7 +171,7 @@ function setAside(w: Writing, edge: Edge): OrderChange[] {
 function count(w: Writing, edge: Edge): OrderChange[] {
   if (!edge.setAside) return [];
   refuseLoop(w, orderWorld(w.db, Date.parse(w.who.at)), edge.earlier);
-  countAgain(w.db, edge);
+  countAgain(w.db, edge, w.who.at);
   return [changeOf(edge, "count")];
 }
 

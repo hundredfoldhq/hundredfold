@@ -160,7 +160,7 @@ export class CalendarRepair {
       try {
         const db = initDb();
         const occurrence = occurrenceOfTodo(db, event.workItemId);
-        if (occurrence) sweepOneSeries({ db, config: this.options.config(), now: this.options.now?.() ?? Date.now() }, occurrence.seriesId);
+        if (occurrence) sweepOneSeries({ db, config: this.options.config(), now: this.options.now?.() ?? Date.now() }, occurrence.seriesId, { raisedBy: event.workItemId });
       } catch (error) {
         logger.warn(`[calendar] could not update the repeating Todo of ${event.workItemId}: ${message(error)}`);
       }

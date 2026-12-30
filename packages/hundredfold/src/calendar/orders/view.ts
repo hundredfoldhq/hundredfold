@@ -4,6 +4,7 @@ import type { CalendarConfigSource } from "../store.js";
 import { matchedDay, repeatDays, waitingDay, type RepeatDays } from "./pairs.js";
 import { boardsOfEnds, markHeard, type ReadsEnd } from "./readers.js";
 import { hiddenLinkId, isSeriesId, linkId, type Edge, type EdgeKind } from "./rows.js";
+import { skipsOf } from "./skips.js";
 import { isOpen, orderWorld, type OrderState, type World } from "./states.js";
 
 /** What one reader is told of the orders of a Todo or a repeat (contracts/http.md, "Reading"). */
@@ -172,21 +173,42 @@ function seriesReply(tell: Telling, series: Series): OrdersReply {
 export interface OrdersViewer {
   ofTodo(todoId: string): OrdersReply;
   ofSeries(series: Series): OrdersReply;
+  /**
+   * A repeat's listed days, each that is dropped for an earlier Todo saying which as `skippedFor`, told as `earlier` is:
+   * null for one this reader may not open.
+   */
+  ofDays<T extends { todoId: string; status: string | null }>(days: T[]): Array<T & { skippedFor?: EndRef | null }>;
 }
 
 /** The orders as one reader is told them, read once for all the Todos and repeats of one reply. */
 export function ordersViewer(query: ViewQuery): OrdersViewer {
   let shared: World | undefined;
-  const told = (world: World, read: (tell: Telling) => OrdersReply): OrdersReply => {
-    if (world.edges.length === 0) return NO_ORDERS;
+  // A repeat has no links, so one reading serves every series of a list.
+  const forRepeats = (): World => (shared ??= orderWorld(query.db, query.now));
+  const heard = <T>(world: World, read: (tell: Telling) => T): T => {
     const ids = new Set<string>();
     const reply = read(telling(query, world, ids));
     if (query.sessionId) markHeard(query.db, query.sessionId, boardsOfEnds(query.db, [...ids]));
     return reply;
   };
+  const told = (world: World, read: (tell: Telling) => OrdersReply): OrdersReply =>
+    (world.edges.length === 0 ? NO_ORDERS : heard(world, read));
   return {
     ofTodo: (todoId) => told(orderWorld(query.db, query.now, todoId), (tell) => todoReply(tell, todoId)),
-    // A repeat has no links, so one reading serves every series of a list.
-    ofSeries: (series) => told((shared ??= orderWorld(query.db, query.now)), (tell) => seriesReply(tell, series)),
+    ofSeries: (series) => told(forRepeats(), (tell) => seriesReply(tell, series)),
+    ofDays(days) {
+      const cancelled = days.filter((day) => day.status === "cancelled").map((day) => day.todoId);
+      const skips = cancelled.length === 0 ? [] : skipsOf(query.db, cancelled);
+      if (skips.length === 0) return days;
+      // The order may be gone since, so this asks whether or not there is one.
+      const world = forRepeats();
+      world.todos.load(skips.map((skip) => skip.earlier));
+      return heard(world, (tell) => {
+        // As for an order: a repeat the reader may not open keeps its days with it.
+        const earlier = new Map(skips.map((skip) =>
+          [skip.todoId, skip.earlierRepeat === null || tell.reads(skip.earlierRepeat) ? tell.ref(skip.earlier) : null]));
+        return days.map((day) => (earlier.has(day.todoId) ? { ...day, skippedFor: earlier.get(day.todoId)! } : day));
+      });
+    },
   };
 }

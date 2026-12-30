@@ -60,6 +60,20 @@ Who may write is what those routes ask today, of the later one. The earlier one 
   changed on the repeat.
 - `state` is data-model.md's. `orders` is `{ "after": [], "before": [], "held": false }` when there are none.
 
+`occurrences[].skippedFor`, on each repeat in the same replies (T065):
+
+- it is there only where the day's Todo is cancelled now and its latest move is a skip for its pair (research R6): absent on
+  every other one, so gone again once it is brought back, and after any later move;
+- its value is the earlier Todo as `earlier` is told above, `{ "type": "todo", "id", "title", "status" }`, or `null` for a
+  reader who may not open it, or may not read the repeat it is a day of, as for `earlier`. `null` is a day dropped for a
+  Todo that is not theirs to be told of, so the field is not left out there;
+- it is on the days that are listed anyway, the open ones and those closed in the last 14 days, and is read for all of a
+  repeat's at once. A repeat whose owner lost its board lists none.
+
+A Todo's history says the same of the move itself, in `events[].detail.skippedFor` of a pair's skip (FR-045): the earlier
+Todo's id for a reader who may open it, and `null` for one who may not, or where no reader is judged. No other move has the
+field, so a client tells a pair's skip by it and not by the words of its `reason`.
+
 `GET /api/calendar`:
 
 - a block has `after`: the earlier ones that set where it is, as `earlier` above, only when there are any;

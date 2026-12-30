@@ -289,6 +289,8 @@ pages and the At risk list.
   being worked on, is in review or has open sub-Todos MUST stay open.
   Whatever the skip sets off MUST be what it would set off had whoever skipped the earlier one skipped this one too: a board member's
   skip starts and wakes no agent. The same goes for FR-032.
+  Only a skip or cancel made since the order has counted as "Must come after" takes the later one with it: setting an order, changing
+  its kind or counting it again cancels nothing by itself, and a day whose earlier one was already skipped goes ahead.
 - **FR-032**: Reopening the earlier one MUST bring back a later one that was skipped only because of it, as it was before the skip:
   its status, and its planned time where that is still free. The calendar MUST still skip it as usual later on. One whose own period
   is over, and which the calendar would therefore skip again at once, stays skipped.

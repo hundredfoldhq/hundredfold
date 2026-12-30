@@ -20,6 +20,7 @@ import { holdingBack } from "./orders/between.js";
 import { setAsideOrders } from "./orders/fix.js";
 import { ownerReadsEndOf, readsEndOf } from "./orders/readers.js";
 import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
+import { occurrenceOfTodo, settleAround } from "./series.js";
 import { buildSnapshot } from "./snapshot.js";
 import { ownerTimeZone } from "./store.js";
 import { readDateInput } from "./time.js";
@@ -174,14 +175,14 @@ const FIXES: Record<FixKind, (write: FixWrite) => void> = {
   set_aside_order: setAsideOrder,
 };
 
-/** "Set the order aside": every order between the two, as the fix offered them. */
+/** "Set the order aside": every order between the two, as the fix offered them, for every day of a repeat. */
 function setAsideOrder({ db, body, item, owner, caller, r }: FixWrite): void {
   const reads = readsEndOf(db, caller, r.deps.visibility());
-  const { snapshot } = buildSnapshot(db, owner, r.deps.getConfig());
-  setAsideOrders({
-    db, owner, author: authorOf(caller, owner, "Quick fix"), reads, ownerReads: ownerReadsEndOf(db, owner),
-    offered: holdingBack(db, snapshot, item.id, reads),
-  }, body.orderIds);
+  const config = r.deps.getConfig();
+  const { snapshot } = buildSnapshot(db, owner, config);
+  const author = authorOf(caller, owner, "Quick fix");
+  const fix = { db, owner, author, reads, ownerReads: ownerReadsEndOf(db, owner), offered: holdingBack(db, snapshot, item.id, reads) };
+  settleAround({ db, config, now: Date.now() }, occurrenceOfTodo(db, item.id)?.seriesId, author, () => setAsideOrders(fix, body.orderIds));
 }
 
 /** A fix is its person's choice: it changes what they set, so a session does not make it. */

@@ -153,12 +153,24 @@ back is to open the Todo again.
 - `undoSkip: <earlier Todo>`. It is legal only when the Todo's latest move is a skip for that same Todo, and only to the status that skip
   took it from. It needs no `human`: the authority is that of whoever opened the earlier one, which did. It runs `restoreClosed`, so the
   occurrence is open again in the same transaction, with no `reopened_at`. Its event names the close in `undoneClose`, so the calendar puts
-  the blocks back as it does for an undone close.
+  the blocks back as it does for an undone close. Unlike an undo, which follows the close at once, this can come hours later: a
+  scheduled start that has passed by then is not armed again, and the Todo says so, so that opening the earlier one starts nobody.
 
 A person's own way back does not change: they open a skipped Todo again. No "undo the skip" is added.
 
-**Whose move it is**: that of whoever moved the earlier one, as a cascade's is. `settlePairs` reads the earlier Todo's latest move and
-passes on its actor, and in the detail its `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf`. Every rule about
+**Whose move it is**: that of whoever moved the earlier one, as a cascade's is. A skip is that of whoever cancelled it. A return is
+that of whoever released the day, by what asked for the look that finds it free:
+
+- one of its earlier Todos opened again: whoever opened that one, which need not be the one it was skipped for.
+- a change to an order or a repeat, where another earlier one still held the day after that: whoever made the change
+  (`changedBy`). Named after the earlier reopening, a member who removes an order or deletes a repeat would start what only
+  the operator may. A save, a delete and the quick fix each settle the pairs before they answer, so they know who asked. They
+  also bring back first what was free already, so that a day somebody else released is not taken for theirs.
+- a later sweep, after a calendar was off or the gateway stopped: it cannot tell what released the day. On a board member's
+  calendar the move is theirs, as the calendar acts for them there (`causeOfSeries`), and it starts nobody. On any other it is that of
+  the last to open an earlier one again.
+
+`settlePairs` reads the move of a cancel or a reopening and passes on its actor, and in the detail its `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf`. Every rule about
 members reads these: `transition()` starts no automation and queues no parent wake for one (`transitions.ts:312`, `:332`), and a board
 hook counts a member's employee as the member (`board-hooks/actor.ts:48`, `:65`). A chain inherits them step by step. Moved as the
 calendar, a member's skip would start agents that a member may not start. A skip by the calendar itself is the calendar's, as today.
@@ -172,14 +184,28 @@ they are; an employee's name with a session behind it is `employee:<name>`; one 
 the calendar is `SERIES_AUTHOR`. Passed on as it stands, `operator` would read as the system.
 
 **When it runs**: `settlePairs`, in `orders/skips.ts`, compares what is stored with what should be. It runs at the end of `sweepSeries`, and
-of `sweepOneSeries` for the repeats that wait for that one. A close by a person reaches it through `occurrenceChanged`. A skip by the
+of `sweepOneSeries` for that repeat and those that wait for it, and once a repeat is deleted or the quick fix sets its orders aside. A close by a person reaches it through `occurrenceChanged`. A skip by the
 calendar itself does not raise that, and needs no event, as the same sweep goes on to it. For each pair:
 
-- the order is "Must come after" and counts, the earlier Todo is cancelled, and the later one is open and not live (`liveWorkOn`,
-  `hasOpenBelow`) and has no `reopened_at`: skip it. A chain is followed in the same call.
+- the order is "Must come after" and counts, the earlier Todo was cancelled since it has (`must_since`, below), and the later one is open and not live (`liveWorkOn`,
+  `hasOpenBelow`) and has no `reopened_at`: skip it. A chain is followed in the same call. A later repeat that is paused is not
+  skipped, as its open days stay as they are (specs/013-todo-calendar, FR-048), and nor is one that was deleted, whose Todos were
+  left to be done. Work that was being worked on or in review when the earlier one was cancelled, or has been since, is not
+  skipped either, though it has paused: that is read from its history.
 - the later one's latest move is a skip for a Todo that is no longer cancelled: bring it back, whatever has become of the order since,
-  unless it is skippable and its period is over. Only occurrences closed in the last 14 days are looked at (`RECENT_CLOSED_DAYS`), or
-  since the earlier one was closed when that is what raised it.
+  unless its repeat was deleted, it is skippable and its period is over, or another earlier one of the day would still skip it.
+  Occurrences closed in the last 14 days are looked at (`RECENT_CLOSED_DAYS`), and, whatever their age, those matched with or
+  skipped for the Todo that raised the look.
+
+**Only what is skipped from then on** (FR-037's rule, applied to one order; FR-008 still holds, as the order counts at once).
+`calendar_orders.must_since` is written when the order is made as "Must come after", when its kind changes to that, and when it is
+counted again, with the moment of that write; setting the same kind again on one that counts leaves it. Between repeats an order
+can also stop counting and start again with nobody touching it, as when one of the two starts an agent for a while. So
+`settlePairs` first clears it on an order that does not count now, and dates one that counts and has none. A later day is skipped only
+when the earlier Todo's close is later than it. At or before it the pair is as if there were no order, so a repeat ordered after
+today's was already skipped goes ahead today. `created_at` cannot serve, as it covers neither a change of kind nor counting again,
+and it decides which order is newer in a loop. The sweep and the coming days that are not shown (`resolve.ts`) ask it through one
+function, so that no day is hidden and then made. Bringing back does not look at it.
 
 A person who reopens the later one by hand, with its earlier one still skipped, means it: `reopened_at` is set as today, and it is not
 skipped again.

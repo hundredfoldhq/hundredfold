@@ -11,6 +11,7 @@ keys, and a reader tolerates a missing Todo or repeat.
 | `later_id` | TEXT, not null | A Todo id, or a repeat's `ser_…` |
 | `earlier_id` | TEXT, not null | The same |
 | `kind` | TEXT, `after` or `must_after` | "Comes after", "Must come after" |
+| `must_since` | TEXT, null for `after` and while it does not count | When it last began to count as "Must come after": written when it is made so, when its kind changes to that, when it is counted again, and between repeats when it starts to count again by itself; null while it does not count. A pair's later day is skipped only for an earlier Todo closed after it (research R6) |
 | `set_aside_by`, `set_aside_at` | TEXT, both null or both set | A person's choice (FR-035) |
 | `created_by`, `created_at` | TEXT, not null | Which of two is newer decides a loop (FR-004) |
 
@@ -124,7 +125,7 @@ A later one from a repeat, while its period is running, is placed no later than 
 | `AtRiskItem` | `{ kind: "held", todoId, earlier }`. A held repeat is not one: the calendar's view adds `{ kind: "held", seriesId, earlier }` for it, with no `todoId`, and tells it on the repeat too. `todoId` stays required on the placer's `AtRiskItem` and on `runAtRisk` |
 | `RiskReason` | `order: true` when the start came from an order, and its text says "it comes after another Todo" |
 | `FixKind` | `set_aside_order`, with the ids of every order between the two |
-| Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo |
+| Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history gives `skippedFor: null` for a reader who may not open that Todo, and where it has no reader to judge, by the rule for a project it names |
 | Event of the move back | `undoneClose`, as an undo of a close has |
 | Both events | The actor, `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf` of the earlier Todo's move. The skip's row in the change log has the same author |
 | Change log | A row of its own for each order changed, with no earlier id (research R10) |
