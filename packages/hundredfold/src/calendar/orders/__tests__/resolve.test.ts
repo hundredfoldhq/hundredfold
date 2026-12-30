@@ -207,6 +207,39 @@ describe("the facts of an earlier Todo", () => {
   });
 });
 
+describe("a link and a setting between the same two", () => {
+  it.each(["after", "must_after"] as const)("make one entry with %s, which the link makes must, and one still when either is set aside", async (kind) => {
+    const [a, b] = [await planned("Write"), await planned("Send")];
+    await link(a, b);
+    await order(b, a, kind);
+    const entry = (must: boolean) => ({ later: b, earlier: a, members: [a], must });
+    expect(ordersFor(b)).toEqual([entry(true)]);
+    await write(b, [{ do: "set_aside", order: `link:${a}` }]);
+    expect(ordersFor(b)).toEqual([entry(kind === "must_after")]);
+    await write(b, [{ do: "count", order: `link:${a}` }]);
+    const [setting] = (await scheduleOf(b)).orders.after.filter((one: { kind: string }) => one.kind === kind);
+    await write(b, [{ do: "set_aside", order: setting.id }]);
+    expect(ordersFor(b)).toEqual([entry(true)]);
+  });
+
+  it("hold the later one when either does", async () => {
+    const [a, b] = [await planned("Write"), await planned("Send")];
+    await order(b, a);
+    await link(a, b);
+    db.prepare("UPDATE work_items SET status = 'cancelled', closed_at = ? WHERE id = ?").run(new Date().toISOString(), a);
+    expect(ordersFor(b)).toEqual([{ later: b, earlier: a, members: [], must: true, hold: true }]);
+  });
+
+  /** A missed pair gives no time only where the pair itself must: a link asks less of a missed one. */
+  it.each([["after", undefined], ["must_after", true]] as const)("between two days of two repeats under %s is a pair only where the setting must", async (kind, pair) => {
+    const [walk, run] = [await repeat("Walk", { leadMin: 0 }), await repeat("Run", { leadMin: 0 })];
+    await repeatOrder(run.id, walk.id, kind);
+    const [first, second] = [walk.occurrences[0].todoId as string, run.occurrences[0].todoId as string];
+    await link(first, second);
+    expect(ordersFor(second)).toEqual([{ later: second, earlier: first, members: [first], must: true, due: { date: MONDAY }, ...(pair ? { pair } : {}) }]);
+  });
+});
+
 describe("a pair of two repeats", () => {
   async function pair(kind: "after" | "must_after" = "after", extra: Record<string, unknown> = {}) {
     const [walk, run] = [await repeat("Walk", { leadMin: 0, ...extra }), await repeat("Run", { leadMin: 0 })];

@@ -181,6 +181,26 @@ function factsFor(run: Run, edge: Edge, subject: Subject): Facts {
   return pair ? pairFacts(run, edge, subject, base) : todoFacts(run, run.world.end(edge.earlier)!.todo!, base);
 }
 
+/** Where either gives no time there is none; else both say the same of the earlier one. */
+function both(one: PlacerOrder, other: PlacerOrder): PlacerOrder {
+  const must = one.must || other.must;
+  // A missed pair gives no time where it must (FR-016), which a link between the same two does not ask of it.
+  const pair = must ? (one.must && one.pair) || (other.must && other.pair) : one.pair || other.pair;
+  const { pair: _, ...facts } = other.hold ? other : one;
+  return { ...facts, must, ...(pair ? { pair } : {}) };
+}
+
+/** One entry for each later one and earlier one, whatever stands between them (data-model.md). */
+function onePerPair(entries: readonly PlacerOrder[]): PlacerOrder[] {
+  const found = new Map<string, PlacerOrder>();
+  for (const entry of entries) {
+    const key = `${entry.later}\n${entry.earlier}`;
+    const known = found.get(key);
+    found.set(key, known ? both(known, entry) : entry);
+  }
+  return [...found.values()];
+}
+
 /** The orders that count on one calendar. Nothing at all is read for a company with no order and no link. */
 export function calendarOrders(query: OrdersQuery): CalendarOrders {
   const result: CalendarOrders = { orders: [], dropped: [] };
@@ -194,5 +214,5 @@ export function calendarOrders(query: OrdersQuery): CalendarOrders {
       else if (facts) result.orders.push(facts);
     }
   }
-  return result;
+  return { ...result, orders: onePerPair(result.orders) };
 }
