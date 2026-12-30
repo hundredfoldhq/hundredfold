@@ -78,6 +78,16 @@ export function isReadBy(reader: (() => Reader) | undefined, owner: string): boo
 }
 
 /**
+ * What an owner's own sockets are sent when the boards they are on, or their role on one, changed; every other socket is
+ * sent nothing. It is a department's frame with no department in it: the app reads its departments and Todos again, and
+ * nothing says which board it was. A member's sockets have their own (`accessChanged`, accounts/member-sockets.ts).
+ */
+export function ownerAccessMessages(userId: string): (reader: (() => Reader) | undefined) => string | null {
+  const text = JSON.stringify({ event: "company:changed", payload: { entity: "department", action: "changed", id: "" }, ts: Date.now() });
+  return (reader) => (isReadBy(reader, `user:${userId}`) ? text : null);
+}
+
+/**
  * The text each operator socket is sent for one broadcast, or null for a socket that gets nothing of it. A frame that
  * cannot be checked (the database cannot be read) goes to no one.
  */

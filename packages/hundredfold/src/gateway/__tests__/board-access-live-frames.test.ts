@@ -1,0 +1,169 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import fs from "node:fs";
+import net from "node:net";
+import os from "node:os";
+import path from "node:path";
+import yaml from "js-yaml";
+import WebSocket from "ws";
+import { decodeGatewayEvent } from "@hundredfold/gateway-events";
+
+/**
+ * What an owner's live socket is told when they are put on a private board, taken off it or given another role, on a
+ * real gateway: `ada` runs the board, `ben` is put on it and taken off, `cat` is a third owner who is never on it, and
+ * `mel` is a board member with a socket of their own kind.
+ */
+
+const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-board-access-"));
+process.env.HUNDREDFOLD_HOME = tmpHome;
+
+interface Person { id: string; email: string; cookie: string; heard: string[]; socket?: WebSocket }
+
+let base: string;
+let token: string;
+let cleanup: (() => Promise<void>) | undefined;
+let ada: Person;
+let ben: Person;
+let cat: Person;
+let mel: Person;
+let todo: string;
+
+const BOARD = "heron-merger";
+const REFRESH = { event: "company:changed", payload: { entity: "department", action: "changed", id: "" } };
+const MEMBER_REFRESH = { event: "company:changed", payload: { entity: "access" } };
+
+async function freePort(): Promise<number> {
+  const probe = net.createServer();
+  await new Promise<void>((resolve) => probe.listen(0, "127.0.0.1", resolve));
+  const { port } = probe.address() as net.AddressInfo;
+  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  return port;
+}
+
+async function call(method: string, url: string, headers: Record<string, string>, body?: unknown): Promise<{ status: number; body: any; cookies: string[] }> {
+  const res = await fetch(`${base}${url}`, {
+    method, headers: { ...headers, origin: base, ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const text = await res.text();
+  return { status: res.status, body: text ? JSON.parse(text) : null, cookies: res.headers.getSetCookie() };
+}
+
+async function as(person: Person, method: string, url: string, body?: unknown): Promise<any> {
+  const reply = await call(method, url, { cookie: person.cookie }, body);
+  if (reply.status >= 300) throw new Error(`${method} ${url} answered ${reply.status}: ${JSON.stringify(reply.body)}`);
+  return reply.body;
+}
+
+async function join(email: string, invite: Record<string, unknown>, url = "/api/people/invites"): Promise<Person> {
+  const invited = await call("POST", url, { authorization: `Bearer ${token}` }, { email, ...invite });
+  if (!invited.body?.link) throw new Error(`invite refused: ${invited.status} ${JSON.stringify(invited.body)}`);
+  const accepted = await call("POST", "/api/auth/invites/accept", {}, {
+    token: invited.body.link.split("#")[1], displayName: email.split("@")[0], password: "correct horse battery staple",
+  });
+  if (accepted.status !== 200) throw new Error(`accept refused: ${accepted.status}`);
+  const { initDb } = await import("../../shared/db.js");
+  const id = initDb().prepare("SELECT id FROM users WHERE email = ?").pluck().get(email) as string;
+  return { id, email, cookie: accepted.cookies.map((c) => c.split(";")[0]).join("; "), heard: [] };
+}
+
+async function listen(person: Person): Promise<void> {
+  const socket = new WebSocket(`${base.replace("http", "ws")}/ws`, { headers: { cookie: person.cookie }, origin: base });
+  socket.on("message", (data) => person.heard.push(String(data)));
+  await new Promise((resolve, reject) => { socket.on("open", resolve); socket.on("error", reject); });
+  person.socket = socket;
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
+
+/** What each socket heard while `act` ran, without the time each frame carries. */
+async function during(act: () => Promise<unknown>): Promise<Record<"ada" | "ben" | "cat" | "mel", unknown[]>> {
+  await settle();
+  for (const person of [ada, ben, cat, mel]) person.heard.length = 0;
+  await act();
+  await settle();
+  const heard = (person: Person) => person.heard.map((raw) => {
+    const { ts: _ts, ...frame } = JSON.parse(raw);
+    // The web app drops a frame its shared decoder refuses, and would then read nothing again.
+    expect(decodeGatewayEvent(frame), raw).not.toBeNull();
+    return frame;
+  });
+  return { ada: heard(ada), ben: heard(ben), cat: heard(cat), mel: heard(mel) };
+}
+
+const add = (person: Person, role: string) => as(ada, "POST", `/api/boards/${BOARD}/invites`, { email: person.email, role });
+const remove = (person: Person) => as(ada, "DELETE", `/api/boards/${BOARD}/members/${person.id}`);
+/** The Todos this owner's list gives, which the frame makes the app read again. */
+const todoIds = async (person: Person): Promise<string[]> => (await as(person, "GET", "/api/work-items")).workItems.map((item: any) => item.id);
+
+beforeAll(async () => {
+  const port = await freePort();
+  base = `http://127.0.0.1:${port}`;
+  fs.writeFileSync(path.join(tmpHome, "config.yaml"), yaml.dump({
+    gateway: { port, host: "127.0.0.1", authRequired: true },
+    engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } },
+    portal: { portalName: "Board access", setupComplete: true },
+    connectors: {}, mcp: {}, sessions: {}, calendar: { enabled: true, timeZone: "Europe/London" }, logging: { level: "error", stdout: false },
+  }));
+  const { startGateway } = await import("../server.js");
+  const { loadConfig } = await import("../../shared/config.js");
+  cleanup = await startGateway(loadConfig());
+  const { ensureDepartmentRegistered } = await import("../../work-items/store.js");
+  ensureDepartmentRegistered("ops");
+  token = (await import("../auth.js")).readGatewayAuthToken(tmpHome) ?? "";
+  ada = await join("ada@example.test", { instanceRole: "owner" });
+  // Until one account is confirmed as the operator's, every owner stands for the operator and is on ada's boards.
+  await as(ada, "PATCH", "/api/calendar/operator-account", { accountId: ada.id, confirm: true });
+  ben = await join("ben@example.test", { instanceRole: "owner" });
+  cat = await join("cat@example.test", { instanceRole: "owner" });
+  mel = await join("mel@example.test", { role: "viewer" }, "/api/boards/ops/invites");
+  // Named as its slug, so no department file is written for the org watcher to announce part-way through a test.
+  await as(ada, "POST", "/api/boards", { name: BOARD });
+  todo = (await as(ada, "POST", "/api/work-items", { title: "Kept quiet", department: BOARD })).workItem.id;
+  for (const person of [ada, ben, cat, mel]) await listen(person);
+}, 90_000);
+
+afterAll(async () => {
+  for (const person of [ada, ben, cat, mel]) person?.socket?.close();
+  await cleanup?.();
+  fs.rmSync(tmpHome, { recursive: true, force: true });
+}, 30_000);
+
+describe("an owner's live socket when who is on a private board changes", () => {
+  it("is told to read again when they are added, given another role and taken off, and is never told which board", async () => {
+    expect(await todoIds(ben)).not.toContain(todo);
+
+    const added = await during(() => add(ben, "viewer"));
+    expect(added).toEqual({ ada: [], ben: [REFRESH], cat: [], mel: [] });
+    expect(await todoIds(ben)).toContain(todo);
+
+    const changed = await during(() => as(ada, "PATCH", `/api/boards/${BOARD}/members/${ben.id}`, { role: "collaborator" }));
+    expect(changed).toEqual({ ada: [], ben: [REFRESH], cat: [], mel: [] });
+
+    const removed = await during(() => remove(ben));
+    expect(removed).toEqual({ ada: [], ben: [REFRESH], cat: [], mel: [] });
+    expect(await todoIds(ben)).not.toContain(todo);
+    expect(await todoIds(ada)).toContain(todo);
+  });
+
+  it("reaches every window they have open", async () => {
+    const second: Person = { ...ben, heard: [] };
+    await listen(second);
+    await during(() => add(ben, "viewer"));
+    await during(() => remove(ben));
+    second.socket?.close();
+    expect(second.heard.map((raw) => JSON.parse(raw).payload)).toEqual([REFRESH.payload, REFRESH.payload]);
+  });
+
+  it("hears nothing of a change that is refused", async () => {
+    const heard = await during(async () => {
+      expect((await call("DELETE", `/api/boards/${BOARD}/members/${ben.id}`, { cookie: ada.cookie })).status).toBe(404);
+      expect((await call("DELETE", `/api/boards/${BOARD}/members/${ada.id}`, { cookie: ada.cookie })).status).toBe(409);
+    });
+    expect(heard).toEqual({ ada: [], ben: [], cat: [], mel: [] });
+  });
+
+  it("leaves a board member's socket as it was, and says nothing of them to the owners", async () => {
+    expect(await during(() => add(mel, "viewer"))).toEqual({ ada: [], ben: [], cat: [], mel: [MEMBER_REFRESH] });
+    expect(await during(() => remove(mel))).toEqual({ ada: [], ben: [], cat: [], mel: [MEMBER_REFRESH] });
+  });
+});

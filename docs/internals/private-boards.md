@@ -300,7 +300,8 @@ its target as it is written, since it may be sent after that hour. Who may read 
 does not change, and none of its writes is held back at any time.
 
 **Live updates.** A calendar's change events reach only the person whose calendar it is, and name
-no Todo.
+no Todo. Someone put on a board, given another role on it or taken off it is told at once, on their own
+sockets and nobody else's, to read their boards and Todos again. That message does not say which board.
 
 Turning a board private or open again takes effect on the next request. While no board is private,
 none of the above does anything.
