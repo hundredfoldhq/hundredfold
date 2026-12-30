@@ -1,0 +1,57 @@
+# Contract: routes and the live connection
+
+For the app. Every route asks `notes/human/access.ts` first, and a note the caller may not read answers 404 with the body of
+an unknown id. "Person" means a signed-in person in the app, or the operator with sign-in off: never a chat, an app or the
+remote connector.
+
+## Routes
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET /api/human-notes` | person | own notes, and those shared with them |
+| `POST /api/human-notes` | person | make one: `{ title?, folder?, fromNote? }` |
+| `POST /api/human-notes/preview` | operator | `{ fromNote }`: what cannot be carried over (FR-013) |
+| `GET /api/human-notes/:id` | who may read | details, the caller's role, and the text for the first draw |
+| `PATCH /api/human-notes/:id` | title: who may edit. `folder`: owner | |
+| `DELETE /api/human-notes/:id`, `POST .../restore` | owner, person | `?forever=1` purges |
+| `PUT` and `DELETE /api/human-notes/:id/people/:userId` | owner, person | `{ role }` |
+| `PUT /api/human-notes/:id/access` | owner, person | `{ locked?, openToCompany?, departments? }`. The last two only for an instance owner |
+| `GET .../changes`, `POST .../changes/:changeId/undo` | who may read; who may edit | cut at the caller's `since` |
+| `GET .../versions`, `POST .../versions/:versionId/restore` | who may read; who may edit | cut at the caller's `since` |
+| `PUT` and `DELETE .../stops/:employee` | who may edit, person | stop an agent here, and let it back |
+| `POST .../files`, `GET .../files/:sha256` | who may edit; who may read | 25 MB each. Anything but a plain picture is sent as a download |
+| `GET .../export` | who may read | a zip: Markdown and pictures |
+| `GET /api/instruction-authors`, `POST .../:kind/:ref/own` | operator, person | jobs and hooks with an unrecorded author, with their prompts; take one on |
+
+Board members get the same routes, apart from `preview`, through their own router's list. `GET /api/features` tells them the
+real Notes setting.
+
+**Refused to every agent**, whatever it can read: every route marked "person". A test sends each of them as every kind of
+chat.
+
+## Events
+
+`human-notes:changed` `{ id, action }` goes to people who may read the note, through the feeds that already sort by reader. A
+person who has just lost access is sent the note's id once, with `action: "gone"`.
+
+## Live connection
+
+`GET /ws/human-notes/:id`, checked for sign-in, origin and access as it opens. A person only.
+
+- **Frames**: `y-protocols` sync and awareness, binary, 4 MB at most. The gateway sends the document's state, never stored
+  changes.
+- **Names**: the gateway replaces the name and kind in awareness with who the connection is.
+- **Viewers**: their changes to the document are dropped, and answered with a notice.
+- **Agents**: a save shows as an awareness entry with the agent's name and the blocks it touched, for 6 seconds. The marks in
+  the note come from the change itself.
+- **Too large**: a change that takes the text past 2 MB is refused with a notice, and the page says so.
+
+| Close code | Meaning | The page |
+| --- | --- | --- |
+| 4401 | signed out | as everywhere in the app |
+| 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |
+| 4404 | deleted | says so; the owner is offered Restore |
+| 4409 | the gateway has a newer version | reloads before it writes |
+
+Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or
+removed, and every 5 seconds besides (SC-010).

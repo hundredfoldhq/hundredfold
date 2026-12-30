@@ -1,0 +1,18 @@
+# Quickstart: proving it works
+
+Use a throwaway instance with its own home and port. Never the instance you work with.
+
+1. **Upgrade** (SC-004). Copy an instance home that has notes. Record a checksum of every file in `knowledge/`, start the new
+   version on the copy, and compare.
+2. **Write** (SC-001). Make a note with a heading, a checklist and a picture, with no Markdown. Restart the gateway. Find the
+   note by a word in it.
+3. **Together** (SC-002, SC-003). Open it in two browsers. Type in one while an agent runs `read_note` and `update_note` on
+   the same paragraph. Both browsers end the same, with everyone's words. Undo the agent's change.
+4. **Canvas**. Have an agent add two cards and an arrow. They appear. Switch back: the page reads as before.
+5. **Private** (SC-009). With a second owner account and a board member: neither finds the note by list, search, link, id,
+   picture address or the chat that read it. Share it to read, then to edit, then take it back with the page open.
+6. **Who is behind it** (FR-031). Have the member comment on a Todo. An agent on that Todo cannot reach the operator's note,
+   and the Todo says so. On a Todo only the operator wrote, it can.
+7. **Old jobs**. A cron job from before the upgrade cannot reach a note until the operator takes it on.
+8. **Nothing calls out** (SC-006). Record the browser's requests through all of the above.
+9. **Speed** (SC-005). Compare the start-up download with `main`, and time a note's first text on a cold cache.

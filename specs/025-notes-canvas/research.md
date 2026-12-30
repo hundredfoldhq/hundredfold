@@ -1,6 +1,6 @@
 # Research: Notes as live pages with a canvas
 
-Checked on 2026-12-30 against `main` at e146adfb8. Decisions marked *provisional* are settled in the plan.
+Sections 1 to 4 were checked on 2026-12-30 against `main` at e146adfb8. Section 5 was added while planning.
 
 ## 1. What exists
 
@@ -59,7 +59,7 @@ of them; ignoring them loses their edits. The operator's answer settles it: thos
   path-data-parser (MIT), and a Lit helper (BSD-3-Clause).
 - **`@toeverything/theme` is MPL-2.0**, and declares no licence in its `package.json`. Our notices script would fail on it.
   Hundredfold ships its web build to npm, so this needs a decision in the plan: allow it unmodified with its notice, or
-  replace it with our own colours. `dompurify` is a choice of MPL-2.0 or Apache-2.0: take Apache-2.0.
+  replace it with our own colours. The plan replaces it (P2). `dompurify` is a choice of MPL-2.0 or Apache-2.0: take Apache-2.0.
 - **Defaults that call out**: fonts from `cdn.affine.pro`, and pictures through an image proxy
   (`blocksuite/affine/shared/src/consts/index.ts:75`). Both must be replaced.
 - **Code vendored inside packages.** Also seen: `stable-hash`, `figma-squircle`, a `gfm.ts` by Titus Wormer, and ports from
@@ -106,12 +106,13 @@ department limits, a real language model. The agent was a script, and its name w
 
 - **D1. AFFiNE's editor and canvas.** Asked for, MIT, and the only candidate where page and canvas are one document. tldraw
   is not open source; Excalidraw is canvas only; TipTap is page only. The cost is a large dependency with a look of its own.
-- **D2. Built outside this repository from a pinned AFFiNE commit, consumed as a package.** *Provisional.* About 256,000
-  lines do not belong in this tree's lint, types and review, and npm's copy is 18 months old.
+- **D2. Taken from npm at 0.22.4.** *Settled in the plan (P1, section 5).* The first idea was to build it outside this
+  repository from a pinned AFFiNE commit, because npm's copy is 18 months old. The parts we use have changed too little
+  since for that to pay.
 - **D3. Our own live-document service, inside the gateway.** Yjs has no native parts, so it runs wherever the gateway does.
 - **D4. Agents keep their four tools, for both kinds of note.** For a human note the gateway makes Markdown to read, works out
   what an agent changed from the text it read, and merges that. This is rung 1 of the Footprint Ladder. The tool text has one
-  character to spare, so the plan must find how to name a human note, and reach a canvas, within the budget.
+  token to spare, so none is added: agents learn the rest from replies (P6).
 - **D5. Two kinds of note, not one note in two formats.** *The operator's decision.* Agent notes stay files in `knowledge/`.
   A human note is a live document with no Markdown file beside it.
   - *Gained*: no bulk move, no keeping two copies in step, and nothing that reads `knowledge/` changes.
@@ -142,3 +143,38 @@ department limits, a real language model. The agent was a script, and its name w
 
 **Principle II.** This reaches rung 3: agents and the operator stop resolving conflicts by hand. It does not start work by
 itself, and does not need to.
+
+## 5. Found while planning
+
+**The npm release against AFFiNE's source.** `@blocksuite/*` 0.22.4 (July 2025) compared with `216fe12f2701` (December 2026),
+tests left out. Lines are those added and removed.
+
+| Package | Changed lines | Its size |
+| --- | --- | --- |
+| Document store | 134 | 8,342 |
+| Block model | 197 | 6,349 |
+| Rich text | 42 | 997 |
+| Page and canvas root | 259 | 6,382 |
+| Connectors | 174 | 4,614 |
+| Paragraph | 530 | 2,806 |
+| Shared code | 1,639 | 15,625 |
+| Drawing surface | 1,605 | 7,872 |
+| View framework | 3,206 | 19,356 |
+
+What those changes fix was not read. Reading them for security fixes is a task.
+
+**Licences of what would ship.** Our own notices script, run over the editor and the Markdown and live-document packages: 362
+packages, all on the permissive list but two. `pako` is "MIT AND Zlib". `@toeverything/theme` declares nothing in its
+`package.json`, and its repository says MPL-2.0. AFFiNE patches `yjs` to use longer client ids; we do not need the patch.
+
+**Deleted text.** A Yjs document with `gc` on, sent whole, held none of the text, properties or blocks deleted from it. The
+stored changes did, so they must never be sent. With `gc` off the deleted text was in the document too, so the check can
+fail.
+
+**Undoing one change.** A change was recorded as ranges put in and pieces taken out, written to JSON, and undone after
+somebody else had typed in the same paragraph, before and after it arrived. 2,000 random rounds: the change was gone, the
+taken-out text was back in place, and every character the other person typed was there. Text in one block only.
+
+**Size.** The proof of concept's 2.0 MB was one file with every block, database and diagram. Code highlighting is in some 300
+files of its own, loaded one language at a time. The service worker downloads named files only
+(`packages/web/vite.config.ts:157`), so none of this reaches the app's start.

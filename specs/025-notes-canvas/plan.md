@@ -1,0 +1,243 @@
+# Implementation Plan: Notes as live pages with a canvas
+
+**Branch**: `spec/notes-canvas` | **Date**: 2026-12-30 | **Spec**: [spec.md](spec.md)
+
+**Input**: [spec.md](spec.md). Findings and measurements are in [research.md](research.md), the tables in
+[data-model.md](data-model.md), what agents see in [contracts/agent-notes.md](contracts/agent-notes.md), and the routes and
+live connection in [contracts/gateway.md](contracts/gateway.md).
+
+## Summary
+
+A human note is one Yjs document, held by the gateway and stored in `registry.db`. The page and the canvas are AFFiNE's
+editor, taken from npm at a pinned version and loaded only when a note is opened. Agents keep their four note tools: the
+gateway turns a human note into Markdown to read, and merges what an agent changed back into the live document. Every way to
+a note asks one access module, which reuses who a chat acts for and who is behind it, and chats that read a note are marked
+as chats that read a private board are. Agent notes and their code do not change.
+
+## What already exists (Principle VII)
+
+Lines verified against `origin/main` at `2acf85fda`. `G/` = `packages/hundredfold/src/`, `W/` = `packages/web/src/`.
+
+### Notes, search and tools
+
+| `path:line` | What it is | Used / rejected |
+| --- | --- | --- |
+| `G/gateway/api.ts:2183` | the notes routes, over files | agent notes: **unchanged**. They gain one branch for a human note's address |
+| `G/notes/store.ts:373`, `:573` | list and update of files, whole body against a revision | **unchanged**. Rejected for human notes: it replaces, and cannot merge |
+| `G/notes/store.ts:681` | knowledge search over files | **unchanged**; human notes are searched beside it |
+| `G/mcp/note-tools.ts:31` | `validatePath`: a path must be in `knowledge/` | **extended** to accept a human note's address |
+| `G/mcp/note-tools.ts:117` | the `hint` a list answers with | **pattern**: teaching goes in replies, which cost nothing per session |
+| `G/mcp/__tests__/tool-manifest-budget.test.ts:11`, `:390` | the budget 4960, and the largest form at 4959 | no tool text changes |
+| `G/mcp/held-chat-tools.ts:22`, `G/gateway/held-router.ts:60` | the closed list of tools and routes for a member's own agents | gain the four note tools, for human notes only |
+| `G/gateway/remote-mcp/profile.ts:16` | the remote connector's tools, with the note tools | reach human notes by the same rules |
+| `G/gateway/department-scope/knowledge-routes.ts:129` | a closed department's notes | gains the check of a per-note grant (FR-011) |
+| `G/search/entity-results.ts:147` | notes in global search | gains human notes beside them |
+| `G/work-items/search-index.ts:20` | FTS5 over Todos, kept current by triggers | **pattern** for the human notes index |
+| `G/apps/host/notes.ts:32` | custom apps' notes | **unchanged**: apps reach no human note |
+
+### Who may read, and who is behind a chat
+
+| `path:line` | What it is | Used / rejected |
+| --- | --- | --- |
+| `G/calendar/privacy/readable.ts:25`, `:180` | `Reader`, and the reader behind a request | **reused** as the input of the access module |
+| `G/calendar/privacy/readable.ts:205` | `Visibility`, which does nothing while no board is private (`:224`) | that shortcut must also ask whether any chat has read a note |
+| `G/calendar/privacy/requesters.ts:119` | who a chat acts for, with `scopeBoard` for a dispatched Todo | **reused** for "through its person" |
+| `G/calendar/privacy/personal-employees.ts:92` | `onlyPersonBehind`: everybody behind is this person, or nobody | **reused** as the one test both ways ask |
+| `G/calendar/privacy/session-people.ts:75` | who is behind a chat. It leaves out who wrote its instructions, on purpose | **extended** with a second list that only notes ask |
+| `G/calendar/privacy/marks.ts:17`, `:98`, `:109` | a chat's private marks, copied and handed on. By board | gains marks by note, in the same functions |
+| `G/calendar/privacy/session-access.ts:34`, `:55` | who may open or list a chat; 42 uses across the gateway | **extended** in these two places, so every caller follows |
+| `G/gateway/starter.ts:70` | `behindOfComment`: an agent's comment carries everybody behind its chat | **reused** as the rule for all text |
+| `G/work-items/origin.ts:43`, `:46` | what a Todo write records about its writer | **extended** to carry who is behind the write |
+| `G/work-items/store.ts:1016` | the Todo edit. Its event has a name, not an account | writes the author rows |
+| `G/cron/jobs.ts:38`, `G/cron/scheduler.ts:143` | jobs in a file, with no author; runs start with nobody behind | authors are kept beside the file, not in it |
+| `G/board-hooks/actions.ts:23`, `G/calendar/hooks/actions.ts:36` | hooks start with nobody behind, "the documentation says so" | that stays true for personal agents; notes ask the second list |
+
+### Live connection, storage and the app
+
+| `path:line` | What it is | Used / rejected |
+| --- | --- | --- |
+| `G/gateway/server.ts:1245` | the upgrade switch, with the sign-in and origin checks | gains one path |
+| `G/gateway/apps-shared-ws.ts:79` | a WebSocket channel beside the gateway's own | **pattern** |
+| `G/accounts/member-sockets.ts:26` | `addGuarded`: a member's socket that closes when a permission goes | **reused** as it is |
+| `G/accounts/member-router.ts:32` | the only sockets a member may open | gains the note socket |
+| `G/accounts/member-calendar-routes.ts:234` | members are told Notes is off | answers with the real setting |
+| `G/sessions/file-registry.ts:66` | the shared file store, whose list is unfiltered | **rejected** for a note's pictures (FR-032) |
+| `G/backup/coverage.ts:23`, `:85` | what a backup saves; `registry.db` is in it | one new row, for pictures |
+| `G/accounts/users.ts:144` | removing an account | also settles its notes |
+| `W/routes/notes/note-editor.tsx:323` | today's editor | **unchanged**, for agent notes. Its reading view shows a human note while the editor loads |
+| `W/routes/todos/task-page/live-body-editor.tsx:2` | TipTap, used for Todo bodies | rejected: page only, and a second document model beside the canvas |
+| `packages/web/vite.config.ts:157` | what the service worker downloads at start: named files only | the editor's chunks are not named, so start-up does not grow |
+| `packages/hundredfold/scripts/third-party-notices.mjs:30` | the licences the web build may carry | gains `Zlib`; the rest already passes |
+
+## Technical Context
+
+**Language/Version**: TypeScript, Node 24, React 19. The editor is Lit web components inside one React component.
+
+**New dependencies**: web: `@blocksuite/affine` 0.22.4 exactly (MIT), `@vanilla-extract/vite-plugin` to build it. Gateway:
+`yjs`, `y-protocols`, `lib0`, `mdast-util-from-markdown`, `mdast-util-gfm`, `micromark-extension-gfm` (all MIT, no native
+parts).
+
+**Storage**: new tables in `registry.db`; pictures as files in `<home>/human-notes/`.
+
+**Testing**: vitest for the gateway and the web units, Playwright for two browsers and an agent on one note.
+
+**Target Platform**: gateway on Linux, macOS and Windows; Chromium, Firefox and Safari; the desktop and mobile apps.
+
+**Performance Goals**: an agent's change seen in 500 ms, 95 in 100 (SC-002); text readable in 1 s (SC-005).
+
+**Constraints**: no new tool text (SC-007); nothing sent to a third party (FR-020); start-up download unchanged.
+
+**Scale/Scope**: a handful of people and agents in a note, a few thousand notes, 2 MB of text in one.
+
+## Constitution Check
+
+| Principle | Check |
+| --- | --- |
+| I | Nothing goes to the upstream project, or to AFFiNE. |
+| II | Rung 3: the system closes a loop the operator closes by hand today, choosing between "Reload" and "Overwrite". It stops there because a note is something to work on, and does not say when to work. It starts no work and spends no model capacity. Agents' writes have a ceiling (FR-021), and every change says who made it and can be undone. |
+| III | The conflict was reproduced, and the proposed merge run against it ([research.md](research.md), section 3). |
+| IV | **Rung 1.** Four existing tools, three existing places for replies, one shipped skill. No tool is added, and no description or schema changes, so the cost is 0 tokens against a budget with 1 to spare. |
+| V | No new setting (FR-026), no plug point for other editors, and no storage layer. The access module has six callers on the day it lands: routes, socket, tools, search, files, chats. |
+| VI | Merging, undo, access and marks are state machines and get real tests. The access test goes over every route that exists instead of a list of them. |
+| VII | The tables above. |
+| VIII | Comments and pages this makes false are in the tasks: `docs/notes.md`, `docs/internals/private-boards.md`, and the two "nobody behind" comments in the hooks. |
+
+**After design**: no violation, so there is no Complexity Tracking section.
+
+## Decisions
+
+### P1. The editor comes from npm, pinned (settles D2)
+
+`@blocksuite/affine` 0.22.4, a normal dependency of `packages/web`. The research expected to build it from AFFiNE's
+repository, because npm stopped in July 2025. Compared with the source of 29 December 2026, the parts we depend on have
+moved little: 134 changed lines in the document store of about 8,300, and 197 in the block model of about 6,300. A second
+repository, a build of 256,000 lines and a package to publish would buy little.
+
+- A fix we need is carried with `pnpm patch`. Building from source comes back only if that stops being enough.
+- Before release, the changes since 0.22.4 are read for security fixes, and those are carried.
+- We register only the blocks the spec needs: text, headings, lists, tasks, quotes, code, dividers, tables, pictures, files,
+  cards, shapes, connectors, frames and pen. Databases, mind maps, templates and every embed that calls another site stay
+  out. A link to a video stays a link.
+- The proof of concept leaned on AFFiNE's test helpers. The product has its own workspace and editor container.
+
+### P2. Colours are ours, which also settles the licence
+
+Of 362 packages, two fail our licence check. `pako` is "MIT AND Zlib", and Zlib is permissive, so it joins the list.
+`@toeverything/theme` is MPL-2.0 and is not shipped. A small module of ours takes its place, with the same exported names and
+our own values from the app's design tokens. We need that mapping anyway, so that the editor looks like the app (FR-023). It
+is written from the names the editor asks for (about 200), and no value is copied.
+
+### P3. The editor's styles are held inside it
+
+The editor has bare rules such as `input`, which changed our own search box. At build time its CSS is wrapped in
+`@scope (.human-note)`, and the styles Lit adds at run time are wrapped as they are added. A shadow root was considered:
+selection inside one still differs between browsers. An iframe would cut off menus, shortcuts and dictation.
+
+### P4. One live document in the gateway
+
+Opening a note loads its document into memory; the last page to close it, and a quiet minute, let it go. Changes are written
+within 250 ms. After a crash, an open page sends again whatever the gateway lacks, which is how Yjs reconnects.
+
+- The document keeps no deleted text (`gc` on), and a page is always sent the document, never the log of changes. So text
+  removed before somebody had access is never sent to them (FR-017). Tested, with `gc` off as the control.
+- Who made a change is decided by the connection it came in on, never by what the page says. The gateway writes the name
+  shown beside a cursor.
+- A viewer's connection can read only: anything it sends to the document is dropped, and the page is told.
+
+### P5. One record of a change does undo, for people and agents
+
+Each change stores which characters it put in, what it took out and from where, and the old values of what it set. Undo
+removes the characters that are still there, puts back what was taken out, and restores a value only if it is still the one
+that change set. Others' later typing is untouched. Tested in 2,000 random rounds with somebody typing before and after: none
+wrong. That test covered text in one block. Adding, moving and deleting whole blocks is the first task of the live document,
+before anything is built on it.
+
+A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.
+
+### P6. Agents: same tools, a different address
+
+A human note's address is `people/<id>.md`, beside `knowledge/` and never inside it. Agents learn this from replies:
+
+- `list_notes` and `search_knowledge` add one fixed line that people's notes were left out, and that starting the query with
+  `people:` includes the ones the agent may read. The line is the same for everybody.
+- `read_note` answers Markdown, with a revision that stands for exactly the text it returned. `update_note` finds that text,
+  works out what the agent changed, and merges only that. Blocks it did not touch keep everything Markdown cannot say.
+- Canvas cards and arrows are lines in one `canvas` code block at the end. Adding a line adds a card or an arrow.
+- `create_note` with the folder `people:` makes a human note for the person the chat acts for.
+
+### P7. One module says who may reach a note
+
+`G/notes/human/access.ts` answers `none`, `read`, `edit` or `owner` for a `Reader` and a note, and nothing else decides it.
+For a chat it follows FR-031 in order: which kind of chat it is, its person with full access, then whether the note is open;
+and for both, that only the right person is behind it. A kind of chat it does not know reaches nothing.
+
+"Behind" is `session_people` plus what that table leaves out on purpose: who wrote the instructions.
+
+- `session_people` keeps its meaning, because personal agents are judged by it and its documentation says a hook's author is
+  not in it. The new people go in a list of their own that only notes read. It is filled by the same functions, so a way of
+  starting or messaging a chat cannot fill one and forget the other.
+- Writers of a Todo's title and body, and of a cron or hook prompt, are kept in a new table with a fingerprint of the text.
+  If the text no longer matches the last fingerprint, somebody changed the file by hand, and the author is "not recorded".
+- The Todo's writers are looked up each time. A chat hands on what it had at that moment to the chats it starts.
+
+### P8. Chats that read a note are marked by note
+
+A second table beside the board marks, written by the same module and handed on by the same three functions. Two shortcuts
+need care: `Visibility` does nothing while no board is private, and marks stop counting when a board stops being private. A
+note mark always counts. A deleted note leaves a row with who could read it and nothing else, so the chat stays closed to
+everyone but them.
+
+### P9. Text first, then the editor
+
+Opening a note first draws its text from a normal request, with the reading view the app has. The editor takes its place
+when it has loaded and is in step. That, and dropping the blocks we do not use, is how SC-005 is met; the proof of concept
+took 6.0 s because it did neither.
+
+### P10. Nothing ships half-open
+
+There is one setting for Notes (FR-026), so there is no second switch to hide unfinished work behind. The work is merged into
+this branch in stages and reaches `main` once, after the security review.
+
+## Risks
+
+| Risk | What we do |
+| --- | --- |
+| A route or feed forgets to ask about notes, and shows one | The access test goes over every route and socket that exists. A new one fails it until somebody says what it shows |
+| A way of starting a chat forgets who wrote its instructions | No row counts as "not recorded", which is somebody else. It fails closed |
+| The editor is not maintained on npm | It is pinned, patchable, and MIT; building from source stays possible |
+| Undo of whole blocks is not proven | First task of the live document. If it fails, undo restores a version of the block instead, and the spec says so |
+| Typing on phones and in the desktop app on Linux | Tried on real ones in the first web stage, not at the end |
+| `registry.db` grows | Old versions are compressed and dropped after 90 days. Pictures are files. Measured on a year of made-up notes |
+
+## What the operator will notice
+
+- **Existing Todos, cron jobs and hooks.** Nobody recorded who wrote them. Once the operator's account is confirmed, agents
+  on them cannot reach the operator's notes. Cron jobs and hooks can be taken on in one place. Todos made after the upgrade
+  are fine.
+- **An agent that reads a note closes its chat** to other owners. That is the rule private boards have.
+
+## Project Structure
+
+```text
+specs/025-notes-canvas/
+├── spec.md, plan.md, research.md, data-model.md, quickstart.md, tasks.md
+└── contracts/agent-notes.md, contracts/gateway.md
+
+packages/hundredfold/src/notes/human/   # new: everything for human notes
+├── schema.ts      # tables
+├── access.ts      # P7, the only judge
+├── authors.ts     # who wrote a Todo, a cron prompt, a hook prompt
+├── live.ts        # documents in memory, writing, letting go
+├── changes.ts     # P5: record, undo, versions
+├── markdown/      # to Markdown, from Markdown, merge, canvas block
+├── socket.ts      # the live connection
+├── routes.ts      # the app's routes
+├── files.ts       # pictures and files
+└── search.ts      # index and query
+
+packages/web/src/routes/notes/human/    # new: page, canvas, history, share
+packages/web/src/lib/notes-editor/      # new: the editor, its CSS, our theme module; loaded on demand
+```
+
+**Structure Decision**: new code sits in its own folders beside the agent notes' code, which stays as it is. The privacy
+changes go into the existing modules in `G/calendar/privacy/`, because those are the only places every caller passes.

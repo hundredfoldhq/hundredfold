@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30, against `main` at e146adfb8
 
-**Status**: Draft, clarified. Plan and tasks to follow.
+**Status**: Draft, clarified and planned: [plan.md](plan.md), [tasks.md](tasks.md).
 
 **Input**: Use the same open-source canvas as AFFiNE in Notes. Copy the code where its licence allows, with attribution,
 and write our own version of the rest. Notes must be simple to use, with a way to move off Markdown. Any agent can change
@@ -409,7 +409,8 @@ editing; both type while an agent edits; the owner takes the access back, and th
 - **SC-003**: In 200 rounds of a person typing while an agent edits, a quarter of them in the same paragraph, no accepted
   word is lost and every screen ends the same.
 - **SC-004**: After upgrading a copied real instance, every file in `knowledge/` is unchanged, and, before the first
-  human note is made, every existing note tool, route and custom app gives the same answers.
+  human note is made, every existing note tool, route and custom app gives the same answers, apart from the fixed words
+  FR-016 adds.
 - **SC-005**: The app's start-up download does not grow. A note's text is readable within 1 second of opening it on a
   laptop, even if the editor is still loading.
 - **SC-006**: No request to a third party in a recorded session that uses every feature, except for the remote pictures

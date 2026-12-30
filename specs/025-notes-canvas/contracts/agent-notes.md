@@ -1,0 +1,82 @@
+# Contract: human notes as agents see them
+
+The four note tools and `search_knowledge` keep their names, descriptions and schemas, to the byte. What changes is what they
+accept as values, and what they answer.
+
+## Finding them
+
+| Call | Answer |
+| --- | --- |
+| `list_notes {}` or `{ query: "launch" }` | as today, plus the fixed line |
+| `list_notes { query: "people:" }` | the human notes this chat may read |
+| `list_notes { query: "people: launch" }` | those that match |
+| `search_knowledge { query: "people: launch" }` | matching human notes only, with snippets |
+
+The fixed line, in `hint`:
+
+> People's own notes are left out. Start the query with "people:" to list the ones you may read.
+
+It never changes: not with the reader, not with whether any note exists. A search that finds none answers an empty list and
+does not say whether something was held back. Only the `people:` form marks the chat, and only with the notes it returned.
+
+## Reading
+
+`read_note { path: "people/k3f9a0c2d4e6b8a1.md" }`
+
+- `note.body` is Markdown. `note.revision` is the SHA-256 of that text. `note.locked` is there when it is locked.
+- A note the chat may not read answers as one that does not exist: 404, with the words a missing agent note gets.
+- The reply carries the private notice that a private Todo's does.
+- What Markdown cannot say is kept in the note and left out of the text: colours, card positions, picture sizes.
+
+## The canvas block
+
+If the note has cards of its own, the body ends with one block. The page itself is the card `page`.
+
+````text
+```canvas
+card a7: Ask three customers first
+card b2: Price\nKeep the old plan for a year
+arrow page -> a7
+arrow a7 -> b2: if they say yes
+```
+````
+
+- `card <name>: <text>` is one line. `\n` is a line break and `\\` a backslash. The text is Markdown.
+- To add a card, add a line with a new name of letters and digits. The gateway places it beside what it is connected to,
+  or in the first free space, and answers with its lasting name.
+- `arrow <from> -> <to>`, with `: <label>` if it has one.
+- Changing a card's text changes the card. Removing a line removes that card or arrow.
+- A body with no `canvas` block at all leaves the canvas as it is.
+- A line it cannot read refuses the whole save with that line's number, and nothing changes.
+- Shapes, frames and pen strokes that hold text are listed as `text <name>: ...`, and can be reworded.
+
+## Changing
+
+`update_note { path, expectedRevision, title?, body? | append? }`
+
+The gateway compares `body` with the text that `expectedRevision` stands for, and merges only the difference. `append` adds
+at the end of the page, before the canvas block.
+
+| Case | Answer |
+| --- | --- |
+| merged | 200 with the note as it is now and its new revision. Others' changes are in it |
+| the revision is no longer held | 409, "read the note again", nothing changed |
+| locked | 403, "its owner has locked this note" |
+| this agent was stopped in this note | 403, saying so |
+| more than 30 saves in a minute | 429, with when to try again |
+| may read but not change | 403 |
+
+## Making one
+
+`create_note { title, body?, folder: "people:" }` makes a human note for the person the chat acts for with full access. For
+anybody else it is refused: "This chat acts for nobody, so write an agent note." Without that folder it makes an agent note,
+as today. `people:` cannot be a real folder's name on Windows; a real one elsewhere can still be written to by its files.
+
+## Never for an agent
+
+Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing one. No tool offers them, and the
+routes refuse them (FR-036).
+
+## Taught by
+
+The shipped `notes` skill, which costs nothing until it is read, and the replies above.
