@@ -10,7 +10,7 @@ import type { RemoteExecutionConfig } from "../shared/config-types.js";
 import { claudeProfileWire } from "../shared/claude-profile.js";
 import type { ApiContext } from "./api.js";
 import { departmentScopeOf } from "./department-registry.js";
-import { withoutHiddenDepartment, withoutHiddenName, withoutHiddenWarnings } from "./org-hidden-boards.js";
+import { withoutHiddenDepartment, withoutHiddenWarnings } from "./org-hidden-boards.js";
 import { departmentChangeRefusal, scopedEmployeeRefusal } from "./org-department-check.js";
 import { strandedByEmployeeMove, strandingMessage } from "./department-scope/stranding.js";
 import type { Starter } from "../calendar/privacy/personal-employees.js";
@@ -49,11 +49,8 @@ function employeeView(node: OrgNode, mayReadPersona: PersonaReader): Record<stri
   };
 }
 
-/**
- * The `GET /api/org` body, naming no private board `boards` says the reader is not on. The department-scope gate gives no
- * `boards`: it narrows the body to its own department's members.
- */
-export async function orgPayload(context: ApiContext, readsPersona?: PersonaReader, shows: ShownEmployees = HIDE_MEMBER_EMPLOYEES, boards?: Visibility) {
+/** The `GET /api/org` body, naming no private board `boards` does not tell of; the department-scope gate narrows it to one department's members. */
+export async function orgPayload(context: ApiContext, boards: Visibility, readsPersona?: PersonaReader, shows: ShownEmployees = HIDE_MEMBER_EMPLOYEES) {
   // Without a person behind the request nobody reads a personal employee's persona (call C81).
   const mayReadPersona = readsPersona ?? (await import("./org-personal.js")).NO_PERSONAL_PERSONAS;
   const entries = fs.existsSync(ORG_DIR)
@@ -62,7 +59,7 @@ export async function orgPayload(context: ApiContext, readsPersona?: PersonaRead
   const departments = entries
     .filter((e) => e.isDirectory())
     .map((e) => e.name)
-    .filter((slug) => boards?.mayBeToldOf(slug) ?? true);
+    .filter((slug) => boards.mayBeToldOf(slug));
 
   const { orgRegistry } = await import("./org-registry.js");
   const { resolveOrgHierarchy } = await import("./org-hierarchy.js");
@@ -85,11 +82,11 @@ export async function orgPayload(context: ApiContext, readsPersona?: PersonaRead
 }
 
 async function getOrg(res: ServerResponse, context: ApiContext, reads: OrgReads): Promise<void> {
-  json(res, await orgPayload(context, reads.persona, reads.shows, reads.boards));
+  json(res, await orgPayload(context, reads.boards, reads.persona, reads.shows));
 }
 
 /** The `GET /api/org/employees/:name` body, or null for an unknown name; the department-scope gate narrows it. */
-export async function employeePayload(name: string, context: ApiContext, readsPersona?: PersonaReader, shows: ShownEmployees = HIDE_MEMBER_EMPLOYEES, boards?: Visibility): Promise<Record<string, unknown> | null> {
+export async function employeePayload(name: string, context: ApiContext, boards: Visibility, readsPersona?: PersonaReader, shows: ShownEmployees = HIDE_MEMBER_EMPLOYEES): Promise<Record<string, unknown> | null> {
   const personal = await import("./org-personal.js");
   const mayReadPersona = readsPersona ?? personal.NO_PERSONAL_PERSONAS;
   const { orgRegistry } = await import("./org-registry.js");
@@ -114,7 +111,7 @@ export async function employeePayload(name: string, context: ApiContext, readsPe
 }
 
 async function getEmployee(res: ServerResponse, name: string, context: ApiContext, reads: OrgReads): Promise<void> {
-  const payload = await employeePayload(name, context, reads.persona, reads.shows, reads.boards);
+  const payload = await employeePayload(name, context, reads.boards, reads.persona, reads.shows);
   if (!payload) return notFound(res);
   json(res, payload);
 }
@@ -130,7 +127,6 @@ function isJsonObject(value: unknown): value is Record<string, unknown> {
  * remote host with a work area over the mount or the stage directories (FR-026, FR-061).
  */
 function employeeUpdateRefusal(name: string, current: Employee, updates: { department?: string; engine?: string }, remote: RemoteExecutionConfig | undefined, barred: Record<string, unknown> | null): Record<string, unknown> | null {
-  // First: the refusals below spell out departments the asker may not be told of.
   if (barred) return barred;
   const next = updates.department;
   const holders = next !== undefined && next !== current.department ? strandedByEmployeeMove(name, next) : [];
@@ -166,7 +162,7 @@ async function planEmployeePatch(context: ApiContext, name: string, body: Record
   const { personalEmployeeUpdateRefusal, privateBoardMoveRefusal } = await import("./org-personal.js");
   const barred = personalEmployeeUpdateRefusal(name, current, result.updates!.department)
     ?? privateBoardMoveRefusal(current.department, result.updates!.department, boards.reader);
-  const refused = withoutHiddenName(employeeUpdateRefusal(name, current, result.updates!, context.getConfig().remote, barred), current.department, boards);
+  const refused = employeeUpdateRefusal(name, current, result.updates!, context.getConfig().remote, barred);
   if (refused) return { ok: false, status: 409, body: refused };
 
   if (!split.apply) return { ok: true, updates: result.updates!, cascade: undefined };

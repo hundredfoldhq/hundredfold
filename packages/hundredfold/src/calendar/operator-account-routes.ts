@@ -54,8 +54,8 @@ function boardsOf(db: DatabaseType, who: Chooser): Visibility {
 }
 
 /**
- * What confirming this account would close and to whom, so the page lists it before its button. A shared private board the
- * viewer is not on is left out: it is closed to them already, and naming it would tell them of it.
+ * What confirming this account would close and to whom, so the page lists it before its button. A board the viewer
+ * is not on is left out: it is closed to them already, and naming it would tell them of it.
  */
 function closing(r: CalendarRequest): void {
   const caller = person(r);
@@ -68,7 +68,7 @@ function closing(r: CalendarRequest): void {
   const viewer = caller.slot.startsWith("user:") ? caller.slot.slice("user:".length) : undefined;
   const list = closingList(db, accountId, r.deps.getConfig(), r.deps.home, viewer);
   const mine = boardsOf(db, chooserOf(caller));
-  json(r.res, { ...list, boards: list.boards.filter((board) => board.kind === "personal" || mine.canReadBoard(board.department)) });
+  json(r.res, { ...list, boards: list.boards.filter((board) => mine.canReadBoard(board.department)) });
 }
 
 /** Whether `@operator`'s calendar has to be turned on for this choice: the page says so before the choice. */

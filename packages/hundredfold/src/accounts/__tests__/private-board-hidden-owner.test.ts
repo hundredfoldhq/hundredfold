@@ -31,6 +31,24 @@ async function makeBoard(who: Owner, name: string): Promise<void> {
   await asOwner(h, who, "POST", "/api/work-items", { title: "a Todo", department: slug });
 }
 
+const today = new Date().toISOString().slice(0, 10);
+
+/** The routes of the read inventory whose answer to `who` matches `secret`, each asked about the boards and Todos of this world. */
+async function naming(who: Owner, secret: RegExp): Promise<string[]> {
+  const all = (sql: string) => h.db.prepare(sql).pluck().all() as string[];
+  const ids: Ids = {
+    todos: all("SELECT id FROM work_items"), sessions: all("SELECT id FROM sessions"), messageOf: () => "m1", projects: [],
+    departments: ["heron-merger", "osprey-deal", "kestrel-unit", "plover-cell"], comments: ["c"], decisions: ["d"], runs: ["r"],
+    series: ["s"], changes: ["c"], blocks: ["b"], hookRuns: ["h"], sprints: [], accounts: [a.id, b.id],
+  };
+  const paths = readRoutes().filter((route) => !route.startsWith("/api/member/") && !route.startsWith("/api/logs")).flatMap((route) => pathsOf(route, ids));
+  paths.push("/api/people", `/api/people/${mel.userId}`, `/api/people/${a.id}`, `/api/people/${b.id}`, "/api/people/invites",
+    "/api/org/employees/kes", "/api/org/employees/plo", "/api/search/work-items?text=quokka", "/api/search/global?q=quokka",
+    `/api/usage/analytics?from=${today}&to=${today}&tz=UTC`, `/api/calendar/operator-account/closing?accountId=${b.id}`);
+  const replies = await Promise.all(paths.map(async (url) => ({ url, reply: await get(who, url) })));
+  return replies.filter(({ reply }) => secret.test(reply.text)).map(({ url, reply }) => `${reply.status} ${url}`);
+}
+
 beforeAll(async () => {
   h = await startWorld();
   a = await makeOwner(h, "a@example.test");
@@ -145,26 +163,23 @@ describe("a private board, to the owner who is not on it", () => {
   });
 
   it("is named on no route that serves a read, in either direction", async () => {
-    const ids: Ids = {
-      todos: h.db.prepare("SELECT id FROM work_items").pluck().all() as string[], sessions: h.db.prepare("SELECT id FROM sessions").pluck().all() as string[],
-      messageOf: () => "m1", projects: [], departments: ["heron-merger", "osprey-deal", "kestrel-unit"], comments: ["c"], decisions: ["d"], runs: ["r"],
-      series: ["s"], changes: ["c"], blocks: ["b"], hookRuns: ["h"], sprints: [], accounts: [a.id, b.id],
-    };
-    const today = new Date().toISOString().slice(0, 10);
-    const paths = readRoutes().filter((route) => !route.startsWith("/api/member/") && !route.startsWith("/api/logs")).flatMap((route) => pathsOf(route, ids));
-    paths.push("/api/people", `/api/people/${mel.userId}`, `/api/people/${a.id}`, `/api/people/${b.id}`, "/api/people/invites", "/api/org/employees/kes",
-      `/api/usage/analytics?from=${today}&to=${today}&tz=UTC`, `/api/calendar/operator-account/closing?accountId=${b.id}`);
-    const naming = async (who: Owner, secret: RegExp) => {
-      const replies = await Promise.all(paths.map(async (url) => ({ url, reply: await get(who, url) })));
-      return replies.filter(({ reply }) => secret.test(reply.text)).map(({ url, reply }) => `${reply.status} ${url}`);
-    };
     expect(await naming(b, A_BOARDS)).toEqual([]);
     expect(await naming(a, B_BOARDS)).toEqual([]);
     // The sweep does see a board where it is served: its own owner is told of it on the routes above.
     expect(await naming(a, A_BOARDS)).toEqual(expect.arrayContaining([
       "200 /api/departments", "200 /api/departments/heron-merger", "200 /api/org", "200 /api/org/employees/kes", "200 /api/people", "200 /api/people/invites",
-      `200 /api/usage/analytics?from=${today}&to=${today}&tz=UTC`,
+      `200 /api/work-items/${movedOff}`, `200 /api/usage/analytics?from=${today}&to=${today}&tz=UTC`,
     ]));
+  }, 30_000);
+
+  it("is named by the configuration alone where that names it", async () => {
+    const config = path.join(h.home, "config.yaml");
+    fs.writeFileSync(config, "gateway:\n  port: 7999\n  todoDepartments:\n    allowed: [ops, heron-merger]\nengines:\n  default: claude\n  claude:\n    bin: claude\n    model: sonnet\n");
+    try {
+      expect(await naming(b, A_BOARDS)).toEqual(["200 /api/config"]);
+    } finally {
+      fs.rmSync(config, { force: true });
+    }
   }, 30_000);
 });
 
@@ -213,6 +228,28 @@ describe("a private board another instance owner is on without owning it", () =>
     expect((await get(a, `/api/boards/${slug}/members`)).body.invites.map((open: any) => open.id)).toEqual([invite]);
   });
 
+  it("is not taken over by the operator either, on a board another owner made", async () => {
+    const theirs = (await asOwner(h, b, "POST", "/api/boards", { name: "Dunlin Fund" })).body.department as string;
+    await asOwner(h, b, "POST", `/api/boards/${theirs}/invites`, { email: a.email, role: "viewer" });
+    const promoted = await asOwner(h, a, "PATCH", `/api/boards/${theirs}/members/${a.id}`, { role: "owner" });
+    const removed = await asOwner(h, a, "DELETE", `/api/boards/${theirs}/members/${b.id}`);
+    expect([promoted.status, removed.status]).toEqual([403, 403]);
+    const roles = (await get(b, `/api/boards/${theirs}/members`)).body.members.map((member: any) => [member.userId, member.role]);
+    expect(roles.sort()).toEqual([[a.id, "viewer"], [b.id, "owner"]].sort());
+  });
+
+  it("is not renamed, archived or opened by them", async () => {
+    const before = (await get(a, `/api/departments/${slug}`)).body;
+    const refused = [
+      await asOwner(h, b, "PATCH", `/api/departments/${slug}`, { displayName: "Taken" }),
+      await asOwner(h, b, "PATCH", `/api/departments/${slug}`, { private: false, confirm: true }),
+      await asOwner(h, b, "POST", `/api/departments/${slug}/archive`, { confirm: true }),
+      await asOwner(h, b, "POST", `/api/departments/${slug}/unarchive`, {}),
+    ];
+    expect(refused.map((reply) => [reply.status, reply.body.code])).toEqual(refused.map(() => [403, "not_board_owner"]));
+    expect((await get(a, `/api/departments/${slug}`)).body).toEqual(before);
+  });
+
   it("is theirs to change once its owner makes them one", async () => {
     expect((await asOwner(h, a, "PATCH", `/api/boards/${slug}/members/${b.id}`, { role: "owner" })).status).toBe(200);
     expect((await asOwner(h, b, "DELETE", `/api/boards/${slug}/members/${mel.userId}`)).status).toBe(200);
@@ -245,6 +282,37 @@ describe("an agent of a department that is a private board", () => {
     const [told, untold] = [await change(a), await change(b)];
     expect([told.status, told.text.includes("plover-cell")], told.text).toEqual([409, true]);
     expect([untold.status, A_BOARDS.test(untold.text)]).toEqual([409, false]);
+  });
+
+  it("is refused work outside its scoped department without that department being named", async () => {
+    const asks = (who: Owner): Array<Promise<{ status: number; text: string }>> => [
+      asOwner(h, who, "POST", "/api/cron", { id: "sweep", name: "sweep", schedule: "0 9 * * *", prompt: "go", employee: "plo" }),
+      asOwner(h, who, "POST", `/api/work-items/${openRoot}/assign`, { assignee: "plo" }),
+      asOwner(h, who, "POST", "/api/delegations", { workItemId: openRoot, employee: "plo", task: "go" }),
+    ];
+    const [told, untold] = [await Promise.all(asks(a)), await Promise.all(asks(b))];
+    expect(told.map((reply) => [reply.status, reply.text.includes("plover-cell")])).toEqual([[400, true], [409, true], [409, true]]);
+    expect(untold.map((reply) => [reply.status, reply.text.includes("a private department"), A_BOARDS.test(reply.text)]))
+      .toEqual([[400, true, false], [409, true, false], [409, true, false]]);
+  });
+
+  it("is in the roster of a chat's prompt with its department only where the chat is told of the board", async () => {
+    const { buildContext } = await import("../../sessions/context.js");
+    const { createSession } = await import("../../sessions/registry.js");
+    const { orgRegistry } = await import("../../gateway/org-registry.js");
+    const { resolveOrgHierarchy } = await import("../../gateway/org-hierarchy.js");
+    const roster = orgRegistry(h.context.getConfig());
+    const promptOf = (employee: string | undefined, attached: boolean) => {
+      const id = createSession({ engine: "claude", source: "web", sourceRef: `web:prompt-${employee}-${attached}`, ...(employee ? { employee } : {}) } as never).id;
+      return buildContext({ source: "web", channel: "c", user: "u", sessionId: id, employee: employee ? roster.get(employee) : undefined, hierarchy: resolveOrgHierarchy(roster), hundredfoldMcpAttached: attached } as never);
+    };
+    for (const attached of [true, false]) {
+      expect(promptOf("kes", attached)).toContain("kestrel-unit");
+      const alices = promptOf("alice", attached);
+      expect([alices.includes("kes"), A_BOARDS.test(alices)], String(attached)).toEqual([true, false]);
+    }
+    const nobodys = promptOf(undefined, false);
+    expect([nobodys.includes("**Kes**"), A_BOARDS.test(nobodys)]).toEqual([true, false]);
   });
 });
 

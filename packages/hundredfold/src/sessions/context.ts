@@ -11,6 +11,7 @@ import {
   buildScopedRosterSummary,
 } from "./context/roster.js";
 import { departmentScopeSections, withDepartmentScope } from "./context/department-scope.js";
+import { withoutPrivateDepartments } from "./context/private-departments.js";
 import { LEGACY_PORTAL_NAME } from "../shared/brand.js";
 import { initDb } from "../shared/db.js";
 import { personalEmployeeBrief } from "../calendar/privacy/notice.js";
@@ -208,7 +209,7 @@ export function renderPlatformConfigContext(snapshot: PlatformContextSnapshot): 
  * before responding to the user.
  */
 export function buildContext(opts: BuildContextOptions): string {
-  opts = withDepartmentScope(opts); // FR-014: a scoped session's roster shows only its department
+  opts = withoutPrivateDepartments(withDepartmentScope(opts)); // FR-014: a scoped session's roster shows only its department
   const configuredMaxChars = opts.config?.context?.maxChars ?? DEFAULT_MAX_CONTEXT_CHARS;
   const maxChars = Number.isFinite(configuredMaxChars)
     ? Math.max(0, Math.floor(configuredMaxChars))
@@ -669,7 +670,7 @@ function buildOrgContext(
       }
       const emp = node.employee;
       const indent = "  ".repeat(node.depth);
-      lines.push(`${indent}- **${emp.displayName}** (${name}) — ${emp.department}, ${emp.rank}`);
+      lines.push(`${indent}- **${emp.displayName}** (${name}) — ${emp.department ? `${emp.department}, ` : ""}${emp.rank}`);
     }
     if (deepCount > 0) {
       lines.push(`${"  ".repeat(MAX_DEPTH)}- ... and ${deepCount} more at deeper levels`);

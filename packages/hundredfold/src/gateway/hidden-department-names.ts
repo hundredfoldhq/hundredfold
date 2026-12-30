@@ -35,14 +35,28 @@ function fieldsWithout(row: Record<string, unknown>, hidden: ReadonlySet<string>
   return changed.length > 0 ? { ...row, ...Object.fromEntries(changed) } : row;
 }
 
+/** A refusal in words that name a hidden department, as the rules about scoped departments do in many places, without the name. */
+function errorWithout(data: unknown, hidden: ReadonlySet<string>): unknown {
+  if (!data || typeof data !== "object" || typeof (data as { error?: unknown }).error !== "string") return data;
+  let { error } = data as { error: string };
+  for (const slug of hidden) {
+    for (const kind of ["non-open department ", "dedicated department ", "department ", ""]) error = error.replaceAll(`${kind}"${slug}"`, "a private department");
+  }
+  return { ...data, error };
+}
+
+/**
+ * Armed on every request, ahead of every handler, so a refusal written anywhere is covered. It runs after what else a reply is
+ * passed through, which reads the names.
+ */
 export function hideDepartmentNames(res: ServerResponse, route: ParsedRoute, visibility: () => Visibility): void {
-  if (!ROUTES.some((prefix) => route.pathname === prefix || route.pathname.startsWith(`${prefix}/`))) return;
-  const reply = res as ResWithEncoding;
-  // What was armed before reads the whole reply: the notice of what a tool is handed is worked out from it.
-  const before = reply.__annotate;
-  reply.__annotate = (data) => {
-    const annotated = before ? before(data) : data;
+  const rows = ROUTES.some((prefix) => route.pathname === prefix || route.pathname.startsWith(`${prefix}/`));
+  (res as ResWithEncoding).__withhold = (data, status) => {
+    const refused = status >= 400;
+    if (!refused && !rows) return data;
     const hidden = visibility().untoldBoards();
-    return hidden.size > 0 ? withoutDepartments(annotated, hidden) : annotated;
+    if (hidden.size === 0) return data;
+    const told = withoutDepartments(data, hidden);
+    return refused ? errorWithout(told, hidden) : told;
   };
 }

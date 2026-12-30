@@ -101,6 +101,8 @@ account hands their private boards, but not their personal board, to the operato
 ## What it does not stop
 
 - **A name that is taken.** A new board with the same name as a private one gets a number at the end of its address, such as `plans-2`.
+- **The configuration.** If the settings file names the board, in the list of allowed departments or in a [board hook](board-hooks.md),
+  every instance owner can read it there.
 - **The number of a Todo you move off it.** It keeps the letters it began with, which come from the board's name.
 - **The person who runs the machine.** They can open the database and read everything.
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.

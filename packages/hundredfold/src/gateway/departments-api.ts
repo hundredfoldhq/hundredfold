@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { IncomingMessage as HttpRequest, ServerResponse } from "node:http";
-import { ownsBoard } from "../calendar/privacy/board-move.js";
+import { managesBoard, ownsBoard } from "../calendar/privacy/board-move.js";
 import { isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
 import { isMember, privateBoards, Visibility, type Reader } from "../calendar/privacy/readable.js";
 import { requestPerson } from "../accounts/request-account.js";
@@ -375,6 +375,7 @@ async function handleArchiveRoutes(req: HttpRequest, res: ServerResponse, { meth
   const target = archive ?? matchRoute("/api/departments/:slug/unarchive", pathname);
   if (!target) return false;
   if (!SLUG.test(target.slug) || !knownDepartment(target.slug, context) || hiddenBoard(target.slug, reader)) notFound(res);
+  else if (!managesBoard(initDb(), reader(), target.slug)) notBoardOwner(res);
   else await archiveDepartment(req, res, archive !== null, { slug: target.slug, context, reader });
   return true;
 }
@@ -390,6 +391,9 @@ export async function handleDepartmentsApi(req: HttpRequest, res: ServerResponse
   return handleDepartmentRoute(req, res, route, context, reader);
 }
 
+/** Somebody on a private board who does not own it changes nothing of it, whatever else they own. */
+const notBoardOwner = (res: ServerResponse): void => json(res, { error: "Only this private board's owner can change it", code: "not_board_owner" }, 403);
+
 /** A private board the reader is not on is as unknown to them as a department that does not exist, on every route (FR-075). */
 function hiddenBoard(slug: string, reader: () => Reader): boolean {
   return !new Visibility(initDb(), reader).mayBeToldOf(slug);
@@ -404,6 +408,7 @@ async function handleDepartmentRoute(req: HttpRequest, res: ServerResponse, { me
     return true;
   }
   if (method === "GET") answerDefinition(res, { slug: params.slug, context, reader });
+  else if (!managesBoard(initDb(), reader(), params.slug)) notBoardOwner(res);
   else await patchDepartment(req, res, { slug: params.slug, context, reader });
   return true;
 }
