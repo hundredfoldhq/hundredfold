@@ -1,0 +1,140 @@
+import type { Database as DatabaseType } from "better-sqlite3";
+import { getWorkItem, type WorkItem } from "../../work-items/store.js";
+import { startsEmployee } from "../series-start.js";
+import { readSeries, type Series } from "../series.js";
+import { readScheduleFields } from "../todo-schedule.js";
+import { readPlaces, type Places, type WaitGraph } from "./graph.js";
+import { isSeriesId, readEdges, type Edge } from "./rows.js";
+import { ordersSince } from "./schema.js";
+
+/**
+ * Whether an order counts, worked out each time and never stored (data-model.md, "Whether an order counts"). The states
+ * are tried in the order of that table and the first that holds is the order's.
+ */
+
+export type OrderState =
+  | "gone" | "set_aside" | "takes_no_time" | "above_or_below" | "done" | "before_orders" | "not_planned" | "held" | "cancelled"
+  | "loop" | "counts";
+
+/** One end of an order: a Todo or a repeat, as it is now. */
+export interface End {
+  id: string;
+  todo?: WorkItem;
+  series?: Series;
+}
+
+interface Asked { edge: Edge; later: End; earlier: End }
+
+export interface World {
+  db: DatabaseType;
+  edges: readonly Edge[];
+  places: Places;
+  end(id: string): End | undefined;
+  /** `day` is one day's Todo of a later repeat, where the order is asked of that day. */
+  stateOf(edge: Edge, day?: string): OrderState;
+  /** Who waits for whom now, held and unplanned ones included: what a new order may not close into a loop. */
+  waits(): WaitGraph;
+}
+
+interface Facts {
+  db: DatabaseType;
+  edges: readonly Edge[];
+  places: Places;
+  since: string;
+}
+
+/** Whether a link's later Todo takes part in the calendar at all (FR-038). */
+function takesPart({ db, edges, places }: Facts, todoId: string): boolean {
+  const fields = readScheduleFields(db, todoId);
+  if (fields.autoSchedule || fields.fixedStart !== null) return true;
+  if (db.prepare("SELECT 1 FROM calendar_work_blocks WHERE todo_id = ? LIMIT 1").get(todoId)) return true;
+  const node = places.node(todoId);
+  return edges.some((edge) => edge.kind !== "blocked_by" && (edge.later === todoId || edge.later === node));
+}
+
+const startsAnAgent = (end: End): boolean => end.series !== undefined && startsEmployee(end.series.template);
+const isCancelled = (end: End): boolean => end.todo?.status === "cancelled";
+
+type Test = (facts: Facts, asked: Asked) => boolean;
+
+const RULES: ReadonlyArray<readonly [OrderState, Test]> = [
+  ["gone", (_, { earlier }) => earlier.series !== undefined && earlier.series.endedAt !== null],
+  ["set_aside", (_, { edge }) => edge.setAside],
+  ["takes_no_time", (_, { later, earlier }) => startsAnAgent(later) || startsAnAgent(earlier)],
+  ["above_or_below", ({ places }, { later, earlier }) => places.above(later.id, earlier.id)],
+  ["done", (_, { earlier }) => earlier.todo?.status === "done"],
+  ["before_orders", ({ since }, { edge, earlier }) => edge.kind === "blocked_by" && isCancelled(earlier) && (earlier.todo!.closedAt ?? "") < since],
+  ["not_planned", (facts, { edge, later }) => edge.kind === "blocked_by" && !takesPart(facts, later.id)],
+  ["held", (_, { edge, earlier }) => isCancelled(earlier) && edge.kind !== "after"],
+  ["cancelled", (_, { earlier }) => isCancelled(earlier)],
+];
+
+/** The states that leave one waiting, or would the moment it is planned: what a new loop is judged against. */
+const WAITS: ReadonlySet<OrderState> = new Set(["counts", "held", "not_planned"]);
+
+function endReader(db: DatabaseType): (id: string) => End | undefined {
+  const known = new Map<string, End | undefined>();
+  const read = (id: string): End | undefined => {
+    if (isSeriesId(id)) {
+      const series = readSeries(db, id);
+      return series && { id, series };
+    }
+    const todo = getWorkItem(id);
+    return todo && { id, todo };
+  };
+  return (id) => {
+    if (!known.has(id)) known.set(id, read(id));
+    return known.get(id);
+  };
+}
+
+/** A closed Todo waits for nothing. */
+const isOpen = (end: End): boolean => end.todo === undefined || (end.todo.status !== "done" && end.todo.status !== "cancelled");
+
+export function orderWorld(db: DatabaseType): World {
+  const facts: Facts = { db, edges: readEdges(db), places: readPlaces(db), since: ordersSince(db) };
+  const end = endReader(db);
+  /** The state by every rule but the loop's. */
+  const apart = (edge: Edge, day?: string): OrderState => {
+    const later = end(day ?? edge.later);
+    const earlier = end(edge.earlier);
+    if (!later || !earlier) return "gone";
+    return RULES.find(([, holds]) => holds(facts, { edge, later, earlier }))?.[0] ?? "counts";
+  };
+  /** Each edge that waits for something, under its own nodes. */
+  const waiting = (states: ReadonlySet<OrderState>) => facts.edges.filter((edge) => states.has(apart(edge)) && isOpen(end(edge.later)!));
+  const joined = (edge: Edge) => [facts.places.node(edge.later), facts.places.node(edge.earlier)] as const;
+
+  let loops: Set<Edge> | undefined;
+  /** Taking orders oldest first, the ones that close a loop: a newer one gives way, and counts again once the loop is gone. */
+  const closing = (): Set<Edge> => {
+    const graph = facts.places.tree();
+    const found = new Set<Edge>();
+    for (const edge of waiting(new Set(["counts"]))) {
+      const [later, earlier] = joined(edge);
+      if (graph.path(earlier, later)) found.add(edge);
+      else graph.add(later, earlier);
+    }
+    return found;
+  };
+  const stateOf = (edge: Edge, day?: string): OrderState => {
+    const state = apart(edge, day);
+    if (state !== "counts") return state;
+    loops ??= closing();
+    return loops.has(edge) ? "loop" : "counts";
+  };
+  return {
+    db,
+    edges: facts.edges,
+    places: facts.places,
+    end,
+    stateOf,
+    waits() {
+      const graph = facts.places.tree();
+      for (const edge of waiting(WAITS)) {
+        if (stateOf(edge) !== "loop") graph.add(...joined(edge));
+      }
+      return graph;
+    },
+  };
+}

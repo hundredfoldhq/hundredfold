@@ -45,6 +45,8 @@ export function todoShape(db: DatabaseType, item: WorkItem): EventShape | null {
 export const asGoogle = ({ db, owner, config }: SyncContext) => (expectedVersion: number): ScheduleWriteContext => ({
   expectedVersion, actor: GOOGLE_ACTOR, person: true, source: "sync", onBehalfOf: owner,
   zone: () => ownerTimeZone(db, owner, config), mayChooseOwner: () => false, self: undefined,
+  // A change from Google sets a time and never an order.
+  readsEnd: () => false,
 });
 
 /** Set a Todo's fixed time, or clear it: as a change that came from Google, unless `as` says who is making it. */
