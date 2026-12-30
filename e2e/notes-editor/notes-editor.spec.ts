@@ -466,6 +466,37 @@ test('a web address pasted on a canvas is kept, as a card holding a link', async
   await page.waitForTimeout(1000)
 })
 
+test('nothing offers to draw by hand, a shape or connector stored that way included', async ({ page }) => {
+  await open(page, '?mode=canvas')
+  await page.evaluate(() => {
+    const surface = [...window.notesEditor.doc.getMap('blocks').values()].find((block) => block.get('sys:flavour') === 'affine:surface')!
+    const elements = [...(surface.get('prop:elements') as { get(key: 'value'): Map<string, Map<string, unknown>> }).get('value').values()]
+    for (const element of elements) {
+      if (element.get('type') === 'shape') element.set('shapeStyle', 'Scribbled')
+      if (element.get('type') === 'connector') element.set('rough', true)
+    }
+  })
+  await page.mouse.click(770, 110)
+  expect((await toolbarOffers(page)).buttons).toEqual(
+    sorted(['Switch shape type', 'Color', 'Text color', 'Font style', 'Font size', 'Alignment', 'draw-connector', 'lock', 'More']),
+  )
+  await open(page, '?mode=canvas')
+  await page.mouse.click(829, 230)
+  expect((await toolbarOffers(page)).buttons).toEqual(
+    sorted(['Stroke style', 'Start point style', 'flip-direction', 'End point style', 'Shape', 'text', 'lock', 'More']),
+  )
+
+  // The menus of the two tools.
+  for (const [tool, entries] of [
+    ['edgeless-shape-tool-button', ['Square', 'Ellipse', 'Diamond', 'Triangle', 'Rounded rectangle']],
+    ['edgeless-connector-tool-button', ['Curve', 'Elbowed', 'Straight']],
+  ] as const) {
+    await open(page, '?empty=1&mode=canvas')
+    await page.locator(tool).click({ position: { x: 20, y: 10 } })
+    await expect.poll(() => offered(page, 'edgeless-slide-menu edgeless-tool-icon-button, edgeless-connector-menu edgeless-tool-icon-button')).toEqual(sorted([...entries]))
+  }
+})
+
 test('a file the note says to show embedded is a card all the same', async ({ page }) => {
   await open(page)
   await expect(page.locator('affine-attachment')).toContainText('shopping-list.txt')
