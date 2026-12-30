@@ -51,3 +51,6 @@ export type CompanyChangedEvent =
   | { entity: "project"; action: string; id: string; department: string }
   /** One committed calendar change set: whose calendar, and what kind of thing changed. It names nothing on it. */
   | { entity: "calendar"; owner: string; kind: string; notice?: CalendarNotice }
+  /** Sent only to a board member's own sockets: which boards they hold, or as what, has changed. It names no board,
+   *  so a listener reads its boards again and drops what it may no longer see. */
+  | { entity: "access" }

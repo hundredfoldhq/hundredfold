@@ -15,7 +15,7 @@ import type { HundredfoldConfig } from "../../shared/types.js";
 import { isOperatorCaller, mayChangeLimits, mayChangeSettings, type CalendarCaller } from "../caller.js";
 import { commitChangeSet } from "../changes.js";
 import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
-import { hearRunSession, runNotice, type Withheld } from "../privacy/calendar-replies.js";
+import { hearRunSession, runAtRisk, runNotice, type Withheld } from "../privacy/calendar-replies.js";
 import type { Visibility } from "../privacy/readable.js";
 import {
   authorOf, causeOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
@@ -236,10 +236,7 @@ export function runView(visibility: Visibility, run: CalendarRun, heard: Set<str
   const changes = run.changes.filter((change) => readable(change.todoId));
   const rejected = run.rejected.filter((item) => readable(item.change.todoId));
   // Kept from the reader whatever else is: the placer names what is at risk on the whole calendar, not what a run was shown.
-  const atRisk = run.atRisk.filter((item) => readable(item.todoId)).map((item) => {
-    const other = item.with as { kind: string; id?: string } | undefined;
-    return other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
-  });
+  const atRisk = runAtRisk(run.atRisk, readable);
   const narrowed = changes.length !== run.changes.length || rejected.length !== run.rejected.length
     || !hearRunSession(initDb(), visibility, run.sessionId, heard);
   if (!narrowed) {

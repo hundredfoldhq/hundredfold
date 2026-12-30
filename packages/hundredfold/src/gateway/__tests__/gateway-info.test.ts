@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { gatewayBaseUrl, readGatewayInfo, staleGatewayPids, writeGatewayInfo } from "../gateway-info.js";
+import { gatewayBaseUrl, readGatewayInfo, staleGatewayPids } from "../gateway-info.js";
+import { writeGatewayInfo } from "../gateway-info-writer.js";
 import { expectPosixMode } from "../../shared/test-support/posix-mode.js";
 
 describe("gateway-info", () => {

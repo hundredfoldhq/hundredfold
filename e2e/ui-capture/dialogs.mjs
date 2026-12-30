@@ -13,6 +13,7 @@ import path from 'node:path'
 import { chromium, firefox } from '@playwright/test'
 import { authHeaders } from './sandbox-auth.mjs'
 import { createKit } from './menus-kit.mjs'
+import { openChatMenu } from './chat-menu.mjs'
 
 const [sandboxHome, baseUrl, outDir] = process.argv.slice(2)
 if (!sandboxHome || !baseUrl || !outDir) throw new Error('usage: dialogs.mjs <sandbox-home> <base-url> <out-dir>')
@@ -139,7 +140,7 @@ async function sprintAndAttachmentChecks() {
   await check('sprint planner from the filter menu: takes the board body with focus on the way back, which returns to the board', async () => {
     const { page } = await open(DESKTOP, '/todos')
     await tid(page, 'filter-chip-sprint').click()
-    await tid(page, 'filter-sprint-manage').click()
+    await tid(page, 'filter-panel-manage').click()
     await plannerChecks(page, false)
   })
   await check('an attachment opens in a view tab beside the Todo, never a dialog', async () => {
@@ -159,18 +160,20 @@ const abortChunk = (pattern) => (context) => context.route(pattern, (route) => r
 
 async function failureChecks() {
   await check('a dialog chunk that cannot be fetched: the new-Todo dialog closes, says so, and the board stays usable', async () => {
-    const { page, errors } = await open(DESKTOP, '/todos', { before: abortChunk(/new-todo-dialog-.*\.js/) })
+    const { page, errors } = await open(DESKTOP, '/todos', { before: abortChunk(/new-todo-dialog-(?!lazy-)[^/]+\.js/) })
     await newTodo(page).click()
     await page.getByText("The new Todo dialog couldn't load. Reload the page and try again.").first().waitFor({ timeout: 5000 })
     assert((await page.locator('[data-testid="todo-new-loading"]').count()) === 0, 'scrim left behind')
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
+    // Global search imports the refused chunk and is warmed 2.5 s after load: wait past that, so its quiet failure is checked.
+    await page.waitForTimeout(3000)
     assert(errors.length === 0, `page errors: ${errors}`)
   })
   await check('the sprint planner chunk cannot be fetched: it closes and says so, each time it is asked for', async () => {
     const { page } = await open(DESKTOP, '/todos', { before: abortChunk(/sprints-panel-.*\.js/) })
     for (let attempt = 0; attempt < 2; attempt += 1) {
       await tid(page, 'filter-chip-sprint').click()
-      await tid(page, 'filter-sprint-manage').click()
+      await tid(page, 'filter-panel-manage').click()
       await page.getByText("The sprint planner couldn't load. Reload the page and try again.").first().waitFor({ timeout: 5000 })
       assert((await tid(page, 'sprints-panel').count()) === 0, 'a planner appeared')
       await page.keyboard.press('Escape')
@@ -178,13 +181,14 @@ async function failureChecks() {
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
   })
   await check('the shared dialog popup cannot be fetched: a dialog closes and says so', async () => {
-    // The phone's filter sheet is drawn by the shared dialog, so it is the one that asks for the popup.
-    const { page } = await open(PHONE, '/todos', { before: abortChunk(/dialog-popup-.*\.js/) })
-    await press(page, tid(page, 'todo-mobile-filters'), true)
+    // A shell dialog asks for the shared popup lazily; the board's Todo pickers import it directly.
+    const { page } = await open(DESKTOP, `/?session=${fixtures.chatSession}`, { before: abortChunk(/dialog-popup-.*\.js/) })
+    await openChatMenu(page)
+    await page.getByRole('menuitem', { name: /^delete session/i }).click()
     await page.getByText("The dialog couldn't load. Reload the page and try again.").first().waitFor({ timeout: 8000 })
     assert((await page.locator('[data-slot="dialog-loading"]').count()) === 0, 'scrim stuck')
-    assert((await tid(page, 'todo-filter-sheet').count()) === 0, 'a sheet appeared')
-    assert(await newTodo(page).isEnabled(), 'the board is not usable')
+    assert((await tid(page, 'ask-dialog').count()) === 0, 'a dialog appeared')
+    assert(await page.locator('[data-chat-pane-menu-trigger], [data-more-menu]').locator('visible=true').first().isEnabled(), 'the chat is not usable')
   })
 }
 

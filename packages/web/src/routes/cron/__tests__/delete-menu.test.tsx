@@ -2,7 +2,7 @@ import "@/test/preload-menus"
 import "@/test/preload-dialogs"
 import type { ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { MemoryRouter } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
@@ -49,6 +49,27 @@ describe("CronDeleteMenu", () => {
 
     expect(deleteCronJob.mock.calls).toEqual([[JOB.id]])
     await vi.waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1))
+  })
+
+  // jsdom presses no button on a key; a prevented keydown is what stops a browser from doing so.
+  it("is not answered by the repeats of the Enter that opened it", async () => {
+    renderIn(<CronDeleteMenu job={JOB} variant="header" />)
+    const confirm = await openDeleteConfirm()
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
+
+    expect(fireEvent.keyDown(confirm, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(confirm, { key: "Enter" })).toBe(true)
+  })
+
+  it("is cancelled by Escape, which its row never hears as a press", async () => {
+    renderIn(<CronDeleteMenu job={JOB} variant="row" />)
+    const confirm = await openDeleteConfirm()
+    await waitFor(() => expect(document.activeElement).toBe(confirm))
+
+    await userEvent.keyboard("{Escape}")
+
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Delete" })).toBeNull())
+    expect(deleteCronJob).not.toHaveBeenCalled()
   })
 
   it("names the job in the confirm so the wrong one cannot be deleted blind", async () => {

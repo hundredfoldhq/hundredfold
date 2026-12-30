@@ -81,14 +81,7 @@ function useCronDelete(id: string, onDone: () => void) {
   })
 }
 
-/**
- * Delete one cron job, from the list row or from the detail header.
- *
- * The list row is a `role="button"` div with its own click and key handlers, and
- * React carries portalled events up the component tree rather than the DOM one —
- * so a click in the menu or the dialog, or Enter on the trigger, would otherwise
- * open the job. The wrapping span stops all three before they reach the row.
- */
+/** Delete one cron job, from the list row or from the detail header. */
 export function CronDeleteMenu({ job, variant, onDeleted }: {
   job: { id: string; name: string }
   variant: "row" | "header"
@@ -99,12 +92,7 @@ export function CronDeleteMenu({ job, variant, onDeleted }: {
   const Glyph = variant === "row" ? EllipsisVertical : MoreHorizontal
 
   return (
-    <span
-      className="contents"
-      onPointerDown={(event) => event.stopPropagation()}
-      onClick={(event) => event.stopPropagation()}
-      onKeyDown={(event) => event.stopPropagation()}
-    >
+    <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" size="icon" aria-label={`Actions for ${job.name}`} data-testid={`cron-actions-${job.id}`} className={TRIGGER_CLASS[variant]}>
@@ -131,6 +119,6 @@ export function CronDeleteMenu({ job, variant, onDeleted }: {
         pending={remove.isPending}
         error={remove.error}
       />
-    </span>
+    </>
   )
 }

@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readdirSync, statSync } from "node:fs";
-import { createRequire } from "node:module";
+import Module, { createRequire } from "node:module";
 import { dirname, join } from "node:path";
-import { addonFailureReport, isAddonLoadFailure } from "../runtime-guard.js";
+import { addonFailureReport, assertNativeRuntime, isAddonLoadFailure } from "../runtime-guard.js";
 
 const require = createRequire(import.meta.url);
 const prebuilds = (name: string) => join(dirname(require.resolve(`${name}/package.json`)), "prebuilds");
@@ -29,6 +29,23 @@ describe("addonFailureReport", () => {
     expect(addonFailureReport("better-sqlite3", "boom", "/opt/bs3")).toContain('cd "/opt/bs3" && npm run build-release');
     expect(addonFailureReport("node-pty", "boom", "/opt/pty"))
       .toContain('cd "/opt/pty" && npx --yes node-gyp rebuild');
+  });
+});
+
+describe("assertNativeRuntime", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  // The log marks only a line's start as an error, and a reader may keep just those lines.
+  it("gives its report to the sink with the reason on the first line, then exits", () => {
+    vi.spyOn(Module as unknown as { _load: () => unknown }, "_load").mockImplementation(() => {
+      throw Object.assign(new Error("wrong libc"), { code: "ERR_DLOPEN_FAILED" });
+    });
+    vi.spyOn(process.stderr, "write").mockReturnValue(true);
+    vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}`); });
+    const sink = vi.fn();
+
+    expect(() => assertNativeRuntime(sink)).toThrow("exit 1");
+    expect(sink).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^✗ hundredfold cannot start: .*better-sqlite3/));
   });
 });
 

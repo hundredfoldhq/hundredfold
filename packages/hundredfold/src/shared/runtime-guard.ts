@@ -79,17 +79,20 @@ function needsCompiledPty(): boolean {
   return /\/ld-musl-[^/\s]*\.so/.test(maps) && !existsSync(join(packageRoot("node-pty"), "build", "Release", "pty.node"));
 }
 
-function stop(report: string): never {
+type Sink = (report: string) => void;
+
+function stop(report: string, alsoTo?: Sink): never {
   process.stderr.write(report);
+  alsoTo?.(report.trim());
   process.exit(1);
 }
 
-function assertLoads(name: NativeModule, load: () => void): void {
+function assertLoads(name: NativeModule, load: () => void, alsoTo?: Sink): void {
   try {
     load();
   } catch (err) {
     if (!isAddonLoadFailure(err)) throw err; // unrelated failure: don't mask it
-    stop(addonFailureReport(name, (err as Error).message));
+    stop(addonFailureReport(name, (err as Error).message), alsoTo);
   }
 }
 
@@ -102,13 +105,15 @@ function assertLoads(name: NativeModule, load: () => void): void {
  *
  * Call this at every process entry that will load the session database (the CLI dispatcher and the
  * daemon entry), BEFORE anything imports either module.
+ *
+ * `alsoTo` gets the report too, for an entry whose stderr nobody sees.
  */
-export function assertNativeRuntime(): void {
-  if (Number(process.versions.napi) < REQUIRED_NODE_API) stop(unsupportedNodeReport());
+export function assertNativeRuntime(alsoTo?: Sink): void {
+  if (Number(process.versions.napi) < REQUIRED_NODE_API) stop(unsupportedNodeReport(), alsoTo);
   assertLoads("better-sqlite3", () => {
     const Database = require("better-sqlite3") as new (path: string) => { close(): void };
     new Database(":memory:").close();
-  });
-  if (needsCompiledPty()) stop(addonFailureReport("node-pty", "node-pty ships no binary for musl (Alpine)."));
-  assertLoads("node-pty", () => { require("node-pty"); });
+  }, alsoTo);
+  if (needsCompiledPty()) stop(addonFailureReport("node-pty", "node-pty ships no binary for musl (Alpine)."), alsoTo);
+  assertLoads("node-pty", () => { require("node-pty"); }, alsoTo);
 }

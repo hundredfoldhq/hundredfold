@@ -59,8 +59,8 @@ test("the repository has nothing left to rename outside the allowed places", () 
 
 test("the credit, the forwarder line and the portal default are kept only in the files that carry them", () => {
   const credit = `fork of [${OLD.title}](https://github.com/hristo2612/${OLD.codename})`
-  assert.equal(renameText(credit, keepPatternsFor("README.md")).text, credit)
   assert.equal(renameText(credit, keepPatternsFor("NOTICE")).text, credit)
+  assert.match(renameText(credit, keepPatternsFor("README.md")).text, /^fork of \[Hundredfold\]/)
   assert.match(renameText(credit, keepPatternsFor("packages/web/src/x.ts")).text, /^fork of \[Hundredfold\]/)
   const bin = `"${OLD.codename}": "./dist/bin/legacy-forwarder.js"`
   assert.equal(renameText(bin, keepPatternsFor("packages/hundredfold/package.json")).text, bin)
