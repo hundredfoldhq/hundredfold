@@ -8,9 +8,13 @@ export function text(value: unknown): string {
   return typeof value === 'string' ? value : refuse('that argument must be a string')
 }
 
+/** The dashboard keeps where it is, more than once: an address with no limit could fill its storage. */
+const MAX_PATH = 2_000
+
 /** A path inside the dashboard: never another origin's. */
 export function dashboardPath(value: unknown): string {
   const path = text(value)
+  if (path.length > MAX_PATH) refuse('that address is too long')
   return path.startsWith('/') && !path.startsWith('//') && !path.includes('\\') ? path : refuse(`"${path}" is not a page of the dashboard`)
 }
 

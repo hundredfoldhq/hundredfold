@@ -70,6 +70,25 @@ describe("PiEngine lifecycle", () => {
     });
   });
 
+  it("redacts a tool's output before cutting it short, so the cut cannot hide what names a secret", async () => {
+    const deltas: import("../../shared/types.js").StreamDelta[] = [];
+    const { promise, call } = await startStreamingRun((delta) => deltas.push(delta));
+    // Cut at 500, this ends before the `@` that says it holds a password.
+    const head = "postgres://admin:zz1secret";
+    const text = `${"x".repeat(499 - head.length - 1)} ${head}@db.invalid/app`;
+    call.proc.emitStdout(JSON.stringify({
+      type: "tool_execution_end", toolName: "bash", toolCallId: "call-1", result: { content: [{ type: "text", text }] },
+    }) + "\n");
+    call.proc.emitStdout(agentEnd("done") + "\n");
+    await flush();
+    call.proc.close(0);
+    await promise;
+
+    const [result] = deltas.filter((delta) => delta.type === "tool_result");
+    expect(result?.content).toContain("postgres://admin:");
+    expect(result?.content).not.toContain("zz1secret");
+  });
+
   it("records agent_end output but resolves only after the process closes", async () => {
     const { promise, call } = await startRun();
     let settled = false;
