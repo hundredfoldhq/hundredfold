@@ -90,8 +90,10 @@ chain, and only that day. Saving an order does the same for the later repeat's o
 **A day made early does not count towards a must-do's stack** until its own time to be made has come: its period's start less the repeat's
 own lead. `materialise` stops at the stack limit whichever days are open, so without this one day made for the 14th would stop a stack
 of 1 from making tomorrow's. The count is one function, used by `materialise`, by `unmade` in the previews, where such a day takes its
-place in the line when its turn comes, and by the "stack is full" notice. It leaves days out only for a repeat that something waits for, so
-one with no orders is counted as today. When its turn comes with the stack already full, there is one more open than the limit, and none
+place in the line when its turn comes, and by the "stack is full" notice. What leaves a day out is that it was made early,
+written down when it is made (`calendar_made_early`), and not whether an order exists now. Once the order is removed or the later repeat
+deleted, an early day that is still open would otherwise count at once, and stop the nearer ones. With no orders there is no such row, so
+the count is today's. When its turn comes with the stack already full, there is one more open than the limit, and none
 are made until there is room.
 
 **One rule for a matched day that still has no Todo** (its stack is full, it is on another person's calendar, or its day has not begun in
@@ -135,11 +137,18 @@ back is to open the Todo again.
 A person's own way back does not change: they open a skipped Todo again. No "undo the skip" is added.
 
 **Whose move it is**: that of whoever moved the earlier one, as a cascade's is. `settlePairs` reads the earlier Todo's latest move and
-passes on its actor, and in the detail its `actorSessionId`, `actorEmployee` and `onBehalfOf`. Every rule about members reads these:
-`transition()` starts no automation and queues no parent wake for one (`transitions.ts:312`, `:332`), and a board hook counts a member's
-employee as the member (`board-hooks/actor.ts:48`). A chain inherits them step by step. Moved as the calendar, a member's skip would
-start agents that a member may not start. A skip by the calendar itself is the calendar's, as today. The change log's row stays the
-calendar's, and `skippedFor` says why the Todo moved.
+passes on its actor, and in the detail its `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf`. Every rule about
+members reads these: `transition()` starts no automation and queues no parent wake for one (`transitions.ts:312`, `:332`), and a board
+hook counts a member's employee as the member (`board-hooks/actor.ts:48`, `:65`). A chain inherits them step by step. Moved as the
+calendar, a member's skip would start agents that a member may not start. A skip by the calendar itself is the calendar's, as today.
+`skippedFor` says why the Todo moved.
+
+The change log's row is written in the mover's name too, with their session, as `skipByHand` writes its own: one change set for each
+pair. The repair that follows takes its cause from that row (`repair-service.ts:102`, `causeOfSet`), and an at-risk hook is held back only
+when every cause is a member's. Written as the calendar, the row would stand for whoever set the later repeat. An event and a change row
+name people differently, so one function turns the first into the second: `operator` is `@operator`; `user:<id>` and `session:<id>` stay as
+they are; an employee's name with a session behind it is `employee:<name>`; one recorded for a person with no session behind it (`onBehalfOf`) is that person;
+the calendar is `SERIES_AUTHOR`. Passed on as it stands, `operator` would read as the system.
 
 **When it runs**: `settlePairs`, in `orders/skips.ts`, compares what is stored with what should be. It runs at the end of `sweepSeries`, and
 of `sweepOneSeries` for the repeats that wait for that one. A close by a person reaches it through `occurrenceChanged`. A skip by the

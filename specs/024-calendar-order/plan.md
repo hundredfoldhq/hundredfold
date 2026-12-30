@@ -11,7 +11,7 @@ those rows. Before the placer runs, one module turns all of them into plain fact
 wait for which, and how. The placer stays pure. It takes Todos earlier-first, starts each one after what it waits for, and lets go
 of what breaks an order. Skipping a pair's later one, and bringing it back, happen in the sweep that already skips repeats.
 
-Three additive tables, one `meta` row, two internal options on `transition()`, no new route, no agent tool and no config key.
+Four additive tables, one `meta` row, two internal options on `transition()`, no new route, no agent tool and no config key.
 
 ## What exists today
 
@@ -46,7 +46,7 @@ Checked on this branch with `main` at `32f981521` merged in. Paths are under `pa
 | `C/attention.ts:17` | A clause of the operator's attention queue | One more clause, for a held Todo |
 | `C/backfill.ts:10` | A one-time marker in `meta` | The same way, for the moment orders began (FR-037) |
 | `C/placement-schema.ts:79` | The change log's kinds of entity, held by a CHECK | Not touched: an order is recorded on its later one, as `todo_schedule` or `series` |
-| `hundredfold/src/work-items/migrate.ts:567` | How an additive table is registered | The three tables join at the end |
+| `hundredfold/src/work-items/migrate.ts:567` | How an additive table is registered | The four tables join at the end |
 | `hundredfold/src/work-items/relations.ts:23`, `:119` | Kinds of link, held by a CHECK, and how one is added | Read only, but for "Wait for another Todo" (R1) |
 | `hundredfold/src/work-items/relations.ts:166` | Who may remove a link | Why a set-aside link stays (FR-035) |
 | `hundredfold/src/work-items/dependency-release.ts:65` | Releases Todos from the `Blocked` column | Not touched |
@@ -71,7 +71,7 @@ journeys in a sandbox instance. **Performance**: SC-005. **Scale**: 200 open Tod
   starts nothing and spends nothing (A1).
 - **III**: no bug is claimed. The premise was run, not read (spec, "What exists today").
 - **IV**: rung 1 of the ladder. No tool, and no change to a tool's schema.
-- **V**: no extension point and no config key. The third table exists because a link's row cannot take a column (R1).
+- **V**: no extension point and no config key. Two of the tables exist because the rows of links and of occurrences cannot take a column (R1, R4).
 - **VI**: the rules are branching logic, so each row of the spec's FR-016 table and each arrow of data-model.md has a test, the
   clock is injected, and SC-001 is a randomised invariant beside the placer's others.
 - **VII**: the table above.
@@ -97,7 +97,7 @@ journeys in a sandbox instance. **Performance**: SC-005. **Scale**: 200 open Tod
 | P11 | One function, required by every writer, says whether a caller may read an earlier end | R7: those routes check only the Todo in the path, and nothing there knows of departments |
 | P12 | The calendar never adds a "Blocked by" link | R7: it would give members a power they do not have |
 | P13 | An order's change is a row of its own in the change log, and is not undone from there | R10: in the same image, it would break Undo for the fields saved with it |
-| P14 | A pair's later one is moved in the name of whoever moved the earlier one | R6: moved as the calendar, a member's skip would start agents a member may not start |
+| P14 | A pair's later one is moved in the name of whoever moved the earlier one | R6: moved as the calendar, on the Todo or in the change log, a member's skip would start agents a member may not start |
 
 ## Order of work
 
@@ -123,7 +123,7 @@ A usable first version is units A to D with orders set through the API. The scre
 
 ```text
 packages/hundredfold/src/calendar/orders/
-  schema.ts      # the three tables and the marker
+  schema.ts      # the four tables and the marker
   store.ts       # read and write rows; the operations of contracts/http.md
   graph.ts       # who has to wait for whom, and loops
   readers.ts     # which ends a caller may read

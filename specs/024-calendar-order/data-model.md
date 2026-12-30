@@ -1,6 +1,6 @@
 # Data Model: Order Between Todos on the Calendar
 
-Three tables, all additive, registered at the very end of `V2_ADDITIVE_TABLES`. Like the calendar's others they have no foreign
+Four tables, all additive, registered at the very end of `V2_ADDITIVE_TABLES`. Like the calendar's others they have no foreign
 keys, and a reader tolerates a missing Todo or repeat.
 
 ## `calendar_orders`
@@ -24,6 +24,11 @@ the link exists and is older than the row, so a link removed and added again sta
 ## `calendar_turns`
 
 `todo_id` primary key, `ended_at`. Research R5.
+
+## `calendar_made_early`
+
+`todo_id` primary key, `made_for`: the later Todo it was made early for. Written with the occurrence and never changed. An open day with a
+row here does not count towards its repeat's stack until its period's start less the repeat's lead (research R4).
 
 ## `meta.calendar_orders_since`
 
@@ -116,5 +121,5 @@ A later one from a repeat, while its period is running, is placed no later than 
 | `FixKind` | `set_aside_order`, with the order's id |
 | Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo |
 | Event of the move back | `undoneClose`, as an undo of a close has |
-| Both events | The actor, `actorSessionId`, `actorEmployee` and `onBehalfOf` of the earlier Todo's move |
+| Both events | The actor, `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf` of the earlier Todo's move. The skip's row in the change log has the same author |
 | Change log | A row of its own for each order changed, with no earlier id (research R10) |
