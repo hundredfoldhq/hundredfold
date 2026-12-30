@@ -57,6 +57,43 @@ describe("in front of what stays put", () => {
     expect(result.atRisk).toEqual([])
   })
 
+  it("is quick where every Todo of a phase waits for every one of the phase before", () => {
+    const phases = Array.from({ length: 20 }, (_, phase) => [`p${phase}a`, `p${phase}b`])
+    const orders = phases.slice(1).flatMap((phase, i) => phase.flatMap((later) => phases[i]!.map((earlier) => after(later, earlier))))
+    const input = snapshot({ todos: phases.flat().map((id) => todo(id, { estimateMin: 30 })), orders })
+    const started = performance.now()
+    run(input)
+    // Walking every path through them takes seconds.
+    expect(performance.now() - started).toBeLessThan(2000)
+  })
+
+  const PARTS = { members: ["S1", "S2"] }
+
+  /** A parent's two sub-Todos, both behind a later one placed by hand. */
+  function parts(s2: Partial<PlacerTodo> = {}, held = pinned("L", "10:00", "11:00")): PlacerSnapshot {
+    const todos = [todo("S1"), todo("S2", { estimateMin: 120, ...s2 }), todo("L")]
+    return snapshot({ todos, blocks: [held, movable("S1", "13:00", "14:00"), movable("S2", "14:00", "16:00")], orders: [after("L", "P", PARTS)] })
+  }
+
+  it.each([
+    ["there is room for one of them only", {}],
+    ["one of them is not the placer's to move", { autoSchedule: false }],
+  ])("moves no sub-Todo of an earlier parent when %s", (_, s2) => {
+    const first = run(parts(s2))
+    expect(first.result).toMatchObject({ adds: [], moves: [], removes: [] })
+  })
+
+  it("moves them both when both fit", () => {
+    const { plan } = run(parts({}, pinned("L", "12:00", "13:00")))
+    expect([timesOf(plan, "S1"), timesOf(plan, "S2")]).toEqual([["4 09:00-10:00"], ["4 10:00-12:00"]])
+  })
+
+  it("pulls no sub-Todo off its preferred time when the other does not fit in front", () => {
+    const todos = [todo("S1", { preferred: { time: "14:00", flexMin: 60 } }), todo("S2", { estimateMin: 180 }), todo("L", { fixed: { start: at(4, "12:00"), durationMin: 60 } })]
+    const { plan } = run(snapshot({ todos, orders: [after("L", "P", { ...PARTS, must: false })] }))
+    expect(timesOf(plan, "S1")).toEqual(["4 14:00-15:00"])
+  })
+
   it("goes in front of the start of a day that has no Todo yet", () => {
     const input = snapshot({
       todos: [todo("E")],

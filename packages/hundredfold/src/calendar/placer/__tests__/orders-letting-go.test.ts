@@ -88,6 +88,51 @@ describe("letting go what is broken", () => {
     for (const id of ids(10).slice(5)) expect(timesOf(moved, id)).toEqual(timesOf(input, id))
   })
 
+  const NO_TIME: [string, Partial<PlacerTodo>][] = [
+    ["only part of it can be planned", { estimateMin: 12_000 }],
+    ["no block of it fits any day", { estimateMin: 600, noChunks: true }],
+  ]
+
+  describe.each(NO_TIME)("behind a link that gets no time as %s", (_, grown) => {
+    it.each([true, false])("leaves what only comes after it where it is (must: %s)", (must) => {
+      const blocks = [block("e", "E", at(4, "09:00"), at(4, "10:00")), block("b", "B", at(4, "10:00"), at(4, "11:00")), block("c", "C", at(7, "14:00"), at(7, "15:00"))]
+      const todos = [todo("E", grown), todo("B"), todo("C")]
+      const { plan } = run(snapshot({ todos, blocks, orders: [after("B", "E", { must }), after("C", "B", { must: false })] }))
+      expect(timesOf(plan, "C")).toEqual(["7 14:00-15:00"])
+    })
+  })
+
+  it.each<[string, PlacerOrder[], Partial<PlacerTodo>]>([
+    ["another order holds", [after("C", "X", { hold: true })], {}],
+    ["is not scheduled automatically", [], { autoSchedule: false }],
+  ])("leaves what comes after a link that %s", (_, others, parts) => {
+    const blocks = [block("e", "E", at(4, "09:00"), at(4, "10:00")), block("b", "B", at(4, "10:00"), at(4, "11:00")), block("d", "D", at(4, "13:00"), at(4, "14:00"))]
+    const orders = [after("B", "E"), after("C", "B", { must: false }), after("D", "C", { must: false }), ...others]
+    const todos = [todo("E", { estimateMin: 120 }), todo("B"), todo("C", parts), todo("D")]
+    const { plan } = run(snapshot({ todos, blocks, orders }))
+    expect(timesOf(plan, "D")).toEqual(["4 13:00-14:00"])
+  })
+
+  it("judges a block a re-plan keeps against where its earlier one stood, in the one placement", () => {
+    const base = snapshot({ todos: [todo("E"), todo("L")], blocks: [block("l", "L", at(4, "10:00"), at(4, "11:00")), block("e", "E", at(4, "14:00"), at(4, "15:00"))], orders: [after("L", "E")] })
+    // L is inside the freeze window, and the only time in front of it is taken.
+    const settings = { ...base.settings, freezeWindowMin: 180 }
+    const input = { ...base, settings, external: [meeting("m", at(4, "09:00"), at(4, "10:00"), { bufferAfterMin: 0 })] }
+    expect(roundsOf(input, "replan")).toBe(1)
+  })
+
+  it("lets a late block move up into time that was cut as no longer wanted, whatever orders the calendar has", () => {
+    const todos = [todo("E"), todo("L"), todo("X", { estimateMin: 60 }), todo("U", { deadline: soft(at(4, "11:00")) })]
+    const blocks = [
+      pinned("E", "10:00", "12:00"),
+      block("x1", "X", at(4, "08:00"), at(4, "09:00"), { pinned: true, source: "person" }),
+      block("x2", "X", at(4, "09:00"), at(4, "10:00")),
+      block("u", "U", at(5, "09:00"), at(5, "10:00")),
+    ]
+    const { plan } = run(snapshot({ todos, blocks, orders: [after("L", "E")] }))
+    expect(timesOf(plan, "U")).toEqual(["4 09:00-10:00"])
+  })
+
   it("does not let go of an unrelated late block for time that what was let go wants again", () => {
     const blocks = [block("l", "L", at(4, "09:00"), at(4, "10:00")), pinned("E", "10:00", "11:00"), block("u", "U", at(5, "09:00"), at(5, "10:00"))]
     const todos = [todo("E"), todo("L"), todo("U", { deadline: soft(at(4, "10:00")) })]

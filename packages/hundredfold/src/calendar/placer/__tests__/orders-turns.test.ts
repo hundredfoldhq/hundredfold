@@ -52,6 +52,16 @@ describe("whose turn it is", () => {
     expect([timesOf(plan, "E"), timesOf(plan, "L")]).toEqual([["4 09:00-10:00"], ["4 10:00-11:00"]])
   })
 
+  it("is ranked by its own age among those whose turn is the same", () => {
+    const todos = [
+      todo("E", { priority: 1, createdAt: at(1, "00:00") }),
+      todo("X", { priority: 3, createdAt: at(2, "00:00") }),
+      todo("L", { priority: 3, createdAt: at(3, "00:00") }),
+    ]
+    const { plan } = run(snapshot({ todos, orders: [comes("L", "E")] }))
+    expect(["E", "X", "L"].map((id) => timesOf(plan, id)[0])).toEqual(["4 09:00-10:00", "4 10:00-11:00", "4 11:00-12:00"])
+  })
+
   it("ends when it is given a loop", () => {
     const { result } = run(snapshot({ todos: [todo("A"), todo("B")], orders: [comes("A", "B"), comes("B", "A")] }))
     expect(result.adds.length).toBeGreaterThan(0)

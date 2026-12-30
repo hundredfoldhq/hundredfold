@@ -9,7 +9,7 @@
  * done one had before they began are not in the snapshot: they stay (done-ahead.ts).
  */
 
-import { afterOf, atTurn, brokenIn, fillAhead, floorsOf, goingAhead, heldBack, inTurn, latestEnd, openedBy, toLetGo, untilFor, untilKept, withOpened, type After, type Floor, type Round } from "./after.js"
+import { afterOf, atTurn, brokenIn, fillAhead, floorsOf, goingAhead, goTogether, heldBack, inTurn, latestEnd, openedBy, toLetGo, untilFor, untilKept, withOpened, type After, type Floor, type Round } from "./after.js"
 import { ceilGrid, GRID_MIN, type Calendar } from "./free.js"
 import { freedAfter, freedSince, openTime, slideForward, type OpenTime } from "./freed.js"
 import { covers, overlaps, type Span } from "./intervals.js"
@@ -75,6 +75,8 @@ interface State {
   released: Released[]
   /** Blocks of open Todos this pass may move, by Todo, in time order. */
   movable: Map<string, PlanBlock[]>
+  /** Every job, in the order it is given time. */
+  jobs: readonly Job[]
   /** The calendar's orders, when it has any. */
   after?: After
   /** The blocks in `movable`, once they are all in it. */
@@ -93,7 +95,8 @@ const standing = (state: State) => ({ kept: state.kept, movable: state.moves })
 function aheadOf(state: State, job: Job, blocks: readonly PlanBlock[]): number {
   if (!state.after) return Infinity
   const latest = latestEnd(state.after, job.todo.id, standing(state))
-  return blocks.every((block) => !unfinished(state.calendar, block) || block.end <= latest) ? latest : Infinity
+  if (latest === Infinity || blocks.some((block) => unfinished(state.calendar, block) && block.end > latest)) return Infinity
+  return goTogether(state.after, job, state.jobs, standing(state), (member, taken) => probe(state, member, taken)) ? latest : Infinity
 }
 
 /**
@@ -332,7 +335,7 @@ function longestAlone(job: Job): number {
 export function blockRefusal(calendar: Calendar, job: Job, block: PlanBlock, others: readonly PlanBlock[]): BlockRefusal | null {
   const until = (of: Job) => Math.min(calendar.end, Math.max(calendar.horizonEnd, of.dueAt ?? 0))
   const options: PassOptions = { mode: "repair", urgent: new Set(), until }
-  const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map(), moves: new Set() }
+  const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map(), moves: new Set(), jobs: [] }
   others.forEach((other) => keep(state, other))
   const hit = collision(state, block)
   if (hit) return refusal(hit)
@@ -430,13 +433,19 @@ function cutExcess(state: State, job: Job): void {
 /**
  * The time of other jobs' let-go blocks that they will ask for again, on a calendar with orders, where much may be let go at once.
  * Taken for free, it would let go of a late block whose work then finds none, and goes much later. Where it does stay free, the next
- * repair moves that block.
+ * repair moves that block. A job whose work is all planned asks for nothing.
  */
 function wantedBack(state: State, job: Job): PlanBlock[] {
   const { after } = state
   if (!after) return []
-  const wants = (id: string) => id !== job.todo.id && after.jobs.get(id)?.schedulable === true
-  return state.released.filter(({ block, reason }) => reason !== LATE && wants(block.todoId)).map(({ block }) => block)
+  const asked = state.released.filter(({ block, reason }) => reason !== LATE && block.todoId !== job.todo.id).map(({ block }) => block)
+  // Each Todo's answer is worked out once: much may be let go, and this is asked for every job with a late block.
+  const wants = new Map<string, boolean>()
+  for (const { todoId } of asked) {
+    const other = after.jobs.get(todoId)
+    if (!wants.has(todoId)) wants.set(todoId, other?.schedulable === true && other.need > plannedMin(state.calendar, ownBlocks(state, other)))
+  }
+  return asked.filter((block) => wants.get(block.todoId))
 }
 
 /**
@@ -724,8 +733,8 @@ function takeStock(calendar: Calendar, options: PassOptions): { state: State; jo
   const { snapshot } = calendar
   const made = snapshot.todos.map((todo) => makeJob(calendar, todo))
   const after = afterOf(calendar, made)
-  const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map(), moves: new Set(), after }
   const jobs = inTurn(made, options.urgent, after)
+  const state: State = { calendar, options, work: workloadOf(calendar), kept: [], released: [], movable: new Map(), moves: new Set(), jobs, after }
   const byId = new Map(jobs.map((job) => [job.todo.id, job]))
   const existing = snapshot.blocks.map(toPlanBlock)
   // Held by another calendar, and no more to this one than time that is taken and work that is planned.
@@ -751,7 +760,12 @@ function outcome(state: State, jobs: Job[], left: Map<string, number>, work: Wor
 
 /** Lets go at a job's turn what of it starts too soon, so that it is placed again at once; `turned` takes them by id. */
 function releaseEarly(state: State, job: Job, work: Workload, turned: Array<[string, string]>): Workload {
-  const early = state.after ? atTurn(state.after, job, standing(state)) : []
+  const trial = (one: Job, blocks: readonly PlanBlock[]) => {
+    const { work: taken, filling } = probe(state, one, blocks)
+    const placed = fill(state.calendar, taken, filling, until(state, one))
+    return { placed: placed.reduce((sum, span) => sum + span.end - span.start, 0), left: filling.left }
+  }
+  const early = state.after ? atTurn(state.after, job, standing(state), trial) : []
   if (early.length === 0) return work
   for (const [block, reason] of early) {
     drop(state, block, reason)

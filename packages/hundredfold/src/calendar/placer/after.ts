@@ -244,10 +244,14 @@ export function toLetGo(after: After, standing: Standing, found: ReadonlyMap<str
   return [...now]
 }
 
+/** Whether an order whose say no placement changes gives this later one no time. */
+const heldFast = (after: After, later: string, blocks: readonly PlanBlock[]): boolean =>
+  (after.behind.get(later) ?? []).some((order) => settled(after, order) && orderFloor(after, order, blocks) === Infinity)
+
 /**
  * The blocks behind a link that is let go: those that start before it could end at the soonest, which is where it may start and the work
  * it has left, passed on from one to the next. In a full calendar they hold the very time it needs, so that it finds none and they do not
- * read as broken. One with enough of a gap in front of it stays, and so does all behind it.
+ * read as broken. One with enough of a gap in front of it stays, and so does all behind it, as does all behind one that gets no time.
  */
 function behindOf(after: After, job: Job, { kept, movable }: Standing): PlanBlock[] {
   const { calendar } = after
@@ -256,7 +260,7 @@ function behindOf(after: After, job: Job, { kept, movable }: Standing): PlanBloc
   const follow = (id: string, ends: number): void => {
     for (const { later } of after.ahead.get(id) ?? []) {
       const next = after.jobs.get(later)
-      if (!next || seen.has(later)) continue
+      if (!next?.schedulable || seen.has(later) || heldFast(after, later, kept)) continue
       seen.add(later)
       const ahead = kept.filter((block) => block.todoId === later && unfinished(calendar, block))
       const early = ahead.filter((block) => block.start < ends && movesFor(after, movable, block))
@@ -270,16 +274,39 @@ function behindOf(after: After, job: Job, { kept, movable }: Standing): PlanBloc
   return found
 }
 
+/** What placing a job's remaining work beside these blocks would come to: the minutes placed, and those left over. */
+export type Trial = (job: Job, blocks: readonly PlanBlock[]) => { placed: number; left: number }
+
+/**
+ * Whether a link finds time with `blocks` as all the calendar holds. What it waits for may have been squeezed by those behind it:
+ * then each has to get all of its time, and where the link may start follows from there. One that is short all the same is short for
+ * want of room, and taking those behind would only hand it their time. With none of them short, the link itself has to find some.
+ */
+function findsRoom(after: After, job: Job, blocks: readonly PlanBlock[], trial: Trial): boolean {
+  const waited = (after.behind.get(job.todo.id) ?? []).flatMap((order) => order.members.flatMap((id) => after.jobs.get(id) ?? []))
+  let short = false
+  for (const member of waited.filter((one) => one.schedulable)) {
+    const { placed, left } = trial(heldBack(after, member, blocks), blocks)
+    if (left > 0) return false
+    short ||= placed > 0
+  }
+  return short || trial(job, blocks).placed > 0
+}
+
 /**
  * What is let go at a job's own turn, when all it waits for is settled: its blocks that start too soon, and with them what is behind it.
  * What comes after is then compared with where it goes: compared only at the end, each pass would find one more link of a chain.
+ * One that gets no time even so goes alone: what is behind it is judged at its own turn.
  */
-export function atTurn(after: After, job: Job, standing: Standing): Array<[PlanBlock, string]> {
+export function atTurn(after: After, job: Job, standing: Standing, trial: Trial): Array<[PlanBlock, string]> {
   const orders = after.behind.get(job.todo.id)
   if (!orders) return []
   const early = tooSoon(after, standing, new Map([[job.todo.id, floorFrom(orders, (order) => orderFloor(after, order, standing.kept))]]))
   if (early.length === 0) return early
-  return [...early, ...behindOf(after, job, standing).map((block): [PlanBlock, string] => [block, BEFORE])]
+  const behind = behindOf(after, job, standing)
+  const gone = new Set([...early.map(([block]) => block), ...behind])
+  if (behind.length === 0 || !findsRoom(after, job, standing.kept.filter((block) => !gone.has(block)), trial)) return early
+  return [...early, ...behind.map((block): [PlanBlock, string] => [block, BEFORE])]
 }
 
 /** What a pass left broken that it may move, by block id. */
@@ -354,18 +381,21 @@ function heldStart(after: After, job: Job, { kept, movable }: Standing): number 
  * The latest a Todo may end for what comes after it and stays where it is, or Infinity. A later one that does not stay passes on its
  * own latest end, less its work.
  */
-export function latestEnd(after: After, id: string, standing: Standing, seen: Set<string> = new Set()): number {
-  if (seen.has(id)) return Infinity
-  seen.add(id)
+export function latestEnd(after: After, id: string, standing: Standing, known: Map<string, number> = new Map()): number {
+  const answered = known.get(id)
+  if (answered !== undefined) return answered
+  // Infinity while it is worked out, which stops a loop. Kept after that: there are far more ways through the orders than Todos.
+  known.set(id, Infinity)
   const ends = (after.ahead.get(id) ?? []).map((order) => {
     if (order.laterStart) return toMin(order.laterStart)
     const later = after.jobs.get(order.later)
     if (!later || later.todo.closed) return Infinity
     const held = heldStart(after, later, standing)
-    return held < Infinity ? held : latestEnd(after, order.later, standing, seen) - ceilGrid(later.need)
+    return held < Infinity ? held : latestEnd(after, order.later, standing, known) - ceilGrid(later.need)
   })
-  seen.delete(id)
-  return ends.reduce((first, end) => Math.min(first, end), Infinity)
+  const end = ends.reduce((first, one) => Math.min(first, one), Infinity)
+  known.set(id, end)
+  return end
 }
 
 /** All the work of `filling` before `latest`, taken into `work`, or nothing at all. */
@@ -389,8 +419,9 @@ interface Wanting {
 }
 
 function wanting(after: After, jobs: readonly Job[], standing: Standing): Wanting[] {
+  const known = new Map<string, number>()
   return jobs.flatMap((job) => {
-    const latest = job.schedulable ? latestEnd(after, job.todo.id, standing) : Infinity
+    const latest = job.schedulable ? latestEnd(after, job.todo.id, standing, known) : Infinity
     if (latest === Infinity) return []
     const late = standing.kept.filter((block) => block.todoId === job.todo.id && block.end > latest && standing.movable.has(block))
     return [{ job, latest, late }]
@@ -406,20 +437,64 @@ function fitting(after: After, job: Job, blocks: readonly PlanBlock[], latest: n
   return placed.map(({ start, end }) => ({ start, end, id: null, todoId: job.todo.id, source: "placer", pinned: false, doneMin: 0, reason: null }))
 }
 
+/** The jobs that are one earlier one's members with this one, itself among them, in the order given. */
+function together(after: After, job: Job, jobs: readonly Job[]): Job[] {
+  const ids = new Set([job.todo.id])
+  // A set takes what is added to it while it is walked.
+  for (const id of ids) for (const order of after.ahead.get(id) ?? []) order.members.forEach((member) => ids.add(member))
+  return jobs.filter((one) => ids.has(one.todo.id) && !one.todo.closed)
+}
+
+/** Whether all of a job's work can lie before `latest` beside `trial`, which takes what is placed of it. */
+function goes(after: After, job: Job, latest: number, trial: PlanBlock[], probe: Probe): boolean {
+  if (latest === Infinity) return true
+  if (!job.schedulable) {
+    const open = trial.filter((block) => block.todoId === job.todo.id && unfinished(after.calendar, block))
+    return open.every((block) => block.end <= latest) && (job.need === 0 || covers(job, open))
+  }
+  const placed = fitting(after, heldBack(after, job, trial), trial, latest, probe)
+  trial.push(...(placed ?? []))
+  return placed !== null
+}
+
+/**
+ * Whether the other members of an earlier one let this job go in front: they all fit there with it, or it has none. The work of each
+ * is the earlier one's own (FR-019), and none goes in front without the rest.
+ */
+export function goTogether(after: After, job: Job, jobs: readonly Job[], standing: Standing, probe: Probe): boolean {
+  const members = together(after, job, jobs)
+  if (members.length < 2) return true
+  const trial = [...standing.kept]
+  return members.every((member) => goes(after, member, latestEnd(after, member.todo.id, standing), trial, probe))
+}
+
 /**
  * The blocks to let go so that earlier ones move in front of what stays put. They are tried together, earliest first, each beside where
- * the ones before it came out, and a job's blocks are let go only when all of its work fits in front.
+ * the ones before it came out, and blocks are let go only when all of the earlier one's work fits in front.
  */
 export function goingAhead(after: After, jobs: readonly Job[], standing: Standing, probe: Probe): PlanBlock[] {
   const tried = wanting(after, jobs, standing)
   if (tried.every(({ late }) => late.length === 0)) return []
-  const late = new Set(tried.flatMap((one) => one.late))
-  const trial = standing.kept.filter((block) => !late.has(block))
-  return tried.flatMap((one) => {
-    const placed = fitting(after, heldBack(after, one.job, trial), trial, one.latest, probe)
-    trial.push(...(placed ?? one.late))
-    return placed ? one.late : []
-  })
+  // Those of which some work stays behind. To begin with, where a member the placer cannot move has it there.
+  const stuck = new Set<Job>()
+  for (const { job } of tried) {
+    const fixed = together(after, job, jobs).filter((member) => !member.schedulable)
+    if (fixed.some((member) => !goes(after, member, latestEnd(after, member.todo.id, standing), [...standing.kept], probe))) stuck.add(job)
+  }
+  for (;;) {
+    const late = new Set(tried.flatMap((one) => (stuck.has(one.job) ? [] : one.late)))
+    const trial = standing.kept.filter((block) => !late.has(block))
+    // One of several members that does not fit takes the others with it, which have been tried already: all are tried again.
+    const again = tried.some((one) => {
+      if (stuck.has(one.job) || goes(after, one.job, one.latest, trial, probe)) return false
+      const members = together(after, one.job, jobs)
+      members.forEach((member) => stuck.add(member))
+      if (members.length > 1) return true
+      trial.push(...one.late)
+      return false
+    })
+    if (!again) return tried.flatMap((one) => (stuck.has(one.job) ? [] : one.late))
+  }
 }
 
 /* ── What is not kept ───────────────────────────────────────────────────────── */
