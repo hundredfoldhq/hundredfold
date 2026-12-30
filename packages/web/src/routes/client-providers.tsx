@@ -18,6 +18,7 @@ import { calendarEnabledRead } from "@/routes/todos/task-page/schedule/use-calen
 import { TodoPrefixContext } from "@/components/chat/todo-prefix-context"
 import { useTodoPrefixes } from "@/hooks/use-todo-prefixes"
 import { Notices } from "@/components/ui/notices"
+import { AskHost } from "@/components/ask-host"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
 import { AgentEmojiProvider } from "@/components/ui/agent-emoji"
@@ -77,6 +78,7 @@ function OperatorProviders({ children }: { children: ReactNode }) {
           {/* Before the host bridge, so the sink is registered by the
               time a frame can route into it. */}
           <Notices />
+          <AskHost />
           <CascadeCloseHost />
           <PrivateBoardMoveHost />
           <PageHostBridge />

@@ -4,7 +4,9 @@ import type { ReactNode } from 'react'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { GatewayEvent, GatewayEventListener } from '@hundredfold/gateway-events'
+import { askConfirm } from '@/lib/ask'
 import { ClientProviders } from '@/routes/client-providers'
+import { answerAsk } from '@/test/ask'
 import { host } from '../host'
 import { clearHostBridge, hostNotificationSink } from '../host-bridge'
 import { resetHostEvents } from '../host-events'
@@ -83,6 +85,15 @@ it('registers itself as the sink, so a browser notice reaches the screen', () =>
   act(() => host.notify('the mailbox is unreachable', 'error'))
 
   expect(screen.getByText('the mailbox is unreachable')).not.toBeNull()
+})
+
+/* The same shipped tree has to hold the host of the dashboard's own questions: without it every one waits for ever. */
+it("draws the dashboard's own questions", async () => {
+  mountDashboard()
+  let answer!: Promise<boolean>
+  act(() => { answer = askConfirm({ title: 'Go on?', action: 'Yes' }) })
+  await answerAsk('Yes')
+  await expect(answer).resolves.toBe(true)
 })
 
 /* The surface has to be mounted ahead of the bridge, not merely alongside it:

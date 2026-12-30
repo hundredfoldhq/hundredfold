@@ -316,6 +316,8 @@ every surface is opaque, and nothing blurs. A change to how it looks is faulted 
 - The dashboard tells the person something no screen shows with `raiseNotice` (`lib/notices.ts`); a
   custom app's `host.notify` lands on the same surface (`components/ui/notices.tsx`). The visible
   cap is per source, so apps' notices can never push one of the dashboard's off the screen.
+- The dashboard asks with `askConfirm`, `askText` or `showText` (`lib/ask.ts`), never `window.confirm` or
+  `window.prompt`: the Apple shells' web view draws none of the browser's dialogs. oxlint's `no-alert` enforces it.
 
 **Surfaces.**
 
