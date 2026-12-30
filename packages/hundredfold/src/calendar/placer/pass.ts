@@ -9,7 +9,7 @@
  * done one had before they began are not in the snapshot: they stay (done-ahead.ts).
  */
 
-import { afterOf, brokenIn, fillAhead, floorsOf, goingAhead, heldBack, inTurn, latestEnd, openedBy, toLetGo, untilFor, untilKept, withOpened, type After, type Floor } from "./after.js"
+import { afterOf, atTurn, brokenIn, fillAhead, floorsOf, goingAhead, heldBack, inTurn, latestEnd, openedBy, toLetGo, untilFor, untilKept, withOpened, type After, type Floor, type Round } from "./after.js"
 import { ceilGrid, GRID_MIN, type Calendar } from "./free.js"
 import { freedAfter, freedSince, openTime, slideForward, type OpenTime } from "./freed.js"
 import { covers, overlaps, type Span } from "./intervals.js"
@@ -735,21 +735,38 @@ function outcome(state: State, jobs: Job[], left: Map<string, number>, work: Wor
   return { ...pass, floors, open: { ...openTime(calendar, work), floors: new Map([...floors].map(([id, floor]) => [id, floor.at])) } }
 }
 
-/** One placement, with `found` let go from the start: what it came to, and what it left broken. */
-function onePass(calendar: Calendar, options: PassOptions, found: ReadonlyMap<string, string>) {
+/** Lets go at a job's turn what of it starts too soon, so that it is placed again at once; `turned` takes them by id. */
+function releaseEarly(state: State, job: Job, work: Workload, turned: Array<[string, string]>): Workload {
+  const early = state.after ? atTurn(state.after, job, standing(state)) : []
+  if (early.length === 0) return work
+  for (const [block, reason] of early) {
+    drop(state, block, reason)
+    turned.push([block.id!, reason])
+  }
+  return workOf(state.calendar, state.kept)
+}
+
+/**
+ * One placement, with `found` let go from the start: what it came to, and what it left broken. One that let anything go at a turn is
+ * thrown away, so that the time it left is offered to every job.
+ */
+function onePass(calendar: Calendar, options: PassOptions, found: ReadonlyMap<string, string>): Round<Omit<Pass, "rounds">> {
   const { state, jobs } = takeStock(calendar, options)
   jobs.forEach((job) => trim(state, job))
   makeWay(state, jobs, found)
   jobs.forEach((job) => releaseLate(state, job))
   let work = workOf(calendar, state.kept)
   const left = new Map<string, number>()
+  const turned: Array<[string, string]> = []
   for (const unordered of jobs) {
     // Everything it waits for is settled by now.
     const job = ordered(state, unordered)
+    work = releaseEarly(state, job, work, turned)
     keepPreviewTime(state, job, work)
     work = reconsiderAway(state, job, work)
     fillJob(state, job, work, left)
   }
+  if (turned.length > 0) return { pass: null, broken: turned }
   work = fillFreed(state, new Map(jobs.map((job) => [job.todo.id, job])), work)
   return { pass: outcome(state, jobs, left, work), broken: state.after ? brokenIn(state.after, standing(state)) : [] }
 }

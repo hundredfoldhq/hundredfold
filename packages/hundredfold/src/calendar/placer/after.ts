@@ -244,22 +244,39 @@ export function toLetGo(after: After, standing: Standing, found: ReadonlyMap<str
   return [...now]
 }
 
+/**
+ * A later one's blocks that start too soon at its own turn, when all it waits for is settled. They are let go there, and what comes after
+ * it is then compared with where it goes: compared only at the end, each pass would find one more link of a chain.
+ */
+export function atTurn(after: After, job: Job, standing: Standing): Array<[PlanBlock, string]> {
+  const orders = after.behind.get(job.todo.id)
+  if (!orders) return []
+  return tooSoon(after, standing, new Map([[job.todo.id, floorFrom(orders, (order) => orderFloor(after, order, standing.kept))]]))
+}
+
 /** What a pass left broken that it may move, by block id. */
 export function brokenIn(after: After, standing: Standing): Array<[string, string]> {
   return tooSoon(after, standing, floorsOf(after, standing.kept)).flatMap(([block, reason]): Array<[string, string]> =>
     block.id === null ? [] : [[block.id, reason]])
 }
 
+/** One placement: what it came to, unless it is to be thrown away, and the blocks it found broken. */
+export interface Round<T> {
+  pass: T | null
+  broken: ReadonlyArray<readonly [string, string]>
+}
+
 /**
  * Places the calendar until no order is broken by a block the placer may move: each time with those found broken let go from the
  * start. The set only grows, and holds only blocks the calendar already had, so this ends.
  */
-export function untilKept<T>(run: (found: ReadonlyMap<string, string>) => { pass: T; broken: Array<[string, string]> }): T & { rounds: number } {
+export function untilKept<T>(run: (found: ReadonlyMap<string, string>) => Round<T>): T & { rounds: number } {
   const found = new Map<string, string>()
   for (let rounds = 1; ; rounds++) {
     const { pass, broken } = run(found)
     const more = broken.filter(([id]) => !found.has(id))
-    if (more.length === 0) return { ...pass, rounds }
+    // A pass that is thrown away let something go that was not let go from its start, so the next one is told of more.
+    if (pass && more.length === 0) return { ...pass, rounds }
     for (const [id, reason] of more) found.set(id, reason)
   }
 }
@@ -278,13 +295,10 @@ export function heldBack(after: After, job: Job, blocks: readonly PlanBlock[]): 
   return { ...job, notBefore: floor, ...(floor > after.calendar.earliest ? { ordered: true as const } : {}) }
 }
 
-/**
- * How far a job may be placed: an order never moves one from a repeat out of its period while that runs. Its deadline is the end of
- * its period.
- */
+/** How far a job may be placed: an order never moves one from a repeat out of its period while that runs. */
 export function untilFor(calendar: Calendar, job: Job, until: number): number {
-  const running = job.todo.periodStart !== undefined && job.dueAt !== null && job.dueAt > calendar.now
-  return job.ordered && running ? Math.min(until, job.dueAt!) : until
+  const end = job.ordered && job.todo.periodEnd ? toMin(job.todo.periodEnd) : -Infinity
+  return end > calendar.now ? Math.min(until, end) : until
 }
 
 /** The time in front of a floor that has fallen since `was`, open to that later one alone. */
