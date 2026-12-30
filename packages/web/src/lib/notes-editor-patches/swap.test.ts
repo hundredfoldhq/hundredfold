@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { distanceToSegment } from './distance-to-segment'
 import * as clean from './clean-canvas'
 import { filenameFromDisposition } from './content-filename'
+import { letterLabel } from './letter-label'
 import { markupToNode } from './markup-to-node'
 import { toRoman } from './roman-numeral'
 import { segmentEllipsePoints } from './segment-ellipse'
@@ -16,6 +17,7 @@ import { pointAt, pointAtLength } from './polyline-point'
 import { PriorityQueue } from './priority-queue'
 import { segmentsCross } from './segments-cross'
 
+vi.mock('./letter-label', () => ({ letterLabel: vi.fn(() => 'letters') }))
 vi.mock('./roman-numeral', () => ({ toRoman: vi.fn(() => 'ours') }))
 vi.mock('./segment-ellipse', () => ({ segmentEllipsePoints: vi.fn(() => [[5, 6]]) }))
 vi.mock('./distance-to-segment', () => ({ distanceToSegment: vi.fn(() => 0) }))
@@ -58,13 +60,15 @@ describe("the editor's packages", () => {
     expect([point[0], point[1]]).toEqual([5, 6])
   })
 
-  it('ask our module for the numeral of a numbered item', async () => {
+  it('ask our modules for the numeral and the letters of a numbered item', async () => {
     // The list package does not export this, so it is reached by the path of the file it is in.
     const list = createRequire(createRequire(import.meta.url).resolve('@blocksuite/affine/blocks/list'))
     const file = path.join(path.dirname(list.resolve('@blocksuite/affine-block-list')), 'utils/get-number-prefix.ts')
     const { getNumberPrefix } = await import(/* @vite-ignore */ file)
     expect(getNumberPrefix(4, 2)).toBe('ours.')
     expect(toRoman).toHaveBeenCalledWith(4)
+    expect(getNumberPrefix(4, 1)).toBe('letters.')
+    expect(letterLabel).toHaveBeenCalledWith(3)
   })
 
   it('ask our module how far a point is from an edge', () => {

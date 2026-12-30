@@ -138,6 +138,15 @@ export const SWAPS = [
     module: "roman-numeral.ts",
     ours: (from) => ({ import: `import { toRoman as number2roman } from ${from};`, body: "export { number2roman };\n" }),
   },
+  {
+    package: "affine-block-list",
+    file: "utils/get-number-prefix",
+    name: "number2letter",
+    declaration: "function number2letter(",
+    closing: "\n}\n",
+    module: "letter-label.ts",
+    ours: (from) => ({ import: `import { letterLabel as number2letter } from ${from};`, body: "" }),
+  },
 ];
 
 const pathOf = (swap, built, extension) =>

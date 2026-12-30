@@ -333,6 +333,7 @@ own. Not everything borrowed is MIT, BSD or Apache: the following is not shipped
 | `distToSegment` and its helpers | `global/src/gfx/math.ts` | [answer 1501725](https://stackoverflow.com/a/1501725), CC BY-SA 4.0, with no comment naming it |
 | `lineEllipseIntersects` | `global/src/gfx/math.ts` | [an article](https://raw.org/math/computer-graphics/line-segment-ellipse-intersection/) with no licence, which the code calls its reference |
 | `number2roman` | `affine-block-list/src/utils/get-number-prefix.ts` | [a gist](https://gist.github.com/imilu/00f32c61e50b7ca296f91e9d96d8e976) with no licence |
+| `number2letter` | the same file | [Stack Overflow answer 8241071](https://stackoverflow.com/a/8241071), CC BY-SA 3.0, with no comment naming it |
 | `Polyline.pointAt` and `pointAtLen` | `global/src/gfx/polyline.ts` | From AntV X6, whose file follows JointJS, which is MPL-2.0 |
 | `PriorityQueue` | `affine-block-surface/src/utils/priority-queue.ts` | Course code, found in [a copy](https://gist.github.com/Prottoy2938/5bf843aedf613c1ea38f352a62bd5752) with no licence |
 | `getFilenameFromContentDisposition` | `affine-shared/src/utils/file/header-value-parser.ts` | Source not found, but written unlike the code around it |
@@ -479,16 +480,24 @@ read, and it is not counted among the unread below.
 | `global/src/gfx` | 255 | 27 | 2 |
 | The rest of the four places | 281 | 23 | 12 |
 | `affine-shared` and `std` | 265 | 6 | 0 |
+| The other packages, first half | 164 | 7 | 1 |
+| The other packages, second half | 170 | 6 | 0 |
 
 **Checked again.** A second reviewer drew 40 of the 655 functions marked own work at random (33 of them shipped), and
 read the 21 shipped ones with the most algorithm in them. No copy found. A sample that size would most likely miss a
 handful of wrong verdicts, so this finds no fault with the reading and does not show the list is clean.
 
-**Not read yet:** 334 functions in the other packages, which wait until the parts we leave out are cut from the build.
+All 1,135 functions on the list have been read. The list was made before the last of the parts we leave out are cut from
+the build; after that it is to be made again, and whatever is new on it read.
 
-**What is left over, an open risk.** Code copied without credit can still be in what was not read, or among the functions
-read and taken for the authors' own. A reader cannot prove that anything is original. The editor's authors often leave a
-source unnamed, so the rest, and any new version, should be assumed to hold some.
+Two were left as **cannot tell**, both with a small suspicion: the download through a temporary link in
+`file-exporter.ts`, which is how [a Stack Overflow answer](https://stackoverflow.com/a/18197341) does it and is hardly
+anybody's, and the drawing of the rotate and resize cursors in `affine-widget-edgeless-selected-rect/src/utils.ts`, for
+which no source was found.
+
+**What is left over, an open risk.** Code copied without credit can still be in what was not on the list, or among the
+functions read and taken for the authors' own. A reader cannot prove that anything is original. The editor's authors often leave a
+source unnamed, so what was not read, and any new version, should be assumed to hold some.
 
 ## 9. Security fixes in `blocksuite/` since 0.22.4
 

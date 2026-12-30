@@ -17,7 +17,8 @@ tldraw vector maths and geometry: global/src/gfx/model/vec.ts, bound.ts, gfx/bou
 https://github.com/tldraw/tldraw at 24cad6959f59, when it was MIT
 Copyright (c) 2022 tldraw GB Ltd
 
-Excalidraw (wheel delta, freehand hit test, ellipse nearest point, connector labels)
+Excalidraw (wheel delta, freehand hit test, ellipse nearest point, connector labels; wrapping, measuring and the
+right-to-left test of canvas text: affine-gfx-text/src/element-renderer/utils.ts)
 https://github.com/excalidraw/excalidraw
 Copyright (c) 2020 Excalidraw
 
