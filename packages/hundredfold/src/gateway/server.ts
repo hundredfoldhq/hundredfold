@@ -846,7 +846,7 @@ export async function startGateway(
     const connector = createConnector(instance);
     connector.onMessage((msg) => {
       const emp = instance.employee ? employeeRegistry.get(instance.employee) : undefined;
-      routeConnectorMessage(sessionManager, msg, connector, emp).catch((err) => {
+      routeConnectorMessage(sessionManager, msg, connector, emp, employeeRegistry).catch((err) => {
         reportRegistryFault(err, `connector ${instance.id}`);
         logger.error(`${instance.id} route error: ${err instanceof Error ? err.message : err}`);
       });
