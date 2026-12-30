@@ -7,6 +7,12 @@ describe('markupToNode', () => {
     expect(markupToNode<HTMLElement>('  <p>one</p>  ').outerHTML).toBe('<p>one</p>')
   })
 
+  it('does not return the white space a dropped doctype or stray tag leaves in front', () => {
+    for (const markup of ['<!doctype html> <p>one</p>', '</div>\n<p>one</p>']) {
+      expect(markupToNode<HTMLElement>(markup).nodeName).toBe('P')
+    }
+  })
+
   it('makes an element that only a table may hold', () => {
     expect(markupToNode<HTMLElement>('<td>cell</td>').tagName).toBe('TD')
   })
