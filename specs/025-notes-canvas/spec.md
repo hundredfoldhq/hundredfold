@@ -159,8 +159,8 @@ same.
 
 ### User Story 5 - Find anything (Priority: P2)
 
-Search in Notes, the command palette and the agents' search all find words in both kinds of note, canvas cards included,
-say which kind each result is, and open at the right place.
+Search in Notes and the command palette find words in both kinds of note, canvas cards included, say which kind each
+result is, and open at the right place. The agents' search does the same when it asks for human notes (FR-016).
 
 **Independent Test**: search for a word that is only on a canvas card, from each of the three places.
 
@@ -309,17 +309,21 @@ editing; both type while an agent edits; the owner takes the access back, and th
 - **FR-030**: An owner MUST be able to share a note with a person who has an account, to read or to edit, and to change or
   take back that access. A change MUST apply at once, to pages already open too.
 - **FR-031**: A chat MUST NOT reach a human note except in two ways. **Through its person**: it acts for somebody who can
-  read the note, with full access, by today's rules. **Because the note is open** to the company's agents (FR-034): nobody
-  except the note's owner is behind the chat, and it may be nobody at all.
+  read the note, with full access, by today's rules, and nobody except that person is behind the chat. **Because the note
+  is open** to the company's agents (FR-034): nobody except the note's owner is behind the chat, and it may be nobody at
+  all.
 
   The people **behind** a chat are everyone who:
   - started or dispatched it, wrote in it, or woke it;
-  - wrote the title, the body or a comment of the Todo it works on, judged each time it reaches for a note, so a restart
-    changes nothing;
-  - last wrote the prompt of the cron job or hook that started it, or set that hook off;
+  - wrote or edited the title or body of the Todo it works on, or commented on it, judged each time it reaches for a note,
+    so a restart changes nothing. Text since edited out or deleted still counts for a chat that could have read it;
+  - wrote or edited the prompt of the cron job or hook that started it, or set that hook off;
   - is behind the chat that started it, messaged it, or that it is a copy of.
 
-  A person who is unknown or was not recorded counts as somebody else once the operator's account is confirmed.
+  Where an agent wrote any of that text, everyone behind that agent's chat counts as having written it. A person who is
+  unknown or was not recorded counts as somebody else once the operator's account is confirmed. That is never the same as
+  nobody. Cron jobs and hooks from before this feature have no recorded author, so the app MUST list them for the
+  operator, who can take each one on as their own after seeing its prompt. No agent can do that for them.
 
   | The chat | Through its person | Open notes |
   | --- | --- | --- |
@@ -332,6 +336,8 @@ editing; both type while an agent edits; the owner takes the access back, and th
   | Scheduler run | Nothing | Only on the owner's own calendar |
   | Heartbeat, scheduled message, a child's reply | As the chat it lands in, judged again on delivery | The same test |
   | Custom app and its chats, and any kind not listed | Nothing | Nothing |
+
+  The middle column also needs nobody except that person to be behind the chat.
 
 - **FR-032**: To anybody who may not read a note, every route MUST answer as if it did not exist: lists, search and its
   index, history, links, live updates, exports, notices, the agents' tools, and chats that read it. In particular:
@@ -349,8 +355,9 @@ editing; both type while an agent edits; the owner takes the access back, and th
   If an owner stops being an instance owner, their notes close.
 - **FR-035**: Before the operator's first human note, and on every open note, the app MUST say that the company's agents
   can read and edit it. It and the help MUST say what is not stopped: an agent can repeat a note elsewhere, and something
-  it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. On a Todo that somebody
-  else wrote on, the app MUST say that its agents cannot reach the operator's notes.
+  it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
+  instructions, skills and agent notes, which another instance owner can edit. On a Todo that somebody else wrote on, the
+  app MUST say that its agents cannot reach the operator's notes.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
   to a department MUST be refused to every agent, on every route. They are accepted only from the owner's own signed-in
   app, or from the operator's app with sign-in off.
