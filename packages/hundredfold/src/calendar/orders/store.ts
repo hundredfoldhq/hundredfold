@@ -104,7 +104,7 @@ const FOLLOWING: ReadonlyArray<(world: World, later: string, earlier: string) =>
 ];
 
 function refuseFollowing(w: Writing, earlier: string): void {
-  const world = orderWorld(w.db);
+  const world = orderWorld(w.db, Date.parse(w.who.at));
   for (const rule of FOLLOWING) {
     const refused = rule(world, w.later, earlier);
     if (refused) throw new OrderRefusal(409, refused[0], refused[1]);
@@ -170,7 +170,7 @@ function setAside(w: Writing, edge: Edge): OrderChange[] {
 
 function count(w: Writing, edge: Edge): OrderChange[] {
   if (!edge.setAside) return [];
-  refuseLoop(w, orderWorld(w.db), edge.earlier);
+  refuseLoop(w, orderWorld(w.db, Date.parse(w.who.at)), edge.earlier);
   countAgain(w.db, edge);
   return [changeOf(edge, "count")];
 }

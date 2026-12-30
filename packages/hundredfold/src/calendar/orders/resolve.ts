@@ -183,7 +183,7 @@ function onePerPair(entries: readonly PlacerOrder[]): PlacerOrder[] {
 /** The orders that count on one calendar. Nothing at all is read for a company with no order and no link. */
 export function calendarOrders(query: OrdersQuery): CalendarOrders {
   const result: CalendarOrders = { orders: [], dropped: [] };
-  const world = orderWorld(query.db);
+  const world = orderWorld(query.db, query.now);
   if (world.edges.length === 0) return result;
   const run = runFor(query, world);
   for (const edge of world.edges) {

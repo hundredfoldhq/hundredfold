@@ -4,7 +4,7 @@ import type { CalendarConfigSource } from "../store.js";
 import { matchedDay, repeatDays, waitingDay, type RepeatDays } from "./pairs.js";
 import { boardsOfEnds, markHeard, type ReadsEnd } from "./readers.js";
 import { hiddenLinkId, isSeriesId, linkId, type Edge, type EdgeKind } from "./rows.js";
-import { orderWorld, type OrderState, type World } from "./states.js";
+import { isOpen, orderWorld, type OrderState, type World } from "./states.js";
 
 /** What one reader is told of the orders of a Todo or a repeat (contracts/http.md, "Reading"). */
 
@@ -26,7 +26,7 @@ export type BeforeEntry = Entry & { later: EndRef };
 export interface OrdersReply {
   after: AfterEntry[];
   before: BeforeEntry[];
-  /** It waits for one that was cancelled, and a person is to choose. */
+  /** It is open and waits for one that was cancelled, and a person is to choose. */
   held: boolean;
 }
 
@@ -117,11 +117,15 @@ function dayAfter(tell: Telling, edge: Edge, day: Day): AfterEntry {
   return { ...entry(tell, edge, shown && isSeriesId(edge.earlier) ? pairState(tell, state, earlier) : state), earlier: shown, from: "series" };
 }
 
-function beforeEntry(tell: Telling, edge: Edge, later: string, from?: "series"): BeforeEntry[] {
+interface Waiting { later: string; state: OrderState; from?: "series" }
+
+function beforeEntry(tell: Telling, edge: Edge, { later, state, from }: Waiting): BeforeEntry[] {
   const ref = tell.ref(later);
-  if (!ref) return [];
-  return [{ ...entry(tell, edge, tell.world.stateOf(edge)), later: ref, ...(from ? { from } : {}) }];
+  return ref ? [{ ...entry(tell, edge, state), later: ref, ...(from ? { from } : {}) }] : [];
 }
+
+/** The order as it stands, naming the later one it is set on. */
+const asSet = (tell: Telling, edge: Edge): Waiting => ({ later: edge.later, state: tell.world.stateOf(edge) });
 
 /** A repeat that was deleted is not listed as waiting. */
 const isEnded = (tell: Telling, id: string): boolean => Boolean(tell.world.end(id)?.series?.endedAt);
@@ -130,11 +134,18 @@ const isEnded = (tell: Telling, id: string): boolean => Boolean(tell.world.end(i
 function dayBefore(tell: Telling, edge: Edge, day: Day): BeforeEntry[] {
   if (!isSeriesId(edge.later) || isEnded(tell, edge.later)) return [];
   const [later, earlier] = [tell.days(edge.later), tell.days(day.seriesId)];
-  const waiting = dayOrRepeat(later, waitingDay(later, earlier, day.date));
-  return tell.reads(edge.later) ? beforeEntry(tell, edge, waiting, "series") : [];
+  const date = waitingDay(later, earlier, day.date);
+  const waiting = dayOrRepeat(later, date);
+  if (!tell.reads(edge.later)) return [];
+  // Judged as the later day's Todo has it, so that both sides of a pair say the same.
+  const state = tell.world.stateOf(edge, isSeriesId(waiting) ? undefined : waiting);
+  return beforeEntry(tell, edge, { later: waiting, state: date === undefined ? state : pairState(tell, state, day.todoId), from: "series" });
 }
 
-const replyOf = (after: AfterEntry[], before: BeforeEntry[]): OrdersReply => ({ after, before, held: after.some((one) => one.state === "held") });
+/** `open` is false of a Todo that is done or cancelled: nothing is left to choose for it. */
+const replyOf = (after: AfterEntry[], before: BeforeEntry[], open = true): OrdersReply => (
+  { after, before, held: open && after.some((one) => one.state === "held") }
+);
 
 function todoReply(tell: Telling, todoId: string): OrdersReply {
   const day = dayOf(tell, todoId);
@@ -144,16 +155,17 @@ function todoReply(tell: Telling, todoId: string): OrdersReply {
     ...of((edge) => edge.later, day?.seriesId).map((edge) => dayAfter(tell, edge, day!)),
   ];
   const before = [
-    ...of((edge) => edge.earlier, todoId).flatMap((edge) => (isEnded(tell, edge.later) ? [] : beforeEntry(tell, edge, edge.later))),
+    ...of((edge) => edge.earlier, todoId).flatMap((edge) => (isEnded(tell, edge.later) ? [] : beforeEntry(tell, edge, asSet(tell, edge)))),
     ...of((edge) => edge.earlier, day?.seriesId).flatMap((edge) => dayBefore(tell, edge, day!)),
   ];
-  return replyOf(after, before);
+  const self = tell.world.end(todoId);
+  return replyOf(after, before, self !== undefined && isOpen(self));
 }
 
 function seriesReply(tell: Telling, series: Series): OrdersReply {
   const after = tell.world.edges.filter((edge) => edge.later === series.id).map((edge) => afterEntry(tell, edge));
   const before = tell.world.edges.filter((edge) => edge.earlier === series.id && !isEnded(tell, edge.later))
-    .flatMap((edge) => beforeEntry(tell, edge, edge.later));
+    .flatMap((edge) => beforeEntry(tell, edge, asSet(tell, edge)));
   return replyOf(after, before);
 }
 
@@ -173,8 +185,8 @@ export function ordersViewer(query: ViewQuery): OrdersViewer {
     return reply;
   };
   return {
-    ofTodo: (todoId) => told(orderWorld(query.db, todoId), (tell) => todoReply(tell, todoId)),
+    ofTodo: (todoId) => told(orderWorld(query.db, query.now, todoId), (tell) => todoReply(tell, todoId)),
     // A repeat has no links, so one reading serves every series of a list.
-    ofSeries: (series) => told((shared ??= orderWorld(query.db)), (tell) => seriesReply(tell, series)),
+    ofSeries: (series) => told((shared ??= orderWorld(query.db, query.now)), (tell) => seriesReply(tell, series)),
   };
 }

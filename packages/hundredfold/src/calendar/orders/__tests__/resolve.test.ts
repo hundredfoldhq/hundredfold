@@ -36,6 +36,7 @@ const planned = async (title: string, fields: Record<string, unknown> = {}, extr
   await expectStatus(write(id, undefined, { autoSchedule: true, estimateMin: 60, ...fields }), 200);
   return id;
 };
+const LAST_MONTH = "2026-11-30";
 /** A block of an hour, put there by hand. */
 const block = async (todoId: string, day = MONDAY, time = "09:00") =>
   expectStatus(call("POST", "/api/calendar/blocks", { todoId, start: at(day, time), end: at(day, `${String(Number(time.slice(0, 2)) + 1).padStart(2, "0")}:00`) }), 201);
@@ -44,7 +45,7 @@ const due = (id: string, dueAt: string) =>
 
 /** The state of the only order or link whose later one is `later`, or of it as it applies to one day. */
 function state(later: string, day?: string): string {
-  const world = states.orderWorld(db);
+  const world = states.orderWorld(db, Date.now());
   return world.stateOf(world.edges.find((edge) => edge.later === later)!, day);
 }
 
@@ -112,16 +113,38 @@ describe("an order's state", () => {
       byHand: await todo("By hand"),
       ordered: await todo("Ordered"),
       none: await todo("None"),
+      over: await todo("Over"),
     };
     await expectStatus(write(cases.fixed, undefined, { fixedStart: at(MONDAY, "14:00"), fixedDurationMin: 60 }), 200);
     await block(cases.byHand);
+    await block(cases.over, LAST_MONTH);
     await order(cases.ordered, await todo("Else"));
     const blocker = await todo("Blocker");
     for (const id of Object.values(cases)) await link(blocker, id);
-    const world = states.orderWorld(db);
+    const world = states.orderWorld(db, Date.now());
     const found = Object.fromEntries(Object.entries(cases).map(([name, id]) =>
       [name, world.stateOf(world.edges.find((edge) => edge.later === id && edge.kind === "blocked_by")!)]));
-    expect(found).toEqual({ scheduled: "counts", fixed: "counts", byHand: "counts", ordered: "counts", none: "not_planned" });
+    expect(found).toEqual({ scheduled: "counts", fixed: "counts", byHand: "counts", ordered: "counts", none: "not_planned", over: "not_planned" });
+  });
+
+  it("does not hold a link's later Todo whose only block has ended (FR-038)", async () => {
+    const [a, b] = [await planned("Write"), await todo("Send")];
+    await block(b, LAST_MONTH);
+    await link(a, b);
+    db.prepare("UPDATE work_items SET status = 'cancelled', closed_at = ? WHERE id = ?").run(new Date().toISOString(), a);
+    expect(state(b)).toBe("not_planned");
+    expect(ordersFor(b)).toEqual([]);
+    expect((await scheduleOf(b)).orders).toMatchObject({ held: false, after: [{ state: "not_planned" }] });
+  });
+
+  /** It is how the placer tells that the earlier one was missed. */
+  it("still counts a block that has ended as the earlier one's own work", async () => {
+    const a = await todo("Write");
+    const sub = await planned("Draft", {}, { parentId: a });
+    const b = await planned("Send");
+    await block(a, LAST_MONTH);
+    await order(b, a);
+    expect(ordersFor(b)[0]!.members).toEqual([a, sub]);
   });
 
   it("is loop for the newer of two that close one", async () => {

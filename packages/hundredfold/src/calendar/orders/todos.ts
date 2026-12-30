@@ -16,9 +16,9 @@ export interface OrderTodo {
   dueDateOnly: boolean;
   /** Whose calendar it is on. */
   calendar: string;
-  /** Scheduled automatically, at a fixed time or with a block: it takes part in the calendar (FR-038). */
+  /** Scheduled automatically, at a fixed time or with a block that has not ended: it takes part in the calendar (FR-038). */
   takesPart: boolean;
-  /** It takes part, or has an estimate: it has time, or work to give time to, of its own. */
+  /** It takes part, has had a block or has an estimate: it has time, or work to give time to, of its own. */
   hasWork: boolean;
 }
 
@@ -27,8 +27,8 @@ const TODOS_SQL = `
     work_items.due_at AS dueAt,
     EXISTS (SELECT 1 FROM todo_time_precision p WHERE p.todo_id = work_items.id AND p.field = 'due') AS dueDateOnly,
     ts.owner AS owner, ${HUMAN_ASSIGNEE_EXPR_SQL} AS humanAssignee,
-    (COALESCE(ts.auto_schedule, 0) = 1 OR ts.fixed_start IS NOT NULL
-      OR EXISTS (SELECT 1 FROM calendar_work_blocks b WHERE b.todo_id = work_items.id)) AS takesPart,
+    (COALESCE(ts.auto_schedule, 0) = 1 OR ts.fixed_start IS NOT NULL) AS scheduled,
+    (SELECT MAX(b."end") FROM calendar_work_blocks b WHERE b.todo_id = work_items.id) AS lastEnd,
     ts.estimate_min IS NOT NULL AS estimated
   FROM work_items LEFT JOIN todo_schedule ts ON ts.todo_id = work_items.id
   WHERE work_items.id IN (SELECT value FROM json_each(?))`;
@@ -37,17 +37,19 @@ interface Row extends Pick<OrderTodo, "id" | "title" | "status" | "closedAt" | "
   dueDateOnly: number;
   owner: string | null;
   humanAssignee: string | null;
-  takesPart: number;
+  scheduled: number;
+  lastEnd: string | null;
   estimated: number;
 }
 
-function todoOf({ owner, humanAssignee, estimated, takesPart, dueDateOnly, ...row }: Row): OrderTodo {
+function todoOf({ owner, humanAssignee, estimated, scheduled, lastEnd, dueDateOnly, ...row }: Row, now: number): OrderTodo {
+  const takesPart = scheduled === 1 || (lastEnd !== null && Date.parse(lastEnd) > now);
   return {
     ...row,
     dueDateOnly: dueDateOnly === 1,
     calendar: scheduleOwnerOf({ owner }, { humanAssignee }),
-    takesPart: takesPart === 1,
-    hasWork: takesPart === 1 || estimated === 1,
+    takesPart,
+    hasWork: takesPart || lastEnd !== null || estimated === 1,
   };
 }
 
@@ -57,14 +59,14 @@ export interface Todos {
   get(id: string): OrderTodo | undefined;
 }
 
-export function todoReader(db: DatabaseType): Todos {
+export function todoReader(db: DatabaseType, now: number): Todos {
   const known = new Map<string, OrderTodo | undefined>();
   const statement = db.prepare(TODOS_SQL);
   const load = (ids: readonly string[]): void => {
     const wanted = [...new Set(ids)].filter((id) => !known.has(id));
     if (wanted.length === 0) return;
     for (const id of wanted) known.set(id, undefined);
-    for (const row of statement.all(JSON.stringify(wanted)) as Row[]) known.set(row.id, todoOf(row));
+    for (const row of statement.all(JSON.stringify(wanted)) as Row[]) known.set(row.id, todoOf(row, now));
   };
   return {
     load,

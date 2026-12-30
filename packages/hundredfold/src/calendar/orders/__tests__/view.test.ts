@@ -4,7 +4,7 @@ import { clearPrivacy, grantEmployee, makePrivate } from "../../__tests__/privat
 import { call, expectStatus, startCalendar, stopCalendar } from "../../__tests__/placement-harness.js";
 import { boardsOfSession } from "../../privacy/marks.js";
 import {
-  afters, clean, link, order, patchRepeat, repeat, repeatBody, repeatOrder, scheduleOf, set, todo, write,
+  afters, clean, close, link, order, patchRepeat, repeat, repeatBody, repeatOrder, scheduleOf, set, todo, write,
 } from "./harness.js";
 
 /** What each reader is told of an order, and what they may name (FR-006, FR-045, contracts/http.md). */
@@ -78,6 +78,24 @@ describe("what a reply says", () => {
     const listed = (await expectStatus(call("GET", "/api/calendar/series"), 200)).series;
     expect(listed.find((one: { id: string }) => one.id === walk.id).orders.before).toEqual(
       [expect.objectContaining({ later: { type: "series", id: run.id, title: "Run" } })]);
+  });
+
+  it.each(["done", "cancelled"] as const)("no longer says a Todo is held once it is %s", async (status) => {
+    const [a, b] = [await todo("Write"), await todo("Send")];
+    await order(b, a, "must_after");
+    await close(a, "cancelled");
+    expect((await scheduleOf(b)).orders.held).toBe(true);
+    await close(b, status);
+    expect((await scheduleOf(b)).orders).toMatchObject({ held: false, after: [{ state: "held" }] });
+  });
+
+  it.each(["done", "cancelled"] as const)("says the same on both sides of a pair whose earlier day is %s", async (status) => {
+    const [walk, run] = [await repeat("Walk"), await repeat("Run")];
+    await repeatOrder(run.id, walk.id, "must_after");
+    const [first, second] = [walk.occurrences[0].todoId, run.occurrences[0].todoId];
+    await close(first, status);
+    expect((await scheduleOf(second)).orders.after).toEqual([expect.objectContaining({ state: status })]);
+    expect((await scheduleOf(first)).orders.before).toEqual([expect.objectContaining({ state: status })]);
   });
 
   it("shows a day's Todo its repeat's orders, with the day each one matches", async () => {

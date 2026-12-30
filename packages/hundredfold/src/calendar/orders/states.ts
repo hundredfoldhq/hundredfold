@@ -79,7 +79,7 @@ const readEnd = (db: DatabaseType, todos: Todos) => (id: string): End | undefine
 };
 
 /** A closed Todo waits for nothing. */
-const isOpen = (end: End): boolean => end.todo === undefined || (end.todo.status !== "done" && end.todo.status !== "cancelled");
+export const isOpen = (end: End): boolean => end.todo === undefined || (end.todo.status !== "done" && end.todo.status !== "cancelled");
 
 /** An edge's two ends as the nodes of the graph. */
 type Joined = (edge: Edge) => readonly [later: string, earlier: string];
@@ -113,9 +113,9 @@ function judging(facts: Facts, end: (id: string) => End | undefined): (edge: Edg
 }
 
 /** `about` is a Todo whose links are wanted whatever its state. */
-export function orderWorld(db: DatabaseType, about?: string): World {
+export function orderWorld(db: DatabaseType, now: number, about?: string): World {
   const edges = readEdges(db, about);
-  const todos = todoReader(db);
+  const todos = todoReader(db, now);
   todos.load(edges.flatMap((edge) => [edge.later, edge.earlier]).filter((id) => !isSeriesId(id)));
   const ordered = new Set(edges.filter((edge) => edge.kind !== "blocked_by").map((edge) => edge.later));
   const facts: Facts = { places: readPlaces(db), since: ordersSince(db), ordered };
