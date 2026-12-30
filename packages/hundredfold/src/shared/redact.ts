@@ -2903,6 +2903,13 @@ const AFTER_SHELL_WORD = /$|[\s;&|<>)]/y;
 /** How far a value is read by the rules below: past it, one long unclosed quote would be read for every name. */
 const WORD_REACH = 4096;
 
+/** Whether the quoted run at `[at, end)` can be one of a value's word: no apostrophe's, and closed by its own quote. */
+function isWordRun(text: string, at: number, end: number, strict: boolean): boolean {
+  if (text[at] === "'" && isContraction(text, at)) return false;
+  if (strict && !standsFrom(AFTER_SHELL_WORD, text, end)) return false;
+  return closesOverLines(text, at + 1, end - 1, end);
+}
+
 /**
  * Where the shell word at `from` ends, when it has a quoted run and each closes. With `strict`, each run has to end as
  * a word does, so that the quote which closes a string is not taken to open one: `{"a":"x --token ","b":1}`.
@@ -2919,9 +2926,7 @@ function shellWordEnd(text: string, from: number, strict: boolean): number | und
       at = bare;
       continue;
     }
-    if (read[at] === "'" && isContraction(read, at)) return undefined;
-    if (strict && !standsFrom(AFTER_SHELL_WORD, read, run)) return undefined;
-    if (!closesOverLines(read, at + 1, run - 1, run)) return undefined;
+    if (!isWordRun(read, at, run, strict)) return undefined;
     at = run;
     quoted = true;
   }
