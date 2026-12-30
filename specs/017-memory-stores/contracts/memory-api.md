@@ -158,10 +158,13 @@ these routes, `409`'s `current` included, unless the session is marked with that
 member. Naming the store in a recall is what marks it; an id never does.
 
 **Pin, for a session (phase 5).** It pins and unpins only entries of the store it writes to, and only while it is not
-marked. Another store's entry is `403 not_allowed`; a marked session's refusal is `403` too. So a session never pins in a
+marked. It unpins only a pin a session made, its own or another's: a person's pin is `403 not_allowed`, and the refusal
+is in Activity. Whose pin it is comes from the entry's last `pin` line, and anything unclear counts as a person's.
+Asking to pin what is pinned changes nothing, so it cannot take a person's pin over. Another store's entry is `403
+not_allowed`; a marked session's refusal is `403` too. So a session never pins in a
 private store: unmarked it cannot reach that store's entries by id, and marked it may not pin. A pin puts the entry into
-the instructions of every session that recalls the store (contracts/instructions.md), and unpinning lets the session
-edit or archive the entry as any other. Activity shows each pin and unpin with who made it.
+the instructions of every session that recalls the store (contracts/instructions.md). While an entry is pinned, by
+anyone, a session may neither edit nor archive it; after unpinning a session's pin it may, as any other. Activity shows each pin and unpin with who made it.
 
 **Pin, move and delete, for a person.** A pin or an unpin leaves `version` as it is: it changes no words, and a
 pinned entry is simply never faded. Whenever a pin comes off an entry that stays live, the entry is at full strength

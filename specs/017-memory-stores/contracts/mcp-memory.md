@@ -28,6 +28,9 @@ manifest with memory on is 5,108 / 4,691 / 4,842 tokens, and 5,296 / 4,873 / 5,0
 | `archive` | `id` | `GET` then `POST …/archive` | `Archived mem_….` |
 | `pin`, `unpin` | `id` | `PUT /entries/:id/pin` | `Pinned mem_….` / `Unpinned mem_….` |
 
+`unpin` takes off only a pin a session made. On a person's the answer is the gateway's "A person pinned this entry, so
+only a person may unpin it."
+
 An entry is always one line: line breaks, other control characters and text-direction overrides in it are written out
 (`\n`, `\u2028`), so no text can pass for another entry or for the words around it. The store's name is read from
 `GET /scope`.

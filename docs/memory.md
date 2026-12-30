@@ -311,7 +311,7 @@ Agents with Hundredfold's [tools](mcp.md) get one called `memory`. An agent with
 | `write` | Save an entry of up to 4,000 characters, as a `fact` (the default) or a `log`. The store `personal` files it for whoever the chat acts for |
 | `edit` | Replace the text of an entry |
 | `archive` | Take an entry out of recall |
-| `pin` and `unpin` | [Pin an entry](#pinned-entries) of the store it saves to, or take the pin off |
+| `pin` and `unpin` | [Pin an entry](#pinned-entries) of the store it saves to, or take off a pin an agent made |
 
 An agent can edit and archive what is in the stores it recalls from by default, except pinned entries. One that has read something private can do so only
 in the private store it saves to, and an entry in a private store is open to it only once it has read from that store. It can't
@@ -329,7 +329,8 @@ A pinned entry is put in front of a chat instead of waiting to be asked for. Eac
 entries of the stores it recalls from by default: its department's and the company's, say. Another department's chats don't
 see them.
 
-- **The list is short.** It takes at most 6,000 characters, newest entry first. An entry that doesn't fit in the room left is
+- **The list is short.** It takes at most 6,000 characters. What people pinned comes first, then what agents pinned, each
+  newest entry first. An entry that doesn't fit in the room left is
   left out whole, and the chat is told how many were left out. It can still recall them.
 - **Each entry is quoted, with who wrote it,** and marked as data rather than an instruction.
 - **A private store's pins** reach only the chats that recall that store by default: those that have read something private
@@ -337,7 +338,10 @@ see them.
 - **Who can pin.** You, on the [Memory page](#the-memory-page), wherever you can change the entry. An agent, only in the store
   its chat saves to, and not once the chat has read something private. A chat with no department saves to the company
   store, so it can pin there. **Activity** shows every pin and unpin.
-- **Changing an entry.** An agent can't edit or archive a pinned entry. It unpins it first, where it may.
+- **Who can unpin.** A pin a person made is a person's to remove. An agent takes off only a pin an agent made, in the same
+  store. Pinning what is already pinned changes nothing, so to make an agent's pin yours, unpin it and pin it again.
+- **Changing an entry.** An agent can't edit or archive a pinned entry, whoever pinned it. Where an agent pinned it, it
+  can unpin it first.
 - **Moving an entry takes its pin off.** A pin is for one store's chats. Pin it again where it lands if it belongs in
   front of those too.
 - **When a change shows.** A new or removed pin reaches new chats. An open chat is not told, and keeps the list it was

@@ -109,12 +109,21 @@ describe("the memory tool", () => {
     const pins = () => w.h.db.prepare("SELECT id FROM memory_entries WHERE pinned_at IS NOT NULL").pluck().all();
     expect(await call(session, { op: "pin", id })).toBe(`Pinned ${id}.`);
     expect(pins()).toEqual([id]);
-    await expect(call(session, { op: "archive", id })).rejects.toThrow("This entry is pinned.");
+    await expect(call(session, { op: "archive", id })).rejects.toThrow("This entry is pinned, so only a person may change it.");
     expect(await call(session, { op: "unpin", id })).toBe(`Unpinned ${id}.`);
     expect(pins()).toEqual([]);
     const company = idIn(await call(session, { op: "write", text: "for everyone", store: "company" }));
     await expect(call(session, { op: "pin", id: company })).rejects.toThrow("A session pins and unpins only in the store it writes to.");
     await expect(call(session, { op: "pin" })).rejects.toThrow("pin needs id");
+  });
+
+  it("says a person pinned it when asked to unpin a person's pin", async () => {
+    const session = await agent();
+    const id = idIn(await call(session, { op: "write", text: "the build takes a while" }));
+    expect((await w.person("PUT", `/api/memory/entries/${id}/pin`, { pinned: true })).status).toBe(200);
+    await expect(call(session, { op: "unpin", id })).rejects.toThrow("A person pinned this entry, so only a person may unpin it.");
+    expect(await call(session, { op: "pin", id })).toBe(`Pinned ${id}.`);
+    await expect(call(session, { op: "unpin", id })).rejects.toThrow("A person pinned this entry");
   });
 
   it("answers a version conflict with the current text, as data", async () => {
