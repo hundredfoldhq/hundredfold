@@ -223,3 +223,83 @@ with came from the sample data. Two browsers and the scripted agent were live. U
   compared or merged, and that is a test in T041.
 
 **Not tried**: phones, a name that is too long, more than three people, HTML, footnotes, maths, pictures, labels on arrows.
+
+## 7. The licence audit of the editor's packages
+
+**Not yet in the build:** the patches named in sections 7 and 8, and the plugin's line in the web build's config. They follow
+once the editor dependency is in this branch.
+
+**What was looked at.** The published `@blocksuite/*` 0.22.4 packages (69 editor packages and `@blocksuite/icons` 2.2.17),
+installed with `--ignore-scripts` into an empty directory. The web build compiles each package's `src/`, so that is what was
+read: 2,458 TypeScript files, about 236,000 lines.
+
+**How, so that it can be repeated.** Over every `*/src`:
+
+1. Search for `copyright`, `licen`, `MIT`, `BSD`, `Apache`, `@author`, `adapted`, `ported`, `copied`, `taken`, `based on`,
+   `inspired`, `credit`, `derived`, `inlined`, `source:`, and for links to GitHub, gists, Stack Overflow and blogs.
+2. List every URL, and read each one that could be where code came from.
+3. List the directories that hold a whole library (`perfect-freehand`, `rough`, `points-on-curve`, `points-on-path`,
+   `path-data-parser`, `figma-squircle`) and their licence files.
+4. Search for fonts, pictures, WASM and base64 data among the files.
+5. Check each project's own licence file, and for tldraw the licence at the commit the file names.
+
+This finds code that says where it came from. Code copied without a word about it would not show.
+
+**What was found.** Every item, its holder and its licence are in
+`packages/web/src/lib/notes-editor-notices/NOTICE.md`, which the notices script copies into the shipped notices. All are MIT
+or BSD-3-Clause, with one exception below. The `@blocksuite/*` npm packages carry no licence file, so the same file holds
+AFFiNE's MIT notice. `@blocksuite/icons` has its own.
+
+- **One snippet from Stack Overflow.** `getBezierCurveBoundingBox` in `global/src/gfx/curve.ts`, used by connectors, follows
+  answer 14429749 closely, which is CC BY-SA 4.0. That is not a permissive licence, so the function is replaced by one of
+  our own with `pnpm patch`.
+- Other Stack Overflow links mark a workaround or an idiom of a few lines, not copied code. `number2roman` cites a gist with
+  no licence: it is the usual greedy table, which there is no other way to write.
+- **No fonts are in the packages.** The font list in `affine-shared/src/services/font-loader/config.ts` points at AFFiNE's
+  server and at cdnfonts.com. Inter, Kalam, Lora, Poppins, Bebas Neue and Orelega One are under the SIL Open Font License.
+  Satoshi is under Fontshare's own licence, which does not allow passing the files on. The editor is not to load this list
+  (FR-020), and none of these files may be added to the build.
+- **AFFiNE's logo is in `@blocksuite/icons`**, as `Logo1Icon` to `Logo4Icon`. No editor package imports them.
+- **AFFiNE's name is in a few strings**: the preview pictures of the slash menu (bookmark, linked page, and the embeds) and
+  the import dialog.
+
+**The check** (`packages/hundredfold/scripts/shipped-code-check.mjs`) is a Vite plugin. It fails the build when a chunk or a
+stylesheet comes from AFFiNE's commercial directories, an `@affine/*` package or `@toeverything/theme`, and when a built file
+holds AFFiNE's name, a logo file or one of those logo drawings. It reads names and text, so a logo redrawn as a picture
+under another name would pass.
+
+## 8. Security fixes in `blocksuite/` since 0.22.4
+
+**What was looked at.** `toeverything/AFFiNE` at `216fe12f2701`, a sparse checkout of `blocksuite/` only:
+`git log -p v0.22.4..HEAD -- blocksuite`, leaving out tests, docs and the playground (281 commits). The added and removed
+lines were searched for sanitising, HTML and SVG writing, `window.open`, links, URL schemes, frames, proxies and messages.
+The link, clipboard, adapter, attachment, resource and paragraph files were also compared with the 0.22.4 packages.
+
+**Carried**
+
+| Commit | What it fixes | How it reaches us |
+| --- | --- | --- |
+| [`c5d622531`](https://github.com/toeverything/AFFiNE/commit/c5d622531) | A link's scheme was not checked: `normalizeUrl` returned `javascript:` and `data:` addresses as they were, and a card opened its address with `window.open`, without `noopener`. Link previews and footnotes did the same | A link in a stored or pasted note: text links, bookmark cards, footnotes |
+| [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page | Block ids come from the shared document, which anybody who may edit can write |
+
+**Left out**
+
+| Commit | What it is | Why |
+| --- | --- | --- |
+| `4eed92ceb`, `bcbde16c0`, `93d43f3c0` | Tighter frames for embeds of other sites | No embed is registered (P1) |
+| `d500e472f`, `154d9e975`, `49dbee612`, `a0eeed0cd` | SVG sanitising for PDF export and diagrams | Neither is in 0.22.4 or registered |
+| `233004f86` (outline, templates) | Sanitising in the outline panel and templates | Neither is registered |
+| `4e5ed5af8`, `5fb1c11a9` | The image and link proxy of a self-hosted AFFiNE | We use no proxy. The editor's default points at AFFiNE's own, which is not to be set up (FR-020) |
+| `d74087fdc` | Quoting of the clipboard's snapshot attribute | The value's alphabet has no quote in it, so nothing can break out |
+| `17ec76540`, `0b1a44863`, `ac37d07e7`, `8d72e4dc2`, `fe5d6c0c0` | Sanitising inside new importers | New features, not in 0.22.4 |
+
+**Advisories** (`npm audit` over the packages above, 2026-12-30)
+
+| Package | Severity | Why it stays |
+| --- | --- | --- |
+| `vitest`, `@vitest/mocker`, `tinypool` | critical, moderate | A test runner that `data-view` and others list as a dependency. No editor source imports it, so it is not built in |
+| `zod` below 4 | high | Memory use on a very large pasted structure, in the reader's own page only. The editor needs version 3 |
+| `minimatch` | moderate | Matches block names that the code defines |
+| `css-what` | moderate | Used by the build's style compiler, on our own styles |
+| `katex`, `remark-math`, `micromark-extension-math` | low | Needs a page that is already open to prototype pollution |
+

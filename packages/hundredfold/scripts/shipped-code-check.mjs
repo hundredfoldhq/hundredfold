@@ -1,0 +1,100 @@
+/**
+ * Fails the web build when something that may not ship has got into it: code from AFFiNE's commercially licensed
+ * directories, the MPL-licensed `@toeverything/theme` (replaced by a module of ours), or AFFiNE's name or logo.
+ *
+ * It is a Vite plugin, because only the bundler knows which files a chunk was made from. The built files are then
+ * read as well, for the name and the logo, which can arrive inside a package that is otherwise allowed.
+ */
+import fs from "node:fs";
+import path from "node:path";
+
+/** Where a module came from, matched against its path with forward slashes. */
+const FORBIDDEN_SOURCES = [
+  [/\/packages\/(backend\/server|backend\/native|common\/native)\//, "AFFiNE's commercially licensed source"],
+  // Everything under AFFiNE's own npm scope is its app, server or native code, never the editor.
+  [/\/node_modules\/(\.pnpm\/)?@affine[/+]/, "an AFFiNE application package"],
+  [/\/node_modules\/(\.pnpm\/)?@toeverything[/+]theme[/@]/, "@toeverything/theme (MPL-2.0)"],
+];
+
+const LOGO_FILE = /affine[^/]*logo|logo[^/]*affine/i;
+
+/** The opening of each path in the AFFiNE logo icons that `@blocksuite/icons` carries (`Logo1Icon` to `Logo4Icon`). */
+const LOGO_PATHS = [
+  "m21.602 18.535-1.456-2.523-.497-.86-.846",
+  "M3.462 20.18c-.427 0-.824-.22-1.036-.573",
+  "M5 0a5 5 0 0 0-5 5v14a5 5 0 0 0 5 5h14a5",
+  "M12.003 4.5c.162 0 .31.07.41.19l.04.053c",
+  "m20.371 17.543-1.27-2.199-.433-.75-.737-",
+  "m12.82 15.076-.304.306.419.508-1.665.962",
+];
+
+/** The brand as AFFiNE writes it. Lower-case `affine` names elements and CSS variables all through the editor. */
+const BRAND_NAME = /AFFiNE/;
+
+const TEXT_FILE = /\.(c|m)?js$|\.(css|html|json|svg|txt|webmanifest|map)$/i;
+
+export function moduleViolations(ids) {
+  const found = [];
+  for (const id of ids) {
+    const file = id.replace(/\\/g, "/");
+    for (const [pattern, what] of FORBIDDEN_SOURCES) {
+      if (pattern.test(file)) found.push(`${what}: ${file}`);
+    }
+  }
+  return [...new Set(found)];
+}
+
+export function fileViolations(name, content) {
+  const found = [];
+  if (LOGO_FILE.test(name)) found.push(`an AFFiNE logo file: ${name}`);
+  if (content === undefined) return found;
+  if (BRAND_NAME.test(content)) found.push(`AFFiNE's name: ${name}`);
+  if (LOGO_PATHS.some((drawing) => content.includes(drawing))) found.push(`AFFiNE's logo drawing: ${name}`);
+  return found;
+}
+
+export function outputViolations(outDir) {
+  const found = [];
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) walk(full);
+      else {
+        const name = path.relative(outDir, full).split(path.sep).join("/");
+        found.push(...fileViolations(name, TEXT_FILE.test(name) ? fs.readFileSync(full, "utf8") : undefined));
+      }
+    }
+  };
+  walk(outDir);
+  return found;
+}
+
+function report(found) {
+  return `The web build holds something that may not ship:\n${found.map((line) => `  - ${line}`).join("\n")}`;
+}
+
+export function shippedCodeCheck() {
+  let outDir;
+  return {
+    name: "hundredfold:shipped-code-check",
+    apply: "build",
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    buildEnd(error) {
+      if (error) return;
+      // Watched files include what a stylesheet imports, which is in no chunk's module list.
+      const found = moduleViolations([...this.getModuleIds(), ...this.getWatchFiles()]);
+      if (found.length > 0) this.error(report(found));
+    },
+    closeBundle: {
+      order: "post",
+      sequential: true,
+      handler() {
+        if (!outDir || !fs.existsSync(outDir)) return;
+        const found = outputViolations(outDir);
+        if (found.length > 0) throw new Error(report(found));
+      },
+    },
+  };
+}

@@ -1,0 +1,60 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileViolations, moduleViolations, outputViolations, shippedCodeCheck } from "./shipped-code-check.mjs";
+
+const ALLOWED = [
+  "/repo/node_modules/.pnpm/@blocksuite+affine@0.22.4/node_modules/@blocksuite/affine/src/index.ts",
+  "/repo/node_modules/@blocksuite/affine-shared/src/theme/index.ts",
+  "/repo/packages/web/src/lib/notes-editor/theme.ts",
+];
+
+test("code from a commercial directory, an AFFiNE app package or the MPL theme is refused", () => {
+  assert.deepEqual(moduleViolations(ALLOWED), []);
+  for (const planted of [
+    "/src/affine/packages/backend/server/src/index.ts",
+    "/src/affine/packages/backend/native/index.js",
+    "C:\\src\\affine\\packages\\common\\native\\src\\lib.rs",
+    "/repo/node_modules/@affine/server-native/index.js",
+    "/repo/node_modules/.pnpm/@affine+native@1.0.0/node_modules/@affine/native/index.js",
+    "/repo/node_modules/@toeverything/theme/dist/index.js",
+    "/repo/node_modules/.pnpm/@toeverything+theme@1.1.16/node_modules/@toeverything/theme/style.css",
+  ]) {
+    assert.equal(moduleViolations([...ALLOWED, planted]).length, 1, planted);
+  }
+});
+
+test("the built files are refused for AFFiNE's name or logo, and not for the editor's element names", () => {
+  const out = fs.mkdtempSync(path.join(os.tmpdir(), "shipped-check-"));
+  try {
+    fs.mkdirSync(path.join(out, "assets"));
+    fs.writeFileSync(path.join(out, "assets", "editor.js"), 'customElements.define("affine-paragraph",P);const v="--affine-link-color"');
+    assert.deepEqual(outputViolations(out), []);
+    fs.writeFileSync(path.join(out, "assets", "tooltip.js"), "const t='<tspan>AFFiNE</tspan>'");
+    fs.writeFileSync(path.join(out, "assets", "icons.js"), 'const i=\'<path d="M3.462 20.18c-.427 0-.824-.22-1.036-.573a1 1"/>\'');
+    fs.writeFileSync(path.join(out, "assets", "affine-logo-4f2a.png"), "");
+    assert.deepEqual(outputViolations(out).sort(), [
+      "AFFiNE's logo drawing: assets/icons.js",
+      "AFFiNE's name: assets/tooltip.js",
+      "an AFFiNE logo file: assets/affine-logo-4f2a.png",
+    ]);
+  } finally {
+    fs.rmSync(out, { recursive: true, force: true });
+  }
+  assert.deepEqual(fileViolations("assets/logo.svg", "<svg/>"), []);
+});
+
+test("the plugin stops the build", () => {
+  const plugin = shippedCodeCheck();
+  const context = (ids) => ({
+    getModuleIds: () => ids,
+    getWatchFiles: () => [],
+    error: (message) => {
+      throw new Error(message);
+    },
+  });
+  plugin.buildEnd.call(context(ALLOWED));
+  assert.throws(() => plugin.buildEnd.call(context(["/repo/node_modules/@toeverything/theme/dist/index.js"])), /may not ship/);
+});
