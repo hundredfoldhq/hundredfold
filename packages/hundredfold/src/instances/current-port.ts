@@ -1,5 +1,6 @@
 import path from "node:path";
 import { readGatewayInfo, recordedByAnotherHome } from "../gateway/gateway-info.js";
+import { isRecordedGatewayRunning } from "../gateway/recorded-process.js";
 import { readGatewayFileBinding } from "../shared/gateway-file-binding.js";
 import { resolveHomeIdentity } from "../shared/home.js";
 import type { Instance, InstanceAccessUrls } from "./directory.js";
@@ -8,21 +9,10 @@ export function isPort(value: unknown): value is number {
   return Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= 65_535;
 }
 
-/** Another user's process (EPERM) is a reused pid, not this home's gateway. */
-function isAlive(pid: unknown): boolean {
-  if (!Number.isSafeInteger(pid) || (pid as number) <= 0) return false;
-  try {
-    process.kill(pid as number, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** The port the home's gateway is serving on, if one is running. A record copied from another home names that home's gateway. */
 function runningPort(home: string): number | undefined {
   const info = readGatewayInfo(path.join(home, "gateway.json"));
-  if (!info || recordedByAnotherHome(info, resolveHomeIdentity(home)) || !isAlive(info.pid)) return undefined;
+  if (!info || recordedByAnotherHome(info, resolveHomeIdentity(home)) || !isRecordedGatewayRunning(info, info.pid)) return undefined;
   return isPort(info.port) ? info.port : undefined;
 }
 

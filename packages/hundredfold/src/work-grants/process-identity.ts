@@ -9,7 +9,6 @@
  * - Windows: not read; `0` for any process that exists.
  */
 
-import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 
 export interface ProcessRef {
@@ -26,13 +25,14 @@ function linuxStart(pid: number): string | null {
   return state === "Z" || state === "X" ? null : (fields[19] ?? null);
 }
 
+/** Loaded on use: shared/paths.ts reaches this module, and must not load child_process. */
+function run(file: string, args: string[], env?: NodeJS.ProcessEnv): string {
+  const { execFileSync } = process.getBuiltinModule("node:child_process");
+  return execFileSync(file, args, { encoding: "utf-8", env, stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
+}
+
 function ps(columns: string, pid: number, env: NodeJS.ProcessEnv = process.env): string {
-  return execFileSync("ps", ["-o", columns, "-p", String(pid)], {
-    encoding: "utf-8",
-    env: { ...env, TZ: "UTC0", LC_ALL: "C" },
-    stdio: ["ignore", "pipe", "ignore"],
-    timeout: 5_000,
-  }).trim();
+  return run("ps", ["-o", columns, "-p", String(pid)], { ...env, TZ: "UTC0", LC_ALL: "C" }).trim();
 }
 
 function psStart(pid: number): string | null {
@@ -111,7 +111,7 @@ export function inForeground(): boolean {
 function processParents(): [number, number][] {
   if (process.platform === "win32") return [];
   if (process.platform !== "linux") {
-    const lines = execFileSync("ps", ["-A", "-o", "pid=,ppid="], { encoding: "utf-8", stdio: ["ignore", "pipe", "ignore"], timeout: 5_000 });
+    const lines = run("ps", ["-A", "-o", "pid=,ppid="]);
     return lines.trim().split("\n").map((line) => line.trim().split(/\s+/).map(Number) as [number, number]);
   }
   return fs.readdirSync("/proc").filter((name) => /^[0-9]+$/.test(name)).flatMap((name): [number, number][] => {

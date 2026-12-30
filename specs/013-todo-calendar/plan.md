@@ -279,6 +279,16 @@ the at-risk list, and deadline states.
   FR-027 ordering, chunking by minimum chunk on a 5-minute grid, buffers, freeze window,
   hard deadlines allowed outside the schedule. Pins and fixed times are never moved
   (FR-022).
+- **Placing again.** Placing an unchanged calendar again at the same moment usually changes
+  nothing, but is not promised to. A Todo's blocks are judged and filled at its turn, before
+  later ones have moved, so a later move (to a preferred time, or ahead of a deadline) can open
+  time an earlier one would have taken; a repair slides work into time the one before left
+  (C101), which can move a Todo with a preferred time again; and a replan keeps what the one
+  before put inside the freeze window. Of 40,000 random calendars every one settled, all but
+  three within ten more runs. The slowest took 18: work with a hard deadline at risk slid into
+  the gap between blocks, and each next repair took the preferred Todo beside it back out of
+  that gap, ten minutes at a time. That is what was seen; nothing in the placer holds it to a
+  number (`invariants.test.ts` checks the calendars it draws).
 - **Deadline states** (FR-032) are always computed from a replan **dry run** (pure, a few
   milliseconds), never from repair's placement: repair keeps valid blocks in place, so a new
   urgent Todo can land after less urgent work and look like `will_miss` when a re-plan would
