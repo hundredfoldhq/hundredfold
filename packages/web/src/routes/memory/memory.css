@@ -19,6 +19,7 @@
 .mem-tab { flex: none; height: 40px; margin-bottom: -1px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: 0.875rem; font-weight: 500; color: var(--muted); white-space: nowrap; cursor: pointer; }
 .mem-tab:hover { color: var(--foreground); }
 .mem-tab[aria-current="page"] { border-bottom-color: var(--accent); font-weight: 600; color: var(--foreground); }
+.mem-tab__n { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: var(--default); font-size: 0.75rem; font-weight: 600; color: var(--default-foreground); font-variant-numeric: tabular-nums; }
 .mem-grow { flex: 1; }
 .mem-up { display: inline-flex; flex: none; align-items: center; align-self: flex-start; gap: 4px; min-height: 28px; font-size: 0.75rem; font-weight: 500; color: var(--accent-soft-foreground); }
 

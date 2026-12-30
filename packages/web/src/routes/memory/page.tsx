@@ -1,5 +1,5 @@
 /* The Memory page (specs/017-memory-stores, Story 3): what agents remember, for the operator and for board members. */
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
 import { Button } from "@/components/ui/button"
@@ -9,6 +9,7 @@ import { useIsBoardMobile } from "@/routes/todos/board/phone-board"
 import { UNCONFIRMED, useAddDraft } from "./add-draft"
 import { AddEntry } from "./add-entry"
 import { ActivityList, Degraded, EntriesList, Notices } from "./column"
+import { LoadingRows } from "./entry-list"
 import { EntryPanel } from "./entry-panel"
 import { useFilterFields } from "./filter-fields"
 import type { MemoryState } from "./filters"
@@ -17,6 +18,7 @@ import { takesEntries } from "./labels"
 import { forgetStores } from "./lost-stores"
 import { forgetDone, useOutcomes } from "./outcomes"
 import { PrivateNote } from "./private-note"
+import { useReviewCount } from "./review-counts"
 import { StoreSelect, StoreSheetButton } from "./store-switcher"
 import { MemoryTabs } from "./tabs"
 import { DesktopToolbar, PhoneToolbar, type ToolbarProps } from "./toolbar"
@@ -25,7 +27,9 @@ import { useMemoryList, useMemoryStatus, useMemoryStores, useSeenWriters } from 
 import { useMemoryAddress, type MemoryTab } from "./use-memory-address"
 import "./memory.css"
 
-const STATE: Record<MemoryTab, MemoryState> = { entries: "live", pinned: "pinned", archive: "archived", activity: "live" }
+const ReviewTab = lazy(() => import("./review/review-tab"))
+
+const STATE: Record<MemoryTab, MemoryState> = { entries: "live", pinned: "pinned", review: "live", archive: "archived", activity: "live" }
 
 /** "Added to Support.", said once and gone when the list is asked something else, as is whatever else went well. */
 function useSaid(viewer: string, asked: string, adding: boolean) {
@@ -90,7 +94,8 @@ function useMemoryPage(phone: boolean) {
   const read = useMemoryStores()
   const { stores } = read
   const quotable = useForgetLost(viewer, read)
-  const list = useMemoryList(filters, STATE[tab], tab !== "activity")
+  const list = useMemoryList(filters, STATE[tab], tab !== "activity" && tab !== "review")
+  const toReview = useReviewCount(filters.store, filters.store === null || quotable.has(filters.store))
   const activity = useActivity({ ...picked, store: filters.store }, tab === "activity")
   const seen = useSeenWriters(list.entries)
   const status = useMemoryStatus(!member).data
@@ -103,7 +108,7 @@ function useMemoryPage(phone: boolean) {
   useEffect(() => { if (deleted) closeEntry(entry!) }, [deleted, entry, closeEntry])
   useReturnToRow(entry)
   return {
-    ...address, viewer, member, stores, quotable, list, picked, activity, status, fields, words, added, setAdded, read, outcomes,
+    ...address, viewer, member, stores, quotable, list, picked, activity, status, fields, words, added, setAdded, read, outcomes, toReview,
     writable: stores.filter(takesEntries),
     addButton: useReturnFocus(adding),
   }
@@ -145,7 +150,7 @@ function Header({ page, phone }: { page: Page; phone: boolean }) {
         <Switcher stores={page.stores} store={page.filters.store} unread={page.read.unread} member={!!page.member} onPick={(store) => page.patchFilters({ store })} />
         {!phone && <><span className="mem-grow" /><AddButton page={page} phone={false} /></>}
       </header>
-      <MemoryTabs tab={page.tab} onTab={page.setTab} />
+      <MemoryTabs tab={page.tab} onTab={page.setTab} waiting={page.toReview} />
     </>
   )
 }
@@ -161,6 +166,17 @@ function Section({ page, phone }: { page: Page; phone: boolean }) {
         member={!!page.member} phone={phone} open={entry} onOpen={openEntry}
         deleted={new Set(page.outcomes.filter((each) => each.deleted).map((each) => each.entryId))}
       />
+    )
+  }
+  if (page.tab === "review") {
+    return (
+      <Suspense fallback={<LoadingRows label="Loading suggestions…" />}>
+        <ReviewTab
+          viewer={page.viewer} stores={page.stores} unread={page.read.unread} onRetryStores={page.read.retry} retryingStores={page.read.retrying}
+          quotable={page.quotable} store={filters.store} kind={page.suggestion} onKind={page.setSuggestion} phone={phone}
+          onShowAllStores={() => page.patchFilters({ store: null })}
+        />
+      </Suspense>
     )
   }
   const store = page.stores.find((each) => each.id === filters.store)

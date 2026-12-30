@@ -1,0 +1,67 @@
+/* The Review tab, after the mock-ups' mem-review screens. Loaded with the tab, beside memory.css. */
+
+.mem-said { display: flex; flex-direction: column; }
+.mem-said:focus-visible { border-radius: 12px; outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mem-said .mem-note { margin-bottom: 0; }
+.mem-said .mem-note p { flex: 1; }
+.mem-note .mem-said__x { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; margin: -2px -4px -2px 0; border: 0; border-radius: 12px; background: none; color: var(--foreground); cursor: pointer; }
+.mem-said__x:hover { background: var(--default-hover); }
+
+.mem-rf { display: flex; min-width: 0; padding: 12px 0 8px; }
+.mem-rf .mem-seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; border-radius: 20px; padding: 4px; }
+.mem-rf .mem-seg button { flex: none; white-space: nowrap; }
+.mem-rf__n { margin-left: 4px; font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+
+.mem-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 4px; padding: 4px 8px 4px 0; border-radius: 12px; }
+.mem-bulk[data-some] { padding: 8px 8px 8px 0; background: var(--surface-secondary); }
+.mem-bulk__all { display: flex; align-items: center; gap: 4px; font-size: 0.8125rem; font-weight: 500; cursor: pointer; }
+.mem-bulk__n { display: flex; flex: 1; flex-direction: column; min-width: 0; font-size: 0.875rem; font-variant-numeric: tabular-nums; }
+.mem-bulk__n span { font-size: 0.75rem; color: var(--muted); }
+.mem-bulk__n span:empty { display: none; }
+.mem-bulk__a { display: flex; flex-wrap: wrap; gap: 8px; }
+.mem-bulk__a .button { gap: 6px; }
+.mem-bulk__a .button--secondary { background: var(--surface); }
+
+.mem-sugs { display: flex; flex-direction: column; }
+.mem-sug { display: flex; gap: 4px; padding: 8px 8px 12px 0; border-bottom: 1px solid var(--separator); }
+.mem-sug:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mem-sug--gone { padding-left: 40px; }
+/* The box is 16px; the whole cell takes the press. */
+.mem-sug__pick { display: flex; flex: none; align-items: flex-start; justify-content: center; width: 40px; min-height: 32px; padding-top: 4px; cursor: pointer; }
+.mem-sug__b { display: flex; flex: 1; flex-direction: column; gap: 6px; min-width: 0; }
+.mem-sug__h { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; font-size: 0.75rem; line-height: 1.5rem; }
+.mem-sug__kind { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.mem-sug__src { color: var(--muted); }
+.mem-sug__miss { display: flex; align-items: flex-start; gap: 4px; font-size: 0.75rem; font-weight: 600; line-height: 1.45; color: var(--warning-soft-foreground); }
+.mem-sug__miss > svg { flex: none; margin-top: 2px; }
+.mem-sug__t { font-size: 0.875rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-sug__pair { margin-top: 0; }
+.mem-sug__w { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.75rem; line-height: 1.25rem; }
+.mem-sug__w .mem-store { font-size: 0.75rem; }
+.mem-sug__note { font-size: 0.75rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.mem-sug__a { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 2px; }
+.mem-sug__a .button { gap: 6px; }
+/* HeroUI draws a ghost button bare; the mock-up's quiet actions are filled. */
+.mem-sug__a .mem-sug__more { background: var(--default); color: var(--default-foreground); }
+.mem-sug__a .mem-sug__more:hover { background: var(--default-hover); }
+.mem-sug__a .button[aria-disabled="true"], .mem-bulk__a .button[aria-disabled="true"] { opacity: 0.6; cursor: default; }
+
+/* ── The phone ─────────────────────────────────────────────────────────────── */
+.mem[data-phone] .mem-said .mem-note { margin: 12px 16px 0; }
+.mem[data-phone] .mem-said .mem-note button { display: inline-flex; width: 44px; min-height: 44px; margin: -12px -10px -12px 0; border-radius: 22px; }
+.mem[data-phone] .mem-rf { padding-inline: 16px; }
+.mem[data-phone] .mem-rf .mem-seg { border-radius: 26px; }
+.mem[data-phone] .mem-rf .mem-seg button { padding: 0 8px; }
+.mem[data-phone] .mem-sug { padding-right: 4px; }
+.mem[data-phone] .mem-sug__pick { width: 44px; min-height: 44px; padding-top: 6px; }
+.mem[data-phone] .mem-sug--gone { padding-left: 16px; }
+.mem[data-phone] .mem-sug__t { font-size: 1rem; }
+.mem[data-phone] .mem-bulk { margin: 0; padding: 4px 8px; border-top: 1px solid var(--separator); border-radius: 0; }
+.mem[data-phone] .mem-bulk[data-some] { padding: 4px 8px 8px; }
+.mem[data-phone] .mem-bulk__all { min-height: 44px; min-width: 44px; }
+.mem[data-phone] .mem-bulk__all .mem-sug__pick { align-items: center; padding-top: 0; }
+.mem[data-phone] .mem-bulk__a { width: 100%; flex-wrap: nowrap; }
+.mem[data-phone] .mem-bulk__a .button { flex: 1; padding: 0 8px; }
+@media (max-height: 560px) {
+  .mem[data-phone] .mem-bulk { position: sticky; bottom: 0; z-index: 5; background: var(--background); }
+}
