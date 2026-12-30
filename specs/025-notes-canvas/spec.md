@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30, against `main` at 1d90bf288
 
-**Status**: Draft, in clarification. No plan or tasks until the operator has answered.
+**Status**: Draft, clarified. Plan and tasks to follow.
 
 **Input**: Use the same open-source canvas as AFFiNE in Notes. Copy the code where its licence allows, with attribution,
 and write our own version of the rest. Notes must be simple to use, with a way to move off Markdown. Any agent can change
@@ -20,12 +20,20 @@ a note, and the change shows on the page as it happens. Cover what a real notes 
 
 - Q: Can agents change human notes, or only read them? → A: Yes, live, with one-click undo, and a lock that makes a note
   read-only for agents.
+- Q: Who gets human notes in the first release? → A: Everyone with an account gets private notes of their own, and can
+  share a note with somebody to read or to edit.
 
 What this spec takes from the first answer:
 
 - There are two kinds of note, side by side in Notes. Neither is a copy of the other.
 - Agent notes stay as they are today. Only human notes get the new page and canvas.
 - Nothing is converted by an upgrade. The operator can turn a single agent note into a human note.
+
+What it takes from the third:
+
+- A note is private until its owner shares it. Notes follow the rules private boards already have, and add no second set.
+- An agent sees what the person it is working for sees.
+- Agent notes stay with the operator and the agents. Other people do not get them.
 
 ## Problem
 
@@ -48,6 +56,8 @@ Notes is where the operator and the agents keep what should outlast a chat. Chec
 - **Agent note**: a Markdown file in `knowledge/`, as every note is today. Written mostly by agents, for agents.
 - **Human note**: a note made for people, with two views of the same content: the **page** (reads top to bottom) and the
   **canvas** (cards, shapes and arrows on an open board).
+- **Owner**: the person who made a human note. **Editors** and **viewers** are people the owner shared it with. Where a story
+  says "the operator" about a human note, it holds for its owner, and for its editors unless it says otherwise.
 - **Block**: one paragraph, heading, list item, task, table, picture or code sample in a human note.
 - **Live document**: the shared copy of a human note that everyone with it open is looking at.
 
@@ -168,14 +178,46 @@ The operator opens a human note's history, sees who changed what and when, agent
 1. **Given** a note's history, **When** it is opened, **Then** each entry names the person or agent, the chat it came from
    where there is one, and the change.
 
+---
+
+### User Story 7 - Share a note with somebody (Priority: P2, privacy itself P1)
+
+Everyone with an account finds Notes in their app, holding only their own notes and the ones shared with them. An owner
+shares a note with a person to read or to edit. Both can type in it at once.
+
+**Why this priority**: notes must be private from the first version. Sharing can follow, inside the same release.
+
+**Independent Test**: two people and the operator, each with a note. Nobody finds another's. One shares a note for editing;
+both type while an agent edits; the owner takes the access back, and the note is gone from the other's app.
+
+**Acceptance Scenarios**:
+
+1. **Given** a new human note, **When** anybody else looks for it, an instance owner included, **Then** it does not exist
+   for them, by any route.
+2. **Given** a note, **When** its owner shares it to read, **Then** the other person sees changes live and cannot make any.
+3. **Given** a note shared for editing, **When** both people and an agent change it, **Then** all changes are kept, each with
+   its author's name.
+4. **Given** somebody has the note open, **When** the owner takes their access back, **Then** the page closes for them and
+   nothing they type afterwards is accepted.
+5. **Given** a person asks an agent about a note, **When** that person cannot read it, **Then** the agent cannot either.
+6. **Given** the owner is about to share, **When** the share dialog opens, **Then** it says that the other person's agents
+   come with them.
+
 ### Edge Cases
 
 - **An agent looks for a human note with a shell**: it is not in `knowledge/`, so the agent has to use the note tools or
   search. The note tools' results say so.
-- **The operator locks a note while an agent is changing it**: changes already shown stay and can be undone. Later ones are
+- **The owner locks a note while an agent is changing it**: changes already shown stay and can be undone. Later ones are
   refused.
 - **Two agents save the same agent note**: the second is told to read again, as today.
 - **An agent is unsure where to write**: a new note from an agent is an agent note, unless it was asked for a human one.
+- **Work nobody started** (a cron job, a board hook, the board walk): it acts for no person, so it reaches a human note only
+  if an instance owner has opened that note of theirs to the company's agents.
+- **An agent reads a private note and then writes elsewhere**: its chat closes to people who cannot read the note, as with a
+  private board. It is asked not to repeat what it read. Nothing checks what it writes, and the help says so.
+- **Access is taken back while somebody is offline**: what they typed since is not accepted, and they can copy it out.
+- **An account is removed**: a note it shared passes to its longest-standing editor. A note with no editor is deleted after 30
+  days, and is shown to nobody.
 - **The connection drops while typing**: typing continues, the page says it is offline, and the words merge on return.
 - **The gateway restarts or is upgraded with a note open**: nothing typed is lost; an old page reloads before it writes.
 - **An agent keeps rewriting a note in a loop**: its writes are limited, and the operator can stop it from the note.
@@ -195,9 +237,9 @@ The operator opens a human note's history, sees who changed what and when, agent
 - **FR-002**: Human notes MUST support headings, lists, tasks, tables, quotes, code, dividers, pictures and links to other
   notes.
 - **FR-003**: Every human note MUST have a page view and a canvas view of the same content.
-- **FR-004**: The operator MUST be able to rename, move, delete and restore human notes and their folders in the
-  app.
-- **FR-005**: The first screen MUST show no more controls than today's, plus the Page/Canvas switch.
+- **FR-004**: An owner MUST be able to rename, move, delete and restore their human notes and folders in the app.
+- **FR-005**: The first screen MUST show no more controls than today's, plus the Page/Canvas switch, Share and
+  Lock.
 
 **Agents**
 
@@ -207,12 +249,12 @@ The operator opens a human note's history, sees who changed what and when, agent
   read the note. Nobody's accepted words may be lost.
 - **FR-008**: Every change to a human note MUST carry who made it: the person, or the agent and its chat. Open notes MUST
   show an agent's name and the blocks it changed.
-- **FR-009**: An agent's change to a human note MUST take effect at once, and the operator MUST be able to undo it in one
-  click. The operator MUST be able to lock any human note. Agents can read a locked note but not change it, and only the
-  operator can lock or unlock.
+- **FR-009**: An agent's change to a human note MUST take effect at once, and anybody who can edit the note MUST be able to
+  undo it in one click. The owner MUST be able to lock a note. Agents can read a locked note but not change it, people can
+  still edit it, and only the owner can lock or unlock.
 - **FR-010**: Agents MUST be able to read canvas text, and to add and connect cards in a note that is not locked.
-- **FR-011**: An agent in a closed department MUST NOT list, find or read a human note unless it is in that department's
-  folder. This is the limit agent notes have today, and it MUST hold for live documents, history and search.
+- **FR-011**: An agent in a closed department MUST NOT list, find or read a human note unless its owner
+  has put it in that department's folder. This is the limit agent notes have today, and it MUST hold for live documents, history and search.
 
 **Storage and the two kinds**
 
@@ -232,19 +274,26 @@ The operator opens a human note's history, sees who changed what and when, agent
 
 **Access and safety**
 
-- **FR-018**: Notes MUST stay available to [NEEDS CLARIFICATION: the operator and agents only, as today, or members too?].
+- **FR-018**: With Notes on, everyone with an account MUST have human notes. A new one MUST be private to its owner. Agent
+  notes MUST stay with the operator and the agents, as today.
+- **FR-030**: An owner MUST be able to share a note with a person who has an account, to read or to edit, and to change or take
+  back that access. A change MUST apply at once, to pages already open too. Only the owner may share or delete.
+- **FR-031**: An agent MUST reach a human note only as far as the person its chat acts for. Work that acts for nobody MUST
+  reach only notes that an instance owner has opened to the company's agents, which is off for every new note.
+- **FR-032**: To anybody who may not read a note, every route MUST answer as if it did not exist: lists, search, history,
+  pictures, links, live updates, the agents' tools, and chats that read it. Instance owners are not an exception.
 - **FR-019**: The live connection MUST have the same sign-in and access checks as every other gateway route, checked again
   when access changes.
 - **FR-020**: Notes MUST NOT contact AFFiNE's servers or any other third party.
-- **FR-021**: An agent's writes MUST have a stated limit, and the operator MUST be able to stop them.
+- **FR-021**: An agent's writes MUST have a stated limit, and anybody who can edit the note MUST be able to stop them there.
 
 **Fitting in**
 
 - **FR-022**: The editor MUST load only when a note is opened, and MUST NOT slow the start of the app.
 - **FR-023**: The editor MUST follow the app's look in light and dark, and MUST NOT change how anything else in the app
   looks.
-- **FR-024**: Reading, writing and search MUST work on a phone and in the desktop and mobile apps. The canvas on a phone
-  MAY be view-only.
+- **FR-024**: Reading, writing and search MUST work on a phone and in the desktop and mobile apps, and in the simpler
+  app board members have. The canvas on a phone MAY be view-only.
 - **FR-025**: The page view MUST meet WCAG 2.2 AA, with keyboard and screen reader. Everything on a canvas MUST also be
   reachable as text.
 - **FR-026**: Notes stays off by default, as today.
@@ -260,7 +309,7 @@ The operator opens a human note's history, sees who changed what and when, agent
 ### Key Entities
 
 - **Agent note**: a Markdown file, as today.
-- **Human note**: locked or not, title, folder, blocks, canvas elements, created and changed (when, by whom).
+- **Human note**: owner, people it is shared with (read or edit), open to the company's agents or not, locked or not, title, folder, blocks, canvas elements, created and changed (when, by whom).
 - **Block**: a lasting id, kind, content, order.
 - **Canvas element**: a card, shape or connector, with a position.
 - **Change**: who, which chat, when, which blocks, and enough to undo it.
@@ -283,11 +332,15 @@ The operator opens a human note's history, sees who changed what and when, agent
 - **SC-006**: No request to a third party in a recorded session that uses every feature.
 - **SC-007**: The agents' tool text stays within its budget.
 - **SC-008**: Every human note in the test set exports to Markdown with all of its page and canvas text.
+- **SC-009**: A test goes over every route, live connection and agent tool that can show a note, as a person and as an agent
+  who may not read it. All of them answer as for a note that does not exist.
+- **SC-010**: When access is taken back, an open page closes within 5 seconds.
 
 ## Out of scope for the first release
 
 - AFFiNE's databases, calendar, mind maps, template shop and AI features.
 - Publishing notes on the web, and comments in the margin.
+- Sharing a whole folder, sharing with somebody who has no account, and handing a note to a new owner by choice.
 - Search by meaning. It would send note text to a model provider or need a local model, so it is a later decision.
 - Any change to how agent notes are edited, stored or merged. The operator can still read and correct them, with today's
   editor and its limits.
@@ -298,5 +351,7 @@ The operator opens a human note's history, sees who changed what and when, agent
 
 - One gateway holds the notes, as today. There is no separate server to run.
 - A handful of people and agents are in one note at once, and an instance has at most a few thousand notes.
+- Privacy is between people who use the app, as with private boards. It does not hide a note from whoever runs the machine,
+  or from an agent with a shell on it.
 - Agent notes are shared between agents, as today, apart from closed departments. They are not private to one agent.
 - AFFiNE's canvas is taken at a fixed version and updated on purpose.

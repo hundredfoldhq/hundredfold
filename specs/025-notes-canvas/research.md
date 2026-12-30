@@ -1,6 +1,6 @@
 # Research: Notes as live pages with a canvas
 
-Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional* wait for the operator's answers.
+Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional* are settled in the plan.
 
 ## 1. What exists
 
@@ -18,6 +18,10 @@ Checked on 2026-12-30 against `main` at 1d90bf288. Decisions marked *provisional
 | `packages/hundredfold/src/gateway/watcher.ts:97` | Department instructions are read from `knowledge/` and watched |
 | `packages/hundredfold/src/apps/host/notes.ts:32` | Custom apps list, read and create notes |
 | `packages/hundredfold/src/accounts/member-calendar-routes.ts:234` | Members do not get Notes |
+| `packages/hundredfold/src/calendar/privacy/readable.ts:24` | Who is reading: a person, a chat through the person it acts for, or nobody |
+| `packages/hundredfold/src/calendar/privacy/detect.ts:130` | Which private boards a chat has read from. By board only: a note has no such mark yet |
+| `packages/hundredfold/src/calendar/privacy/session-access.ts:34` | A chat is closed to people who cannot read what it carries |
+| `docs/internals/private-boards.md` | The rules private boards enforce, and those they cannot |
 | `packages/web/src/hooks/use-query-invalidation.ts:222` | An agent's change arrives as a refetch |
 | `packages/hundredfold/src/voice/runtime.ts:157` | A second WebSocket server beside the gateway's own: the pattern for a live connection |
 | `packages/hundredfold/scripts/third-party-notices.mjs:30` | Notices are generated, and a licence that is not on the permissive list fails the run |
@@ -99,6 +103,14 @@ department limits, a real language model. The agent was a script, and its name w
   - *Rejected*: a Markdown copy of each human note in `knowledge/`. It would look like an agent note, and shell edits to it
     would have to be merged back.
 - **D6. Exact-word search first.** It works on files today. Human notes, canvas text included, have to be added to it.
+
+- **D7. Private notes use the private-board rules.** *The operator's decision to have sharing; the rules are ours.* The gateway
+  already knows whom a chat acts for, and closes a chat that has read something private. Notes reuse both.
+  - *New work*: those marks are kept by board, so a note needs one of its own, and board members' app has no Notes today.
+  - *Consequence*: cron jobs, hooks and the board walk act for nobody, so by default they cannot read anyone's human notes.
+    An instance owner can open a note of theirs to the company's agents (FR-031).
+  - *Cost*: this is the largest addition to the first release, and the one a mistake in leaks somebody's notes. It needs a
+    security review of its own.
 
 **Principle II.** This reaches rung 3: agents and the operator stop resolving conflicts by hand. It does not start work by
 itself, and does not need to.
