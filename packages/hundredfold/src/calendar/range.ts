@@ -140,7 +140,9 @@ function unscheduled(db: DatabaseType, owner: string, placed: PlacementView) {
     .filter((row) => !placed.held.has(row.todoId))
     .map((row) => ({
       todoId: row.todoId, title: row.title, dueAt: row.dueAt, estimateKind: row.estimateKind,
-      remainingMin: remainingMinutes(row), reason: placed.unplaced.get(row.todoId) ?? null,
+      remainingMin: remainingMinutes(row), reason: placed.unplaced.get(row.todoId)?.why ?? null,
+      // Ids here; the reply names them for each reader.
+      ...(placed.unplaced.get(row.todoId)?.waitsFor ? { waitsFor: placed.unplaced.get(row.todoId)!.waitsFor } : {}),
     }))
     .filter((row) => row.remainingMin !== 0);
 }

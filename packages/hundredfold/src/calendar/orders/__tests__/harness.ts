@@ -81,3 +81,12 @@ export const afters = (reply: { orders: { after: Array<{ kind: string; state: st
   reply.orders.after.map((entry) => `${entry.kind}:${entry.state}:${entry.earlier?.id ?? "hidden"}`);
 
 export { schedule };
+
+/**
+ * No repair runs unless a test runs one. The service stays where the routes look for it, or they would make another, and it
+ * hears nothing and arms nothing.
+ */
+export function quiet(repair: { stop(): void; request(owner: string): void }): void {
+  repair.stop();
+  vi.spyOn(repair, "request").mockImplementation(() => {});
+}

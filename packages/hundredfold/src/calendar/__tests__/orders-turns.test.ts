@@ -5,7 +5,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { at, blocksOf, MONDAY, spans, startCalendar, stopCalendar } from "./placement-harness.js";
-import { clean, repeat, repeatOrder } from "../orders/__tests__/harness.js";
+import { clean, repeat, repeatOrder, quiet } from "../orders/__tests__/harness.js";
 
 const OWNER = "@operator";
 
@@ -17,8 +17,7 @@ let lib: { apply: typeof import("../apply.js"); series: typeof import("../series
 beforeAll(async () => {
   harness = await startCalendar();
   db = harness.db;
-  harness.repair.stop();
-  harness.context.calendarRepair = undefined;
+  quiet(harness.repair);
   lib = { apply: await import("../apply.js"), series: await import("../series.js") };
 });
 

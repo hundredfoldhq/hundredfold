@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
 import { doneAhead } from "../done-ahead.js";
+import type { TellEnd } from "../orders/ends.js";
 import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
@@ -93,10 +94,13 @@ export function blockReason(
 const RUN_ACTOR = "run:";
 const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
 
-function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number], heard: Set<string>) {
+type NamedBlock = ReturnType<typeof named>["blocks"][number];
+
+function blockReply(db: DatabaseType, visibility: Visibility, block: NamedBlock, heard: Set<string>) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
   if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, heard) };
-  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone, ...busy } = marked as typeof marked & { preferredTime?: string };
+  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone,
+    after: _after, outOfOrder: _outOfOrder, ...busy } = marked as typeof marked & { preferredTime?: string; after?: unknown; outOfOrder?: true };
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
 }
@@ -138,14 +142,16 @@ function pairRow(db: DatabaseType, visibility: Visibility, item: Extract<AtRiskR
   return busyConflict(item.with.id, getWorkItem(item.with.id)?.title ?? null, blockId ?? null);
 }
 
-function atRiskRow(db: DatabaseType, visibility: Visibility, item: AtRiskRow) {
+function atRiskRow(db: DatabaseType, visibility: Visibility, item: AtRiskRow, tell: TellEnd) {
   if (item.kind === "conflict" && item.with.kind === "todo") return pairRow(db, visibility, item);
-  return visibility.canReadTodo(item.todoId) ? item : undefined;
+  // A held repeat is read by whoever may read the repeat.
+  const readable = "seriesId" in item && item.seriesId ? tell(item.seriesId) !== null : visibility.canReadTodo(item.todoId);
+  return readable ? item : undefined;
 }
 
 /** Items about a hidden Todo go. Several hidden blocks over one of the reader's read as one stretch of busy time. */
-function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarView["atRisk"]) {
-  const rows = items.flatMap((item) => atRiskRow(db, visibility, item) ?? []);
+function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarView["atRisk"], tell: TellEnd) {
+  const rows = items.flatMap((item) => atRiskRow(db, visibility, item, tell) ?? []);
   return [...new Map(rows.map((row) => [JSON.stringify(row), row])).values()];
 }
 
@@ -205,10 +211,27 @@ function previewsReply(db: DatabaseType, visibility: Visibility, previews: Calen
   });
 }
 
-export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
+/**
+ * The earlier ends the calendar's orders name, each as this reader may have it: by what it is, or null. A block the reader
+ * may not open loses them with the rest.
+ */
+function named(view: CalendarView, tell: TellEnd) {
+  const all = (ids: readonly string[]) => ids.map(tell);
+  return {
+    blocks: view.blocks.map(({ after, ...block }) => (after ? { ...block, after: all(after) } : block)),
+    unscheduled: view.unscheduled.map(({ waitsFor, ...row }) => (waitsFor ? { ...row, waitsFor: all(waitsFor) } : row)),
+  };
+}
+
+/** Without a `tell` no earlier end is named to anybody. */
+export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView, tell: TellEnd = () => null) {
+  const ends = named(calendar, tell);
+  const endsOfRisk = <T extends object>(items: readonly T[]) =>
+    items.map((item) => ("earlier" in item ? { ...item, earlier: tell(item.earlier as string) } : item));
   const view = {
     ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external),
     previews: previewsReply(db, visibility, calendar.previews),
+    blocks: ends.blocks, unscheduled: ends.unscheduled, atRisk: endsOfRisk(calendar.atRisk),
   };
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
@@ -230,7 +253,7 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
     overdue: view.overdue.filter(readable),
     starts: view.starts.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
-    atRisk: atRiskReply(db, visibility, view.atRisk),
+    atRisk: endsOfRisk(atRiskReply(db, visibility, calendar.atRisk, tell)),
     lastRun: lastRunReply(db, visibility, view.lastRun),
     changedSinceSeen,
   };

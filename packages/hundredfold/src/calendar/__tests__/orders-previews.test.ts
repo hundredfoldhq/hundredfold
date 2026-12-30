@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import {
   at, blocksOf, call, expectStatus, MONDAY, planned, readCalendar, settle, spans, startCalendar, stopCalendar, type Block,
 } from "./placement-harness.js";
-import { clean, order, repeat, repeatOrder } from "../orders/__tests__/harness.js";
+import { clean, order, repeat, repeatOrder, quiet } from "../orders/__tests__/harness.js";
 import type { PlaceMode } from "../placer/types.js";
 
 const OWNER = "@operator";
@@ -27,8 +27,7 @@ beforeAll(async () => {
   harness = await startCalendar();
   db = harness.db;
   // Repairs run only when a test asks for one, so that what each step leaves is the step's own.
-  harness.repair.stop();
-  harness.context.calendarRepair = undefined;
+  quiet(harness.repair);
   lib = {
     apply: await import("../apply.js"),
     snapshot: await import("../snapshot.js"),

@@ -3,6 +3,7 @@ import type { HundredfoldConfig } from "../shared/types.js";
 import type { WorkItem } from "../work-items/store.js";
 import { boardOfTodo } from "./board-hues.js";
 import type { CalendarCaller } from "./caller.js";
+import { endTeller } from "./orders/ends.js";
 import { readsEndOf } from "./orders/readers.js";
 import { ordersViewer } from "./orders/view.js";
 import { mayReadCalendar, plannedOf } from "./planned.js";
@@ -22,11 +23,12 @@ export function scheduleBody(db: DatabaseType, config: HundredfoldConfig, caller
   const repeat = repeatOf(db, caller, visibility, view.seriesId);
   const board = boardOfTodo(db, visibility, item.id);
   const project = board ? projectsNamed(visibility, [item.id]).get(item.id) : undefined;
-  const orders = ordersViewer({ db, config, now: Date.now(), reads: readsEndOf(db, caller, visibility), sessionId: sessionOf(caller) }).ofTodo(item.id);
+  const asked = { db, now: Date.now(), reads: readsEndOf(db, caller, visibility), sessionId: sessionOf(caller) };
+  const orders = ordersViewer({ ...asked, config }).ofTodo(item.id);
   return {
     ...view,
     seriesId: repeat ? view.seriesId : null,
-    planned: plannedOf({ db, config, now: Date.now(), readsCalendar: mayReadCalendar(db, caller, view.owner) }, item),
+    planned: plannedOf({ db, config, now: Date.now(), readsCalendar: mayReadCalendar(db, caller, view.owner), tell: endTeller(asked) }, item),
     repeat,
     /** What it comes after and before, as this reader may have it (orders/view.ts). */
     orders,

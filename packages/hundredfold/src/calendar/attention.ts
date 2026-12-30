@@ -1,7 +1,6 @@
 import { initDb } from "../shared/db.js";
 import { isTodoId } from "../work-items/id.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
-import { heldTodoIds } from "./orders/held.js";
 
 /**
  * A deadline at risk on the operator's calendar is something for the operator to look at (plan call C12), and so is a Todo
@@ -16,13 +15,23 @@ export function readAttentionSwitch(read: () => boolean): void {
   calendarOn = read;
 }
 
+/**
+ * The operator's held Todos, handed over the same way: working them out reads the calendar's repeats, and the Todo store,
+ * which asks for this clause, is loaded before any of that.
+ */
+let heldTodos = (): readonly string[] => [];
+
+export function readHeldTodos(read: () => readonly string[]): void {
+  heldTodos = read;
+}
+
 const DEADLINE_AT_RISK_SQL = `(work_items.status NOT IN ('done', 'cancelled') AND EXISTS (
   SELECT 1 FROM calendar_deadline_states d WHERE d.todo_id = work_items.id AND d.owner = '${OPERATOR_ASSIGNEE}'
     AND d.state IN ('at_risk', 'will_miss')))`;
 
 /** Held Todos (research R8). Which they are is worked out as the calendar works it out, and named in the query. */
 function heldSql(): string {
-  const ids = heldTodoIds(initDb(), OPERATOR_ASSIGNEE, Date.now()).filter(isTodoId);
+  const ids = heldTodos().filter(isTodoId);
   return ids.length > 0 ? `work_items.id IN (${ids.map((id) => `'${id}'`).join(", ")})` : "0";
 }
 

@@ -5,8 +5,10 @@ import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { holdingBlocks } from "./done-ahead.js";
 import { ownerIsActive } from "./owner-active.js";
 import { NOT_SCHEDULED_WORDS, OWN_REASONS, whyText, type NotScheduledWhy } from "./not-scheduled.js";
+import { waitingText, type TellEnd } from "./orders/ends.js";
 import { listBlocks, type WorkBlock } from "./placement-store.js";
 import { place } from "./placer/place.js";
+import type { Unplaced } from "./placer/types.js";
 import { buildSnapshot } from "./snapshot.js";
 import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
 import { ownerTimeZone, type CalendarConfigSource } from "./store.js";
@@ -59,6 +61,8 @@ export interface PlannedQuery {
   now: number;
   /** Whether the reader may read the calendar the Todo is on. One who may not is told only what is about the Todo. */
   readsCalendar: boolean;
+  /** How an earlier Todo it waits for is named to the reader. */
+  tell: TellEnd;
 }
 
 /** Whether this caller may read that calendar, as the calendar's own routes decide it (`ownerFor`). */
@@ -77,11 +81,14 @@ function sprintStatusOf(db: DatabaseType, item: WorkItem): string | null {
 }
 
 /** What the placer could not give the Todo, and why, from the calendar as it would place it now. */
-function unplacedOf(query: PlannedQuery, owner: string, todoId: string): { min: number; why: string } | undefined {
+function unplacedOf(query: PlannedQuery, owner: string, todoId: string): Unplaced | undefined {
   const { snapshot } = buildSnapshot(query.db, owner, query.config, undefined, query.now);
-  const found = place(snapshot, new Date(query.now).toISOString(), "repair").unplaced.find((item) => item.todoId === todoId);
-  return found && { min: found.min, why: found.why };
+  return place(snapshot, new Date(query.now).toISOString(), "repair").unplaced.find((item) => item.todoId === todoId);
 }
+
+/** The reason's words, which name what an order keeps it waiting for. */
+const wordsOf = (query: PlannedQuery, { why, waitsFor }: Unplaced): string =>
+  (why === "waiting_for_order" ? waitingText(query.tell, waitsFor ?? []) : whyText(why));
 
 /**
  * What the Todo says when the placer put a block of it away from its preferred time: the first such block, with the day and
@@ -115,7 +122,7 @@ function plannedBlocks(query: PlannedQuery, item: WorkItem, fields: ScheduleFiel
     blocks: blocks.map(({ id, start, end, pinned, source, doneMin }) => ({ id, start, end, pinned, fixed: source === "fixed", doneMin })),
     atFixedTime,
     removable: blocks.filter((block) => Date.parse(block.start) > now).length,
-    ...(unplaced ? { rest: { min: unplaced.min, why: unplaced.why, text: whyText(unplaced.why) } } : {}),
+    ...(unplaced ? { rest: { min: unplaced.min, why: unplaced.why, text: wordsOf(query, unplaced) } } : {}),
     ...(preferredNote ? { preferredNote } : {}),
   };
 }
@@ -137,12 +144,13 @@ function ownReason(query: PlannedQuery, item: WorkItem, fields: ScheduleFields):
 }
 
 /** Why a Todo with no block has none, the first reason that holds: the calendar's own come after the Todo's. */
-function whyNone(query: PlannedQuery, item: WorkItem, fields: ScheduleFields, owner: string): NotScheduledWhy {
+function whyNone(query: PlannedQuery, item: WorkItem, fields: ScheduleFields, owner: string): Planned {
   const own = ownReason(query, item, fields);
-  if (own) return own;
-  if (!isPlaced(query.db, owner, query.config)) return "calendar_off";
+  if (own) return NOT_SCHEDULED(own);
+  if (!isPlaced(query.db, owner, query.config)) return NOT_SCHEDULED("calendar_off");
   const unplaced = unplacedOf(query, owner, item.id);
-  return unplaced ? (unplaced.why as NotScheduledWhy) : "waiting";
+  if (!unplaced) return NOT_SCHEDULED("waiting");
+  return { state: "not_scheduled", why: unplaced.why, text: wordsOf(query, unplaced) };
 }
 
 /**
@@ -160,8 +168,9 @@ export function plannedOf(query: PlannedQuery, item: WorkItem): Planned | null {
   if (blocks.length > 0) return plannedBlocks(query, item, fields, owner, blocks);
   if (fields.fixedStart !== null) return plannedFixedTime(query, fields, owner);
   // A reader who may not read the calendar is told the Todo's own reasons, and the calendar's are not even worked out.
-  const why = query.readsCalendar ? whyNone(query, item, fields, owner) : ownReason(query, item, fields);
-  return why && (query.readsCalendar || OWN_REASONS.has(why)) ? NOT_SCHEDULED(why) : null;
+  if (query.readsCalendar) return whyNone(query, item, fields, owner);
+  const why = ownReason(query, item, fields);
+  return why && OWN_REASONS.has(why) ? NOT_SCHEDULED(why) : null;
 }
 
 /** The next of a Todo's blocks, for its card: when, in whose zone, and how many more follow it. */
@@ -178,7 +187,7 @@ export interface NextBlock {
  * Todo that is closed, one they may not read, one on a calendar they may not, and one with nothing to come are left out.
  */
 export function nextBlocksOf(
-  query: Omit<PlannedQuery, "readsCalendar"> & { caller: CalendarCaller; mayReadTodo(todoId: string): boolean },
+  query: Omit<PlannedQuery, "readsCalendar" | "tell"> & { caller: CalendarCaller; mayReadTodo(todoId: string): boolean },
   items: readonly WorkItem[],
 ): Record<string, NextBlock> {
   const { db, config, now, caller } = query;

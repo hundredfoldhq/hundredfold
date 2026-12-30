@@ -4,16 +4,18 @@ import { calendarOn } from "../shared/calendar-config.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { addWorkItemEventFollower } from "../work-items/board-event-tap.js";
+import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { onSprintChange } from "../work-items/sprints.js";
 import type { WorkItemEvent } from "../work-items/store.js";
 import { repairCalendar, type Applied } from "./apply.js";
-import { readAttentionSwitch } from "./attention.js";
+import { readAttentionSwitch, readHeldTodos } from "./attention.js";
 import { readZoneConfig } from "./start-instant.js";
 import { CauseLedger } from "./causes.js";
 import { onCalendarChanges, type CommittedSet } from "./changes.js";
 import { causeOfEvent, causeOfSet } from "./hooks/actor.js";
 import type { OpenTime } from "./placer/place.js";
 import type { PlaceMode } from "./placer/types.js";
+import { heldTodoIds } from "./orders/held.js";
 import { waitingCalendars } from "./orders/waiting.js";
 import { arrivedSince } from "./arrived.js";
 import { endOfLogAt, putPlanBack, type Refusal } from "./plan-back.js";
@@ -97,6 +99,7 @@ export class CalendarRepair {
 
   constructor(private readonly options: CalendarRepairOptions) {
     readAttentionSwitch(() => this.enabled());
+    readHeldTodos(() => heldTodoIds(initDb(), OPERATOR_ASSIGNEE, this.options.now?.() ?? Date.now()));
     readZoneConfig(() => this.options.config());
     this.unsubscribe = [
       onCalendarChanges((set) => this.calendarChanged(set)),

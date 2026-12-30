@@ -6,6 +6,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { at, calendar, emptyCalendar, expectStatus, MONDAY, startCalendar, stopCalendar, call } from "./placement-harness.js";
+import { quiet } from "../orders/__tests__/harness.js";
 
 type Harness = Awaited<ReturnType<typeof startCalendar>>;
 
@@ -29,8 +30,7 @@ beforeAll(async () => {
   if (!process.env.PLACER_TIMING) return;
   harness = await startCalendar();
   db = harness.db;
-  harness.repair.stop();
-  harness.context.calendarRepair = undefined;
+  quiet(harness.repair);
   lib = {
     create: (await import("../../work-items/store.js")).createWorkItem,
     fields: (await import("../todo-schedule.js")).writeScheduleFields,

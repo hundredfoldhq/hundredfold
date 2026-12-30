@@ -4,9 +4,8 @@
  */
 import type { Database as DatabaseType } from "better-sqlite3";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { runAtRisk } from "../privacy/calendar-replies.js";
 import { at, MONDAY, planned, startCalendar, stopCalendar } from "./placement-harness.js";
-import { clean, order } from "../orders/__tests__/harness.js";
+import { clean, order, quiet } from "../orders/__tests__/harness.js";
 
 let db: DatabaseType;
 let context: typeof import("../runs/context.js");
@@ -15,8 +14,7 @@ let harness: Awaited<ReturnType<typeof startCalendar>>;
 beforeAll(async () => {
   harness = await startCalendar();
   db = harness.db;
-  harness.repair.stop();
-  harness.context.calendarRepair = undefined;
+  quiet(harness.repair);
   context = await import("../runs/context.js");
 });
 
@@ -49,7 +47,10 @@ describe("what a run is told", () => {
     const send = await todoOf("Send");
     await order(send, secret, "must_after");
     const { makePrivate } = await import("./private-boards-fixture.js");
-    makePrivate(db, board.body.department, {});
+    const { createUser } = await import("../../accounts/users.js");
+    const ana = createUser(db, { email: "ana@example.test", displayName: "Ana", passwordHash: null, createdBy: "@operator", instanceRole: "member" }).id;
+    // Another person's board, which the operator is not on.
+    makePrivate(db, board.body.department, { personalOwner: `user:${ana}` });
     const run = told();
     expect(JSON.stringify(run)).not.toContain(secret);
     expect(run.proposal.unplaced).toEqual([expect.objectContaining({ todoId: send, why: "waiting_for_order", waitsFor: [] })]);
@@ -57,7 +58,8 @@ describe("what a run is told", () => {
 });
 
 describe("a run's at-risk list", () => {
-  it("keeps an order whose earlier end the reader may read, and names none it may not", () => {
+  it("keeps an order whose earlier end the reader may read, and names none it may not", async () => {
+    const { runAtRisk } = await import("../privacy/calendar-replies.js");
     const items = [{ kind: "out_of_order", todoId: "a", blockId: null, earlier: "b" }, { kind: "held", todoId: "c", earlier: "d" }];
     expect(runAtRisk(items, (id) => id !== "d")).toEqual([items[0], { ...items[1], earlier: null }]);
     expect(runAtRisk(items, (id) => id !== "a")).toEqual([items[1]]);
