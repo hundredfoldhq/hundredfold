@@ -335,8 +335,12 @@ export function undoTree(context: UndoContext, swapped: Swapped): void {
   ]
   const homes = settle(context, placements)
   for (const { id } of placements) if (!homes.has(id)) context.leave(id, "moved")
-  // In the order they stood in, so that a sibling is back before the one that goes after it.
-  const going = placements.filter(({ id }) => homes.has(id)).sort((a, b) => a.place.index - b.place.index)
+  // In the order they stood in, so that a sibling is back before the one that goes after it. Those that have
+  // lost their parent go last, to the end of wherever they land.
+  const away = ({ id, place }: Placement) => Number(homes.get(id) !== context.block(place.parent))
+  const going = placements
+    .filter(({ id }) => homes.has(id))
+    .sort((a, b) => away(a) - away(b) || a.place.index - b.place.index)
   for (const placement of going) takeOut(context, placement)
   for (const placement of going) putBack(context, placement, homes.get(placement.id) as string)
 }

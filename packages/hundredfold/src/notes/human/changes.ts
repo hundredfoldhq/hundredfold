@@ -17,9 +17,11 @@
  *   comes back only if its copy is still there, so what others deleted from the copy stays deleted. The copy
  *   goes only once the original is back: if its old home is gone, the text stays where it is.
  * - One update can hold a whole run of edits, as from a page that was offline, and does not say what was copied
- *   from where. Copies are then recognised by their characters and by where the blocks stand. That can miss
- *   one, so where the old home of text the change took out is gone, the same text is not removed from where
- *   the change put it.
+ *   from where. Copies are then recognised by their characters and by where the blocks stand, which is exact
+ *   for one action of the editor and can miss one in a longer run, say a block un-nested and then joined.
+ *   What others typed still stays. What they deleted from a missed copy comes back with the original, and
+ *   where the old home of text the change took out is gone, the same text is not removed from where the change
+ *   put it.
  * - Text the change took out of a block and ended by putting back into it, as a split and a join do, has not
  *   moved: it is neither brought back nor taken out, and whoever moved it since keeps it where they put it.
  * - Formatting and settings go back only where they are still as the change left them. One the change set

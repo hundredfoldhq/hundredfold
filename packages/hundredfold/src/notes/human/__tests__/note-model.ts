@@ -395,7 +395,10 @@ export function undoModel(before: Note, ops: Op[], changed: Note, now: Note, ren
     const parent = parentOf(before, id) as string
     return { id, index: (before.blocks.get(parent) as Block).children.indexOf(id) }
   })
-  for (const { id } of [...restored, ...lifted].sort((a, b) => a.index - b.index)) putBack(undo, id)
+  // Those going back to their own parent first, in the order they stood in, then those that have lost it.
+  const away = ({ id }: Placement) => Number(homeFor(undo, id) !== follow(undo, parentOf(before, was(undo, id)) as string))
+  const going = [...restored, ...lifted].sort((a, b) => away(a) - away(b) || a.index - b.index)
+  for (const { id } of going) putBack(undo, id)
   undoSettings(undo)
   restoreText(undo)
   removeTyped(undo)

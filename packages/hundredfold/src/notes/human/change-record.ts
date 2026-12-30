@@ -6,16 +6,8 @@ import { addCopy, addSpan, append, spanIds, unitKey, unitsIn, without } from "./
 import { marksOf, readTransaction, type Candidate, type Reading } from "./change-diff.js"
 import { edited, unbroken, type Align, type Pair } from "./change-match.js"
 import { takenBack, type Item } from "./change-readded.js"
-import {
-  blocksOf,
-  childList,
-  childRefs,
-  isWithin,
-  parentsOf,
-  placeOf,
-  type Blocks,
-  type ChildRef,
-} from "./change-tree.js"
+import { shaped, tookPlace } from "./change-shape.js"
+import { blocksOf, parentsOf, placeOf, type Blocks, type ChildRef } from "./change-tree.js"
 
 /** How many unmatched runs and blocks are remembered while a change is still being made. */
 const WINDOW = 100
@@ -156,54 +148,11 @@ function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildR
   return atRemoval
 }
 
-/**
- * The nearest sibling that says where a block stands. One transaction can add and remove several blocks, and
- * those say nothing, except `wanted` itself.
- */
-const nearest = (siblings: string[], wanted: string, churned: Set<string>): string | undefined =>
-  siblings.find((id) => id === wanted || !churned.has(id))
-
-/** The new block went in just before the old one, or into the gap the old one left. */
-function tookPlace(gone: string, place: Place, at: Place | undefined, churned: Set<string>): boolean {
-  if (nearest(place.next, gone, churned) === gone) return true
-  if (!at || at.parent !== place.parent) return false
-  const same = (a: string[], b: string[]) => nearest(a, gone, churned) === nearest(b, gone, churned)
-  return same(at.prev, place.prev) && same(at.next, place.next)
-}
-
-/** A join appends to the last block inside the one before, a split puts the new one directly after. */
-function follows(
-  blocks: Blocks,
-  { gone, come }: { gone: Candidate; come: Candidate },
-  churned: Set<string>,
-): boolean {
-  const whole = gone.whole ? gone : come
-  const other = gone.whole ? come.block : gone.block
-  const place = gone.whole ? gone.place : (come.place ?? listing(blocks, come.block))
-  if (!place) return false
-  // Edits made at once can leave a block listed twice, and so among its own earlier siblings.
-  const before = place.prev.find((id) => id !== whole.block && (id === other || !churned.has(id)))
-  if (!before) return place.parent === other
-  return gone.whole ? isWithin(blocks, other, before) : before === other
-}
-
-/** A block joined to another that was split afterwards, in one go, turns up in the block split off. */
-function passedOn(blocks: Blocks, gone: Candidate, come: Candidate, churned: Set<string>): boolean {
-  if (!come.place) return false
-  const through = come.place.prev.find((id) => !churned.has(id)) ?? come.place.parent
-  return follows(blocks, { gone, come: { ...come, block: through, whole: false } }, churned)
-}
-
-/**
- * Whether the two ends of a copy stand as the editor leaves them: a split puts the new block right after the
- * old one or first inside it, a join takes the block that follows or is first inside, and a change of kind
- * puts one block in another's place. Text that only happens to be the same is left where it is.
- */
-function shaped(blocks: Blocks, gone: Candidate, come: Candidate, churned: Set<string>): boolean {
-  if (!gone.whole && !come.whole) return false
-  if (!gone.whole || !come.whole) return follows(blocks, { gone, come }, churned)
-  if (come.place && tookPlace(gone.block, come.place, gone.place, churned)) return true
-  return passedOn(blocks, gone, come, churned)
+/** Whether a block stands where it did: siblings that came, went or moved in the same update say nothing. */
+function sameSpot(at: Place, to: Place, step: Step): boolean {
+  const unsettled = new Set([...churnIn(step), ...step.moves.map((move) => move.id)])
+  const before = (place: Place) => place.prev.find((id) => !unsettled.has(id))
+  return at.parent === to.parent && before(at) === before(to)
 }
 
 /** The candidate without the characters that have been matched. */
@@ -212,14 +161,6 @@ function rest(candidate: Candidate, matched: number[]): Candidate {
   const keep = <T>(list: T[]): T[] => list.filter((_, i) => !taken.has(i))
   const { signature, formats, ids } = candidate
   return { ...candidate, signature: keep(signature), formats: keep(formats), ids: keep(ids) }
-}
-
-/** Where a block stands that was listed before it was there, as one brought back after edits made at once. */
-function listing(blocks: Blocks, id: string): Place | undefined {
-  const parent = parentsOf(blocks).get(id)?.[0]
-  if (!parent) return undefined
-  const refs = childRefs(childList(blocks, parent) as never)
-  return placeOf(parent, refs, refs.findIndex((entry) => entry.child === id))
 }
 
 /** Formatting changed on the way from one text to the other, in the same transaction. */
@@ -354,9 +295,9 @@ export class ChangeRecorder {
     const [at, to] = [this.atRemoval.get(came.id), came.place]
     if (!at || !to) return
     addCopy(this.copies, at.ref, to.ref)
-    const churned = churnIn(step)
-    const before = (place: Place) => place.prev.find((id) => !churned.has(id))
-    if (at.parent === to.parent && before(at) === before(to)) return
+    // Where the change first found the block is told by this listing too, if it goes again.
+    for (const entry of this.lists.get(at.parent) ?? []) if (unitKey(entry.ref) === unitKey(at.ref)) entry.ref = to.ref
+    if (sameSpot(at, to, step)) return
     const { place: from, up } = removed
     if (from) step.moves.push({ id: came.id, from, up, to: { parent: to.parent, ref: to.ref } })
   }
@@ -425,9 +366,14 @@ export class ChangeRecorder {
     this.trails.set(unitKey(fresh), { id: fresh, was, from: trail ? trail.from : from, at })
   }
 
-  /** A change of kind is two transactions, one after the other: a block in and a block out. */
+  /** A change of kind is two transactions, one straight after the other: a block in and a block out. */
   private matchBlocks(step: Step): void {
-    if (onlyCharacters(step)) return
+    // Text written in between makes them two edits: a join, and later a split that happens to look like one.
+    if (onlyCharacters(step)) {
+      this.removed = []
+      this.added = []
+      return
+    }
     const churned = churnIn(step)
     const removed = [...this.removed, ...step.removed]
     const added = [...this.added, ...step.added].filter((came) => {

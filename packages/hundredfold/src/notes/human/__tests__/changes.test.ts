@@ -526,6 +526,19 @@ describe("a block removed and taken back within one change", () => {
     })
   })
 
+  it("goes back where it first stood when the change removes it after all", () => {
+    const seed = [paragraph("a", "1"), paragraph("b", "2", "note", 1), paragraph("c", "3", "note", 2)]
+    on(seed, ({ world, agent }) => {
+      const gone: Op[] = [
+        { kind: "regret", id: "c" },
+        { kind: "delete", id: "b" },
+        { kind: "delete", id: "c" },
+      ]
+      expect(undo(world, change(world, agent, ...gone)).left).toEqual([])
+      expect(childrenOf(world.server, "note")).toEqual(["a", "b", "c"])
+    })
+  })
+
   it("does not stop the rest of the change being undone", () => {
     on([paragraph("a", "abc"), paragraph("m", "moved", "note", 1)], ({ world, agent }) => {
       const record = change(

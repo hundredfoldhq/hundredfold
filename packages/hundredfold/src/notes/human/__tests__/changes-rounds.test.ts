@@ -57,6 +57,20 @@ function assertCopiesAgree(world: World): Note {
   return note
 }
 
+/**
+ * Many edits in one update do not say all that was done: a move that ends where it began leaves no trace, and
+ * neither does a text that was joined or split on the way to where it is. So once others have edited, the
+ * model, which saw each edit, cannot say what such a mixed change leaves. What holds is that nothing the
+ * others added is lost.
+ */
+function assertKept(got: Note, now: Note, changed: Note): void {
+  const left = new Set(typed(got))
+  const theirs = typed(now).filter((c) => !typed(changed).includes(c))
+  expect(theirs.filter((c) => !left.has(c)), "others' text is gone").toEqual([])
+  const added = [...now.blocks.keys()].filter((id) => !changed.blocks.has(id))
+  expect(added.filter((id) => !got.blocks.has(id)), "others' blocks are gone").toEqual([])
+}
+
 const inOrderOf = (text: string[], reference: string[]) => text.filter((c) => reference.includes(c))
 
 /** Characters the change took from one block to another: split and join move them, and undo moves them back. */
@@ -200,7 +214,8 @@ function sequentialRound(kind: Change, seed: number, merged = false): boolean {
     undoChange(world.server, record, later, {})
     const got = assertCopiesAgree(world)
     assertSound(got)
-    assertMatches(got, undoModel(before, ops, changed, now, renamed), before, changed, now)
+    if (merged && kind === "mixed") assertKept(got, now, changed)
+    else assertMatches(got, undoModel(before, ops, changed, now, renamed), before, changed, now)
     return true
   } finally {
     closeWorld(world)
@@ -296,6 +311,12 @@ function edits(world: World, person: Person, rng: Random, kinds: Kind[]) {
   return { own, copied, work: () => ops.forEach((op) => run(world, person, op)) }
 }
 
+/** Every character in the note, as often as it is there. */
+const written = (doc: World["server"]): string[] =>
+  [...read(doc).blocks.values()].flatMap((block) => (block.text ?? []).map((char) => char.c))
+
+const times = (list: string[], c: string): number => list.filter((one) => one === c).length
+
 const STRUCTURAL: Kind[] = ["add", "delete", "move", "nest", "unnest", "split", "join", "turn"]
 
 /** Undoes one change, any one, while somebody who has not seen that rearranges the note. */
@@ -313,19 +334,22 @@ function undoOne(world: World, rng: Random, history: Entry[]): void {
     unsynced.work()
   }
   const before = typed(read(world.server))
+  const counted = written(world.server)
   const later = history.slice(history.indexOf(chosen) + 1).map((entry) => entry.record)
   const { record } = undoChange(world.server, chosen.record, later, {})
   chosen.open = false
   const after = new Set(typed(read(world.server)))
   expect(before.filter((c) => !chosen.own.has(c) && !after.has(c)), "others' text is gone").toEqual([])
   if (sound) assertSound(read(world.server))
-  history.push({ record, own: new Set([...after].filter((c) => !before.includes(c))), open: true })
+  // What the undo wrote, even where a copy of it was there already: undoing the undo may take either.
+  const all = written(world.server)
+  history.push({ record, own: new Set([...after].filter((c) => times(all, c) > times(counted, c))), open: true })
   if (unsynced) {
     const held = new Set(typed(read(world.server)))
     const arrived = recording(world, person, () => flush(world, person))
     // Text copied by somebody who had not seen it removed or moved arrives as text their change put in: it was
     // not there, or it is now there twice.
-    const all = [...read(world.server).blocks.values()].flatMap((block) => (block.text ?? []).map((char) => char.c))
+    const all = written(world.server)
     const fresh = [...unsynced.copied].filter((c) => !held.has(c) || all.indexOf(c) !== all.lastIndexOf(c))
     history.push({ record: arrived, own: new Set([...unsynced.own, ...fresh]), open: true })
   }
