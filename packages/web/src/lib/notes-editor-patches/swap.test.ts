@@ -1,9 +1,10 @@
 import { whenHover } from '@blocksuite/affine/components/hover'
 import { toast } from '@blocksuite/affine/components/toast'
-import { getBezierCurveBoundingBox, lineEllipseIntersects } from '@blocksuite/affine/global/gfx'
+import { getBezierCurveBoundingBox, lineEllipseIntersects, pointOnPolygonStoke } from '@blocksuite/affine/global/gfx'
 import { createRequire } from 'node:module'
 import path from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
+import { distanceToSegment } from './distance-to-segment'
 import { markupToNode } from './markup-to-node'
 import { toRoman } from './roman-numeral'
 import { segmentEllipsePoints } from './segment-ellipse'
@@ -11,6 +12,7 @@ import { segmentsCross } from './segments-cross'
 
 vi.mock('./roman-numeral', () => ({ toRoman: vi.fn(() => 'ours') }))
 vi.mock('./segment-ellipse', () => ({ segmentEllipsePoints: vi.fn(() => [[5, 6]]) }))
+vi.mock('./distance-to-segment', () => ({ distanceToSegment: vi.fn(() => 0) }))
 vi.mock('./bezier-bounds', () => ({ bezierBounds: () => ({ x: 1, y: 2, w: 3, h: 4 }) }))
 vi.mock('./segments-cross', () => ({ segmentsCross: vi.fn(() => false) }))
 vi.mock('./markup-to-node', () => ({ markupToNode: vi.fn(() => document.createElement('div')) }))
@@ -55,5 +57,10 @@ describe("the editor's packages", () => {
     const { getNumberPrefix } = await import(/* @vite-ignore */ file)
     expect(getNumberPrefix(4, 2)).toBe('ours.')
     expect(toRoman).toHaveBeenCalledWith(4)
+  })
+
+  it('ask our module how far a point is from an edge', () => {
+    expect(pointOnPolygonStoke([100, 100], [[0, 0], [10, 0]], 1)).toBe(true)
+    expect(distanceToSegment).toHaveBeenCalledWith([100, 100], [0, 0], [10, 0])
   })
 })

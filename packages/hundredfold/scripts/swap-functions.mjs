@@ -9,7 +9,8 @@
 import fs from "node:fs";
 
 /**
- * `declaration` is how the function's first line starts, and `closing` the line that ends it. `ours` is what takes its
+ * `declaration` is how the function's first line starts, and `closing` the line that ends it. Where helpers that only
+ * it uses go with it, `declaration` starts the first of them and `last` the function itself. `ours` is what takes its
  * place, given the module of ours, as `import` for the top of the file and `body` for where the function was.
  */
 export const SWAPS = [
@@ -75,6 +76,16 @@ export const SWAPS = [
     }),
   },
   {
+    package: "global",
+    file: "gfx/math",
+    name: "distToSegment",
+    declaration: "function sumSqr(",
+    last: "function distToSegment(",
+    closing: "\n}\n",
+    module: "distance-to-segment.ts",
+    ours: (from) => ({ import: `import { distanceToSegment as distToSegment } from ${from};`, body: "" }),
+  },
+  {
     package: "affine-block-list",
     file: "utils/get-number-prefix",
     name: "number2roman",
@@ -96,11 +107,18 @@ const compiledOf = (swap) => pathOf(swap, "dist", "js");
 export function swapFunction(code, swap, directory) {
   const text = code.replace(/\r\n/g, "\n");
   const start = text.indexOf(swap.declaration);
-  const close = start < 0 ? -1 : text.indexOf(swap.closing, start);
+  const last = start < 0 || !swap.last ? start : text.indexOf(swap.last, start);
+  const close = last < 0 ? -1 : text.indexOf(swap.closing, last);
   if (close < 0) throw new Error(`${swap.name} is not where it was in @blocksuite/${swap.package}'s ${swap.file}.ts`);
   const ours = swap.ours(JSON.stringify(`${directory.replace(/\\/g, "/")}/${swap.module}`));
   const top = ours.import ? `${ours.import}\n` : "";
   return `${top}${text.slice(0, start)}${ours.body}${text.slice(close + swap.closing.length)}`;
+}
+
+/** `code` with every function swapped that ours take the place of in `file`, or undefined where there is none. */
+function swapFile(code, file, directory) {
+  const swaps = SWAPS.filter((each) => sourceOf(each).test(file));
+  return swaps.length > 0 ? swaps.reduce((text, swap) => swapFunction(text, swap, directory), code) : undefined;
 }
 
 export function swapFunctions(directory) {
@@ -116,12 +134,10 @@ export function swapFunctions(directory) {
             {
               name: "hundredfold:swap-functions",
               setup(build) {
-                for (const swap of SWAPS) {
-                  build.onLoad({ filter: sourceOf(swap) }, (args) => ({
-                    contents: swapFunction(fs.readFileSync(args.path, "utf8"), swap, directory),
-                    loader: "ts",
-                  }));
-                }
+                build.onLoad({ filter: /[\\/]@blocksuite[\\/].*\.ts$/ }, (args) => {
+                  const contents = swapFile(fs.readFileSync(args.path, "utf8"), args.path, directory);
+                  return contents === undefined ? undefined : { contents, loader: "ts" };
+                });
               },
             },
           ],
@@ -130,10 +146,10 @@ export function swapFunctions(directory) {
     }),
     transform(code, id) {
       const file = id.split("?")[0];
-      const swap = SWAPS.find((each) => sourceOf(each).test(file));
-      if (!swap) return undefined;
+      const ours = swapFile(code, file, directory);
+      if (ours === undefined) return undefined;
       swapped.add(file);
-      return { code: swapFunction(code, swap, directory), map: null };
+      return { code: ours, map: null };
     },
     buildEnd(error) {
       if (error) return;

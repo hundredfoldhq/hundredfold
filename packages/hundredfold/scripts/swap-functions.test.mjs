@@ -4,7 +4,10 @@ import { SWAPS, swapFunction, swapFunctions } from "./swap-functions.mjs";
 
 // A stand-in with the same shape as each file, not its text.
 const standIn = (swap) =>
-  ["export function before() {", "  return 1;", "}", `${swap.declaration}values) {`, "  if (values) {", "    return theirs(values);", "  }", swap.closing.trim(), "export function after() {", "  return 2;", "}", ""].join("\n");
+  ["export function before() {", "  return 1;", "}", `${swap.declaration}values) {`, "  if (values) {", "    return theirs(values);", "  }", swap.closing.trim(), ...(swap.last ? [`${swap.last}values) {`, "  return theirs(values);", "}"] : []), "export function after() {", "  return 2;", "}", ""].join("\n");
+
+/** A stand-in for the whole of the file `swap` is in, which may hold other functions of ours too. */
+const fileWith = (swap) => SWAPS.filter((each) => each.package === swap.package && each.file === swap.file).map(standIn).join("");
 
 const fileOf = (swap) => `/repo/node_modules/@blocksuite/${swap.package}/src/${swap.file}.ts`;
 
@@ -38,7 +41,16 @@ test("a copy that was not swapped stops the build", () => {
     const own = new RegExp(`own ${swap.name}`);
     assert.throws(() => plugin.buildEnd.call(context([file])), own);
     assert.throws(() => plugin.buildEnd.call(context([file.replace("/src/", "/dist/").replace(/\.ts$/, ".js")])), own);
-    plugin.transform(standIn(swap), file);
+    plugin.transform(fileWith(swap), file);
     plugin.buildEnd.call(context([file, "/repo/src/main.ts"]));
   }
+});
+
+test("a file with several of the functions loses every one", () => {
+  const swaps = SWAPS.filter((swap) => swap.file === "gfx/math");
+  assert.equal(swaps.length, 2);
+  const plugin = swapFunctions("/repo/ours");
+  const { code } = plugin.transform(swaps.map(standIn).join(""), fileOf(swaps[0]));
+  for (const swap of swaps) assert.ok(code.includes(`from "/repo/ours/${swap.module}";`), swap.name);
+  assert.doesNotMatch(code, /theirs\(/);
 });
