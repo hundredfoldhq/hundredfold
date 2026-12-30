@@ -65,8 +65,16 @@ Who may write is what those routes ask today, of the later one. The earlier one 
 - a block has `after`: the earlier ones that set where it is, as `earlier` above, only when there are any;
 - a block has `outOfOrder: true` when its order with another block is not kept: both blocks do (FR-042);
 - `unscheduled[].reason` may be `waiting_for_order`, with `waitsFor` as `earlier` above;
-- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above: one entry for each two Todos out of order, on the later one, naming both;
+- `atRisk[]` may be `out_of_order` or `held`, with `earlier` as above: one entry for each two Todos out of order, on the later one, naming both.
+  A held repeat is one `held` entry, with the repeat's id as both `todoId` and `seriesId` and its title; its days get none of their own.
+  A held Todo with a block placed by hand is `held` alone, not also `out_of_order`;
 - a block the reader may not open has none of these.
+
+In the operator's attention queue a held Todo has `attentionLane: "held"`, unless its deadline is at risk too, when it has
+`"deadline"`. A held repeat puts its earliest open day's Todo there. A web view that filters the queue by lane has to know `held`.
+
+A scheduler run's context has `proposal.orders`, `[{ "todoId", "comesAfter", "must"? }]`, for the Todos whose names it is given,
+and one more rule in `rules`; both are absent where there are none.
 
 `planned` for a Todo: `not_scheduled` with `why: "waiting_for_order"` and `text: "waiting for ACM-12 Write"`, or
 `"waiting for a Todo you can't open"`. It is one of the reasons told only to a reader of the calendar.
