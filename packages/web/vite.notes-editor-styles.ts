@@ -4,6 +4,7 @@
  *
  * - The editor's style files are held here and become text, so that no `<link>` stays behind when an editor closes.
  * - A `<style>` in a component's template is handed to the holder, since what is in it is only known on render.
+ * - `@emotion/css`, which writes into the page on its own, is swapped for one that goes through the holder.
  */
 import path from 'node:path'
 import type { Plugin } from 'vite'
@@ -64,6 +65,9 @@ export function notesEditorStyles(): Plugin[] {
     {
       name: 'hundredfold-notes-editor-styles',
       enforce: 'pre',
+      resolveId(source, importer) {
+        if (source === '@emotion/css' && importer?.replace(/\\/g, '/').includes('/node_modules/@blocksuite/')) return path.join(styles, 'emotion.ts')
+      },
       transform(code, id) {
         const file = id.replace(/\\/g, '/')
         if (STYLE_FILE.test(file)) return { code: holdCss(code), map: null }

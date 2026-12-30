@@ -39,11 +39,16 @@ export function addHeldStyle(css: string): void {
   elements.push(element)
 }
 
+/** Adds a stylesheet as a package wrote it. */
+export function addStyle(css: string): void {
+  addHeldStyle(holdOrDrop(css))
+}
+
 /** What the editor's components do with a style of theirs, in place of putting it on the page themselves. */
 export function addLitStyle(style: unknown): void {
   const { cssText } = style as { cssText?: unknown }
   // A `CSSStyleSheet` has none, and Lit's own classes never put one on the page.
-  if (typeof cssText === 'string') addHeldStyle(holdOrDrop(cssText))
+  if (typeof cssText === 'string') addStyle(cssText)
 }
 
 const templates = new Map<string, string>()
