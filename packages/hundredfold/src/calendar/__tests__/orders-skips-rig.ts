@@ -3,6 +3,7 @@
  * board member, the repair service, board and calendar hooks, and a recorder of what one Todo's move sets off. A test file
  * mocks `spawn-session.js`, so that a hook's start is only counted.
  */
+import type { Database as DatabaseType } from "better-sqlite3";
 import { vi } from "vitest";
 import type { BoardHarness, Member } from "../../accounts/__tests__/board-harness.js";
 import type { ChangeAuthor } from "../changes.js";
@@ -35,10 +36,9 @@ export async function startSkips() {
   const h: BoardHarness = await (await import("../../accounts/__tests__/board-harness.js")).startBoardHarness({ calendar });
   const config = () => ({ gateway: { host: "0.0.0.0" }, calendar, engines: { default: "claude" }, hooks: HOOKS }) as never;
   h.context.getConfig = config;
-  const db = h.db;
+  const db: DatabaseType = h.db;
   const series = await import("../series.js");
   const store = await import("../../work-items/store.js");
-  const changes = await import("../changes.js");
   const registry = await import("../../sessions/registry.js");
   const { transition, addTodoStatusChangeListener } = await import("../../work-items/transitions.js");
   const settles = await import("../../work-items/child-settles.js");
@@ -157,7 +157,7 @@ export async function startSkips() {
   }
 
   return {
-    h, db, mia, repair, series, store, changes, transition, ok, session, repeat, order, orderRow, days, today, statusOf, eventsOf,
+    h, mia, repair, series, store, transition, ok, session, repeat, order, orderRow, days, today, statusOf, eventsOf,
     skip, authorOf, reopen, sweep, sweepOne, quiet, forget, setOff, clean, close,
   };
 }

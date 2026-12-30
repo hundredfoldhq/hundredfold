@@ -30,7 +30,7 @@ async function pair(extra: Record<string, unknown> = {}, earlierBy: "operator" |
 }
 
 const changesBy = (seriesId: string): string[] =>
-  s.db.prepare("SELECT actor FROM calendar_changes WHERE entity = 'series' AND entity_id = ? AND json_extract(after, '$.skipped') IS NOT NULL").pluck().all(seriesId) as string[];
+  s.h.db.prepare("SELECT actor FROM calendar_changes WHERE entity = 'series' AND entity_id = ? AND json_extract(after, '$.skipped') IS NOT NULL").pluck().all(seriesId) as string[];
 
 describe("skipping the earlier one of a pair", () => {
   it("skips that day's later one, saying why in the Todo's history and in its row of the change log", async () => {
@@ -45,11 +45,11 @@ describe("skipping the earlier one of a pair", () => {
 
   it.each(["the sweep of that one repeat", "the full sweep"])("is done by %s, and a second sweep changes nothing", async (how) => {
     const { earlier, E, L } = await pair();
-    expect(s.series.skipByHand(s.db, { actor: "@operator", source: "web" }, E).ok).toBe(true);
+    expect(s.series.skipByHand(s.h.db, { actor: "@operator", source: "web" }, E).ok).toBe(true);
     const sweep = how === "the full sweep" ? s.sweep : () => s.sweepOne(earlier);
     expect(sweep().skipped).toBe(1);
     expect(s.statusOf(L)).toBe("cancelled");
-    const rows = () => [s.db.prepare("SELECT COUNT(*) FROM calendar_changes").pluck().get(), s.eventsOf(L).length];
+    const rows = () => [s.h.db.prepare("SELECT COUNT(*) FROM calendar_changes").pluck().get(), s.eventsOf(L).length];
     const before = rows();
     expect(sweep().skipped).toBe(0);
     expect(rows()).toEqual(before);
@@ -70,7 +70,7 @@ describe("skipping the earlier one of a pair", () => {
     await s.order(b, a);
     await s.order(c, b);
     await s.quiet();
-    expect(s.series.skipByHand(s.db, { actor: "@operator", source: "web" }, s.today(a)).ok).toBe(true);
+    expect(s.series.skipByHand(s.h.db, { actor: "@operator", source: "web" }, s.today(a)).ok).toBe(true);
     expect(s.sweepOne(a).skipped).toBe(2);
     expect(s.eventsOf(s.today(c)).at(-1)!.detail).toMatchObject({ skippedFor: s.today(b) });
   });

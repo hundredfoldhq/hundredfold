@@ -43,7 +43,7 @@ async function reopenAndSettle(who: "operator" | "member", todoId: string) {
 }
 
 const spans = (todoId: string): string[] =>
-  s.db.prepare(`SELECT "start" || ' ' || "end" FROM calendar_work_blocks WHERE todo_id = ? ORDER BY "start"`).pluck().all(todoId) as string[];
+  s.h.db.prepare(`SELECT "start" || ' ' || "end" FROM calendar_work_blocks WHERE todo_id = ? ORDER BY "start"`).pluck().all(todoId) as string[];
 
 async function loaded() {
   const parent = s.store.createWorkItem({ title: "Container", department: "ops" }).id;
@@ -68,10 +68,10 @@ describe("opening the earlier one again", () => {
     s.transition(L, "blocked", "operator", { human: true, blockKind: "needs_input", stopCause: { unblockHint: { what: "Ask", who: "you" } } });
     await s.quiet();
     const kept = () => ({
-      block: s.db.prepare("SELECT * FROM work_item_blocks WHERE work_item_id = ?").get(L),
-      sprint: s.db.prepare("SELECT sprint_id FROM work_item_sprints WHERE work_item_id = ?").pluck().all(L),
+      block: s.h.db.prepare("SELECT * FROM work_item_blocks WHERE work_item_id = ?").get(L),
+      sprint: s.h.db.prepare("SELECT sprint_id FROM work_item_sprints WHERE work_item_id = ?").pluck().all(L),
       // What it says, not when the row was written, which is now.
-      cause: s.db.prepare("SELECT parked_until, unblock_what, unblock_who FROM work_item_stop_cause WHERE work_item_id = ?").get(L),
+      cause: s.h.db.prepare("SELECT parked_until, unblock_what, unblock_who FROM work_item_stop_cause WHERE work_item_id = ?").get(L),
     });
     const before = kept();
     await skipAndSettle("operator", E);
@@ -122,6 +122,21 @@ describe("opening the earlier one again", () => {
     expect([s.statusOf(s.today(b)), s.statusOf(s.today(c))]).toEqual(["backlog", "backlog"]);
   });
 
+  it("leaves a day skipped, and untouched, while another earlier one of it is still skipped", async () => {
+    const [a, b, later] = [await s.repeat("Warm-up"), await s.repeat("Set up"), await s.repeat("Practice")];
+    await s.order(later, a);
+    await s.order(later, b);
+    await s.quiet();
+    const [A, B, L] = [s.today(a), s.today(b), s.today(later)];
+    await skipAndSettle("operator", A);
+    await skipAndSettle("operator", B);
+    const before = s.eventsOf(L).length;
+    await reopenAndSettle("operator", A);
+    expect([s.statusOf(L), s.eventsOf(L).length]).toEqual(["cancelled", before]);
+    await reopenAndSettle("operator", B);
+    expect(s.statusOf(L)).toBe("backlog");
+  });
+
   it.each(["removed", "set aside"])("brings it back though the order was %s in between", async (how) => {
     const { later, E, L } = await pair();
     await skipAndSettle("operator", E);
@@ -151,7 +166,7 @@ describe("opening the earlier one again", () => {
     s.sweep();
     expect(s.statusOf(L)).toBe("cancelled");
     s.transition(E, "backlog", "operator", { human: true });
-    s.series.sweepOneSeries({ db: s.db, config: s.h.context.getConfig(), now: Date.now() }, earlier, E);
+    s.series.sweepOneSeries({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, earlier, E);
     expect(s.statusOf(L)).toBe("backlog");
   });
 
@@ -228,7 +243,7 @@ describe("a gateway that stopped between the two moves", () => {
     expect(s.statusOf(L)).toBe("cancelled");
     s.sweep();
     expect(s.statusOf(L)).toBe("backlog");
-    const rows = () => [s.db.prepare("SELECT COUNT(*) FROM calendar_changes").pluck().get(), s.eventsOf(L).length];
+    const rows = () => [s.h.db.prepare("SELECT COUNT(*) FROM calendar_changes").pluck().get(), s.eventsOf(L).length];
     const before = rows();
     s.sweep();
     expect(rows()).toEqual(before);

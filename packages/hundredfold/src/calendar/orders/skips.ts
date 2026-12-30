@@ -8,7 +8,7 @@ import { ownerIsActive } from "../owner-active.js";
 import { hasOpenBelow, liveWorkOn } from "../series-live-work.js";
 import { readSeries, type Occurrence, type OccurrenceOutcome, type Series, type SweepContext } from "../series.js";
 import { MINUTE_MS } from "../time.js";
-import { matchedDay, repeatDays, type RepeatDays } from "./pairs.js";
+import { matchedDay, repeatDays } from "./pairs.js";
 import { isSeriesId, memoById, type Edge } from "./rows.js";
 import { orderWorld } from "./states.js";
 
@@ -126,14 +126,21 @@ const OPEN_DAYS_SQL = `SELECT o.series_id AS seriesId, o.period_start AS periodS
  WHERE o.series_id = ? AND o.closed_at IS NULL AND o.reopened_at IS NULL AND w.status NOT IN ('done', 'cancelled')
  ORDER BY o.period_start`;
 
-/** The cancelled Todo of an earlier repeat's day matched with this day of the later one, if there is one. */
-function cancelledBefore(db: DatabaseType, later: RepeatDays, earlier: readonly RepeatDays[], date: string): string | undefined {
-  for (const days of earlier) {
-    const matched = matchedDay(later, days, date);
-    const todoId = matched === undefined ? undefined : days.todoOn(matched);
-    if (todoId !== undefined && statusOf(db, todoId) === "cancelled") return todoId;
-  }
-  return undefined;
+/**
+ * The cancelled Todo this day of a later repeat is to be skipped for, if there is one: that of an earlier repeat's day
+ * matched with it, over the orders `edges`. What a repeat's days are is read once for all the days asked about.
+ */
+function skippedBy(ctx: SweepContext): (later: string, edges: readonly Edge[] | undefined, date: string) => string | undefined {
+  const days = memoById((seriesId) => repeatDays(ctx, readSeries(ctx.db, seriesId)!));
+  return (later, edges, date) => {
+    for (const edge of edges ?? []) {
+      const earlier = days(edge.earlier);
+      const matched = matchedDay(days(later), earlier, date);
+      const todoId = matched === undefined ? undefined : earlier.todoOn(matched);
+      if (todoId !== undefined && statusOf(ctx.db, todoId) === "cancelled") return todoId;
+    }
+    return undefined;
+  };
 }
 
 function skipOne(ctx: SweepContext, moves: PairMoves, series: Series, occurrence: Occurrence, earlier: string): boolean {
@@ -147,7 +154,7 @@ function skipOne(ctx: SweepContext, moves: PairMoves, series: Series, occurrence
 /** Skip every later day whose earlier one is cancelled. One being worked on, in review or with open sub-Todos stays. */
 function skipLater(ctx: SweepContext, moves: PairMoves, scope: SettleScope): number {
   const { db } = ctx;
-  const days = memoById((seriesId) => repeatDays(ctx, readSeries(db, seriesId)!));
+  const skipsFor = skippedBy(ctx);
   let skipped = 0;
   for (const [later, edges] of pairsBelow(ctx, scope.of)) {
     const series = readSeries(db, later)!;
@@ -155,7 +162,7 @@ function skipLater(ctx: SweepContext, moves: PairMoves, scope: SettleScope): num
     if (series.paused || !movable(ctx, series)) continue;
     moves.reconcile(db, ctx.now, later);
     for (const occurrence of db.prepare(OPEN_DAYS_SQL).all(later) as Occurrence[]) {
-      const earlier = cancelledBefore(db, days(later), edges.map((edge) => days(edge.earlier)), occurrence.periodStart);
+      const earlier = skipsFor(later, edges, occurrence.periodStart);
       if (earlier === undefined || liveWorkOn(db, occurrence.todoId) !== undefined || hasOpenBelow(db, occurrence.todoId)) continue;
       if (skipOne(ctx, moves, series, occurrence, earlier)) skipped++;
     }
@@ -211,15 +218,21 @@ function returnOne(ctx: SweepContext, series: Series, day: Returnable): boolean 
 }
 
 /**
- * Bring back what was skipped only because of a Todo that is open again, or done, whatever has become of the order since.
- * A skippable day whose period is over stays skipped, as the calendar would only skip it again.
+ * Bring back what was skipped only because of a Todo that is open again, or done, whatever has become of the order since:
+ * not a day another earlier one of it would skip again. A skippable day whose period is over stays skipped too, as the
+ * calendar would only skip it again.
  */
 function bringBack(ctx: SweepContext, scope: SettleScope): number {
+  const days = ctx.db.prepare(RETURNABLE_SQL).all(lookSince(ctx, scope)) as Returnable[];
+  if (days.length === 0) return 0;
+  const pairs = pairsBelow(ctx, undefined);
+  const skipsAgain = skippedBy(ctx);
   let returned = 0;
-  for (const day of ctx.db.prepare(RETURNABLE_SQL).all(lookSince(ctx, scope)) as Returnable[]) {
+  for (const day of days) {
     if (day.kind === "skippable" && Date.parse(day.dueAt) <= ctx.now) continue;
     const series = readSeries(ctx.db, day.seriesId);
-    if (series && movable(ctx, series) && returnOne(ctx, series, day)) returned++;
+    if (!series || !movable(ctx, series) || skipsAgain(series.id, pairs.get(series.id), day.periodStart) !== undefined) continue;
+    if (returnOne(ctx, series, day)) returned++;
   }
   return returned;
 }

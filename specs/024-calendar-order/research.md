@@ -172,14 +172,15 @@ they are; an employee's name with a session behind it is `employee:<name>`; one 
 the calendar is `SERIES_AUTHOR`. Passed on as it stands, `operator` would read as the system.
 
 **When it runs**: `settlePairs`, in `orders/skips.ts`, compares what is stored with what should be. It runs at the end of `sweepSeries`, and
-of `sweepOneSeries` for the repeats that wait for that one. A close by a person reaches it through `occurrenceChanged`. A skip by the
+of `sweepOneSeries` for that repeat and those that wait for it. A close by a person reaches it through `occurrenceChanged`. A skip by the
 calendar itself does not raise that, and needs no event, as the same sweep goes on to it. For each pair:
 
 - the order is "Must come after" and counts, the earlier Todo is cancelled, and the later one is open and not live (`liveWorkOn`,
-  `hasOpenBelow`) and has no `reopened_at`: skip it. A chain is followed in the same call.
+  `hasOpenBelow`) and has no `reopened_at`: skip it. A chain is followed in the same call. A later repeat that is paused is not
+  skipped, as its open days stay as they are (specs/013-todo-calendar, FR-048).
 - the later one's latest move is a skip for a Todo that is no longer cancelled: bring it back, whatever has become of the order since,
-  unless it is skippable and its period is over. Only occurrences closed in the last 14 days are looked at (`RECENT_CLOSED_DAYS`), or
-  since the earlier one was closed when that is what raised it.
+  unless it is skippable and its period is over, or another earlier one of the day is still cancelled. Only occurrences closed in
+  the last 14 days are looked at (`RECENT_CLOSED_DAYS`), or since the earlier one was closed when that is what raised it.
 
 A person who reopens the later one by hand, with its earlier one still skipped, means it: `reopened_at` is set as today, and it is not
 skipped again.

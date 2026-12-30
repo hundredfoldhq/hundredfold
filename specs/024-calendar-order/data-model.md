@@ -124,7 +124,7 @@ A later one from a repeat, while its period is running, is placed no later than 
 | `AtRiskItem` | `{ kind: "held", todoId, earlier }`. A held repeat is not one: the calendar's view adds `{ kind: "held", seriesId, earlier }` for it, with no `todoId`, and tells it on the repeat too. `todoId` stays required on the placer's `AtRiskItem` and on `runAtRisk` |
 | `RiskReason` | `order: true` when the start came from an order, and its text says "it comes after another Todo" |
 | `FixKind` | `set_aside_order`, with the ids of every order between the two |
-| Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo |
+| Event of a move into `cancelled` | `skippedFor`, the earlier Todo's id, with `closed`, as a move into `done` has it (research R6). A Todo's history leaves `skippedFor` out for a reader who may not open that Todo, and tells none where it has no reader to judge, by the rule for a project it names |
 | Event of the move back | `undoneClose`, as an undo of a close has |
 | Both events | The actor, `actorSessionId`, `actorEmployee`, `asOperatorEmployee` and `onBehalfOf` of the earlier Todo's move. The skip's row in the change log has the same author |
 | Change log | A row of its own for each order changed, with no earlier id (research R10) |
