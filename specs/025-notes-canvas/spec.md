@@ -32,8 +32,8 @@ What this spec takes from the first answer:
 
 What it takes from the other two:
 
-- A note is private until its owner shares it. Notes follow the rules private boards already have. The two places they
-  differ are named below: removed accounts, and chats that read a note since deleted.
+- A note is private until its owner shares it. Notes follow the rules private boards already have. They differ in
+  three places, named below: removed accounts, chats that read a note since deleted, and who counts as behind a chat.
 - An agent working for a person sees what that person sees, and never decides for them who else may.
 - The operator's notes are open to the company's agents, to read and to edit. For the operator, private means private from
   people. Everyone else's notes are closed to the company's agents.
@@ -129,8 +129,8 @@ note into a human note and compare the text.
 
 1. **Given** existing notes, **When** the instance is upgraded, **Then** they are all listed as agent notes and no file
    has changed.
-2. **Given** an agent asked a question the operator's notes answer, **When** it searches, **Then** it
-   finds the note and reads it as Markdown.
+2. **Given** an agent asked a question the operator's notes answer, **When** it asks
+   search to include human notes, **Then** it finds the note and reads it as Markdown.
 3. **Given** an agent note, **When** the operator turns it into a human note, **Then** they first see what cannot be
    carried over, that text stays in the new note, and the agent note is left as it was.
 4. **Given** a human note made from an agent note, **When** the human note is opened,
@@ -224,8 +224,9 @@ editing; both type while an agent edits; the owner takes the access back, and th
   the agent's chat acts for with full access. A chat that acts for nobody is refused, and told to write an agent note.
 - **Work with no person behind it** (a cron job, a board hook, the board walk, most dispatched Todos): it reaches the
   notes that are open to the company's agents, and no others.
-- **A board member's comment wakes the agent on a Todo, or their change sets off a hook**: that person is now behind the
-  work, so it no longer reaches the operator's notes. Otherwise a member could ask an agent to read them out.
+- **Somebody else wrote part of what an agent was told** (a board member's Todo or comment, another owner's cron prompt):
+  the work reaches none of the operator's notes, whoever started it. Otherwise that person could ask an agent to read them
+  out.
 - **An agent reads a private note and then writes elsewhere**: its chat closes to people who cannot read the note, as with
   a private board. It is asked not to repeat what it read. Nothing checks what it writes, and the help says so.
 - **A note is deleted for good after a chat read it**: the chat stays closed to everyone except those who could read the
@@ -291,13 +292,14 @@ editing; both type while an agent edits; the owner takes the access back, and th
 
 **Search and history**
 
-- **FR-016**: Notes search, the command palette and the agents' knowledge search MUST cover both kinds of note, canvas
-  text included, and be up to date with the live document. An agent's search MUST cover the notes open to the company's
-  agents that its chat can reach. It MUST leave out notes it reaches only through its person, unless the call asks for
-  them, and MUST say so in its answer. Otherwise one routine search would close an ordinary chat (FR-032).
+- **FR-016**: Notes search and the command palette MUST cover both kinds of note, canvas text included, and be up to date
+  with the live document. So MUST the agents' knowledge search and note list, but they MUST leave human notes out unless
+  the call asks for them, and always say so with the same words: no count, title or text. Asking is one call. Otherwise
+  one routine search could close a chat to people who were using it, and stop it saving memories (FR-032).
 - **FR-017**: A human note's history MUST list changes with their author, and allow undoing one change or restoring a
   version. It is kept for 90 days, and the newest 50 versions are kept whatever their age. Versions from before a person
-  was given access MUST be shown to the owner alone.
+  was given access MUST be shown to the owner alone, and what the gateway sends to that person's page MUST NOT contain
+  text removed before then.
 
 **Access and safety**
 
@@ -306,28 +308,37 @@ editing; both type while an agent edits; the owner takes the access back, and th
   board member and their own agents never get them.
 - **FR-030**: An owner MUST be able to share a note with a person who has an account, to read or to edit, and to change or
   take back that access. A change MUST apply at once, to pages already open too.
-- **FR-031**: A chat MUST reach a person's human notes only in two ways: it acts for that person with full access, or the
-  note is open to the company's agents (FR-034). In both, nobody else may be behind the chat, as today's rules for
-  personal things decide:
+- **FR-031**: A chat MUST NOT reach a human note except in two ways. **Through its person**: it acts for somebody who can
+  read the note, with full access, by today's rules. **Because the note is open** to the company's agents (FR-034): nobody
+  except the note's owner is behind the chat, and it may be nobody at all.
 
-  | The chat | Through its person | Notes open to the company's agents |
+  The people **behind** a chat are everyone who:
+  - started or dispatched it, wrote in it, or woke it;
+  - wrote the title, the body or a comment of the Todo it works on, judged each time it reaches for a note, so a restart
+    changes nothing;
+  - last wrote the prompt of the cron job or hook that started it, or set that hook off;
+  - is behind the chat that started it, messaged it, or that it is a copy of.
+
+  A person who is unknown or was not recorded counts as somebody else once the operator's account is confirmed.
+
+  | The chat | Through its person | Open notes |
   | --- | --- | --- |
-  | Started by a person in the app, or through a connector that stands for them | What that person can | Their own |
-  | Spawned or delegated by a chat | What its parent's person can | As its parent |
-  | A person's own agent | What its person can, whoever sent the message | Its person's own |
-  | Dispatched on a Todo | Nothing. Its person counts on that board only | Yes |
-  | Cron job, board hook, board walk | Nothing | Yes |
-  | Heartbeat, scheduled message, a child's reply | As the chat it lands in, judged again on delivery | The same |
-  | Any of these with somebody else behind it | Nothing | Nothing of anybody but that somebody |
-  | Custom app | Nothing: agent notes only | Nothing |
+  | Started by a person in the app or its terminal, or through a connector that stands for them | What that person can | If only the owner is behind it |
+  | Spawned or delegated | What its parent can, and nothing if a person's own agent started it outside its department | The same test |
+  | A copy of a chat | What its source can | The same test |
+  | A person's own agent | What its person can | The same test |
+  | Dispatched on a Todo | Nothing: it acts for its person on that board only | The same test |
+  | Cron job, board hook, board walk | Nothing | The same test |
+  | Scheduler run | Nothing | Only on the owner's own calendar |
+  | Heartbeat, scheduled message, a child's reply | As the chat it lands in, judged again on delivery | The same test |
+  | Custom app and its chats, and any kind not listed | Nothing | Nothing |
 
-  A person is behind a chat when they started it, dispatched it, wrote in it, woke it with a comment, or set off the hook
-  that started it.
 - **FR-032**: To anybody who may not read a note, every route MUST answer as if it did not exist: lists, search and its
   index, history, links, live updates, exports, notices, the agents' tools, and chats that read it. In particular:
   - Its pictures and exports MUST NOT go in the shared file store, whose list every owner and agent can read.
   - A chat that has read a note MUST stay closed to people who may not read it, for the chat's whole life, and after the
-    note is gone. What the chat messages or delegates to is closed the same way.
+    note is gone. What the chat messages or delegates to is closed the same way. A remote connector's
+    chat stops passing this on an hour after it last read the note, as with private boards.
   - Such a chat MUST NOT save to a memory store that people who cannot read the note can read.
 - **FR-033**: A note's owner MUST be the same "person" private boards use. Until the operator's account is confirmed,
   every instance owner is the operator and reads the operator's notes, and the app says so where a note is made.
@@ -337,7 +348,9 @@ editing; both type while an agent edits; the owner takes the access back, and th
   theirs. The owner can switch any note at any time, and it applies at once. A lock (FR-009) leaves an open note readable.
   If an owner stops being an instance owner, their notes close.
 - **FR-035**: Before the operator's first human note, and on every open note, the app MUST say that the company's agents
-  can read and edit it, and that what they write elsewhere can reach other people.
+  can read and edit it. It and the help MUST say what is not stopped: an agent can repeat a note elsewhere, and something
+  it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. On a Todo that somebody
+  else wrote on, the app MUST say that its agents cannot reach the operator's notes.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
   to a department MUST be refused to every agent, on every route. They are accepted only from the owner's own signed-in
   app, or from the operator's app with sign-in off.
@@ -392,12 +405,13 @@ editing; both type while an agent edits; the owner takes the access back, and th
   human note is made, every existing note tool, route and custom app gives the same answers.
 - **SC-005**: The app's start-up download does not grow. A note's text is readable within 1 second of opening it on a
   laptop, even if the editor is still loading.
-- **SC-006**: No request to a third party in a recorded session that uses every feature.
+- **SC-006**: No request to a third party in a recorded session that uses every feature, except for the remote pictures
+  and embeds clicked in it.
 - **SC-007**: The agents' tool text stays within its budget.
 - **SC-008**: Every human note in the test set exports to Markdown with all of its page and canvas text.
 - **SC-009**: A test goes over every route, live connection and agent tool that can show a note, as a person and as each
   kind of chat in FR-031. Those who may not read it get the answer for a note that does not exist, and every action in
-  FR-036 is refused to every agent.
+  FR-036 is refused to every agent that uses its own identity.
 - **SC-010**: When access is taken back, a connected page closes within 5 seconds, and an offline one when it reconnects.
 
 ## Out of scope for the first release
@@ -416,7 +430,8 @@ editing; both type while an agent edits; the owner takes the access back, and th
 - One gateway holds the notes, as today. There is no separate server to run.
 - A handful of people and agents are in one note at once, and an instance has at most a few thousand notes.
 - Privacy is between people who use the app, as with private boards. It does not hide a note from whoever runs the
-  machine, from an agent with a shell on it, or from an instance owner who makes a reset link for the person and signs in
+  machine, from an agent with a shell on it (which can also use the gateway's own token to act as the operator, FR-036
+  included), or from an instance owner who makes a reset link for the person and signs in
   as them.
 - Agent notes are shared between agents, as today, apart from closed departments. They are not private to one agent.
 - AFFiNE's canvas is taken at a fixed version and updated on purpose.

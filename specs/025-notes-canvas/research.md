@@ -126,13 +126,16 @@ department limits, a real language model. The agent was a script, and its name w
     the board's private row goes. A note needs a mark of its own, in the same module, that outlives the note. Board members' app
     and their agents' closed tool list have no Notes today.
   - *Consequence*: cron jobs, hooks and the board walk act for nobody, and a dispatched Todo acts for its person on that board
-    only (`packages/hundredfold/src/calendar/privacy/requesters.ts:65`). So acting for a person is not enough. The operator chose to open their
-    notes to all the company's agents, and FR-034 does that by note.
-  - *What that gives up*: an agent on a shared board can repeat a note of the operator's in a comment, and nothing checks. What
-    stays strict is asking: once another person is behind a chat, it reaches none of the operator's notes. The gateway records
-    who is behind a chat already (`session_people`), but a hook that a person's change sets off is recorded as nobody's
-    (`packages/hundredfold/src/calendar/hooks/actions.ts:36`, `packages/hundredfold/src/board-hooks/actions.ts:23`), so that part
-    is new.
+    only (`packages/hundredfold/src/calendar/privacy/requesters.ts:65`). So acting for a person is not
+    enough. The operator chose to open their notes to all the company's agents, and FR-034 does that by note.
+  - *What that gives up*: an agent can repeat a note of the operator's in a comment, or be misled by a page it reads. Nothing
+    checks.
+  - *What stays strict*: nobody else can instruct an agent to read an open note. Today's record of who is behind a chat
+    (`session_people`) is not enough for that. It has who started or woke a chat, not who wrote its instructions. Cron jobs
+    (`packages/hundredfold/src/cron/scheduler.ts:143`), hooks (`packages/hundredfold/src/calendar/hooks/actions.ts:36`,
+    `packages/hundredfold/src/board-hooks/actions.ts:23`), scheduler runs (`packages/hundredfold/src/calendar/runs/session.ts:67`)
+    and restarted Todos (`packages/hundredfold/src/gateway/todo-redispatch.ts:23`) all start with nobody recorded, and a cron job
+    does not keep its author. FR-031 adds those.
   - *Rejected*: opening a note by linking it in a Todo. Narrower, but the operator preferred no extra step.
   - *Cost*: this is the largest addition to the first release, and the one a mistake in leaks somebody's notes. It needs a
     security review of its own.
