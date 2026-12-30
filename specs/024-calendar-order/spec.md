@@ -340,7 +340,9 @@ pages and the At risk list.
 - **SC-003**: Every order that is not kept is listed under At risk, and every Todo left without time by an order names what it
   waits for.
 - **SC-004**: A calendar with no orders and no "Blocked by" links is planned identically before and after this feature.
-- **SC-005**: Planning a calendar of 200 open Todos with 50 orders takes no more than 1.5 times as long as without them.
+- **SC-005**: Planning a calendar of 200 open Todos with 50 orders takes no more than 1.5 times as long as without them. When a change
+  moves an earlier one past its later one, and the plan has to be made again, it takes no more than 2.5 times as long, however many Todos
+  follow one another behind it.
 - **SC-006**: Skipping one day of an earlier repeat changes nothing on any other day of the later one, other than work moving
   into freed time.
 

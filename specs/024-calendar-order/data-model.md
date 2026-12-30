@@ -110,7 +110,8 @@ scheduled automatically and has no estimate is fully planned by any block it has
 | Missed, otherwise | Due date, or none | Due date, or none |
 
 "Due date" is only one still to come. "None" means no time. With several orders the latest floor holds, and one "none" is enough.
-A later one from a repeat, while its period is running, is placed no later than its period's end.
+A later one from a repeat, while its period is running, is placed no later than its period's end. That is `PlacerTodo.periodEnd`, from
+`calendar_occurrences.due_at`, and never the Todo's due date, which a person may change.
 
 ## New values elsewhere
 
