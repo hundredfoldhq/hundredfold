@@ -52,7 +52,6 @@ const LUCIDE_PATH = {
   message: "Import icons from \"@/components/ui/icon\"; its modules are generated from Phosphor's duotone sources (pnpm --filter @hundredfold/web icons).",
 }
 const LUCIDE_PATTERN = { group: ["lucide-react/*"], message: "Import icons from \"@/components/ui/icon\"." }
-const ALERT_MESSAGE = "Raise it with `raiseNotice` from \"@/lib/notices\": a native alert stops the page and looks like nothing else in the app."
 const ARIA_MESSAGE =
   "Only `src/components/ui` imports React Aria's components: dialogs, popovers, menus and tabs each have one primitive there. Use it, or extend it there."
 const ARIA_PATH = { name: "react-aria-components", message: ARIA_MESSAGE }
@@ -132,13 +131,9 @@ export const enforcement: OxlintOverride[] = [
     // same layer, so each overlay and tab role keeps one primitive.
     files: WEB_SOURCES,
     rules: {
-      // Not `no-alert`: it also refuses `confirm`, which asks a question rather than tells something.
-      "no-restricted-globals": ["error", { name: "alert", message: ALERT_MESSAGE }],
-      "no-restricted-properties": [
-        "error",
-        { object: "window", property: "alert", message: ALERT_MESSAGE },
-        { object: "globalThis", property: "alert", message: ALERT_MESSAGE },
-      ],
+      // The Apple shells' web view draws none of the browser's dialogs: `confirm` answers no, `prompt` null and
+      // `alert` shows nothing. Ask with `lib/ask.ts`, tell with `raiseNotice`.
+      "no-alert": "error",
       "no-restricted-imports": [
         "error",
         {

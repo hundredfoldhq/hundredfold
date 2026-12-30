@@ -428,7 +428,9 @@ suspended and that the finished reply can still be heard.
   is in the background, until the user turns it off.
 - **FR-032**: While voice mode runs with the screen locked or the page or app in the
   background, the system MUST show a lock-screen or notification control that says
-  voice mode is on and stops it.
+  voice mode is on and stops it. On Android, a person who refused notification access
+  still gets voice mode; Android then hides that control from the notification drawer
+  and the lock screen, and offers to stop the app from its list of active apps.
 - **FR-033**: In a mobile browser, voice mode MUST keep running with the screen locked
   wherever the browser keeps the page running. Where the browser suspends the page, the
   system MUST, on return, tell the user that the device suspended voice mode, speak any

@@ -1,7 +1,7 @@
 import { raiseNotice, type NoticeLevel } from "@/lib/notices"
 
-/** Longer than a notice usually stays when something went wrong: it lists each connector that failed and why. */
-const ERRORS_READ_MS = 15_000
+/** Longer than a notice usually stays: it can list several connectors and why each failed. */
+const LIST_READ_MS = 15_000
 
 interface Reload {
   stopped: string[]
@@ -30,6 +30,6 @@ export function announceReload(result: Reload): void {
     level: levelOf(result),
     title: titleOf(result),
     ...(lines.length ? { description: lines.join("\n") } : {}),
-    ...(errors.length ? { dismissAfterMs: ERRORS_READ_MS } : {}),
+    ...(lines.length ? { dismissAfterMs: LIST_READ_MS } : {}),
   })
 }

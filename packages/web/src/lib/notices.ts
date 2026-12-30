@@ -26,6 +26,8 @@ export interface AppNotice {
   dismissAfterMs?: number
   /** One thing to do about it, such as taking it back. Pressing it also dismisses the notice. */
   action?: { label: string; run: () => void }
+  /** Runs when the person closes it, rather than when its time runs out. */
+  onDismiss?: () => void
 }
 
 /** The surface receives the notice with its level already resolved. */
@@ -33,10 +35,43 @@ export type NoticeSink = (notice: AppNotice & { level: NoticeLevel }) => void
 
 let sink: { show: NoticeSink; dismiss?: (key: string) => void } | null = null
 
+/** The notice kept for whichever surface is on screen, and when its time is up once one has shown it. */
+let held: { notice: AppNotice; ms: number; until?: number } | null = null
+
+function showHeld(): void {
+  if (!sink || !held) return
+  const kept = held
+  kept.until ??= Date.now() + kept.ms
+  const left = kept.until - Date.now()
+  if (left <= 0) {
+    held = null
+    return
+  }
+  sink.show({
+    ...kept.notice,
+    level: kept.notice.level ?? "info",
+    dismissAfterMs: left,
+    onDismiss: () => {
+      if (held === kept) held = null
+    },
+  })
+}
+
+/**
+ * For a notice that must outlast the surface showing it, or that is raised before there is one: the native app's
+ * pairing screen gives way to the app, and each has its own surface. Whichever is on screen shows it until `ms`
+ * after the first one did, or until the person closes it. A later one replaces it.
+ */
+export function holdNotice(notice: AppNotice, ms: number): void {
+  held = { notice: { ...notice, key: "held" }, ms }
+  showHeld()
+}
+
 /** Returns the way to unregister, which does nothing if another surface has registered since. */
 export function registerNoticeSink(show: NoticeSink, dismiss?: (key: string) => void): () => void {
   const surface = { show, dismiss }
   sink = surface
+  showHeld()
   return () => {
     if (sink === surface) sink = null
   }
@@ -57,4 +92,5 @@ export function dismissNotice(key: string): void {
 /** Test-only: drop the registration so a suite starts from a known state. */
 export function clearNoticeSink(): void {
   sink = null
+  held = null
 }

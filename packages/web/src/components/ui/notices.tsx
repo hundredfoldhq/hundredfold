@@ -49,6 +49,7 @@ interface Notice {
   source: Source
   key?: string
   action?: AppNotice['action']
+  onDismiss?: AppNotice['onDismiss']
 }
 
 /** The oldest of a source falls off once it has more than its share on screen. */
@@ -124,7 +125,10 @@ export function Notices() {
         <NoticeCard
           key={notice.id}
           notice={notice}
-          onDismiss={() => setNotices((current) => current.filter((entry) => entry.id !== notice.id))}
+          onDismiss={() => {
+            notice.onDismiss?.()
+            setNotices((current) => current.filter((entry) => entry.id !== notice.id))
+          }}
         />
       ))}
     </div>

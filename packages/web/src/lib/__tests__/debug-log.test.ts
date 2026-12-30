@@ -1,9 +1,12 @@
-import { registerNoticeSink } from "../notices"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { clearDebugLog, dlog, shareDebugLog } from "../debug-log"
 import { createPlatform, type OperationResult, type Runtime } from "@/platform/contracts"
 import { createTestAdapter } from "@/platform/adapters/test"
 import { installPlatform } from "@/platform"
+import { clearNoticeSink, registerNoticeSink } from "@/lib/notices"
+
+const showText = vi.hoisted(() => vi.fn())
+vi.mock("@/lib/ask", () => ({ showText }))
 
 const runtime: Runtime = {
   container: "browser",
@@ -25,7 +28,8 @@ function useResults(results: Partial<Record<"sharing.share" | "clipboard.copy", 
 afterEach(() => {
   while (restores.length) restores.pop()?.()
   clearDebugLog()
-  vi.unstubAllGlobals()
+  clearNoticeSink()
+  showText.mockClear()
 })
 
 describe("debug log platform operations", () => {
@@ -61,8 +65,6 @@ describe("debug log platform operations", () => {
   })
 
   it("offers a manual copy when both operations fail", async () => {
-    const prompt = vi.fn()
-    vi.stubGlobal("prompt", prompt)
     useResults({
       "sharing.share": { status: "failed", error: { code: "share", message: "offline" } },
       "clipboard.copy": { status: "denied", permission: "denied" },
@@ -70,6 +72,6 @@ describe("debug log platform operations", () => {
 
     await shareDebugLog()
 
-    expect(prompt).toHaveBeenCalledWith("Copy this log:", expect.stringContaining("debug-test"))
+    expect(showText).toHaveBeenCalledWith({ title: "Copy this log", value: expect.stringContaining("debug-test") })
   })
 })

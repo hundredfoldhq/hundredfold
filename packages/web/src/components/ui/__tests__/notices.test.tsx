@@ -1,7 +1,7 @@
 import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearNoticeSink, dismissNotice, raiseNotice } from '@/lib/notices'
+import { clearNoticeSink, dismissNotice, holdNotice, raiseNotice } from '@/lib/notices'
 import { clearHostBridge, hostNotificationSink } from '@/apps/sdk/host-bridge'
 import { Notices } from '../notices'
 
@@ -114,6 +114,20 @@ describe('Notices', () => {
     expect(screen.getAllByText(/^done /)).toHaveLength(4)
     expect(screen.getAllByText(/^plain /)).toHaveLength(3)
     expect(screen.getAllByText(/^from app /)).toHaveLength(3)
+  })
+
+  it('shows only the latest of the notices held for any surface', () => {
+    render(<Notices />)
+
+    act(() => {
+      raiseNotice({ title: 'another matter' })
+      holdNotice({ title: 'first link' }, 10_000)
+      holdNotice({ title: 'second link' }, 10_000)
+    })
+
+    expect(screen.queryByText('first link')).toBeNull()
+    expect(screen.getByText('second link')).not.toBeNull()
+    expect(screen.getByText('another matter')).not.toBeNull()
   })
 
   it('shows dashboard and app notices in the one stack', () => {

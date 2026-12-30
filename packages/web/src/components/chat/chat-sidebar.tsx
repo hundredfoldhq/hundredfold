@@ -10,6 +10,7 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { useSettings } from "@/routes/settings-provider"
 import { cleanPreview } from "@/lib/clean-preview"
 import { queryKeys } from "@/lib/query-keys"
+import { raiseNotice } from "@/lib/notices"
 import { useSessions, usePinnedSessions, useSessionCounts, useSessionSearch, useUpdateSession, useDeleteSession, useBulkDeleteSessions, useDuplicateSession, useArchiveSession, useUnarchiveSession, useStopSession } from "@/hooks/use-sessions"
 import { usePins, useTogglePin } from "@/hooks/use-pins"
 import {
@@ -83,7 +84,6 @@ import type { HiddenTreeSignal } from "@/components/chat/session-tree-row"
 import type { ChatSidebarProps } from "@/components/chat/chat-sidebar-types"
 import { PRODUCT_NAME, LEGACY_PORTAL_NAME } from "@/lib/brand"
 import { useDepartmentName } from "@/hooks/use-department-name"
-import { raiseNotice } from "@/lib/notices"
 
 export type { SidebarOrder } from "@/components/chat/chat-sidebar-types"
 

@@ -18,5 +18,6 @@ describe("what reloading the connectors says", () => {
 
     expect(said.mock.calls[0]![0]).toMatchObject({ level, title })
     expect(said.mock.calls[0]![0].description).toBe(description)
+    expect(said.mock.calls[0]![0].dismissAfterMs).toBe(description ? 15_000 : undefined)
   })
 })
