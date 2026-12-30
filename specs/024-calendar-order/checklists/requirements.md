@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -27,10 +27,10 @@
 - [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
-- [ ] No implementation details leak into specification
+- [x] No implementation details leak into specification
 
 ## Notes
 
-- The questions still open are listed under Clarifications. Requirements that rest on one name it.
+- All five questions were answered on 2026-12-30 and are recorded under Clarifications.
 - "What exists today" cites code on purpose, as this repository's specifications do. The requirements themselves name none.
-- Next: record the answers, then `/speckit-plan`.
+- Next: `/speckit-plan`.

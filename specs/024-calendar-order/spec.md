@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft, waiting on one answer (see [Clarifications](#clarifications)). No plan yet.
+**Status**: Clarified with the operator on 2026-12-30. No plan yet.
 
 **Input**: Some Todos depend on the order they are done in, repeating Todos included. The calendar and the automatic
 scheduler should support that in general, not for one pair only. Example: a repeating lunchtime walk is always placed
@@ -75,19 +75,8 @@ Answered while clarifying:
   is held and the person is asked. If the blocker is open but has no planned time, the later one goes after the blocker's due
   date, or gets no time and says what it is waiting for when there is none. They stay separate settings, because "Blocked by"
   also marks the Todo as blocked on the board.
-
-**Open.** The requirements below are written with the recommended answer, and name the question they rest on, so a
-different answer changes only those.
-
-**Question 5: What happens when somebody drags a block out of order?**
-
-| Option | Description |
-| --- | --- |
-| **A (recommended)** | It is allowed and stays where it was put. The other one moves to restore the order if it can. If it cannot, both blocks are marked "Out of order" and listed under At risk, with ways to fix it |
-| B | It is allowed after a confirmation, and nothing else moves |
-| C | It is refused, with the reason |
-
-Why A: today a block placed by hand always wins, and dragging never asks.
+- Q: What happens when somebody drags a block out of order? → A: It is allowed and stays where it was put, with the usual Undo.
+  The other one moves to restore the order if it can. If it cannot, both are marked "Out of order" and listed under At risk.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -180,7 +169,7 @@ pages and the At risk list.
 2. **Given** two fixed times in the wrong order, **When** the order is set, **Then** neither moves, the person is told at once,
    and both are listed under **At risk** as out of order.
 3. **Given** a block dragged ahead of its earlier one, **When** the earlier one can still be moved in front, **Then** it is moved,
-   and nothing is marked (Question 5).
+   and nothing is marked.
 4. **Given** a later one that will miss its deadline because of the order, **When** the warning is shown, **Then** it says so, and
    one of its quick fixes removes the order.
 
@@ -214,7 +203,7 @@ pages and the At risk list.
 - **FR-001**: A person MUST be able to set **Comes after** and **Must come after** as two separate settings, on a Todo and on a
   repeating Todo, each naming one or more earlier ones.
 - **FR-002**: The earlier one MAY be a Todo or a repeat. A repeat that follows a one-off Todo follows it on every day until that
-  Todo is closed. A one-off Todo MUST NOT be set to follow a whole repeat; it can follow one day's Todo from it.
+  Todo is done; if it is cancelled, FR-030 or FR-033 applies. A one-off Todo MUST NOT be set to follow a whole repeat; it can follow one day's Todo from it.
 - **FR-003**: Both ends MUST show the order, the earlier one as the other's "Comes before".
 - **FR-004**: An order that would close a loop, across both settings and "Blocked by", MUST be refused with the loop named.
 - **FR-005**: One pair MUST have at most one of the two settings. Setting the other replaces it.
@@ -226,10 +215,10 @@ pages and the At risk list.
 
 - **FR-010**: Automatic scheduling MUST place all of the later one's work after the end of the earlier one's last planned time,
   for "Comes after", "Must come after" and "Blocked by", in every way work is placed: a new placement, a repair, a re-plan, work
-  moving up into freed time, and the coming days of a repeat.
+  moving up into freed time, and the coming days of a repeat. The only exceptions are FR-012, FR-016 and FR-021.
 - **FR-011**: The order MUST win over preferred times and over soft and hard deadlines.
 - **FR-012**: Fixed times and blocks placed by hand MUST NOT be moved by an order. Where the later one is held in place by one,
-  the earlier one MUST be placed before it if there is room (Question 5).
+  the earlier one MUST be placed before it if there is room.
 - **FR-013**: When work competes for time, the earlier one MUST be treated as at least as urgent as the most urgent Todo that
   waits for it, by deadline and by priority.
 - **FR-014**: A scheduler run's change that breaks an order MUST be refused like any other broken rule, with the reason.
@@ -253,9 +242,9 @@ pages and the At risk list.
   the later one of that pair MUST be skipped with a reason that names it. Other days MUST NOT change. One that is being worked
   on, is in review or has open sub-Todos MUST stay open.
 - **FR-032**: Undoing or reopening the earlier one MUST bring back a later one that was skipped only because of it.
-- **FR-033**: Under "Must come after" for one-off Todos, and under "Blocked by", a later one whose earlier one was
-  cancelled MUST stay open, give up its planned time except blocks placed by hand, and ask the person to go ahead, wait for
-  another Todo, or cancel it.
+- **FR-033**: Under "Must come after" and "Blocked by", when the earlier one is a one-off Todo and is cancelled, the later one
+  MUST stay open, give up its planned time except blocks placed by hand, and ask the person to go ahead, wait for another Todo,
+  or cancel it. Where the later one is a repeat, the person is asked once for the repeat, and its days get no time until then.
 - **FR-034**: An order MUST NOT stop a person from doing the later one or marking it done.
 
 **What people see**
@@ -263,8 +252,8 @@ pages and the At risk list.
 - **FR-040**: A block placed because of an order MUST say so in its reason, naming the earlier one.
 - **FR-041**: A Todo with no time because of an order MUST say "waiting for" and name the earlier one.
 - **FR-042**: An order that cannot be kept MUST be marked on both blocks as "Out of order", in words and not by colour alone, and
-  listed under **At risk** (Question 5).
-- **FR-043**: Dragging a block out of order MUST be allowed, and the notice that follows MUST offer **Undo** (Question 5).
+  listed under **At risk**.
+- **FR-043**: Dragging a block out of order MUST be allowed, and the notice that follows MUST offer **Undo**.
 - **FR-044**: A deadline at risk because of an order MUST say so, and removing the order MUST be one of its quick fixes.
 - **FR-045**: The name and the times of a Todo a person may not read MUST NOT be shown or be possible to work out through an
   order.
@@ -273,14 +262,14 @@ pages and the At risk list.
 
 - **Order**: an earlier one, a later one, which of the two settings it is, who set it and when. Either end is a Todo or a repeat.
 - **Pair**: worked out from two repeats and never set by hand: one day's earlier Todo and the later Todo matched with it.
-- **Held Todo**: a one-off Todo whose earlier one was cancelled, waiting for a person's choice.
+- **Held Todo**: a Todo or repeat whose one-off earlier Todo was cancelled, waiting for a person's choice.
 
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes
 
 - **SC-001**: Over 14 planned days of two ordered repeats, with meetings added and removed at random, no automatically placed
-  later one starts before the end of its earlier one, other than in the case FR-021 allows.
+  later one starts before the end of its earlier one, other than in the cases FR-012 and FR-021 allow.
 - **SC-002**: A person can set an order between two repeats in under 20 seconds, from the calendar, on a phone or a desktop.
 - **SC-003**: Every order that is not kept is listed under At risk, and every Todo left without time by an order names what it
   waits for.
