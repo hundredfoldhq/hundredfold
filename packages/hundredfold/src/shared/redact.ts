@@ -3142,11 +3142,25 @@ const ANY_LATE_OPTION = lateOption(ANY_SECRET_OPTION_NAME);
 const ANY_OPTION_ITEM = [SECRET_OPTION_ITEM, ...LATE_READINGS.map(({ item }) => item)];
 
 /**
- * What the options' values hold that the rules reading them do not take. `shellValues` is false for a written line
- * read with no outer strings: there the shell's reading takes the escaped quotes of a JSON or printed string for its
- * own and hides them, `--token=\"x\"`. The whole text still reads them in context.
+ * What an escaped quote wrapper around a value hides: in a line read without its outer strings, the shell's reading
+ * takes the escaped quotes of a JSON or printed string for its own and takes them into the span, `\"x\"` or `\\"x\\"`.
+ * Hiding only what stands between them keeps the wrapper, which belongs to the string around the value.
  */
-function optionValueSpans(text: string, shellValues: boolean): Span[] {
+function withinEscapedQuotes(text: string, [from, to]: Span): Span {
+  const value = text.slice(from, to);
+  const lead = /^\\+(["'])/.exec(value);
+  const trail = /\\+(["'])$/.exec(value);
+  if (!lead || !trail || lead[1] !== trail[1]) return [from, to];
+  const start = from + lead[0].length;
+  const end = to - trail[0].length;
+  return end > start ? [start, end] : [from, to];
+}
+
+/**
+ * What the options' values hold that the rules reading them do not take. `writtenLine` is true for a written line
+ * read on its own, with no outer strings: its shell spans keep only the value inside an escaped quote wrapper.
+ */
+function optionValueSpans(text: string, writtenLine: boolean): Span[] {
   if (!HAS_SECRET_OPTION.test(text)) return [];
   const spans = moreOptionSpans(text);
   for (const reading of ["line", "overLines"] as const) {
@@ -3154,7 +3168,8 @@ function optionValueSpans(text: string, shellValues: boolean): Span[] {
     append(spans, overLinesSpans(text, reading, SECRET_LATE_OPTION));
     append(spans, lateWordSpans(text, QUOTED_SECRET_OPTION, reading));
   }
-  if (shellValues) append(spans, shellValueSpans(text, ANY_LATE_OPTION));
+  const shell = shellValueSpans(text, ANY_LATE_OPTION);
+  append(spans, writtenLine ? shell.map((span): Span => withinEscapedQuotes(text, span)) : shell);
   for (const item of ANY_OPTION_ITEM) append(spans, listItemSpans(text, item));
   append(spans, escapedContinuationSpans(text));
   append(spans, writtenBreakSpans(text));
@@ -3165,10 +3180,10 @@ function optionValueSpans(text: string, shellValues: boolean): Span[] {
 /**
  * What is read of values before the other rules, sorted: of the options, and of what runs over a line break. Read from
  * the text as given, since a rule that takes a value's first line takes its opening quote. `hideLast` hides it.
- * `shellValues` false leaves out the shell's reading, for a written line read on its own.
+ * `writtenLine` trims escaped quote wrappers from the shell's spans, for a written line read on its own.
  */
-function lateSpans(text: string, shellValues = true): Span[] {
-  const spans = optionValueSpans(text, shellValues);
+function lateSpans(text: string, writtenLine = false): Span[] {
+  const spans = optionValueSpans(text, writtenLine);
   append(spans, namedValueSpans(text));
   return spans.sort((a, b) => a[0] - b[0]);
 }
@@ -3472,7 +3487,7 @@ function takesNextLine(line: string, taken: boolean): boolean {
  * `taken` its first word, else only the late options.
  */
 function writtenLineFinds(line: string, from: number, taken: boolean, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
-  return taken && MAY_HOLD_SECRET.test(line) ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line, false), ...lateOptionSpans(line)];
+  return taken && MAY_HOLD_SECRET.test(line) ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line, true), ...lateOptionSpans(line)];
 }
 
 /** What `line`, which starts at `from` in its text, has hidden when it is read by itself, inside the strings open there. */
