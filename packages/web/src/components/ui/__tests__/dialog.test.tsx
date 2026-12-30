@@ -211,3 +211,54 @@ describe("Dialog onExited", () => {
     expect(screen.queryByRole("dialog")).toBeNull()
   })
 })
+
+describe("a held Enter or Space", () => {
+  const onClick = vi.fn()
+  const onKeyDown = vi.fn()
+
+  async function openQuestion() {
+    render(
+      <Dialog defaultOpen>
+        <DialogContent onKeyDown={onKeyDown}>
+          <DialogTitle>Title</DialogTitle>
+          <textarea aria-label="Notes" />
+          <input aria-label="Name" />
+          <input aria-label="Tick" type="checkbox" />
+          <button type="button" autoFocus onClick={onClick}>Delete</button>
+        </DialogContent>
+      </Dialog>,
+    )
+    const button = await screen.findByRole("button", { name: "Delete" })
+    await waitFor(() => expect(document.activeElement).toBe(button))
+    onKeyDown.mockClear()
+    return button
+  }
+
+  /** Whether the key is left to do what it does: `fireEvent` answers false once something has prevented it. */
+  const press = (target: Element, key: string, repeat: boolean) => fireEvent.keyDown(target, { key, repeat })
+
+  it.each(["Enter", " "])("does nothing with its repeats on the focused action (%j), and a fresh press is heard", async (key) => {
+    const button = await openQuestion()
+
+    expect(press(button, key, true)).toBe(false)
+    expect(onKeyDown).not.toHaveBeenCalled()
+
+    expect(press(button, key, false)).toBe(true)
+    expect(onKeyDown).toHaveBeenCalledTimes(1)
+  })
+
+  it("goes on writing where it is typed, but neither sends a field nor ticks a box", async () => {
+    await openQuestion()
+
+    expect(press(screen.getByLabelText("Notes"), "Enter", true)).toBe(true)
+    expect(press(screen.getByLabelText("Notes"), " ", true)).toBe(true)
+    expect(press(screen.getByLabelText("Name"), " ", true)).toBe(true)
+    expect(press(screen.getByLabelText("Name"), "Enter", true)).toBe(false)
+    expect(press(screen.getByLabelText("Tick"), " ", true)).toBe(false)
+  })
+
+  it("leaves other held keys alone", async () => {
+    const button = await openQuestion()
+    expect(press(button, "ArrowDown", true)).toBe(true)
+  })
+})

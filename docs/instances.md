@@ -122,7 +122,7 @@ instance.
 |---|---|
 | `hundredfold remove hundredfold-work` | Takes it off the list and keeps its files. Stop it first |
 | `hundredfold remove hundredfold-work --force` | Takes it off the list and **deletes its home without asking** |
-| `hundredfold nuke hundredfold-work` | Stops it, asks you to type its name, then **deletes its home** |
+| `hundredfold nuke hundredfold-work` | Asks you to type its name, then stops it and **deletes its home** |
 
 Deleting a home deletes its chats, Todos, agents and settings for good. [Take a backup](backups.md) first.
 
