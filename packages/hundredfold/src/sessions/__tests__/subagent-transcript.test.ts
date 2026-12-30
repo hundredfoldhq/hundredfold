@@ -53,9 +53,9 @@ describe("parseSubagentTranscript", () => {
   });
 
   it("reads a result given as text blocks and marks an error", () => {
-    const failed = line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: [{ type: "text", text: "no " }, { type: "text", text: "such file" }] }] } });
+    const failed = line({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "tu1", is_error: true, content: [{ type: "text", text: "exit 1" }, { type: "text", text: "no such file" }] }] } });
     const [, tool] = parseSubagentTranscript([prompt, call, failed]);
-    expect(tool).toMatchObject({ result: "no such file", isError: true });
+    expect(tool).toMatchObject({ result: "exit 1\nno such file", isError: true });
   });
 
   it("summarises a call by its command, path or pattern, else its input", () => {
@@ -100,6 +100,23 @@ describe("secrets in a tool call's short input and result", () => {
     expect(shown({ command: "env" }, "PASSWORD=zz2secret").result).toBe("PASSWORD=[REDACTED]");
   });
 
+  // Built here so that no token-shaped text sits in the file.
+  const tokens = [`ghp_${"a1B2".repeat(9)}`, `AKIA${"QWERTY12".repeat(2)}`];
+
+  it("redacts a token that starts a line of an input shown as JSON", () => {
+    for (const token of tokens) {
+      expect(shown({ script: `echo\n${token}` }).input).toBe('{"script":"echo\\n[REDACTED]"}');
+      expect(shown({ steps: [{ run: `echo\t${token}` }] }).input).not.toContain(token);
+    }
+  });
+
+  it("redacts a token that starts a later block of a result", () => {
+    for (const token of tokens) {
+      const content = [{ type: "text", text: "token is" }, { type: "text", text: token }];
+      expect(shown({ command: "env" }, content).result).toBe("token is\n[REDACTED]");
+    }
+  });
+
   it("redacts the input before cutting it", () => {
     expect(shown({ command: cutBeforeAt(2_000) }).input).not.toContain("zz1secret");
     expect(shown({ script: cutBeforeAt(2_000) }).input).not.toContain("zz1secret");
@@ -116,6 +133,9 @@ describe("secrets in a tool call's short input and result", () => {
     expect(tool.result).toHaveLength(4_001);
     expect(tool.input.endsWith("…")).toBe(true);
     expect(tool.result.endsWith("…")).toBe(true);
+    const json = shown({ script: long }).input;
+    expect(json).toHaveLength(2_001);
+    expect(json.endsWith("…")).toBe(true);
   });
 
   it("marks nothing as cut where redaction made the text fit", () => {

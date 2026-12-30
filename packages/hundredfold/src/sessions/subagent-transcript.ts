@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { SubagentEntry, SubagentTranscriptResponse } from "../shared/subagent-transcript.js";
-import { mergeToolDetail, redactedInputStart, redactedStart, toolEndDetail, toolStartDetail } from "../shared/tool-detail.js";
+import { mergeToolDetail, redactedInputStart, redactedStart, toolEndDetail, toolOutputText, toolStartDetail } from "../shared/tool-detail.js";
 
 /** What the gateway reads of a transcript, from its end: a long sub-agent is shown from where this starts. */
 export const SUBAGENT_READ_BYTES = 4 * 1024 * 1024;
@@ -38,13 +38,6 @@ function instant(value: unknown): string | null {
   return typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null;
 }
 
-/** A tool result's text: a string, or the text blocks of a list. */
-function resultText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.map((part) => (record(part)?.type === "text" ? String(record(part)?.text ?? "") : "")).join("");
-}
-
 /** The call's input as a short line or two: the command, path or pattern when it has one, else its JSON. */
 function inputSummary(input: unknown): string {
   const fields = record(input);
@@ -78,7 +71,7 @@ function addToolUse(fold: Fold, block: Raw, id: string, at: string | null): void
 function addToolResult(fold: Fold, block: Raw, id: string): void {
   const call = fold.tools.get(id);
   if (!call) return;
-  call.result = clipRedacted(resultText(block.content), RESULT_MAX);
+  call.result = clipRedacted(toolOutputText(block.content), RESULT_MAX);
   call.isError = block.is_error === true;
   const detail = mergeToolDetail(call.detail, toolEndDetail({ output: block.content, isError: call.isError }));
   if (detail) call.detail = detail;
