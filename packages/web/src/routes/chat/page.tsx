@@ -166,8 +166,9 @@ function ChatPage() {
   const { routeTab } = useRouteTabs({ location, navigate, workingSet, listShown: viewport.mobile && (mobileView === 'sidebar' || listAsked(location.state)), pendingNavRef, keptChat, setKeptChat })
   const { adoptRouteChat } = workingSet
   const focusedTabId = focusedTab(workingSet.split.layout)?.tabId ?? null
-  const frontChatId = frontChat(workingSet.split.layout, viewport.mobile, focusedSessionId)
-  const newChatInFront = focusedTabId && isNewChatTabId(focusedTabId) ? focusedTabId : null
+  // A new chat's tab, or the "Open chat" picker, which a phone-width window draws over the chat though it is no tab.
+  const newChatInFront = (viewport.mobile ? gridPicker.paneKey : null) ?? (focusedTabId && isNewChatTabId(focusedTabId) ? focusedTabId : null)
+  const frontChatId = newChatInFront ? null : frontChat(workingSet.split.layout, viewport.mobile, focusedSessionId)
   const paneState = useChatPaneState(committedId, focusedSessionId, newChatInFront)
   const sessionMeta = paneState.meta
   // Show-both: the slim nav ribbon is always mounted (desktop); only the chat

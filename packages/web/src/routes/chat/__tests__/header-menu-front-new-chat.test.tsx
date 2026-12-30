@@ -112,6 +112,27 @@ describe.each([['tablet', 720], ['phone', 390]])('the header over a new chat in 
     expect(screen.getByRole('menuitemradio', { name: 'CLI' }).getAttribute('aria-checked')).toBe('true')
   })
 
+  // The picker is a blank composer drawn over the chat, though no tab of the layout.
+  it('treats the Open beside picker over the chat as a new chat', async () => {
+    writeViewMode('a', 'cli')
+    await openOnChat()
+    await openMoreMenu()
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Open beside' }))
+    await settle()
+    expect(document.querySelector('[data-chat-pane-session="a"]')).toBeNull()
+
+    await press('c')
+    await openMoreMenu()
+    const items = menuItems()
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Chat' }))
+    await settle()
+
+    expect(copyChat).not.toHaveBeenCalled()
+    expect(headerChats().filter(Boolean)).toEqual([])
+    for (const action of CHAT_ACTIONS) expect(items).not.toContain(action)
+    expect(readViewMode('a')).toBe('cli')
+  })
+
   it('still acts on the chat in front', async () => {
     await openOnChat()
 
