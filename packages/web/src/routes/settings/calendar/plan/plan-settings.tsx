@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react"
 import { useQuery, useQueryClient } from "@tanstack/react-query"
 import { Button } from "@/components/ui/button"
-import { Loader2, TriangleAlert } from "@/components/ui/icon"
+import { Loader2 } from "@/components/ui/icon"
 import { getCalendar, type CalendarSettingsWire, type ScheduleWire } from "@/lib/calendar-api"
 import type { CalendarConfigWire, PlanChange } from "@/lib/calendar-config-api"
 import { TODO_QUERY_FRESHNESS } from "@/lib/query-keys"
@@ -13,6 +13,7 @@ import { Notifications, PlanningRules, Scheduler } from "./plan-form"
 import { RunLimits, type InstanceLimits } from "./run-limits"
 import { usePlanConfig, withChange, type PlanForm } from "./use-plan-config"
 import { WorkingTime } from "./working-time"
+import { Banner } from "@/components/ui/banner"
 
 /** The named schedules come with the calendar itself; one day of it is enough. */
 function useSchedules() {
@@ -27,19 +28,11 @@ function useSchedules() {
 /** Why the form cannot be used just now, and the way to where it can be put right. */
 function Locked({ problems, onShow }: { problems: boolean; onShow: () => void }) {
   return (
-    <div
-      role={problems ? "alert" : "status"}
-      className={`mb-[var(--space-6)] flex flex-wrap items-center gap-[var(--space-2)] rounded-[var(--radius-lg)] p-[var(--space-3)] text-[length:var(--text-footnote)] ${
-        problems ? "bg-danger-soft text-[var(--danger-soft-foreground)]" : "bg-warning-soft text-[var(--warning-soft-foreground)]"}`}
-    >
-      <TriangleAlert size={16} className="shrink-0" aria-hidden />
-      <span className="min-w-0 flex-1 basis-56">
+    <Banner level={problems ? "error" : "warning"} className="mb-[var(--space-6)]" action={<Button size="sm" variant="secondary" onClick={onShow}>Go to the file</Button>}>
         {problems
           ? "The config file has a problem, so scheduler runs are on hold and the settings below can't be changed here. Your calendar still works, on the last good settings."
           : "You are editing the config file. Save or discard that first to change settings here."}
-      </span>
-      <Button size="sm" variant="secondary" onClick={onShow}>Go to the file</Button>
-    </div>
+    </Banner>
   )
 }
 
@@ -156,9 +149,8 @@ export function PlanSettings({ refreshKey, ...props }: PlanSettingsProps & {
     )
   }
   return (
-    <div role="alert" className="mb-[var(--space-6)] flex flex-col items-start gap-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+    <Banner level="error" className="mb-[var(--space-6)]" action={<Button variant="secondary" onClick={() => void refreshCalendar(qc)}>Try again</Button>}>
       Planning settings could not be read: {failed.message}
-      <Button variant="secondary" onClick={() => void refreshCalendar(qc)}>Try again</Button>
-    </div>
+    </Banner>
   )
 }

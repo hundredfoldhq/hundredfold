@@ -4,6 +4,8 @@ import { AppsApiError, appsApi } from '@/apps/api'
 import type { AppSettings, SecretState, SettingSpec } from '@/apps/types'
 import { FieldRow, SettingsInput, ToggleSwitch } from '../shared'
 import { useAroundAppsWrite } from './config-write'
+import { Banner } from '@/components/ui/banner'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 /**
  * The settings form of one app, drawn from the schema it declares (FR-036). A secret is shown as set or not and is
@@ -109,9 +111,9 @@ function Field({ name, spec, draft, stored, invalid, onChange }: {
         <FieldControl spec={spec} draft={draft} stored={stored} onChange={onChange} />
       </FieldRow>
       {invalid ? (
-        <p role="alert" className="pb-[var(--space-2)] text-[length:var(--text-caption1)] text-[var(--danger-soft-foreground)]">
+        <InlineMessage level="error" size="caption" className="pb-[var(--space-2)]">
           {name}: {invalid}
-        </p>
+        </InlineMessage>
       ) : null}
     </div>
   )
@@ -150,10 +152,10 @@ function useSettingsSave(appId: string, settings: AppSettings, draft: Draft, onS
 
 function RefusalBanner({ appId, refusal }: { appId: string; refusal: Refusal }) {
   return (
-    <div role="alert" data-testid={`app-settings-refusal-${appId}`} className="my-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft px-3 py-2 text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
+    <Banner level="error" data-testid={`app-settings-refusal-${appId}`} className="my-[var(--space-2)]">
       {refusal.key ? <><strong>{refusal.key}</strong>: </> : null}
       {refusal.message}
-    </div>
+    </Banner>
   )
 }
 

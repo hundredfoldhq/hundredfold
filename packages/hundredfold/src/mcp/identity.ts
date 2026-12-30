@@ -5,6 +5,7 @@ import type { ResolvedMcpConfig, McpServerStdioConfig } from "../shared/types.js
 import { resolveHundredfoldHome, resolveMcpSessionCapabilityKeyFile } from "../shared/home.js";
 import { mcpFlag, mcpFlagAliases, toolCallMarker, wireHeader } from "../shared/wire-names.js";
 import { findBuiltinMcp } from "./builtin-name.js";
+import { createPrivateFile, replacePrivateFile } from "../shared/durable-write.js";
 import { KEPT_DOMAINS } from "../shared/legacy/names.js";
 
 /** Names the toolset a hundredfold server serves in place of the company belt
@@ -97,15 +98,15 @@ const SESSION_CAPABILITY_KEY_BYTES = 32;
 const SESSION_CAPABILITY_DOMAIN = KEPT_DOMAINS.sessionCapability;
 const BASE64URL_256_PATTERN = /^[A-Za-z0-9_-]{43}$/;
 
+function invalidKey(keyFile: string): Error {
+  return new Error(`Invalid MCP session capability key at ${keyFile} (delete the file and a new one is written)`);
+}
+
 function decodeKey(raw: string, keyFile: string): Buffer {
   const encoded = raw.trim();
-  if (!BASE64URL_256_PATTERN.test(encoded)) {
-    throw new Error(`Invalid MCP session capability key at ${keyFile}`);
-  }
+  if (!BASE64URL_256_PATTERN.test(encoded)) throw invalidKey(keyFile);
   const key = Buffer.from(encoded, "base64url");
-  if (key.length !== SESSION_CAPABILITY_KEY_BYTES) {
-    throw new Error(`Invalid MCP session capability key at ${keyFile}`);
-  }
+  if (key.length !== SESSION_CAPABILITY_KEY_BYTES) throw invalidKey(keyFile);
   return key;
 }
 
@@ -113,35 +114,61 @@ function readSessionCapabilityKey(keyFile: string): Buffer {
   return decodeKey(fs.readFileSync(keyFile, "utf-8"), keyFile);
 }
 
-function ensureSessionCapabilityKey(keyFile: string): Buffer {
-  try {
-    const key = readSessionCapabilityKey(keyFile);
-    fs.chmodSync(keyFile, 0o600);
-    return key;
-  } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
-  }
+/**
+ * Where news of the key goes. The gateway hands in its logger: importing it here
+ * would freeze the instance home for everything that imports this module.
+ */
+export type SessionKeyLog = Pick<Console, "warn" | "error">;
+let keyLog: SessionKeyLog = console;
 
+/** Nothing, or only zero bytes: what a power cut leaves of a write that never reached the disk. */
+const HOLDS_NO_KEY = /^\0*$/;
+
+/** The key file's text, or undefined when there is no file. */
+function readKeyFileIfPresent(keyFile: string): string | undefined {
+  try {
+    return fs.readFileSync(keyFile, "utf-8");
+  } catch (err: unknown) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw err;
+  }
+}
+
+function writeNewKey(keyFile: string, replacingEmpty: boolean): void {
   const keyDir = path.dirname(keyFile);
   fs.mkdirSync(keyDir, { recursive: true, mode: 0o700 });
   try { fs.chmodSync(keyDir, 0o700); } catch {}
 
-  const encoded = crypto.randomBytes(SESSION_CAPABILITY_KEY_BYTES).toString("base64url");
+  const content = `${crypto.randomBytes(SESSION_CAPABILITY_KEY_BYTES).toString("base64url")}\n`;
+  if (!replacingEmpty) {
+    // False means another gateway process won the first-creation race. Its key is
+    // the authority for both processes; never overwrite or silently rotate it.
+    createPrivateFile(keyFile, content);
+    return;
+  }
+  replacePrivateFile(keyFile, content);
+  keyLog.warn(`The MCP session capability key at ${keyFile} was empty, as a power cut can leave it. Wrote a new one.`);
+}
+
+function ensureSessionCapabilityKey(keyFile: string): Buffer {
+  const stored = readKeyFileIfPresent(keyFile);
+  if (stored === undefined) writeNewKey(keyFile, false);
+  else if (HOLDS_NO_KEY.test(stored)) writeNewKey(keyFile, true);
+  const key = readSessionCapabilityKey(keyFile);
+  fs.chmodSync(keyFile, 0o600);
+  return key;
+}
+
+/**
+ * Write or repair the key as the gateway starts, so that a bad one is in the log
+ * before a session meets it. Never stops the start.
+ */
+export function prepareSessionCapabilityKey(log: SessionKeyLog, keyFile = resolveMcpSessionCapabilityKeyFile()): void {
+  keyLog = log;
   try {
-    fs.writeFileSync(keyFile, `${encoded}\n`, {
-      encoding: "utf-8",
-      flag: "wx",
-      mode: 0o600,
-    });
-    fs.chmodSync(keyFile, 0o600);
-    return Buffer.from(encoded, "base64url");
+    ensureSessionCapabilityKey(keyFile);
   } catch (err: unknown) {
-    if ((err as NodeJS.ErrnoException).code !== "EEXIST") throw err;
-    // Another gateway process won the first-creation race. Its key is the
-    // authority for both processes; never overwrite or silently rotate it.
-    const key = readSessionCapabilityKey(keyFile);
-    fs.chmodSync(keyFile, 0o600);
-    return key;
+    keyLog.error(`Sessions cannot use the gateway's tools: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

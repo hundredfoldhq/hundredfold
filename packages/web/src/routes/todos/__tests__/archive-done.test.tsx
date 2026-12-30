@@ -2,7 +2,7 @@ import "@/test/preload-dialogs"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { archiveDoneQuestion, archiveDoneToast } from "../archive-done/archive-done-copy"
+import { archiveDoneQuestion, archiveDoneNotice } from "../archive-done/archive-done-copy"
 import { ArchiveDoneCommand } from "../archive-done/archive-done-command"
 import { commandMeta, runCommand, useAvailableCommands } from "@/lib/commands"
 
@@ -82,8 +82,8 @@ describe("the Archive Done Sessions command", () => {
     fireEvent.click(confirm())
     await waitFor(() => expect(raiseNotice).toHaveBeenCalledTimes(1))
     expect(archiveDoneSessions).toHaveBeenLastCalledWith({ department: "platform" })
-    // The toast reports what the real call did, which can differ from the question's dry run.
-    expect(raiseNotice).toHaveBeenCalledWith({ title: "Archived 11 sessions from 3 done Todos. 2 running sessions will be archived when they finish." })
+    // The notice reports what the real call did, which can differ from the question's dry run.
+    expect(raiseNotice).toHaveBeenCalledWith({ level: "success", title: "Archived 11 sessions from 3 done Todos. 2 running sessions will be archived when they finish." })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["sessions"] })
     await waitFor(() => expect(screen.queryByTestId("archive-done-dialog")).toBeNull())
   })
@@ -148,6 +148,6 @@ describe("the Archive Done Sessions command", () => {
 describe("the wording", () => {
   it("counts in the singular and the plural", () => {
     expect(archiveDoneQuestion({ todos: 1, sessions: 1, deferred: 0 })).toBe("Archive 1 session from 1 done Todo? They stay searchable and can be unarchived.")
-    expect(archiveDoneToast({ todos: 2, sessions: 0, deferred: 1 })).toBe("Archived 0 sessions from 2 done Todos. 1 running session will be archived when it finishes.")
+    expect(archiveDoneNotice({ todos: 2, sessions: 0, deferred: 1 })).toBe("Archived 0 sessions from 2 done Todos. 1 running session will be archived when it finishes.")
   })
 })

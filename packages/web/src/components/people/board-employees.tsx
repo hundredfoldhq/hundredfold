@@ -10,6 +10,8 @@ import { accountsErrorText } from "./errors"
 import { OwnEmployees } from "./own-employees"
 import { RemoveControl } from "./remove-control"
 import { endpoints, HEADING, type ShareMode } from "./share-support"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** What being added gives an employee on a board that lends them. A personal board lends none (it has employees of its own),
  *  so only a member's other private boards come here. */
@@ -40,7 +42,6 @@ function choicesFrom(employees: readonly Employee[], department: string): Employ
 }
 
 const NOTE = "text-[length:var(--text-footnote)] text-[var(--text-tertiary)]"
-const ERROR = "text-[length:var(--text-footnote)] text-[var(--system-red)]"
 
 /** The employees granted on a private board, for whoever may change them: its owner. `titled` where the dialog's title
  *  says what they are already. */
@@ -58,7 +59,7 @@ export function BoardEmployees({ department, mode, personal, titled = false }: {
       {own && <div className="mb-5"><OwnEmployees /></div>}
       {!personal && <p id={grantId} className="pb-2 text-[length:var(--text-footnote)] text-[var(--text-secondary)]">{grantText(mode)}</p>}
       <GrantState granted={granted} own={own} department={department} mode={mode} personal={personal} busy={change.isPending} onChange={onChange} describedBy={grantId} />
-      {change.isError && <p role="alert" data-testid="board-employees-error" className={`mt-2 ${ERROR}`}>{accountsErrorText(change.error)}</p>}
+      {change.isError && <InlineMessage level="error" data-testid="board-employees-error" className="mt-2">{accountsErrorText(change.error)}</InlineMessage>}
     </section>
   )
 }
@@ -68,7 +69,7 @@ type GrantProps = { department: string; mode: ShareMode; personal: boolean; busy
 /** What the list of grants is: waiting for, failed, or there. The operator's personal board shows its own employees without waiting for it. */
 function GrantState({ granted, own, ...rest }: GrantProps & { granted: ReturnType<typeof useBoardEmployees>["granted"]; own: boolean }) {
   if (granted.isPending) return own ? null : <p className={NOTE}>Loading…</p>
-  if (granted.isError) return <p role="alert" className={ERROR}>{accountsErrorText(granted.error, "Couldn't load the agents.")}</p>
+  if (granted.isError) return <Banner level="error">{accountsErrorText(granted.error, "Couldn't load the agents.")}</Banner>
   return <Granted names={granted.data} {...rest} />
 }
 
@@ -99,7 +100,7 @@ function Granted({ names, department, mode, personal, busy, onChange, describedB
 /** Whom may be added: those the app knows of, for whoever may add them. */
 function Adding({ org, names, department, mode, busy, onChange, describedBy }: Omit<GrantProps, "personal"> & { org: ReturnType<typeof useOrg>; names: string[] }) {
   const known = org.data?.employees ?? []
-  if (org.isError) return <p role="alert" className={`mt-2 ${ERROR}`}>Couldn't load the agents you can add.</p>
+  if (org.isError) return <Banner level="error" className="mt-2">Couldn't load the agents you can add.</Banner>
   if (!org.isSuccess) return null
   return (
     <AddEmployee

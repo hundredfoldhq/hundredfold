@@ -1,5 +1,6 @@
 import type { HookPayload } from "../gateway/hook-registry.js";
 import type { BackgroundedWork, ForegroundWork } from "../shared/types.js";
+import { redactedStart } from "../shared/tool-detail.js";
 
 /**
  * Ending a Claude Code turn without ending its process, and without ending the
@@ -52,7 +53,8 @@ function isBackgroundable(tool: string): boolean {
 function text(value: unknown): string | null {
   if (typeof value !== "string") return null;
   const trimmed = value.trim();
-  return trimmed ? trimmed.slice(0, DESCRIPTION_MAX) : null;
+  // Redacted before the cut: a voice call names the backgrounded task by this.
+  return trimmed ? redactedStart(trimmed, DESCRIPTION_MAX) : null;
 }
 
 function recordOf(value: unknown): Record<string, unknown> | undefined {

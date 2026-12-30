@@ -64,3 +64,9 @@ export function prefersShareSheet(): boolean {
   if (isInstalledApp()) return true
   return typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true
 }
+
+/** An iPhone, iPad or Android browser. iPadOS says it is a Mac, and is the one with a touch screen. */
+export function isPhoneOrTablet(): boolean {
+  const { userAgent, maxTouchPoints } = navigator
+  return /iPhone|iPad|iPod|Android/.test(userAgent) || (/Macintosh/.test(userAgent) && maxTouchPoints > 1)
+}

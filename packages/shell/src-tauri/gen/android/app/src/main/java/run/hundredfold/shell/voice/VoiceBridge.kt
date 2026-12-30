@@ -21,19 +21,20 @@ import java.util.concurrent.TimeUnit
  */
 class VoiceBridge(private val activity: ComponentActivity) {
     private val permissionLauncher =
-        activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-            val granted = missingPermissions(activity).isEmpty()
-            Log.i(TAG, "event=voice_permission granted=$granted")
-            VoiceNative.nativePermissionResult(granted)
+        activity.registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+            val microphone = ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO)
+            val answer = voicePermissionAnswer(microphone == PackageManager.PERMISSION_GRANTED, results)
+            Log.i(TAG, "event=voice_permission granted=${answer ?: "unanswered"} missing=${missingPermissions(activity).size}")
+            VoiceNative.nativePermissionResult(answered = answer != null, granted = answer == true)
         }
 
-    /** Asks for the microphone and, on Android 13+, notification access. */
+    /** Asks for the microphone and, on Android 13+, notification access; voice needs only the first. */
     fun requestPermissions() {
         activity.runOnUiThread {
             val missing = missingPermissions(activity)
             Log.i(TAG, "event=voice_permission_request missing=${missing.size}")
             if (missing.isEmpty()) {
-                VoiceNative.nativePermissionResult(true)
+                VoiceNative.nativePermissionResult(answered = true, granted = true)
             } else {
                 permissionLauncher.launch(missing.toTypedArray())
             }

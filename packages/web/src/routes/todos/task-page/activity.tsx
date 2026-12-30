@@ -22,6 +22,7 @@ import { commentPowers } from "@/lib/todo-capabilities"
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { useMember } from "@/hooks/use-principal"
 import type { CreatorReader } from "../visibility-hint"
+import { raiseNotice } from "@/lib/notices"
 
 /* The Comments tab: the composer on desktop, then every thread, newest first; a thread's replies,
  * at every depth, run newest first among siblings, each under the comment it answers. (The file
@@ -38,7 +39,6 @@ export function CommentsSection({
   mobile,
   barHidden = false,
   isDark = true,
-  announce,
   visibleToMembers = false,
   creatorReader = null,
   focusCommentId = null,
@@ -50,7 +50,6 @@ export function CommentsSection({
   /** The phone's fixed composer is out of the way, its draft kept. */
   barHidden?: boolean
   isDark?: boolean
-  announce: (message: string) => void
   /** The board has members: what is written here is read by them. */
   visibleToMembers?: boolean
   /** An open Todo a board member created: they read what is written here, wherever the Todo now sits. */
@@ -131,12 +130,12 @@ export function CommentsSection({
   const editComment = useMutation({
     mutationFn: ({ commentId, body }: { commentId: string; body: string }) =>
       api.editWorkItemComment(id, commentId, body),
-    onError: (error) => announce(operatorSafeTodoError(error, "Couldn't save the comment")),
+    onError: (error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, "Couldn't save the comment") }),
     onSettled: invalidate,
   })
   const removeComment = useMutation({
     mutationFn: (commentId: string) => api.deleteWorkItemComment(id, commentId),
-    onError: (error) => announce(operatorSafeTodoError(error, "Couldn't delete the comment")),
+    onError: (error) => raiseNotice({ level: "error", title: operatorSafeTodoError(error, "Couldn't delete the comment") }),
     onSettled: invalidate,
   })
   const commentBusy = editComment.isPending || removeComment.isPending
@@ -204,7 +203,7 @@ export function CommentsSection({
   }, [barShown])
 
   const personal = detail.workItem.personalBoard === true
-  const composer = { workItemId: id, byName, announce, visibleToMembers, creatorReader, personal, onSent, onRestored }
+  const composer = { workItemId: id, byName, visibleToMembers, creatorReader, personal, onSent, onRestored }
   const mainComposer = (
     <CommentComposer {...composer} phone={mobile} replyTo={mobile ? replyTo : null} onCancelReply={stopReply} textareaRef={composerRef} />
   )

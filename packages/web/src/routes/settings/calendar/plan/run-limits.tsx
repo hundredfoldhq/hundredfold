@@ -1,9 +1,10 @@
 import type { ReactNode } from "react"
-import { TriangleAlert } from "@/components/ui/icon"
 import type { CalendarConfigWire, CapWire, SpendWire } from "@/lib/calendar-config-api"
 import { countOf } from "@/routes/calendar/runs/run-text"
 import { FieldBlock, FieldRow, Section, SettingsSelect } from "../../shared"
 import { SwitchRow, TypedNumberRow } from "./rows"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /** The instance's limits and how to change them: the operator's alone. */
 export interface InstanceLimits {
@@ -33,7 +34,9 @@ function Usage({ label, cap, say, reached, next }: { label: string; cap: CapWire
       <div aria-hidden className="h-1.5 overflow-hidden rounded-full bg-[var(--fill-primary)]">
         <div className={`h-full rounded-full ${full ? "bg-[var(--system-red)]" : "bg-[var(--accent)]"}`} style={{ width: `${fillOf(cap)}%` }} />
       </div>
-      <p className={`text-[length:var(--text-caption1)] ${full ? "text-[var(--danger-soft-foreground)]" : "text-[var(--text-tertiary)]"}`}>{full ? reached : next}</p>
+      {full
+        ? <InlineMessage level="warning" size="caption">{reached}</InlineMessage>
+        : <p className="text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{next}</p>}
     </FieldBlock>
   )
 }
@@ -87,10 +90,9 @@ function Spend({ rows, everyone }: { rows: readonly SpendWire[]; everyone: boole
 function Held({ why }: { why: ReactNode }) {
   return (
     <FieldBlock>
-      <div role="alert" className="flex gap-[var(--space-2)] rounded-[var(--radius-md)] bg-danger-soft p-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]">
-        <TriangleAlert size={16} className="mt-0.5 shrink-0" aria-hidden />
-        <p className="min-w-0 break-words">{why}</p>
-      </div>
+      <Banner level="error">
+        {why}
+      </Banner>
     </FieldBlock>
   )
 }

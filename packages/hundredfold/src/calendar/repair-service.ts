@@ -17,6 +17,7 @@ import type { PlaceMode } from "./placer/types.js";
 import { arrivedSince } from "./arrived.js";
 import { endOfLogAt, putPlanBack, type Refusal } from "./plan-back.js";
 import { timeTaken, type Placing } from "./put-back.js";
+import { answeredClose, settleKept } from "./reopen-kept.js";
 import type { CalendarConfigSource } from "./store.js";
 import { occurrenceOfTodo, SERIES_ACTOR, sweepOneSeries, sweepSeries } from "./series.js";
 import { CALENDAR_OF_TODO_SQL } from "./todo-schedule.js";
@@ -66,10 +67,13 @@ const CLOSED_AT_SQL = `
   SELECT created_at FROM work_item_events WHERE work_item_id = ? AND kind = 'status_change' AND to_status IN ('done', 'cancelled')
      AND rowid < (SELECT rowid FROM work_item_events WHERE id = ?) ORDER BY rowid DESC LIMIT 1`;
 
-/** The calendars a Todo's blocks were let go or cut on when it was closed. */
+/** The calendars a Todo's blocks were let go or cut on when it was closed, or kept on with their time given up. */
 const CLOSED_ON_SQL = `
   SELECT DISTINCT owner FROM calendar_changes
-   WHERE entity = 'block' AND source = 'placer' AND json_extract(before, '$.todoId') = ? AND at >= ?`;
+   WHERE entity = 'block' AND source = 'placer' AND json_extract(before, '$.todoId') = @id AND at >= @closedAt
+  UNION SELECT owner FROM calendar_work_blocks WHERE todo_id = @id AND "start" >= @closedAt`;
+
+const undoesClose = ({ detail }: WorkItemEvent): boolean => typeof detail?.undoneClose === "string";
 
 const message = (error: unknown): string => (error instanceof Error ? error.message : String(error));
 
@@ -160,9 +164,8 @@ export class CalendarRepair {
     const events = this.reopenings.splice(0);
     const changed = new Set<string>();
     for (const event of events) this.quietly(event, () => this.putPlansBack(event, changed));
-    for (const event of events.filter((one) => typeof one.detail?.undoneClose === "string")) {
-      this.quietly(event, () => this.returnBlocks(event, changed));
-    }
+    for (const event of events.filter(undoesClose)) this.quietly(event, () => this.returnBlocks(event, changed));
+    for (const event of events) this.quietly(event, () => this.settleKept(event, changed));
     for (const owner of changed) {
       this.open.delete(owner);
       this.runQuietly(owner);
@@ -191,9 +194,11 @@ export class CalendarRepair {
     if (closedAt === undefined) return;
     const db = initDb();
     const placing = this.placing();
-    for (const owner of db.prepare(CLOSED_ON_SQL).pluck().all(event.workItemId, closedAt) as string[]) {
+    for (const owner of db.prepare(CLOSED_ON_SQL).pluck().all({ id: event.workItemId, closedAt }) as string[]) {
       const since = endOfLogAt(db, owner, closedAt);
-      const taken: Refusal = (going, repaired) => timeTaken(db, owner, going, { arrived: arrivedSince(db, owner, since), besides: repaired }, placing);
+      const answered = answeredClose(db, owner, { todoId: event.workItemId, closedAt }, placing.now);
+      const taken: Refusal = (going, repaired, steps) =>
+        !answered(steps) || timeTaken(db, owner, going, { arrived: arrivedSince(db, owner, since), besides: repaired }, placing);
       if (putPlanBack(db, owner, since, placing.now, taken) === "back") changed.add(owner);
     }
   }
@@ -204,6 +209,14 @@ export class CalendarRepair {
     if (closedAt === undefined) return;
     const owner = returnBlocksOfReopened(initDb(), event.workItemId, closedAt, this.placing());
     if (owner !== undefined) changed.add(owner);
+  }
+
+  /** The blocks a done Todo kept hold their time again, or give way to what has taken it since. */
+  private settleKept(event: WorkItemEvent, changed: Set<string>): void {
+    const closedAt = this.closedAt(event);
+    if (closedAt === undefined) return;
+    const kept = { todoId: event.workItemId, closedAt, undone: undoesClose(event) };
+    for (const owner of settleKept(initDb(), kept, this.placing())) changed.add(owner);
   }
 
   /**

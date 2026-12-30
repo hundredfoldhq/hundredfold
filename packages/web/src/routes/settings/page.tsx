@@ -7,6 +7,7 @@ import { InTab } from "@/components/shell/in-tab"
 import type { SettingsSectionId } from "@/components/shell/tabs/app-tabs"
 import { useSettings } from "@/routes/settings-provider"
 import { api } from "@/lib/api"
+import { raiseNotice } from "@/lib/notices"
 import type { PortalConfig, PortalPatch } from "@/lib/api-config"
 import { engineDisplayName } from "@/lib/engine-names"
 import { useModelRegistry } from "@/hooks/use-model-registry"
@@ -41,6 +42,7 @@ import { PairingSection } from "./pairing-section"
 import { PeopleEntry } from "./people/entry"
 import { ShortcutsSection } from "./shortcuts-section"
 import { ResetSection } from "./reset-section"
+import { announceReload } from "./reload-notice"
 import { CalendarSettingsSection } from "./calendar/calendar-section"
 import { instanceLimits } from "./calendar/plan/instance-limits"
 import { PlanSettings } from "./calendar/plan/plan-settings"
@@ -64,6 +66,7 @@ import {
 } from "./shared"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { Banner } from "@/components/ui/banner"
 
 // ---------------------------------------------------------------------------
 // Main settings page
@@ -349,11 +352,9 @@ export default function SettingsPage() {
               Loading gateway config...
             </div>
           ) : configError ? (
-            <div
-              className="mb-[var(--space-6)] rounded-[var(--radius-lg)] bg-danger-soft px-[var(--space-4)] py-[var(--space-3)] text-[length:var(--text-footnote)] text-[var(--danger-soft-foreground)]"
-            >
+            <Banner level="error" className="mb-[var(--space-6)]">
               Failed to load config: {configError}
-            </div>
+            </Banner>
           ) : (
             <>
               {shown("branding") && <BrandingSection portal={portal} saving={brandingSaves > 0} save={saveBranding} />}
@@ -777,16 +778,11 @@ export default function SettingsPage() {
                       onClick={async () => {
                         // The gateway reloads from config.yaml, so the field being typed in and any waiting write go first.
                         ;(document.activeElement as HTMLElement | null)?.blur()
-                        if (!(await settle())) return alert("Not reloaded: the last change was not saved")
+                        if (!(await settle())) return raiseNotice({ level: "error", title: "Not reloaded: the last change was not saved" })
                         try {
-                          const result = await api.reloadConnectors()
-                          const parts: string[] = []
-                          if (result.stopped.length) parts.push(`Stopped: ${result.stopped.join(", ")}`)
-                          if (result.started.length) parts.push(`Started: ${result.started.join(", ")}`)
-                          if (result.errors.length) parts.push(`Errors: ${result.errors.join(", ")}`)
-                          alert(parts.length ? parts.join("\n") : "No connector instances to reload")
+                          announceReload(await api.reloadConnectors())
                         } catch {
-                          alert("Failed to reload connectors")
+                          raiseNotice({ level: "error", title: "Failed to reload connectors" })
                         }
                       }}
                     >

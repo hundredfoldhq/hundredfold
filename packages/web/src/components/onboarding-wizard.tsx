@@ -29,6 +29,7 @@ import { BrandMark } from "@/components/brand-mark"
 import { OnboardingTeamStep } from "@/components/onboarding-team-step"
 import { useOnboarding } from "@/hooks/use-onboarding"
 import { OnboardingFrame } from "@/components/onboarding-frame"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /**
  * Opens the first chat. It names the skill because nothing else starts the guided tour: the gateway stops
@@ -465,11 +466,11 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
                     &quot;{localCompany}&quot; produces {todoPrefixPreview}-1, {todoPrefixPreview}-2, ... You can change it later in Settings; Todos you already have keep their IDs.
                   </p>
                 ) : (
-                  <p role="alert" className="mt-[var(--space-1)] text-[length:var(--text-caption1)] text-[var(--system-red)]">
+                  <InlineMessage level="error" size="caption" className="mt-[var(--space-1)]">
                     {localCompanyPrefix && !companyEmptied
                       ? "The override must be exactly three uppercase Latin letters."
                       : "Enter a company name with at least three Latin letters."}
-                  </p>
+                  </InlineMessage>
                 )}
               </div>
               <div>
@@ -755,12 +756,9 @@ export function OnboardingWizard({ saved, initialVisible, onClose }: OnboardingW
       </div>
 
       {submitError ? (
-        <p
-          role="alert"
-          className="px-[var(--space-6)] pt-[var(--space-2)] text-[length:var(--text-footnote)] text-[var(--system-red)]"
-        >
+        <InlineMessage level="error" className="px-[var(--space-6)] pt-[var(--space-2)]">
           {submitError}
-        </p>
+        </InlineMessage>
       ) : null}
 
       {/* Navigation footer */}

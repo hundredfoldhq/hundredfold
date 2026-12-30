@@ -11,6 +11,7 @@ import { accountOfModelId, accountSelection, opencodeAvailable, type OpencodeAcc
 import { engineDisplayName } from '@/lib/engine-names'
 import { BALANCED_LABEL, MAIN_LOGIN_LABEL, OPENCODE_BALANCED_LABEL, OWN_LOGIN_LABEL, PickerSeparator, PickerText } from './model-picker-panels'
 import { OWN_LOGIN_PROFILE } from './new-chat-helpers'
+import { InlineMessage } from '@/components/ui/inline-message'
 
 export interface SelectorValue {
   engine?: string
@@ -210,7 +211,7 @@ function ContextFooter({ usage }: { usage: ContextUsage | null }) {
 /** The notes under the effort row of a persisted chat: a rejected update, or "applies to your next message". */
 function SelectorNotes({ mode, errorNote, pendingNote }: Pick<ModelSelectorRowProps, 'mode' | 'errorNote' | 'pendingNote'>) {
   if (mode !== 'existing') return null
-  if (errorNote) return <PickerText className="px-2 pt-0 pb-1 text-[length:var(--text-caption2)] font-normal text-[var(--system-red)]">{errorNote}</PickerText>
+  if (errorNote) return <InlineMessage level="error" size="caption" as="div" className="px-2 pb-1">{errorNote}</InlineMessage>
   if (!pendingNote) return null
   return <PickerText className="px-2 pt-0 pb-1 text-[length:var(--text-caption2)] font-normal italic text-[var(--text-quaternary)]">Applies to your next message</PickerText>
 }

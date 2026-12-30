@@ -11,11 +11,13 @@ import {
   readScheduleRow, updateBlock, writeBusy, writeOverride, writeScheduleRow,
   type BusyBlock, type BusyKind, type DayOverride, type ScheduleRow, type WorkBlock,
 } from "./placement-store.js";
+import { markedAhead } from "./done-ahead.js";
 import { endOfLogAt, endOfSet, putPlanBack } from "./plan-back.js";
 import { addProgress } from "./progress.js";
 import { dropHeld, heldWords, liveWords, patchTo, PRIVATE_FIELDS, sameWords, type WordPatch, type WordSet } from "./privacy/words.js";
 import { makeRoom, PASSED, standing, TAKEN_SINCE, timeTaken, unsettled, type Placing } from "./put-back.js";
 import { TODO_CLOSED, TODO_FINISHED } from "./placer/pass.js";
+import { holdAgain } from "./reopen-kept.js";
 import { CalendarError } from "./request.js";
 import { withItsRun } from "./runs/store.js";
 import { writeSchedule, type SchedulePatch, type ScheduleWrite, type ScheduleWriteContext } from "./schedule-patch.js";
@@ -131,7 +133,7 @@ function progressOfBlock(block: CalendarChange | undefined, progress: CalendarCh
 }
 
 /** The change that takes this one back: the block's, for progress that came of marking one done. */
-function leadOf(db: DatabaseType, change: CalendarChange): CalendarChange {
+export function leadOf(db: DatabaseType, change: CalendarChange): CalendarChange {
   const block = change.entity === "todo_schedule" ? changeBefore(db, change) : undefined;
   return block && progressOfBlock(block, change) ? block : change;
 }
@@ -289,7 +291,7 @@ const gaveUpTime = (db: DatabaseType, change: CalendarChange): boolean =>
   progressOf(db, change) > 0 && (change.after === null || change.after.end !== change.before?.end);
 
 function restoreBlock(undo: Undo): void {
-  const { db, set, change, actor } = undo;
+  const { db, set, change, actor, placing } = undo;
   const block = readBlock(db, change.entityId);
   if (!change.before) return deleteBlock(db, set, block!, UNDONE);
   const before = withItsRun(db, change.before as BlockImage, UNDONE);
@@ -301,6 +303,8 @@ function restoreBlock(undo: Undo): void {
   addProgress(db, set, block.todoId, -progressOf(db, change), actor);
   // After the progress: with it still marked done the calendar would cut the block short.
   verify?.(moved);
+  // All of it was marked done ahead of its time, which it gave up then and holds again now.
+  if (markedAhead(block, placing.now) && !markedAhead(moved, placing.now)) holdAgain(db, set, moved, endOfSet(db, change), { ...placing, makesWay: true });
 }
 
 /**

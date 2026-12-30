@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { queryKeys } from '@/lib/query-keys'
 import { detachedWhen } from '@/components/chat/session-detach-state'
 import { type SessionDetachment, getSessionDetachView, listSessionChildren } from '@/lib/session-detach-api'
+import { Banner } from '@/components/ui/banner'
 
 const REFRESH_MS = 15_000
 // One object each, so what is worked out from them is not worked out again on every render.
@@ -15,18 +16,18 @@ const NO_CHILDREN: Record<string, unknown>[] = []
  */
 export function ParentDetachedNotice({ at, belowFloatingHeader = false }: { at: string; belowFloatingHeader?: boolean }) {
   return (
-    <div role="status" data-testid="parent-detached-notice" style={belowFloatingHeader ? { ...NOTICE, marginTop: 'var(--pane-header-band)' } : NOTICE}>
+    <Banner level="info" data-testid="parent-detached-notice" className={NOTICE} style={belowFloatingHeader ? { marginTop: 'var(--pane-header-band)' } : undefined}>
       Parent stopped listening at {detachedWhen(at)}
-    </div>
+    </Banner>
   )
 }
 
 /** Shown when the operator took this session off a Todo: it still runs, but the Todo no longer counts it. */
 export function TodoDetachedNotice({ workItemId, at, belowFloatingHeader = false }: { workItemId: string; at: string; belowFloatingHeader?: boolean }) {
   return (
-    <div role="status" data-testid="todo-detached-notice" style={belowFloatingHeader ? { ...NOTICE, marginTop: 'var(--pane-header-band)' } : NOTICE}>
+    <Banner level="info" data-testid="todo-detached-notice" className={NOTICE} style={belowFloatingHeader ? { marginTop: 'var(--pane-header-band)' } : undefined}>
       Detached from {workItemId} at {detachedWhen(at)}
-    </div>
+    </Banner>
   )
 }
 
@@ -61,4 +62,4 @@ export function useSessionChildren(sessionId: string | null) {
 }
 
 /** In flow, one line under the title bar: it moves the transcript down rather than covering it. */
-const NOTICE = { flexShrink: 0, padding: '4px 12px', fontSize: 12, color: 'var(--text-secondary)', borderBottom: '1px solid var(--separator)' } as const
+const NOTICE = 'shrink-0 rounded-none border-b border-[var(--separator)] px-3 py-1 text-[12px]'

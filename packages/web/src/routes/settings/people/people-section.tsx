@@ -20,8 +20,10 @@ import { EmployeesPanel } from "./person-employees"
 import { RolesPanel } from "./person-roles"
 import { sessionsKey, usePeople, usePendingInvites, useRefreshPeople } from "./use-people"
 
-import { DIVIDER, ERROR, NOTE, SUBHEAD } from "./styles"
+import { DIVIDER, NOTE, SUBHEAD } from "./styles"
 import { useDepartmentName } from "@/hooks/use-department-name"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export function PeopleSection() {
   const people = usePeople()
@@ -38,7 +40,7 @@ export function PeopleSection() {
         <div className={needsOwnSignIn ? DIVIDER : ""}>
           <h3 className={SUBHEAD}>Accounts</h3>
           {people.isPending && <p className={NOTE}>Loading…</p>}
-          {people.isError && <p role="alert" className={ERROR}>{accountsErrorText(people.error, "Couldn't load people.")}</p>}
+          {people.isError && <Banner level="error" className="mt-2">{accountsErrorText(people.error, "Couldn't load people.")}</Banner>}
           {people.isSuccess && list.length === 0 && <p className={NOTE}>No accounts yet. Invite someone below, or set up your own sign-in.</p>}
           <ul className="flex flex-col">
             {list.map((person) => <PersonRow key={person.id} person={person} />)}
@@ -96,7 +98,7 @@ function SetupOwnSignIn() {
       <Input aria-label="Your display name" placeholder="Display name" autoComplete="name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} className="min-h-[40px] md:min-h-0" />
       <Input type="password" aria-label="Password" placeholder="Password (12–256 characters)" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} className="min-h-[40px] md:min-h-0" />
       <Input type="password" aria-label="Repeat password" placeholder="Repeat password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} className="min-h-[40px] md:min-h-0" />
-      {error && <p role="alert" className={ERROR}>{error}</p>}
+      {error && <InlineMessage level="error" className="mt-2">{error}</InlineMessage>}
       <div>
         <Button type="submit" disabled={setup.isPending || !email.trim() || !displayName.trim() || !password}>
           {setup.isPending ? "Setting up…" : "Set up sign-in"}
@@ -152,7 +154,7 @@ function PersonRow({ person }: { person: PersonWire }) {
           onClick={() => run(() => writes.toggleStatus.mutate())}>{disabled ? "Enable" : "Disable"}</Button>
         <Button size="sm" variant="ghost" aria-label={label("Remove")} aria-expanded={panel === "remove"} onClick={() => toggle("remove")}>Remove</Button>
       </div>
-      {error && <p role="alert" data-testid={`person-error-${person.id}`} className={ERROR}>{error}</p>}
+      {error && <InlineMessage level="error" className="mt-2" data-testid={`person-error-${person.id}`}>{error}</InlineMessage>}
       {reset && <IssuedLink link={reset.link} expiresAt={reset.expiresAt} onDismiss={() => setReset(null)} testId={`reset-link-${person.id}`} />}
       {panel === "rename" && (
         <RenameForm current={person.displayName} pending={writes.rename.isPending} onSave={(name) => run(() => writes.rename.mutate(name))} onCancel={() => setPanel("none")} />
@@ -195,7 +197,7 @@ function PersonSummary({ person }: { person: PersonWire }) {
         <div className="break-all text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">{person.email}</div>
         <BoardChips person={person} />
         {person.passwordSet === false && (
-          <p className="mt-2 text-[length:var(--text-caption1)] text-[var(--warning-soft-foreground)]">No password set yet. Issue a reset link so they can choose one.</p>
+          <InlineMessage level="warning" size="caption" className="mt-2">No password set yet. Issue a reset link so they can choose one.</InlineMessage>
         )}
         {person.lastSeenAt !== undefined && (
           <p className="mt-1 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">Last seen {formatWhen(person.lastSeenAt)}</p>
@@ -257,7 +259,7 @@ function SessionsPanel({ person, onError }: { person: PersonWire; onError: (erro
   return (
     <div data-testid={`sessions-${person.id}`} className="mt-3 flex flex-col gap-2">
       {sessions.isPending && <p className={NOTE}>Loading sessions…</p>}
-      {sessions.isError && <p role="alert" className={ERROR}>{accountsErrorText(sessions.error, "Couldn't load sessions.")}</p>}
+      {sessions.isError && <Banner level="error" className="mt-2">{accountsErrorText(sessions.error, "Couldn't load sessions.")}</Banner>}
       {sessions.isSuccess && rows.length === 0 && <p className={NOTE}>No active sessions.</p>}
       {rows.map((session) => (
         <div key={session.id} data-testid={`session-${session.id}`} className="flex items-center gap-2 rounded-[var(--radius-md)] bg-surface px-3 py-2">

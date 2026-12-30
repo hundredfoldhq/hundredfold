@@ -3,6 +3,7 @@ import { SettingsProvider, DocumentTitle } from "@/routes/settings-provider"
 import { GatewayProvider } from "@/hooks/use-gateway"
 import { PhoneNoticesBridge, QueryInvalidationBridge, TodoMentionPrefixes } from "@/routes/client-providers"
 import { Notices } from "@/components/ui/notices"
+import { AskHost } from "@/components/ask-host"
 import { CascadeCloseHost } from "@/routes/todos/cascade-close-host"
 import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
 import { RouteLoading } from "@/components/route-loading"
@@ -26,6 +27,7 @@ export default function MemberRoot() {
           <QueryInvalidationBridge />
           <PhoneNoticesBridge />
           <Notices />
+          <AskHost />
           <CascadeCloseHost />
           <PrivateBoardMoveHost />
         </GatewayProvider>

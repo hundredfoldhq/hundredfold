@@ -7,6 +7,7 @@ import { useSessions } from '@/hooks/use-sessions'
 import { useSettings } from '@/routes/settings-provider'
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from '@/lib/brand'
 import { api, type Employee } from '@/lib/api'
+import { askConfirm } from '@/lib/ask'
 import { queryKeys } from '@/lib/query-keys'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { useOpenSession } from '@/components/chat/file-open-context'
@@ -116,7 +117,8 @@ function useRowActions(actions: PaneSessionActions) {
   const updateSessionTitle = useCallback((id: string, title: string) => { void actions.rename(id, title) }, [actions])
   const handleArchive = useCallback((session: Session) => actions.archive(session.id, isArchivedSession(session)), [actions])
   const setDeleteTarget = useCallback((target: { id: string; label: string } | null) => {
-    if (target && window.confirm(`Delete "${target.label}"?`)) actions.delete(target.id)
+    if (!target) return
+    void askConfirm({ title: `Delete "${target.label}"?`, action: 'Delete', destructive: true }).then((yes) => { if (yes) actions.delete(target.id) })
   }, [actions])
   return { renamingSessionId, renameCancelledRef, setRenamingSessionId, updateSessionTitle, handleArchive, setDeleteTarget }
 }

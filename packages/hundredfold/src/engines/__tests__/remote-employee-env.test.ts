@@ -80,16 +80,20 @@ describe.skipIf(process.platform === "win32")("a remote session's session-env.sh
 });
 
 describe.skipIf(process.platform === "win32")("a remote opencode session's staged config", { timeout: 60_000 }, () => {
-  async function stagedConfig(opencodeVersion: string | undefined, commandTimeout: boolean): Promise<Record<string, unknown> | undefined> {
-    const staging = await prepareRemoteSession({
+  async function stage(opencodeVersion: string | undefined, more: Record<string, unknown> = {}) {
+    return await prepareRemoteSession({
       target: { remoteHost: "box", remoteCwd: path.join(tmp, "root", "work") },
       remote,
       facts: { ...facts, ...(opencodeVersion ? { opencodeVersion } : {}) },
       engine: "opencode",
       hundredfoldSessionId: session("opencode"),
       gatewayPort: 40123,
-      ...(commandTimeout ? { opencodeCommandTimeout: true } : {}),
-    } as never) as { opencodeConfigPath?: string };
+      ...more,
+    } as never) as { opencodeConfigPath?: string; opencodeRunLauncher?: { script: string; servers: string[] } };
+  }
+
+  async function stagedConfig(opencodeVersion: string | undefined, commandTimeout: boolean): Promise<Record<string, unknown> | undefined> {
+    const staging = await stage(opencodeVersion, commandTimeout ? { opencodeCommandTimeout: true } : {});
     return staging.opencodeConfigPath ? JSON.parse(fs.readFileSync(staging.opencodeConfigPath, "utf-8")) as Record<string, unknown> : undefined;
   }
 
@@ -102,6 +106,17 @@ describe.skipIf(process.platform === "win32")("a remote opencode session's stage
   it("stages only the command policy without the ceiling or MCP servers", async () => {
     const assets = path.posix.join(facts.entryDir, "..", "..", "..", "assets");
     expect(await stagedConfig("2.0.29", false)).toMatchObject({ plugins: [`file:${assets}/opencode/command-policy/v2`], mcp: { servers: {} } });
+  });
+
+  it("copies the run launcher to the host for a 2.x run turn with MCP servers, and for nothing else", async () => {
+    const resolvedMcp = { mcpServers: { tickets: { url: "https://mcp.example.test/sse" } } };
+    const { opencodeRunLauncher } = await stage("2.0.29", { resolvedMcp, opencodeRunTurn: true });
+    expect(opencodeRunLauncher!.servers).toEqual(["tickets"]);
+    expect(fs.readFileSync(opencodeRunLauncher!.script, "utf-8")).toBe(fs.readFileSync(new URL("../../../assets/opencode/run-with-tools.mjs", import.meta.url), "utf-8"));
+    // The server pool stages without asking, and 1.x waits by itself.
+    expect((await stage("2.0.29", { resolvedMcp })).opencodeRunLauncher).toBeUndefined();
+    expect((await stage("1.19.0", { resolvedMcp, opencodeRunTurn: true })).opencodeRunLauncher).toBeUndefined();
+    expect((await stage("2.0.29", { opencodeRunTurn: true })).opencodeRunLauncher).toBeUndefined();
   });
 });
 

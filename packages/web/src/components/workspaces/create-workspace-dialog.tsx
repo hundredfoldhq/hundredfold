@@ -11,6 +11,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { PRODUCT_NAME } from "@/lib/brand"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 export interface CreateWorkspaceDialogProps {
   open: boolean
@@ -83,7 +84,7 @@ export function CreateWorkspaceDialog({
             <p className="mt-2 text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
               {PRODUCT_NAME} creates a private home such as <span style={{ fontFamily: "var(--font-code)" }}>~/.hundredfold-acme</span>, starts it, and opens onboarding.
             </p>
-            {error && <p role="alert" className="mt-3 text-[length:var(--text-footnote)] text-[var(--system-red)]">{error}</p>}
+            {error && <InlineMessage level="error" className="mt-3">{error}</InlineMessage>}
           </div>
           <DialogFooter className="rounded-[var(--radius-lg)] bg-[var(--fill-quaternary)] p-3 sm:items-center">
             <button

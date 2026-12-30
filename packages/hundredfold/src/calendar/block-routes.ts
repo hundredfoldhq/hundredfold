@@ -5,6 +5,7 @@ import { isTodoId } from "../work-items/id.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import type { CalendarCaller } from "./caller.js";
 import { lastChangeOf } from "./change-log.js";
+import { closeForMark, finishesTodo, ownClose, type Closed } from "./mark-close.js";
 import { commitChangeSet, type ChangeSet } from "./changes.js";
 import { onlyFields, readInteger, readReason, readText, readTime, type Body } from "./input.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock, type WorkBlock } from "./placement-store.js";
@@ -164,7 +165,8 @@ type DoneEarly = { cut: WorkBlock } | "gone" | undefined;
 /**
  * A block marked done before its end gives up the time it has left, for the work after it. One under way ends now, with all of its
  * length counted: what stays is when it was worked on. One that has not begun was worked on at no time the calendar knows of, so it
- * goes, and its progress stays on the Todo. A fixed time still ahead stays where it is: that is the Todo's to change.
+ * goes, and its progress stays on the Todo, unless that finishes the Todo: then it stays, as what was done (done-ahead.ts). A fixed
+ * time still ahead stays where it is: that is the Todo's to change.
  */
 function doneEarly(before: WorkBlock, next: WorkBlock, now: number): DoneEarly {
   const length = minutesBetween(next.start, next.end);
@@ -184,6 +186,28 @@ function storePatched(db: DatabaseType, set: ChangeSet, block: WorkBlock, next: 
   return next;
 }
 
+const marked = (block: WorkBlock) => ({ todoId: block.todoId, blockId: block.id, now: Date.now() });
+
+/** A person's mark that finishes the block closes the Todo where nothing of it is left (mark-close.ts). An agent's never does. */
+function finishesByMark({ db, caller }: Write, before: WorkBlock, next: WorkBlock): boolean {
+  const counted = next.doneMin - before.doneMin;
+  // A write that also moves the block is saying where the work goes, which is not saying that it is over.
+  const moved = next.start !== before.start || next.end !== before.end;
+  return caller.kind === "person" && !moved && counted > 0 && next.doneMin >= minutesBetween(next.start, next.end) && finishesTodo(db, marked(before), counted);
+}
+
+/** What a patch's mark comes to: whether it finishes the Todo, and what the block then does with time it has left. */
+function markOf(write: Write, block: WorkBlock, next: WorkBlock): { finishing: boolean; early: DoneEarly } {
+  const finishing = finishesByMark(write, block, next);
+  const early = doneEarly(block, next, Date.now());
+  // Finishing its Todo, or done with it already, the block stays as the record of it, though the Todo may turn out not to close.
+  const stays = finishing || getWorkItem(block.todoId)?.status === "done";
+  return { finishing, early: early === "gone" && stays ? undefined : early };
+}
+
+const closeAfter = ({ r, db, caller }: Write, block: WorkBlock, changeId: string, finishing: boolean): Closed =>
+  finishing ? closeForMark(db, r.deps.markClose ?? ownClose(caller.actor), { ...marked(block), changeId }) : {};
+
 async function patchBlock(r: CalendarRequest): Promise<void> {
   const write = await writeOf(r);
   const block = write && namedBlock(write);
@@ -193,7 +217,7 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   if (write.body.doneMin !== undefined) requireTodoWrite(r, { id: block.todoId }, "fields");
   const author = authorOf(write.caller, block.owner, readReason(write.body.reason));
   const delta = next.doneMin - block.doneMin;
-  const early = doneEarly(block, next, Date.now());
+  const { finishing, early } = markOf(write, block, next);
   const { stored, changeId } = commitChangeSet(write.db, block.owner, author, (set) => {
     const row = storePatched(write.db, set, block, next, early);
     addProgress(write.db, set, block.todoId, delta, write.caller.actor);
@@ -201,9 +225,10 @@ async function patchBlock(r: CalendarRequest): Promise<void> {
   });
   // Moved and not pinned: its new time was chosen, and the time it left is not for it to slide back into.
   if (stored.start !== block.start && !stored.pinned) r.deps.repair().settle(block.owner);
+  const closed = closeAfter(write, block, changeId, finishing);
   const item = delta === 0 ? undefined : getWorkItem(block.todoId);
   if (item) r.deps.announce(item);
-  json(r.res, { ...written(write, stored), changeId, ...(early === "gone" ? { removed: true } : {}) });
+  json(r.res, { ...written(write, stored), changeId, ...(early === "gone" ? { removed: true } : {}), ...closed });
 }
 
 async function removeBlock(r: CalendarRequest): Promise<void> {

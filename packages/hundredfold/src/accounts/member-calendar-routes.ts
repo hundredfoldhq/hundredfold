@@ -25,7 +25,7 @@ import {
 import type { MemberRouteContext } from "./member-context.js";
 import { memberHuman, memberWho, viewerOf, type Viewer } from "./member-serialise.js";
 import { ownerVisibility } from "./member-visibility.js";
-import { announce } from "./member-writes.js";
+import { announce, memberMarkClose } from "./member-writes.js";
 
 /**
  * A board member's calendar: the calendar routes the operator's views call, run for the member's own calendar with
@@ -64,6 +64,7 @@ function memberDeps(ctx: MemberRouteContext): CalendarApiDeps {
     visibility: () => ownerVisibility(ctx.deps.accounts.getDb(), identity),
     refuseDetached: () => false,
     mayClose: (todoId) => writable(ctx, todoId),
+    markClose: memberMarkClose(ctx),
     liveWork: () => undefined,
     boardMove: (move, confirmed) => {
       const db = ctx.deps.accounts.getDb();

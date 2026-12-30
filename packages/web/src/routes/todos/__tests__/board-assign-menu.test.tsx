@@ -1,3 +1,5 @@
+import { latestNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
@@ -86,6 +88,7 @@ function renderBoard(board = "platform") {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   return render(
     <QueryClientProvider client={client}>
+      <Notices />
       <MemoryRouter initialEntries={[`/todos/b/${board}`]}>
         <Routes>
           <Route path="/todos/b/:board" element={<TodoBoardPage />} />
@@ -293,7 +296,7 @@ describe("Assign to, from a card's right-click menu", () => {
     listWorkItems.mockImplementation(() => new Promise(() => {}))
     fireEvent.click(flyout.getByTestId("assign-employee-max-lead"))
 
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/Not on the roster/))
+    await waitFor(() => expect(latestNotice()).toMatch(/Not on the roster/))
     expect(circles("TSK-1").getByTestId("agent-circle-empty")).toBeTruthy()
   })
 
@@ -762,7 +765,7 @@ describe("on a personal board the person is its owner: shown, never offered", ()
     const { useAssignWorkItem } = await import("../board/use-assign-todo")
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
     const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    const { result } = renderHook(() => useAssignWorkItem(() => {}), { wrapper })
+    const { result } = renderHook(() => useAssignWorkItem(), { wrapper })
     const personal = compact("TSK-1", "backlog", { personalBoard: true, humanAssignee: "@operator" })
     actHook(() => { result.current.person(personal, null); result.current.person(personal, "user:pat1") })
     await new Promise((resolve) => setTimeout(resolve, 50))

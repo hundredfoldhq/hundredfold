@@ -6,7 +6,7 @@ import type { SyncContext } from "./context.js";
 import { deleteEventRow, listEvents, listSyncRows, saveEvent } from "./events-store.js";
 import { GoogleError } from "./http.js";
 import { linkRef } from "./shape.js";
-import { LOOK_BACK_MS } from "./wanted.js";
+import { LOOK_BACK_MS } from "../time.js";
 
 /** Read what changed on the calendars the owner chose (FR-063). */
 

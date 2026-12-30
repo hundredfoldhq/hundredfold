@@ -5,8 +5,10 @@ import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { accountsErrorText, formatWhen } from "@/components/people/errors"
 import { accountsApi, type EmployeeUseChatWire, type EmployeeUseViewWire, type EmployeeUseWire, type PersonWire } from "@/lib/accounts-api"
 import { engineDisplayName } from "@/lib/engine-names"
-import { ERROR, NOTE, SUBHEAD } from "./styles"
+import { NOTE, SUBHEAD } from "./styles"
 import { employeeUseKey } from "./use-people"
+import { Banner } from "@/components/ui/banner"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* How a board member's own employees are used, as an owner sees it (call C97): each employee's name, engine and model, how many chats and
  * how much Todo work (counted apart), when last used, whether one runs, what the month cost, and the holds that failed. The screen asks
@@ -98,9 +100,9 @@ export function EmployeeUse({ person }: { person: PersonWire }) {
         {use.data?.chats.some((chat) => chat.running) && <Button size="sm" variant="secondary" disabled={stopAll.isPending} onClick={() => stopAll.mutate()}>Stop all</Button>}
       </div>
       {use.isPending && <p className={NOTE}>Loading…</p>}
-      {use.isError && <p role="alert" className={ERROR}>{accountsErrorText(use.error, "Couldn't load their use.")}</p>}
+      {use.isError && <Banner level="error" className="mt-2">{accountsErrorText(use.error, "Couldn't load their use.")}</Banner>}
       {use.data && <UseList data={use.data} stopping={stopOne.isPending} onStop={(chat) => stopOne.mutate(chat)} />}
-      {(stopOne.isError || stopAll.isError) && <p role="alert" className={ERROR}>{accountsErrorText(stopOne.error ?? stopAll.error)}</p>}
+      {(stopOne.isError || stopAll.isError) && <InlineMessage level="error" className="mt-2">{accountsErrorText(stopOne.error ?? stopAll.error)}</InlineMessage>}
     </section>
   )
 }

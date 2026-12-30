@@ -11,6 +11,8 @@
 
 export const MINUTE_MS = 60_000;
 export const DAY_MS = 24 * 60 * MINUTE_MS;
+/** How far back the owner's calendar in Google is written, and read. Older events are left as they are. */
+export const LOOK_BACK_MS = 7 * DAY_MS;
 const DAY_MIN = 24 * 60;
 /** Every zone transition since 1970 falls on a quarter hour, so an offset holds across one. */
 const OFFSET_STEP = 15;

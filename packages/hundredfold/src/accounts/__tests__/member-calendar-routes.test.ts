@@ -399,3 +399,37 @@ describe("a member turning Auto-schedule off on a Todo that is on the operator's
     expect(reply.body.changeId).toEqual(expect.any(String));
   });
 });
+
+describe("a member marking the last of a Todo's time done", () => {
+  const statusOf = (id: string) => store.getWorkItem(id)!.status;
+  const mark = async (blockId: string) => {
+    const reply = await h.as(mia, "PATCH", `/api/calendar/blocks/${blockId}`, { doneMin: 60 });
+    expect(reply.status, reply.text).toBe(200);
+    return reply.body as { changeId: string; todoClosed?: boolean; todoKept?: string };
+  };
+
+  it("closes one they may close, and Undo opens it again", async () => {
+    const made = await h.as(mia, "POST", "/api/member/boards/ops/todos", { title: "gutters" });
+    expect(made.status, made.text).toBe(201);
+    const todoId = made.body.workItem.id as string;
+    const given = await h.operator("PATCH", `/api/work-items/${todoId}`, { humanAssignee: `user:${mia.userId}`, expectedVersion: store.getWorkItem(todoId)!.version });
+    expect(given.status, given.text).toBe(200);
+    const block = await h.as(mia, "POST", "/api/calendar/blocks", { todoId, start: "2027-01-07T10:00:00.000Z", end: "2027-01-07T11:00:00.000Z" });
+    expect(block.status, block.text).toBe(201);
+
+    const reply = await mark(block.body.block.id);
+    expect(reply.todoClosed).toBe(true);
+    expect(statusOf(todoId)).toBe("done");
+
+    const undone = await h.as(mia, "POST", `/api/calendar/changes/${reply.changeId}/undo`, {});
+    expect(undone.status, undone.text).toBe(200);
+    expect(statusOf(todoId)).toBe("backlog");
+  });
+
+  it("keeps the mark and leaves open one that is not theirs to close", async () => {
+    const { todoId, blockId } = await placed(mia, "the operator's own");
+    const reply = await mark(blockId);
+    expect(reply.todoKept).toEqual(expect.any(String));
+    expect(statusOf(todoId)).toBe("backlog");
+  });
+});

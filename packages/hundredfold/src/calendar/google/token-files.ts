@@ -1,6 +1,7 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { replacePrivateFile } from "../../shared/durable-write.js";
 
 /**
  * A calendar owner's Google credentials, one file each under `secrets/calendar/` (FR-067). `secrets/` is
@@ -44,25 +45,17 @@ export function readTokens(home: string, owner: string): GoogleTokens | undefine
   }
 }
 
-/** Write atomically, readable by the gateway's user alone. */
-export function writeTokens(home: string, owner: string, tokens: GoogleTokens): void {
-  const file = tokenFilePath(home, owner);
+function makeTokenDirectory(file: string): void {
   const directory = path.dirname(file);
   fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
   fs.chmodSync(directory, 0o700);
-  const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    const handle = fs.openSync(temporary, "wx", 0o600);
-    try {
-      fs.writeFileSync(handle, JSON.stringify(tokens));
-      fs.fsyncSync(handle);
-    } finally {
-      fs.closeSync(handle);
-    }
-    fs.renameSync(temporary, file);
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
+}
+
+/** Write atomically and durably, readable by the gateway's user alone. */
+export function writeTokens(home: string, owner: string, tokens: GoogleTokens): void {
+  const file = tokenFilePath(home, owner);
+  makeTokenDirectory(file);
+  replacePrivateFile(file, JSON.stringify(tokens));
 }
 
 export function removeTokens(home: string, owner: string): void {
@@ -84,21 +77,7 @@ export function copyTokens(home: string, from: string, to: string): boolean {
     throw err;
   }
   const file = tokenFilePath(home, to);
-  const directory = path.dirname(file);
-  fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
-  fs.chmodSync(directory, 0o700);
-  const temporary = `${file}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    const handle = fs.openSync(temporary, "wx", 0o600);
-    try {
-      fs.writeFileSync(handle, bytes);
-      fs.fsyncSync(handle);
-    } finally {
-      fs.closeSync(handle);
-    }
-    fs.renameSync(temporary, file);
-  } finally {
-    fs.rmSync(temporary, { force: true });
-  }
+  makeTokenDirectory(file);
+  replacePrivateFile(file, bytes);
   return true;
 }

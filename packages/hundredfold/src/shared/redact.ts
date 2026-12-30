@@ -1,7 +1,7 @@
 import { ARGS_FIELD, commandLineSpans, curlListFirstSpans, curlListSpans, holdsPassword, namesCurl, redactCurlItems } from "./redact-curl-list.js";
 import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
-const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|session[_-]?capability)/i;
+const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|bootstrap[_-]?grant(?![_-]?[a-z])|session[_-]?capability)/i;
 
 const ENV_SECRET_NAME = /TOKEN|SECRET|PASSWORD|API_KEY|PRIVATE_KEY|ACCESS_KEY|PASSPHRASE|_KEY|SESSION_?CAPABILITY/i;
 
@@ -78,7 +78,7 @@ function isOptionValue(before: unknown, item: unknown): boolean {
  * A JSON key that names a secret by its last word: `token`, `access_token`, `clientSecret`, `api-key`.
  * Matched on the word's end, not inside it, so `author` and `tokens` (a count) stay as they are.
  */
-const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth|sessioncapability)$/i;
+const SECRET_JSON_KEY_END = /(?:token|secret|password|passwd|passphrase|apikey|privatekey|accesskey|secretkey|auth|bootstrapgrant|sessioncapability)$/i;
 
 function isSecretJsonKey(key: string): boolean {
   return SECRET_JSON_KEY_END.test(key.replace(/[_.-]/g, ""));
@@ -87,24 +87,25 @@ function isSecretJsonKey(key: string): boolean {
 /** A range of text to redact, as `[from, to)`. */
 type Span = [number, number];
 
-/** Replaces each span, spans that touch or overlap as one. */
-function redactSpans(text: string, spans: Span[]): string {
+/** Replaces each span, spans that touch or overlap as one, and moves `moving` as `replaceMoving` does. */
+function redactSpans(text: string, spans: Span[], moving: Span[] = []): string {
+  const merged: Span[] = [];
+  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
+    const open = merged.at(-1);
+    if (open && from <= open[1]) open[1] = Math.max(open[1], to);
+    else merged.push([from, to]);
+  }
+  const edits: Edit[] = [];
   let out = "";
   let last = 0;
-  let open: Span | undefined;
-  for (const [from, to] of spans.sort((a, b) => a[0] - b[0])) {
-    if (open && from <= open[1]) {
-      open[1] = Math.max(open[1], to);
-      continue;
-    }
-    if (open) {
-      out += `${text.slice(last, open[0])}[REDACTED]`;
-      last = open[1];
-    }
-    open = [from, to];
+  for (const [from, to] of merged) {
+    out += text.slice(last, from);
+    edits.push({ at: from, length: to - from, put: REDACTED_MARK.length, kept: 0, shift: out.length - from });
+    out += REDACTED_MARK;
+    last = to;
   }
-  if (!open) return text;
-  return `${out}${text.slice(last, open[0])}[REDACTED]${text.slice(open[1])}`;
+  moveSpans(moving, edits);
+  return out + text.slice(last);
 }
 
 /** A shell's line continuation, as written and as a JSON string writes it. */
@@ -127,13 +128,17 @@ const CONTINUATIONS = `(?:(?:${CONTINUATION}${INDENT})+${VALUE_START})?`;
 /** The space after a name, before its value: it may open with a continuation glued to the name, then an indent. */
 const SPACE = String.raw`(?:\s+${CONTINUATIONS}|${CONTINUATION}(?=\s|\\+t)${INDENT}${CONTINUATIONS}${VALUE_START})`;
 
-const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key|session-capability)";
-/** Curl's option for a token. Apart from those: among the other rules, its value would take text that a later one goes by. */
-const BEARER_OPTION_NAME = "--oauth2-bearer";
+const SECRET_OPTION_NAME = "--(?:password|passwd|pwd|passphrase|token|secret|api-key|access-key|secret-key|secret-access-key)";
+/**
+ * More options that take a secret, and curl's option for a token. Apart from those: among the other rules, the value of
+ * one would take text that a later rule goes by, as in `--access-token Authorization: Bearer x`.
+ */
+const MORE_OPTION_NAME = "--(?:access-token|auth-token|client-secret|db-password|session-capability)";
+const LATE_OPTION_NAME = `(?:--oauth2-bearer|${MORE_OPTION_NAME})`;
 /** In a structured list, any of them. */
-const WHOLE_SECRET_OPTION = new RegExp(`^(?:${SECRET_OPTION_NAME}|${BEARER_OPTION_NAME})$`, "i");
+const WHOLE_SECRET_OPTION = new RegExp(`^(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})$`, "i");
 /** Such an option with its value in the same item, which is all of the rest of it. */
-const GLUED_SECRET_OPTION = new RegExp(`^((?:${SECRET_OPTION_NAME}|${BEARER_OPTION_NAME})=)[^]+$`, "i");
+const GLUED_SECRET_OPTION = new RegExp(`^((?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})=)[^]+$`, "i");
 /** What stands between an option and its value: `=` or space, which a continuation may come before or after. */
 const OPTION_SEPARATOR = `(?:=${CONTINUATIONS}|${SPACE})`;
 
@@ -246,6 +251,7 @@ function isLiteralQuote(text: string, token: Quote, around: readonly string[]): 
 
 const QUOTE_OR_ESCAPE = /["'\\]/;
 const QUOTE_ESCAPE_OR_BREAK = /["'\\\n]/g;
+const NEXT_QUOTE_OR_ESCAPE = /["'\\]/g;
 
 /** The first character from `i` that `stop`, a global pattern of one character, matches, else the text's end. */
 function skipTo(text: string, i: number, stop: RegExp): number {
@@ -375,18 +381,41 @@ function runKind(token: Quote, around: readonly string[]): string {
   return token.quote === "'" ? "printed'" : `printed${quoteLevel(token.backslashes, around)}"`;
 }
 
-/** The same quote at the same escape level, on the same line. A failed search is not repeated. */
-function closeFinder(text: string): CloseFinder {
+/**
+ * How far a closing quote is looked for: on the same line, on any later one, or there and past what only looks like an
+ * end: a splice, which writes a `'` of the run (`'it'\''s'`), and a line break of a string further out.
+ */
+type CloseReach = "line" | "lines" | "word";
+
+/** Where the splice that `token` is the first quote of ends, for a reach that goes past it. */
+function tokenSpliceEnd(text: string, token: Quote, reach: CloseReach): number | undefined {
+  return reach === "word" && token.quote ? endOf(AT_SPLICE, text, token.end - 1) : undefined;
+}
+
+/** Whether `token` is a quote that closes a run of that kind. */
+function isOfKind(token: Quote, kind: string, around: readonly string[]): boolean {
+  return token.quote !== "" && runKind(token, around) === kind;
+}
+
+/** Whether the run that `opening` started cannot go past `token`. */
+function endsRun(text: string, token: Quote, opening: Quote, around: readonly string[], reach: CloseReach): boolean {
+  return endsOuterString(token, opening, around) || (reach !== "word" && endsOuterLine(text, token, opening, around));
+}
+
+/** The same quote at the same escape level. A failed search is not repeated. */
+function closeFinder(text: string, reach: CloseReach = "line"): CloseFinder {
+  const stop = reach === "line" ? QUOTE_ESCAPE_OR_BREAK : NEXT_QUOTE_OR_ESCAPE;
   const noneBefore = new Map<string, number>();
   return (from, opening, around) => {
     const kind = runKind(opening, around);
     if (from < (noneBefore.get(kind) ?? 0)) return undefined;
-    let i = skipTo(text, from, QUOTE_ESCAPE_OR_BREAK);
+    let i = skipTo(text, from, stop);
     while (i < text.length && text[i] !== "\n") {
       const token = readQuote(text, i);
-      if (token.quote && runKind(token, around) === kind) return { start: i, end: token.end };
-      if (endsOuterString(token, opening, around) || endsOuterLine(text, token, opening, around)) break;
-      i = skipTo(text, token.end, QUOTE_ESCAPE_OR_BREAK);
+      const splice = tokenSpliceEnd(text, token, reach);
+      if (!splice && isOfKind(token, kind, around)) return { start: i, end: token.end };
+      if (!splice && endsRun(text, token, opening, around, reach)) break;
+      i = skipTo(text, splice ?? token.end, stop);
     }
     noneBefore.set(kind, i);
     return undefined;
@@ -820,20 +849,30 @@ const OPENS_SINGLE_QUOTED = /(?:^|[\s=])'(?!\\+''|\\*"'\\*")/g;
 /** A `;` before a space, or another operator between spaces: what starts a next command, and seldom a value. */
 const NEXT_COMMAND = /;(?:\s|$)|\s(?:&&|\|\||\||&)(?:\s|$)|^(?:&&|\|\||\||&)/;
 
+function spliceAt(text: string, at: number): string | undefined {
+  AT_SPLICE.lastIndex = at;
+  return AT_SPLICE.exec(text)?.[0];
+}
+
+/** The splice at `at`, unless it closes a run. Undefined too where the string that it would stand in is not found, but for `anywhere`. */
+function openingSplice(text: string, at: number, anywhere = false): string | undefined {
+  const splice = spliceAt(text, at);
+  if (!splice) return undefined;
+  const before = text.slice(Math.max(0, at - VALUE_REACH), at);
+  const opener = [...before.matchAll(OPENS_SINGLE_QUOTED)].at(-1);
+  if (!opener) return anywhere ? splice : undefined;
+  const inner = before.slice(opener.index) + splice;
+  return openSplices(inner)(inner.length - splice.length).has(splice) ? undefined : splice;
+}
+
 /**
  * The quoted run that the splice at `at` opens in a command held by a single-quoted string: its text, and where the
  * splice that closes it ends. None where the splice closes a run instead, where no second one closes it, or where
  * it would run over a next command.
  */
 function splicedRun(text: string, at: number): { from: number; to: number; end: number } | undefined {
-  AT_SPLICE.lastIndex = at;
-  const splice = AT_SPLICE.exec(text)?.[0];
+  const splice = openingSplice(text, at);
   if (!splice) return undefined;
-  const before = text.slice(Math.max(0, at - VALUE_REACH), at);
-  const opener = [...before.matchAll(OPENS_SINGLE_QUOTED)].at(-1);
-  if (!opener) return undefined;
-  const inner = before.slice(opener.index) + splice;
-  if (openSplices(inner)(inner.length - splice.length).has(splice)) return undefined;
   const from = at + splice.length;
   const to = splicedValueEnd(text.slice(0, from + VALUE_REACH), from, splice);
   return text.startsWith(splice, to) && !NEXT_COMMAND.test(text.slice(from, to)) ? { from, to, end: to + splice.length } : undefined;
@@ -1238,12 +1277,12 @@ function nestedQuotedSpan(text: string, from: number, around: readonly string[])
  * The value of every such option: a shell word, as an assignment's is. `redactText` has replaced a
  * plain one before; this takes what follows it in the word, and one whose quotes are escaped.
  */
-function optionSpans(text: string, reading: Reading): Span[] {
+function optionSpans(text: string, reading: Reading, option = SECRET_OPTION): Span[] {
   const spans: Span[] = [];
   const openAt = readStrings(text, reading);
   const closeOf = closeFinder(text);
   let last = 0;
-  for (const m of text.matchAll(SECRET_OPTION)) {
+  for (const m of text.matchAll(option)) {
     const from = m.index + m[0].length;
     // An option inside the value before it: read again for each, one long word would take quadratic time.
     if (from < last) continue;
@@ -1278,7 +1317,6 @@ const optionItem = (name: string): OptionItem => ({
   spliced: new RegExp(`('\\\\+''|'\\\\*"'\\\\*"')${name}\\1${LIST_COMMA}\\1`, "gi"),
 });
 const SECRET_OPTION_ITEM = optionItem(SECRET_OPTION_NAME);
-const BEARER_ITEM = optionItem(BEARER_OPTION_NAME);
 /** An item that is an option of its own: the secret one before it has no value. */
 const OPTION_ITEM = /^(?:--[a-z][\w-]*(?:=.*)?|-[a-z]{1,3})$/i;
 /** A call that names the option as its first argument defines or looks it up: `option("--token", "help text")`. */
@@ -1489,9 +1527,7 @@ function outsidePairs(text: string, lines: Span[], pairs: Span[]): Span[] {
 const JOINED_BREAK = String.raw`(?=\r?\n)(?<=(?<!\\)(?:\\\\)*\\)\r?\n`;
 /** A word of the characters that `kind` matches, over the lines that it is continued on. */
 const joinedWord = (kind: string): string => `${kind}+(?:${JOINED_BREAK}${kind}+)*`;
-/** The headers whose whole value is a credential: an API key's, and a session's capability, under any codename. */
-const KEY_HEADER = "(?:x-api-key|x-[a-z0-9]{1,32}-session-capability)";
-const API_KEY_HEADER = new RegExp(String.raw`\b(${KEY_HEADER}\s*:\s*${CONTINUATIONS})[^\s'"]+`, "gi");
+const API_KEY_HEADER = new RegExp(String.raw`\b(x-api-key\s*:\s*${CONTINUATIONS})[^\s'"]+`, "gi");
 const PLAIN_OPTION_VALUE = new RegExp(String.raw`(${SECRET_OPTION_NAME}${OPTION_SEPARATOR})(?:"[^"]*(?<!\\)"|'[^']*'|[^\s"'\\]+)`, "gi");
 const USER_PASSWORD = new RegExp(String.raw`(\s(?:-u|--user)${SPACE})(?:"[^":]*:[^"]*"|'[^':]*:[^']*'|[^\s"':]+:[^\s"']+)`, "g");
 const AUTHORIZATION_HEADER = new RegExp(String.raw`\b(Authorization\s*:\s*(?:Bearer|Basic)${SPACE})[^\s,;]+`, "gi");
@@ -1719,12 +1755,12 @@ const SPLIT_USER = new RegExp(
   "g",
 );
 /** A header given to curl as an unquoted word, up to its value: `-H x-api-key:`. */
-const HEADER_WORD = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)${KEY_HEADER}:(?=\S)`, "gi");
+const HEADER_WORD = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)x-api-key:(?=\S)`, "gi");
 /** The same with the header quoted, up to its value: the quote is captured. */
-const QUOTED_HEADER = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])${KEY_HEADER}[ \t]*:[ \t]*`, "gi");
+const QUOTED_HEADER = new RegExp(String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])x-api-key[ \t]*:[ \t]*`, "gi");
 /** The same, also for an `Authorization` header's token. */
 const QUOTED_CREDENTIAL = new RegExp(
-  String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])(?:${KEY_HEADER}[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
+  String.raw`\s(?:-H|--header)(?:${COMMAND_GAP}|=)?(\\{0,7}["'])(?:x-api-key[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
   "gi",
 );
 
@@ -2151,8 +2187,8 @@ function pastSplices(text: string, close: RunClose, opening: Quote, around: read
 const GLUED_TO_QUOTE = /[\w$"']/y;
 
 /** Whether such a part starts at `at`. A splice there that opens no run closes the string that the header is in. */
-function opensGluedPart(text: string, at: number): boolean {
-  if (!standsFrom(GLUED_TO_QUOTE, text, at)) return false;
+function opensGluedPart(text: string, at: number, gluedTo = GLUED_TO_QUOTE): boolean {
+  if (!standsFrom(gluedTo, text, at)) return false;
   return !standsFrom(AT_SPLICE, text, at) || splicedRun(text, at) !== undefined;
 }
 
@@ -2163,6 +2199,8 @@ interface CredentialReaders {
   closeOf: CloseFinder;
   spliceCloseOf: CloseFinder;
   wordCloseOf: CloseFinder;
+  /** What may be glued to the closing quote of a credential, where that is more than `GLUED_TO_QUOTE`. */
+  gluedTo?: RegExp;
 }
 
 /** What to hide of the quoted credential that `m` heads, and how far that reads. None where it is left as it is. */
@@ -2177,7 +2215,7 @@ function credentialSpans(text: string, m: RegExpExecArray, readers: CredentialRe
   const isOneWord = !/\s/.test(text.slice(from, close.start));
   // A token has no space. Where there is one, the quote may be a later string's, and a command stand before it.
   if (!isOneWord && /authorization/i.test(m[0])) return undefined;
-  const isGlued = isOneWord && opensGluedPart(text, close.end);
+  const isGlued = isOneWord && opensGluedPart(text, close.end, readers.gluedTo);
   // A quote before a letter or a digit opens a later string: this header's own was never closed.
   if (!isGlued && !mayFollowString(text, close.end)) return undefined;
   const spans: Span[] = close.start > from ? [[from, close.start]] : [];
@@ -2190,9 +2228,9 @@ function credentialSpans(text: string, m: RegExpExecArray, readers: CredentialRe
  * What `quotedHeaderSpans` leaves of a quoted credential: an `Authorization` token, an apostrophe spliced into the
  * value, and what is glued to the closing quote where the value has no space.
  */
-function quotedCredentialSpans(text: string, outer: readonly string[], pattern = QUOTED_CREDENTIAL): Span[] {
+function quotedCredentialSpans(text: string, outer: readonly string[], pattern = QUOTED_CREDENTIAL, gluedTo = GLUED_TO_QUOTE): Span[] {
   const spans: Span[] = [];
-  const readers = { ...readAround(text, outer), closeOf: closeFinder(text), spliceCloseOf: closeFinder(text), wordCloseOf: closeFinder(text) };
+  const readers = { ...readAround(text, outer), closeOf: closeFinder(text), spliceCloseOf: closeFinder(text), wordCloseOf: closeFinder(text), gluedTo };
   let read = 0;
   for (const m of text.matchAll(pattern)) {
     // A header inside what was hidden: read again for each, a long run of them would take quadratic time.
@@ -2285,6 +2323,12 @@ function movedPlace(edits: readonly Edit[], p: number, isEnd: boolean): number {
   return p + shift + put - length;
 }
 
+/** Moves `spans`, places in a text, to where the same text is after `edits`. */
+function moveSpans(spans: Span[], edits: readonly Edit[]): void {
+  if (edits.length === 0) return;
+  for (const span of spans) [span[0], span[1]] = [movedPlace(edits, span[0], false), movedPlace(edits, span[1], true)];
+}
+
 /** Replaces as `text.replace` does, and moves `spans`, places in `text`, to where the same text is in the result. */
 function replaceMoving(text: string, pattern: RegExp, standIn: (match: string, name: string, at: number) => string, spans: Span[]): string {
   const edits: Edit[] = [];
@@ -2302,7 +2346,7 @@ function replaceMoving(text: string, pattern: RegExp, standIn: (match: string, n
     }
     return put;
   });
-  if (edits.length > 0) for (const span of spans) [span[0], span[1]] = [movedPlace(edits, span[0], false), movedPlace(edits, span[1], true)];
+  moveSpans(spans, edits);
   return out;
 }
 
@@ -2495,18 +2539,27 @@ function asUserOptions(text: string, isCurls: CurlCommands): AsUser | undefined 
  * Read over what the other rules leave, so that it can only hide more: among their spans, one of these could take
  * the text that a later rule goes by, as the `@` after a URL's password.
  */
-function hideQuotedPasswords(text: string): string {
+function hideQuotedPasswords(text: string, moving: Span[]): string {
   if (!/curl/i.test(text)) return text;
   const isCurls = curlCommands(text);
   const spans = [...escapedQuoteSpans(text, isCurls), ...quotedOptionSpans(text, isCurls), ...curlListFirstSpans(text)];
-  return redactSpans(text, spans.map((span) => overKeyMark(text, overMark(text, span))));
+  return redactSpans(text, spans.map((span) => overKeyMark(text, overMark(text, span))), moving);
 }
 
 /**
- * `--oauth2-bearer` up to its value: the quote before it, if there is one, the same quote where it closes the option,
+ * A late option up to its value: the quote before it, if there is one, the same quote where it closes the option,
  * and what parts the option from the value.
  */
-const BEARER_OPTION = new RegExp(String.raw`(?<![\w-])(?<=(${SPLICE.source}|\\{0,16}["'])?)${BEARER_OPTION_NAME}(\1)?(${OPTION_SEPARATOR})(?!\s|\$\()`, "gi");
+const lateOption = (name: string): RegExp => new RegExp(String.raw`(?<![\w-])(?<=(${SPLICE.source}|\\{0,16}["'])?)${name}(\1)?(${OPTION_SEPARATOR})(?!\s|\$\()`, "gi");
+const LATE_OPTION = lateOption(LATE_OPTION_NAME);
+/** curl's option and the others, read apart: where quotes are left open, what one takes could else change how another is read. */
+const LATE_READINGS = ["--oauth2-bearer", MORE_OPTION_NAME].map((name) => ({ option: lateOption(name), item: optionItem(name) }));
+const HAS_LATE_OPTION = new RegExp(LATE_OPTION_NAME, "i");
+/**
+ * One of the others with what of its value is not quoted: all up to a space, as for `--token`, so that a shell's
+ * operators are part of it, as in `--db-password a&b`. curl's token is read only as the shell reads it.
+ */
+const MORE_PLAIN_VALUE = new RegExp(String.raw`(${MORE_OPTION_NAME}${OPTION_SEPARATOR})[^\s"'\\]+`, "gi");
 /** How a list or an object goes on after the string that is the option: `["--oauth2-bearer" ]`. */
 const AFTER_AN_ITEM = /[,:}\])]/y;
 /** An option that is the whole of a field, `"args": "--oauth2-bearer=x -s"`, can have others after it. */
@@ -2517,20 +2570,37 @@ const UNCLOSED_REST = /[^\s"'\\]+/y;
 /** After a quote that ends the string which the option ends in: `"x --oauth2-bearer "`. */
 const PAST_A_STRING = /[\s;&,)\]}:"'\\`]|[|.](?![\w.+/~|=-])|$/y;
 
-/** The tokens after curl's `--oauth2-bearer`, each read as the shell reads a word, or as the next item of a list. */
-function bearerSpans(text: string): Span[] {
-  if (!/--oauth2-bearer/i.test(text)) return [];
-  const spans = optionItemSpans(text, { outer: [], lenient: false }, BEARER_ITEM);
-  append(spans, optionItemSpans(text, { outer: [], lenient: true }, BEARER_ITEM));
+/** The strings of both readings can end a word, whichever is taken for the ones around it. */
+const OTHER_READING: Record<keyof Around, keyof Around> = { line: "overLines", overLines: "line" };
+
+/** The values of the late options, each read as the shell reads a word, or as the next item of a list. */
+function lateOptionSpans(text: string): Span[] {
+  if (!HAS_LATE_OPTION.test(text)) return [];
+  const spans = [...text.matchAll(MORE_PLAIN_VALUE)].map((m): Span => [m.index + m[1].length, m.index + m[0].length]);
+  for (const { option, item } of LATE_READINGS) {
+    append(spans, optionItemSpans(text, { outer: [], lenient: false }, item));
+    append(spans, optionItemSpans(text, { outer: [], lenient: true }, item));
+    append(spans, lateWordSpans(text, option, "line"));
+    append(spans, lateWordSpans(text, option, "overLines"));
+  }
+  return spans;
+}
+
+/**
+ * The values of the options that `option` matches, each read as the shell reads a word. The strings around are read in
+ * both ways: from its line's start, the quote that ends a string of the lines before reads as opening one.
+ */
+function lateWordSpans(text: string, option: RegExp, reading: keyof Around): Span[] {
+  const spans: Span[] = [];
   const closeOf = closeFinder(text);
-  const { line, overLines } = readAround(text, []);
-  const readersAt = (at: number): TailReaders => ({ around: line(at), overLines: overLines(at), closeOf, wider: true, literal: { found: false } });
-  const options = [...text.matchAll(BEARER_OPTION)].filter((m) => !endsItem(text, m));
+  const strings = readAround(text, []);
+  const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings[OTHER_READING[reading]](at), closeOf, wider: true, literal: { found: false } });
+  const options = [...text.matchAll(option)].filter((m) => !endsItem(text, m));
   let read = 0;
   for (const [i, m] of options.entries()) {
     // Of the options inside a value only the last can have its own run on past that one's end. All of them read again would add up.
     if (i + 1 < options.length && options[i + 1].index < read) continue;
-    const { value, around } = bearerValue(text, m, readersAt);
+    const { value, around } = lateValue(text, m, readersAt);
     read = Math.max(read, value.end);
     append(spans, withinStrings(text, m.index + m[0].length, value.end, around, value.spans));
   }
@@ -2543,12 +2613,39 @@ function endsItem(text: string, m: RegExpExecArray): boolean {
 }
 
 /** The value of the option `m`, and the strings that it stands in. */
-function bearerValue(text: string, m: RegExpExecArray, readersAt: (at: number) => TailReaders): { value: Value; around: readonly string[] } {
+function lateValue(text: string, m: RegExpExecArray, readersAt: (at: number) => TailReaders): { value: Value; around: readonly string[]; held: boolean } {
   // Asked in order of place. From inside the option's own quotes, their first would read as a string around the command.
   const before = readersAt(m.index - (m[1] ?? "").length);
   const held = heldToken(text, m, before);
   const readers = held || m[2] ? before : readersAt(m.index);
-  return { value: held ?? bearerToken(text, m.index + m[0].length, readers), around: readers.around };
+  return { value: held ?? lateToken(text, m.index + m[0].length, readers), around: readers.around, held: held !== undefined };
+}
+
+/**
+ * The values of the late options that run over a line break inside their quotes: `--db-password="one`, and `two"` on
+ * the next line. Read before the other rules, as `password="one` is an assignment, whose rule takes the opening quote,
+ * and hidden after them (`hideLast`).
+ */
+function overLinesSpans(text: string, reading: keyof Around): Span[] {
+  if (!text.includes("\n")) return [];
+  const spans: Span[] = [];
+  const closeOnAnyLine = closeFinder(text, "lines");
+  // The apostrophe of `--db-password isn't` opens nothing that a later line could close.
+  const closeOf: CloseFinder = (from, opening, around) =>
+    isContraction(text, opening.end - 1 - opening.backslashes) ? undefined : closeOnAnyLine(from, opening, around);
+  const strings = readAround(text, []);
+  const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings[OTHER_READING[reading]](at), closeOf, wider: true, literal: { found: false } });
+  let read = 0;
+  for (const m of text.matchAll(LATE_OPTION)) {
+    const from = m.index + m[0].length;
+    if (from < read || endsItem(text, m)) continue;
+    const { value, around, held } = lateValue(text, m, readersAt);
+    read = value.end;
+    if (!text.slice(from, value.end).includes("\n")) continue;
+    // With its quotes, as `--token`'s goes. One in the same quotes as its option leaves them.
+    append(spans, withinStrings(text, from, value.end, around, held ? value.spans : [[from, value.end]]));
+  }
+  return spans;
 }
 
 /**
@@ -2578,7 +2675,7 @@ function heldEnd(text: string, from: number, quoteAt: number, quote: string, rea
 }
 
 /** The token at `at`. */
-function bearerToken(text: string, at: number, readers: TailReaders): Value {
+function lateToken(text: string, at: number, readers: TailReaders): Value {
   // `$'x'` is a quoted word too.
   const from = /^\$\\{0,7}["']/.test(text.slice(at, at + 9)) ? at + 1 : at;
   const token = readQuote(text, from);
@@ -2611,6 +2708,159 @@ function withUnclosedRest(text: string, { spans, end }: Value, readers: TailRead
   return rest === undefined ? { spans, end } : { spans: [...spans, [token.end, rest]], end: rest };
 }
 
+/** What follows a quote that ends a string, where only one of the two readings of the strings around says that it does. */
+const SURELY_PAST_A_STRING = /[\s,}\])]|$/y;
+
+/** The strings around the option whose value is read, in both readings, and those of them that both find. */
+interface ValueStrings {
+  line: readonly string[];
+  overLines: readonly string[];
+  both: readonly string[];
+}
+
+/**
+ * Whether `token` ends the string that the option stands in: `{"a":"x --db-password ","b":1}`. After a value that had
+ * no quotes so far (`bare`), either of the two readings is enough.
+ */
+function endsOptionsString(text: string, token: Quote, { line, overLines }: ValueStrings, bare = false): boolean {
+  if (bare && line.includes(token.key) && standsFrom(PAST_A_STRING, text, token.end)) return true;
+  // From its line's start, the quote that ends a string of the lines before reads as opening one.
+  return overLines.includes(token.key) && standsFrom(line.includes(token.key) ? PAST_A_STRING : SURELY_PAST_A_STRING, text, token.end);
+}
+
+/** Where the run that `splice` opens at `at` ends: past the next one, whatever stands between, unless the string around ends first. */
+function splicePieceEnd(text: string, at: number, splice: string, strings: ValueStrings): number | undefined {
+  const from = at + splice.length;
+  const to = text.indexOf(splice, from);
+  const outer = strings.both.filter((key) => key.endsWith('"'));
+  return to < 0 || stringEndBefore(text, from, to, outer) < to ? undefined : to + splice.length;
+}
+
+/** Where what the quote `token` opens in a value ends, on any line. One that is `first` can be what is left of a string that is cut off. */
+function quotedPieceEnd(text: string, token: Quote, { first, bare }: PiecePlace, strings: ValueStrings, closeOf: CloseFinder): number | undefined {
+  if (endsOptionsString(text, token, strings, bare && !first)) return undefined;
+  if (!first && isContraction(text, token.end - 1 - token.backslashes)) return undefined;
+  const close = closeOf(token.end, token, strings.both);
+  if (!close || (first && /[\s,:}\])]/.test(text.charAt(token.end)) && !mayFollowString(text, close.end))) return undefined;
+  return close.end;
+}
+
+const AT_BACKSLASHES = /\\+/y;
+
+/** Where one piece of a value ends, and what it tells of the next. */
+interface Piece {
+  end: number | undefined;
+  inSplices: boolean;
+  bare: boolean;
+}
+
+/** Where the piece at `at` ends that stands in splices, or, among those, is a backslash and the quote after it, itself a splice. */
+function splicedPieceEnd(text: string, at: number, { first, inSplices }: PiecePlace, strings: ValueStrings): number | undefined {
+  const escaped = inSplices ? endOf(AT_BACKSLASHES, text, at) : undefined;
+  const escapedQuote = escaped === undefined ? undefined : endOf(AT_SPLICE, text, escaped);
+  if (escapedQuote !== undefined) return escapedQuote;
+  const splice = inSplices ? spliceAt(text, at) : openingSplice(text, at, first);
+  return splice ? splicePieceEnd(text, at, splice, strings) : undefined;
+}
+
+/** What is known of a piece from those before it. */
+interface PiecePlace {
+  first: boolean;
+  /** One of them stood in splices. */
+  inSplices: boolean;
+  /** None of them had quotes. */
+  bare: boolean;
+}
+
+/** The piece of a value at `at`: a quoted run, a quote that is only a character, or what is not quoted, up to a space. */
+function valuePiece(text: string, at: number, place: PiecePlace, strings: ValueStrings, closeOf: CloseFinder): Piece {
+  const { first, inSplices, bare } = place;
+  const spliced = splicedPieceEnd(text, at, place, strings);
+  if (spliced !== undefined) return { end: spliced, inSplices: true, bare: false };
+  const token = readQuote(text, at);
+  if (!token.quote) return { end: endOf(UNCLOSED_REST, text, at), inSplices, bare };
+  if (token.quote === "'" && token.backslashes > 0) return { end: first ? undefined : token.end, inSplices, bare };
+  return { end: quotedPieceEnd(text, token, place, strings, closeOf), inSplices, bare: false };
+}
+
+/**
+ * Where the value at `from` of one of the late options ends, as far as it can be read: each quoted run to where it
+ * closes, whatever it holds and on any line, and what is not quoted up to a space, as for `--token`.
+ */
+function wholeValueEnd(text: string, from: number, strings: ValueStrings, closeOf: CloseFinder): number {
+  let at = from;
+  let piece = valuePiece(text, at, { first: true, inSplices: false, bare: true }, strings, closeOf);
+  while (piece.end !== undefined) {
+    at = piece.end;
+    piece = valuePiece(text, at, { first: false, inSplices: piece.inSplices, bare: piece.bare }, strings, closeOf);
+  }
+  return at;
+}
+
+const MORE_OPTION = new RegExp(`${MORE_OPTION_NAME}${OPTION_SEPARATOR}`, "gi");
+
+/** One of the options in `MORE_OPTION_NAME`: where its value starts, and the strings around it. */
+interface MoreOption {
+  from: number;
+  around: readonly string[];
+}
+
+/** `spans`, what is found of the values of `options`, up to where each leaves the string around its option. */
+function withinOptionStrings(text: string, options: readonly MoreOption[], spans: readonly Span[]): Span[] {
+  const found: Span[] = [];
+  let next = 0;
+  for (const span of [...spans].sort((a, b) => a[0] - b[0])) {
+    while (next + 1 < options.length && options[next + 1].from <= span[0]) next += 1;
+    append(found, withinStrings(text, span[0], span[1], options[next].around, [span]));
+  }
+  return found;
+}
+
+/**
+ * The values of the options in `MORE_OPTION_NAME`, read as those of `--token` are: first each word as far as its quotes
+ * tell, then what `optionSpans` finds besides. That reads letters in place of the words, so that their quotes tell
+ * nothing of the strings around, and in place of an option that ends its string.
+ */
+function moreOptionSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  const options: MoreOption[] = [];
+  const closeOf = closeFinder(text, "word");
+  const { line, overLines } = readAround(text, []);
+  let view = "";
+  let last = 0;
+  const cover = (from: number, to: number): void => {
+    view += text.slice(last, from) + "x".repeat(to - from);
+    last = to;
+  };
+  for (const m of text.matchAll(MORE_OPTION)) {
+    const from = m.index + m[0].length;
+    if (m.index < last) continue;
+    const strings: ValueStrings = { line: [...line(from)], overLines: overLines(from), both: [] };
+    strings.both = strings.line.filter((key) => strings.overLines.includes(key));
+    const end = wholeValueEnd(text, from, strings, closeOf);
+    if (end > from) {
+      spans.push([from, end]);
+      cover(from, end);
+    } else if (endsOptionsString(text, readQuote(text, from), strings)) {
+      cover(m.index, from);
+      continue;
+    }
+    options.push({ from, around: strings.both });
+  }
+  view += text.slice(last);
+  for (const lenient of [false, true]) append(spans, withinOptionStrings(view, options, optionSpans(view, { outer: [], lenient }, MORE_OPTION)));
+  return spans;
+}
+
+/** What is read of the late options' values before the other rules, sorted. `hideLast` hides it. */
+function lateSpans(text: string): Span[] {
+  if (!HAS_LATE_OPTION.test(text)) return [];
+  const spans = moreOptionSpans(text);
+  append(spans, overLinesSpans(text, "line"));
+  append(spans, overLinesSpans(text, "overLines"));
+  return spans.sort((a, b) => a[0] - b[0]);
+}
+
 /** What every `-u` rule finds where the option is curl's `-U` or `--proxy-user`. */
 function proxyUserSpans(text: string): Span[] {
   const isCurls = curlCommands(text);
@@ -2630,42 +2880,109 @@ function proxyUserSpans(text: string): Span[] {
 
 /** A space between the parts of a header: as it is, escaped for the shell, or a break or a tab as a string writes it. */
 const HEADER_GAP = String.raw`(?:\\{0,16}\s|\\{3,16}(?:r\\{1,16})?n|\\{1,16}t)`;
+/** A header's colon, also escaped for the shell: `x-api-key\:k`. */
+const HEADER_COLON = String.raw`\\{0,16}:`;
+/** The gateway's own headers whose whole value is a credential, under any codename. */
+const OWN_HEADER = "x-[a-z0-9]{1,32}-(?:hook-secret|bootstrap-grant|session-capability)";
+/** Those, and an API key's. */
+const KEY_HEADER = `(?:x-api-key|${OWN_HEADER})`;
+/** A text that may name a header that carries a credential. */
+const NAMES_CREDENTIAL_HEADER = /x-api-key|-hook-secret|-bootstrap-grant|-session-capability|authorization/i;
 /** A header that carries a credential, up to the credential. */
 const CREDENTIAL_HEADER = new RegExp(
-  String.raw`(?:${KEY_HEADER}${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}:${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
+  String.raw`(?:${KEY_HEADER}${HEADER_GAP}{0,8}${HEADER_COLON}${HEADER_GAP}{0,8}|Authorization${HEADER_GAP}{0,8}${HEADER_COLON}${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
   "gi",
 );
 /** A line break or a tab as a string writes it, whose letter is no part of the word after it. */
 const ENDS_IN_WRITTEN_BREAK = /\\[nrt]$/;
-/** Curl's `-H`, also behind other flags, with the header glued to it. */
+/** Curl's `-H`, also behind other flags. */
 const GLUED_HEADER_FLAG = String.raw`-${FLAGS_BEFORE_USER}{0,24}H`;
+/** Such a flag with the header glued to it. */
 const ENDS_IN_GLUED_FLAG = new RegExp(String.raw`(?:(?<![\w-])|(?<=\\[nrt]))${GLUED_HEADER_FLAG}$`);
-/** `QUOTED_CREDENTIAL` where the quote opens before the flag, as an item of a list has it: `"-Hx-api-key: k"`. */
-const QUOTED_GLUED_CREDENTIAL = new RegExp(
-  String.raw`(\\{0,7}["'])${GLUED_HEADER_FLAG}(?:${KEY_HEADER}[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`,
+/** The flag that gives curl a header, and what stands between the two. */
+const GIVES_HEADER = String.raw`\s(?:${GLUED_HEADER_FLAG}|--header)(?:${COMMAND_GAP}|=)?`;
+/** A quoted header's name, up to its value. */
+const CREDENTIAL_NAME = String.raw`(?:${KEY_HEADER}[ \t]*:|Authorization[ \t]*:[ \t]*(?:Bearer|Basic)(?=[ \t]))[ \t]*`;
+/** `QUOTED_CREDENTIAL` with every such flag and header. */
+const QUOTED_FLAGGED_CREDENTIAL = new RegExp(String.raw`${GIVES_HEADER}(\\{0,7}["'])${CREDENTIAL_NAME}`, "gi");
+/** And where the quote opens before the flag, as an item of a list has it: `"-Hx-api-key: k"`. */
+const QUOTED_GLUED_CREDENTIAL = new RegExp(String.raw`(\\{0,7}["'])${GLUED_HEADER_FLAG}${CREDENTIAL_NAME}`, "gi");
+/** A space between two items of a list, also as a string writes it. */
+const ITEM_GAP = String.raw`(?:\s|\\{1,7}[nrt]){0,16}`;
+/** And where the header is an item of its own, after the flag's: `["-H", "x-api-key: k"]`, `["--header=x-api-key: k"]`. */
+const LISTED_CREDENTIAL = new RegExp(
+  String.raw`(\\{0,7}["'])(?:--header=|(?<=(?:${GLUED_HEADER_FLAG}|--header)\\{0,7}["']${ITEM_GAP},${ITEM_GAP}\\{0,7}["']))${CREDENTIAL_NAME}`,
   "gi",
 );
+/** A quote that opens after the header's colon, with the scheme in it: `-H Authorization:' Bearer k'`. */
+const QUOTED_SCHEME = new RegExp(String.raw`${GIVES_HEADER}Authorization:(\\{0,7}["'])[ \t]*(?:Bearer|Basic)[ \t]+`, "gi");
+/** A header whose name alone is quoted, up to its value: `-H "x-api-key":\ k`. */
+const QUOTED_NAME = new RegExp(
+  String.raw`${GIVES_HEADER}(\\{0,7}["'])(?:${KEY_HEADER}\1${HEADER_COLON}${HEADER_GAP}{0,8}|Authorization\1${HEADER_COLON}${HEADER_GAP}{0,8}(?:Bearer|Basic)${HEADER_GAP}{1,8})`,
+  "gi",
+);
+/** One of the gateway's own headers, up to a value on its line: the rules for a header's plain value do not name it. */
+const OWN_PLAIN = new RegExp(String.raw`${OWN_HEADER}[ \t]*:[ \t]*${CONTINUATIONS}(?=\S)`, "gi");
+/** What may also be glued to a quoted header here, as the `-k` of `"x-api-key:"-k`. */
+const WIDE_GLUED_TO_QUOTE = /[\w$"'-]/y;
+
+/** How many `$(...)` before a credential are read past, and how long each can be. */
+const SUBSTITUTIONS = 4;
+const SUBSTITUTION_REACH = 256;
+/** What starts a literal part of a word, after a substitution. */
+const LITERAL_PART = /[\w.~+/=-]/y;
+
+/** Where the `$(...)` that opens at `at` ends. None where it does not close within reach. */
+function substitutionEnd(text: string, at: number): number | undefined {
+  let depth = 1;
+  let i = at + 2;
+  for (const end = Math.min(i + SUBSTITUTION_REACH, text.length); i < end && depth > 0; i += 1) {
+    if (text[i] === "(") depth += 1;
+    else if (text[i] === ")") depth -= 1;
+  }
+  return depth > 0 ? undefined : i;
+}
 
 /**
- * The credential of a header that the other rules do not see: one whose spaces are escaped, as
- * `Authorization:\ Bearer\ x`, or one glued to its flag, as `-HAuthorization: Bearer x`.
+ * Where the literal part of a credential starts: at `from`, or past the `$(...)` that it is written after. None where
+ * a command's output is all there is, which is not written here.
  */
-function credentialHeaderSpans(text: string): Span[] {
-  if (!/x-api-key|-session-capability|authorization/i.test(text)) return [];
-  const spans = quotedCredentialSpans(text, [], QUOTED_GLUED_CREDENTIAL);
+function literalStart(text: string, from: number): number | undefined {
+  let at = from;
+  for (let read = 0; read < SUBSTITUTIONS && text.startsWith("$(", at); read += 1) {
+    const end = substitutionEnd(text, at);
+    if (end === undefined) return undefined;
+    at = end;
+  }
+  return at === from || standsFrom(LITERAL_PART, text, at) ? at : undefined;
+}
+
+/** A value in quotes, which the rules for a header's plain value stop at. */
+const QUOTED_VALUE = /\\{0,7}["'][\w$]/y;
+
+/** Whether the header that `m` matches, with no quote of its own, is one that the other rules leave. */
+function isUnreadHeader(text: string, m: RegExpExecArray): boolean {
+  if (ENDS_IN_GLUED_FLAG.test(text.slice(Math.max(0, m.index - 32), m.index))) return true;
+  // A written break's letter stands before the name, so no `\b` is there for the other rules.
+  if (ENDS_IN_WRITTEN_BREAK.test(text.slice(Math.max(0, m.index - 2), m.index))) return true;
+  if (/\w/.test(text.charAt(m.index - 1))) return false;
+  // A header with plain spaces and no quoted value is theirs.
+  return m[0].includes("\\") || standsFrom(QUOTED_VALUE, text, m.index + m[0].length);
+}
+
+/** The credential after each header that `pattern` reads up to it, read as the shell reads a word. */
+function bareCredentialSpans(text: string, pattern: RegExp, isRead: (m: RegExpExecArray) => boolean): Span[] {
+  const spans: Span[] = [];
   const closeOf = closeFinder(text);
   const { line, overLines } = readAround(text, []);
   let read = 0;
-  for (const m of text.matchAll(CREDENTIAL_HEADER)) {
-    const from = m.index + m[0].length;
-    // What a command prints is not written here.
-    if (from < read || text.startsWith("$(", from)) continue;
-    const isGlued = ENDS_IN_GLUED_FLAG.test(text.slice(Math.max(0, m.index - 32), m.index));
-    // A header with plain spaces that stands by itself is the other rules'.
-    const isInWord = /\w/.test(text.charAt(m.index - 1)) && !ENDS_IN_WRITTEN_BREAK.test(text.slice(Math.max(0, m.index - 2), m.index));
-    if (!isGlued && (isInWord || !m[0].includes("\\"))) continue;
+  for (const m of text.matchAll(pattern)) {
+    const after = m.index + m[0].length;
+    if (after < read || !isRead(m)) continue;
+    const from = literalStart(text, after);
+    if (from === undefined) continue;
     const around = line(m.index);
-    const value = bearerToken(text, from, { around, overLines: overLines(m.index), closeOf, wider: true, literal: { found: false } });
+    const value = lateToken(text, from, { around, overLines: overLines(m.index), closeOf, wider: true, literal: { found: false } });
     const found = withinStrings(text, from, value.end, around, value.spans);
     append(spans, found);
     // No further than what was hidden: a header past the end of this one's string is still to be read.
@@ -2674,23 +2991,74 @@ function credentialHeaderSpans(text: string): Span[] {
   return spans;
 }
 
+/**
+ * The credential of a header that the other rules do not see: one of the gateway's own, one whose spaces or colon
+ * are escaped, as `Authorization:\ Bearer\ x`, one glued to its flag, as `-HAuthorization: Bearer x`, one after a
+ * written line break, or one quoted where those rules do not look for the quote.
+ */
+function credentialHeaderSpans(text: string): Span[] {
+  if (!NAMES_CREDENTIAL_HEADER.test(text)) return [];
+  const spans: Span[] = [];
+  for (const pattern of [QUOTED_FLAGGED_CREDENTIAL, QUOTED_GLUED_CREDENTIAL, LISTED_CREDENTIAL, QUOTED_SCHEME]) {
+    append(spans, quotedCredentialSpans(text, [], pattern, WIDE_GLUED_TO_QUOTE));
+  }
+  append(spans, bareCredentialSpans(text, CREDENTIAL_HEADER, (m) => isUnreadHeader(text, m)));
+  append(spans, bareCredentialSpans(text, QUOTED_NAME, () => true));
+  append(spans, bareCredentialSpans(text, OWN_PLAIN, () => true));
+  return spans;
+}
+
+/** What the rule for a key, or a token, takes as its value: it reads over a written break, as that is no space. */
+const HEADER_RUN = /x-api-key\s*:\s*[^\s'"]+|Authorization\s*:\s*(?:Bearer|Basic)\s+[^\s,;]+/gi;
+/** A quoted header that holds only its name, with a value glued after it that starts with a dash. */
+const DASH_AFTER_NAME = new RegExp(String.raw`${GIVES_HEADER}(\\{0,7}["'])${KEY_HEADER}[ \t]*:[ \t]*\1(?=-)`, "gi");
+/** An option, or the command, that a rule of the last pass goes by. */
+const LAST_PASS_WORD = /--(?:oauth2-bearer|proxy-user|user)|-[#\w]{0,24}u(?![\w-])|curl/i;
+
+/**
+ * The credentials that are found before any rule replaces a part of the text: of a header after a written break whose
+ * name the value before it takes, as `Bearer a\nx-api-key: k` has it, and of `DASH_AFTER_NAME`, whose quote the rule
+ * for a key takes. The rest is `credentialHeaderSpans`, read last. None that holds a header's name, or a word, which is
+ * read then: hidden first, it would not be there.
+ */
+function earlyHeaderSpans(text: string): Span[] {
+  if (!NAMES_CREDENTIAL_HEADER.test(text)) return [];
+  const runs = [...text.matchAll(HEADER_RUN)];
+  let next = 0;
+  // Asked in the order of the headers, so the runs are passed once.
+  const isTaken = (m: RegExpExecArray): boolean => {
+    while (next < runs.length && runs[next].index + runs[next][0].length <= m.index) next += 1;
+    return next < runs.length && runs[next].index < m.index && ENDS_IN_WRITTEN_BREAK.test(text.slice(m.index - 2, m.index));
+  };
+  const spans = bareCredentialSpans(text, CREDENTIAL_HEADER, isTaken);
+  append(spans, bareCredentialSpans(text, DASH_AFTER_NAME, () => true));
+  return spans.filter(([from, to]) => {
+    const found = text.slice(from, to);
+    return !LAST_PASS_WORD.test(found) && !NAMES_CREDENTIAL_HEADER.test(found);
+  });
+}
+
 export function redactText(input: string): string {
-  return hideLast(redactPart(String(input ?? ""), [], []));
+  const text = String(input ?? "");
+  const late = lateSpans(text);
+  return hideLast(redactPart(text, [], [], late), late);
 }
 
 /**
  * The rules that read the whole text as the others leave it: curl's `-U` and `--proxy-user`, the arguments after a
- * command line that runs curl, a header with escaped spaces or glued to its `-H`, and `--oauth2-bearer`. Nothing
- * else reads the text after them, so they only hide more.
+ * command line that runs curl, a header with escaped spaces or glued to its `-H`, and the late options. Nothing else
+ * reads the text after them, so they only hide more. `late` is what `lateSpans` found, moved to where it is in `text`:
+ * no rule at all reads the text without it.
  */
-function hideLast(text: string): string {
-  const read = hideQuotedPasswords(text);
+function hideLast(text: string, late: Span[]): string {
+  const read = hideQuotedPasswords(text, late);
   const spans = commandLineSpans(read);
   append(spans, proxyUserSpans(read));
-  const hidden = redactSpans(read, spans.map((span) => overKeyMark(read, overMark(read, span))));
-  // Both over the same text: hidden first, a header's credential could be the option that the other goes by.
-  const last = bearerSpans(hidden);
+  const hidden = redactSpans(read, spans.map((span) => overKeyMark(read, overMark(read, span))), late);
+  // All over the same text: hidden first, a header's credential could be the option that another goes by.
+  const last = lateOptionSpans(hidden);
   append(last, credentialHeaderSpans(hidden));
+  append(last, late);
   return redactSpans(hidden, last.map((span) => overKeyMark(hidden, overMark(hidden, span))));
 }
 
@@ -2744,13 +3112,14 @@ interface Whole {
 
 /**
  * `redactText` over a text, or a part of a longer one that starts inside the strings `outer`, which the lenient
- * reading of them makes `lenientOuter`. `whole` is what is told of it from before the part.
+ * reading of them makes `lenientOuter`. `late` are places in it that are hidden later, and moved here with their text.
+ * `whole` is what is told of it from before the part.
  */
-function redactPart(text: string, outer: readonly string[], lenientOuter: readonly string[], whole?: Whole): string {
+function redactPart(text: string, outer: readonly string[], lenientOuter: readonly string[], late: Span[], whole?: Whole): string {
   let s = text;
-  s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, "[REDACTED PRIVATE KEY]");
+  s = replaceMoving(s, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----/g, () => KEY_MARK, late);
   // A body cut before its END line (a long file read) is still a key.
-  s = s.replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, "[REDACTED PRIVATE KEY]");
+  s = replaceMoving(s, /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*$/, () => KEY_MARK, late);
   // Read before the header rules take the backslashes it goes by, and hidden with the rest, so that no rule reads less.
   const own = curlCommands(s);
   const fromWhole = s === text ? whole : undefined;
@@ -2761,14 +3130,16 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   append(tails, fromWhole?.listSpans ?? []);
   append(tails, escapedKeySpliceSpans(s));
   append(tails, urlPasswordSpans(s));
-  s = hideHeaderValue(s, API_KEY_HEADER, tails);
+  append(tails, earlyHeaderSpans(s));
+  const moving = [...tails, ...late];
+  s = hideHeaderValue(s, API_KEY_HEADER, moving);
   // A value is taken up to its first backslash: `optionSpans` reads what that escapes.
-  s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, tails);
+  s = replaceMoving(s, PLAIN_OPTION_VALUE, (_match, name) => `${name}[REDACTED]`, moving);
   // curl's `-u user:pass`; a bare `-u name` (git, sort) carries no password.
-  s = hideHeaderValue(s, USER_PASSWORD, tails);
-  s = replaceMoving(s, /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, () => "[REDACTED]", tails);
-  s = replaceMoving(s, /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, () => "[REDACTED]", tails);
-  s = hideHeaderValue(s, AUTHORIZATION_HEADER, tails);
+  s = hideHeaderValue(s, USER_PASSWORD, moving);
+  s = replaceMoving(s, /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g, () => "[REDACTED]", moving);
+  s = replaceMoving(s, /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/g, () => "[REDACTED]", moving);
+  s = hideHeaderValue(s, AUTHORIZATION_HEADER, moving);
   // Every rule here reads the same text, so none can remove what another goes by: a quoted assignment
   // can run over a later pair's key, a pair's value can hold the name of an assignment, and one with a
   // raw line break in it the name of a line.
@@ -2780,10 +3151,9 @@ function redactPart(text: string, outer: readonly string[], lenientOuter: readon
   // Apart from `pairs`: a line's value is dropped where one of those covers it, and these are only to add.
   const broken = [...pairSpans(s, strict, BROKEN_PAIR_HEAD), ...barePairSpans(s, strict, BROKEN_BARE_PAIR_HEAD)];
   const others = [...readingSpans(s, strict), ...lenientSpans, ...broken, ...everySplicedSpan(s, outer), ...continuedSpans(s), ...tails];
-  s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)]);
-  s = s.replace(/\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, "[REDACTED]");
-  s = s.replace(URL_PASSWORD, "$1$2:[REDACTED]@");
-  return s;
+  s = redactSpans(s, [...others, ...pairs, ...outsidePairs(s, lines, pairs)], late);
+  s = replaceMoving(s, /\b((?:sk|pk|rk|xox[baprs]|gh[pousr]|glpat|hf|api)[-_][A-Za-z0-9._-]{8,})\b/g, () => REDACTED_MARK, late);
+  return replaceMoving(s, URL_PASSWORD, (match) => `${match.slice(0, match.indexOf(":", match.indexOf("//")))}:${REDACTED_MARK}@`, late);
 }
 
 /** Tells the parts of `spans`, sorted by where they start, that are in `[from, to)`, as places in that part. Asked in order of `from`. */
@@ -3343,6 +3713,10 @@ export function redactLargeText(input: string): string {
   const isCurls = curlCommands(withoutKeys);
   const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
+  const lateIn = spansInOrder(lateSpans(withoutKeys));
+  const late: Span[] = [];
+  let carryLate: Span[] = [];
+  let kept = 0;
   let carry = "";
   for (let from = 0; from < withoutKeys.length;) {
     const seam = Math.max(0, from - REDACT_SEAM);
@@ -3351,16 +3725,24 @@ export function redactLargeText(input: string): string {
     const to = cutAt(cuttable, from, openAt(from), twoCutReadings ? openForCutAt(from) : undefined);
     const start = from;
     const whole: Whole = { isCurls: (at) => isCurls(start + at), listSpans: listSpansIn(from, to) };
-    const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from), whole);
-    const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam, lenientAroundSeam) + chunk.slice(REDACT_SEAM);
+    const chunkLate = lateIn(from, to);
+    const chunk = redactPart(withoutKeys.slice(from, to), openAt(from), lenientAt(from), chunkLate, whole);
+    const before = carry.length;
+    const currentLate = [...carryLate, ...chunkLate.map(([a, b]): Span => [a + before, b + before])];
+    const current = redactPart(carry + chunk.slice(0, REDACT_SEAM), aroundSeam, lenientAroundSeam, currentLate) + chunk.slice(REDACT_SEAM);
     from = to;
     if (from >= withoutKeys.length) {
       pieces.push(current);
+      append(late, currentLate.map(([a, b]): Span => [a + kept, b + kept]));
       break;
     }
     const keep = Math.max(0, current.length - REDACT_SEAM);
     pieces.push(current.slice(0, keep));
     carry = current.slice(keep);
+    // What reaches into the text carried over moves with it, when that is redacted again.
+    append(late, currentLate.filter(([, b]) => b <= keep).map(([a, b]): Span => [a + kept, b + kept]));
+    carryLate = currentLate.filter(([, b]) => b > keep).map(([a, b]): Span => [a - keep, b - keep]);
+    kept += keep;
   }
-  return hideLast(pieces.join(""));
+  return hideLast(pieces.join(""), late);
 }

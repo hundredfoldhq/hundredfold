@@ -61,6 +61,19 @@ so. A Todo has a fixed time or a preferred time, never both.
 - **Mark work done on a phone:** in Agenda, or in Month's list for a day, swipe its row left or right, and let go once the space behind it
   turns green. The notice that follows has **Undo**. It works on events you turned into a Todo too. In Day, a swipe changes the day.
 
+### Done on the calendar and done on the board
+
+The two go together:
+
+- **Close a Todo** and its blocks and events on the calendar read as done. They stay at the time they had, so
+  the calendar shows what was done, and other work may be planned in that time. Reopen the Todo and they are open again, unless
+  something else has taken their time: those go, and an auto-scheduled Todo is planned again. A repeating Todo's later days are not changed. Cancel a Todo, or skip a repeating one, and its
+  coming blocks go.
+- **Mark the last of a Todo's work done** and the Todo moves to done. The last means that no other block of it is still
+  to come, and, for an auto-scheduled Todo, no estimated time is left to place. **Undo** opens the Todo again.
+- The Todo stays where it is if it cannot be closed, for example while it has open sub-Todos, and the notice says why.
+  A block marked done by an agent never closes a Todo.
+
 A block you place or move is **pinned**: nothing moves it until you press **Unpin**. To pin a block where it is, press **Pin here**.
 
 If a block passes and you did not mark it done, it does not count as progress. The work is planned again.
@@ -70,7 +83,9 @@ If a block passes and you did not mark it done, it does not count as progress. T
 Mark a block done, or close its Todo, before the block ends, and the work after it moves up at once:
 
 - The block ends now. **Mark done** still counts its whole length as progress; closing the Todo adds none.
-- A block you mark done before it has started leaves the calendar, and its progress stays on the Todo.
+- A block that has not started when its Todo is done stays where it was, shown as done, and no longer holds its time. The same goes
+  for the last of a Todo's work, marked done early, when the Todo itself has to stay open.
+- A block you mark done before it has started, while the Todo has more work to come, leaves the calendar. Its progress stays on the Todo.
 - The next work that may move takes the free time, then the work after that. This includes blocks that start within the hour.
 - Pinned blocks, fixed times, meetings, breaks, daily caps and work with a preferred time stay as they are.
 - Time that was already free stays free. To close those gaps too, use **Re-plan from now**.

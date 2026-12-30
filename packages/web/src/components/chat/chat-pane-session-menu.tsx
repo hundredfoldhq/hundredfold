@@ -7,15 +7,20 @@ import { SessionRowMenu, SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SE
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Session } from '@/components/chat/session-signals'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
+import { askConfirm, askText } from '@/lib/ask'
 import { isTerminalSession } from '@/lib/terminal-session'
 import { openExternal } from '@/platform'
 import type { ViewMode } from '@/lib/view-mode'
 
 async function renamePane(title: string, sessionId: string, actions: PaneSessionActions, onRenamed: (title: string) => void): Promise<void> {
-  const next = window.prompt('Rename chat', title)?.trim()
+  const next = (await askText({ title: 'Rename chat', value: title, action: 'Rename' }))?.trim()
   if (!next || next === title) return
   onRenamed(next)
   try { await actions.rename(sessionId, next) } catch { onRenamed(title) }
+}
+
+async function deletePane(session: Session, actions: PaneSessionActions): Promise<void> {
+  if (await askConfirm({ title: 'Delete this session?', action: 'Delete', destructive: true })) actions.delete(session.id, { console: isTerminalSession(session) })
 }
 
 interface ChatPaneSessionMenuProps {
@@ -116,7 +121,7 @@ function PaneMenuContent({ title, session, actions, onRenamed }: Pick<ChatPaneSe
       onStop={() => actions.stop(session.id)}
       onCopyId={() => actions.copyId(session.id)}
       beforeDelete={<PaneDeveloperItems session={session} actions={actions} />}
-      onDelete={() => { if (window.confirm('Delete this session?')) actions.delete(session.id, { console: isTerminalSession(session) }) }}
+      onDelete={() => { void deletePane(session, actions) }}
     />
   )
 }

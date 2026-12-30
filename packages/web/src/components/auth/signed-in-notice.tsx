@@ -1,7 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react"
 import { getAuthState, logoutBrowser } from "@/lib/auth"
 import { AccountPageFrame } from "./account-page-parts"
-import { ErrorBanner, submitClass } from "./account-form-parts"
+import { submitClass } from "./account-form-parts"
+import { Banner } from "@/components/ui/banner"
 
 /* A browser holding a board member's session cannot use the public account forms: the gateway answers
  * their sign-in, invite and reset calls with 403, because those routes are outside what a member may call.
@@ -29,7 +30,7 @@ export function SignedInNotice({ name, onSignOut }: { name: string; onSignOut: (
       <p className="px-[var(--space-4)] text-pretty text-[length:var(--text-subheadline)] text-[var(--text-secondary)]">
         You&rsquo;re signed in as {name}. Sign out to continue.
       </p>
-      {failed && <ErrorBanner>Couldn&rsquo;t sign out. Try again.</ErrorBanner>}
+      {failed && <Banner level="error" aria-live="polite" className="animate-auth-reveal">Couldn&rsquo;t sign out. Try again.</Banner>}
       <button type="button" data-testid="signed-in-sign-out" disabled={busy} onClick={() => void signOut()} className={submitClass}>
         {busy ? "Signing out..." : "Sign out"}
       </button>

@@ -11,6 +11,7 @@ import { TodoDetachError, detachTodoSession, reattachTodoSession } from "@/lib/t
 import { useTodoCapabilities } from "@/hooks/use-todo-capabilities"
 import { displayNameOf, formatRelativeTime } from "../util"
 import { useViewer } from "../attribution"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /**
  * Detaching a session from a Todo, and taking it back.
@@ -137,10 +138,10 @@ function StopChoiceDialog({ controller }: { controller: TodoDetachController }) 
 export function DetachRefusal({ controller }: { controller: TodoDetachController }) {
   if (!controller.refusal) return null
   return (
-    <div role="alert" data-testid="todo-detach-refusal" className="flex items-start gap-2 py-1 text-[12px] text-[var(--system-red)]">
+    <InlineMessage level="error" size="caption" as="div" data-testid="todo-detach-refusal" className="flex items-start gap-2 py-1 text-[12px]">
       <span className="min-w-0 flex-1" data-testid="todo-detach-refusal-message">{controller.refusal.message}</span>
       <button type="button" aria-label="Dismiss message" onClick={controller.dismiss} className="focus-outline flex-none rounded-[5px] px-1 outline-none">×</button>
-    </div>
+    </InlineMessage>
   )
 }
 

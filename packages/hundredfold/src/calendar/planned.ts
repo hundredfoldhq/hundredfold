@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import type { WorkItem } from "../work-items/store.js";
 import { isPlaced } from "./apply.js";
 import { resolveCalendarOwner, type CalendarCaller } from "./caller.js";
+import { holdingBlocks } from "./done-ahead.js";
 import { ownerIsActive } from "./owner-active.js";
 import { NOT_SCHEDULED_WORDS, OWN_REASONS, whyText, type NotScheduledWhy } from "./not-scheduled.js";
 import { listBlocks, type WorkBlock } from "./placement-store.js";
@@ -186,7 +187,7 @@ export function nextBlocksOf(
     const known = byOwner.get(owner);
     if (known) return known;
     const grouped = new Map<string, WorkBlock[]>();
-    for (const block of listBlocks(db, owner)) if (Date.parse(block.end) > now) grouped.set(block.todoId, [...(grouped.get(block.todoId) ?? []), block]);
+    for (const block of holdingBlocks(db, owner, now)) if (Date.parse(block.end) > now) grouped.set(block.todoId, [...(grouped.get(block.todoId) ?? []), block]);
     byOwner.set(owner, grouped);
     return grouped;
   };

@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { SubagentEntry, SubagentTranscriptResponse } from "../shared/subagent-transcript.js";
-import { mergeToolDetail, toolEndDetail, toolStartDetail } from "../shared/tool-detail.js";
+import { mergeToolDetail, redactedInputStart, redactedStart, toolEndDetail, toolOutputText, toolStartDetail } from "../shared/tool-detail.js";
 
 /** What the gateway reads of a transcript, from its end: a long sub-agent is shown from where this starts. */
 export const SUBAGENT_READ_BYTES = 4 * 1024 * 1024;
@@ -29,15 +29,13 @@ function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max)}…` : text;
 }
 
-function instant(value: unknown): string | null {
-  return typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null;
+/** `clip` of a tool call's text, redacted before it is cut. One character past `max` is read to tell whether more followed. */
+function clipRedacted(text: string, max: number): string {
+  return clip(redactedStart(text, max + 1), max);
 }
 
-/** A tool result's text: a string, or the text blocks of a list. */
-function resultText(content: unknown): string {
-  if (typeof content === "string") return content;
-  if (!Array.isArray(content)) return "";
-  return content.map((part) => (record(part)?.type === "text" ? String(record(part)?.text ?? "") : "")).join("");
+function instant(value: unknown): string | null {
+  return typeof value === "string" && !Number.isNaN(Date.parse(value)) ? value : null;
 }
 
 /** The call's input as a short line or two: the command, path or pattern when it has one, else its JSON. */
@@ -45,9 +43,9 @@ function inputSummary(input: unknown): string {
   const fields = record(input);
   if (!fields) return "";
   for (const key of ["command", "file_path", "path", "pattern", "url", "query", "description", "prompt"]) {
-    if (typeof fields[key] === "string" && fields[key]) return clip(fields[key] as string, INPUT_MAX);
+    if (typeof fields[key] === "string" && fields[key]) return clipRedacted(fields[key] as string, INPUT_MAX);
   }
-  return Object.keys(fields).length ? clip(JSON.stringify(fields), INPUT_MAX) : "";
+  return Object.keys(fields).length ? clip(redactedInputStart(fields, INPUT_MAX + 1), INPUT_MAX) : "";
 }
 
 interface Fold {
@@ -55,6 +53,7 @@ interface Fold {
   tools: Map<string, Extract<SubagentEntry, { kind: "tool" }>>;
 }
 
+/** Prompt and answer text is shown as written, as the chat's own is; a tool call's input and result are redacted. */
 function addText(fold: Fold, role: "user" | "assistant", text: string, at: string | null): void {
   const trimmed = text.trim();
   if (!trimmed) return;
@@ -72,7 +71,7 @@ function addToolUse(fold: Fold, block: Raw, id: string, at: string | null): void
 function addToolResult(fold: Fold, block: Raw, id: string): void {
   const call = fold.tools.get(id);
   if (!call) return;
-  call.result = clip(resultText(block.content), RESULT_MAX);
+  call.result = clipRedacted(toolOutputText(block.content), RESULT_MAX);
   call.isError = block.is_error === true;
   const detail = mergeToolDetail(call.detail, toolEndDetail({ output: block.content, isError: call.isError }));
   if (detail) call.detail = detail;

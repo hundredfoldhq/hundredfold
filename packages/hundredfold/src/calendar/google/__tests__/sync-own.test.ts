@@ -87,6 +87,35 @@ describe("writing to the dedicated calendar", () => {
     expect(own().map((event) => event.summary)).toEqual(["My own note"]);
   });
 
+  it("removes the event of work marked done early on a Todo that stays open, and does not write it back once its time has passed", async () => {
+    const id = await createTodo({ title: "Parent" });
+    await createTodo({ title: "Child", parentId: id });
+    const { block } = await expectStatus(call("POST", "/api/calendar/blocks", { todoId: id, start: at(MONDAY, "14:00"), end: at(MONDAY, "15:00") }), 201);
+    await h.sync();
+    expect(own().map((event) => event.summary)).toEqual(["Parent"]);
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${block.id}`, { doneMin: 60 }), 200);
+    await h.sync();
+    expect((await todoOf(id)).status).not.toBe("done");
+    expect(own()).toEqual([]);
+    for (const time of ["14:30", "14:57", "16:00"]) {
+      vi.setSystemTime(new Date(at(MONDAY, time)));
+      await h.sync();
+      expect(own(), time).toEqual([]);
+    }
+    expect(spans(await blocksOf(id))).toEqual(["04 14:00-15:00"]);
+  });
+
+  it("keeps the event of work marked done after its time", async () => {
+    const id = await createTodo({ title: "Parent" });
+    await createTodo({ title: "Child", parentId: id });
+    const { block } = await expectStatus(call("POST", "/api/calendar/blocks", { todoId: id, start: at(MONDAY, "09:00"), end: at(MONDAY, "10:00") }), 201);
+    await h.sync();
+    vi.setSystemTime(new Date(at(MONDAY, "11:00")));
+    await expectStatus(call("PATCH", `/api/calendar/blocks/${block.id}`, { doneMin: 60 }), 200);
+    await h.sync();
+    expect(own().map((event) => event.summary)).toEqual(["Parent"]);
+  });
+
   it("does not make a second calendar, and says when the one it made is gone", async () => {
     await blockTodo();
     await h.sync();

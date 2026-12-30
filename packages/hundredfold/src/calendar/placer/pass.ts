@@ -5,7 +5,8 @@
  * Never moved: a block that has started (FR-031), a pinned block (FR-022,
  * SC-007), one with work marked done, and one whose Todo the snapshot does not
  * know. Two things still change what a person set: a fixed block follows its
- * Todo's fixed time, and a closed Todo loses its future blocks (FR-028).
+ * Todo's fixed time, and a closed Todo loses its future blocks (FR-028). Those a
+ * done one had before they began are not in the snapshot: they stay (done-ahead.ts).
  */
 
 import { ceilGrid, GRID_MIN, type Calendar } from "./free.js"

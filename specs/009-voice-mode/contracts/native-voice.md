@@ -7,7 +7,7 @@ client handles audio itself.
 
 | Command | Input | Result |
 |---|---|---|
-| `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` (a permission request that fails, or that nothing answers within Android's two-minute wait, has its own code, not `permission-denied`) |
+| `voice_start` | `{ target, sessionId, mode, token? }` | `{ ok }`, or an error code: `permission-denied`, `not-paired`, `unsupported`, `voice-busy`, `voice-cancelled`, `voice-audio-stuck`, `invalid-path`, `invalid-request`, `transport-failed` (`permission-denied` means the microphone was refused; a permission request that fails, is interrupted, or that nothing answers within Android's two-minute wait, has its own code) |
 | `voice_stop` | `{ token? }`, or nothing | `{ ok }` (`invalid-request` for a malformed token) |
 | `voice_ptt` | `{ down: boolean }` | `{ ok }` |
 | `voice_decision_reply` | `{ decisionId: string, reply: "yes" \| "no" \| "cancel" }` | `{ ok }` (`invalid-request` for any other word or an id that is not 1-64 letters, digits, `-` or `_`) |
@@ -173,7 +173,7 @@ feature.
 | Sound cue | `AVAudioPlayerNode` of its own, looped; never in the speech queue | `AudioTrack` of its own (static, looped) on the capture's audio session; never in the speech queue |
 | Onset detector | RMS over 20 ms frames, `minSpeechMs` hold (same parameters as `ready.onset`) | same |
 | Lock-screen control | Now Playing info ("Voice mode on"), remote `pause` → user pause, `play` → user resume, `togglePlayPause` → toggle, `stop` → `voice_stop` | notification action "Stop" → `voice_stop` |
-| Permissions | `NSMicrophoneUsageDescription` | `RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS` |
+| Permissions | `NSMicrophoneUsageDescription` | `RECORD_AUDIO`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_MICROPHONE`, `POST_NOTIFICATIONS` (asked for, not required: without it the service runs and Android hides its notification) |
 
 The listener's own pause is separate from an interruption. On iOS 17+ the app runs in
 `.playAndRecord` / `.voiceChat`, which the system treats as a call, so an AirPods stem press is the

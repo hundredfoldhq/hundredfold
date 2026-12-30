@@ -12,6 +12,7 @@ import type { SprintWire, WorkItemSprintRefWire } from "@/lib/sprint-api"
 import { RailRow } from "../task-page/rail-rows"
 import { MenuCheck } from "../filter-chips"
 import { keptByClosedSprint, sprintErrorMessage, useSetWorkItemSprint, useSprints } from "./use-sprints"
+import { InlineMessage } from "@/components/ui/inline-message"
 
 /* The task rail's Sprint row: which sprint the Todo is in, and the menu that
  * moves it to another one or out of any. A sub-task has no sprint of its own —
@@ -50,9 +51,9 @@ export function SprintRailRow({ detail, editable }: { detail: WorkItemDetailWire
         />
       </DropdownMenu>
       {move.isError && (
-        <div role="alert" className="pt-1 text-[length:var(--text-caption1)] text-[var(--system-red)]">
+        <InlineMessage level="error" size="caption" as="div" className="pt-1">
           {sprintErrorMessage(move.error, "Couldn't move the Todo")}
-        </div>
+        </InlineMessage>
       )}
     </div>
   )

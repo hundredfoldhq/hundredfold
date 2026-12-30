@@ -1,3 +1,5 @@
+import { latestNotice } from "@/test/notices"
+import { Notices } from "@/components/ui/notices"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import "@/test/preload-menus"
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react"
@@ -119,6 +121,7 @@ function renderBoard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
   const view = render(
     <QueryClientProvider client={client}>
+      <Notices />
       <CascadeCloseHost />
       <MemoryRouter initialEntries={["/todos/b/platform"]}>
         <HistoryProbe />
@@ -250,7 +253,7 @@ describe("right-clicking a card on the board", () => {
 
     fireEvent.click(screen.getByTestId("board-card-move-in_review"))
 
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/Todo changed since you opened it/))
+    await waitFor(() => expect(latestNotice()).toMatch(/Todo changed since you opened it/))
     expect(screen.getByTestId("board-column-executing").contains(screen.getByTestId("board-card-TSK-3"))).toBe(true)
   })
 
@@ -322,7 +325,7 @@ describe("right-clicking a card on the board", () => {
     fireEvent.click(screen.getByRole("menuitem", { name: /Move to Done/ }))
     await answerCascadeClose("confirm")
 
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/Todo changed since you opened it/))
+    await waitFor(() => expect(latestNotice()).toMatch(/Todo changed since you opened it/))
     expect(screen.getByTestId("board-column-executing").contains(screen.getByTestId("board-card-TSK-3"))).toBe(true)
   })
 
@@ -548,7 +551,7 @@ describe("Dispatch later on a card's menu", () => {
     const when = new Date(at as string)
     expect([when.getHours(), when.getMinutes()]).toEqual([1, 0])
     expect(when.getTime()).toBeGreaterThan(Date.now())
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toMatch(/^TSK-1: dispatch scheduled for /))
+    await waitFor(() => expect(latestNotice()).toMatch(/^TSK-1: dispatch scheduled for /))
   })
 
   it("opens the date and time picker from Pick date & time…, and schedules what is confirmed", async () => {
@@ -616,7 +619,7 @@ describe("Dispatch on a card's menu", () => {
       const moved = screen.getByTestId("board-card-TSK-1")
       expect(screen.getByTestId("board-column-executing").contains(moved)).toBe(true)
     })
-    expect(screen.getByTestId("board-callout").textContent).toBe("TSK-1: Dispatcher started")
+    expect(latestNotice()).toBe("TSK-1: Dispatcher started")
     expect(screen.queryByTestId("task-probe")).toBeNull()
   })
 
@@ -671,13 +674,13 @@ describe("Dispatch on a card's menu", () => {
     expect(screen.queryByTestId("board-card-dispatch")).toBeNull()
   })
 
-  it("shows the gateway's refusal in the board's callout and leaves the card where it is", async () => {
+  it("shows the gateway's refusal in a notice and leaves the card where it is", async () => {
     dispatchTodo.mockRejectedValue(new ApiError(409, "Todo TSK-1 is already being worked by someone"))
     renderBoard()
     rightClick(await screen.findByTestId("board-card-TSK-1"))
     await menuOf()
     fireEvent.click(screen.getByTestId("board-card-dispatch"))
-    await waitFor(() => expect(screen.getByTestId("board-callout").textContent).toContain("already being worked"))
+    await waitFor(() => expect(latestNotice()).toContain("already being worked"))
     expect(screen.getByTestId("board-column-backlog").contains(screen.getByTestId("board-card-TSK-1"))).toBe(true)
   })
 
@@ -763,7 +766,7 @@ describe("useDispatchWorkItem", () => {
     dispatchTodo.mockImplementation((id: string) => new Promise((resolve) => { finishers.set(id, resolve) }))
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
     const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    const { result } = renderHook(() => useDispatchWorkItem(() => {}), { wrapper })
+    const { result } = renderHook(() => useDispatchWorkItem(), { wrapper })
 
     act(() => {
       result.current.dispatch("TSK-1")
