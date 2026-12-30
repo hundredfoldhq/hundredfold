@@ -1,0 +1,285 @@
+/** Undoes what a step did to the block tree. The rules are in `changes.ts`. */
+import { isDeepStrictEqual } from "node:util"
+import type { Added, Place, Ref, Removed, Snap } from "./change-types.js"
+import {
+  build,
+  filtered,
+  idsIn,
+  linkCopies,
+  live,
+  plain,
+  snapshot,
+  spanIds,
+  unitKey,
+  untouched,
+} from "./change-values.js"
+import {
+  addRef,
+  childList,
+  childRefs,
+  fallbackParent,
+  indexFor,
+  isWithin,
+  parentsOf,
+  removeRefs,
+} from "./change-tree.js"
+import { entryOf } from "./change-record.js"
+import { current } from "./change-undo-content.js"
+import type { UndoContext } from "./change-context.js"
+
+/** Blocks whose place was dealt with as a change of kind. */
+export interface Swapped {
+  old: Set<string>
+  fresh: Set<string>
+  /** By new id, what the change started with, and every id the block had on the way. */
+  pairs: Map<string, { gone: Removed; came: Added; chain: string[] }>
+}
+
+const withEntry = (snap: Snap, key: string, value: Snap): Snap =>
+  snap.kind !== "map"
+    ? snap
+    : { kind: "map", entries: snap.entries.map(([name, was]) => [name, name === key ? value : was]) }
+
+const without = (snap: Snap, keys: string[]): unknown =>
+  snap.kind === "map" ? plain({ kind: "map", entries: snap.entries.filter(([name]) => !keys.includes(name)) }) : null
+
+/** A block with no children, its text and settings as `snap` has them. */
+function createBlock(context: UndoContext, id: string, snap: Snap): void {
+  const childless = withEntry(snap, "sys:children", { kind: "list", runs: [] })
+  context.blocks.set(id, build(childless) as never)
+  linkCopies(childless, context.blocks.get(id), context.restored)
+}
+
+/** Settings as the change left them: the new block as made, with what the change set on it afterwards. */
+function expected(context: UndoContext, came: Added): Snap {
+  if (came.snap.kind !== "map") return came.snap
+  const entries = new Map(came.snap.entries)
+  for (const { values } of context.record.steps) {
+    for (const change of values) {
+      if (change.path.length !== 1 || change.path[0] !== came.id) continue
+      if (change.after) entries.set(change.key, change.after)
+      else entries.delete(change.key)
+    }
+  }
+  return { kind: "map", entries: [...entries] }
+}
+
+/** The old kind with the new block's text as it is now, or null if the kind has to stay. */
+function oldKind(context: UndoContext, gone: Removed, came: Added): Snap | null {
+  const block = context.blocks.get(came.id)
+  if (!block || context.blocks.has(gone.id)) return null
+  const skip = ["prop:text", "sys:children"]
+  const now = snapshot(block, live)
+  if (!isDeepStrictEqual(without(now, skip), without(expected(context, came), skip))) return null
+  const text = entryOf(now, "prop:text")
+  if (!text) return filtered(gone.snap, current(context))
+  if (entryOf(gone.snap, "prop:text")) return withEntry(gone.snap, "prop:text", text)
+  return idsIn(text).length ? null : gone.snap
+}
+
+/** Puts the old block where the new one stands, with the new one's children. */
+function swapBack(context: UndoContext, gone: Removed, came: Added, snap: Snap): void {
+  const { blocks } = context
+  const children = childRefs(childList(blocks, came.id) as never)
+  createBlock(context, gone.id, snap)
+  for (const parent of parentsOf(blocks).get(came.id) ?? []) {
+    const refs = childRefs(childList(blocks, parent) as never)
+    const index = refs.findIndex((entry) => entry.child === came.id)
+    const ref = addRef(blocks, parent, gone.id, index)
+    // A move the change made of the new block is now a move of the old one.
+    context.restored(refs[index].ref, ref)
+    if (gone.place) context.restored(gone.place.ref, ref)
+  }
+  removeRefs(blocks, came.id)
+  blocks.delete(came.id)
+  for (const { child, ref } of children) context.restored(ref, addRef(blocks, gone.id, child))
+  context.renames.set(came.id, gone.id)
+}
+
+/** A block converted twice in one change went from its first id to its last. */
+function chains(replaced: [string, string][]): Map<string, string[]> {
+  const byLast = new Map<string, string[]>()
+  for (const [oldId, newId] of replaced) {
+    const chain = byLast.get(oldId) ?? [oldId]
+    byLast.delete(oldId)
+    byLast.set(newId, [...chain, newId])
+  }
+  return byLast
+}
+
+export function undoKindChanges(context: UndoContext): Swapped {
+  const swapped: Swapped = { old: new Set(), fresh: new Set(), pairs: new Map() }
+  const steps = context.record.steps
+  for (const [newId, chain] of chains(context.record.replaced)) {
+    const gone = steps.flatMap((step) => step.removed).find((block) => block.id === chain[0])
+    const came = steps.flatMap((step) => step.added).find((block) => block.id === newId)
+    // A change that removed the new block too just removed the old one.
+    const removedAgain = steps.some((step) => step.removed.some((block) => block.id === newId))
+    if (!gone || !came || removedAgain) continue
+    for (const id of chain.slice(0, -1)) swapped.old.add(id)
+    for (const id of chain.slice(1)) swapped.fresh.add(id)
+    swapped.pairs.set(newId, { gone, came, chain })
+    const snap = oldKind(context, gone, came)
+    if (snap) swapBack(context, gone, came, snap)
+    // The kind stays: what belonged under the old block belongs under the new one.
+    else context.renames.set(gone.id, newId)
+  }
+  return swapped
+}
+
+interface Placement {
+  id: string
+  place: Place
+  up: string[]
+  /** Where the block was before the undo took it out to move it. */
+  left?: { parent: string; index: number }
+}
+
+/** What the whole change did to one block that was there before it. */
+interface Net {
+  /** Where it stood before the change. */
+  from?: Place
+  up: string[]
+  /** The reference the change left it with. */
+  to?: Ref
+  removed?: Removed
+}
+
+/**
+ * A change that moved a block twice is one move, from where it began to where it ended: undone a step at a
+ * time it could stop halfway, somewhere the block only passed through.
+ */
+function netChanges(context: UndoContext): Map<string, Net> {
+  const nets = new Map<string, Net>()
+  const added = new Set<string>()
+  const putIn = new Set(context.record.steps.flatMap((step) => spanIds(step.puts).map(unitKey)))
+  // A block the change made and took away again is gone, unless it went with somebody else's work in it.
+  const passing = (block: Removed) => added.has(block.id) && idsIn(block.snap).every((id) => putIn.has(unitKey(id)))
+  for (const step of context.record.steps) {
+    for (const block of step.added) added.add(block.id)
+    for (const block of step.removed) {
+      if (passing(block)) continue
+      const net = nets.get(block.id) ?? { from: block.place, up: block.up }
+      nets.set(block.id, { ...net, up: block.up, removed: block, to: undefined })
+    }
+    for (const { id, from, to } of step.moves) {
+      // A block the change made has no earlier place to go back to.
+      if (added.has(id) && !nets.has(id)) continue
+      const net = nets.get(id) ?? { from, up: [] }
+      // A change of kind lists a child under the new block before it drops the old one, so losing some
+      // other reference says nothing about the one the block was left with.
+      const lostIt = from && net.to && unitKey(from.ref) === unitKey(net.to.ref)
+      nets.set(id, { ...net, from: net.from ?? from, to: to ?? (lostIt ? undefined : net.to) })
+    }
+  }
+  return nets
+}
+
+/** The reference this change made, if nobody has moved the block since. */
+function refStill(context: UndoContext, id: string, to: Ref): { parent: string; index: number } | null {
+  const wanted = unitKey(context.follow(to.ref))
+  for (const parent of parentsOf(context.blocks).get(id) ?? []) {
+    const refs = childRefs(childList(context.blocks, parent) as never)
+    const index = refs.findIndex((entry) => entry.child === id && unitKey(entry.ref) === wanted)
+    if (index >= 0) return { parent, index }
+  }
+  return null
+}
+
+/** Takes a moved block out of where the change put it, if it can go back. */
+function lift(context: UndoContext, id: string, { from, to }: Net): Placement | null {
+  if (!from || !context.blocks.has(id)) return null
+  // A block whose old parent is gone stays where it is.
+  if (!context.blocks.has(context.block(from.parent))) return null
+  const placement = { id, place: from, up: [] }
+  if (!to) return parentsOf(context.blocks).has(id) ? null : placement
+  // Whether going back would close a loop is asked once every moved block is out.
+  const left = refStill(context, id, to)
+  if (!left) return null
+  childList(context.blocks, left.parent)?.delete(left.index, 1)
+  return { ...placement, left }
+}
+
+/** Going back would close a loop: the block stays where the change left it, if that is still outside it. */
+function leave(context: UndoContext, id: string, left: Placement["left"]): void {
+  if (!left) return
+  const { blocks } = context
+  const parent = isWithin(blocks, left.parent, id) ? fallbackParent(blocks) : left.parent
+  if (parent) addRef(blocks, parent, id, Math.min(left.index, childList(blocks, parent)?.length ?? 0))
+}
+
+function putBack(context: UndoContext, { id, place, up, left }: Placement): void {
+  const { blocks } = context
+  const home = [place.parent, ...up].map((parent) => context.block(parent)).find((parent) => blocks.has(parent))
+  const parent = home ?? fallbackParent(blocks)
+  if (!parent) return
+  if (isWithin(blocks, parent, id)) return leave(context, id, left)
+  const children = childList(blocks, parent)?.toArray() ?? []
+  const index = parent === context.block(place.parent) ? indexFor(children, place) : children.length
+  context.restored(place.ref, addRef(blocks, parent, id, index))
+}
+
+/** A move that is only a child changing sides as its parent's kind changed. */
+function partOfSwap(id: string, { from, to }: Net, { old, fresh }: Swapped): boolean {
+  if (old.has(id) || fresh.has(id)) return true
+  const leftOld = !from || old.has(from.parent)
+  const joinedNew = !to || fresh.has(to.parent)
+  return leftOld && joinedNew
+}
+
+/** A block the change converted and also moved goes back to where it was, whichever kind it now has. */
+function liftSwapped(context: UndoContext, { pairs }: Swapped): Placement[] {
+  const moves = context.record.steps.flatMap((step) => step.moves)
+  return [...pairs].flatMap(([newId, { gone, came, chain }]) => {
+    const own = moves.filter((move) => chain.includes(move.id))
+    if (!own.length) return []
+    const from = own.find((move) => move.from)?.from ?? gone.place
+    const to = own.filter((move) => move.id === newId && move.to).at(-1)?.to ?? came.place
+    const id = context.blocks.has(gone.id) ? gone.id : newId
+    const lifted = to && lift(context, id, { from, up: gone.up, to })
+    return lifted ? [lifted] : []
+  })
+}
+
+/** Removed blocks come back without children: each child is then put back by its own place. */
+function revive(context: UndoContext, id: string, { from, up, removed }: Net): Placement | null {
+  if (!removed || context.blocks.has(id)) return null
+  createBlock(context, id, filtered(removed.snap, current(context)))
+  return from ? { id, place: from, up } : null
+}
+
+/** Brings back removed blocks and returns moved ones. */
+export function undoTree(context: UndoContext, swapped: Swapped): void {
+  const nets = [...netChanges(context)]
+  const placements: Placement[] = []
+  for (const [id, { removed }] of nets) {
+    if (removed && !swapped.old.has(id)) context.willRestore(idsIn(removed.snap))
+  }
+  for (const [id, net] of nets) {
+    const back = swapped.old.has(id) ? null : revive(context, id, net)
+    if (back) placements.push(back)
+  }
+  for (const [id, net] of nets) {
+    const lifted = net.removed || partOfSwap(id, net, swapped) ? null : lift(context, id, net)
+    if (lifted) placements.push(lifted)
+  }
+  placements.push(...liftSwapped(context, swapped))
+  // In the order they stood in, so that a sibling is back before the one that goes after it.
+  placements.sort((a, b) => a.place.index - b.place.index)
+  for (const placement of placements) putBack(context, placement)
+}
+
+/** Removes the blocks the change added, unless somebody has put something of theirs in them. */
+export function removeAdded(context: UndoContext, swapped: Swapped): void {
+  const added = context.record.steps.flatMap((step) => step.added)
+  let waiting = added.filter((block) => !swapped.fresh.has(block.id) && context.blocks.has(block.id))
+  for (let count = -1; count !== waiting.length; ) {
+    count = waiting.length
+    waiting = waiting.filter((came) => {
+      if (!untouched(context.blocks.get(came.id), expected(context, came))) return true
+      removeRefs(context.blocks, came.id)
+      context.blocks.delete(came.id)
+      return false
+    })
+  }
+}

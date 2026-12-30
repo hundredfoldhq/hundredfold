@@ -1,0 +1,363 @@
+/**
+ * A plain model of a note, its edits, and what `changes.ts` says an undo leaves. It shares no code with the
+ * module under test. Every character typed is different, so a character is known by what it is, wherever
+ * split, join or a change of kind has taken it.
+ */
+
+export interface Char {
+  c: string
+  bold: boolean
+}
+
+export interface Block {
+  flavour: string
+  type?: string
+  checked?: boolean
+  text?: Char[]
+  children: string[]
+  /** Changes every time somebody moves the block. */
+  stamp: number
+}
+
+export interface Note {
+  blocks: Map<string, Block>
+}
+
+export type Op =
+  | { kind: "add"; id: string; parent: string; index: number; flavour: string; text: string }
+  | { kind: "delete"; id: string }
+  | { kind: "move"; id: string; parent: string; index: number }
+  | { kind: "nest"; id: string }
+  | { kind: "unnest"; id: string }
+  | { kind: "split"; id: string; at: number; newId: string }
+  | { kind: "join"; id: string }
+  | { kind: "turn"; id: string; newId: string }
+  | { kind: "prop"; id: string; key: "type" | "checked"; value: string | boolean }
+  | { kind: "type"; id: string; at: number; text: string }
+  | { kind: "erase"; id: string; at: number; length: number }
+  | { kind: "bold"; id: string; at: number; length: number; on: boolean }
+
+let stamps = 0
+
+const plainChars = (text: string): Char[] => [...text].map((c) => ({ c, bold: false }))
+
+export const clone = (note: Note): Note => ({ blocks: structuredClone(note.blocks) })
+
+export function parentOf(note: Note, id: string): string | undefined {
+  for (const [parent, block] of note.blocks) if (block.children.includes(id)) return parent
+  return undefined
+}
+
+export function within(note: Note, id: string, ancestor: string): boolean {
+  if (id === ancestor) return true
+  return note.blocks.get(ancestor)?.children.some((child) => within(note, id, child)) ?? false
+}
+
+function take(note: Note, id: string): void {
+  const parent = parentOf(note, id)
+  if (parent) {
+    const { children } = note.blocks.get(parent) as Block
+    children.splice(children.indexOf(id), 1)
+  }
+}
+
+function place(note: Note, id: string, parent: string, index: number): void {
+  take(note, id)
+  ;(note.blocks.get(parent) as Block).children.splice(index, 0, id)
+  ;(note.blocks.get(id) as Block).stamp = ++stamps
+}
+
+function drop(note: Note, id: string): void {
+  for (const child of [...(note.blocks.get(id) as Block).children]) drop(note, child)
+  take(note, id)
+  note.blocks.delete(id)
+}
+
+export function fresh(flavour: string, text: string): Block {
+  const block: Block = { flavour, children: [], stamp: ++stamps }
+  if (flavour !== "affine:divider") block.text = plainChars(text)
+  if (flavour === "affine:paragraph") block.type = "text"
+  if (flavour === "affine:list") Object.assign(block, { type: "bulleted", checked: false })
+  return block
+}
+
+type Apply<K extends Op["kind"]> = (note: Note, op: Extract<Op, { kind: K }>) => void
+
+const edits: { [K in Op["kind"]]: Apply<K> } = {
+  add(note, { id, parent, index, flavour, text }) {
+    note.blocks.set(id, fresh(flavour, text))
+    ;(note.blocks.get(parent) as Block).children.splice(index, 0, id)
+  },
+  delete: (note, { id }) => drop(note, id),
+  move: (note, { id, parent, index }) => place(note, id, parent, index),
+  nest(note, { id }) {
+    const { children } = note.blocks.get(parentOf(note, id) as string) as Block
+    const above = children[children.indexOf(id) - 1]
+    place(note, id, above, (note.blocks.get(above) as Block).children.length)
+  },
+  unnest(note, { id }) {
+    const parent = parentOf(note, id) as string
+    const grand = parentOf(note, parent) as string
+    const { children } = note.blocks.get(parent) as Block
+    for (const later of children.slice(children.indexOf(id) + 1)) {
+      place(note, later, id, (note.blocks.get(id) as Block).children.length)
+    }
+    take(note, id)
+    place(note, id, grand, (note.blocks.get(grand) as Block).children.indexOf(parent) + 1)
+  },
+  split(note, { id, at, newId }) {
+    const block = note.blocks.get(id) as Block
+    const parent = parentOf(note, id) as string
+    const right = (block.text as Char[]).splice(at)
+    const made: Block = { ...fresh(block.flavour, ""), text: right, type: block.type }
+    note.blocks.set(newId, made)
+    const siblings = (note.blocks.get(parent) as Block).children
+    siblings.splice(siblings.indexOf(id) + 1, 0, newId)
+    for (const child of [...block.children]) place(note, child, newId, made.children.length)
+  },
+  join(note, { id }) {
+    const block = note.blocks.get(id) as Block
+    const parent = parentOf(note, id) as string
+    const siblings = (note.blocks.get(parent) as Block).children
+    const index = siblings.indexOf(id)
+    ;(note.blocks.get(siblings[index - 1]) as Block).text?.push(...(block.text as Char[]))
+    for (const [offset, child] of [...block.children].entries()) place(note, child, parent, index + 1 + offset)
+    take(note, id)
+    note.blocks.delete(id)
+  },
+  turn(note, { id, newId }) {
+    const block = note.blocks.get(id) as Block
+    const flavour = block.flavour === "affine:list" ? "affine:paragraph" : "affine:list"
+    const made: Block = { ...fresh(flavour, ""), text: block.text, children: block.children, stamp: block.stamp }
+    note.blocks.set(newId, made)
+    const { children } = note.blocks.get(parentOf(note, id) as string) as Block
+    children[children.indexOf(id)] = newId
+    note.blocks.delete(id)
+  },
+  prop(note, { id, key, value }) {
+    Object.assign(note.blocks.get(id) as Block, { [key]: value })
+  },
+  type(note, { id, at, text }) {
+    ;(note.blocks.get(id) as Block).text?.splice(at, 0, ...plainChars(text))
+  },
+  erase(note, { id, at, length }) {
+    ;(note.blocks.get(id) as Block).text?.splice(at, length)
+  },
+  bold(note, { id, at, length, on }) {
+    for (const char of (note.blocks.get(id) as Block).text?.slice(at, at + length) ?? []) char.bold = on
+  },
+}
+
+export function applyOp(note: Note, op: Op): void {
+  ;(edits[op.kind] as Apply<Op["kind"]>)(note, op)
+}
+
+export interface Spot {
+  block: string
+  char: Char
+}
+
+export function charsOf(note: Note): Map<string, Spot> {
+  const all = new Map<string, Spot>()
+  for (const [block, { text }] of note.blocks) for (const char of text ?? []) all.set(char.c, { block, char })
+  return all
+}
+
+/** Kind changes others made, old id to new. */
+export type Renamed = Map<string, string>
+
+interface Undo {
+  before: Note
+  changed: Note
+  now: Note
+  renamed: Renamed
+  result: Note
+}
+
+function follow({ result, renamed }: Undo, id: string): string {
+  let current = id
+  while (!result.blocks.has(current) && renamed.has(current)) current = renamed.get(current) as string
+  return current
+}
+
+const settings = (block: Block): unknown => [block.flavour, block.type, block.checked]
+const sameSettings = (a: Block, b: Block): boolean => JSON.stringify(settings(a)) === JSON.stringify(settings(b))
+
+/** The change of kind goes back, unless somebody has changed the new block's settings or kind. */
+function undoTurn({ before, changed, result }: Undo, op: Extract<Op, { kind: "turn" }>): void {
+  const now = result.blocks.get(op.newId)
+  if (!now || !sameSettings(now, changed.blocks.get(op.newId) as Block)) return
+  const old = before.blocks.get(op.id) as Block
+  result.blocks.set(op.id, { ...old, text: now.text, children: now.children, stamp: now.stamp })
+  const { children } = result.blocks.get(parentOf(result, op.newId) as string) as Block
+  children[children.indexOf(op.newId)] = op.id
+  result.blocks.delete(op.newId)
+}
+
+function removeChar(note: Note, c: string): void {
+  for (const block of note.blocks.values()) {
+    const index = block.text?.findIndex((char) => char.c === c) ?? -1
+    if (index >= 0) block.text?.splice(index, 1)
+  }
+}
+
+/** Blocks the change removed come back, holding their old text less what others have since deleted. */
+function restoreBlocks(undo: Undo): string[] {
+  const { before, changed, now, result } = undo
+  const moved = charsOf(changed)
+  const present = charsOf(now)
+  const back: string[] = []
+  for (const [id, old] of before.blocks) {
+    if (changed.blocks.has(id) || result.blocks.has(id)) continue
+    const text = old.text?.flatMap((char) => {
+      if (!moved.has(char.c)) return [{ ...char }]
+      const spot = present.get(char.c)
+      if (!spot) return []
+      removeChar(result, char.c)
+      return [spot.char]
+    })
+    result.blocks.set(id, { ...old, text, children: [] })
+    back.push(id)
+  }
+  return back
+}
+
+/** Where a character that left `block` goes back to: after what stood before it, wherever that is now. */
+function homeOf(undo: Undo, block: string, index: number, taken: Set<string>): Block | undefined {
+  const { before, result } = undo
+  const text = before.blocks.get(block)?.text as Char[]
+  const present = charsOf(result)
+  const left = text.slice(0, index).reverse().find((char) => !taken.has(char.c))
+  const right = text.slice(index + 1).find((char) => !taken.has(char.c))
+  const holder = (char?: Char) => char && present.get(char.c)?.block
+  const id = holder(left) ?? (result.blocks.has(follow(undo, block)) ? follow(undo, block) : holder(right))
+  return id ? result.blocks.get(id) : undefined
+}
+
+/** Text the change took out of blocks that stayed: erased, or split off into another block. */
+function restoreText(undo: Undo): void {
+  const { before, changed, now, result } = undo
+  const moved = charsOf(changed)
+  const present = charsOf(now)
+  for (const [id, old] of before.blocks) {
+    if (!changed.blocks.has(id) || !old.text) continue
+    const stayed = new Set((changed.blocks.get(id) as Block).text?.map((char) => char.c))
+    const taken = new Set(old.text.filter((char) => !stayed.has(char.c)).map((char) => char.c))
+    old.text.forEach((char, index) => {
+      if (!taken.has(char.c)) return
+      const spot = moved.has(char.c) ? present.get(char.c) : { char: { ...char } }
+      const home = spot && homeOf(undo, id, index, taken)
+      if (!spot || !home) return
+      removeChar(result, char.c)
+      home.text?.push(spot.char)
+    })
+  }
+}
+
+function undoSettings(undo: Undo): void {
+  const { before, changed, result } = undo
+  for (const [id, old] of before.blocks) {
+    const set = changed.blocks.get(id)
+    const block = result.blocks.get(follow(undo, id))
+    if (!set || !block) continue
+    for (const key of ["type", "checked"] as const) {
+      if (old[key] !== set[key] && block[key] === set[key]) Object.assign(block, { [key]: old[key] })
+    }
+  }
+}
+
+function undoBold({ before, changed, result }: Undo): void {
+  const set = charsOf(changed)
+  const present = charsOf(result)
+  for (const [c, { char }] of charsOf(before)) {
+    const made = set.get(c)?.char
+    const now = present.get(c)?.char
+    if (made && now && made.bold !== char.bold && now.bold === made.bold) now.bold = char.bold
+  }
+}
+
+interface Placement {
+  id: string
+  index: number
+}
+
+/** Blocks still where the change put them, taken out so that they can go back. */
+function liftMoved(undo: Undo): Placement[] {
+  const { before, changed, now, result } = undo
+  const lifted: Placement[] = []
+  for (const [id, old] of before.blocks) {
+    const set = changed.blocks.get(id)
+    const parent = parentOf(before, id)
+    if (!set || !parent || set.stamp === old.stamp) continue
+    const home = follow(undo, parent)
+    if (!result.blocks.has(id) || now.blocks.get(id)?.stamp !== set.stamp) continue
+    if (!result.blocks.has(home) || within(result, home, id)) continue
+    take(result, id)
+    lifted.push({ id, index: (before.blocks.get(parent) as Block).children.indexOf(id) })
+  }
+  return lifted
+}
+
+function putBack(undo: Undo, id: string): void {
+  const { before, result } = undo
+  const chain: string[] = []
+  for (let up = parentOf(before, id); up; up = parentOf(before, up)) chain.push(follow(undo, up))
+  const home = chain.find((parent) => result.blocks.has(parent)) ?? "note"
+  if (within(result, home, id)) return
+  const { children } = result.blocks.get(home) as Block
+  const siblings = (before.blocks.get(parentOf(before, id) as string) as Block).children
+  const at = siblings.indexOf(id)
+  const earlier = siblings.slice(0, at).reverse().find((sibling) => children.includes(sibling))
+  const later = siblings.slice(at + 1).find((sibling) => children.includes(sibling))
+  let index = children.length
+  if (home === chain[0]) {
+    if (earlier) index = children.indexOf(earlier) + 1
+    else if (later) index = children.indexOf(later)
+    else if (at === 0) index = 0
+  }
+  children.splice(index, 0, id)
+}
+
+function removeAdded({ before, changed, result }: Undo): void {
+  const added = [...changed.blocks.keys()].filter((id) => !before.blocks.has(id))
+  let waiting = added.filter((id) => result.blocks.has(id))
+  for (let count = -1; count !== waiting.length; ) {
+    count = waiting.length
+    waiting = waiting.filter((id) => {
+      const block = result.blocks.get(id) as Block
+      const made = changed.blocks.get(id) as Block
+      if (block.text?.length || block.children.length || !sameSettings(block, made)) return true
+      take(result, id)
+      result.blocks.delete(id)
+      return false
+    })
+  }
+}
+
+/** Removes the characters the change typed, wherever they are now. */
+function removeTyped({ before, changed, result }: Undo): void {
+  const old = charsOf(before)
+  for (const c of charsOf(changed).keys()) if (!old.has(c)) removeChar(result, c)
+}
+
+/** What the note should be after undoing `ops`, which took it from `before` to `changed`; it is `now`. */
+export function undoModel(before: Note, ops: Op[], changed: Note, now: Note, renamed: Renamed): Note {
+  const undo: Undo = { before, changed, now, renamed, result: clone(now) }
+  if (ops[0].kind === "turn") {
+    undoTurn(undo, ops[0])
+    return undo.result
+  }
+  const back = restoreBlocks(undo)
+  const lifted = liftMoved(undo)
+  const restored = back.map((id) => {
+    const parent = parentOf(before, id) as string
+    return { id, index: (before.blocks.get(parent) as Block).children.indexOf(id) }
+  })
+  for (const { id } of [...restored, ...lifted].sort((a, b) => a.index - b.index)) putBack(undo, id)
+  undoSettings(undo)
+  restoreText(undo)
+  removeTyped(undo)
+  undoBold(undo)
+  removeAdded(undo)
+  return undo.result
+}

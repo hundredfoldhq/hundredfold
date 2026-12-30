@@ -1,0 +1,89 @@
+/**
+ * Records a change to a note's Yjs document, and undoes exactly that change later, after others have
+ * edited. The document has BlockSuite's shape: a map `blocks`, each block a map of `sys:id`, `sys:flavour`,
+ * `sys:children` (child ids) and `prop:*` values, with text as `Y.Text`. It may run with `gc` on: everything
+ * an undo needs is in the record, and Yjs is only asked where things are.
+ *
+ * A change is one or more transactions by one author. Undo takes them back last first. Others' work is never
+ * lost or changed, and where the two cannot both hold, the change stays:
+ *
+ * Text
+ * - Characters the change put in are removed wherever they are now. Characters others typed stay.
+ * - Characters it took out come back after what stood before them, wherever that is now; failing that, where
+ *   they were; failing that, before what stood after them; failing that, at the end of their block, or of the
+ *   block it was converted to. If all of those are gone, they stay gone.
+ * - Split, join, a change of kind and a restore copy characters into new ones. The record says which became
+ *   which, so an undo is given the records made after it and follows them. A character the change copied
+ *   comes back only if its copy is still there, so what others deleted from the copy stays deleted. The copy
+ *   goes only once the original is back: if its old home is gone, the text stays where it is.
+ * - Formatting and settings go back only where they still hold what the change set.
+ *
+ * Blocks
+ * - A block the change added is removed only if it then holds nothing: no text, no child, and every setting
+ *   as the change made it. Otherwise it stays with what others put in it, set as the change left it.
+ * - A block the change removed comes back, unless a block with its id is there again. If its parent is gone,
+ *   it goes to the nearest parent above that is left, at the end. A parent whose kind has been changed since
+ *   is not gone: its replacement is the parent.
+ * - A block the change moved goes back only if it is still where the change put it. If somebody else moved or
+ *   removed it, or its old parent is gone, or going back would put it inside itself, it stays.
+ * - A restored or returned block goes after the nearest earlier sibling it had that is there, else before the
+ *   nearest later one, else first or last as it was.
+ * - A change of kind made by putting a new block in the old one's place is turned back with the text and
+ *   children the new block has now. If somebody has since changed a setting of the new block, or changed its
+ *   kind again, the new kind stays.
+ * - A removed block that others removed concurrently is brought back: the record cannot tell the two apart.
+ *
+ * Not followed: text a person brings back with their editor's own undo is new text to this module, so an
+ * undo leaves it.
+ */
+import type * as Y from "yjs"
+import type { ChangeRecord } from "./change-types.js"
+import { UndoContext } from "./change-context.js"
+import { ChangeRecorder } from "./change-record.js"
+import { repairTree } from "./change-tree.js"
+import { removeAdded, undoKindChanges, undoTree } from "./change-undo-blocks.js"
+import { noteReformatting, removeCopies, revertFormatting, undoContent } from "./change-undo-content.js"
+
+export { ChangeRecorder } from "./change-record.js"
+export { repairTree } from "./change-tree.js"
+export type { ChangeRecord } from "./change-types.js"
+
+function apply(context: UndoContext): void {
+  revertFormatting(context)
+  const swapped = undoKindChanges(context)
+  undoTree(context, swapped)
+  for (const step of [...context.record.steps].reverse()) undoContent(context, step)
+  removeCopies(context)
+  removeAdded(context, swapped)
+}
+
+/**
+ * Undoes `record` in one transaction with `origin`, then repairs the tree. `later` is every record made to the
+ * document since, oldest first. Answers with the record of the undo, which can itself be undone.
+ * Must not be called from inside a transaction.
+ */
+export function undoChange(
+  doc: Y.Doc,
+  record: ChangeRecord,
+  later: readonly ChangeRecord[],
+  origin: object,
+): ChangeRecord {
+  if (doc._transaction) throw new Error("A change cannot be undone from inside a transaction")
+  const context = new UndoContext(doc, record, later)
+  const recorder = new ChangeRecorder()
+  const listen = (tr: Y.Transaction) => {
+    if (tr.origin === origin) recorder.add(tr)
+  }
+  doc.on("afterTransaction", listen)
+  try {
+    doc.transact(() => apply(context), origin)
+  } finally {
+    doc.off("afterTransaction", listen)
+  }
+  const undone = recorder.record()
+  if (undone.steps[0]) noteReformatting(context, undone.steps[0])
+  const copies = context.lasting()
+  repairTree(doc, origin)
+  // The undo knows what it copied, so nothing matched by content is needed.
+  return { ...undone, copies }
+}
