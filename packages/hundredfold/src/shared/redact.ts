@@ -1,4 +1,15 @@
-import { ARGS_FIELD, commandLineSpans, curlListFirstSpans, curlListSpans, holdsPassword, namesCurl, redactCurlItems } from "./redact-curl-list.js";
+import {
+  ARGS_FIELD,
+  BETWEEN_ITEMS,
+  commandLineSpans,
+  CURL_ITEM,
+  curlListFirstSpans,
+  curlListSpans,
+  holdsPassword,
+  isCurlName,
+  namesCurl,
+  redactCurlItems,
+} from "./redact-curl-list.js";
 import { curlCommands, FLAGS_BEFORE_USER, pastNextKey, unbundled, unindented, type CurlCommands } from "./redact-curl-words.js";
 
 const SECRET_KEY_RE = /(token|secret|password|passwd|pwd|api[_-]?key|private[_-]?key|client[_-]?secret|signing[_-]?secret|access[_-]?key(?![_-]?id)|passphrase|auth|bootstrap[_-]?grant(?![_-]?[a-z]))/i;
@@ -10,8 +21,9 @@ export function isSecretKey(key: string): boolean {
 }
 
 /**
- * A structured value with its secrets hidden by the key that names them, and curl's passwords where the value's
- * shape says whose they are: an item of a list, or the arguments beside `command: "curl"`.
+ * A structured value with its secrets hidden by the key that names them, the cookies of a `cookie` or `set-cookie`
+ * field, and curl's passwords and cookies where the value's shape says whose they are: an item of a list, or the
+ * arguments beside `command: "curl"`.
  */
 export function redactJson<T>(value: T): T {
   return redactStructured(value, false);
@@ -19,11 +31,11 @@ export function redactJson<T>(value: T): T {
 
 /** `redactJson`, and with `wider` what is added to it for a tool call's input. */
 function redactStructured<T>(value: T, wider: boolean): T {
-  if (Array.isArray(value)) return redactCurlItems(value.map((v) => redactStructured(v, wider)), false, wider) as T;
+  if (Array.isArray(value)) return redactCookieItems(redactCurlItems(value.map((v) => redactStructured(v, wider)), false, wider), false) as T;
   if (value && typeof value === "object") {
     const out: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      out[k] = isSecretKey(k) ? "[REDACTED]" : redactStructured(v, wider);
+      out[k] = isSecretKey(k) ? "[REDACTED]" : redactCookieField(k, redactStructured(v, wider));
     }
     if (namesCurl(out, wider)) redactCurlArguments(out, wider);
     return out as T;
@@ -36,13 +48,52 @@ function redactCurlArguments(fields: Record<string, unknown>, wider: boolean): v
   const command = "curl ";
   for (const [key, value] of Object.entries(fields)) {
     if (!ARGS_FIELD.test(key)) continue;
-    if (Array.isArray(value)) fields[key] = redactCurlItems(value, true, wider);
+    if (Array.isArray(value)) fields[key] = redactCookieItems(redactCurlItems(value, true, wider), true);
     else if (typeof value === "string") {
       // On its own first: beside `curl `, a rule can take less of what the value hides by itself.
       const own = wider ? redactLargeText(value) : value;
       fields[key] = redactLargeText(command + own).slice(command.length);
     }
   }
+}
+
+/** A key that holds cookies, with `set-` a response's. */
+const COOKIE_KEY = /(?<![a-z])(set-)?cookie$/i;
+
+/** The value of the field `key` with its cookies hidden, where it holds them as a string or a list of strings. */
+function redactCookieField(key: string, value: unknown): unknown {
+  const named = COOKIE_KEY.exec(key);
+  if (!named) return value;
+  const next = named[1] ? NEXT_SET_COOKIE : NEXT_COOKIE;
+  const hide = (item: unknown): unknown => (typeof item === "string" ? hideCookies(item, next) : item);
+  return Array.isArray(value) ? value.map(hide) : hide(value);
+}
+
+/** A string of cookies, as a header holds them, with their values hidden. */
+function hideCookies(value: string, next: RegExp): string {
+  return redactSpans(value, cookiesIn(value, next));
+}
+
+/** Curl's `-b` or `--cookie` as a whole item, also behind other flags, and at the start of one that holds the cookies. */
+const COOKIE_OPTION = String.raw`(?:-${FLAGS_BEFORE_USER}{0,24}b|--cookie)`;
+const WHOLE_COOKIE_OPTION = new RegExp(`^${COOKIE_OPTION}$`);
+const STARTS_COOKIE_OPTION = new RegExp(String.raw`^(?:-${FLAGS_BEFORE_USER}{0,24}b=?|--cookie=)`);
+
+/** Where the cookies start in `item`, one of curl's arguments after `before`. None where it holds none. */
+function cookiesStart(before: unknown, item: string): number | undefined {
+  if (typeof before === "string" && WHOLE_COOKIE_OPTION.test(before)) return 0;
+  return STARTS_COOKIE_OPTION.exec(item)?.[0].length;
+}
+
+/** `list` with the cookies that curl is given hidden, after its `curl` item or, with `allCurls`, anywhere in it. */
+function redactCookieItems(list: unknown[], allCurls: boolean): unknown[] {
+  const first = allCurls ? 0 : list.findIndex(isCurlName);
+  if (first < 0) return list;
+  return list.map((item, i) => {
+    if (i < first || typeof item !== "string") return item;
+    const at = cookiesStart(list[i - 1], item);
+    return at === undefined ? item : item.slice(0, at) + hideCookies(item.slice(at), NEXT_COOKIE);
+  });
 }
 
 /**
@@ -3428,33 +3479,24 @@ const COOKIE_FIELD = new RegExp(
   "gi",
 );
 const NEXT_STRING = new RegExp(String.raw`${FIELD_GAP},${FIELD_GAP}(${OPENING_QUOTE})`, "y");
-/** How far a string of cookies is read for its closing quote. */
-const COOKIE_STRING_REACH = 8192;
-const LINE_END = /[\r\n]/g;
-
-/** Where the line from `from` ends, as far as a string of cookies is read. */
-function lineBound(text: string, from: number): number {
-  const limit = Math.min(text.length, from + COOKIE_STRING_REACH);
-  LINE_END.lastIndex = from;
-  const found = LINE_END.exec(text.slice(0, limit));
-  return found ? found.index : limit;
-}
-
-/** Where the string that `quote` opens right before `from` ends, and where the text goes on after it. */
+/**
+ * Where the string that `quote` opens right before `from` ends, at the latest where its line does, and where the text
+ * goes on after it. Read however far that is: each caller passes over what is read here, so no part is read twice.
+ */
 function cookieStringEnd(text: string, from: number, quote: string): { to: number; end: number } {
-  const limit = lineBound(text, from);
   const mark = quote.at(-1);
   const level = quote.length - 1;
   // A splice, unlike an escaped quote, starts with a quote. Its like closes it.
   const isSplice = level > 0 && quote.startsWith("'");
   let slashes = 0;
-  for (let i = from; i < limit; i += 1) {
+  let i = from;
+  for (; i < text.length && text[i] !== "\n" && text[i] !== "\r"; i += 1) {
     if (isSplice ? text.startsWith(quote, i) : text[i] === mark && closesAt(slashes, level)) {
       return isSplice ? { to: i, end: i + quote.length } : { to: i - Math.min(slashes, level), end: i + 1 };
     }
     slashes = text[i] === "\\" ? slashes + 1 : 0;
   }
-  return { to: limit, end: limit };
+  return { to: i, end: i };
 }
 
 /** Whether a quote with `slashes` backslashes before it ends a string opened with `level`: its own, or one around. */
@@ -3462,11 +3504,15 @@ function closesAt(slashes: number, level: number): boolean {
   return slashes < level || slashes % (2 * level + 2) === level;
 }
 
+/** Where the values of the cookies in `value`, a string of them, stand. */
+function cookiesIn(value: string, next: RegExp): Span[] {
+  return headerCookieSpans(value, 0, next).filter(([from, to]) => to > from);
+}
+
 /** The cookies of the string that `quote` opens right before `from`, and where the text goes on. */
 function cookieStringSpans(text: string, from: number, quote: string, next: RegExp): { spans: Span[]; end: number } {
   const { to, end } = cookieStringEnd(text, from, quote);
-  const found = headerCookieSpans(text.slice(from, to), 0, next).filter(([a, b]) => b > a);
-  return { spans: found.map(([a, b]): Span => [a + from, b + from]), end };
+  return { spans: cookiesIn(text.slice(from, to), next).map(([a, b]): Span => [a + from, b + from]), end };
 }
 
 /** The cookies that the `cookie` and `set-cookie` fields of logged requests and responses hold. */
@@ -3495,6 +3541,24 @@ const AT_COOKIE_STRING = new RegExp(String.raw`\$?(${OPENING_QUOTE})`, "y");
 /** A cookie written as a word of its own: its name, and all of the value up to where the shell ends the word. */
 const BARE_COOKIE = /([^\s;=,"'\\(){}<>|&-][^\s;=,"'\\(){}<>|&]{0,255}=(?:\\{0,7}["'])?)([^\s;|&"'\\<>()\x60]+)/y;
 
+/** A `;` that a backslash keeps in the shell's word, and any space it keeps the same way: another cookie follows. */
+const ESCAPED_SEPARATOR = /(?:\\{0,7}["'])?\\{1,16};(?:\\{1,16}[ \t])*/y;
+/** What a word holds of a part that is no cookie. */
+const BARE_PART = /[^\s;|&"'\\<>()\x60]*/y;
+
+/** The cookies of the word at `at`, and how far it is read. */
+function bareCookieSpans(text: string, at: number): { spans: Span[]; end: number } {
+  const spans: Span[] = [];
+  let end = at;
+  for (let from: number | undefined = at; from !== undefined; from = endOf(ESCAPED_SEPARATOR, text, end)) {
+    BARE_COOKIE.lastIndex = from;
+    const bare = BARE_COOKIE.exec(text);
+    if (bare) spans.push([from + bare[1].length, from + bare[0].length]);
+    end = bare ? from + bare[0].length : (endOf(BARE_PART, text, from) ?? from);
+  }
+  return { spans, end };
+}
+
 /** The cookies that curl is given. A value with no `=` names a file of them. */
 function curlCookieSpans(text: string): Span[] {
   if (!/curl/i.test(text)) return [];
@@ -3512,9 +3576,48 @@ function curlCookieSpans(text: string): Span[] {
       read = found.end;
       continue;
     }
-    BARE_COOKIE.lastIndex = at;
-    const bare = BARE_COOKIE.exec(text);
-    if (bare) spans.push([at + bare[1].length, at + bare[0].length]);
+    const bare = bareCookieSpans(text, at);
+    append(spans, bare.spans);
+    read = bare.end;
+  }
+  return spans;
+}
+
+/** Curl's `-b` as an item of a list, up to the text of the item after it, whose quote is captured. */
+const COOKIE_ITEM = new RegExp(
+  String.raw`(?<!\\)(\\*)(["'\x60])${COOKIE_OPTION}\1\2${BETWEEN_ITEMS}[bBrRuUfF]{0,2}(\\*["'\x60])`,
+  "g",
+);
+/** The same with the cookies in the item itself, up to them. Its quote is captured. */
+const GLUED_COOKIE_ITEM = new RegExp(String.raw`(?<!\\)(\\*["'\x60])(?:-${FLAGS_BEFORE_USER}{0,24}b=?|--cookie=)(?![\\"'\x60])`, "g");
+
+/** The cookies among the items of a list of curl's arguments, by their ranges. */
+function listCookieSpans(text: string, items: readonly Span[]): Span[] {
+  const spans: Span[] = [];
+  items.forEach(([from, to], i) => {
+    const at = cookiesStart(i > 0 ? text.slice(...items[i - 1]) : undefined, text.slice(from, to));
+    if (at === undefined) return;
+    for (const [a, b] of cookiesIn(text.slice(from + at, to), NEXT_COOKIE)) spans.push([from + at + a, from + at + b]);
+  });
+  return spans;
+}
+
+/**
+ * The cookies that curl is given as items of a list: after its `curl` item, or beside a command line that runs it.
+ */
+function cookieItemSpans(text: string): Span[] {
+  const spans: Span[] = commandLineSpans(text, listCookieSpans);
+  const curl = CURL_ITEM.exec(text)?.index;
+  if (curl === undefined) return spans;
+  for (const pattern of [COOKIE_ITEM, GLUED_COOKIE_ITEM]) {
+    let read = 0;
+    for (const m of text.matchAll(pattern)) {
+      if (m.index < read || m.index < curl) continue;
+      // The last group is the quote that opens the cookies' string.
+      const found = cookieStringSpans(text, m.index + m[0].length, m[m.length - 1], NEXT_COOKIE);
+      append(spans, found.spans);
+      read = found.end;
+    }
   }
   return spans;
 }
@@ -3524,8 +3627,9 @@ const COLOUR_CODES = new RegExp(String.raw`(?:(?:\x1b|(?<!\\)\\+(?:u001b|x1b|033
 const WORD_CHAR = /\w/;
 
 /**
- * The cookies and credential headers that are told apart once the colour codes are left out, but for a space where
- * one stands between two words.
+ * What is told apart once the colour codes are left out, but for a space where one stands between two words. The last
+ * letter of a code stands right before a name or a token, which then starts no word of its own, so every rule reads the
+ * text without them too.
  */
 function colouredSpans(text: string): Span[] {
   /** Where the text goes on in `view` after each code, and how many characters have been dropped up to there. */
@@ -3542,6 +3646,8 @@ function colouredSpans(text: string): Span[] {
   const spans = cookieSpans(view);
   append(spans, cookieFieldSpans(view));
   if (NAMES_CREDENTIAL_HEADER.test(view)) append(spans, bareCredentialSpans(view, CREDENTIAL_HEADER, () => true));
+  // Not for codes again: taking them out can join the parts of another, without end in a text made for that.
+  append(spans, replacedSpans(view, largeText(view, false)));
   const back = (at: number): number => {
     let low = 0;
     let high = codes.length;
@@ -3552,7 +3658,7 @@ function colouredSpans(text: string): Span[] {
     }
     return at + (low > 0 ? codes[low - 1].dropped : 0);
   };
-  return spans.map(([a, b]): Span => [back(a), back(b - 1) + 1]);
+  return spans.filter(([a, b]) => b > a).map(([a, b]): Span => [back(a), back(b - 1) + 1]);
 }
 
 /**
@@ -3592,8 +3698,10 @@ function replacedSpans(text: string, shown: string): Span[] {
   const tail = kept.pop() ?? "";
   const starts = [head.length];
   for (const part of kept) starts.push(text.indexOf(part, starts[starts.length - 1]) + part.length);
-  const ends = [text.length - tail.length];
-  for (let i = kept.length - 1; i >= 0; i -= 1) ends.unshift(text.lastIndexOf(kept[i], ends[0] - kept[i].length));
+  // Filled from its end: a long text has many marks, and each value put at the front would move all the others.
+  const ends = new Array<number>(kept.length + 1);
+  ends[kept.length] = text.length - tail.length;
+  for (let i = kept.length - 1; i >= 0; i -= 1) ends[i] = text.lastIndexOf(kept[i], ends[i + 1] - kept[i].length);
   return starts.map((from, i): Span => [from, ends[i]]);
 }
 
@@ -3653,14 +3761,18 @@ function writtenLineSpans(text: string): Span[] {
   return spans;
 }
 
-/** The places that are hidden after every rule has read the text, in the order that they start in. */
-function addedSpans(text: string): Span[] {
+/**
+ * The places that are hidden after every rule has read the text, in the order that they start in. With `colours`, also
+ * what is found with the colour codes left out.
+ */
+function addedSpans(text: string, colours: boolean): Span[] {
   const spans = lateSpans(text);
   append(spans, writtenLineSpans(text));
   if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
   append(spans, cookieFieldSpans(text));
   append(spans, curlCookieSpans(text));
-  append(spans, colouredSpans(text));
+  append(spans, cookieItemSpans(text));
+  if (colours) append(spans, colouredSpans(text));
   append(spans, writtenHeaderSpans(text));
   // Read here too, where `curl` still stands: the value of an empty `secret =` on the line before takes it.
   append(spans, proxyUserSpans(text));
@@ -3668,8 +3780,11 @@ function addedSpans(text: string): Span[] {
 }
 
 export function redactText(input: string): string {
-  const text = String(input ?? "");
-  const late = addedSpans(text);
+  return wholeText(String(input ?? ""), true);
+}
+
+function wholeText(text: string, colours: boolean): string {
+  const late = addedSpans(text, colours);
   return hideLast(redactPart(text, [], [], late), late);
 }
 
@@ -4326,8 +4441,11 @@ function cutAt(cuttable: Cuttable, from: number, open: readonly string[], second
  * redacted once more as a whole, so a secret on a cut is still found.
  */
 export function redactLargeText(input: string): string {
-  const text = String(input ?? "");
-  if (text.length <= REDACT_CHUNK) return redactText(text);
+  return largeText(String(input ?? ""), true);
+}
+
+function largeText(text: string, colours: boolean): string {
+  if (text.length <= REDACT_CHUNK) return wholeText(text, colours);
   const cuttable = hideFarValues(text.includes("PRIVATE KEY-----") ? redactPrivateKeys(text) : text);
   const withoutKeys = cuttable.text;
   const pieces: string[] = [];
@@ -4342,7 +4460,7 @@ export function redactLargeText(input: string): string {
   const isCurls = curlCommands(withoutKeys);
   const listSpansIn = spansInOrder(curlListSpans(withoutKeys));
   const twoCutReadings = MORE_THAN_CONTRACTIONS.test(withoutKeys);
-  const lateIn = spansInOrder(addedSpans(withoutKeys));
+  const lateIn = spansInOrder(addedSpans(withoutKeys, colours));
   const late: Span[] = [];
   let carryLate: Span[] = [];
   let kept = 0;

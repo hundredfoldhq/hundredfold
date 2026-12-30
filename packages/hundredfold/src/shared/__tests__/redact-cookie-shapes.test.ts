@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { redactLargeText, redactText } from "../redact.js";
+import { redactJson, redactLargeText, redactText, redactToolInput } from "../redact.js";
 
 const VALUE = "fixtureToken123456";
 const ESC = "\u001b";
@@ -125,6 +125,12 @@ describe("other shapes that kept a value in clear", () => {
       `${ESC}[32mCookie: a=1 `,
       `Cookie: a=1 ${"\\".repeat(100)}`,
       "\\nAuthorization: Bearer x ",
+      '["curl","-b","a=1; ',
+      '"curl", "-b", "a=1", ',
+      'curl -b a=1\\;',
+      "curl -b a=1\\;\\ -b\\ ",
+      '"cookie":"a=1","x":"',
+      `${ESC}[32mpassword: a `,
     ];
     for (const unit of units) {
       const text = unit.repeat(Math.ceil(100_000 / unit.length));
@@ -132,5 +138,99 @@ describe("other shapes that kept a value in clear", () => {
       redactLargeText(text);
       expect(performance.now() - started, unit).toBeLessThan(5_000);
     }
+  });
+});
+
+describe("cookies in a structured value", () => {
+  it("are hidden in a string or a list under a cookie field", () => {
+    for (const redact of [redactJson, redactToolInput]) {
+      expect(redact({ cookie: `theme=a; session=${VALUE}`, host: "h.test" })).toEqual({
+        cookie: "theme=[REDACTED]; session=[REDACTED]",
+        host: "h.test",
+      });
+      expect(redact({ headers: { "set-cookie": [`session=${VALUE}; Path=/`], Cookie: `a=${VALUE}` } })).toEqual({
+        headers: { "set-cookie": ["session=[REDACTED]; Path=/"], Cookie: "a=[REDACTED]" },
+      });
+    }
+  });
+
+  it("leaves other fields and other values as they are", () => {
+    const value = { cookie: "string", parseCookie: "a=b", cookies: 2, "set-cookie": null, nested: { cookie: { secure: true } } };
+    expect(redactJson(value)).toEqual(value);
+  });
+
+  it("are hidden among curl's arguments", () => {
+    for (const redact of [redactJson, redactToolInput]) {
+      expect(redact(["curl", "-b", `a=${VALUE}`, "http://h.test"])).toEqual(["curl", "-b", "a=[REDACTED]", "http://h.test"]);
+      expect(redact(["curl", `-sbsession=${VALUE}`, `--cookie=a=${VALUE}`])).toEqual(["curl", "-sbsession=[REDACTED]", "--cookie=a=[REDACTED]"]);
+      expect(redact({ command: "curl", args: ["--cookie", `session=${VALUE}`] })).toEqual({
+        command: "curl",
+        args: ["--cookie", "session=[REDACTED]"],
+      });
+    }
+    for (const list of [["git", "checkout", "-b", "feat=x"], ["curl", "-b", "cookies.txt"], ["curl", "--cookie-jar", "jar=1"]]) {
+      expect(redactJson(list)).toEqual(list);
+    }
+  });
+
+  it("are hidden among curl's arguments in a text", () => {
+    for (const text of [
+      `["curl","-b","a=${VALUE}"]`,
+      `["curl", "-sb", "a=1; session=${VALUE}", "http://h.test"]`,
+      `spawn('curl', ['--cookie', 'session=${VALUE}'])`,
+      `["curl","-bsession=${VALUE}"]`,
+      `["curl","--cookie=session=${VALUE}"]`,
+      `{"args":["-b","a=${VALUE}"],"command":"curl"}`,
+      `{"command":"curl -s","args":["-b","a=${VALUE}"]}`,
+    ]) expectHidden(text);
+    expect(redactText('["curl","-b","a=b","h.test"]')).toBe('["curl","-b","a=[REDACTED]","h.test"]');
+    for (const text of ['["git","checkout","-b","feat=x"]', '["curl","-b","cookies.txt"]', '["curl","--cookie-jar","jar=1"]']) expectUnchanged(text);
+  });
+});
+
+describe("cookies that are long, or that an escaped separator parts", () => {
+  it("are hidden past any length, in one pass", () => {
+    const long = "x".repeat(40_000);
+    for (const text of [`{"cookie":"a=${long}; session=${VALUE}"}`, `curl -b "a=${long}; session=${VALUE}" http://h.test`, `["curl","-b","a=${long}; session=${VALUE}"]`]) {
+      expectHidden(text);
+      const once = redactText(text);
+      expect(redactText(once)).toBe(once);
+    }
+  });
+
+  it("are hidden after a `;` that the shell is given", () => {
+    for (const text of [
+      `curl -b a=1\\;session=${VALUE} http://h.test`,
+      `curl -b a=1\\;\\ session=${VALUE}`,
+      `curl -b flag\\;session=${VALUE}`,
+      `curl -b a=\\;b=2\\;session=${VALUE}`,
+      `curl -b a="1"\\;session=${VALUE}`,
+    ]) expectHidden(text);
+    expect(redactText(`curl -b a=1\\;session=${VALUE} http://h.test`)).toBe("curl -b a=[REDACTED]\\;session=[REDACTED] http://h.test");
+    expectUnchanged("curl -b jar\\;txt http://h.test/?q=1");
+  });
+});
+
+describe("names and tokens after a colour code", () => {
+  it("are hidden, and the codes and the rest stay", () => {
+    for (const code of [`${ESC}[32m`, "\\x1b[1;32m", `${ESC}[1m${ESC}[31m`]) {
+      for (const text of [
+        `password: ${VALUE}`,
+        `secret: ${VALUE}`,
+        `api_key: ${VALUE}`,
+        `DB_PASSWORD: ${VALUE}`,
+        `sk-${VALUE}`,
+        `https://me:${VALUE}@h.test/`,
+        `curl -b a=${VALUE}`,
+      ]) expectHidden(`${code}${text}`);
+    }
+    expectHidden(`${ESC}[32mpassword${ESC}[0m: ${VALUE}`);
+    expect(redactText(`${ESC}[32mpassword: ${VALUE}${ESC}[0m\nok`)).toBe(`${ESC}[32mpassword: [REDACTED]${ESC}[0m\nok`);
+    expectUnchanged(`${ESC}[32mpassing${ESC}[0m cookie: string;`);
+  });
+
+  it("does not go round again where taking codes out makes more of them", () => {
+    const nested = `${`${ESC}[`.repeat(5_000)}${"31m".repeat(5_000)}password: ${VALUE}`;
+    expect(() => redactLargeText(nested)).not.toThrow();
   });
 });
