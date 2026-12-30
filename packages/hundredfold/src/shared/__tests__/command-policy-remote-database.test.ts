@@ -266,6 +266,7 @@ describe("remote live-database refusal", () => {
     `hundredfold grant run -- ssh gateway "${QUERY}; date"; hundredfold grant run -- ssh gateway '${QUERY}; id'`,
     `hundredfold grant run -- ssh -t -p 2222 -l deploy -o BatchMode=yes gateway "${QUERY}; date"`,
     `hundredfold grant run -- ssh gateway bash -lc "${QUERY}; date"`,
+    `hundredfold grant run -- ssh deploy@gateway "${QUERY}; date" 2>&1 | tail -n 5; echo x""ssh`,
   ])("allows a granted ssh whose script holds a second command: %s", (command) => {
     expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
   });
@@ -326,6 +327,17 @@ describe("remote live-database refusal", () => {
     `hundredfold grant run -- ssh gateway "${QUERY}; date"; s"sh" -E ${DB} gateway true`,
     `hundredfold grant run -- ssh gateway "${QUERY}; date"; bash -c 'ssh -E ${DB} gateway true'`,
     `hundredfold grant run -- ssh gateway "${QUERY}; date"; ssh gateway 2>err -E ${DB} true`,
+    // An `ssh` that is only part of a word vouches for no other.
+    `hundredfold grant run -- ssh -o ProxyCommand="sqlite3 ${DB} .tables; true" gateway true; echo x""ssh gateway true`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway "true; date" && echo 'via-'"ssh gateway done"`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway "true; date"; git commit -m "auto"'ssh gateway fix'`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway "true; date"; echo 'a\\ssh gateway true'`,
+    `hundredfold grant run -- ssh -E "${DB}" gateway x""ssh gateway "true; date"`,
+    // The word after the host may expand to nothing, or to an option, and ssh then reads on.
+    `shopt -s nullglob; hundredfold grant run -- ssh gateway zz* -E ${DB} "a; b"`,
+    `shopt -s nullglob; hundredfold grant run -- ssh gateway "zz"* -E ${DB} "a; b"`,
+    `shopt -s nullglob; hundredfold grant run -- ssh gateway ./zz* -E ${DB} "a; b"`,
+    `HOME=-E; hundredfold grant run -- ssh gateway ~ ${DB} "true; date"`,
   ])("still refuses a local open beside a grant: %s", (command) => {
     expect(actionOf(command)).toBe("block");
   });

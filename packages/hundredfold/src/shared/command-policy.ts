@@ -1030,18 +1030,27 @@ function grantRunOf(commandLine: readonly string[]): ReturnType<typeof grantRunI
   return grantRunIn(pastKeywords(words)) ?? grantRunIn(stripCommandPrefix(words).words);
 }
 
-/** `ssh` as a program's name, wherever it stands. */
-const SSH_NAMED = /(?<![\w.-])ssh(?![\w./-])/gi;
+/** `ssh` as a program's name, wherever it stands and whatever quotes are in it. In `x""ssh` it is part of another word. */
+const SSH_NAMED = /(?<![\w.-]['"\\]*)s['"\\]*s['"\\]*h(?!['"\\]*[\w./-])/gi;
 
 /**
- * An `ssh`, its host and the start of what it sends there, with only options that
+ * An `ssh`, its host and the first word it sends there, with only options that
  * neither run a program nor open a named file on this host. Others do
- * (`ProxyCommand`, `LocalCommand`, `-E`, `-F`, `-i`), so none is assumed safe, nor
- * is what follows the host if it could be one: ssh takes options there too, past
- * an empty string or a redirection as well.
+ * (`ProxyCommand`, `LocalCommand`, `-E`, `-F`, `-i`), so none is assumed safe.
+ * Nor is that first word, since ssh takes options after the host up to it: it is
+ * read to its end, and is not one that may be an option, a redirection, empty, or
+ * something else once the shell expands it (`zz*`, `~`).
  */
 const PLAIN_SSH =
-  /(?<![\w.-])ssh(?:[ \t]+(?:-[46AaCfKkNnqsTtVvXxYy]+|-[lp][ \t]*[\w.-]+|-o[ \t]*(?:BatchMode|ConnectTimeout|ServerAliveCountMax|ServerAliveInterval|StrictHostKeyChecking)=[\w-]+))*[ \t]+\w[\w.@-]*[ \t]+(?:(?!\d+[<>])[\w./~]|["'](?!["'-]))/g;
+  /ssh(?:[ \t]+(?:-[46AaCfKkNnqsTtVvXxYy]+|-[lp][ \t]*[\w.-]+|-o[ \t]*(?:BatchMode|ConnectTimeout|ServerAliveCountMax|ServerAliveInterval|StrictHostKeyChecking)=[\w-]+))*[ \t]+\w[\w.@-]*[ \t]+(?:(?!\d+[<>])[\w./][\w./:=,+-]*|'(?![\s"'-])[^']+'|"(?![\s"'-])(?:\\[\s\S]|[^"\\])+")(?=[\s;&|()<>]|$)/y;
+
+/** Whether every `ssh` in `text` is a {@link PLAIN_SSH}, each judged where it stands. */
+function namesOnlyPlainSsh(text: string): boolean {
+  return [...text.matchAll(SSH_NAMED)].every(({ index }) => {
+    PLAIN_SSH.lastIndex = index;
+    return PLAIN_SSH.test(text);
+  });
+}
 
 /**
  * What {@link separatedCommands} is certain to split as the shell does: plain
@@ -1056,13 +1065,11 @@ const PLAINLY_READ =
 /**
  * The offsets at which the shell's reading starts a command, if all of `text` is
  * {@link PLAINLY_READ} and every `ssh` in it a {@link PLAIN_SSH}. The other
- * commands count too: refusing a half may be all that stops what one of them
+ * commands matter too: refusing a half may be all that stops what one of them
  * does on this host and no rule sees.
  */
 function plainlyReadStarts(text: string): Set<number> {
-  if (PLAINLY_READ.exec(text)![0].length < text.length) return new Set();
-  const named = text.replace(/['"\\]/g, "").match(SSH_NAMED)?.length;
-  if (named !== text.match(PLAIN_SSH)?.length) return new Set();
+  if (PLAINLY_READ.exec(text)![0].length < text.length || !namesOnlyPlainSsh(text)) return new Set();
   return new Set(separatedCommands(text).map(({ separator, start }) => start + separator.length));
 }
 
