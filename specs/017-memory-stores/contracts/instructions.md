@@ -78,14 +78,18 @@ Entries pinned in the stores you recall, people's pins first, then agents', each
 - An entry is one line: its id, store, writer and date, then its text as a JSON string. Line breaks, other control
   and format characters and `<` are written as `\n` or `\uXXXX`, so no text can end its line, open a heading or a tag, or
   start another entry. Store and writer names are cleaned and cut as a board's is.
-- The whole part is at most 6,000 characters: heading, markup, names and the closing line included. An entry longer
-  than the room left is left out whole, and a shorter one after it may still fit. The closing line counts every one left
+- The whole part is at most 6,000 characters: heading, markup, names, the private notice and the closing line included. An
+  entry longer than the room left is left out whole, and a shorter one after it may still fit. The closing line counts every one left
   out ("N more pinned entries were left out; recall them.", or without "more" when none is shown).
 - A private store's pins are there only for a session that recalls that store by default, so only for one marked with it
   and a member of it. No other session is shown them or a count of them. Putting them in marks the session with that board
   for good, as a recall does (this matters only where its Todo's link alone gave it the mark).
+- Where any pin counted is from a private store, the part also carries the private-board notice (spec 013, FR-077), as
+  the line under its second one: ahead of every entry, and above the count where that is all there is. It is worded for
+  the session, so a person's own agent is told of its person's board as its own.
 - With nothing pinned the section is byte for byte what it is without this part.
-- A prompt over `context.maxChars` keeps the rules and replaces the entries with how many there are.
+- A prompt over `context.maxChars` keeps the rules and replaces the entries with how many there are, before anything
+  else in it is shortened.
 - A pin, an unpin or a change to a pinned entry is **not** a change of the session's rules: no notice is owed, and no
   copy of what a conversation was given is kept.
 - A new or removed pin reaches new conversations, and an open one at the earliest after it is compacted. So unpinning or

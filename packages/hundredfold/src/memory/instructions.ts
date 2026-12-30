@@ -168,9 +168,10 @@ function pinned(sessionId: string, told: Told): ReturnType<typeof pinnedPart> {
 
 /**
  * The section of the session's system prompt, as `buildContext` takes it; none when it is told nothing. `summary` is
- * what stands for it when the prompt is over its limit.
+ * what stands for it when the prompt is over its limit, and where there are pinned entries it stands for it before
+ * anything else in the prompt is shortened.
  */
-export function memorySections(opts: { config?: HundredfoldConfig; sessionId?: string; hundredfoldMcpAttached?: boolean }): Array<{ marker: string; content: string; summary: string }> {
+export function memorySections(opts: { config?: HundredfoldConfig; sessionId?: string; hundredfoldMcpAttached?: boolean }): Array<{ marker: string; content: string; summary: string; yieldsFirst: boolean }> {
   const told = toldMemory(opts.config, opts.sessionId);
   if (!told) return [];
   const rules = memorySection(told, opts.hundredfoldMcpAttached === true);
@@ -179,6 +180,7 @@ export function memorySections(opts: { config?: HundredfoldConfig; sessionId?: s
     marker: "## Memory",
     content: part ? `${rules}\n\n${part.text}` : rules,
     summary: part ? `${rules}\n\n${part.summary}` : rules,
+    yieldsFirst: part !== null,
   }];
 }
 

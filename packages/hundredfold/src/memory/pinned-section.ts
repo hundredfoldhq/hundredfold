@@ -5,6 +5,7 @@
  */
 import type { Database } from "better-sqlite3";
 import { recordMarks } from "../calendar/privacy/marks.js";
+import { privateNotice } from "../calendar/privacy/notice.js";
 import { isPrivateStore } from "./access.js";
 import { PINNED_BY_SESSION_SQL } from "./activity.js";
 import type { Told } from "./instructions.js";
@@ -12,7 +13,7 @@ import { personName } from "./present.js";
 import { departmentOfStore, promptText } from "./store-names.js";
 import type { StoreId } from "./types.js";
 
-/** Everything the part puts in: its heading, markup and writer names, and the line that says what was left out. */
+/** Everything the part puts in: its heading, markup, writer names, private notice and the line that says what was left out. */
 export const MAX_PINNED_CHARS = 6000;
 
 const HEADING = "### Pinned";
@@ -92,17 +93,22 @@ export interface PinnedPart {
 
 /**
  * The part for this session, or null when nothing is pinned in what it recalls. A private store's entries are private
- * content in its instructions, so the session is marked with that board for good first, as a recall of it would.
+ * content in its instructions, so the session is marked with that board for good first, as a recall of it would, and
+ * the part says that they are private (spec 013, FR-077).
  */
 export function pinnedPart(db: Database, sessionId: string, told: Told): PinnedPart | null {
   const stores = JSON.stringify(told.scope.recall);
   const counts = db.prepare(COUNT_SQL).all({ stores }) as Array<{ store: StoreId; pins: number }>;
   if (counts.length === 0) return null;
   const boards = counts.map(({ store }) => store).filter((store) => isPrivateStore(db, store));
-  recordMarks(db, sessionId, boards.map((store) => departmentOfStore(store)!));
+  const departments = boards.map((store) => departmentOfStore(store)!);
+  recordMarks(db, sessionId, departments);
+  // Ahead of the entries, so that no cut of the prompt keeps one and loses it. A count of them is private content too.
+  const notice = privateNotice(db, { boards: departments }, sessionId);
+  const noticed = notice ? [notice] : [];
 
   const total = counts.reduce((sum, { pins }) => sum + pins, 0);
-  const head = `${HEADING}\n${SAYS}`;
+  const head = [HEADING, SAYS, ...noticed].join("\n");
   const room = MAX_PINNED_CHARS - head.length;
   const rows = db.prepare(PINNED_SQL).all({ stores, room }) as PinnedRow[];
   const quoted = new Map<string, string>();
@@ -114,6 +120,6 @@ export function pinnedPart(db: Database, sessionId: string, told: Told): PinnedP
   const missed = total - kept.length;
   return {
     text: [head, ...kept, ...(missed ? [leftOut(missed, kept.length)] : [])].join("\n"),
-    summary: `${HEADING}\n${leftOut(total, 0)}`,
+    summary: [HEADING, ...noticed, leftOut(total, 0)].join("\n"),
   };
 }
