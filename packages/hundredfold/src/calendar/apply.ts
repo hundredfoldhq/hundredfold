@@ -27,7 +27,7 @@ function applyBlocks(db: DatabaseType, set: ChangeSet, result: PlacerResult, mov
   }
   for (const move of result.moves) {
     const block = readBlock(db, move.blockId);
-    if (block) updateBlock(db, set, block, { ...block, start: move.start, end: move.end, reason: move.reason }, move.reason);
+    if (block) updateBlock(db, set, block, { ...block, start: move.start, end: move.end, reason: move.reason, runId: null }, move.reason);
   }
   for (const add of result.adds) {
     insertBlock(db, set, { ...add, pinned: add.source === "fixed", doneMin: 0, runId: null });

@@ -96,12 +96,12 @@ const wordsAsLeft = (db: DatabaseType, change: CalendarChange): boolean =>
   !PRIVATE_FIELDS[change.entity]
   || sameWords(withoutNotes(liveWords(db, change.entity, change.entityId)), withoutNotes(heldWords(db, change.id, "after")));
 
-/** Whether what is stored is still what the image says; a block's reason is only a note on it. */
+/** Whether what is stored is still what the image says; a block's reason, and whose words it is, are only a note on it. */
 const isStill = (stored: object | undefined, image: Image | null): boolean =>
   (image === null
     ? stored === undefined
     : stored !== undefined && Object.entries(image).every(([key, value]) =>
-      key === "reason" || JSON.stringify((stored as Image)[key] ?? null) === JSON.stringify(value ?? null)));
+      key === "reason" || (key === "runId" && (stored as Image).runId === null) || JSON.stringify((stored as Image)[key] ?? null) === JSON.stringify(value ?? null)));
 
 interface Entity {
   read(db: DatabaseType, change: CalendarChange): object | undefined;

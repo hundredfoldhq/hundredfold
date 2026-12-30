@@ -200,3 +200,62 @@ describe("a run with no record of what it was shown", () => {
     for (const [name, reply] of Object.entries(await replies("@operator", runId))) expect(JSON.stringify(reply), name).toContain(WHY);
   });
 });
+
+/** What the calendar says of a block it, or a person, moved after the run: its own sentence, whoever may read the run. */
+describe("a sentence written over a run's block", () => {
+  const WRITTEN = [
+    {
+      by: "the placer", reason: /Overlapped a meeting or busy time/,
+      write: async () => {
+        const body = { kind: "event", title: "Away", start: at(MONDAY, "14:00"), end: at(MONDAY, "15:00") };
+        await expectStatus(call("POST", "/api/calendar/busy", body), 201);
+      },
+    },
+    {
+      by: "a move by hand", reason: /^Moved by hand$/,
+      write: async (blockId: string) => {
+        await expectStatus(call("PATCH", `/api/calendar/blocks/${blockId}`, { start: at(MONDAY, "16:00"), end: at(MONDAY, "17:00") }), 200);
+      },
+    },
+  ];
+
+  it.each(WRITTEN)("is given where the run's words are not: $by", async ({ reason, write }) => {
+    const { open, runId } = await ran("@operator");
+    hide("ops");
+    const blockId = h.db.prepare("SELECT id FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(open) as string;
+    await write(blockId);
+    vi.setSystemTime(Date.now() + 1_000);
+    await settle();
+    const given = await replies("@operator", runId);
+    const block = given.calendar.blocks.find((row: { id: string }) => row.id === blockId);
+    expect(block).toMatchObject({ reason: expect.stringMatching(reason) });
+    expect(block).not.toHaveProperty("reasonWithheld");
+    const seen = given.calendar.changedSinceSeen.find((row: { blockId: string }) => row.blockId === blockId);
+    if (seen.actor !== "@operator") expect(seen).toMatchObject({ reason: expect.stringMatching(reason) });
+    // The owner's own changes are not listed back to them: the calendar's are.
+    const listed = given.changes.changes.find((row: { entityId: string; actor: string }) => row.entityId === blockId && row.actor === "placer");
+    if (seen.actor === "placer") expect(listed).toMatchObject({ reason: expect.stringMatching(reason) });
+    expect(JSON.stringify(given)).not.toContain(SECRET);
+  });
+
+  it("gives way to the run's words, still withheld, when the move is undone", async () => {
+    const { open, runId } = await ran("@operator");
+    hide("ops");
+    const blockId = h.db.prepare("SELECT id FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(open) as string;
+    const moved = await expectStatus(call("PATCH", `/api/calendar/blocks/${blockId}`, { start: at(MONDAY, "16:00"), end: at(MONDAY, "17:00") }), 200);
+    await expectStatus(call("POST", `/api/calendar/changes/${moved.changeId}/undo`), 200);
+    const given = await replies("@operator", runId);
+    expect(given.calendar.blocks.find((row: { id: string }) => row.id === blockId)).toMatchObject({ reason: "", reasonWithheld: true });
+    expect(JSON.stringify(given)).not.toContain(SECRET);
+  });
+
+  it("does not leave an earlier change to the block superseded, once it is back where that change left it", async () => {
+    const { open } = await ran("@operator");
+    const blockId = h.db.prepare("SELECT id FROM calendar_work_blocks WHERE todo_id = ?").pluck().get(open) as string;
+    const patch = (body: Record<string, unknown>) => expectStatus(call("PATCH", `/api/calendar/blocks/${blockId}`, body), 200);
+    const pinned = await patch({ pinned: true });
+    await patch({ start: at(MONDAY, "16:00"), end: at(MONDAY, "17:00") });
+    await patch({ start: at(MONDAY, "14:00"), end: at(MONDAY, "15:00") });
+    await expectStatus(call("POST", `/api/calendar/changes/${pinned.changeId}/undo`), 200);
+  });
+});

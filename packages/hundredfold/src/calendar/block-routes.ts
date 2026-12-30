@@ -157,7 +157,8 @@ function patchedBlock(write: Write, block: WorkBlock): WorkBlock {
   if (moved || pinned === false) refuseFixedMove(block);
   const done = doneAfter(write, block, minutesBetween(start, end));
   // Moving a block pins it, unless the same request says otherwise.
-  return { ...block, start, end, doneMin: done, pinned: pinned ?? (moved || block.pinned), reason: moved ? "Moved by hand" : block.reason };
+  const words = moved ? { reason: "Moved by hand", runId: null } : {};
+  return { ...block, start, end, doneMin: done, pinned: pinned ?? (moved || block.pinned), ...words };
 }
 
 /** What marking all of a block done does to it while its end is still ahead. */

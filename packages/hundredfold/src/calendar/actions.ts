@@ -166,7 +166,7 @@ function applyReplacement(db: DatabaseType, set: ChangeSet, { from, to }: Replac
       done.added.push({ blockId: row.id, todoId, start, end });
       return;
     }
-    updateBlock(db, set, block, { ...block, start, end, reason: why }, why);
+    updateBlock(db, set, block, { ...block, start, end, reason: why, runId: null }, why);
     done.moved.push({ blockId: block.id, todoId, from: { start: block.start, end: block.end }, to: { start, end } });
   });
   for (const block of blocks.slice(to.length)) deleteBlock(db, set, block, why);

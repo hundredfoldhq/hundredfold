@@ -191,7 +191,10 @@ export function readBlock(db: DatabaseType, id: string): WorkBlock | undefined {
   return row && blockOf(row);
 }
 
-/** `runId` says whose words the reason is, so that a block put back is kept from the same readers. */
+/**
+ * `runId` says whose words the reason is, so that a block put back is kept from the same readers. Whoever writes other
+ * words over a run's clears it.
+ */
 const blockImage = ({ todoId, start, end, source, pinned, doneMin, reason, runId }: WorkBlock) =>
   ({ todoId, start, end, source, pinned, doneMin, reason, runId });
 

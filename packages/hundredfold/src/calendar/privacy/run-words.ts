@@ -10,7 +10,8 @@ import type { Visibility } from "./readable.js";
  * now, every one of those, and every private board the run's session carries.
  */
 
-const memo = <T>(answer: (id: string) => T): ((id: string) => T) => {
+/** Each id is asked about once. */
+export const memo = <T>(answer: (id: string) => T): ((id: string) => T) => {
   const answers = new Map<string, T>();
   return (id) => {
     if (!answers.has(id)) answers.set(id, answer(id));

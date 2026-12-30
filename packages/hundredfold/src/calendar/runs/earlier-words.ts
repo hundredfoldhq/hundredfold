@@ -3,16 +3,8 @@ import type { Withheld } from "../privacy/calendar-replies.js";
 import { privateBoardsCarried } from "../privacy/detect.js";
 import { recordMarks } from "../privacy/marks.js";
 import type { Visibility } from "../privacy/readable.js";
-import { hearRunSession, readsAllNamedBy } from "../privacy/run-words.js";
+import { hearRunSession, memo, readsAllNamedBy } from "../privacy/run-words.js";
 import { readRun, recordWordsGiven } from "./store.js";
-
-const memo = <T>(answer: (id: string) => T): ((id: string) => T) => {
-  const answers = new Map<string, T>();
-  return (id) => {
-    if (!answers.has(id)) answers.set(id, answer(id));
-    return answers.get(id)!;
-  };
-};
 
 /**
  * The reason on a block as the run `to` may be given it: an earlier run's only where the calendar's owner (`visibility`)

@@ -84,8 +84,8 @@ interface Hearing { heard: Set<string>; hear: HearRun }
 
 /**
  * A change's reason as this reader may have it, and whether one is being held back from them: private words kept apart from the
- * record that they may not read, or a run's words whose session carried a board they are not on. A reply that says only `null`
- * would read as no reason given.
+ * record that they may not read, or a run's words that can name what they may not. A reply that says only `null` would read
+ * as no reason given.
  */
 function reasonOf(
   db: DatabaseType, visibility: Visibility, change: CalendarChange, held: ChangeWords | undefined, { heard, hear }: Hearing,

@@ -42,7 +42,7 @@ function moveBlock(context: SyncContext, block: WorkBlock, shape: EventShape): v
   const { start, end } = blockSpan(shape);
   const doneMin = Math.min(block.doneMin, (Date.parse(end) - Date.parse(start)) / MINUTE_MS);
   commitChangeSet(context.db, context.owner, GOOGLE, (set) =>
-    updateBlock(context.db, set, block, { ...block, start, end, doneMin, source: "google", pinned: true, reason: MOVED }));
+    updateBlock(context.db, set, block, { ...block, start, end, doneMin, source: "google", pinned: true, reason: MOVED, runId: null }));
 }
 
 function apply(context: SyncContext, row: SyncRow, incoming: EventShape, take: { title: boolean; time: boolean }): void {
