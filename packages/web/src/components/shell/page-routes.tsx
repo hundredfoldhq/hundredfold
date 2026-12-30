@@ -20,6 +20,7 @@ export const CalendarPage = lazyRoute(() => import('@/routes/calendar/calendar-p
 export const LogsPage = lazyRoute(() => import('@/routes/logs/page'), 'logs')
 export const LimitsPage = lazyRoute(() => import('@/routes/limits/page'), 'limits')
 export const MemoryPage = lazyRoute(() => import('@/routes/memory/page'), 'memory')
+export const MemoryOffPage = lazyRoute(() => import('@/routes/memory/off'), 'memory-off')
 export const StatisticsPage = lazyRoute(() => import('@/routes/statistics/page'), 'statistics')
 export const AutoDispatchPage = lazyRoute(() => import('@/routes/auto-dispatch/page'), 'auto-dispatch')
 export const WorkPage = lazyRoute(() => import('@/routes/work/page'), 'work')
@@ -40,11 +41,11 @@ function NotesFeatureRoute() {
   return features?.notesEnabled === true ? <NotesPage /> : <Navigate to="/" replace />
 }
 
-/** The Memory page, only where memory is on: otherwise its address goes home. */
+/** The Memory page, only where memory is on: otherwise its address says that it is off. */
 export function MemoryFeatureRoute() {
   const { data: features, isPending } = useFeatures()
   if (isPending) return <RouteLoading />
-  return features?.memoryEnabled === true ? <MemoryPage /> : <Navigate to="/" replace />
+  return features?.memoryEnabled === true ? <MemoryPage /> : <MemoryOffPage />
 }
 
 function WorkFeatureRoute() {

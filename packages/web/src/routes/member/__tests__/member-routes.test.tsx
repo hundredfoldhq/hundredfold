@@ -12,6 +12,7 @@ vi.mock("@/components/page-layout", () => ({ PageLayout: ({ children }: { childr
 const boardSlot = vi.hoisted(() => ({ content: null as null | (() => React.ReactNode) }))
 vi.mock("@/routes/todos/board/board-page", () => ({ default: () => <div data-testid="board-probe">{boardSlot.content?.()}</div> }))
 vi.mock("@/routes/todos/task-page/task-page", () => ({ default: () => <div data-testid="todo-probe" /> }))
+vi.mock("@/routes/memory/page", () => ({ default: () => <div data-testid="memory-probe" /> }))
 vi.mock("@/routes/calendar/member-calendar-settings", () => ({ default: () => <div data-testid="calendar-settings-probe" /> }))
 vi.mock("../employees/member-employees", () => ({ default: () => <div data-testid="employees-probe" /> }))
 vi.mock("../employees/member-chat-page", () => ({ default: () => <div data-testid="employee-chat-probe" /> }))
@@ -35,8 +36,9 @@ vi.mock("@/lib/accounts-api", async (importOriginal) => {
 // What the member's app is told about the instance. In production its own source answers this from a stub, with the
 // calendar off, so a member does not reach the calendar yet (tasks.md T040a): "on" here only holds the route ready.
 const calendarEnabled = vi.hoisted(() => ({ current: false }))
+const memoryEnabled = vi.hoisted(() => ({ current: false }))
 vi.mock("@/hooks/use-features", () => ({
-  useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current }, isPending: false }),
+  useFeatures: () => ({ data: { notesEnabled: false, calendarEnabled: calendarEnabled.current, memoryEnabled: memoryEnabled.current }, isPending: false }),
 }))
 
 const getDepartments = vi.fn()
@@ -70,6 +72,7 @@ beforeEach(() => {
   getDepartments.mockResolvedValue({ departments: [] })
   boardSlot.content = null
   calendarEnabled.current = false
+  memoryEnabled.current = false
   principal = { kind: "member", user: { id: "me", email: "me@example.test", displayName: "Mia" }, boards: [grant("platform")] }
   listMemberBoards.mockResolvedValue([{ ...grant("platform"), prefix: "PLT" }, { ...grant("design"), prefix: "DES" }])
 })
@@ -124,6 +127,18 @@ describe("the member app's routes", () => {
     listMemberBoards.mockResolvedValue([])
     renderAt("/")
     expect(await screen.findByTestId("member-no-boards")).toBeTruthy()
+  })
+
+  it("has memory at /memory where it is on, and goes home from it where it is off", async () => {
+    const off = renderAt("/memory")
+    expect(await screen.findByTestId("member-home")).toBeTruthy()
+    expect(screen.queryByTestId("memory-probe")).toBeNull()
+    expect(screen.getByTestId("where").textContent).toBe("/")
+    off.unmount()
+    memoryEnabled.current = true
+    renderAt("/memory")
+    expect(await screen.findByTestId("memory-probe")).toBeTruthy()
+    expect(screen.getByTestId("where").textContent).toBe("/memory")
   })
 
   it("has the calendar at /calendar where it is on", async () => {
