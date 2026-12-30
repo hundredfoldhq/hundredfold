@@ -18,14 +18,15 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 - [x] T003 [P] Our theme module in place of `@toeverything/theme`, from the names the editor asks for, light and dark (P2).
 - [ ] T004 Styles held inside the editor (P3). A page with the editor open and one without look the same everywhere else, in
       Chromium, Firefox and Safari (FR-023). After T002.
-- [ ] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
+- [x] T005 [P] Licences: `Zlib` on the list; read the editor's packages file by file for code from others, starting from
       research section 2, and write their notices where the script finds them; check every font; a check that fails the build
       if a package or file from AFFiNE's commercial directories is present (FR-027, FR-028); no AFFiNE name or logo in the
       build (FR-029).
-- [ ] T006 [P] Read AFFiNE's changes since 0.22.4 in the packages we use for security fixes, and carry them with `pnpm patch`.
+- [x] T006 [P] Read AFFiNE's changes since 0.22.4 in the packages we use for security fixes, and carry them with `pnpm patch`.
 - [ ] T007 Type, select, paste and use an input method on a real Android phone, an iPhone, and the desktop app on Linux,
       macOS and Windows. Write down what fails before stage 4 starts (FR-024). After T004. Try a phone closing the page in the
       background with words typed offline: they are lost (FR-032), and the help says so (T075).
+- [ ] T008 Once the left-out parts are cut from the build, make the function list of research section 8 again and read what is new.
 
 ## Stage 2: who may reach a note (US7; FR-011, 018, 030–036)
 

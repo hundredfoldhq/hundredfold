@@ -130,8 +130,13 @@ function licenseText(dir, manifest, license) {
   ].filter(Boolean).join("\n");
 }
 
-/** Walk the dependency closure from the given manifests. Workspace packages are
- *  this repository's own code and are skipped. */
+/** An override can link a dependency to a module of ours. Installed packages always sit under node_modules. */
+function addInstalled(queue, dir, optional) {
+  if (dir.split(path.sep).includes("node_modules")) queue.push({ dir, optional });
+}
+
+/** Walk the dependency closure from the given manifests. Workspace packages and
+ *  linked directories are this repository's own code and are skipped. */
 export function collectClosure(roots) {
   const seen = new Map();
   const queue = [...roots];
@@ -146,7 +151,7 @@ export function collectClosure(roots) {
     for (const [name, range] of Object.entries(deps)) {
       if (String(range).startsWith("workspace:")) continue;
       const resolved = resolvePackage(name, dir);
-      if (resolved) queue.push({ dir: resolved, optional: Boolean(manifest.optionalDependencies?.[name]) });
+      if (resolved) addInstalled(queue, resolved, Boolean(manifest.optionalDependencies?.[name]));
       else if (!manifest.optionalDependencies?.[name]) {
         throw new Error(`third-party-notices: ${key} depends on ${name}, which is not installed; run pnpm install first`);
       }

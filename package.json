@@ -43,7 +43,12 @@
       "node-pty"
     ],
     "patchedDependencies": {
-      "@tanstack/virtual-core@3.14.0": "patches/tanstack-virtual-core-3.14.0.patch"
+      "@tanstack/virtual-core@3.14.0": "patches/tanstack-virtual-core-3.14.0.patch",
+      "@blocksuite/affine-shared@0.22.4": "patches/@blocksuite__affine-shared@0.22.4.patch",
+      "@blocksuite/affine-components@0.22.4": "patches/@blocksuite__affine-components@0.22.4.patch",
+      "@blocksuite/affine-block-bookmark@0.22.4": "patches/@blocksuite__affine-block-bookmark@0.22.4.patch",
+      "@blocksuite/affine-inline-footnote@0.22.4": "patches/@blocksuite__affine-inline-footnote@0.22.4.patch",
+      "@blocksuite/affine-block-paragraph@0.22.4": "patches/@blocksuite__affine-block-paragraph@0.22.4.patch"
     },
     "overrides": {
       "@toeverything/theme": "link:./packages/web/src/lib/notes-editor/theme"

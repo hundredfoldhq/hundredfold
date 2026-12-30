@@ -5,6 +5,8 @@ import { VitePWA } from 'vite-plugin-pwa'
 import fs from 'node:fs'
 import path from 'node:path'
 import { CODENAME } from '../hundredfold/src/shared/codename-constant'
+import { blankAffineLogos, shippedCodeCheck } from '../hundredfold/scripts/shipped-code-check.mjs'
+import { swapFunctions } from '../hundredfold/scripts/swap-functions.mjs'
 
 /**
  * What it takes to compile the notes editor (`@blocksuite/*`), which is published as TypeScript source with its
@@ -33,13 +35,15 @@ export function notesEditorSources(): PluginOption[] {
       return { code: code.replace("typeof global == 'object' && global && global.Object === Object && global", 'globalThis'), map: null }
     },
   }
+  // Ahead of `lower`, so that it reads the file as published.
+  const swaps = swapFunctions(path.resolve(__dirname, 'src/lib/notes-editor-patches'))
   // The highlighter's main entry would put a file in the build for every language and theme it has.
   const highlighter: Plugin = {
     name: 'hundredfold-notes-editor-highlighter',
     enforce: 'pre',
     resolveId: (source) => (source === 'shiki' ? path.resolve(__dirname, 'src/lib/notes-editor/shiki.ts') : null),
   }
-  return [lower, lodashGlobal, highlighter, vanillaExtractPlugin()]
+  return [swaps, blankAffineLogos(), lower, lodashGlobal, highlighter, vanillaExtractPlugin()]
 }
 
 /**
@@ -224,6 +228,7 @@ export default defineConfig(() => {
   return {
     plugins: [
       react(),
+      shippedCodeCheck(),
       notesEditorSources(),
       notesEditorChunk(),
       preloadUiFont(),
@@ -297,6 +302,8 @@ export default defineConfig(() => {
       }),
     ],
     resolve: { alias: appAliases },
+    // A worker is bundled apart from the app, and would get the editor's packages as published.
+    worker: { plugins: () => [shippedCodeCheck(), ...notesEditorSources()] },
     build: {
       outDir: 'out',
       emptyOutDir: true,
