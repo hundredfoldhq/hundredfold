@@ -234,6 +234,22 @@ describe("remote live-database refusal", () => {
     expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
   });
 
+  it.each([
+    `bash -c 'cd '\\''${MOUNT}/sessions'\\'' && sqlite3 registry.db'`,
+    `bash -c "cd \\"${MOUNT}/sessions\\" && sqlite3 registry.db"`,
+    `find . -exec bash -c 'cd ${MOUNT}/sessions && sqlite3 registry.db' \\;`,
+    `eval 'cd ${MOUNT}/sessions && sqlite3 registry.db'`,
+    `bash -c 'eval $'\\''cd ${MOUNT}/sessions && sqlite3 registry.db'\\'''`,
+  ])("refuses a relative open in a script with quoting of its own: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `bash -c $'cd ${MOUNT} && ssh gateway \\'sqlite3 sessions/registry.db\\''`,
+  ])("allows an ssh query written inside a local script: %s", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
   it("judges a long run of globs or directory changes without stalling", () => {
     const startedAt = Date.now();
     expect(actionOf(`ls ${MOUNT}/sessions/${"*a".repeat(5_000)}x`)).toBe("allow");
