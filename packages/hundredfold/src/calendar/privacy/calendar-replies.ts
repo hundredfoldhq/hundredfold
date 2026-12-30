@@ -5,7 +5,7 @@ import { doneAhead } from "../done-ahead.js";
 import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
-import { recordMarks } from "./marks.js";
+import { inheritShown, recordMarks } from "./marks.js";
 import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
 import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
@@ -88,6 +88,20 @@ export function blockReason(
   if (!visibility.active || !reason) return { reason };
   const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(blockId) as string | null | undefined;
   return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? { reason: "", reasonWithheld: true } : { reason };
+}
+
+/**
+ * An earlier run's reason as the run in session `to` may be given it: only when the calendar's owner (`visibility`) may
+ * read all the earlier one was shown, as `blockReason` asks for a person. `to` then carries what that one was shown.
+ */
+export function earlierReason(
+  db: DatabaseType, visibility: Visibility, to: string, { runId, reason }: { runId: string | null; reason: string },
+): { reason: string } & Withheld {
+  const from = runId && reason ? readRun(db, runId)?.sessionId : undefined;
+  if (!from) return { reason };
+  if (!hearRunSession(db, visibility, from, new Set())) return { reason: "", reasonWithheld: true };
+  inheritShown(db, from, to);
+  return { reason };
 }
 
 const RUN_ACTOR = "run:";

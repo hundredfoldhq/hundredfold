@@ -293,6 +293,64 @@ describe("a run's words kept from a reader", () => {
   });
 });
 
+describe("an earlier run's words, given to a later run", () => {
+  const WHY = "After the zebrafish";
+
+  /** One run that was shown both Todos and wrote `WHY` on the block of the one on the company board. */
+  async function movedBeside(privateFirst: boolean) {
+    const open = await placedTodo("open");
+    const secret = await placedTodo("zebrafish", { estimateMin: 60 }, { department: "home" });
+    if (privateFirst) makePrivate(h.db, "home", { personalOwner: "@operator" });
+    const [block] = await blocksOf(open);
+    await applied([move(open, block!.id, "14:00", "15:00", WHY)]);
+    return { open, secret, blockId: block!.id };
+  }
+
+  async function nextRun(open: string, blockId: string, why = "Later still") {
+    // A run of a calendar nothing has changed on is skipped.
+    h.db.prepare("UPDATE calendar_runs SET fingerprint = ''").run();
+    const run = await fireRun(h);
+    const told = await contextOf(run.sessionId);
+    const block = told.blocks.find((row: { id?: string }) => row.id === blockId);
+    const done = await submitAs(run.sessionId, { changes: [move(open, blockId, "15:00", "16:00", why)], summary: "Moved it." });
+    return { block, before: done.applied[0].before, replies: JSON.stringify([told, done]) };
+  }
+
+  it.each([["was private already", true], ["was made private since", false]])(
+    "are kept from it once the owner is off a board that %s",
+    async (_name, privateFirst) => {
+      const { open, blockId } = await movedBeside(privateFirst);
+      hide("home");
+      const later = await nextRun(open, blockId);
+      expect(later.replies).not.toContain("zebrafish");
+      expect(later.block).toMatchObject({ reason: "", reasonWithheld: true });
+      expect(later.before).toMatchObject({ reason: "", reasonWithheld: true });
+    },
+  );
+
+  it.each([["was private already", true], ["is not private", false]])(
+    "are given to it while the owner may read a board that %s",
+    async (_name, privateFirst) => {
+      const { open, blockId } = await movedBeside(privateFirst);
+      const later = await nextRun(open, blockId);
+      expect(later.block).toMatchObject({ reason: WHY });
+      expect(later.before).toMatchObject({ reason: WHY });
+      expect(later.block).not.toHaveProperty("reasonWithheld");
+    },
+  );
+
+  it("stay kept where a later run repeats them without having been shown the Todo itself", async () => {
+    const { open, blockId } = await movedBeside(false);
+    h.db.prepare("UPDATE calendar_runs SET fingerprint = ''").run();
+    // This one submits without reading the context, so all it has of the other Todo is what the reply says was there before.
+    const second = await fireRun(h);
+    const done = await submitAs(second.sessionId, { changes: [move(open, blockId, "15:00", "16:00", `${WHY}, again`)], summary: "Moved it." });
+    expect(done.applied[0].before).toMatchObject({ reason: WHY });
+    hide("home");
+    expect((await nextRun(open, blockId)).replies).not.toContain("zebrafish");
+  });
+});
+
 describe("a run's state, as it changes", () => {
   it("is told each time, for the calendar it is on, whether or not a block moved", async () => {
     const told: string[] = [];

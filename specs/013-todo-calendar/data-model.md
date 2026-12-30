@@ -326,6 +326,9 @@ agent outside the department gets no row.)*
 | first_at | text | |
 | last_at | text | The last read of that board; a connector anchor's write window runs from it (C34) |
 
+A scheduler run's session also has a row for each board it was shown that is not private yet. Nothing reads such a row until
+the board is made private, so that the run's words are then kept from whoever may not read it.
+
 Written when the gateway returns private-board content to an identified session: a Todo,
 comment, attachment, calendar title or brief, or the words on a member's calendar (call C44). Never removed during the session's life.
 

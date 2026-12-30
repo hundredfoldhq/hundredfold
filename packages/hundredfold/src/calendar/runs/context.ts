@@ -2,10 +2,11 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { expandBusy, place } from "../placer/place.js";
 import { boardNamesOfTodos } from "../board-hues.js";
-import type { PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
-import { listBusy } from "../placement-store.js";
+import type { PlacerBlock, PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
+import { listBusy, type WorkBlock } from "../placement-store.js";
+import { earlierReason } from "../privacy/calendar-replies.js";
 import { calendarsNamedIn, privateBoardsCarried } from "../privacy/detect.js";
-import { recordMarks } from "../privacy/marks.js";
+import { recordMarks, recordShown } from "../privacy/marks.js";
 import type { Visibility } from "../privacy/readable.js";
 import { projectsNamed } from "../project-names.js";
 import { buildSnapshot } from "../snapshot.js";
@@ -63,10 +64,13 @@ function meetingsAhead(snapshot: PlacerSnapshot, now: number) {
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 
+/** The placer's blocks are the stored rows, so each still has what was written on it. */
+type StoredBlock = PlacerBlock & Pick<WorkBlock, "runId" | "reason">;
+
 /** Blocks still to come or running; one of a Todo the owner may not read is only busy time. */
-function blocksAhead(snapshot: PlacerSnapshot, now: number, readable: ReadonlySet<string>) {
-  return snapshot.blocks.filter((block) => toMin(block.end) > now / MINUTE_MS).map((block) =>
-    readable.has(block.todoId) ? block : { start: block.start, end: block.end, busy: true });
+function blocksAhead(snapshot: PlacerSnapshot, now: number, readable: ReadonlySet<string>, worded: (block: StoredBlock) => StoredBlock) {
+  return (snapshot.blocks as StoredBlock[]).filter((block) => toMin(block.end) > now / MINUTE_MS).map((block) =>
+    readable.has(block.todoId) ? worded(block) : { start: block.start, end: block.end, busy: true });
 }
 
 function proposalOf(result: PlacerResult, readable: ReadonlySet<string>) {
@@ -127,11 +131,12 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     overrides: snapshot.overrides,
     busy: busyAhead(db, owner, snapshot, now),
     external: meetingsAhead(snapshot, now),
-    blocks: blocksAhead(snapshot, now, readable),
+    blocks: blocksAhead(snapshot, now, readable, (block) => ({ ...block, ...earlierReason(db, visibility, sessionId, block) })),
     todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "", placeOf(todo.id))),
     proposal: proposalOf(place(snapshot, at, "replan"), readable),
   };
   // The session has read these boards: what it may then write or say is held to them (FR-078).
+  recordShown(db, sessionId, readableIds);
   recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds, eventsOf: calendarsNamedIn(db, context) }));
   return context;
 }

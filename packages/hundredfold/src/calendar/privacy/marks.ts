@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
 import { sessionStanding } from "./personal-employees.js";
-import { boardsOfTodos } from "./todo-boards.js";
+import { boardsOfTodos, departmentsOfTodos } from "./todo-boards.js";
 
 /**
  * Session private marks (FR-078): a session that has received private content carries its board for the rest of its
@@ -20,6 +20,19 @@ export function recordMarks(db: DatabaseType, sessionId: string, boards: readonl
     ON CONFLICT(session_id, department) DO UPDATE SET last_at = excluded.last_at`);
   const at = new Date().toISOString();
   for (const board of boards) record.run(sessionId, board, at, at);
+}
+
+/**
+ * Every board a scheduler run is shown, private or not yet: its words go only to whoever may read all it was shown, so a
+ * board made private later has to be on it already. A mark on a board that is not private is read by nothing until it is.
+ */
+export function recordShown(db: DatabaseType, sessionId: string, todoIds: readonly string[]): void {
+  recordMarks(db, sessionId, departmentsOfTodos(db, todoIds));
+}
+
+/** `to` is given words of `from`'s, so it carries every board `from` was shown. */
+export function inheritShown(db: DatabaseType, from: string, to: string): void {
+  recordMarks(db, to, db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").pluck().all(from) as string[]);
 }
 
 const BOARDS_MARKED_SQL = `

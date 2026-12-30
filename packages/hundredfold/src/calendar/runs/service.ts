@@ -32,6 +32,7 @@ import { ownerTimeZone } from "../store.js";
 import { readScheduleFields, scheduleOwnerOf } from "../todo-schedule.js";
 import type { Notify } from "../warnings.js";
 import { movedAwaySince, MOVED_AWAY } from "../bring-over-record.js";
+import { earlierReason } from "../privacy/calendar-replies.js";
 import { ownerSettings } from "./config.js";
 import { isCalendarRunSession, RUN_SESSION_KEY_PREFIX } from "./confine.js";
 import { runContext, runReader } from "./context.js";
@@ -47,7 +48,7 @@ import {
   runsOfSession, setRunRequested, skippedSince, updateRun, type CalendarRun, type StoredFailReason, type ProposedChange,
   type RunPatch, type RunTrigger, type SkipReason,
 } from "./store.js";
-import { applyRunChanges } from "./submit.js";
+import { applyRunChanges, isBlockImage } from "./submit.js";
 import type { Placing } from "../put-back.js";
 import { previewUndo, undoRun, type Undone } from "./undo.js";
 import { checkChanges } from "./validate.js";
@@ -690,7 +691,9 @@ export class CalendarRuns {
     });
     for (const change of changes) if (change.op === "estimate") this.options.announce(change.todoId);
     return {
-      applied: changes,
+      // What a block said before is an earlier run's words; the run's record keeps them whole.
+      applied: changes.map((change) => (isBlockImage(change.before)
+        ? { ...change, before: { ...change.before, ...earlierReason(db, reader, sessionId, change.before) } } : change)),
       rejected: checked.rejected,
       atRisk: atRisk.filter((item) => reader.canReadTodo(item.todoId)),
     };

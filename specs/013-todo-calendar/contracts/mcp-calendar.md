@@ -70,6 +70,10 @@ A run may call `calendar_run_submit` once, from the run's own session, while the
 another session).
 Estimates set by a run are always `suggested` (FR-013).
 
+A block's `reason` written by an earlier run (`blocks[].reason` in the context, `applied[].before.reason` in the submit reply)
+is given only where the calendar's owner may read all that earlier run was shown; otherwise it is empty, with
+`reasonWithheld: true`. A run given those words carries everything the earlier one was shown.
+
 ## Personal agents (proposed, calls C82 and C84)
 
 No tool, op or schema field is added. For a personal agent's session `owner` defaults to its person,
