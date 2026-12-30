@@ -145,7 +145,7 @@ else {
   const full = all.length ? between(wall(Math.min(...all.map(({ from }) => from))), wall(Math.max(...all.map(({ to }) => to)))) : [];
   const given = full.map(({ cpus }) => cpus);
   console.log(`\nCPUs the host gave the machine while it was full without the feature: median ${given.length ? median(given) : 0} of ${result.cpus}, fewest ${given.length ? Math.min(...given) : 0} over 5 s, ${given.length} samples: ${verdict(given.length > 0 && median(given) >= result.cpus * 0.95)}`);
-  for (const [name, { taken: idle }] of [["off", result.idle], ["on", result.idleOn]]) {
+  for (const [name, { taken: idle }] of [["off", result.idle], ["on", result.idleOn], ["after", result.idleAfter ?? {}]]) {
     const cpus = idle ? between(idle.from, idle.to).map((line) => line.cpus) : [];
     console.log(`The same while the one-CPU command was timed on the idle machine (${name}): median ${cpus.length ? median(cpus) : 0}, fewest ${cpus.length ? Math.min(...cpus) : 0} over 5 s, ${cpus.length} samples: ${verdict(cpus.length > 0 && median(cpus) >= 1 && Math.min(...cpus) >= 0.9)}`);
   }
@@ -155,24 +155,26 @@ else {
 console.log("\n### SC-002: the reserve, the status request, and a session doing nothing heavy\n");
 row("What", "Idle", "Loaded, with", "Ratio", "", "Loaded, without", "Without, against the same");
 row("---", "---", "---", "---", "---", "---", "---");
-// The idle machine is measured twice, with the feature off and on. The faster of the two is the one to
-// beat: it gives the larger ratio.
+// The idle machine is measured three times: before any load with the feature off, between the two loads with it
+// on, and after the last. The fastest is the one to beat: it gives the largest ratio.
 const idleOff = median(result.idle.reserveMs);
 const idleOn = median(result.idleOn.reserveMs);
-const idleReserve = Math.min(idleOff, idleOn);
+const idleAfter = median(result.idleAfter?.reserveMs ?? [Number.NaN]);
+const idles = [idleOff, idleOn, idleAfter];
+const idleReserve = Math.min(...idles);
 const loadedReserve = median(withIt.reserveMs);
 const baseRatio = median(without.reserveMs) / idleReserve;
 const runs = withIt.reserveMs.length;
-const apart = Math.abs(idleOff - idleOn) / idleReserve;
-row(`one-CPU command in the reserve, ms (median of ${runs}; idle ${idleOff} off, ${idleOn} on)`, idleReserve, loadedReserve, (loadedReserve / idleReserve).toFixed(2), verdict(runs > 0 && loadedReserve / idleReserve <= 1.5, baseRatio > 1.5), median(without.reserveMs), `${baseRatio.toFixed(2)} times: ${baseRatio > 1.5 ? "over" : "within too"}`);
-row(`the same, slowest of ${runs}`, most([...result.idle.reserveMs, ...result.idleOn.reserveMs]), most(withIt.reserveMs), (most(withIt.reserveMs) / idleReserve).toFixed(2), "", most(without.reserveMs), "");
+const apart = (Math.max(...idles) - idleReserve) / idleReserve;
+row(`one-CPU command in the reserve, ms (median of ${runs}; idle ${idleOff} off, ${idleOn} on, ${idleAfter} after)`, idleReserve, loadedReserve, (loadedReserve / idleReserve).toFixed(2), verdict(runs > 0 && loadedReserve / idleReserve <= 1.5, baseRatio > 1.5), median(without.reserveMs), `${baseRatio.toFixed(2)} times: ${baseRatio > 1.5 ? "over" : "within too"}`);
+row(`the same, slowest of ${runs}`, most([...result.idle.reserveMs, ...result.idleOn.reserveMs, ...(result.idleAfter?.reserveMs ?? [])]), most(withIt.reserveMs), (most(withIt.reserveMs) / idleReserve).toFixed(2), "", most(without.reserveMs), "");
 const failed = (values) => values.filter((ms) => ms < 0).length;
 const answeredInTime = (values) => values.length > 0 && !failed(values) && most(values) < 1000;
 row("gateway status, slowest ms (under 1000)", most(result.idle.statusMs), most(withIt.statusMs), `${withIt.statusMs.length} asked, ${failed(withIt.statusMs)} failed`, verdict(answeredInTime(withIt.statusMs), !answeredInTime(without.statusMs)), most(without.statusMs), `${without.statusMs.length} asked, ${failed(without.statusMs)} failed: ${answeredInTime(without.statusMs) ? "within too" : "over"}`);
 const start = median(result.idleOn.idleSessionMs);
 row("idle session: start a small program, ms (median of 10; measured, no target)", start, median(withIt.idleSessionMs), (median(withIt.idleSessionMs) / start).toFixed(2), "", median(without.idleSessionMs), (median(without.idleSessionMs) / median(result.idle.idleSessionMs)).toFixed(2));
 
-console.log(`\nThe two idle medians of the one-CPU command are ${(apart * 100).toFixed(1)}% apart (at most 5%): ${verdict(apart <= 0.05)}`);
+console.log(`\nThe three idle medians of the one-CPU command are at most ${(apart * 100).toFixed(1)}% apart (at most 5%): ${verdict(apart <= 0.05)}`);
 
 // Both have to be where the load without the feature goes: anywhere else they would be kept their share anyway.
 console.log("\nWhere the gateway and the one-CPU command ran:");
@@ -234,10 +236,11 @@ else {
     console.log(`- ${way}, ${of.length} times: ${of.filter(late).length} over 5 s; all of it gone ${spread(sorted("clearedSeconds"))}; its CPUs free ${spread(sorted("freeSeconds"))}; the work and what it left ${spread(sorted("workGoneSeconds"))}; the caller back ${spread(sorted("returnedSeconds"))}; left-behind process seen in ${of.filter((e) => e.leftBehindSeen).length}`);
   }
   // Work that was under way, that ended by itself, or that a cancel reached seconds later was there to be seen, with
-  // what it leaves behind and its grant held. A watch that never saw them says nothing about when they went.
+  // what it leaves behind and its scope. A watch that never saw them says nothing about when they went.
   const toSee = times.filter((e) => e.ran || ["finished", "failed"].includes(e.expect?.[0]) || /^cancel \d/.test(e.how));
-  const blind = toSee.filter((e) => !e.leftBehindSeen || !e.heldSeen);
-  console.log(`\nOf the ${toSee.length} whose work was there to be seen, never seen running or held: ${blind.length}: ${verdict(toSee.length > 0 && !blind.length)}`);
+  const blind = toSee.filter((e) => !e.leftBehindSeen || !e.scopeSeen);
+  console.log(`\nOf the ${toSee.length} whose work was there to be seen, its scope or what it left behind never seen: ${blind.length}: ${verdict(toSee.length > 0 && !blind.length)}`);
+  if (ledger.gatewayStopSeconds !== undefined) console.log(`\nThe gateway's stop command took ${ledger.gatewayStopSeconds} s; what it ended is timed from before that command began`);
   for (const e of slow) console.log(`- ${e.tag} (${e.how}): ${e.clearedSeconds} s, the work ${e.workGoneSeconds ?? "-"} s, its CPUs ${e.freeSeconds ?? "-"} s`);
 }
 process.exit(missed ? 1 : 0);

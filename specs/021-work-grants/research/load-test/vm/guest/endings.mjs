@@ -61,16 +61,16 @@ const working = (tag) => processesWith(`work.mjs ${tag} `).concat(leftBy(tag));
  * first found, after the last that found otherwise:
  *   all   none of its processes, the `grant run` that asked for it included
  *   work  neither the work nor what it left behind
- *   free  its CPUs free. As the product counts them, they are held while its scope exists, and while it has
- *         started, has no recorded end and its caller is there
+ *   free  its CPUs free. The product counts them as held while there is anything in its scope, and while it has
+ *         started, has no recorded end and its caller is there. Here the scope only has to exist, which ends later
  * These are stamped after the look, so they are at most one look late and never early. It also keeps whether
- * the process that the work leaves behind, and the grant being held, were ever seen: a watch that cannot see
- * them would find everything clear at once.
+ * the process that the work leaves behind, and the scope, were ever seen: a watch that cannot see them would
+ * find everything clear at once.
  */
 const watches = new Map();
 let looking = false;
 function watchOf(tag) {
-  if (!watches.has(tag)) watches.set(tag, { all: null, work: null, free: null, leftBehindSeen: false, heldSeen: false });
+  if (!watches.has(tag)) watches.set(tag, { all: null, work: null, free: null, leftBehindSeen: false, scopeSeen: false });
   if (!looking) {
     looking = true;
     void (async () => {
@@ -99,10 +99,11 @@ function look() {
     const work = left || processes.some(isWork(tag));
     const all = work || processes.some(({ line }) => line.includes(`work.mjs ${tag} `));
     const row = rows.findLast((found) => found.command.includes(`${tag} `));
-    const held = Boolean(row) && (scopes.has(`hundredfold-grant-${row.id}.scope`)
+    const scope = Boolean(row) && scopes.has(`hundredfold-grant-${row.id}.scope`);
+    const held = Boolean(row) && (scope
       || (row.started_at !== null && row.ended_at === null && processes.some(({ pid }) => pid === row.caller_pid)));
     if (left) watch.leftBehindSeen = true;
-    if (held) watch.heldSeen = true;
+    if (scope) watch.scopeSeen = true;
     for (const [what, there] of [["all", all], ["work", work], ["free", held]]) watch[what] = there ? null : (watch[what] ?? now);
   }
 }
@@ -157,7 +158,7 @@ async function cleared(tag, { since = exitedAt(tag), timed = true } = {}) {
     const after = (at) => Math.max(0, Math.round((at ?? now) - since) / 1000);
     Object.assign(entry, { clearedSeconds: after(watch.all), workGoneSeconds: after(watch.work), freeSeconds: after(watch.free) });
   }
-  Object.assign(entry, { leftBehindSeen: watch.leftBehindSeen, heldSeen: watch.heldSeen });
+  Object.assign(entry, { leftBehindSeen: watch.leftBehindSeen, scopeSeen: watch.scopeSeen });
   if (watch.all === null) note(`${tag} (${entry.how}): still running 15 s after it was looked for: ${left.map((p) => p.line).join(" | ")}`);
   if (watch.free === null) note(`${tag} (${entry.how}): its CPUs still held 15 s after it was looked for`);
 }
