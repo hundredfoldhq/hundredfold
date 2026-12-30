@@ -28,10 +28,13 @@ export interface Told {
   actsFor?: string;
 }
 
+/** A person's name as an agent is told it: free text, so it is kept to one short line. */
+const toldPerson = (db: Database, person: string): string => promptText(personName(db, person)) || "somebody";
+
 /** A personal store is named by its owner, since every personal board is called the same. */
 function toldName(db: Database, store: StoreId): string {
   const owner = privateBoardOfStore(db, store)?.personalOwner;
-  return owner ? `${promptText(personName(db, owner)) || "somebody"} (personal)` : promptName(store);
+  return owner ? `${toldPerson(db, owner)} (personal)` : promptName(store);
 }
 
 /**
@@ -50,7 +53,7 @@ export function toldMemory(config: HundredfoldConfig | undefined, sessionId: str
     return {
       scope,
       name: (store) => toldName(db, store),
-      ...(person === undefined ? {} : { actsFor: promptText(personName(db, person)) || "somebody" }),
+      actsFor: person === undefined ? undefined : toldPerson(db, person),
     };
   } catch (error) {
     logger.warn(`Session ${sessionId}: could not work out its memory, so it is told nothing of it: ${error instanceof Error ? error.message : error}`);
