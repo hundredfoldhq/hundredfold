@@ -76,17 +76,17 @@ A limit that is never reached looks like one that holds, so only windows that us
 | One-CPU command in the reserve, ms (median of 9) | 5953 | 6491 | 1.09 | met | 48807 | 8.20 |
 | The same, slowest of 9 | 6360 | 7139 | 1.20 | | 49141 | |
 | Gateway status, slowest ms (under 1000) | 135 | 63 | 48 asked, 0 failed | met | 3257 | 255 asked, 0 failed |
-| Idle session starts a small program, ms (median of 10, no target) | 374 | 2337 | **6.25** | | 2286 | 7.33 |
+| Idle session starts a small program, ms (median of 10, no target) | 373.5 | 2253 | **6.03** | | 2217 | 7.21 |
 
 The one-CPU command was timed on the idle machine three times: with the feature off (5953 ms), on (5978) and on again
 after the load (6052). They are at most 1.7% apart (5% allowed), and the ratios use the fastest. An earlier run of the
 load on an earlier build was refused because its three were 6.8% apart. The idle session's ratios each use the idle
-measurement of their own kind, 374 ms with the feature and 312 without. In both runs the gateway and the one-CPU command
-were in the same place, outside every limit.
+measurement of their own kind, 373.5 ms with the feature and 307.5 without. In both runs the gateway and the one-CPU
+command were in the same place, outside every limit.
 
 **A session that is doing nothing heavy still gets slower when other sessions fill the all-sessions limit**: it shares
-that 1 CPU with them. Here a small program took 6.25 times as long to start (1.1 to 2.9 s over ten starts). Without the
-feature it slowed down about as much, 7.33 times, since the whole machine was full. On a machine that runs many
+that 1 CPU with them. Here a small program took 6.03 times as long to start (1.1 to 2.9 s over ten starts). Without the
+feature it slowed down about as much, 7.21 times, since the whole machine was full. On a machine that runs many
 sessions, raise `sessionsCpus`.
 
 The four commands took 126, 126, 213 and 306 s from asking to ending with grants, which includes waiting in line, and
@@ -135,7 +135,8 @@ count each time. In this run it never happened.
 
 The machine was reset three times, as by its reset button, right after the last of three requests was in the host's
 record. That request had been made 0.4 to 0.5 s before the machine said so, and the other two about 6.5 and 13 s before.
-The reset itself took another 1.0 s. After each restart all three requests were in both records.
+The reset itself took another 1.0 s. After each restart all three requests were in the host's record, and at the end all
+nine were in the gateway's too.
 
 The control is a build from before the fix, `5ba284e47`: one reset, with the three requests made 0.4, 7.2 and 13.7 s
 before. **None of the three was in the record afterwards.** It ran in the scripts' `resets` mode, which flushes the disk
@@ -300,9 +301,10 @@ Sourcing was tried with `SHELL` set to bash only.
 - A hard reset lost the newest requests from the record: a write to it was not flushed to disk. Fixed
   (`synchronous = FULL`); see "In the record after a hard reset".
 - Ctrl-C between "started" and the work starting could leave the grant's scope behind with nothing in it. It held no
-  CPUs. In a loop aimed at that moment it happened in 5 of 38 tries before the fix and in none of 44 after it. One case
-  is left and accepted: if the caller itself is killed (SIGKILL) in that moment, nobody is there to stop the scope, and
-  it goes at the run limit plus a minute.
+  CPUs. Fixed. A one-off probe aimed at that moment, in the same kind of machine, left one in 5 of 38 tries at
+  `864717179`, before the fix, and in none of 44 at `1ba6b37c2`; repeated, 3 of 42 and none of 54. Its script is not in
+  `load-test/`. One case is left and accepted: if the caller itself is killed (SIGKILL) in that moment, nobody is there
+  to stop the scope, and it goes at the run limit plus a minute.
 - Two faults of the gateway that have nothing to do with work grants, and are not fixed here. After an unclean restart
   it can take the process id in its old `gateway.json` for a running gateway when that number is now one of its own
   threads, and so end itself as it starts. And a hard reset soon after its very first session can leave its session key

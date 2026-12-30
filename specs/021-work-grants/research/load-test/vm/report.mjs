@@ -18,7 +18,11 @@ const verdict = (ok, over = true, pressed = true) => {
   if (!over) return "within, as without";
   return pressed ? "met" : "within, never reached";
 };
-const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
+const median = (values) => {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = (sorted[Math.floor((sorted.length - 1) / 2)] + sorted[Math.floor(sorted.length / 2)]) / 2;
+  return Math.round(middle * 1000) / 1000;
+};
 const each = (windows, prefix) => Object.entries(windows).filter(([name]) => name.startsWith(prefix)).map(([, cpus]) => cpus);
 const most = (values) => (values.length ? Math.max(...values) : 0);
 const row = (...cells) => console.log(`| ${cells.join(" | ")} |`);
