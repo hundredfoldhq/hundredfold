@@ -98,6 +98,14 @@ describe("remote live-database refusal", () => {
     expect(actionOf(command, HOME_MOUNT)).toBe("block");
   });
 
+  // A subshell in a backtick substitution, two shells down.
+  it.each([
+    `bash -c $'bash -c "x=\\\\"\\\\\`(cd ${MOUNT}/sessions && sqlite3 registry.db)\\\\\`\\\\""'`,
+    `sh -c "bash -c \\$'x=\\"\\\`(cd ${MOUNT}/sessions && sqlite3 registry.db)\\\`\\"'"`,
+  ])("refuses a relative open in backticks: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
   it.each([
     "sqlite3 /tmp/x.db",
     "sqlite3 /srv/agents/main/app/data/app.db 'select 1'",

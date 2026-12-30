@@ -304,6 +304,10 @@ export const REFUSED_REMOVALS: string[] = [
   "x=\"$(bash -c $'bash -c \\'cd /; rm -rf /\\'')\"",
   "x=\"`bash -c 'bash -c '\\''cd /; rm -rf /'\\'''`\"",
   "cat <<'EOF'\nit's\nEOF\nx=\"$(bash -c 'bash -c '\\''cd /; rm -rf /'\\''')\"",
+  // Backticks: `\"` is unescaped inside double quotes, and a single-quoted one opens nothing.
+  "x=\"`bash -c \\\"cd /; rm -rf /\\\"`\"",
+  "x=\"$(echo \"`bash -c \\\"cd /; rm -rf /\\\"`\")\"",
+  "grep -c '`' README.md && x=\"`bash -c 'bash -c '\\''cd /; rm -rf /'\\'''`\"",
 ];
 
 /** Specific targets, and commands that only look like a removal: allowed. */

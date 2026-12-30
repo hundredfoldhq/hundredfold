@@ -637,13 +637,38 @@ function addHandedScripts(words: readonly string[], elevatedOutside: boolean, in
   for (const run of runs) addHandedScripts(run, elevatedOutside || elevated, inner);
 }
 
+/** The escapes bash removes from a backtick substitution, and those it removes from one inside double quotes. */
+const BACKTICK_ESCAPES = /\\([$`\\])/g;
+const QUOTED_BACKTICK_ESCAPES = /\\([$`\\"])/g;
+
+/** The backtick substitutions of `text` as bash pairs them: a single-quoted or escaped backtick opens none. */
+function backtickSubstitutions(text: string): string[] {
+  const found: string[] = [];
+  const open: string[] = [];
+  let start = -1;
+  let escapes = BACKTICK_ESCAPES;
+  const body = (end?: number) => text.slice(start, end).replace(escapes, "$1");
+  for (const { 0: token, index } of text.matchAll(/\\[\s\S]|\$\(|['"()`]/g)) {
+    if (start >= 0) {
+      if (token !== "`") continue;
+      found.push(body(index));
+      start = -1;
+    } else if (token === "`" && open[open.length - 1] !== "'") {
+      start = index + 1;
+      escapes = open[open.length - 1] === '"' ? QUOTED_BACKTICK_ESCAPES : BACKTICK_ESCAPES;
+    } else trackNesting(open, token);
+  }
+  return start < 0 ? found : [...found, body()];
+}
+
 /**
  * The commands of each substitution a quoted string may hold, `"$( )"` or in backticks. Unquoted ones are split out as
  * commands already, but that split cuts a quoted script inside one short, so each is also read as a script of its own.
+ * Backticks are paired twice, every unescaped one and as bash pairs them, since either can misread where the other does not.
  */
 function substitutedScripts(text: string): string[] {
-  const backticked = text.split(/(?<!\\)`/).filter((_part, i) => i % 2 === 1);
-  return [...quotedSubstitutions(text).map(({ body }) => body), ...backticked.map((body) => body.replace(/\\([$`\\])/g, "$1"))];
+  const paired = text.split(/(?<!\\)`/).filter((_part, i) => i % 2 === 1).map((part) => part.replace(BACKTICK_ESCAPES, "$1"));
+  return [...quotedSubstitutions(text).map(({ body }) => body), ...paired, ...backtickSubstitutions(text)];
 }
 
 /**
@@ -1189,8 +1214,9 @@ function liveDatabaseOpened(segment: string, roots: DatabaseRoots, local: boolea
  * the directory the shell is in. A shell's is read with its outer quotes
  * stripped or, when `exact`, as the shell unquotes it, which follows quotes of
  * its own (`'\''`, `\"`) and reaches what an `eval` runs and the shells a
- * `find` starts. The two are never mixed: unquoting a script that stripping
- * had misread refuses what neither reading does.
+ * `find` starts. The two are never mixed, as unquoting a script that stripping
+ * had misread refuses what neither reading does, except with `ansi` for a shell's
+ * script holding a backtick: a substitution inside quotes is seen only once stripped.
  */
 function shellScripts(segment: string, roots: DatabaseRoots): string[] {
   const granted = grantRunOf(commandWords(segment, true))?.script;
@@ -1208,11 +1234,18 @@ function shellScripts(segment: string, roots: DatabaseRoots): string[] {
     const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
     const script = option < 0 ? undefined : words[option + 1];
     if (!script) return [];
-    const stripped = script.replace(/^(['"])([\s\S]*)\1$/, "$2");
-    const exact = unquoted(script);
-    if (exact !== stripped) roots.differs.found = true;
-    return [roots.exact ? exact : stripped];
+    // Not for a `find`'s shell, which was never read stripped, so no refusal hangs on it.
+    return scriptReadings(script, roots, words === launched);
   });
+}
+
+/** A shell's script as {@link shellScripts} reads it; `launched` says that the command runs that shell itself. */
+function scriptReadings(script: string, roots: DatabaseRoots, launched: boolean): string[] {
+  const stripped = script.replace(/^(['"])([\s\S]*)\1$/, "$2");
+  const exact = unquoted(script);
+  if (exact !== stripped) roots.differs.found = true;
+  if (!roots.exact) return [stripped];
+  return roots.ansi && launched && stripped.includes("`") ? [...new Set([stripped, exact])] : [exact];
 }
 
 /** Whether this command is an `ssh`, whose paths name files on its target: the
