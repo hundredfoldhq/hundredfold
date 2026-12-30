@@ -165,8 +165,9 @@ async function failureChecks() {
     await page.getByText("The new Todo dialog couldn't load. Reload the page and try again.").first().waitFor({ timeout: 5000 })
     assert((await page.locator('[data-testid="todo-new-loading"]').count()) === 0, 'scrim left behind')
     assert(await newTodo(page).isEnabled(), 'the board is not usable')
-    // The refused chunk can be reported as a page error: by its own name, or by global search's, which imports it
-    // and may still be loading in the background. Any other page error still fails.
+    // Global search imports the refused chunk and is warmed 2.5 s after load: wait past that, so every run sees it.
+    await page.waitForTimeout(3000)
+    // The refused chunk can be reported as a page error, by its own name or by global search's. Any other still fails.
     const unexpected = errors.filter((error) => !/(error loading|Failed to fetch) dynamically imported module: .*\/(new-todo-dialog-(?!lazy-)|global-search-)[^/]+\.js/.test(error))
     assert(unexpected.length === 0, `page errors: ${unexpected}`)
   })
