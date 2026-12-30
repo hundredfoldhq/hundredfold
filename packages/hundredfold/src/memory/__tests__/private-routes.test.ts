@@ -129,6 +129,12 @@ describe("another person's personal store, with what they wrote in it", () => {
     return { board, chat, ids: [deposited.body.id as string, written] };
   }
 
+  async function ownBoard(member: Member): Promise<string> {
+    const reply = await w.h.as(member, "GET", "/api/member/boards/personal");
+    expect(reply.status, reply.text).toBe(200);
+    return reply.body.department as string;
+  }
+
   const views = (board: string, chat: string) => [
     "/api/memory/stores", "/api/memory/entries", "/api/memory/entries?q=heron", "/api/memory/entries?state=archived",
     "/api/memory/entries?state=pinned", `/api/memory/entries?writer=user:${coll.userId}`, `/api/memory/entries?session=${chat}`,
@@ -150,6 +156,18 @@ describe("another person's personal store, with what they wrote in it", () => {
     // And their own chat's deposit and page write are there for them.
     const mine = await w.h.as(coll, "GET", "/api/member/memory/entries");
     expect(ids.every((id) => mine.text.includes(id))).toBe(true);
+  });
+
+  it("is called Personal to them, whatever its board's slug had to be", async () => {
+    // Somebody else took the plain slug first.
+    await write(olwen, `board:${await ownBoard(olwen)}`);
+    const { board } = await theirs();
+    expect(board).not.toBe("personal");
+    const answered = async (url: string) => (await w.h.as(coll, "GET", `/api/member/memory/${url}`)).body;
+    expect((await answered("stores")).stores).toContainEqual(expect.objectContaining({ id: `board:${board}`, name: "Personal", kind: "personal" }));
+    expect((await answered(`entries?store=board:${board}`)).entries.map((entry: { storeName: string }) => entry.storeName)).toEqual(["Personal", "Personal"]);
+    const added = await w.h.as(coll, "POST", "/api/member/memory/entries", { store: `board:${board}`, text: "heron again" });
+    expect(added.body.storeName).toBe("Personal");
   });
 
   it("is listed to nobody once their account is off, a grant of its board making no difference", async () => {
