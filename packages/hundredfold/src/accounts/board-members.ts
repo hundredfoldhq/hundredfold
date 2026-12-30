@@ -38,14 +38,33 @@ export function getGrant(db: DatabaseType, userId: string, department: string): 
   return row ? toGrant(row) : undefined;
 }
 
+type GrantListener = (userId: string) => void;
+
+const grantListeners = new Set<GrantListener>();
+
+/** Called after a person's grant is written or removed, so their open pages can be told to read again. */
+export function onBoardGrantChanged(listener: GrantListener): () => void {
+  grantListeners.add(listener);
+  return () => { grantListeners.delete(listener); };
+}
+
+function notifyGrantChanged(userId: string): void {
+  for (const listener of grantListeners) {
+    try { listener(userId); } catch { /* a listener must not undo the change */ }
+  }
+}
+
 /** Add the grant, or change its role when the person is already on the board. */
 export function upsertGrant(db: DatabaseType, grant: { userId: string; department: string; role: BoardRole; grantedBy: string; now?: number }): BoardGrant {
   db.prepare(`INSERT INTO board_members (user_id, department, role, granted_by, granted_at) VALUES (?, ?, ?, ?, ?)
     ON CONFLICT(user_id, department) DO UPDATE SET role = excluded.role, granted_by = excluded.granted_by, granted_at = excluded.granted_at`)
     .run(grant.userId, grant.department, grant.role, grant.grantedBy, isoNow(grant.now ?? Date.now()));
+  notifyGrantChanged(grant.userId);
   return getGrant(db, grant.userId, grant.department)!;
 }
 
 export function removeGrant(db: DatabaseType, userId: string, department: string): boolean {
-  return db.prepare("DELETE FROM board_members WHERE user_id = ? AND department = ?").run(userId, department).changes > 0;
+  const removed = db.prepare("DELETE FROM board_members WHERE user_id = ? AND department = ?").run(userId, department).changes > 0;
+  if (removed) notifyGrantChanged(userId);
+  return removed;
 }

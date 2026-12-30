@@ -49,6 +49,11 @@ export function forgetTodoPreview(id: string): void {
   previews.delete(id)
 }
 
+/** Drops every cached preview: what the reader may see has shrunk, and nothing held here says which Todo was on which board. */
+export function forgetAllTodoPreviews(): void {
+  previews.clear()
+}
+
 /** The reading view of the cache above, for a surface that shows a preview
  *  rather than only warming it. The key is the one use-query-invalidation
  *  already drops on a live work-item event, so an open preview re-reads itself

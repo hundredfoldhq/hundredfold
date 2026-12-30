@@ -36,6 +36,8 @@ export interface MemberSocketRegistry {
    * is no longer valid), then it is sent a re-serialised frame for a Todo change on one of its boards, and nothing else.
    */
   publish(event: string, payload: unknown): void;
+  /** Tell one member's sockets that the boards they hold, or their role on one, changed. The frame names no board. */
+  accessChanged(userId: string): void;
   /** Whether a broadcast would now reach this member: one of their sockets is open and its session still valid. */
   reaches(userId: string): boolean;
   /** Hear each time a member's socket joins the broadcast. Returns the way to stop. */
@@ -121,6 +123,12 @@ function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId
   return (userId) => frameFor(deps, userId, offer);
 }
 
+/** The frame telling one member that their access changed. It names no board. */
+function accessFramesOf(deps: RegistryDeps, userId: string): (other: string) => string | undefined {
+  const frame = JSON.stringify({ event: "company:changed", payload: { entity: "access" }, ts: (deps.now ?? Date.now)() });
+  return (other) => (other === userId ? frame : undefined);
+}
+
 function bell(): { ring(): void; on(listener: () => void): () => void } {
   const listeners = new Set<() => void>();
   return {
@@ -137,6 +145,7 @@ function bell(): { ring(): void; on(listener: () => void): () => void } {
  * the broadcast hands every event to `publish`, which sends a socket only the re-serialised Todo frames
  * for its member's boards and calendar (`member-feed.ts`), the frames of their own chats (`member-chat-feed.ts`), and
  * which memory entry changed in a store they may read (`memory/live.ts`).
+ * A change to what its member holds is told by `accessChanged`, not by the broadcast.
  * A socket dies with its session.
  */
 export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegistry {
@@ -161,6 +170,7 @@ export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegi
       closeSocket(socket);
     }
   };
+  const sendAll = (frameOf: (userId: string) => string | undefined): void => sockets.forEach((sessionId, socket) => deliver(socket, sessionId, frameOf));
   return {
     add: (socket, sessionId) => { sockets.set(socket, sessionId); joined.ring(); },
     reaches: (userId) => [...sockets].some(([socket, sessionId]) => socket.readyState === 1 && validUser(deps, sessionId) === userId),
@@ -177,9 +187,9 @@ export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegi
     publish(event, payload) {
       if (sockets.size === 0) return;
       const frameOf = framesOf(deps, event, payload);
-      if (!frameOf) return;
-      for (const [socket, sessionId] of [...sockets]) deliver(socket, sessionId, frameOf);
+      if (frameOf) sendAll(frameOf);
     },
+    accessChanged: (userId) => sendAll(accessFramesOf(deps, userId)),
     closeAll() {
       const all = [...sockets.keys(), ...guarded.keys()];
       for (const socket of all) closeSocket(socket);

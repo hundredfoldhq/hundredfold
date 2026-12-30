@@ -55,3 +55,6 @@ export type CompanyChangedEvent =
    *  A move is one frame for each store, neither naming the other. A change to many entries at once is one frame
    *  for each store with no id. */
   | { entity: "memory"; action: string; id: string | null; store: string }
+  /** Sent only to a board member's own sockets: which boards they hold, or as what, has changed. It names no board,
+   *  so a listener reads its boards again and drops what it may no longer see. */
+  | { entity: "access" }

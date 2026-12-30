@@ -21,8 +21,10 @@ engines:
 
 const { assertPortTakeoverAllowed, getStatus, portOwnedByThisInstance, stop } = await import("../lifecycle.js");
 const { PID_FILE, GATEWAY_INFO_FILE, HUNDREDFOLD_HOME_IDENTITY } = await import("../../shared/paths.js");
-const { pidBelongsToAnotherHome, reapableGatewayPids } = await import("../process-home.js");
-const { readGatewayInfo, writeGatewayInfo } = await import("../gateway-info.js");
+const { pidBelongsToAnotherHome, readProcessHundredfoldHome, reapableGatewayPids } = await import("../process-home.js");
+const { readGatewayInfo } = await import("../gateway-info.js");
+const { writeGatewayInfo } = await import("../gateway-info-writer.js");
+const { readProcessIdentity } = await import("../recorded-process.js");
 
 // Every port lookup walks the whole process table (lsof on macOS, /proc on Linux): up to a
 // second per call on a busy host, and these tests make several. The default 5s test
@@ -30,6 +32,12 @@ const { readGatewayInfo, writeGatewayInfo } = await import("../gateway-info.js")
 const PORT_PROBE_TIMEOUT_MS = 30_000;
 
 const itNeedsProcessEnvReads = it.skipIf(process.platform === "win32");
+
+/** A record as a gateway writes it: each pid with the identity of the process that has it now. */
+function recordOf(pid: number, ptyPids: number[] = []) {
+  const identities = Object.fromEntries([pid, ...ptyPids].map((each) => [each, readProcessIdentity(each)!]));
+  return { pid, ptyPids, identities };
+}
 
 async function freePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -223,7 +231,7 @@ describe("reapableGatewayPids", () => {
     const live = await sleeper(undefined);
     const session = await sleeper(undefined);
 
-    expect(reapableGatewayPids({ pid: live, ptyPids: [session], home: "/elsewhere/live-home" }, HUNDREDFOLD_HOME_IDENTITY)).toEqual([]);
+    expect(reapableGatewayPids({ ...recordOf(live, [session]), home: "/elsewhere/live-home" }, HUNDREDFOLD_HOME_IDENTITY)).toEqual([]);
   });
 
   itNeedsProcessEnvReads("reaps this home's orphans and skips any pid whose environment names another home", async () => {
@@ -233,10 +241,37 @@ describe("reapableGatewayPids", () => {
     const foreign = await sleeper(foreignHome);
     const previousGateway = await sleeper(undefined);
 
-    expect(reapableGatewayPids({ pid: previousGateway, ptyPids: [ownOrphan, foreign], home: HUNDREDFOLD_HOME_IDENTITY }, HUNDREDFOLD_HOME_IDENTITY))
+    const record = recordOf(previousGateway, [ownOrphan, foreign]);
+    expect(reapableGatewayPids({ ...record, home: HUNDREDFOLD_HOME_IDENTITY }, HUNDREDFOLD_HOME_IDENTITY))
       .toEqual([ownOrphan, previousGateway]);
-    expect(reapableGatewayPids({ pid: previousGateway, ptyPids: [ownOrphan, foreign] }, HUNDREDFOLD_HOME_IDENTITY))
-      .toEqual([ownOrphan, previousGateway]);
+    expect(reapableGatewayPids(record, HUNDREDFOLD_HOME_IDENTITY)).toEqual([ownOrphan, previousGateway]);
+  });
+
+  itNeedsProcessEnvReads("leaves a process that has since taken a recorded pid", async () => {
+    const newcomer = await sleeper(undefined);
+    const record = { pid: newcomer, identities: { [newcomer]: "a-process-of-an-earlier-boot" }, home: HUNDREDFOLD_HOME_IDENTITY };
+
+    expect(reapableGatewayPids(record, HUNDREDFOLD_HOME_IDENTITY)).toEqual([]);
+  });
+
+  itNeedsProcessEnvReads("signals nothing by number alone", async () => {
+    const live = await sleeper(tmpHome);
+
+    expect(reapableGatewayPids({ pid: live, ptyPids: [live], home: HUNDREDFOLD_HOME_IDENTITY }, HUNDREDFOLD_HOME_IDENTITY)).toEqual([]);
+  });
+
+  // Linux delivers a signal sent to a thread id to the whole process.
+  it.skipIf(process.platform !== "linux")("never returns a thread of the starting process, however the record reads", () => {
+    const threads = fs.readdirSync("/proc/self/task").map(Number).filter((tid) => tid !== process.pid);
+    const [recordedGateway, ...recordedPtys] = threads;
+    expect(recordedPtys.length).toBeGreaterThan(0);
+
+    // The home these threads' environment names, which under vitest is not this file's: with any
+    // other, the other-home check drops them before what is tested here is reached.
+    const owner = readProcessHundredfoldHome(recordedGateway!);
+    const home = owner.status === "found" ? owner.identity : HUNDREDFOLD_HOME_IDENTITY;
+    expect(reapableGatewayPids({ pid: recordedGateway!, ptyPids: recordedPtys, home }, home)).toEqual([]);
+    expect(reapableGatewayPids({ ...recordOf(recordedGateway!, recordedPtys), home }, home)).toEqual([]);
   });
 });
 

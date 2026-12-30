@@ -120,7 +120,6 @@
   .deep { display: grid; place-content: center; }
   .deep .start { width: calc(590 * var(--u)); }
   .deep .start-title { font-size: calc(26 * var(--u)); font-weight: 700; }
-  footer.at p:last-child a { text-decoration: underline; text-underline-offset: 0.25em; }
   footer.at { display: flex; flex-direction: column; align-items: center; gap: 0.8em; text-align: center; font-size: max(14px, calc(15.5 * var(--u))); color: var(--cream-soft); }
 }
 .lit { color: var(--ink); }
@@ -234,7 +233,6 @@
   .lit { display: grid; gap: 12px; padding: 24px 20px; border-radius: 16px; background: #fdf7e8; }
   .floor-ground .painting { order: 4; margin-bottom: 0; }
   footer.at { order: 5; display: grid; gap: 14px; font-size: 16px; color: var(--cream-soft); }
-  footer.at p:not(.links) a { text-decoration: underline; text-underline-offset: 0.2em; }
 }
 @media (max-width: 599px) {
   .floor > .window { aspect-ratio: var(--ps); }

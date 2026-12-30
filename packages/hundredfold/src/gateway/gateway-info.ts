@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import crypto from "node:crypto";
 
 export interface GatewayInfo {
   port: number;
@@ -9,6 +8,8 @@ export interface GatewayInfo {
   pid: number;
   token?: string;
   ptyPids?: number[];
+  /** `readProcessIdentity` of each pid above, keyed by pid, as read when it was recorded. */
+  identities?: Record<string, string>;
   /** Identity of the home whose gateway wrote this record. A copy of the home keeps it. */
   home?: string;
 }
@@ -47,31 +48,6 @@ export function recordedByAnotherHome(info: Partial<GatewayInfo> | null | undefi
   return typeof info?.home === "string" && info.home !== identity;
 }
 
-export function writeGatewayInfo(
-  file: string,
-  opts: { port: number; host?: string; pid: number; secret?: string; token?: string; home?: string },
-): GatewayInfo {
-  const previous = readGatewayInfo(file);
-  const host = opts.host ?? previous?.host;
-  const info: GatewayInfo = {
-    port: opts.port,
-    host,
-    // Keep the URL for the container healthcheck; it is descriptive output,
-    // never authority used by local CLI commands.
-    url: gatewayBaseUrl({ port: opts.port, host }),
-    pid: opts.pid,
-    secret: opts.secret ?? previous?.secret ?? crypto.randomBytes(24).toString("hex"),
-    token: opts.token ?? previous?.token,
-    ptyPids: [],
-    ...(opts.home ? { home: opts.home } : {}),
-  };
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(info, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  fs.chmodSync(file, 0o600);
-  return info;
-}
-
 export function readGatewayInfo(file: string): GatewayInfo | null {
   try {
     return JSON.parse(fs.readFileSync(file, "utf-8")) as GatewayInfo;
@@ -96,14 +72,4 @@ export function gatewayBaseUrl(
     ? (isWildcardHost(fallbackHost) ? "127.0.0.1" : fallbackHost!)
     : info.host!;
   return `http://${formatHttpHost(host)}:${info.port}`;
-}
-
-export function updateGatewayPtyPids(file: string, ptyPids: number[]): void {
-  const info = readGatewayInfo(file);
-  if (!info) return;
-  info.ptyPids = ptyPids;
-  const tmp = `${file}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(info, null, 2), { mode: 0o600 });
-  fs.renameSync(tmp, file);
-  fs.chmodSync(file, 0o600);
 }

@@ -371,7 +371,7 @@ export default defineConfig({
       },
     ],
     footer: {
-      message: 'A fork of an MIT-licensed project; see <a href="https://github.com/hundredfoldhq/hundredfold/blob/main/NOTICE">NOTICE</a> for the credit.',
+      message: '<a href="https://github.com/hundredfoldhq/hundredfold/blob/main/LICENSE">MIT licensed</a>.',
     },
   },
 })
