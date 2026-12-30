@@ -253,6 +253,10 @@ PDF export are not registered, but the editor's own imports still bring their co
 The 52 bytes are one more file name in the bundler's table of files to fetch for a lazy screen: code highlighting that
 the app and the editor share now has a file of its own. No code was added to the start.
 
+`pnpm --filter @hundredfold/web perf:budget`, which CI runs on every build, holds this: it compares the names of the
+files fetched at start with the list in `perf-budgets.json`, taken from the build before the editor, and fails if one
+of them holds editor code or style.
+
 Getting there took three things in `vite.config.ts`: the editor is told to the bundler as loading after the app, so
 that what both use stays in the app's files; its files that would be called `index-*`, which the service worker
 downloads, are named `editor-index-*`; and three small lodash packages it brings no longer pull a `global` shim into the
