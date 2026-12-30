@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import { MemoryRouter } from "react-router-dom"
 import type { ReactNode } from "react"
 import { describe, expect, it, vi } from "vitest"
@@ -32,5 +32,15 @@ describe("ClientProviders by principal", () => {
       expect(screen.queryByTestId("member-app")).toBeNull()
       unmount()
     }
+  })
+})
+
+describe("ClientProviders and a held key", () => {
+  it("has the app-wide guard on: a held Enter presses nothing focus moved to", async () => {
+    const [opener, confirm] = [0, 1].map(() => document.body.appendChild(document.createElement("button")))
+    fireEvent.keyDown(opener!, { key: "Enter" })
+    await vi.waitFor(() => expect(fireEvent.keyDown(confirm!, { key: "Enter", repeat: true })).toBe(false))
+    opener!.remove()
+    confirm!.remove()
   })
 })

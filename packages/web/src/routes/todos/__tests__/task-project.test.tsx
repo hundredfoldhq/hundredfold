@@ -9,6 +9,7 @@ import TaskPage from "../task-page/task-page"
 import "@/test/preload-dialogs"
 import "@/test/preload-menus"
 import userEvent from "@testing-library/user-event"
+import { guardHeldKeys } from "@/lib/held-key"
 
 /* A Todo's project on its page: what is offered, what is sent, and what a department move says. */
 
@@ -200,6 +201,22 @@ describe("moving to another department", () => {
     fireEvent.click(screen.getByTestId("move-project-growth:launch"))
     await waitFor(() => expect(updateWorkItem).toHaveBeenCalledTimes(1))
     expect(sentPatch().patch).toEqual({ department: "growth:launch" })
+  })
+
+  it("does not answer the second step with the repeats of the Enter that opened it", async () => {
+    const stop = guardHeldKeys()
+    renderTodo(full("TSK-12"))
+    await waitFor(() => expect(screen.getByTestId("rail-project").textContent).toContain("Website"))
+    await openRow("rail-department")
+    const row = await screen.findByTestId("department-option-support")
+    fireEvent.keyDown(row, { key: "Enter" })
+    fireEvent.click(row)
+    const commits = await screen.findByTestId("move-project-none")
+    await waitFor(() => expect(document.activeElement).toBe(commits))
+
+    expect(fireEvent.keyDown(commits, { key: "Enter", repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(commits, { key: "Enter" })).toBe(true)
+    stop()
   })
 
   it("moves into no project by the plain department", async () => {
