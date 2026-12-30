@@ -44,9 +44,9 @@ const naming = (route: string, allowStatus: number, body: Record<string, unknown
 };
 
 /** The page's lists are a person's: a session is refused each, whatever it asks. */
-const forPeople = (route: string): CaseBuilder => () => {
+const forPeople = (route: string, reason = /for people/): CaseBuilder => () => {
   memoryOn();
-  return { allow: ["GET", route], allowStatus: 403, refuse: { kind: "forbidden", req: ["GET", route], reason: /for people/ } };
+  return { allow: ["GET", route], allowStatus: 403, refuse: { kind: "forbidden", req: ["GET", route], reason } };
 };
 
 /** A route no session is served, whatever store it names. */
@@ -84,4 +84,18 @@ export const MEMORY_CASES: Record<string, CaseBuilder> = {
   "PUT /api/memory/entries/:id/pin": byId("PUT", "/pin", 403, { pinned: true }),
   "POST /api/memory/entries/:id/move": byId("POST", "/move", 403, { store: "company", version: 1 }),
   "DELETE /api/memory/entries/:id": byId("DELETE", "", 403, { version: 1, confirm: true }),
+  // Moving many at once is the operator's, and the review list is for people.
+  "POST /api/memory/moves": operators("/api/memory/moves", { to: "company", ids: [UNKNOWN], dryRun: true }),
+  "GET /api/memory/review": forPeople("/api/memory/review", /review list is for people/),
+  "POST /api/memory/review/decide": () => {
+    memoryOn();
+    const request: Req = ["POST", "/api/memory/review/decide", { decisions: [{ id: "mss_000000000000", decision: "reject" }] }];
+    return { allow: request, allowStatus: 403, refuse: { kind: "forbidden", req: request, reason: /for people/ } };
+  },
+  // A session suggests for its own department's entry, and another's is as one there is none of.
+  "POST /api/memory/suggestions": async () => {
+    const { mine, theirs } = await entries();
+    const at = (entryId: string): Req => ["POST", "/api/memory/suggestions", { entryId, target: "company" }];
+    return { allow: at(mine), allowStatus: 201, refuse: { kind: "unknown", req: at(theirs), like: at(UNKNOWN), ids: [theirs, UNKNOWN] } };
+  },
 };

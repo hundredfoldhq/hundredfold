@@ -14,7 +14,7 @@ const MAX_ROW_BYTES = 32 * 1024;
 const REQUEST_TIMEOUT_MS = 120_000;
 const SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
 const FIELDS = [
-  "id", "text", "kind", "writer", "sessionId", "createdAt", "strength", "recallCount", "lastRecalledAt", "archived", "archivedAt",
+  "id", "text", "kind", "writer", "sessionId", "createdAt", "strength", "recallCount", "lastRecalledAt", "archived", "archivedAt", "suggest",
 ] as const;
 
 export interface MemoryCliDeps {

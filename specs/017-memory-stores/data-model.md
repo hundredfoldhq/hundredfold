@@ -187,15 +187,35 @@ on a Todo that row is written with memory off too, since nothing could tell it l
 | `id` | TEXT PK | `mss_<12 hex>` |
 | `entry_id` | TEXT NOT NULL | |
 | `kind` | TEXT NOT NULL | `move`, `personal`, `duplicate` |
-| `target` | TEXT | suggested store, or the entry it duplicates |
+| `target` | TEXT | suggested store, or the entry it duplicates; null for `personal` |
 | `source` | TEXT NOT NULL | `import`, `api`, `check` |
-| `note` | TEXT | why, at most 280 characters |
+| `note` | TEXT | why, at most 280 characters. A check's never quotes the entry |
 | `state` | TEXT NOT NULL | `open`, `accepted`, `changed`, `rejected`, `stale` |
 | `decided_by`, `decided_at` | TEXT | |
+| `created_at` | TEXT NOT NULL | the review list's order |
+| `text_hash` | TEXT NOT NULL | of the entry's text when raised |
 
-One open suggestion per entry and kind. A rejected one is not raised again unless the entry's text
-changes. It is stale when the entry is archived or moved by someone else. A suggestion whose
-`target` the viewer may not read is not listed to them.
+One open suggestion per entry, kind **and target**. A rejected one is not raised again while the entry's text has the same
+hash; a check's that was accepted or changed is not either.
+An edit, a move or an archive of the entry, by anyone or the sweep, marks its open suggestions `stale` in the same
+transaction, and so a duplicate whose other entry changed. A suggestion whose `target` store the viewer may not read is not
+listed to them. Deleting an entry for good deletes its rows, and those naming it as a duplicate.
+
+## `memory_checks` (phase 4)
+
+What the background checks have still to look at. Triggers on `memory_entries` keep it: a new entry, and every new
+`version` of one, is due again, and a deleted one has no row. Entries saved before the table was made are queued when it is.
+
+| column | type | notes |
+|---|---|---|
+| `entry_id` | TEXT PK | |
+| `store` | TEXT NOT NULL | the entry's |
+| `personal_due` | INTEGER NOT NULL | the personal-looking check has this version to read. A private store's entry stays due, unread, until the store is shared |
+| `duplicate_due` | INTEGER NOT NULL | the same for the duplicate check: live deposits, and those whose older match changed |
+| `duplicate_waits` | INTEGER NOT NULL | how often a compare of this version has had to wait |
+| `duplicate_at` | INTEGER NOT NULL | not to be tried before this (ms since 1970); 0 until it has waited |
+
+Two partial indexes hold the due rows alone, so a pass with nothing to do reads no entry.
 
 ## Configuration
 

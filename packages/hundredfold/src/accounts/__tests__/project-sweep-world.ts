@@ -192,10 +192,14 @@ export async function makeProject(w: SweepWorld, department: string, name: strin
 async function remember(w: SweepWorld, secret: Secret, todos: readonly string[]): Promise<void> {
   const { memoryService } = await import("../../memory/runtime.js");
   const board = `board:${secret.ref.split(":")[0]}` as const;
-  memoryService().write({ stores: [board], store: board, text: `${secret.name}: ${secret.description}`, by: { kind: "person", id: w.s.op.slot }, rule: "named" });
+  const said = `${secret.name}: ${secret.description}`;
+  const own = memoryService().write({ stores: [board], store: board, text: said, by: { kind: "person", id: w.s.op.slot }, rule: "named" });
+  // What the review list could hand on: the board's entry and a note that spells the project out.
+  memoryService().suggest({ entry: own, kind: "move", target: "company", source: "api", note: said });
   for (const todoId of todos) {
     const sessionId = (w.h.db.prepare("SELECT id FROM sessions WHERE work_item_id = ? LIMIT 1").pluck().get(todoId) as string | undefined) ?? null;
-    memoryService().write({ stores: ["company"], store: "company", text: "a line somebody remembered", by: { kind: "employee", id: "insider", sessionId, todoId }, rule: "default" });
+    const line = memoryService().write({ stores: ["company"], store: "company", text: "a line somebody remembered", by: { kind: "employee", id: "insider", sessionId, todoId }, rule: "default" });
+    memoryService().suggest({ entry: line, kind: "move", target: board, source: "api", note: said });
   }
 }
 

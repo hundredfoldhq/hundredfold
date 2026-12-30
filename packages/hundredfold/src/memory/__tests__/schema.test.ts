@@ -42,9 +42,10 @@ function fresh(name: string): import("better-sqlite3").Database {
 }
 
 describe("the memory tables", () => {
-  it("are the five of the data model", () => {
+  it("are the seven of the data model", () => {
     expect(schema.MEMORY_TABLES.map((table) => table.name))
-      .toEqual(["memory_stores", "memory_entries", "memory_index_jobs", "memory_activity", "session_memory_scope"]);
+      .toEqual(["memory_stores", "memory_entries", "memory_index_jobs", "memory_activity", "session_memory_scope",
+        "memory_suggestions", "memory_checks"]);
   });
 
   it("are created on a fresh database at their frozen shape, empty, and verify", () => {
@@ -69,6 +70,8 @@ describe("the memory tables", () => {
       memory_index_jobs: "id entry_id op ref namespace attempts next_at last_error created_at",
       memory_activity: "id ref at action entry_id store target actor_kind actor session_id todo_id rule detail",
       session_memory_scope: "session_id todo_id todo_board todo_counts pinned_at told",
+      memory_suggestions: "id entry_id kind target source note state decided_by decided_at created_at text_hash",
+      memory_checks: "entry_id store personal_due duplicate_due duplicate_waits duplicate_at",
     });
     db.close();
   });
@@ -94,6 +97,25 @@ describe("the memory tables", () => {
     db.close();
   });
 
+  it("find an entry's open suggestions by the entry, not by reading every open one", async () => {
+    const db = fresh("suggestions.db");
+    const { raiseSuggestion, staleSuggestions } = await import("../suggestions.js");
+    const asked: string[] = [];
+    const spy = { prepare: (sql: string) => { asked.push(sql); return db.prepare(sql); } } as unknown as typeof db;
+    raiseSuggestion(spy, { entry: { id: "mem_1", text: "a fact" }, kind: "move", target: "company", source: "api" }, new Date());
+    staleSuggestions(spy, "mem_1");
+    const plans = asked.filter((sql) => !sql.trimStart().startsWith("INSERT")).map((sql) =>
+      db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(sql.includes("@entryId") ? [{ entryId: "mem_1" }] : Array(sql.split("?").length - 1).fill("mem_1")))
+        .map((step) => (step as { detail: string }).detail).join("; "));
+    // The one already filed, the duplicates to compare again, and what goes stale.
+    expect(plans).toHaveLength(3);
+    expect(plans[0]).toMatch(/idx_memory_suggestions_(entry|open)/);
+    expect(plans[1]).toMatch(/idx_memory_suggestions_target/);
+    expect(plans[2]).toMatch(/MULTI-INDEX OR/);
+    expect(plans.join()).not.toMatch(/idx_memory_suggestions_newest/);
+    db.close();
+  });
+
   it("list the newest live entries of several stores without sorting them all", () => {
     const db = fresh("newest.db");
     const plan = db.prepare(`EXPLAIN QUERY PLAN SELECT * FROM memory_entries WHERE archived_at IS NULL AND store IN ('company', 'board:support')
@@ -101,6 +123,22 @@ describe("the memory tables", () => {
     expect(plan.map((step) => step.detail).join("; ")).toMatch(/idx_memory_entries_newest/);
     expect(plan.map((step) => step.detail).join("; ")).not.toMatch(/TEMP B-TREE/);
     db.close();
+  });
+
+  it("queue what was saved before the checks' table was made", () => {
+    const file = path.join(tmp, "unchecked.db");
+    const before = new Database(file);
+    migrate.migrateWorkItemsSchema(before, "absent");
+    before.exec("DROP TRIGGER memory_checks_new; DROP TRIGGER memory_checks_changed; DROP TRIGGER memory_checks_gone; DROP TABLE memory_checks");
+    before.prepare(INSERT).run(row("mem_1"));
+    before.close();
+
+    const upgraded = new Database(file);
+    migrate.migrateWorkItemsSchema(upgraded, "current");
+    upgraded.prepare(INSERT).run(row("mem_2"));
+    expect(upgraded.prepare("SELECT entry_id, personal_due FROM memory_checks ORDER BY entry_id").all())
+      .toEqual([{ entry_id: "mem_1", personal_due: 1 }, { entry_id: "mem_2", personal_due: 1 }]);
+    upgraded.close();
   });
 
   it("are added to a home that was released without them", () => {

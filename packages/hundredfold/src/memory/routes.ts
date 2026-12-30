@@ -12,6 +12,7 @@ import type { GatewayEmit } from "../shared/gateway-events.js";
 import { memoryOn } from "../shared/memory-config.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { memoryCaller, type MemoryCaller } from "./access.js";
+import { bulkMove, MOVES_BODY_BYTES } from "./bulk-move.js";
 import { archiveEntry, deleteEntry, editEntry, moveEntry, pinEntry, readEntry, restoreEntry } from "./entry-routes.js";
 import { adopt, ADOPT_BODY_BYTES, reindex, status } from "./operator-routes.js";
 import { listActivity, listEntries, listStores } from "./page-routes.js";
@@ -20,6 +21,7 @@ import { provenanceViewer } from "./provenance.js";
 import { ANOTHER_STORE, forbidden, IDENTIFY_SESSION, NO_MEMORY, notAllowed, Refused } from "./refusals.js";
 import { requestAccess } from "./request-access.js";
 import { objectBody, type MemoryCall } from "./request.js";
+import { DECIDE_BODY_BYTES, decideReview, listReview, postSuggestion } from "./review-routes.js";
 import { memoryService } from "./runtime.js";
 import { privateRead, recall, scope, writeEntry } from "./store-routes.js";
 import { COMPANY_STORE, MemoryError, type MemoryErrorCode } from "./types.js";
@@ -45,7 +47,10 @@ export interface MemoryRoute {
   member?: true;
   /** How much body it takes, when more than one entry's. */
   maxBytes?: number;
-  /** Anything it changes, it changes before it first awaits. */
+  /**
+   * Anything it changes, it changes before it first awaits, or asks again who is calling after each await and before
+   * the next change.
+   */
   run(call: MemoryCall): void | Promise<void>;
 }
 
@@ -63,6 +68,10 @@ export const MEMORY_ROUTES: readonly MemoryRoute[] = [
   { method: "POST", pattern: "/api/memory/entries/:id/restore", kind: "restore", member: true, run: restoreEntry },
   { method: "PUT", pattern: "/api/memory/entries/:id/pin", kind: "pin", member: true, run: pinEntry },
   { method: "POST", pattern: "/api/memory/entries/:id/move", kind: "move", member: true, run: moveEntry },
+  { method: "POST", pattern: "/api/memory/moves", kind: "moves", maxBytes: MOVES_BODY_BYTES, run: bulkMove },
+  { method: "GET", pattern: "/api/memory/review", kind: "review", member: true, run: listReview },
+  { method: "POST", pattern: "/api/memory/review/decide", kind: "decide", member: true, maxBytes: DECIDE_BODY_BYTES, run: decideReview },
+  { method: "POST", pattern: "/api/memory/suggestions", kind: "suggest", member: true, run: postSuggestion },
   { method: "GET", pattern: "/api/memory/status", kind: "status", run: status },
   { method: "POST", pattern: "/api/memory/adopt", kind: "adopt", maxBytes: ADOPT_BODY_BYTES, run: adopt },
   { method: "POST", pattern: "/api/memory/reindex", kind: "reindex", run: reindex },

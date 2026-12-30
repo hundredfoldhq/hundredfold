@@ -226,7 +226,11 @@ A board member's sign-in reaches memory only under `/api/member/memory/`, with t
 | `GET entries/:id`, `PATCH entries/:id`, `DELETE entries/:id` | the same under `/entries/:id` |
 | `POST entries/:id/archive`, `POST entries/:id/restore`, `PUT entries/:id/pin`, `POST entries/:id/move` | the same |
 
-There is no `scope`, `recall` or `status`. While memory is off all of them are `404`.
+Since phase 4 they also have `GET review`, `POST review/decide` and `POST suggestions`, as `/review`, `/review/decide` and
+`/suggestions`, by their role on each store: a viewer lists and changes nothing. A target a member may not read is refused in
+the same words as one there is none of.
+
+There is no `scope`, `recall`, `status` or `moves`. While memory is off all of them are `404`.
 
 `GET /api/features`, which a member's pages already ask, says `memoryEnabled` (2): true exactly while these routes
 answer, so false with memory off or unable to run, gateway sign-in off included. The operator's answer has the same
@@ -274,6 +278,12 @@ already under the archive floor, which the next sweep would archive; the dry run
 one that was deleted for good (its Activity line says so), so a run can be repeated and brings nothing back. Live entries are trusted to be in the backend under their id; archived ones
 are not looked for.
 
+A row may also carry `"suggest": { "store": "support", "note"?: "…" }` (phase 4), which files a `move` suggestion with
+source `import` and moves nothing. It is filed for a row adopted by this request and for one skipped because its entry is
+already in this store and live, so sending a file again adds suggestions; one already open, or rejected while the text said
+what it says now, is not filed again. `store` is one the operator may read, else the row is rejected as `suggest names an
+unknown store`, in the same words for a private store as for none; a dry run rejects it too. The command sends the field.
+
 A request carries at most 500 entries, and this route alone takes a body of up to 16 MB, from a person only: a session's is held to the 64 KB of every other route. The command
 cuts the file at line feeds only. `line` counts from 1 within
 the request; the command turns it into the file's line. A row's `id` is 1 to 128 of `A-Z a-z 0-9 . _ : -`, starting
@@ -308,14 +318,102 @@ It sends nothing itself: it queues the live entries that have a copy in the inde
 
 `{ "to": "board:support", "ids"?: [], "filter"?: { store, kind, writer, from, to, q, archived }, "dryRun": true, "confirm"?: true }`
 
-`{ matched, moved, skipped: [ { id, reason } ], sample: [Entry] }` (`sample` at most 20). Moves
-entries of any store the operator may read. At most 5,000 a call.
+Exactly one of `ids` and `filter`; `dryRun` is required. `ids` holds 1 to 5,000. `filter` holds at least one of its fields and
+no other: a misspelt one is `400`, not ignored. It takes entries of `store`, or of every store the operator may change.
+`from` and `to` are read as `GET /entries` reads them. `archived: true` takes archived entries alone, `false` live ones
+alone, and without it both are taken. **`q` takes the entries that hold every word of it, and no others**: the index is not
+asked, so it can match fewer entries than `GET /entries` with the same `q`, which adds near ones.
+
+`{ matched, moved, skipped: [ { id, reason } ], sample: [Entry] }` (`sample` at most 20). `matched` is how many the call
+would move: of a filter, all that match it, though one call moves at most the first 5,000 by creation time; of `ids`, those
+that are not skipped. Entries already in `to` are never matched by a filter, so sending the call again takes the next ones
+and finishes one that was cut short. `reason` is `not_found` (no such entry, or one the caller may not read: the same
+answer), `already_there`, `not_allowed` (read but not changed by this caller), and for what changed during the run
+`changed` (the filter no longer takes it), `confirm_move` (its store became private), `store_closed` or
+`store_not_available` (`to`'s did).
+
+A `to` or `filter.store` the caller may not use is `403 store_not_available`, and a `to` that takes nothing new
+`409 store_closed`, a dry run included. When any matched entry leaves a private store, a call that is not a dry run and has
+no `confirm` answers `409 confirm_move` as a single move does, `readers` and `otherReaders` being those of `to`, and moves
+nothing. **A dry run never needs `confirm`**: it answers `readers` and `otherReaders` besides its four fields whenever the
+real call will ask. A dry run changes nothing.
+
+The entries are moved in batches, each committed on its own, and who is asking and what they may move is asked again before
+each. Each move is recorded in Activity as a single one is. Live updates are one frame for each store with `id: null`.
 
 ### Review (P, phase 4)
 
-- `GET /review?kind=&store=&limit=&cursor=` → `{ suggestions: [ { id, kind, entry, target, source, note } ], counts: { move, personal, duplicate }, nextCursor }`
-- `POST /review/decide` `{ "decisions": [ { "id", "decision": "accept"|"change"|"reject", "target"? } ], "confirm"? }` → `{ results: [ { id, ok, code? } ] }`. Accepting a `duplicate` archives the newer entry.
-- `POST /suggestions` (S, P) `{ "entryId", "target", "note" }` → `201 { id }`. A session may suggest only for entries its scope covers, and a marked one only in its private store (`403 private_mark`).
+A suggestion is a proposed move (`move`), a flag on an entry that looks personal (`personal`), or a deposit that repeats an
+older entry of its store (`duplicate`). One is open per entry, kind **and target**. It is `stale` once its entry is edited,
+moved or archived, and a duplicate once its other entry is.
+
+**It is listed only to whoever may read both the entry's store and its `target`**, and `counts` counts only what is listed.
+
+#### `GET /review?kind=&store=&limit=&cursor=` (P)
+
+`{ suggestions: [ { id, kind, entry, target, source, note } ], counts: { move, personal, duplicate }, nextCursor }`
+
+`entry` is an Entry. `target` is a store id for `move`, the older entry's id for `duplicate` and null for `personal`.
+`source` is `import`, `api` or `check`. `store` (repeatable) names stores of the entries, each readable
+(`403 store_not_available`), and narrows the counts too; `kind` does not. Newest first; `limit` 50, at most 200.
+
+#### `POST /review/decide` (P)
+
+`{ "decisions": [ { "id", "decision": "accept"|"change"|"reject", "target"? } ], "confirm"? }` → `{ results: [ { id, ok, code? } ] }`,
+in the order sent, 1 to 5,000 of them.
+
+`accept` moves the entry to `target`; for a `duplicate` it archives the newer entry, pinned or not. `change` moves it to the
+`target` sent instead, and is `bad_request` for a duplicate, with no target or with the entry's own store. `reject` leaves
+everything as it is. Deciding takes the right to change the entry, and a move the right to write both stores.
+
+| `code` | when |
+|---|---|
+| `stale` | nothing left to decide: unknown, decided already, its entry changed since, or no longer this person's to see. One code for all, so it tells nothing |
+| `not_allowed` | listed to the decider, who may not change the entry (a viewer) |
+| `no_target` | `accept` of a suggestion that names no store |
+| `store_not_available` | the store to move to is not one the decider may write; the same for one there is none of |
+| `store_closed` | it takes nothing new |
+| `bad_request` | above |
+| `confirm_move` | the entry's store became private while the decisions were being applied |
+
+When any `accept` or `change` would move an entry out of a private store and there is no `confirm`, the whole request answers
+`409 confirm_move` and nothing is done, rejections included. `readers` and `otherReaders` are those of every target such a
+move goes to, each person once.
+
+A rejected suggestion is not raised again, by a check, a file or the API, unless the entry's text changes. Nor does a check
+raise again one that was accepted or changed: a flag filed into another store, or a duplicate restored on purpose, is dealt
+with. Decisions are
+applied in batches, as `POST /moves` is, and announced as one frame for each store with `id: null`.
+
+#### `POST /suggestions` (S, P)
+
+`{ "entryId", "target", "note"? }` → `201 { id }`. It files a `move` suggestion with source `api`. `note` is at most 280
+characters (`413 too_long`).
+
+A session may suggest only for entries its scope covers (`404`), a marked one only in its private store
+(`403 private_mark`), and names as `target` a store it may read or writes to; any other is `403 store_not_available` in the
+same words as none. That includes `personal` and a private store's slug for a session that may only deposit there: a
+suggestion is not a deposit, and its answer must not say whether the store exists.
+A person needs the right to change the entry (`403 not_allowed`) and may name any store they can read. An archived
+entry is `403 not_allowed`, and the entry's own store `400`. The same suggestion again, open or rejected for the same text,
+answers that one's id and changes nothing.
+
+### The background checks
+
+While memory is on, the gateway looks at entries a batch at a time and raises suggestions with source `check`. It writes no
+Activity line and sends no live update, so whoever saved an entry learns nothing from it.
+
+- **Looks personal** (research R7): live entries of shared stores, against a fixed list of patterns. No model is called.
+  An entry of a private store is not read; it is looked at once the store is shared.
+- **Duplicate deposit** (R8): a live deposit against older entries of its store: the same words, or, once the deposit is
+  indexed, a backend score of at least 0.95 of the score the deposit gets against its own text in the same search. A share,
+  because a backend's score has no fixed scale: mem0 adds a keyword score to the likeness and divides, so identical text
+  can score 0.5. The entry's text goes to the memory backend and nowhere else. While the backend is down only the same
+  words are found, and the rest is compared when it is back.
+  A deposit stays due while it is not indexed, while nothing is found and an older entry of its store is not indexed, when
+  the search does not answer with its own copy, and when the search fails. It is tried again later, and later still each
+  time (from 2 s up to 5 min, as the indexer does), and a failure is logged when its reason changes. Changing or restoring
+  the older entry of a pair has the newer compared again.
 
 ## Live updates
 

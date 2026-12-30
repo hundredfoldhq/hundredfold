@@ -407,6 +407,88 @@ was adopted is skipped. One bank goes into one store, and only one instance may 
 The file is sent in batches of 500. A dry run counts an id that appears in two batches as two entries. The real run adopts it
 once.
 
+## Sort an existing bank into stores
+
+A bank usually arrives as one pile in the company store. Three things help you file it where it belongs: moving many entries at
+once, suggestions that you accept or turn down, and two checks that raise suggestions by themselves.
+
+These are part of the API and have no page yet. Run the calls below in your browser's developer console, on the Hundredfold web
+app, signed in as yourself. The gateway's token alone won't do. Start with this helper:
+
+```js
+const memory = async (path, body) =>
+  (await fetch(`/api/memory/${path}`, body && { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })).json()
+```
+
+### Move many entries at once
+
+Look before you move. With `dryRun: true` nothing changes, and the answer says how many entries match and shows up to 20 of them:
+
+```js
+await memory('moves', { to: 'support', filter: { store: 'company', q: 'refund' }, dryRun: true })
+```
+
+Then send the same with `dryRun: false`. Only you can do this, not board members or agents.
+
+Say which entries with `ids`, a list of entry ids, or with `filter`, one of the two. A filter takes at least one of these:
+
+| Field | Takes |
+|---|---|
+| `store` | Entries of this store. Without it, of every store you may change |
+| `q` | Entries holding **every word** of it. The page's search also shows entries that only mean something similar, so a move can take fewer than the page lists |
+| `writer` | Who wrote them, as an id |
+| `kind` | `fact` or `log` |
+| `from`, `to` | Written on or after, and up to, a date |
+| `archived` | `true` for archived entries alone, `false` for live ones alone. Left out, both move |
+
+- One call moves at most 5,000 entries. `matched` says how many there are, so send it again until it is `0`.
+- If a run is cut short, send the same call again. What already moved stays moved and is not moved twice.
+- `skipped` lists the ids that did not move, and why. An entry you may not read is `not_found`, like an id that doesn't exist.
+- Entries leaving a [private board](private-boards.md)'s store need `confirm: true`, because everyone who reads the target store
+  can then read them. A dry run names those readers.
+
+### Suggest where entries belong
+
+A suggestion moves nothing until you accept it. There are three ways to make one:
+
+- **In the file you adopt.** Add `"suggest": {"store": "support", "note": "why"}` to a line. The note is optional. You can run
+  the same file again to add suggestions to entries that are already in the store: nothing is adopted twice.
+- **One at a time.** `await memory('suggestions', { entryId: 'mem_…', target: 'support', note: 'why' })`. An agent can do this
+  too, through the API, for entries it can recall.
+- **The checks**, while memory is on. They run in the background and change nothing:
+  - An entry in a shared store that **looks personal** is flagged. It is a fixed list of patterns, not a model: "my" with a
+    word about family, health, money, home or birthdays, and phone, bank-card and identity numbers. It is sometimes wrong,
+    for example about a company phone number. A private store's entry is looked at only once that store is shared.
+  - When an agent [files something into a private store without reading it](#filing-something-without-reading), and an
+    older entry there already says it, the new one is listed as a **duplicate**. The agent is told nothing, and only the store's readers see it.
+
+### Work through them
+
+```js
+await memory('review?kind=move&limit=200')
+await memory('review/decide', { decisions: [
+  { id: 'mss_…', decision: 'accept' },
+  { id: 'mss_…', decision: 'change', target: 'platform' },
+  { id: 'mss_…', decision: 'reject' },
+] })
+```
+
+`counts` in the first answer says how many wait of each kind. You are only shown a suggestion when you can read both the entry
+and the store it suggests.
+
+| Decision | What it does |
+|---|---|
+| `accept` | Moves the entry to the suggested store. For a duplicate, archives the newer entry. A personal flag names no store, so use `change` |
+| `change` | Moves it to `target` instead |
+| `reject` | Leaves it where it is. The same suggestion isn't made again unless the entry's text changes |
+
+A result of `stale` means there is nothing left to decide: the entry was edited, moved or archived since, or it was already
+decided. Accepting a move out of a private store needs `"confirm": true`, sent beside `decisions`.
+
+A flag or a duplicate that you accepted or changed is not raised again by the checks while the entry's text stays the same.
+
+A board member can list, suggest and decide for their own boards at `/api/member/memory/`. A viewer can only list.
+
 ## Look after the server
 
 - **A new address** in `memory.backend.url` is noticed, and every entry is sent there. With tens of thousands of entries, the
