@@ -11,3 +11,8 @@ export function leadingAddress(text: string | undefined): LeadingAddress | undef
   const name = match?.[1]!.replace(/[.!?]+$/, "");
   return match && name ? { name, length: match[0].length } : undefined;
 }
+
+/** Whether a connector's settings let a message name the employee it is for. One bound to an employee never does. */
+export function addressesEmployees(settings: { addressEmployees?: unknown; employee?: unknown }): boolean {
+  return settings.addressEmployees === true && !settings.employee;
+}

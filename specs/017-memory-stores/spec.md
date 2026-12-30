@@ -198,7 +198,7 @@ store, with a deposit into an empty store.
 ### User Story 6 - Reach a named employee from a connector (Priority: P3)
 
 A user sends a request from their phone to the agent it is for, without it passing through a shared
-coordinator session. Whether that may be one of their own agents, who alone read their personal store, is
+coordinator session. Telegram only for now. Whether that may be one of their own agents, who alone read their personal store, is
 open (plan Q5); until it is answered they are refused, as today.
 
 **Acceptance Scenarios**:
@@ -209,6 +209,11 @@ open (plan Q5); until it is answered they are refused, as today.
    connector's reply feature, **Then** the reply goes to the same employee.
 3. **Given** a name that is no employee, or one who cannot be reached by a connector, **When**
    a message starts with it, **Then** the user is told and no session receives it.
+4. **Given** an answer from one employee, **When** the user replies to it with a message that starts
+   with another's `@<employee>`, **Then** the one typed receives it, or the user is told it cannot be
+   reached.
+5. **Given** something an employee posted to the chat by itself or from a cron job, **When** the user
+   replies to it, **Then** that employee receives the reply with the text it answers.
 
 ---
 
@@ -430,9 +435,20 @@ default, replacing state files read by hand.
 
 **Connector routing**
 
-- **FR-036**: A connector message MUST be routable to a named employee by starting it with
-  `@<employee>`, or by replying to that employee's message. Nothing else about the message
-  decides where it goes. It is a setting of each connector, off by default.
+- **FR-036**: A Telegram connector's message MUST be routable to a named employee by starting it
+  with `@<employee>`, or by replying to a message that employee sent. Nothing else about the message
+  decides where it goes. It is a setting of each Telegram connector, `addressEmployees`, off by
+  default. On another connector it has no effect and is reported as a config problem.
+  - A typed `@<employee>` wins over a reply. One that cannot be reached is refused; the message does
+    not fall back to the employee replied to.
+  - A message an employee sent is any the gateway sent into the chat for them: answers, follow-ups,
+    command answers, `send_connector_message` and cron deliveries. The sender comes from what the
+    gateway recorded on sending, by chat and message id, every part of a long answer included. The
+    record is bounded per chat. A reply to anything else, or to a message with no record, is routed
+    as before. The employee is given the text of the message replied to.
+  - A message starting with the bot's own @username is not an address, the whole name compared
+    ignoring case, even where an employee shares it. Every other `@name` at the start is one.
+  - An employee who cannot be reached is answered in the same words as an unknown name.
 
 **Memory page**
 

@@ -41,12 +41,14 @@ export async function deliverConnectorReply(
  * Send a scheduled job's answer where the job delivers, for a fire that is run again from the web side (a restart after a
  * sign-in). Its first run would have sent it through the job's own connector. No-op for a job that delivers nowhere.
  */
-export async function deliverCronAnswer(session: Pick<Session, "id" | "transportMeta" | "replyContext">, text: string, connectors: Map<string, Connector>): Promise<void> {
+export async function deliverCronAnswer(session: Pick<Session, "id" | "transportMeta" | "replyContext"> & { employee?: string | null }, text: string, connectors: Map<string, Connector>): Promise<void> {
   const { deliveryConnector: connector, deliveryChannel: channel } = session.transportMeta ?? {};
   if (!text || typeof connector !== "string" || typeof channel !== "string") return;
   const cron = new CronConnector(connectors, { connector, channel });
   try {
-    await cron.replyMessage(cron.reconstructTarget({ ...session.replyContext, channel }), text);
+    const target = cron.reconstructTarget({ ...session.replyContext, channel });
+    if (session.employee) target.sentBy = session.employee;
+    await cron.replyMessage(target, text);
   } catch (err) {
     logger.warn(`Scheduled answer not delivered for session ${session.id}: ${err instanceof Error ? err.message : String(err)}`);
   }

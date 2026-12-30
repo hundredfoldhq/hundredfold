@@ -553,10 +553,12 @@ export interface IncomingMessage {
   /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
   typedText?: string;
   attachments: Attachment[];
-  /** Where a leading `@<employee>` is looked for, when that is not `typedText`. Empty: nowhere in this message. */
+  /** Set only by a connector that addresses employees: where a leading `@<employee>` is looked for. Empty: nowhere here. */
   addressText?: string;
   /** The employee whose message this replies to, by the connector's own reply feature. */
   answersEmployee?: string;
+  /** The words of that message, which the session that gets the reply may never have seen. */
+  answeredText?: string;
   /** Set on a part of an album that is not its first, so what is said about the album is said once. */
   albumFollower?: boolean;
   /** Names of files the sender attached that could not be downloaded, so the turn is told they are missing. */
