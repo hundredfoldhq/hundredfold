@@ -159,7 +159,7 @@ test('each block of a page can be made', async ({ page }) => {
 test('a picture named in pasted text is not fetched from anywhere', async ({ page }) => {
   await page.route(/pictures\.example|workers\.dev/, (route) => route.abort())
   await open(page, '?empty=1')
-  await lastLine(page).click()
+  await writeOnLastLine(page, 'First ')
   const paste = (data: Record<string, string>) =>
     page.evaluate((data) => {
       const clipboard = new DataTransfer()
@@ -168,7 +168,7 @@ test('a picture named in pasted text is not fetched from anywhere', async ({ pag
     }, data)
   await paste({ 'text/html': '<p>from a page</p><img src="https://pictures.example/cat.png">', 'text/plain': 'from a page' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('from a page')
-  await lastLine(page).click()
+  await writeOnLastLine(page, ' then ')
   await paste({ 'text/plain': '![dog](https://pictures.example/dog.png) and words' })
   await expect.poll(() => page.evaluate(() => window.notesEditor.text())).toContain('and words')
   // The check after each test finds any request that left, once a fetch has had time to start.
