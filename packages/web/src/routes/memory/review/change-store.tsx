@@ -96,7 +96,7 @@ export function ChangeStores({ rows, stores, phone, onMove, onClose }: {
   const here = sharedStore(movable)
   const chosen = stores.find((store) => store.id === picked && store.id !== here && takesEntries(store)) ?? null
   const moving = movable.filter((row) => row.entry.store !== chosen?.id)
-  const pin = pinWords(moving)
+  const pin = pinWords(moving, movable.length)
   return (
     <Confirm phone={phone} title={`Move ${entries(movable.length)} to`} onClose={onClose}>
       <LeftOut duplicates={rows.length - movable.length} />

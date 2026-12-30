@@ -2,10 +2,11 @@
  * by whom. Until the yes, nothing at all has been done. */
 import { useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
+import type { MemorySuggestionWire } from "@/lib/memory-api"
 import type { NameStore } from "../history"
 import { Confirm, Readers } from "../entry-dialogs"
 import type { Ask } from "./state"
-import { leavingPrivate, moves as movesOf, pinWords } from "./words"
+import { leavingPrivate, moves as movesOf, pinnedCount, pinWords } from "./words"
 
 /** Past this the rest are counted. */
 const QUOTED = 20
@@ -47,6 +48,14 @@ function wordsFor(moves: Moves, name: NameStore): Words {
   }
 }
 
+/** The yes moves more than the dialog quotes, so a pinned entry that is not quoted is said to be one of the others. */
+function pinFor(moved: readonly MemorySuggestionWire[], quoted: readonly MemorySuggestionWire[]): string | null {
+  const pinned = moved.filter((row) => row.entry.pinned)
+  const unquoted = pinned.filter((row) => !quoted.includes(row)).length
+  if (unquoted === 0) return pinWords(quoted)
+  return pinnedCount(pinned.length, unquoted === pinned.length ? "of the others being moved " : "of the entries being moved ")
+}
+
 export function ConfirmOut({ ask, name, phone, moving, onYes, onClose }: {
   ask: Ask
   name: NameStore
@@ -58,8 +67,7 @@ export function ConfirmOut({ ask, name, phone, moving, onYes, onClose }: {
   const moves = leavingPrivate(ask)
   const words = wordsFor(moves, name)
   const others = ask.decisions.length > moves.length
-  // Every move the yes would make, not only those out of a private store.
-  const pin = pinWords(movesOf(ask).map(({ row }) => row))
+  const pin = pinFor(movesOf(ask).map(({ row }) => row), moves.slice(0, QUOTED).map(({ row }) => row))
   // A question that changes under the dialog is not answered by a second press on the yes.
   const no = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (ask.changed) no.current?.focus() }, [ask])

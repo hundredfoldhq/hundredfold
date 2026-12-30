@@ -302,7 +302,7 @@ function BulkBar({ tab }: { tab: Tab }) {
         {count > 0 && (
           <>
             <strong>{chosenWords(tab)}</strong><span>{skipWords(selection.chosen)}</span>
-            <span>{pinWords(selection.chosen.filter((row) => row.kind !== "duplicate"))}</span>
+            <span>{pinWords(selection.chosen.filter((row) => row.kind !== "duplicate"), count)}</span>
           </>
         )}
       </p>

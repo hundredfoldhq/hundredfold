@@ -708,6 +708,9 @@ describe("a pinned entry that a decision would move", () => {
     expect(bulk().getByText("2 are pinned: moving them takes their pins off.")).toBeTruthy()
     await select("fact plain")
     await select("fact lena")
+    // A duplicate is still selected beside it, so "it" alone would not say which.
+    expect(bulk().getByText("1 is pinned: moving it takes its pin off.")).toBeTruthy()
+    await select("fact webhook")
     expect(bulk().getByText(LINE)).toBeTruthy()
   })
 
@@ -723,6 +726,9 @@ describe("a pinned entry that a decision would move", () => {
     expect(dialog.queryByText(/pin off/)).toBeNull()
     fireEvent.click(dialog.getByRole("radio", { name: "Support" }))
     expect(dialog.getByText("1 is pinned: moving it takes its pin off.")).toBeTruthy()
+    // Only the pinned one would move to Company, the other being there already.
+    fireEvent.click(dialog.getByRole("radio", { name: "Company" }))
+    expect(dialog.getByText("1 is pinned: moving it takes its pin off.")).toBeTruthy()
   })
 
   it("says so in the question before anything leaves a private store", async () => {
@@ -732,6 +738,21 @@ describe("a pinned entry that a decision would move", () => {
     await screen.findByText("the dentist is on Friday")
     fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
     expect(within(await screen.findByRole("dialog")).getByText(LINE)).toBeTruthy()
+  })
+
+  it.each([
+    ["only one it does not quote", [diary("one"), pinned(move("refunds"))], "1 of the others being moved is pinned: moving it takes its pin off."],
+    ["some it does not quote", [pinned(diary("one")), pinned(move("refunds"))], "2 of the entries being moved are pinned: moving them takes their pins off."],
+  ])("does not let the question's quote be taken for the pinned entry: %s", async (_name, rows, words) => {
+    listed = rows
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"]))
+    open()
+    await screen.findByText("the dentist is on Friday")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 2" }))
+    fireEvent.click(bulk().getByRole("button", { name: "Accept" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText(words)).toBeTruthy()
+    expect(dialog.queryByText(LINE)).toBeNull()
   })
 
   it("says so over the list of stores on a phone, which covers the row", async () => {
