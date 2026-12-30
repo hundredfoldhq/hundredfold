@@ -4,15 +4,16 @@ Hundredfold has an app for macOS, Windows, Linux, Android, and iPhone and iPad. 
 connects to a gateway you already run.
 
 **There are no downloads yet. You build the app from the source code**, on the kind of computer it is for. If you don't want to do
-that, use the browser: everything except the extras below works there, on a phone too.
+that, use the browser: everything works there, on a phone too, apart from the extras below. [Custom apps](apps.md) are the
+exception: they run in a browser as well.
 
 ## What the app adds
 
 | App | Extras |
 |---|---|
 | Desktop | Its own window, [custom apps](apps.md) on Linux, [starting the gateway](#let-the-desktop-app-start-the-gateway) on the same computer, [more keyboard shortcuts](keyboard-shortcuts.md), and files saved straight to your Downloads folder |
-| Android | [Voice mode](voice.md) that carries on with the screen locked, and [calendar notifications](calendar-notifications.md) |
-| iPhone and iPad | [Calendar notifications](calendar-notifications.md) |
+| Android | [Voice mode](voice.md) that carries on with the screen locked, [calendar notifications](calendar-notifications.md), [custom apps](apps.md) and [links that open in the app](#open-links-in-the-app) |
+| iPhone and iPad | [Calendar notifications](calendar-notifications.md), [custom apps](apps.md) and [links that open in the app](#open-links-in-the-app) |
 
 You can pair one app with several gateways and switch between them.
 
@@ -77,7 +78,8 @@ cargo tauri ios open
 
 In Xcode, choose your team under **Signing & Capabilities**, pick your device and press Run.
 
-Custom apps, calendar notifications and voice with the screen locked have not been tested on an iPhone or iPad yet.
+Calendar notifications and voice with the screen locked have not been tested on an iPhone or iPad yet, and
+[custom apps](apps.md#in-the-linux-and-phone-apps) have had little testing on a device.
 
 ## Connect to your gateway
 

@@ -22,8 +22,8 @@ need them. See [Agents](agents.md).
 
 **Chats** are where you talk to agents, and where you can watch them work. See [Chats](chats.md).
 
-**Todos** hold the work. A Todo has an owner, a status, a discussion and a history, and it outlives any chat. See
-[Todos](todos.md).
+**Todos** hold the work. A Todo has an owner, a status, a discussion and a history, and it outlives any chat. A department can group
+its Todos into [projects](projects.md). See [Todos](todos.md).
 
 ## What a day looks like
 
