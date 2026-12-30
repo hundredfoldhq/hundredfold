@@ -275,6 +275,10 @@ React file.
 - Parts that are left out are still named by parts that are in: formats for maths, references, footnotes and mentions,
   the canvas text tool's shortcut, and toolbar actions for groups, linked documents, databases and link cards. Each has a
   stand-in or an override in `left-out.ts`.
+- Some are offered whether or not they are registered, and are taken off there too: the card tool's link card (on its
+  button and in its menu, both inside shadow roots), the slash menu's `PDF` entry, a file card's embedded view and the
+  picture's turn into a file card. No file is shown embedded, whatever a note says of it. The browser test lists what
+  every menu and toolbar offers, so a new entry fails it.
 - Pasting HTML or Markdown that names a web picture made the editor fetch it at once, first through an image proxy run by
   the editor's authors. It now fetches nothing from another site, and the picture is left out until T031 adds loading
   on a click. The package's image proxy and link preview service are not used either, and a note that already holds a

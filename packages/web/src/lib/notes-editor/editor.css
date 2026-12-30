@@ -40,9 +40,3 @@
 .human-note .affine-block-component.border {
   border-width: 0;
 }
-
-/* The card tool's Link button makes a link card, which is one of the parts left out. It is the second of the
-   menu's three buttons (picture, link, file). */
-.human-note edgeless-note-menu edgeless-tool-icon-button:nth-of-type(2) {
-  display: none;
-}

@@ -31,6 +31,9 @@ export interface NoteEditor {
  * A piece of text that is not given the store's undo manager, such as a table cell, makes its own on the note
  * and never destroys it. The note outlives the editor, so they are destroyed here. They have to be found while
  * the editor is still in the page; the destroying waits until it has let go of them.
+ *
+ * Known limit: only text still on the page is found. The manager of a table cell or code block removed while the
+ * editor was open stays on the note until the note itself goes, so a page left open for long gathers them.
  */
 function textUndoManagers(host: HTMLElement, store: Store): Y.UndoManager[] {
   const texts = host.querySelectorAll<HTMLElement & { undoManager?: Y.UndoManager }>('rich-text')
