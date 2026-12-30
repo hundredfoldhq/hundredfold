@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { block, hard, schedule, snapshot, soft, todo, at, MONDAY_8AM, ANY, WORK } from "../placer/__tests__/fixtures.js";
+import { after } from "../placer/__tests__/order-fixtures.js";
 import { place } from "../placer/place.js";
 import type { PlacerSnapshot, PlacerTodo } from "../placer/types.js";
 import type { ProposedChange } from "../runs/store.js";
@@ -213,5 +214,57 @@ describe("the placer's replan proposal", () => {
     }
     expect(refused).toEqual([]);
     expect(changes).toBeGreaterThan(300);
+  });
+});
+
+describe("checkChanges with orders (specs/024-calendar-order, FR-014)", () => {
+  /** E on Monday 10:00 and L at 14:00, both an hour, and L comes after E. */
+  const ordered = (parts: Parameters<typeof after>[2] = {}) => snapshot({
+    todos: [todo("e"), todo("l")],
+    blocks: [block("ke", "e", at(4, "10:00"), at(4, "11:00")), block("kl", "l", at(4, "14:00"), at(4, "15:00"))],
+    orders: [after("l", "e", parts)],
+  });
+  const refusedOf = (result: ReturnType<typeof check>) => result.rejected.map(({ change, rule }) => `${change.op} ${change.todoId} ${rule}`);
+
+  it("refuses the later one moved before the earlier one ends", () => {
+    expect(refusedOf(check(ordered(), [moving("l", "kl", 4, "09:00", "10:00")]))).toEqual(["move l FR-014"]);
+  });
+
+  it("refuses the earlier one moved past the later one, and takes a move that keeps them in order", () => {
+    expect(refusedOf(check(ordered(), [moving("e", "ke", 4, "16:00", "17:00")]))).toEqual(["move e FR-014"]);
+    expect(check(ordered(), [moving("e", "ke", 4, "12:00", "13:00")]).rejected).toEqual([]);
+  });
+
+  it("takes both ends moved in one run", () => {
+    const result = check(ordered(), [moving("e", "ke", 4, "15:00", "16:00"), moving("l", "kl", 4, "16:30", "17:30")]);
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toHaveLength(2);
+  });
+
+  it("refuses taking the time of an earlier one that the later one must come after", () => {
+    expect(refusedOf(check(ordered({ must: true }), [removing("e", "ke")]))).toEqual(["remove e FR-014"]);
+    expect(check(ordered({ must: false }), [removing("e", "ke")]).rejected).toEqual([]);
+  });
+
+  it("refuses any time for a later one that is held", () => {
+    const held = snapshot({ todos: [todo("e"), todo("l")], orders: [after("l", "e", { hold: true, members: [] })] });
+    expect(refusedOf(check(held, [placing("l", 4, "14:00", "15:00")]))).toEqual(["place l FR-014"]);
+  });
+
+  it("leaves alone an order that was not kept before the run", () => {
+    const broken = snapshot({
+      todos: [todo("e"), todo("l"), todo("x")],
+      blocks: [block("ke", "e", at(4, "14:00"), at(4, "15:00")), block("kl", "l", at(4, "10:00"), at(4, "11:00"), { pinned: true, source: "person" })],
+      orders: [after("l", "e")],
+    });
+    expect(check(broken, [placing("x", 4, "12:00", "13:00")]).rejected).toEqual([]);
+  });
+
+  it("accepts what the placer itself proposes with the orders", () => {
+    const snap = snapshot({ todos: [todo("e"), todo("l"), todo("x")], orders: [after("l", "e"), after("x", "l")] });
+    const proposed = place(snap, MONDAY_8AM, "replan");
+    const changes = proposed.adds.map((add) => ({ op: "place" as const, todoId: add.todoId, start: add.start, end: add.end, why: "w" }));
+    expect(changes.length).toBeGreaterThanOrEqual(3);
+    expect(check(snap, changes).rejected).toEqual([]);
   });
 });

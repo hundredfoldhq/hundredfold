@@ -69,7 +69,13 @@ function blocksAhead(snapshot: PlacerSnapshot, now: number, readable: ReadonlySe
     readable.has(block.todoId) ? block : { start: block.start, end: block.end, busy: true });
 }
 
-function proposalOf(result: PlacerResult, readable: ReadonlySet<string>) {
+/** Which Todo starts after which, of those whose names the run may have. */
+function ordersOf({ orders = [] }: PlacerSnapshot, readable: ReadonlySet<string>, reads: (todoId: string) => boolean) {
+  return orders.filter(({ later, earlier }) => readable.has(later) && reads(earlier))
+    .map(({ later, earlier, must }) => ({ todoId: later, comesAfter: earlier, ...(must ? { must: true } : {}) }));
+}
+
+function proposalOf(result: PlacerResult, readable: ReadonlySet<string>, reads: (todoId: string) => boolean) {
   const mine = <T extends { todoId: string }>(items: readonly T[]): T[] => items.filter((item) => readable.has(item.todoId));
   return {
     adds: mine(result.adds),
@@ -77,9 +83,12 @@ function proposalOf(result: PlacerResult, readable: ReadonlySet<string>) {
     removes: mine(result.removes),
     deadlines: mine(result.deadlines).map(({ todoId, state, dueAt, shortfallMin, why }) =>
       ({ todoId, state, dueAt, shortfallMin, why: why?.text ?? null })),
-    unplaced: mine(result.unplaced),
+    // Waiting is told without the name of an earlier one the calendar's owner may not read.
+    unplaced: mine(result.unplaced).map((item) => (item.waitsFor ? { ...item, waitsFor: item.waitsFor.filter(reads) } : item)),
   };
 }
+
+const ORDER_RULE = "A Todo in the proposal's `orders` starts after the one it comes after has ended.";
 
 const RULES = [
   "Only auto-scheduled Todos; never a pinned block, a fixed time, a block with work done or one that has started.",
@@ -109,13 +118,15 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   const placeOf = placesOf(db, visibility, readableIds);
   const at = new Date(now).toISOString();
   const settings = ownerSettings(owner);
+  const reads = (todoId: string) => visibility.canReadTodo(todoId);
+  const orders = ordersOf(snapshot, readable, reads);
   const context = {
     runId,
     owner,
     now: at,
     timeZone: snapshot.timeZone,
     horizonDays: snapshot.settings.horizonDays,
-    rules: RULES,
+    rules: orders.length > 0 ? [...RULES, ORDER_RULE] : RULES,
     settings: {
       defaultEstimateMin: settings.defaultEstimateMin,
       defaultMinChunkMin: settings.defaultMinChunkMin,
@@ -129,7 +140,7 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     external: meetingsAhead(snapshot, now),
     blocks: blocksAhead(snapshot, now, readable),
     todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "", placeOf(todo.id))),
-    proposal: proposalOf(place(snapshot, at, "replan"), readable),
+    proposal: { ...proposalOf(place(snapshot, at, "replan"), readable, reads), ...(orders.length > 0 ? { orders } : {}) },
   };
   // The session has read these boards: what it may then write or say is held to them (FR-078).
   recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds, eventsOf: calendarsNamedIn(db, context) }));

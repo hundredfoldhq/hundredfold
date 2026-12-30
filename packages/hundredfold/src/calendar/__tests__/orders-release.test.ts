@@ -3,7 +3,7 @@
  * one cancelled before holds nothing, and a Todo that loses its time to an open one is warned of like any other deadline.
  */
 import type { Database as DatabaseType } from "better-sqlite3";
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { at, blocksOf, MONDAY, planned, sent, settle, spans, startCalendar, stopCalendar } from "./placement-harness.js";
 import { clean, close, link, tick, todo } from "../orders/__tests__/harness.js";
 

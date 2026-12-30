@@ -109,13 +109,14 @@ const OVERLAPPING_SQL = `
 
 /**
  * A run's at-risk list as whoever `readable` answers for may have it: an item about a Todo they may not read is left out,
- * and a conflict with one is a conflict with busy time. The run is told its list through this, and its record is read
- * through it.
+ * a conflict with one is a conflict with busy time, and an order with one for its earlier end names none. The run is told
+ * its list through this, and its record is read through it.
  */
 export function runAtRisk<T extends { todoId: string }>(items: readonly T[], readable: (todoId: string) => boolean): T[] {
   return items.filter((item) => readable(item.todoId)).map((item) => {
-    const other = (item as { with?: { kind: string; id?: string } }).with;
-    return other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
+    const { with: other, earlier } = item as { with?: { kind: string; id?: string }; earlier?: string };
+    const kept = other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
+    return earlier !== undefined && !readable(earlier) ? { ...kept, earlier: null } : kept;
   });
 }
 

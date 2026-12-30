@@ -1,3 +1,4 @@
+import { brokenOrders, orderFloors, type BrokenOrder } from "../placer/after.js";
 import { buildCalendar, ceilGrid, type Calendar } from "../placer/free.js";
 import { makeJob, type Job } from "../placer/order.js";
 import { blockRefusal, isFrozen, overlapsCommitment, unfinished, type PlanBlock } from "../placer/pass.js";
@@ -206,12 +207,49 @@ function badChunk(trial: Trial): Failure | null {
   return null;
 }
 
+const pairOf = ({ later, earlier }: Pick<BrokenOrder, "later" | "earlier">): string => `${later}\n${earlier}`;
+
+/** A block the run put before what its Todo comes after, the last put first. */
+function putTooSoon(trial: Trial, jobs: readonly Job[]): Failure | null {
+  const floors = orderFloors(trial.context.calendar, trial.kept, jobs);
+  for (const [change, block] of [...trial.put].reverse()) {
+    const floor = floors.get(change.todoId)?.at ?? -Infinity;
+    if (block.start >= floor) continue;
+    const reason = floor === Infinity ? "It waits for what it comes after, and gets no time until then" : "It would start before what it comes after has ended";
+    return [change, no("FR-014", reason)];
+  }
+  return null;
+}
+
+/** The change that broke an order: one to the earlier one's work, or else one to the later one. */
+function breaker(trial: Trial, live: readonly ProposedChange[], { later, earlier }: BrokenOrder): ProposedChange | undefined {
+  const orders = trial.context.input.snapshot.orders!;
+  const members = new Set(orders.find((order) => order.later === later && order.earlier === earlier)!.members);
+  const newestFirst = [...live].reverse();
+  return newestFirst.find((change) => members.has(change.todoId)) ?? newestFirst.find((change) => change.todoId === later);
+}
+
+/** A change after which an order is not kept that was kept before the run's changes (FR-014). */
+function orderFailure(trial: Trial, live: readonly ProposedChange[]): Failure | null {
+  const { calendar, input } = trial.context;
+  if (!input.snapshot.orders?.length) return null;
+  const jobs = input.snapshot.todos.map((todo) => trial.job(todo.id));
+  const early = putTooSoon(trial, jobs);
+  if (early) return early;
+  const already = new Set(brokenOrders(calendar, input.snapshot.blocks.map(planBlock)).map(pairOf));
+  for (const broken of brokenOrders(calendar, trial.kept, jobs)) {
+    const change = already.has(pairOf(broken)) ? undefined : breaker(trial, live, broken);
+    if (change) return [change, no("FR-014", "It would leave something before what it comes after")];
+  }
+  return null;
+}
+
 /** The first change that does not hold up beside the others, or null when all of them do. */
 function firstFailure(context: Context, live: readonly ProposedChange[]): Failure | null {
   const lifted = new Set(live.flatMap((change) => (change.op !== "estimate" && change.blockId ? [change.blockId] : [])));
   const kept = context.input.snapshot.blocks.filter((block) => !lifted.has(block.id)).map(planBlock);
   const trial: Trial = { context, job: jobsFor(context, live), kept, put: new Map() };
-  return layDown(trial, live) ?? overPlaced(trial) ?? badChunk(trial);
+  return layDown(trial, live) ?? overPlaced(trial) ?? badChunk(trial) ?? orderFailure(trial, live);
 }
 
 /** A block is taken once, and a Todo estimated once. */

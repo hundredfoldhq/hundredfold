@@ -1,0 +1,65 @@
+/**
+ * A scheduler run is told of the orders, and nothing it is given names an earlier Todo its calendar's owner may not read
+ * (specs/024-calendar-order, T026 and FR-045).
+ */
+import type { Database as DatabaseType } from "better-sqlite3";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { runAtRisk } from "../privacy/calendar-replies.js";
+import { at, MONDAY, planned, startCalendar, stopCalendar } from "./placement-harness.js";
+import { clean, order } from "../orders/__tests__/harness.js";
+
+let db: DatabaseType;
+let context: typeof import("../runs/context.js");
+let harness: Awaited<ReturnType<typeof startCalendar>>;
+
+beforeAll(async () => {
+  harness = await startCalendar();
+  db = harness.db;
+  harness.repair.stop();
+  harness.context.calendarRepair = undefined;
+  context = await import("../runs/context.js");
+});
+
+afterAll(stopCalendar);
+beforeEach(() => clean(db));
+
+const told = () => context.runContext({
+  db, owner: "@operator", runId: "run_1", sessionId: "session-1", config: harness.context.getConfig(), now: Date.now(),
+});
+
+const todoOf = (title: string, extra: Record<string, unknown> = {}) => planned(title, { estimateMin: 60 }, { department: "platform", ...extra });
+
+describe("what a run is told", () => {
+  it("has the orders, and says nothing of them where there are none", async () => {
+    const [write, send] = [await todoOf("Write"), await todoOf("Send", { dueAt: at(MONDAY, "17:00") })];
+    expect(told().proposal).not.toHaveProperty("orders");
+    const rules = told().rules.length;
+    await order(send, write, "must_after");
+    const run = told();
+    expect(run.proposal.orders).toEqual([{ todoId: send, comesAfter: write, must: true }]);
+    expect(run.rules).toHaveLength(rules + 1);
+    const starts = run.proposal.adds.filter((add) => add.todoId === send).map((add) => add.start);
+    const ends = run.proposal.adds.filter((add) => add.todoId === write).map((add) => add.end);
+    expect(starts[0]! >= ends.sort().at(-1)!).toBe(true);
+  });
+
+  it("names no earlier Todo its owner may not read", async () => {
+    const board = await (await import("../../gateway/__tests__/todo-route-harness.js")).call("POST", "/api/boards", { name: "Vault" });
+    const secret = await todoOf("Secret", { department: board.body.department });
+    const send = await todoOf("Send");
+    await order(send, secret, "must_after");
+    const { makePrivate } = await import("./private-boards-fixture.js");
+    makePrivate(db, board.body.department, {});
+    const run = told();
+    expect(JSON.stringify(run)).not.toContain(secret);
+    expect(run.proposal.unplaced).toEqual([expect.objectContaining({ todoId: send, why: "waiting_for_order", waitsFor: [] })]);
+  });
+});
+
+describe("a run's at-risk list", () => {
+  it("keeps an order whose earlier end the reader may read, and names none it may not", () => {
+    const items = [{ kind: "out_of_order", todoId: "a", blockId: null, earlier: "b" }, { kind: "held", todoId: "c", earlier: "d" }];
+    expect(runAtRisk(items, (id) => id !== "d")).toEqual([items[0], { ...items[1], earlier: null }]);
+    expect(runAtRisk(items, (id) => id !== "a")).toEqual([items[1]]);
+  });
+});

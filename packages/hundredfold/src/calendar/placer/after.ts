@@ -519,6 +519,12 @@ export function goingAhead(after: After, jobs: readonly Job[], standing: Standin
 
 /* ── What is not kept ───────────────────────────────────────────────────────── */
 
+/** Where each later one could start on a calendar with these blocks, whether or not any of them is its own. */
+export function orderFloors(calendar: Calendar, blocks: readonly PlanBlock[], jobs: readonly Job[]): ReadonlyMap<string, Floor> {
+  const after = afterOf(calendar, jobs)
+  return after ? floorsOf(after, withElsewhere(calendar, blocks)) : new Map()
+}
+
 export interface BrokenOrder {
   later: string
   earlier: string
