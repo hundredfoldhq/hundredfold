@@ -21,6 +21,15 @@ describe("the words of an order", () => {
     expect(kindHint("must_after", "todo")).toContain("you're asked what to do")
   })
 
+  it("says of no closed one that it goes ahead", () => {
+    const closed: OrderEnd = { type: "todo", id: "TSK-4", title: "Send", status: "cancelled" }
+    expect(stateNote("cancelled")).toBe("Cancelled, so this goes ahead")
+    expect(stateNote("cancelled", "nobody", true)).toBe("Cancelled")
+    for (const state of ["done", "cancelled", "held", "not_planned"] as const) expect(beforeNote(state, closed)).toBeNull()
+    // What is true of the order itself is still said.
+    expect(beforeNote("set_aside", closed)).toBe("Set aside")
+  })
+
   it("says nothing of one that counts, and why of one that does not", () => {
     expect(stateNote("counts")).toBeNull()
     expect(stateNote("loop")).toContain("loop")

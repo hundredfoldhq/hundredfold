@@ -67,7 +67,7 @@ export function AfterRow({ entry, todo, act, onRemove }: { entry: AfterOrderWire
   const label = KIND_WORDS[entry.kind]
   const fromRepeat = entry.from === "series"
   const chooser = heldChooser(todo)
-  const note = entry.kind === "blocked_by" ? linkNote(entry, chooser) : stateNote(entry.state, chooser)
+  const note = entry.kind === "blocked_by" ? linkNote(entry, chooser) : stateNote(entry.state, chooser, todo.closed)
   return (
     <div className={ROW} data-testid={`order-row-${entry.id}`} data-order-row={entry.earlier?.id ?? entry.id}>
       <span className={`${ROW_LABEL} text-[var(--text-tertiary)]`}>{label}</span>
