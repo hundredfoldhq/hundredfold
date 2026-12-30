@@ -44,7 +44,7 @@ export const CHAT_PATHS: Readonly<Record<string, ChatPath>> = {
   "decisions/service.ts": path("the operator's answer, into the chat that asked", "claimSessionDelivery"),
   "engines/opencode-server-turn.ts": path("the engine's own thread, not a chat of ours", "createSession"),
   "engines/opencode-v2-turn.ts": path("the engine's own thread, not a chat of ours", "createSession"),
-  "gateway/api.ts": path("session routes are behind the session gate, sessionReader and hiddenSessionIds; a message, a spawn and a delegation are marked by the recorder; a copy by copyMarks",
+  "gateway/api.ts": path("session routes are behind the session gate, sessionReader and hiddenSessionIds; a message, a spawn and a delegation are marked by the recorder, a delegation also as its chat is made; a copy by copyMarks",
     "createSession", "enqueueQueueItem", "getMessagePage", "getMessages", "insertMessage", "listChildSessions", "listSessions", "spawnSession"),
   "gateway/delegation-fresh-session.ts": path(BOOKKEEPING, "listChildSessions"),
   "gateway/delegation-handoff.ts": path("the delegator's brief: the recorder marks the session the delegation answers with, and announceDelegation marks it before the manager is told", "claimSessionDelivery"),

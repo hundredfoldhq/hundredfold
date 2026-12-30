@@ -180,7 +180,7 @@ import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbea
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
-import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
+import { copyMarks, inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
 import { memberChats, noteOwnerStopOfChat } from "./member-chats.js";
@@ -4487,6 +4487,8 @@ export async function handleApiRequest(
           })()
           : createDelegate();
         recordMarks(initDb(), session.id, project.boards);
+        // The task is the delegator's words, and the row holds them even when the delegation halts below with no reply to record.
+        if (delegatorSession) inheritNoteMarks(initDb(), delegatorSession.id, session.id);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
         rehomeAttachmentsToSession(attachments, session.id);

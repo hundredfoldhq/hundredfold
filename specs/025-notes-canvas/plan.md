@@ -250,7 +250,7 @@ Where else a note is asked or handed on, where the words are:
 | `G/gateway/held/chats.ts` | a member's agent reads or is told of a chat only where it may read the note, and takes the mark; a chat it starts is marked before its first turn |
 | `G/gateway/held/todos.ts` | the chat that takes a task it delegates is marked |
 | `G/gateway/todo-employee-session.ts` | a comment a chat wrote marks the chat it wakes, answers or starts |
-| `G/gateway/delegation-handoff.ts` | the chat delegated to is marked before its manager's notice, which quotes the delegator's title, leaves |
+| `G/gateway/api.ts`, `delegation-handoff.ts` | the chat delegated to is marked as it is made, and before its manager's notice, which quotes the delegator's title, leaves |
 | `G/gateway/private-mark-recorder.ts` | a message is marked as it arrives; so is a file, a rewritten waiting message or a new name put into another chat |
 
 `G/calendar/privacy/__tests__/chat-words-paths.ts` lists every place that gives out or feeds a chat and how it holds, for the

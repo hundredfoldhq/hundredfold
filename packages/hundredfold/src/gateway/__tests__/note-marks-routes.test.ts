@@ -272,6 +272,17 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       registry.updateSession(manager, { status: "idle" });
     });
 
+    it("marks the chat a delegation made and then could not link, which holds the task all the same", async () => {
+      db.exec("CREATE TRIGGER no_link BEFORE UPDATE OF work_item_id ON sessions BEGIN SELECT RAISE(ABORT, 'no link'); END");
+      try {
+        const halted = await call("POST", "/api/delegations", { task: "from the note", employee: "insider" }, asSession(sender));
+        expect(halted.status, JSON.stringify(halted.body)).toBe(500);
+        expect(notesOf(db, halted.body.sessionId)).toEqual([note]);
+      } finally {
+        db.exec("DROP TRIGGER no_link");
+      }
+    });
+
     it("hands the mark on through every chat it reaches", async () => {
       const [second, third] = [chat(), chat()];
       await call("POST", `/api/sessions/${second}/message`, { message: "one" }, asSession(sender));
