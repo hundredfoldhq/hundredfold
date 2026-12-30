@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { nameAliases } from "../shared/codename.js";
 import { resolveHomeIdentity } from "../shared/home.js";
-import { readGatewayInfo, recordedByAnotherHome } from "./gateway-info.js";
+import { readGatewayInfo, recordedByAnotherHome, type GatewayInfo } from "./gateway-info.js";
 import { readProcessHundredfoldHome } from "./process-env-home.js";
 import { isOwnPidOrThread, isRecordedGatewayRunning } from "./recorded-process.js";
 
@@ -27,6 +27,25 @@ function commandLineOf(pid: number): string {
   }
 }
 
+/** What a record says of `pid`: another home's gateway, a pid it kept an identity to judge by, or nothing. */
+function recordSays(info: GatewayInfo | null, identity: string, pid: number): "another" | "identity" | "nothing" {
+  if (info?.pid !== pid) return "nothing";
+  // Copied along with that home: its pid is that home's gateway.
+  if (recordedByAnotherHome(info, identity)) return "another";
+  return Object.keys(info.identities ?? {}).length > 0 ? "identity" : "nothing";
+}
+
+/** Whether the command and environment of `pid` are those of a gateway of the home `identity`. */
+function runsAsGatewayOf(pid: number, identity: string, disowned: boolean): boolean {
+  const owner = readProcessHundredfoldHome(pid);
+  if (owner.status === "found" && owner.identity !== identity) return false;
+  const command = commandLineOf(pid);
+  // The record says this number was someone else's. A daemon given it again, after a reboot, has its
+  // PID file before its own record: it is taken only when both its command and its home say so.
+  if (disowned) return owner.status === "found" && isGatewayCommandLine(command);
+  return command === "" || isGatewayCommandLine(command);
+}
+
 /**
  * Whether `pid`, as the gateway.pid or gateway.json of `home` names it, is a running gateway of that home.
  *
@@ -39,22 +58,11 @@ function commandLineOf(pid: number): string {
 export function isGatewayPidOfHome(home: string, pid: unknown, { ifUnreadable = false } = {}): boolean {
   if (typeof pid !== "number" || !Number.isSafeInteger(pid) || pid <= 0 || isOwnPidOrThread(pid)) return false;
   const identity = resolveHomeIdentity(home);
-  let info = readGatewayInfo(path.join(home, "gateway.json"));
-  if (recordedByAnotherHome(info, identity)) {
-    // Copied along with that home: its pid is that home's gateway, and it vouches for no other.
-    if (info?.pid === pid) return false;
-    info = null;
-  }
-  const recorded = info?.pid === pid && Object.keys(info.identities ?? {}).length > 0;
-  if (recorded && isRecordedGatewayRunning(info, pid, { ifUnreadable })) return true;
-  if (!isRecordedGatewayRunning(null, pid)) return false;
-  const owner = readProcessHundredfoldHome(pid);
-  if (owner.status === "found" && owner.identity !== identity) return false;
-  const command = commandLineOf(pid);
-  // The record says this number was someone else's. A daemon given it again, after a reboot, has its
-  // PID file before its own record: it is taken only when both its command and its home say so.
-  if (recorded) return owner.status === "found" && isGatewayCommandLine(command);
-  return command === "" || isGatewayCommandLine(command);
+  const info = readGatewayInfo(path.join(home, "gateway.json"));
+  const says = recordSays(info, identity, pid);
+  if (says === "another") return false;
+  if (says === "identity" && isRecordedGatewayRunning(info, pid, { ifUnreadable })) return true;
+  return isRecordedGatewayRunning(null, pid) && runsAsGatewayOf(pid, identity, says === "identity");
 }
 
 function readPidFile(home: string): number | undefined {
