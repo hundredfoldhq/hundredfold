@@ -76,6 +76,27 @@ describe("the memory tables", () => {
     db.close();
   });
 
+  /* An older version knows nothing of suggestions, and writes the same database after a rollback. */
+  it("let no suggestion outlast a change to its entry, whatever writes the entry", () => {
+    const db = fresh("rollback.db");
+    for (const id of ["edited", "older", "newer", "deleted", "pinned"]) db.prepare(INSERT).run(row(id));
+    const suggest = db.prepare(`INSERT INTO memory_suggestions (id, entry_id, kind, target, source, note, state, created_at, text_hash)
+      VALUES (?, ?, ?, ?, 'api', 'a note', 'open', 'then', 'hash')`);
+    suggest.run("on-edited", "edited", "move", "board:support");
+    suggest.run("on-newer", "newer", "duplicate", "older");
+    suggest.run("on-deleted", "deleted", "move", "board:support");
+    suggest.run("on-pinned", "pinned", "personal", null);
+    db.prepare("UPDATE memory_checks SET duplicate_due = 0").run();
+    // The statements an edit, a pin and a delete for good are, with nothing beside them.
+    db.prepare("UPDATE memory_entries SET text = 'sold', version = version + 1 WHERE id IN ('edited', 'older')").run();
+    db.prepare("UPDATE memory_entries SET pinned_at = 'now', pinned_by = 'someone' WHERE id = 'pinned'").run();
+    db.prepare("DELETE FROM memory_entries WHERE id = 'deleted'").run();
+    expect(db.prepare("SELECT id, state FROM memory_suggestions ORDER BY id").raw().all())
+      .toEqual([["on-edited", "stale"], ["on-newer", "stale"], ["on-pinned", "open"]]);
+    expect(db.prepare("SELECT duplicate_due FROM memory_checks WHERE entry_id = 'newer'").pluck().get()).toBe(1);
+    db.close();
+  });
+
   it("give one line of Activity per ref", () => {
     const db = fresh("refs.db");
     const insert = db.prepare("INSERT INTO memory_activity (ref, at, action) VALUES (?, 'then', 'write')");
@@ -99,15 +120,14 @@ describe("the memory tables", () => {
 
   it("find an entry's open suggestions by the entry, not by reading every open one", async () => {
     const db = fresh("suggestions.db");
-    const { raiseSuggestion, staleSuggestions } = await import("../suggestions.js");
+    const { raiseSuggestion } = await import("../suggestions.js");
     const asked: string[] = [];
     const spy = { prepare: (sql: string) => { asked.push(sql); return db.prepare(sql); } } as unknown as typeof db;
     raiseSuggestion(spy, { entry: { id: "mem_1", text: "a fact" }, kind: "move", target: "company", source: "api" }, new Date());
-    staleSuggestions(spy, "mem_1");
-    const plans = asked.filter((sql) => !sql.trimStart().startsWith("INSERT")).map((sql) =>
-      db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...(sql.includes("@entryId") ? [{ entryId: "mem_1" }] : Array(sql.split("?").length - 1).fill("mem_1")))
-        .map((step) => (step as { detail: string }).detail).join("; "));
-    // The one already filed, the duplicates to compare again, and what goes stale.
+    // The one already filed, then what the trigger on a changed entry does.
+    const run = [...asked.filter((sql) => !sql.trimStart().startsWith("INSERT")), schema.recheckDuplicatesSql("?"), schema.staleSuggestionsSql("?")];
+    const plans = run.map((sql) => db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...Array(sql.split("?").length - 1).fill("mem_1"))
+      .map((step) => (step as { detail: string }).detail).join("; "));
     expect(plans).toHaveLength(3);
     expect(plans[0]).toMatch(/idx_memory_suggestions_(entry|open)/);
     expect(plans[1]).toMatch(/idx_memory_suggestions_target/);
