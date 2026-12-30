@@ -10,13 +10,13 @@ import { recordStartSignals } from "./start-signals.js";
 // Stdio is ignored in daemon mode, so whatever ends a start has to reach gateway.log.
 const startupOver = recordStartSignals();
 
-// Verify the native addons load on this system BEFORE the imports below pull them
-// in (via lifecycle → server → registry). One that cannot load would otherwise
-// crash the daemon with no visible output. The static imports are therefore deferred
-// to dynamic imports that run only after the guard passes.
-assertNativeRuntime(logStartFailure);
-
 try {
+  // Verify the native addons load on this system BEFORE the imports below pull them
+  // in (via lifecycle → server → registry). One that cannot load would otherwise
+  // crash the daemon with no visible output. The static imports are therefore deferred
+  // to dynamic imports that run only after the guard passes.
+  assertNativeRuntime(logStartFailure);
+
   const { loadConfig } = await import("../shared/config.js");
   const { daemonGivesWay, startForeground } = await import("./lifecycle.js");
   const { reportRegistryFault } = await import("../shared/registry-fault.js");

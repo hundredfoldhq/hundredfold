@@ -21,7 +21,7 @@ engines:
 
 const { assertPortTakeoverAllowed, getStatus, portOwnedByThisInstance, stop } = await import("../lifecycle.js");
 const { PID_FILE, GATEWAY_INFO_FILE, HUNDREDFOLD_HOME_IDENTITY } = await import("../../shared/paths.js");
-const { pidBelongsToAnotherHome, reapableGatewayPids } = await import("../process-home.js");
+const { pidBelongsToAnotherHome, readProcessHundredfoldHome, reapableGatewayPids } = await import("../process-home.js");
 const { readGatewayInfo, writeGatewayInfo } = await import("../gateway-info.js");
 const { readProcessIdentity } = await import("../process-identity.js");
 
@@ -265,9 +265,12 @@ describe("reapableGatewayPids", () => {
     const [recordedGateway, ...recordedPtys] = threads;
     expect(recordedPtys.length).toBeGreaterThan(0);
 
-    const oldRecord = { pid: recordedGateway!, ptyPids: recordedPtys, home: HUNDREDFOLD_HOME_IDENTITY };
-    expect(reapableGatewayPids(oldRecord, HUNDREDFOLD_HOME_IDENTITY)).toEqual([]);
-    expect(reapableGatewayPids(recordOf(recordedGateway!, recordedPtys), HUNDREDFOLD_HOME_IDENTITY)).toEqual([]);
+    // The home these threads' environment names, which under vitest is not this file's: with any
+    // other, the other-home check drops them before what is tested here is reached.
+    const owner = readProcessHundredfoldHome(recordedGateway!);
+    const home = owner.status === "found" ? owner.identity : HUNDREDFOLD_HOME_IDENTITY;
+    expect(reapableGatewayPids({ pid: recordedGateway!, ptyPids: recordedPtys, home }, home)).toEqual([]);
+    expect(reapableGatewayPids({ ...recordOf(recordedGateway!, recordedPtys), home }, home)).toEqual([]);
   });
 });
 

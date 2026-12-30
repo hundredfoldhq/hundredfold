@@ -44,7 +44,7 @@ describe("isOwnPidOrThread", () => {
 describe("gateway.json identities", () => {
   itNeedsIdentity("records who held each pid when it was written", () => {
     const file = tempRecord();
-    writeGatewayInfo(file, { port: 7777, pid: process.pid });
+    writeGatewayInfo(file, { port: 7900, pid: process.pid });
     updateGatewayPtyPids(file, [process.ppid, NO_SUCH_PID]);
 
     expect(readGatewayInfo(file)?.identities).toEqual({
@@ -55,7 +55,7 @@ describe("gateway.json identities", () => {
 
   itNeedsIdentity("keeps the identity a pid was first recorded with, and drops those of pids gone", () => {
     const file = tempRecord();
-    writeGatewayInfo(file, { port: 7777, pid: process.pid });
+    writeGatewayInfo(file, { port: 7900, pid: process.pid });
     const info = readGatewayInfo(file)!;
     fs.writeFileSync(file, JSON.stringify({ ...info, ptyPids: [process.ppid], identities: { ...info.identities, [process.ppid]: "earlier" } }));
 

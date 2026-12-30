@@ -9,10 +9,14 @@ import fs from "node:fs";
  * Undefined when it cannot be read, which on Windows is always: asking there takes a PowerShell run,
  * too slow for the moment a terminal is recorded.
  */
-export function readProcessIdentity(pid: number, platform: NodeJS.Platform = process.platform): string | undefined {
+export function readProcessIdentity(
+  pid: number,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
   if (platform === "win32") return undefined;
   try {
-    return platform === "linux" ? identityFromProc(pid) : identityFromPs(pid);
+    return platform === "linux" ? identityFromProc(pid) : identityFromPs(pid, env);
   } catch {
     return undefined;
   }
@@ -26,13 +30,13 @@ function identityFromProc(pid: number): string {
   return `${bootId}:${startTicks}`;
 }
 
-function identityFromPs(pid: number): string | undefined {
+function identityFromPs(pid: number, env: NodeJS.ProcessEnv): string | undefined {
   const started = execFileSync("ps", ["-o", "lstart=", "-p", String(pid)], {
     encoding: "utf-8",
     stdio: ["ignore", "pipe", "ignore"],
     timeout: 1_000,
     // The same text whatever the locale and time zone of the process that asks.
-    env: { ...process.env, LC_ALL: "C", TZ: "UTC0" },
+    env: { ...env, LC_ALL: "C", TZ: "UTC0" },
   }).trim();
   return started || undefined;
 }
