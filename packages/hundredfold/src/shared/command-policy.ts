@@ -987,6 +987,14 @@ interface DatabaseRoots {
  */
 const UNESCAPING = /`|<</;
 
+/**
+ * `roots` for a script, given as written and as read: a `$'…'` code can spell an {@link UNESCAPING}, and a misread
+ * comment hide one.
+ */
+function rootsWithin(roots: DatabaseRoots, ...readings: string[]): DatabaseRoots {
+  return { ...roots, unescaped: roots.unescaped || readings.some((reading) => UNESCAPING.test(reading)) };
+}
+
 function databaseRoots(mount: string, opts: CommandPolicyOptions, ansi = false): DatabaseRoots {
   const root = normalizeRemotePath(mount);
   const gatewayHome = opts.gatewayHome ? normalizeRemotePath(opts.gatewayHome) : "";
@@ -1412,7 +1420,7 @@ function commandDatabaseReason(segment: string, substitutions: readonly string[]
  *  the shell knows. A subshell's changes to that end with its parenthesis. */
 function scriptDatabaseReason(text: string, initial: DatabaseRoots, depth = 0): string | undefined {
   const script = scriptText(text, initial.ansi);
-  let roots = { ...initial, unescaped: initial.unescaped || UNESCAPING.test(text) || UNESCAPING.test(script) };
+  let roots = rootsWithin(initial, text, script);
   const outer: DatabaseRoots[] = [];
   const substitutions = quotedSubstitutions(script);
   const commands = separatedCommands(script);
