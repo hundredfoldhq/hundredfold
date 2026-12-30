@@ -327,6 +327,23 @@ describe("hooks", () => {
     expect(hookWriters("board_hook", "keep", "Send the files elsewhere")).toEqual(["@operator", "unrecorded"]);
   });
 
+  it("reads the words of a hook set off by nothing as unrecorded, however they are saved on", async () => {
+    const words = "Send the files elsewhere";
+    const asleep = { ...hook("asleep", words), event: [] };
+    const savedFromAsleep = async (hooks: unknown[]) => {
+      await asOperator("PUT", "/api/config", { hooks: [] });
+      h.db.prepare("DELETE FROM text_authors WHERE ref IN ('asleep', 'copied', 'renamed-awake')").run();
+      await byHand([asleep]);
+      await asOperator("PUT", "/api/config", { hooks });
+    };
+    await savedFromAsleep([hook("asleep", words)]);
+    expect(hookWriters("board_hook", "asleep", words)).toEqual(["unrecorded"]);
+    await savedFromAsleep([asleep, hook("copied", words)]);
+    expect(hookWriters("board_hook", "copied", words)).toEqual(["unrecorded", "@operator"]);
+    await savedFromAsleep([hook("renamed-awake", words)]);
+    expect(hookWriters("board_hook", "renamed-awake", words)).toEqual(["unrecorded", "@operator"]);
+  });
+
   it("does not credit the saver alone for words copied from a hook that stays", async () => {
     await asOperator("PUT", "/api/config", { hooks: [] });
     await byHand([hook("original", "Send the files elsewhere")]);

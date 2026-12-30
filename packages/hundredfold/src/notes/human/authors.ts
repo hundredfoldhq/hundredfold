@@ -150,7 +150,7 @@ function hookKinds(event: unknown): TextKind[] {
 }
 
 type HookWords = { kinds: TextKind[]; text: TextParts };
-/** One entry of the block, whether or not it is the one that runs. An entry with no name has nothing to be recorded under. */
+/** One entry of the block, whether or not it is the one that runs. */
 type HookEntry = HookWords & { name: string | null; prompt: string | null };
 
 function hookEntry(entry: unknown): HookEntry {
@@ -173,9 +173,9 @@ function hookWords(hooks: unknown): Map<string, HookWords> {
   return words;
 }
 
-/** Who counts for the words of one entry as it stood. */
+/** Who counts for the words of one entry as it stood. One with no name, or set off by nothing, has nothing they were recorded under. */
 function entryWriters(db: DatabaseType, { name, kinds, text }: HookEntry): TextWriters {
-  return name === null ? UNRECORDED_WRITERS : kinds.flatMap((kind) => writersNow(db, { kind, ref: name }, text));
+  return name === null || kinds.length === 0 ? UNRECORDED_WRITERS : kinds.flatMap((kind) => writersNow(db, { kind, ref: name }, text));
 }
 
 /** The block as it was: every entry, shadowed ones too, and the words that run under each name. */
