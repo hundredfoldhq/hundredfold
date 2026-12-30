@@ -61,7 +61,7 @@ export const SWAPS = [
       import: `import { segmentEllipsePoints } from ${from};`,
       body: [
         "export function lineEllipseIntersects(A: IVec, B: IVec, C: IVec, rx: number, ry: number, rad = 0) {",
-        "  const points = segmentEllipsePoints(A, B, C, rx, ry, rad);",
+        "  const points = segmentEllipsePoints(A, B, { centre: C, rx, ry, rotation: rad });",
         "  if (points.length === 0) return null;",
         "  return points.map(point => {",
         "    const location = new PointLocation(point);",

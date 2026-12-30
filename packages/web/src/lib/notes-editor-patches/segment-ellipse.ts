@@ -11,10 +11,7 @@ const TOLERANCE = 1e-10;
 export function segmentEllipsePoints(
   a: Vector,
   b: Vector,
-  centre: Vector,
-  rx: number,
-  ry: number,
-  rotation: number,
+  { centre, rx, ry, rotation }: { centre: Vector; rx: number; ry: number; rotation: number },
 ): Vector[] {
   const cos = Math.cos(rotation);
   const sin = Math.sin(rotation);
