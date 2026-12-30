@@ -139,9 +139,12 @@ is written from the names the editor asks for (about 200), and no value is copie
 
 ### P3. The editor's styles are held inside it
 
-The editor has bare rules such as `input`, which changed our own search box. At build time its CSS is wrapped in
-`@scope (.human-note)`, and the styles Lit adds at run time are wrapped as they are added. A shadow root was considered:
-selection inside one still differs between browsers. An iframe would cut off menus, shortcuts and dictation.
+The editor has bare rules such as `input`, which changed our own search box. Each rule's subject is narrowed to the
+editor's roots, `input:where(<roots>, <roots> *)`, which keeps its specificity. One function does it, in the build for the
+editor's style files and in the browser for the styles its packages add as they run, and those are on the page only while an
+editor is open. The roots are the editor's own element and the few places its packages put things elsewhere. CSS `@scope` was
+planned and is not used: research section 7 has why. A shadow root was considered: selection inside one still differs between
+browsers. An iframe would cut off menus, shortcuts and dictation.
 
 ### P4. One live document in the gateway
 

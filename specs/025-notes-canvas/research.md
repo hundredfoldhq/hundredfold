@@ -333,10 +333,26 @@ React file.
   frame's title opens to be typed over and a dropped file is written. `read-only.ts` refuses the events that lead to
   an edit. It holds the editor still; who may change a note is for the gateway to decide.
 
+**Why the editor's styles are not held with `@scope`** (T004). The plan first wrapped them in `@scope (.human-note)`.
+
+- Browsers we support that have no `@scope`: Firefox 128 to 140 (ESR 140 among them), Chrome and Edge 111 to 117, Safari and
+  iOS 16.4 to 17.3. About 2.2% of use (caniuse-lite 1.0.30001809, from Tailwind 4's floor: Safari 16.4, Chrome 111, Firefox
+  128). The editor would be wholly unstyled there.
+- Safari and iOS 26.0 to 26.3 have it, but no scoped rule reaches an `input` or a `textarea`
+  ([WebKit bug 305369](https://bugs.webkit.org/show_bug.cgi?id=305369), fixed in 26.4). About 1.25%. Seen on WebKit 26.0,
+  and not on 26.6.
+- In Chromium, Firefox and WebKit a bare selector inside `@scope` no longer matches the scope's own element, nor can it use an
+  ancestor outside, so the editor's selectors would have needed rewriting all the same.
+
+Instead each rule's subject gets `:where(<roots>, <roots> *)` (`styles/hold.ts`). All three engines apply it to inputs, and it
+adds nothing to a rule's weight. What `@scope` alone gives, the nearer scope winning a tie, the editor has no use for. The cost
+is a CSS parser in the editor's download, about 21 kB compressed (postcss for the rules, css-tree for the selectors).
+
 **For later tasks**
 
 - T004: one of the app's utility classes, `.border`, matched a class of the editor's and framed its cards. One rule undoes
-  it. Scoping the editor's styles does not stop the app's from reaching in, so the pages need looking at both ways.
+  it. Holding the editor's styles does not stop the app's from reaching in, so a browser test compares the editor with the
+  app's global rules and without, and lists what they are meant to change.
 - T031: under `pnpm dev` the editor does not load (the app itself does). Vite pre-bundles the editor's packages
   without the two steps their sources need. It takes leaving them out of pre-bundling, listing the CommonJS packages
   under them, and running their compile step before React's. A production build is not affected.

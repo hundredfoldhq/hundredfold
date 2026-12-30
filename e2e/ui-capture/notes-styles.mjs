@@ -86,12 +86,18 @@ function differences(before, after) {
 const roots = EDITOR_ROOTS.join(', ')
 const failures = []
 
-/** Animations are held at their start, so that two readings are of one moment. */
+/**
+ * Animations are held at their start, so that two readings are of one moment. A transition is taken to its end,
+ * since held at its start it would still show the style it leaves.
+ */
 const hold = (page) =>
   page.evaluate(() => {
     for (const animation of document.getAnimations()) {
-      animation.pause()
-      animation.currentTime = 0
+      if (animation instanceof CSSTransition) animation.finish()
+      else {
+        animation.pause()
+        animation.currentTime = 0
+      }
     }
   })
 const reading = async (page) => {

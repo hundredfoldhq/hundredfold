@@ -1018,3 +1018,92 @@ test('every rule the editor puts on the page is held inside it, and none stays w
   expect(await editorSelectors(page)).toEqual([])
   await expect(page.locator('style:not([data-page-style]), link[rel="stylesheet"]:not([data-page-style])')).toHaveCount(0)
 })
+
+/**
+ * Every element of the editor, those in shadow roots among them, with what the browser computes for it. Sizes and
+ * places are left out, which follow from the rest.
+ */
+const editorStyles = (page: Page) =>
+  page.evaluate(() => {
+    const found: { name: string; tag: string; style: Record<string, string> }[] = []
+    const walk = (element: Element) => {
+      // A change of style may have set off a transition, which would be read part of the way through.
+      for (const animation of element.getAnimations()) {
+        if (animation instanceof CSSTransition) animation.finish()
+        else {
+          animation.pause()
+          animation.currentTime = 0
+        }
+      }
+      if (!element.matches('style, script, svg *')) {
+        const style = getComputedStyle(element)
+        const follows = /^(width|height|inline-size|block-size|top|right|bottom|left|inset.*|perspective-origin|transform-origin|d|x|y)$/
+        found.push({
+          name: `${element.localName}.${element.classList[0] ?? ''}`,
+          tag: element.localName,
+          style: Object.fromEntries([...style].filter((name) => !name.startsWith('--') && !follows.test(name)).map((name) => [name, style.getPropertyValue(name)])),
+        })
+      }
+      for (const child of [...(element.shadowRoot?.children ?? []), ...element.children]) walk(child)
+    }
+    walk(document.querySelector('.human-note')!)
+    return found
+  })
+
+/** Takes everything but the variables out of the app's stylesheet: its colours and faces, and none of its rules. */
+const leaveOnlyVariables = (page: Page) =>
+  page.evaluate(() => {
+    const strip = (rules: CSSRuleList) => {
+      for (const rule of rules) {
+        if (rule instanceof CSSStyleRule) for (const name of [...rule.style]) if (!name.startsWith('--')) rule.style.removeProperty(name)
+        const nested = (rule as { cssRules?: CSSRuleList }).cssRules
+        if (nested && !(rule instanceof CSSKeyframesRule)) strip(nested)
+      }
+    }
+    for (const sheet of document.styleSheets) if (sheet.href) strip(sheet.cssRules)
+  })
+
+/**
+ * What the app's own global styles are meant to change inside the editor. Anything else they change is a difference
+ * between the editor in the app and the editor alone that nobody chose.
+ */
+function meant(property: string, tag: string, style: Record<string, string>): boolean {
+  // The app's type, which a note is set in like the rest of the app.
+  if (/^(font-size|line-height|font-family|tab-size|text-rendering|-webkit-font-smoothing|-moz-osx-font-smoothing|-webkit-text-size-adjust|-moz-text-size-adjust|text-size-adjust|-webkit-tap-highlight-color)$/.test(property)) return true
+  // The app's reset gives every element a solid border of no width, so a border's style and colour change and nothing is drawn.
+  const side = property.match(/^border-(top|right|bottom|left|block-start|block-end|inline-start|inline-end)-(style|color)$/)
+  if (side && parseFloat(style[`border-${side[1]}-width`] ?? '0') === 0) return true
+  // And it resets these, as it does everywhere: a table's borders meet with no space in its cells, a picture is a
+  // block no wider than its place, and pictures and drawings sit on the middle of a line.
+  // Only a table draws by it, and everything inside one inherits it.
+  if (property === 'border-collapse') return true
+  if (['td', 'th'].includes(tag) && property.startsWith('padding-')) return true
+  if (tag === 'img' && ['display', 'max-width', 'max-inline-size'].includes(property)) return true
+  if (['img', 'svg', 'canvas', 'video'].includes(tag) && property === 'vertical-align') return true
+  // A divider's line takes the editor's colour. The app also resets the space and text colour around it, which the
+  // editor centres away and never draws with.
+  if (tag === 'hr') return /^(margin-|color$|caret-color|outline-color|column-rule-color|text-decoration-color|text-emphasis-color|-webkit-text-(fill|stroke)-color)/.test(property)
+  // The editor's own element is sized with its borders, like everything else.
+  return property === 'box-sizing'
+}
+
+test('the app\u2019s global styles change the editor only as meant', async ({ page }) => {
+  for (const query of ['', '?dark=1', '?mode=canvas', '?mode=canvas&dark=1']) {
+    await open(page, query)
+    // The last of the sample to be drawn: the code, once it is highlighted, or the canvas's frame.
+    await expect(page.locator(query.includes('canvas') ? 'affine-frame-title' : 'affine-code [data-v-text="true"]').first()).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const withApp = await editorStyles(page)
+    await leaveOnlyVariables(page)
+    const alone = await editorStyles(page)
+    expect(alone.map((one) => one.name)).toEqual(withApp.map((one) => one.name))
+    const unmeant = new Set<string>()
+    withApp.forEach(({ name, tag, style }, index) => {
+      for (const [property, value] of Object.entries(style)) {
+        const without = alone[index].style[property]
+        if (value !== without && !meant(property, tag, style)) unmeant.add(`${name} { ${property}: ${without} -> ${value} }`)
+      }
+    })
+    expect([...unmeant]).toEqual([])
+  }
+})
