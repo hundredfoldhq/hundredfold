@@ -56,7 +56,9 @@ Indexes: `(store, archived_at, created_at)`, `index_ref`, `session_id`, `todo_id
 stores. `memory_entries_fts` is FTS5 over `text` with external content.
 
 A row with `pinned_at` has no `archived_at`. A person's archiving of a pinned entry takes the pin off and records
-both; a session may neither archive nor edit a pinned entry (plan M12).
+both; a session may neither archive nor edit a pinned entry (plan M12). A move to another store takes the pin off and
+records `unpin` under the store it left (phase 5). A pin that comes off an entry that stays live, by a move or an unpin,
+sets `strength_base` 1 and `strength_at` to then; `version` is unchanged by a pin or an unpin.
 
 **Strength** now = `strength_base × 2^(−days since strength_at ÷ (H × min(1 + recall_count, 8)))`,
 `H` = 60 for facts, 14 for logs. A session's recall of an entry (returned to it, not merely

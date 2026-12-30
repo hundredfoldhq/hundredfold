@@ -126,7 +126,7 @@ member. Pick a store at the top, or look across all the stores you can read.
 | Section | What it lists |
 |---|---|
 | **Entries** | Everything that is live. Search by meaning, or filter by kind, writer, date, strength, project, and source Todo or chat |
-| **Pinned** | Entries that never fade and are never archived |
+| **Pinned** | [Entries that are given to new chats](#pinned-entries), never fade and are never archived by themselves |
 | **Review** | What is waiting for your decision: [suggested moves, entries that look personal and duplicates](#review) |
 | **Archive** | Entries that are no longer recalled, which you can restore |
 | **Activity** | What was written and changed, and every refused request, without the text that was refused |
@@ -136,9 +136,9 @@ Open an entry to read it, see where it came from and every change made to it, an
 | Action | What it does |
 |---|---|
 | **Edit** | Change the text, or whether it is a `fact` or a `log`. If somebody else saved first, you see their text beside yours and choose. Unsaved words are kept in that browser tab |
-| **Move** | Put it in another store. It keeps its history. Moving it out of a [private store](#private-stores-on-the-page) asks first |
+| **Move** | Put it in another store. It keeps its history, but not a pin. Moving it out of a [private store](#private-stores-on-the-page) asks first |
 | **Archive** and **Restore** | Take it out of recall, and bring it back at full strength |
-| **Pin** | Stop it fading. Only people can pin |
+| **Pin** | Stop it fading, and [give it to every new chat](#pinned-entries) that recalls the store |
 | **Delete for good** | Archived entries only. The text leaves the entry, its history and search, and Activity keeps a line saying who deleted it. This cannot be undone, and copies may remain on the mem0 server, in [backups](backups.md) and in chats, and traces of the text in unused space in the database file until it is overwritten, so change a password or key that was saved by mistake. On a large store it takes some seconds, and the gateway answers nothing else meanwhile |
 
 **Add** writes an entry of your own to a store you pick.
@@ -166,6 +166,8 @@ To decide several at once, tick them and use **Accept**, **Change destination…
 is loaded; where there is more, it says so, and **Load more** brings the rest. One go takes at most 5,000. A bulk accept
 skips entries with no suggested store, and a change of destination skips duplicates. The page then says how many were
 done and skipped, and marks beside its row each one that was not done, and why.
+
+A move takes a [pin](#pinned-entries) off. Where accepting or changing would move a pinned entry, the page says so first.
 
 If accepting or changing would move anything out of a [private store](#private-stores-on-the-page), the page first names
 who will be able to read it. Nothing at all is done until you say yes, your rejections included.
@@ -341,16 +343,56 @@ Agents with Hundredfold's [tools](mcp.md) get one called `memory`. An agent with
 | `write` | Save an entry of up to 4,000 characters, as a `fact` (the default) or a `log`. The store `personal` files it for whoever the chat acts for |
 | `edit` | Replace the text of an entry |
 | `archive` | Take an entry out of recall |
+| `pin` and `unpin` | [Pin an entry](#pinned-entries) of the store it saves to, or take off a pin an agent made |
 
-An agent can edit and archive what is in the stores it recalls from by default. One that has read something private can do so only
-in the private store it saves to, and an entry in a private store is open to it only once it has read from that store. It can't
-restore or delete.
+An agent can edit and archive what is in the stores it recalls from by default, except pinned entries. One that has read
+something private can do so only in the private store it saves to, and an entry in a private store is open to it only once it
+has read from that store. It can't restore or delete.
 
 An entry that is not used fades. Unused, a fact is archived after about 260 days and a log after about 60. Each recall resets the
 clock and slows the fading, up to eight times as slow.
 
 While the mem0 server is down, saving still works and the entries are sent to it when it is back. Recall then matches words only,
 and says so.
+
+## Pinned entries
+
+A pinned entry is put in front of a chat instead of waiting to be asked for. Each new chat's instructions list the pinned
+entries of the stores it recalls from by default: its department's and the company's, say. Another department's chats don't
+see them.
+
+- **The list is short.** It takes at most 6,000 characters. What people pinned comes first, then what agents pinned, each
+  newest entry first. An entry that doesn't fit in the room left is
+  left out whole, and the chat is told how many were left out. It can still recall them.
+- **Each entry is quoted, with who wrote it,** and marked as data rather than an instruction.
+- **A private store's pins** reach only the chats that recall that store by default: those that have read something private
+  from it or are working on its board, and are allowed to read it. No other chat sees them, or how many there are.
+- **Who can pin.** You, on the [Memory page](#the-memory-page), wherever you can change the entry. An agent, only in the store
+  its chat saves to, and not once the chat has read something private. A chat with no department saves to the company
+  store, so it can pin there. **Activity** shows every pin and unpin.
+- **Who can unpin.** A pin a person made is a person's to remove. An agent takes off only a pin an agent made, in the same
+  store. Pinning what is already pinned changes nothing, so to make an agent's pin yours, unpin it and pin it again.
+- **Changing an entry.** An agent can't edit or archive a pinned entry, whoever pinned it. Where an agent pinned it, it
+  can unpin it first.
+- **Moving an entry takes its pin off.** A pin is for one store's chats. Pin it again where it lands if it belongs in
+  front of those too.
+- **When a change shows.** A new or removed pin reaches new chats, and an open chat at the earliest after it is compacted.
+  Unpinning or deleting an entry does not take its text out of a chat that already has it.
+- **Entries you pinned before this version** are now listed in new chats too. Until then a pin only stopped an entry
+  fading, so look through **Pinned** after updating.
+
+### Move a state file to pinned entries
+
+If a department keeps standing facts by hand in a note such as `knowledge/departments/<name>/state.md`, the ones every chat
+needs can be pinned instead:
+
+1. Take one line that stays true, such as a convention or a decision. Write it so that it makes sense on its own.
+2. Save it to the department's store: on the Memory page with **Add**, or ask a chat of that department to save it.
+3. Pin it: **Pin** on the entry, or ask the same chat to pin it.
+4. Delete the line from the note, so that there is one copy to keep up to date.
+
+Pin what most chats need to know before they start. Save the rest without pinning it, so that it is recalled when it matters,
+and keep longer material in the note: the [note tools](notes.md) work as before. Nothing moves a note's lines by itself.
 
 ## Why was an agent refused?
 
@@ -398,6 +440,7 @@ curl -s "$HUNDREDFOLD_GATEWAY_URL/api/memory/recall" \
 | `GET /api/memory/entries/:id` | none. Answers the entry and its history |
 | `PATCH /api/memory/entries/:id` | `text` or `kind`, and the `version` you read |
 | `POST /api/memory/entries/:id/archive` | `version` |
+| `PUT /api/memory/entries/:id/pin` | `pinned`: `true` or `false` |
 
 All of them answer `404` while memory is off.
 
@@ -573,7 +616,9 @@ Memory's rules hold for agents that use the tool and the API, and for careless s
 - **mem0 keeps its own copies.** It records the old text of an edited or removed entry in its history, and logs the new text of
   an edit. Archiving in Hundredfold clears neither. A copy left behind by a crash stays until a search comes across it.
 - **A mem0 server reopened without sign-in** is noticed within 60 seconds. Until then it can be sent an entry and the key.
-- **Stored text can contain instructions.** Recall hands it to the agent marked as data, which is a request and not a guarantee.
+- **Stored text can contain instructions.** Recall and the [pinned list](#pinned-entries) hand it to the agent marked as data,
+  which is a request and not a guarantee. A pinned entry is in front of every new chat of its store, and an agent whose chat
+  saves to the company store can pin there, so look over **Pinned** now and then.
 
 ## Related
 

@@ -55,13 +55,30 @@ export function plan(verb: Verb, rows: readonly MemorySuggestionWire[], target?:
   return made
 }
 
-/** The rows of a plan that would move out of a private store, and where each would go. */
-export function leavingPrivate({ verb, target, sent }: Plan): Array<{ row: MemorySuggestionWire; to: string }> {
+/** The rows of a plan that would move to another store, and where each would go. */
+export function moves({ verb, target, sent }: Plan): Array<{ row: MemorySuggestionWire; to: string }> {
   if (verb !== "accept" && verb !== "change") return []
   return sent.flatMap((row) => {
     const to = target ?? row.target
-    return row.entry.private && row.kind !== "duplicate" && to ? [{ row, to }] : []
+    return row.kind !== "duplicate" && to ? [{ row, to }] : []
   })
+}
+
+/** Those of them that would move out of a private store. */
+export const leavingPrivate = (made: Plan) => moves(made).filter(({ row }) => row.entry.private)
+
+/** `of` says which entries are counted, where that is not plain from what is around the line. */
+export const pinnedCount = (pinned: number, of = ""): string =>
+  (pinned === 1 ? `1 ${of}is pinned: moving it takes its pin off.` : `${pinned.toLocaleString("en-GB")} ${of}are pinned: moving them takes their pins off.`)
+
+/**
+ * What to say before these rows are moved, where any of them is pinned: a pin does not travel. `among` is how many
+ * entries the line stands beside: with more than one, "it" alone would not say which.
+ */
+export function pinWords(rows: readonly MemorySuggestionWire[], among = rows.length): string | null {
+  const pinned = rows.filter((row) => row.entry.pinned).length
+  if (pinned === 0) return null
+  return among === 1 ? "Moving it takes its pin off." : pinnedCount(pinned)
 }
 
 export const skippedCount = ({ noStore, duplicate, there, lost }: Skipped): number => noStore + duplicate + there + lost

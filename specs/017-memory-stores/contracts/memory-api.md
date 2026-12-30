@@ -137,7 +137,7 @@ one naming `personal`, one naming a private store it may read, one whose own sto
 | `PATCH /entries/:id` (1) | S, P | `{ text?, kind?, version }` | `{ entry }` |
 | `POST /entries/:id/archive` (1) | S, P | `{ version }` | `{ entry }` |
 | `POST /entries/:id/restore` (1) | P | `{ version }` | `{ entry }` |
-| `PUT /entries/:id/pin` (2) | P | `{ pinned }` | `{ entry }` |
+| `PUT /entries/:id/pin` (2) | S, P | `{ pinned }` | `{ entry }`. A session, only as below (phase 5) |
 | `POST /entries/:id/move` (2) | P | `{ store, version, confirm? }` | `{ entry }`. Out of a private store, whatever the target, without `confirm`: `409 confirm_move` (below) |
 | `DELETE /entries/:id` (2) | P | `{ version, confirm: true }` | `{ deleted: true }`. Only an archived entry (`409 not_archived`), only those FR-047 names (`403 not_allowed`); without `confirm`, `400` |
 
@@ -157,8 +157,22 @@ or archives those of its write store and company, pinned ones excepted (`403 not
 these routes, `409`'s `current` included, unless the session is marked with that store and is a
 member. Naming the store in a recall is what marks it; an id never does.
 
-**Pin, move and delete, for a person.** A pin changes neither `version` nor `strength`: it changes no words, and a
-pinned entry is simply never faded. Asking for what already is answers the entry and records nothing. Pinning an
+**Pin, for a session (phase 5).** It pins and unpins only entries of the store it writes to, and only while it is not
+marked. It unpins only a pin a session made, its own or another's: a person's pin is `403 not_allowed`, and the refusal
+is in Activity. Whose pin it is comes from the entry's last `pin` line, and anything unclear counts as a person's.
+Asking to pin what is pinned changes nothing, so it cannot take a person's pin over. Another store's entry is `403
+not_allowed`; a marked session's refusal is `403` too. So a session never pins in a
+private store: unmarked it cannot reach that store's entries by id, and marked it may not pin. A pin puts the entry into
+the instructions of every session that recalls the store (contracts/instructions.md). While an entry is pinned, by
+anyone, a session may neither edit nor archive it; after unpinning a session's pin it may, as any other. Activity shows
+each pin and unpin with who made it.
+
+**Pin, move and delete, for a person.** A pin or an unpin leaves `version` as it is: it changes no words, and a
+pinned entry is simply never faded. Whenever a pin comes off an entry that stays live, the entry is at full strength
+again (phase 5), so that a long pin is not followed by the sweep that night. A move to another store takes the pin off,
+in the same change, whether it is this route, `POST /moves` or accepting a suggestion: a pin is a decision about one
+store's sessions. Activity then has an `unpin` line under the store it left, and nothing tells the store it arrives in.
+A move to the store it is in changes nothing. Asking for what already is answers the entry and records nothing. Pinning an
 archived entry is `403 not_allowed`: restore it first. A move answers the entry as its mover may see it, `movedFrom`
 included only when they may read that store.
 

@@ -151,6 +151,19 @@ describe("moving an entry out of a private store", () => {
     expect(await (await inPanel()).findByText("Moved to Support.")).toBeTruthy()
   })
 
+  it("says the pin comes off, both where the store is chosen and before it is shown to others", async () => {
+    held.set("one", detail({ ...held.get("one")!.entry, pinned: true }))
+    api.move.mockRejectedValue(unconfirmed(["Pia"]))
+    open()
+    await press("Move…")
+    expect((await dialog()).getByText("Moving it takes its pin off.")).toBeTruthy()
+    const asked = await dialog()
+    fireEvent.click(await asked.findByRole("radio", { name: "Company" }))
+    fireEvent.click(asked.getByRole("button", { name: "Move to Company" }))
+    await asked.findByRole("button", { name: "Move and let them read it" })
+    expect(asked.getByText("Moving it takes its pin off.")).toBeTruthy()
+  })
+
   it("leaves it where it is, with nothing said, when the question is put aside", async () => {
     api.move.mockRejectedValue(unconfirmed(["Pia"]))
     open()

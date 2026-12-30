@@ -16,7 +16,7 @@ import { ConfirmOut } from "./confirm-out"
 import { GoneRow, SuggestionRow } from "./row"
 import { clearReview, readReview, useReview, writeReview, type Ask, type Held, type Miss, type Result } from "./state"
 import { useDecide, useReviewList, type Sent } from "./use-review"
-import { detail, headline, KIND_LABEL, MAX_DECISIONS, plan, type Verb } from "./words"
+import { detail, headline, KIND_LABEL, MAX_DECISIONS, pinWords, plan, type Verb } from "./words"
 import "./review.css"
 
 export interface ReviewTabProps {
@@ -299,7 +299,12 @@ function BulkBar({ tab }: { tab: Tab }) {
         {count === 0 && <span aria-hidden>{allWords(tab)}</span>}
       </label>
       <p className="mem-bulk__n" role="status">
-        {count > 0 && <><strong>{chosenWords(tab)}</strong><span>{skipWords(selection.chosen)}</span></>}
+        {count > 0 && (
+          <>
+            <strong>{chosenWords(tab)}</strong><span>{skipWords(selection.chosen)}</span>
+            <span>{pinWords(selection.chosen.filter((row) => row.kind !== "duplicate"), count)}</span>
+          </>
+        )}
       </p>
       {count > 0 && <BulkActions tab={tab} />}
     </div>

@@ -2,10 +2,11 @@
  * by whom. Until the yes, nothing at all has been done. */
 import { useEffect, useRef } from "react"
 import { Button } from "@/components/ui/button"
+import type { MemorySuggestionWire } from "@/lib/memory-api"
 import type { NameStore } from "../history"
 import { Confirm, Readers } from "../entry-dialogs"
 import type { Ask } from "./state"
-import { leavingPrivate } from "./words"
+import { leavingPrivate, moves as movesOf, pinnedCount, pinWords } from "./words"
 
 /** Past this the rest are counted. */
 const QUOTED = 20
@@ -47,6 +48,14 @@ function wordsFor(moves: Moves, name: NameStore): Words {
   }
 }
 
+/** The yes moves more than the dialog quotes, so a pinned entry that is not quoted is said to be one of the others. */
+function pinFor(moved: readonly MemorySuggestionWire[], quoted: readonly MemorySuggestionWire[]): string | null {
+  const pinned = moved.filter((row) => row.entry.pinned)
+  const unquoted = pinned.filter((row) => !quoted.includes(row)).length
+  if (unquoted === 0) return pinWords(quoted)
+  return pinnedCount(pinned.length, unquoted === pinned.length ? "of the others being moved " : "of the entries being moved ")
+}
+
 export function ConfirmOut({ ask, name, phone, moving, onYes, onClose }: {
   ask: Ask
   name: NameStore
@@ -58,6 +67,7 @@ export function ConfirmOut({ ask, name, phone, moving, onYes, onClose }: {
   const moves = leavingPrivate(ask)
   const words = wordsFor(moves, name)
   const others = ask.decisions.length > moves.length
+  const pin = pinFor(movesOf(ask).map(({ row }) => row), moves.slice(0, QUOTED).map(({ row }) => row))
   // A question that changes under the dialog is not answered by a second press on the yes.
   const no = useRef<HTMLButtonElement>(null)
   useEffect(() => { if (ask.changed) no.current?.focus() }, [ask])
@@ -68,6 +78,7 @@ export function ConfirmOut({ ask, name, phone, moving, onYes, onClose }: {
       {moves.length > QUOTED && <p className="mem-dlg__p mem-say--quiet">And {(moves.length - QUOTED).toLocaleString("en-GB")} more.</p>}
       <Readers ask={{ readers: ask.readers, otherReaders: ask.otherReaders, storeName: words.stores }} what={words.what} />
       <p className="mem-dlg__p mem-say--quiet">{words.agents} Whoever cannot read {words.from} is not told that it came from there, or what it said before.</p>
+      {pin && <p className="mem-dlg__p mem-say--quiet">{pin}</p>}
       <p className="mem-dlg__p mem-say--quiet">{others ? "Nothing has been decided yet, the other decisions included." : "Nothing has been done yet."}</p>
       <div className="mem-dlg__f">
         <Button ref={no} variant="secondary" autoFocus onClick={onClose}>{moving ? "Close" : "Cancel"}</Button>

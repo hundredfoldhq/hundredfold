@@ -276,6 +276,15 @@ describe("deciding", () => {
     expect(row(entry).store).toBe("board:support");
   });
 
+  it("takes the pin off an entry moved by an accepted suggestion", async () => {
+    const entry = put("company");
+    service.pin({ stores: ["company"], id: entry, pinned: true, by: PERSON });
+    const id = await suggest(entry, "support");
+    expect(await results([{ id, decision: "accept" }])).toEqual([{ id, ok: true }]);
+    expect(row(entry)).toMatchObject({ store: "board:support", pinned_at: null });
+    expect(w.h.db.prepare("SELECT store FROM memory_activity WHERE action = 'unpin'").pluck().all()).toEqual(["company"]);
+  });
+
   it("archives the newer entry of an accepted duplicate, pinned or not, and takes no change", async () => {
     const older = put("company", "same words");
     const newer = put("company", "same words");

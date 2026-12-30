@@ -2,7 +2,7 @@
 import { json } from "../gateway/route-helpers.js";
 import { isPrivateStore, personEntryCan } from "./access.js";
 import { confirmMoveBody } from "./confirm-move.js";
-import { entryHistory } from "./activity.js";
+import { entryHistory, pinnedBySession } from "./activity.js";
 import { presentEntry, presentHistory } from "./present.js";
 import { badRequest, noSuchEntry, notAllowed, privateMark } from "./refusals.js";
 import { checkText } from "./service.js";
@@ -62,7 +62,7 @@ function answerEntry(call: MemoryCall, entry: MemoryEntry): void {
   json(call.res, { ...privateRead(call, [entry.store]), entry: presentEntry(call.presenting, call.service.get({ stores, id: entry.id })) });
 }
 
-/** A change to an entry the caller may read and change. Only a person's passes the pin (plan M12). */
+/** A change to an entry the caller may read and change. Only a person's passes a pinned entry (plan M12). */
 function changeOf(call: MemoryCall): { stores: MemoryCall["access"]["change"]; id: string; by: MemoryCall["access"]["by"]; allowPinned: boolean } {
   mustChange(call, reach(call, call.id));
   return { stores: call.access.change, id: call.id, by: call.access.by, allowPinned: call.caller.kind === "person" };
@@ -85,12 +85,28 @@ export function restoreEntry(call: MemoryCall): void {
   answerEntry(call, call.service.restore({ ...changeOf(call), version: at }));
 }
 
+/** A person pins what they may change; a session only in the store it writes to, while it is not marked. */
+function mustPin(call: MemoryCall, entry: MemoryEntry): void {
+  mustChange(call, entry);
+  if (call.access.pin.includes(entry.store)) return;
+  const refusal = call.access.scope?.marked
+    ? "A session that works with private content may not pin or unpin."
+    : "A session pins and unpins only in the store it writes to.";
+  throw notAllowed(refusal, { entryId: entry.id, store: entry.store });
+}
+
+/** A person's pin is a person's to remove: a session takes off only one that a session made, its own or another's. */
+function mustUnpin(call: MemoryCall, entry: MemoryEntry): void {
+  if (call.caller.kind === "person" || !entry.pinned || pinnedBySession(call.db, entry.id)) return;
+  throw notAllowed("A person pinned this entry, so only a person may unpin it.", { entryId: entry.id, store: entry.store });
+}
+
 export function pinEntry(call: MemoryCall): void {
   const { pinned } = call.input;
   if (typeof pinned !== "boolean") throw badRequest("pinned must be true or false");
   const found = reach(call, call.id);
-  personOnly(call, "Only a person may pin an entry.", { entryId: found.id });
-  mustChange(call, found);
+  mustPin(call, found);
+  if (!pinned) mustUnpin(call, found);
   if (pinned && found.archivedAt !== null) throw notAllowed("Restore this entry before pinning it.", { entryId: found.id, store: found.store });
   answerEntry(call, call.service.pin({ stores: call.access.change, id: call.id, pinned, by: call.access.by }));
 }

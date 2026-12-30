@@ -678,6 +678,93 @@ describe("guards", () => {
   })
 })
 
+describe("a pinned entry that a decision would move", () => {
+  const LINE = "Moving it takes its pin off."
+  const pinned = (suggestion: MemorySuggestionWire): MemorySuggestionWire => ({ ...suggestion, entry: { ...suggestion.entry, pinned: true } })
+
+  it("says so on its row before the press, and not where nothing would move", async () => {
+    listed = [
+      pinned(move("refunds")), pinned(personal("lena")), pinned(duplicate("webhook")), move("plain"),
+      pinned(move("locked", { entry: entry("locked", { store: "board:readonly", storeName: "Readonly" }) })),
+    ]
+    open()
+    await screen.findByText("fact refunds")
+    await waitFor(() => expect(row("fact refunds").getByText(LINE)).toBeTruthy())
+    expect(row("fact lena").getByText(LINE)).toBeTruthy()
+    for (const text of ["fact webhook", "fact plain", "fact locked"]) expect(row(text).queryByText(LINE)).toBeNull()
+  })
+
+  it("says how many of those selected are pinned, a duplicate's archive aside", async () => {
+    listed = [pinned(move("refunds")), pinned(move("lena")), move("plain"), pinned(duplicate("webhook"))]
+    open()
+    await screen.findByText("fact refunds")
+    const select = async (text: string) => fireEvent.click(await screen.findByRole("checkbox", { name: `Select: ${text}` }))
+    await select("fact webhook")
+    await select("fact plain")
+    expect(bulk().queryByText(/pin off|pins off/)).toBeNull()
+    await select("fact refunds")
+    expect(bulk().getByText("1 is pinned: moving it takes its pin off.")).toBeTruthy()
+    await select("fact lena")
+    expect(bulk().getByText("2 are pinned: moving them takes their pins off.")).toBeTruthy()
+    await select("fact plain")
+    await select("fact lena")
+    // A duplicate is still selected beside it, so "it" alone would not say which.
+    expect(bulk().getByText("1 is pinned: moving it takes its pin off.")).toBeTruthy()
+    await select("fact webhook")
+    expect(bulk().getByText(LINE)).toBeTruthy()
+  })
+
+  it("says so where another store is chosen for several, leaving out what is there already", async () => {
+    listed = [move("refunds"), pinned(move("there", { entry: entry("there", { store: "board:research", storeName: "Research" }) }))]
+    open()
+    await screen.findByText("fact refunds")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 2" }))
+    fireEvent.click(bulk().getByRole("button", { name: "Change destination…" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText("1 is pinned: moving it takes its pin off.")).toBeTruthy()
+    fireEvent.click(dialog.getByRole("radio", { name: "Research" }))
+    expect(dialog.queryByText(/pin off/)).toBeNull()
+    fireEvent.click(dialog.getByRole("radio", { name: "Support" }))
+    expect(dialog.getByText("1 is pinned: moving it takes its pin off.")).toBeTruthy()
+    // Only the pinned one would move to Company, the other being there already.
+    fireEvent.click(dialog.getByRole("radio", { name: "Company" }))
+    expect(dialog.getByText("1 is pinned: moving it takes its pin off.")).toBeTruthy()
+  })
+
+  it("says so in the question before anything leaves a private store", async () => {
+    listed = [pinned(diary("one"))]
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"]))
+    open()
+    await screen.findByText("the dentist is on Friday")
+    fireEvent.click(await screen.findByRole("button", { name: "Accept" }))
+    expect(within(await screen.findByRole("dialog")).getByText(LINE)).toBeTruthy()
+  })
+
+  it.each([
+    ["only one it does not quote", [diary("one"), pinned(move("refunds"))], "1 of the others being moved is pinned: moving it takes its pin off."],
+    ["some it does not quote", [pinned(diary("one")), pinned(move("refunds"))], "2 of the entries being moved are pinned: moving them takes their pins off."],
+  ])("does not let the question's quote be taken for the pinned entry: %s", async (_name, rows, words) => {
+    listed = rows
+    api.decide.mockRejectedValueOnce(confirmMove(["Ada"]))
+    open()
+    await screen.findByText("the dentist is on Friday")
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Select all 2" }))
+    fireEvent.click(bulk().getByRole("button", { name: "Accept" }))
+    const dialog = within(await screen.findByRole("dialog"))
+    expect(dialog.getByText(words)).toBeTruthy()
+    expect(dialog.queryByText(LINE)).toBeNull()
+  })
+
+  it("says so over the list of stores on a phone, which covers the row", async () => {
+    device.phone = true
+    listed = [pinned(move("refunds"))]
+    open()
+    await screen.findByText("fact refunds")
+    fireEvent.click(await screen.findByRole("button", { name: "Change…" }))
+    expect(within(await screen.findByRole("dialog")).getByText(LINE)).toBeTruthy()
+  })
+})
+
 describe("keyboard and screen reader", () => {
   it("has the result's region there before there is a result", async () => {
     open()

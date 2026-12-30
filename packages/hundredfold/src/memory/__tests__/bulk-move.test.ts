@@ -39,6 +39,17 @@ const everything = () => ["memory_entries", "memory_activity", "memory_index_job
   .map((table) => w.h.db.prepare(`SELECT * FROM ${table}`).all());
 const moveLines = (id: string) => w.h.db.prepare("SELECT store, target FROM memory_activity WHERE action = 'move' AND entry_id = ? ORDER BY id").all(id);
 
+describe("a move of pinned entries", () => {
+  it("takes the pin off each that had one, with a line for that alone", async () => {
+    const ids = [put("company", "rota for the support desk"), put("company", "rota for the kitchen")];
+    await w.person("PUT", `/api/memory/entries/${ids[0]}/pin`, { pinned: true });
+    const reply = await w.person("POST", "/api/memory/moves", { to: "support", ids, dryRun: false });
+    expect(reply.body).toMatchObject({ moved: 2 });
+    expect(ids.map((id) => [row(id).store, row(id).pinned_at])).toEqual([["board:support", null], ["board:support", null]]);
+    expect(w.h.db.prepare("SELECT entry_id, store FROM memory_activity WHERE action = 'unpin'").all()).toEqual([{ entry_id: ids[0], store: "company" }]);
+  });
+});
+
 describe("a dry run", () => {
   it("answers what would move and changes nothing", async () => {
     const ids = [put("company", "rota for the support desk"), put("company", "rota for the kitchen")];
