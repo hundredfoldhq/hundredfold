@@ -46,6 +46,26 @@ function errorWithout(data: unknown, hidden: ReadonlySet<string>): unknown {
 }
 
 /**
+ * A refusal while the boards cannot be read, as when the database is damaged: it is still sent, with only its code and its
+ * words, and nothing they quote, since any of it could be a hidden name.
+ */
+function errorUnchecked(data: unknown): unknown {
+  const { error, code } = (data ?? {}) as { error?: unknown; code?: unknown };
+  const words = typeof error === "string" ? error.replace(/"[^"]*"/g, '"…"') : "Request failed";
+  return typeof code === "string" ? { error: words, code } : { error: words };
+}
+
+function hiddenNames(visibility: () => Visibility, refused: boolean): ReadonlySet<string> | undefined {
+  try {
+    return visibility().untoldBoards();
+  } catch (err) {
+    // An answer is not given unchecked: this reaches the request's own error path, whose refusal then comes through here.
+    if (!refused) throw err;
+    return undefined;
+  }
+}
+
+/**
  * Armed on every request, ahead of every handler, so a refusal written anywhere is covered. It runs after what else a reply is
  * passed through, which reads the names.
  */
@@ -54,7 +74,8 @@ export function hideDepartmentNames(res: ServerResponse, route: ParsedRoute, vis
   (res as ResWithEncoding).__withhold = (data, status) => {
     const refused = status >= 400;
     if (!refused && !rows) return data;
-    const hidden = visibility().untoldBoards();
+    const hidden = hiddenNames(visibility, refused);
+    if (!hidden) return errorUnchecked(data);
     if (hidden.size === 0) return data;
     const told = withoutDepartments(data, hidden);
     return refused ? errorWithout(told, hidden) : told;
