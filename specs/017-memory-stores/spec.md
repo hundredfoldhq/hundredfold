@@ -375,7 +375,10 @@ default, replacing state files read by hand.
   when it acts for someone; and, when either of those applies, what is refused once it is marked.
 - **FR-021**: The section MUST NOT reveal a private store the session may not read.
 - **FR-022**: When a session's memory rules change after it started, its next turn MUST say so
-  on every engine. The refusal message MUST repeat the reason. A slash command's turn is left
+  on every engine. A notice is owed when where the session writes, what it recalls by default,
+  its mark, or whether it may name company changes; not when only the list of other private
+  stores it may name does. A refusal for the mark MUST repeat the reason. A private store the
+  session may no longer read is refused as if it did not exist. A slash command's turn is left
   as written, and the turn after it carries the notice.
 - **FR-023**: The product documentation MUST describe the routing in full and say what is
   enforced and what is instruction only.

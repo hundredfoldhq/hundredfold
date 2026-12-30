@@ -34,8 +34,9 @@ An agent that isn't on the board can't find its Todos, and work on the board can
 When an agent reads something from a private board, its chat becomes private to that board's people from then on. The same goes for the
 chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why.
 
-The agent is told to keep what it read to itself. Hundredfold does not check what it writes afterwards, so it could still repeat it in a
-comment, a note or a message elsewhere.
+Such a chat can no longer save to shared [memory](memory.md#after-a-chat-has-read-something-private). Of what it writes, only
+memory is limited, and it can't ask a question in its own chat when the operator is not on the board. The agent is told to keep what it read to itself, and Hundredfold does not check what else it writes, so it could still
+repeat it in a comment, a note or a message elsewhere.
 
 ## Make agents of your own
 
@@ -90,6 +91,7 @@ was said.
 | | Who can see it |
 |---|---|
 | Todos, comments and files on a private board | The people and agents on it |
+| What is in the board's [memory store](memory.md#private-and-personal-stores) | The people and agents on it, and chats acting for one of them (a chat started on a Todo, on that Todo's board alone) |
 | A private board somebody else owns | You can't open it, even as an instance owner |
 | That the board exists, its name, and who is on it | Instance owners, in **Settings > People** |
 | What work on it costs | Instance owners, in [Statistics](statistics.md), as totals with no titles or text |
@@ -98,9 +100,13 @@ was said.
 An instance owner can still get in on purpose, by making a reset link for the person and signing in as them. Deleting somebody's
 account hands their private boards, but not their personal board, to the operator if nobody else owns them.
 
-## No memory
+## Memory
 
-A chat that works with a private board has no [memory](memory.md#no-memory-on-private-boards): it can't recall or save any.
+While [memory](memory.md) is on, a private board has a store of its own, and your personal board has your personal store. Only those
+on the board read it. A chat that has read it, or anything else private, saves to shared memory no more. See
+[Private and personal stores](memory.md#private-and-personal-stores).
+
+Opening a private board opens its store too: chats of that department then recall what is in it.
 
 ## What it does not stop
 

@@ -135,7 +135,7 @@ Open an entry to read it, see where it came from and every change made to it, an
 | Action | What it does |
 |---|---|
 | **Edit** | Change the text, or whether it is a `fact` or a `log`. If somebody else saved first, you see their text beside yours and choose. Unsaved words are kept in that browser tab |
-| **Move** | Put it in another store. It keeps its history. Moving it out of a [private store](#private-and-personal-stores) asks first |
+| **Move** | Put it in another store. It keeps its history. Moving it out of a [private store](#private-stores-on-the-page) asks first |
 | **Archive** and **Restore** | Take it out of recall, and bring it back at full strength |
 | **Pin** | Stop it fading. Only people can pin |
 | **Delete for good** | Archived entries only. The text leaves the entry, its history and search, and Activity keeps a line saying who deleted it. This cannot be undone, and copies may remain on the mem0 server, in [backups](backups.md) and in chats, and traces of the text in unused space in the database file until it is overwritten, so change a password or key that was saved by mistake. On a large store it takes some seconds, and the gateway answers nothing else meanwhile |
@@ -148,15 +148,14 @@ agent recalls it, or when you edit or restore it. Reading it on the page doesn't
 While the mem0 server can't be used, the page still lists and edits everything, and says that search matches words only. It
 tells the operator why.
 
-### Private and personal stores
+### Private stores on the page
 
-On this page the store of a [private board](private-boards.md) is shown with a lock, and only to the board's members. That
-includes your personal board's store; owner accounts that share the operator share that board and its store. The operator sees
-nobody else's: not the store, its entries or counts, nor what Activity says happened in it.
+The page shows a [private store](#private-and-personal-stores) with a lock, and only to the board's members. That includes your
+personal board's store; owner accounts that share the operator share that board and its store. The operator sees nobody else's:
+not the store, its entries or counts, nor what Activity says happened in it.
 
-Agents are a wider group. An agent working for a member, such as one in a chat they start, can read the store when it asks for
-it by name. The page says so on each private store, and on your personal store links to **Agents on this board**, which lists
-the agents on your personal board.
+Each private store says on the page who reads it, agents among them, and your personal store links to **Agents on this board**,
+which lists the agents on your personal board.
 
 Moving an entry out of a private store shows it to whoever reads the store it goes to, so the page names those people first and
 moves it only when you confirm. People you share no board with are counted rather than named. Moving an entry into a private
@@ -179,11 +178,13 @@ in a personal store for the person whose store it is. A member is told the names
 
 ## Where an agent writes
 
-There is one **company** store and one store for each department. Each chat writes to one of them, chosen by the first rule that
-applies:
+There is one **company** store and one store for each department. The store of a department whose board is
+[private](private-boards.md) is private too, and everybody's personal board has a **personal store**. Each chat writes to one
+store, chosen by the first rule that applies:
 
 | The chat | Writes to |
 |---|---|
+| has read something private | a private store, or nowhere: see [Private and personal stores](#private-and-personal-stores) |
 | belongs to an agent in a [closed department](departments.md#close-a-department-off) | that department |
 | was started on a dedicated department's Todo, and its agent is not one of that department's | none: it has no memory, and is told so |
 | was started to work on a Todo, by dispatch or delegation | the department whose board the Todo was on then, or the company for the company board |
@@ -191,7 +192,7 @@ applies:
 | is anything else | the company |
 
 It recalls from that store and the company store. To save something for everyone, an agent writes to `company` by name. It can
-name no other store, but which store is its own follows the work. Say support is an open department: a chat of its agent that
+name no other open store, but which store is its own follows the work. It can also name the private stores it is allowed to read. Say support is an open department: a chat of its agent that
 was started on a Todo of another department's board gets that department's store, not support's. Delegating such a Todo into a
 chat later never gives it another store.
 
@@ -208,18 +209,21 @@ About the Todo rule:
   department applies, or else the company. A chat that started with memory on keeps its store when you turn memory off and on
   again.
 
-These rules say which store a chat has. Anything private takes its memory away altogether: see
-[No memory on private boards](#no-memory-on-private-boards).
+A rule that would give a chat a private store it may not read doesn't apply to it, and the next one is tried.
 
-Each chat's instructions have a **Memory** section: the store it writes to and why, and what it recalls. That can change
-while the chat runs, for example when:
+Each chat's instructions have a **Memory** section: the store it writes to and why, what it recalls, the private stores it may
+read by naming them, whether it can file something in a person's store, and what reading one would stop it doing. It says nothing
+of a private store the chat may not read. That can change while the chat runs, for example when:
 
 - a board is made private or opened again, or the chat's Todo moves onto or off a private board;
 - the chat reads something private, or is given a private board's Todo;
 - memory is turned off and on;
 - the agent moves to another department, or a department is made dedicated.
 
-The next message to the chat then carries one line, starting `[Memory changed]`, that says what applies now.
+The next message to the chat then carries one line, starting `[Memory changed]`, that says what applies now. A chat that has
+just read something private, itself or by being sent it, is told that it is private from then on and where it can still save.
+A running chat is not told when it gains or loses another private store it may name. A new chat's section lists them, and
+asking for one it may no longer read is refused as if it did not exist.
 
 Some chats keep the instructions they started with, so that line is all they are told: a Claude Code chat while its process is
 running, and chats on opencode and other engines that read instructions only when a conversation starts. The next message says it
@@ -232,19 +236,68 @@ turn memory on.
 
 A department's projects share its store. Recall prefers entries from the chat's own project.
 
-### No memory on private boards
+## Private and personal stores
 
-Chats that work with a [private board](private-boards.md) have no memory at all. That covers:
+The store of a [private board](private-boards.md) is read by whoever is on the board, and nobody else: the people on it, the
+board's agents, agents you add to it, and chats that act for one of those people. So a chat you start can read your personal store.
+A chat started on a Todo acts for the Todo's person on that board alone,
+so it doesn't open their personal store from any other board.
+An agent of a [closed department](departments.md#close-a-department-off) reads only its own department's private store, whoever it
+works for. Being an instance owner does not by itself open one (on an instance with several owner accounts, first
+[say which is the operator](sign-in.md#say-which-account-is-the-operator)). Membership of the board is the only rule: switching off somebody's
+account does not close their personal store to agents that were added to their board.
 
-- a chat whose Todo is on a private board now, whether it started on that Todo or was given it later;
-- a chat whose starting board is private now, wherever its Todo has gone since;
-- a chat that has read something private;
-- a person's own agent;
-- any chat the rules above would file under a private board.
+**Reading is deliberate.** A recall that names no store leaves private stores out, unless the chat has already read one or is
+private from the start. A chat reads one by naming it. What it gets is marked private, and the chat is private from then on.
 
-Nobody can recall from, or write to, a private board's store, you included.
+### After a chat has read something private
 
-Board members' own agents and calendar planning runs have no memory either, and neither does the
+It can no longer save to shared memory, or to another board's private store. A new entry, an edit or an archive in the company
+store or an open department's is refused, and Activity records the refusal. It saves to the private store instead.
+
+Of what it writes, only memory is limited: its notes, messages, delegations and other boards stay as they were. It is asked to
+keep what it read to itself, and nothing checks that it does. The chat itself can be opened only by the board's people, so it also
+can't ask a question in its own chat when the operator is not one of them.
+
+It can't file anything in a person's personal store either, unless that is the store it saves to.
+
+The same goes for every chat it replies to, messages or hands work to. Your [own agents](private-boards.md#make-agents-of-your-own)
+are the exception, for your personal board alone: they may pass on what they read there, as you could, and the chat that receives it
+is not made private. That chat can save it to shared memory.
+
+This lasts as long as the board stays private.
+
+A chat that has read from several private boards saves to the store whose readers are all allowed to read the others. If there is
+none, it can't save at all. Nor can it where the only store it would save to belongs to somebody whose account is switched off.
+
+### Chats that are private from the start
+
+| The chat | Its memory |
+|---|---|
+| is working on a private board's Todo | it reads and writes that board's store |
+| belongs to a [personal agent](private-boards.md#make-agents-of-your-own) of yours | it reads and writes your personal store, and recalls the company's. It can't save to shared memory |
+
+A chat that would file under a private store but has read nothing, such as one of a private department's agent with no Todo, saves
+there without seeing what the store holds. It reads it only by naming it.
+
+### Filing something without reading
+
+A chat that acts for you, and has read nothing private, can file something in your personal store, by writing to the store
+`personal`. It is told an id and that the entry was stored, and nothing else: nothing already there is compared, merged or changed,
+and the chat is not made private. The first one makes your personal board if you have none yet. Work that acts for nobody, such as
+a cron job, a hook, or a Todo with no person on it that the board walk starts, can't do this, and nothing goes into the store of
+somebody whose account is switched off.
+
+Every write into a private store by a chat that has not read it works this way.
+
+### Opening a private board
+
+Its store becomes an ordinary department store. Every chat that files under that department then recalls what is in it, and
+instance owners can read it on the page. Look through the store before you open the board.
+
+### Chats with no memory
+
+Board members' own agents and calendar planning runs have no memory, and neither does the
 [Claude apps connector](remote-mcp.md).
 
 ## What agents can do
@@ -255,11 +308,13 @@ Agents with Hundredfold's [tools](mcp.md) get one called `memory`. An agent with
 | Operation | What it does |
 |---|---|
 | `recall` | Find entries by meaning. 8 by default, up to 25 |
-| `write` | Save an entry of up to 4,000 characters, as a `fact` (the default) or a `log` |
+| `write` | Save an entry of up to 4,000 characters, as a `fact` (the default) or a `log`. The store `personal` files it for whoever the chat acts for |
 | `edit` | Replace the text of an entry |
 | `archive` | Take an entry out of recall |
 
-An agent can edit and archive what is in the two stores it recalls from. It can't restore or delete.
+An agent can edit and archive what is in the stores it recalls from by default. One that has read something private can do so only
+in the private store it saves to, and an entry in a private store is open to it only once it has read from that store. It can't
+restore or delete.
 
 An entry that is not used fades. Unused, a fact is archived after about 260 days and a log after about 60. Each recall resets the
 clock and slows the fading, up to eight times as slow.
@@ -271,16 +326,17 @@ and says so.
 
 | The agent was told | Why |
 |---|---|
-| "That store is not available to this session…" | It named a store its rules don't give it. The answer lists the ones they do. It is the same whether or not the store exists |
-| "Memory is not available to this session yet…" | It works with a private board |
+| "That store is not available to this session…" | It named a store its rules don't give it. The answer says where it writes and what it recalls. It is the same whether or not the store exists |
+| "This session carries private content, so it writes to … and nowhere else." | It has read something private, or was sent it |
+| "This session carries private content, so it has nowhere to write." | It has read something private, and no store it has read from may take it |
 | "Memory is not available to this session, because it works on a Todo of a dedicated department…" | It was started on that Todo, and its agent is not one of the department's |
 | "Memory needs to know which session is asking…" | A script called the API with only the gateway's token. See [From a script](#from-a-script) |
 | "No such memory entry." | The entry is in a store it can't recall from, or the id is wrong |
 | "This entry has changed since it was read." | Somebody else edited it first. The agent is shown the current text |
 | "That department is archived…" | An [archived department's](departments.md#archive-a-department) store takes no new entries. A chat that writes to it can still recall from it, and save to `company` by name |
 
-The first three, and a request for an entry in a store the chat can't recall from, are recorded without the text that was
-refused. The [Memory page](#the-memory-page) lists them under **Activity**.
+A request refused because of the store, the mark or a dedicated department, and a request for an entry in a store the chat can't
+recall from, is recorded without the text that was refused. The [Memory page](#the-memory-page) lists them under **Activity**.
 
 ## Notes are fenced too
 
@@ -306,8 +362,8 @@ curl -s "$HUNDREDFOLD_GATEWAY_URL/api/memory/recall" \
 
 | Request | Body |
 |---|---|
-| `GET /api/memory/scope` | none. Answers the chat's store, and why |
-| `POST /api/memory/recall` | `query`, and optionally `store`, `kind`, `limit` |
+| `GET /api/memory/scope` | none. Answers the chat's store and why, the private stores it may name, and whom it can file for |
+| `POST /api/memory/recall` | `query`, and optionally `store`, `kind`, `limit`. A store is `company`, `board:<department>` or `personal` |
 | `POST /api/memory/entries` | `text`, and optionally `kind`, `store` |
 | `GET /api/memory/entries/:id` | none. Answers the entry and its history |
 | `PATCH /api/memory/entries/:id` | `text` or `kind`, and the `version` you read |
@@ -390,6 +446,10 @@ Memory's rules hold for agents that use the tool and the API, and for careless s
   made with only the gateway's token counts as you. An agent's chat can also start one with no agent, which may write any note, or
   use an [app](apps.md) that is allowed to create notes.
 - **Company memory reaches everyone who can talk to an agent**, board members included.
+- **Keeping private things private afterwards is up to the agent.** A chat that has read a private store can't save it to shared
+  memory, but can put it in a note, a comment or a message.
+- **Private stores are not kept apart from whoever runs the machine.** Their text is in the database, in
+  [backups](backups.md) and on the mem0 server with everything else.
 - **Archiving and editing delete nothing.** An archived entry stays in the database, and so does the old text of an edited one,
   until you [delete the entry for good](#the-memory-page). Backups and chats keep what they hold even then, and traces of
   the text can stay in unused space in the database file until it is overwritten. If a secret is saved by mistake, change

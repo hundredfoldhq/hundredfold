@@ -49,6 +49,24 @@ export function depositPerson(db: Database, session: Session): string | undefine
 }
 
 /**
+ * What a person is called. The operator has a name once an account is confirmed as theirs. A personal board outlives its
+ * owner's account, so an account that is gone has no name, and is nobody else's.
+ */
+export function personName(db: Database, person: string): string {
+  const mode = person === OPERATOR_ASSIGNEE ? operatorMode(db) : null;
+  const userId = mode ? (mode.closed ? mode.account : null) : memberIdOf(person);
+  return (userId ? getUserById(db, userId)?.displayName : undefined) ?? (mode ? "the operator" : "a former user");
+}
+
+/**
+ * The person a session is offered a deposit for: none once it is marked, when it writes to its private store or nowhere,
+ * and none without memory.
+ */
+export function offeredDeposit(db: Database, session: Session, rules: { marked: boolean; noMemory: string | null }): string | undefined {
+  return rules.marked || rules.noMemory !== null ? undefined : depositPerson(db, session);
+}
+
+/**
  * Whether a store is the personal store of somebody whose account is disabled or gone. Nothing new goes into it, whoever
  * asks (spec, "Edge Cases"). Who may read it is still the board's membership answer alone.
  */

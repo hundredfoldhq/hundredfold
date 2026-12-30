@@ -4,7 +4,7 @@
  * the company. A mark only restricts: what may be read is spec 013's membership answer, marked or not.
  */
 import type { Database } from "better-sqlite3";
-import { boardsOfSession, inMarkOrder } from "../calendar/privacy/marks.js";
+import { boardsOfSession, inMarkOrder, markedBoards, ownPersonalBoardOf } from "../calendar/privacy/marks.js";
 import { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { privateBoards, Visibility } from "../calendar/privacy/readable.js";
 import { orgRegistry } from "../gateway/org-registry.js";
@@ -34,6 +34,12 @@ interface ScopeRules {
   marked: boolean;
   /** It may not be told its write store's name: it writes there and is not a member (FR-005b). */
   writeHidden: boolean;
+  /**
+   * The private stores whose content it has been handed and may read, which a notice can say it received. A person's own
+   * board is not one for their own agent, which carries that mark from the start, nor is a board only its Todo's link
+   * carries, which marks nothing for good.
+   */
+  received: StoreId[];
   /** The Todo the session started on. */
   todoId: string | null;
   /** Whose readers are shown a refusal of this session (data-model.md, "Refusals"). */
@@ -100,7 +106,7 @@ const NO_MEMORY_BECAUSE: Record<NoMemory, string> = {
 
 const withoutMemory = (noMemory: NoMemory, refusalBoard: string, marked: boolean, todoId: string | null): SessionScope => ({
   writeStore: null, rule: "unavailable", noMemory, because: NO_MEMORY_BECAUSE[noMemory],
-  recall: [], mayName: [], privates: [], marked, writeHidden: false, todoId, refusalStore: boardStore(refusalBoard),
+  recall: [], mayName: [], privates: [], marked, writeHidden: false, received: [], todoId, refusalStore: boardStore(refusalBoard),
 });
 
 function reason({ rule, department }: Applying, todoId: string | null): string {
@@ -136,11 +142,19 @@ function markedScope({ db, session, store, privates, mayRead, todoId }: Ruled, m
   const first = writeStore !== null && !writeHidden ? [writeStore] : [];
   const shared = isPrivateStore(db, store) ? [] : [store];
   const rules = {
+    received: first.length ? receivedStores(db, session, mayRead) : [],
     because: "this session works with private content", noMemory: null, rule: "mark" as const,
     recall: [...new Set([...first, ...readable, ...shared, COMPANY_STORE])], mayName: [], privates, marked: true, writeHidden, todoId,
     refusalStore: writeStore ?? boardStore(marks[0]!),
   };
   return writeStore === null ? { ...rules, writeStore } : { ...rules, writeStore };
+}
+
+/** See {@link ScopeRules.received}: the boards of its mark rows, in the order it was marked. */
+function receivedStores(db: Database, session: Session, mayRead: (department: string) => boolean): StoreId[] {
+  const own = ownPersonalBoardOf(db, session.id);
+  const handed = markedBoards(db, [session.id]).filter((board) => board !== own && mayRead(board));
+  return inMarkOrder(db, session.id, handed).map(boardStore);
 }
 
 /** A session with no mark. A private store it writes to is not recalled until it names it (FR-005a). */
@@ -149,7 +163,7 @@ function unmarkedScope({ db, applying, store, privates, todoId }: Ruled): Sessio
   return {
     writeStore: store, rule: applying.rule, noMemory: null, because: reason(applying, todoId),
     recall: isPrivateStore(db, store) ? others : [store, ...others], mayName: others, privates,
-    marked: false, writeHidden: false, todoId, refusalStore: store,
+    marked: false, writeHidden: false, received: [], todoId, refusalStore: store,
   };
 }
 

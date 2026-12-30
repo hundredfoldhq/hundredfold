@@ -61,6 +61,19 @@ describe("a session that has read a personal store (SC-005)", () => {
     expect(JSON.stringify(p.lines().filter((line) => line.action === "refused"))).not.toContain('"x"');
   });
 
+  it("is refused the deposit for the person it acts for once another board has marked it", async () => {
+    const member = await w.h.join("noor@example.test", "collaborator", "support", "Noor");
+    p.hide("vault");
+    const session = p.actingFor(`user:${member.userId}`);
+    const deposit = () => w.as(session, "POST", "/api/memory/entries", { text: "for my own list", store: "personal" });
+    expect((await deposit()).status).toBe(201);
+    p.mark(session, "vault");
+    const before = p.entries();
+    const reply = await deposit();
+    expect([reply.status, reply.body.code]).toEqual([403, "private_mark"]);
+    expect(p.entries()).toEqual(before);
+  });
+
   it("writes to the private store when it names none", async () => {
     const { session, store } = await readPersonal();
     const reply = await w.as(session, "POST", "/api/memory/entries", { text: "noted" });
