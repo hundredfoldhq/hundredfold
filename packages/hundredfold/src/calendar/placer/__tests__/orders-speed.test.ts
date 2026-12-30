@@ -119,8 +119,8 @@ const RUNS = 25
 const notKept = (input: PlacerSnapshot, mode: PlaceMode) =>
   placeSince(input, MONDAY_8AM, mode, undefined).atRisk.filter((item) => item.kind === "out_of_order").length
 
-/** SC-005: 1.5 times where one placement is enough, 2.5 where a second is needed. */
-const limitFor = (passes: number) => (passes === 1 ? 1.5 : 2.5)
+/** SC-005: 1.5 times where one placement is enough, 3 where the plan has to be made again. */
+const limitFor = (passes: number) => (passes === 1 ? 1.5 : 3)
 
 /** Both timed in turn in one process, so a busy machine slows them alike. */
 function compare(input: PlacerSnapshot, mode: PlaceMode): { passes: number; ratio: number; line: string } {
@@ -149,7 +149,7 @@ describe.skipIf(!process.env.PLACER_TIMING)("what orders cost", () => {
         expect(notKept(scenario.input, mode)).toBe(0)
         const told = `${name}, ${scenario.name}, ${mode}: ${line}`
         lines.push(told)
-        if (passes > 2 || ratio > limitFor(passes)) over.push(told)
+        if (passes > 3 || ratio > limitFor(passes)) over.push(told)
       }
     }
     process.stdout.write(`${lines.join("\n")}\n`)

@@ -245,13 +245,41 @@ export function toLetGo(after: After, standing: Standing, found: ReadonlyMap<str
 }
 
 /**
- * A later one's blocks that start too soon at its own turn, when all it waits for is settled. They are let go there, and what comes after
- * it is then compared with where it goes: compared only at the end, each pass would find one more link of a chain.
+ * The blocks behind a link that is let go: those that start before it could end at the soonest, which is where it may start and the work
+ * it has left, passed on from one to the next. In a full calendar they hold the very time it needs, so that it finds none and they do not
+ * read as broken. One with enough of a gap in front of it stays, and so does all behind it.
+ */
+function behindOf(after: After, job: Job, { kept, movable }: Standing): PlanBlock[] {
+  const { calendar } = after
+  const found: PlanBlock[] = []
+  const seen = new Set([job.todo.id])
+  const follow = (id: string, ends: number): void => {
+    for (const { later } of after.ahead.get(id) ?? []) {
+      const next = after.jobs.get(later)
+      if (!next || seen.has(later)) continue
+      seen.add(later)
+      const ahead = kept.filter((block) => block.todoId === later && unfinished(calendar, block))
+      const early = ahead.filter((block) => block.start < ends && movesFor(after, movable, block))
+      // One with no time yet has nothing to show a gap with, and what is behind it is asked all the same.
+      if (ahead.length > 0 && early.length === 0) continue
+      found.push(...early)
+      follow(later, Math.max(ends, next.notBefore) + ceilGrid(next.need))
+    }
+  }
+  follow(job.todo.id, Math.max(calendar.earliest, job.notBefore) + ceilGrid(job.need))
+  return found
+}
+
+/**
+ * What is let go at a job's own turn, when all it waits for is settled: its blocks that start too soon, and with them what is behind it.
+ * What comes after is then compared with where it goes: compared only at the end, each pass would find one more link of a chain.
  */
 export function atTurn(after: After, job: Job, standing: Standing): Array<[PlanBlock, string]> {
   const orders = after.behind.get(job.todo.id)
   if (!orders) return []
-  return tooSoon(after, standing, new Map([[job.todo.id, floorFrom(orders, (order) => orderFloor(after, order, standing.kept))]]))
+  const early = tooSoon(after, standing, new Map([[job.todo.id, floorFrom(orders, (order) => orderFloor(after, order, standing.kept))]]))
+  if (early.length === 0) return early
+  return [...early, ...behindOf(after, job, standing).map((block): [PlanBlock, string] => [block, BEFORE])]
 }
 
 /** What a pass left broken that it may move, by block id. */

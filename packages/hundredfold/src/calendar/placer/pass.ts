@@ -242,6 +242,7 @@ function placeFixed(state: State, job: Job, own: PlanBlock[]): void {
 }
 
 const REPLANNED = "Re-planned"
+const LATE = "Was after its deadline"
 const MEETING_CLASH = "Overlapped a meeting or busy time"
 const AWAY_CLASH = "Overlapped days off"
 
@@ -427,6 +428,18 @@ function cutExcess(state: State, job: Job): void {
 }
 
 /**
+ * The time of other jobs' let-go blocks that they will ask for again, on a calendar with orders, where much may be let go at once.
+ * Taken for free, it would let go of a late block whose work then finds none, and goes much later. Where it does stay free, the next
+ * repair moves that block.
+ */
+function wantedBack(state: State, job: Job): PlanBlock[] {
+  const { after } = state
+  if (!after) return []
+  const wants = (id: string) => id !== job.todo.id && after.jobs.get(id)?.schedulable === true
+  return state.released.filter(({ block, reason }) => reason !== LATE && wants(block.todoId)).map(({ block }) => block)
+}
+
+/**
  * A block that ends after its deadline, in a time that has freed up since it was placed there, moves up: it is let go
  * when some of its work would now find free time before the deadline, and placed again in the earliest. A deadline's
  * state is read from a plan made from scratch, so without this the state says the work fits while the block stays.
@@ -440,12 +453,12 @@ function releaseLate(state: State, unordered: Job): void {
   const late = trimmable(state, job).filter((block) => block.end > due && !isFrozen(calendar, block))
   if (late.length === 0) return
   const rest = state.kept.filter((block) => !late.includes(block))
-  const probe = workOf(calendar, rest)
+  const probe = workOf(calendar, [...rest, ...wantedBack(state, job)])
   const own = rest.filter((block) => block.todoId === job.todo.id)
   const filling: Filling = { job, left: ceilGrid(plannedMin(calendar, late)), used: dayUse(calendar, own) }
   const early = (spans: readonly Span[]) => spans.reduce((sum, span) => sum + Math.max(0, Math.min(span.end, due) - span.start), 0)
   // A block that runs over the deadline already holds the time before it: only more than that is a gain.
-  if (early(fill(calendar, probe, filling, due)) > early(late)) late.forEach((block) => drop(state, block, "Was after its deadline"))
+  if (early(fill(calendar, probe, filling, due)) > early(late)) late.forEach((block) => drop(state, block, LATE))
 }
 
 function trim(state: State, job: Job): void {
@@ -699,10 +712,11 @@ function probe(state: State, job: Job, blocks: readonly PlanBlock[]): { work: Wo
 function makeWay(state: State, jobs: readonly Job[], found: ReadonlyMap<string, string>): void {
   const { after } = state
   if (!after) return
-  const lifted = state.released.filter(({ reason }) => reason === REPLANNED).map(({ block }) => block)
-  for (const [block, reason] of toLetGo(after, { ...standing(state), lifted }, found)) drop(state, block, reason)
-  const ahead = goingAhead(after, jobs, standing(state), (job, blocks) => probe(state, job, blocks))
-  for (const block of ahead) drop(state, block, "Moved in front of what comes after it")
+  const replanned = state.released.filter(({ reason }) => reason === REPLANNED).map(({ block }) => block)
+  for (const [block, reason] of toLetGo(after, { ...standing(state), lifted: replanned }, found)) drop(state, block, reason)
+  for (const block of goingAhead(after, jobs, standing(state), (job, blocks) => probe(state, job, blocks))) {
+    drop(state, block, "Moved in front of what comes after it")
+  }
 }
 
 /** Each existing block kept, released or left to move, and each job in the order it is given time. */
