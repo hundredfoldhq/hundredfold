@@ -99,7 +99,7 @@ nothing.
 
 - *Config key.* `packages/hundredfold/src/mcp/server.ts:128` — `notesEnabled ? buildNoteTools() : []`,
   resolved at startup by `notesEnabledFromConfig` (`:143`), typed at
-  `packages/hundredfold/src/shared/config-types.ts:81`.
+  `packages/hundredfold/src/shared/config-types.ts:84`.
 
 **Rung 4 — a custom, out-of-process MCP server.** Declared under `mcp.custom` in the instance
 `config.yaml` and scoped per agent by the persona's `mcp` field

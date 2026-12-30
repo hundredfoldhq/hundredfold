@@ -19,6 +19,7 @@ import { activateRailSection, CALENDAR_SECTION, CHATS_SECTION, CONSOLES_SECTION,
 import { CALENDAR_NAV_ITEM, CONSOLES_NAV_ITEM, NOTES_NAV_ITEM, type NavItem } from "@/lib/nav"
 import { customAppDragId, matchCustomAppPath } from "@/apps/app-tabs"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
+import { NotesSidebar } from "@/routes/notes/chunks"
 import { CALENDAR_TAB_ID, NEW_CHAT_DRAG_TAB_ID } from "@/routes/chat/layout/core-tab-ids"
 import { openTabDragProps } from "@/routes/chat/layout/pane-tab-dnd"
 
@@ -244,7 +245,7 @@ function CalendarRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection |
 function NotesRailRow({ shell, chatsOpen, onToggle }: { shell: ShellSection | null; chatsOpen: boolean; onToggle?: () => void }) {
   const { icon: Icon, label, href } = NOTES_NAV_ITEM
   if (shell) {
-    return <RibbonRow warm={() => prefetchRoute(href)} Icon={Icon} label={label} isActive={shell.section === NOTES_SECTION} onClick={() => activateRailSection(shell, NOTES_SECTION, chatsOpen, onToggle)} dragTab={routeTabFor({ pathname: href, search: "" })?.tabId} />
+    return <RibbonRow warm={() => { prefetchRoute(href); void NotesSidebar.preload() }} Icon={Icon} label={label} isActive={shell.section === NOTES_SECTION} onClick={() => activateRailSection(shell, NOTES_SECTION, chatsOpen, onToggle)} dragTab={routeTabFor({ pathname: href, search: "" })?.tabId} />
   }
   return <RibbonRow warm={() => { prefetchRoute("/"); prefetchRoute(href) }} Icon={Icon} label={label} href="/" state={{ section: NOTES_SECTION }} />
 }

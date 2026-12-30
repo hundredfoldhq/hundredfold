@@ -220,6 +220,33 @@ describe("Notes page", () => {
     expect(address()).toBe(opened)
   })
 
+  it("searches every note whatever folder is picked, and goes back to the folder when the search is cleared", async () => {
+    // The gateway answers a search with its matches, and with the folders of those matches alone.
+    mocks.listNotes.mockImplementation(async (query?: string) => (query
+      ? { notes: [summaries[1]], folders: [folders[2]] }
+      : { notes: summaries, folders }))
+    renderPage("/notes/f/product/n/product/principles")
+    await screen.findByDisplayValue("Product principles")
+    expect(within(sidebar()).queryByText("Interview notes")).toBeNull()
+
+    fireEvent.change(within(sidebar()).getByRole("searchbox"), { target: { value: "obvious" } })
+    expect(await noteRow(/Interview notes/)).toBeTruthy()
+    expect(within(sidebar()).queryByRole("group", { name: "Folders" })).toBeNull()
+
+    fireEvent.change(within(sidebar()).getByRole("searchbox"), { target: { value: "" } })
+    expect((await within(sidebar()).findByRole("button", { name: "Product" })).getAttribute("aria-pressed")).toBe("true")
+    expect(within(sidebar()).queryByText("Interview notes")).toBeNull()
+  })
+
+  it("opens a search hit from another folder under All Notes", async () => {
+    renderPage("/notes/f/product/n/product/principles")
+    await screen.findByDisplayValue("Product principles")
+    fireEvent.change(within(sidebar()).getByRole("searchbox"), { target: { value: "notes" } })
+    fireEvent.click(await noteRow(/Interview notes/))
+
+    await waitFor(() => expect(address()).toBe("/notes/all/n/research/interviews"))
+  })
+
   it("opens the note picked in the sidebar, and marks it current", async () => {
     renderPage()
     fireEvent.click(await noteRow(/Interview notes/))
