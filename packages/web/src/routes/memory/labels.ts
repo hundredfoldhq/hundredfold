@@ -8,12 +8,14 @@ export interface StrengthWords {
   /** How many of the three bars are filled. The word says the same thing: the bars only repeat it. */
   bars: 1 | 2 | 3
   hint: string
+  /** What the details say of an entry in this band. */
+  say: string
 }
 
 export const STRENGTH: readonly (StrengthWords & { min: number })[] = [
-  { band: "strong", min: 0.5, word: "Strong", bars: 3, hint: "Used or changed recently" },
-  { band: "fading", min: 0.15, word: "Fading", bars: 2, hint: "Not used for a while" },
-  { band: "nearly", min: 0, word: "Nearly archived", bars: 1, hint: "Will be archived soon" },
+  { band: "strong", min: 0.5, word: "Strong", bars: 3, hint: "Used or changed recently", say: "Used or changed recently." },
+  { band: "fading", min: 0.15, word: "Fading", bars: 2, hint: "Not used for a while", say: "Not used for a while. It is archived if this goes on." },
+  { band: "nearly", min: 0, word: "Nearly archived", bars: 1, hint: "Will be archived soon", say: "It will be archived soon unless an agent uses it, or you edit or pin it." },
 ]
 
 /** The number is never shown: only which part of its fading an entry is in. */
@@ -23,6 +25,11 @@ export const KIND_WORD: Record<MemoryEntryWire["kind"], string> = { fact: "Fact"
 
 /** A writer with no id of its own answers its kind as its name, which reads as a word rather than a name. */
 const UNNAMED: Record<string, string> = { session: "A session", import: "Imported", gateway: "Hundredfold", system: "Hundredfold", agent: "An agent" }
+
+/** The ids that stand for somebody the viewer is not told of. No filter matches them. */
+const MASKED = new Set(["member", "agent", "system"])
+
+export const isMasked = (id: string | null): boolean => id !== null && MASKED.has(id)
 
 export const whoName = (who: MemoryWho): string => (who.name === who.kind ? UNNAMED[who.kind] ?? who.name : who.name)
 

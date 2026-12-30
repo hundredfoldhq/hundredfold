@@ -62,6 +62,8 @@ function open(at = "/memory", before: string[] = []) {
 }
 
 const asked = () => api.list.mock.calls.map(([query]) => Object.fromEntries(query as URLSearchParams))
+/** A row's button, by the text of its entry. */
+const rowOf = (text: string) => screen.getByText(text).closest("button")!
 const textBox = () => screen.getByRole("textbox", { name: "Text" }) as HTMLTextAreaElement
 
 beforeEach(() => {
@@ -96,7 +98,7 @@ describe("the list", () => {
     fireEvent.click(more)
     await screen.findByText("fact two")
     expect(asked()[1]!.cursor).toBe("after-one")
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByText("fact two").closest("li")))
+    await waitFor(() => expect(document.activeElement).toBe(rowOf("fact two")))
   })
 
   it("never calls a search's total a count of matches, and reaches further by a larger limit", async () => {
@@ -468,6 +470,16 @@ describe("words that were refused", () => {
     return { page, answer }
   }
 
+  it("say nothing over words typed before the old ones were answered", async () => {
+    const { answer } = await sent()
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    fireEvent.click(await screen.findByRole("button", { name: "Add" }))
+    fireEvent.change(await box(), { target: { value: "The next one" } })
+    await act(async () => answer.reject(new Error("down")))
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
+
   it("say nothing over the next entry when they were thrown away", async () => {
     const { answer } = await sent()
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
@@ -520,6 +532,31 @@ describe("the focus, in use elsewhere", () => {
     expect(document.activeElement).toBe(textBox())
   })
 
+  it("is not given to a row by a last page asked for without it", async () => {
+    const next = held<MemoryListWire>()
+    twoPages(() => next.promise)
+    open()
+    // A press that leaves the focus where it was, as one from the script or some touch screens does.
+    fireEvent.click(await screen.findByRole("button", { name: "Load more" }))
+    await act(async () => next.resolve(listed([entry("two")], { total: 2 })))
+    await screen.findByText("fact two")
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it("is still on the way to the new rows after the window was switched away from", async () => {
+    const next = held<MemoryListWire>()
+    twoPages(() => next.promise)
+    open()
+    const more = await screen.findByRole("button", { name: "Load more" })
+    more.focus()
+    fireEvent.click(more)
+    // A window that loses the focus blurs what holds it and leaves it the active element.
+    fireEvent.blur(more)
+    expect(document.activeElement).toBe(more)
+    await act(async () => next.resolve(listed([entry("two")], { total: 2 })))
+    await waitFor(() => expect(document.activeElement).toBe(rowOf("fact two")))
+  })
+
   it("is not moved in a list that was whole by a page that failed in another", async () => {
     api.list.mockImplementation(async (query: URLSearchParams) => {
       if (query.get("cursor")) throw new Error("500")
@@ -535,7 +572,7 @@ describe("the focus, in use elsewhere", () => {
     await screen.findByRole("button", { name: "Try again" })
     await act(async () => { await go("/memory?kind=log") })
     await screen.findByText("fact b")
-    expect(document.activeElement).not.toBe(screen.getByText("fact b").closest("li"))
+    expect(document.activeElement).not.toBe(rowOf("fact b"))
   })
 
   it("is not taken by a form whose stores came late", async () => {
@@ -652,18 +689,18 @@ describe("reading again", () => {
     const rows = (limit: number) => listed(Array.from({ length: limit }, (_, at) => entry(`e${at}`)), { total: 200 })
     const last = held<MemoryListWire>()
     api.list.mockImplementation((query: URLSearchParams) => (query.get("limit") === "200" ? last.promise : Promise.resolve(rows(Number(query.get("limit"))))))
-    open("/memory?q=fact")
+    const view = open("/memory?q=fact")
     for (const shown of [50, 100]) {
       await screen.findByText(`${shown} shown`)
-      fireEvent.click(await screen.findByRole("button", { name: "Show more" }))
+      fireEvent.click(screen.getByText("Show more"))
     }
     await screen.findByText("150 shown")
-    const more = await screen.findByRole("button", { name: "Show more" })
+    const more = screen.getByText("Show more").closest("button")!
     more.focus()
     fireEvent.click(more)
-    expect(await screen.findByRole("button", { name: "Loading…" })).toBe(more)
+    expect((await screen.findByText("Loading…")).closest("button")).toBe(more)
     await act(async () => last.resolve(rows(200)))
-    await waitFor(() => expect(document.activeElement).toBe(screen.getAllByRole("listitem")[150]))
+    await waitFor(() => expect(document.activeElement).toBe(view.container.querySelectorAll(".mem-row__main")[150]))
   })
 })
 

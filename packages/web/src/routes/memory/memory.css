@@ -12,7 +12,13 @@
   color: var(--foreground);
 }
 .mem h1 { font-size: 1.375rem; font-weight: 600; line-height: 1.75rem; letter-spacing: -0.015em; }
-.mem-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 36px; padding-bottom: 8px; border-bottom: 1px solid var(--separator); }
+.mem-base { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.mem-base[hidden] { display: none; }
+.mem-head { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 36px; padding-bottom: 8px; }
+.mem-tabs { display: flex; flex: none; gap: 4px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--separator); }
+.mem-tab { flex: none; height: 40px; margin-bottom: -1px; padding: 0 12px; border: 0; border-bottom: 2px solid transparent; background: none; font-size: 0.875rem; font-weight: 500; color: var(--muted); white-space: nowrap; cursor: pointer; }
+.mem-tab:hover { color: var(--foreground); }
+.mem-tab[aria-current="page"] { border-bottom-color: var(--accent); font-weight: 600; color: var(--foreground); }
 .mem-grow { flex: 1; }
 .mem-up { display: inline-flex; flex: none; align-items: center; align-self: flex-start; gap: 4px; min-height: 28px; font-size: 0.75rem; font-weight: 500; color: var(--accent-soft-foreground); }
 
@@ -56,9 +62,14 @@
 
 /* ── Rows ──────────────────────────────────────────────────────────────────── */
 .mem-rows { display: flex; flex-direction: column; }
-.mem-row { padding: 10px 8px; border-bottom: 1px solid var(--separator); }
+.mem-row { border-bottom: 1px solid var(--separator); }
+.mem-row__main { display: flex; flex-direction: column; gap: 6px; width: 100%; padding: 10px 8px; border: 0; border-radius: 12px; background: none; text-align: left; color: var(--foreground); cursor: pointer; }
+.mem-row__main:hover { background: var(--default-hover); }
+.mem-row__main[aria-current] { background: var(--accent-soft); }
+.mem-row__main[aria-current] :is(.mem-row__m, .mem-str) { color: var(--foreground); }
+.mem-row__main[aria-current] .mem-store { background: var(--surface); }
 .mem-row__t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 0.875rem; line-height: 1.45; overflow-wrap: anywhere; }
-.mem-row__m { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; font-size: 0.75rem; line-height: 1.25rem; color: var(--muted); }
+.mem-row__m { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 0.75rem; line-height: 1.25rem; color: var(--muted); }
 .mem-row__who { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .mem-row__proj { display: inline-flex; align-items: center; gap: 4px; min-width: 0; max-width: 100%; }
 .mem-row__proj > svg { flex: none; }
@@ -114,6 +125,80 @@
   .mem-body.has-side > .mem-col { display: none; }
 }
 
+/* ── One entry ─────────────────────────────────────────────────────────────── */
+.mem-detail { display: flex; flex-direction: column; gap: 12px; }
+.mem-detail > .mem-added { padding: 0; }
+.mem-chips-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 0.75rem; }
+.mem-side .mem-store { background: var(--surface); }
+.mem-kind { font-weight: 500; color: var(--muted); }
+.mem-text { font-size: 0.9375rem; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.mem-actions .button { gap: 5px; padding: 0 10px; }
+.mem-sec { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 1px solid var(--separator); }
+.mem-sec h3 { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.mem-say { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.8125rem; line-height: 1.45; }
+.mem-say--quiet { font-size: 0.75rem; color: var(--muted); }
+.mem-sec .mem-str { font-size: 0.75rem; }
+.mem-props { display: flex; flex-direction: column; gap: 2px; }
+.mem-prop { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 8px; min-height: 26px; }
+.mem-prop dt { font-size: 0.75rem; color: var(--muted); }
+.mem-prop dd { margin: 0; font-size: 0.8125rem; font-weight: 500; overflow-wrap: anywhere; }
+.mem-go { display: inline-flex; align-items: center; max-width: 100%; padding: 0; border: 0; border-radius: 4px; background: none; font-weight: 500; text-align: left; color: var(--accent-soft-foreground); cursor: pointer; overflow-wrap: anywhere; }
+.mem-go:hover { text-decoration: underline; text-underline-offset: 3px; }
+.mem-hist { display: flex; flex-direction: column; gap: 12px; }
+.mem-hist__h { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; font-size: 0.8125rem; overflow-wrap: anywhere; }
+.mem-hist__h time { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mem-diff { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.mem-diff > div { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; font-size: 0.75rem; line-height: 1.45; }
+.mem-diff dt { color: var(--muted); }
+.mem-diff dd { margin: 0; overflow-wrap: anywhere; }
+.mem-current { padding: 8px 12px; border: 1px solid var(--separator); border-radius: 12px; font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-form > .mem-note { margin-top: 0; }
+.mem-mactions { display: flex; flex: none; flex-wrap: wrap; gap: 8px; padding: 8px 12px calc(12px + var(--safe-bottom, 0px)); border-top: 1px solid var(--separator); }
+.mem-mactions .button { flex: 1 1 auto; gap: 6px; padding: 0 8px; }
+
+/* ── What became of a change, and the pinned section's note ────────────────── */
+.mem-failed { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; padding: 8px 12px; border-radius: 12px; background: var(--danger-soft); overflow-wrap: anywhere; }
+.mem-failed__t { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; color: var(--foreground); }
+.mem-failed .mem-error { color: var(--foreground); }
+.mem-failed__a { display: flex; gap: 16px; font-size: 0.8125rem; }
+.mem-failed .mem-go { min-height: 28px; color: var(--foreground); text-decoration: underline; text-underline-offset: 3px; }
+.mem-pinned-note { padding: 12px 8px 0; font-size: 0.75rem; color: var(--muted); }
+
+/* ── Activity ──────────────────────────────────────────────────────────────── */
+.mem-tools--act { flex-direction: row; flex-wrap: wrap; align-items: center; }
+.mem-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 18px; background: var(--default); }
+.mem-seg button { min-height: 28px; padding: 0 14px; border: 0; border-radius: 15px; background: none; font-size: 0.8125rem; font-weight: 500; color: var(--default-foreground); cursor: pointer; }
+.mem-seg button[aria-pressed="true"] { background: var(--surface); color: var(--foreground); font-weight: 600; }
+.mem-hint { margin-left: auto; font-size: 0.75rem; color: var(--muted); }
+.mem-day { padding: 12px 8px 4px; font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.mem-act { display: flex; gap: 12px; padding: 10px 8px; border-bottom: 1px solid var(--separator); }
+.mem-act__ic { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 8px; background: var(--default); color: var(--default-foreground); }
+.mem-act__b { display: flex; flex: 1; flex-direction: column; gap: 2px; min-width: 0; }
+.mem-act__t { font-size: 0.875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.mem-act__y, .mem-act__w { font-size: 0.75rem; line-height: 1.45; color: var(--muted); overflow-wrap: anywhere; }
+.mem-act__w { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.mem-act__at { flex: none; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mem-act[data-action="refused"] { margin-bottom: 2px; border-bottom-color: transparent; border-radius: 12px; background: var(--danger-soft); }
+.mem-act[data-action="refused"] .mem-act__ic { background: var(--surface); color: var(--danger-soft-foreground); }
+.mem-act[data-action="refused"] :is(.mem-act__y, .mem-act__w, .mem-act__at, .mem-go) { color: var(--foreground); }
+.mem-refused { display: inline-block; padding: 0 7px; border-radius: 8px; background: var(--surface); font-size: 0.75rem; font-weight: 600; color: var(--danger-soft-foreground); }
+
+/* ── Dialogs: move, and delete for good ────────────────────────────────────── */
+.mem-dlg { display: flex; flex-direction: column; gap: 12px; width: min(460px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 48px); overflow: auto; padding: 24px; color: var(--foreground); scroll-padding-block: 8px; }
+.mem-dlg[data-phone] { width: 100%; max-height: 92dvh; padding: 16px 16px calc(16px + var(--safe-bottom, 0px)); }
+.mem-dlg__p { font-size: 0.875rem; line-height: 1.5; }
+.mem-dlg__p.mem-say--quiet { font-size: 0.8125rem; }
+.mem-quote { padding: 8px 12px; border-radius: 12px; background: var(--surface-secondary); font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-dlg__f { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.mem-dlg[data-phone] .mem-dlg__f { flex-direction: column-reverse; flex-wrap: nowrap; align-items: stretch; }
+.mem-dlg[data-phone] .button { flex: none; width: 100%; min-height: 44px; }
+.mem-dlg[data-phone] .mem-opt { min-height: 48px; font-size: 0.875rem; }
+.mem-opt:has(input:disabled) { cursor: default; color: var(--muted); }
+.mem-opt:has(input:disabled):hover { background: none; }
+/* HeroUI's solid danger button is under 4.5:1 for small text in both themes; one step darker passes. */
+.mem-dlg .button--danger { background: color-mix(in oklab, var(--danger) 80%, black); color: #fff; }
+
 /* ── Choices: the panels of the filters and the switcher ───────────────────── */
 .mem-pop { display: flex; flex-direction: column; width: min(300px, calc(100vw - 16px)); max-height: min(440px, calc(100vh - 96px)); overflow: auto; padding: 8px; }
 .mem-pick, .mem-menu { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -148,20 +233,33 @@
 /* ── The phone ─────────────────────────────────────────────────────────────── */
 .mem[data-phone] { padding: 0; }
 /* In a tab, the workspace fades what runs under its header; this header does not scroll, so it stands above the fade. */
-.mem[data-phone] > .mem-up, .mem[data-phone] > .mem-head, .mem[data-phone] .mem-push__h { position: relative; z-index: 6; }
-.mem[data-phone] > .mem-up { min-height: 44px; margin-left: 12px; font-size: 0.875rem; }
+.mem[data-phone] .mem-base > :is(.mem-up, .mem-head, .mem-tabs), .mem[data-phone] .mem-push__h { position: relative; z-index: 6; }
+.mem[data-phone] .mem-base > .mem-up { min-height: 44px; margin-left: 12px; font-size: 0.875rem; }
 .mem[data-phone] .mem-head { justify-content: space-between; padding: 8px 16px; }
 .mem[data-phone] .mem-col > .mem-note { margin-left: 16px; margin-right: 16px; }
 .mem[data-phone] .mem-tools { padding: 12px 16px 8px; }
 .mem[data-phone] .mem-search { height: 44px; }
 .mem[data-phone] .mem-search input { font-size: 1rem; }
 .mem[data-phone] .mem-col > .mem-list { padding: 0 8px 16px; }
-.mem[data-phone] .mem-row { min-height: 44px; padding: 12px 8px; }
+.mem[data-phone] .mem-tabs { gap: 0; padding: 0 8px; }
+.mem[data-phone] .mem-tab { height: 44px; }
+.mem[data-phone] .mem-row__main { min-height: 44px; padding: 12px 8px; }
 .mem[data-phone] .mem-row__t { -webkit-line-clamp: 3; font-size: 1rem; }
 .mem[data-phone] .button { min-height: 44px; }
 .mem[data-phone] .mem-form__acts .button { flex: 1; }
 .mem[data-phone] .mem-opt { min-height: 48px; font-size: 0.875rem; }
 .mem[data-phone] .textarea { font-size: 1rem; }
+.mem[data-phone] .mem-tools--act { padding-bottom: 4px; }
+.mem[data-phone] .mem-seg { border-radius: 24px; }
+.mem[data-phone] .mem-seg button { min-width: 44px; min-height: 44px; border-radius: 22px; }
+.mem[data-phone] .mem-hint { width: 100%; margin: 0; }
+.mem[data-phone] .mem-go { min-width: 44px; min-height: 44px; }
+.mem[data-phone] .mem-prop:has(a) { min-height: 44px; }
+.mem[data-phone] .mem-pinned-note { padding: 12px 16px 0; }
+.mem[data-phone] .mem-failed { margin-left: 16px; margin-right: 16px; }
+.mem[data-phone] .mem-act { padding-left: 8px; padding-right: 8px; }
+.mem[data-phone] .mem-day { padding-left: 8px; }
+.mem[data-phone] .mem-list .mem-fld { padding-inline: 8px; }
 .mem-chip--touch { height: 44px; border-radius: 22px; }
 .mem-filterbtn { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; gap: 4px; min-width: 44px; height: 44px; padding: 0 10px; border: 0; border-radius: 22px; background: var(--default); color: var(--default-foreground); cursor: pointer; }
 .mem-badge { font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -191,6 +289,7 @@
   .mem-body { flex: none; grid-template-rows: auto; }
   .mem-col > .mem-list { flex: none; overflow: visible; }
   .mem-side { align-self: start; }
+  .mem-base { flex: none; }
   .mem-push { overflow: auto; }
   .mem-push__b { flex: none; overflow: visible; }
 }
@@ -200,7 +299,7 @@
 [class*="mem-"]:focus-visible:not(:where(.button, .select__trigger, .input, .textarea)), .mem-applied button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mem-empty button:focus-visible { outline-offset: 2px; }
 /* These sit against the edge of a box that scrolls or clips, so their ring is drawn inside them. */
-.mem-list:focus-visible, .mem-side:focus-visible, .mem-push:focus-visible, .mem-row:focus-visible, .mem-opt:focus-visible, .mem-menu__row:focus-visible, .mem-menu__back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+.mem-list:focus-visible, .mem-side:focus-visible, .mem-push:focus-visible, .mem-row__main:focus-visible, .mem-act:focus-visible, .mem-tab:focus-visible, .mem-opt:focus-visible, .mem-menu__row:focus-visible, .mem-menu__back:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .mem-opt:has(.mem-radio:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .mem-opt .mem-radio:focus-visible { outline: none; }
 /* A button's ring is drawn outside it: a focused one is brought far enough into view to show all of it. */

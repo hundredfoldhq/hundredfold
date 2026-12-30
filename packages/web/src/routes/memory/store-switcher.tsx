@@ -15,12 +15,14 @@ export interface SwitcherProps {
   store: string | null
   onPick: (store: string | null) => void
   member: boolean
+  unread: "loading" | "failed" | null
 }
 
 /** What the current store is called: a store the list does not hold reads as what it is, not as its id. */
-export function storeLabel({ stores, store, member }: Omit<SwitcherProps, "onPick">): string {
+export function storeLabel({ stores, store, member, unread }: Omit<SwitcherProps, "onPick">): string {
   if (store === null) return member ? "All your stores" : "All stores"
-  return stores.find((each) => each.id === store)?.name ?? "Unavailable store"
+  // Not "unavailable" until the stores are read and it is not among them.
+  return stores.find((each) => each.id === store)?.name ?? (unread ? "One store" : "Unavailable store")
 }
 
 function choices({ stores, member }: SwitcherProps): Choice[] {

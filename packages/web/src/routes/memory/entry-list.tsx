@@ -1,5 +1,5 @@
 /* The rows, and what stands in for them: loading, nothing there, nothing matching, a read that failed. */
-import { useEffect, useRef, type ReactNode } from "react"
+import { useCallback, useEffect, useRef, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Brain, Clock, Folder, Lock, Search } from "@/components/ui/icon"
 import { Skeleton } from "@/components/ui/skeleton"
@@ -25,11 +25,14 @@ interface RowProps {
   /** Say which store each row is in, where the list holds more than one. */
   withStore: boolean
   degraded: boolean
+  /** Its details are open beside the list. */
+  open: boolean
+  onOpen: (id: string) => void
 }
 
-function RowFacts({ entry, withStore, degraded }: Omit<RowProps, "query">) {
+function RowFacts({ entry, withStore, degraded }: Pick<RowProps, "entry" | "withStore" | "degraded">) {
   return (
-    <p className="mem-row__m">
+    <span className="mem-row__m">
       {withStore && (
         <span className="mem-store" title={entry.storeName}>{entry.private && <Lock size={11} aria-hidden />}<span>{entry.storeName}</span></span>
       )}
@@ -39,75 +42,97 @@ function RowFacts({ entry, withStore, degraded }: Omit<RowProps, "query">) {
       <time className="mem-row__date" dateTime={entry.createdAt}>{shortDate(entry.createdAt)}</time>
       <StateMark entry={entry} />
       {degraded && !entry.indexed && <span className="mem-str" data-bars="2"><Clock size={12} aria-hidden /><span>Not indexed yet</span></span>}
-    </p>
+    </span>
   )
 }
 
-function Row({ entry, query, withStore, degraded }: RowProps) {
+function Row({ entry, query, withStore, degraded, open, onOpen }: RowProps) {
   return (
-    // Focusable from the script alone: where the focus goes when the button that fetched the row is gone.
-    <li className="mem-row" tabIndex={-1}>
-      <p className="mem-row__t"><Marked text={entry.text} query={query} /></p>
-      <RowFacts entry={entry} withStore={withStore} degraded={degraded} />
+    <li className="mem-row">
+      <button type="button" className="mem-row__main" data-opens={entry.id} aria-current={open || undefined} onClick={() => onOpen(entry.id)}>
+        <span className="mem-row__t"><Marked text={entry.text} query={query} /></span>
+        <RowFacts entry={entry} withStore={withStore} degraded={degraded} />
+      </button>
     </li>
   )
 }
 
-function moreWord({ loadingMore, moreFailed, searching }: MemoryList): string {
+export interface MoreState {
+  shown: number
+  /** Null where there is no count to show, as for a search. */
+  total: number | null
+  hasMore: boolean
+  loadingMore: boolean
+  moreFailed: boolean
+  searching?: boolean
+  loadMore: () => void
+}
+
+function moreWord({ loadingMore, moreFailed, searching }: MoreState): string {
   if (loadingMore) return "Loading…"
   if (moreFailed) return "Try again"
   return searching ? "Show more" : "Load more"
 }
 
-function More({ list, onMore, onHeld }: { list: MemoryList; onMore: () => void; onHeld: (held: boolean) => void }) {
-  const shown = list.entries.length.toLocaleString("en-GB")
-  if (!list.hasMore) return null
+/**
+ * The button under a list that has more to give. The last page takes it away, and the focus would go to the top of the
+ * document: it goes to the first of what arrived instead, which `arrived` finds by its place. Whoever has moved on since
+ * asking, to type somewhere, keeps the focus there.
+ */
+export function More(props: MoreState & { arrived: (first: number) => HTMLElement | null | undefined }) {
+  const { shown, total, hasMore, loadingMore, moreFailed, loadMore, arrived } = props
+  // Where the first row of the next page will be, from when it is asked for until that is settled either way.
+  const asked = useRef<number | null>(null)
+  // Whether the button has the focus. It sends no blur when it is taken away with it.
+  const held = useRef(false)
+  useEffect(() => {
+    const first = asked.current
+    if (loadingMore) return
+    asked.current = null
+    if (hasMore) return
+    const lost = held.current && document.activeElement === document.body
+    held.current = false
+    if (lost && first !== null) arrived(first)?.focus()
+  }, [shown, hasMore, loadingMore, arrived])
+  if (!hasMore) return null
+  const count = shown.toLocaleString("en-GB")
   return (
-    <div className="mem-more" onFocus={() => onHeld(true)} onBlur={() => onHeld(false)}>
-      <span>{list.total === null ? `${shown} shown` : `${shown} of ${list.total.toLocaleString("en-GB")} shown`}</span>
-      {list.moreFailed && !list.loadingMore && <span role="alert" className="mem-error">Could not load more.</span>}
+    <div
+      className="mem-more" onFocus={() => { held.current = true }}
+      // A window switched away from blurs the button and leaves it the focus, which it still has on the way back.
+      onBlur={(event) => { if (!event.currentTarget.contains(document.activeElement)) held.current = false }}
+    >
+      <span>{total === null ? `${count} shown` : `${count} of ${total.toLocaleString("en-GB")} shown`}</span>
+      {moreFailed && !loadingMore && <span role="alert" className="mem-error">Could not load more.</span>}
       {/* Not `disabled` while it loads: a disabled button drops the focus it holds. */}
-      <Button variant="secondary" aria-disabled={list.loadingMore || undefined} onClick={() => { if (!list.loadingMore) onMore() }}>
-        {moreWord(list)}
+      <Button variant="secondary" aria-disabled={loadingMore || undefined} onClick={() => { if (!loadingMore) { asked.current = shown; loadMore() } }}>
+        {moreWord(props)}
       </Button>
     </div>
   )
 }
 
-export function Rows({ list, query, withStore }: { list: MemoryList; query: string; withStore: boolean }) {
+export function Rows({ list, query, withStore, open, onOpen }: { list: MemoryList; query: string; withStore: boolean; open: string | null; onOpen: (id: string) => void }) {
   const rows = useRef<HTMLUListElement>(null)
-  // Where the first row of the next page will be, from when it is asked for until that is settled either way.
-  const asked = useRef<number | null>(null)
-  // Whether the button has the focus. It sends no blur when it is taken away with it.
-  const held = useRef(false)
-  const more = () => { asked.current = list.entries.length; list.loadMore() }
-  useEffect(() => {
-    const first = asked.current
-    if (list.loadingMore) return
-    asked.current = null
-    if (list.hasMore) return
-    // The last page takes the button with it, and the focus would go to the top of the document. Whoever has moved on
-    // since asking, to type somewhere, keeps the focus there.
-    const lost = held.current && document.activeElement === document.body
-    held.current = false
-    if (lost && first !== null) (rows.current?.children[first] as HTMLElement | undefined)?.focus()
-  }, [list.entries.length, list.hasMore, list.loadingMore])
+  const arrived = useCallback((first: number) => rows.current?.children[first]?.querySelector("button"), [])
   return (
     <>
       <ul className="mem-rows" ref={rows}>
-        {list.entries.map((entry) => <Row key={entry.id} entry={entry} query={query} withStore={withStore} degraded={list.degraded} />)}
+        {list.entries.map((entry) => (
+          <Row key={entry.id} entry={entry} query={query} withStore={withStore} degraded={list.degraded} open={entry.id === open} onOpen={onOpen} />
+        ))}
       </ul>
-      <More list={list} onMore={more} onHeld={(now) => { held.current = now }} />
+      <More {...list} shown={list.entries.length} arrived={arrived} />
     </>
   )
 }
 
 const SKELETON = [[96, 58, 44], [82, 0, 52], [91, 34, 40], [74, 0, 48], [88, 61, 46], [79, 0, 38]] as const
 
-export function LoadingRows() {
+export function LoadingRows({ label = "Loading entries…" }: { label?: string }) {
   return (
     <div aria-busy="true">
-      <p className="sr-only" role="status">Loading entries…</p>
+      <p className="sr-only" role="status">{label}</p>
       <ul className="mem-rows" aria-hidden>
         {SKELETON.map(([first, second, facts], index) => (
           <li key={index} className="mem-row mem-row--loading">

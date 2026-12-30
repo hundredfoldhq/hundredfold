@@ -7,7 +7,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger } from "@/components/u
 import { ChoiceButtons } from "./choice-list"
 import type { FilterField } from "./filter-fields"
 import { FilterMenu, menuRows, type MenuRow } from "./filter-menu"
-import { cleared, filterCount, isNarrowed, MAX_QUERY, searchText, sortOf, type MemoryFilters, type MemorySort } from "./filters"
+import { cleared, filterCount, isNarrowed, MAX_QUERY, searchText, sortOf, type MemoryFilters, type MemorySort, type MemoryState } from "./filters"
 import { entriesWords } from "./labels"
 import { Sheet } from "./sheet"
 
@@ -127,15 +127,19 @@ export interface ToolbarProps {
   /** A list's true count, which a narrowed list says. A search has none. */
   total: number | null
   degraded: boolean
+  /** Which entries are listed: an archive's count is always said, and its search is by words alone. */
+  state: MemoryState
 }
 
 /** What the rows are, said when they change. A search is never said to have so many matches: it ranks near ones too. */
-function countLine({ filters, total, degraded }: ToolbarProps): string {
+function countLine({ filters, total, degraded, state }: ToolbarProps): string {
   if (searchText(filters)) {
-    if (degraded) return "Matched by words."
+    if (degraded || state === "archived") return "Matched by words."
     return sortOf(filters) === "relevance" ? "Closest first. Some may not hold every word." : "Near matches are included."
   }
-  return filterCount(filters) > 0 && total !== null ? entriesWords(total) : ""
+  if (total === null) return ""
+  if (state === "archived") return `${total.toLocaleString("en-GB")} archived ${total === 1 ? "entry" : "entries"}`
+  return filterCount(filters) > 0 ? entriesWords(total) : ""
 }
 
 export function DesktopToolbar(props: ToolbarProps) {

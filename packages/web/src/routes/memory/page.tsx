@@ -3,114 +3,40 @@ import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Link } from "react-router-dom"
 import { PageLayout } from "@/components/page-layout"
 import { Button } from "@/components/ui/button"
-import { AlertTriangle, ArrowLeft, Plus } from "@/components/ui/icon"
+import { ArrowLeft, Plus } from "@/components/ui/icon"
 import { useMember, usePrincipal } from "@/hooks/use-principal"
-import { ApiError } from "@/lib/api"
-import type { MemoryStatusWire, MemoryStoreWire } from "@/lib/memory-api"
 import { useIsBoardMobile } from "@/routes/todos/board/phone-board"
 import { useAddDraft } from "./add-draft"
 import { AddEntry } from "./add-entry"
-import { EmptyState, LoadingRows, Rows } from "./entry-list"
+import { ActivityList, Degraded, EntriesList, Notices } from "./column"
+import { EntryPanel } from "./entry-panel"
 import { useFilterFields } from "./filter-fields"
-import { cleared, isNarrowed, searchText, type MemoryFilters } from "./filters"
+import type { MemoryState } from "./filters"
+import { storeNamer } from "./history"
 import { takesEntries } from "./labels"
+import { forgetDone, useOutcomes } from "./outcomes"
 import { StoreSelect, StoreSheetButton } from "./store-switcher"
+import { MemoryTabs } from "./tabs"
 import { DesktopToolbar, PhoneToolbar, type ToolbarProps } from "./toolbar"
-import { useMemoryList, useMemoryStatus, useMemoryStores, useSeenWriters, type MemoryList } from "./use-memory"
-import { useKeptFocus } from "./use-kept-focus"
-import { useMemoryAddress } from "./use-memory-address"
+import { useActivity } from "./use-activity"
+import { useMemoryList, useMemoryStatus, useMemoryStores, useSeenWriters } from "./use-memory"
+import { useMemoryAddress, type MemoryTab } from "./use-memory-address"
 import "./memory.css"
 
-const BACKEND_REASON: Record<string, string> = {
-  down: "The search server is not answering, so search matches words, not meaning.",
-  open: "The search server accepts requests without a key, so memory will not use it.",
-  unauthorised: "The search server refused the key.",
-}
+const STATE: Record<MemoryTab, MemoryState> = { entries: "live", pinned: "pinned", archive: "archived", activity: "live" }
 
-function waiting({ pendingJobs, oldestPendingAt }: MemoryStatusWire): string {
-  if (pendingJobs === 0) return ""
-  const minutes = oldestPendingAt ? Math.max(1, Math.round((Date.now() - Date.parse(oldestPendingAt)) / 60_000)) : 0
-  const changes = pendingJobs === 1 ? "1 change is" : `${pendingJobs.toLocaleString("en-GB")} changes are`
-  return ` ${changes} waiting${minutes ? `, the oldest for ${minutes === 1 ? "1 minute" : `${minutes.toLocaleString("en-GB")} minutes`}` : ""}.`
-}
-
-/** "Word search only", with the reason for the operator, who alone is told it. */
-function Degraded({ status, degraded }: { status: MemoryStatusWire | undefined; degraded: boolean }) {
-  const broken = status && status.backend.state !== "ok" ? status : null
-  if (!broken && !degraded) return null
-  const reason = broken ? `${BACKEND_REASON[broken.backend.state]}${waiting(broken)}` : "Search matches words, not meaning, for now."
-  return (
-    <div className="mem-note mem-note--warning" role="status">
-      <AlertTriangle size={16} aria-hidden />
-      <p><strong>Word search only.</strong> {reason}</p>
-    </div>
-  )
-}
-
-interface ContentProps {
-  list: MemoryList
-  filters: MemoryFilters
-  onChange: (next: MemoryFilters) => void
-  store: MemoryStoreWire | undefined
-  onAdd: (() => void) | null
-}
-
-function Nothing({ filters, onChange, store, onAdd }: ContentProps) {
-  if (isNarrowed(filters)) {
-    return (
-      <EmptyState icon="search" title="No entries match" action={<Button variant="secondary" onClick={() => onChange(cleared(filters))}>Clear all</Button>}>
-        Nothing in {filters.store ? "this store" : "the stores you can read"} matches this search and these filters.
-      </EmptyState>
-    )
-  }
-  const where = !store ? "as they work" : store.kind === "company" ? "when something is for everyone" : `as they work on ${store.name} Todos`
-  return (
-    <EmptyState
-      title={store ? `Nothing remembered in ${store.name} yet` : "Nothing remembered yet"}
-      action={onAdd && <Button variant="secondary" onClick={onAdd}>Add entry</Button>}
-    >
-      Agents write here {where}.{onAdd ? " You can add an entry yourself too." : ""}
-    </EmptyState>
-  )
-}
-
-/** A read that failed with nothing to show for it. */
-function Failed({ list, filters, onChange }: ContentProps) {
-  if (list.error instanceof ApiError && list.error.code === "store_not_available") {
-    return (
-      <EmptyState title="That store is not available to you" action={<Button variant="secondary" onClick={() => onChange({ ...filters, store: null })}>Show all stores</Button>}>
-        It may have been closed to you, or it may not exist.
-      </EmptyState>
-    )
-  }
-  // Not `disabled` while it tries: a disabled button drops the focus it holds.
-  const retry = (
-    <Button variant="secondary" aria-disabled={list.retrying || undefined} onClick={() => { if (!list.retrying) list.retry() }}>
-      {list.retrying ? "Trying again…" : "Try again"}
-    </Button>
-  )
-  return (
-    <EmptyState title="Memory could not be read" action={retry}>
-      The gateway did not answer. It may be restarting.
-    </EmptyState>
-  )
-}
-
-function Content(props: ContentProps) {
-  const { list, filters } = props
-  if (list.entries.length === 0) {
-    if (list.error) return <Failed {...props} />
-    return list.isPending ? <LoadingRows /> : <Nothing {...props} />
-  }
-  return <Rows list={list} query={searchText(filters)} withStore={filters.store === null} />
-}
-
-/** "Added to Support.", said once and gone when the list is asked something else. */
-function useAdded(filters: MemoryFilters, adding: boolean) {
+/** "Added to Support.", said once and gone when the list is asked something else, as is whatever else went well. */
+function useSaid(viewer: string, asked: string, adding: boolean) {
   const [added, setAdded] = useState<string | null>(null)
-  const asked = JSON.stringify(filters)
+  const was = useRef(asked)
   useEffect(() => { setAdded(null) }, [asked])
   useEffect(() => { if (adding) setAdded(null) }, [adding])
+  useEffect(() => {
+    // Not on the way in: what was answered while the page was away is still to be said.
+    if (was.current === asked) return
+    was.current = asked
+    forgetDone(viewer)
+  }, [viewer, asked])
   return [added, setAdded] as const
 }
 
@@ -125,21 +51,46 @@ function useReturnFocus(adding: boolean) {
   return button
 }
 
+/** A closed entry gives the focus back to the row that opened it, or to the list where that row is gone. */
+function useReturnToRow(entry: string | null) {
+  const was = useRef(entry)
+  useEffect(() => {
+    const closed = was.current
+    was.current = entry
+    if (closed === null || entry !== null || document.activeElement !== document.body) return
+    // Within the list: a notice above it may name the same entry, and is not where it was opened from.
+    const row = document.querySelector<HTMLElement>(`.mem .mem-list [data-opens="${CSS.escape(closed)}"]`)
+    if (row) return row.focus()
+    const list = document.querySelector<HTMLElement>(".mem .mem-list")
+    if (!list) return
+    list.tabIndex = -1
+    list.focus({ preventScroll: true })
+    list.addEventListener("blur", () => list.removeAttribute("tabindex"), { once: true })
+  }, [entry])
+}
+
 function useMemoryPage(phone: boolean) {
   const member = useMember()
+  // Each owner account is the operator, and still its own person here.
+  const viewer = usePrincipal()?.user?.id ?? "operator"
   const address = useMemoryAddress(phone)
-  const { filters, setFilters, adding } = address
+  const { filters, setFilters, adding, entry, tab, activity: picked, closeEntry } = address
   const read = useMemoryStores()
   const { stores } = read
-  const list = useMemoryList(filters)
+  const list = useMemoryList(filters, STATE[tab], tab !== "activity")
+  const activity = useActivity({ ...picked, store: filters.store }, tab === "activity")
   const seen = useSeenWriters(list.entries)
   const status = useMemoryStatus(!member).data
   const fields = useFilterFields({ filters, onChange: setFilters, stores, seen })
-  // Each owner account is the operator, and still its own person here.
-  const words = useAddDraft(usePrincipal()?.user?.id ?? "operator")
-  const [added, setAdded] = useAdded(filters, adding)
+  const words = useAddDraft(viewer)
+  const [added, setAdded] = useSaid(viewer, JSON.stringify([tab, filters, picked]), adding)
+  const outcomes = useOutcomes(viewer)
+  // An entry deleted for good closes itself, whenever the answer comes and the page is there to see it.
+  const deleted = entry !== null && outcomes.some((each) => each.entryId === entry && each.deleted)
+  useEffect(() => { if (deleted) closeEntry(entry!) }, [deleted, entry, closeEntry])
+  useReturnToRow(entry)
   return {
-    ...address, member, stores, list, status, fields, words, added, setAdded, read,
+    ...address, viewer, member, stores, list, picked, activity, status, fields, words, added, setAdded, read, outcomes,
     writable: stores.filter(takesEntries),
     addButton: useReturnFocus(adding),
   }
@@ -148,14 +99,15 @@ function useMemoryPage(phone: boolean) {
 type Page = ReturnType<typeof useMemoryPage>
 
 /** Whether "Add" means something here: in one store, whether that one takes entries; across them, whether any does. */
-function mayAddHere({ stores, writable, filters }: Page): boolean {
+function mayAddHere({ stores, writable, filters, tab }: Page): boolean {
+  if (tab !== "entries") return false
   const shown = stores.find((each) => each.id === filters.store)
   return shown ? takesEntries(shown) : writable.length > 0
 }
 
 function AddButton({ page, phone }: { page: Page; phone: boolean }) {
   // Kept while the panel is open, even if the store has just closed: the focus comes back to it.
-  if (!mayAddHere(page) && !page.adding) return null
+  if (page.tab !== "entries" || (!mayAddHere(page) && !page.adding)) return null
   return (
     <Button ref={page.addButton} className={phone ? "mem-add-touch" : undefined} onClick={page.openAdd}>
       <Plus size={16} aria-hidden />Add
@@ -164,64 +116,101 @@ function AddButton({ page, phone }: { page: Page; phone: boolean }) {
 }
 
 function Controls({ page, phone }: { page: Page; phone: boolean }) {
-  const props: ToolbarProps = { filters: page.filters, onChange: page.setFilters, onQuery: (q) => page.patchFilters({ q }), fields: page.fields, total: page.list.total, degraded: page.list.degraded }
+  const props: ToolbarProps = {
+    filters: page.filters, onChange: page.setFilters, onQuery: (q) => page.patchFilters({ q }), fields: page.fields,
+    total: page.list.total, degraded: page.list.degraded, state: STATE[page.tab],
+  }
   return phone ? <PhoneToolbar {...props} action={<AddButton page={page} phone />} /> : <DesktopToolbar {...props} />
 }
 
 function Header({ page, phone }: { page: Page; phone: boolean }) {
   const Switcher = phone ? StoreSheetButton : StoreSelect
   return (
-    <header className="mem-head">
-      <h1>Memory</h1>
-      <Switcher stores={page.stores} store={page.filters.store} member={!!page.member} onPick={(store) => page.patchFilters({ store })} />
-      {!phone && <><span className="mem-grow" /><AddButton page={page} phone={false} /></>}
-    </header>
+    <>
+      <header className="mem-head">
+        <h1>Memory</h1>
+        <Switcher stores={page.stores} store={page.filters.store} unread={page.read.unread} member={!!page.member} onPick={(store) => page.patchFilters({ store })} />
+        {!phone && <><span className="mem-grow" /><AddButton page={page} phone={false} /></>}
+      </header>
+      <MemoryTabs tab={page.tab} onTab={page.setTab} />
+    </>
+  )
+}
+
+function Section({ page, phone }: { page: Page; phone: boolean }) {
+  const { filters, setFilters, entry, openEntry } = page
+  if (page.tab === "activity") {
+    const showAll = filters.store === null ? null : () => page.patchFilters({ store: null })
+    return (
+      <ActivityList
+        activity={page.activity} filters={page.picked} onFilter={page.patchActivity} onShowAllStores={showAll}
+        name={storeNamer(page.stores, page.read.unread)} unread={page.read.unread} onRetryStores={page.read.retry} retryingStores={page.read.retrying}
+        member={!!page.member} phone={phone} open={entry} onOpen={openEntry}
+        deleted={new Set(page.outcomes.filter((each) => each.deleted).map((each) => each.entryId))}
+      />
+    )
+  }
+  const store = page.stores.find((each) => each.id === filters.store)
+  return (
+    <EntriesList
+      controls={<Controls page={page} phone={phone} />} tab={page.tab} list={page.list} filters={filters} onChange={setFilters}
+      store={store} onAdd={mayAddHere(page) ? page.openAdd : null} open={entry} onOpen={openEntry}
+    />
   )
 }
 
 function Column({ page, phone }: { page: Page; phone: boolean }) {
-  const store = page.stores.find((each) => each.id === page.filters.store)
   return (
     <div className="mem-col">
-      <Degraded status={page.status} degraded={page.list.degraded} />
-      <Controls page={page} phone={phone} />
+      {(page.tab === "entries" || page.tab === "pinned") && <Degraded status={page.status} degraded={page.list.degraded} />}
       <p className="mem-added" role="status">{page.added && `Added to ${page.added}.`}</p>
       {page.words.draft.failed && !page.adding && <p className="mem-added mem-error" role="alert">Your entry was not added. Its text is kept in New entry.</p>}
-      <div {...useKeptFocus<HTMLDivElement>()} className="mem-list" data-scrollable>
-        <Content list={page.list} filters={page.filters} onChange={page.setFilters} store={store} onAdd={mayAddHere(page) ? page.openAdd : null} />
-      </div>
+      <Notices viewer={page.viewer} outcomes={page.outcomes} open={page.entry} onOpen={page.openEntry} />
+      <Section page={page} phone={phone} />
     </div>
   )
 }
 
-function Frame({ page, phone, children }: { page: Page; phone: boolean; children: ReactNode }) {
+/** What is open over or beside the list, if anything. */
+function side(page: Page, phone: boolean): ReactNode {
+  if (page.adding) {
+    return (
+      <AddEntry
+        phone={phone} stores={page.writable} current={page.filters.store} draft={page.words.draft} onDraft={page.words.change} onClose={page.closeAdd}
+        onSending={page.words.sending} onSent={page.words.added} onAdded={page.setAdded} onRefused={page.words.refused}
+        unread={page.read.unread} onRetry={page.read.retry} retrying={page.read.retrying}
+      />
+    )
+  }
+  const { entry } = page
+  if (entry === null) return null
   return (
-    <PageLayout hideMobileTabBar={phone && page.adding}>
-      <div className="mem" data-phone={phone || undefined}>{children}</div>
-    </PageLayout>
+    <EntryPanel
+      key={entry} id={entry} viewer={page.viewer} member={!!page.member} phone={phone} stores={page.stores} unread={page.read.unread}
+      onRetryStores={page.read.retry} retryingStores={page.read.retrying} onClose={() => page.closeEntry(entry)}
+    />
   )
 }
 
 export default function MemoryPage() {
   const phone = useIsBoardMobile()
   const page = useMemoryPage(phone)
-  const form = page.adding && (
-    <AddEntry
-      phone={phone} stores={page.writable} current={page.filters.store} draft={page.words.draft} onDraft={page.words.change} onClose={page.closeAdd}
-      onSending={page.words.sending} onSent={page.words.added} onAdded={page.setAdded} onRefused={page.words.refused}
-      unread={page.read.unread} onRetry={page.read.retry} retrying={page.read.retrying}
-    />
-  )
-  // On a phone "New entry" is a view of its own, pushed over the list.
-  if (phone && form) return <Frame page={page} phone>{form}</Frame>
+  const open = side(page, phone)
+  // On a phone what is open is a view of its own, pushed over the list, which keeps its place underneath.
+  const pushed = phone && open !== null
   return (
-    <Frame page={page} phone={phone}>
-      {page.member && <Link to="/" className="mem-up"><ArrowLeft size={16} aria-hidden /><span>Your boards</span></Link>}
-      <Header page={page} phone={phone} />
-      <div className={`mem-body ${form ? "has-side" : ""}`}>
-        <Column page={page} phone={phone} />
-        {form}
+    <PageLayout hideMobileTabBar={pushed}>
+      <div className="mem" data-phone={phone || undefined}>
+        <div className="mem-base" hidden={pushed}>
+          {page.member && <Link to="/" className="mem-up"><ArrowLeft size={16} aria-hidden /><span>Your boards</span></Link>}
+          <Header page={page} phone={phone} />
+          <div className={`mem-body ${open && !phone ? "has-side" : ""}`}>
+            <Column page={page} phone={phone} />
+            {!phone && open}
+          </div>
+        </div>
+        {phone && open}
       </div>
-    </Frame>
+    </PageLayout>
   )
 }
