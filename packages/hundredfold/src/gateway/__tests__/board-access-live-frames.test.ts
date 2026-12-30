@@ -242,4 +242,28 @@ describe("the operator's live socket when who owns a member's private board chan
     expect(demoted).toEqual({ ada: [REFRESH], ben: [], cat: [], mel: [] });
     expect(await todoIds(ada)).not.toContain(theirs);
   });
+
+  it("is told once of a board a member makes, which was never theirs", async () => {
+    const pia = await join("pia@example.test", { role: "viewer" }, "/api/boards/ops/invites");
+
+    const made = await ofAccess(() => as(pia, "POST", "/api/member/boards", { name: "wren-audit" }));
+
+    expect(made).toMatchObject({ ada: [REFRESH], ben: [REFRESH], cat: [REFRESH] });
+  });
+
+  it("is told to read again when the last member owning the board leaves it to an instance owner", async () => {
+    const rae = await join("rae@example.test", { role: "viewer" }, "/api/boards/ops/invites");
+    const sol = await join("sol@example.test", { role: "viewer" }, "/api/boards/ops/invites");
+    const board = "/api/member/boards/tern-survey";
+    await as(rae, "POST", "/api/member/boards", { name: "tern-survey" });
+    const left = (await as(rae, "POST", `${board}/todos`, { title: "Left behind" })).workItem.id;
+    await as(rae, "POST", `${board}/invites`, { email: sol.email, role: "owner" });
+    await instanceRole(sol, "owner");
+    expect(await todoIds(ada)).not.toContain(left);
+
+    const gone = await ofAccess(() => as(rae, "DELETE", `${board}/members/${rae.id}`));
+
+    expect(gone).toEqual({ ada: [REFRESH], ben: [], cat: [], mel: [] });
+    expect(await todoIds(ada)).toContain(left);
+  });
 });
