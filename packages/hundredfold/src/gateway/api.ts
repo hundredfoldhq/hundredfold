@@ -5491,9 +5491,9 @@ export async function handleApiRequest(
       if (!body.channel || !body.text) return badRequest(res, "channel and text are required");
       // A session's message is its employee's, so a reply to it in the chat can go back to them.
       const sender = resolveScopedWriteCallerIdentity(req, context);
-      const sentBy = sender.kind === "session" ? getSession(sender.callerId)?.employee : undefined;
+      const from = sender.kind === "session" ? getSession(sender.callerId) : undefined;
       await connector.sendMessage(
-        { channel: body.channel, thread: body.thread, ...(sentBy ? { sentBy } : {}) },
+        { channel: body.channel, thread: body.thread, ...(from?.employee ? { sentBy: { employee: from.employee, session: from.id } } : {}) },
         redactText(String(body.text)),
       );
       return json(res, { status: "sent" });

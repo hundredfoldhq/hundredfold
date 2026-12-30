@@ -448,6 +448,14 @@ default, replacing state files read by hand.
     gateway recorded on sending, by chat and message id, every part of a long answer included. The
     record is bounded per chat. A reply to anything else, or to a message with no record, is routed
     as before. The employee is given the text of the message replied to.
+  - The text given with a reply is a hand-over, as when one session messages another. What is kept of a
+    sent message includes the private boards its session handed on when it was sent (spec 013's rule,
+    with its exception for a person's own agent), for every way an employee's message is sent and every
+    part of a long one. The session given the text MUST be marked with those boards before its turn
+    starts. A command quotes nothing, so it marks nothing, and the answer to `/new` carries nothing.
+  - When those boards could not be read as the message was sent, or the mark cannot be recorded, the
+    text MUST be left out. The user's own words are still delivered.
+  - An answer goes to the chat it was asked in, private content included. Nothing holds it back.
   - A message starting with the bot's own @username is not an address, the whole name compared
     ignoring case, even where an employee shares it. Every other `@name` at the start is one.
   - An employee who cannot be reached is answered in the same words as an unknown name. A refused
