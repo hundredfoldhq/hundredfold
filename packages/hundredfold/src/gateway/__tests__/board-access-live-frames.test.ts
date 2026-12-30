@@ -75,19 +75,26 @@ async function listen(person: Person): Promise<void> {
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 400));
 
-/** What each socket heard while `act` ran, without the time each frame carries. */
+/**
+ * The company changes a socket heard, without the time each frame carries. Every frame must pass the web app's shared
+ * decoder; the gateway's own background frames (`engines:updated`) arrive whenever they are ready and are left out.
+ */
+const changesHeard = (person: Person): unknown[] => person.heard
+  .map((raw) => {
+    const { ts: _ts, ...frame } = JSON.parse(raw);
+    // The web app drops a frame the decoder refuses, and would then read nothing again.
+    expect(decodeGatewayEvent(frame), raw).not.toBeNull();
+    return frame;
+  })
+  .filter((frame) => frame.event === "company:changed");
+
+/** What each person's socket heard of the company while `act` ran. */
 async function during(act: () => Promise<unknown>): Promise<Record<"ada" | "ben" | "cat" | "mel", unknown[]>> {
   await settle();
   for (const person of [ada, ben, cat, mel]) person.heard.length = 0;
   await act();
   await settle();
-  const heard = (person: Person) => person.heard.map((raw) => {
-    const { ts: _ts, ...frame } = JSON.parse(raw);
-    // The web app drops a frame its shared decoder refuses, and would then read nothing again.
-    expect(decodeGatewayEvent(frame), raw).not.toBeNull();
-    return frame;
-  });
-  return { ada: heard(ada), ben: heard(ben), cat: heard(cat), mel: heard(mel) };
+  return { ada: changesHeard(ada), ben: changesHeard(ben), cat: changesHeard(cat), mel: changesHeard(mel) };
 }
 
 const add = (person: Person, role: string) => as(ada, "POST", `/api/boards/${BOARD}/invites`, { email: person.email, role });
@@ -151,7 +158,7 @@ describe("an owner's live socket when who is on a private board changes", () => 
     await during(() => add(ben, "viewer"));
     await during(() => remove(ben));
     second.socket?.close();
-    expect(second.heard.map((raw) => JSON.parse(raw).payload)).toEqual([REFRESH.payload, REFRESH.payload]);
+    expect(changesHeard(second)).toEqual([REFRESH, REFRESH]);
   });
 
   it("hears nothing of a change that is refused", async () => {
