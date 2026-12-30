@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { CONFIG_PATH, PID_FILE, GATEWAY_INFO_FILE, HUNDREDFOLD_HOME, HUNDREDFOLD_HOME_IDENTITY } from "../shared/paths.js";
 import { envAliases, setEnv } from "../shared/codename-env.js";
 import { HUNDREDFOLD_INSTANCE_IDENTITY_ENV_KEYS } from "../shared/sandbox-env.js";
-import { logger } from "../shared/logger.js";
+import { logger, writeLogSynchronously } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
 import { startGateway } from "./server.js";
 import { loadConfig } from "../shared/config.js";
@@ -27,7 +27,8 @@ export async function startForeground(config: HundredfoldConfig): Promise<void> 
   // Before anything of a session can run: see recordLaunch.
   recordLaunch({ home: HUNDREDFOLD_HOME_IDENTITY });
   syncShippedSkills();
-  const cleanup = await startGateway(config);
+  writeLogSynchronously(true);
+  const cleanup = await startGateway(config).finally(() => writeLogSynchronously(false));
 
   let shuttingDown = false;
   const shutdown = async () => {
@@ -578,7 +579,8 @@ export function selectNetstatPortOwnerPid(output: string, host: string, port: nu
   return readAnyRow ? { status: "none" } : { status: "unknown" };
 }
 
-export function lookupPidOnPort(port: number): PortOwnerLookup {
+/** `host` is this home's configured one unless the caller is asking about another instance's gateway. */
+export function lookupPidOnPort(port: number, host = resolveHost()): PortOwnerLookup {
   try {
     if (process.platform === "win32") {
       // No shell: the port went straight into a `netstat | findstr` command
@@ -597,11 +599,10 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
         windowsHide: true,
       }).trim();
       if (!output) return { status: "unknown" }; // netstat always prints a header
-      return selectNetstatPortOwnerPid(output, resolveHost(), port);
+      return selectNetstatPortOwnerPid(output, host, port);
     } else if (process.platform === "linux") {
-      return lookupPidInProc(port);
+      return lookupPidInProc(port, host);
     } else {
-      const host = resolveHost();
       const output = execFileSync(
         process.platform === "darwin" ? "/usr/sbin/lsof" : "lsof",
         ["-nP", `-iTCP:${port}`, "-sTCP:LISTEN", "-Fpn"],
@@ -617,8 +618,7 @@ export function lookupPidOnPort(port: number): PortOwnerLookup {
   }
 }
 
-function lookupPidInProc(port: number): PortOwnerLookup {
-  const host = resolveHost();
+function lookupPidInProc(port: number, host: string): PortOwnerLookup {
   const listeners = readProcListeners(port).filter((listener) => listenerOverlapsHost(listener.host, host));
   if (listeners.length === 0) return { status: "none" };
   const pid = selectPortOwnerPid(pidsHoldingSockets(listeners.map((listener) => listener.inode)));

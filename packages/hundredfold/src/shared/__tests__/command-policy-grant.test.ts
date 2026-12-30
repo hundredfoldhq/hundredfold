@@ -82,6 +82,42 @@ describe("the command policy judges the command inside a grant", () => {
     ]) expect(action(command), command).toBe("block");
   });
 
+  /** `line` as one `$'…'` word. */
+  const ansi = (line: string) => `$'${line.replace(/[\\']/g, "\\$&")}'`;
+
+  it.each(["bash", "sh"])("refuses a removal in a `%s -c` quoted inside a grant's `$'…'` line", (shell) => {
+    const line = ansi(`${shell} -c 'rm -rf /'`);
+    expect(line).toBe(`$'${shell} -c \\'rm -rf /\\''`);
+    for (const command of [
+      `hundredfold grant run --shell ${line}`,
+      `hundredfold grant run --shell=${line}`,
+      `hundredfold grant run --cpus 4 -- bash -c ${line}`,
+      `sudo hundredfold grant run --shell ${line}`,
+      `timeout 60 hundredfold grant run -- hundredfold grant run --shell ${line}`,
+      `echo "$(hundredfold grant run --shell ${line})"`,
+      `bash -c ${ansi(`hundredfold grant run --shell ${line}`)}`,
+      `hundredfold grant run --shell ${ansi(`hundredfold grant run --shell ${line}`)}`,
+      `hundredfold grant run -- bash <<< ${line}`,
+      `# don't\nhundredfold grant run --shell ${line}`,
+    ]) expect(action(command), command).toBe("block");
+    expect(action(`hundredfold grant run --shell ${ansi(`${shell} -c 'rm -rf dist'`)}`)).toBe("allow");
+  });
+
+  it("takes grants on lines of their own for no nesting", () => {
+    expect(action(Array(20).fill(`hundredfold grant run --shell ${ansi("bash -c 'ls'")}`).join("\n"))).toBe("allow");
+  });
+
+  it("judges grants nested as deep as it follows, each holding `$'…'`, without stalling", () => {
+    const wordy = `echo ${"$'it\\'s' ".repeat(400)}`;
+    const startedAt = Date.now();
+    expect(action(`${`hundredfold grant run --cpus $'4' -- `.repeat(8)}${wordy}`)).toBe("allow");
+    // Nested as text, each level doubles the backslashes of the one inside it.
+    let line = "echo $'a'";
+    for (let i = 0; i < 8; i++) line = `hundredfold grant run --shell ${ansi(line)}`;
+    expect(["allow", "block"]).toContain(action(line));
+    expect(Date.now() - startedAt).toBeLessThan(4_000);
+  });
+
   it("reads `$$` as the shell's own word, which quotes nothing after it", () => {
     expect(unquote('$$"a b"')).toBe("$$a b");
     expect(unquote('$"a b"')).toBe("a b");

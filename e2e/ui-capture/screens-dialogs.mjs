@@ -27,7 +27,7 @@ async function openSprintPlanner(page, narrow) {
     await page.getByRole('button', { name: 'Manage sprints…' }).click()
   } else {
     await page.getByTestId('filter-chip-sprint').click()
-    await page.getByTestId('filter-sprint-manage').click()
+    await page.getByTestId('filter-panel-manage').click()
   }
   await page.getByTestId('sprints-panel').waitFor({ state: 'visible', timeout: 10_000 })
 }
@@ -56,9 +56,7 @@ export const DIALOG_SCREENS = [
     title: 'App notice, a dialog that would not load',
     url: () => '/todos',
     ready: BOARD_READY,
-    setup: async (page) => { await page.route(/new-todo-dialog-.*\.js/, (route) => route.abort()) },
-    // The chunk is refused on purpose: Firefox reports it as a page error, and Chromium the module that imports it.
-    expectedErrors: /(error loading|Failed to fetch) dynamically imported module: .*\/(new-todo-dialog|global-search)-/,
+    setup: async (page) => { await page.route(/new-todo-dialog-(?!lazy-)[^/]+\.js/, (route) => route.abort()) },
     prepare: async (page) => {
       await visible(page, ['todo-new', 'todo-new-fab']).click()
       await page.getByText("The new Todo dialog couldn't load.").first().waitFor({ timeout: 10_000 })

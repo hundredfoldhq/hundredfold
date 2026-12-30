@@ -3,6 +3,7 @@ import fs from "node:fs";
 import { HUNDREDFOLD_HOME_IDENTITY, resolveHomeIdentity } from "../shared/paths.js";
 import { recordedByAnotherHome, startupGatewayPids, type GatewayInfo } from "./gateway-info.js";
 import { envAliases } from "../shared/codename-env.js";
+import { isOwnPidOrThread, isRecordedProcess } from "./recorded-process.js";
 
 export type ProcessHundredfoldHomeLookup =
   | { status: "found"; hundredfoldHome: string; identity: string }
@@ -65,6 +66,11 @@ export function pidBelongsToAnotherHome(pid: number, identity: string = HUNDREDF
  * gateway.json written by another home — the home was copied from a running instance —
  * names that instance's live gateway and sessions, as does any pid whose environment
  * names another home, and none of them is ours to signal.
+ *
+ * Nor is a number alone enough: the record outlives a crash, and after a reboot its pids
+ * belong to whatever started since, this gateway's own threads included. A pid is returned
+ * only when its process is shown to be the recorded one, so a record from a build that
+ * stored no identities reaps nothing.
  */
 export function reapableGatewayPids(
   info: Partial<GatewayInfo> | null | undefined,
@@ -72,5 +78,6 @@ export function reapableGatewayPids(
   currentPid = process.pid,
 ): number[] {
   if (recordedByAnotherHome(info, identity)) return [];
-  return startupGatewayPids(info, currentPid).filter((pid) => !pidBelongsToAnotherHome(pid, identity));
+  return startupGatewayPids(info, currentPid).filter((pid) =>
+    !isOwnPidOrThread(pid) && isRecordedProcess(info, pid) && !pidBelongsToAnotherHome(pid, identity));
 }

@@ -4,6 +4,7 @@ import { gatewayEnvOverrides, gatewayFileBinding } from "../shared/config.js";
 import { CONFIG_PATH, GATEWAY_INFO_FILE, HUNDREDFOLD_HOME_IDENTITY } from "../shared/paths.js";
 import { readGatewayInfo, recordedByAnotherHome } from "../gateway/gateway-info.js";
 import { pidBelongsToAnotherHome } from "../gateway/process-home.js";
+import { isRecordedGatewayRunning } from "../gateway/recorded-process.js";
 
 /** True when nothing on this machine is listening on `port` at the loopback address. */
 function portIsFree(port: number): Promise<boolean> {
@@ -21,12 +22,7 @@ function ownGatewayHolds(port: number): boolean {
   const info = readGatewayInfo(GATEWAY_INFO_FILE);
   if (!info || info.port !== port || !info.pid) return false;
   if (recordedByAnotherHome(info, HUNDREDFOLD_HOME_IDENTITY) || pidBelongsToAnotherHome(info.pid)) return false;
-  try {
-    process.kill(info.pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
+  return isRecordedGatewayRunning(info, info.pid);
 }
 
 /** How setup prints its checklist lines. */

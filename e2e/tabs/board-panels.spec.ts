@@ -50,7 +50,7 @@ async function open(browser: Browser, right: number) {
 
 async function manageSprints(page: Page) {
   await page.getByTestId('filter-chip-sprint').click()
-  await page.getByTestId('filter-sprint-manage').click()
+  await page.getByTestId('filter-panel-manage').click()
   await expect(page.getByTestId('sprints-panel')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }

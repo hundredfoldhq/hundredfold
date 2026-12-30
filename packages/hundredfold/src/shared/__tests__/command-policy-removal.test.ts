@@ -31,6 +31,19 @@ describe("destructive removal", () => {
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 
+  it("reads very many ANSI-C strings quickly", () => {
+    const long = `${"bash -c $'echo \\'a\\''\n".repeat(2_000)}${"$'\\'".repeat(20_000)}`;
+    const started = performance.now();
+    expect(evaluateCommandPolicy(long).action).toBe("allow");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  // Rewritten, this is long enough to overflow a scanner, which must not undo the refusal of the text as written.
+  it("still refuses a huge command whose rewriting cannot be read", () => {
+    const command = `bash -c '${"r" + "m"} -rf /'; echo $'${"\\'".repeat(3_000_000)}'`;
+    expect(evaluateCommandPolicy(command).action).toBe("block");
+  }, 30_000);
+
   // A throw in the hook would let the command run, so more here-strings than a call takes arguments must not cause one.
   it("answers a line of very many here-strings", () => {
     expect(evaluateCommandPolicy(`sh ${"<<<x ".repeat(150_000)}`).action).toBe("allow");

@@ -9,6 +9,12 @@ import { PrivateBoardMoveHost } from "@/routes/todos/private-board-move-host"
 import { RouteLoading } from "@/components/route-loading"
 import { AgentEmojiProvider } from "@/components/ui/agent-emoji"
 import { MemberRoutes } from "./member-routes"
+import { useMemberAccess } from "./use-member-access"
+
+function MemberAccessBridge() {
+  useMemberAccess()
+  return null
+}
 
 /** A board member's app. Only what the shared board and Todo surfaces need to run: settings (their
  *  display preferences), the live socket (which the gateway filters to their boards) and the cache
@@ -25,6 +31,7 @@ export default function MemberRoot() {
           </TodoMentionPrefixes>
           <DocumentTitle />
           <QueryInvalidationBridge />
+          <MemberAccessBridge />
           <PhoneNoticesBridge />
           <Notices />
           <AskHost />

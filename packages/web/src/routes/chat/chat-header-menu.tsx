@@ -46,7 +46,8 @@ interface ChatHeaderMenuProps {
   cliModeAvailable: boolean
   viewSwitchLocked: boolean
   cliTitle: string | undefined
-  setAndPersistViewMode: (mode: ViewMode) => void
+  /** Absent when the tab in front hides the chat: the Chat/CLI choice is not offered. */
+  setAndPersistViewMode?: (mode: ViewMode) => void
   onDuplicate: (id: string) => void
   duplicatePending: boolean
   onArchive: (id: string) => void
@@ -120,7 +121,9 @@ export function ChatHeaderMenu(props: ChatHeaderMenuProps) {
           <span className="flex-1">Search…</span>
           {quickOpenKey && <kbd className="font-mono text-caption2 text-[var(--text-quaternary)]">{quickOpenKey}</kbd>}
         </DropdownMenuItem>
-        <ViewModeItems viewMode={props.effectiveViewMode} cliModeAvailable={props.cliModeAvailable} viewSwitchLocked={props.viewSwitchLocked} cliTitle={props.cliTitle} onChange={props.setAndPersistViewMode} />
+        {props.setAndPersistViewMode && (
+          <ViewModeItems viewMode={props.effectiveViewMode} cliModeAvailable={props.cliModeAvailable} viewSwitchLocked={props.viewSwitchLocked} cliTitle={props.cliTitle} onChange={props.setAndPersistViewMode} />
+        )}
         <DropdownMenuItem className={SESSION_MENU_ITEM_CLASS} onClick={props.onOpenChatBeside}>
           <PanelRightOpen aria-hidden />
           <span className="flex-1">Open beside</span>

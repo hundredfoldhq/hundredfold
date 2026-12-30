@@ -3,6 +3,7 @@ import { Dialog as AriaDialog } from "react-aria-components/Dialog"
 import { Modal, ModalOverlay } from "react-aria-components/Modal"
 import { useObjectRef } from "react-aria/useObjectRef"
 
+import { ignoreHeldKey } from "@/lib/held-key"
 import { cn } from "@/lib/utils"
 
 /**
@@ -15,6 +16,9 @@ import { cn } from "@/lib/utils"
  * returns on close; Escape and a press on the scrim close it; the page behind is hidden from assistive tech and
  * cannot scroll (iOS included). Unlike Radix it stacks: a popover, menu or select opened inside it, or a second
  * modal opened over it, sits above it and gets the keyboard and the press first, with no portal to route.
+ *
+ * A held Enter or Space does nothing inside it (`ignoreHeldKey`): a dialog takes focus from the press that opened
+ * it, and that key's repeats would answer its question before anyone had read it.
  *
  * Three elements, because React Aria watches the first two for the exit animation and the box is the third:
  *   scrim   `ModalOverlay`  fills the viewport (the visual one, so a phone keyboard does not push it off), fades.
@@ -167,8 +171,9 @@ function PopupBox({
       )}
       {/* React Aria's dialog passes on no key handler; one wrapper that takes no box of its own gives the box's
           content the `onKeyDown` a Radix content took. It is always there, so adding or dropping the handler on an
-          open dialog does not remount what is inside. */}
-      <div className="contents" onKeyDown={onKeyDown}>{children}</div>
+          open dialog does not remount what is inside. It also holds the held-key guard, which what is portalled out of
+          the dialog (a picker, a menu) is under too. */}
+      <div className="contents" onKeyDownCapture={ignoreHeldKey} onKeyDown={onKeyDown}>{children}</div>
     </AriaDialog>
   )
 }

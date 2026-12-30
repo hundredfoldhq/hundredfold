@@ -103,6 +103,7 @@ describe("decodeGatewayEvent", () => {
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "sprint", action: "started" } })).toBeNull()
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator", kind: "block" } })).not.toBeNull()
     expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "calendar", owner: "@operator" } })).toBeNull()
+    expect(decodeGatewayEvent({ event: "company:changed", payload: { entity: "access" } })).not.toBeNull()
   })
 
   it("accepts a project change and rejects one that does not say whose department it is", () => {

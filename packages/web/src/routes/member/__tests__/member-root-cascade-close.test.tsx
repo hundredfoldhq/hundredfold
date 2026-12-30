@@ -15,7 +15,10 @@ vi.mock("@/routes/settings-provider", () => ({
   SettingsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
   DocumentTitle: () => null,
 }))
-vi.mock("@/hooks/use-gateway", () => ({ GatewayProvider: ({ children }: { children: React.ReactNode }) => <>{children}</> }))
+vi.mock("@/hooks/use-gateway", () => ({
+  GatewayProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+  useGateway: () => ({ subscribe: () => () => {}, connectionSeq: 0 }),
+}))
 vi.mock("@/routes/client-providers", () => ({
   QueryInvalidationBridge: () => null,
   PhoneNoticesBridge: () => null,

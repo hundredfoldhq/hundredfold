@@ -51,7 +51,8 @@ describe("a credential header after a written line break", () => {
         for (const lineBreak of ["\n", "\r\n"]) expectHidden(`${first}aaaa1111bbbb${lineBreak}${second}${VALUE}`);
       }
     }
-  });
+    // Many cases, each redacted as text and inside other forms: more than the default limit on a busy machine.
+  }, 30_000);
 
   it("is hidden under a bootstrap grant's name as a key", () => {
     for (const name of ["bootstrapGrant", "bootstrap_grant", "bootstrap-grant"]) expectHidden(`ok\n${name}: ${VALUE}`);
