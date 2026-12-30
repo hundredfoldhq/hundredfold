@@ -3,9 +3,11 @@
 import { useId, useState, type ReactNode } from "react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { HumanAvatar } from "@/components/ui/human-avatar"
 import { Lock, Trash2 } from "@/components/ui/icon"
 import type { MemoryEntryWire, MemoryStoreWire } from "@/lib/memory-api"
 import { takesEntries } from "./labels"
+import type { MoveAsk } from "./outcomes"
 import { StoresUnread } from "./stores-unread"
 
 function Confirm({ phone, title, alert, onClose, children }: { phone: boolean; title: string; alert?: boolean; onClose: () => void; children: ReactNode }) {
@@ -31,7 +33,9 @@ export interface MoveDialogProps {
   phone: boolean
   moving: boolean
   failure: string | null
-  onMove: (store: MemoryStoreWire) => void
+  /** A move out of a private store that waits for a yes. */
+  ask?: MoveAsk
+  onMove: (store: string, storeName: string) => void
   onClose: () => void
 }
 
@@ -76,12 +80,68 @@ function Stores(props: MoveDialogProps & { picked: string | null; onPick: (id: s
   return <Choices entry={props.entry} stores={props.stores} picked={props.picked} onPick={props.onPick} />
 }
 
+const people = (count: number): string => (count === 1 ? "1 person" : `${count.toLocaleString("en-GB")} people`)
+
+/** Who will be able to read it: by name as far as the mover may be told, and counted past that. */
+function Readers({ ask }: { ask: MoveAsk }) {
+  const { readers, otherReaders, storeName } = ask
+  if (readers.length === 0) {
+    return (
+      <p className="mem-dlg__p">
+        {otherReaders > 0 ? `In ${storeName}, ${people(otherReaders)} you do not share a board with will be able to read it.` : `No person will be able to read it in ${storeName}.`}
+      </p>
+    )
+  }
+  return (
+    <>
+      <p className="mem-dlg__p">In <strong>{storeName}</strong>, these people will be able to read it:</p>
+      <ul className="mem-readers">
+        {readers.map((name, index) => (
+          // Two people may share a name.
+          <li key={index}><span aria-hidden><HumanAvatar name={name} size={24} round /></span><span>{name}</span></li>
+        ))}
+        {otherReaders > 0 && <li className="mem-readers__more">and {people(otherReaders)} you do not share a board with</li>}
+      </ul>
+    </>
+  )
+}
+
+/** The second step of a move out of a private store: what will be read, and by whom. */
+function MoveOut({ entry, ask, moving, onMove, onClose }: Pick<MoveDialogProps, "entry" | "moving" | "onMove" | "onClose"> & { ask: MoveAsk }) {
+  // What was on screen when it was asked: words that change under the dialog are not shown to others by a press meant for the old.
+  const [read] = useState(entry.version)
+  const changed = entry.version !== read
+  const agents = ask.store === "company" ? "Every agent will be able to recall it too." : `Agents working on ${ask.storeName} will recall it too.`
+  return (
+    <>
+      <p className="mem-quote">{entry.text}</p>
+      <Readers ask={ask} />
+      <p className="mem-dlg__p mem-say--quiet">{agents} Whoever cannot read {entry.storeName} is not told that it came from there, or what it said before.</p>
+      {changed && !moving && <p className="mem-error" role="alert">This entry changed while this was open. The text above is as it is now.</p>}
+      <div className="mem-dlg__f">
+        <Button variant="secondary" autoFocus onClick={onClose}>{moving ? "Close" : "Cancel"}</Button>
+        <Button aria-disabled={moving || undefined} onClick={() => { if (!moving) onMove(ask.store, ask.storeName) }}>
+          {moving ? "Moving…" : changed ? "Move it anyway" : "Move and let them read it"}
+        </Button>
+      </div>
+    </>
+  )
+}
+
 export function MoveDialog(props: MoveDialogProps) {
-  const { entry, stores, phone, moving, failure, onMove, onClose } = props
+  const { entry, stores, phone, moving, failure, ask, onMove, onClose } = props
   const [picked, setPicked] = useState<string | null>(null)
   const chosen = stores.find((store) => store.id === picked && store.id !== entry.store && takesEntries(store)) ?? null
   // Picked, and then closed or taken from this viewer.
   const gone = picked !== null && picked !== entry.store && chosen === null && !props.unread
+  // One dialog for both steps, so that the focus stays in it.
+  if (ask) {
+    return (
+      <Confirm phone={phone} title={`Move this out of ${entry.storeName}?`} onClose={onClose}>
+        <MoveOut entry={entry} ask={ask} moving={moving} onMove={onMove} onClose={onClose} />
+      </Confirm>
+    )
+  }
   return (
     <Confirm phone={phone} title="Move entry" onClose={onClose}>
       <p className="mem-dlg__p mem-say--quiet">It keeps its history. Agents recall it from the new store from now on.</p>
@@ -89,7 +149,7 @@ export function MoveDialog(props: MoveDialogProps) {
       <Problems gone={gone} failure={failure} />
       <div className="mem-dlg__f">
         <Button variant="secondary" onClick={onClose}>{moving ? "Close" : "Cancel"}</Button>
-        <Button aria-disabled={moving || !chosen || undefined} onClick={() => { if (!moving && chosen) onMove(chosen) }}>
+        <Button aria-disabled={moving || !chosen || undefined} onClick={() => { if (!moving && chosen) onMove(chosen.id, chosen.name) }}>
           {moveWords(moving, chosen)}
         </Button>
       </div>

@@ -10,11 +10,13 @@ import { UNCONFIRMED, useAddDraft } from "./add-draft"
 import { AddEntry } from "./add-entry"
 import { ActivityList, Degraded, EntriesList, Notices } from "./column"
 import { EntryPanel } from "./entry-panel"
+import { dropEdits } from "./edit-draft"
 import { useFilterFields } from "./filter-fields"
 import type { MemoryState } from "./filters"
 import { storeNamer } from "./history"
 import { takesEntries } from "./labels"
-import { forgetDone, useOutcomes } from "./outcomes"
+import { forgetDone, forgetOutside, useOutcomes } from "./outcomes"
+import { PrivateNote } from "./private-note"
 import { StoreSelect, StoreSheetButton } from "./store-switcher"
 import { MemoryTabs } from "./tabs"
 import { DesktopToolbar, PhoneToolbar, type ToolbarProps } from "./toolbar"
@@ -69,6 +71,16 @@ function useReturnToRow(entry: string | null) {
   }, [entry])
 }
 
+/** Once the stores are read afresh, the words of any entry in one the viewer no longer reads are dropped. */
+function useForgetLost(viewer: string, { stores, unread, retrying }: ReturnType<typeof useMemoryStores>) {
+  useEffect(() => {
+    if (unread !== null || retrying) return
+    const readable = new Set(stores.map((store) => store.id))
+    dropEdits(viewer, (store) => !readable.has(store))
+    forgetOutside(viewer, readable)
+  }, [viewer, stores, unread, retrying])
+}
+
 function useMemoryPage(phone: boolean) {
   const member = useMember()
   // Each owner account is the operator, and still its own person here.
@@ -77,6 +89,7 @@ function useMemoryPage(phone: boolean) {
   const { filters, setFilters, adding, entry, tab, activity: picked, closeEntry } = address
   const read = useMemoryStores()
   const { stores } = read
+  useForgetLost(viewer, read)
   const list = useMemoryList(filters, STATE[tab], tab !== "activity")
   const activity = useActivity({ ...picked, store: filters.store }, tab === "activity")
   const seen = useSeenWriters(list.entries)
@@ -165,8 +178,10 @@ const notAdded = (why: string): string => (why === UNCONFIRMED
   : "Your entry was not added. Its text is kept in New entry.")
 
 function Column({ page, phone }: { page: Page; phone: boolean }) {
+  const shown = page.stores.find((each) => each.id === page.filters.store)
   return (
     <div className="mem-col">
+      {shown?.private && <PrivateNote store={shown} member={!!page.member} />}
       {(page.tab === "entries" || page.tab === "pinned") && <Degraded status={page.status} degraded={page.list.degraded} />}
       <p className="mem-added" role="status">{page.added && `Added to ${page.added}.`}</p>
       {page.words.draft.failed && !page.adding && <p className="mem-added mem-error" role="alert">{notAdded(page.words.draft.failed)}</p>}

@@ -9,14 +9,15 @@ import {
 } from "@/lib/memory-api"
 import { refreshMemory } from "@/lib/memory-refresh"
 import { keepEdit, refusedEdit, sentEdit, settleEdit, unansweredEdit } from "./edit-draft"
-import { forget, record } from "./outcomes"
+import { forget, record, type MoveAsk } from "./outcomes"
 
 export type EntryAction =
   | { type: "save"; patch: { text?: string; kind?: MemoryKind }; version: number }
   | { type: "archive"; version: number }
   | { type: "restore"; version: number }
   | { type: "pin"; pinned: boolean }
-  | { type: "move"; store: string; storeName: string; version: number }
+  /** `ask` is the question this move answers yes to: without it, a move out of a private store is asked about first. */
+  | { type: "move"; store: string; storeName: string; version: number; ask?: MoveAsk }
   | { type: "delete"; version: number }
 
 export const entryKey = (id: string) => ["memory", "entry", id]
@@ -30,7 +31,7 @@ function request(id: string, action: EntryAction): Promise<Answer> {
     case "archive": return memoryApi.archive(id, action.version)
     case "restore": return memoryApi.restore(id, action.version)
     case "pin": return memoryApi.pin(id, action.pinned)
-    case "move": return memoryApi.move(id, action.store, action.version)
+    case "move": return action.ask ? memoryApi.move(id, action.store, action.version, true) : memoryApi.move(id, action.store, action.version)
     case "delete": return memoryApi.remove(id, action.version)
   }
 }
@@ -76,7 +77,7 @@ function drop(client: QueryClient, id: string): void {
   client.setQueriesData<MemoryListWire>({ queryKey: ["memory", "search"] }, (data) => data && without(data))
 }
 
-async function succeeded(client: QueryClient, { viewer, id, action }: Sent, answer: Answer): Promise<void> {
+async function succeeded(client: QueryClient, { viewer, id, action, from }: Sent, answer: Answer): Promise<void> {
   // A read still on its way may have been asked before the change, and would put the old entry back.
   await client.cancelQueries({ queryKey: entryKey(id), exact: true })
   const deleted = action.type === "delete"
@@ -92,7 +93,8 @@ async function succeeded(client: QueryClient, { viewer, id, action }: Sent, answ
     client.setQueryData<MemoryDetailWire>(entryKey(id), (old) => old && patched(old, entry))
     if (action.type === "save") settleEdit(viewer, id, action.patch, entry)
   }
-  record(viewer, { entryId: id, ok: true, words: successWords(action), about: named, deleted })
+  const store = deleted ? from : (answer as { entry: MemoryEntryWire }).entry.store
+  record(viewer, { entryId: id, ok: true, words: successWords(action), about: named, deleted, store })
   refreshMemory(client)
 }
 
@@ -101,6 +103,8 @@ interface Sent {
   id: string
   action: EntryAction
   about?: string
+  /** The store the entry was in when the change was asked for. */
+  from?: string
   /** A save went out while an earlier one was still owed a read. */
   owing?: boolean
 }
@@ -115,15 +119,24 @@ async function settleUnsaved(client: QueryClient, { viewer, id, owing }: Sent, e
   await client.refetchQueries({ queryKey: entryKey(id), exact: true })
 }
 
+/** What the gateway wants answered before it moves an entry out of a private store, or null for any other refusal. */
+function asked(action: EntryAction, error: unknown): MoveAsk | null {
+  if (action.type !== "move" || !(error instanceof MemoryApiError) || error.code !== "confirm_move") return null
+  return { store: action.store, storeName: action.storeName, readers: error.readers ?? [], otherReaders: error.otherReaders ?? 0 }
+}
+
 async function failed(client: QueryClient, sent: Sent, error: unknown): Promise<void> {
-  const { viewer, id, action, about } = sent
+  const { viewer, id, action, about, from: store } = sent
+  const ask = asked(action, error)
+  // Nothing was changed and nothing is out of date: it is a question.
+  if (ask) return record(viewer, { entryId: id, ok: false, words: "It was not moved: confirm who will be able to read it first.", about, store, ask })
   const current = error instanceof MemoryApiError ? error.current : undefined
   if (current) {
     await client.cancelQueries({ queryKey: entryKey(id), exact: true })
     client.setQueryData<MemoryDetailWire>(entryKey(id), (old) => old && patched(old, current))
   }
   if (action.type === "save") await settleUnsaved(client, sent, error)
-  record(viewer, { entryId: id, ok: false, words: failureWords(action, error), about })
+  record(viewer, { entryId: id, ok: false, words: failureWords(action, error), about, store })
   // The entry, or what may be done to it, is not what the page thought.
   refreshMemory(client)
 }
@@ -134,14 +147,14 @@ export function sendAction(client: QueryClient, sent: Sent): Promise<boolean> | 
   const mutationKey = actionKey(id)
   if (client.isMutating({ mutationKey, exact: true }) > 0) return null
   forget(viewer, id)
-  const asked = action.type === "save" ? { ...sent, owing: sentEdit(viewer, id, action.patch) } : sent
+  const out = action.type === "save" ? { ...sent, owing: sentEdit(viewer, id, action.patch) } : sent
   // A read on its way could be answered "no such entry" while the delete is still to be.
   if (action.type === "delete") void client.cancelQueries({ queryKey: entryKey(id), exact: true })
   const mutation = client.getMutationCache().build<Answer, unknown, EntryAction, unknown>(client, {
     mutationKey,
     mutationFn: () => request(id, action),
-    onSuccess: (answer) => succeeded(client, asked, answer),
-    onError: (error) => failed(client, asked, error),
+    onSuccess: (answer) => succeeded(client, out, answer),
+    onError: (error) => failed(client, out, error),
   })
   return mutation.execute(action).then(() => true, () => false)
 }
@@ -153,5 +166,5 @@ export function useEntryActions(viewer: string, id: string) {
     filters: { mutationKey: actionKey(id), exact: true, status: "pending" },
     select: (mutation) => mutation.state.variables as EntryAction,
   })[0] ?? null
-  return { pending, send: (action: EntryAction, about?: string) => sendAction(client, { viewer, id, action, about }) }
+  return { pending, send: (action: EntryAction, about?: string, from?: string) => sendAction(client, { viewer, id, action, about, from }) }
 }

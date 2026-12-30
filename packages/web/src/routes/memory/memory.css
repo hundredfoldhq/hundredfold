@@ -190,6 +190,12 @@
 .mem-dlg__p { font-size: 0.875rem; line-height: 1.5; }
 .mem-dlg__p.mem-say--quiet { font-size: 0.8125rem; }
 .mem-quote { padding: 8px 12px; border-radius: 12px; background: var(--surface-secondary); font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.mem-readers { display: flex; flex-direction: column; gap: 8px; }
+.mem-readers li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 0.875rem; overflow-wrap: anywhere; }
+.mem-readers__more { color: var(--muted); }
+.mem-note p { min-width: 0; overflow-wrap: anywhere; }
+.mem-note button { display: inline; padding: 0; border: 0; background: none; font: inherit; font-weight: 500; color: var(--accent-soft-foreground); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.mem[data-phone] .mem-note button { display: inline-flex; align-items: center; min-height: 44px; }
 .mem-dlg__f { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 .mem-dlg[data-phone] .mem-dlg__f { flex-direction: column-reverse; flex-wrap: nowrap; align-items: stretch; }
 .mem-dlg[data-phone] .button { flex: none; width: 100%; min-height: 44px; }

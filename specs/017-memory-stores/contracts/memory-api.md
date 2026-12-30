@@ -196,6 +196,8 @@ room kept for entries holding only some words is a share of the page, so a large
 Every store the viewer may read: the company's when it is theirs, and every department's **whether or not anything
 has been written to it**, with counts of 0. An archived department's store is listed only while it has been used.
 Company first, then by name. `entries` counts live entries, pinned ones among them.
+`closed` says that a department is archived and nothing else: the personal store of somebody whose account is disabled
+or gone is listed to nobody, since its owner cannot sign in and a personal board has no other person on it.
 
 ### `GET /activity` (P, phase 2)
 

@@ -1,5 +1,5 @@
 /* One entry's details and everything that can be done to it. Keyed by the entry's id by whoever draws it. */
-import { useRef, useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Skeleton } from "@/components/ui/skeleton"
 import type { MemoryDetailWire, MemoryStoreWire } from "@/lib/memory-api"
@@ -39,9 +39,12 @@ function useEntryPanel({ id, viewer, onClose }: EntryPanelProps) {
   const edited = useRef(false)
   if (draft) edited.current = true
   const pressed = useRef(false)
-  const about = read.data?.entry.text
-  const run = (action: EntryAction) => actions.send(action, about)
-  const change = (next: EditDraft | null) => keepEdit(viewer, id, next)
+  const shown = read.data?.entry
+  const run = (action: EntryAction) => actions.send(action, shown?.text, shown?.store)
+  const change = (next: EditDraft | null) => keepEdit(viewer, id, next && shown ? { ...next, from: { store: shown.store, private: shown.private } } : next)
+  // Words typed over a private entry that can no longer be read go with it: they began as its text.
+  const lost = read.gone && draft?.from?.private === true
+  useEffect(() => { if (lost) keepEdit(viewer, id, null) }, [lost, viewer, id])
   const close = () => {
     // What was said here has been seen. An edit nothing was typed into is over; one with words in it waits for them.
     if (outcome) forget(viewer, id)
@@ -84,7 +87,7 @@ function Gone({ draft, onDiscard }: { draft: EditDraft | null; onDiscard: () => 
   return (
     <div className="mem-form">
       <p className="mem-say">This entry is not there any more, or it is not yours to read.</p>
-      {draft?.text && (
+      {draft?.text && !draft.from?.private && (
         <>
           <div className="mem-fld">
             <span>Your text, not saved</span>
@@ -168,11 +171,16 @@ function Dialogs({ panel, data, props }: { panel: Panel; data: MemoryDetailWire;
   const close = () => setDialog(null)
   const then = (sent: Promise<boolean> | null) => void sent?.then((done) => { if (done) close() })
   if (dialog === "move") {
+    // Asked of this viewer and not answered yet, or answered and on its way.
+    const ask = outcome?.ask ?? (pending?.type === "move" ? pending.ask : undefined)
+    const move = (store: string, storeName: string) => then(panel.run({ type: "move", store, storeName, version: data.entry.version, ask }))
     return (
       <MoveDialog
         entry={data.entry} stores={props.stores} unread={props.unread} onRetry={props.onRetryStores} retrying={props.retryingStores}
-        phone={props.phone} moving={pending?.type === "move"} failure={failure} onClose={close}
-        onMove={(store) => then(panel.run({ type: "move", store: store.id, storeName: store.name, version: data.entry.version }))}
+        phone={props.phone} moving={pending?.type === "move"} failure={failure} ask={ask}
+        // A question put aside is not reported as a failure later.
+        onClose={() => { if (ask) forget(props.viewer, data.entry.id); close() }}
+        onMove={move}
       />
     )
   }

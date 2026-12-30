@@ -2,7 +2,7 @@
 import { useQuery } from "@tanstack/react-query"
 import { memoryApi } from "@/lib/memory-api"
 import { refused } from "@/lib/memory-refresh"
-import { owedRead, settleFailedEdit } from "./edit-draft"
+import { owedRead, placeEdit, settleFailedEdit } from "./edit-draft"
 import { entryKey } from "./entry-actions"
 import { FRESH, useStanding } from "./use-memory"
 
@@ -12,6 +12,7 @@ async function readEntry(viewer: string, id: string) {
   const owed = owedRead(viewer, id)
   const detail = await memoryApi.entry(id)
   if (owed && owedRead(viewer, id) === owed) settleFailedEdit(viewer, id, detail.entry)
+  placeEdit(viewer, id, detail.entry)
   return detail
 }
 
