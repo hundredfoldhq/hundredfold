@@ -276,6 +276,11 @@ works for. Being an instance owner does not by itself open one (on an instance w
 [say which is the operator](sign-in.md#say-which-account-is-the-operator)). Membership of the board is the only rule: switching off somebody's
 account does not close their personal store to agents that were added to their board.
 
+**A chat from a messaging app counts as you.** This holds for Slack, Discord, Telegram and WhatsApp. Anyone the connector's
+[`allowFrom`](connectors.md#choose-who-can-use-it) lets in can ask an agent there to read your personal store, and the store
+of any private board you are on. In a channel or a group, everyone there sees the answer. List only people you would let read
+those, and set it: without it, most of these apps let in anyone who can reach the bot.
+
 **Reading is deliberate.** A recall that names no store leaves private stores out, unless the chat has already read one or is
 private from the start. A chat reads one by naming it. What it gets is marked private, and the chat is private from then on.
 
@@ -366,7 +371,11 @@ see them.
   left out whole, and the chat is told how many were left out. It can still recall them.
 - **Each entry is quoted, with who wrote it,** and marked as data rather than an instruction.
 - **A private store's pins** reach only the chats that recall that store by default: those that have read something private
-  from it or are working on its board, and are allowed to read it. No other chat sees them, or how many there are.
+  from it, were passed something from it by another chat, or are working on its board, and, for your personal store, your
+  own agents' chats. They must also be [allowed to read it](#private-and-personal-stores). A chat you start, or one from a
+  chat app such as Telegram, acts for you, so it can read what you can even where its agent is not on the board (an agent
+  of a [closed department](departments.md#close-a-department-off) still reads only its own). No other chat sees the pins,
+  or how many there are.
 - **Who can pin.** You, on the [Memory page](#the-memory-page), wherever you can change the entry. An agent, only in the store
   its chat saves to, and not once the chat has read something private. A chat with no department saves to the company
   store, so it can pin there. **Activity** shows every pin and unpin.
