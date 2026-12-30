@@ -1083,7 +1083,8 @@ function ChatPage() {
       cliModeAvailable={cliModeAvailable}
       viewSwitchLocked={viewSwitchLocked}
       cliTitle={cliTitle}
-      setAndPersistViewMode={paneState.setViewMode}
+      // A page or a document over the chat leaves no chat in front for the Chat/CLI choice to act on.
+      setAndPersistViewMode={frontIsDoc && !frontChatId && !newChatInFront ? undefined : paneState.setViewMode}
       onDuplicate={handleDuplicate}
       duplicatePending={duplicateSessionMutation.isPending}
       onArchive={handleArchiveSession}
