@@ -166,7 +166,7 @@ describe("opening the earlier one again", () => {
     s.sweep();
     expect(s.statusOf(L)).toBe("cancelled");
     s.transition(E, "backlog", "operator", { human: true });
-    s.series.sweepOneSeries({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, earlier, E);
+    s.series.sweepOneSeries({ db: s.h.db, config: s.h.context.getConfig(), now: Date.now() }, earlier, { raisedBy: E });
     expect(s.statusOf(L)).toBe("backlog");
   });
 

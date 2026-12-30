@@ -20,6 +20,7 @@ import { holdingBack } from "./orders/between.js";
 import { setAsideOrders } from "./orders/fix.js";
 import { ownerReadsEndOf, readsEndOf } from "./orders/readers.js";
 import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
+import { occurrenceOfTodo, settleAfterChange } from "./series.js";
 import { buildSnapshot } from "./snapshot.js";
 import { ownerTimeZone } from "./store.js";
 import { readDateInput } from "./time.js";
@@ -178,10 +179,14 @@ const FIXES: Record<FixKind, (write: FixWrite) => void> = {
 function setAsideOrder({ db, body, item, owner, caller, r }: FixWrite): void {
   const reads = readsEndOf(db, caller, r.deps.visibility());
   const { snapshot } = buildSnapshot(db, owner, r.deps.getConfig());
+  const author = authorOf(caller, owner, "Quick fix");
   setAsideOrders({
-    db, owner, author: authorOf(caller, owner, "Quick fix"), reads, ownerReads: ownerReadsEndOf(db, owner),
+    db, owner, author, reads, ownerReads: ownerReadsEndOf(db, owner),
     offered: holdingBack(db, snapshot, item.id, reads),
   }, body.orderIds);
+  // An order set aside for the whole repeat may be what still held an earlier day of it.
+  const repeat = occurrenceOfTodo(db, item.id)?.seriesId;
+  if (repeat) settleAfterChange({ db, config: r.deps.getConfig(), now: Date.now() }, repeat, author);
 }
 
 /** A fix is its person's choice: it changes what they set, so a session does not make it. */

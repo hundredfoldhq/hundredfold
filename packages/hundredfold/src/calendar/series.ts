@@ -608,16 +608,21 @@ function sweepOne(ctx: SweepContext, series: Series): SweepResult {
   }
 }
 
-/**
- * The same for one series, as a change to it is saved, so its next occurrence is on the board at once. `raisedBy` is the
- * Todo of it whose change asked for this.
- */
-export function sweepOneSeries(ctx: SweepContext, seriesId: string, raisedBy?: string): SweepResult {
+/** What asked for a look at one series: a Todo of it that was closed or opened again, or whoever saved a change to it. */
+export type AskedBy = Pick<SettleScope, "raisedBy" | "changedBy">;
+
+/** The same for one series, as a change to it is saved, so its next occurrence is on the board at once. */
+export function sweepOneSeries(ctx: SweepContext, seriesId: string, askedBy: AskedBy = {}): SweepResult {
   const series = calendarOn(ctx.config) ? readSeries(ctx.db, seriesId) : undefined;
   if (!series) return { made: 0, skipped: 0 };
   reconcileOccurrences(ctx.db, ctx.now, seriesId);
   const swept = sweepOne(ctx, series);
-  return { made: swept.made, skipped: swept.skipped + settlePairsQuietly(ctx, { of: seriesId, ...(raisedBy ? { raisedBy } : {}) }) };
+  return { made: swept.made, skipped: swept.skipped + settlePairsQuietly(ctx, { of: seriesId, ...askedBy }) };
+}
+
+/** A series was deleted, or an order of it set aside, with nothing of it to make: what that releases returns in the name of who did it. */
+export function settleAfterChange(ctx: SweepContext, seriesId: string, changedBy: ChangeAuthor): void {
+  if (calendarOn(ctx.config)) settlePairsQuietly(ctx, { of: seriesId, changedBy });
 }
 
 /* ── Views ──────────────────────────────────────────────────────────────────── */

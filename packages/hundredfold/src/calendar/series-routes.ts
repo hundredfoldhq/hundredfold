@@ -27,7 +27,7 @@ import { toldSeriesProject, withSeriesProject } from "./series-project.js";
 import { hasOneDayPeriod, isSeriesRule, runningPeriodStart, samePeriods, type SeriesRule } from "./series-rule.js";
 import {
   DEFAULT_LEAD_MIN, endSeries, listSeries, MAX_LEAD_MIN, MAX_STACK_LIMIT, MAX_START_AGE_DAYS, newSeriesId, occurrenceOfTodo, owedFromAfter,
-  listSeriesUnder, readSeries, rearmAfterChange, seriesView, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
+  listSeriesUnder, readSeries, rearmAfterChange, seriesView, settleAfterChange, skipByHand, sweepOneSeries, withheldSeries, writeSeries, type Series, type SeriesKind, type SeriesTemplate,
 } from "./series.js";
 import {
   authorOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, requireTodoWrite, type CalendarRequest, type CalendarRoute,
@@ -576,7 +576,7 @@ async function patchSeries(r: CalendarRequest): Promise<void> {
   const version = changeVersion(write.db, "series", series.id);
   const ctx = { db: write.db, config: r.deps.getConfig(), now };
   if (next) rearmAfterChange(ctx, series, readSeries(write.db, series.id)!);
-  sweepOneSeries({ ...ctx, afterSave: true }, series.id);
+  sweepOneSeries({ ...ctx, afterSave: true }, series.id, { changedBy: author(write, series.owner) });
   json(r.res, { series: viewFor(r, write.db, write.caller, readSeries(write.db, series.id)!, tellingAt(r, write.db, write.caller, now)), version });
 }
 
@@ -591,7 +591,10 @@ async function removeSeries(r: CalendarRequest): Promise<void> {
   // Whatever skipping on its own would refuse this caller is left open: a board they may not read or write, live work.
   const visibility = r.deps.visibility();
   const mayClose = closeOpen ? (todoId: string) => visibility.canReadTodo(todoId) && r.deps.mayClose(todoId) && r.deps.liveWork(todoId) === undefined : undefined;
-  json(r.res, { deleted: true, ...endSeries(write.db, authorOf(write.caller, series.owner, reason), series, mayClose) });
+  const by = authorOf(write.caller, series.owner, reason);
+  const ended = endSeries(write.db, by, series, mayClose);
+  settleAfterChange({ db: write.db, config: r.deps.getConfig(), now: Date.now() }, series.id, by);
+  json(r.res, { deleted: true, ...ended });
 }
 
 function listOwnSeries(r: CalendarRequest): void {
