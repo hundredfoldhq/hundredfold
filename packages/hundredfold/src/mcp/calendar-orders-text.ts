@@ -15,7 +15,7 @@ export function endWords(end: EndRef | null | undefined): string {
   return end.type === "series" ? `"${oneLine(end.title)}" (repeat ${end.id})` : `${end.id} ${oneLine(end.title)}`;
 }
 
-const AFTER_KINDS: Readonly<Record<EdgeKind, string>> = { after: "comes after", must_after: "must come after", blocked_by: "blocked by" };
+const AFTER_KINDS: Readonly<Record<EdgeKind, string>> = { after: "Comes after", must_after: "Must come after", blocked_by: "Blocked by" };
 const BEFORE_KINDS: Readonly<Record<EdgeKind, string>> = { after: "comes after it", must_after: "must come after it", blocked_by: "is blocked by it" };
 
 /** Why an order does not simply count. Told as a fact of the order, so that it is true of a later one that is closed too. */
@@ -38,17 +38,16 @@ const note = (state: OrderState): string => (STATE_WORDS[state] ? `, ${STATE_WOR
 /** One that is its repeat's is changed there, not on this Todo. */
 const where = (from: "series" | undefined): string => (from ? ", set on its repeat" : "");
 
-const afterWords = ({ id, kind, state, from, earlier }: AfterEntry): string =>
-  `${AFTER_KINDS[kind]} ${endWords(earlier)} [${id}${note(state)}${where(from)}]`;
+const afterLine = ({ id, kind, state, from, earlier }: AfterEntry): string =>
+  `${AFTER_KINDS[kind]} ${endWords(earlier)} [${id}]${note(state)}${where(from)}`;
 
-const beforeWords = ({ id, kind, state, from, later }: BeforeEntry): string =>
-  `${endWords(later)} ${BEFORE_KINDS[kind]} [${id}${note(state)}${where(from)}]`;
+const beforeLine = ({ id, kind, state, from, later }: BeforeEntry): string =>
+  `${endWords(later)} ${BEFORE_KINDS[kind]} [${id}]${note(state)}${where(from)}`;
 
-/** ` Order: …`, or nothing where there is none. */
-export function ordersText(orders: OrdersReply | undefined): string {
+/** A line for each order, both ways round, under the line of what has them; nothing where there is none. */
+export function ordersText(orders: OrdersReply | undefined, indent = ""): string {
   if (!orders) return "";
-  const said = [...orders.after.map(afterWords), ...orders.before.map(beforeWords)];
-  if (said.length === 0) return "";
-  const held = orders.held ? " Held: the earlier one was cancelled, and a person has to choose what happens." : "";
-  return ` Order: ${said.join("; ")}.${held}`;
+  const lines = [...orders.after.map(afterLine), ...orders.before.map(beforeLine)];
+  if (orders.held) lines.push("Held: a person has to choose what happens.");
+  return lines.map((line) => `\n${indent}${line}`).join("");
 }

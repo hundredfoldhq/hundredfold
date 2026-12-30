@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { call, expectStatus, MONDAY, planned, startCalendar, stopCalendar } from "../../calendar/__tests__/placement-harness.js";
-import { clearPrivacy, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
+import { clearPrivacy, grantEmployee, makePrivate } from "../../calendar/__tests__/private-boards-fixture.js";
+import { boardsOfSession } from "../../calendar/privacy/marks.js";
 import { mcpClient, type McpClient } from "../../calendar/__tests__/mcp-client.js";
 import { clean, link, todo } from "../../calendar/orders/__tests__/harness.js";
 import { writeScopedOrg } from "../../gateway/__tests__/department-scope-harness.js";
@@ -47,28 +48,42 @@ describe("a Todo's orders", () => {
     const [write, send] = [await todo("Write"), await todo("Send")];
     const set = await setTodo(send, { orders: [{ do: "set", earlier: write, kind: "after" }] });
     const order = idIn(set, "ord");
-    expect(set).toContain(`Order: comes after ${write} Write [${order}].`);
+    expect(set.split("\n").slice(1)).toEqual([`Comes after ${write} Write [${order}]`]);
     const version = () => db.prepare("SELECT version FROM work_items WHERE id = ?").get(send);
     const before = version();
-    expect(await setTodo(send)).toContain(`comes after ${write} Write [${order}].`);
-    expect(await setTodo(write)).toContain(`Order: ${send} Send comes after it [${order}].`);
+    expect((await setTodo(send)).split("\n").slice(1)).toEqual([`Comes after ${write} Write [${order}]`]);
+    expect((await setTodo(write)).split("\n").slice(1)).toEqual([`${send} Send comes after it [${order}]`]);
     expect(version()).toEqual(before);
     const removed = await setTodo(send, { orders: [{ do: "remove", order }] });
     expect(removed).toContain(`${send} on the calendar of @operator`);
-    expect(removed).not.toContain("Order:");
+    expect(removed.split("\n")).toHaveLength(1);
+  });
+
+  it("are read by the Todo's id alone, and anything more is a change the gateway judges", async () => {
+    const write = await todo("Write");
+    const version = () => db.prepare("SELECT version FROM work_items WHERE id = ?").get(write);
+    const before = version();
+    expect(await setTodo(write)).toContain(`${write} on the calendar of @operator`);
+    expect(await agent.calendar({ op: "set_todo", todoId: write, owner: "@operator" })).toContain(`${write} on the calendar of @operator`);
+    expect(await agent.calendar({ op: "set_todo", todoId: write, owner: "user:usr_000000000000" }))
+      .toBe(`Error: ${write} is on the calendar of @operator: leave owner out`);
+    expect(await agent.calendar({ op: "set_todo", todoId: write, reason: "as asked" })).toContain("must name at least one scheduling field");
+    expect(await setTodo(write, { order: [{ do: "set", earlier: write, kind: "after" }] })).toContain("Unsupported field: order");
+    expect(await setTodo(write, { confirm: false })).toContain("confirm must be true");
+    expect(version()).toEqual(before);
   });
 
   it("are set aside, counted again and replaced, and a link is said to be one", async () => {
     const [write, send, draft] = [await todo("Write"), await todo("Send"), await todo("Draft")];
     await link(write, send);
     const scheduled = await setTodo(send, { autoSchedule: true, estimateMin: 30 });
-    expect(scheduled).toContain(`Order: blocked by ${write} Write [link:${write}].`);
-    expect(await setTodo(send, { orders: [{ do: "set_aside", order: `link:${write}` }] })).toContain(`[link:${write}, set aside]`);
-    expect(await setTodo(send, { orders: [{ do: "count", order: write }] })).toContain(`[link:${write}].`);
+    expect(scheduled).toContain(`\nBlocked by ${write} Write [link:${write}]`);
+    expect(await setTodo(send, { orders: [{ do: "set_aside", order: `link:${write}` }] })).toContain(`[link:${write}], set aside`);
+    expect(await setTodo(send, { orders: [{ do: "count", order: write }] })).toMatch(new RegExp(`\\[link:${write}\\]$`));
     expect(await setTodo(send, { orders: [{ do: "remove", order: `link:${write}` }] })).toContain("A Blocked by link is removed from the Todo's links");
     const replaced = await setTodo(send, { orders: [{ do: "replace", order: write, earlier: draft }] });
-    expect(replaced).toContain(`blocked by ${write} Write [link:${write}, set aside]`);
-    expect(replaced).toContain(`must come after ${draft} Draft [${idIn(replaced, "ord")}]`);
+    expect(replaced).toContain(`\nBlocked by ${write} Write [link:${write}], set aside`);
+    expect(replaced).toContain(`\nMust come after ${draft} Draft [${idIn(replaced, "ord")}]`);
   });
 
   it("says a held one is for a person, and a closed one is only said to be cancelled", async () => {
@@ -77,8 +92,8 @@ describe("a Todo's orders", () => {
     await setTodo(post, { orders: [{ do: "set", earlier: write, kind: "after" }] });
     await expectStatus(call("POST", `/api/work-items/${write}/status`, { status: "cancelled" }), 200);
     const held = await setTodo(send);
-    expect(held).toMatch(new RegExp(`must come after ${write} Write \\[ord_[0-9a-f-]+, cancelled\\]\\. Held: .+ a person has to choose`));
-    expect(await setTodo(post)).toMatch(new RegExp(`comes after ${write} Write \\[ord_[0-9a-f-]+, cancelled\\]\\.`));
+    expect(held).toMatch(new RegExp(`\nMust come after ${write} Write \\[ord_[0-9a-f-]+\\], cancelled\nHeld: a person has to choose`));
+    expect(await setTodo(post)).toMatch(new RegExp(`\nComes after ${write} Write \\[ord_[0-9a-f-]+\\], cancelled$`));
     expect(await setTodo(post)).not.toContain("goes ahead");
   });
 
@@ -110,7 +125,7 @@ describe("what an agent may not open", () => {
     await setTodo(send, { orders: [{ do: "set", earlier: secret, kind: "after" }] });
     makePrivate(db, "home", { personalOwner: ana });
     const told = await setTodo(send);
-    expect(told).toContain("comes after a Todo you can't open [ord_");
+    expect(told).toContain("\nComes after a Todo you can't open [ord_");
     expect(told).not.toContain("zebrafish");
     expect(told).not.toContain(secret);
     expect(await setTodo(send, { orders: [{ do: "set", earlier: secret, kind: "must_after" }] })).toMatch(/\(404\): No such Todo/);
@@ -122,10 +137,59 @@ describe("what an agent may not open", () => {
     await setTodo(mine, { orders: [{ do: "set", earlier: theirs, kind: "after" }] });
     const held = await session("side-dev");
     const told = await setTodo(mine, undefined, held.client);
-    expect(told).toContain("comes after a Todo you can't open [ord_");
+    expect(told).toContain("\nComes after a Todo you can't open [ord_");
     expect(told).not.toContain("zebrafish");
     const unknown = await setTodo(mine, { orders: [{ do: "set", earlier: "HOM-999", kind: "after" }] }, held.client);
     expect(await setTodo(mine, { orders: [{ do: "set", earlier: theirs, kind: "after" }] }, held.client)).toBe(unknown);
+  });
+});
+
+describe("a private board's words", () => {
+  const PRIVATE = /^PRIVATE BOARD/;
+  const reader = async () => {
+    const granted = await session("eng-dev");
+    return { ...granted, marks: () => boardsOfSession(db, granted.id) };
+  };
+
+  it("mark whoever is told an earlier or a later Todo's title, by a read and by the reply to a write", async () => {
+    const send = await todo("Send");
+    const secret = await todo("zebrafish ledger", { department: "home" });
+    await setTodo(send, { orders: [{ do: "set", earlier: secret, kind: "after" }] });
+    makePrivate(db, "home");
+    grantEmployee(db, "home", "eng-dev");
+    const byRead = await reader();
+    const read = await setTodo(send, undefined, byRead.client);
+    expect(read).toMatch(PRIVATE);
+    expect(read).toContain(`Comes after ${secret} zebrafish ledger`);
+    expect(byRead.marks()).toEqual(["home"]);
+    const byWrite = await reader();
+    expect(await setTodo(send, { estimateMin: 30 }, byWrite.client)).toContain("zebrafish ledger");
+    expect(byWrite.marks()).toEqual(["home"]);
+  });
+
+  it("mark whoever is told the title of an earlier repeat on it", async () => {
+    const secret = idIn(await newRepeat("zebrafish walk", { board: "side-project" }), "ser");
+    await newRepeat("Practice", { orders: [{ do: "set", earlier: secret, kind: "after" }] });
+    makePrivate(db, "side-project");
+    grantEmployee(db, "side-project", "eng-dev");
+    const listing = await reader();
+    // Only the open board's repeats are asked for, so the private title reaches it through the order alone.
+    const listed = await repeats({ board: "platform" }, listing.client);
+    expect(listed).toContain(`Comes after "zebrafish walk" (repeat ${secret})`);
+    expect(listing.marks()).toEqual(["side-project"]);
+    expect(listed).toMatch(PRIVATE);
+  });
+
+  it("mark whoever lists a repeat that names one", async () => {
+    const secret = await todo("zebrafish ledger", { department: "home" });
+    await newRepeat("Practice", { orders: [{ do: "set", earlier: secret, kind: "must_after" }] });
+    makePrivate(db, "home");
+    grantEmployee(db, "home", "eng-dev");
+    const listing = await reader();
+    const listed = await repeats(undefined, listing.client);
+    expect(listed).toMatch(PRIVATE);
+    expect(listed).toContain(`Must come after ${secret} zebrafish ledger`);
+    expect(listing.marks()).toEqual(["home"]);
   });
 });
 
@@ -134,13 +198,13 @@ describe("a repeat's orders", () => {
     const warm = idIn(await newRepeat("Warm-up"), "ser");
     const made = await newRepeat("Practice", { orders: [{ do: "set", earlier: warm, kind: "after" }] });
     const practice = idIn(made, "ser");
-    expect(made).toContain(`Order: comes after "Warm-up" (repeat ${warm}) [${idIn(made, "ord")}].`);
+    expect(made).toContain(`\n  Comes after "Warm-up" (repeat ${warm}) [${idIn(made, "ord")}]`);
     const changed = await repeats({ id: practice, orders: [{ do: "set", earlier: warm, kind: "must_after" }] });
-    expect(changed).toContain(`must come after "Warm-up" (repeat ${warm})`);
+    expect(changed).toContain(`\n  Must come after "Warm-up" (repeat ${warm})`);
     expect(changed).toContain("An order applies at once, to its open Todos too.");
     expect(changed).not.toContain("from now on");
     const listed = await repeats();
-    expect(listed).toContain(`"Practice" (repeat ${practice}) must come after it`);
+    expect(listed).toContain(`\n  "Practice" (repeat ${practice}) must come after it`);
     expect(await repeats({ id: practice, paused: true, orders: [{ do: "set_aside", order: warm }] }))
       .toMatch(/from now on.+An order applies at once/);
     expect(await repeats({ id: practice, paused: false })).not.toContain("applies at once");
@@ -152,6 +216,6 @@ describe("a repeat's orders", () => {
     const days = db.prepare(`SELECT o.todo_id AS id, w.title FROM calendar_occurrences o JOIN work_items w ON w.id = o.todo_id
       WHERE o.period_start = ?`).all(MONDAY) as Array<{ id: string; title: string }>;
     const [first, second] = ["Warm-up", "Practice"].map((title) => days.find((day) => day.title === title)!.id);
-    expect(await setTodo(second)).toMatch(new RegExp(`comes after ${first} Warm-up \\[ord_[0-9a-f-]+, set on its repeat\\]`));
+    expect(await setTodo(second)).toMatch(new RegExp(`\nComes after ${first} Warm-up \\[ord_[0-9a-f-]+\\], set on its repeat`));
   });
 });

@@ -58,12 +58,31 @@ export function calendarsNamedIn(db: DatabaseType, body: unknown): string[] {
   return namesEvents(reply) || (memberIdOf(owner) !== undefined && givesWords(db, owner, reply)) ? [owner] : [];
 }
 
-/** The boards of the repeating Todos a reply carries: its `series`, and what a listed change to one was before and after. */
-export function seriesBoardsIn(body: unknown): string[] {
+/** A repeat an order names by its title (`EndRef`, calendar/orders/view.ts), which says nothing of its board. */
+function collectNamedRepeats(value: unknown, found: Set<string>): void {
+  if (!value || typeof value !== "object") return;
+  const { type, id } = value as { type?: unknown; id?: unknown };
+  if (type === "series" && typeof id === "string") found.add(id);
+  for (const entry of Object.values(value)) collectNamedRepeats(entry, found);
+}
+
+function namedRepeatBoards(db: DatabaseType, body: unknown): string[] {
+  const ids = new Set<string>();
+  collectNamedRepeats(body, ids);
+  if (ids.size === 0) return [];
+  return db.prepare("SELECT board FROM calendar_series WHERE id IN (SELECT value FROM json_each(?))").pluck().all(JSON.stringify([...ids])) as string[];
+}
+
+/**
+ * The boards of the repeating Todos a reply carries: its `series`, what a listed change to one was before and after, and
+ * those an order names.
+ */
+export function seriesBoardsIn(db: DatabaseType, body: unknown): string[] {
   const { series, changes } = (body ?? {}) as { series?: unknown; changes?: unknown };
   const changed = (Array.isArray(changes) ? changes : []) as Array<{ entity?: unknown; before?: unknown; after?: unknown } | null>;
   const images = [series, ...changed.flatMap((change) => (change?.entity === "series" ? [change.before, change.after] : []))].flat() as Array<{ board?: unknown } | null | undefined>;
-  return images.flatMap((image) => (typeof image?.board === "string" ? [image.board] : []));
+  const carried = images.flatMap((image) => (typeof image?.board === "string" ? [image.board] : []));
+  return [...carried, ...namedRepeatBoards(db, body)];
 }
 
 const PROJECT_ID = /^prj_[0-9a-f]{12}$/;

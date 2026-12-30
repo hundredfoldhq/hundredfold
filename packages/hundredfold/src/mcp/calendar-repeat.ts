@@ -61,8 +61,13 @@ function troubleText(problem: Row | null | undefined): string {
 /** Where its Todos are made: the board, or the project on it, as `board` takes it. */
 const placeText = (series: Row): string => String((series.project as Row | null | undefined)?.ref ?? series.board);
 
-/** One repeat as an agent reads it: its id first, then what it makes and when, then what is wrong with it. */
-export function seriesText(series: Row): string {
+/** One repeat as an agent reads it: its line, then a line for each of its orders. */
+export function seriesText(series: Row, after = ""): string {
+  return `${seriesLine(series)}${after}${ordersText(series.orders as OrdersReply | undefined, "  ")}`;
+}
+
+/** Its id first, then what it makes and when, then what is wrong with it. */
+function seriesLine(series: Row): string {
   const trouble = troubleText(series.problem as Row | null | undefined);
   const standing = standingText(series);
   if (series.private === true) {
@@ -73,7 +78,7 @@ export function seriesText(series: Row): string {
   const at = whenText(series, template);
   const kind = series.kind === "skippable" ? "skippable" : "must-do";
   const under = typeof series.parentId === "string" ? ` as sub-Todos of ${series.parentId}` : "";
-  return `${String(series.id)} "${oneLine(template.title) || "(untitled)"}" on ${placeText(series)}${under}, ${ruleText(series.rule as Row)}${at} from ${String(series.startsOn)}${to}, ${kind}${templateText(template)}: ${standing}.${trouble}${ordersText(series.orders as OrdersReply | undefined)}`;
+  return `${String(series.id)} "${oneLine(template.title) || "(untitled)"}" on ${placeText(series)}${under}, ${ruleText(series.rule as Row)}${at} from ${String(series.startsOn)}${to}, ${kind}${templateText(template)}: ${standing}.${trouble}`;
 }
 
 async function list(call: Call): Promise<string> {
@@ -134,7 +139,7 @@ async function write(call: Call): Promise<string> {
     : await send(call, "changing the repeating Todo", "PATCH", `/api/calendar/series/${segment(fields, "id", "repeat")}`, without(body, "owner"));
   const series = reply.series as Row;
   const lead = creating ? "Made repeating Todo" : fields.paused === true ? "Paused repeating Todo" : "Changed repeating Todo";
-  return `${lead} ${seriesText(series)}${creating ? "" : reachText(body)}`;
+  return `${lead} ${seriesText(series, creating ? "" : reachText(body))}`;
 }
 
 export async function repeat(call: Call): Promise<string> {

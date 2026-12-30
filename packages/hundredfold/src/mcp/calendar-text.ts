@@ -242,13 +242,7 @@ export function flexText(flexMin: unknown): string {
 const preferredPart = (view: Row): string | false =>
   !!view.preferredTime && (view.preferredFlexMin === ANY_TIME_FLEX ? "preferred time any time that day" : `preferred time around ${view.preferredTime}, ${flexText(view.preferredFlexMin)}`);
 
-/** A line with the Todo's orders after it, as a sentence of their own. */
-function withOrders(line: string, orders: unknown): string {
-  const said = ordersText(orders as OrdersReply | undefined);
-  return said ? `${line.replace(/\.$/, "")}.${said}` : line;
-}
-
-/** A Todo's scheduling fields in one line. */
+/** A Todo's scheduling fields in one line, then a line for each of its orders. */
 export function scheduleText(view: Row): string {
   const planned = plannedText(view.planned as Row | null | undefined);
   const line = `${view.todoId} on the calendar of ${view.owner}: ${[
@@ -262,5 +256,5 @@ export function scheduleText(view: Row): string {
     `${view.deadlineKind} deadline`,
     !!view.deadlineState && stateText(view.deadlineState),
   ].filter(Boolean).join(", ")}${planned ? `. ${planned}` : ""}${view.calendarEnabled === false ? `. ${NOT_ON}` : ""}`;
-  return withOrders(line, view.orders);
+  return `${line}${ordersText(view.orders as OrdersReply | undefined)}`;
 }
