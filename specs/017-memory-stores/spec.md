@@ -58,7 +58,7 @@ Projects (spec 018) and private boards (spec 013) are on `main`, and the operato
 - Q: Does a project get a store of its own? → A: no. Whoever sees a department sees its projects, so
   it would protect nothing and would hide what the department knows. Entries show their project,
   recall favours the session's own, and the page filters by it.
-- Q: What does the mark stop? → A (on the recommendation; the operator has yet to confirm it, plan Q3): only memory writes outside the private store. On `main` a mark
+- Q: What does the mark stop? → A (confirmed 2026-12-30): only memory writes outside the private store. On `main` a mark
   decides who reads a session and holds back no write, message or delegation. Company and
   department memory is different: other agents recall it later without asking.
 - Q: May an entry be deleted for good? → A: yes, from the archive only (FR-047).

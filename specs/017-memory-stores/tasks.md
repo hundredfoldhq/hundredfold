@@ -129,7 +129,7 @@ phase 1 to reach `main`, so that phase's PR does not carry it.
 
 ## Phase 3
 
-- [ ] T029 [K1] Starts only once plan Q3 is answered. Re-verify the private-board rows of plan §1 and correct the plan. Then lift M14's rule and its one-line section
+- [ ] T029 [K1] Re-verify the private-board rows of plan §1 and correct the plan. Then lift M14's rule and its one-line section
 - [ ] T030 [K1] Rule 1 and private stores in `G/memory/scope.ts` through `boardsOfSession`, `MarkedSession` and `Visibility`; several marks, the first by `first_at` through a new reader in `G/calendar/privacy/marks.ts`; FR-005a and FR-005b; a person's own agent by its mark alone, with no code of its own. Tests: a non-member marked by a reply recalls nothing of the store, unnamed or named; an employee of a private department with no Todo; a Todo's board turned private while a session works on it. No second membership or mark check anywhere in `G/memory/`
 - [ ] T031 [K1] A private recall: named only, marks before it answers, label and notice. The gateway's own mark recorder skips memory answers (`recordReceived`), so memory records this mark itself. By id, a private entry is not found unless the session is marked with its store and a member (FR-033). Tests: a failed mark answers nothing; read, edit, archive and a version conflict by id from an unmarked member and from a marked non-member
 - [ ] T032 [K1] Deposits: one path, two-field answer, background-only follow-up, and the personal board made when there is none. Tests: a session acting for a user on one board only; a disabled user; SC-004, and that the code path makes the same calls for an empty and a full store
