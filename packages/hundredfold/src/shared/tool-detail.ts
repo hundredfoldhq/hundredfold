@@ -67,6 +67,30 @@ function sharedLength(a: string, b: string): number {
   return at;
 }
 
+/** How much past what is shown is read to find a value that is left open. Short, as the redactor bounds how long one is. */
+const OPEN_VALUE_CONTEXT = 1_024;
+/** A quote that can close a value opened on an earlier line: not one that opens a later string. */
+const CLOSING_QUOTE = [/(?<![ \t([{,+])"(?=[\s;&|<>(),}\]]|$)|"(?=[\r\n]|$)/y, /(?<![ \t([{,+a-zA-Z])'(?=[\s;&|<>(),}\]]|$)|'(?=[\r\n]|$)/y];
+
+/**
+ * How far the redacted start of `text` stays as it is when a quoted value left open in it is closed, where the next
+ * quote of that kind further on can close one. Past that, it may show the lines of a value that runs past what was read.
+ */
+function lengthBeforeOpenValue(text: string, max: number): number {
+  const head = text.slice(0, max + OPEN_VALUE_CONTEXT);
+  let safe: string | undefined;
+  let length = max;
+  for (const closing of CLOSING_QUOTE) {
+    const quote = closing.source.includes('"') ? '"' : "'";
+    closing.lastIndex = text.indexOf(quote, head.length);
+    if (closing.lastIndex < 0 || !closing.test(text)) continue;
+    safe ??= redactLargeText(head);
+    const shared = sharedLength(safe, redactLargeText(head + quote));
+    if (shared < safe.length) length = Math.min(length, shared);
+  }
+  return length;
+}
+
 /** The first `max` characters of `text`, redacted. Redaction comes first: a cut can part a secret from what names it. */
 export function redactedStart(text: string, max: number): string {
   const read = max + 2 * CUT_CONTEXT;
@@ -74,10 +98,7 @@ export function redactedStart(text: string, max: number): string {
   // Redaction shortens what it reads, which can bring the end of the part read in among the first `max` characters.
   const part = text.slice(0, read);
   const safe = redactLargeText(part);
-  // A quoted value that runs past the part read is not known to be one without its closing quote. With one of either
-  // kind added it is, and what then differs is not shown.
-  const closed = ['"', "'"].map((quote) => sharedLength(safe, redactLargeText(part + quote)));
-  const kept = Math.max(0, Math.min(max, safe.length - CUT_CONTEXT, ...closed));
+  const kept = Math.max(0, Math.min(max, safe.length - CUT_CONTEXT, lengthBeforeOpenValue(text, max)));
   return kept < max ? `${safe.slice(0, kept)}…` : safe.slice(0, max);
 }
 

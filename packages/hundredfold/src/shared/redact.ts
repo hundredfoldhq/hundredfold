@@ -2621,6 +2621,40 @@ function lateValue(text: string, m: RegExpExecArray, readersAt: (at: number) => 
   return { value: held ?? lateToken(text, m.index + m[0].length, readers), around: readers.around, held: held !== undefined };
 }
 
+/** How long a value that runs over lines can be: a quote that was never closed has no end. */
+const OVER_LINES_MAX = 8_192;
+/** What may stand after a closing quote, and what before a quote that opens a string and does not close one. */
+const OVER_LINES_WORD_END = /$|[\s;&|<>(),}\]]/y;
+const BEFORE_OPENING_QUOTE = /[ \t([{,+]/;
+const AT_LINE_END = /$|\r|\n/y;
+
+/**
+ * Whether the quote at `[at, end)` can close the value that opens at `from` on an earlier line, and is not the one that
+ * opens the next string after a value that was cut off: `password: "abc`, then `say "hello"`.
+ */
+function closesOverLines(text: string, from: number, at: number, end: number): boolean {
+  const value = text.slice(from, Math.min(end, from + OVER_LINES_MAX + 1));
+  if (value.length > OVER_LINES_MAX) return false;
+  return !value.includes("\n") || isClosingShaped(text, at, end);
+}
+
+/** Whether what stands around the quote at `[at, end)` is what stands around a closing one. */
+function isClosingShaped(text: string, at: number, end: number): boolean {
+  if (text[end - 1] === "'" && isContraction(text, end - 1)) return false;
+  const before = text.charAt(at - 1);
+  // Glued text goes on after it: `"one\ntwo"tail`.
+  if (!standsFrom(OVER_LINES_WORD_END, text, end)) return /\w/.test(before) && /[\w"'$]/.test(text.charAt(end));
+  return !BEFORE_OPENING_QUOTE.test(before) || standsFrom(AT_LINE_END, text, end);
+}
+
+/** `closeOf`, without a quote on a later line that does not close what the one at `from` opens. */
+function closingOverLines(text: string, closeOf: CloseFinder): CloseFinder {
+  return (from, opening, around) => {
+    const close = closeOf(from, opening, around);
+    return close && closesOverLines(text, from, close.start, close.end) ? close : undefined;
+  };
+}
+
 /**
  * The values of the late options that run over a line break inside their quotes: `--db-password="one`, and `two"` on
  * the next line. Read before the other rules, as `password="one` is an assignment, whose rule takes the opening quote,
@@ -2631,8 +2665,10 @@ function overLinesSpans(text: string, reading: keyof Around, option = LATE_OPTIO
   const spans: Span[] = [];
   const closeOnAnyLine = closeFinder(text, "lines");
   // The apostrophe of `--db-password isn't` opens nothing that a later line could close.
-  const closeOf: CloseFinder = (from, opening, around) =>
+  const closeAfterWord: CloseFinder = (from, opening, around) =>
     isContraction(text, opening.end - 1 - opening.backslashes) ? undefined : closeOnAnyLine(from, opening, around);
+  // The late options keep their reading; the others are read only where it is the value's quote that closes.
+  const closeOf = option === LATE_OPTION ? closeAfterWord : closingOverLines(text, closeAfterWord);
   const strings = readAround(text, []);
   const readersAt = (at: number): TailReaders => ({ around: strings[reading](at), overLines: strings[OTHER_READING[reading]](at), closeOf, wider: true, literal: { found: false } });
   let read = 0;
@@ -2885,6 +2921,7 @@ function shellWordEnd(text: string, from: number, strict: boolean): number | und
     }
     if (read[at] === "'" && isContraction(read, at)) return undefined;
     if (strict && !standsFrom(AFTER_SHELL_WORD, read, run)) return undefined;
+    if (!closesOverLines(read, at + 1, run - 1, run)) return undefined;
     at = run;
     quoted = true;
   }
@@ -2944,8 +2981,8 @@ function listItemSpans(text: string, item: OptionItem): Span[] {
     // Written inside a JSON string, its line breaks are written too, and the other rules read it.
     if (m[2] !== "") continue;
     const from = m.index + m[0].length - 1;
-    // No further than the next quote that is not escaped, which the next item opens at the latest.
-    const end = endOf(ITEM_RUN, text, from);
+    // Bounded: over millions of escapes the pattern overflows the regex engine's stack.
+    const end = endOf(ITEM_RUN, text.slice(0, from + OVER_LINES_MAX), from);
     if (end !== undefined && text.slice(from, end).includes("\n")) spans.push([from + 1, end - 1]);
   }
   return spans;
@@ -2987,6 +3024,19 @@ function writtenBreakSpans(text: string): Span[] {
 /** curl's token in splices, up to the splice that ends its word: it may hold an operator, a line break or an apostrophe. */
 const SPLICED_BEARER = new RegExp(String.raw`(?<![\w-])--oauth2-bearer${OPTION_SEPARATOR}(${SPLICE.source})`, "gi");
 const SPLICE_AT_WORD_END = /(?=[\s"']|$)/y;
+/** An operator after it can be the next command's, or stand in the value: `'a'\\''|b'`. */
+const SPLICE_BEFORE_OPERATOR = /[;|&<>)]/y;
+
+/**
+ * Whether the splice before `at` ends the value: at a word's end, or before an operator when those left on its line
+ * come in pairs, as the next command's quotes do.
+ */
+function endsSplicedValue(text: string, at: number, splice: string): boolean {
+  if (standsFrom(SPLICE_AT_WORD_END, text, at)) return true;
+  if (!standsFrom(SPLICE_BEFORE_OPERATOR, text, at)) return false;
+  const rest = text.slice(at, at + VALUE_REACH).split("\n")[0];
+  return (rest.split(splice).length - 1) % 2 === 0;
+}
 
 function splicedBearerSpans(text: string): Span[] {
   const spans: Span[] = [];
@@ -2995,7 +3045,7 @@ function splicedBearerSpans(text: string): Span[] {
     const from = m.index + m[0].length;
     const read = text.slice(from, from + VALUE_REACH);
     for (let at = read.indexOf(splice); at >= 0; at = read.indexOf(splice, at + 1)) {
-      if (!standsFrom(SPLICE_AT_WORD_END, text, from + at + splice.length)) continue;
+      if (!endsSplicedValue(text, from + at + splice.length, splice)) continue;
       spans.push([from, from + at]);
       break;
     }
@@ -3055,7 +3105,7 @@ function quotedOverLinesEnd(text: string, from: number, open: readonly string[],
 function namedValueSpans(text: string): Span[] {
   if (!text.includes("\n")) return [];
   const spans: Span[] = [];
-  const closeOf = closeFinder(text, "word");
+  const closeOf = closingOverLines(text, closeFinder(text, "word"));
   for (const { name, isSecret } of NAMED_VALUES) {
     const { line, overLines } = readAround(text, []);
     let read = 0;

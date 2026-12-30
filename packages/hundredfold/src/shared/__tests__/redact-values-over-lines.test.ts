@@ -128,15 +128,46 @@ describe("a quote that ends the string around a name", () => {
   });
 });
 
+describe("a quote that was never closed", () => {
+  const LOG = "a line of the log\n".repeat(3);
+
+  it.each([
+    ["a later string", `password: "abc\n${LOG}say "hello" end`, `password: [REDACTED]\n${LOG}say "hello" end`],
+    ["a later call", `API_KEY="abc\n${LOG}foo("bar")\nmore`, `API_KEY=[REDACTED]\n${LOG}foo("bar")\nmore`],
+    ["an apostrophe", `password: 'abc\n${LOG}it's done`, `password: [REDACTED]\n${LOG}it's done`],
+  ])("hides its own line, not up to %s", (_name, input, expected) => {
+    expect(redactText(input)).toBe(expected);
+    expect(redactLargeText(input + PADDING)).toBe(expected + PADDING);
+  });
+
+  it("hides its own line, however far off the next quote is", () => {
+    const text = `password: "abc\n${LOG.repeat(1_000)}end " x`;
+    expect(redactText(text)).toBe(text.replace(`"abc`, "[REDACTED]"));
+  });
+
+  it.each([";", "|", "&&", ")"])("leaves the command after curl's token in splices: %s", (operator) => {
+    const command = (token: string) => `bash -lc 'curl --oauth2-bearer '${B}''${token}'${B}''${operator}echo keep; grep '${B}''x'${B}'' f'`;
+    expect(redactText(command("zz1"))).toBe(command("[REDACTED]"));
+  });
+
+  it("reads a list item of millions of escapes without failing", () => {
+    expect(() => redactText(`["--token", "${`${B}"`.repeat(3_500_000)}\nx"]`)).not.toThrow();
+  }, 60_000);
+});
+
 describe("the start of a long text", () => {
   const BODY = "zz1 line\n".repeat(4_000);
 
-  it.each(['DB_PASSWORD="one\n', "export API_TOKEN='one\n", 'password: "one\n', 'tool --token "one\n', 'tool "--token" "one\n', '["--token", "one\n'])(
-    "shows nothing of a value that runs past the part read: %j",
-    (head) => {
-      expect(redactedStart(`${head}${BODY}"]\nafter`, 500)).not.toContain("zz1");
-    },
-  );
+  it.each(['DB_PASSWORD="one\n', "export API_TOKEN='one\n", 'password: "one\n', 'tool --token "one\n', 'tool --db-password "one\n', 'tool "--token" "one\n', '["--token", "one\n'])("shows nothing of a value that runs past the part read: %j", (head) => {
+    expect(redactedStart(`${head}${BODY}${head.includes("'") ? "'" : '"'}\nafter`, 500)).not.toContain("zz1");
+  });
+
+  it("is not cut short by a quote that is never closed", () => {
+    for (const later of ["", `say "hello"\n`]) {
+      const text = `The API_KEY="unset warning\n${"line of output\n".repeat(4_000)}${later}`;
+      expect(redactedStart(text, 500)).toBe(text.replace(`"unset`, "[REDACTED]").slice(0, 500));
+    }
+  });
 
   it("is unchanged where no value is left open", () => {
     const text = `it's a log\n${"line of output\n".repeat(4_000)}`;
