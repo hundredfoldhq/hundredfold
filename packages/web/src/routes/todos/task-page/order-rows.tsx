@@ -12,14 +12,16 @@ import type { TodoOrders } from "./use-todo-orders"
  * link says of itself on the calendar. */
 
 export const ROW = "group/rel -mx-2.5 flex min-h-9 flex-wrap items-center gap-x-2.5 rounded-[10px] px-2.5 py-[5px] text-[13.5px] hover:bg-[var(--fill-quaternary)]"
-export const ROW_LABEL = "w-[116px] flex-none pl-[30px] max-sm:w-[92px] max-sm:pl-0"
+export const ROW_LABEL = "w-[146px] flex-none pl-[30px] max-sm:w-[112px] max-sm:pl-0"
 /** Shown when the row is pointed at or focused, and always where there is no pointer. */
 export const ROW_CONTROL = "opacity-0 transition-opacity focus-visible:opacity-100 group-hover/rel:opacity-100 pointer-coarse:opacity-100"
 const TEXT_ACTION = "focus-outline min-h-6 rounded-md px-1.5 text-[11.5px] font-semibold text-[var(--text-secondary)] outline-none hover:bg-[var(--fill-tertiary)] pointer-coarse:min-h-11"
 
-/** A line under a row, in the column its entity is in. */
+/** The column of what a row names, with what the calendar says of it under it. */
+export const ROW_ENTITY = "flex min-w-[140px] flex-1 flex-col"
+
 export const RowLine = ({ children }: { children: React.ReactNode }) => (
-  <p className="basis-full pl-[126px] text-[11.5px] leading-snug text-[var(--text-tertiary)] max-sm:pl-[102px]">{children}</p>
+  <span className="text-[11.5px] leading-snug text-[var(--text-tertiary)]">{children}</span>
 )
 
 /** A change made on a row, which keeps the focus once the row is drawn again. */
@@ -63,24 +65,26 @@ export function AfterRow({ entry, todo, act, onRemove }: { entry: AfterOrderWire
   return (
     <div className={ROW} data-testid={`order-row-${entry.id}`} data-order-row={entry.earlier?.id ?? entry.id}>
       <span className={`${ROW_LABEL} text-[var(--text-tertiary)]`}>{label}</span>
-      <span className="flex min-w-[140px] flex-1"><OrderEndName end={entry.earlier} /></span>
+      <span className={ROW_ENTITY}>
+        <OrderEndName end={entry.earlier} />
+        {note && <RowLine>{note}</RowLine>}
+        {fromRepeat && (
+          <RowLine>
+            Set on its repeat.
+            {todo.openRepeat && (
+              <>
+                {" "}
+                <Link to={CALENDAR_TAB_HREF} onClick={todo.openRepeat} className="focus-outline rounded-sm font-semibold text-[var(--accent)] outline-none">Open the repeat</Link>
+              </>
+            )}
+          </RowLine>
+        )}
+      </span>
       {!fromRepeat && (
         <span className="ml-auto flex flex-none items-center gap-1">
           <AsideAction entry={entry} label={label} act={act} />
           {entry.kind !== "blocked_by" && <RemoveControl label={`Remove ${label} ${endName(entry.earlier)}`} onClick={onRemove} />}
         </span>
-      )}
-      {note && <RowLine>{note}</RowLine>}
-      {fromRepeat && (
-        <RowLine>
-          Set on its repeat.
-          {todo.openRepeat && (
-            <>
-              {" "}
-              <Link to={CALENDAR_TAB_HREF} onClick={todo.openRepeat} className="focus-outline rounded-sm font-semibold text-[var(--accent)] outline-none">Open the repeat</Link>
-            </>
-          )}
-        </RowLine>
       )}
     </div>
   )
@@ -91,8 +95,10 @@ export function BeforeRow({ entry }: { entry: OrdersWire["before"][number] }) {
   return (
     <div className={ROW} data-testid={`order-before-${entry.id}`}>
       <span className={`${ROW_LABEL} text-[var(--text-tertiary)]`}>{BEFORE_WORDS}</span>
-      <span className="flex min-w-[140px] flex-1"><OrderEndName end={entry.later} /></span>
-      {note && <RowLine>{note}</RowLine>}
+      <span className={ROW_ENTITY}>
+        <OrderEndName end={entry.later} />
+        {note && <RowLine>{note}</RowLine>}
+      </span>
     </div>
   )
 }

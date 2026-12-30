@@ -5,7 +5,7 @@ import { heldBy, NO_ORDERS, type AfterOrderWire, type OrderDraft, type OrdersWir
 import { HeldChoices } from "@/routes/calendar/orders/held-choices"
 import { useFocusAfter } from "@/routes/calendar/orders/use-focus-after"
 import { StatusCircle } from "../state-glyph"
-import { AfterRow, AsideAction, BeforeRow, linkNote, ROW, ROW_CONTROL, ROW_LABEL, RowLine, type Act } from "./order-rows"
+import { AfterRow, AsideAction, BeforeRow, linkNote, ROW, ROW_CONTROL, ROW_ENTITY, ROW_LABEL, RowLine, type Act } from "./order-rows"
 import { AddForm } from "./relation-add"
 import { useIsTaskMobile } from "./use-task-mobile"
 import type { TodoOrders } from "./use-todo-orders"
@@ -155,15 +155,18 @@ function RelationRow({ relation, onRemove, order, act }: {
       <span className={`${ROW_LABEL} ${label === "Blocks" ? "text-[var(--system-orange)]" : "text-[var(--text-tertiary)]"}`}>
         {label}
       </span>
-      <span className="flex min-w-[140px] flex-1 items-center gap-[7px]">
-        <StatusCircle status={relation.other.status} size={16} />
-        <span
-          className="whitespace-nowrap text-[11px] text-[var(--text-tertiary)]"
-          style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}
-        >
-          {relation.other.id}
+      <span className={ROW_ENTITY}>
+        <span className="flex min-w-0 items-center gap-[7px]">
+          <StatusCircle status={relation.other.status} size={16} />
+          <span
+            className="whitespace-nowrap text-[11px] text-[var(--text-tertiary)]"
+            style={{ fontFamily: "var(--font-code)", letterSpacing: ".04em" }}
+          >
+            {relation.other.id}
+          </span>
+          <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">{relation.other.title}</span>
         </span>
-        <span className="min-w-0 truncate font-medium text-[var(--text-primary)]">{relation.other.title}</span>
+        {note && <RowLine>{note}</RowLine>}
       </span>
       {(order || onRemove) && (
         <span className="ml-auto flex flex-none items-center gap-1">
@@ -181,7 +184,6 @@ function RelationRow({ relation, onRemove, order, act }: {
           )}
         </span>
       )}
-      {note && <RowLine>{note}</RowLine>}
     </div>
   )
 }
