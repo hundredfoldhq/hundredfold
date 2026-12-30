@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-30
 
-**Status**: Draft, waiting on two answers (see [Clarifications](#clarifications)). No plan yet.
+**Status**: Draft, waiting on one answer (see [Clarifications](#clarifications)). No plan yet.
 
 **Input**: Some Todos depend on the order they are done in, repeating Todos included. The calendar and the automatic
 scheduler should support that in general, not for one pair only. Example: a repeating lunchtime walk is always placed
@@ -39,8 +39,8 @@ at 12:40.
 | `packages/hundredfold/src/calendar/runs/validate.ts:233` | Checks a scheduler run's changes against the placer's rules | Has to refuse a change that breaks an order |
 | `packages/hundredfold/src/calendar/series.ts:440`, `:455` | Skips a repeat's Todo when the next is due, or by hand; the Todo is closed as cancelled | Where a pair's later one would be dropped |
 | `packages/hundredfold/src/work-items/relations.ts:93` | `blocks` links cannot form a loop | The same is needed across all three kinds of order |
-| `packages/hundredfold/src/work-items/relations.ts:224` | A Todo stops reading as blocked once its blocker is done **or cancelled** | See Question 4 |
-| `packages/hundredfold/src/work-items/dependency-release.ts:21` | A Todo waiting in the `Blocked` column is released only when its blockers are **done**; a cancelled one leaves it for a person | See Question 4 |
+| `packages/hundredfold/src/work-items/relations.ts:224` | A Todo stops reading as blocked once its blocker is done **or cancelled** | Under this feature a cancelled blocker holds the later one on the calendar |
+| `packages/hundredfold/src/work-items/dependency-release.ts:21` | A Todo waiting in the `Blocked` column is released only when its blockers are **done**; a cancelled one leaves it for a person | The calendar follows the same rule |
 | `packages/hundredfold/src/calendar/not-scheduled.ts:18` | The words for why a Todo has no time | Gains "waiting for another Todo" |
 | `packages/web/src/routes/todos/task-page/relations.tsx:22` | The Todo page's list of links | Where the two settings are added for a Todo |
 
@@ -71,19 +71,13 @@ Answered while clarifying:
   Todos wait under both settings. An earlier one done late counts as done.
 - Q: How are two repeats matched when they do not repeat on the same days? → A: Each later one is matched with the most recent
   earlier one since the later one's own last turn. One with no match goes ahead as if there were no order, under both settings.
+- Q: On the calendar, does "Blocked by" act exactly like "Must come after"? → A: Yes. If the blocker is cancelled, the later one
+  is held and the person is asked. If the blocker is open but has no planned time, the later one goes after the blocker's due
+  date, or gets no time and says what it is waiting for when there is none. They stay separate settings, because "Blocked by"
+  also marks the Todo as blocked on the board.
 
 **Open.** The requirements below are written with the recommended answer, and name the question they rest on, so a
 different answer changes only those.
-
-**Question 4: On the calendar, does "Blocked by" act exactly like "Must come after"?**
-
-| Option | Description |
-| --- | --- |
-| **A (recommended)** | Yes. If the blocker is cancelled, the later one is held and the person is asked. If the blocker is open but has no planned time, the later one goes after the blocker's due date, or gets no time and says "waiting for …" when there is none |
-| B | It sets the order only. If the blocker is cancelled, the later one goes ahead |
-
-Why A: a Todo in the `Blocked` column already waits for a person when its blocker is cancelled. The two stay separate
-settings because "Blocked by" also marks the Todo as blocked on the board, and "Must come after" affects the calendar only.
 
 **Question 5: What happens when somebody drags a block out of order?**
 
@@ -140,9 +134,9 @@ writing first, even though sending is due sooner.
 3. **Given** the blocker is marked done early, **When** the plan is updated, **Then** the blocked Todo may move up into the
    freed time.
 4. **Given** the blocker has no planned time and no due date, **When** the blocked Todo is planned, **Then** it gets no time and
-   says which Todo it is waiting for (Question 4).
+   says which Todo it is waiting for.
 5. **Given** the blocker is cancelled, **When** the plan is updated, **Then** the blocked Todo is held and the person is asked
-   what to do (Question 4).
+   what to do.
 
 ---
 
@@ -242,7 +236,7 @@ pages and the At risk list.
 - **FR-015**: An earlier one that is done MUST NOT hold anything back, whenever it was done.
 - **FR-016**: When the earlier one is open and has no planned time, a later one under "Must come after" or "Blocked by" MUST be
   placed after the earlier one's due date, or get no time when there is none. Under "Comes after" it MUST be placed as if there
-  were no order until the earlier one has a time (Question 4).
+  were no order until the earlier one has a time.
 - **FR-017**: With no order set and no "Blocked by" link, the plan MUST be exactly what it is today.
 
 **Repeats**
@@ -259,7 +253,7 @@ pages and the At risk list.
   the later one of that pair MUST be skipped with a reason that names it. Other days MUST NOT change. One that is being worked
   on, is in review or has open sub-Todos MUST stay open.
 - **FR-032**: Undoing or reopening the earlier one MUST bring back a later one that was skipped only because of it.
-- **FR-033**: Under "Must come after" for one-off Todos, and under "Blocked by" (Question 4), a later one whose earlier one was
+- **FR-033**: Under "Must come after" for one-off Todos, and under "Blocked by", a later one whose earlier one was
   cancelled MUST stay open, give up its planned time except blocks placed by hand, and ask the person to go ahead, wait for
   another Todo, or cancel it.
 - **FR-034**: An order MUST NOT stop a person from doing the later one or marking it done.
