@@ -405,6 +405,7 @@ describe.each(["claude", "opencode"])("a person's own agent, on %s (spec, Story 
     expect(first.systemPrompt).toContain("You write to **the operator (personal)**, because this session works with private content.");
     expect(notice(first.prompt)).toBeUndefined();
     expect(await next(session)).toBeUndefined();
+    expect((await w.as(session, "POST", "/api/memory/entries", { text: "kept", store: "company" })).body.error).toContain("and nowhere else");
   });
 
   it("hands its board's mark to nobody it replies to, who is told nothing and still saves to shared memory", async () => {
@@ -457,6 +458,18 @@ it("lets an agent granted on the board of somebody whose account is off still re
   } finally {
     w.h.db.prepare("UPDATE users SET status = 'active' WHERE id = 'somebody'").run();
   }
+});
+
+/** What docs/memory.md says of a private board that is opened: its store is an ordinary department's from then on. */
+it("gives an opened board's store to every chat that files there, and to no other chat", async () => {
+  p.hide("vault");
+  await w.as(p.member(), "POST", "/api/memory/entries", { text: "the rota is on the wall" });
+  const own = w.session("vault-agent").id;
+  const other = w.session("support-agent").id;
+  privacy.clearPrivacy(w.h.db);
+  expect((await p.recall(own)).body.entries).toHaveLength(1);
+  expect((await p.recall(other)).body.entries).toHaveLength(0);
+  expect((await p.recall(other, "board:vault")).status).toBe(403);
 });
 
 it("with memory off, neither a private board nor a mark adds anything", async () => {
