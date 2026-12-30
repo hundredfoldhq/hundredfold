@@ -17,7 +17,7 @@ import { recallEntries, type RecallInput, type RecallResult } from "./recall.js"
 import { forgetDeletedWords } from "./search-index.js";
 import { reindexStore } from "./reindex.js";
 import { assertStoreTakesNew, ensureStore, namespaceOf } from "./stores.js";
-import { closeSuggestion, forgetSuggestions, raiseSuggestion, recheckDuplicatesOf, staleSuggestions, type Raise } from "./suggestions.js";
+import { closeSuggestion, raiseSuggestion, type Raise } from "./suggestions.js";
 import { checkKind, checkText, MAX_TEXT_LENGTH, MemoryError, type Actor, type EntryKind, type MemoryEntry, type StoreId } from "./types.js";
 
 export { checkText, MAX_TEXT_LENGTH };
@@ -196,7 +196,6 @@ function edit(context: Context, input: EditInput): MemoryEntry {
        version = version + 1, index_state = ? WHERE id = ?`,
   ).run(text, kind, at, at, reindex ? "pending" : row.index_state, row.id);
   if (reindex) queuePut(db, row.id, now);
-  staleSuggestions(db, row.id);
   const detail = { before: row.text, after: text, ...(kind === row.kind ? {} : { kind: { before: row.kind, after: kind } }) };
   log(context, { action: "edit", entryId: row.id, store: row.store, by: input.by, detail });
   context.changed.push(["updated", row.id, row.store]);
@@ -222,7 +221,6 @@ function restore(context: Context, input: ChangeInput): MemoryEntry {
     `UPDATE memory_entries SET archived_at = NULL, archived_reason = NULL, strength_base = 1, strength_at = ?,
        updated_at = ?, version = version + 1, index_state = 'pending' WHERE id = ?`,
   ).run(at, at, row.id);
-  recheckDuplicatesOf(db, row.id);
   queuePut(db, row.id, now);
   log(context, { action: "restore", entryId: row.id, store: row.store, by: input.by });
   context.changed.push(["restored", row.id, row.store]);
@@ -248,7 +246,6 @@ function move(context: Context, input: MoveInput): MemoryEntry {
   ensureStore(db, input.to, now);
   db.prepare("UPDATE memory_entries SET store = ?, moved_from = coalesce(moved_from, store), updated_at = ?, version = version + 1 WHERE id = ?")
     .run(input.to, now.toISOString(), row.id);
-  staleSuggestions(db, row.id);
   reindexMoved(context, row);
   // A line for each side, so that each side's readers see the move and neither is told of a store it cannot read.
   log(context, { action: "move", entryId: row.id, store: row.store, target: input.to, by: input.by, detail: { direction: "out" } });
@@ -284,7 +281,6 @@ function remove(context: Context, input: ChangeInput): void {
   forgetDeletedWords(db);
   db.prepare("UPDATE memory_activity SET detail = json_remove(detail, '$.before', '$.after') WHERE entry_id = ? AND detail IS NOT NULL")
     .run(row.id);
-  forgetSuggestions(db, row.id);
   log(context, { action: "delete", entryId: row.id, store: row.store, by: input.by });
   context.changed.push(["deleted", row.id, row.store]);
 }
