@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button"
 import { ChevronDown, ChevronUp, GripVertical, X } from "@/components/ui/icon"
 import { useFeatures } from "@/hooks/use-features"
 import { rowShift, useListDrag, type ListDragState } from "@/hooks/use-list-drag"
-import { BOTTOM_BAR_PLACES, CONSOLES_NAV_ITEM, navigationFor, type NavItem } from "@/lib/nav"
+import { BOTTOM_BAR_PLACES, CONSOLES_NAV_ITEM, navigationFor, switchedPages, type NavItem } from "@/lib/nav"
 import { navigationOrderOf, reorderedList, type NavigationList } from "@/lib/nav-order"
 import { Section, SettingsSelect, WellHint } from "./shared"
 
@@ -193,7 +193,7 @@ export function NavigationSection({ navigation, onChange }: {
   if (!features) return null
 
   const order = navigationOrderOf(navigation)
-  const { sidebarItems, pinnedItems, moreItems, items } = navigationFor(features.notesEnabled, features.calendarEnabled, order, appNavItems(apps), features.memoryEnabled)
+  const { sidebarItems, pinnedItems, moreItems, items } = navigationFor(features.notesEnabled, features.calendarEnabled, order, appNavItems(apps), switchedPages(features))
   const write = (list: NavigationList, ids: string[] | null) => onChange(["navigation", list], ids)
   const pinned = pinnedItems
 

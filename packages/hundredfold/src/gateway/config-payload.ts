@@ -8,6 +8,7 @@
  * split them apart and a PUT writes "***" into config.yaml as a literal token.
  */
 import { isDeepStrictEqual } from "node:util";
+import { withoutUnsetRuleNumbers } from "../work-grants/config.js";
 
 const REDACTED_SECRET = "***";
 
@@ -336,7 +337,7 @@ function refuseNewDuplicateIds(existing: Record<string, unknown>, update: Record
 /** The file as a PUT of `update` would leave it. Throws `ConfigRefusal`. */
 export function mergeConfigUpdate(existing: Record<string, unknown>, update: Record<string, unknown>): Record<string, unknown> {
   refuseNewDuplicateIds(existing, update);
-  return deepMerge(existing, update);
+  return withoutUnsetRuleNumbers(deepMerge(existing, update));
 }
 
 export function deepMerge(target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> {

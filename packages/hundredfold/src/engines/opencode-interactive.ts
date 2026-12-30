@@ -17,6 +17,7 @@ import type { OpencodeProcessOptions } from "./opencode-launch.js";
 import { cleanEnv, remoteOpencodeProcessEnv, remoteScopedSshOptions } from "./opencode-launch.js";
 import { confinedScopedMcp, scopedOpencodeSpecFor } from "./opencode-scoped-session.js";
 import { buildSshSpawnArgs, remoteNodeDir, remoteSessionBinDir } from "./remote-stage.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 
 /** Why the view refuses in `run` mode. The dashboard hides the toggle then
  *  (`engineOffersPty`), so this only reaches a view opened before a mode flip. */
@@ -421,11 +422,13 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
     const processOptions = this.viewProcessOptions(sessionId, disableFff, server);
     const where = server.remote;
     if (!where) {
-      return pty.spawn(server.bin, args, {
+      const env = { ...cleanEnv(sessionId, processOptions), TERM: "xterm-256color", OPENCODE_SERVER_PASSWORD: server.password };
+      const launched = sessionLaunch(server.bin, args, sessionId, env);
+      return pty.spawn(launched.bin, launched.args, {
         name: "xterm-256color",
         ...size,
         cwd: server.cwd,
-        env: { ...cleanEnv(sessionId, processOptions), TERM: "xterm-256color", OPENCODE_SERVER_PASSWORD: server.password },
+        env,
       });
     }
     // A scoped session's view starts from the same environment its server did, with its folders on the host.
@@ -436,6 +439,7 @@ export class OpencodeInteractiveEngine implements InterruptibleEngine, PtyViewEn
       gatewayPort: 0,
       reverseTunnel: false,
       remoteCwd: where.remoteCwd,
+      sessionId,
       remoteEnv: { HUNDREDFOLD_HOME: where.staging.sessionHome, ...remoteOpencodeProcessEnv(viewOptions) },
       // Carries OPENCODE_SERVER_PASSWORD, staged when the server started.
       envFile: where.staging.envFilePath,

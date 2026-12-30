@@ -93,7 +93,7 @@ function remoteClaude(script: EngineResult[]) {
       const dir = resolveRemoteClaudeConfigDir(opts, REMOTE);
       const args = buildSshSpawnArgs({
         destination: sshDestination(opts as never), tunnelPort: 0, gatewayPort: 0, reverseTunnel: false, allocateTty: false,
-        remoteCwd: opts.remoteCwd!, remoteEnv: dir ? { CLAUDE_CONFIG_DIR: dir } : {}, unsetRemoteEnv: dir ? [] : ["CLAUDE_CONFIG_DIR"],
+        remoteCwd: opts.remoteCwd!, sessionId: null, remoteEnv: dir ? { CLAUDE_CONFIG_DIR: dir } : {}, unsetRemoteEnv: dir ? [] : ["CLAUDE_CONFIG_DIR"],
         bin: FAKE_CLAUDE, args: [],
       });
       const hostSaw = await new Promise<string>((resolve, reject) => {

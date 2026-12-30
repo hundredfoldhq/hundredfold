@@ -4,7 +4,7 @@ import { appNavItems } from "@/apps/nav-items"
 import { useApps } from "@/apps/use-apps"
 import { api } from "./api"
 import { navCache, rememberNavigationOrder } from "./nav-cache"
-import { navigationFor, type Navigation } from "./nav"
+import { navigationFor, type Navigation, type SwitchedPages } from "./nav"
 import { navigationOrderOf, type NavigationOrder } from "./nav-order"
 import { queryKeys } from "./query-keys"
 
@@ -34,9 +34,9 @@ function useNavigationOrder(): NavigationOrder | undefined {
 
 /** `navigationFor`, in the operator's order, with the apps the gateway lists. Each is what it last was until the
  *  gateway has answered (nav-cache.ts). */
-export function useNavigation(notesEnabled: boolean, calendarEnabled = false, memoryEnabled = false): Navigation {
+export function useNavigation(notesEnabled: boolean, calendarEnabled = false, pages: SwitchedPages = {}): Navigation {
   const { apps } = useApps()
   const order = useNavigationOrder()
   const cached = navCache()
-  return navigationFor(notesEnabled, calendarEnabled, order ?? cached.order, appNavItems(apps ?? cached.apps), memoryEnabled)
+  return navigationFor(notesEnabled, calendarEnabled, order ?? cached.order, appNavItems(apps ?? cached.apps), pages)
 }

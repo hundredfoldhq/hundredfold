@@ -1,6 +1,6 @@
 import { matchPath } from "react-router-dom"
 
-export type AppRouteAvailability = "always" | "notes-enabled" | "calendar-enabled" | "memory-enabled"
+export type AppRouteAvailability = "always" | "notes-enabled" | "calendar-enabled" | "memory-enabled" | "work-grants-enabled"
 
 export interface AppRouteDescriptor {
   id: string
@@ -31,6 +31,7 @@ export const APP_ROUTES = [
   { id: "memory", path: "/memory", availability: "memory-enabled", surface: "memory" },
   { id: "statistics", path: "/statistics", availability: "always", surface: "statistics" },
   { id: "auto-dispatch", path: "/auto-dispatch", availability: "always", surface: "auto-dispatch" },
+  { id: "work", path: "/work", availability: "work-grants-enabled", surface: "work" },
   { id: "hooks", path: "/hooks", availability: "always", surface: "hooks" },
   { id: "org", path: "/org", availability: "always", surface: "org" },
   { id: "settings", path: "/settings", availability: "always", surface: "settings" },

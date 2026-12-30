@@ -14,6 +14,8 @@ export interface NavFeatures {
   notesEnabled: boolean
   calendarEnabled: boolean
   memoryEnabled: boolean
+  /** Absent from a gateway that has no work grants, which reads as off. */
+  workGrantsEnabled?: boolean
 }
 
 export interface NavCache {
@@ -54,6 +56,7 @@ function parse(raw: string): NavCache {
           notesEnabled: features.notesEnabled === true,
           calendarEnabled: features.calendarEnabled === true,
           memoryEnabled: features.memoryEnabled === true,
+          workGrantsEnabled: features.workGrantsEnabled === true,
         }
       : undefined,
     icons: Object.fromEntries(Object.entries((stored.icons ?? {}) as object).filter(([, icon]) => isIcon(icon))),
@@ -94,8 +97,8 @@ export function rememberNavigationOrder(order: NavigationOrder): void {
 }
 
 export function rememberNavFeatures(features: NavFeatures): void {
-  const { notesEnabled, calendarEnabled, memoryEnabled } = features
-  write({ ...navCache(), features: { notesEnabled, calendarEnabled, memoryEnabled } })
+  const { notesEnabled, calendarEnabled, memoryEnabled, workGrantsEnabled } = features
+  write({ ...navCache(), features: { notesEnabled, calendarEnabled, memoryEnabled, workGrantsEnabled } })
 }
 
 export function cachedAppIcon(id: string): IconImage | undefined {

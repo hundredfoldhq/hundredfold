@@ -392,7 +392,7 @@ describe.skipIf(process.platform === "win32")("the login environment cut, under 
     const files = path.join(tmp, `files-${shell}.sh`);
     fs.writeFileSync(files, "export FROM_FILE='file-value'\nexport OPENAI_API_KEY='account-key-from-file'\n");
     const args = buildSshSpawnArgs({
-      destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: tmp, remoteEnv: { MARK: "set-inline" }, envFile: files, bin, args: ["serve"],
+      destination: "box", tunnelPort: 1, gatewayPort: 1, remoteCwd: tmp, sessionId: null, remoteEnv: { MARK: "set-inline" }, envFile: files, bin, args: ["serve"],
       allocateTty: false, unsetRemoteEnv: ["CLAUDECODE"], scopedLoginEnv: true,
     });
     const command = args.at(-1)!;

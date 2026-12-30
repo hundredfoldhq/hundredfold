@@ -38,6 +38,8 @@ import { readHostAsset, relayStampShellCheck } from "../shared/host-assets.js";
 import { NAMES, nameAliases } from "../shared/codename.js";
 import { FALLBACK_FACTS_SNIPPET, remoteFallbackSources } from "./opencode-internal-fallback-remote.js";
 import { recordRemoteInternalFallback } from "./opencode-internal-fallback.js";
+import { remoteSessionPrelude } from "../work-grants/session-launch.js";
+import { UNITS_SCRIPT, unitsSaid, type UnitsQuestion } from "../work-grants/session-scope.js";
 
 /**
  * Everything the gateway does to a remote host that is NOT the interactive
@@ -1846,6 +1848,8 @@ export interface SshSpawnOpts {
    *  reaches the local ssh client, so anything the engine needs is inlined into
    *  the remote command instead. */
   remoteEnv: Record<string, string>;
+  /** The session this start belongs to, for its CPU allowance: null where it is no session's. Its processes read their id from `envFile`. */
+  sessionId: string | null;
   /** Variables to REMOVE from the remote login environment before exec.
    *  Load-bearing for billing: an `ANTHROPIC_API_KEY` sitting in the remote
    *  user's shell profile would flip the session from Max-subscription auth to
@@ -1981,9 +1985,11 @@ function remoteLaunchCommand(opts: SshSpawnOpts): string {
   const recordPid = opts.pidFile
     ? `printf '%s\\n%s\\n' "$$" "$(ps -o lstart= -p $$ 2>/dev/null)" > ${shq(opts.pidFile)} && `
     : "";
+  // The session's CPU allowance, asked for by the shell before it becomes the agent; empty while work grants are off.
+  const allowance = remoteSessionPrelude(opts.destination, opts.sessionId ?? undefined, opts.args);
   // `exec` so the remote shell is replaced by claude: one fewer process between
   // sshd and the TUI, so a dropped connection reaches claude directly.
-  const launch = `${source}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
+  const launch = `${source}${allowance}${recordPid}exec env ${unset ? `${unset} ` : ""}${pathEntry}${env} ${agent}`;
   // A scoped session's launch runs in a shell of its own, started from the allow-listed login environment alone.
   const line = opts.scopedLoginEnv
     ? `cd ${shq(opts.remoteCwd)} && ${scopedLoginEnvCapture()}exec env -i "$@" sh -c ${shq(launch)}`
@@ -2149,6 +2155,14 @@ export async function killRemoteEngine(handle: RemoteEngineHandle): Promise<Remo
     `remote kill on ${handle.destination} did not complete (exit ${res.code}): ${res.stderr.trim() || res.stdout.trim() || "no output"}`,
   );
   return "unreachable";
+}
+
+/** Asks a host about systemd user units, by name: which are loaded, and null when it could not. Never throws. */
+export async function askRemoteUnits(destination: string, question: UnitsQuestion, units: readonly string[]): Promise<string[] | null> {
+  const res = await sshScript(destination, UNITS_SCRIPT, [question, ...units], { timeoutMs: REMOTE_KILL_TIMEOUT_MS, outliveGateway: true });
+  if (res.code === 0) return unitsSaid(res.stdout);
+  logger.warn(`could not ${question} ${units.join(" ")} on ${destination} (exit ${res.code}): ${res.stderr.trim()}`);
+  return null;
 }
 
 /**

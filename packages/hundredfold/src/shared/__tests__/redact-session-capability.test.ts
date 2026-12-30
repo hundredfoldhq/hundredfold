@@ -106,6 +106,47 @@ describe("transcript redaction of the session capability", () => {
     }
   });
 
+  /* In a JSON string the bearer rule reads over a written line break, and takes what is glued before the next name with it. */
+  const LINES: Record<string, (line: string, n: number) => string> = {
+    "added in a diff": (line) => `+${line}`,
+    "removed in a diff": (line) => `-${line}`,
+    "found by grep -n": (line, n) => `${n}:${line}`,
+    "found by grep -r": (line) => `conf/headers.txt:${line}`,
+    "found by grep -rn": (line, n) => `conf/headers.txt:${n}:${line}`,
+    "--header= in an arguments file": (line) => `--header=${line}`,
+    "-H in an arguments file": (line) => `-H${line}`,
+    "header= in a curl config": (line) => `header="${line}"`,
+    "with nothing before them": (line) => line,
+  };
+
+  describe.each(["Bearer", "Basic"])("after an Authorization: %s line in a JSON string", (scheme) => {
+    it.each(Object.entries(LINES))("hides it in lines %s", (_label, line) => {
+      const headers = [HEADER, "x-hundredfold-hook-secret", "x-hundredfold-bootstrap-grant"];
+      for (const [header, i] of headers.flatMap((name) => VALUES.map((_value, at) => [name, at] as const))) {
+        const [value, token] = [VALUES[i], VALUES[(i + 1) % VALUES.length]];
+        const printed = `${line(`Authorization: ${scheme} ${token}`, 1)}\n${line(`${header}: ${value}`, 2)}\n${line("accept: text/plain", 3)}\n`;
+        const json = JSON.stringify({ stdout: printed });
+        const shown = [printed, json, JSON.stringify({ output: json })].flatMap((text) => [redactText(text), redactLargeText(text)]);
+        for (const text of shown) {
+          expect(text, text).not.toContain(token.slice(1, -1));
+          expect(text, text).not.toContain(value.slice(1, -1));
+          expect(text, text).toContain("text/plain");
+        }
+      }
+    });
+  });
+
+  it("hides it on a line continued with no space before the backslash, in a JSON string", () => {
+    for (const [i, value] of VALUES.entries()) {
+      const token = VALUES[(i + 1) % VALUES.length];
+      const json = JSON.stringify({ command: `curl -H Authorization:\\ Bearer\\ ${token}\\\n-H${HEADER}:\\ ${value} http://127.0.0.1:7799/x` });
+      for (const shown of [redactText(json), redactLargeText(json)]) {
+        expect(shown, shown).not.toContain(token.slice(1, -1));
+        expect(shown, shown).not.toContain(value.slice(1, -1));
+      }
+    }
+  });
+
   it("leaves other uses of the word alone", () => {
     const plain = JSON.stringify({ blockKind: "capability", capabilities: ["chat"], capability: "image" });
     expect(redactText(plain)).toBe(plain);

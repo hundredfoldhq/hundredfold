@@ -23,6 +23,7 @@ import {
 } from "./grok-json.js";
 import { employeeSessionEnv } from "../sessions/employee-env.js";
 import { sessionIdentityEnv } from "../sessions/identity-env.js";
+import { sessionLaunch } from "../work-grants/session-launch.js";
 import { extractToolImages } from "../shared/tool-images.js";
 import { redactedStart } from "../shared/tool-detail.js";
 
@@ -516,13 +517,15 @@ export class GrokEngine implements InterruptibleEngine {
         cleanupGrokProjectMcpConfig(grokMcp);
       };
 
-      const proc = spawn(bin, args, {
+      // GRS-018/GRS-017: the per-session caller identity rides the grok CHILD
+      // env (grok forwards its full env to the MCP servers it spawns), because
+      // the SHARED .grok/config.toml must stay byte-identical across concurrent
+      // sessions and can never carry a per-session value (grok-mcp.ts doc).
+      const env = { ...this.buildCleanEnv(trackingId), ...grokHundredfoldSessionEnv(opts.resolvedMcp) };
+      const launched = sessionLaunch(bin, args, trackingId, env);
+      const proc = spawn(launched.bin, launched.args, {
         cwd: opts.cwd,
-        // GRS-018/GRS-017: the per-session caller identity rides the grok CHILD
-        // env (grok forwards its full env to the MCP servers it spawns), because
-        // the SHARED .grok/config.toml must stay byte-identical across concurrent
-        // sessions and can never carry a per-session value (grok-mcp.ts doc).
-        env: { ...this.buildCleanEnv(trackingId), ...grokHundredfoldSessionEnv(opts.resolvedMcp) },
+        env,
         stdio: ["pipe", "pipe", "pipe"],
         detached: process.platform !== "win32",
       });
