@@ -42,6 +42,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 - **Frames**: `y-protocols` sync and awareness, binary, 4 MB at most. The gateway sends the document's state, never stored
   changes.
+- **One action**: the page marks an update that holds what one input event did, and only that (P5). The updates it kept
+  while offline go each with its mark. The usual sync that follows them is never marked.
 - **Names**: the gateway replaces the name and kind in awareness with who the connection is.
 - **Viewers**: their changes to the document are dropped, and answered with a notice.
 - **Agents**: a save shows as an awareness entry with the agent's name and the blocks it touched, for 6 seconds. The marks in

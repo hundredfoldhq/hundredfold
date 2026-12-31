@@ -163,16 +163,74 @@ gateway as separate updates and undoes exactly; the connection drops half way th
 - Who made a change is decided by the connection it came in on, never by what the page says. The gateway writes the name
   shown beside a cursor.
 - A viewer's connection can read only: anything it sends to the document is dropped, and the page is told.
+- Changes merged from several people can leave the tree broken: a block listed twice or nowhere, a loop, a child that is
+  gone. Only the gateway repairs it. After a change to the tree it looks (`findBreaks`), looks again 2 seconds later, and
+  repairs only the blocks broken both times in the same way (`stillBroken`, `repairTree`), because one person's action can
+  arrive in two halves. Nothing reads or keeps a half-done note: an agent's read, an agent's save, a version and a fold wait
+  until the tree is sound or repaired, 2 seconds at most. Pages get every update at once. The repair writes nothing on a
+  sound tree, is its own transaction, and is not in the history.
 
 ### P5. One record of a change does undo, for people and agents
 
-Each change stores which characters it put in, what it took out and from where, and the old values of what it set. Undo
-removes the characters that are still there, puts back what was taken out, and restores a value only if it is still the one
-that change set. Others' later typing is untouched. Tested in 2,000 random rounds with somebody typing before and after: none
-wrong. That test covered text in one block. Adding, moving and deleting whole blocks is the first task of the live document,
-before anything is built on it.
+Each change stores which characters it put in, what it took out and from where, and the old values of what it set.
+`changes.ts` undoes one in either of two ways, the same one for the whole change.
+
+- **Put back.** Where everything the change altered is still as it left it (the same characters, not only the same words;
+  other people may have edited everything else, down to the next cell of a table or the next shape of the canvas), undo
+  writes what was there before, into the same text objects. It is exact, needs no mark, and so is the undo of that undo.
+  So one person alone on a note gets exactly the note back, as long as its block tree is sound and nothing they altered
+  holds a list of maps or texts. Undoing that undo has one exception on a canvas: the editor deletes a frame without the
+  connectors on the shapes in it, and such a shape then stays, reported (T040 has our page take the connectors too).
+- **By the rules.** Where somebody else has touched any of it, undo removes the characters that are still there, puts back
+  what was taken out, and restores a value only if it is still the one that change set. Others' later typing is untouched.
+  The rules are written at the top of `changes.ts`, and checked against a plain model, 2,000 random rounds for each kind.
+
+For the first, the record also holds what the change altered as it was, and a short print of how it left those same
+things. The recorder
+watches the whole document from a change's first transaction until the change is closed, so that it sees anybody else
+writing in the same block meanwhile: anywhere the change wrote, also in what it has since taken out again. Every sequence of up to four edits by one person, and 8,000 random rounds each with
+one person and with others editing beside, are exact.
+
+By either way, a thing the change added goes only if nothing of anybody else's hangs on it, and otherwise stays and is
+reported as `kept`: a table's row or column while a cell of it has words, a shape while a connector ends on it or a group
+or mind map lists it, a mind map's node while another hangs under it. What stays keeps the size and colour the change left
+it with. If the change took such a thing out again itself, others' words in it come back, and the thing with them. A colour or a width alone goes with its row. A
+frame takes in what lies inside it by itself, so it is no reason to keep anything: what goes is taken off its list.
 
 A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.
+A person's change closes only once the tree is sound, or after the repair.
+
+What follows about copies matters only for the second way.
+
+Text that a split, a join or a change of kind copies to another block is followed to where it was copied, so that others'
+typing in it is kept. A copy is looked for only in an update marked as one action, and only in the shapes the editor makes,
+character for character (`change-match.ts`); nothing is guessed from likeness. So an exact undo by this way relies on one
+marked update for each thing a person does, and keeping what others wrote does not: with no mark nothing is taken for a
+copy, which at worst brings deleted text back or leaves the change's own standing. Only a page sets the mark, for what one input event did
+(T031), and the gateway passes it on only for that update alone (T022). An agent's save and whatever else arrives are never
+marked. What the gateway writes itself states what it copied.
+
+The gateway takes a mark as given, since it cannot see what one input event did. A mark on an update that holds more than
+one action costs the text written in that update, with one exception: if the same update also moves another person's words
+onto a spot where they spell a copy of a third text, an undo of that third text takes them. Whoever can send such an update
+could delete those words outright. The undo that takes them can itself be undone, and a version kept since they were
+written holds them.
+
+So an undo is given `later`: everything recorded after the change, which is other changes, undos, restores, repairs and a
+change still being typed. It says what it could not take back: a block kept or moved because others used it, one that is
+gone, a setting somebody else has changed since, and text that is back although somebody has deleted it since from what may
+have been a copy. The rules are written at the top of `changes.ts`.
+
+Two limits, both of the second way:
+
+- What was taken out goes back after the character that stood before it. If that was copied elsewhere and erased there, the
+  words can come back inside a word, and the undo reports the block as `kept`.
+- Typing over a selection that spans blocks, and pasting several paragraphs over one, say nothing of where the rest of the
+  last block went. Undo brings that block back whole and others' words stay, but what they deleted from it since comes
+  back too. A page could state the copy itself if this turns out to matter.
+
+An undo repairs the tree at once only if it was sound before it. If it was broken, the undo leaves the break alone, and
+`live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most.
 
 ### P6. Agents: same tools, a different address
 
