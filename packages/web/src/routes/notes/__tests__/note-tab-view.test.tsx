@@ -1,9 +1,10 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { MemoryRouter, useLocation } from "react-router-dom"
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { CHATS_SECTION, NOTES_SECTION, ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
+import { preloadMenuPopup } from "@/components/ui/menu-root"
 import { ApiError } from "@/lib/api"
 import { queryClient as appQueryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
@@ -332,6 +333,9 @@ describe("an agent's note in its tab", () => {
 })
 
 describe("an agent note's frame", () => {
+  // The menu under More is fetched when it is first needed.
+  beforeAll(async () => { await preloadMenuPopup() })
+
   it("names the file, says where it is and when it changed, and offers nothing to share or copy to", async () => {
     renderNote()
     await theFile()
@@ -354,8 +358,7 @@ describe("an agent note's frame", () => {
     await theFile()
 
     fireEvent.keyDown(screen.getByRole("button", { name: "More" }), { key: "Enter" })
-    // The menu is fetched when it is first opened.
-    fireEvent.click(await screen.findByRole("menuitem", { name: item }, { timeout: 5000 }))
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }))
 
     await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith(copied))
   })
