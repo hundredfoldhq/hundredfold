@@ -61,6 +61,14 @@ describe("a value that is taken up to a space, before a line break that a JSON s
     expect(shown.match(/file\d+\.ts/g)).toHaveLength(3000);
   });
 
+  it("reads a long run of backslashes after such a value in linear time", () => {
+    const text = JSON.stringify({ out: `curl -u me:${VALUE}\n${"\\".repeat(80_000)}` });
+    const started = performance.now();
+    const shown = redactLargeText(text);
+    expect(performance.now() - started).toBeLessThan(3_000);
+    expect(shown).not.toContain(VALUE);
+  });
+
   it("ends at the break in a list after a number", () => {
     expectOnlyValueHidden(JSON.stringify([1, `curl -u me:${VALUE}\n${FILES}`]));
   });

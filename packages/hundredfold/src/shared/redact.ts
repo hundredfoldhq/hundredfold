@@ -3866,7 +3866,7 @@ function ranOverTokenSpans(text: string): Span[] {
     if (at < read) continue;
     read = at + 1;
     while (read < text.length && !WHITESPACE.test(text[read])) read += 1;
-    const run = text.slice(at + 1, read).replace(/\\+[nrt]/g, (written) => " ".repeat(written.length));
+    const run = text.slice(at + 1, read).replace(/(?<!\\)\\+[nrt]/g, (written) => " ".repeat(written.length));
     for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
       for (const m of run.matchAll(pattern)) spans.push([at + 1 + m.index, at + 1 + m.index + m[0].length]);
     }
