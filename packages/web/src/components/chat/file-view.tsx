@@ -205,6 +205,7 @@ export function FileView({
     return (
       <div
         className="relative h-full min-h-0 overflow-y-auto overflow-x-hidden"
+        data-scrollable
         style={{ background: "var(--bg)", color: "var(--text-primary)" }}
       >
         {/* Sticky control row: stays pinned at the top of the scroll viewport so

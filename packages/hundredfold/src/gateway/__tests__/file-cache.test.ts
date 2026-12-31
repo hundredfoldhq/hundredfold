@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll } from "vitest";
+import { seesAll } from "./sees-all.js";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -96,6 +97,7 @@ async function streamRequest(id: string, range: string): Promise<StreamResponse>
     res as unknown as import("node:http").ServerResponse,
     { method: "GET", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") },
     ctx,
+    seesAll,
   );
   return res;
 }
@@ -107,6 +109,7 @@ async function videoRequest(id: string, query = ""): Promise<StreamResponse> {
     res as unknown as import("node:http").ServerResponse,
     { method: "GET", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}${query}`, "http://localhost") },
     ctx,
+    seesAll,
   );
   return res;
 }
@@ -127,9 +130,9 @@ describe("GET /api/files/:id caching", () => {
 
   it("first GET returns 200 with immutable Cache-Control, ETag, Last-Modified + download header", async () => {
     const { res, out } = fakeRes();
-    await files.handleFilesRequest(fakeReq({}), res, { method: "GET", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") }, ctx);
+    await files.handleFilesRequest(fakeReq({}), res, { method: "GET", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") }, ctx, seesAll);
     expect(out.status).toBe(200);
-    expect(out.headers!["Cache-Control"]).toBe("public, max-age=31536000, immutable");
+    expect(out.headers!["Cache-Control"]).toBe("private, max-age=31536000, immutable");
     expect(out.headers!["ETag"]).toBe(etag);
     expect(out.headers!["Last-Modified"]).toBeTruthy();
     // caching is orthogonal — the download disposition is still set
@@ -139,7 +142,7 @@ describe("GET /api/files/:id caching", () => {
   it("HEAD answers the type, length and disposition of a GET with no body", async () => {
     const { res, out } = fakeRes();
     const req = { method: "HEAD", headers: {} } as unknown as import("node:http").IncomingMessage;
-    await files.handleFilesRequest(req, res, { method: "HEAD", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") }, ctx);
+    await files.handleFilesRequest(req, res, { method: "HEAD", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") }, ctx, seesAll);
     expect(out.status).toBe(200);
     expect(out.headers!["Content-Type"]).toBe("image/png");
     expect(out.headers!["Content-Length"]).toBe(Buffer.from("cacheable-bytes").length);
@@ -149,10 +152,10 @@ describe("GET /api/files/:id caching", () => {
 
   it("conditional GET with matching If-None-Match returns 304 and no body", async () => {
     const { res, out } = fakeRes();
-    await files.handleFilesRequest(fakeReq({ "if-none-match": etag }), res, { method: "GET", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") }, ctx);
+    await files.handleFilesRequest(fakeReq({ "if-none-match": etag }), res, { method: "GET", pathname: `/api/files/${id}`, url: new URL(`/api/files/${id}`, "http://localhost") }, ctx, seesAll);
     expect(out.status).toBe(304);
     expect(out.headers!["ETag"]).toBe(etag);
-    expect(out.headers!["Cache-Control"]).toBe("public, max-age=31536000, immutable");
+    expect(out.headers!["Cache-Control"]).toBe("private, max-age=31536000, immutable");
     expect(out.body).toBeUndefined(); // res.end() called with no payload
   });
 

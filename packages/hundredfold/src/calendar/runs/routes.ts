@@ -15,8 +15,9 @@ import type { HundredfoldConfig } from "../../shared/types.js";
 import { isOperatorCaller, mayChangeLimits, mayChangeSettings, type CalendarCaller } from "../caller.js";
 import { commitChangeSet } from "../changes.js";
 import { onlyFields, readInteger, readReason, readText, type Body } from "../input.js";
-import { hearRunSession, runAtRisk, runNotice, type Withheld } from "../privacy/calendar-replies.js";
+import { runAtRisk, runNotice, type Withheld } from "../privacy/calendar-replies.js";
 import type { Visibility } from "../privacy/readable.js";
+import { hearRunSession, runHearer, type HearRun } from "../privacy/run-words.js";
 import {
   authorOf, causeOf, CalendarError, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "../request.js";
@@ -226,11 +227,20 @@ function refuseBadResult(entries: Array<{ path: string[]; value: unknown }>): vo
 /** A block's image carries the reason written on it, which is a run's words again. */
 const unworded = <T>(image: T): T => (image && typeof image === "object" && "reason" in image ? { ...image, reason: "" } : image);
 
+/** What a block said before a run, where that was an earlier run's words, as far as `hear` gives those. */
+const vouched = <T>(image: T, hear: HearRun): T => {
+  const { runId } = (image ?? {}) as { runId?: string | null };
+  return runId && !hear(runId) ? unworded(image) : image;
+};
+
+/** A run that was applied has the words its session submitted. Any other has only the gateway's, on why it has none. */
+const hasOwnWords = ({ status }: CalendarRun): boolean => status === "applied" || status === "undone";
+
 /**
- * A run record for a viewer (FR-073): what it did to a Todo they may not read is left out, and if its session read
- * anything they may not, so are its words, which can name it.
+ * A run record for a viewer (FR-073): what it did to a Todo they may not read is left out, and if its words can name
+ * anything they may not read, so are they.
  */
-export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>): CalendarRun & Withheld {
+export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>, hear: HearRun): CalendarRun & Withheld {
   if (!visibility.active) return run;
   const readable = (todoId: string) => visibility.canReadTodo(todoId);
   const changes = run.changes.filter((change) => readable(change.todoId));
@@ -238,12 +248,14 @@ export function runView(visibility: Visibility, run: CalendarRun, heard: Set<str
   // Kept from the reader whatever else is: the placer names what is at risk on the whole calendar, not what a run was shown.
   const atRisk = runAtRisk(run.atRisk, readable);
   const narrowed = changes.length !== run.changes.length || rejected.length !== run.rejected.length
-    || !hearRunSession(initDb(), visibility, run.sessionId, heard);
+    || !(hasOwnWords(run) ? hear(run.id) : hearRunSession(initDb(), visibility, run.sessionId, heard));
   if (!narrowed) {
     // What a block said before this run may be an earlier run's words, which this run's record does not vouch for.
-    // Someone off a board is not given it, nor is a session, whose hidden boards are every private one.
-    const unvouched = visibility.hiddenBoards().length > 0;
-    return unvouched ? { ...run, atRisk, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : { ...run, atRisk };
+    // Someone off a board is not given it, nor is a session, whose hidden boards are every private one. Anyone else
+    // gets an earlier run's only as they would get them from that run.
+    const offABoard = visibility.hiddenBoards().length > 0;
+    const before = <T>(image: T): T => (offABoard ? unworded(image) : vouched(image, hear));
+    return { ...run, atRisk, changes: run.changes.map((change) => ({ ...change, before: before(change.before) })) };
   }
   return {
     ...run, summary: null, reasonWithheld: true, atRisk,
@@ -261,7 +273,8 @@ function readRuns(r: CalendarRequest): void {
   const limit = raw === null ? 20 : readInteger(Number(raw), "limit", 1, 200);
   const visibility = r.deps.visibility();
   const heard = new Set<string>();
-  const runs = listRuns(initDb(), owner, limit).map((run) => runView(visibility, run, heard));
+  const hear = runHearer(initDb(), visibility, heard);
+  const runs = listRuns(initDb(), owner, limit).map((run) => runView(visibility, run, heard, hear));
   json(r.res, { ...runNotice(initDb(), heard), runs });
 }
 
@@ -290,7 +303,8 @@ function readOneRun(r: CalendarRequest): void {
   const named = namedRun(r, initDb());
   if (!named) return;
   const heard = new Set<string>();
-  const run = runView(r.deps.visibility(), named.run, heard);
+  const visibility = r.deps.visibility();
+  const run = runView(visibility, named.run, heard, runHearer(initDb(), visibility, heard));
   json(r.res, { ...runNotice(initDb(), heard), ...runDetail(initDb(), run) });
 }
 

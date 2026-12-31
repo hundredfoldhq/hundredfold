@@ -3,6 +3,16 @@ import { useCallback, useEffect, useState } from "react"
 /** Under this pane width Todo detail folds its properties rail into a disclosure above the description (spec 014 D11). */
 export const RAIL_FOLD_WIDTH = 720
 
+/** From this pane width Todo detail has its wide side padding. */
+const ROOMY_WIDTH = 672
+
+/**
+ * Todo detail's side padding for a measured pane; one not measured yet is taken for a wide one, as the rail takes it.
+ * By measure and not by a container query on the scroll container: WebKit (the Linux and macOS apps) lays such a container
+ * out once before it has styled what was just put in it, and the page, short for that moment, loses its scroll offset.
+ */
+export const panePadding = (paneWidth: number | null): string => (paneWidth === null || paneWidth >= ROOMY_WIDTH ? "px-10" : "px-6")
+
 /**
  * The width of the element the returned ref is attached to, followed as it resizes, so the page lays
  * out by the pane it is in rather than the window (a Todo tab can sit in a narrow split). `null` until

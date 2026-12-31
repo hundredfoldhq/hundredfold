@@ -3,6 +3,7 @@ import type { ServerResponse } from "node:http";
 import { calendarsNamedIn, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
 import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
+import { chatsBehindFile } from "../calendar/privacy/file-access.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
 import { getScheduledMessage } from "../sessions/scheduled-messages.js";
@@ -56,8 +57,9 @@ function readsItself(route: ParsedRoute, sessionId: string): boolean {
   return route.method === "GET" && named === sessionId && matchRoute("/api/sessions/:id/children", route.pathname) === null;
 }
 
-/** A read is about what its path names: a file or a log of a Todo or session names neither in its body. */
+/** A read is about what its path names: a file or a log of a Todo or session names neither in its body, nor does a stored file its chats. */
 function namedByPath(named: Named, route: ParsedRoute): void {
+  for (const id of chatsBehindFile(route)) named.sessions.add(id);
   if (route.method !== "GET") return;
   const head = route.pathname.split("/").slice(0, 4).join("/");
   addId(named, matchRoute("/api/work-items/:id", head)?.id);
@@ -69,7 +71,7 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   const rows = db.prepare("SELECT id, work_item_id AS workItemId FROM sessions WHERE id IN (SELECT value FROM json_each(?))")
     .all(JSON.stringify([...named.sessions])) as Array<{ id: string; workItemId: string | null }>;
   const todos = [...named.todos, ...rows.flatMap((row) => row.workItemId ?? [])].filter((id) => seen.canReadTodo(id));
-  const marked = privateBoardsCarried(db, { sessions: rows.map(({ id }) => ({ id })) });
+  const marked = privateBoardsCarried(db, { sessions: [...named.sessions].map((id) => ({ id })) }); // a deleted chat keeps its marks, and its files
   return [
     ...privateBoardsCarried(db, { todos }),
     ...[...marked, ...privateBoardsCarried(db, { eventsOf: calendarsNamedIn(db, body), boards: [...seriesBoardsIn(db, body), ...projectBoardsIn(db, body)] })]

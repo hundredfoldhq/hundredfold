@@ -18,8 +18,14 @@ export function requestComposerFocus(id: string): void {
 
 /** Whether a fresh request for this Todo was waiting; taking it spends it. */
 export function takeComposerFocus(id: string): boolean {
-  const at = wanted.get(id)
+  const fresh = wantsComposerFocus(id)
   wanted.delete(id)
+  return fresh
+}
+
+/** Whether a fresh request for this Todo is waiting, left for its thread to take. */
+export function wantsComposerFocus(id: string): boolean {
+  const at = wanted.get(id)
   return at !== undefined && Date.now() - at < LAPSE_MS
 }
 

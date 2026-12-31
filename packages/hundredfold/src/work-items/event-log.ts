@@ -426,6 +426,18 @@ export function latestOperatorResumeAt(workItemId: string): string | undefined {
   return maxInstant(row?.created_at, latestDetachEvidenceFloorAt(id));
 }
 
+/**
+ * All a Todo's history says of why a scheduler run changed it. A run's own words can name any Todo it was shown, and the
+ * history is read by whoever reads this one, so they stay in the run's record, which asks who is reading.
+ */
+export const RUN_ESTIMATE_REASON = 'Estimate changed by the scheduler';
+
+/** Events stored before a run stopped writing its words here still hold them, so they are replaced as they are read. */
+function withoutRunWords(actor: string | null, detail: Record<string, unknown> | null): Record<string, unknown> | null {
+  if (!actor?.startsWith('run:') || !detail || !('reason' in detail)) return detail;
+  return { ...detail, reason: RUN_ESTIMATE_REASON };
+}
+
 function rowToWorkItemEvent(row: Record<string, unknown>): WorkItemEvent {
   let detail: Record<string, unknown> | null = null;
   if (typeof row.detail === 'string' && row.detail) {
@@ -442,7 +454,7 @@ function rowToWorkItemEvent(row: Record<string, unknown>): WorkItemEvent {
     fromStatus: (row.from_status as WorkItemStatus) ?? null,
     toStatus: (row.to_status as WorkItemStatus) ?? null,
     actor: (row.actor as string) ?? null,
-    detail,
+    detail: withoutRunWords((row.actor as string) ?? null, detail),
     createdAt: row.created_at as string,
   };
 }

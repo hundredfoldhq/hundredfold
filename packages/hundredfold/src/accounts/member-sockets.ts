@@ -1,5 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { sessionsCarrying } from "../calendar/privacy/detect.js";
 import { personSlots, Visibility } from "../calendar/privacy/readable.js";
+import { chatSessionsOf } from "../sessions/held/member-chats.js";
+import { memberIdentity } from "../work-items/member-identity.js";
 import { listGrantsForUser } from "./board-members.js";
 import { chatFrameFor, readChatEvent } from "./member-chat-feed.js";
 import { memberFrameFor, readCalendarChange, readTodoChange, type TodoChange } from "./member-feed.js";
@@ -123,10 +126,27 @@ function framesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId
   return (userId) => frameFor(deps, userId, offer);
 }
 
-/** The frame telling one member that their access changed. It names no board. */
+/** The frame telling a member that their access changed. It names no board. */
+const accessFrame = (deps: RegistryDeps): string => JSON.stringify({ event: "company:changed", payload: { entity: "access" }, ts: (deps.now ?? Date.now)() });
+
 function accessFramesOf(deps: RegistryDeps, userId: string): (other: string) => string | undefined {
-  const frame = JSON.stringify({ event: "company:changed", payload: { entity: "access" }, ts: (deps.now ?? Date.now)() });
+  const frame = accessFrame(deps);
   return (other) => (other === userId ? frame : undefined);
+}
+
+/**
+ * A board was made private or open again, with no grant written: a member whose own chat carries it may have lost that chat or got
+ * it back, and is told to read again. Undefined for every other event.
+ */
+function chatAccessFramesOf(deps: RegistryDeps, event: string, payload: unknown): ((userId: string) => string | undefined) | undefined {
+  const { entity, action, id } = (payload ?? {}) as { entity?: unknown; action?: unknown; id?: unknown };
+  if (event !== "company:changed" || entity !== "department" || action !== "updated" || typeof id !== "string") return undefined;
+  const frame = accessFrame(deps);
+  let carrying: Set<string> | undefined;
+  return (userId) => {
+    carrying ??= new Set(sessionsCarrying(deps.getDb(), [id]));
+    return chatSessionsOf(deps.getDb(), [memberIdentity(userId)]).some((sessionId) => carrying!.has(sessionId)) ? frame : undefined;
+  };
 }
 
 function bell(): { ring(): void; on(listener: () => void): () => void } {
@@ -186,8 +206,7 @@ export function createMemberSocketRegistry(deps: RegistryDeps): MemberSocketRegi
     },
     publish(event, payload) {
       if (sockets.size === 0) return;
-      const frameOf = framesOf(deps, event, payload);
-      if (frameOf) sendAll(frameOf);
+      for (const frameOf of [chatAccessFramesOf(deps, event, payload), framesOf(deps, event, payload)]) if (frameOf) sendAll(frameOf);
     },
     accessChanged: (userId) => sendAll(accessFramesOf(deps, userId)),
     closeAll() {
