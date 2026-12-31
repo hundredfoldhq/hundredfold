@@ -757,6 +757,29 @@ describe("registry", () => {
     await expect(drain(synth(failing))).rejects.toThrow("the Ming server failed (HTTP 500): Ming failed: FloatingPointError");
   });
 
+  it("asks Ming for one sentence at a time, in order, and goes on after one that is cut off or fails", async () => {
+    const waiting: Array<{ text: string; res: http.ServerResponse }> = [];
+    const server = await httpServer((request, res) => { waiting.push({ text: JSON.parse(request.body.toString()).input, res }); });
+    const ming = createTtsProvider(resolve({ tts: { provider: "ming" }, ming: { baseUrl: server.url } }));
+    const cut = new AbortController();
+    const ask = (text: string, signal = new AbortController().signal) => drain(ming.synthesize(text, { language: "en", signal })).then((audio) => audio.length, () => "failed");
+    const replies = [ask("one"), ask("two", cut.signal), ask("three"), ask("four")];
+    const turn = async (count: number) => { await until(() => waiting.length === count); return waiting[count - 1]!; };
+    const first = await turn(1);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(waiting.map((request) => request.text)).toEqual(["one"]);
+    first.res.end(pcm(10));
+    expect((await turn(2)).text).toBe("two");
+    cut.abort();
+    const third = await turn(3);
+    expect(third.text).toBe("three");
+    third.res.writeHead(500).end();
+    const fourth = await turn(4);
+    expect(fourth.text).toBe("four");
+    fourth.res.end(pcm(10));
+    expect(await Promise.all(replies)).toEqual([pcm(10).length, "failed", "failed", pcm(10).length]);
+  });
+
   it("closing the shared local speech stops its sidecar and cancels a running install", () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), "voice-registry-"));
     const cancel = vi.spyOn(SpeechInstaller.prototype, "cancel");
