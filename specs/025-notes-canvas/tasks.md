@@ -73,7 +73,8 @@ Nothing shows a note until this stage is reviewed.
       `live.ts` applies each update by itself, and one that has to wait is held there and applied later with its own mark
       (T020), so the socket passes the mark to `apply`. Test that. With it go `from`, the connection's listener, and `may`,
       which asks whether its person may still edit: it is asked right before an update that waited is applied. After a
-      refused update nothing more is taken from that connection, which is closed, with 4429 if the refusal is `worn`. Words that could not
+      refused update nothing more is taken from that connection, which is closed, with 4429 if the refusal is `worn`. A
+      connection's largest message is set to what `live.ts` takes of one update (4 MB). Words that could not
       be placed (T026) go to whoever typed them alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first transaction, to see whether anybody else
       writes where the change did: give it each transaction from `afterTransaction`, and `close` it when the change ends (T001).
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against

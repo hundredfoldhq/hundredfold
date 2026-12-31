@@ -31,10 +31,11 @@ who can edit it.
 ## Content
 
 **`human_note_docs`** (`note_id`, `state`): the Yjs document, with no deleted text in it. No more than 8 MB from what pages
-and saves write (plan.md, P4).
+and saves write (plan.md, P4). Deleting is never refused, and splits what is there, so deletions alone can take it past that,
+by about an item for each character or list entry it held.
 
 **`human_note_updates`** (`note_id`, `seq`, `data`): changes not yet folded into `state`, as the document emitted them and not
-as they came in. A row holds what was written in one go. Read only when a note is loaded into
+as they came in. A row holds what was written in one go, or, where that was much, a part of it. Read only when a note is loaded into
 memory. Never sent to anybody: they can hold deleted text.
 
 **`human_note_reads`** (`note_id`, `revision`, `blocks`, `at`): what an agent was given, so that its save can be compared with

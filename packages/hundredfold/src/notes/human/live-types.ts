@@ -96,7 +96,7 @@ export type Applied =
   /**
    * It needs something the note does not have yet. It is not in the document, is not stored and is sent to nobody. It is
    * applied by itself, with its own mark, when what it needs arrives; listeners then hear of it as of any other. Only so
-   * much is held for one connection, and the same update once. What is not held, or is dropped, the page still has, as it
+   * much is held for one connection, the same update once, and none that lacks what very many writers wrote. What is not held, or is dropped, the page still has, as it
    * has not been told that it is saved.
    */
   | { waiting: true }
@@ -108,11 +108,12 @@ export type Applied =
  * the page reloads before it writes again.
  *
  * - `id`: a block or canvas element with an id outside letters, digits, `-` and `_`, or a shape the document may not have.
- * - `large`: it makes a note bigger that would then hold more than 2 MB of words, or take more than 8 MB stored.
+ * - `large`: it makes a note bigger that would then hold more than 2 MB of words, or take more than 8 MB stored, or it is a
+ *   page's update of more than 4 MB.
  * - `worn`: it is from a new writer, and the note has had the 20,000 it may have. Making it smaller does not help: what
  *   helps is a copy of it (`copyContent`), which starts afresh. It can still be read and restored, and code and the pages
  *   that have written to it already still write.
- * - `unreadable`: not an update, or one with a number or a nesting past what a note may hold (`live-bounds.ts`).
+ * - `unreadable`: not an update, or one past what an update or a note may be made of (`live-bounds.ts`).
  * - `gone`: the note was discarded, or let go at shutdown.
  * - `busy`: code's write only. The tree is broken, or the database would not take it. Try again shortly.
  */

@@ -50,6 +50,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
   the note come from the change itself.
 - **Too large**: a change that makes a note bigger, past 2 MB of text or 8 MB stored, is refused with a notice, and the page
   says so.
+- **Unreadable**: an update past what one may be made of (plan.md, P4) is refused like any other: the connection is closed
+  and the page reloads. An update past 4 MB is refused as too large.
 - **Worn**: a note takes 20,000 writers, one for each time a page loads it and types. The next is refused, though reading,
   restoring and the pages already writing go on. Only a copy of the note, which starts afresh, takes new ones.
 

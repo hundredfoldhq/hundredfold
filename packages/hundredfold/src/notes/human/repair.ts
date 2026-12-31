@@ -16,6 +16,7 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { ChangeRecord, Copy, UnitId } from "./change-types.js"
 import { addCopy } from "./change-values.js"
+import { splitAt } from "./live-apply.js"
 import { blocksOf, childList, childRefs, flavourOf, parentsOf, type Blocks } from "./change-tree.js"
 
 export const repairOrigin = Object.freeze({ repair: true })
@@ -147,6 +148,7 @@ export function homeFor(blocks: Blocks, id: string): string | null {
 }
 
 interface Walk {
+  tr: Y.Transaction
   blocks: Blocks
   wanted: Set<string>
   reached: Set<string>
@@ -155,37 +157,57 @@ interface Walk {
   copies: Copy[]
 }
 
-/** Takes out the entries at `indices`, which are in order, from the end and each run of neighbours at once. */
-function takeOut(list: Y.Array<string>, indices: number[]): void {
-  for (let last = indices.length - 1; last >= 0; ) {
-    let first = last
-    while (first > 0 && indices[first - 1] === indices[first] - 1) first--
-    list.delete(indices[first], last - first + 1)
-    last = first - 1
+/** Entries written one after another by one writer, as `[writer, first clock, how many]`. */
+function runsOf(refs: UnitId[]): [number, number, number][] {
+  const runs: [number, number, number][] = []
+  for (const [client, clock] of refs) {
+    const last = runs.at(-1)
+    if (last && last[0] === client && last[1] + last[2] === clock) last[2]++
+    else runs.push([client, clock, 1])
   }
+  return runs
+}
+
+/** Deletes the entries of a list with these ids, splitting them apart first (`live-apply.ts`) rather than by index. */
+function takeOut(tr: Y.Transaction, list: Y.Array<string>, refs: UnitId[]): void {
+  const runs = runsOf(refs)
+  const points = new Map<number, number[]>()
+  for (const [client, clock, len] of runs) {
+    const there = points.get(client)
+    if (there) there.push(clock, clock + len)
+    else points.set(client, [clock, clock + len])
+  }
+  splitAt(tr, points)
+  for (const [client, clock, len] of runs) {
+    const range = { clients: new Map([[client, [{ clock, len }]]]) }
+    Y.iterateDeletedStructs(tr, range as Parameters<typeof Y.iterateDeletedStructs>[1], (item) => (item as Y.Item).delete(tr))
+  }
+  // The list's own shortcuts to places in it, which deleting by id does not move.
+  const marks = (list as unknown as { _searchMarker: unknown[] | null })._searchMarker
+  if (marks) marks.length = 0
 }
 
 /** Walks down from `from`, taking out each wanted reference to a block already reached or gone. */
-function claim({ blocks, wanted, reached, dropped }: Walk, from: string): void {
+function claim({ tr, blocks, wanted, reached, dropped }: Walk, from: string): void {
   const queue = [from]
   reached.add(from)
   for (let next = 0; next < queue.length; next++) {
     const list = childList(blocks, queue[next])
     if (!list) continue
-    const extra: number[] = []
-    childRefs(list).forEach(({ child, ref }, index) => {
+    const extra: UnitId[] = []
+    for (const { child, ref } of childRefs(list)) {
       if (blocks.has(child) && !reached.has(child) && flavourOf(blocks.get(child)) !== PAGE) {
         reached.add(child)
         queue.push(child)
-        return
+        continue
       }
-      if (!wanted.has(child)) return
-      extra.push(index)
+      if (!wanted.has(child)) continue
+      extra.push(ref)
       const refs = dropped.get(child)
       if (refs) refs.push(ref)
       else dropped.set(child, [ref])
-    })
-    takeOut(list, extra)
+    }
+    if (extra.length) takeOut(tr, list, extra)
   }
 }
 
@@ -270,14 +292,14 @@ function mend(walk: Walk): void {
 export function repairTree(doc: Y.Doc, only: Break[] = findBreaks(doc)): ChangeRecord {
   const copies: Copy[] = []
   if (only.length) {
-    const walk: Walk = {
+    const found = {
       blocks: blocksOf(doc),
       wanted: new Set(only.map((one) => one.block)),
-      reached: new Set(),
-      dropped: new Map(),
+      reached: new Set<string>(),
+      dropped: new Map<string, UnitId[]>(),
       copies,
     }
-    doc.transact(() => mend(walk), repairOrigin)
+    doc.transact((tr) => mend({ tr, ...found }), repairOrigin)
   }
   return { version: 1, steps: [], copies, replaced: [], returned: { ids: [], was: [] }, stated: true }
 }

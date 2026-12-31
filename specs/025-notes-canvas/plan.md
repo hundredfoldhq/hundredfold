@@ -156,14 +156,16 @@ Every write goes through one place (`live.ts`):
 - **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
   `-` and `_`, and so is every reference to one, in a group, a frame, a database, a connector or a link. The only shared
   types are maps, lists and texts, none inside a text, and there are no bytes or big integers. Nothing later work could not do is taken: lists and objects, and shared types in one
-  another, stop 64 deep, no writer's count passes 2^32, and a note takes 20,000 writers, one for each time a page loads it
-  and types. A repair takes time in line with the size of the note. A note's words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and
+  another, stop 64 deep, no writer's number or count passes 2^32, and a note takes 20,000 writers, one for each time a
+  page loads it and types. One update from a page is 4 MB at most, brings at most 32 new writers for one connection, and
+  places at most 20,000 structs beside others, and no update brings more than 5,000 pieces of lists that each go on from
+  the last. A log row merges little, so that loading keeps to the same. A repair takes time in line with the size of the note. A note's words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and
   an undo, a restore, a repair and forwarded words pass. A refused update is taken out by loading the note afresh.
   Nothing more is taken from its connection, as a later update can build on it or delete what it was to replace: the
   connection is closed and the page reloads before it writes.
 - **One at a time.** An update that needs something the note does not have yet is not handed to Yjs, which would keep it
   uncollected: it waits in memory, is never stored or sent, and is applied by itself, with its own mark, when it fits. Only
-  so much waits for one connection. What waits is dropped with its connection, or when its person may no longer edit.
+  so much waits for one connection, and none that lacks what more than 256 writers wrote. What waits is dropped with its connection, or when its person may no longer edit.
 - **What the document made of it.** The log and every listener get what the document emitted, never the bytes that came in.
   An update sent again can hold words that have been removed since, and that somebody given access since must not get.
 - **Code is committed before anybody hears it.** An agent's save, an undo, a restore, a repair and forwarded words are

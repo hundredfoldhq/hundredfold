@@ -1,12 +1,19 @@
 /**
- * What a note's document may be made of, by size and shape, so that nothing is taken that later work could not do: a
- * number too large to be encoded again, nesting that a fresh process has no stack for, or so many writers that every
- * change after them is slow. Asked of an update before any of it is applied.
+ * What a note's document, and one update to it, may be made of, by size and shape, so that everything taken is something
+ * later work can do. Each bound is far past what the editor makes. Asked of an update before any of it is applied.
  */
 import * as Y from "yjs"
 
-/** No writer's count of what it has written comes near this in a note of the size one may be. */
-const MAX_CLOCK = 2 ** 32
+/** A writer's id is 32 bits, and no writer's count of what it has written comes near this either. */
+const MAX_NUMBER = 2 ** 32
+/** Of a page's update, in bytes. */
+export const MAX_UPDATE_BYTES = 4 * 1024 * 1024
+/** Of pieces of lists in one update, each going on where the one before stopped. */
+export const MAX_JOINED_PIECES = 5_000
+/** Of structs in a page's update that say what they stand after or before. A paste of ten thousand blocks has ten thousand. */
+export const MAX_PLACED = 20_000
+/** A page writes as one, and may send back a few others that the gateway lost. */
+export const MAX_NEW_WRITERS = 32
 /** Of shared types in one another, and of the lists and objects in a plain value. The editor goes a handful deep. */
 export const MAX_DEPTH = 64
 /** Everybody who has ever written to the note: one for each time a page or the gateway loaded it and typed. */
@@ -14,7 +21,7 @@ export const MAX_WRITERS = 20_000
 /** From here on it is said in the log. */
 export const NEARLY_WORN = MAX_WRITERS * 0.75
 
-type Decoded = ReturnType<typeof Y.decodeUpdate>
+export type Decoded = ReturnType<typeof Y.decodeUpdate>
 
 /** The plain values an item holds, which are encoded and read by recursion. */
 function plainValues({ content }: Y.Item): unknown[] {
@@ -24,6 +31,11 @@ function plainValues({ content }: Y.Item): unknown[] {
 }
 
 const holds = (value: unknown): value is object => !!value && typeof value === "object" && !ArrayBuffer.isView(value)
+
+/** A map read from an update whose entry was named for its prototype is not the plain map it was sent as. */
+const isOdd = (value: unknown): boolean =>
+  typeof value === "bigint" || ArrayBuffer.isView(value) ||
+  (holds(value) && !Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype)
 
 /** Each value in these and inside them, with how deep it lies. Walked with no recursion, of course. */
 function* within(values: unknown[]): Generator<[unknown, number]> {
@@ -41,38 +53,62 @@ function isShallow(item: Y.Item): boolean {
 }
 
 /**
- * Whether an item holds bytes or a big integer. The editor writes neither, and a change's record could not keep them.
+ * Whether an item holds bytes, a big integer or a map with a prototype of its own. The editor writes none of them, and
+ * a change's record could not keep them.
  * `undefined`, which it does write, and the infinities, which a number typed into a database can be, are taken.
  */
 export function holdsOddValues(item: Y.Item): boolean {
   if (item.content instanceof Y.ContentBinary) return true
-  for (const [value] of within(plainValues(item))) if (typeof value === "bigint" || ArrayBuffer.isView(value)) return true
+  for (const [value] of within(plainValues(item))) if (isOdd(value)) return true
   return false
 }
 
-function isBounded({ structs, ds }: Decoded): boolean {
-  for (const struct of structs) {
-    if (struct.id.clock + struct.length > MAX_CLOCK) return false
-    if (struct instanceof Y.Item && !isShallow(struct)) return false
-  }
-  return [...ds.clients.values()].every((ranges) => ranges.every(({ clock, len }) => clock + len <= MAX_CLOCK))
+const isSmall = (id: unknown): boolean => !(id instanceof Y.ID) || (id.client <= MAX_NUMBER && id.clock <= MAX_NUMBER)
+
+/** Every number that says who wrote what, wherever an update puts one, and how long each thing is. */
+function isStruct(struct: Decoded["structs"][number]): boolean {
+  const { id, length } = struct
+  if (!isSmall(id) || length < 1 || id.clock + length > MAX_NUMBER) return false
+  if (!(struct instanceof Y.Item)) return true
+  return isSmall(struct.origin) && isSmall(struct.rightOrigin) && isSmall(struct.parent) && isShallow(struct)
 }
 
-const known = new WeakMap<Uint8Array, Decoded>()
+function isBounded({ structs, ds }: Decoded): boolean {
+  return structs.every(isStruct) && [...ds.clients].every(([client, ranges]) =>
+    client <= MAX_NUMBER && ranges.every(({ clock, len }) => clock + len <= MAX_NUMBER))
+}
 
-/** The update's parts, read once. Throws for what is not an update, and for one past the bounds. */
+/** The update's parts. Throws for what is not an update, and for one past the bounds. */
 export function decodeBounded(update: Uint8Array): Decoded {
-  let decoded = known.get(update)
-  if (decoded) return decoded
-  decoded = Y.decodeUpdate(update)
+  const decoded = Y.decodeUpdate(update)
   if (!isBounded(decoded)) throw new Error("An update past what a note may be made of")
-  known.set(update, decoded)
   return decoded
 }
 
-/** Whether the update would give the document more writers than a note may have. */
-export function crowds(doc: Y.Doc, update: Uint8Array): boolean {
+/**
+ * Whether the item is a piece of a list that goes on from the one before: the same writer's next, standing right after
+ * it. Pieces with anything written between them, as those of a paste, do not.
+ */
+const joins = ({ id, origin, content }: Y.Item): boolean =>
+  origin?.client === id.client && origin.clock === id.clock - 1 &&
+  (content instanceof Y.ContentAny || content instanceof Y.ContentJSON)
+
+/** Whether the update brings more such pieces than one may. */
+export function isPiecemeal({ structs }: Decoded): boolean {
+  let pieces = 0
+  return structs.some((struct) => struct instanceof Y.Item && joins(struct) && ++pieces > MAX_JOINED_PIECES)
+}
+
+/** Whether more structs are put beside others than one update may. */
+export function isCrowded({ structs }: Decoded): boolean {
+  let placed = 0
+  return structs.some((struct) =>
+    struct instanceof Y.Item && !!(struct.origin || struct.rightOrigin) && ++placed > MAX_PLACED)
+}
+
+/** How many writers the update would add to the document. */
+export function newWriters(doc: Y.Doc, { structs }: Decoded): number {
   const fresh = new Set<number>()
-  for (const { id } of decodeBounded(update).structs) if (!doc.store.clients.has(id.client)) fresh.add(id.client)
-  return fresh.size > 0 && doc.store.clients.size + fresh.size > MAX_WRITERS
+  for (const { id } of structs) if (!doc.store.clients.has(id.client)) fresh.add(id.client)
+  return fresh.size
 }

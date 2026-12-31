@@ -13,9 +13,29 @@ export function storedParts(db: Database, noteId: string): { state: Buffer[]; lo
   }
 }
 
+/**
+ * A row is loaded in one transaction, and parts merged into it stay in their pieces, which are bounded for an update
+ * (`live-bounds.ts`). So only so much is merged into one row. A part is never cut.
+ */
+const ROW_BYTES = 16 * 1024
+
+function rowsOf(parts: Uint8Array[]): Uint8Array[] {
+  const rows: Uint8Array[][] = []
+  let size = Infinity
+  for (const part of parts) {
+    size += part.length
+    if (size > ROW_BYTES) {
+      rows.push([])
+      size = part.length
+    }
+    rows.at(-1)!.push(part)
+  }
+  return rows.map((row) => (row.length === 1 ? row[0] : Y.mergeUpdates(row)))
+}
+
 export interface Flush {
-  /** What the document has changed by since the last one. */
-  update: Uint8Array
+  /** What the document has changed by since the last one, a transaction at a time. */
+  updates: Uint8Array[]
   /** Who made the newest of it, unless it is all the gateway's own mending. */
   by?: string
   /** For the search index, or nothing if the text is as it was. A title is absent from a document with no page. */
@@ -36,20 +56,21 @@ function index(db: Database, noteId: string, { title, body }: SearchText): void 
 
 /**
  * In one transaction, committed when this returns: it outlives the gateway being killed, though not the machine losing
- * power. False for a note that has been purged meanwhile.
+ * power. Answers with how many rows it added, or nothing for a note that has been purged meanwhile.
  */
-export function writeParts(db: Database, noteId: string, { update, by, search }: Flush): boolean {
+export function writeParts(db: Database, noteId: string, { updates, by, search }: Flush): number | undefined {
   return db.transaction(() => {
-    if (!db.prepare("SELECT 1 FROM human_notes WHERE id = ? AND purged_at IS NULL").get(noteId)) return false
-    db.prepare(`INSERT INTO human_note_updates (note_id, seq, data)
+    if (!db.prepare("SELECT 1 FROM human_notes WHERE id = ? AND purged_at IS NULL").get(noteId)) return undefined
+    const insert = db.prepare(`INSERT INTO human_note_updates (note_id, seq, data)
       SELECT ?, coalesce(max(seq), 0) + 1, ? FROM human_note_updates WHERE note_id = ?`)
-      .run(noteId, bytes(update), noteId)
+    const rows = rowsOf(updates)
+    for (const row of rows) insert.run(noteId, bytes(row), noteId)
     if (by !== undefined) {
       db.prepare("UPDATE human_notes SET updated_at = ?, updated_by = ? WHERE id = ?")
         .run(new Date().toISOString(), by, noteId)
     }
     if (search) index(db, noteId, search)
-    return true
+    return rows.length
   }).immediate()
 }
 

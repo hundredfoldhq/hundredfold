@@ -10,7 +10,7 @@
  * check reads a whole stored note as it is loaded.
  */
 import * as Y from "yjs"
-import { decodeBounded, holdsOddValues, MAX_DEPTH } from "./live-bounds.js"
+import { holdsOddValues, MAX_DEPTH, type Decoded } from "./live-bounds.js"
 import { isPlainId, linkIsSound, refersSoundly, REFERENCES, type Reference } from "./live-refs.js"
 
 /**
@@ -215,40 +215,57 @@ export const documentIsSound = (doc: Y.Doc): boolean =>
   [...doc.share.keys()].every((name) => name === "blocks") &&
   addedIsSound(doc, new Map(), Y.decodeStateVector(Y.encodeStateVector(doc)))
 
-/** By client, the clock up to which the document will have everything once the update is in. */
-function reach(doc: Y.Doc, structs: ReturnType<typeof Y.decodeUpdate>["structs"]): (client: number) => number {
-  const ends = new Map<number, number>()
-  const end = (client: number): number => ends.get(client) ?? Y.getState(doc.store, client)
-  for (const struct of structs) {
-    const { client, clock } = struct.id
-    // A skip is a hole, and what follows a hole has nothing to follow.
-    if (struct instanceof Y.Skip || clock > end(client)) continue
-    ends.set(client, Math.max(end(client), clock + struct.length))
-  }
-  return end
+/** By client, how much of what that writer wrote the document must have before an update can go in. */
+export type Needs = Map<number, number>
+
+function raise(to: Needs, client: number, state: number): void {
+  if (state > (to.get(client) ?? 0)) to.set(client, state)
 }
+
+/** What the update's own structs follow on from, and up to where each writer's reach. A skip is a hole. */
+function runsOf(structs: Decoded["structs"], needs: Needs): Needs {
+  const ends: Needs = new Map()
+  for (const struct of structs) {
+    if (struct instanceof Y.Skip) continue
+    const { client, clock } = struct.id
+    if (clock > (ends.get(client) ?? 0)) raise(needs, client, clock)
+    raise(ends, client, clock + struct.length)
+  }
+  return ends
+}
+
+/**
+ * What an update needs that it does not bring itself: what its structs follow on from and are linked to, and what it
+ * deletes. It says nothing of any document, so it is worked out once for an update that waits.
+ */
+export function needsOf({ structs, ds }: Decoded): Needs {
+  const needs: Needs = new Map()
+  const ends = runsOf(structs, needs)
+  const need = (client: number, upTo: number): void => {
+    if (upTo > (ends.get(client) ?? 0)) raise(needs, client, upTo)
+  }
+  for (const struct of structs) {
+    if (!(struct instanceof Y.Item)) continue
+    for (const id of [struct.origin, struct.rightOrigin, struct.parent as unknown]) {
+      if (id instanceof Y.ID) need(id.client, id.clock + 1)
+    }
+  }
+  for (const [client, ranges] of ds.clients) for (const { clock, len } of ranges) need(client, clock + len)
+  return needs
+}
+
+/** The needs the document does not meet yet. */
+export const unmet = (doc: Y.Doc, needs: Needs): [number, number][] =>
+  [...needs].filter(([client, state]) => Y.getState(doc.store, client) < state)
 
 /**
  * How an update fits the document. `waits`: it needs something that neither holds, so that Yjs would keep it,
  * uncollected, and apply it inside a later transaction. `new`: all it adds is new. `partly`: the document has some of it
- * already. Throws for what is not an update, or is past the bounds.
+ * already.
  */
-export function fitOf(doc: Y.Doc, update: Uint8Array): "waits" | "new" | "partly" {
-  const { structs, ds } = decodeBounded(update)
-  const end = reach(doc, structs)
-  const has = (id: unknown): boolean => !(id instanceof Y.ID) || id.clock < end(id.client)
-  let fit: "new" | "partly" = "new"
-  // Whether all that a struct is linked to will be there.
-  const follows = (struct: Y.Item | Y.GC): boolean =>
-    struct.id.clock < end(struct.id.client) &&
-    (!(struct instanceof Y.Item) || (has(struct.origin) && has(struct.rightOrigin) && has(struct.parent)))
-  for (const struct of structs) {
-    if (struct instanceof Y.Skip) continue
-    if (!follows(struct)) return "waits"
-    if (struct.id.clock < Y.getState(doc.store, struct.id.client)) fit = "partly"
-  }
-  for (const [client, ranges] of ds.clients) {
-    if (ranges.some(({ clock, len }) => clock + len > end(client))) return "waits"
-  }
-  return fit
+export function fitOf(doc: Y.Doc, decoded: Decoded): "waits" | "new" | "partly" {
+  if (unmet(doc, needsOf(decoded)).length) return "waits"
+  const had = decoded.structs.some((struct) =>
+    !(struct instanceof Y.Skip) && struct.id.clock < Y.getState(doc.store, struct.id.client))
+  return had ? "partly" : "new"
 }
