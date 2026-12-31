@@ -1,5 +1,6 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { initDb } from "../shared/db.js";
+import { keepProjectPeople } from "../notes/human/chat-people.js";
 import { logger } from "../shared/logger.js";
 import { assertDepartmentTakesNewTodos } from "./department-archive.js";
 import { parseTodoId } from "./id.js";
@@ -141,7 +142,11 @@ export function settleProject(db: DatabaseType, settle: ProjectSettle): string |
     writeRow(db, settle.id, null);
     after = projectIdOfTodo(db, settle.id);
   }
-  if (after !== settle.before) record(settle, after);
+  if (after !== settle.before) {
+    // For notes, the chats on this Todo, and below it, keep the writers of the project it has left.
+    if (settle.before !== null) keepProjectPeople(db, settle.id, settle.before);
+    record(settle, after);
+  }
   return after;
 }
 

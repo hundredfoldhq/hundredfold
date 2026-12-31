@@ -16,6 +16,8 @@ import { commentWriters, writersOfText, type TextWriter } from "./authors.js";
  * 1. the chat's own list, `session_note_people`: everybody who started it, fed it, or wrote the text it was started or fed with;
  * 2. the writers of the Todo it works on now, and of that Todo's project, looked up each time.
  *
+ * A person's own agent works from a description that person wrote, so its chats have them behind them too, however they started.
+ *
  * Each person is `@operator` or `user:<id>`, `unrecorded` stands for somebody who cannot be named, and `nobody` is the whole
  * answer only when nothing but the gateway is behind it. It is never an empty list.
  *
@@ -96,7 +98,12 @@ const chatRow = (db: DatabaseType, sessionId: string): ChatRow | undefined =>
 export function peopleBehindChat(db: DatabaseType, sessionId: string, now = Date.now()): NoteBehind {
   const chat = chatRow(db, sessionId);
   const todo = chat?.workItemId ? peopleBehindTodo(db, chat.workItemId, chat.createdAt) : [];
-  return asNoteBehind([...listOf(db, sessionId, chat?.source, now), ...todo]);
+  return asNoteBehind([...listOf(db, sessionId, chat?.source, now), ...personOfAgent(db, sessionId), ...todo]);
+}
+
+/** Whose own agent the chat is of, as the chat was marked when it was made: it is kept when the agent is removed. */
+function personOfAgent(db: DatabaseType, sessionId: string): string[] {
+  return db.prepare("SELECT person FROM personal_employee_sessions WHERE session_id = ?").pluck().all(sessionId) as string[];
 }
 
 /** Called before a chat's Todo link changes: what the Todo's writers wrote stays with it. */

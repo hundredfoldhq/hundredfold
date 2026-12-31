@@ -33,8 +33,8 @@ task they test. No task changes a contract by itself: it goes back to the plan.
 
 Nothing shows a note until this stage is reviewed.
 
-- [ ] T010 Tables (`G/notes/human/schema.ts`), made at boot on a new and an existing database, on Windows too.
-- [ ] T011 `G/notes/human/authors.ts` and `text_authors`: Todos, comments, projects, repeating Todos, cron jobs and both kinds of
+- [x] T010 Tables (`G/notes/human/schema.ts`), made at boot on a new and an existing database, on Windows too. Windows was not run.
+- [x] T011 `G/notes/human/authors.ts` and `text_authors`: Todos, comments, projects, repeating Todos, cron jobs and both kinds of
       hook, by every route that writes one: the app, tools, members, members' own agents, the command line, custom apps and
       Google Calendar. Todos the gateway makes take the writers their source has now. Tests: an edit after an unknown writer keeps the unknown;
       a job switched off and on, or changed on disk; a project described by a member; a comment edited by another owner; an

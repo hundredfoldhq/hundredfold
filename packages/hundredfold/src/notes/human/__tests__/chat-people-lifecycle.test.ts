@@ -1,0 +1,221 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BoardHarness, Member } from "../../../accounts/__tests__/board-harness.js";
+
+/**
+ * specs/025-notes-canvas, T012: who is behind each chat over the ordinary life of a Todo, and behind the chats the routes start.
+ * The operator writes a Todo; an agent is dispatched, comments, asks a question and is answered, goes quiet and is nudged, is cut
+ * off by a restart and resumed, delegates to a child, is woken as the child settles, hands it to review and has it sent back.
+ */
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-chat-lifecycle-"));
+
+let h: BoardHarness;
+let member: Member;
+let registry: typeof import("../../../sessions/registry.js");
+let identity: typeof import("../../../mcp/identity.js");
+let people: typeof import("../chat-people.js");
+let authors: typeof import("../authors.js");
+let sessionPeople: typeof import("../../../calendar/privacy/session-people.js");
+let stopRouting: () => void;
+
+beforeAll(async () => {
+  const { startBoardHarness } = await import("../../../accounts/__tests__/board-harness.js");
+  h = await startBoardHarness({ sessions: true, calendar: { enabled: true } });
+  member = await h.join("member@example.test", "collaborator");
+  registry = await import("../../../sessions/registry.js");
+  identity = await import("../../../mcp/identity.js");
+  people = await import("../chat-people.js");
+  authors = await import("../authors.js");
+  sessionPeople = await import("../../../calendar/privacy/session-people.js");
+  stopRouting = (await import("../../../gateway/todo-comment-routing.js")).installTodoCommentRouting(h.context);
+}, 60_000);
+afterAll(async () => { stopRouting?.(); await h?.close(); });
+
+const memberSlot = () => `user:${member.userId}`;
+const behind = (sessionId: string): string[] => [...people.peopleBehindChat(h.db, sessionId)].sort();
+const chats = (): string[] => h.db.prepare("SELECT id FROM sessions").pluck().all() as string[];
+
+const asSession = (id: string) => ({
+  [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
+  [identity.CALLER_SESSION_HEADER]: id,
+  [identity.CALLER_SESSION_CAPABILITY_HEADER]: identity.ensureSessionCapability(id)!,
+});
+
+async function ok<T extends { status: number; text: string; body: any }>(reply: Promise<T>): Promise<any> {
+  const settled = await reply;
+  expect(settled.status, settled.text).toBeLessThan(300);
+  return settled.body;
+}
+const operator = (method: string, url: string, body?: unknown) => ok(h.operator(method, url, body));
+const agent = (sessionId: string, method: string, url: string, body?: unknown) =>
+  ok(h.request(method, url, { bearer: true, headers: asSession(sessionId), ...(body === undefined ? {} : { body }) }));
+
+/** The whole life of one Todo, and the chats it made. With `interfere`, the member comments once, early on. */
+async function life(interfere: boolean): Promise<{ made: string[]; todo: string; child: string }> {
+  const before = new Set(chats());
+  const { sweepQuietTodos } = await import("../../../work-items/quiet-watch.js");
+  const { flushChildSettles } = await import("../../../work-items/child-settle-wake.js");
+  const { redispatchTodo } = await import("../../../gateway/todo-redispatch.js");
+  const { notifyGatewayRestartResume } = await import("../../../sessions/restart-resume.js");
+  const { noteRestartBlock } = await import("../../../work-items/restart-block-note.js");
+  const watch = {
+    isEmployee: (name: string) => name === "alice",
+    redispatch: (id: string, reason: string, noteBehind: import("../../../calendar/privacy/session-people.js").NoteBehind) =>
+      redispatchTodo(id, h.context, reason, noteBehind),
+  };
+
+  const todo = (await operator("POST", "/api/work-items", { title: `Order paper ${Math.random()}`, department: "ops" })).workItem.id as string;
+  const first = (await operator("POST", "/api/delegations", { employee: "alice", task: "Order it", workItemId: todo })).sessionId as string;
+  if (interfere) await ok(h.as(member, "POST", `/api/member/todos/${todo}/comments`, { body: "Order the blue one" }));
+  await agent(first, "POST", `/api/work-items/${todo}/comments`, { body: "Looking at it" });
+
+  const asked = await agent(first, "POST", "/api/decisions", { workItemId: todo, question: "Which paper?", options: [{ label: "A4" }, { label: "A5" }] });
+  await operator("POST", `/api/decisions/${asked.decision.id}/answer`, { option: 1, surface: "todo" });
+
+  // Quiet for an hour: nudged.
+  // The harness runs no turn, so the chat is settled by hand.
+  registry.updateSession(first, { status: "idle" });
+  expect(sweepQuietTodos({ ...watch, now: () => Date.now() + 3_600_000 })).toBeGreaterThan(0);
+
+  // A restart cuts it off, it is resumed, and the Todo is told why.
+  registry.updateSession(first, { status: "interrupted", attemptOutcome: "interrupted", lastError: "Interrupted: gateway shutting down gracefully" });
+  expect(notifyGatewayRestartResume(registry.getSession(first)!, "1.0.0").claimed).toBe(true);
+  noteRestartBlock(todo);
+  registry.updateSession(first, { status: "idle", lastError: null });
+
+  const child = (await agent(first, "POST", "/api/work-items", { title: "Find the supplier", parentId: todo })).workItem.id as string;
+  const second = (await agent(first, "POST", "/api/delegations", { employee: "alice", task: "Find one", workItemId: child })).sessionId as string;
+  await agent(second, "POST", `/api/work-items/${child}/status`, { status: "in_review", note: "Found one" });
+  flushChildSettles(todo, watch);
+  await operator("POST", `/api/work-items/${child}/status`, { status: "done", note: "Good" });
+  flushChildSettles(todo, watch);
+
+  await agent(first, "POST", `/api/work-items/${todo}/status`, { status: "in_review", note: "Ordered" });
+  await operator("POST", `/api/work-items/${todo}/status`, { status: "executing", note: "Order two" });
+
+  return { made: chats().filter((id) => !before.has(id)), todo, child };
+}
+
+const writersOn = (...ids: string[]): string[] => h.db.prepare(
+  `SELECT DISTINCT person FROM text_authors WHERE (kind = 'todo' AND ref IN (SELECT value FROM json_each(?)))
+     OR (kind = 'comment' AND ref IN (SELECT id FROM work_item_comments WHERE work_item_id IN (SELECT value FROM json_each(?)))) ORDER BY person`,
+).pluck().all(JSON.stringify(ids), JSON.stringify(ids)) as string[];
+
+const deliveryKinds = (ids: string[]): string[] => h.db.prepare(
+  "SELECT DISTINCT delivery_kind FROM callback_deliveries WHERE target_session_id IN (SELECT value FROM json_each(?))",
+).pluck().all(JSON.stringify(ids)) as string[];
+
+describe("the ordinary life of a Todo", () => {
+  it("ends with only the operator behind every chat in it", async () => {
+    const { made, todo, child } = await life(false);
+    // Each step did happen: a chat of each delegation, and each of the gateway's wakes.
+    expect(made.length).toBeGreaterThanOrEqual(2);
+    expect(deliveryKinds(made)).toEqual(expect.arrayContaining(["decision-answer", "gateway-restart-resume", "todo-child-settled", "todo-quiet-nudge"]));
+    expect(Object.fromEntries(made.map((id) => [id, behind(id)]))).toEqual(Object.fromEntries(made.map((id) => [id, ["@operator"]])));
+    // And no sentence written on either Todo counts as anybody else's.
+    expect(writersOn(todo, child).filter((writer) => writer !== "nobody")).toEqual(["@operator"]);
+  });
+
+  it("has a member behind each chat that could have read their one comment", async () => {
+    const { made } = await life(true);
+    expect(made.length).toBeGreaterThanOrEqual(2);
+    expect(Object.fromEntries(made.map((id) => [id, behind(id)])))
+      .toEqual(Object.fromEntries(made.map((id) => [id, ["@operator", memberSlot()].sort()])));
+  });
+});
+
+describe("a chat a route starts", () => {
+  const spawn = async (body: Record<string, unknown> = {}) => (await operator("POST", "/api/sessions", { prompt: "hello", employee: "alice", ...body })).id as string;
+
+  it("through a connector, which stands for the operator, has the operator behind it", async () => {
+    const { routeConnectorMessage } = await import("../../../gateway/connector-route.js");
+    let named: readonly string[] | undefined;
+    await routeConnectorMessage({ route: async (_msg, _connector, opts) => { named = opts?.noteBehind; return undefined; } }, {} as never, {} as never);
+    expect(named).toEqual(["@operator"]);
+  });
+
+  it("spawned or delegated has what its parent has", async () => {
+    const parent = await spawn();
+    await agent(parent, "POST", `/api/sessions/${parent}/message`, { message: "and again" }).catch(() => {});
+    const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
+    recordWriters(h.db, parent, [memberSlot()], sessionPeople.asNoteBehind([memberSlot()]));
+    const spawned = (await agent(parent, "POST", "/api/sessions", { prompt: "x", employee: "alice" })).id as string;
+    const delegated = (await agent(parent, "POST", "/api/delegations", { employee: "alice", task: "x" })).sessionId as string;
+    for (const id of [spawned, delegated]) expect(behind(id)).toEqual(["@operator", memberSlot()].sort());
+  });
+
+  it("that another chat writes into has that chat's people from then on", async () => {
+    const writer = await spawn();
+    const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
+    recordWriters(h.db, writer, [memberSlot()], sessionPeople.asNoteBehind([memberSlot()]));
+    const target = await spawn();
+    await agent(writer, "POST", `/api/sessions/${target}/message`, { message: "hello from another chat" });
+    expect(behind(target)).toEqual(["@operator", memberSlot()].sort());
+  });
+});
+
+describe("a chat the gateway starts", () => {
+  const hook = (prompt: string) => ({ name: "on-todo", event: "todo.created", action: { spawn: { employee: "alice", prompt } } });
+
+  it("by a board hook has whoever wrote the hook, whoever wrote what it quotes, and whoever set it off, linked or not", async () => {
+    const owner = await h.join("hook-owner@example.test", "owner");
+    const todo = (await ok(h.as(member, "POST", "/api/member/boards/ops/todos", { title: "Fix the door" }))).id
+      ?? (h.db.prepare("SELECT id FROM work_items WHERE title = 'Fix the door'").pluck().get() as string);
+    authors.recordHooks(h.db, [], [hook("Look at it")], [`user:${owner.userId}`]);
+    const { runSpawnAction } = await import("../../../board-hooks/actions.js");
+    const { buildBasePayload } = await import("../../../board-hooks/payload.js");
+    const event = h.db.prepare("SELECT id, work_item_id AS workItemId, kind, from_status AS fromStatus, to_status AS toStatus, actor, detail, created_at AS createdAt FROM work_item_events WHERE work_item_id = ? AND kind = 'created'").get(todo) as Record<string, unknown>;
+    const base = buildBasePayload({ ...event, detail: JSON.parse((event.detail as string) ?? "null") } as never, "todo.created")!;
+    const outcome = await runSpawnAction(h.context, hook("Look at it").action.spawn, { ...base, fireId: "f", hook: "on-todo", chain: ["on-todo"] });
+    expect(outcome.sessionId, outcome.error).toBeTruthy();
+    // The link taken away, as a refused one never is made: what was quoted is on the list itself.
+    h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(outcome.sessionId);
+    expect(behind(outcome.sessionId!)).toEqual([`user:${owner.userId}`, memberSlot()].sort());
+  });
+
+  it("by a calendar hook has whoever wrote the hook and whoever set it off, and nobody to name for a busy time's title", async () => {
+    const { noteBehindFiring } = await import("../../../calendar/hooks/payload.js");
+    const calendar = { name: "on-calendar", action: { spawn: { employee: "alice", prompt: "Plan" } } };
+    authors.recordHooks(h.db, [], [{ ...calendar, event: "calendar.busy_changed" }], [memberSlot()]);
+    const raw = { runId: null, causes: [], actor: "@operator" } as never;
+    const base = { actor: { kind: "operator", raw: "@operator" }, changes: [] } as never;
+    const told = (over: object) => [...noteBehindFiring(h.db, calendar as never, { ...(base as object), ...over } as never, raw)].sort();
+    // With one owner account at most, "the operator did it" names the operator.
+    expect(told({})).toEqual(["@operator", memberSlot()].sort());
+    expect(told({ actor: { kind: "member", raw: null, member: member.userId }, changes: [{ entity: "busy", title: "Dentist" }] })).toEqual(["unrecorded", memberSlot()].sort());
+    expect(told({ actor: { kind: "member", raw: null, member: member.userId } })).toEqual([memberSlot()]);
+  });
+
+  it("by a cron job has the job's writers and whoever fired it", async () => {
+    const { runCronJob } = await import("../../../cron/runner.js");
+    const job = { id: "nightly", name: "nightly", schedule: "0 1 * * *", prompt: "Tidy", enabled: true, employee: "alice", todo: false };
+    authors.recordCronJobs(h.db, [], [job], [memberSlot()]);
+    const routed: Array<readonly string[] | undefined> = [];
+    const manager = { route: async (_msg: unknown, _connector: unknown, opts: { noteBehind?: readonly string[] }) => { routed.push(opts.noteBehind); return undefined; } };
+    const config = { engines: { default: "claude" }, cron: {} } as never;
+    await runCronJob(job, manager as never, config, new Map(), { behind: sessionPeople.NOBODY_BEHIND, noteBehind: sessionPeople.NOTE_NOBODY });
+    await runCronJob(job, manager as never, config, new Map(), { behind: sessionPeople.OPERATOR_BEHIND, noteBehind: sessionPeople.asNoteBehind(["@operator"]) });
+    await runCronJob(job, manager as never, config, new Map());
+    expect(routed.map((list) => [...list!].sort())).toEqual([[memberSlot()], ["@operator", memberSlot()].sort(), ["unrecorded", memberSlot()].sort()]);
+  });
+
+  it("that a person set off in the app has nobody to name once there are two owner accounts", async () => {
+    const world = await import("../../../accounts/__tests__/operator-world.js");
+    const first = await world.makeOwner(h, "first@example.test");
+    expect((await world.confirm(h, first)).status).toBe(200);
+    await world.makeOwner(h, "second@example.test");
+    const id = (await ok(world.asOwner(h, first, "POST", "/api/sessions", { prompt: "hello", employee: "alice" }))).id as string;
+    // A request with an account is that account, however many owners there are.
+    expect(behind(id)).toEqual([first.slot]);
+    expect([...people.noteBehindActor(h.db, { kind: "operator", raw: "operator" })]).toEqual(["unrecorded"]);
+  });
+
+  it("by the scheduler has the calendar's owner", async () => {
+    const { spawnInput } = await import("../../../calendar/runs/session.js");
+    const input = spawnInput({ runId: "r", owner: memberSlot(), trigger: "hourly", rules: "" } as never, { employee: null, engine: "claude" } as never, () => {});
+    expect(input.noteBehind).toEqual([memberSlot()]);
+  });
+});

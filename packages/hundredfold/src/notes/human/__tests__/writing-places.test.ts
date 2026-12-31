@@ -37,7 +37,6 @@ const SQL_WRITES: Record<string, { count: number; records: boolean; why?: string
 };
 
 const NO_WORDS = "writes no words that are recorded";
-const OWN_SENTENCE = "the gateway's own sentence, which may quote anybody: unrecorded";
 const OUTSIDE = "words from outside, with no writer to name: unrecorded";
 const FILE_ONLY = "rewrites a file and names nobody: changed words read as unrecorded";
 
@@ -48,12 +47,6 @@ const UNNAMED: Record<string, [count: number, why: string]> = {
   "calendar/google/context.ts addComment": [1, OUTSIDE],
   "calendar/google/context.ts updateWorkItem": [1, OUTSIDE],
   "calendar/google/links.ts createWorkItem": [1, OUTSIDE],
-  "board-walk/apply.ts addComment": [1, OWN_SENTENCE],
-  "decisions/service.ts addCommentSilently": [1, OWN_SENTENCE],
-  "gateway/todo-comment-routing.ts addComment": [4, OWN_SENTENCE],
-  "work-items/child-settle-wake.ts addComment": [1, OWN_SENTENCE],
-  "work-items/quiet-watch.ts addComment": [3, OWN_SENTENCE],
-  "work-items/restart-block-note.ts addComment": [1, OWN_SENTENCE],
   "work-items/comment-add.ts addCommentSilently": [1, "addComment hands its caller's input through, writers and all"],
   "work-items/review-handoff.ts addComment": [1, "hands through the author it is given, writers and all"],
   "calendar/plan-routes.ts updateWorkItemConditional": [1, NO_WORDS],

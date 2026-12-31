@@ -94,16 +94,20 @@ export function asNoteBehind(writers: readonly string[]): NoteBehind {
   return [...people] as unknown as NoteBehind;
 }
 
-export const NOTE_NOBODY = asNoteBehind([BEHIND_NOBODY]);
-export const NOTE_UNRECORDED = asNoteBehind([BEHIND_UNRECORDED]);
+// Written out, not built: nothing may be called while the modules of this cycle are still loading.
+export const NOTE_NOBODY = [BEHIND_NOBODY] as readonly string[] as NoteBehind;
+export const NOTE_UNRECORDED = [BEHIND_UNRECORDED] as readonly string[] as NoteBehind;
 
 /** Everybody in any of these. Parts that are not there add nobody; with no part there at all it is `unrecorded`. */
 export function joinNoteBehind(...parts: ReadonlyArray<readonly string[] | undefined>): NoteBehind {
   return asNoteBehind(parts.flatMap((part) => part ?? []));
 }
 
-/** Add to the list of a session that is being made now. `at` moves forward each time somebody is added again. */
-export function startNotePeople(db: DatabaseType, sessionId: string, people: NoteBehind): void {
+/**
+ * Add to the list of a session that is being made now. `at` moves forward each time somebody is added again. A writer that
+ * got past the types with nothing to say records that nobody can be named.
+ */
+export function startNotePeople(db: DatabaseType, sessionId: string, people: NoteBehind = NOTE_UNRECORDED): void {
   const add = db.prepare(`INSERT INTO session_note_people (session_id, person, at) VALUES (?, ?, ?)
     ON CONFLICT(session_id, person) DO UPDATE SET at = excluded.at`);
   const at = new Date().toISOString();
@@ -114,7 +118,7 @@ export function startNotePeople(db: DatabaseType, sessionId: string, people: Not
  * Add to the list of a session that already exists. One with no row is "not recorded", and stays so: `unrecorded` goes in with
  * the first people added, as `addPeople` does for the other list.
  */
-export function addNotePeople(db: DatabaseType, sessionId: string, people: NoteBehind): void {
+export function addNotePeople(db: DatabaseType, sessionId: string, people: NoteBehind = NOTE_UNRECORDED): void {
   db.transaction(() => {
     const vouched = hasNotePeople(db, sessionId);
     startNotePeople(db, sessionId, vouched ? people : [...people, BEHIND_UNRECORDED] as unknown as NoteBehind);
