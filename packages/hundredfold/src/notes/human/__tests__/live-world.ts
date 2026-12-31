@@ -1,12 +1,16 @@
 /** A database with notes in it, and pages that edit them as the editor's documents are shaped. */
 import type { Database } from "better-sqlite3"
 import * as Y from "yjs"
-import type { Applied, Author, Listener, LiveNote } from "../live.js"
+import type { Applied, Author, Listener, LiveNote, NamedRead } from "../live.js"
+import { reading } from "./in-process.js"
 
 export const PERSON: Author = { person: "user:1" }
 export const AGENT: Author = { agent: "scribe", sessionId: "session-1" }
 
 let made = 0
+
+/** For `may`. */
+export const yes = (): boolean => true
 
 /** A note's row, with no document yet. */
 export function addNoteRow(db: Database, title = ""): string {
@@ -63,15 +67,19 @@ export class Page {
   /** Stands for its connection: a new one each time the page loads. */
   connection: Listener = {}
 
-  constructor(note: LiveNote, readonly by: Author = PERSON) {
-    this.open(note)
+  private constructor(readonly by: Author) {}
+
+  static async open(note: LiveNote, by: Author = PERSON): Promise<Page> {
+    const page = new Page(by)
+    await page.open(note)
+    return page
   }
 
-  open(note: LiveNote): void {
+  async open(note: LiveNote): Promise<void> {
     this.connection = {}
     this.doc = new Y.Doc()
     this.held = []
-    Y.applyUpdate(this.doc, note.diff(), "gateway")
+    Y.applyUpdate(this.doc, await diff(note), "gateway")
     blocks(this.doc)
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
       if (origin !== "gateway") this.held.push(update)
@@ -84,8 +92,9 @@ export class Page {
     return this.held.splice(0)
   }
 
-  send(note: LiveNote, edit: (doc: Y.Doc) => void): Applied[] {
-    return this.make(edit).map((update) => note.apply(update, this.by, { oneAction: true, from: this.connection }))
+  /** Sent one behind another, without waiting for the answers in between, as a connection does. */
+  send(note: LiveNote, edit: (doc: Y.Doc) => void): Promise<Applied[]> {
+    return Promise.all(this.make(edit).map((update) => note.apply(update, this.by, { oneAction: true, from: this.connection })))
   }
 
   receive(update: Uint8Array): void {
@@ -96,9 +105,27 @@ export class Page {
 /** The whole document as plain data, for comparing. */
 export const plain = (doc: Y.Doc): unknown => doc.getMap("blocks").toJSON()
 
-export const loaded = (note: LiveNote): Y.Doc => {
+export async function diff(note: LiveNote, stateVector?: Uint8Array): Promise<Uint8Array> {
+  const answer = await note.diff(PERSON, yes, stateVector)
+  if ("refused" in answer) throw new Error(`Refused: ${answer.refused}`)
+  return answer.update
+}
+
+export async function stateVector(note: LiveNote): Promise<Uint8Array> {
+  const answer = await note.stateVector(PERSON)
+  if ("refused" in answer) throw new Error(`Refused: ${answer.refused}`)
+  return answer.stateVector
+}
+
+export async function read<T>(note: LiveNote, work: (copy: Y.Doc) => T): Promise<T> {
+  const answer = await note.read(PERSON, reading(work) as NamedRead<T>, yes)
+  if ("refused" in answer) throw new Error(`Refused: ${answer.refused}`)
+  return answer.result
+}
+
+export const loaded = async (note: LiveNote): Promise<Y.Doc> => {
   const doc = new Y.Doc()
-  Y.applyUpdate(doc, note.diff())
+  Y.applyUpdate(doc, await diff(note))
   blocks(doc)
   return doc
 }

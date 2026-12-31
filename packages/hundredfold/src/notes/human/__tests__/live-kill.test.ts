@@ -12,9 +12,10 @@ import { build } from "esbuild"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
-import { createLiveNotes } from "../live.js"
+import { testNotes, writing } from "./in-process.js"
 import {
-  addBlock, addNoteRow, addParagraph, blocks, children, loaded, Page as EditorPage, PERSON, plain, textOf, writeStart,
+  addBlock, addNoteRow, addParagraph, blocks, children, diff, loaded, Page as EditorPage, PERSON, plain, textOf,
+  writeStart, yes,
 } from "./live-world.js"
 import { random, type Random } from "./note-random.js"
 
@@ -23,20 +24,27 @@ const ROOT = path.resolve(HERE, "../../../..")
 
 let folder: string
 let script: string
+/** The notes helper, built beside it. */
+let helper: string
+
+/** Which write for late words a helper built to die does so before. */
+const DIE_AT = [0, 1]
+const dying = (dieAt: number): string => path.join(folder, `helper-dies-${dieAt}.mjs`)
 
 beforeAll(async () => {
   // Inside the package, so that the bundle finds what it leaves outside.
   folder = path.join(ROOT, "node_modules/.cache", `notes-kill-${process.pid}-${Date.now()}`)
   script = path.join(folder, "gateway.mjs")
-  await build({
-    entryPoints: [path.join(HERE, "live-kill-gateway.ts")],
-    bundle: true,
-    format: "esm",
-    platform: "node",
-    outfile: script,
-    packages: "external",
-    logLevel: "error",
+  helper = path.join(folder, "helper.mjs")
+  const bundle = (entry: string, outfile: string, define?: Record<string, string>) => build({
+    entryPoints: [entry], outfile, bundle: true, format: "esm", platform: "node", packages: "external", logLevel: "error",
+    define,
   })
+  await bundle(path.join(HERE, "live-kill-gateway.ts"), script)
+  await bundle(path.join(HERE, "../helper-entry.ts"), helper)
+  for (const dieAt of DIE_AT) {
+    await bundle(path.join(HERE, "live-kill-helper.ts"), dying(dieAt), { NOTES_DIE_AT: String(dieAt) })
+  }
 }, 60_000)
 
 afterAll(() => {
@@ -114,7 +122,7 @@ interface Gateway {
 
 /** Starts the process and passes what it says to the pages. */
 function start(file: string, noteId: string, pages: Page[]): Promise<Gateway> {
-  const child = fork(script, [file, noteId], { env: process.env, stdio: ["ignore", "ignore", "pipe", "ipc"] })
+  const child = fork(script, [file, noteId, helper], { env: process.env, stdio: ["ignore", "ignore", "pipe", "ipc"] })
   let errors = ""
   child.stderr!.on("data", (chunk) => (errors += chunk))
   const stopped = new Promise<void>((resolve) => child.on("exit", () => resolve()))
@@ -148,11 +156,11 @@ describe("a gateway killed while two people type", () => {
     const rng = random(seed)
     const db = initDb()
     const noteId = addNoteRow(db)
-    const setup = createLiveNotes(db)
+    const setup = testNotes(db)
     const note = setup.open(noteId)
-    await note.write(PERSON, (doc) => ({ result: writeStart(doc) }), "made")
-    const pages = [openPage(note.diff()), openPage(note.diff())]
-    setup.close()
+    await note.write(PERSON, writing((doc) => ({ result: writeStart(doc) })), yes, "made")
+    const pages = [openPage(await diff(note)), openPage(await diff(note))]
+    await setup.close()
     /** What was called saved while the last process lived. */
     let confirmed: Uint8Array[] = []
     let called = 0
@@ -217,11 +225,9 @@ describe("a gateway killed while two people type", () => {
       called += confirmed.length
     }
 
-    const last = createLiveNotes(db)
-    const after = new Y.Doc()
-    Y.applyUpdate(after, last.open(noteId).diff())
-    blocks(after)
-    last.close()
+    const last = testNotes(db)
+    const after = await loaded(last.open(noteId))
+    await last.close()
     // Both pages' words are all there: the note is what the pages hold.
     for (const page of pages) expect(plain(after), `seed ${seed}`).toEqual(plain(page.doc))
     expect(called, `seed ${seed}: nothing was ever called saved`).toBeGreaterThan(0)
@@ -245,7 +251,7 @@ const turn = (doc: Y.Doc): void =>
 
 /** Hands one update to a gateway that is to die moving late words, and waits for it to be gone. */
 async function sentToOneThatDies(file: string, noteId: string, update: Uint8Array, dieAt: number): Promise<string> {
-  const child = fork(script, [file, noteId, String(dieAt)], { env: process.env, stdio: ["ignore", "ignore", "pipe", "ipc"] })
+  const child = fork(script, [file, noteId, dying(dieAt)], { env: process.env, stdio: ["ignore", "ignore", "pipe", "ipc"] })
   const gone = new Promise<string>((resolve) => child.on("exit", (code, signal) => resolve(signal ?? String(code))))
   child.on("message", (message: any) => {
     if (message.type === "ready") child.send({ page: 0, number: 1, update: encode(update), oneAction: true })
@@ -268,20 +274,20 @@ describe("a gateway killed while it moves words that arrived late", () => {
   ])("has nothing of the update %s, and moves the words when the page sends it again", async (_when, dieAt) => {
     const db = initDb()
     const noteId = addNoteRow(db)
-    const setup = createLiveNotes(db)
+    const setup = testNotes(db)
     const note = setup.open(noteId)
-    await note.write(PERSON, (doc) => ({ result: (writeStart(doc), textOf(doc, "first").insert(0, "milk")) }), "made")
-    const late = new EditorPage(note).make(turn)
-    new EditorPage(note, { person: "user:2" }).send(note, (doc) => textOf(doc, "first").insert(4, " eggs"))
-    setup.close()
+    await note.write(PERSON, writing((doc) => ({ result: (writeStart(doc), textOf(doc, "first").insert(0, "milk")) })), yes, "made")
+    const late = (await EditorPage.open(note)).make(turn)
+    await (await EditorPage.open(note, { person: "user:2" })).send(note, (doc) => textOf(doc, "first").insert(4, " eggs"))
+    await setup.close()
 
     expect(await sentToOneThatDies(db.name, noteId, late[0], dieAt)).toBe("SIGKILL")
 
-    const after = createLiveNotes(db)
+    const after = testNotes(db)
     const again = after.open(noteId)
-    expect(words(loaded(again))).toEqual({ first: "milk eggs" })
-    again.apply(late[0], PERSON, { oneAction: true })
-    expect(words(loaded(again))).toEqual({ task: "milk eggs" })
-    after.close()
+    expect(words(await loaded(again))).toEqual({ first: "milk eggs" })
+    await again.apply(late[0], PERSON, { oneAction: true })
+    expect(words(await loaded(again))).toEqual({ task: "milk eggs" })
+    await after.close()
   }, 60_000)
 })
