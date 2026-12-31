@@ -252,7 +252,9 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
   const body = await readObjectBody(req, res);
   const changes = body && readEdit(res, body);
   if (!changes) return;
-  const edited = handOver(caller, () => updatePendingScheduledMessage(id, changes), (updated) => [updated?.targetSessionId]);
+  // A change of time alone hands no words over.
+  const edited = handOver(caller, () => updatePendingScheduledMessage(id, changes),
+    (updated) => [changes.message === undefined ? undefined : updated?.targetSessionId]);
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
   recordEditor(edited, changes.message !== undefined, options);
   tellViews(options, edited);

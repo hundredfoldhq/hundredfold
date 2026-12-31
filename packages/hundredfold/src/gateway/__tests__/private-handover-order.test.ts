@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ServerResponse } from "node:http";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { clearPrivacy, grantEmployee, makePrivate, markSession } from "../../calendar/__tests__/private-boards-fixture.js";
 import { call, context, home, startRouteHarness, stopRouteHarness, type Registry, type WorkItems } from "./todo-route-harness.js";
 import type { Reader } from "../../calendar/privacy/readable.js";
@@ -66,8 +66,18 @@ beforeAll(async () => {
       if (toOutsider) outsiderFrames.push(toOutsider);
     },
   });
+  // What accepting a delivery asks of the queue, which the harness's queue does not have.
+  Object.assign(context.sessionManager.getQueue(), { releaseCallbackDrain: () => {}, holdForCallbackDrain: () => {}, hasInFlightItem: () => false });
+  // The gateway's own delivery is a request to itself: it is answered here, never by whatever else listens on this host.
+  vi.stubGlobal("fetch", async (url: string, init: { method: string; headers: Record<string, string>; body: string }) => {
+    const reply = await call(init.method, new URL(url).pathname, JSON.parse(init.body), init.headers);
+    return { ok: reply.status < 300, status: reply.status };
+  });
 });
-afterAll(stopRouteHarness);
+afterAll(async () => {
+  vi.unstubAllGlobals();
+  await stopRouteHarness();
+});
 
 beforeEach(() => {
   clearPrivacy(db);
@@ -88,6 +98,8 @@ function closedToTheOutsider(target: string): void {
 
 /** The control: the words did go out live, to the owner who may read them. */
 const sentToTheMember = (): void => expect(memberFrames.some((frame) => frame.includes(WORDS))).toBe(true);
+
+const withNoMarks = (): void => void db.exec("CREATE TRIGGER test_no_marks BEFORE INSERT ON session_private_marks BEGIN SELECT RAISE(ABORT, 'no marks'); END");
 
 async function push(target: string, from: string, shape: "multipart" | "json"): Promise<{ status: number }> {
   if (shape === "json") {
@@ -128,16 +140,27 @@ describe("the session handed words is marked before they are shown", () => {
     closedToTheOutsider(reply.body.sessionId);
   });
 
-  it("a delegation that lands in the delegate's live session", async () => {
+  it("a delegation that lands in the delegate's live session: nothing without the mark, and closed as the brief goes out", async () => {
     const [from, todo] = [marked("ops-lead"), openTodo("ops-lead", "ops")];
     const first = await call("POST", "/api/delegations", { workItemId: todo, employee: "ops-worker", task: "start" });
-    db.exec("DELETE FROM session_private_marks WHERE session_id != '" + from + "'");
+    const target = first.body.sessionId as string;
+    const land = (): ReturnType<typeof call> => call("POST", "/api/delegations", { workItemId: todo, employee: "ops-worker", task: WORDS }, asSession(from));
+    const stored = (): number => count("SELECT COUNT(*) FROM callback_deliveries WHERE payload LIKE ?", `%${WORDS}%`)
+      + count("SELECT COUNT(*) FROM messages WHERE content LIKE ?", `%${WORDS}%`);
+    const before = stored();
+    withNoMarks();
+    try {
+      expect((await land()).status).toBe(500);
+    } finally {
+      db.exec("DROP TRIGGER test_no_marks");
+    }
+    expect(stored()).toBe(before);
     memberFrames = [];
     outsiderFrames = [];
-    const landed = await call("POST", "/api/delegations", { workItemId: todo, employee: "ops-worker", task: WORDS }, asSession(from));
-    expect(landed.body, JSON.stringify(landed.body)).toMatchObject({ reused: true, sessionId: first.body.sessionId });
-    expect(marksOf(first.body.sessionId)).toEqual(["home"]);
-    expect(outsiderFrames.filter((frame) => frame.includes(WORDS))).toEqual([]);
+    const landed = await land();
+    expect(landed.body, JSON.stringify(landed.body)).toMatchObject({ reused: true, sessionId: target });
+    await vi.waitFor(() => expect(memberFrames.some((frame) => frame.includes(WORDS) && JSON.parse(frame).payload?.sessionId === target)).toBe(true));
+    closedToTheOutsider(target);
   });
 
   it.each(["multipart", "json"] as const)("a file pushed into it, %s", async (shape) => {
@@ -180,6 +203,51 @@ describe("the session handed words is marked before they are shown", () => {
   });
 });
 
+describe("a session is handed nothing by one that may not message it, and is not marked", () => {
+  /** A chat on another private board, one of that board's own, and a sender whose marks are not that board's. */
+  function elsewhere() {
+    makePrivate(db, "vault");
+    grantEmployee(db, "vault", "ops-worker");
+    grantEmployee(db, "vault", "ops-lead");
+    const [from, chat, colleague] = [marked(), newSession("ops-lead"), newSession("ops-worker")];
+    markSession(db, chat, "vault");
+    const stillRead = (): boolean => access.canReadSession(new readable.Visibility(db, { kind: "session", sessionId: colleague, employee: "ops-worker" }), registry.getSession(chat)!);
+    expect(stillRead()).toBe(true);
+    const untouched = (): void => {
+      expect(marksOf(chat)).toEqual(["vault"]);
+      expect(stillRead()).toBe(true);
+      expect(registry.getMessages(chat)).toEqual([]);
+    };
+    return { from, chat, untouched };
+  }
+
+  it("a message, and a pushed file", async () => {
+    const { from, chat, untouched } = elsewhere();
+    expect((await call("POST", `/api/sessions/${chat}/message`, { message: WORDS }, asSession(from))).status).toBe(404);
+    expect((await push(chat, from, "json")).status).toBe(404);
+    expect((await push(chat, from, "multipart")).status).toBe(404);
+    untouched();
+  });
+
+  it("a spawn and a delegation that name it as parent: the sender stays the parent", async () => {
+    const { from, chat, untouched } = elsewhere();
+    const spawned = await call("POST", "/api/sessions", { prompt: WORDS, employee: "route-worker", parentSessionId: chat }, asSession(from));
+    expect(registry.getSession(spawned.body.id)!.parentSessionId).toBe(from);
+    const delegated = await call("POST", "/api/delegations", { workItemId: openTodo(), employee: "route-worker", task: WORDS, parentSessionId: chat }, asSession(from));
+    expect(registry.getSession(delegated.body.sessionId)!.parentSessionId).toBe(from);
+    untouched();
+  });
+
+  it("the delegate's manager, whose live chat it may not message: the Todo is told instead", async () => {
+    const { from, chat, untouched } = elsewhere();
+    registry.updateSession(chat, { status: "running" });
+    const todo = openTodo();
+    expect((await call("POST", "/api/delegations", { workItemId: todo, employee: "ops-worker", task: WORDS }, asSession(from))).status).toBe(201);
+    untouched();
+    expect(count("SELECT COUNT(*) FROM work_item_events WHERE work_item_id = ? AND detail LIKE '%managerVisibility%'", todo)).toBe(1);
+  });
+});
+
 describe("what is not handed anything is not marked", () => {
   it("a refused request leaves no mark", async () => {
     const [from, to] = [marked(), newSession()];
@@ -201,11 +269,6 @@ describe("what is not handed anything is not marked", () => {
 
   it("nothing is handed over when the mark cannot be written", async () => {
     const [from, to, todo] = [marked(), newSession(), openTodo()];
-    const [lead, worked] = [marked("ops-lead"), openTodo("ops-lead", "ops")];
-    expect((await call("POST", "/api/delegations", { workItemId: worked, employee: "ops-worker", task: "start" })).status).toBe(201);
-    db.exec("DELETE FROM session_private_marks WHERE session_id NOT IN ('" + from + "', '" + lead + "')");
-    memberFrames = [];
-    outsiderFrames = [];
     const sendAt = new Date(Date.now() + 3_600_000).toISOString();
     const rows = (): number[] => [
       count("SELECT COUNT(*) FROM sessions"),
@@ -216,13 +279,12 @@ describe("what is not handed anything is not marked", () => {
       count("SELECT COUNT(*) FROM callback_deliveries WHERE payload LIKE ?", `%${WORDS}%`),
     ];
     const before = rows();
-    db.exec("CREATE TRIGGER test_no_marks BEFORE INSERT ON session_private_marks BEGIN SELECT RAISE(ABORT, 'no marks'); END");
+    withNoMarks();
     try {
       const attempts: Array<() => Promise<{ status: number }>> = [
         () => call("POST", `/api/sessions/${to}/message`, { message: WORDS }, asSession(from)),
         () => call("POST", "/api/sessions", { prompt: WORDS, employee: "route-worker" }, asSession(from)),
         () => call("POST", "/api/delegations", { workItemId: todo, employee: "route-worker", task: WORDS }, asSession(from)),
-        () => call("POST", "/api/delegations", { workItemId: worked, employee: "ops-worker", task: WORDS }, asSession(lead)),
         () => push(to, from, "json"),
         () => push(to, from, "multipart"),
         () => call("POST", `/api/sessions/${to}/scheduled-messages`, { message: WORDS, sendAt }, asSession(from)),
@@ -234,6 +296,16 @@ describe("what is not handed anything is not marked", () => {
     expect(rows()).toEqual(before);
     expect(outsiderFrames.filter((frame) => frame.includes(WORDS))).toEqual([]);
     expect(memberFrames.filter((frame) => frame.includes(WORDS))).toEqual([]);
+  });
+
+  it("an edit that changes only when a message goes", async () => {
+    const [sender, to] = [newSession(), newSession()];
+    const sendAt = new Date(Date.now() + 3_600_000).toISOString();
+    const waiting = await call("POST", `/api/sessions/${to}/scheduled-messages`, { message: "later", sendAt }, asSession(sender));
+    markSession(db, sender, "home");
+    const later = new Date(Date.now() + 7_200_000).toISOString();
+    expect((await call("PATCH", `/api/scheduled-messages/${waiting.body.scheduledMessage.id}`, { sendAt: later }, asSession(sender))).status).toBe(200);
+    expect(marksOf(to)).toEqual([]);
   });
 
   it("a person's own agent whose only mark is its own board", async () => {

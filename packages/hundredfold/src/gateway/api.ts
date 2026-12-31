@@ -1339,7 +1339,9 @@ function resolveSpawnParentSessionId(caller: CallerIdentity, requested: unknown,
   // A run's session the caller may not open is no parent of theirs: its children's replies would be messages to it.
   const requestedId = typeof requested === "string" && mayNameSession(seen, requested) ? requested : undefined;
   if (caller.kind !== "session") return requestedId;
-  if (requestedId && getSession(requestedId)) return requestedId;
+  // The parent is written into (the child's replies, a delegation's card): a session names no other one it may not message.
+  const named = requestedId && requestedId !== caller.callerId ? getSession(requestedId) : undefined;
+  if (named && mayMessageSession(seen, named)) return named.id;
   if (getSession(caller.callerId)) return caller.callerId;
   logger.warn(`Ignoring unknown ${CALLER_SESSION_HEADER} "${caller.callerId}" on ${action}`);
   return undefined;
@@ -4401,7 +4403,11 @@ export async function handleApiRequest(
       // The Todo's skills are preloaded by prefixing the brief the delegate reads; its project, when it has one, follows the task.
       const project = projectBrief(workItem.id);
       const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
-      const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
+      const announcement = {
+        context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title,
+        caller: delegationCaller,
+        mayTell: (manager: Session) => delegationCaller.kind !== "session" || mayMessageSession(requestVisibility(req, context), manager),
+      };
       if (reused && employeeName) {
         try {
           // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
@@ -4415,7 +4421,7 @@ export async function handleApiRequest(
               notListening: detachedFromDelegator,
               behind: behindCaller(initDb(), req, context, delegationWorkItemCaller),
             });
-          }, () => [reused.id, delegatorSession?.id]); // the brief's session, and the one that gets the delegation card
+          }, () => [reused.id]);
         } catch (linkErr) {
           claim.release();
           return json(res, { error: `delegation into session ${reused.id} failed: ${linkErr instanceof Error ? linkErr.message : linkErr}`, workItemId: workItem.id }, 500);
@@ -4475,7 +4481,7 @@ export async function handleApiRequest(
           const created = createDelegate();
           if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
           return created;
-        }, (created) => [created.id, delegatorSession?.id]);
+        }, (created) => [created.id]);
         recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);

@@ -111,6 +111,10 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDeliv
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
   if (isCopyOfAClosedChat(route, session)) return false;
   if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
+  // A file a session pushes into another chat is written into it as a message is, and hands on the same marks.
+  if (isPost(route, "/api/sessions/:id/attachments") && seen.reader.kind === "session" && seen.reader.sessionId !== session.id) {
+    return mayMessageSession(seen, session);
+  }
   // A chat a person can't read is not there for them on any route or method: stopping, resetting, compacting, the queue,
   // attachments, detaching and deleting included, or they could write blind into it or end its work (call C78).
   if (seen.reader.kind === "person") return canReadSession(seen, session);

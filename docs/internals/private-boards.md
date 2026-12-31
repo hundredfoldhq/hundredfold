@@ -280,9 +280,12 @@ handed on, and nothing else:
 
 - the session, its transcript, files, queue and sockets are read by the board's members alone;
 - every session it messages, spawns, delegates to or pushes a file into carries the board too, so is read by the same people.
-  So does a session that is told of a delegation it made, as the delegate's manager is or a parent it names for the delegation card;
+  A session told of a delegation (the delegate's manager, or a parent named to have the delegation card) takes the marks the
+  delegator or delegate had when it was told;
 - a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
-  except the session it reports to and its own children.
+  except the session it reports to and its own children. A file push is held to the same rule. So is naming another session
+  as the parent of a spawn or a delegation: a session it may not message is not taken as the parent, and it stays the parent
+  itself. A delegate's manager it may not message is not told in a chat; the Todo records the delegation instead.
 
 The mark is written with what is handed over, in one transaction (`gateway/hand-over.ts`), and before any live frame of it
 is sent. If the mark cannot be written, nothing is handed over; a request that is refused, or that hands nothing over,
