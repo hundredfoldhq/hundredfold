@@ -207,6 +207,38 @@ export function hanging<T extends Thing>(blocks: Blocks, things: T[], excused: E
 }
 
 /**
+ * The rows and columns among `things` that `record` itself took out again, and that have words in them by now, with
+ * the changes that took out what each is made of: its own settings, and its cells where the other line is there.
+ */
+export function linesToReturn(
+  blocks: Blocks,
+  record: ChangeRecord,
+  things: Added[],
+): { lines: Added[]; taken: ValueChange[] } {
+  const there = (table: string, key: string): boolean => !!blocks.get(table)?.has(key)
+  const last = new Map<string, ValueChange>()
+  const missing = things.filter((thing) => thing.kind === "line" && !there(thing.block, thing.made.key))
+  const filledAgain = [...hanging(blocks, missing)]
+  if (!filledAgain.length) return { lines: [], taken: [] }
+  for (const change of record.steps.flatMap((step) => step.values)) {
+    if (change.path.length === 1) last.set(`${change.path[0]} ${change.key}`, change)
+  }
+  // One that somebody else took out stays out.
+  const lines = filledAgain.filter(({ block, made }) => !last.get(`${block} ${made.key}`)?.after)
+  const back = new Set(lines.flatMap((line) => (line.kind === "line" ? [`${line.block} ${lineName(line)}`] : [])))
+  const standing = (table: string, line: string): boolean => {
+    const [axis, id] = line.split(" ")
+    return back.has(`${table} ${line}`) || there(table, `prop:${axis}.${id}.${axis === "rows" ? "rowId" : "columnId"}`)
+  }
+  const taken = [...last.values()].filter(({ path: [table], key, before, after }) => {
+    const of = linesOf(key)
+    if (!before || after || there(table, key) || !of.some((line) => back.has(`${table} ${line}`))) return false
+    return of.every((line) => standing(table, line))
+  })
+  return { lines, taken }
+}
+
+/**
  * A frame takes in whatever lies inside it by itself, so being in one is no reason to keep something: what goes
  * is taken off the frame's list.
  */

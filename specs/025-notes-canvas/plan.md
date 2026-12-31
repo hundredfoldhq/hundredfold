@@ -179,7 +179,8 @@ Each change stores which characters it put in, what it took out and from where, 
   other people may have edited everything else, down to the next cell of a table or the next shape of the canvas), undo
   writes what was there before, into the same text objects. It is exact, needs no mark, and so is the undo of that undo.
   So one person alone on a note gets exactly the note back, as long as its block tree is sound and nothing they altered
-  holds a list of maps or texts.
+  holds a list of maps or texts. Undoing that undo has one exception on a canvas: the editor deletes a frame without the
+  connectors on the shapes in it, and such a shape then stays, reported (T040 has our page take the connectors too).
 - **By the rules.** Where somebody else has touched any of it, undo removes the characters that are still there, puts back
   what was taken out, and restores a value only if it is still the one that change set. Others' later typing is untouched.
   The rules are written at the top of `changes.ts`, and checked against a plain model, 2,000 random rounds for each kind.
@@ -187,13 +188,13 @@ Each change stores which characters it put in, what it took out and from where, 
 For the first, the record also holds what the change altered as it was, and a short print of how it left those same
 things. The recorder
 watches the whole document from a change's first transaction until the change is closed, so that it sees anybody else
-writing in the same block meanwhile. Every sequence of up to four edits by one person, and 8,000 random rounds each with
+writing in the same block meanwhile: anywhere the change wrote, also in what it has since taken out again. Every sequence of up to four edits by one person, and 8,000 random rounds each with
 one person and with others editing beside, are exact.
 
 By either way, a thing the change added goes only if nothing of anybody else's hangs on it, and otherwise stays and is
 reported as `kept`: a table's row or column while a cell of it has words, a shape while a connector ends on it or a group
 or mind map lists it, a mind map's node while another hangs under it. What stays keeps the size and colour the change left
-it with. A colour or a width alone goes with its row. A
+it with. If the change took such a thing out again itself, others' words in it come back, and the thing with them. A colour or a width alone goes with its row. A
 frame takes in what lies inside it by itself, so it is no reason to keep anything: what goes is taken off its list.
 
 A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.

@@ -21,7 +21,8 @@ import {
   untouched,
   type Sequence,
 } from "./change-values.js"
-import type { Found, UndoContext } from "./change-context.js"
+import { idOfKey, type Found, type UndoContext } from "./change-context.js"
+import { linesToReturn } from "./change-hanging.js"
 
 interface Spot {
   seq: Sequence
@@ -239,7 +240,30 @@ function asLeft(context: UndoContext, now: Snap | undefined, after: Snap | undef
  * change put there has not been: the undo takes those away.
  */
 function alreadyBack(context: UndoContext, now: Snap | undefined, before: Snap | undefined): boolean {
-  return same(now, before) && !(now && idsIn(now).some((id) => context.own.has(unitKey(id))))
+  if (!same(now, before)) return false
+  if (!now || !idsIn(now).length) return true
+  // By what they are called by now: this undo may have brought back the block they are in, or a text they were
+  // copied from.
+  const ids = [...context.own].flatMap(([key, under]) => [idOfKey(key), ...under])
+  const own = new Set(ids.map((id) => unitKey(context.follow(id))))
+  return !idsIn(now).some((id) => own.has(unitKey(id)))
+}
+
+/** The places of the texts that the change took others' words out of: by cutting there, or with the whole text. */
+function wordsTaken(context: UndoContext): Set<string> {
+  const { steps } = context.record
+  const cut = steps.flatMap((step) => step.cuts.map(({ path, kind, runs }) => ({ at: path, snap: { kind, runs } as Snap })))
+  const replaced = steps.flatMap((step) =>
+    step.values.flatMap(({ path, key, before }) => (before?.kind === "text" ? [{ at: [...path, key], snap: before }] : [])),
+  )
+  return new Set([...cut, ...replaced].filter(({ snap }) => losable(context, snap)).map(({ at }) => JSON.stringify(at)))
+}
+
+/** Whether `change` took out a text that has to be there again for others' words to go back in it. */
+function tookWords(context: UndoContext, { path, key, before }: ValueChange): boolean {
+  if (before?.kind !== "text") return false
+  context.wordsTaken ??= wordsTaken(context)
+  return context.wordsTaken.has(JSON.stringify([...path, key]))
 }
 
 /**
@@ -248,6 +272,7 @@ function alreadyBack(context: UndoContext, now: Snap | undefined, before: Snap |
  */
 function staysAsMade(context: UndoContext, change: ValueChange): boolean {
   const { path, before } = change
+  if (tookWords(context, change)) return false
   if (context.finishing.is(change)) return true
   const swapped = before?.kind === "text" && context.record.replaced.some(([, fresh]) => fresh === path[0])
   return path.length === 1 && context.added.has(path[0]) && !swapped
@@ -417,13 +442,16 @@ function putOldWords(context: UndoContext, text: unknown, { path, before, after 
 
 /**
  * A part of something the change added inside a block, which goes at the end or not at all: an element or a mind
- * map's node only if it is still as the change made it.
+ * map's node only if it is still as the change made it. What somebody else wrote in a cell of an added row or
+ * column goes back all the same, and then keeps that there.
  */
 function awaits(context: UndoContext, change: ValueChange): boolean {
   const thing = context.thingAt(change)
   if (!thing) return false
-  if (thing.kind === "line") context.going.add(thing)
-  else {
+  if (thing.kind === "line") {
+    context.going.add(thing)
+    if (tookWords(context, change)) return false
+  } else {
     const map = context.resolve(change.path)
     if (!(map instanceof Y.Map) || !map.has(change.key)) return true
     const made = thing.kind === "element" ? context.finishing.finished(thing) : change.after
@@ -617,6 +645,20 @@ export function noteReformatting(context: UndoContext, step: Step): void {
       addSpan(mark.spans, to)
       step.marks.push(mark)
     }
+  }
+}
+
+/**
+ * A row or column the change both added and took out comes back once others' words are back in it, as it was when it
+ * went but for the change's own words. Without its settings nobody would see them.
+ */
+export function returnLines(context: UndoContext): void {
+  const { lines, taken } = linesToReturn(context.blocks, context.record, context.things)
+  for (const line of lines) context.going.add(line)
+  const others = (id: UnitId, run: Run): Run | null => (context.typed.has(unitKey(id)) ? null : run)
+  for (const change of taken) {
+    const map = context.resolve(change.path) as Y.Map<unknown>
+    setBack(context, map, { ...change, before: filtered(change.before as Snap, others) })
   }
 }
 

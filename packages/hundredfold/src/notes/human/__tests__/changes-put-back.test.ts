@@ -121,10 +121,13 @@ function sequences(length: number): Step[][] {
   return all
 }
 
-/** Does `steps` as far as they can be done, which is all of them or none that count. */
-function perform(world: World, person: Person, steps: Step[]): boolean {
+function numbered(): () => string {
   let made = 0
-  const fresh = () => `n${++made}`
+  return () => `n${++made}`
+}
+
+/** Does `steps` as far as they can be done, which is all of them or none that count. */
+function perform(world: World, person: Person, steps: Step[], fresh = numbered()): boolean {
   return steps.every(([name, at]) => {
     const note = read(person.store.spaceDoc)
     const list = note.blocks.get("note")!.children
@@ -226,6 +229,48 @@ function keyRound(steps: Step[], how: How, { when, key, spot }: Press): void {
     const redone = back(undone, after)
     press("before the next undo")
     back(back(redone, before), after)
+  } finally {
+    closeWorld(world)
+  }
+}
+
+const withoutBefore = ({ before: _, ...rest }: ChangeRecord): ChangeRecord => rest
+
+/**
+ * One change with an edit by somebody else in the middle of it, just before its last. Nothing they wrote, and
+ * nothing that was there before, is lost by the undo unless they took it out themselves or the undo says so.
+ */
+function middleRound(steps: Step[], careful: boolean): void {
+  const world = openWorld(library, [paragraph("a", "ABCD"), paragraph("b", "EFGH", 1), paragraph("c", "IJKL", 2)])
+  try {
+    const [person, ben] = world.people
+    const fresh = numbered()
+    let must = letters(world)
+    const later: ChangeRecord[] = []
+    let possible = true
+    const act = (who: Person, some: Step[]) => {
+      receive(world, who)
+      possible &&= perform(world, who, some, fresh)
+    }
+    const theirs = () => {
+      const was = letters(world)
+      later.push(recording(world, ben, () => act(ben, steps.slice(-2, -1))))
+      const now = letters(world)
+      must = missing([...must, ...missing(now, was)], missing(was, now))
+    }
+    const record = recording(world, person, () => {
+      act(person, steps.slice(0, -2))
+      if (possible) theirs()
+      if (possible) act(person, steps.slice(-1))
+    })
+    if (!possible || findBreaks(world.server).length) return
+    const after = letters(world)
+    const undone = undoChange(world.server, careful ? withoutBefore(record) : record, later, {})
+    const said = undone.left.some(({ what }) => what === "gone")
+    expect(said ? [] : missing(must, letters(world)), "characters lost").toEqual([])
+    expect(findBreaks(world.server)).toEqual([])
+    undoChange(world.server, stored(undone.record), [], {})
+    expect(missing(after, letters(world)), "characters lost by undoing the undo").toEqual([])
   } finally {
     closeWorld(world)
   }
@@ -369,6 +414,26 @@ describe("undoing what nobody else has touched", () => {
       if (LENGTH > 2) return withKeys(sequences(3), true)
       withKeys(sequences(LENGTH), false)
       withKeys(copiedThrice(), true)
+    },
+    TIMEOUT,
+  )
+
+  it(
+    "loses no words when somebody else edits in the middle of a change, just before its last edit",
+    () => {
+      // Those of three, and for the long run all of them both ways and as many of those of four.
+      const all = sequences(3).filter((steps) => steps.length === 3)
+      const first = (i: number): Step => STEPS[(i + Math.floor(i / STEPS.length)) % STEPS.length]
+      const some = LENGTH > 2 ? [...all, ...all, ...all.map((steps, i) => [first(i), ...steps])] : all.filter((_, i) => i % 5 === 0)
+      const failed = some.flatMap((steps, i) => {
+        try {
+          middleRound(steps, i % 2 === 1)
+          return []
+        } catch (error) {
+          return [`${steps.map((step) => step.join(" ")).join(", ")}: ${(error as Error).message}`]
+        }
+      })
+      expect(failed).toEqual([])
     },
     TIMEOUT,
   )
@@ -578,6 +643,44 @@ describe("what counts as touched", () => {
       expect(undo(world, record, [later]).exact).toBe(false)
       expect(words(world, "a")).toBe("BEN Plan for the party")
     }))
+})
+
+describe("what somebody else wrote in the middle of a change that then took it out", () => {
+  const HOME = [paragraph("a", "First. "), paragraph("b", "Second. ", 1), paragraph("z", "end", 2)]
+  const join = (id: string): Op => ({ kind: "join", id })
+  const turn = (id: string, newId: string): Op => ({ kind: "turn", id, newId })
+  const cases: [string, Op[], Op, Op][] = [
+    ["Enter, and Backspace again", [split("a", 7, "n")], type("n", 0, "BEN"), join("n")],
+    ["Enter inside the words, and Backspace again", [split("a", 3, "n")], type("n", 4, "BEN"), join("n")],
+    ["a line added and deleted", [paragraph("n", "", 1)], type("n", 0, "BEN"), { kind: "delete", id: "n" }],
+    ["made a list item and text again", [turn("b", "l")], type("l", 8, "BEN"), turn("l", "q")],
+    ["made a list item and joined up", [turn("b", "l")], type("l", 8, "BEN"), join("l")],
+    ["a letter typed and erased", [type("b", 0, "Q"), erase("b", 0, 1)], type("b", 8, "BEN"), erase("b", 8, 3)],
+    ["a block of theirs joined onto one it made", [turn("b", "l")], join("z"), join("l")],
+    ["words moved out by code, joined back and deleted", [{ kind: "extract", id: "b", newId: "n" }], join("n"), {
+      kind: "delete",
+      id: "b",
+    }],
+  ]
+
+  it.each(cases.flatMap(([name, ...rest]) => [false, true].map((careful) => [name, careful, ...rest] as const)))(
+    "stays when the change is undone: %s (the careful way asked for: %s)",
+    (_, careful, first, theirs, last) =>
+      inCase(HOME, (world, person, ben) => {
+        const must = letters(world)
+        const later: ChangeRecord[] = []
+        const record = recording(world, person, () => {
+          for (const op of first) run(world, person, op)
+          later.push(did(world, ben, theirs))
+          receive(world, person)
+          run(world, person, last)
+        })
+        const undone = undo(world, careful ? withoutBefore(record) : record, later)
+        expect(undone.exact).toBe(false)
+        const typed = theirs.kind === "type" ? [..."BEN"] : []
+        expect(missing([...must, ...typed], letters(world))).toEqual([])
+      }),
+  )
 })
 
 /** One change being recorded on the gateway's own copy, and somebody else writing there, each by hand. */

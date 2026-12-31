@@ -54,6 +54,12 @@ function removeRow(doc: Y.Doc, id: string): void {
   }
 }
 
+function removeColumn(doc: Y.Doc, id: string): void {
+  for (const key of [...table(doc).keys()]) {
+    if (key.startsWith(`prop:columns.${id}.`) || key.endsWith(`:${id}.text`)) table(doc).delete(key)
+  }
+}
+
 const addShape = (doc: Y.Doc, id: string, xywh = "[0,0,9,9]") => elements(doc).set(id, map({ type: "shape", xywh }))
 const connect = (doc: Y.Doc, id: string, from: string, to: string) =>
   elements(doc).set(id, map({ type: "connector", source: { id: from }, target: { id: to } }))
@@ -368,6 +374,161 @@ describe.each(ways)("something others hang on, undone by %s", (way) => {
   })
 })
 
+/** Records `mine` and `last` as one change, with `theirs` done by somebody else before the last of it. */
+function around(doc: Y.Doc, mine: (() => void)[], theirs: () => void, last: () => void): ChangeRecord {
+  const others = () => doc.transact(theirs, "ben")
+  const recorder = new ChangeRecorder()
+  const listen = (tr: Y.Transaction) => {
+    if (tr.origin === "ann") recorder.add(tr)
+  }
+  doc.on("afterTransaction", listen)
+  for (const part of mine) doc.transact(part, "ann")
+  others()
+  doc.transact(last, "ann")
+  doc.off("afterTransaction", listen)
+  return stored(recorder.close())
+}
+
+describe.each(ways)("what others wrote in a thing the change then took out, undone by %s", (way) => {
+  const write = (doc: Y.Doc, cell: string) => () => words(doc, cell)!.insert(0, "BEN")
+  const inTable: [string, (doc: Y.Doc) => ChangeRecord, string][] = [
+    ["a row", (doc) => around(doc, [() => addLine(doc, "rows", "r2")], write(doc, "r2:c1"), () => removeRow(doc, "r2")), "r2:c1"],
+    [
+      "a column",
+      (doc) => around(doc, [() => addLine(doc, "columns", "c2")], write(doc, "r1:c2"), () => removeColumn(doc, "c2")),
+      "r1:c2",
+    ],
+    [
+      "a row, in a column of theirs",
+      (doc) =>
+        around(
+          doc,
+          [() => addLine(doc, "rows", "r2")],
+          () => {
+            addLine(doc, "columns", "c2")
+            write(doc, "r2:c2")()
+          },
+          () => removeRow(doc, "r2"),
+        ),
+      "r2:c2",
+    ],
+    [
+      "a row and a column that cross there",
+      (doc) =>
+        around(
+          doc,
+          [() => addLine(doc, "rows", "r2"), () => addLine(doc, "columns", "c2")],
+          write(doc, "r2:c2"),
+          () => {
+            removeRow(doc, "r2")
+            removeColumn(doc, "c2")
+          },
+        ),
+      "r2:c2",
+    ],
+    [
+      "words erased, then the row",
+      (doc) => {
+        const recorder = new ChangeRecorder()
+        const listen = (tr: Y.Transaction) => {
+          if (tr.origin === "ann") recorder.add(tr)
+        }
+        doc.on("afterTransaction", listen)
+        doc.transact(() => addLine(doc, "rows", "r2"), "ann")
+        doc.transact(write(doc, "r2:c1"), "ben")
+        doc.transact(() => words(doc, "r2:c1")!.delete(0, 3), "ann")
+        doc.transact(() => removeRow(doc, "r2"), "ann")
+        doc.off("afterTransaction", listen)
+        return stored(recorder.close())
+      },
+      "r2:c1",
+    ],
+    [
+      "a cell of the row, given a new text",
+      (doc) =>
+        around(doc, [() => addLine(doc, "rows", "r2")], write(doc, "r2:c1"), () =>
+          table(doc).set("prop:cells.r2:c1.text", new Y.Text("mine")),
+        ),
+      "r2:c1",
+    ],
+    [
+      "their column, across the row",
+      (doc) =>
+        around(
+          doc,
+          [() => addLine(doc, "rows", "r2")],
+          () => {
+            addLine(doc, "columns", "c2")
+            write(doc, "r2:c2")()
+          },
+          () => removeColumn(doc, "c2"),
+        ),
+      "r2:c2",
+    ],
+  ]
+
+  it.each(inTable)("comes back in view: %s", (_, work, cell) => {
+    const doc = start()
+    const record = work(doc)
+    const was = everything(doc)
+    const undone = undo(doc, record, way)
+    const [row, column] = cell.split(":")
+    expect([undone.exact, undone.left]).toEqual([false, kept("table")])
+    expect([linesOf(doc, "rows").includes(row), linesOf(doc, "columns").includes(column)]).toEqual([true, true])
+    expect(table(doc).has(`prop:rows.${row}.rowId`)).toBe(true)
+    expect(table(doc).has(`prop:columns.${column}.columnId`)).toBe(true)
+    expect(String(words(doc, cell))).toBe("BEN")
+    undoChange(doc, stored(undone.record), [], {})
+    expect(everything(doc)).toEqual(was)
+  })
+
+  it("comes back with the row as it was, but for the change's own words", () => {
+    const doc = start()
+    doc.transact(() => addLine(doc, "columns", "c2"))
+    const record = around(
+      doc,
+      [() => addLine(doc, "rows", "r2"), () => words(doc, "r2:c2")!.insert(0, "mine")],
+      () => {
+        write(doc, "r2:c1")()
+        table(doc).set("prop:rows.r2.backgroundColor", "red")
+      },
+      () => removeRow(doc, "r2"),
+    )
+    undo(doc, record, way)
+    expect([String(words(doc, "r2:c1")), String(words(doc, "r2:c2"))]).toEqual(["BEN", ""])
+    expect(table(doc).get("prop:rows.r2.backgroundColor")).toBe("red")
+  })
+
+  it("leaves nothing of a row in which nobody else wrote", () => {
+    const doc = start()
+    const was = everything(doc)
+    const colour = () => table(doc).set("prop:rows.r2.backgroundColor", "red")
+    const record = around(doc, [() => addLine(doc, "rows", "r2")], colour, () => removeRow(doc, "r2"))
+    expect(undo(doc, record, way).left).toEqual([])
+    expect(everything(doc)).toEqual(was)
+  })
+
+  const text = (doc: Y.Doc) => element(doc, "new").get("text") as Y.Text
+  const inShape: [string, (doc: Y.Doc) => void][] = [
+    ["the shape", (doc) => erase(doc, "new")],
+    ["the words", (doc) => text(doc).delete(0, 3)],
+    ["their text", (doc) => element(doc, "new").delete("text")],
+    ["their text for another", (doc) => element(doc, "new").set("text", new Y.Text("mine"))],
+  ]
+
+  it.each(inShape)("comes back in a shape the change drew, when it took out %s", (_, take) => {
+    const doc = start()
+    const theirs = () => element(doc, "new").set("text", new Y.Text("BEN"))
+    const record = around(doc, [() => addShape(doc, "new")], theirs, () => take(doc))
+    const was = everything(doc)
+    const undone = undo(doc, record, way)
+    expect([undone.exact, undone.left]).toEqual([false, kept("surface")])
+    expect(String(text(doc))).toBe("BEN")
+    undoChange(doc, stored(undone.record), [], {})
+    expect(everything(doc)).toEqual(was)
+  })
+})
+
 describe("one thing among many in a block", () => {
   const two = () => {
     const doc = start()
@@ -514,6 +675,98 @@ describe("undoing in order, last first", () => {
   )
 })
 
+const lastCell = (doc: Y.Doc): string => `${linesOf(doc, "rows").at(-1)}:${linesOf(doc, "columns").at(-1)}`
+const textIn = (doc: Y.Doc, id: string) => element(doc, id).get("text") as Y.Text | undefined
+
+/** What somebody else writes in the middle of a change. */
+const WRITES: Record<string, (doc: Y.Doc) => void> = {
+  "in the last cell": (doc) => words(doc, lastCell(doc))!.insert(0, "b"),
+  "in a column of theirs": (doc) => {
+    addLine(doc, "columns", "bens")
+    words(doc, lastCell(doc))!.insert(0, "b")
+  },
+  "in the last shape": (doc) => {
+    if (!textIn(doc, newest(doc))) element(doc, newest(doc)).set("text", new Y.Text())
+    textIn(doc, newest(doc))!.insert(0, "b")
+  },
+}
+
+/** How a change then takes that out again. */
+const TAKES: Record<string, (doc: Y.Doc) => void> = {
+  "the row": (doc) => removeRow(doc, linesOf(doc, "rows").at(-1)!),
+  "the column": (doc) => removeColumn(doc, linesOf(doc, "columns").at(-1)!),
+  "the row and the column": (doc) => {
+    const [row, column] = lastCell(doc).split(":")
+    removeRow(doc, row)
+    removeColumn(doc, column)
+  },
+  "the words in the cell": (doc) => words(doc, lastCell(doc))?.delete(0, words(doc, lastCell(doc))!.length),
+  "the cell's text": (doc) => table(doc).set(`prop:cells.${lastCell(doc)}.text`, new Y.Text("a")),
+  "the shape": (doc) => erase(doc, newest(doc)),
+  "the words in the shape": (doc) => textIn(doc, newest(doc))?.delete(0, textIn(doc, newest(doc))!.length),
+  "the shape's text": (doc) => element(doc, newest(doc)).delete("text"),
+}
+
+describe("somebody else writing in the middle of a change to a table or a canvas", () => {
+  const letters = (doc: Y.Doc) => [seen(doc, "b"), inShapes(doc, "b")]
+
+  /** Answers whether it could be done. */
+  function middle(before: string[], write: string, takes: string[], way: (typeof ways)[number]): boolean {
+    const doc = start()
+    let ids = 0
+    const recorder = new ChangeRecorder()
+    const listen = (tr: Y.Transaction) => {
+      if (tr.origin === "ann") recorder.add(tr)
+    }
+    doc.on("afterTransaction", listen)
+    for (const name of before) {
+      const work = STEPS[name](doc, () => `n${++ids}`)
+      if (!work) return false
+      for (const part of [work].flat()) doc.transact(part, "ann")
+    }
+    doc.transact(() => WRITES[write](doc), "ben")
+    const there = idsOn(doc)
+    const want = letters(doc)
+    for (const take of takes) {
+      const cell = lastCell(doc)
+      if (cell.includes("undefined") || shapes(doc).length < 2) return false
+      doc.transact(() => TAKES[take](doc), "ann")
+    }
+    doc.off("afterTransaction", listen)
+    const was = everything(doc)
+    const undone = undo(doc, stored(recorder.close()), way)
+    expect(letters(doc), "somebody else's words went from view").toEqual(want)
+    expect([namesNothing(doc, there), misshapen(doc), findBreaks(doc)]).toEqual([[], [], []])
+    undoChange(doc, stored(undone.record), [], {})
+    expect(everything(doc), "undoing the undo").toEqual(was)
+    return true
+  }
+
+  it(
+    "keeps their words, whatever the change did before and whatever it then took out",
+    () => {
+      const takes = Object.keys(TAKES).flatMap((one) => [[one], ...Object.keys(TAKES).map((other) => [one, other])])
+      const all = sequences(Math.max(LENGTH - 1, 1)).filter((names) => names.length < 3)
+      const tried = [[], ...all].flatMap((before) =>
+        Object.keys(WRITES).flatMap((write) => takes.flatMap((take) => ways.map((way) => ({ before, write, take, way })))),
+      )
+      const done: string[] = []
+      const failed = tried.flatMap(({ before, write, take, way }) => {
+        const said = `${[...before, `(${write})`, ...take].join(", ")} by ${way}`
+        try {
+          if (middle(before, write, take, way)) done.push(said)
+          return []
+        } catch (error) {
+          return [`${said}: ${(error as Error).message}`]
+        }
+      })
+      expect(failed).toEqual([])
+      expect(done.length).toBeGreaterThan(tried.length / 2)
+    },
+    3_600_000,
+  )
+})
+
 type Act = (doc: Y.Doc, rng: Random, letter: string) => void
 
 const shapes = (doc: Y.Doc): string[] =>
@@ -567,7 +820,7 @@ const ACTS = {
 } satisfies Record<string, Act>
 
 /** What one person mostly does in a round, and what hangs on it, which is mostly the others'. */
-const ADDS: Act[] = [ACTS.row, ACTS.column, ACTS.shape, ACTS.row, ACTS.draw, ACTS.node, ACTS.connect, ACTS.type, ACTS.draw, ACTS.write, ACTS.paint, ACTS.erase]
+const ADDS: Act[] = [ACTS.unrow, ACTS.row, ACTS.column, ACTS.shape, ACTS.row, ACTS.draw, ACTS.node, ACTS.connect, ACTS.type, ACTS.draw, ACTS.write, ACTS.paint, ACTS.erase]
 const HANGS: Act[] = [ACTS.type, ACTS.type, ACTS.row, ACTS.column, ACTS.connect, ACTS.group, ACTS.node, ACTS.frame, ACTS.write, ACTS.paint, ACTS.erase, ACTS.ungroup]
 const ANY: Act[] = Object.values(ACTS)
 
@@ -601,7 +854,7 @@ function namesNothing(doc: Y.Doc, once: Set<unknown>): string[] {
     const listed = one.get("children") as Y.Map<{ parent?: string }> | undefined
     const parents = [...(listed?.values() ?? [])].map((detail) => detail.parent)
     const missing = [...ends, ...(listed?.keys() ?? [])].filter((name) => !there(name))
-    const orphans = parents.filter((parent) => parent && once.has(parent) && !now.has(parent))
+    const orphans = parents.filter((parent) => parent && once.has(parent) && (!now.has(parent) || !listed!.has(parent)))
     return [...missing, ...orphans].map((name) => `${id} names ${String(name)}`)
   })
 }
@@ -624,10 +877,15 @@ function randomRound(seed: number): void {
   const listen = (tr: Y.Transaction) => {
     if (tr.origin === "ann") recorder.add(tr)
   }
-  const meanwhile = rng.chance(0.25)
+  const meanwhile = rng.chance(0.4)
+  // Others' words that the change itself takes out, which its undo is to bring back.
+  const taken = { seen: 0, inShapes: 0 }
   doc.on("afterTransaction", listen)
   for (let i = 1 + rng.below(4); i > 0; i--) {
+    const had = [seen(doc, "b"), inShapes(doc, "b")]
     act("ann", ADDS)
+    taken.seen += had[0] - seen(doc, "b")
+    taken.inShapes += had[1] - inShapes(doc, "b")
     // The drag ends before anything else is done, by anybody.
     doc.transact(() => misshapen(doc).forEach((id) => element(doc, id).set("xywh", "[5,5,20,10]")), "ann")
     if (meanwhile && rng.chance(0.5)) act("ben", HANGS)
@@ -639,8 +897,8 @@ function randomRound(seed: number): void {
   const [shown, written, there] = [seen(doc, "b"), inShapes(doc, "b"), idsOn(doc)]
   const undone = undo(doc, record, rng.chance(0.2) ? "the careful way" : "putting back")
   expect(findBreaks(doc)).toEqual([])
-  expect(seen(doc, "b"), "somebody else's words went from view").toBeGreaterThanOrEqual(shown)
-  expect(inShapes(doc, "b"), "somebody else's words went from a shape").toBeGreaterThanOrEqual(written)
+  expect(seen(doc, "b"), "somebody else's words went from view").toBeGreaterThanOrEqual(shown + taken.seen)
+  expect(inShapes(doc, "b"), "somebody else's words went from a shape").toBeGreaterThanOrEqual(written + taken.inShapes)
   expect(namesNothing(doc, there)).toEqual([])
   expect(misshapen(doc)).toEqual([])
   undoChange(doc, stored(undone.record), [], {})

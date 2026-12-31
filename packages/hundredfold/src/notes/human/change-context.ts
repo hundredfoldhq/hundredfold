@@ -12,7 +12,7 @@ export interface Found {
   attributes: Record<string, unknown>
 }
 
-const idOfKey = (key: string): UnitId => key.split(":").map(Number) as UnitId
+export const idOfKey = (key: string): UnitId => key.split(":").map(Number) as UnitId
 
 export function expand(copies: Copy[], into: Map<string, UnitId>): void {
   for (const [client, clock, toClient, toClock, length] of copies) {
@@ -38,9 +38,12 @@ export class UndoContext {
   /** Ids this undo gave to content it put back, for later undos to follow. */
   readonly made: Copy[] = []
   /** What the change added inside blocks that were there, and of those the ones to take out at the end. */
+  readonly things: Added[]
   readonly thingAt: (change: ValueChange) => Added | undefined
   readonly going = new Set<Added>()
   readonly finishing: Finishing
+  /** The places of the texts that the change took others' words out of, once that has been asked. */
+  wordsTaken?: Set<string>
   /** Blocks this undo put in place of others: old id, new id. */
   readonly swapped: [string, string][] = []
   /** By a block's former id, the one it has now: kinds changed since, or changed back by this undo. */
@@ -88,9 +91,9 @@ export class UndoContext {
     later: readonly ChangeRecord[],
   ) {
     this.blocks = blocksOf(doc)
-    const things = addedThings(record)
-    this.thingAt = thingFinder(things)
-    this.finishing = finishingOf(record, things)
+    this.things = addedThings(record)
+    this.thingAt = thingFinder(this.things)
+    this.finishing = finishingOf(record, this.things)
     this.stayed = new Set(spanIds(record.returned.ids).map(unitKey))
     this.passed = new Set(spanIds(record.returned.was).map(unitKey))
     this.added = new Set(record.steps.flatMap((step) => step.added.map((block) => block.id)))

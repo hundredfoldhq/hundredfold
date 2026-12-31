@@ -17,7 +17,8 @@
  * - a block it removed is still gone, and one it made has nothing in it but what it was given;
  * - each child it listed is still listed where it put it. Others may add, move and remove other children: a list
  *   is undone entry by entry;
- * - nobody else wrote in such a thing while the change was being made;
+ * - nobody else wrote, while the change was being made, in anything it wrote, also what it took out again before it
+ *   was over: a line added and deleted leaves no trace, but what somebody else typed on it went with it;
  * - putting it all back would leave the tree sound, and nothing hanging on what goes (below).
  * Texts and lists are edited where they are, so what somebody is still typing there stays, unless the undo
  * removes what holds it.
@@ -74,6 +75,9 @@
  *   has since changed the kind of is still that block: its replacement goes back.
  * - A restored or returned block goes after the nearest earlier sibling it had that is there, else before the
  *   nearest later one, else first or last as it was.
+ * - Where the change took a block's words into a new one and then removed that, and somebody else removed the old one,
+ *   the words have no home left: Enter at the start of a paragraph, another deletes the empty line above, and the
+ *   paragraph is deleted. The undo cannot put it back, and says `gone`.
  * - An undo repairs the tree only if it was sound before. What was broken is repaired by the gateway once it
  *   has stayed broken (`repair.ts`).
  * - A change of kind made by putting a new block in the old one's place is turned back with the text and
@@ -88,12 +92,16 @@
  * - a table's row or column, while any cell of it has words in it. Empty cells, a colour and a width go with it;
  * - a shape or other block on the canvas, while a connector ends on it or a group or mind map lists it;
  * - a mind map's node, while another hangs under it;
+ * - if the change took such a thing out again itself, or a text in it, with others' words there, those words come
+ *   back, and the thing with them as it was when it went, but for the change's own words;
  * - a shape that stays keeps the size, colour and ends the whole change left it with, as a block does its
  *   settings: the editor adds a shape with no size and gives it one when the drag ends;
  * - what a later change of the same person hung on it counts too, so undoing last first always works.
  * What already named a thing before the change put it there counts as well, so that where something was removed
  * with a connector left pointing at it, undoing that and then undoing the undo leaves it in place, as `kept`. The
- * editor takes the connectors on a thing out with it, and makes no groups here.
+ * editor makes no groups here, and takes the connectors on a shape out with it, but not those on what lies in a
+ * frame that is deleted: one person alone meets this by deleting a frame with a connector from outside to a shape
+ * in it, undoing that and redoing it. The shape stays, and nothing is lost.
  * A frame is the exception: it takes in what lies inside it by itself, so what goes is taken off its list, and
  * undoing that undo puts it back on.
  * Words or a connector that arrive from somebody who had not seen the undo, for a row or shape already gone, are
@@ -134,6 +142,7 @@ import {
   noteReturned,
   reformatRestored,
   removeCopies,
+  returnLines,
   revertFormatting,
   revertSettings,
   undoContent,
@@ -154,6 +163,7 @@ function apply(context: UndoContext): void {
   for (const step of [...context.record.steps].reverse()) undoContent(context, step, settled)
   reformatRestored(context)
   removeCopies(context)
+  returnLines(context)
   removeAdded(context, swapped)
 }
 

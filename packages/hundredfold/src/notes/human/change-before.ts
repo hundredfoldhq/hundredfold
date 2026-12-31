@@ -439,26 +439,22 @@ export class BeforeWatch {
     this.doc?.off("beforeObserverCalls", this.listen)
   }
 
-  /**
-   * Whether somebody else has written in what the change altered, or what it altered holds things an id does not
-   * fix.
-   */
-  private unfit(theirs: string[][], parts: string[][], sides: (MapSnap | null)[]): boolean {
-    if (theirs.some((path) => parts.some((part) => meets(path, part)))) return true
-    return sides.some((one) => one && parts.some((part) => nested(one, part)))
-  }
-
   /** The blocks the change altered, or null if it cannot be put back. */
   private alteredBlocks(blocks: Blocks, pieces: Map<string, unknown>): Altered[] | null {
     const theirs = this.writtenOver(this.doc as Y.Doc)
     const altered: Altered[] = []
     for (const [id, was] of this.first) {
+      const wrote = placesIn(this.wrote, id)
+      // Before asking what differs: where the change took out what it had put in, nothing does, and what somebody
+      // else had written in that went with it.
+      if (placesIn(theirs, id).some((path) => wrote.some((one) => meets(path, one)))) return null
       const map = blocks.get(id)
       const now = map ? (snapshot(map, live) as MapSnap) : null
       if (isDeepStrictEqual(was && contentOf(was), now && contentOf(now))) continue
-      const found = alteredBlock(id, was, now, pieces, placesIn(this.wrote, id))
+      const found = alteredBlock(id, was, now, pieces, wrote)
       if (!found) continue
-      if (this.unfit(placesIn(theirs, id), found.parts, [was, now])) return null
+      // What it altered may hold things an id does not fix.
+      if ([was, now].some((side) => side && found.parts.some((part) => nested(side, part)))) return null
       altered.push(found.block)
     }
     return altered
