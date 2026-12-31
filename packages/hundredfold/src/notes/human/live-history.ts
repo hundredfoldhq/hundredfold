@@ -164,8 +164,8 @@ export class HistoryNote extends Note {
 
   /** A note that cannot be opened has the version put in place of what is stored, which is kept aside. */
   private restoreClosed(state: Uint8Array, by: Author, may: () => boolean): Undid | Refused {
-    // What was accepted is written first, so that it is kept aside with the rest.
-    if (!this.flush()) return { refused: "busy" }
+    // It may have been opened again while this waited its turn. What was accepted is written first, to be kept with the rest.
+    if (this.shared.guard.refusal(undefined, this.id) !== "closed" || !this.flush()) return { refused: "busy" }
     if (!allowed(may)) return { refused: "denied" }
     const { id, writes } = made(by, "restore", [])
     replaceStored(this.shared.db, this.id, state, writes[0])
