@@ -155,16 +155,17 @@ Every write goes through one place (`live.ts`):
 
 - **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
   `-` and `_`, and so is every reference to one, in a group, a frame, a database, a connector or a link. The only shared
-  types are maps, lists and texts, none inside a text, there are no bytes or big integers, and each holds only what it is written with, and every value can be
-  written again, as a copy or an undo does. Nothing later work could not do is taken: lists and objects, and shared types in one
-  another, stop 64 deep, no writer's number or count passes 2^32, and a note takes 20,000 writers, one for each time a
-  page loads it and types. One update from a page is 8 MB at most, as much as a note may be stored, so that bringing back
-  all a note held is not refused for its size. It brings at most 32 new writers for one connection, and no update brings
-  more than 5,000 pieces of lists that each go on from the last. A log row merges little, so that loading keeps to the
-  same. A repair takes time in line with the size of the note. A note's words stop at 2 MB and the stored document at
-  8 MB. Only what makes a note bigger is refused, and an undo, a restore, a repair and forwarded words pass. A refused update is taken out by loading the note afresh.
-  Nothing more is taken from its connection, as a later update can build on it or delete what it was to replace: the
-  connection is closed and the page reloads before it writes.
+  types are maps, lists and texts, none inside a text, and there are no bytes or big integers. Each type holds only what
+  it is written with, and every value can be written again, as a copy or an undo does. Nothing later work could not do is
+  taken: lists and objects, and shared types in one another, stop 64 deep, no writer's number or count passes 2^32, and a
+  note takes 20,000 writers, one for each time a page loads it and types. One update from a page is 8 MB at most, as much
+  as a note may be stored, so that bringing back all a note held is not refused for its size. It brings at most 32 new
+  writers for one connection, and no update brings more than 5,000 pieces of lists that each go on from the last. A log
+  row merges little, so that loading keeps to the same. A repair takes time in line with the size of the note. A note's
+  words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and an undo, a restore, a
+  repair and forwarded words pass. A refused update is taken out by loading the note afresh. Nothing more is taken from
+  its connection, as a later update can build on it or delete what it was to replace: the connection is closed and the
+  page reloads before it writes.
 - **A database that fails costs nothing.** A note is discarded only when its row is gone or purged. Otherwise what is not
   written is kept and written when it can be. A note that cannot be loaded again is served to nobody, and is loaded as
   soon as it can be; meanwhile a page is answered `busy` and keeps its document.
