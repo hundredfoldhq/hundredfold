@@ -351,6 +351,63 @@ describe('the tab and pane commands of the chat page', () => {
       await waitFor(() => expect(focusedIn('b')).toBe(true))
     })
 
+    // The palette's hand-back and the command taking the focus again, before the router has moved: one batch, as on a busy page.
+    it('keep the address on the new pane when focus is taken back before the address had moved off it', async () => {
+      seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }, { tabs: ['todos:'] }], { focused: 0 })
+      renderRoute('/?session=a')
+      await panesShown(2)
+      await settle()
+      act(() => composerIn('a')!.focus())
+      await waitFor(() => expect(route()).toBe('/?session=a'))
+      // The command's looks for the composer are run by hand, so that one falls between the hand-back and the router.
+      const looks: FrameRequestCallback[] = []
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((look) => looks.push(look))
+      const lookAgain = () => { for (const look of looks.splice(0)) look(performance.now()) }
+
+      run('focus-pane-right')
+      await waitFor(() => expect(route()).toBe('/?session=b'))
+      act(lookAgain)
+      expect(focusedIn('b')).toBe(true)
+      act(() => {
+        composerIn('a')!.focus()
+        lookAgain()
+      })
+      await settle()
+      expect(focused()).toBe('g2')
+      expect(route()).toBe('/?session=b')
+
+      // Nothing is left marked as on its way: the address still follows focus to a tab that has one of its own.
+      fireEvent.click(document.querySelector('[data-chat-grid-pane="todos:"]')!)
+      await waitFor(() => expect(route()).toBe('/todos'))
+    })
+
+    it('hold the keyboard for some frames, however long the page took to draw the pane', async () => {
+      seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], { focused: 0 })
+      renderRoute('/?session=a')
+      await panesShown(2)
+      await settle()
+      act(() => composerIn('a')!.focus())
+      await waitFor(() => expect(route()).toBe('/?session=a'))
+      const looks: FrameRequestCallback[] = []
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((look) => looks.push(look))
+      const lookAgain = () => { for (const look of looks.splice(0)) look(performance.now()) }
+
+      run('focus-pane-right')
+      await waitFor(() => expect(route()).toBe('/?session=b'))
+      // A busy machine: by the first look, far more time has passed than the command waits.
+      const now = performance.now.bind(performance)
+      vi.spyOn(performance, 'now').mockImplementation(() => now() + 5_000)
+      act(lookAgain)
+      expect(focusedIn('b')).toBe(true)
+      act(() => composerIn('a')!.focus())
+      act(lookAgain)
+      await settle()
+
+      expect(focusedIn('b')).toBe(true)
+      expect(focused()).toBe('g2')
+      expect(route()).toBe('/?session=b')
+    })
+
     it('are Mod+K Mod+Left and Mod+K Mod+Right', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], { focused: 0 })
       renderRoute('/?session=a')

@@ -18,13 +18,37 @@ export interface TabPaneCommandActions {
   focusChat: (sessionId: string) => void
 }
 
-/** How long the keyboard keeps looking for the pane it follows, and how long it holds it once there. */
+/**
+ * How long the keyboard keeps looking for the pane it follows, and how long it holds it once there. Each is spent only
+ * when the frames are too: a palette hands focus back some frames after its command, and a busy page draws few of
+ * them in that time.
+ */
 const FOCUS_SEARCH_MS = 800
 const FOCUS_HOLD_MS = 250
+const FOCUS_HOLD_FRAMES = 15
+const FOCUS_LEAST_FRAMES = 60
 
 /** Whether the focus is somewhere a pane move may take it from: nowhere, a composer (the old pane's, or the one the palette gave focus back to), or a dialog on its way out. */
 function focusIsStealable(active: Element | null): boolean {
   return !active || active === document.body || active.matches('[data-chat-textarea]') || active.closest('[role="dialog"]') !== null
+}
+
+/** How long, in time and in frames, the composer has been held without a break. */
+function composerHold(): { keep: (now: number) => boolean; lose: () => void } {
+  let since: number | null = null
+  let frames = 0
+  return {
+    // False once it has been held for long enough.
+    keep: (now) => {
+      since ??= now
+      frames += 1
+      return frames < FOCUS_HOLD_FRAMES || now - since < FOCUS_HOLD_MS
+    },
+    lose: () => {
+      since = null
+      frames = 0
+    },
+  }
 }
 
 let followRun = 0
@@ -40,24 +64,25 @@ function focusPaneComposer(key: string, refocus: () => void): void {
   const pane = `[data-testid="chat-grid"] [data-chat-grid-pane="${CSS.escape(key)}"]`
   const run = ++followRun
   const started = performance.now()
-  let stableSince: number | null = null
+  let frames = 0
+  const hold = composerHold()
+  const within = (now: number, ms: number) => frames < FOCUS_LEAST_FRAMES || now - started < ms
   // One look: false once it is over (the composer is held, or was never found).
   const look = (now: number): boolean => {
     const composer = document.querySelector<HTMLElement>(`${pane} [data-chat-textarea]`)
     const active = document.querySelector(pane)?.getAttribute('data-grid-active') === 'true'
-    if (composer && active && document.activeElement === composer) {
-      stableSince ??= now
-      return now - stableSince < FOCUS_HOLD_MS
-    }
-    stableSince = null
-    if (!composer) return now - started < FOCUS_SEARCH_MS
+    if (composer && active && document.activeElement === composer) return hold.keep(now)
+    hold.lose()
+    if (!composer) return within(now, FOCUS_SEARCH_MS)
     // The layout's focus may have been pulled back with the keyboard's, so it goes back first.
     if (!active || focusIsStealable(document.activeElement)) refocus()
     if (focusIsStealable(document.activeElement)) composer.focus()
     return true
   }
   const step = () => {
-    if (run === followRun && look(performance.now()) && performance.now() - started < FOCUS_SEARCH_MS + FOCUS_HOLD_MS) requestAnimationFrame(step)
+    if (run !== followRun) return
+    frames += 1
+    if (look(performance.now()) && within(performance.now(), FOCUS_SEARCH_MS + FOCUS_HOLD_MS)) requestAnimationFrame(step)
   }
   requestAnimationFrame(step)
 }
