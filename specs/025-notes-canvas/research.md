@@ -670,10 +670,13 @@ Also seen, and left: the editor's formatting bar and Android's own Cut and Copy 
 on top. A word the keyboard is still composing is not in the note until it is finished (a space, a stop, a tap
 elsewhere), so the warning before a page closes (FR-032) has to count it.
 
+The caret after adding letters to a word was tried on the Android emulator's own keyboard (web view, over plain
+http): two letters and then a space at the start, in the middle and at the end of a word each landed once, and the
+caret stayed after the last. At the end of a word the keyboard keeps composing, so the note has the letters only from
+the space on.
+
 **Nobody has tried:**
 
-- The caret on a real Android keyboard after composing with the caret inside a word. It is tested with the recorded
-  order of events only.
 - Cutting whole blocks (selected as blocks, not as text) on an iPhone. Emulated WebKit raises no cut when nothing is
   selected in the page itself, which is so for selected blocks, over https or plain http: nothing is cut and nothing
   lost. Today's Notes editor is a plain text area with no such selection, so it has nothing to compare.
