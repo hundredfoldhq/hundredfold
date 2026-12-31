@@ -46,7 +46,7 @@ const CREDENTIAL_FILES: readonly RegExp[] = [
  * Instance-home entries that hold credentials or a session's engine config —
  * never attachable. `secrets/` is the store itself; a pairing challenge is the
  * proof that mints a pairing code; `.whatsapp-auth/` holds a linked account's
- * keys. The session database holds every transcript and webhook secret, and
+ * keys, and `human-notes/` the pictures and files of people's notes, which only their readers are given. The session database holds every transcript and webhook secret, and
  * `sessions/backups/` holds snapshots of it. Each folder under `.migration-backups/` mirrors the home, so the same
  * credential files are refused there, and `profiles`, which holds settings from
  * outside it; the skills kept beside them are the user's to read. The
@@ -62,6 +62,7 @@ const PROTECTED_HOME_ENTRIES: ReadonlyArray<ReadonlyArray<string | RegExp>> = [
   ...CREDENTIAL_FILES.map((file) => [file]),
   [/^pair-challenge-/],
   [".whatsapp-auth"],
+  ["human-notes"],
   ["sessions", fileAndCopies("registry.db")],
   ["sessions", "backups"],
   ...[...CREDENTIAL_FILES, "profiles"].map((entry) => [".migration-backups", /./, entry]),

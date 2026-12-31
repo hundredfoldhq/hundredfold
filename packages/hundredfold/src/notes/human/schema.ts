@@ -90,6 +90,25 @@ CREATE TABLE IF NOT EXISTS human_note_files (
   PRIMARY KEY (note_id, sha256)
 )`;
 
+/** Every file the note has been stored with, and whether it is in it now. */
+const HUMAN_NOTE_SOURCES_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_sources (
+  note_id TEXT NOT NULL,
+  sha256  TEXT NOT NULL,
+  present INTEGER NOT NULL CHECK (present IN (0, 1)),
+  PRIMARY KEY (note_id, sha256)
+)`;
+
+/** Who has uploaded a file the note has not been stored with since, and when. */
+const HUMAN_NOTE_UPLOADS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS human_note_uploads (
+  note_id TEXT NOT NULL,
+  sha256  TEXT NOT NULL,
+  person  TEXT NOT NULL,
+  at      TEXT NOT NULL,
+  PRIMARY KEY (note_id, sha256, person)
+)`;
+
 /**
  * What changed a note, and what undoing it needs. A `repair` is the gateway mending a broken block tree by itself, `by`
  * `nobody`: later undos need its record, it is never shown in the history and it cannot be undone.
@@ -185,6 +204,8 @@ export const NOTES_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: 
   table("human_note_reads", HUMAN_NOTE_READS_TABLE_DDL,
     "CREATE INDEX IF NOT EXISTS idx_human_note_reads_at ON human_note_reads(note_id, at)"),
   table("human_note_files", HUMAN_NOTE_FILES_TABLE_DDL),
+  table("human_note_sources", HUMAN_NOTE_SOURCES_TABLE_DDL),
+  table("human_note_uploads", HUMAN_NOTE_UPLOADS_TABLE_DDL),
   table("human_note_changes", HUMAN_NOTE_CHANGES_TABLE_DDL,
     "CREATE INDEX IF NOT EXISTS idx_human_note_changes_note ON human_note_changes(note_id, started_at)"),
   table("human_note_versions", HUMAN_NOTE_VERSIONS_TABLE_DDL,

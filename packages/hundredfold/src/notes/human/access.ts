@@ -413,6 +413,15 @@ function memberSlots(db: DatabaseType, from: ActionRequest): string[] {
 }
 
 /**
+ * Whoever is at the app behind a request, as a reader of notes, for a route that only a person may use: nobody for a chat,
+ * an app's server, the remote connector and whatever else is not a person's own browser (`appSlots`).
+ */
+export function appReader(db: DatabaseType, from: ActionRequest): Reader {
+  const slots = appSlots(db, from);
+  return slots.length > 0 ? { kind: "person", slots } : { kind: "nobody" };
+}
+
+/**
  * The one question for FR-036: sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing it to
  * agents or a department. Only the owner, at their own app. Opening is for an instance owner's note alone (FR-034).
  */

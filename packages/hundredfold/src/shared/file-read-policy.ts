@@ -56,6 +56,7 @@ function assessBasename(base: string): FileReadAssessment | null {
 
 function protectedEntryReason(entry: string): string {
   if (entry === "secrets") return "Refusing to read Hundredfold secrets";
+  if (/^human-notes$/i.test(entry)) return "Refusing to read the files of people's notes";
   if (/^sessions\//i.test(entry)) return "Refusing to read the Hundredfold session database";
   return "Refusing to read Hundredfold credential or session-config files";
 }
