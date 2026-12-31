@@ -682,7 +682,8 @@ export class CalendarRuns {
       readable: (todoId) => reader.canReadTodo(todoId),
     });
     const changes = applyRunChanges(db, run.owner, run.id, checked.accepted);
-    const atRisk = repair.settle(run.owner)?.result.atRisk ?? [];
+    // Kept and told without a repeat, or a day of one still to come, for an earlier end: a run's record names Todos only.
+    const atRisk = runAtRisk(repair.settle(run.owner)?.result.atRisk ?? [], () => true);
     // Only when nothing else moved during the run is its own result what the next hour is compared with.
     const unchanged = before === run.fingerprint;
     this.close(run.id, {

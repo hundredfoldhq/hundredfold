@@ -84,7 +84,7 @@ describe("a Todo's scheduling edited", () => {
     expect(ran()).toEqual([]);
     const current = store.getWorkItem(item.id)!;
     const written = schedule.writeSchedule(db, item.id, { estimateMin: 90 }, {
-      expectedVersion: current.version, actor: "operator", person: true, zone: () => "UTC", mayChooseOwner: () => true, self: "@operator",
+      expectedVersion: current.version, actor: "operator", person: true, zone: () => "UTC", mayChooseOwner: () => true, self: "@operator", readsEnd: () => false,
     });
     expect(written.ok).toBe(true);
     await flush();

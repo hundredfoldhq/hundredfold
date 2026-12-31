@@ -76,6 +76,8 @@ async function setTodo(call: Call): Promise<string> {
   const path = `/api/work-items/${todo}/schedule`;
   const what = `scheduling ${decodeURIComponent(todo)}`;
   const body = scheduleBody(fields);
+  // The Todo and nothing else is a read. Anything more, a reason or a misspelt field too, is a change for the gateway to judge.
+  const reading = Object.keys(without(fields, "todoId", "owner")).length === 0;
   // The version is read here, and once more if somebody wrote between, so an agent never handles one.
   for (let attempt = 0; ; attempt++) {
     const current = await send(call, what, "GET", path);
@@ -83,6 +85,7 @@ async function setTodo(call: Call): Promise<string> {
     if (fields.owner !== undefined && fields.owner !== current.owner) {
       throw new HundredfoldMcpToolError(`${current.todoId} is on the calendar of ${current.owner}: leave owner out`);
     }
+    if (reading) return scheduleText(current);
     const reply = await gatewayRequest(ctx, "PATCH", path, { ...body, expectedVersion: current.version });
     if (attempt === 0 && reply.status === 409 && (reply.body as Fields | null)?.code === "todo_version_conflict") continue;
     if (reply.status >= 400) throw gatewayFailure(what, reply.status, reply.body);

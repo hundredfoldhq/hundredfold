@@ -71,6 +71,7 @@ function seriesWayBack(after: CalendarChange["after"]): string {
 /** Why a change cannot be taken back now, or at all. */
 function refusal({ source, entity, after }: CalendarChange): CalendarError {
   const never = (why: string) => new CalendarError(409, "calendar_change_not_undoable", why);
+  if (after?.order !== undefined) return never("An order is not undone from here: change it where it was set, on the Todo or repeating Todo that comes after");
   if (entity === "series") return never(seriesWayBack(after));
   if (!BY_HAND.has(source)) return never("Only a person's or an agent's change is taken back on its own: undo a scheduler run whole");
   if (after?.fromEvent === true) return never("Making a Todo from an event is not undone from here: unlink the event if it still has one, and close the Todo if it is not wanted");
@@ -377,7 +378,7 @@ function schedulePatch(db: DatabaseType, change: CalendarChange): SchedulePatch 
 
 /** Whether a person's or an employee's change can be taken back now. */
 export function isUndoable(db: DatabaseType, named: CalendarChange): boolean {
-  if (!BY_HAND.has(named.source)) return false;
+  if (!BY_HAND.has(named.source) || named.after?.order !== undefined) return false;
   const change = leadOf(db, named);
   return isAsLeft(db, change) && !wasUndone(db, change);
 }

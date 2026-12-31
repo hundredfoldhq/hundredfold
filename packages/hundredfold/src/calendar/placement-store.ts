@@ -4,6 +4,7 @@ import { changeVersion, type ChangeSet } from "./changes.js";
 import { dropLiveWords, liveWords, setLiveWords, type Held, type WordPatch } from "./privacy/words.js";
 import type { BlockSource, OverrideKind, PlacerRepeat } from "./placer/types.js";
 import type { Weekly } from "./time.js";
+import { prepared } from "./prepared.js";
 
 /**
  * Reads and writes of busy time, day overrides, work blocks and schedules. Every write takes the change set it
@@ -187,7 +188,7 @@ export function listBlocks(db: DatabaseType, owner: string): WorkBlock[] {
 }
 
 export function readBlock(db: DatabaseType, id: string): WorkBlock | undefined {
-  const row = db.prepare(`${BLOCK_SELECT} WHERE id = ?`).get(id) as BlockRow | undefined;
+  const row = prepared(db, `${BLOCK_SELECT} WHERE id = ?`).get(id) as BlockRow | undefined;
   return row && blockOf(row);
 }
 
@@ -203,7 +204,8 @@ export function insertBlock(
   db: DatabaseType, set: ChangeSet, block: Omit<WorkBlock, "id" | "owner" | "version">, id = newId("blk"),
 ): WorkBlock {
   const row: WorkBlock = { ...block, id, owner: set.owner, version: changeVersion(db, "block", id) + 1 };
-  db.prepare(
+  prepared(
+    db,
     `INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, pinned, done_min, run_id, reason,
        version, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(row.id, row.todoId, row.owner, row.start, row.end, row.source, Number(row.pinned), row.doneMin, row.runId,
@@ -215,7 +217,8 @@ export function insertBlock(
 /** Write `after` over a block, moving its version on. `why` is the change's reason when it is not the block's. */
 export function updateBlock(db: DatabaseType, set: ChangeSet, before: WorkBlock, after: WorkBlock, why?: string): WorkBlock {
   const row: WorkBlock = { ...after, version: before.version + 1 };
-  db.prepare(
+  prepared(
+    db,
     `UPDATE calendar_work_blocks SET "start" = ?, "end" = ?, source = ?, pinned = ?, done_min = ?, run_id = ?, reason = ?,
        version = ?, updated_at = ? WHERE id = ?`,
   ).run(row.start, row.end, row.source, Number(row.pinned), row.doneMin, row.runId, row.reason, row.version, set.at, row.id);
@@ -224,7 +227,7 @@ export function updateBlock(db: DatabaseType, set: ChangeSet, before: WorkBlock,
 }
 
 export function deleteBlock(db: DatabaseType, set: ChangeSet, block: WorkBlock, why?: string): void {
-  db.prepare("DELETE FROM calendar_work_blocks WHERE id = ?").run(block.id);
+  prepared(db, "DELETE FROM calendar_work_blocks WHERE id = ?").run(block.id);
   set.record("block", block.id, blockImage(block), null, why);
 }
 
