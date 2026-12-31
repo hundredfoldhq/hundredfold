@@ -1,0 +1,227 @@
+/**
+ * A gateway killed in the middle of typing, at random moments. It starts again, the note loads, and nothing is missing
+ * that an open page does not still have to send again. Nothing it called saved is missing from the disk.
+ *
+ * NOTES_KILL_ROUNDS and NOTES_SEED run it longer, or again.
+ */
+import { fork, type ChildProcess } from "node:child_process"
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { build } from "esbuild"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import * as Y from "yjs"
+import { __closeDbForTest, initDb } from "../../../shared/db.js"
+import { createLiveNotes } from "../live.js"
+import { addNoteRow, addParagraph, blocks, children, PERSON, plain, textOf, writeStart } from "./live-world.js"
+import { random, type Random } from "./note-random.js"
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(HERE, "../../../..")
+
+let folder: string
+let script: string
+
+beforeAll(async () => {
+  // Inside the package, so that the bundle finds what it leaves outside.
+  folder = path.join(ROOT, "node_modules/.cache", `notes-kill-${process.pid}-${Date.now()}`)
+  script = path.join(folder, "gateway.mjs")
+  await build({
+    entryPoints: [path.join(HERE, "live-kill-gateway.ts")],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    outfile: script,
+    packages: "external",
+    logLevel: "error",
+  })
+}, 60_000)
+
+afterAll(() => {
+  fs.rmSync(folder, { recursive: true, force: true })
+  __closeDbForTest()
+})
+
+interface Sent {
+  number: number
+  update: Uint8Array
+  /** The gateway's number for it, once applied. */
+  seq?: number
+}
+
+interface Page {
+  doc: Y.Doc
+  /** What the gateway has not called saved, in the order it was made. */
+  unconfirmed: Sent[]
+  made: number
+}
+
+const encode = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64")
+const decode = (text: string): Buffer => Buffer.from(text, "base64")
+
+function openPage(state: Uint8Array): Page {
+  const doc = new Y.Doc()
+  Y.applyUpdate(doc, state, "gateway")
+  blocks(doc)
+  const page: Page = { doc, unconfirmed: [], made: 0 }
+  doc.on("update", (update: Uint8Array, origin: unknown) => {
+    if (origin !== "gateway") page.unconfirmed.push({ number: ++page.made, update })
+  })
+  return page
+}
+
+/** How many of the updates hold something, a deletion included, that `doc` does not have. */
+function lacking(doc: Y.Doc, updates: Uint8Array[]): number {
+  const copy = new Y.Doc()
+  Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
+  let before = encode(Y.encodeStateAsUpdate(copy))
+  let lacks = 0
+  for (const update of updates) {
+    Y.applyUpdate(copy, update)
+    const after = encode(Y.encodeStateAsUpdate(copy))
+    if (after !== before || copy.store.pendingStructs || copy.store.pendingDs) lacks++
+    before = after
+  }
+  return lacks
+}
+
+function edit(doc: Y.Doc, rng: Random, word: string): void {
+  const written = children(doc, "note").toArray().filter((id) => blocks(doc).get(id)?.get("prop:text") instanceof Y.Text)
+  const roll = written.length ? rng.below(10) : 0
+  if (roll === 0) return addParagraph(doc, `b${word}`, word)
+  const id = rng.pick(written)
+  const text = textOf(doc, id)
+  if (roll === 1 && written.length > 2) {
+    doc.transact(() => {
+      children(doc, "note").delete(children(doc, "note").toArray().indexOf(id), 1)
+      blocks(doc).delete(id)
+    })
+  } else if (roll === 2 && text.length) {
+    const at = rng.below(text.length)
+    text.delete(at, 1 + rng.below(Math.min(4, text.length - at)))
+  } else {
+    text.insert(rng.below(text.length + 1), `${word} `)
+  }
+}
+
+interface Gateway {
+  process: ChildProcess
+  state: Uint8Array
+  stopped: Promise<void>
+}
+
+/** Starts the process and passes what it says to the pages. */
+function start(file: string, noteId: string, pages: Page[]): Promise<Gateway> {
+  const child = fork(script, [file, noteId], { env: process.env, stdio: ["ignore", "ignore", "pipe", "ipc"] })
+  let errors = ""
+  child.stderr!.on("data", (chunk) => (errors += chunk))
+  const stopped = new Promise<void>((resolve) => child.on("exit", () => resolve()))
+  return new Promise((resolve, reject) => {
+    child.on("exit", (code) => code && reject(new Error(errors)))
+    child.on("message", (message: any) => {
+      if (message.type === "ready") resolve({ process: child, state: decode(message.state), stopped })
+      if (message.type === "changed") {
+        pages.forEach((page, i) => i !== message.from && Y.applyUpdate(page.doc, decode(message.update), "gateway"))
+      }
+      if (message.type === "applied") {
+        expect(message.result, errors).not.toHaveProperty("refused")
+        const sent = pages[message.page].unconfirmed.find((one) => one.number === message.number)
+        if (sent && "seq" in message.result) sent.seq = message.result.seq
+      }
+      if (message.type === "saved") {
+        for (const page of pages) {
+          page.unconfirmed = page.unconfirmed.filter((one) => one.seq === undefined || one.seq > message.seq)
+        }
+      }
+    })
+  })
+}
+
+const pause = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
+
+describe("a gateway killed while two people type", () => {
+  it("loses nothing that was called saved, and nothing an open page still has", async () => {
+    const seed = Number(process.env.NOTES_SEED ?? Date.now() % 1e9)
+    const rounds = Number(process.env.NOTES_KILL_ROUNDS ?? 12)
+    const rng = random(seed)
+    const db = initDb()
+    const noteId = addNoteRow(db)
+    const setup = createLiveNotes(db)
+    const note = setup.open(noteId)
+    await note.write(PERSON, (doc) => ({ result: writeStart(doc) }), "made")
+    const pages = [openPage(note.diff()), openPage(note.diff())]
+    setup.close()
+    /** What was called saved while the last process lived. */
+    let confirmed: Uint8Array[] = []
+    let called = 0
+    let words = 0
+    let killedWithUnsaved = 0
+
+    for (let round = 0; round <= rounds; round++) {
+      const gateway = await start(db.name, noteId, pages)
+      const started = new Y.Doc()
+      Y.applyUpdate(started, gateway.state)
+      const at = `seed ${seed}, round ${round}`
+      expect(lacking(started, confirmed), `${at}: called saved and not there`).toBe(0)
+      confirmed = []
+      // The process may have been killed between the edit and the send, which is what the page keeps it for.
+      const send = (page: number, sent: { number: number; update: Uint8Array }): void => {
+        if (!gateway.process.connected) return
+        gateway.process.send({ page, number: sent.number, update: encode(sent.update) }, undefined, {}, () => {})
+      }
+
+      // Each page sends again what it has not heard was saved, one by one, and then syncs. Either may be first.
+      const order = rng.chance(0.5) ? [0, 1] : [1, 0]
+      for (const sent of order.flatMap((i) => pages[i].unconfirmed)) sent.seq = undefined
+      for (const i of order) pages[i].unconfirmed.forEach((sent) => send(i, sent))
+      for (const i of order) {
+        const missing = Y.encodeStateAsUpdate(pages[i].doc, Y.encodeStateVectorFromUpdate(gateway.state))
+        send(i, { number: -1, update: missing })
+      }
+      // Everything sent in this round, to see which of it was called saved before the end.
+      const sentNow = new Set(pages.flatMap((page) => page.unconfirmed))
+
+      if (round === rounds) {
+        await pause(600)
+        gateway.process.kill("SIGKILL")
+        await gateway.stopped
+        break
+      }
+
+      let alive = true
+      const kill = setTimeout(() => {
+        alive = false
+        if (pages.some((page) => page.unconfirmed.length)) killedWithUnsaved++
+        gateway.process.kill("SIGKILL")
+      }, 20 + rng.below(700))
+      while (alive) {
+        const i = rng.below(2)
+        const count = pages[i].unconfirmed.length
+        edit(pages[i].doc, rng, `w${++words}`)
+        pages[i].unconfirmed.slice(count).forEach((sent) => {
+          sentNow.add(sent)
+          send(i, sent)
+        })
+        await pause(rng.below(15))
+      }
+      clearTimeout(kill)
+      await gateway.stopped
+      const still = new Set(pages.flatMap((page) => page.unconfirmed))
+      for (const sent of sentNow) if (!still.has(sent)) confirmed.push(sent.update)
+      called += confirmed.length
+    }
+
+    const last = createLiveNotes(db)
+    const after = new Y.Doc()
+    Y.applyUpdate(after, last.open(noteId).diff())
+    blocks(after)
+    last.close()
+    // Both pages' words are all there: the note is what the pages hold.
+    for (const page of pages) expect(plain(after), `seed ${seed}`).toEqual(plain(page.doc))
+    expect(called, `seed ${seed}: nothing was ever called saved`).toBeGreaterThan(0)
+    expect(killedWithUnsaved, `seed ${seed}: never killed with anything unsaved`).toBeGreaterThan(0)
+    if (process.env.NOTES_KILL_ROUNDS) {
+      console.log(`${rounds} kills, ${killedWithUnsaved} with words unsaved, ${words} edits, ${called} called saved`)
+    }
+  }, 600_000)
+})
