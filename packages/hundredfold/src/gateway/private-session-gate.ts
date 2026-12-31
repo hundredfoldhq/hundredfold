@@ -14,9 +14,9 @@ import { matchRoute, type ParsedRoute } from "./route-helpers.js";
 
 /**
  * Private boards on the routes about one session (FR-078). One call in `handleApiRequest`, beside the Todo gate: a
- * caller who may not read a session is answered as for a session that does not exist, on every route that would hand
- * back anything it holds. Stopping or deleting one hands nothing back and is left to the route. Lists and searches
- * are narrowed where they are queried.
+ * caller who may not read a session is answered as for a session that does not exist. An agent's session is the one
+ * exception on two counts: it writes into the chat it reports to and into its own children whatever they carry, and
+ * stopping is left to the route, which says who may stop. Lists and searches are narrowed where they are queried.
  *
  * A scheduler run's session closed to the caller (call C38) is unknown to them on every route, whatever its method. The
  * operator may still stop one, and the answer says nothing of what it holds.
@@ -28,17 +28,8 @@ const ECHOING_WRITES = ["/api/sessions/:id/duplicate", "/api/sessions/:id/archiv
 /** Sending a session something, now or later. */
 const MESSAGE_WRITES = ["/api/sessions/:id/message", "/api/sessions/:id/scheduled-messages"];
 
-/** The other way an agent's words get into a chat: a file pushed into it. */
-const PUSH = "/api/sessions/:id/attachments";
-
-/**
- * Whether this request puts words into the chat from outside it, and so is judged as a message is: whoever writes is behind
- * the chat from then on. A chat's own agent writing into it is no send.
- */
-function writesInto(route: ParsedRoute, { reader }: Visibility, target: Session): boolean {
-  if (MESSAGE_WRITES.some((write) => isPost(route, write))) return true;
-  return isPost(route, PUSH) && !(reader.kind === "session" && reader.sessionId === target.id);
-}
+/** A file and its caption put into the chat: something sent to it, save that a session may always put one in its own. */
+const FILE_WRITE = "/api/sessions/:id/attachments";
 
 function answersWithContent({ method, pathname }: ParsedRoute): boolean {
   if (method === "GET" || method === "PUT" || method === "PATCH") return true;
@@ -72,9 +63,21 @@ export function mayMessageSession(seen: Visibility, target: Session): boolean {
   // A person may write into a chat they may read, and into no other: they would write blind into one that has read
   // something private, and have it change what they cannot see (call C78). The gateway's own delivery is the gateway's.
   if (seen.reader.kind === "person") return canReadSession(seen, target);
-  if (seen.reader.kind !== "session" || canReadSession(seen, target)) return true;
+  return seen.reader.kind !== "session" || mayWriteInto(seen, target);
+}
+
+/**
+ * Whether the chat is there for this caller to write into or under: one it may read, and for an agent's session also the
+ * one it reports to and its own children. A run closed to the caller is neither.
+ */
+function mayWriteInto(seen: Visibility, target: Session): boolean {
+  if (canReadSession(seen, target)) return true;
+  if (seen.reader.kind !== "session" || isClosedRun(seen, target.id)) return false;
   const asker = seen.reader.sessionId;
-  return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
+  if (asker === reportingParentSessionId(target)) return true;
+  // The chat it reports to is the last one that delegated into it, where that is not the one that spawned it.
+  const own = getSession(asker);
+  return !!own && (own.parentSessionId === target.id || reportingParentSessionId(own) === target.id);
 }
 
 /**
@@ -89,15 +92,22 @@ export function closedToItsSender(seen: Visibility, target: Session): string | u
   return why ? `${why}. Start a new chat for it, which is free` : undefined;
 }
 
-/** The routes that write into a chat, asked before the gate that would answer "not found": the reason, where the sender may be told it. */
+/**
+ * The message and file routes, asked before the gate that would answer "not found": the reason, where the sender may be
+ * told it. A file pushed into the sender's own chat is sent to nobody.
+ */
 export function messageClosedToSender(route: ParsedRoute, seen: () => Visibility): string | undefined {
-  const id = [...MESSAGE_WRITES, PUSH].map((pattern) => matchRoute(pattern, route.pathname)?.id).find(Boolean);
+  const named = (write: string): string | undefined => (route.method === "POST" ? matchRoute(write, route.pathname)?.id : undefined);
+  const pushed = named(FILE_WRITE);
+  const id = pushed ?? MESSAGE_WRITES.map(named).find(Boolean);
   const target = id ? getSession(id) : undefined;
   if (!target) return undefined;
   const visibility = seen();
-  if (!writesInto(route, visibility, target) || isClosedRun(visibility, target.id)) return undefined;
-  return closedToItsSender(visibility, target);
+  if (pushed && isOwnChat(visibility, target)) return undefined;
+  return !isClosedRun(visibility, target.id) ? closedToItsSender(visibility, target) : undefined;
 }
+
+const isOwnChat = ({ reader }: Visibility, target: Session): boolean => reader.kind === "session" && reader.sessionId === target.id;
 
 /** Whether a person's own employee is the one writing, and the chat has somebody else behind it. */
 function sentByPersonalEmployee(reader: Extract<Reader, { kind: "session" }>, target: Session): boolean {
@@ -122,11 +132,20 @@ function mayUse(route: ParsedRoute, seen: Visibility, session: Session, ownDeliv
   if (isPost(route, "/api/sessions/:id/message") && ownDelivery(session.id)) return true;
   if (isClosedRun(seen, session.id)) return isPost(route, "/api/sessions/:id/stop") && isOwner(seen);
   if (isCopyOfAClosedChat(route, session)) return false;
-  if (writesInto(route, seen, session)) return mayMessageSession(seen, session);
+  if (MESSAGE_WRITES.some((write) => isPost(route, write))) return mayMessageSession(seen, session);
   // A chat a person can't read is not there for them on any route or method: stopping, resetting, compacting, the queue,
   // attachments, detaching and deleting included, or they could write blind into it or end its work (call C78).
   if (seen.reader.kind === "person") return canReadSession(seen, session);
-  return !answersWithContent(route) || canReadSession(seen, session);
+  return mayAgentUse(route, seen, session);
+}
+
+/** {@link mayUse} for a caller that is no person: an agent's session, or one that could not be identified. */
+function mayAgentUse(route: ParsedRoute, seen: Visibility, session: Session): boolean {
+  if (isPost(route, FILE_WRITE)) return isOwnChat(seen, session) || mayMessageSession(seen, session);
+  if (answersWithContent(route)) return canReadSession(seen, session);
+  // Stopping says only whether it was running, and only to whoever the route lets stop it. Every other write is answered
+  // as for no chat at all, or its refusal would say the id is real.
+  return isPost(route, "/api/sessions/:id/stop") || mayWriteInto(seen, session);
 }
 
 /** Whether this request is the gateway making a delivery it claimed into the named chat (the ledger says so, not the request). */
@@ -151,14 +170,14 @@ export function hidePrivateSession(route: ParsedRoute, visibility: () => Visibil
 }
 
 /**
- * Whether a request may name this chat: as the parent of a new chat, delegation or terminal, in a `~` tag, or in a list of
- * ids to delete. One the caller may not read is an id that doesn't exist (call C78), as a run they may not open already is.
- * An id that names no session is left for the route to answer.
+ * Whether a request may name this chat: as the parent of a new chat, delegation or terminal, or in a `~` tag. A child's
+ * reply and a tagged comment are messages into it, so one the caller may not write into is an id that doesn't exist
+ * (call C78). An id that names no session is left for the route to answer.
  */
 export function mayNameSession(seen: Visibility, id: string): boolean {
   const session = getSession(id);
   // A person's own employee's chat is named as a parent only by those who reach it: a child's reply is a message into it.
-  return !session || (mayDeleteInBulk(seen, session) && !reachRefusalFor(initDb(), session.employee, starterOfReader(seen.reader)));
+  return !session || (mayWriteInto(seen, session) && !reachRefusalFor(initDb(), session.employee, starterOfReader(seen.reader)));
 }
 
 /** Bulk delete leaves out every chat the caller may not read, as it does a run they may not open (call C78). */
