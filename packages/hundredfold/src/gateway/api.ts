@@ -105,6 +105,8 @@ import { sendReceipt, supersedeRequestError, type SupersedeOutcome } from "../se
 import { blockFallbackText, validateBlockEnvelope } from "../shared/blocks.js";
 import { SESSION_RESET_INTERRUPTION_REASON, USER_MESSAGE_INTERRUPTION_REASON } from "../sessions/interruption-reasons.js";
 import { LOST_CONVERSATION_META_KEY, UNHEARD_CONVERSATION_META_KEY } from "../sessions/sync-markers.js";
+import { readGatewayInfo } from "./gateway-info.js";
+import { isHomeGatewayRunning } from "./home-gateway.js";
 import { endStopOnDeliberateSend, isStoppedByUser, refuseStoppedSession, STOPPED_SESSION_NOT_DELIVERED, stopReply, stopSession } from "./session-stop.js";
 import { LEGACY_PORTAL_NAME, PRODUCT_NAME } from "../shared/brand.js";
 import { interruptSessionTurn, killSessionEngines } from "./session-interrupt.js";
@@ -1601,24 +1603,11 @@ function workspaceDisplayName(instance: Instance): string {
   return slug ? slug.charAt(0).toUpperCase() + slug.slice(1) : PRODUCT_NAME;
 }
 
-function processIsAlive(pid: number): boolean {
-  if (!Number.isSafeInteger(pid) || pid <= 0) return false;
-  try { process.kill(pid, 0); return true; } catch { return false; }
-}
-
-async function defaultWorkspaceRunning(instance: Instance, current: boolean): Promise<boolean> {
+export async function defaultWorkspaceRunning(instance: Instance, current: boolean): Promise<boolean> {
   if (current) return true;
-  try {
-    const info = JSON.parse(fs.readFileSync(path.join(instance.home, "gateway.json"), "utf8")) as { pid?: unknown; port?: unknown };
-    if (info.port !== instance.port || typeof info.pid !== "number" || !processIsAlive(info.pid)) return false;
-  } catch {
-    try {
-      const pid = Number.parseInt(fs.readFileSync(path.join(instance.home, "gateway.pid"), "utf8").trim(), 10);
-      if (!processIsAlive(pid)) return false;
-    } catch {
-      return false;
-    }
-  }
+  const info = readGatewayInfo(path.join(instance.home, "gateway.json"));
+  if (info && info.port !== instance.port) return false;
+  if (!isHomeGatewayRunning(instance.home)) return false;
   return checkInstanceHealth(instance.port);
 }
 

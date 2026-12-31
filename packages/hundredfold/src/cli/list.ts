@@ -1,7 +1,6 @@
 import { loadInstances, ensureDefaultInstance } from "./instances.js";
-import fs from "node:fs";
-import path from "node:path";
 import { PRODUCT_NAME } from "../shared/brand.js";
+import { isHomeGatewayRunning } from "../gateway/home-gateway.js";
 
 const GREEN = "\x1b[32m";
 const RED = "\x1b[31m";
@@ -22,18 +21,7 @@ export async function runList(): Promise<void> {
   console.log(`  ${"─".repeat(16)} ${"─".repeat(8)} ${"─".repeat(12)} ${"─".repeat(30)}`);
 
   for (const inst of instances) {
-    // Check if PID file exists and process is alive.
-    const pidFile = path.join(inst.home, "gateway.pid");
-    let status = "stopped";
-    if (fs.existsSync(pidFile)) {
-      try {
-        const pid = parseInt(fs.readFileSync(pidFile, "utf-8").trim(), 10);
-        process.kill(pid, 0);
-        status = "running";
-      } catch {
-        status = "stopped";
-      }
-    }
+    const status = isHomeGatewayRunning(inst.home) ? "running" : "stopped";
 
     const statusColor = status === "running" ? GREEN : RED;
     const homeDisplay = inst.home.replace(process.env.HOME || process.env.USERPROFILE || "", "~");
