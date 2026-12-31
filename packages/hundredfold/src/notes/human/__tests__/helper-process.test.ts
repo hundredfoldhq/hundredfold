@@ -1,0 +1,83 @@
+/** The notes helper as the process it is: its limits, what it is given to run with, and what is in it. */
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath } from "node:url"
+import { build } from "esbuild"
+import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { __closeDbForTest, initDb } from "../../../shared/db.js"
+import { forkHelper } from "../helper-host.js"
+import { createLiveNotes, type LiveNote, type LiveNotes, type NamedRead } from "../live.js"
+import { addNoteRow, PERSON, yes } from "./live-world.js"
+
+const HERE = path.dirname(fileURLToPath(import.meta.url))
+const ROOT = path.resolve(HERE, "../../../..")
+const HEAP_MB = 96
+const CPU_MS = 1_000
+
+let folder: string
+let child: string
+let db: ReturnType<typeof initDb>
+
+const bundle = (entry: string, outfile: string) => build({
+  entryPoints: [entry], outfile, bundle: true, format: "esm", platform: "node", packages: "external", logLevel: "error",
+  metafile: true,
+})
+
+beforeAll(async () => {
+  // Inside the package, so that the bundle finds what it leaves outside.
+  folder = path.join(ROOT, "node_modules/.cache", `notes-helper-${process.pid}-${Date.now()}`)
+  child = path.join(folder, "child.mjs")
+  await bundle(path.join(HERE, "helper-child.ts"), child)
+  db = initDb()
+}, 60_000)
+
+afterAll(() => {
+  fs.rmSync(folder, { recursive: true, force: true })
+  __closeDbForTest()
+})
+
+async function withHelper(work: (live: LiveNotes, open: () => LiveNote) => Promise<void>): Promise<void> {
+  const live = createLiveNotes(db, { helper: forkHelper(child, HEAP_MB, CPU_MS) })
+  try {
+    await work(live, () => live.open(addNoteRow(db)))
+  } finally {
+    await live.close()
+  }
+}
+
+const named = <T>(name: string): NamedRead<T> => ({ name })
+const copy = (note: LiveNote) => note.read(PERSON, named<Uint8Array>("copy"), yes)
+
+describe("the helper as a process", () => {
+  it.each([
+    ["more processor time than one message may", "spin"],
+    ["more memory than it has", "hog"],
+  ])("is ended when it takes %s, and the next one goes on", async (_, work) => {
+    await withHelper(async (_live, open) => {
+      const [bad, good] = [open(), open()]
+      await expect(copy(good)).resolves.toHaveProperty("result")
+      await expect(bad.read(PERSON, named(work), yes)).resolves.toEqual({ refused: "busy" })
+      await expect(copy(good)).resolves.toHaveProperty("result")
+    })
+  }, 60_000)
+
+  it("is given none of the gateway's environment", async () => {
+    process.env.NOTES_TEST_SECRET = "not for the helper"
+    await withHelper(async (_live, open) => {
+      const answer = await open().read(PERSON, named<string[]>("environment"), yes)
+      if ("refused" in answer) throw new Error(answer.refused)
+      expect(answer.result.filter((name) => !["SystemRoot", "SystemDrive", "TEMP", "TMP", "TZ"].includes(name)))
+        // What Node itself puts there for a child it starts.
+        .toEqual(expect.not.arrayContaining(["NOTES_TEST_SECRET", "HOME", "PATH", "HUNDREDFOLD_HOME"]))
+    })
+  }, 30_000)
+
+  it("has no database, log file or configuration in it", async () => {
+    const built = await bundle(path.join(HERE, "../helper-entry.ts"), path.join(folder, "entry.mjs"))
+    const inside = Object.keys(built.metafile.inputs)
+    expect(inside.some((file) => file.endsWith("helper-note.ts"))).toBe(true)
+    expect(inside.filter((file) => /shared\/|live-store|live-note|better-sqlite3/.test(file))).toEqual([])
+    const outside = built.metafile.outputs[Object.keys(built.metafile.outputs)[0]].imports.map((one) => one.path)
+    expect(outside.filter((name) => !name.startsWith("node:")).sort()).toEqual(["yjs"])
+  }, 30_000)
+})

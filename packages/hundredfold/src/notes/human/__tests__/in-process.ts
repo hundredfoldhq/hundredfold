@@ -8,7 +8,7 @@ import * as Y from "yjs"
 import { logger } from "../../../shared/logger.js"
 import { Engine, type EngineOptions } from "../helper-engine.js"
 import type { Ended, HelperLink, StartHelper } from "../helper-host.js"
-import type { FromHelper } from "../helper-protocol.js"
+import type { Answer, FromHelper, ToHelper } from "../helper-protocol.js"
 import { WORKS, type NamedRead, type NamedWrite, type Works } from "../helper-works.js"
 import { createLiveNotes, type LiveNotes } from "../live.js"
 import type { Written } from "../live-types.js"
@@ -32,12 +32,22 @@ const TEST_WORKS: Works = {
   writes: { ...WORKS.writes, test: (copy, id) => writes.get(id as number)!(copy) },
 }
 
+/** What a test has the helper do that a real one might. */
+export interface Faults {
+  /** Ends the helper instead of doing this, or once it is done and before it has answered. */
+  dies?: (message: ToHelper) => { how: Ended; after?: boolean } | undefined
+  /** What the helper says this message took, in place of what it did. */
+  takes?: (message: ToHelper) => number | undefined
+}
+
 /** One helper in this process. `end` ends it as a crash or a kill would. */
 export interface Running extends HelperLink {
   end(how: Ended): void
+  /** Answers given by nobody any more: each is delivered when called. */
+  late: (() => void)[]
 }
 
-function running(options: EngineOptions): Running {
+function running(options: EngineOptions & Faults): Running {
   let hear: (from: FromHelper) => void = () => {}
   let ended: (how: Ended) => void = () => {}
   let over = false
@@ -47,14 +57,22 @@ function running(options: EngineOptions): Running {
     over = true
     queueMicrotask(() => ended(how))
   }
+  const late: (() => void)[] = []
+  const take = (sent: ToHelper & { id: number }): void => {
+    if (over) return
+    const death = options.dies?.(sent)
+    if (death && !death.after) return end(death.how)
+    const answer: Answer = engine.answer(sent.id, sent)
+    const given = structuredClone({ ...answer, ms: options.takes?.(sent) ?? answer.ms })
+    if (!death) return hear(given)
+    late.push(() => hear(given))
+    end(death.how)
+  }
   return {
+    late,
     send(message) {
       const sent = structuredClone(message)
-      queueMicrotask(() => {
-        if (over) return
-        const answer = engine.answer(sent.id, sent)
-        hear(structuredClone(answer))
-      })
+      queueMicrotask(() => take(sent))
     },
     listen(message, gone) {
       hear = message
@@ -65,7 +83,7 @@ function running(options: EngineOptions): Running {
   }
 }
 
-export function inProcess(options: EngineOptions = {}, started: Running[] = []): StartHelper {
+export function inProcess(options: EngineOptions & Faults = {}, started: Running[] = []): StartHelper {
   return () => {
     const one = running(options)
     started.push(one)
@@ -73,5 +91,5 @@ export function inProcess(options: EngineOptions = {}, started: Running[] = []):
   }
 }
 
-export const testNotes = (db: Database, options: EngineOptions = {}): LiveNotes =>
-  createLiveNotes(db, { helper: inProcess(options) })
+export const testNotes = (db: Database, options: EngineOptions & Faults = {}, started?: Running[]): LiveNotes =>
+  createLiveNotes(db, { helper: inProcess(options, started) })
