@@ -40,7 +40,7 @@ async function naming(who: Owner, secret: RegExp): Promise<string[]> {
   const ids: Ids = {
     todos: all("SELECT id FROM work_items"), sessions: all("SELECT id FROM sessions"), messageOf: () => "m1", projects: [],
     departments: ["heron-merger", "osprey-deal", "kestrel-unit", "plover-cell"], comments: ["c"], decisions: ["d"], runs: ["r"],
-    series: ["s"], changes: ["c"], blocks: ["b"], hookRuns: ["h"], sprints: [], accounts: [a.id, b.id],
+    series: ["s"], changes: ["c"], blocks: ["b"], hookRuns: ["h"], sprints: [], accounts: [a.id, b.id], memories: all("SELECT id FROM memory_entries"),
   };
   const paths = readRoutes().filter((route) => !route.startsWith("/api/member/") && !route.startsWith("/api/logs")).flatMap((route) => pathsOf(route, ids));
   paths.push("/api/people", `/api/people/${mel.userId}`, `/api/people/${a.id}`, `/api/people/${b.id}`, "/api/people/invites",
