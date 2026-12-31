@@ -8,8 +8,9 @@ import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
 import { recordMarks } from "./marks.js";
-import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
+import { routeNotice, type RouteNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
+import { runHearer, type HearRun } from "./run-words.js";
 import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
 import type { BusyBlock, DayOverride } from "../placement-store.js";
 
@@ -26,31 +27,12 @@ export const isPrivateTodo = (db: DatabaseType, visibility: Visibility, todoId: 
 type CalendarView = ReturnType<typeof calendarView>;
 
 /**
- * A run's reasons are its own words, which can name anything its session was shown. They go to whoever may open the
- * calendar and is on every private board that session carries, as the run's record does (calendar/runs/routes.ts). That
- * is more readers than its transcript has: a run on a member's calendar is read whole by that member alone (call C38).
- * A session given them is marked with what that one carries (FR-078), and `heard` collects the run's session for the
- * reply's notice (FR-077).
- */
-export function hearRunSession(
-  db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined, heard: Set<string>,
-): boolean {
-  const boards = privateBoardsCarried(db, { sessions: sessionId ? [{ id: sessionId }] : [] });
-  if (!boards.every((board) => visibility.canReadBoard(board))) return false;
-  if (sessionId && visibility.reader.kind === "session") {
-    recordMarks(db, visibility.reader.sessionId, boards);
-    heard.add(sessionId);
-  }
-  return true;
-}
-
-/**
  * What a reply that hands a session a run's words, or private words kept on a calendar, opens with: those carry private
- * content. `heard` holds the runs' sessions, and `hearWords` notes the boards of the words beside it.
+ * content. `heard` holds the runs' sessions, and beside it are noted the boards of those words and of the Todos a run's
+ * words can name.
  */
-export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): { [PRIVATE_NOTICE_KEY]?: string } {
-  const notice = privateNotice(db, { sessions: [...heard].map((id) => ({ id })), boards: heardBoards(heard) });
-  return notice ? { [PRIVATE_NOTICE_KEY]: notice } : {};
+export function runNotice(db: DatabaseType, heard: ReadonlySet<string>): RouteNotice {
+  return routeNotice(db, { sessions: [...heard].map((id) => ({ id })), boards: heardBoards(heard) });
 }
 
 /** A field of a thing's private words as this reader may have it (C56.3), or undefined. */
@@ -83,23 +65,34 @@ export function overrideReply(db: DatabaseType, visibility: Visibility, override
 /** On whatever a run's words were kept from, so that a reader can be told so and not that there were none. */
 export interface Withheld { reasonWithheld?: true }
 
-/** A block's stored reason as this reader may have it: a run's words only as `hearRunSession` gives them. */
+/** A block's stored reason as this reader may have it: a run's words only as `hear` gives them. */
 export function blockReason(
-  db: DatabaseType, visibility: Visibility, blockId: string, reason: string, heard: Set<string>,
+  db: DatabaseType, visibility: Visibility, blockId: string, reason: string, hear: HearRun,
 ): { reason: string } & Withheld {
   if (!visibility.active || !reason) return { reason };
   const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(blockId) as string | null | undefined;
-  return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? { reason: "", reasonWithheld: true } : { reason };
+  return runId && !hear(runId) ? { reason: "", reasonWithheld: true } : { reason };
 }
 
 const RUN_ACTOR = "run:";
 const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
+/** The run whose words a block holds, where it holds these. */
+const RUN_OF_WORDS_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ? AND reason = ?";
+
+/** A moved block's reason: the words of the run that moved it, or a run's on a block the calendar put back. */
+function movedReason(db: DatabaseType, entry: CalendarView["changedSinceSeen"][number], hear: HearRun) {
+  if (!entry.reason) return entry;
+  const runId = entry.actor.startsWith(RUN_ACTOR)
+    ? entry.actor.slice(RUN_ACTOR.length)
+    : db.prepare(RUN_OF_WORDS_SQL).pluck().get(entry.blockId, entry.reason) as string | null | undefined;
+  return runId && !hear(runId) ? { ...entry, reason: null, reasonWithheld: true } : entry;
+}
 
 type NamedBlock = ReturnType<typeof named>["blocks"][number];
 
-function blockReply(db: DatabaseType, visibility: Visibility, block: NamedBlock, heard: Set<string>) {
+function blockReply(db: DatabaseType, visibility: Visibility, block: NamedBlock, hear: HearRun) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
-  if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, heard) };
+  if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, hear) };
   const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone,
     after: _after, outOfOrder: _outOfOrder, ...busy } = marked as typeof marked & { preferredTime?: string; after?: unknown; outOfOrder?: true };
   // The reason can name the deadline, so it goes with the rest.
@@ -245,14 +238,11 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   const heard = new Set<string>();
+  const hear = runHearer(db, visibility, heard);
   // Time that was done before it began is free, so to a reader who may not know what it was it is not there.
   const free = new Set(doneAhead(db, calendar.owner, Date.now()).map(({ id }) => id));
-  const blocks = view.blocks.filter((block) => readable(block) || !free.has(block.id)).map((block) => blockReply(db, visibility, block, heard));
-  const changedSinceSeen = view.changedSinceSeen.filter(readable).map((entry) => {
-    const runId = entry.reason && entry.actor.startsWith(RUN_ACTOR) ? entry.actor.slice(RUN_ACTOR.length) : undefined;
-    return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard)
-      ? { ...entry, reason: null, reasonWithheld: true } : entry;
-  });
+  const blocks = view.blocks.filter((block) => readable(block) || !free.has(block.id)).map((block) => blockReply(db, visibility, block, hear));
+  const changedSinceSeen = view.changedSinceSeen.filter(readable).map((entry) => movedReason(db, entry, hear));
   return {
     ...view,
     ...withWords(db, visibility, calendar, heard),

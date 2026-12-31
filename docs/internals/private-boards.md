@@ -221,7 +221,7 @@ is not theirs to see, change, send or cancel: it answers as an id that does not 
 
 **What it cannot stop.** This keeps things private between people who trust each other. An owner runs the company, and so can reach
 round it: on the gateway's machine, in its database or its configuration (who a messaging connector answers to, for one), or by
-asking an agent that has a shell to look there. The terminal, the files the app serves and the logs are not sorted by board.
+asking an agent that has a shell to look there. The terminal, custom apps and the logs are not sorted by board.
 Somebody who sets out to read another person's things should be a board member, not an owner.
 
 **A chat of the operator's that has read nothing private** is open to every owner, as before, and is not closed by the confirmation.
@@ -300,6 +300,29 @@ and what it writes is read as written by whoever reads that place. Agents are st
 Private words made before then are still kept apart and are shown only to people who can read every board they came from
 ([private words](calendar.md#private-words)).
 
+**Files in a chat** are read by whoever may read the chat (`calendar/privacy/file-access.ts`, the one place that decides
+it, by asking who may read the session). To anybody else a file is one that does not exist: it is left out of the list, and
+reading, describing, deleting or probing it by its id or its path, from another chat's file links and the knowledge reader too,
+answers as for a file that was never there. That holds for a person and for a calling chat alike. Nor can they hand it on: attached to a message, a new chat, a delegation or a Todo it is an unknown file.
+
+- A file is in the chat whose upload folder holds it (uploaded there, pushed there, or a picture a tool call returned), and in
+  every chat it was given to since: on a message, a spawn or a delegation, or with a copy of the chat. The second kind is the
+  `file_chats` table, written by a trigger on `messages`, so that no path that stores a message can forget it.
+- A file in several chats is open to whoever may read any one of them, and any of those owners may delete it.
+- A file in no chat is every owner's, as before. That is one uploaded and not yet sent, one stored without a chat, and one from
+  before the table that no message shows and no chat's folder holds: nothing says whose it is, and closing it would take it
+  from everybody.
+- Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
+- An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
+  gives one to another chat, is marked with the board, unless the file is also in an open chat: one that carries nothing private and is
+  no scheduler run's or member's own.
+- A session that gives such a file away marks the chat it gives it to as a message would, at that moment, so the file stays with
+  the board's members. A person's own agent hands on no mark of its person's board, and a person who attaches their own file to
+  an open chat hands on none either: the file is then open to whoever reads that chat, which is what they asked for.
+- Upgrading fills the table once from the messages already there. An older gateway opens the database and ignores the table,
+  and the trigger goes on recording under it. What only the newer code records (an agent's send, a copy's tool pictures) is missing
+  for that time, which can keep such a file from the readers of the second chat and opens nothing.
+
 **Work scheduled for later** is judged as a person's press would be when it is scheduled or changed and again when
 its time comes: a dispatch armed on a board that is private to someone else, or for someone off the board, starts nothing,
 and the Todo's activity says why. A dispatch armed by a held session (a scheduler run or a member's chat) that can no longer write to the Todo's board starts nothing either; one armed by an ordinary session that has read something private starts as scheduled.
@@ -352,8 +375,12 @@ These are bound by the session's instructions only:
 - **Files on the host.** A session with a shell can write what it read to any file it can reach,
   and can read another session's files there, including engine transcripts.
 - **The network.** A session with a shell or a browser can send what it read anywhere.
-- **The host files API, custom apps and the gateway log.** The gateway does not sort files by board. An
-  app keeps what it is given, and log lines can name Todos.
+- **Custom apps, shared notes and the gateway log.** They are not sorted by board. An app keeps what it is given, and
+  log lines can name Todos and files.
+- **A file before it is sent.** One uploaded and not yet sent is in no chat, so every owner can read it until it is.
+- **Files on another machine.** An agent that runs on another host keeps its files there, and a chat's file links read that
+  host as they always did. Only the gateway's own store is judged by chat.
+- **What a browser has already opened.** It may keep its own copy of a file after the chat closes to its reader.
 - **Anything already synced out.** A work block [synced to an external
   calendar](calendar.md#what-is-read-and-written) carries its Todo's title there, and whoever that
   calendar is shared with reads it.

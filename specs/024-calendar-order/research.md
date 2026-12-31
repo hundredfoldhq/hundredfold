@@ -64,7 +64,8 @@ passed up a chain less the work of each one between.
 
 **What it promises**: after one repair no order is broken, other than where FR-012 allows, and repeated repairs settle. It does not promise
 that a second repair changes nothing. A later one with a preferred time may see a nearer place only once an earlier one has slid up,
-which happens at the end of a pass, and the next repair moves it. The placer does the same today without orders. A prototype placed
+which happens at the end of a pass; on a calendar with work aimed at a time of day the same repair goes over it again and moves it
+(`settle` in `placer/place.ts`). A prototype placed
 833 calendars with 3,653 orders added: no order was left broken, and there were at most 4 passes. With the floors below, 1,339 calendars
 with 5,841 orders and 3,198 cases of an earlier one done early settled in at most 7 repairs, but for one whose
 plan came back to an earlier one on the way. It does the same without orders.

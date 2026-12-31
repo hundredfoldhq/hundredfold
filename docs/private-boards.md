@@ -94,6 +94,7 @@ was said.
 |---|---|
 | Todos, comments and files on a private board | The people and agents on it |
 | What is in the board's [memory store](memory.md#private-and-personal-stores) | The people and agents on it, and chats acting for one of them (a chat started on a Todo, on that Todo's board alone) |
+| A chat that has read something from it, and the files in that chat | The people and agents on it. A file that was also given to another chat can be opened by whoever can open that one |
 | That the board exists, its name, and who is on it | The people and agents on it. Not other instance owners |
 | The agents of a department whose board is private | Everyone, in the organisation. Their department is left out for anyone not on the board |
 | What work on it costs | Instance owners, in [Statistics](statistics.md), as totals with no titles or text |
