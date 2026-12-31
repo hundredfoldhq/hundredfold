@@ -269,3 +269,79 @@ describe("a session that is given a closed chat's file", () => {
     }
   });
 });
+
+describe("a calling chat that may not read the chat a file is in", () => {
+  const started = async (who: Owner): Promise<string> => {
+    const made = await asOwner(h, who, "POST", "/api/sessions", { prompt: "go", employee: "alice" });
+    expect([made.status, made.text]).toEqual([201, expect.any(String)]);
+    return made.body.id;
+  };
+
+  /** A job's run, driven as the schedule drives it. */
+  async function cronChat(): Promise<string> {
+    const { SessionManager } = await import("../../sessions/manager.js");
+    const { runCronJob } = await import("../../cron/runner.js");
+    const { NOBODY_BEHIND } = await import("../../calendar/privacy/session-people.js");
+    const engine = { name: "claude", run: async () => ({ sessionId: "e1", result: "done" }), isAlive: () => false, kill: () => {}, killAll: () => {} };
+    const config = { ...h.context.getConfig(), engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } }, cron: {} } as never;
+    const job = { id: "reads-files", name: "Reads files", enabled: true, schedule: "0 9 * * *", employee: "alice", prompt: "go" };
+    await runCronJob(job as never, new SessionManager(config, new Map([["claude", engine as never]]), "boot"), config, new Map(), { trigger: "schedule", behind: NOBODY_BEHIND });
+    return h.db.prepare("SELECT id FROM sessions WHERE source = 'cron'").pluck().get() as string;
+  }
+
+  /** A side session, spawned with what `ctx.sessions.start` passes (apps/side-sessions.ts). */
+  async function appChat(): Promise<string> {
+    const { spawnSession } = await import("../../gateway/spawn-session.js");
+    const { UNKNOWN_BEHIND } = await import("../../calendar/privacy/session-people.js");
+    const made = await spawnSession(h.context, { prompt: "go", employee: "alice", provenance: { source: "app", sourceRef: "pot", sessionKey: "app:pot" }, behind: UNKNOWN_BEHIND } as never);
+    if (!made.ok) throw new Error(made.error);
+    return made.session.id;
+  }
+
+  /** The operator's own chat, which could read the file, until the other owner writes in it. */
+  async function writtenInChat(): Promise<string> {
+    const id = await started(w.op);
+    expect((await asOwner(h, w.other, "POST", `/api/sessions/${id}/message`, { message: "and this" })).status).toBe(200);
+    return id;
+  }
+
+  const answersTo = async (caller: string, file: Stored, at = inStore(file)): Promise<unknown[]> => {
+    const ask = async (method: string, url: string, body?: unknown) => {
+      const reply = await asSession(caller, method, url, body);
+      return [reply.status, reply.text.replaceAll(at, "AT").replaceAll(file.id, "ID")];
+    };
+    return [
+      (await asSession(caller, "GET", "/api/files")).body.some((one: Stored) => one.id === file.id),
+      await ask("GET", `/api/files/${file.id}/meta`), await ask("GET", `/api/files/${file.id}`), await ask("GET", `/api/files/read?path=${at}`),
+      await ask("GET", `/api/files/probe?path=${at}`), await ask("DELETE", `/api/files/${file.id}`),
+      await ask("POST", "/api/delegations", { task: "go", employee: "alice", attachments: [file.id] }),
+    ];
+  };
+
+  it("control: the operator's own chat, with nobody else in it, may read it", async () => {
+    const mine = await started(w.op);
+    expect((await asSession(mine, "GET", `/api/files/${closed.id}`)).text).toBe("words of closed.txt");
+  });
+
+  it.each([
+    ["another owner's chat", () => started(w.other)],
+    ["a chat somebody else has written in", writtenInChat],
+    ["a cron job's chat", cronChat],
+    ["a chat started by a custom app", appChat],
+  ])("is told the file does not exist: %s", async (_kind, make) => {
+    const caller = await make();
+    const file = await publish(w.opChat, `asked-${Math.random()}.txt`);
+    const none = { id: NO_FILE, filename: "none.txt", path: path.join(h.home, "none.txt") };
+    const unknown = await answersTo(caller, none, `uploads/2026-01-01/${NO_FILE}/none.txt`);
+    expect(unknown.map((one) => (Array.isArray(one) ? one[0] : one))).toEqual([false, 404, 404, 404, 403, 403, 400]);
+    expect(await answersTo(caller, file)).toEqual(unknown);
+    expect((await asSession(caller, "GET", `/api/files/${open.id}`)).status).toBe(200);
+
+    const target = await chat();
+    expect((await asSession(caller, "POST", `/api/sessions/${target}/message`, { message: "here", attachments: [file.id] })).status).toBe(200);
+    const spawned = await asSession(caller, "POST", "/api/sessions", { prompt: "go", employee: "alice", attachments: [file.id] });
+    expect(spawned.status).toBe(201);
+    expect(h.db.prepare("SELECT session_id FROM file_chats WHERE file_id = ? AND session_id IN (?, ?)").all(file.id, target, spawned.body.id)).toEqual([]);
+    expect(h.db.prepare("SELECT department FROM session_private_marks WHERE session_id = ?").all(caller)).toEqual([]);
+  });
+});
