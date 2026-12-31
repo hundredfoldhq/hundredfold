@@ -155,15 +155,16 @@ Every write goes through one place (`live.ts`):
 
 - **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
   `-` and `_`. A note's words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and
-  an undo, a restore, a repair and forwarded words pass. A refused update is taken out by loading the note afresh. Every
-  later update of that page would wait for ever, so its connection is closed and it reloads before it writes.
+  an undo, a restore, a repair and forwarded words pass. A refused update is taken out by loading the note afresh.
+  Nothing more is taken from its connection, as a later update can build on it or delete what it was to replace: the
+  connection is closed and the page reloads before it writes.
 - **One at a time.** An update that needs something the note does not have yet is not handed to Yjs, which would keep it
   uncollected: it waits in memory, is never stored or sent, and is applied by itself, with its own mark, when it fits. Only
   so much waits for one connection. What waits is dropped with its connection, or when its person may no longer edit.
 - **What the document made of it.** The log and every listener get what the document emitted, never the bytes that came in.
   An update sent again can hold words that have been removed since, and that somebody given access since must not get.
-- **Code is on the disk before anybody hears it.** An agent's save, an undo, a restore, a repair and forwarded words are
-  committed first. Otherwise, after a crash, another page would send them back in under its person's name. For typing that
+- **Code is committed before anybody hears it.** An agent's save, an undo, a restore, a repair and forwarded words are
+  committed first. A commit outlives the gateway being killed, not the machine losing power. Otherwise, after a crash, another page would send them back in under its person's name. For typing that
   gap stays, up to 250 ms: a stated limit.
 - **One writer for code.** Code writes under one client id for as long as the note is loaded, and a new one at each load.
 

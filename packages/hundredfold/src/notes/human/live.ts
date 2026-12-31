@@ -25,7 +25,7 @@ import type { Span } from "./change-types.js"
 import { addedIsSound, documentIsSound, fitOf, itemsBetween } from "./live-check.js"
 import { foldParts, searchText, storedParts, writeParts, type SearchText } from "./live-store.js"
 import type {
-  Aftermath, AfterUpdate, Applied, Arrival, Author, Listener, LiveNote, LiveNotes, Recorded, Refusal, Written,
+  Aftermath, AfterUpdate, Applied, Arrival, Author, Listener, LiveNote, LiveNotes, Recorded, Refusal, Unplaced, Written,
 } from "./live-types.js"
 import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
 import { takenOut, type Taken } from "./taken-out.js"
@@ -96,7 +96,7 @@ type RecordOptions = NonNullable<Parameters<ChangeRecorder["add"]>[1]> & { unsee
 
 type Admitted = Done | { waiting: true } | { refused: Refusal }
 
-const nameOf = (by: Author): string => ("person" in by ? by.person : (by.agent ?? ""))
+const nameOf = (by: Author): string => ("person" in by ? by.person : (by.agent ?? "unrecorded"))
 
 /** Bytes of one item's words, if it is a piece of a text. */
 const textBytes = (item: Y.Item | Y.GC): number =>
@@ -212,6 +212,8 @@ class Note {
   private rows = 0
   private indexed?: SearchText
   private waiting: Held[] = []
+  /** Connections that have had an update refused, and why. */
+  private readonly turnedAway = new WeakMap<Listener, Refusal>()
   private readonly whenSound = new Set<() => void>()
   private writeTimer?: NodeJS.Timeout
   private repairTimer?: NodeJS.Timeout
@@ -270,7 +272,10 @@ class Note {
   /** Writes what is waiting, folds a sound note, and lets go. */
   end(): void {
     if (this.gone) return
-    if (this.write() && findBreaks(this.doc).length === 0) this.fold()
+    // Nothing thrown for one note may leave the next one unwritten.
+    this.guard("Letting go", () => {
+      if (this.write()) this.foldIfSound()
+    })
     this.drop()
   }
 
@@ -323,7 +328,7 @@ class Note {
     this.writtenBy = undefined
     this.rows++
     if (tell) this.tellSaved()
-    if (this.rows >= FOLD_AT_ROWS && findBreaks(this.doc).length === 0) this.fold()
+    if (this.rows >= FOLD_AT_ROWS) this.foldIfSound()
     return true
   }
 
@@ -343,6 +348,12 @@ class Note {
     this.owed = false
     const stateVector = Y.encodeStateVector(this.doc)
     this.tell((listener) => listener.saved?.(this.seq, stateVector))
+  }
+
+  private foldIfSound(): void {
+    this.guard("Looking at the tree", () => {
+      if (findBreaks(this.doc).length === 0) this.fold()
+    })
   }
 
   private fold(): void {
@@ -528,13 +539,16 @@ class Note {
   }
 
   apply(update: Uint8Array, by: Author, how: Arrival): Applied {
+    // A later update of a refused page may only delete, and so fit: after `paste, cut` the cut alone would be applied.
+    const refused = how.from && this.turnedAway.get(how.from)
+    if (refused) return { refused }
     const admitted = this.admit(update, this.pageSource(by, how))
     if ("waiting" in admitted) {
       this.wait({ update, by, how })
       return admitted
     }
     if ("refused" in admitted) {
-      this.forgetWaiting(how.from)
+      this.turnAway(how.from, admitted.refused)
       return admitted
     }
     this.arrived(by, admitted)
@@ -548,6 +562,11 @@ class Note {
 
   private forgetWaiting(from: Listener | undefined): void {
     this.waiting = this.waiting.filter(({ how }) => how.from !== from)
+  }
+
+  private turnAway(from: Listener | undefined, why: Refusal): void {
+    if (from) this.turnedAway.set(from, why)
+    this.forgetWaiting(from)
   }
 
   private wait(held: Held): void {
@@ -573,7 +592,7 @@ class Note {
     if (!may) return
     const admitted = this.admit(update, this.pageSource(by, how))
     if ("waiting" in admitted) return
-    if ("refused" in admitted) this.forgetWaiting(how.from)
+    if ("refused" in admitted) this.turnAway(how.from, admitted.refused)
     else this.arrived(by, admitted)
     const result = "seq" in admitted ? { seq: admitted.seq } : admitted
     this.guard("A caller told of an update that waited", () => how.applied?.(result))
@@ -597,10 +616,21 @@ class Note {
       { noteId: this.id, doc: this.doc, update, added, taken, by, records })
     if (!aftermath) return
     for (const { by: writer, write } of aftermath.writes) {
-      const { admitted } = this.commit({ by: writer, unbounded: true }, write)
-      if ("refused" in admitted) logger.warn(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
+      if (this.gone) return
+      this.guard("Writing words that arrived late", () => {
+        const { admitted } = this.commit({ by: writer, unbounded: true }, write)
+        if ("refused" in admitted) logger.warn(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
+      })
     }
-    if (aftermath.unplaced.length) this.tell((listener) => listener.unplaced?.(aftermath.unplaced))
+    this.tellUnplaced(aftermath.unplaced)
+  }
+
+  /** Each to whoever typed it, and to nobody else. */
+  private tellUnplaced(items: readonly Unplaced[]): void {
+    for (const [listener, who] of this.listeners) {
+      const theirs = items.filter(({ by }) => isDeepStrictEqual(by, who))
+      if (theirs.length) this.guard("A listener", () => listener.unplaced?.(theirs))
+    }
   }
 
   /* ── The tree ───────────────────────────────────────────────────────────── */
@@ -610,22 +640,27 @@ class Note {
    * after it was first seen.
    */
   private lookAtTree(): void {
-    const breaks = findBreaks(this.doc)
-    if (!breaks.length) {
-      clearTimeout(this.repairTimer)
-      this.repairTimer = undefined
-      this.releaseWaiters()
-      return
-    }
-    this.repairTimer ??= setTimeout(() => this.lookAgain(breaks), SOUND_WITHIN_MS)
-    this.repairTimer.unref()
+    this.guard("Looking at the tree", () => {
+      const breaks = findBreaks(this.doc)
+      if (!breaks.length) {
+        clearTimeout(this.repairTimer)
+        this.repairTimer = undefined
+        this.releaseWaiters()
+        return
+      }
+      this.repairTimer ??= setTimeout(() => this.lookAgain(breaks), SOUND_WITHIN_MS)
+      this.repairTimer.unref()
+    })
   }
 
+  /** From a timer, where nothing catches. A repair that fails is tried again when the tree next changes. */
   private lookAgain(earlier: Break[]): void {
     this.repairTimer = undefined
-    const still = stillBroken(earlier, findBreaks(this.doc))
-    if (still.length) this.mend(still)
-    this.lookAtTree()
+    this.guard("Mending the tree", () => {
+      const still = stillBroken(earlier, findBreaks(this.doc))
+      if (still.length) this.mend(still)
+      this.lookAtTree()
+    })
   }
 
   private mend(breaks: Break[]): void {

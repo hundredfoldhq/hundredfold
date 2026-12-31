@@ -14,6 +14,12 @@ import { takenOut } from "../taken-out.js"
 
 vi.mock("../taken-out.js", () => ({ takenOut: vi.fn(() => ({ late: [], unseen: new Set() })) }))
 
+vi.mock("../repair.js", async (original) => {
+  const repair = await original<typeof import("../repair.js")>()
+  return { ...repair, findBreaks: vi.fn(repair.findBreaks) }
+})
+const realRepair = await vi.importActual<typeof import("../repair.js")>("../repair.js")
+
 let db: ReturnType<typeof initDb>
 let live: LiveNotes
 
@@ -323,6 +329,33 @@ describe("what a page sends", () => {
     expect(applied).toBe(0)
   })
 
+  it("applies an update sent twice while it waits only once", async () => {
+    const { note, page } = await fresh()
+    const [first] = page.make(type("a"))
+    const [second] = page.make(type("b", 1))
+    const connection: Listener = {}
+    let applied = 0
+    for (let i = 0; i < 2; i++) note.apply(second, PERSON, { from: connection, applied: () => applied++ })
+    note.apply(first, PERSON)
+    expect(applied).toBe(1)
+  })
+
+  it("holds only so many bytes of one connection", async () => {
+    const { note, page } = await fresh()
+    // Settings, not words, of 1.5 MB each, in a block the note has not had yet.
+    const [makes] = page.make((doc) => void addBlock(doc, "late", "affine:paragraph"))
+    const settings = ["one", "two", "three"].map((name) =>
+      page.make((doc) => void blocks(doc).get("late")!.set(`prop:${name}`, "x".repeat(1.5 * 1024 * 1024)))[0])
+    const connection: Listener = {}
+    let applied = 0
+    for (const update of settings) {
+      expect(note.apply(update, PERSON, { from: connection, applied: () => applied++ })).toEqual({ waiting: true })
+    }
+    note.apply(makes, PERSON)
+    expect(applied).toBe(2)
+    expect(blocks(loaded(note)).get("late")!.has("prop:three")).toBe(false)
+  })
+
   it("holds the same update once, and only so much of each connection", async () => {
     const { note, page } = await fresh()
     const [first] = page.make(type("a"))
@@ -404,6 +437,17 @@ describe("what a page sends", () => {
     expect(page.send(again, (copy) => textOf(copy, "first").delete(0, 1000))[0]).toHaveProperty("seq")
   })
 
+  it("takes nothing more from a connection it has refused", async () => {
+    const { note, page } = await fresh()
+    page.send(note, type("kept"))
+    expect(page.send(note, (doc) => void addBlock(doc, "not plain", "affine:paragraph"))[0]).toEqual({ refused: "id" })
+    // The cut after the refused paste only deletes, so it would fit.
+    expect(page.send(note, (doc) => textOf(doc, "first").delete(0, 4))[0]).toEqual({ refused: "id" })
+    expect(textOf(loaded(note), "first").toString()).toBe("kept")
+    page.open(note)
+    expect(page.send(note, type("again "))[0]).toHaveProperty("seq")
+  })
+
   it("does not take a listener's failure for its own", async () => {
     const { note, page } = await fresh()
     note.listen({ changed: () => { throw new Error("broken") } })
@@ -448,9 +492,13 @@ describe("the step for words that arrive late", () => {
     live = createLiveNotes(db, { afterUpdate: () => ({ ...append(" beside", AGENT), unplaced }) })
     const { id, note, page } = await fresh()
     const heard: unknown[] = []
-    note.listen({ unplaced: (items) => heard.push(...items) })
+    const others: unknown[] = []
+    note.listen({ unplaced: (items) => heard.push(...items) }, PERSON)
+    note.listen({ unplaced: (items) => others.push(...items) }, { person: "user:2" })
+    note.listen({ unplaced: (items) => others.push(...items) })
     page.send(note, type("typed"))
     expect(heard).toEqual(unplaced)
+    expect(others).toEqual([])
     // Code wrote it, so it was on the disk, with the typing, before anybody heard of it.
     expect(textOf(onDisk(db, id), "first").toString()).toBe("typed beside")
     await pass(250)
@@ -539,7 +587,7 @@ describe("the step for words that arrive late", () => {
     const theirs = new Page(note)
     for (const update of theirs.make((doc) => textOf(doc, "first").insert(6, "unseen"))) note.apply(update, OTHER)
     const heard: unknown[] = []
-    note.listen({ unplaced: (items) => heard.push(...items) })
+    note.listen({ unplaced: (items) => heard.push(...items) }, OTHER)
     vi.mocked(takenOut).mockImplementationOnce((tr, update) => ({ late: [notNamed(tr, update)], unseen: new Set() }))
     // Deletions and nothing else.
     gone.send(note, (doc) => {
@@ -567,6 +615,24 @@ describe("the step for words that arrive late", () => {
     expect(runs).toBe(0)
   })
 
+  it("makes the other writes and tells what it could not place when one write fails", async () => {
+    const broken = { by: PERSON, write: (): never => { throw new Error("broken") } }
+    const refused = { by: PERSON, write: (doc: Y.Doc) => {
+      addBlock(doc, "not plain", "affine:paragraph")
+      return { copies: [], replaced: [] }
+    } }
+    const unplaced = [{ by: PERSON, block: null, text: "lost words" }]
+    const writes = [broken, refused, ...append(" beside").writes]
+    live.close()
+    live = createLiveNotes(db, { afterUpdate: () => ({ writes, unplaced }) })
+    const { note, page } = await fresh()
+    const heard: unknown[] = []
+    note.listen({ unplaced: (items) => heard.push(...items) }, PERSON)
+    expect(page.send(note, type("typed"))[0]).toHaveProperty("seq")
+    expect(textOf(loaded(note), "first").toString()).toBe("typed beside")
+    expect(heard).toEqual(unplaced)
+  })
+
   it("does not lose the update when it fails", async () => {
     live.close()
     live = createLiveNotes(db, { afterUpdate: () => { throw new Error("broken") } })
@@ -580,6 +646,48 @@ describe("the step for words that arrive late", () => {
 const listTwice = (id: string) => (doc: Y.Doc) => children(doc, "note").push([id])
 const count = (note: LiveNote, id: string): number =>
   children(loaded(note), "note").toArray().filter((child) => child === id).length
+
+describe("a note whose tree cannot be read or mended", () => {
+  afterEach(() => vi.mocked(findBreaks).mockReset().mockImplementation(realRepair.findBreaks))
+
+  it("does not stop the other notes being written at shutdown", async () => {
+    // Opened first, so let go of first: it is the one whose tree cannot be read.
+    await fresh()
+    const two = await fresh()
+    two.page.send(two.note, type("unwritten"))
+    vi.mocked(findBreaks).mockImplementationOnce(() => {
+      throw new Error("broken")
+    })
+    live.close()
+    expect(textOf(onDisk(db, two.id), "first").toString()).toBe("unwritten")
+  })
+
+  it("lets nothing out of the repair timer", async () => {
+    const { note, page } = await fresh()
+    page.send(note, listTwice("first"))
+    vi.mocked(findBreaks).mockImplementation(() => {
+      throw new Error("broken")
+    })
+    await pass(2_100)
+    expect(page.send(note, type("still"))[0]).toHaveProperty("seq")
+  })
+
+  it.each(["note", "page"])("is mended when the %s block's list of children has been deleted", async (which) => {
+    const { id, note, page } = await fresh()
+    const lost = [...blocks(loaded(note)).entries()]
+      .find(([, block]) => block.get("sys:flavour") === `affine:${which}`)![0]
+    expect(page.send(note, (doc) => void blocks(doc).get(lost)!.delete("sys:children"))[0]).toHaveProperty("seq")
+    const read = await Promise.all([note.read((copy) => findBreaks(copy)), pass(2_100)])
+    expect(read[0]).toEqual([])
+    expect(findBreaks(loaded(note))).toEqual([])
+    await expect(note.write(AGENT, (copy) => ({ result: textOf(copy, "first").insert(0, "after") })))
+      .resolves.toHaveProperty("seq")
+    note.release()
+    await pass(61_000)
+    expect(findBreaks(onDisk(db, id))).toEqual([])
+    expect(logRows(id)).toBe(0)
+  })
+})
 
 describe("a broken tree", () => {
   async function twoBlocks() {

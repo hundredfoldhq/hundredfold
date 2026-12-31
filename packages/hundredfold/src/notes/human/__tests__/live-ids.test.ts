@@ -52,6 +52,12 @@ const HOSTILE: Record<string, (doc: Y.Doc) => void> = {
   },
   "a block that is plain data": (doc) => void blocks(doc).set("new", { "sys:id": "new", "sys:children": [BAD] } as never),
   "a block that is a list": (doc) => void blocks(doc).set("new", new Y.Array() as never),
+  "a block under __proto__": (doc) => void addBlock(doc, "__proto__", "affine:paragraph"),
+  "a kind that cannot be read as words": (doc) =>
+    void blocks(doc).get("first")!.set("sys:flavour", { toString: 1 }),
+  "a kind that is a text": (doc) => void blocks(doc).get("first")!.set("sys:flavour", new Y.Text("affine:paragraph")),
+  "a size that cannot be read as words": (doc) => void blocks(doc).get("note")!.set("prop:xywh", { toString: 1 }),
+  "a size that is a map": (doc) => void blocks(doc).get("note")!.set("prop:xywh", new Y.Map()),
   "an element under a bad id": (doc) => void elements(doc).set(BAD, element(BAD)),
   "an element that says another id": (doc) => void elements(doc).set("e1", element(BAD)),
   "an element that is plain data": (doc) => void elements(doc).set("e1", { id: BAD } as never),

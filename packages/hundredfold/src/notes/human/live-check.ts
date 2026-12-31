@@ -1,6 +1,7 @@
 /**
  * What may be in a note's document. Block and canvas element ids are letters, digits, `-` and `_`, and the places that
- * hold them have the types the editor gives them.
+ * hold them have the types the editor gives them. So do a block's kind and size, which are read as words. What refers to
+ * an id from elsewhere, as a group to its members or a connector to its ends, is not read.
  *
  * The check reads what Yjs made of an update, not the update itself: every item a transaction added, where it went and
  * what it is linked to. So no way of writing an update can make it read as one thing and integrate as another. The same
@@ -10,7 +11,8 @@ import * as Y from "yjs"
 
 const PLAIN_ID = /^[A-Za-z0-9_-]+$/
 
-export const isPlainId = (id: unknown): id is string => typeof id === "string" && PLAIN_ID.test(id)
+/** `__proto__` is plain, but a block under it is lost from any copy made into an ordinary object. */
+export const isPlainId = (id: unknown): id is string => typeof id === "string" && PLAIN_ID.test(id) && id !== "__proto__"
 
 /**
  * What a shared type is, by where it stands. `blocks` is the one root; a `block` is an entry of it; `children` is its
@@ -50,6 +52,13 @@ function roleOf(doc: Y.Doc, type: Y.AbstractType<unknown>, known: Map<Y.Abstract
 const valuesOf = (item: Y.Item): unknown[] | null =>
   item.content instanceof Y.ContentDeleted ? null : item.content.getContent()
 
+/** Keys of a block that are turned into text by whatever reads them, and so hold nothing else. */
+const WORDS = new Set(["sys:flavour", "prop:xywh"])
+
+const saysWords = (item: Y.Item): boolean =>
+  !!valuesOf(item)?.every((value) => value === null || value === undefined || typeof value === "string") ||
+  item.content instanceof Y.ContentDeleted
+
 /** A `sys:id` or an element's `id` says what the map it is in is listed under. */
 const saysItsKey = (item: Y.Item, parent: Y.AbstractType<unknown>): boolean => {
   const values = valuesOf(item)
@@ -80,7 +89,13 @@ function mayHold(role: Role, parent: Y.AbstractType<unknown>, item: Y.Item): boo
   const key = item.parentSub
   if (role === "foreign" || key === null) return false
   if ((role === "blocks" || role === "elements") && !isPlainId(key)) return false
-  return isIdKey(role, key) ? saysItsKey(item, parent) : mayStandAt(ruleAt(role, key), item)
+  return entryMayHold(role, key, parent, item)
+}
+
+function entryMayHold(role: Role, key: string, parent: Y.AbstractType<unknown>, item: Y.Item): boolean {
+  if (isIdKey(role, key)) return saysItsKey(item, parent)
+  if (role === "block" && WORDS.has(key)) return saysWords(item)
+  return mayStandAt(ruleAt(role, key), item)
 }
 
 /** Yjs links an item where its neighbours are, whatever its own parent says, so they have to agree. */

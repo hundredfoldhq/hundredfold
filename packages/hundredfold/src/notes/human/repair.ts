@@ -70,6 +70,12 @@ export function stillBroken(earlier: Break[], later: Break[]): Break[] {
 const childOfPage = (blocks: Blocks, page: string, flavour: string): string | undefined =>
   childList(blocks, page)?.toArray().find((id) => flavourOf(blocks.get(id)) === flavour)
 
+/** Lists `child` in `parent`, which is given a list if somebody has taken its own away. */
+function listUnder(blocks: Blocks, parent: string, child: string): UnitId {
+  if (!childList(blocks, parent)) blocks.get(parent)!.set("sys:children", new Y.Array<string>())
+  return addRef(blocks, parent, child)
+}
+
 /** A note as the editor makes one. */
 function makeNote(blocks: Blocks, page: string): string {
   const id = crypto.randomUUID().replaceAll("-", "").slice(0, 10)
@@ -88,7 +94,7 @@ function makeNote(blocks: Blocks, page: string): string {
     ["prop:edgeless", new Y.Map([["style", new Y.Map(Object.entries(style))]])],
   ]
   blocks.set(id, new Y.Map(entries))
-  addRef(blocks, page, id)
+  listUnder(blocks, page, id)
   return id
 }
 
@@ -179,7 +185,7 @@ function attach({ blocks, reached, dropped, copies }: Walk, loose: string): void
   if (!home) return
   // A note made just now is under the page already, not one more block to find a place for.
   reached.add(home)
-  const fresh = addRef(blocks, home, loose)
+  const fresh = listUnder(blocks, home, loose)
   // It was listed only inside the loop it has been taken out of: the same block, under a new reference.
   for (const ref of dropped.get(loose) ?? []) addCopy(copies, ref, fresh)
 }

@@ -34,7 +34,10 @@ function index(db: Database, noteId: string, { title, body }: SearchText): void 
   db.prepare("INSERT INTO human_notes_fts (rowid, title, body) VALUES (?, ?, ?)").run(row.num, row.title, body)
 }
 
-/** In one transaction, which is on the disk when this returns. False for a note that has been purged meanwhile. */
+/**
+ * In one transaction, committed when this returns: it outlives the gateway being killed, though not the machine losing
+ * power. False for a note that has been purged meanwhile.
+ */
 export function writeParts(db: Database, noteId: string, { update, by, search }: Flush): boolean {
   return db.transaction(() => {
     if (!db.prepare("SELECT 1 FROM human_notes WHERE id = ? AND purged_at IS NULL").get(noteId)) return false

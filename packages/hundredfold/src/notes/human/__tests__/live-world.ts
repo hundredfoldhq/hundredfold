@@ -60,14 +60,15 @@ export const elements = (doc: Y.Doc): Y.Map<Y.Map<unknown>> =>
 export class Page {
   doc = new Y.Doc()
   held: Uint8Array[] = []
-  /** Stands for its connection. */
-  readonly connection: Listener = {}
+  /** Stands for its connection: a new one each time the page loads. */
+  connection: Listener = {}
 
   constructor(note: LiveNote, readonly by: Author = PERSON) {
     this.open(note)
   }
 
   open(note: LiveNote): void {
+    this.connection = {}
     this.doc = new Y.Doc()
     this.held = []
     Y.applyUpdate(this.doc, note.diff(), "gateway")
