@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { BoardHarness, BoardReply } from "./board-harness.js";
 import { asOwner, seedWorld, startWorld, type Owner, type Seeded } from "./operator-world.js";
 
@@ -201,13 +201,18 @@ describe("a file given to a second chat", () => {
 });
 
 describe("handing on a file one may not read", () => {
+  // Each of these has a file of its own: one already deleted by a broken rule would answer as unknown and prove nothing.
+  let theirs: Stored;
+  let made = 0;
+  beforeEach(async () => { theirs = await publish(w.opChat, `handed-on-${++made}.txt`); });
+
   it("does nothing by message or spawn, as for an id that names no file", async () => {
     const mine = await chat();
-    expect((await send(w.other, mine, [closed.id])).status).toBe(200);
-    const spawned = await asOwner(h, w.other, "POST", "/api/sessions", { prompt: "go", employee: "alice", attachments: [closed.id] });
+    expect((await send(w.other, mine, [theirs.id])).status).toBe(200);
+    const spawned = await asOwner(h, w.other, "POST", "/api/sessions", { prompt: "go", employee: "alice", attachments: [theirs.id] });
     expect(spawned.status).toBe(201);
     expect(mediaOf(mine) + mediaOf(spawned.body.id)).toBe("");
-    expect((await answers(w.other, closed)).head).toBe(404);
+    expect((await answers(w.other, theirs)).head).toBe(404);
   });
 
   it("is refused by delegation with the answer an unknown id gets", async () => {
@@ -215,7 +220,8 @@ describe("handing on a file one may not read", () => {
       const reply = await asOwner(h, w.other, "POST", "/api/delegations", { task: "go", employee: "alice", attachments: [id] });
       return [reply.status, reply.text.replaceAll(id, "ID")];
     };
-    expect(await ask(closed.id)).toEqual(await ask(NO_FILE));
+    expect(await ask(theirs.id)).toEqual(await ask(NO_FILE));
+    expect((await ask(open.id))[0]).toBe(201);
   });
 
   it("is refused by path, into a chat and onto a Todo", async () => {
@@ -224,7 +230,7 @@ describe("handing on a file one may not read", () => {
         const reply = await asOwner(h, w.other, "POST", url, { path: at });
         return [reply.status, reply.text.replaceAll(at, "AT")];
       };
-      expect(await ask(onDisk(closed)), url).toEqual(await ask(path.join(path.dirname(onDisk(open)), "none.txt")));
+      expect(await ask(onDisk(theirs)), url).toEqual(await ask(path.join(path.dirname(onDisk(open)), "none.txt")));
       expect((await ask(onDisk(open)))[0], url).toBe(201);
     }
   });
