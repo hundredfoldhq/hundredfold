@@ -281,7 +281,8 @@ export function NoteEditor({
   return (
     // Laid out by the pane it is in, not by the window: beside the sidebar it can be far narrower than the window.
     <section className="@container/note relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
-      <header className="flex min-h-12 shrink-0 items-center gap-2 px-2 pt-1 @xl/note:px-4 @xl/note:pt-2">
+      {/* Above the fade the phone's shell lays over the top of a pane. */}
+      <header className="relative z-10 flex min-h-12 shrink-0 items-center gap-2 px-2 pt-1 @xl/note:px-4 @xl/note:pt-2">
         {onShowList && (
           <Button variant="ghost" size="icon" aria-label="Show the note list" onClick={onShowList} className="shrink-0 text-[var(--text-tertiary)]">
             <PanelLeft size={18} aria-hidden />

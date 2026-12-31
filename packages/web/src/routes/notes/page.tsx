@@ -13,7 +13,8 @@ function PhoneList({ folder }: { folder: string | null }) {
   const newNote = useNewNote()
   return (
     <section className="relative flex h-full min-w-0 flex-col overflow-hidden bg-[var(--bg)]">
-      <header className="px-5 pb-3 pt-3">
+      {/* Above the fade the shell lays over the top of a phone's pane. */}
+      <header className="relative z-10 px-5 pb-3 pt-3">
         <h1 className="text-[length:var(--text-title1)] font-[var(--weight-bold)] leading-[var(--leading-tight)] tracking-[var(--tracking-tight)]">Notes</h1>
       </header>
       <NoteShelves touch folder={folder} />

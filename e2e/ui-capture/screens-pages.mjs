@@ -201,7 +201,9 @@ export const PAGE_SCREENS = [
     name: 'notes-phone-tabs',
     title: 'Phone: a note with the row of tabs',
     url: () => '/notes/all',
-    ready: 'Product brief',
+    // The list: with shelves the note itself is inside the folded agents' notes until they are opened.
+    ready: 'Agents’ notes|Product brief',
+    readyLocator: (page) => page.getByText(/^(Agents’ notes|Product brief)$/).locator('visible=true').first(),
     viewports: ['narrow'],
     prepare: openPhoneNote,
   },

@@ -60,12 +60,15 @@ export function NoteFile({ path, updatedAt, title, body, isDark, onEdit }: {
   return (
     <article data-note-file={path} aria-label={fileName(path)} className="mx-auto w-full max-w-[860px] overflow-hidden rounded-[var(--radius-lg)] border border-[var(--separator)]">
       <div className="flex flex-wrap items-center gap-x-3 border-b border-[var(--separator)] bg-surface-secondary py-1 pl-4 pr-2">
-        <code className="min-w-0 flex-1 break-all py-1 font-mono text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{fileName(path)}</code>
-        <span className="tabular-nums text-[length:var(--text-caption1)] text-[var(--text-secondary)]">Changed {formatChanged(updatedAt)}</span>
-        <Button variant="ghost" size="sm" onClick={onEdit} className="shrink-0">
-          <PenLine size={15} aria-hidden />
-          Edit Markdown
-        </Button>
+        {/* The name keeps its own line where the rest does not fit beside it. */}
+        <code className="min-w-0 grow break-all py-1 font-mono text-[length:var(--text-caption1)] text-[var(--text-secondary)]">{fileName(path)}</code>
+        <div className="ml-auto flex items-center gap-3">
+          <span className="tabular-nums text-[length:var(--text-caption1)] text-[var(--text-secondary)]">Changed {formatChanged(updatedAt)}</span>
+          <Button variant="ghost" size="sm" onClick={onEdit} className="shrink-0">
+            <PenLine size={15} aria-hidden />
+            Edit Markdown
+          </Button>
+        </div>
       </div>
       <div className="break-words px-4 py-5 @xl/note:px-7">
         <h1 className="text-balance text-[length:var(--text-title2)] font-[var(--weight-bold)] leading-[var(--leading-tight)] text-[var(--text-primary)]">{title || "Note"}</h1>
