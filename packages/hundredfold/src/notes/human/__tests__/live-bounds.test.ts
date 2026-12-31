@@ -2,14 +2,15 @@
  * No update makes a note that later work cannot do: one that cannot be encoded again, that a fresh process has no stack
  * for, that holds the gateway for seconds, or that slows every change after it.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { findBreaks } from "../repair.js"
-import { MAX_DEPTH, MAX_WRITERS } from "../live-bounds.js"
-import { createLiveNotes, type LiveNote, type LiveNotes } from "../live.js"
+import { MAX_DEPTH, MAX_WRITERS, NEARLY_WORN } from "../live-bounds.js"
+import { copyContent, createLiveNotes, type LiveNote, type LiveNotes } from "../live.js"
+import { logger } from "../../../shared/logger.js"
 import {
-  addBlock, addNoteRow, AGENT, blocks, children, loaded, onDisk, Page, PERSON, textOf, writeStart,
+  addBlock, addNoteRow, AGENT, blocks, children, loaded, onDisk, Page, PERSON, plain, textOf, writeStart,
 } from "./live-world.js"
 
 let db: ReturnType<typeof initDb>
@@ -118,23 +119,6 @@ describe("an update past what a note may be made of", () => {
     expect(blocks(reopened(id)).has("first")).toBe(true)
   }, 60_000)
 
-  it("is refused when it brings one writer more than a note may have", async () => {
-    const { note, page } = await fresh()
-    page.send(note, (doc) => textOf(doc, "first").insert(0, "mine"))
-    const had = Y.decodeStateVector(note.stateVector()).size
-    expect(note.apply(filler(MAX_WRITERS - had, 1, 1), PERSON)).toHaveProperty("seq")
-    expect(note.apply(filler(1, 1, 1, 9_000_000), PERSON)).toEqual({ refused: "large" })
-    // Who has written already still does, and so does the gateway's own side, after being loaded afresh.
-    expect(page.send(note, (doc) => textOf(doc, "first").insert(0, "still "))[0]).toHaveProperty("seq")
-    note.release()
-    await pass()
-    live.close()
-    live = createLiveNotes(db)
-    const again = live.open(note.id)
-    await expect(again.write(AGENT, (doc) => ({ result: textOf(doc, "first").insert(0, "agent ") })))
-      .resolves.toHaveProperty("seq")
-  }, 60_000)
-
   it("counts what the list of deletions will add to the stored size", async () => {
     const { note, page } = await fresh()
     const update = filler(5_000, 1, 1)
@@ -150,7 +134,59 @@ describe("an update past what a note may be made of", () => {
   }, 60_000)
 })
 
-const pass = async (ms = 61_000): Promise<void> => void (await vi.advanceTimersByTimeAsync(ms))
+
+/** Every text of a note with its formatting, which the plain data of a document leaves out. */
+const formatted = (doc: Y.Doc): unknown[] =>
+  [...blocks(doc).keys()].sort().map((id) => {
+    const text = blocks(doc).get(id)!.get("prop:text")
+    return text instanceof Y.Text ? text.toDelta() : null
+  })
+
+describe("a note with all the writers it may have", () => {
+  it("warns in the log as it nears them", async () => {
+    const warn = vi.spyOn(logger, "warn")
+    onTestFinished(() => warn.mockRestore())
+    const { note, page } = await fresh()
+    const had = Y.decodeStateVector(note.stateVector()).size
+    const said = (): number => warn.mock.calls.filter(([line]) => String(line).includes("writers")).length
+    note.apply(filler(NEARLY_WORN - had - 1, 1, 1), PERSON)
+    expect(said()).toBe(0)
+    note.apply(filler(1, 1, 1, 9_000_000), PERSON)
+    page.send(note, (doc) => textOf(doc, "first").insert(0, "more"))
+    expect(said()).toBe(1)
+  }, 60_000)
+
+  it("takes no new one, still reads and is written by the gateway, and can be copied into one that does", async () => {
+    const { note, page } = await fresh()
+    page.send(note, (doc) => {
+      textOf(doc, "first").insert(0, "bold and plain, a line\n")
+      textOf(doc, "first").format(0, 4, { bold: true })
+      addBlock(doc, "frame", "affine:frame", "note", { "prop:childElementIds": new Y.Map([["first", true]]) })
+    })
+    const had = Y.decodeStateVector(note.stateVector()).size
+    expect(note.apply(filler(MAX_WRITERS - had, 1, 1), PERSON)).toHaveProperty("seq")
+    const late = new Page(note)
+    expect(late.send(note, (doc) => textOf(doc, "first").insert(0, "new"))[0]).toEqual({ refused: "worn" })
+    // Who has written already still does, and so does the gateway's own side, after being loaded afresh.
+    expect(page.send(note, (doc) => textOf(doc, "first").insert(0, "still "))[0]).toHaveProperty("seq")
+    note.release()
+    live.close()
+    live = createLiveNotes(db)
+    const again = live.open(note.id)
+    await expect(again.write(AGENT, (doc) => ({ result: textOf(doc, "first").insert(0, "agent ") })))
+      .resolves.toHaveProperty("seq")
+    const source = await again.read((doc) => doc)
+
+    const copy = live.open(addNoteRow(db))
+    await expect(copy.write(PERSON, (doc) => ({ result: copyContent(source, doc) }))).resolves.toHaveProperty("seq")
+    const made = reopened(copy.id)
+    expect(plain(made)).toEqual(plain(source))
+    expect(formatted(made)).toEqual(formatted(source))
+    const opened = live.open(copy.id)
+    expect(Y.decodeStateVector(opened.stateVector()).size).toBe(1)
+    expect(new Page(opened).send(opened, (doc) => textOf(doc, "first").insert(0, "mine "))[0]).toHaveProperty("seq")
+  }, 120_000)
+})
 
 describe("a tree broken on a large scale", () => {
   const paragraph = (doc: Y.Doc, id: string): void => {

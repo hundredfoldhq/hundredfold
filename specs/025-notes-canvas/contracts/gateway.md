@@ -50,6 +50,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
   the note come from the change itself.
 - **Too large**: a change that makes a note bigger, past 2 MB of text or 8 MB stored, is refused with a notice, and the page
   says so.
+- **Worn**: a note takes 20,000 writers, one for each time a page loads it and types. The next is refused, though reading,
+  restoring and the pages already writing go on. Only a copy of the note, which starts afresh, takes new ones.
 
 | Close code | Meaning | The page |
 | --- | --- | --- |
@@ -57,6 +59,7 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 | 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |
 | 4404 | deleted | the owner is told so and offered Restore. Everybody else is told what 4403 tells them |
 | 4409 | the gateway has a newer version | reloads before it writes |
+| 4429 | the note can take no new writer | keeps showing it, offers a copy of the note and the person's unsent words to copy |
 
 Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or
 removed, and every 5 seconds besides (SC-010).

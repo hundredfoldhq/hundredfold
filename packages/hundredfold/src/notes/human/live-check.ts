@@ -2,14 +2,15 @@
  * What may be in a note's document. Block and canvas element ids are letters, digits, `-` and `_`, and the places that
  * hold them have the types the editor gives them. So do a block's kind and size, which are read as words. What refers to
  * an id from elsewhere is held to the same (`live-refs.ts`). The only shared types are the three the editor makes: maps,
- * lists and texts, and neither they nor the plain values in them go deep (`live-bounds.ts`).
+ * lists and texts, none of them inside a text, and neither they nor the plain values in them go deep or hold bytes or
+ * big integers (`live-bounds.ts`).
  *
  * The check reads what Yjs made of an update, not the update itself: every item a transaction added, where it went and
  * what it is linked to. So no way of writing an update can make it read as one thing and integrate as another. The same
  * check reads a whole stored note as it is loaded.
  */
 import * as Y from "yjs"
-import { decodeBounded, MAX_DEPTH } from "./live-bounds.js"
+import { decodeBounded, holdsOddValues, MAX_DEPTH } from "./live-bounds.js"
 import { isPlainId, linkIsSound, refersSoundly, REFERENCES, type Reference } from "./live-refs.js"
 
 /**
@@ -159,10 +160,14 @@ const linksSoundly = ({ content }: Y.Item): boolean =>
 /** By constructor: a text of XML is a `Y.Text` too, and reading it turns what it holds into words, which can throw. */
 const SHARED = new Set<unknown>([Y.Map, Y.Array, Y.Text])
 
-/** A note has no documents inside it, and no shared type the editor does not make. */
-function isForeign({ content }: Y.Item): boolean {
-  if (content instanceof Y.ContentType) return !SHARED.has(content.type.constructor)
-  return content instanceof Y.ContentDoc
+/** A shared type the editor does not make, or one inside a text, which it makes none of and which cannot be copied. */
+const isForeignType = (item: Y.Item, type: Y.AbstractType<unknown>): boolean =>
+  !SHARED.has(type.constructor) || (item.parentSub === null && item.parent instanceof Y.Text)
+
+/** A note has no documents inside it, and nothing else the editor does not write. */
+function isForeign(item: Y.Item): boolean {
+  if (item.content instanceof Y.ContentType) return isForeignType(item, item.content.type)
+  return item.content instanceof Y.ContentDoc || holdsOddValues(item)
 }
 
 function itemIsSound(doc: Y.Doc, item: Y.Item, known: Spots): boolean {

@@ -73,7 +73,7 @@ Nothing shows a note until this stage is reviewed.
       `live.ts` applies each update by itself, and one that has to wait is held there and applied later with its own mark
       (T020), so the socket passes the mark to `apply`. Test that. With it go `from`, the connection's listener, and `may`,
       which asks whether its person may still edit: it is asked right before an update that waited is applied. After a
-      refused update nothing more is taken from that connection, which is closed. Words that could not
+      refused update nothing more is taken from that connection, which is closed, with 4429 if the refusal is `worn`. Words that could not
       be placed (T026) go to whoever typed them alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first transaction, to see whether anybody else
       writes where the change did: give it each transaction from `afterTransaction`, and `close` it when the change ends (T001).
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
@@ -147,7 +147,8 @@ Nothing shows a note until this stage is reviewed.
       Also from T002: copying a page as plain text leaves out the words in table cells, which has to be mended here.
       Also from T002: make the editor load under `pnpm dev` ([research.md](research.md), "For later tasks").
       After a refused update (too large, a bad id) the page reloads before it writes again, since nothing later of the
-      old one is taken. What the gateway never confirmed is offered to copy.
+      old one is taken. What the gateway never confirmed is offered to copy. A note that can take no new writer (4429) is
+      still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
       The notice says when part of a change could not be undone, and when text is back that somebody may have deleted since.
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
@@ -208,7 +209,8 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T074 Record the requests of a session that uses everything: none to a third party but the pictures clicked (SC-006).
 - [ ] T075 Documentation: `docs/notes.md`, private boards (both pages), search, backups, remote MCP; the comments in both hook
       files that say an author is never behind a hook; pictures of the new pages. The page on Notes says that whoever may
-      message the operator's connector can reach what the operator can, notes included.
+      message the operator's connector can reach what the operator can, notes included. It also says that a note which many
+      thousands of page loads have written to takes no new writer, and that a copy of it does.
 - [ ] T076 [quickstart.md](quickstart.md) from start to end, with SC-001 and SC-011 done by people who have not seen it before.
 
 ## Order

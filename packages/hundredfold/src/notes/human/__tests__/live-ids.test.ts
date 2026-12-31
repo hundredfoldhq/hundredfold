@@ -94,6 +94,10 @@ const HOSTILE: Record<string, (doc: Y.Doc) => void> = {
   "an XML fragment in a list": (doc) =>
     void blocks(doc).get("first")!.set("prop:other", Y.Array.from([new Y.XmlFragment()])),
   "an XML hook as a title": (doc) => void blocks(doc).get("note")!.set("prop:title", new Y.XmlHook("x")),
+  "bytes as a setting": (doc) => void blocks(doc).get("first")!.set("prop:other", new Uint8Array([1, 2])),
+  "bytes inside a setting": (doc) => void blocks(doc).get("first")!.set("prop:other", { a: [new Uint8Array([1])] }),
+  "a big integer in a setting": (doc) => void blocks(doc).get("first")!.set("prop:other", { a: [1n] }),
+  "a map inside a text": (doc) => textOf(doc, "first").insertEmbed(0, new Y.Map()),
   "an element under a bad id": (doc) => void elements(doc).set(BAD, element(BAD)),
   "an element that says another id": (doc) => void elements(doc).set("e1", element(BAD)),
   "an element that is plain data": (doc) => void elements(doc).set("e1", { id: BAD } as never),
@@ -179,6 +183,17 @@ describe("an update with an id that is not plain, or a shape a note may not have
     for (const edit of later) expect(new Page(again).send(again, edit)[0]).toEqual({ refused: "id" })
     expect(plain(loaded(again))).toEqual(before)
     again.release()
+  })
+
+  it("takes what the editor writes that plain JSON would change, and keeps it as it was", async () => {
+    const { id, note, page } = await fresh()
+    const value = { none: undefined, not: Number.NaN, past: [Infinity, -Infinity], under: -0 }
+    expect(page.send(note, (doc) => void blocks(doc).get("first")!.set("prop:numbers", value))[0]).toHaveProperty("seq")
+    note.release()
+    live.close()
+    live = createLiveNotes(db)
+    const kept = blocks(loaded(live.open(id))).get("first")!.get("prop:numbers")
+    expect(kept).toStrictEqual(value)
   })
 
   it("is refused when code writes it", async () => {

@@ -108,13 +108,15 @@ export type Applied =
  * the page reloads before it writes again.
  *
  * - `id`: a block or canvas element with an id outside letters, digits, `-` and `_`, or a shape the document may not have.
- * - `large`: it makes a note bigger that would then hold more than 2 MB of words, or take more than 8 MB stored; or it
- *   is from one writer more than the 20,000 a note may have had.
+ * - `large`: it makes a note bigger that would then hold more than 2 MB of words, or take more than 8 MB stored.
+ * - `worn`: it is from a new writer, and the note has had the 20,000 it may have. Making it smaller does not help: what
+ *   helps is a copy of it (`copyContent`), which starts afresh. It can still be read and restored, and code and the pages
+ *   that have written to it already still write.
  * - `unreadable`: not an update, or one with a number or a nesting past what a note may hold (`live-bounds.ts`).
  * - `gone`: the note was discarded, or let go at shutdown.
  * - `busy`: code's write only. The tree is broken, or the database would not take it. Try again shortly.
  */
-export type Refusal = "id" | "large" | "unreadable" | "gone" | "busy"
+export type Refusal = "id" | "large" | "worn" | "unreadable" | "gone" | "busy"
 
 export interface Listener {
   /**

@@ -11,6 +11,8 @@ const MAX_CLOCK = 2 ** 32
 export const MAX_DEPTH = 64
 /** Everybody who has ever written to the note: one for each time a page or the gateway loaded it and typed. */
 export const MAX_WRITERS = 20_000
+/** From here on it is said in the log. */
+export const NEARLY_WORN = MAX_WRITERS * 0.75
 
 type Decoded = ReturnType<typeof Y.decodeUpdate>
 
@@ -23,21 +25,35 @@ function plainValues({ content }: Y.Item): unknown[] {
 
 const holds = (value: unknown): value is object => !!value && typeof value === "object" && !ArrayBuffer.isView(value)
 
-/** Measured with no recursion, of course. */
-function isShallow(values: unknown[]): boolean {
-  const left: [object, number][] = values.filter(holds).map((value) => [value, 1])
+/** Each value in these and inside them, with how deep it lies. Walked with no recursion, of course. */
+function* within(values: unknown[]): Generator<[unknown, number]> {
+  const left: [unknown, number][] = values.map((value) => [value, 1])
   while (left.length) {
     const [value, depth] = left.pop()!
-    if (depth > MAX_DEPTH) return false
-    for (const inner of Object.values(value)) if (holds(inner)) left.push([inner, depth + 1])
+    yield [value, depth]
+    if (holds(value)) for (const inner of Object.values(value)) left.push([inner, depth + 1])
   }
+}
+
+function isShallow(item: Y.Item): boolean {
+  for (const [value, depth] of within(plainValues(item))) if (depth > MAX_DEPTH && holds(value)) return false
   return true
+}
+
+/**
+ * Whether an item holds bytes or a big integer. The editor writes neither, and a change's record could not keep them.
+ * `undefined`, which it does write, and the infinities, which a number typed into a database can be, are taken.
+ */
+export function holdsOddValues(item: Y.Item): boolean {
+  if (item.content instanceof Y.ContentBinary) return true
+  for (const [value] of within(plainValues(item))) if (typeof value === "bigint" || ArrayBuffer.isView(value)) return true
+  return false
 }
 
 function isBounded({ structs, ds }: Decoded): boolean {
   for (const struct of structs) {
     if (struct.id.clock + struct.length > MAX_CLOCK) return false
-    if (struct instanceof Y.Item && !isShallow(plainValues(struct))) return false
+    if (struct instanceof Y.Item && !isShallow(struct)) return false
   }
   return [...ds.clients.values()].every((ranges) => ranges.every(({ clock, len }) => clock + len <= MAX_CLOCK))
 }

@@ -59,6 +59,10 @@ were said by code, as an undo's, a restore's and a repair's are. A repair is the
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 
+A record keeps `undefined`, `NaN`, the infinities and `-0` as they were, which plain JSON would change: the editor
+writes `undefined`, and a number typed into a database can be an infinity. An undo compares exactly. Bytes and big
+integers are never in a note.
+
 **`human_note_versions`** (`id`, `note_id`, `at`, `state`): compressed. One is kept before a restore, when access is given,
 and at most every 10 minutes while the note is changing.
 

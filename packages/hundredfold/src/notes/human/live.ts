@@ -22,7 +22,7 @@ import * as Y from "yjs"
 import { logger } from "../../shared/logger.js"
 import { ChangeRecorder } from "./change-record.js"
 import type { Span } from "./change-types.js"
-import { crowds, decodeBounded } from "./live-bounds.js"
+import { crowds, decodeBounded, MAX_WRITERS, NEARLY_WORN } from "./live-bounds.js"
 import { addedIsSound, documentIsSound, fitOf, itemsBetween } from "./live-check.js"
 import { foldParts, searchText, storedParts, writeParts, type SearchText } from "./live-store.js"
 import type {
@@ -31,6 +31,7 @@ import type {
 import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
 import { takenOut, type Taken } from "./taken-out.js"
 
+export { copyContent } from "./live-copy.js"
 export type * from "./live-types.js"
 
 /** After the first change that is not on the disk. The write itself has the rest of the quarter second. */
@@ -208,6 +209,8 @@ class Note {
    * the state vector, and a new one at each load, so that no number is used twice.
    */
   private writer = 0
+  /** It has been said in the log that the note is nearly out of writers. */
+  private warned = false
   private readonly listeners = new Map<Listener, Author | undefined>()
   /** Changes applied since the last write to the database. */
   private unwritten: Uint8Array[] = []
@@ -396,7 +399,7 @@ class Note {
     if (fit === "unreadable") return { refused: fit }
     if (fit === "waits") return { waiting: true }
     // A page brings a writer of its own. Code has one for each load, and is not refused for what others have done.
-    if (!source.code && crowds(this.doc, update)) return { refused: "large" }
+    if (!source.code && crowds(this.doc, update)) return { refused: "worn" }
     const late = this.watchFor(source, update)
     // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
     const applied = this.integrateRecorded(update, late, fit === "new" && !!source.page?.oneAction)
@@ -489,6 +492,7 @@ class Note {
       this.scheduleWrite()
       return undefined
     }
+    this.warnIfWorn()
     const [waiting, writer] = [this.unwritten.length, this.writtenBy]
     this.unwritten.push(...made)
     if (source.by) this.writtenBy = nameOf(source.by)
@@ -506,6 +510,13 @@ class Note {
     if (source.code) this.tellSaved()
     if (tree && !this.gone) this.lookAtTree()
     return undefined
+  }
+
+  private warnIfWorn(): void {
+    const writers = this.doc.store.clients.size
+    if (this.warned || writers < NEARLY_WORN) return
+    this.warned = true
+    logger.warn(`Note ${this.id} has had ${writers} of the ${MAX_WRITERS} writers it may have; a copy of it starts afresh`)
   }
 
   /** From the database and what is waiting to be written, neither of which has the refused update. */
