@@ -61,3 +61,10 @@ export function useHoursScroll(input: Input): React.RefObject<HTMLDivElement | n
   useSteady(ref)
   return ref
 }
+
+/** The hours' `data-scrollable`: a calendar tab that comes back is put where it was left (tab-scroll.tsx), once it has been
+ *  read, and not when it was asked to show a block. */
+export function useKeepsPlace(bare: boolean): "" | undefined {
+  const { focusBlock } = useCalendarUi()
+  return bare || focusBlock ? undefined : ""
+}
