@@ -59,8 +59,9 @@ import { HistorySection, useHistory } from "./history"
 import { SessionTreePanel, sessionTreeCount } from "./session-tree"
 import { TodoDetachProvider } from "./todo-detach"
 import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
-import { RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
-import { onComposerFocusRequest } from "./composer-focus"
+import { panePadding, RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
+import { onComposerFocusRequest, wantsComposerFocus } from "./composer-focus"
+import { keepSection, keptSection } from "./kept-section"
 import { SessionsPending, TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
 import { raiseNotice } from "@/lib/notices"
@@ -92,9 +93,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const routeState = (location.state ?? {}) as TaskRouteState
   const mobile = useIsTaskMobile()
   const scrollRef = useRef<HTMLDivElement>(null)
-  // The layout follows the view's own width, so it fits a narrow pane. A phone lays out by its own
-  // classes and keeps no query container above its fixed comment bar.
-  const scrollClass = `${mobile ? "" : "@container "}min-h-0 flex-1 overflow-y-auto`
+  const scrollClass = "min-h-0 flex-1 overflow-y-auto"
   const isDark = useIsDark()
 
   // The sub-board pop-up: a query parameter at the route (`?view=board`, so it can be linked and Back closes it), state in a layout tab.
@@ -132,13 +131,16 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     [baseCaps, item, org.data?.employees],
   )
   const byName = useEmployeesByName(org.data?.employees)
+  const mentionable = useMemo(() => withMentionRootByName(byName, org.data?.virtualRoot), [byName, org.data?.virtualRoot])
   const departments = useDepartments()
 
   // `treeQuery` above is the Todo relations tree; this one is the sessions working it.
   const { tree: sessionTree, treePending, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
   // ── The tab row: Comments for each Todo, and again when a move into Blocked asks for the composer ──
-  const [tab, setTab] = useState<TaskTabId>("comments")
+  // A layout tab that comes back is on the section it was left on, unless a comment is to be written.
+  const [tab, setTab] = useState<TaskTabId>(() => (embedded && id && !wantsComposerFocus(id) ? keptSection(id) : undefined) ?? "comments")
+  useEffect(() => { if (embedded && id) keepSection(id, tab) }, [embedded, id, tab])
   const shownId = useRef(id)
   useEffect(() => {
     if (shownId.current === id) return
@@ -159,6 +161,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     scrollRef.current = node
     paneRef(node)
   }, [paneRef])
+  // The layout follows the view's own width, so it fits a narrow pane. A phone lays out by its own classes.
+  const sidePadding = panePadding(paneWidth)
   const narrow = mobile || (paneWidth !== null && paneWidth < RAIL_FOLD_WIDTH)
   const history = useHistory(detail, sessions)
 
@@ -341,7 +345,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     return (
       <TaskFrame embedded={embedded} hideMobileTabBar={mobile}>
         <div className="flex h-full min-h-0 flex-col">
-          <div className={scrollClass} data-scrollable data-testid="task-page-scroll">
+          {/* Not `data-scrollable`: a tab that comes back is put back in the Todo, not in its outline. */}
+          <div ref={scrollerRef} className={scrollClass} data-testid="task-page-scroll">
             <CrumbBar
               boardLabel={boardLabel}
               onBack={goBack}
@@ -351,6 +356,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               onOpenAncestor={openTodo}
               onCopyId={copyId}
               mobile={mobile}
+              sidePadding={sidePadding}
               mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
             />
             <div
@@ -358,7 +364,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
               className={
                 mobile
                   ? "flex flex-col px-4 pb-[calc(96px+var(--safe-bottom,0px))] pt-1.5"
-                  : "mx-auto w-full max-w-[1080px] px-6 pb-8 pt-2 @2xl:px-10"
+                  : `mx-auto w-full max-w-[1080px] pb-8 pt-2 ${sidePadding}`
               }
             >
               <TaskPageSkeleton mobile={mobile} />
@@ -395,6 +401,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             onCopyId={copyId}
             onAddRelation={relations.startAdding}
             mobile={mobile}
+            sidePadding={sidePadding}
             mobileBackLabel={routeState.returnBack ? "Back" : "Todos"}
           />
 
@@ -403,7 +410,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
             className={
               mobile
                 ? "flex flex-col px-4 pb-[calc(24px+var(--safe-bottom,0px))] pt-1.5"
-                : `mx-auto w-full max-w-[1080px] px-6 pb-8 pt-2 @2xl:px-10 ${narrow ? "" : "grid grid-cols-[minmax(0,1fr)_260px] gap-x-9"}`
+                : `mx-auto w-full max-w-[1080px] pb-8 pt-2 ${sidePadding} ${narrow ? "" : "grid grid-cols-[minmax(0,1fr)_260px] gap-x-9"}`
             }
           >
             <main className="min-w-0">
@@ -475,7 +482,7 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
                     comments: () => (
                       <CommentsSection
                         detail={detail}
-                        byName={withMentionRootByName(byName, org.data?.virtualRoot)}
+                        byName={mentionable}
                         mobile={mobile}
                         barHidden={describing || relations.adding}
                         isDark={isDark}
