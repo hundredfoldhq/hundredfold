@@ -101,10 +101,12 @@ Nothing shows a note until this stage is reviewed.
       person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
 - [ ] T022a Large updates tried out first, and a time budget. Its own pull request after T020. T022 is not merged without it.
       **Tried out first.** The gateway applies a page's update at once only if it is small by all of these: its bytes, what it
-      holds (structs and ranges of deletions together), and the length of the pieces it would split. Any other goes to a
-      process of its own first, with a limit on memory and on processor time, which does with it what the gateway would:
+      holds (structs and ranges of deletions together), the length of the pieces it would split, and how far the document has
+      to be searched for where each thing goes, counted beforehand and up to a cap. Once one that went straight in has taken
+      longer than typing ever does, that note's updates are all tried out until a trial finds them quick again. A note that
+      has taken in much this way is tried out by itself now and then. Any other update goes to a process of its own first, with a limit on memory and on processor time, which does with it what the gateway would:
       reads it, applies it to the note, checks it, encodes the result and loads that afresh. Only when that has gone well does
-      the gateway read and apply it. If the process ends or takes too long, the update is refused and the gateway goes on. An
+      the gateway read and apply it, and what the gateway has to repeat has a lower limit of its own. If the process ends or takes too long, the update is refused and the gateway goes on. An
       update waits for this as one waits for something it lacks: in order for its connection, with its own mark, and with
       `may` asked again right before it is applied. A note that itself takes long to load has every update tried out, and an
       update that would take its load past a mark well under the process's own limit is refused, unless it shortens it. Looking
