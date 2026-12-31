@@ -3,6 +3,7 @@ import { Check } from "@/components/ui/icon"
 import DialogPopup from "@/components/ui/dialog-popup"
 import { fitPopover, type PopoverBox, type PopoverFit } from "./popover-fit"
 import { inAnOverlay } from "@/components/ui/popover"
+import { EscapesClipping, POPOVER_ESCAPE } from "./popover-escape"
 
 /* Todos v2 slice 6 — the picker shells (design-doc §7.3, polish laws 1–4, 22).
  *
@@ -128,7 +129,8 @@ function usePopoverFit(popover: React.RefObject<HTMLElement | null>, content: Re
       if (rect.height === 0 || height <= tallest) return // no height: unmeasured layout (jsdom), which keeps the law's offsets
       tallest = height
       const top = rect.top - drawn.shift
-      drawn = fitPopover({ top, bottom: top + height, right: rect.right + drawn.shiftLeft }, clippingBox(el))
+      // A scroll area the popover is carried out of does not clip it, so only what is around that one does.
+      drawn = fitPopover({ top, bottom: top + height, right: rect.right + drawn.shiftLeft }, clippingBox(el.closest<HTMLElement>(`[${POPOVER_ESCAPE}]`) ?? el))
       setFit(drawn)
     }
     refit()
@@ -174,16 +176,18 @@ export function PickerPopover({
   }, [autoFocusFirst, currentIndex])
 
   return (
-    <div
-      ref={ref}
-      role={role}
-      aria-label={label}
-      data-testid={testId}
-      className="absolute z-30 w-[314px] cursor-default overflow-y-auto rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
-      style={{ top: -7 - currentIndex * ROW_H + fit.shift, left: -6 - fit.shiftLeft, maxHeight: fit.maxHeight }}
-    >
-      <div ref={content}>{children}</div>
-    </div>
+    <EscapesClipping>
+      <div
+        ref={ref}
+        role={role}
+        aria-label={label}
+        data-testid={testId}
+        className="absolute z-30 w-[314px] cursor-default overflow-y-auto rounded-[var(--radius-md)] bg-overlay p-1.5 shadow-overlay"
+        style={{ top: -7 - currentIndex * ROW_H + fit.shift, left: -6 - fit.shiftLeft, maxHeight: fit.maxHeight }}
+      >
+        <div ref={content}>{children}</div>
+      </div>
+    </EscapesClipping>
   )
 }
 
