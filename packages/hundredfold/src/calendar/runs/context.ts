@@ -1,9 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { expandBusy, place } from "../placer/place.js";
+import { isTodoId } from "../../work-items/id.js";
 import { boardNamesOfTodos } from "../board-hues.js";
-import type { PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
-import { listBusy } from "../placement-store.js";
+import type { PlacerBlock, PlacerResult, PlacerSnapshot, PlacerTodo } from "../placer/types.js";
+import { listBusy, type WorkBlock } from "../placement-store.js";
 import { calendarsNamedIn, privateBoardsCarried } from "../privacy/detect.js";
 import { recordMarks } from "../privacy/marks.js";
 import type { Visibility } from "../privacy/readable.js";
@@ -13,6 +14,8 @@ import type { CalendarConfigSource } from "../store.js";
 import { DAY_MS, MINUTE_MS, toInstant, toMin, zoneOf } from "../time.js";
 import { titlesOf } from "../titles.js";
 import { ownerSettings } from "./config.js";
+import { earlierReasons } from "./earlier-words.js";
+import { recordRunTodos } from "./store.js";
 
 /**
  * What a run is told about its calendar (contracts/mcp-calendar.md, `calendar_run_context`). It acts for the calendar's
@@ -63,13 +66,22 @@ function meetingsAhead(snapshot: PlacerSnapshot, now: number) {
     .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
 }
 
+/** The placer's blocks are the stored rows, so each still has what was written on it. */
+type StoredBlock = PlacerBlock & Pick<WorkBlock, "runId" | "reason">;
+
 /** Blocks still to come or running; one of a Todo the owner may not read is only busy time. */
-function blocksAhead(snapshot: PlacerSnapshot, now: number, readable: ReadonlySet<string>) {
-  return snapshot.blocks.filter((block) => toMin(block.end) > now / MINUTE_MS).map((block) =>
-    readable.has(block.todoId) ? block : { start: block.start, end: block.end, busy: true });
+function blocksAhead(snapshot: PlacerSnapshot, now: number, readable: ReadonlySet<string>, worded: (block: StoredBlock) => StoredBlock) {
+  return (snapshot.blocks as StoredBlock[]).filter((block) => toMin(block.end) > now / MINUTE_MS).map((block) =>
+    readable.has(block.todoId) ? worded(block) : { start: block.start, end: block.end, busy: true });
 }
 
-function proposalOf(result: PlacerResult, readable: ReadonlySet<string>) {
+/** Which Todo starts after which, of those whose names the run may have. */
+function ordersOf({ orders = [] }: PlacerSnapshot, readable: ReadonlySet<string>, reads: (todoId: string) => boolean) {
+  return orders.filter(({ later, earlier }) => readable.has(later) && reads(earlier))
+    .map(({ later, earlier, must }) => ({ todoId: later, comesAfter: earlier, ...(must ? { must: true } : {}) }));
+}
+
+function proposalOf(result: PlacerResult, readable: ReadonlySet<string>, reads: (todoId: string) => boolean) {
   const mine = <T extends { todoId: string }>(items: readonly T[]): T[] => items.filter((item) => readable.has(item.todoId));
   return {
     adds: mine(result.adds),
@@ -77,9 +89,16 @@ function proposalOf(result: PlacerResult, readable: ReadonlySet<string>) {
     removes: mine(result.removes),
     deadlines: mine(result.deadlines).map(({ todoId, state, dueAt, shortfallMin, why }) =>
       ({ todoId, state, dueAt, shortfallMin, why: why?.text ?? null })),
-    unplaced: mine(result.unplaced),
+    // Waiting is told without the name of an earlier one the calendar's owner may not read.
+    unplaced: mine(result.unplaced).map((item) => (item.waitsFor ? { ...item, waitsFor: item.waitsFor.filter(reads) } : item)),
   };
 }
+
+const ORDER_RULE = "A Todo in the proposal's `orders` starts after the one it comes after has ended.";
+
+/** The Todos a reply's entries name. */
+const todosIn = (entries: ReadonlyArray<object>): string[] =>
+  entries.flatMap((entry) => ("todoId" in entry && typeof entry.todoId === "string" ? [entry.todoId] : []));
 
 const RULES = [
   "Only auto-scheduled Todos; never a pinned block, a fixed time, a block with work done or one that has started.",
@@ -109,13 +128,17 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
   const placeOf = placesOf(db, visibility, readableIds);
   const at = new Date(now).toISOString();
   const settings = ownerSettings(owner);
+  // An earlier one is named by its Todo alone: a repeat, or a day of one still to come, is left out, as one the owner may not read is.
+  const reads = (id: string) => isTodoId(id) && visibility.canReadTodo(id);
+  const orders = ordersOf(snapshot, readable, reads);
+  const reasonOf = earlierReasons(db, visibility, { runId, sessionId });
   const context = {
     runId,
     owner,
     now: at,
     timeZone: snapshot.timeZone,
     horizonDays: snapshot.settings.horizonDays,
-    rules: RULES,
+    rules: orders.length > 0 ? [...RULES, ORDER_RULE] : RULES,
     settings: {
       defaultEstimateMin: settings.defaultEstimateMin,
       defaultMinChunkMin: settings.defaultMinChunkMin,
@@ -127,11 +150,15 @@ export function runContext({ db, owner, runId, sessionId, config, now }: RunCont
     overrides: snapshot.overrides,
     busy: busyAhead(db, owner, snapshot, now),
     external: meetingsAhead(snapshot, now),
-    blocks: blocksAhead(snapshot, now, readable),
+    blocks: blocksAhead(snapshot, now, readable, (block) => ({ ...block, ...reasonOf(block) })),
     todos: snapshot.todos.filter((todo) => !todo.closed && readable.has(todo.id)).map((todo) => todoEntry(todo, titles.get(todo.id) ?? "", placeOf(todo.id))),
-    proposal: proposalOf(place(snapshot, at, "replan"), readable),
+    proposal: { ...proposalOf(place(snapshot, at, "replan"), readable, reads), ...(orders.length > 0 ? { orders } : {}) },
   };
+  // An earlier one may be on no calendar, or on another: it is named here all the same.
+  const earlier = orders.map((order) => order.comesAfter);
   // The session has read these boards: what it may then write or say is held to them (FR-078).
-  recordMarks(db, sessionId, privateBoardsCarried(db, { todos: readableIds, eventsOf: calendarsNamedIn(db, context) }));
+  recordMarks(db, sessionId, privateBoardsCarried(db, { todos: [...readableIds, ...earlier], eventsOf: calendarsNamedIn(db, context) }));
+  // What it writes may name any Todo it was just given: a later run's owner has to be able to read them all.
+  recordRunTodos(db, runId, [...todosIn([...context.todos, ...context.blocks, ...Object.values(context.proposal).flat()]), ...earlier]);
   return context;
 }

@@ -39,11 +39,15 @@ export interface ParsedRoute {
 
 /** Per-request Accept-Encoding, stashed by handleApiRequest so json() can compress, and what a successful answer is
  *  passed through first (private-notice.ts). */
-export type ResWithEncoding = ServerResponse & { __acceptEncoding?: string; __annotate?: (data: unknown) => unknown };
+export type ResWithEncoding = ServerResponse & { __acceptEncoding?: string; __annotate?: (data: unknown) => unknown; __withhold?: Withhold };
+
+/** What any answer is passed through last, whatever its status: the names its reader is not told (hidden-department-names.ts). */
+export type Withhold = (data: unknown, status: number) => unknown;
 
 export function json(res: ServerResponse, data: unknown, status = 200): void {
-  const annotate = status < 300 ? (res as ResWithEncoding).__annotate : undefined;
-  const body = Buffer.from(JSON.stringify(annotate ? annotate(data) : data));
+  const { __annotate: annotate, __withhold: withhold } = res as ResWithEncoding;
+  const annotated = annotate && status < 300 ? annotate(data) : data;
+  const body = Buffer.from(JSON.stringify(withhold ? withhold(annotated, status) : annotated));
   const enc =
     body.length >= MIN_COMPRESS_BYTES
       ? pickEncoding((res as ResWithEncoding).__acceptEncoding)

@@ -68,6 +68,7 @@ function useMayFix(view: TodoScheduleWire): (fix: FixWire) => boolean {
   const { schedule, edit } = useTodoCapabilities()
   const readsCalendar = useReadsCalendar(view.owner)
   return ({ kind }) => {
+    if (kind === "set_aside_order") return schedule
     if (kind === "make_hard" || kind === "shorten_estimate") return schedule
     return kind === "free_block" ? schedule && readsCalendar : edit
   }

@@ -2,6 +2,8 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import type { WorkItem } from "../work-items/store.js";
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "./caller.js";
 import { sessionOf } from "./request.js";
+import { readsEndOf } from "./orders/readers.js";
+import type { Visibility } from "./privacy/readable.js";
 import type { Refusal, ScheduleWriteContext } from "./schedule-patch.js";
 import type { CalendarConfigSource } from "./store.js";
 import { readScheduleFields, scheduleOwnerOf } from "./todo-schedule.js";
@@ -19,7 +21,7 @@ function refuseOnCalendar(db: DatabaseType, caller: CalendarCaller, item: WorkIt
 
 /** How a caller of the calendar's own routes may write a Todo's scheduling fields. */
 export function scheduleWriteFor(
-  db: DatabaseType, config: CalendarConfigSource, caller: CalendarCaller, expectedVersion: number,
+  db: DatabaseType, config: CalendarConfigSource, caller: CalendarCaller, expectedVersion: number, visibility: Visibility,
 ): ScheduleWriteContext {
   return {
     expectedVersion,
@@ -31,5 +33,6 @@ export function scheduleWriteFor(
     mayChooseOwner: (owner) => (caller.kind === "person" && caller.operator) || resolveCalendarOwner(caller, owner).ok,
     self: caller.kind === "person" ? caller.slot : undefined,
     refuse: (item) => refuseOnCalendar(db, caller, item),
+    readsEnd: readsEndOf(db, caller, visibility),
   };
 }
