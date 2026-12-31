@@ -606,15 +606,16 @@ function findRunsFromStarts(words: readonly string[]): string[][] {
   const find = readFind(words.slice(1));
   // Many actions and starting points come to the same few command lines, and each is judged once.
   const lines = new Map<string, string[]>();
-  for (const start of protectedStarts(find)) {
-    for (const { printed, depth, directory, standsFor } of foundFrom(start, find.minDepth)) {
-      for (const run of runsReached(find, printed, depth, directory, expandsTo)) {
-        const line = withFound(run, standsFor);
-        if (line) lines.set(line.join(" "), line);
-      }
-    }
-  }
+  for (const found of protectedStarts(find).flatMap((start) => foundFrom(start, find.minDepth))) addRunsOn(lines, find, found);
   return [...lines.values()];
+}
+
+/** Adds to `lines` the command lines `find` runs on what is `found`, with what that amounts to in place of `{}`. */
+function addRunsOn(lines: Map<string, string[]>, find: FindCommand, { printed, depth, directory, standsFor }: Found): void {
+  for (const run of runsReached(find, printed, depth, directory, expandsTo)) {
+    const line = withFound(run, standsFor);
+    if (line) lines.set(line.join(" "), line);
+  }
 }
 
 /** `run` with `found` in place of each `{}`, or undefined where it has none and so is judged as written. */
