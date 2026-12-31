@@ -60,7 +60,7 @@ Nothing shows a note until this stage is reviewed.
 
 ## Stage 3: the live document (US2; FR-007, 008, 009, 012, 017, 019, 021)
 
-- [ ] T020 `live.ts`: load, write within 250 ms, fold through a document with `gc` on, let go; kill the gateway mid-typing and lose nothing an open page has.
+- [x] T020 `live.ts`: load, write within 250 ms, fold through a document with `gc` on, let go; kill the gateway mid-typing and lose nothing an open page has.
       Runs the tree repair and applies undos as in P4 and P5; a read, a save, a version and a fold wait for a sound tree.
 - [ ] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
       person's `since`. A test searches every byte sent to a new reader for text removed before. Gives an undo every record
