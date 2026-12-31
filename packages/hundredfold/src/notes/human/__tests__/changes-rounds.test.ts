@@ -133,7 +133,8 @@ function assertWhole(got: Note, { before, changed }: Round, { now, excused }: Ot
   if (!known) return
   const again = retyped([before, changed, now])
   expect([...held].filter(([c, count]) => count > 1 && !again.has(c)), "there twice").toEqual([])
-  const own = new Set(typed(changed).filter((c) => !old.has(c)))
+  // A character somebody has typed again says nothing of which one is left.
+  const own = new Set(typed(changed).filter((c) => !old.has(c) && !again.has(c)))
   for (const { text } of now.blocks.values()) {
     for (const run of stretchesOf((text ?? []).map((char) => char.c), own)) {
       expect([0, run.length], `${run.join("")} is cut up`).toContain(run.filter((c) => held.has(c)).length)
