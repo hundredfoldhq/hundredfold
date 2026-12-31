@@ -148,7 +148,7 @@ const shortcut = (gone: Block, came: Block, start: string): boolean =>
   prop(gone, "sys:flavour") === "affine:paragraph" &&
   SHORTCUTS.some(([kind, typed]) => kindOf(came) === kind && typed.test(start))
 
-/** As much of a text as is read for a typed shortcut: a number of eleven digits is one still. */
+/** As much of a text as is read for a typed shortcut, which covers a list number of ten digits. */
 const TYPED = 12
 
 /** What could be left of `text` once a shortcut typed at its start has gone, the whole of it first. */
