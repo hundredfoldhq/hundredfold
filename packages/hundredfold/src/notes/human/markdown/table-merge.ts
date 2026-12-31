@@ -68,14 +68,20 @@ function arrange(block: YBlock, { part, old, ids, moved }: Side, back: Set<strin
 const typedIn = (change: TableChange, row: string, col: string): boolean =>
   writtenSince(textOf(change.block, cellKey(row, col)), change.read.texts[`${change.id}#${row}:${col}`])
 
-function removeLines(change: TableChange, side: Side, across: string[]): void {
+/** Takes out the lines the writer removed, and gives those that stay because somebody has typed in them. */
+function removeLines(change: TableChange, side: Side, across: string[]): string[] {
+  const stay: string[] = []
   for (const id of side.old) {
     if (side.ids.includes(id)) continue
     const cells = across.map((other) => (side.part === "rows" ? [id, other] : [other, id]))
-    if (cells.some(([row, col]) => typedIn(change, row, col))) continue
+    if (cells.some(([row, col]) => typedIn(change, row, col))) {
+      stay.push(id)
+      continue
+    }
     for (const [row, col] of cells) change.block.delete(cellKey(row, col))
     for (const key of [...change.block.keys()]) if (key.startsWith(`prop:${side.part}.${id}.`)) change.block.delete(key)
   }
+  return stay
 }
 
 const sameCell = (a: Delta, b: Delta): boolean =>
@@ -105,7 +111,7 @@ function returning({ old, ids }: Side, present: string[], wrote: (line: number) 
   return ids.filter((id, i) => old.includes(id) && !present.includes(id) && wrote(i))
 }
 
-/** Gives the rows and columns that were put back. */
+/** Gives the rows and columns that are not as the writer left them: put back, or kept. */
 export function mergeTable(change: TableChange): string[] {
   const { block, before, after, shape } = change
   const columns = lines("columns", shape.columns, columnsOf(before), columnsOf(after))
@@ -133,8 +139,7 @@ export function mergeTable(change: TableChange): string[] {
       else mergeCell(change, [row, col], seen(r, c), after[r][c] ?? [])
     })
   })
-  removeLines(change, rows, present.columns)
-  removeLines(change, columns, tableShape(block).rows)
+  const stayed = [...removeLines(change, rows, present.columns), ...removeLines(change, columns, tableShape(block).rows)]
   fill(block)
-  return [...back]
+  return [...back, ...stayed]
 }

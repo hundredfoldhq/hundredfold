@@ -513,6 +513,29 @@ describe("what a review found", () => {
     },
   )
 
+  it.each([":\n\t>", "<\n\t>](", "|---|\n\t|---|", "a\n  - b"])("reads an item holding %j as one item", (words) => {
+    const server = note("- PH")
+    const text = textIn(blockWith(server, "PH"))
+    text.delete(0, 2)
+    text.insert(0, words)
+    const blocks = stored(server).size
+    saveNote(server, read(server), `${read(server).markdown}\n\nmore`, options)
+    expect(String(text)).toBe(words)
+    expect(stored(server).size).toBe(blocks + 1)
+  })
+
+  it.each(["$$a|b$$", "$x|y$", "[^1]|[x]", "<i|>"])("reads %s typed in a cell as it is", (words) => {
+    const server = note("| PH | x |\n| --- | --- |")
+    const cell = [...[...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:table")!.values()]
+    const text = cell.find((value) => String(value) === "PH") as Y.Text
+    text.delete(0, 2)
+    text.insert(0, words)
+    saveNote(server, read(server), `${read(server).markdown}\n\nmore`, options)
+    expect(String(text)).toBe(words)
+    const again = note(read(server).markdown)
+    expect(read(again).markdown).toBe(read(server).markdown)
+  })
+
   it("reads an address before a pipe in a cell as it is", () => {
     const server = note("| a |\n| --- |\n| http://x.example\\| |")
     const cell = [...[...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:table")!.values()]
@@ -786,6 +809,17 @@ describe("the keys that order a table", () => {
   })
 })
 
+describe("lines never shown", () => {
+  it.each([" ", "\t"])("go with the item the agent removes, though they hold %j", (spaces) => {
+    const server = note("- Parent line\n\nZed")
+    const { store, send } = editor(server)
+    const id = store.addBlock("affine:paragraph", { text: library.text(spaces) }, model(store, idOf(blockWith(server, "Parent line"))))
+    send()
+    expect(edit(server, () => "Zed")).toBe("Zed")
+    expect(stored(server).has(id)).toBe(false)
+  })
+})
+
 describe("a table put in another order", () => {
   it("moves the rows and columns, with what is in them", () => {
     const server = note("| Room | Work |\n| --- | --- |\n| Kitchen | Paint |\n| Hall | Shelves |\n| Porch | Sweep |")
@@ -840,11 +874,12 @@ describe("what a save must not take for its own", () => {
     const copy = new Y.Map<unknown>([...card.entries()].map(([key, value]) => [key, value instanceof Y.AbstractType ? value.clone() : value]))
     copy.set("sys:id", odd)
     const root = [...stored(server).values()].find((block) => block.get("sys:flavour") === "affine:page")!
+    const old = idOf(card)
     server.transact(() => {
       stored(server).set(odd, copy)
-      stored(server).delete(idOf(card))
+      stored(server).delete(old)
       const children = root.get("sys:children") as Y.Array<string>
-      children.delete(children.toArray().indexOf(idOf(card)))
+      children.delete(children.toArray().indexOf(old))
       children.push([odd])
     })
     const markdown = read(server).markdown

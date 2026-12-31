@@ -69,7 +69,10 @@ Each takes the one that loses nothing.
 | a line break within a paragraph | kept as a line break |
 | a numbered item that is also a task | a task |
 | a canvas block with more text after it | still the canvas block, when the note had one and the text holds just one |
-| a block the agent removed that somebody has written in since | kept |
+| a block the agent removed that somebody has written in since, captioned, or put something new under | kept, and the save says so (`broughtBack`) |
+| a block the agent removed that somebody has since moved something else under | removed. What was moved there takes its place |
+| empty blocks, which Markdown does not show, under one the agent removed | removed with it |
+| a new item under a parent that somebody has removed or turned into another kind | just after what took the parent's place, never above it |
 | a block, table row or column, or card the agent reworded that somebody has removed | put back with the agent's words, and the save says so (`broughtBack`), for the answer to the agent and the page. One the agent only emptied stays removed |
 | a canvas text or an arrow's label reworded after it was removed, with nothing left to draw it on | its words as a card, and said the same way |
 | the words of a block that was split or has changed kind | changed where they are now only if they stand exactly so: 16 characters or more, the same in what was read once and in the note once, all the text of a block made since the read, listed straight after the block they were split from, or where the replaced one was and of another kind. Otherwise the block counts as removed, which at worst leaves words twice |
@@ -81,7 +84,9 @@ Each takes the one that loses nothing.
 | a table row with more cells than the header, often from a pipe nobody escaped | the table is widened. No cell is dropped |
 | a reference definition | left out only where a link or picture carries its address. Of two of one name the first counts, and the other is kept as code |
 | a link with no words | the characters, so that the address stays |
-| a line that is only a link to one of the note's own files | that file, so renaming or moving the line renames or moves it |
+| a line that is only a link to one of the note's own files | what a line is comes from the block it was written from: a file's line stays that file, so renaming or moving it renames or moves the file, and a person's paragraph that links to one stays a paragraph. A new line is the file only if it is written exactly as the file is |
+| a table found under a list item or a quote, where the editor puts none | written after it |
+| the note's blocks do not form a tree just then, after two changes that did not fit | neither read nor saved by this module, and nothing changes. It does not repair: the gateway does, and answers `busy` meanwhile |
 | words that look like a task box or a picture | written escaped, so they read back as words |
 | a card the agent removed that somebody has moved something into, or captioned something in | kept |
 | somebody moved the block a new one was to go beside | it goes beside the next one that is still there, under what it was written under |

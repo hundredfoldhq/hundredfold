@@ -5,6 +5,7 @@
 import { createHash } from "node:crypto"
 import type * as Y from "yjs"
 import { nameOf, PAGE, writeCanvas, type CanvasBlock } from "./canvas.js"
+import { assertSound } from "./sound.js"
 import {
   addressOf,
   blocksOf,
@@ -54,7 +55,11 @@ export interface NoteRead {
   /** Every block the note held. One that is not here was added by somebody since. */
   blocks: string[]
   /** The note's pictures and files, by the address each is read at. */
-  files: Record<string, { source: string; attachment: boolean }>
+  files: Record<string, { source: string; attachment: boolean; name: string }>
+  /** Each picture's caption and file's name, by block, as stored: Markdown does not give every character back. */
+  titles: Record<string, string>
+  /** The blocks that were attached files: a line written from one is that file, and no other line is. */
+  attached: string[]
   /** The id of the entry that listed each block under its parent, which says where it was after it has gone. */
   listed: Record<string, [client: number, clock: number]>
   arrows: ReadArrow[]
@@ -90,9 +95,17 @@ export function noteFiles(doc: Y.Doc, options: FileAddresses): NoteRead["files"]
     const flavour = flavourOf(block)
     if (flavour !== "affine:image" && flavour !== "affine:attachment") continue
     const source = String(block.get("prop:sourceId") ?? "")
-    found[addressOf(block, options)] = { source, attachment: flavour === "affine:attachment" }
+    const name = String(block.get("prop:name") ?? "")
+    found[addressOf(block, options)] = { source, attachment: flavour === "affine:attachment", name }
   }
   return found
+}
+
+/** A picture's caption or a file's name, or null for any other block. */
+export function titleOf(block: YBlock): string | null {
+  const flavour = flavourOf(block)
+  if (flavour === "affine:image") return String(block.get("prop:caption") ?? "")
+  return flavour === "affine:attachment" ? String(block.get("prop:name") ?? "") : null
 }
 
 function listings(doc: Y.Doc): NoteRead["listed"] {
@@ -145,16 +158,24 @@ function canvasPart(doc: Y.Doc, files: FileAddresses, into: NoteRead): CanvasBlo
 }
 
 export function readNote(doc: Y.Doc, files: FileAddresses): NoteRead {
-  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], files: {}, listed: {}, arrows: [] }
+  assertSound(doc)
+  const read: NoteRead = { revision: "", markdown: "", page: {}, cards: {}, texts: {}, tables: {}, blocks: [], files: {}, titles: {}, attached: [], listed: {}, arrows: [] }
   read.blocks = [...blocksOf(doc).keys()]
   read.listed = listings(doc)
   read.files = noteFiles(doc, files)
+  read.attached = [...blocksOf(doc)].flatMap(([id, block]) => (flavourOf(block) === "affine:attachment" ? [id] : []))
+  read.titles = Object.fromEntries(
+    [...blocksOf(doc)].flatMap(([id, block]) => {
+      const title = titleOf(block)
+      return title === null ? [] : [[id, title]]
+    }),
+  )
   const page = part(doc, readPage(doc, files), read)
   read.page = page.owners
   const canvas = canvasPart(doc, files, read)
   const drawn = canvas.cards.length + canvas.texts.length + canvas.arrows.length > 0
   // Page code that would be taken for the canvas block is followed by the block itself, empty.
-  const looksLikeCanvas = /(^|\n)(`{3,}|~{3,})canvas[ \t]*\n(.*\n)*\2$/.test(page.markdown)
+  const looksLikeCanvas = /(^|\n)(`{3,}|~{3,})canvas[ \t]*\n([^\n]*\n)*\2$/.test(page.markdown)
   const block = drawn || looksLikeCanvas ? writeCanvas(canvas) : ""
   read.markdown = [page.markdown, block].filter(Boolean).join("\n\n")
   read.revision = revisionOf(read.markdown)

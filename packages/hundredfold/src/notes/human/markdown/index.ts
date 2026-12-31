@@ -8,18 +8,21 @@
  */
 import type * as Y from "yjs"
 import { ensurePageNote, ensureRoot, makeBlock, type Sources } from "./build.js"
-import { type CanvasBlock, splitCanvas } from "./canvas.js"
+import { type CanvasBlock, PAGE, splitCanvas } from "./canvas.js"
 import { type CanvasMerge, checkCanvas, mergeCanvas } from "./canvas-merge.js"
+import { type Judged, judgeFiles, type Part } from "./files.js"
 import { madeSince } from "./find-copy.js"
 import type { BroughtBack, MergeContext } from "./change.js"
 import { claim, type Container, mergeBlocks } from "./merge.js"
 import { type FileAddresses, idOf, pageNotes } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
 import { type NoteRead, noteFiles } from "./read.js"
+import { assertSound } from "./sound.js"
 import { Tree } from "./tree.js"
 import { type Block, plain } from "./types.js"
 
 export { CanvasLineError } from "./canvas.js"
+export { BrokenNoteError } from "./sound.js"
 export { type BroughtBack } from "./change.js"
 export { type FileAddresses } from "./note.js"
 export { type NoteRead, readNote, revisionOf } from "./read.js"
@@ -55,6 +58,8 @@ const NOTHING_READ: NoteRead = {
   tables: {},
   blocks: [],
   files: {},
+  titles: {},
+  attached: [],
   listed: {},
   arrows: [],
 }
@@ -63,10 +68,17 @@ interface Change {
   /** What was read, or nothing when the text is only added. */
   read: NoteRead
   before: { page: string; canvas: CanvasBlock | null }
-  after: { canvas: CanvasBlock | null }
-  blocks: Block[]
+  after: { page: string; canvas: CanvasBlock | null }
   addOnly: boolean
+  /** The page's blocks, where they have been read already. */
+  blocks?: Block[]
 }
+
+/** The page's Markdown and each card's, as parts that are read by themselves. */
+const parts = ({ page, canvas }: Change["after"]): Part[] => [
+  { part: PAGE, text: page },
+  ...(canvas?.cards ?? []).map((card) => ({ part: card.name, text: card.text })),
+]
 
 export interface Saved {
   /** What had been taken out since the read and is back, with the words the writer changed. */
@@ -74,16 +86,20 @@ export interface Saved {
 }
 
 /** Makes a change in one transaction, after making sure that all of it can be made. */
-function change(doc: Y.Doc, { read, before, after, blocks, addOnly }: Change, options: WriteOptions): Saved {
+function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given }: Change, options: WriteOptions): Saved {
+  // Files that are there now can be written for the first time, beside those there were.
+  const known = { ...read, files: { ...read.files, ...noteFiles(doc, options) } }
   const { sources, parsing } = filesOf(doc, options, read.files)
+  const judged: Judged = judgeFiles(known, parts(before), parts(after), parsing)
   const tree = new Tree(doc)
   const context: MergeContext = { tree, read, sources, since: madeSince(tree, read), broughtBack: [] }
   const canvas: CanvasMerge | null = after.canvas
-    ? { context, before: before.canvas, after: after.canvas, options: parsing, addOnly }
+    ? { context, before: before.canvas, after: after.canvas, judged, addOnly }
     : null
   if (canvas) checkCanvas(canvas)
+  const blocks = given ?? parse(after.page, judged.after(PAGE))
   doc.transact(() => {
-    const old = claim(parse(before.page, parsing), read.page)
+    const old = claim(parse(before.page, judged.before(PAGE)), read.page)
     mergeBlocks(context, pageContainer(doc), old, blocks)
     if (canvas) mergeCanvas(canvas)
   }, options.origin)
@@ -91,23 +107,24 @@ function change(doc: Y.Doc, { read, before, after, blocks, addOnly }: Change, op
 }
 
 /**
- * Merges what a writer sent, made against what they read, into the note as it is now. Throws `CanvasLineError`,
- * having changed nothing, when a line of the canvas block cannot be read or names nothing.
+ * Merges what a writer sent, made against what they read, into the note as it is now. Throws, having changed
+ * nothing: `CanvasLineError` when a line of the canvas block cannot be read or names nothing, `BrokenNoteError`
+ * when the note's blocks are no tree just now.
  */
 export function saveNote(doc: Y.Doc, read: NoteRead, markdown: string, options: WriteOptions): Saved {
   if (markdown === read.markdown) return { broughtBack: [] }
+  assertSound(doc)
   const before = splitCanvas(read.markdown)
   const sent = splitCanvas(markdown, before.canvas !== null)
-  const blocks = parse(sent.page, filesOf(doc, options, read.files).parsing)
-  return change(doc, { read, before, after: sent, blocks, addOnly: false }, options)
+  return change(doc, { read, before, after: sent, addOnly: false }, options)
 }
 
 /** Adds at the end of the page, and to the canvas. Nothing is changed or removed. */
 export function appendToNote(doc: Y.Doc, markdown: string, options: WriteOptions): void {
+  assertSound(doc)
   const sent = splitCanvas(markdown)
-  const blocks = parse(sent.page, filesOf(doc, options).parsing)
   const nothing = { page: "", canvas: null }
-  change(doc, { read: NOTHING_READ, before: nothing, after: sent, blocks, addOnly: true }, options)
+  change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true }, options)
 }
 
 /** A first heading that says what the title already says. */
@@ -123,13 +140,14 @@ export function writeNote(doc: Y.Doc, note: { title: string; markdown: string },
   if (sent.canvas) {
     const context = { tree: new Tree(doc), read: NOTHING_READ } as MergeContext
     const { parsing } = filesOf(doc, options)
-    checkCanvas({ context, before: null, after: sent.canvas, options: parsing, addOnly: true })
+    const judged = judgeFiles(NOTHING_READ, [], [], parsing)
+    checkCanvas({ context, before: null, after: sent.canvas, judged, addOnly: true })
   }
   doc.transact(() => {
     ensureRoot(doc, note.title)
     const card = ensurePageNote(doc)
     const nothing = { page: "", canvas: null }
-    change(doc, { read: NOTHING_READ, before: nothing, after: sent, blocks, addOnly: true }, options)
+    change(doc, { read: NOTHING_READ, before: nothing, after: sent, addOnly: true, blocks }, options)
     // The editor needs a line to type on.
     if (!blocks.length) {
       const line = { kind: "paragraph" as const, type: "text" as const, text: [], children: [] }

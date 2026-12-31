@@ -47,10 +47,11 @@ export class CanvasLineError extends Error {
 
 const NAME = "[A-Za-z0-9_-]+"
 const PLAIN_NAME = new RegExp(`^${NAME}$`)
-const WORDS = new RegExp(`^\\s*(card|text)\\s+(${NAME})\\s*:(?: (.*))?$`)
-const ARROW = new RegExp(`^\\s*arrow\\s+(${NAME})\\s*->\\s*(${NAME})\\s*(?::(?: (.*?))?)?\\s*$`)
+const WORDS = new RegExp(`^\\s*(card|text)\\s+(${NAME})\\s*:(?: ([\\s\\S]*))?$`)
+const ARROW = new RegExp(`^\\s*arrow\\s+(${NAME})\\s*->\\s*(${NAME})\\s*(?::(?: ([\\s\\S]*?))?)?\\s*$`)
 
-const escapeLine = (text: string): string => text.replace(/\\/g, "\\\\").replace(/\n/g, "\\n")
+const escapeLine = (text: string): string =>
+  text.replace(/\\/g, "\\\\").replace(/\r\n?|\n/g, "\\n").replaceAll("\0", "\uFFFD")
 
 const unescapeLine = (line: string): string =>
   line.replace(/\\(\\|n)/g, (_, found) => (found === "n" ? "\n" : "\\"))
@@ -84,7 +85,7 @@ function readLine(into: CanvasBlock, line: string, number: number): void {
   into.arrows.push({ from: arrow[1], to: arrow[2], label: unescapeLine(arrow[3] ?? ""), line: number })
 }
 
-const FENCE = /^ {0,3}(`{3,}|~{3,})(.*)$/
+const FENCE = /^ {0,3}(`{3,}|~{3,})([\s\S]*)$/
 
 interface Fenced {
   /** The lines of its opening and closing fences. */

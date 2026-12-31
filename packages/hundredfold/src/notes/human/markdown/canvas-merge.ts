@@ -8,19 +8,20 @@ import { type ArrowLine, type CanvasBlock, CanvasLineError, type CardLine, nameO
 import type { MergeContext } from "./change.js"
 import { claim, type Container, mergeBlocks, retitled, touched } from "./merge.js"
 import { blocksOf, cardNotes, childrenOf, idOf, pageNotes, surfaceOf, type YBlock } from "./note.js"
-import { parse, type ParseOptions } from "./parse.js"
+import type { Judged } from "./files.js"
+import { parse } from "./parse.js"
 import { boxes, freeBox, heightFor, xywh } from "./place-card.js"
 import { namedArrows, type ReadArrow, wordsOf } from "./read.js"
 import { arrows, canvasWords, elementsOf } from "./surface.js"
 import { addWords, mergeString, mergeText, target, writtenSince } from "./text-merge.js"
-import { flatten } from "./types.js"
 
 export interface CanvasMerge {
   context: MergeContext
   /** The canvas block that was read, or null when there was none. */
   before: CanvasBlock | null
   after: CanvasBlock
-  options: ParseOptions
+  /** How each card's Markdown is read, as it was and as it is sent. */
+  judged: Judged
   /** Appended lines only add. */
   addOnly: boolean
 }
@@ -104,9 +105,9 @@ export function checkCanvas(merge: CanvasMerge): void {
 
 const cardContainer = (id: string): Container => ({ holders: () => [id], lastHolder: () => id })
 
-function fillCard(merge: CanvasMerge, note: YBlock, text: string): void {
+function fillCard(merge: CanvasMerge, note: YBlock, { name, text }: CardLine): void {
   const { tree, sources } = merge.context
-  mergeBlocks(merge.context, cardContainer(idOf(note)), [], parse(text, merge.options))
+  mergeBlocks(merge.context, cardContainer(idOf(note)), [], parse(text, merge.judged.after(name)))
   // The editor needs a line to type on.
   if (childrenOf(tree.doc, note).length) return
   const line = { kind: "paragraph" as const, type: "text" as const, text: [], children: [] }
@@ -123,7 +124,7 @@ function addCard(merge: CanvasMerge, card: CardLine, names: Map<string, string>)
   const note = addNote(doc, "edgeless", xywh(freeBox(doc, beside, heightFor(card.text))))
   merge.context.tree.adopt(idOf(note))
   names.set(card.name, idOf(note))
-  fillCard(merge, note, card.text)
+  fillCard(merge, note, card)
   return idOf(note)
 }
 
@@ -139,8 +140,8 @@ function changeCard(merge: CanvasMerge, card: CardLine, was: CardLine, names: Ma
     if (card.text) broughtBack(merge, card.name, addCard(merge, card, names))
     return
   }
-  const before = claim(parse(was.text, merge.options), merge.context.read.cards[card.name] ?? {})
-  mergeBlocks(merge.context, cardContainer(idOf(note)), before, parse(card.text, merge.options))
+  const before = claim(parse(was.text, merge.judged.before(card.name)), merge.context.read.cards[card.name] ?? {})
+  mergeBlocks(merge.context, cardContainer(idOf(note)), before, parse(card.text, merge.judged.after(card.name)))
 }
 
 /** Takes out everything a card holds, and the card. */
@@ -163,13 +164,12 @@ function dropArrows(merge: CanvasMerge, id: string): void {
 function removeCard(merge: CanvasMerge, card: CardLine): void {
   const { tree, read } = merge.context
   const note = cardNamed(tree.doc, card.name)
-  if (!note || touched(merge.context, note)) return
-  const old = flatten(claim(parse(card.text, merge.options), read.cards[card.name] ?? {}))
-  const captioned = old.some(({ block }) => {
-    const now = block.id === undefined ? undefined : tree.block(block.id)
-    return now !== undefined && retitled(now, block)
+  if (!note) return
+  const captioned = Object.values(read.cards[card.name] ?? {}).some((id) => {
+    const now = tree.block(id)
+    return now !== undefined && retitled(now, read)
   })
-  if (captioned) return
+  if (captioned || touched(merge.context, note, true)) return broughtBack(merge, idOf(note), idOf(note))
   const id = idOf(note)
   empty(merge, note)
   dropArrows(merge, id)
@@ -273,6 +273,7 @@ function removeArrow(merge: CanvasMerge, read: ReadArrow): void {
   const elements = elementsOf(merge.context.tree.doc)
   const text = elements?.get(read.id)?.get("text")
   if (!writtenSince(text instanceof Y.Text ? text : null, merge.context.read.texts[read.id])) elements?.delete(read.id)
+  else broughtBack(merge, read.id, read.id)
 }
 
 /** Inside a transaction, after `checkCanvas`. */

@@ -3,10 +3,12 @@
  * place, new ones put where they were written, moved ones moved, and removed ones removed unless somebody has
  * written in them since.
  */
+import type * as Y from "yjs"
 import { align, type Item } from "./align.js"
 import { changeBlock, type Changed, deltaFor, type MergeContext } from "./change.js"
 import { makeBlock } from "./build.js"
-import { childIds, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
+import { type NoteRead, type ReadText, titleOf } from "./read.js"
+import { childIds, flavourOf, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
 import { writtenSince } from "./text-merge.js"
 import { type Block, flatten, plain } from "./types.js"
 import { entries } from "./ytext.js"
@@ -152,6 +154,26 @@ function follow(merge: Merge, id: string, holders: Set<string>, before: string |
   return true
 }
 
+/** The next block written after `j` that stays where it is, at whatever depth. */
+function following(merge: Merge, j: number): string | undefined {
+  for (let k = j + 1; k < merge.next.length; k++) {
+    const id = merge.pairs.has(k) && !merge.moved.has(k) ? merge.ids.get(k) : undefined
+    if (present(merge, id)) return id
+  }
+  return undefined
+}
+
+/**
+ * A block whose holder somebody has taken out, or turned into another kind, goes just before what was written after
+ * it, however deep that now stands, or else at the end: never above what took the holder's place.
+ */
+function orphan(merge: Merge, j: number, holders: Set<string>, after: string | undefined): void {
+  const { tree } = merge.context
+  const later = after ?? following(merge, j)
+  if (later !== undefined && climb(merge, later, holders) !== undefined) tree.beside(merge.ids.get(j)!, later, "before")
+  else tree.push(merge.ids.get(j)!, merge.container.lastHolder())
+}
+
 /** Puts a block beside a neighbour in what was written, or, with none, at the end of what it is under. */
 function beside(merge: Merge, j: number, before: string | undefined, after: string | undefined): void {
   const { tree } = merge.context
@@ -159,6 +181,7 @@ function beside(merge: Merge, j: number, before: string | undefined, after: stri
   const above = merge.ids.get(merge.parents[j])
   const holders = new Set(above === undefined ? merge.container.holders() : [above])
   if (follow(merge, id, holders, before, after)) return
+  if (above === undefined && merge.parents[j] >= 0) return orphan(merge, j, holders, after)
   const next = after === undefined ? undefined : climb(merge, after, holders)
   if (next !== undefined) return tree.beside(id, next, "before")
   // With nothing above it to go under, it follows whatever was written before it.
@@ -192,39 +215,74 @@ function arrange(merge: Merge, gone: Set<number>): void {
   })
 }
 
-/** Whether somebody else has put anything in the block, or under it, since it was read. */
-export function touched({ tree, read }: MergeContext, block: YBlock): boolean {
+/**
+ * Whether somebody else has written in the block, or put something new under it, since it was read. `movedIn` counts
+ * what was moved there from somewhere else too: a card goes with everything in it, a block leaves what is under it.
+ */
+export function touched(context: MergeContext, block: YBlock, movedIn = false): boolean {
+  const { tree, read } = context
   const id = idOf(block)
-  if (writtenSince(textOf(block), read.texts[id])) return true
+  // Spaces alone are no words, and what was never shown, an empty line say, has no record to compare with.
+  const written = (text: Y.Text | null, was: ReadText | undefined) => Boolean(text?.toString().trim()) && writtenSince(text, was)
+  if (written(textOf(block), read.texts[id])) return true
   if (read.tables[id]) {
     const { rows, columns } = tableShape(block)
     const typed = (row: string, column: string) =>
-      writtenSince(textOf(block, cellKey(row, column)), read.texts[`${id}#${row}:${column}`])
+      written(textOf(block, cellKey(row, column)), read.texts[`${id}#${row}:${column}`])
     if (rows.some((row) => columns.some((column) => typed(row, column)))) return true
   }
   return entries(childIds(block)).some((entry) => {
     if (!("value" in entry)) return false
-    // New here, or moved in from somewhere else: either way it was not under this block when it was read.
     const was = read.listed[entry.value]
-    if (!was || was[0] !== entry.id[0] || was[1] !== entry.id[1]) return true
+    if (!was) return true
+    // Listed anew, it was moved there: it was read under something else.
+    if (was[0] !== entry.id[0] || was[1] !== entry.id[1]) return movedIn
     const child = tree.block(entry.value)
-    return child !== undefined && touched({ tree, read } as MergeContext, child)
+    return child !== undefined && touched(context, child, movedIn)
   })
 }
 
-/** A caption or a file's name that is no longer what was read. */
-export function retitled(block: YBlock, was: Block): boolean {
-  if (was.kind === "image") return String(block.get("prop:caption") ?? "") !== was.caption
-  return was.kind === "file" && String(block.get("prop:name") ?? "") !== was.name
+/** A block that says nothing, which Markdown does not show. */
+function empty(block: YBlock): boolean {
+  const flavour = flavourOf(block)
+  if (flavour === "affine:image") return !block.get("prop:sourceId") && !block.get("prop:caption")
+  if (flavour === "affine:table") return !tableShape(block).columns.length
+  const quiet = flavour === "affine:paragraph" && (block.get("prop:type") ?? "text") === "text"
+  return quiet && !textOf(block)?.toString().trim()
 }
 
+/**
+ * Takes out the empty blocks under one that is going: the writer was never shown them, so they go with it. One
+ * somebody has written in since is not empty any more.
+ */
+function clearEmpty(context: MergeContext, block: YBlock): void {
+  for (const id of childIds(block).toArray()) {
+    const child = context.tree.block(id)
+    if (!child || !context.read.listed[id] || !empty(child)) continue
+    clearEmpty(context, child)
+    // What it still holds that has words takes its place.
+    context.tree.remove(id)
+  }
+}
+
+/** A caption or a file's name that somebody has changed since it was read. */
+export function retitled(block: YBlock, read: NoteRead): boolean {
+  const title = titleOf(block)
+  return title !== null && title !== (read.titles[idOf(block)] ?? "")
+}
+
+/** Takes out what the writer removed, but for what somebody has written in since, which the writer is told of. */
 function takeOut(merge: Merge): void {
+  const { context } = merge
   const kept = new Set(merge.pairs.values())
   for (let i = merge.old.length - 1; i >= 0; i--) {
     if (kept.has(i)) continue
     const was = merge.old[i].block
-    const block = merge.context.tree.block(was.id!)
-    if (block && !retitled(block, was) && !touched(merge.context, block)) merge.context.tree.remove(was.id!)
+    const block = context.tree.block(was.id!)
+    if (!block) continue
+    clearEmpty(context, block)
+    if (retitled(block, context.read) || touched(context, block)) context.broughtBack.push({ was: was.id!, now: was.id! })
+    else context.tree.remove(was.id!)
   }
 }
 

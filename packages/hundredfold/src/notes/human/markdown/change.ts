@@ -11,8 +11,9 @@ import type { Tree } from "./tree.js"
 import { idRuns, unitKeys } from "./ytext.js"
 
 /**
- * Words the writer changed whose place somebody had taken out since: they are put back, so that nothing written is
- * dropped, and whoever saves is told, to tell the writer and the person.
+ * Where a note could not be left as the writer had it, so as to lose nothing: words they changed whose place somebody
+ * had taken out are put back, and what they removed that somebody had written in stays, and then `was` and `now` are
+ * the same. Whoever saves is told, to tell the writer and the person.
  */
 export interface BroughtBack {
   /** What it was read as: a block's or an element's id, a card's name, or a table's id, `#` and a row or column. */

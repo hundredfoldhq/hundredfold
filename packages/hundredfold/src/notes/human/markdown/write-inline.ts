@@ -54,7 +54,10 @@ function codeSpan(text: string): string {
 }
 
 export function destination(address: string): string {
-  return /[\s()<>]/.test(address) ? `<${address.replace(/[<>\n]/g, (c) => encodeURIComponent(c))}>` : address
+  // eslint-disable-next-line no-control-regex
+  if (!/[\s()<>\u0000-\u001f]/.test(address)) return address
+  // eslint-disable-next-line no-control-regex
+  return `<${address.replace(/[<>\u0000-\u001f\u2028\u2029]/g, (c) => encodeURIComponent(c))}>`
 }
 
 const WRAPS = ["link", "bold", "italic", "strike"] as const
@@ -87,8 +90,8 @@ function marked(delta: Delta, depth: number, all: string, escape: Escape): strin
 
 /** The runs with each newline in a run of its own unmarked, so that no mark is opened on one line and left open. */
 const codeOnOneLine = (delta: Delta): Delta =>
-  tidy(delta.flatMap((run) => (run.attributes?.code && run.insert.includes("\n")
-    ? run.insert.split(/(\n)/).map((insert) => ({ insert, ...(insert !== "\n" && { attributes: run.attributes }) }))
+  tidy(delta.flatMap((run) => (run.attributes?.code && /[\r\n]/.test(run.insert)
+    ? run.insert.split(/([\r\n])/).map((insert) => ({ insert, ...(!/^[\r\n]$/.test(insert) && { attributes: run.attributes }) }))
     : [run])))
 
 /** Real line breaks where both sides have words; elsewhere the character written out, which no block start can hide. */
@@ -98,14 +101,16 @@ function lines(text: string, options: InlineOptions): string {
   return parts.reduce((out, part, i) => {
     if (i === 0) return part
     const soft = parts[i - 1].trim() !== "" && part.trim() !== ""
-    return soft ? `${out}\n${startOfLine(part)}` : `${out}&#10;${part}`
+    // Space before a continuation line is dropped when read, and would hide what it starts with from the check.
+    return soft ? `${out}\n${startOfLine(part.replace(/^[ \t]+/, ""))}` : `${out}&#10;${part}`
   }, "")
 }
 
 function attempt(delta: Delta, escape: Escape, options: InlineOptions): string {
   const text = lines(marked(delta, 0, plain(delta), escape), options)
   // Space at either end of a block is dropped when read, so it is not written: a save finds its way by the words.
-  const kept = startOfLine(text.trim())
+  // A bare carriage return would end the line, and every line after it would be taken for another block's.
+  const kept = startOfLine(text.trim()).replace(/\r/g, "&#13;")
   return options.table ? kept.replace(/(?<!\\)\|/g, "\\|") : kept
 }
 

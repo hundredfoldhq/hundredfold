@@ -20,6 +20,16 @@ export interface ParseOptions {
   isNoteFile?: (address: string) => boolean
   /** Whether it is one of the note's attached files. */
   isAttachment?: (address: string) => boolean
+  /** Whether a line that is only a link to one is that file. Without this, such a line is words. */
+  isFileLine?: (link: FileLink) => boolean
+}
+
+export interface FileLink {
+  /** Where the link stands in the Markdown, both from 1. */
+  line: number
+  at: number
+  address: string
+  name: string
 }
 
 interface Context extends Source, ParseOptions {
@@ -57,23 +67,28 @@ function picture(context: Context, node: PhrasingContent): Block | null {
   return { kind: "image", address: target.url, caption, line: node.position!.start.line, children: [] }
 }
 
-/** A link to one of the note's own attached files. */
-function attached(context: Context, node: PhrasingContent): Block | null {
+/** A link to one of the note's own attached files, which may or may not stand for the file. */
+function fileLink(context: Context, node: PhrasingContent): FileLink | null {
   if (node.type !== "link" || node.title || !context.isAttachment?.(node.url)) return null
-  const name = plain(inline(context, node.children))
-  return { kind: "file", address: node.url, name, line: node.position!.start.line, children: [] }
+  const { line, column: at } = node.position!.start
+  return { line, at, address: node.url, name: plain(inline(context, node.children)) }
 }
 
-/** A paragraph that is nothing but pictures and files, one to a line or side by side, or null. */
-function pictures(context: Context, node: Paragraph): Block[] | null {
-  const blocks: Block[] = []
-  for (const child of node.children) {
-    if ((child.type === "text" && child.value.trim() === "") || child.type === "break") continue
-    const found = picture(context, child) ?? attached(context, child)
-    if (!found) return null
-    blocks.push(found)
-  }
-  return blocks.length ? blocks : null
+const blank = (child: PhrasingContent): boolean => (child.type === "text" && child.value.trim() === "") || child.type === "break"
+
+/**
+ * A paragraph that is nothing but pictures and, where `files` may stand, files, one to a line or side by side, or
+ * null.
+ */
+function pictures(context: Context, node: Paragraph, files = true): Block[] | null {
+  const found = node.children
+    .filter((child) => !blank(child))
+    .map((child) => picture(context, child) ?? (files ? fileLink(context, child) : null))
+  // A line is asked about only when the whole paragraph could be read this way.
+  if (!found.length || !found.every((one) => one !== null && ("kind" in one || context.isFileLine?.(one)))) return null
+  return found.map((one) =>
+    "kind" in one! ? one : { kind: "file", address: one!.address, name: one!.name, line: one!.line, children: [] },
+  )
 }
 
 function paragraph(context: Context, node: Paragraph, type: "text" | "quote"): Block[] {
@@ -110,7 +125,8 @@ const listType = (list: List, node: ListItem): ListType => {
 function item(context: Context, list: List, node: ListItem, index: number): Block {
   if (holdsTable(node)) return kept(context, node)
   const [first, ...rest] = node.children
-  const own = first?.type === "paragraph" && !pictures(context, first) ? first : null
+  // An item's first line is never a file: one under an item with no words has a placeholder above it.
+  const own = first?.type === "paragraph" && !pictures(context, first, false) ? first : null
   const type = listType(list, node)
   return {
     kind: "list",
@@ -123,18 +139,9 @@ function item(context: Context, list: List, node: ListItem, index: number): Bloc
   }
 }
 
-/** A bare address takes the backslash of the pipe after it for its own. A cell's `\\|` is a pipe wherever it stands. */
-const unpiped = (delta: Delta): Delta =>
-  delta.map((run) => {
-    const link = run.attributes?.link
-    if (!link?.includes("\\|")) return run
-    const plainPipe = (text: string): string => text.replaceAll("\\|", "|")
-    return { insert: plainPipe(run.insert), attributes: { ...run.attributes, link: plainPipe(link) } }
-  })
-
 /** A row longer than the header, often by a pipe nobody escaped, widens the table: none of it is dropped. */
 function table(context: Context, node: Table): Block {
-  const rows = node.children.map((row) => row.children.map((cell) => unpiped(inline(context, cell.children))))
+  const rows = node.children.map((row) => row.children.map((cell) => inline({ ...context, cell: true }, cell.children)))
   const width = Math.max(...rows.map((row) => row.length))
   const full = rows.map((row) => [...row, ...Array.from({ length: width - row.length }, () => [])])
   return { kind: "table", rows: full, line: lineOf(node), children: [] }

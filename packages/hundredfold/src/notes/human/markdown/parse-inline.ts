@@ -10,6 +10,8 @@ export interface Definition {
 
 export interface Source {
   markdown: string
+  /** In a table's cell a `\\|` is a pipe before anything else reads it. */
+  cell?: boolean
   /** Where each reference definition points, by its identifier. */
   definitions: Map<string, Definition>
   /** The definitions that live on in a link or a picture, and those something still points at in its characters. */
@@ -22,7 +24,8 @@ export function written(source: Source, node: RootContent | PhrasingContent): st
   const { start, end } = node.position!
   const [first, ...rest] = source.markdown.slice(start.offset, end.offset).split("\n")
   const prefix = start.column - 1
-  return [first, ...rest.map((line) => line.slice(/^[ \t>]*/.exec(line.slice(0, prefix))![0].length))].join("\n")
+  const own = [first, ...rest.map((line) => line.slice(/^[ \t>]*/.exec(line.slice(0, prefix))![0].length))].join("\n")
+  return source.cell ? own.replaceAll("\\|", "|") : own
 }
 
 /** Notes what the characters of `node` point at, so that the definitions they need are kept beside them. */
@@ -45,6 +48,20 @@ const run = (insert: string, marks: Marks): Delta => [
 ]
 
 /**
+ * A bare address written in a cell takes the backslash of the pipe after it for its own. One made a link of after
+ * reading has no place in the source, and its backslashes are real.
+ */
+function unpiped(source: Source, node: PhrasingContent, delta: Delta): Delta {
+  if (!source.cell || !node.position) return delta
+  const plainPipe = (text: string): string => text.replaceAll("\\|", "|")
+  return delta.map(({ insert, attributes }) =>
+    attributes?.link?.includes("\\|")
+      ? { insert: plainPipe(insert), attributes: { ...attributes, link: plainPipe(attributes.link) } }
+      : { insert, ...(attributes && { attributes }) },
+  )
+}
+
+/**
  * A link that would lose words as a link (a title, or no words to carry the address) or lead somewhere the editor
  * does not allow stays as written.
  */
@@ -55,7 +72,7 @@ function link(source: Source, node: PhrasingContent, marks: Marks): Delta {
   const linked = address === null ? [] : inline(source, node.children, { ...marks, link: address })
   if (linked.length) {
     if (node.type === "linkReference") source.consumed.add(target!)
-    return linked
+    return unpiped(source, node, linked)
   }
   // A bare address the reader made a link of by itself has no place of its own: its words are all there is of it.
   return node.position ? run(characters(source, node), marks) : inline(source, node.children, marks)

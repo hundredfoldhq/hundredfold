@@ -30,10 +30,13 @@ function silent(block: Block): boolean {
  */
 function writable(blocks: Block[]): Block[] {
   return blocks.flatMap((block) => {
-    const holds = block.kind === "list" || isQuote(block)
+    const holds = !silent(block) && (block.kind === "list" || isQuote(block))
     const children = writable(block.children)
-    const own = silent(block) ? [] : [{ ...block, children: holds ? children : [] }]
-    return holds && own.length ? own : [...own, ...children]
+    if (silent(block)) return children
+    // A table stands only directly in a note, so one found under an item or a quote is written after it.
+    const under = holds ? children.filter((child) => child.kind !== "table") : []
+    const after = holds ? children.filter((child) => child.kind === "table") : children
+    return [{ ...block, children: under }, ...after]
   })
 }
 
@@ -83,7 +86,9 @@ function item(block: Block & { kind: "list" }, number: number): Line[] {
   const [first, ...more] = own.split("\n")
   const head = [{ text: (mark + first).trimEnd(), id: block.id }, ...indent(more.map((text) => ({ text })), " ".repeat(width))]
   const rest = numbered(block.children).flatMap(({ block: child, number }, i) => {
-    const afterWords = i === 0 ? own !== "" : block.children[i - 1].kind === "paragraph"
+    // The line above is words, a picture or the like, unless it is an item with nothing under it.
+    const before = block.children[i - 1]
+    const afterWords = before ? !(before.kind === "list" && !before.children.length) : own !== ""
     const tight = child.kind === "list" && (!afterWords || followsWords(child, number))
     const gap = tight || (!own && i === 0) ? [] : [{ text: "" }]
     return [...gap, ...writeBlock(child, number)]
@@ -113,7 +118,7 @@ function code(block: Block & { kind: "code" }): Line[] {
   const tick = info.includes("`") ? "~" : "`"
   const runs = block.code.match(new RegExp(`^ {0,3}${tick}{3,}`, "gm")) ?? []
   const fence = tick.repeat(Math.max(3, ...runs.map((run) => run.trim().length + 1)))
-  return owned([fence + info, ...(block.code === "" ? [] : block.code.split("\n")), fence], block.id)
+  return owned([fence + info, ...(block.code === "" ? [] : block.code.split(/\r\n|\r|\n/)), fence], block.id)
 }
 
 function row(cells: Delta[]): string {
@@ -146,7 +151,7 @@ function writeBlock(block: Block, number = 0): Line[] {
     case "divider":
       return owned(["---"], block.id)
     case "image": {
-      const caption = block.caption.replace(/[\\[\]]/g, "\\$&").replace(/\n/g, "&#10;")
+      const caption = block.caption.replace(/[\\[\]]/g, "\\$&").replace(/\n/g, "&#10;").replace(/\r/g, "&#13;")
       return owned([`![${caption}](${destination(block.address)})`], block.id)
     }
     case "file":
@@ -164,5 +169,6 @@ export function write(blocks: Block[]): Written {
   all.forEach((line, i) => {
     if (line.id) owners[i + 1] = line.id
   })
-  return { markdown: all.map((line) => line.text).join("\n"), owners }
+  // A null character is read back as this, so it is written as it.
+  return { markdown: all.map((line) => line.text).join("\n").replaceAll("\0", "\uFFFD"), owners }
 }
