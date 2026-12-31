@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import * as Y from "yjs"
 import { type BlockSuite, loadBlockSuite, type Store } from "../../__tests__/blocksuite.js"
-import { appendToNote, CanvasLineError, saveNote, writeNote } from "../index.js"
+import { appendToNote, CanvasLineError, readNote, saveNote, writeNote, type WriteOptions } from "../index.js"
 import { blockWith, edit, idOf, note, options, read, save, type Stored, stored, textIn } from "./fixtures.js"
 
 let library: BlockSuite
@@ -599,6 +599,30 @@ describe("what a review found", () => {
     edit(server, () => "Zed\n\n[final.pdf](/api/human-notes/n1/files/src1)")
     expect(read(server).markdown).toBe("Zed\n\n[final.pdf](/api/human-notes/n1/files/src1)")
     expect([...stored(server).values()].filter((block) => block.get("sys:flavour") === "affine:attachment")).toHaveLength(1)
+  })
+
+  it.each([["above", true], ["below", false]])("keeps a link to a file and the file in place when they come to read alike, the link %s", (_, linkFirst) => {
+    const full: WriteOptions = { fileAddress: (source) => `https://gateway.example/notes/n1/files/${source}` }
+    const address = full.fileAddress("src1")
+    const doc = new Y.Doc()
+    writeNote(doc, { title: "Plan", markdown: "Zed\n\nlinked\n\nbetween" }, full)
+    const holder = [...stored(doc).values()].find((block) => block.get("sys:flavour") === "affine:note")!
+    const ids = holder.get("sys:children") as Y.Array<string>
+    const paragraph = ids.get(1)
+    const file = new Y.Map<unknown>([["sys:id", "file1"], ["sys:flavour", "affine:attachment"], ["sys:version", 1], ["sys:children", new Y.Array()], ["prop:name", "report.pdf"], ["prop:sourceId", "src1"]])
+    doc.transact(() => {
+      const text = stored(doc).get(paragraph)!.get("prop:text") as Y.Text
+      text.delete(0, text.length)
+      text.insert(0, "the report", { link: address })
+      stored(doc).set("file1", file)
+      ids.insert(linkFirst ? ids.length : 1, ["file1"])
+    })
+    const order = ids.toArray()
+    const was = readNote(doc, full)
+    saveNote(doc, was, was.markdown.replace("[the report]", "[report.pdf]"), full)
+    expect(ids.toArray()).toEqual(order)
+    expect(String(stored(doc).get(paragraph)!.get("prop:text"))).toBe("report.pdf")
+    expect(file.get("prop:name")).toBe("report.pdf")
   })
 
   it("keeps what somebody added under an item above it when it is turned into code", () => {

@@ -47,7 +47,10 @@ function carried(read: Line[], sent: Line[], written: (line: Line) => boolean): 
     const at = from.has(line) ? -1 : left.findIndex(match)
     if (at >= 0) from.set(line, left.splice(at, 1)[0])
   }
-  for (const line of sent) claim(line, (was) => was.address === line.address && was.name === line.name)
+  const same = (line: Line) => (was: Line) => was.address === line.address && was.name === line.name
+  // In its own place first: of two lines that now read alike, the one still there is the one it was.
+  sent.forEach((line, i) => claim(line, (was) => was === read[i] && same(line)(was)))
+  for (const line of sent) claim(line, same(line))
   for (const line of sent) claim(line, (was) => was.address === line.address)
   return new Set(sent.filter((line) => from.get(line)?.file ?? written(line)).map((line) => keyOf(line.part, line)))
 }
