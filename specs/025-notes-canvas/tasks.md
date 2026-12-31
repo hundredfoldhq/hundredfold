@@ -141,7 +141,9 @@ Nothing shows a note until this stage is reviewed.
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
 - [ ] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
-      10,000 blocks), with the same records to the byte. Before T022. Then two cases an undo gets wrong without saying so:
+      10,000 blocks), with the same records to the byte. Before T022. Then a limit on the recorder's own work: a change past it
+      is kept without a record, history says it cannot be undone by itself, and a version from just before it is kept (T021).
+      Also before T022. Then two cases an undo gets wrong without saying so:
       put right, or reported.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
