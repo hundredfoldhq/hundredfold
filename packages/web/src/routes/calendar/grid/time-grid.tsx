@@ -45,7 +45,7 @@ export function TimeGrid(props: TimeGridProps) {
           ? <PhoneStrips day={days[0]!} data={data} owner={owner} columns={columns} onOpen={onOpenDue} />
           : <Strips key={days[0]!.day} days={days} data={data} owner={owner} columns={columns} alone={alone} />)}
       </div>
-      <div ref={scroller} data-testid={bare ? "hours-frame" : "hours-scroll"} data-cal-hours="" data-scrollable={keepsPlace} className="cal-scroll" role="region" aria-label="Hours, midnight to midnight" tabIndex={bare ? 0 : undefined}>
+      <div ref={scroller} data-testid={bare ? "hours-frame" : "hours-scroll"} data-cal-hours="" {...keepsPlace} className="cal-scroll" role="region" aria-label="Hours, midnight to midnight" tabIndex={bare ? 0 : undefined}>
         <div className="cal-hours" style={hoursStyle(columns, pxPerHour, gutter)}>
           <HourNames now={now} zone={zone} today={days.some((day) => day.isToday)} />
           {days.map((day) => <DayColumn key={day.day} {...props} window={FULL_DAY} day={day} slots={api} alone={alone} />)}

@@ -3,7 +3,10 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { MemoryRouter, Route, Routes } from "react-router-dom"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { WorkItemDetailWire } from "@/lib/api"
-import TaskPage from "../task-page/task-page"
+import TaskPage, { TaskView } from "../task-page/task-page"
+import { clearComposerFocusRequests, requestComposerFocus } from "../task-page/composer-focus"
+import { forgetSection } from "../task-page/kept-section"
+import { openTaskTab } from "./fixtures/task-wire"
 import "@/test/preload-menus"
 
 /* Changing a property beside a Todo leaves the page beside it alone. Its text built anew, or its scroll container a query
@@ -89,5 +92,45 @@ describe("a Todo's page while its properties change", () => {
     )
     await screen.findByText("words")
     expect(screen.getByTestId("task-page-scroll").className).not.toContain("@container")
+  })
+})
+
+describe("a Todo's tab that comes back", () => {
+  const tab = () => render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter><TaskView todoId="TSK-12" embedded /></MemoryRouter>
+    </QueryClientProvider>,
+  )
+  const selected = async (name: RegExp) => expect((await screen.findByRole("tab", { name })).getAttribute("aria-selected")).toBe("true")
+
+  beforeEach(() => {
+    getWorkItem.mockResolvedValue(detail(null))
+    forgetSection("TSK-12")
+    clearComposerFocusRequests()
+  })
+
+  it("is on the section it was left on, until the tab is closed", async () => {
+    const first = tab()
+    await selected(/Comments/)
+    await openTaskTab("Activity")
+    await selected(/Activity/)
+    first.unmount()
+    const second = tab()
+    await selected(/Activity/)
+    second.unmount()
+    forgetSection("TSK-12")
+    tab()
+    await selected(/Comments/)
+  })
+
+  it("is on Comments when it opens for a comment to be written", async () => {
+    const first = tab()
+    await selected(/Comments/)
+    await openTaskTab("Activity")
+    await selected(/Activity/)
+    first.unmount()
+    requestComposerFocus("TSK-12")
+    tab()
+    await selected(/Comments/)
   })
 })

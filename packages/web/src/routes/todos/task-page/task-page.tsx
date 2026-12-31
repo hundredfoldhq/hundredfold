@@ -60,7 +60,8 @@ import { SessionTreePanel, sessionTreeCount } from "./session-tree"
 import { TodoDetachProvider } from "./todo-detach"
 import { TaskTabs, type TaskTabCounts, type TaskTabId } from "./task-tabs"
 import { panePadding, RAIL_FOLD_WIDTH, usePaneWidth } from "./use-pane-width"
-import { onComposerFocusRequest } from "./composer-focus"
+import { onComposerFocusRequest, wantsComposerFocus } from "./composer-focus"
+import { keepSection, keptSection } from "./kept-section"
 import { SessionsPending, TaskEmpty, TaskPageSkeleton } from "./task-page-fallbacks"
 import { Button } from "@/components/ui/button"
 import { raiseNotice } from "@/lib/notices"
@@ -137,7 +138,9 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
   const { tree: sessionTree, treePending, hasLiveSession, railSession, idleSession, sessions } = useTodoSessions(id, item)
 
   // ── The tab row: Comments for each Todo, and again when a move into Blocked asks for the composer ──
-  const [tab, setTab] = useState<TaskTabId>("comments")
+  // A layout tab that comes back is on the section it was left on, unless a comment is to be written.
+  const [tab, setTab] = useState<TaskTabId>(() => (embedded && id && !wantsComposerFocus(id) ? keptSection(id) : undefined) ?? "comments")
+  useEffect(() => { if (embedded && id) keepSection(id, tab) }, [embedded, id, tab])
   const shownId = useRef(id)
   useEffect(() => {
     if (shownId.current === id) return
@@ -342,7 +345,8 @@ export function TaskView({ todoId, embedded = false }: { todoId: string | undefi
     return (
       <TaskFrame embedded={embedded} hideMobileTabBar={mobile}>
         <div className="flex h-full min-h-0 flex-col">
-          <div ref={scrollerRef} className={scrollClass} data-scrollable data-testid="task-page-scroll">
+          {/* Not `data-scrollable`: a tab that comes back is put back in the Todo, not in its outline. */}
+          <div ref={scrollerRef} className={scrollClass} data-testid="task-page-scroll">
             <CrumbBar
               boardLabel={boardLabel}
               onBack={goBack}
