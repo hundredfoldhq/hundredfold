@@ -1,4 +1,4 @@
-import { asNoteBehind, joinNoteBehind, NOTE_UNRECORDED, UNKNOWN_BEHIND, UNRECORDED_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { addNotePeople, asNoteBehind, joinNoteBehind, NOTE_UNRECORDED, UNKNOWN_BEHIND, UNRECORDED_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
 import { writersOfSession } from "../notes/human/authors.js";
 import { peopleBehindChat } from "../notes/human/chat-people.js";
 import type { Database } from "better-sqlite3";
@@ -464,7 +464,7 @@ function recordAnswer(db: Database, id: string, caller: DecisionAnswerCaller, an
  * The resolved card, in the asker's chat. An asker the Todo's private board is now closed to keeps the question it asked,
  * shown as answered, without the answer.
  */
-function showResolved(db: Database, row: DecisionRow): void {
+function showResolved(db: Database, row: DecisionRow, answerer?: NoteBehind): void {
   const wire = toWire(db, row, OPERATOR_READER);
   const asker = getSession(row.askerSessionId);
   if (asker && closedTo(row, asker)) {
@@ -472,6 +472,8 @@ function showResolved(db: Database, row: DecisionRow): void {
     return writeCard("patch", question, row.version);
   }
   markAsker(db, row);
+  // The card puts the answer in the asker's chat, wherever the answer itself is delivered: who gave it is written there first.
+  if (asker && answerer) addNotePeople(db, asker.id, answerer);
   writeCard("patch", wire, row.version);
 }
 
@@ -484,7 +486,7 @@ export function answerDecision(id: string, caller: DecisionAnswerCaller, body: R
   const db = initDb();
   ensureDecisionsTable(db);
   const done = holdLiveSignalsUntilCommit(() => db.transaction(() => recordAnswer(db, id, caller, answer)).immediate());
-  showResolved(db, done.row);
+  showResolved(db, done.row, done.row.state === "withdrawn" ? undefined : noteAnswerer(caller));
   if (done.row.state === "withdrawn") throw resolvedRefusal(done.row);
   if (done.claimedDeliveryId) {
     deliverClaimedSessionDelivery(done.claimedDeliveryId).catch((error) => {

@@ -1,5 +1,6 @@
 import { inheritNoteMarks } from "../calendar/privacy/marks.js";
-import type { BehindBoth } from "../calendar/privacy/session-people.js";
+import { addNotePeople, joinNoteBehind, type BehindBoth, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 import crypto from "node:crypto";
 import { initDb } from "../shared/db.js";
 import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
@@ -38,6 +39,9 @@ export interface DelegationAnnouncement {
   activity: ChatActivityContext;
   parentSessionId: string | undefined;
   delegatorSession: Session | undefined;
+  /** The chat whose words the task is, when a chat delegated; and who those words are by, for notes. */
+  taskWriter: string | undefined;
+  told: () => NoteBehind;
   workItem: WorkItem;
   session: Session;
   employeeName: string | undefined;
@@ -94,7 +98,11 @@ export function handOnDelegation(caller: string | undefined, parentSessionId: st
 /** The card, the skip-level manager's visibility, and the Todo cache signal. */
 export function announceDelegation(input: DelegationAnnouncement): void {
   const { parentSessionId, workItem, session, delegatorSession } = input;
-  if (parentSessionId && delegatorSession) putHandoffCard(parentSessionId, input);
+  if (parentSessionId && delegatorSession) {
+    // The card quotes the task into the parent's chat, which need not be the caller's: whose words those are is written first.
+    if (parentSessionId !== input.taskWriter) addNotePeople(initDb(), parentSessionId, joinNoteBehind(input.told(), noteBehindTodos(initDb(), [workItem.id])));
+    putHandoffCard(parentSessionId, input);
+  }
   if (input.employeeName && input.roster) {
     surfaceManagerVisibility({
       roster: input.roster,

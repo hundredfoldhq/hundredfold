@@ -112,12 +112,15 @@ async function editItem({ req, res, context, session, params, behind, noteBehind
   const promptError = messageBodyError(prompt, "prompt");
   if (promptError) return badRequest(res, promptError);
   if (!resolveEditableItem(res, params, "edited")) return;
-  const updated = editPendingQueueItem(params.itemId, prompt);
+  // The words are now theirs: whoever edited the message is behind the chat (call C85), written with the edit or not at all.
+  const updated = initDb().transaction(() => {
+    const edited = editPendingQueueItem(params.itemId, prompt);
+    if (edited) recordWriters(initDb(), session.id, behind(), noteBehind());
+    return edited;
+  })();
   // The item can leave `pending` between the check and the write; the edit
   // refuses rather than rewriting text an engine has already been handed.
   if (!updated) return json(res, { error: "Only a pending message can be edited" }, 409);
-  // The words are now theirs: whoever edited the message is behind the chat (call C85).
-  recordWriters(initDb(), session.id, behind(), noteBehind());
   context.emit("queue:updated", { sessionId: params.id, sessionKey: queueKey(session) });
   return json(res, { status: "updated", item: updated });
 }

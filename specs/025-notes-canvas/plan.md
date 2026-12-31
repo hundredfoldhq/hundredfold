@@ -208,6 +208,9 @@ are judged by it, and it leaves people out on purpose: who wrote a hook, and who
   the chat is linked to it.
 - When a chat lets go of a Todo, or its Todo moves to another project, the writers it had are copied into its list first.
 - The remote connector's one chat lasts for life, so whoever a reply adds to it counts for an hour, as its marks do.
+- Who is behind a chat is written before the words reach it, or in the same write, as its marks are. A card counts as words:
+  the one in the chat named as a delegation's parent takes the caller and the Todo's writers, and an answered question's card
+  takes the answerer into the asking chat, wherever the answer itself is delivered.
 - A person's own agent: its person is behind every chat it has, whoever started it.
 - What the board walk writes about a Todo, as a comment or in a Dispatcher's brief, sums up that Todo's words, so it takes the
   Todo's writers too.

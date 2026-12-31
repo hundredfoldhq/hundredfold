@@ -257,9 +257,13 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
   const changes = body && readEdit(res, body);
   if (!changes) return;
   handOnForEdit(res, id);
-  const edited = updatePendingScheduledMessage(id, changes);
+  // Who edited the words is written with them or not at all.
+  const edited = initDb().transaction(() => {
+    const updated = updatePendingScheduledMessage(id, changes);
+    if (updated) recordEditor(updated, changes.message !== undefined, options);
+    return updated;
+  })();
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
-  recordEditor(edited, changes.message !== undefined, options);
   tellViews(options, edited);
   nudgeScheduledMessageTicker();
   json(res, { scheduledMessage: serializeScheduledMessage(edited) });

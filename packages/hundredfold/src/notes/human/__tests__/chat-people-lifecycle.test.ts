@@ -199,6 +199,36 @@ describe("a chat a route starts", () => {
     expect(behind(child)).toEqual(["@operator", memberSlot()].sort());
   });
 
+  it("named as parent of a delegation has the caller's people and the Todo's writers, whose title its card shows", async () => {
+    const caller = await spawn();
+    const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
+    recordWriters(h.db, caller, [memberSlot()], sessionPeople.asNoteBehind([memberSlot()]));
+    const parent = await spawn();
+    await agent(caller, "POST", "/api/delegations", { employee: "alice", task: "x", parentSessionId: parent });
+    expect(behind(parent)).toEqual(["@operator", memberSlot()].sort());
+  });
+
+  it("that asked a question has whoever answered it, though the answer itself goes elsewhere", async () => {
+    const todo = (await operator("POST", "/api/work-items", { title: "Pick a paint", department: "ops" })).workItem.id as string;
+    const asker = (await operator("POST", "/api/delegations", { employee: "alice", task: "Paint it", workItemId: todo })).sessionId as string;
+    const asked = await agent(asker, "POST", "/api/decisions", { workItemId: todo, question: "Which paint?", options: [{ label: "Blue" }, { label: "Red" }] });
+    // The asker is put away, so the answer goes to the Todo's owner, and only the card is written into the asker's chat.
+    h.db.prepare("UPDATE sessions SET archived_at = ? WHERE id = ?").run(new Date().toISOString(), asker);
+    const boss = await h.join("painter@example.test", "owner");
+    await ok(h.as(boss, "POST", `/api/member/decisions/${asked.decision.id}/answer`, { option: 1, surface: "todo" }));
+    expect(behind(asker)).toContain(`user:${boss.userId}`);
+  });
+
+  it("that a message is stored in has its sender with it, or not the message", async () => {
+    const { claimIncomingTurn } = await import("../../../sessions/incoming-turn.js");
+    const target = await spawn();
+    const stored = () => registry.getMessages(target).length;
+    const before = stored();
+    const turn = { sessionId: target, sessionKey: target, prompt: "p", isNotification: false, role: "user" as const, content: "p" };
+    expect(() => claimIncomingTurn({ ...turn, written: () => { throw new Error("could not write who sent it"); } })).toThrow();
+    expect(stored()).toBe(before);
+  });
+
   it("that another chat writes into has that chat's people from then on", async () => {
     const writer = await spawn();
     const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");

@@ -4431,8 +4431,8 @@ export async function handleApiRequest(
       // The Todo's skills are preloaded by prefixing the brief the delegate reads; its project, when it has one, follows the task.
       const project = projectBrief(workItem.id);
       const brief = [todoOverride.prefix + task, ...project.paragraphs].join("\n\n");
-      const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, workItem, employeeName, engineName, delegateEmployee, roster, title };
       const taskWriter = delegationCaller.kind === "session" ? delegationCaller.callerId : undefined;
+      const announcement = { context, activity: chatActivityContext(context), parentSessionId, delegatorSession, taskWriter, told: () => noteBehindCaller(initDb(), req, context, delegationWorkItemCaller), workItem, employeeName, engineName, delegateEmployee, roster, title };
       if (reused && employeeName) {
         try {
           // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
@@ -5149,6 +5149,12 @@ export async function handleApiRequest(
         const claim = claimIncomingTurn({
           sessionId: session.id, sessionKey, prompt, isNotification, role: messageRole, dedupeKey: lateralDedupeKey, dedupeWindowMs: lateralDedupeWindowMs,
           content: isNotification ? displayMessage : prompt, media: userMedia, meta: notificationMeta, supersedes,
+          // Whoever wrote it is behind the session from now on: the sender's own people, or the person in the app (call C85).
+          written: (to) => recordWriters(
+            initDb(), to,
+            msgCaller.kind === "session" ? behindSession(initDb(), msgCaller.callerId) : behindRequestOf(req, context),
+            msgCaller.kind === "session" ? peopleBehindChat(initDb(), msgCaller.callerId) : noteBehindRequest(req, context),
+          ),
         });
         supersededSend = claim.superseded;
         if (supersededSend?.outcome === "withdrawn" && supersededSend.messageId) {
@@ -5164,12 +5170,6 @@ export async function handleApiRequest(
         endStopOnDeliberateSend(session);
         queueItemId = claim.queueItemId;
         incomingMessageId = claim.messageId;
-        // Whoever wrote it is behind the session from now on: the sender's own people, or the person in the app (call C85).
-        recordWriters(
-          initDb(), session.id,
-          msgCaller.kind === "session" ? behindSession(initDb(), msgCaller.callerId) : behindRequestOf(req, context),
-          msgCaller.kind === "session" ? peopleBehindChat(initDb(), msgCaller.callerId) : noteBehindRequest(req, context),
-        );
       }
       // Every duplicate answer has returned above, so what reaches here is queued.
       recordMessageEvent(session.id, incomingKindOf(messageRole, notificationMeta, msgCaller.kind === "session" ? "agent" : "operator"));
