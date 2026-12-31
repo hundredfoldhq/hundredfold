@@ -50,7 +50,9 @@ export type CompanyChangedEvent =
   /** A department's definition (its `department.yaml` and the scope it carries) was
    *  loaded, changed or refused. A listener refetches the department list. `id` is
    *  the department's slug. A socket whose reader is not on the department's private
-   *  board is sent `action: "changed"` with an empty `id`, which names none. */
+   *  board is sent `action: "changed"` with an empty `id`, which names none. An owner's
+   *  own sockets are sent the same when they are put on a board, given another role on
+   *  it or taken off it. */
   | { entity: "department"; action: string; id: string }
   /** A department's project was created, renamed, archived or brought back. A listener refetches projects and Todo
    *  lists, which name them. It carries the project's id and department and never its name. */
