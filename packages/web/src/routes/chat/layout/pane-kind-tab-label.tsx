@@ -2,11 +2,13 @@ import { Bot, Calendar, FileText, Layers, ListChecks, ListTodo, Settings, Square
 import { useTodoPreview } from '@/lib/todo-preview'
 import type { PaneTabKind } from './tab-kind'
 import { fileTabIconComponent, tabIconComponent } from './tab-icons'
+import { NOTE_ICONS } from '@/routes/notes/note-icon'
+import type { NoteLook } from '@/routes/notes/note-address'
 
 type KindOfTab = Exclude<PaneTabKind, 'chat'>
 
 /** The glyph of each kind that has one of its own; a `file` and a `view` tab are drawn by the file's type instead (`kindIcon`). */
-const ICONS: Record<Exclude<KindOfTab, 'file' | 'view'>, IconComponent> = { app: Settings, unknown: FileText, todo: ListTodo, 'new-chat': SquarePen, subagent: Bot, todos: ListChecks, calendar: Calendar, 'todo-board': Layers, board: Layers }
+const ICONS: Record<Exclude<KindOfTab, 'file' | 'view' | 'note'>, IconComponent> = { app: Settings, unknown: FileText, todo: ListTodo, 'new-chat': SquarePen, subagent: Bot, todos: ListChecks, calendar: Calendar, 'todo-board': Layers, board: Layers }
 
 /** The label of a tab that is no chat: its kind's glyph and its title (a file's basename in code type,
  * a Todo's id, then its title once the preview cache has it). A page's glyph is its own, from the registry
@@ -22,16 +24,17 @@ export function PaneKindTabLabel(props: {
   tabId?: string
   iconOnly?: boolean
   preview?: boolean
+  noteLook?: NoteLook
   groupHead?: boolean
   titleId?: string
   nameSuffix?: string
 }) {
   const { kind, title, active, focused = false, tabId, iconOnly = false, groupHead = false, titleId, nameSuffix } = props
-  const Icon = kindIcon(kind, tabId, title)
+  const Icon = labelIcon(kind, tabId, title, props.noteLook)
   const collapsed = kind === 'app' && !active
   return (
     <>
-      <Icon size={14} aria-hidden className={`shrink-0 ${iconTone(active, focused)}`} />
+      <Icon size={14} aria-hidden data-note-icon={props.noteLook} className={`shrink-0 ${iconTone(active, focused)}`} />
       <span id={titleId} data-pane-tab-title data-app-collapsed={collapsed && !iconOnly ? 'true' : undefined} className={titleClass({ ...props, focused, iconOnly, collapsed })}>
         {groupHead && kind === 'todo' ? title : <KindTabTitle kind={kind} title={title} />}
         {nameSuffix ? <span className="sr-only">{`, ${nameSuffix}`}</span> : null}
@@ -61,8 +64,13 @@ function titleClass({ kind, active, focused, iconOnly, preview, groupHead, colla
 /** A page's name folded away until its tab is hovered or keyboard-focused, on a pointer that can hover. */
 const APP_NAME_FOLD = 'hoverable:-ml-1.5 hoverable:max-w-0 hoverable:group-hover/pane-tab:ml-0 hoverable:group-hover/pane-tab:max-w-[160px] hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:ml-0 hoverable:group-has-[[role=tab]:focus-visible]/pane-tab:max-w-[160px]'
 
+/** A note's glyph is what the note is (routes/notes/note-icon.ts); any other kind's is below. */
+function labelIcon(kind: KindOfTab, tabId: string | undefined, title: string, noteLook: NoteLook | undefined): IconComponent {
+  return kind === 'note' ? NOTE_ICONS[noteLook ?? 'page'] : kindIcon(kind, tabId, title)
+}
+
 /** A file or view tab's title is the file's name, so its glyph is that file type's, the one a comment or attachment shows for it. */
-function kindIcon(kind: KindOfTab, tabId: string | undefined, title: string): IconComponent {
+function kindIcon(kind: Exclude<KindOfTab, 'note'>, tabId: string | undefined, title: string): IconComponent {
   if (kind === 'file' || kind === 'view') return fileTabIconComponent(tabId, title)
   return kind === 'app' && tabId ? tabIconComponent(tabId) : ICONS[kind]
 }

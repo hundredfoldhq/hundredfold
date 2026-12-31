@@ -1,7 +1,7 @@
 import type { ChatWorkingSet } from '../working-set'
 import { customAppTabId, parseCustomAppDragId, parseCustomAppTabId } from '@/apps/app-tabs'
 import { NEW_CHAT_DRAG_TAB_ID, isBoardTabId, isCalendarTabId, isChatTabId, isDocTabId, isTodoBoardTabId, isTodosTabId, newChatTabId, parseNewChatTabId } from './tab-kind'
-import { evictionVictim, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst } from './pinned-order'
+import { evictionVictim, isPreviewIn, isStandaloneTab, normalizeGroup, pinnedAfterReplace, pinnedFirst, withoutPreview } from './pinned-order'
 import { isAppTabId } from '@/components/shell/tabs/registry'
 import { isSubagentTabId } from './subagent-tab'
 
@@ -42,6 +42,9 @@ export interface LayoutGroup {
    * `tabs`, at most one per group. The next ordinary open replaces it; placing, moving, keeping or
    * working in it makes it an ordinary tab. */
   previewTab?: string
+  /** The notes' preview, kept apart from the chats' (`previewTab`) so that neither ever takes the other's place:
+   * the note ordinary navigation opened here and nobody has kept. The next note opened replaces it. */
+  previewNote?: string
 }
 
 export interface LayoutSplit {
@@ -542,8 +545,7 @@ function placeOnly(layout: SplitLayout, groupId: string, sessionId: string, inde
   if (!current || !detached.root) return layout
   const tabs = [...current.tabs]
   tabs.splice(tabSlot(tabs, current.activeTab, index), 0, sessionId)
-  const previewTab = current.previewTab === sessionId ? undefined : current.previewTab
-  const root = mapNodes(detached.root, (node) => (node === current ? withPreview({ ...current, tabs, activeTab: sessionId }, previewTab) : node))
+  const root = mapNodes(detached.root, (node) => (node === current ? withoutPreview({ ...current, tabs, activeTab: sessionId }, sessionId) : node))
   return showTab(withRoot(detached, root), sessionId)
 }
 
@@ -579,8 +581,7 @@ function reorderLoneChat(layout: SplitLayout, owner: LayoutGroup, sessionId: str
   const tabs = owner.tabs.filter((id) => id !== sessionId)
   const anchor = owner.activeTab === sessionId ? tabs[owner.tabs.indexOf(sessionId) - 1] : owner.activeTab
   tabs.splice(index === undefined && anchor === undefined ? 0 : tabSlot(tabs, anchor ?? '', index), 0, sessionId)
-  const previewTab = owner.previewTab === sessionId ? undefined : owner.previewTab
-  return showTab({ ...layout, root: mapNodes(layout.root, (node) => (node === owner ? withPreview({ ...owner, tabs: pinnedFirst(tabs, layout.pinned) }, previewTab) : node)) }, sessionId)
+  return showTab({ ...layout, root: mapNodes(layout.root, (node) => (node === owner ? withoutPreview({ ...owner, tabs: pinnedFirst(tabs, layout.pinned) }, sessionId) : node)) }, sessionId)
 }
 
 function tabSlot(tabs: readonly string[], activeTab: string, index: number | undefined): number {
@@ -670,8 +671,25 @@ function withPreview(target: LayoutGroup, previewTab: string | undefined): Layou
 /** Keeps a preview tab: it becomes an ordinary one, no longer replaced by the next ordinary open. */
 export function keepTab(layout: SplitLayout, sessionId: string): SplitLayout {
   const owner = groupOfSession(layout, sessionId)
-  if (!owner || owner.previewTab !== sessionId || !layout.root) return layout
-  return { ...layout, root: mapNodes(layout.root, (node) => (node === owner ? withPreview(owner, undefined) : node)) }
+  if (!owner || !isPreviewIn(owner, sessionId) || !layout.root) return layout
+  return { ...layout, root: mapNodes(layout.root, (node) => (node === owner ? withoutPreview(owner, sessionId) : node)) }
+}
+
+/**
+ * Ordinary navigation to a note, by the rule chats have (openInFocusedGroup): a note already open is shown where it is.
+ * A newcomer becomes the focused group's note preview, taking the place of the note previewed there, or added after
+ * the shown tab. It never takes a chat's place: the chats' preview is marked apart. With no group at all it gets one.
+ */
+export function openNoteTab(layout: SplitLayout, tabId: string): SplitLayout {
+  if (groupOfSession(layout, tabId)) return showTab(layout, tabId)
+  const target = focusedGroup(layout) ?? groupsOf(layout).at(-1)
+  let opened: SplitLayout
+  if (!target) opened = appendGroup(layout, tabId)
+  else if (target.previewNote !== undefined) opened = replaceDocTab(layout, target.previewNote, tabId)
+  else opened = placeTab(layout, target.id, tabId)
+  const owner = groupOfSession(opened, tabId)
+  if (!owner || !opened.root) return opened
+  return { ...opened, root: mapNodes(opened.root, (node) => (node === owner ? { ...owner, previewNote: tabId } : node)) }
 }
 
 /**

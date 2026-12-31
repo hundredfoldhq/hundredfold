@@ -60,7 +60,7 @@ Nothing shows a note until this stage is reviewed.
 
 ## Stage 3: the live document (US2; FR-007, 008, 009, 012, 017, 019, 021)
 
-- [ ] T020 `live.ts`: load, write within 250 ms, fold through a document with `gc` on, let go; kill the gateway mid-typing and lose nothing an open page has.
+- [x] T020 `live.ts`: load, write within 250 ms, fold through a document with `gc` on, let go; kill the gateway mid-typing and lose nothing an open page has.
       Runs the tree repair and applies undos as in P4 and P5; a read, a save, a version and a fold wait for a sound tree.
 - [ ] T021 `changes.ts`: people's changes grouped, agents' single, versions, what is dropped when, and nothing from before a
       person's `since`. A test searches every byte sent to a new reader for text removed before. Gives an undo every record
@@ -68,11 +68,17 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
       again within 5 seconds (SC-010). Members through `addGuarded`. The gateway confirms what it has applied, so that the
       page knows which words are still at risk. Check whether the plain `y-protocols` sync gives the page that, for example by
-      comparing state vectors, before adding a message of its own. The mark for one action (P5) reaches the recorder
-      (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else: Yjs keeps an update whose
-      predecessor is missing and applies it later inside another one, so where anything is waiting before or after, the mark
-      is dropped. Test that. The recorder watches the document from a change's first transaction, to see whether anybody else
-      writes where the change did: give it each transaction from `afterTransaction`, and `close` it when the change ends (T001).
+      comparing state vectors, before adding a message of its own. The mark for one action (P5)
+      reaches the recorder (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else.
+      `live.ts` applies each update by itself, and one that has to wait is held there and applied later with its own mark
+      (T020), so the socket passes the mark to `apply`. Test that. With it go `from`, the connection's listener, and `may`,
+      which asks whether its person may still edit: it is asked right before an update that waited is applied. After a
+      refused update nothing more is taken from that connection, which is closed, with 4429 if the refusal is `worn`. After
+      `busy` the page keeps its document and connects again. A connection's largest message is set to what `live.ts` takes
+      of one update (8 MB), with room for what frames it. Words that could not be placed (T026) go to whoever typed them
+      alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first
+      transaction, to see whether anybody else writes where the change did: give it each transaction from
+      `afterTransaction`, and `close` it when the change ends (T001).
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
       too; quotes and list items with lists, code and tables in them. Write down which of those the editor can hold: if whole
@@ -138,7 +144,7 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T037 The note's bar, the line that says who can read and edit it, and who else is here (FR-005, FR-035, FR-040). Tests:
       every row of the line's table, the operator not yet confirmed included; pressing it says what is not stopped; the reader
       is never shown to themselves, with the note open in two of their own windows too; an agent goes when it stops.
-- [ ] T038 A tab for each note, as in [screens.md](contracts/screens.md), "Tabs", and one icon for a note everywhere (FR-043,
+- [x] T038 A tab for each note, as in [screens.md](contracts/screens.md), "Tabs", and one icon for a note everywhere (FR-043,
       FR-044). Tests: a preview never replaces a chat; one tab for each note; a stored layout holds no title; on
       `action: "gone"` the tab, the sidebar and the overview drop the title they hold in memory too, and the owner of a
       deleted note gets Restore; an old `/notes/...` link and a `/notes/people/<id>` one each open the right tab. `docs/workspace.md` says notes are tabs.
@@ -177,6 +183,9 @@ Nothing shows a note until this stage is reviewed.
       note until the note goes. Measure a long-open page here.
       Also from T002: copying a page as plain text leaves out the words in table cells, which has to be mended here.
       Also from T002: make the editor load under `pnpm dev` ([research.md](research.md), "For later tasks").
+      After a refused update (too large, a bad id; not `busy`) the page reloads before it writes again, since nothing later
+      of the old one is taken. What the gateway never confirmed is offered to copy. A note that can take no new writer (4429) is
+      still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).
 - [ ] T032 An agent's changes marked in the margin, and one notice with its name, Show and Undo, one-click undo, stop, lock (FR-008, FR-009, FR-021).
       The notice says when part of a change could not be undone, and when text is back that somebody may have deleted since.
 - [ ] T033 The four tools and `search_knowledge` as in [agent-notes.md](contracts/agent-notes.md), with the tool text the same
@@ -237,7 +246,8 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T074 Record the requests of a session that uses everything: none to a third party but the pictures clicked (SC-006).
 - [ ] T075 Documentation: `docs/notes.md`, private boards (both pages), search, backups, remote MCP; the comments in both hook
       files that say an author is never behind a hook; pictures of the new pages. The page on Notes says that whoever may
-      message the operator's connector can reach what the operator can, notes included.
+      message the operator's connector can reach what the operator can, notes included. It also says that a note which many
+      thousands of page loads have written to takes no new writer, and that a copy of it does.
 - [ ] T076 [quickstart.md](quickstart.md) from start to end, with SC-001 and SC-011 done by people who have not seen it before.
 
 ## Order

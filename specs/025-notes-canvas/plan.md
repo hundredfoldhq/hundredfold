@@ -151,6 +151,34 @@ browsers. An iframe would cut off menus, shortcuts and dictation.
 Opening a note loads its document into memory; the last page to close it, and a quiet minute, let it go. Changes are written
 within 250 ms. After a crash, an open page sends again whatever the gateway lacks.
 
+Every write goes through one place (`live.ts`):
+
+- **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
+  `-` and `_`, and so is every reference to one, in a group, a frame, a database, a connector or a link. The only shared
+  types are maps, lists and texts, none inside a text, and there are no bytes or big integers. Each type holds only what
+  it is written with, and every value can be written again, as a copy or an undo does. Nothing later work could not do is
+  taken: lists and objects, and shared types in one another, stop 64 deep, no writer's number or count passes 2^32, and a
+  note takes 20,000 writers, one for each time a page loads it and types. One update from a page is 8 MB at most, as much
+  as a note may be stored, so that bringing back all a note held is not refused for its size. It brings at most 32 new
+  writers for one connection, and no update brings more than 5,000 pieces of lists that each go on from the last. A log
+  row merges little, so that loading keeps to the same. A repair takes time in line with the size of the note. A note's
+  words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and an undo, a restore, a
+  repair and forwarded words pass. A refused update is taken out by loading the note afresh. Nothing more is taken from
+  its connection, as a later update can build on it or delete what it was to replace: the connection is closed and the
+  page reloads before it writes.
+- **A database that fails costs nothing.** A note is discarded only when its row is gone or purged. Otherwise what is not
+  written is kept and written when it can be. A note that cannot be loaded again is served to nobody, and is loaded as
+  soon as it can be; meanwhile a page is answered `busy` and keeps its document.
+- **One at a time.** An update that needs something the note does not have yet is not handed to Yjs, which would keep it
+  uncollected: it waits in memory, is never stored or sent, and is applied by itself, with its own mark, when it fits. Only
+  so much waits for one connection, and none that lacks what more than 256 writers wrote. What waits is dropped with its connection, or when its person may no longer edit.
+- **What the document made of it.** The log and every listener get what the document emitted, never the bytes that came in.
+  An update sent again can hold words that have been removed since, and that somebody given access since must not get.
+- **Code is committed before anybody hears it.** An agent's save, an undo, a restore, a repair and forwarded words are
+  committed first. A commit outlives the gateway being killed, not the machine losing power. Otherwise, after a crash, another page would send them back in under its person's name. For typing that
+  gap stays, up to 250 ms: a stated limit.
+- **One writer for code.** Code writes under one client id for as long as the note is loaded, and a new one at each load.
+
 A page keeps the updates the gateway has not confirmed, in memory only, and on return sends them one by one in the order they
 were made. The usual Yjs sync follows, for anything still missing. That sync alone would send a long offline run as one
 update, which does not say what was copied from where, so an undo could bring back text others had deleted (P5). An update
@@ -167,8 +195,10 @@ gateway as separate updates and undoes exactly; the connection drops half way th
   gone. Only the gateway repairs it. After a change to the tree it looks (`findBreaks`), looks again 2 seconds later, and
   repairs only the blocks broken both times in the same way (`stillBroken`, `repairTree`), because one person's action can
   arrive in two halves. Nothing reads or keeps a half-done note: an agent's read, an agent's save, a version and a fold wait
-  until the tree is sound or repaired, 2 seconds at most. Pages get every update at once. The repair writes nothing on a
-  sound tree, is its own transaction, and is not in the history.
+  until the tree is sound or repaired, 2 seconds at most. If it is still broken then, a read and a version take a mended
+  copy, a fold waits for another time, and a save is turned away as busy, because a save of a mended copy would carry the
+  mending as part of the agent's change. An agent asks `access.ts` again after the wait. Pages get every update at once. The
+  repair writes nothing on a sound tree, is its own transaction, and is not in the history.
 
 ### P5. One record of a change does undo, for people and agents
 
@@ -230,7 +260,11 @@ Two limits, both of the second way:
   back too. A page could state the copy itself if this turns out to matter.
 
 An undo repairs the tree at once only if it was sound before it. If it was broken, the undo leaves the break alone, and
-`live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most.
+`live.ts` holds the undo until the tree is sound or repaired, 2 seconds at most, then goes ahead either way. Whether the
+caller may still undo is asked after the wait, right before it writes.
+
+The record of a change still being typed is written in the same transaction as its updates, so that a gateway that stops
+keeps both or neither.
 
 ### P6. Agents: same tools, a different address
 

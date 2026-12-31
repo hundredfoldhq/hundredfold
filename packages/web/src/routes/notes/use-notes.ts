@@ -14,6 +14,9 @@ export function useNote(path: string | null) {
     queryKey: path ? queryKeys.notes.document(path) : ["note", "none"],
     queryFn: () => api.readNote(path!),
     enabled: !!path,
+    // Read again each time the note comes to the front: an agent may have written the file, which nothing announces,
+    // and saving over old text would lose what it wrote.
+    refetchOnMount: "always",
   })
 }
 

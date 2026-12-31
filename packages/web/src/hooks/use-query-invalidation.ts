@@ -5,6 +5,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useGateway } from '@/hooks/use-gateway'
 import { queryKeys, TODO_WRITE_KEY } from '@/lib/query-keys'
 import { forgetTodoPreview } from '@/lib/todo-preview'
+import { HUMAN_NOTES_KEY } from '@/routes/notes/people'
+import type { HumanNote } from '@/routes/notes/types'
 import { detachReadsNaming, dropFromChildren } from '@/lib/session-detach-cache'
 import { patchSessionTagStatus, refreshSessionTagOn } from '@/lib/session-tag-query'
 import { patchSessionBackgroundActivity, removeFromSessionsCache } from '@/hooks/use-sessions'
@@ -231,6 +233,11 @@ export function useQueryInvalidation() {
           if (typeof p?.path === 'string' && p.path) {
             qc.invalidateQueries({ queryKey: queryKeys.notes.document(p.path) })
           }
+          return
+        case 'human-notes:changed':
+          // Lost, or deleted: its title leaves memory now, not when the list has been read again.
+          if (p?.action === 'gone') qc.setQueryData<HumanNote[]>(HUMAN_NOTES_KEY, (notes) => notes?.filter((note) => note.id !== p.id))
+          void qc.invalidateQueries({ queryKey: HUMAN_NOTES_KEY })
           return
         case 'session:started':
         case 'session:created':

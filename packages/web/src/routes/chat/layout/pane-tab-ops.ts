@@ -5,6 +5,8 @@ import { parseSubagentTabId, subagentTabTitle } from './subagent-tab'
 import { parseViewTabId, viewTabTitle } from './view-tab'
 import { CALENDAR_TAB_TITLE, isBoardTabId, isCalendarTabId, isNewChatTabId, isTodosTabId, parseTodoBoardTabId, parseTodoTabId, TODOS_TAB_TITLE } from './tab-kind'
 import { isAppTabId, tabTitle } from '@/components/shell/tabs/registry'
+import { isPreviewIn } from './pinned-order'
+import { noteLook, parseNoteTabId } from '@/routes/notes/note-address'
 import { displayOrder, groupStripTabs, runsOf, storedSlot, todoOfTab, type StripEntry } from './tab-groups'
 import type { TabStatus } from './tab-status'
 
@@ -49,8 +51,8 @@ export function paneTabItems(group: LayoutGroup, lookup: PaneTabSessionLookup, p
   const byId = new Map(paneTabItemsOf(group, lookup).map((item) => [item.id, item]))
   return displayOrder(entries).map((id) => {
     const item: PaneTabItem = { ...byId.get(id)! }
-    // The italic preview tab is the group's, of whatever kind (FR-033).
-    if (group.previewTab === id) item.preview = true
+    // The italic preview tabs are the group's, of whatever kind (FR-033): the chats' and the notes'.
+    if (isPreviewIn(group, id)) item.preview = true
     const run = runOf(id)
     if (run) { item.group = run; if (heads.has(id)) item.groupHead = true }
     return pinned.includes(id) ? { ...item, pinned: true, closable: false } : item
@@ -83,6 +85,9 @@ function paneTabItemsOf(group: LayoutGroup, lookup: PaneTabSessionLookup): PaneT
     if (screen) return screen
     if (isNewChatTabId(sessionId)) return { id: sessionId, kind: 'new-chat', title: 'New chat' }
     if (isAppTabId(sessionId)) return { id: sessionId, kind: 'app', title: tabTitle(sessionId, undefined) }
+    // Its title, and whether it has a canvas, are named by the strips from the notes lists (use-note-names.ts).
+    const note = parseNoteTabId(sessionId)
+    if (note) return { id: sessionId, kind: 'note', title: 'Note', noteLook: noteLook(note) }
     return chatTabItem(sessionId, lookup(sessionId), group.previewTab === sessionId)
   })
 }

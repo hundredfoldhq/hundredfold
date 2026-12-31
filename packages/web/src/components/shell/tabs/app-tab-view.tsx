@@ -40,7 +40,7 @@ type Navigator = NavigationContextValue['navigator']
 /**
  * The navigator a tab's page navigates with, for a tab that sits behind another (while it is in front, everything
  * goes to the window as before):
- * - A `replace` to an address of its own tab (a page settling its own address, as Notes does when it picks a note)
+ * - A `replace` to an address of its own tab (a page settling its own address)
  *   sets the tab's state instead: the window's address is the tab in front's (plan D7), and a pane behind must not
  *   pull it away.
  * - A `push` to an address of its own tab is the operator's click in that pane. The pane comes in front on the same

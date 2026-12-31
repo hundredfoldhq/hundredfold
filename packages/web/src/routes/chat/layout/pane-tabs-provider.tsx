@@ -23,6 +23,7 @@ import { useTabUnreadCounts, useTrackTabUnread, type UnreadCounts } from './tab-
 import { useChatViewport } from '../use-chat-viewport'
 import { useRenameChat } from './use-rename-chat'
 import { useBoardTabNames } from '@/routes/todos/board/board-tab-name'
+import { useNoteNames } from '@/routes/notes/use-note-names'
 import { useOffListTabSessions } from '../use-off-list-tab-sessions'
 
 interface SessionRow {
@@ -260,7 +261,10 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
   // An app's tab is named and drawn from its row, which arrives after the layout is restored and changes with an edit.
   const apps = useAppDirectory()
   // A board's own tab is named after what it shows.
-  const named = useBoardTabNames(groupsOf(layout).flatMap((group) => group.tabs))
+  const tabIds = groupsOf(layout).flatMap((group) => group.tabs)
+  const named = useBoardTabNames(tabIds)
+  // A note's tab takes its note's title and icon from the list the sidebar reads.
+  const noteNamed = useNoteNames(tabIds)
   return useCallback((group: LayoutGroup) => {
     const ops = { layout, place: split.place, close: closeTab, select: selectTab, keep: split.keep, pin: split.pin, unpin: split.unpin, duplicate: split.duplicate, rename: renameChat }
     const snapPane = (kind: SnapId, columns: number) => {
@@ -270,7 +274,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
       const front = focusedGroup(after)?.activeTab
       if (front) selectTab(front, after)
     }
-    const tabs = paneTabItems(group, lookup, layout.pinned, layout.tabState).map(named)
+    const tabs = paneTabItems(group, lookup, layout.pinned, layout.tabState).map(named).map(noteNamed)
     return (
       <PaneTabStrip
         groupId={group.id}
@@ -281,7 +285,7 @@ function useGroupStrip({ split, lookup, closeTab, selectTab, renameChat }: {
         {...paneTabHandlers(group.id, ops, tabs)}
       />
     )
-  }, [apps, closeTab, layout, lookup, named, renameChat, selectTab, split])
+  }, [apps, closeTab, layout, lookup, named, noteNamed, renameChat, selectTab, split])
 }
 
 /**

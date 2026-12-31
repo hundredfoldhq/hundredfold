@@ -40,15 +40,22 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 `GET /ws/human-notes/:id`, checked for sign-in, origin and access as it opens. A person only.
 
-- **Frames**: `y-protocols` sync and awareness, binary, 4 MB at most. The gateway sends the document's state, never stored
-  changes.
+- **Frames**: `y-protocols` sync and awareness, binary, holding an update of 8 MB at most. The gateway sends the document's
+  state, never stored changes.
 - **One action**: the page marks an update that holds what one input event did, and only that (P5). The updates it kept
   while offline go each with its mark. The usual sync that follows them is never marked.
 - **Names**: the gateway replaces the name and kind in awareness with who the connection is.
 - **Viewers**: their changes to the document are dropped, and answered with a notice.
 - **Agents**: a save shows as an awareness entry with the agent's name and the blocks it touched, for 6 seconds. The marks in
   the note come from the change itself.
-- **Too large**: a change that takes the text past 2 MB is refused with a notice, and the page says so.
+- **Too large**: a change that makes a note bigger, past 2 MB of text or 8 MB stored, is refused with a notice, and the page
+  says so.
+- **Unreadable**: an update past what one may be made of (plan.md, P4) is refused like any other: the connection is closed
+  and the page reloads. An update past 8 MB, as much as a note may be stored, is refused as too large.
+- **Busy**: the database failed as the note was read or written. The connection is closed, and the page keeps its document,
+  connects again and sends what the note lacks.
+- **Worn**: a note takes 20,000 writers, one for each time a page loads it and types. The next is refused, though reading,
+  restoring and the pages already writing go on. Only a copy of the note, which starts afresh, takes new ones.
 
 | Close code | Meaning | The page |
 | --- | --- | --- |
@@ -56,6 +63,7 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 | 4403 | access was taken back | closes the note, and offers the person's own unsent words to copy |
 | 4404 | deleted | the owner is told so and offered Restore. Everybody else is told what 4403 tells them |
 | 4409 | the gateway has a newer version | reloads before it writes |
+| 4429 | the note can take no new writer | keeps showing it, offers a copy of the note and the person's unsent words to copy |
 
 Access is asked again for every open page of a note when its people, lock or owner change, when an account is disabled or
 removed, and every 5 seconds besides (SC-010).

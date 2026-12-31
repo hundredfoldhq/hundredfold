@@ -21,15 +21,19 @@ If your config already has `notesEnabled: false`, which `hundredfold setup` used
 2. Press the pencil at the top of the sidebar.
 3. Type a title and the text. It is Markdown, and it saves as you type.
 
-Press a folder to list its notes, those in its sub-folders included, and a note to open it in a tab. Search looks through
-all your notes, whichever folder you were in. To edit an existing note, click its text.
+Press a folder to list its notes, those in its sub-folders included, and a note to open it in its own tab. Search looks
+through all your notes, whichever folder you were in. To edit an existing note, click its text.
+
+Each note has one tab. Press a note that is already open and you are taken to it. [The workspace](workspace.md#open-and-keep-tabs)
+says how tabs are kept, pinned, moved and put side by side.
 
 Press **Notes** again, or the button at the top of the menu, to fold the sidebar. Drag its edge to make it wider or
 narrower; the width is remembered, and is the same one the chat list uses. When the sidebar is folded or shows something
 else, the button at the top left of the note brings the list back.
 
-On a phone, Notes shows your folders, then a folder's notes, then the note, one screen at a time. Search there looks in the
-folder you are in; open **All Notes** to search everything.
+On a phone, Notes shows your folders, then a folder's notes, then the note, one screen at a time. A note opens in the
+row of tabs at the top; the next one you open takes its place unless you have typed in it or pinned it. Search there
+looks in the folder you are in; open **All Notes** to search everything.
 
 ## Dictate a note
 
