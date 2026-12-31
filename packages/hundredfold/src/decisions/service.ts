@@ -6,7 +6,7 @@ import { canReadDecision, operatorMay, sessionVisibility } from "../calendar/pri
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import { personSlots } from "../calendar/privacy/readable.js";
-import { recordMarks } from "../calendar/privacy/marks.js";
+import { inheritNoteMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { canReadSession } from "../calendar/privacy/session-access.js";
 import { boardsOfTodos } from "../calendar/privacy/todo-boards.js";
@@ -180,7 +180,7 @@ type Committed = { row: DecisionRow; comment?: WorkItemComment };
 /** Only the operator answers in a chat, so a question in one they may not open would wait for ever. */
 function assertChatIsAnswerable(db: Database, asker: Session): void {
   if (operatorMay(db, (seen) => canReadSession(seen, asker))) return;
-  throw new DecisionError(403, "decision_operator_only", "only the operator answers a question in a chat, and this session carries a private board's content that the operator may not read; ask on the Todo instead");
+  throw new DecisionError(403, "decision_operator_only", "only the operator answers a question in a chat, and this session carries private content that the operator may not read; ask on the Todo instead");
 }
 
 /** The Todo an ask names (it must exist, for this session) and the key its one open decision is held under. */
@@ -393,6 +393,8 @@ function claimAnswer(db: Database, answered: DecisionRow, target: Session, told:
       block: cardEnvelope("patch", toWire(db, answered, OPERATOR_READER), answered.version),
     },
   });
+  // The answer quotes the question, the asking chat's words: a chat other than the asker takes its note marks in this same write.
+  inheritNoteMarks(db, answered.askerSessionId, target.id);
   if (claim.delivery.status === "dead_letter") throw new Error(`the answer to decision ${answered.id} could not be claimed for delivery: ${claim.delivery.lastError ?? "refused"}`);
   return claim.claimed ? claim.delivery.id : undefined;
 }
@@ -531,6 +533,9 @@ export function deliverAnswerToOwner(
     by,
     behind: saidOrUnknown(behind),
     noteBehind: noteBehindAnswer(row, answerer),
+    // The operator answers, so nothing is judged by a writer; the question is the asking chat's words, and its note marks go with it.
+    from: null,
+    marksFrom: row.askerSessionId,
   };
   let sessionId: string | undefined;
   try {

@@ -2,15 +2,16 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getSession } from "../../sessions/registry.js";
 import { logger } from "../../shared/logger.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
+import { markedNotes } from "./marks.js";
 import { isPrivateBoard } from "./private-board.js";
-import { privateBoards, Visibility, type Reader } from "./readable.js";
+import { privacyNow, Visibility, type Reader } from "./readable.js";
 import { slotsOfPerson, type PersonInput } from "./request-person.js";
-import { closedOwnerOf, opensClosed } from "./run-sessions.js";
+import { closedOwnerOf, opensClosed, type ClosedOwner } from "./run-sessions.js";
 
 /**
- * The operator's socket broadcast, held to private boards. A frame that carries nothing private goes to every socket
- * as it was; one that does goes only to sockets whose reader is on those boards. Members' sockets have their own
- * filter (accounts/member-feed.ts) and never pass through here.
+ * The operator's socket broadcast, held to private boards and notes. A frame that carries nothing private goes to every
+ * socket as it was; one that does goes only to sockets whose reader is on those boards and may read those notes. Members'
+ * sockets have their own filter (accounts/member-feed.ts) and never pass through here.
  */
 
 export interface Frame {
@@ -72,6 +73,15 @@ function standIn(visibility: Visibility, event: string, payload: Record<string, 
 }
 
 /**
+ * The chat a frame names: whose it alone is, and the notes it is marked with. Both by its id: a deleted chat's frames still
+ * say something of it, and it keeps its marks.
+ */
+function chatNamed(db: DatabaseType, payload: Record<string, unknown>, noteMarked: boolean): { owner?: ClosedOwner; notes: string[] } {
+  if (typeof payload.sessionId !== "string") return { notes: [] };
+  return { owner: closedOwnerOf(db, payload.sessionId), notes: noteMarked ? markedNotes(db, [payload.sessionId]) : [] };
+}
+
+/**
  * How a broadcast reaches each operator socket. Undefined when it is for every socket unchanged, as anything carrying
  * nothing private is; otherwise a function from a socket's reader to the frame it may have, or null.
  */
@@ -81,15 +91,17 @@ export function privateFrameFilter(db: DatabaseType, event: string, data: unknow
   if (event === "company:changed" && payload.entity === "calendar") {
     return (reader) => (reader.kind === "person" && reader.slots.includes(payload.owner as string) ? { event, payload: data } : null);
   }
-  const owner = typeof payload.sessionId === "string" ? closedOwnerOf(db, payload.sessionId) : undefined;
-  const anyPrivate = privateBoards(db).size > 0;
+  const now = privacyNow(db);
+  const { owner, notes } = chatNamed(db, payload, now.noteMarked);
+  const anyPrivate = now.boards.size > 0;
   const boards = anyPrivate ? privateBoardsCarried(db, carriedBy(event, payload)) : [];
   const names = anyPrivate ? privateNames(db, event, payload) : [];
-  if (boards.length === 0 && owner === undefined && names.length === 0) return undefined;
+  if (boards.length === 0 && owner === undefined && names.length === 0 && notes.length === 0) return undefined;
   return (reader) => {
     // A scheduler run's, or a member's chat's, frames are for who may open it (calls C38 and C97), and only then a matter of boards.
     if (owner !== undefined && !opensClosed(reader, owner)) return null;
     const visibility = new Visibility(db, reader);
+    if (!notes.every((note) => visibility.canReadNote(note))) return null;
     if (!boards.every((board) => visibility.canReadBoard(board))) return standIn(visibility, event, payload);
     const untold = names.filter((name) => !visibility.canReadBoard(name.board)).flatMap((name) => name.fields);
     if (untold.length === 0) return { event, payload: data };

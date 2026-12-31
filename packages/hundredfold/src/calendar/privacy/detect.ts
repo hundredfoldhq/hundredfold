@@ -1,13 +1,14 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { calendarOfReply, givesWords } from "./calendar-words.js";
-import { boardsHeldBack, markedBoards, sessionsMarked } from "./marks.js";
+import { boardsHeldBack, markedBoards, markedNotes, notesHandedOn, sessionsMarked } from "./marks.js";
 import { isPrivateBoard } from "./private-board.js";
 import { boardsOfTodos } from "./todo-boards.js";
 
 /**
  * The one private-content detector. Given what a response carries, it names the private boards in it. Reading rules,
  * the private-board notice and the session marks all ask here, so what counts as private is decided in one place.
+ * Beside the boards it names the notes (specs/025-notes-canvas, P8), which only chats carry: no Todo does.
  *
  * A Todo is on its root's board. An id that names no Todo carries nothing.
  */
@@ -135,6 +136,13 @@ export function privateBoardsCarried(db: DatabaseType, content: CarriedContent):
     db.prepare("SELECT department FROM board_privacy WHERE private = 1 AND personal_owner = ?").pluck().all(owner) as string[]);
   const named = [...content.boards ?? []].filter((board) => isPrivateBoard(db, board));
   return [...new Set([...boardsOfTodos(db, todoIds), ...markedBoards(db, sessionIds), ...spokenBoards(db, content.speaking ?? []), ...personal, ...named])].sort();
+}
+
+/** The notes this content carries: those its chats are marked with, and those the speaking ones hand on. */
+export function notesCarried(db: DatabaseType, content: CarriedContent): string[] {
+  const sessionIds = [...content.sessions ?? []].flatMap((session) => (session.id ? [session.id] : []));
+  const spoken = [...content.speaking ?? []].flatMap((id) => notesHandedOn(db, id));
+  return [...new Set([...markedNotes(db, sessionIds), ...spoken])].sort();
 }
 
 const SESSIONS_LINKED_SQL = `

@@ -4,8 +4,8 @@ import type { Deferred } from "../actions.js";
 import { doneAhead } from "../done-ahead.js";
 import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
-import { privateBoardsCarried } from "./detect.js";
-import { recordMarks } from "./marks.js";
+import { notesCarried, privateBoardsCarried } from "./detect.js";
+import { recordMarks, recordNoteMarks } from "./marks.js";
 import { PRIVATE_NOTICE_KEY, privateNotice } from "./notice.js";
 import { readsExternalEvents, type Visibility } from "./readable.js";
 import { heardBoards, hearWords, liveWords, liveWordsOf, type WordSet } from "./words.js";
@@ -25,7 +25,8 @@ type CalendarView = ReturnType<typeof calendarView>;
 
 /**
  * A run's reasons are its own words, which can name anything its session was shown. They go to whoever may open the
- * calendar and is on every private board that session carries, as the run's record does (calendar/runs/routes.ts). That
+ * calendar and is on every private board that session carries, and may read every note it is marked with, as the run's
+ * record does (calendar/runs/routes.ts). That
  * is more readers than its transcript has: a run on a member's calendar is read whole by that member alone (call C38).
  * A session given them is marked with what that one carries (FR-078), and `heard` collects the run's session for the
  * reply's notice (FR-077).
@@ -33,10 +34,13 @@ type CalendarView = ReturnType<typeof calendarView>;
 export function hearRunSession(
   db: DatabaseType, visibility: Visibility, sessionId: string | null | undefined, heard: Set<string>,
 ): boolean {
-  const boards = privateBoardsCarried(db, { sessions: sessionId ? [{ id: sessionId }] : [] });
-  if (!boards.every((board) => visibility.canReadBoard(board))) return false;
+  const carried = { sessions: sessionId ? [{ id: sessionId }] : [] };
+  const boards = privateBoardsCarried(db, carried);
+  const notes = visibility.noteMarked ? notesCarried(db, carried) : [];
+  if (!boards.every((board) => visibility.canReadBoard(board)) || !notes.every((note) => visibility.canReadNote(note))) return false;
   if (sessionId && visibility.reader.kind === "session") {
     recordMarks(db, visibility.reader.sessionId, boards);
+    recordNoteMarks(db, visibility.reader.sessionId, notes);
     heard.add(sessionId);
   }
   return true;
@@ -85,7 +89,7 @@ export interface Withheld { reasonWithheld?: true }
 export function blockReason(
   db: DatabaseType, visibility: Visibility, blockId: string, reason: string, heard: Set<string>,
 ): { reason: string } & Withheld {
-  if (!visibility.active || !reason) return { reason };
+  if (!visibility.anyMarked || !reason) return { reason };
   const runId = db.prepare(RUN_OF_BLOCK_SQL).pluck().get(blockId) as string | null | undefined;
   return runId && !hearRunSession(db, visibility, readRun(db, runId)?.sessionId, heard) ? { reason: "", reasonWithheld: true } : { reason };
 }
@@ -209,7 +213,7 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
     ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external),
     previews: previewsReply(db, visibility, calendar.previews),
   };
-  if (!visibility.active) return view;
+  if (!visibility.anyMarked) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
   const heard = new Set<string>();
   // Time that was done before it began is free, so to a reader who may not know what it was it is not there.

@@ -28,6 +28,7 @@ import { readImageDimensions } from "./image-dimensions.js";
 import { buildMessageMedia } from "./message-media.js";
 import { recordReply } from "../sessions/message-events.js";
 import { TOOL_IMAGE_MIMES } from "../shared/tool-images.js";
+import { handOnNoteMarks } from "./private-mark-recorder.js";
 
 export { expandPath, type FileReadAssessment, type LocalFileIngestion };
 
@@ -1009,6 +1010,7 @@ async function finalizeAttachment(
   caption: string,
   context: ApiContext,
 ): Promise<void> {
+  handOnNoteMarks(res);
   const meta = await saveFile({
     id: crypto.randomUUID(),
     filename,

@@ -48,7 +48,7 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T013 `G/notes/human/access.ts` (P7): people, then each row of the FR-031 table, then closed departments. One test for each
       cell, and for: another person commenting on the Todo after the chat started; a deleted comment; an unrecorded author
       before and after the operator is confirmed; a disabled account; an owner made a board member.
-- [ ] T014 `session_note_marks` in `G/calendar/privacy/marks.ts`, and "is anything marked" in `readable.ts` and `detect.ts`, asked
+- [x] T014 `session_note_marks` in `G/calendar/privacy/marks.ts`, and "is anything marked" in `readable.ts` and `detect.ts`, asked
       in each place in the first column of the P8 table: `session-access.ts`, `feed.ts`, `private-mark-recorder.ts`,
       `private-read-filter.ts`, and the four that give a run's words. The notice for a note. Tests with **no private board on
       the instance**: another owner's socket gets no live frame of the chat; a message, a spawn and a delegation hand the

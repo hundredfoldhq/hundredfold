@@ -26,6 +26,7 @@ import type { Visibility } from "../calendar/privacy/readable.js";
 import { isTerminalSession, TERMINAL_REFUSES_MESSAGES } from "../terminals/session.js";
 import { isSpentDispatcher, SPENT_DISPATCHER_MESSAGE_REFUSAL } from "./work-item-authority.js";
 import { readJsonBody } from "./http-helpers.js";
+import { handOnNoteMarks } from "./private-mark-recorder.js";
 import { badRequest, json, matchRoute, notFound, type ParsedRoute } from "./route-helpers.js";
 import { SELF_MESSAGE_REFUSAL, type CallerIdentity } from "./session-comm-guards.js";
 import type { ApiContext } from "./api.js";
@@ -199,6 +200,7 @@ async function createRoute(req: IncomingMessage, res: ServerResponse, targetId: 
   if (countPendingScheduledMessages(actor) >= SCHEDULED_MESSAGES_PENDING_CAP) {
     return json(res, { error: `At most ${SCHEDULED_MESSAGES_PENDING_CAP} messages can be waiting to send at once; cancel one or wait for one to go.` }, 409);
   }
+  handOnNoteMarks(res);
   const created = insertScheduledMessage({
     targetSessionId: targetId,
     sender: actor,
@@ -236,6 +238,11 @@ function readEdit(res: ServerResponse, body: Record<string, unknown>): { message
   return changes;
 }
 
+/** Before an edit's words are stored: nothing awaits from here to the update, so a row pending now is the one edited. */
+function handOnForEdit(res: ServerResponse, id: string): void {
+  if (getScheduledMessage(id)?.status === "pending") handOnNoteMarks(res);
+}
+
 /** It goes out as whoever set it, but an edit of its words makes them the editor's: they are behind the chat from this moment (call C85). */
 function recordEditor(edited: ScheduledMessage, wordsChanged: boolean, options: ScheduledMessagesApiOptions): void {
   if (wordsChanged) recordWriters(initDb(), edited.targetSessionId, options.behind?.(), options.noteBehind());
@@ -249,6 +256,7 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
   const body = await readObjectBody(req, res);
   const changes = body && readEdit(res, body);
   if (!changes) return;
+  handOnForEdit(res, id);
   const edited = updatePendingScheduledMessage(id, changes);
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
   recordEditor(edited, changes.message !== undefined, options);

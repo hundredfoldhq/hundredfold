@@ -1,4 +1,4 @@
-import { joinNoteBehind, type BehindBoth } from "../calendar/privacy/session-people.js";
+import { joinNoteBehind, NOTE_UNRECORDED, type BehindBoth } from "../calendar/privacy/session-people.js";
 import { noteBehindTodos } from "../notes/human/chat-people.js";
 import { heldCreatorLabel } from "./held/annotation.js";
 import { projectBrief } from "./project-brief.js";
@@ -95,6 +95,8 @@ export type StartTodoDispatcherOptions = {
   actor?: string;
   /** The session behind the start, when `actor` is not its own name (a board member's employee starts as its member): kept beside the actor on every event the start writes. */
   actorSessionId?: string;
+  /** The chat whose words the brief carries (`promptSuffix`), for its note marks to go with them. Only a person's own employee is started with a chat's words. */
+  marksFrom?: string;
 } &
   /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
   BehindBoth;
@@ -252,7 +254,7 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
 function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: StartTodoDispatcherOptions): Session {
   const { transportMeta, userId, behind, noteBehind } = opts;
   // The brief quotes the Todo, so its writers are behind the Dispatcher.
-  const quoting = joinNoteBehind(noteBehind, noteBehindTodos(initDb(), [item.id]));
+  const quoting = joinNoteBehind(noteBehind ?? NOTE_UNRECORDED, noteBehindTodos(initDb(), [item.id]));
   const sessionKey = todoDispatcherSessionKey(item.id);
   const pin: AccountPin = plan.boost ?? pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
   const session = createSession({
@@ -355,6 +357,7 @@ function personalWake(
   return {
     workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", ...actorSession(opts.actorSessionId), title: `Dispatch ${item.id}`,
     ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind, noteBehind: opts.noteBehind } : { noteBehind: opts.noteBehind }),
+    from: null, ...(opts.marksFrom ? { marksFrom: opts.marksFrom } : {}),
     sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
     message: personalPrompt(item, project, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
   };

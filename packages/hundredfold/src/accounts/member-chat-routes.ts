@@ -1,6 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
+import { sessionsMarkedNote } from "../calendar/privacy/marks.js";
 import { isOwnEmployeeOf, personalEmployeesOf } from "../calendar/privacy/personal-employees.js";
+import { personSlots, Visibility } from "../calendar/privacy/readable.js";
 import { orgRegistry } from "../gateway/org-registry.js";
 import { readJsonBody } from "../gateway/http-helpers.js";
 import { badRequest, json, notFound } from "../gateway/route-helpers.js";
@@ -74,7 +76,10 @@ function listChats(ctx: MemberRouteContext): void {
   const query = ctx.route.url.searchParams;
   const limit = pageSize(query.get("limit"));
   const employee = query.get("employee") ?? undefined;
-  const ids = listChatsOf(db, person, { employee, archived: query.get("archived") === "1", limit: limit + 1, before: query.get("before") ?? undefined, beforeId: query.get("beforeId") ?? undefined });
+  // Left out where they are queried, so that a page is still a page: a chat marked with a note they may not read is not listed.
+  const hidden = new Visibility(db, { kind: "person", slots: personSlots(db, ctx.principal.userId) }).hiddenNotes();
+  const excludeIds = sessionsMarkedNote(db, hidden);
+  const ids = listChatsOf(db, person, { employee, archived: query.get("archived") === "1", limit: limit + 1, before: query.get("before") ?? undefined, beforeId: query.get("beforeId") ?? undefined, excludeIds });
   const chats = ids.slice(0, limit).flatMap((id) => getSession(id) ?? []);
   const last = chats[chats.length - 1];
   // The next page starts after the last chat shown: its time and its id, so that chats used in the same instant are none of them skipped.

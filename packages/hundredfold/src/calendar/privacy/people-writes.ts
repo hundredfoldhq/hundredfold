@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { noteBehindTodos, peopleBehindChat } from "../../notes/human/chat-people.js";
 import { employeeStanding } from "./personal-employees.js";
-import { addNotePeople, addPeople, behindSession, joinNoteBehind, startPeople, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "./session-people.js";
+import { addNotePeople, addPeople, behindSession, joinNoteBehind, NOTE_UNRECORDED, startPeople, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "./session-people.js";
 
 /**
  * Who is behind a session once somebody writes into it (spec 013, call C85). Every way of writing into an existing session
@@ -43,7 +43,8 @@ export function noteBehindOfDelivery(
 ): NoteBehind {
   const sent = delivery.sourceKind === "session" ? peopleBehindChat(db, delivery.sourceId) : undefined;
   const quoted = delivery.sourceKind === "work-item" ? noteBehindTodos(db, [delivery.sourceId], delivery.targetSessionId) : undefined;
-  return joinNoteBehind(named, sent, quoted);
+  // Only a chat speaks for itself: a maker that names nobody, for words from anywhere else, is not recorded.
+  return joinNoteBehind(named ?? (sent ? undefined : NOTE_UNRECORDED), sent, quoted);
 }
 
 /** A copy of a session has everybody behind its source, and whoever copied it. */

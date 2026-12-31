@@ -187,7 +187,7 @@ describe("a chat a route starts", () => {
     const { fireScheduledMessage } = await import("../../../sessions/scheduled-message-fire.js");
     const { GATEWAY_TOKEN } = await import("../../../accounts/__tests__/accounts-harness.js");
     const sent = await fireScheduledMessage(set.scheduledMessage.id, { connection: () => ({ baseUrl: h.baseUrl, token: GATEWAY_TOKEN }) });
-    expect(sent.message.error ?? "sent").toBe("sent");
+    expect(sent?.sent, sent?.message.error ?? "not fired").toBe(true);
     expect(behind(target)).toEqual(["@operator", memberSlot()].sort());
   });
 

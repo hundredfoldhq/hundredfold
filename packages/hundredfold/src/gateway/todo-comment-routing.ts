@@ -167,6 +167,9 @@ function reportFailedWake(comment: WorkItemComment, name: string, error: string,
   });
 }
 
+/** The chat a comment was written from, which a delivery of it names; null for a person's own. */
+const writerOf = (comment: WorkItemComment): string | null => comment.sessionId ?? null;
+
 /** Wake one mentioned employee, or the root when `employee` is null: into the
  *  employee's session that delegated or created the Todo when it has one,
  *  otherwise into their session on it or a new one. */
@@ -180,7 +183,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     by: starterOfComment(initDb(), comment),
     behind: behindOfComment(initDb(), comment),
     noteBehind: noteBehindOfComment(initDb(), comment),
-    from: comment.sessionId,
+    from: writerOf(comment),
     sourceAttempt: `mention:${comment.id}`,
     silencedFor: (session: Session) => silencedByDetachment(comment, session),
     deliveryKind: "todo-mention",
@@ -320,7 +323,7 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
     deliveryKind: comment.authorKind === "employee" ? "todo-agent-reply" : "todo-reply",
     behind: behindOfComment(initDb(), comment),
     noteBehind: noteBehindOfComment(initDb(), comment),
-    from: comment.sessionId,
+    from: writerOf(comment),
     message: replyPrompt(item, comment),
     displayMessage: `💬 ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
   }, comment.authorKind === "employee" ? MAX_AGENT_REPLIES_PER_TODO : undefined);

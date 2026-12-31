@@ -1,6 +1,8 @@
+import { inheritNoteMarks, markedNotes, recordNoteMarks } from "../../calendar/privacy/marks.js";
 import { isOwnEmployeeOf, memberWrittenIntoRefusal } from "../../calendar/privacy/personal-employees.js";
 import { reachRefusalFor } from "../../calendar/privacy/dispatch-refusal.js";
 import { runOwner } from "../../calendar/privacy/run-sessions.js";
+import { mayReadNote } from "../../notes/human/access.js";
 import { agentReadableContent } from "../../shared/full-message.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { getMessages, getSession, listChildSessions } from "../../sessions/registry.js";
@@ -16,7 +18,8 @@ import { peekJsonObject } from "../department-scope/body.js";
 /**
  * A held session's chats (call C93): inside its department, which is its person's own employees and nobody else's. It starts one,
  * writes in one, reads one, lists them and stops one of those. A chat with a company employee, an owner's or another member's
- * does not exist for it, whatever it is told of it.
+ * does not exist for it, whatever it is told of it. A note's marks (specs/025-notes-canvas, FR-032) are asked and handed on
+ * here, where the words are.
  */
 
 const MESSAGE_MAX = 64 * 1024;
@@ -46,6 +49,19 @@ function ownChat(held: HeldContext, id: string | undefined): Session | undefined
   return session;
 }
 
+/**
+ * Whether this session may be given a chat's words or title, by the notes that chat is marked with. One that is given them
+ * takes the marks.
+ */
+function givenWords(held: HeldContext, sessionId: string): boolean {
+  if (sessionId === held.session.id) return true;
+  const notes = markedNotes(held.db, [sessionId]);
+  const reader = { kind: "session" as const, sessionId: held.session.id, employee: held.session.employee ?? null };
+  if (!notes.every((note) => mayReadNote(held.db, reader, note))) return false;
+  recordNoteMarks(held.db, held.session.id, notes);
+  return true;
+}
+
 /** A chat with one of its person's own employees, for a prompt: a new session, linked to this one as its child. */
 export async function startChat(held: HeldContext): Promise<void> {
   const body = await readBody(held, new Set(["prompt", "employee"]));
@@ -61,6 +77,8 @@ export async function startChat(held: HeldContext): Promise<void> {
   const spawned = await spawnSession(held.context, {
     prompt, employee, parentSessionId: held.session.id, starter: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held),
     requester: { person: held.person, source: "started", scopeBoard: null },
+    // In the write that makes the chat, so that it is marked before its first turn can run.
+    onCreated: (sessionId) => inheritNoteMarks(held.db, held.session.id, sessionId),
   });
   if (!spawned.ok) return spawned.status === 403 ? void json(held.res, { error: spawned.error }, 403) : badRequest(held.res, spawned.error);
   const { id, title, engine, model, status } = spawned.session;
@@ -98,6 +116,7 @@ export async function writeInChat(held: HeldContext): Promise<typeof HAND_ON | u
 export function readChat(held: HeldContext): void {
   const session = ownChat(held, held.params.id);
   if (!session) return;
+  if (!givenWords(held, session.id)) return notFound(held.res);
   const raw = held.route.url.searchParams.get("last");
   const last = raw !== null && /^\d+$/.test(raw) ? Math.min(Number(raw), READ_LAST_MAX) : 20;
   const spoken = getMessages(session.id).filter((message) => message.role === "user" || message.role === "assistant" || message.role === "notification");
@@ -118,14 +137,16 @@ export function listChats(held: HeldContext): void {
   const kind = held.route.pathname.endsWith("/children") ? "children" : "group";
   if (kind === "children") {
     if (held.params.id !== held.session.id) return notFound(held.res);
-    return json(held.res, listChildSessions(held.session.id).filter((child) => ownChat({ ...held, res: silent() }, child.id)).map(summary));
+    return json(held.res, listChildSessions(held.session.id).filter((child) => ownChat({ ...held, res: silent() }, child.id) && givenWords(held, child.id)).map(summary));
   }
   const group = held.route.url.searchParams.get("group");
   if (group === null || !isOwnEmployeeOf(held.db, group, held.person)) return json(held.res, []);
   const raw = Number(held.route.url.searchParams.get("limit") ?? 50);
   const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 200) : 50;
   const rows = held.db.prepare("SELECT id FROM sessions WHERE employee = ? AND archived_at IS NULL ORDER BY last_activity DESC LIMIT ?").pluck().all(group, limit) as string[];
-  json(held.res, rows.map((id) => getSession(id)).filter((session): session is Session => !!session && getHold(session.id)?.person === held.person && runOwner(held.db, session.id) === undefined).map(summary));
+  // A list names no chat, so it leaves out every one a note marks, as an agent's lists do.
+  const unnamed = (id: string) => id === held.session.id || markedNotes(held.db, [id]).length === 0;
+  json(held.res, rows.map((id) => getSession(id)).filter((session): session is Session => !!session && getHold(session.id)?.person === held.person && runOwner(held.db, session.id) === undefined && unnamed(session.id)).map(summary));
 }
 
 /** `ownChat` answers a missing chat on `res`; a list only wants to know. */

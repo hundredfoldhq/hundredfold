@@ -231,7 +231,7 @@ const unworded = <T>(image: T): T => (image && typeof image === "object" && "rea
  * anything they may not, so are its words, which can name it.
  */
 export function runView(visibility: Visibility, run: CalendarRun, heard: Set<string>): CalendarRun & Withheld {
-  if (!visibility.active) return run;
+  if (!visibility.anyMarked) return run;
   const readable = (todoId: string) => visibility.canReadTodo(todoId);
   const changes = run.changes.filter((change) => readable(change.todoId));
   const rejected = run.rejected.filter((item) => readable(item.change.todoId));
@@ -241,8 +241,8 @@ export function runView(visibility: Visibility, run: CalendarRun, heard: Set<str
     || !hearRunSession(initDb(), visibility, run.sessionId, heard);
   if (!narrowed) {
     // What a block said before this run may be an earlier run's words, which this run's record does not vouch for.
-    // Someone off a board is not given it, nor is a session, whose hidden boards are every private one.
-    const unvouched = visibility.hiddenBoards().length > 0;
+    // Someone off a board, or kept from a note, is not given it, nor is a session, whose hidden ones are every one.
+    const unvouched = visibility.hiddenBoards().length > 0 || visibility.hiddenNotes().length > 0;
     return unvouched ? { ...run, atRisk, changes: run.changes.map((change) => ({ ...change, before: unworded(change.before) })) } : { ...run, atRisk };
   }
   return {
