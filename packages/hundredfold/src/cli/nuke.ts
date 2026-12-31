@@ -3,7 +3,7 @@ import path from "node:path";
 import readline from "node:readline";
 import { loadInstances, saveInstances } from "./instances.js";
 import { readGatewayInfo } from "../gateway/gateway-info.js";
-import { isHomeGatewayRunning, isShownGatewayOfHome, readPidFile } from "../gateway/home-gateway.js";
+import { isGatewayPidOfHome, isShownGatewayOfHome, readPidFile } from "../gateway/home-gateway.js";
 import { NAMES, isDefaultInstanceName, sameInstanceName } from "../shared/codename.js";
 
 const RED = "\x1b[31m";
@@ -47,11 +47,33 @@ function gatewaysOf(home: string): number[] {
   return [...new Set(named)].filter((pid): pid is number => isShownGatewayOfHome(home, pid));
 }
 
-/** Exits, with nothing deleted, when something may be the instance's gateway and cannot be shown to be. */
+/** The processes that may be the instance's gateway, each with the files in its home that name it. */
+function possibleGateways(home: string): Map<number, string[]> {
+  const named = [
+    ["gateway.pid", readPidFile(home)],
+    ["gateway.json", readGatewayInfo(path.join(home, "gateway.json"))?.pid],
+  ] as const;
+  const found = new Map<number, string[]>();
+  for (const [file, pid] of named) {
+    // The home is deleted next, so a process that cannot be read counts as running.
+    if (pid === undefined || !isGatewayPidOfHome(home, pid, { ifUnreadable: true })) continue;
+    found.set(pid, [...(found.get(pid) ?? []), path.join(home, file)]);
+  }
+  return found;
+}
+
+/**
+ * Exits, with nothing deleted, when something may be the instance's gateway and cannot be shown to be.
+ * `stop` is no sure way out: it leaves gateway.json, and a number it cannot signal. So this says what to check.
+ */
 function refuseIfStillRunning(name: string, home: string): void {
-  // The home is deleted next, so a process that cannot be read counts as running.
-  if (!isHomeGatewayRunning(home, { ifUnreadable: true })) return;
-  console.error(`${RED}Error:${RESET} Instance "${name}" may still be running, and no process can be shown to be its gateway, so none was signalled. Nothing was deleted. Stop it first with: hundredfold -i ${name} stop`);
+  const found = possibleGateways(home);
+  if (found.size === 0) return;
+  console.error(`${RED}Error:${RESET} Instance "${name}" may still be running, so nothing was deleted.`);
+  for (const [pid, files] of found) {
+    console.error(`  Process ${pid}, named by ${files.join(" and ")}, cannot be shown to be its gateway, so it was not signalled.`);
+    console.error(`  If it is this instance's gateway, stop it. If it is not, delete ${files.join(" and ")}. Then run this command again.`);
+  }
   process.exit(1);
 }
 
@@ -72,7 +94,12 @@ async function stopInstanceGateway(name: string, home: string, announced: number
     try {
       process.kill(pid, "SIGTERM");
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== "ESRCH") throw err;
+      const { code } = err as NodeJS.ErrnoException;
+      if (code === "EPERM") {
+        console.error(`${RED}Error:${RESET} Gateway process ${pid} belongs to another user, so it cannot be stopped from here. Aborting — nothing was deleted. Stop it as that user, then retry.`);
+        process.exit(1);
+      }
+      if (code !== "ESRCH") throw err;
     }
     // Wait until the process is actually dead — deleting the home directory
     // while the gateway is still shutting down would rip files out from

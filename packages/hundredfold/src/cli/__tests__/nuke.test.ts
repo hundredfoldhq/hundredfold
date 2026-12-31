@@ -58,7 +58,7 @@ const spawned = async (child: ChildProcess): Promise<ChildProcess> => {
   return child;
 };
 
-/** Answers a refusal: `nuke` exits, and says why. */
+/** Runs a `nuke` that refuses: it exits, and this is what it said. */
 async function refusedNuke(): Promise<string> {
   const errors: string[] = [];
   vi.spyOn(process, "exit").mockImplementation((code) => { throw new Error(`exit ${code}`); });
@@ -245,19 +245,51 @@ describe("runNuke and the process in gateway.pid", { timeout: 30_000 }, () => {
     it("deletes nothing beside a gateway that may be running and cannot be shown to be", async () => {
       writeRecord(await spawned(startForegroundLike()), 7999);
 
-      expect(await refusedNuke()).toContain(`hundredfold -i ${NAME} stop`);
+      expect(await refusedNuke()).toContain(path.join(home, "gateway.json"));
       expect(signalled()).toEqual([]);
       expect(fs.existsSync(home)).toBe(true);
       expect(registered()).toBe(true);
     });
 
-    it("does not signal another instance's foreground gateway that the PID file names", async () => {
-      writePidFile(await spawned(startForegroundLike({ HUNDREDFOLD_HOME: path.join(root, "other-home") })));
+    // What a crash leaves, once another instance's foreground gateway has been given the number. `stop`
+    // clears neither file of this, so the message has to say what does.
+    it("names the process and its files, and finishes once they are deleted as it says", async () => {
+      const other = await spawned(startForegroundLike({ HUNDREDFOLD_HOME: path.join(root, "other-home") }));
+      writePidFile(other);
+      writeRecord(other, 7999);
+      const files = [path.join(home, "gateway.pid"), path.join(home, "gateway.json")];
+
+      const said = await refusedNuke();
+
+      expect(said).toContain(`Process ${other.pid}, named by ${files.join(" and ")}`);
+      expect(said).toContain(`delete ${files.join(" and ")}`);
+      for (const file of files) fs.rmSync(file);
+      await nuke(NAME);
+      expect(signalled()).toEqual([]);
+      expect(fs.existsSync(home)).toBe(false);
+    });
+
+    it("does not signal another instance's older daemon that was started from this instance's session", async () => {
+      const entry = path.join(root, "daemon-entry.js");
+      fs.writeFileSync(entry, IDLE);
+      writePidFile(await spawned(start([entry], olderDaemonEnv(path.join(root, "other-home"), home) as Record<string, string>)));
 
       await refusedNuke();
 
       expect(signalled()).toEqual([]);
       expect(fs.existsSync(home)).toBe(true);
+    });
+
+    it("says so, and deletes nothing, when the gateway is another user's to signal", async () => {
+      writePidFile(await spawned(startDaemonLike(home)));
+      vi.mocked(process.kill).mockImplementation((_pid, signal) => {
+        if (signal === 0) return true;
+        throw Object.assign(new Error("not permitted"), { code: "EPERM" });
+      });
+
+      expect(await refusedNuke()).toContain("belongs to another user");
+      expect(fs.existsSync(home)).toBe(true);
+      expect(registered()).toBe(true);
     });
   });
 

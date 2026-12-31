@@ -5,7 +5,7 @@ import { nameAliases } from "../shared/codename.js";
 import { resolveHomeIdentity } from "../shared/home.js";
 import { readGatewayInfo, recordedByAnotherHome, type GatewayInfo } from "./gateway-info.js";
 import { pidListensOn } from "./pid-listens.js";
-import { homesNamedByProcess } from "./process-env-home.js";
+import { homeSetForDaemon, homesNamedByProcess } from "./process-env-home.js";
 import { isOwnPidOrThread, isRecordedGatewayRunning, isRecordedProcess } from "./recorded-process.js";
 
 // The home rename loads this before the home is settled: nothing here may load shared/paths.
@@ -127,6 +127,20 @@ export function isGatewayPidOfHome(home: string, pid: unknown, { ifUnreadable = 
     && runsAsGateway({ pid, identity, info, recordFile, ifUnreadable }, says === "identity");
 }
 
+/** The home `pid` serves, when it is a daemon whose environment can be read. */
+export function homeServedByDaemon(pid: number): string | undefined {
+  return commandLineOf(pid)?.includes("daemon-entry.js") ? homeSetForDaemon(pid) : undefined;
+}
+
+/** Whether a daemon's environment settles that it serves the home, or that it serves another. */
+function daemonServes(pid: number, identity: string): boolean | undefined {
+  const served = homeServedByDaemon(pid);
+  if (served === undefined) return undefined;
+  if (resolveHomeIdentity(served) === identity) return true;
+  // Off Linux the environment is read from ps, which cuts a path at a space: it cannot rule a home out there.
+  return process.platform === "linux" ? false : undefined;
+}
+
 /** For a record that keeps no identity for its pid, as an older build's and one written on Windows do not. */
 function holdsRecordedPort(record: GatewayInfo, pid: number, identity: string): boolean {
   if (record.identities?.[pid] !== undefined || typeof record.port !== "number") return false;
@@ -143,8 +157,8 @@ function holdsRecordedPort(record: GatewayInfo, pid: number, identity: string): 
  * holds a port as that gateway. `isGatewayPidOfHome` also counts what only cannot be ruled out.
  *
  * The identity the home's record keeps for its own pid settles it. Failing that, a daemon's environment says
- * which home it serves, under any of the names. Where that says nothing, as for a foreground gateway and for
- * every process on Windows, the record has to name the pid and the pid has to hold the recorded port.
+ * which one home it serves. Where that says nothing, as for a foreground gateway and for every process on
+ * Windows, the record has to name the pid and the pid has to hold the recorded port.
  */
 export function isShownGatewayOfHome(home: string, pid: unknown): boolean {
   if (!isPidOfAnotherProcess(pid)) return false;
@@ -152,9 +166,7 @@ export function isShownGatewayOfHome(home: string, pid: unknown): boolean {
   const info = readGatewayInfo(path.join(home, "gateway.json"));
   const record = info?.pid === pid && !recordedByAnotherHome(info, identity) ? info : null;
   if (isRecordedProcess(record, pid)) return true;
-  const named = homeNamedBy(pid, commandLineOf(pid), identity);
-  if (named !== "unsaid") return named === "this";
-  return record !== null && holdsRecordedPort(record, pid, identity);
+  return daemonServes(pid, identity) ?? (record !== null && holdsRecordedPort(record, pid, identity));
 }
 
 /** The number in the PID file: undefined with no file to read, NaN when it holds none. */

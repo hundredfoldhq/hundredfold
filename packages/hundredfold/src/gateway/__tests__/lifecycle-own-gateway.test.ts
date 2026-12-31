@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { OLD } from "../../shared/legacy/names.js";
 import { olderDaemonEnv, startListener, startListeningGateway, startStandInOlderDaemon, stopStandIns } from "./helpers/stand-in-gateway.js";
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "own-gateway-")));
@@ -108,6 +109,33 @@ describe("stop and a gateway whose environment names another home", { timeout: 3
 
     expect(stop(gateway.port)).toBe(true);
     await expect.poll(() => alive(gateway.pid)).toBe(false);
+  });
+
+  // Which home a daemon serves is what its launcher set, not whatever else it carries.
+  const foreign = [
+    ["an older build's, started from this home's session", () => olderDaemonEnv(otherHome, home)],
+    ["one that names this home under a variable no daemon sets", () => ({ ...olderDaemonEnv(otherHome, otherHome), [`${OLD.envPrefixes[1]}_HOME`]: home })],
+  ] as const;
+
+  itReadsProcesses.each(foreign)("refuses another home's daemon: %s", async (_name, env) => {
+    const gateway = await startListeningGateway("daemon", env());
+    fs.writeFileSync(pidFile, String(gateway.pid));
+
+    expect(() => stop(gateway.port)).toThrow(/owned by another hundredfold instance .*other-home/);
+    fs.rmSync(pidFile);
+    expect(getStatus(gateway.port)).toEqual({ running: false, pid: null });
+    expect(() => stop(gateway.port)).toThrow(/owned by another hundredfold instance/);
+    expect(alive(gateway.pid)).toBe(true);
+  });
+
+  itReadsProcesses("does not signal another home's daemon that a stale PID file names", async () => {
+    const gateway = await startListeningGateway("daemon", olderDaemonEnv(otherHome, home));
+    fs.writeFileSync(pidFile, String(gateway.pid));
+
+    // A port it does not hold, so only whose it is can spare it.
+    expect(stop(1)).toBe(false);
+    expect(alive(gateway.pid)).toBe(true);
+    expect(fs.existsSync(pidFile)).toBe(false);
   });
 
   itReadsProcesses("still refuses another home's older daemon", async () => {
