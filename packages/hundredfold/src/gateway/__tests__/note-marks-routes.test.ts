@@ -478,6 +478,8 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
         VALUES (?, 'OPS-1', ?, '2027-01-04T09:00:00.000Z', '2027-01-04T10:00:00.000Z', 'run', ?, 'quokka reason', ?, ?)`).run(run.block, run.owner, run.id, at, at);
       db.prepare("INSERT INTO calendar_changes (id, owner, at, actor, source, entity, entity_id, reason) VALUES (?, ?, ?, ?, 'run', 'config', 'config', 'quokka reason')")
         .run(`chg_note_${n}`, run.owner, at, `run:${run.id}`);
+      // What it was shown. With a private board, the words of a run with nothing recorded are given to nobody.
+      (await import("../../calendar/runs/store.js")).recordRunTodos(db, run.id, ["OPS-1"]);
       return run;
     }
 
@@ -487,18 +489,19 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       routes: await import("../../calendar/runs/routes.js"),
       earlier: await import("../../calendar/runs/earlier-words.js"),
       readable: await import("../../calendar/privacy/readable.js"),
+      words: await import("../../calendar/privacy/run-words.js"),
     });
 
     /** Each place that hands a run's words to a reader, with what it gave. */
     async function wordsFor(run: Awaited<ReturnType<typeof markedRun>>, reader: import("../../calendar/privacy/readable.js").Reader) {
-      const { replies, recent, routes, readable } = await modules();
+      const { replies, recent, routes, readable, words } = await modules();
       const visibility = new readable.Visibility(db, reader);
       const record = { id: run.id, sessionId: run.session, summary: "quokka summary", changes: [], rejected: [], atRisk: [] };
       return {
-        block: replies.blockReason(db, visibility, run.block, "quokka reason", new Set()).reason,
+        block: replies.blockReason(db, visibility, run.block, "quokka reason", words.runHearer(db, visibility, new Set())).reason,
         change: recent.recentChanges(db, visibility, { owner: run.owner, limit: 200, since: null, source: null }, new Set())
           .find((change) => change.actor === `run:${run.id}`)?.reason,
-        record: routes.runView(visibility, record as never, new Set()).summary,
+        record: routes.runView(visibility, record as never, new Set(), words.runHearer(db, visibility, new Set())).summary,
       };
     }
 
@@ -527,8 +530,6 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       const visibility = () => new readable.Visibility(db, APP);
       const given = async (noteId: string) => {
         const from = await markedRun(noteId);
-        // With a private board, a run with nothing recorded as shown to it is not known, and its words go to no later run.
-        (await import("../../calendar/runs/store.js")).recordRunTodos(db, from.id, ["OPS-1"]);
         const to = { runId: (await markedRun(noteId)).id, sessionId: chat() };
         const reason = earlier.earlierReasons(db, visibility(), to)({ runId: from.id, reason: "quokka reason" }).reason;
         return { reason, marks: notesOf(db, to.sessionId) };
@@ -543,8 +544,12 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
     it("is no earlier reason on a block for somebody kept from any note, a run they may hear included", async () => {
       const { runView } = await import("../../calendar/runs/routes.js");
       const { Visibility } = await import("../../calendar/privacy/readable.js");
+      const { runHearer } = await import("../../calendar/privacy/run-words.js");
       const run = { id: "run_plain", sessionId: chat(), summary: "quokka summary", rejected: [], atRisk: [], changes: [{ todoId: "OPS-1", before: { reason: "quokka reason" }, after: {}, why: "" }] };
-      const before = () => (runView(new Visibility(db, { kind: "person", slots: ["@operator"], owner: true }), run as never, new Set()).changes[0] as unknown as { before: { reason: string } }).before.reason;
+      const before = () => {
+        const visibility = new Visibility(db, { kind: "person", slots: ["@operator"], owner: true });
+        return (runView(visibility, run as never, new Set(), runHearer(db, visibility, new Set())).changes[0] as unknown as { before: { reason: string } }).before.reason;
+      };
       marked(makeNote(db));
       expect(before()).toBe("quokka reason");
       marked(makeNote(db, { owner: OTHER }));

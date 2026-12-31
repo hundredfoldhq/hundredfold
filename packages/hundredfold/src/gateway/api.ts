@@ -4694,14 +4694,15 @@ export async function handleApiRequest(
         userId,
         requester: requesterFromCaller(initDb(), spawnCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName),
         attachments,
-        onCreated: (sessionId) => access.markGiven(attachments, sessionId),
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
-        onCreated: spawnCaller.kind === "session" ? (id) => {
+        onCreated: (id) => {
+          access.markGiven(attachments, id);
+          if (spawnCaller.kind !== "session") return;
           inheritNoteMarks(initDb(), spawnCaller.callerId, id);
           recordNoteStarter(initDb(), id, spawnCaller.callerId); // it may name another chat as the parent
-        } : undefined,
+        },
       });
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
       if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);

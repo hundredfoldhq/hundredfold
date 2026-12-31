@@ -99,7 +99,7 @@ describe("a member's own chat marked by a note", () => {
     expect(onSocket(id)).toBeUndefined();
     expect(access.ownChatOf(h.db, cleo.userId, id)).toBeUndefined();
     // The gateway still knows it as theirs, so that removing the employee stops it.
-    expect(access.heldChatOf(h.db, cleo.userId, id)?.id).toBe(id);
+    expect(access.chatHeldFor(h.db, cleo.userId, id)?.id).toBe(id);
 
     shareNote(h.db, note, person);
     expect((await mine("GET", `/api/member/chats/${id}`)).status).toBe(200);
@@ -112,7 +112,7 @@ describe("a member's own chat marked by a note", () => {
     const id = heldChat("cleos-temp");
     markNote(h.db, id, makeNote(h.db, { owner: "@operator" }));
     registry.updateSession(id, { status: "running" });
-    expect(access.heldChatOf(h.db, cleo.userId, id)?.id).toBe(id);
+    expect(access.chatHeldFor(h.db, cleo.userId, id)?.id).toBe(id);
     expect((await mine("GET", `/api/member/chats/${id}`)).status).toBe(404);
     expect((await mine("DELETE", "/api/member/employees/cleos-temp")).status).toBe(200);
     expect(registry.getSession(id)?.status).not.toBe("running");

@@ -373,11 +373,11 @@ describe("a calling chat that may not read the chat a file is in", () => {
   async function cronChat(): Promise<string> {
     const { SessionManager } = await import("../../sessions/manager.js");
     const { runCronJob } = await import("../../cron/runner.js");
-    const { NOBODY_BEHIND } = await import("../../calendar/privacy/session-people.js");
+    const { NOBODY_BEHIND, NOTE_NOBODY } = await import("../../calendar/privacy/session-people.js");
     const engine = { name: "claude", run: async () => ({ sessionId: "e1", result: "done" }), isAlive: () => false, kill: () => {}, killAll: () => {} };
     const config = { ...h.context.getConfig(), engines: { default: "claude", claude: { bin: "claude", model: "sonnet" } }, cron: {} } as never;
     const job = { id: "reads-files", name: "Reads files", enabled: true, schedule: "0 9 * * *", employee: "alice", prompt: "go" };
-    await runCronJob(job as never, new SessionManager(config, new Map([["claude", engine as never]]), "boot"), config, new Map(), { trigger: "schedule", behind: NOBODY_BEHIND });
+    await runCronJob(job as never, new SessionManager(config, new Map([["claude", engine as never]]), "boot"), config, new Map(), { trigger: "schedule", behind: NOBODY_BEHIND, noteBehind: NOTE_NOBODY });
     return h.db.prepare("SELECT id FROM sessions WHERE source = 'cron'").pluck().get() as string;
   }
 

@@ -20,6 +20,8 @@ export const PRIVATE_NOTICE_HEADER = wireHeader("private-notice");
 
 /** On a reply whose route wrote the notice: the boards it names. A symbol, so it is never sent. */
 export const ROUTE_BOARDS: unique symbol = Symbol("route-notice-boards");
+/** Beside them, the sessions it was written for, whose notes the notice written again has to say as well. */
+export const ROUTE_SESSIONS: unique symbol = Symbol("route-notice-sessions");
 
 /** What `routeNotice` adds to a reply. The boards are left out of the type: a reply's own type has no use for them. */
 export interface RouteNotice { [PRIVATE_NOTICE_KEY]?: string }
@@ -30,7 +32,9 @@ export interface RouteNotice { [PRIVATE_NOTICE_KEY]?: string }
  */
 export function routeNotice(db: DatabaseType, content: CarriedContent, viewer?: string): RouteNotice {
   const notice = privateNotice(db, content, viewer);
-  return notice ? Object.assign({ [PRIVATE_NOTICE_KEY]: notice }, { [ROUTE_BOARDS]: privateBoardsCarried(db, content) }) : {};
+  return notice
+    ? Object.assign({ [PRIVATE_NOTICE_KEY]: notice }, { [ROUTE_BOARDS]: privateBoardsCarried(db, content), [ROUTE_SESSIONS]: [...(content.sessions ?? [])] })
+    : {};
 }
 
 /** What a person's own employee is told of its person's board, which is not what anyone else is told of a private one (rule 8). */
