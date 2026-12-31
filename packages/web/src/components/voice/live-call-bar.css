@@ -1,0 +1,22 @@
+/*
+ * The call bar takes the top of the window while a call is live and its chat is out of sight. The app's frame starts
+ * below it rather than lying under it, and its own headers need no notch clearance there: the bar has that.
+ */
+:root {
+  --live-call-height: 52px;
+}
+
+.live-call-bar {
+  position: fixed;
+  inset: 0 0 auto 0;
+  height: calc(var(--safe-top, 0px) + var(--live-call-height));
+  padding-top: var(--safe-top, 0px);
+}
+
+body:has(.live-call-bar) [data-shell="root"] {
+  padding-top: calc(var(--safe-top, 0px) + var(--live-call-height));
+}
+
+body:has(.live-call-bar) [data-shell="root"] > * {
+  --safe-top: 0px;
+}

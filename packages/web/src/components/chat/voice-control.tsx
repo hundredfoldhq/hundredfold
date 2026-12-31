@@ -99,7 +99,7 @@ function tone(view: VoiceControlView): string {
   }
 }
 
-function EndButton({ onEnd }: { onEnd: () => void }) {
+export function EndButton({ onEnd }: { onEnd: () => void }) {
   return (
     <button
       type="button"
@@ -130,7 +130,7 @@ const KEYFRAMES = `
 `
 
 /** In push-to-talk the button is held rather than tapped, once voice mode is running. */
-function isHeld(voice: UseVoice): boolean {
+export function isHeld(voice: Pick<UseVoice, 'mode' | 'phase'>): boolean {
   const idle = ['off', 'connecting', 'suspended', 'paused', 'user-paused'].includes(voice.phase)
   return voice.mode === 'push-to-talk' && !idle
 }

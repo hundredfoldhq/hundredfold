@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { render } from '@testing-library/react'
 import type React from 'react'
 import { ChatPane } from '../chat-pane'
-import { claimHandoff, dropHandoff, type VoiceController, type VoiceSessionStarter } from '@/lib/voice/controller'
+import type { VoiceController, VoiceSessionStarter } from '@/lib/voice/controller'
 import { INITIAL_VOICE_STATE } from '@/lib/voice/state'
 
 const apiMocks = vi.hoisted(() => ({
@@ -115,10 +115,9 @@ describe('ChatPane voice on a new chat', () => {
     expect(onSessionCreated).not.toHaveBeenCalled()
     expect(onRefresh).not.toHaveBeenCalled()
     expect(keep).not.toHaveBeenCalled()
-    expect(claimHandoff('new-1')).toBeUndefined()
   })
 
-  it('binding a live run moves the pane onto the chat and leaves the controller for the pane that replaces it', async () => {
+  it('binding a live run moves the pane onto the chat', async () => {
     const onSessionCreated = vi.fn()
     const onRefresh = vi.fn()
     renderPane({ onSessionCreated, onRefresh })
@@ -129,8 +128,19 @@ describe('ChatPane voice on a new chat', () => {
     expect(onSessionCreated).toHaveBeenCalledExactlyOnceWith('new-1')
     expect(keep).toHaveBeenCalledExactlyOnceWith('new-1')
     expect(onRefresh).toHaveBeenCalledTimes(1)
-    expect(claimHandoff('new-1')).toBe(controller)
-    dropHandoff(controller)
+  })
+
+  it('a chat that arrives after the pane has gone does not pull the reader back to it', async () => {
+    const onSessionCreated = vi.fn()
+    const onRefresh = vi.fn()
+    const view = renderPane({ onSessionCreated, onRefresh })
+    const starter = latestStarter()!
+    const id = await starter.create()
+    view.unmount()
+    starter.bind(id, {} as VoiceController)
+    expect(onSessionCreated).not.toHaveBeenCalled()
+    expect(keep).not.toHaveBeenCalled()
+    expect(onRefresh).toHaveBeenCalledTimes(1)
   })
 
   it('two taps while the chat is being created make one chat', async () => {

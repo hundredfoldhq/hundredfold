@@ -1,0 +1,87 @@
+import { useEffect, useRef } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useRunningCall } from '@/components/chat/use-voice'
+import { EndButton, isHeld, VoiceControl } from '@/components/chat/voice-control'
+import { sessionPath } from '@/components/chat/chat-route-helpers'
+import { Waveform } from '@/components/ui/icon'
+import { cleanPreview } from '@/lib/clean-preview'
+import { raiseNotice } from '@/lib/notices'
+import { endLiveCall, useCallOnScreen, useLiveCall, type LiveCall } from '@/lib/voice/live-call'
+import type { VoicePhase } from '@/lib/voice/state'
+import { useCallChat } from './use-call-chat'
+import './live-call-bar.css'
+
+const PHASES: Record<VoicePhase, string> = {
+  off: 'Ended', connecting: 'Connecting', listening: 'Listening', hearing: 'Hearing you', thinking: 'Thinking',
+  working: 'Working', speaking: 'Speaking', paused: 'Paused', 'user-paused': 'Paused', suspended: 'Paused',
+}
+
+/** The chat's own name, for the bar. */
+function useCallTitle(sessionId: string | null): string {
+  const chat = useCallChat(sessionId)
+  return cleanPreview(chat?.title || chat?.employee || '') || (sessionId ? 'Chat' : 'New chat')
+}
+
+function LiveCallBar({ call }: { call: LiveCall }) {
+  const navigate = useNavigate()
+  const voice = useRunningCall(call.controller)
+  const title = useCallTitle(call.sessionId)
+  const status = voice.state.needsTap ? 'Tap to resume' : PHASES[voice.phase]
+  // Held to talk, or waiting for a tap: those need the composer's own control. Otherwise ending is all there is to do.
+  const control = isHeld(voice) || voice.state.needsTap || voice.phase === 'user-paused'
+  const ownsEnd = isHeld(voice) || voice.phase === 'user-paused'
+  return (
+    <div
+      role="region"
+      aria-label="Voice call"
+      data-live-call
+      data-state={voice.phase}
+      className="live-call-bar z-40 flex items-end border-b border-[var(--separator)] bg-[var(--accent-fill)] text-[var(--accent-soft-foreground)]"
+    >
+      <div className="flex h-[var(--live-call-height)] w-full items-center gap-2 px-[max(12px,var(--window-controls-inset-right,0px))]">
+        <button
+          type="button"
+          data-live-call-open
+          disabled={call.sessionId === null}
+          onClick={() => { if (call.sessionId) void navigate(sessionPath(call.sessionId)) }}
+          className="flex h-full min-w-0 flex-1 cursor-pointer items-center gap-2 border-none bg-transparent p-0 text-left text-inherit disabled:cursor-default"
+        >
+          <Waveform className="size-5 shrink-0" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-footnote font-[var(--weight-semibold)]">{title}</span>
+            <span className="block truncate text-caption1 opacity-80" role="status">Voice call · {status}</span>
+          </span>
+        </button>
+        {control ? <VoiceControl voice={voice} /> : null}
+        {ownsEnd ? null : <EndButton onEnd={endLiveCall} />}
+      </div>
+    </div>
+  )
+}
+
+/** Says why a call ended when its chat was not there to say it. */
+function useEndedNotice(call: LiveCall | null, onScreen: boolean): void {
+  const last = useRef<{ call: LiveCall; onScreen: boolean } | null>(null)
+  useEffect(() => {
+    if (call) {
+      last.current = { call, onScreen }
+      return
+    }
+    const ended = last.current
+    last.current = null
+    const error = ended?.call.controller.getSnapshot().error
+    if (ended && !ended.onScreen && error) raiseNotice({ title: 'Voice mode ended', description: error, level: 'warning' })
+  }, [call, onScreen])
+}
+
+/**
+ * The signed-in app's hold on the voice call: the bar that shows it away from its chat, and the end of it when this
+ * goes, on sign-out or a change of gateway.
+ */
+export function LiveCallHost() {
+  const call = useLiveCall()
+  const onScreen = useCallOnScreen()
+  useEffect(() => () => endLiveCall(), [])
+  useEndedNotice(call, onScreen)
+  return call && !onScreen ? <LiveCallBar call={call} /> : null
+}

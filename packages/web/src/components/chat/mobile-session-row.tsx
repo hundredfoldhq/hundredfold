@@ -2,6 +2,7 @@ import React from "react"
 import { Pin } from "@/components/ui/icon"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
 import { SessionDepartmentBadge } from "@/components/session-department-badge"
+import { VoiceRowMark } from "@/components/voice/voice-row-mark"
 import { cleanPreview } from "@/lib/clean-preview"
 import { cn } from "@/lib/utils"
 import { ACTION_WIDTH, MobileRowMenu, SwipeActionRails, type RowActions } from "@/components/chat/mobile-row-actions"
@@ -34,6 +35,8 @@ export interface MobileSessionRowProps {
   selectedId: string | null
   readSessions: Set<string>
   pinnedSessions: Set<string>
+  /** The chat a voice call is on, while one is. */
+  voiceSessionId?: string | null
   renamingSessionId: string | null
   renameCancelledRef: React.MutableRefObject<boolean>
   fixTitle: (title: string | undefined, employee: string | undefined) => string
@@ -59,6 +62,7 @@ interface SummaryProps {
   title: string
   strong: boolean
   showPin: boolean
+  inVoice: boolean
   isArchived: boolean
   readSessions: Set<string>
   tree?: TreeRowMeta
@@ -67,7 +71,7 @@ interface SummaryProps {
 /** Avatar, then the two lines a phone list cell reads by — the chat TITLE is
  *  the strong line (it's what the operator scans to switch), the employee name
  *  the quiet one. Identity is already ambient in the emoji avatar. */
-function RowSummary({ session, avatarName, displayName, title, strong, showPin, isArchived, readSessions, tree }: SummaryProps) {
+function RowSummary({ session, avatarName, displayName, title, strong, showPin, inVoice, isArchived, readSessions, tree }: SummaryProps) {
   const stallNow = useStallClock(session.status === "running")
   const dot = getStatusDot(session, readSessions, false, stallNow)
   return (
@@ -96,6 +100,7 @@ function RowSummary({ session, avatarName, displayName, title, strong, showPin, 
           {tree ? <TreeMarker meta={tree} variant="mobile" /> : null}
           {tree ? <TreeCollapsedCount meta={tree} /> : null}
           {isArchived ? <span className="shrink-0 text-caption2 font-[var(--weight-medium)] text-[var(--text-tertiary)]">Archived</span> : null}
+          {inVoice ? <VoiceRowMark /> : null}
           {showPin ? <Pin className="size-3 shrink-0 text-[var(--text-tertiary)]" /> : null}
           <span className="shrink-0 text-caption1 tabular-nums text-[var(--text-tertiary)]">
             {formatTime(getSessionActivity(session))}
@@ -242,6 +247,7 @@ function MobileRowButton({ props, title, isSelected, onClick }: {
         title={title}
         strong={isUnread || isActive}
         showPin={props.pinnedSessions.has(session.id) && !props.hidePin}
+        inVoice={props.voiceSessionId === session.id}
         isArchived={isArchivedSession(session)}
         readSessions={props.readSessions}
         tree={props.tree}

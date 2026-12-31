@@ -20,10 +20,10 @@ import type { ReadAnchor } from '@/components/chat/transcript-virtualizer'
 import { ChatHydrationOverlay, useHydrationSpinner } from '@/components/chat/chat-hydration'
 import { SessionQueueContext, useSessionQueue } from '@/components/chat/use-session-queue'
 import { useVoice } from '@/components/chat/use-voice'
-import { offerHandoff, type VoiceSessionStarter } from '@/lib/voice/controller'
+import type { VoiceSessionStarter } from '@/lib/voice/controller'
 import { usePrincipal } from '@/hooks/use-principal'
 import { VoiceCaption } from '@/components/chat/voice-caption'
-import { VoiceControl } from '@/components/chat/voice-control'
+import { ComposerVoiceControl } from '@/components/chat/composer-voice-control'
 import { VoiceDecision } from '@/components/chat/voice-decision'
 import { QueuedBar } from '@/components/chat/queued-bar'
 import { useReloadOnDelivery, useScheduledMessages } from '@/components/chat/use-scheduled-messages'
@@ -484,6 +484,12 @@ export function ChatPane({
   // The controller binds the pane only once it knows the run is still live: a run stopped mid-create discards the chat
   // instead, and the pane, the tab and the chat list never see it.
   const voiceCreation = useRef<Promise<string> | null>(null)
+  // The call outlives this pane, so the chat can arrive after the reader has moved elsewhere.
+  const paneMounted = useRef(false)
+  useEffect(() => {
+    paneMounted.current = true
+    return () => { paneMounted.current = false }
+  }, [])
   voiceStarterRef.current = {
     create: () => {
       voiceCreation.current ??= (async () => {
@@ -501,11 +507,12 @@ export function ChatPane({
       })().finally(() => { voiceCreation.current = null })
       return voiceCreation.current
     },
-    bind: (sid, controller) => {
-      // Before the pane binds: the tabbed layout remounts the pane to bind it, and the new pane must find the controller.
-      offerHandoff(sid, controller)
-      onSessionCreated?.(sid)
-      keepPaneTab(sid)
+    bind: (sid) => {
+      // Gone already: the reader is not pulled back to it. The call bar leads there.
+      if (paneMounted.current) {
+        onSessionCreated?.(sid)
+        keepPaneTab(sid)
+      }
       onRefresh?.()
     },
     discard: (id) => { void api.deleteSession(id).catch(() => undefined) },
@@ -845,7 +852,7 @@ export function ChatPane({
         onDroppedFilesConsumed={fileDrop.clearDroppedFiles}
         focusTrigger={focusTrigger}
         statusSlot={composerStatus}
-        voiceSlot={voice.enabled ? <VoiceControl voice={voice} /> : undefined}
+        voiceSlot={voice.enabled ? <ComposerVoiceControl voice={voice} sessionId={sessionId} /> : undefined}
         terminalActionsSlot={
           viewMode === 'cli' && sessionId ? (
             <CliKeybar onKey={(data) => cliTerminalRef.current?.sendKey(data)} />

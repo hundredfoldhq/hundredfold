@@ -13,6 +13,8 @@ import { queryKeys } from "@/lib/query-keys"
 import { raiseNotice } from "@/lib/notices"
 import { useSessions, usePinnedSessions, useSessionCounts, useSessionSearch, useUpdateSession, useDeleteSession, useBulkDeleteSessions, useDuplicateSession, useArchiveSession, useUnarchiveSession, useStopSession } from "@/hooks/use-sessions"
 import { usePins, useTogglePin } from "@/hooks/use-pins"
+import { useCallChat } from "@/components/voice/use-call-chat"
+import { useLiveCallSessionId } from "@/lib/voice/live-call"
 import {
   ContextMenu,
   ContextMenuTrigger,
@@ -626,12 +628,20 @@ export function ChatSidebar({
   const duplicateSessionMutation = useDuplicateSession()
   const { data: pinnedSessions = EMPTY_PINNED_SESSIONS } = usePins()
   const { mutate: mutatePin } = useTogglePin()
+  // The chat in voice mode sits with the pinned ones for as long as the call runs. It is drawn there, not saved as a
+  // pin, so nothing is left to undo afterwards and a pin the reader made is untouched.
+  const voiceSessionId = useLiveCallSessionId()
+  const voiceChat = useCallChat(voiceSessionId)
+  const floatedSessions = useMemo(
+    () => (voiceSessionId ? new Set([...pinnedSessions, voiceSessionId]) : pinnedSessions),
+    [pinnedSessions, voiceSessionId],
+  )
 
   const sessions = useMemo(() => {
     if (!rawSessions) return []
     const filtered = (rawSessions as Session[]).filter(isChatListSession)
     const loadedIds = new Set(filtered.map((session) => session.id))
-    for (const session of pinnedSessionRows as Session[]) {
+    for (const session of [...(pinnedSessionRows as Session[]), ...(voiceChat ? [voiceChat] : [])]) {
       if (isChatListSession(session) && !loadedIds.has(session.id)) {
         filtered.push(session)
         loadedIds.add(session.id)
@@ -639,7 +649,7 @@ export function ChatSidebar({
     }
     filtered.sort(compareByRecency)
     return filtered
-  }, [rawSessions, pinnedSessionRows])
+  }, [rawSessions, pinnedSessionRows, voiceChat])
 
   const detach = useSessionDetach(sessions)
 
@@ -982,7 +992,7 @@ export function ChatSidebar({
       if (isCronSession(s)) {
         cronLoaded += 1
         // A pinned cron session still floats — pins are explicit intent.
-        if (shouldFloatPinned(s, pinnedSessions)) pinnedRows.push(toRow(s))
+        if (shouldFloatPinned(s, floatedSessions)) pinnedRows.push(toRow(s))
         continue
       }
       const isDirect = isDirectSession(s, portalSlug)
@@ -996,7 +1006,7 @@ export function ChatSidebar({
       // Pinned chats float to the Pinned section at the top, regardless of
       // bucket or focus mode. They still feed the employee groups above (the
       // Team directory keeps full history; overlap is de-duped in allFlatIds).
-      if (shouldFloatPinned(s, pinnedSessions)) {
+      if (shouldFloatPinned(s, floatedSessions)) {
         pinnedRows.push(toRow(s))
         continue
       }
@@ -1015,7 +1025,9 @@ export function ChatSidebar({
       else olderRows.push(toRow(s))
     }
 
-    pinnedRows.sort((a, b) => getSessionActivity(b.session).localeCompare(getSessionActivity(a.session)))
+    // The call's chat first, so the fold of a long pin list can never hide it.
+    const callRank = (row: FlatRow) => (row.session.id === voiceSessionId ? 1 : 0)
+    pinnedRows.sort((a, b) => callRank(b) - callRank(a) || getSessionActivity(b.session).localeCompare(getSessionActivity(a.session)))
     todayRows.sort((a, b) => getSessionActivity(b.session).localeCompare(getSessionActivity(a.session)))
     yesterdayRows.sort((a, b) => getSessionActivity(b.session).localeCompare(getSessionActivity(a.session)))
     olderRows.sort((a, b) => getSessionActivity(b.session).localeCompare(getSessionActivity(a.session)))
@@ -1077,7 +1089,7 @@ export function ChatSidebar({
     const treeOlder: SessionTreeNode[] = []
     if (focusMode === "tree") {
       for (const root of buildSessionForest(treeSessions)) {
-        if (root.children.length === 0 && pinnedSessions.has(root.session.id)) continue
+        if (root.children.length === 0 && floatedSessions.has(root.session.id)) continue
         const bucket = bucketByDay(root.activity, now)
         if (bucket === "today") treeToday.push(root)
         else if (bucket === "yesterday") treeYesterday.push(root)
@@ -1100,7 +1112,7 @@ export function ChatSidebar({
       treeYesterday,
       treeOlder,
     }
-  }, [sessions, search, searchResults, employeeData, portalSlug, portalName, pinnedSessions, counts, focusMode])
+  }, [sessions, search, searchResults, employeeData, portalSlug, portalName, pinnedSessions, floatedSessions, voiceSessionId, counts, focusMode])
 
   // The Tree view's visible rows per bucket, honouring folded parents. Split
   // from the memo above so folding a parent does not rebuild the forest.
@@ -1397,6 +1409,7 @@ export function ChatSidebar({
     selectedId,
     readSessions,
     pinnedSessions,
+    voiceSessionId,
     renamingSessionId,
     renameCancelledRef,
     fixTitle: fixTitleCb,
@@ -1412,7 +1425,7 @@ export function ChatSidebar({
     selectionMode,
     selectedIds,
     onToggleSelect: toggleSelect,
-  }), [selectedId, readSessions, pinnedSessions, renamingSessionId, fixTitleCb, onSelect, onEmployeeSessionsAvailable, togglePin, handleDuplicateCb, handleStopCb, updateSessionTitle, selectionMode, selectedIds, toggleSelect])
+  }), [selectedId, readSessions, pinnedSessions, voiceSessionId, renamingSessionId, fixTitleCb, onSelect, onEmployeeSessionsAvailable, togglePin, handleDuplicateCb, handleStopCb, updateSessionTitle, selectionMode, selectedIds, toggleSelect])
 
   const VIRTUALIZE_THRESHOLD = 50
   const shouldVirtualize = virtualItems.length >= VIRTUALIZE_THRESHOLD

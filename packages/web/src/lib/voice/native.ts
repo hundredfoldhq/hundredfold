@@ -3,7 +3,7 @@ import type { HundredfoldNativeBridge, NativeStateEvent } from "@/platform/nativ
 import { errorFields, voiceLog, voiceNow } from "@/lib/voice-log"
 import { parseServerFrame } from "./socket"
 import { describeServerFrame, isChattyFrame } from "./trace"
-import { VoiceStore, dropHandoff, type VoiceController, type VoiceSessionStarter } from "./controller"
+import { VoiceStore, type VoiceController, type VoiceSessionStarter } from "./controller"
 import type { VoiceUiState } from "./state"
 
 export interface NativeVoiceOptions {
@@ -224,10 +224,7 @@ export class NativeVoiceSession implements VoiceController {
         // not a failure to show: this session is already stopped (or is a newer start's to settle).
         if (errorCode(error) === "voice-cancelled") {
           voiceLog.info("native_voice_start_cancelled", { wait_ms: voiceNow() - startedAt })
-          if (this.isCurrent(run)) {
-            dropHandoff(this)
-            this.store.dispatch({ type: "stopped" })
-          }
+          if (this.isCurrent(run)) this.store.dispatch({ type: "stopped" })
           return
         }
         if (!this.settles(run, startedAt, "shell", error)) return
@@ -296,7 +293,6 @@ export class NativeVoiceSession implements VoiceController {
     this.stopping = true
     this.talking = false
     voiceLog.info("session_stop", { kind: "native", status: this.store.snapshot.status, run_ms: Math.round(voiceNow() - this.startedAt), forwarded: this.forwarded })
-    dropHandoff(this)
     if (this.starting.has(this.token)) this.starting.set(this.token, true)
     this.requestShellStop(this.token)
     this.store.dispatch({ type: "stopped" })
