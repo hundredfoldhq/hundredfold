@@ -57,11 +57,11 @@ describe("useBoardScopeCount", () => {
     expect(await count(withSprints("active"))).toEqual({ shown: 37, total: 212 })
   })
 
-  it("counts the Backlog (no sprint) on its own", async () => {
+  it("counts No sprint on its own", async () => {
     expect(await count(withSprints("none"))).toEqual({ shown: 90, total: 212 })
   })
 
-  it("counts several sprints together, the Backlog among them, against the same total", async () => {
+  it("counts several sprints together, No sprint among them, against the same total", async () => {
     expect(await count(withSprints("none", "active"))).toEqual({ shown: 120, total: 212 })
     const shownCall = listWorkItems.mock.calls.find(([params]) => sprintsOf(params)?.length === 2)?.[0]
     expect(sprintsOf(shownCall)).toEqual(["none", "active"])
