@@ -6,6 +6,9 @@ import * as Y from "yjs"
 import type { UnitId } from "./change-types.js"
 import { unitKey } from "./change-values.js"
 
+/** The formatting on a character, by name. */
+export type Marks = Record<string, unknown>
+
 /** One character, embed or format mark, as an update or a document holds it. */
 export interface Unit {
   id: UnitId
@@ -21,6 +24,8 @@ export interface Unit {
   erased: boolean
   /** It was in the note, and the update took its text out. */
   taken?: boolean
+  /** For one that was: what was on it. */
+  marks?: Marks
 }
 
 /** A table's row or column, a canvas element or a block that the update removed. */
@@ -101,12 +106,18 @@ export function unitsOfItem(item: Y.Item, from: number): Omit<Unit, "erased">[] 
 /** The characters of a removed text that the update's own list of deletions does not name. */
 function unseenIn(text: Y.Text, tr: Y.Transaction, named: Deletes, found: Set<string>): Unit[] {
   const late: Unit[] = []
+  let marks: Marks = {}
   for (let item = text._start; item; item = item.right) {
-    if (!inText(item.content) || !Y.isDeleted(tr.deleteSet, item.id)) continue
+    const { content } = item
+    if (!inText(content) || !Y.isDeleted(tr.deleteSet, item.id)) continue
+    if (content instanceof Y.ContentFormat) {
+      const { [content.key]: _was, ...rest } = marks
+      marks = content.value === null ? rest : { ...rest, [content.key]: content.value }
+    }
     for (const unit of unitsOfItem(item, 0)) {
       if (hasId(named, unit.id)) continue
       found.add(unitKey(unit.id))
-      late.push({ ...unit, origin: null, right: null, erased: false, taken: true })
+      late.push({ ...unit, origin: null, right: null, erased: false, taken: true, ...(!unit.format && { marks }) })
     }
   }
   return late

@@ -1,0 +1,116 @@
+/**
+ * The marks on late words (bold, a link, a mention): their copies are to have exactly those their typist saw. Put in
+ * beside a neighbour alone, they would take whatever that neighbour's copy happens to stand inside.
+ */
+import { isDeepStrictEqual } from "node:util"
+import * as Y from "yjs"
+import type { UnitId } from "./change-types.js"
+import { unitKey } from "./change-values.js"
+import type { Places } from "./forward-places.js"
+import type { Marks, Unit } from "./taken-out.js"
+
+/** The marks in force at `item`, by what stands before it in its text. */
+function marksAt(item: Y.Item): Marks {
+  const found = new Map<string, unknown>()
+  for (let one = item.left; one; one = one.left) {
+    const { content } = one
+    if (one.deleted || !(content instanceof Y.ContentFormat) || found.has(content.key)) continue
+    found.set(content.key, content.value)
+  }
+  return Object.fromEntries([...found].filter(([, value]) => value !== null))
+}
+
+/** Gives the characters of `made`, which has just been put in `text`, exactly `marks`. */
+export function giveMarks(text: Y.Text, made: Y.Item, marks: Marks): void {
+  const now = marksAt(made)
+  if (isDeepStrictEqual(now, marks)) return
+  let at = 0
+  for (let item = text._start; item && item !== made; item = item.right) {
+    if (!item.deleted && item.countable) at += item.length
+  }
+  const off = Object.fromEntries(Object.keys(now).map((key) => [key, null]))
+  text.format(at, made.length, { ...off, ...marks })
+}
+
+/** The marks on the character `id`, where it or a copy of it can be seen. Undefined for a mark, and for what is gone. */
+function charMarks(places: Places, id: UnitId): Marks | undefined {
+  const next = [id]
+  const seen = new Set<string>()
+  for (let one = next.pop(); one; one = next.pop()) {
+    if (seen.has(unitKey(one))) continue
+    seen.add(unitKey(one))
+    const item = places.shown(one)
+    if (item) return item.countable ? marksAt(item) : undefined
+    next.push(...places.copiesOf(one))
+  }
+  return undefined
+}
+
+/** The marks of the nearest character from `id` in one direction of the text it was in. */
+function nearest(places: Places, id: UnitId | null, step: -1 | 1): Marks {
+  for (const one of id ? places.from(id, step) : []) {
+    const marks = charMarks(places, one)
+    if (marks) return marks
+  }
+  return {}
+}
+
+/**
+ * Between marks, or at an end of the text: the marks in front of the character typed before, and failing one, what the
+ * characters on both sides share.
+ */
+function between(places: Places, { origin, right }: Unit): Marks {
+  const next = right && charMarks(places, right)
+  if (next) return next
+  const after = nearest(places, right, 1)
+  return Object.fromEntries(
+    Object.entries(nearest(places, origin, -1)).filter(([key, value]) => isDeepStrictEqual(after[key], value)),
+  )
+}
+
+const changed = (marks: Marks, [key, value]: [string, unknown]): Marks => {
+  const rest = Object.fromEntries(Object.entries(marks).filter(([name]) => name !== key))
+  return value === null ? rest : { ...rest, [key]: value }
+}
+
+/**
+ * `unit` and what this update typed back to where it started from, the earliest last, with the marks there: those of a
+ * unit already worked out, or of what the note has.
+ */
+function typedBack(
+  places: Places,
+  units: Map<string, Unit>,
+  after: Map<string, Marks>,
+  unit: Unit,
+): { chain: Unit[]; marks: Marks } {
+  const chain: Unit[] = []
+  for (let one = unit; ; ) {
+    const known = after.get(unitKey(one.id))
+    if (known) return { chain, marks: known }
+    chain.push(one)
+    const next = one.origin ? units.get(unitKey(one.origin)) : undefined
+    if (!next || chain.length > units.size) {
+      return { chain, marks: (one.origin && charMarks(places, one.origin)) || between(places, one) }
+    }
+    one = next
+  }
+}
+
+/**
+ * What marks the sender saw on each unit of `units`, those their update added. A unit stands where its `origin` left
+ * off, with what was in force there, and a mark of the sender's own changes that for what follows it.
+ */
+export function marksSeen(places: Places, units: Map<string, Unit>): (unit: Unit) => Marks {
+  const after = new Map<string, Marks>()
+  // Not by recursion: a long stretch of typing would run it out of stack.
+  const afterUnit = (unit: Unit): Marks => {
+    const back = typedBack(places, units, after, unit)
+    let { marks } = back
+    for (let one = back.chain.pop(); one; one = back.chain.pop()) {
+      if (one.format) marks = changed(marks, one.format)
+      after.set(unitKey(one.id), marks)
+    }
+    return marks
+  }
+  return (unit) => unit.marks ?? afterUnit(unit)
+}

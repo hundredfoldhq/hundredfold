@@ -122,23 +122,57 @@ function missing(blocks: Blocks, { surface, map }: Element): string[] {
   })
 }
 
-/** Elements the update made or changed, or left naming what it removed, that now name something gone. */
-function namingNothing(blocks: Blocks, items: Y.Item[], removed: Gone[], authors: Authors): Unplaced[] {
-  const touched = new Map<Y.Map<unknown>, Element>()
+/** What the update did to an element: drew it or changed what it names, and the words it typed in it. */
+interface Touched extends Element {
+  renamed: boolean
+  typed: string
+}
+
+/** The keys of an element under which it names others (`namedBy`). */
+const NAMING = new Set(["source", "target", "children"])
+
+/** The key of the element `map` under which `item` is, or null if it is the element itself. */
+function keyIn(map: Y.Map<unknown>, item: Y.Item): string | null {
+  for (let one: Y.Item | null = item; one; one = above(one)) if (one.parent === map) return one.parentSub
+  return null
+}
+
+function touchedBy(items: Y.Item[]): Map<Y.Map<unknown>, Touched> {
+  const touched = new Map<Y.Map<unknown>, Touched>()
   for (const item of items) {
     const element = elementAround(item)
-    if (element) touched.set(element.map, element)
+    if (!element) continue
+    const found = touched.get(element.map) ?? { ...element, renamed: false, typed: "" }
+    const key = keyIn(element.map, item)
+    found.renamed ||= key === null || NAMING.has(key)
+    if (key === "text" && item.content instanceof Y.ContentString) found.typed += item.content.str
+    touched.set(element.map, found)
   }
+  return touched
+}
+
+/**
+ * Elements the update drew, renamed an end or a member of, or left naming what it removed, that name something gone:
+ * each is reported as it comes to that. After that only the words typed in it are, as they are seen by nobody either:
+ * a move, or a change of its colour, says nothing new.
+ */
+function namingNothing(blocks: Blocks, items: Y.Item[], removed: Gone[], authors: Authors): Unplaced[] {
+  const touched = touchedBy(items)
   const gone = new Set(removed.flatMap((one) => (one.kind === "named" ? [one.id] : [])))
   // Only where the update took something away can one it did not touch name what is gone.
   const found = gone.size ? everyElement(blocks) : [...touched.values()]
   return found.flatMap((element) => {
     const names = missing(blocks, element)
-    if (!names.length || !(touched.has(element.map) || names.some((name) => gone.has(name)))) return []
-    // What this update drew or changed is its sender's; what it left naming nothing is whoever drew it.
-    const by = touched.has(element.map) ? authors.sender : authors.drew(element.surface, element.map._item!.parentSub!)
+    if (!names.length) return []
+    const by = touched.get(element.map)
     const words = element.map.get("text")
-    return [report(by, element.surface, words instanceof Y.Text ? words.toString() : "")]
+    const all = words instanceof Y.Text ? words.toString() : ""
+    if (by?.renamed) return [report(authors.sender, element.surface, all)]
+    // What this update left naming nothing is whoever drew it.
+    if (names.some((name) => gone.has(name))) {
+      return [report(authors.drew(element.surface, element.map._item!.parentSub!), element.surface, all)]
+    }
+    return by?.typed ? [report(authors.sender, element.surface, by.typed)] : []
   })
 }
 

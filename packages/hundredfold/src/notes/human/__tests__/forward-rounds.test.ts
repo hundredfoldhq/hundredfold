@@ -358,7 +358,7 @@ function play(seed: number, kind: Kind, late = false): { round: Round; problems:
     if (step > 60) break
   }
   for (const person of people) while (queues.get(person)!.length) sendOne(person)
-  return { round, problems: judge(round, kind) }
+  return { round, problems: judge(round, kind, late) }
 }
 
 const reportedIn = (round: Round): string => round.gateway.unplaced.map((one) => one.text).join("")
@@ -382,6 +382,22 @@ function judgeBlocks(round: Round, final: ReturnType<typeof read>, shown: string
   const unreported = [...round.lost].filter((c) => !reported.includes(c) && expected.includes(c))
   if (unreported.length) problems.push(`lost unreported ${unreported.join("")} ${unreported.map((c) => [shown.includes(c), JSON.stringify(find(model, c))])}`)
   return problems
+}
+
+/**
+ * For a split, whose ends the model cannot tell apart: what was typed between two characters that are now in one block
+ * is in it too. Not for a split that arrived late, which takes only what its sender had seen.
+ */
+function judgeInside(round: Round, final: ReturnType<typeof read>): string[] {
+  const where = new Map<string, string>()
+  for (const [id, block] of final.blocks) for (const { c } of block.text ?? []) where.set(c, id)
+  const astray = [...round.sent].flatMap(({ typed }) =>
+    typed.filter(({ c, left, right }) => {
+      const beside = left && right && where.get(left) === where.get(right) ? where.get(left) : undefined
+      return !!beside && where.has(c) && where.get(c) !== beside
+    }),
+  )
+  return astray.length ? [`not beside what they were typed between: ${astray.map(({ c }) => c).join("")}`] : []
 }
 
 /** What is reported goes to whoever typed it, and to nobody else. */
@@ -410,7 +426,7 @@ function judgeAnswers(round: Round, final: ReturnType<typeof read>): string[] {
   })
 }
 
-function judge(round: Round, kind: Kind): string[] {
+function judge(round: Round, kind: Kind, late: boolean): string[] {
   const { model } = round
   const doc = round.world.server
   const problems: string[] = []
@@ -433,6 +449,7 @@ function judge(round: Round, kind: Kind): string[] {
   const extra = shown.filter((c) => !expected.includes(c) && !kept(c))
   if (extra.length) problems.push(`extra ${extra.join("")}`)
   if (kind !== "split") problems.push(...judgeBlocks(round, final, shown, expected))
+  else if (!late) problems.push(...judgeInside(round, final))
   problems.push(...judgeReports(round), ...judgeAnswers(round, final))
   return problems
 }

@@ -6,7 +6,7 @@
 import * as Y from "yjs"
 import { piecesOf } from "./change-before.js"
 import type { ChangeRecord, Copy, GoneText, UnitId } from "./change-types.js"
-import { spanIds, unitKey } from "./change-values.js"
+import { addSpan, spanIds, unitKey } from "./change-values.js"
 import { blocksOf } from "./change-tree.js"
 import type { Recorded } from "./live-types.js"
 import type { Unit } from "./taken-out.js"
@@ -20,12 +20,48 @@ export interface Spot {
   approximate?: boolean
 }
 
-/** A gone text with its ids in order, one by one. */
+/** Ids in an order into which more are put beside one of them, at no cost for how many there are. */
+class Chain {
+  private readonly next = new Map<string, UnitId>()
+  private readonly prev = new Map<string, UnitId>()
+  private readonly held = new Set<string>()
+  private last?: UnitId
+
+  private join(left: UnitId | undefined, right: UnitId | undefined): void {
+    if (left && right) {
+      this.next.set(unitKey(left), right)
+      this.prev.set(unitKey(right), left)
+    }
+  }
+
+  /** Puts `ids` after or before `near`, or at the end where that is not held. */
+  insert(ids: UnitId[], near: UnitId | undefined, after: boolean): void {
+    if (!ids.length) return
+    const beside = near && this.held.has(unitKey(near)) ? unitKey(near) : undefined
+    let left = this.last
+    let right: UnitId | undefined
+    if (beside) [left, right] = after ? [near, this.next.get(beside)] : [this.prev.get(beside), near]
+    this.join(left, ids[0])
+    ids.forEach((id, i) => {
+      this.held.add(unitKey(id))
+      this.join(id, ids[i + 1] ?? right)
+    })
+    if (!right) this.last = ids[ids.length - 1]
+  }
+
+  /** `id` and what follows it in one direction, or nothing where it is not held. */
+  *from(id: UnitId, step: -1 | 1): Generator<UnitId> {
+    const links = step < 0 ? this.prev : this.next
+    for (let one = this.held.has(unitKey(id)) ? id : undefined; one; one = links.get(unitKey(one))) yield one
+  }
+}
+
+/** A gone text with its ids in order. */
 export interface Sequenced {
   block: string
   path: string[]
   text: UnitId
-  ids: UnitId[]
+  ids: Chain
 }
 
 /** A stretch of ids that one change moved, and where the one asked about went. */
@@ -110,8 +146,6 @@ function* along(item: Y.Item, id: UnitId, step: -1 | 1): Generator<UnitId> {
   }
 }
 
-const same = (a: UnitId, b: UnitId): boolean => a[0] === b[0] && a[1] === b[1]
-
 interface Search {
   side: Spot["side"]
   seen: Set<string>
@@ -139,6 +173,19 @@ export class Places {
   shown(id: UnitId): Y.Item | null {
     const item = itemAt(this.doc, id)
     return item && !item.deleted && !this.leaving.has(unitKey(id)) ? item : null
+  }
+
+  /** A format mark in a text of the note: it takes no room, and nothing is copied from it. */
+  private mark(id: UnitId): boolean {
+    return itemAt(this.doc, id)?.content instanceof Y.ContentFormat
+  }
+
+  /** The character `id`, or in a text of the note the first after it where that is a mark. Reads no records. */
+  next(id: UnitId): UnitId | undefined {
+    const item = itemAt(this.doc, id)
+    if (!item) return id
+    for (const one of along(item, id, 1)) if (!this.mark(one)) return one
+    return undefined
   }
 
   /** Whether `id` is in a text of the note and no longer to be seen there. */
@@ -216,15 +263,9 @@ export class Places {
   private list(entry: GoneText): Sequenced {
     const key = unitKey(entry.text)
     let text = this.byText!.get(key)
-    if (!text) this.byText!.set(key, (text = { block: entry.block, path: entry.path, text: entry.text, ids: [] }))
-    const ids = entry.order.flatMap(([client, clock, length]) =>
-      Array.from({ length }, (_, i): UnitId => [client, clock + i]),
-    )
-    const near = entry.after ?? entry.before
-    const found = near ? text.ids.findIndex((id) => same(id, near)) : -1
-    const at = found < 0 ? text.ids.length : found + (entry.after ? 1 : 0)
-    // Not with `splice`: a long text would run it out of stack.
-    text.ids = [...text.ids.slice(0, at), ...ids, ...text.ids.slice(at)]
+    if (!text) this.byText!.set(key, (text = { block: entry.block, path: entry.path, text: entry.text, ids: new Chain() }))
+    const ids = spanIds(entry.order)
+    text.ids.insert(ids, entry.after ?? entry.before, !!entry.after)
     for (const [client, clock, length] of entry.order) this.orders!.add([client, clock], length, text)
     for (const [from, length] of entry.erased ?? []) {
       for (const id of ids.slice(from, from + length)) this.erasedFirst.add(unitKey(id))
@@ -244,30 +285,34 @@ export class Places {
 
   /**
    * Keeps the order of a gone text as the page that typed saw it, so that what follows finds its neighbours.
-   * `listed` is told of each id added, to be kept with the update's record.
+   * `run` is one stretch of typing, and `listed` is told of it, to be kept with the update's record.
    */
-  extend(unit: Unit, listed: GoneText[]): Sequenced | undefined {
-    const near = unit.origin ?? unit.right
-    const gone = near ? this.goneHolding(near) : unit.parent ? this.goneText(unit.parent) : undefined
-    if (!gone || this.goneHolding(unit.id)) return gone
+  extend(run: Unit[], listed: GoneText[]): Sequenced | undefined {
+    const [first] = run
+    const near = first.origin ?? first.right
+    const gone = near ? this.goneHolding(near) : first.parent ? this.goneText(first.parent) : undefined
+    if (!gone || this.goneHolding(first.id)) return gone
+    const order: GoneText["order"] = []
+    for (const { id } of run) addSpan(order, id, 1)
     const entry: GoneText = {
       block: gone.block,
       path: gone.path,
       text: gone.text,
-      order: [[unit.id[0], unit.id[1], 1]],
-      ...(unit.origin ? { after: unit.origin } : unit.right && { before: unit.right }),
+      order,
+      ...(first.erased && { erased: [[0, run.length]] }),
+      ...(first.origin ? { after: first.origin } : first.right && { before: first.right }),
     }
     listed.push(entry)
     return this.list(entry)
   }
 
   /** The ids from `id` on, going left or right in the text that holds it, or held it. */
-  private *from(id: UnitId, step: -1 | 1): Generator<UnitId> {
+  *from(id: UnitId, step: -1 | 1): Generator<UnitId> {
     const item = itemAt(this.doc, id)
     if (item) return yield* along(item, id, step)
     const ids = this.goneHolding(id)?.ids
     if (!ids) return yield id
-    for (let i = ids.findIndex((one) => same(one, id)); i >= 0 && i < ids.length; i += step) yield ids[i]
+    yield* ids.from(id, step)
   }
 
   /** Where `id` itself stands, seen or not. */
@@ -342,6 +387,8 @@ export class Places {
   near(id: UnitId, side: Spot["side"], seen = new Set<string>()): Spot | null {
     let around: Spot | null = null
     for (const one of this.from(id, side === "after" ? -1 : 1)) {
+      // A mark is nothing to stand beside: what was typed after it may have moved.
+      if (this.mark(one)) continue
       const spot = this.spotOf(one, { side, seen }, !!around)
       if (spot && !spot.approximate) return around ? this.further(spot, around) : spot
       around ??= spot
@@ -378,7 +425,8 @@ export class Places {
  * had seen it taken away writes the very same.
  */
 function insideMoved(places: Places, unit: Unit): boolean {
-  const { right, origin } = unit
+  const { origin } = unit
+  const right = unit.right && places.next(unit.right)
   if (!right || !places.dropped(right) || !places.copiesOf(right).length) return false
   return !origin || places.moved(origin)
 }

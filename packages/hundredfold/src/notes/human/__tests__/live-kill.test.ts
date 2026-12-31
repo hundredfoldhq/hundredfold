@@ -182,6 +182,10 @@ describe("a gateway killed while two people type", () => {
       const sentNow = new Set(pages.flatMap((page) => page.unconfirmed))
 
       if (round === rounds) {
+        // The note is compared with the pages, so everything sent is let in first: on a busy machine that takes a while.
+        const started = Date.now()
+        const unanswered = () => pages.some((page) => page.unconfirmed.some((one) => one.seq === undefined))
+        while (unanswered() && Date.now() - started < 120_000) await pause(10)
         await pause(600)
         gateway.process.kill("SIGKILL")
         await gateway.stopped

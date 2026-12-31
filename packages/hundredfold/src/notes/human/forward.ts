@@ -14,6 +14,8 @@
  * erased, from the order kept of a text or from an earlier change, deletes no copy again, and nothing that an undo, a
  * restore or the gateway's mending brought back is deleted by the name it had before.
  *
+ * Late words have the marks their typist saw on them (`forward-marks.ts`).
+ *
  * What it cannot do (the figures are from random rounds with three people, short texts and many erasures):
  * - Where somebody erased a letter of a block while a change of kind or a join of it was on its way, the record finds
  *   no copy, and every word the sender had not seen in it is reported. About one late replacement in nine.
@@ -25,17 +27,21 @@
  * - An erasure that is first named after the replacement was undone is not carried to what the undo brought back: the
  *   letter stays.
  * - Words typed at the end of the half that a split left behind stay there: somebody who had seen the split writes the
- *   very same. A split that arrives late with words beside its cut finds no copy, and they stay in the first half.
+ *   very same.
+ * - A split that arrives late takes with it only what its sender had seen: words somebody else typed anywhere after the
+ *   cut stay in the first half, and are not reported. Where they typed beside the cut, no copy is linked either, so late
+ *   typing into the moved part is not carried on, and undoing a later join of the halves can bring erased text back.
  */
 import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.js"
 import { addCopy, spanIds, unitKey } from "./change-values.js"
+import { giveMarks, marksSeen } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
 import { isPlainId } from "./live-refs.js"
 import type { Aftermath, Arrived, Author, Recorded, Unplaced } from "./live-types.js"
 import { stranded, type Authors } from "./stranded.js"
-import { deletesIn, hasId, inText, unitsOfItem, type Deletes, type Unit } from "./taken-out.js"
+import { deletesIn, hasId, inText, unitsOfItem, type Deletes, type Marks, type Unit } from "./taken-out.js"
 
 /** The parts of `item` that are among the units the update added. */
 function addedUnits(item: Y.Item, added: Span[], deletes: Deletes): Unit[] {
@@ -79,7 +85,8 @@ function inOrder(units: Map<string, Unit>): Unit[] {
  * large one is not to be gone through a character at a time.
  */
 function inPlace(places: Places, { id: { client, clock }, length, rightOrigin }: Y.Item): boolean {
-  if (rightOrigin && places.dropped([rightOrigin.client, rightOrigin.clock])) return false
+  const right = rightOrigin && places.next([rightOrigin.client, rightOrigin.clock])
+  if (right && places.dropped(right)) return false
   for (let at = clock; at < clock + length; ) {
     const item = places.shown([client, at])
     if (!item) return false
@@ -102,8 +109,8 @@ function arrivedUnits(places: Places, update: Uint8Array, added: Span[], deletes
 
 const goesWith = (unit: Unit, before: Unit): boolean =>
   !unit.taken &&
-  unit.char !== undefined &&
-  !unit.erased &&
+  // Typed words, or what was erased again before it got here.
+  (unit.erased ? before.erased : !before.erased && unit.char !== undefined && before.char !== undefined) &&
   unit.id[0] === before.id[0] &&
   !!unit.origin &&
   unitKey(unit.origin) === unitKey(before.id) &&
@@ -115,7 +122,7 @@ function runsIn(units: Unit[]): Unit[][] {
   for (const unit of units) {
     const run = runs.at(-1)
     const last = run?.at(-1)
-    if (last && last.char !== undefined && !last.erased && goesWith(unit, last)) run!.push(unit)
+    if (last && goesWith(unit, last)) run!.push(unit)
     else runs.push([unit])
   }
   return runs
@@ -181,9 +188,17 @@ function typist(index: Authorship, id: UnitId): Author | undefined {
 function authorsBy(records: () => readonly Recorded[], sender: Author): Authors {
   let index: Authorship | undefined
   const read = () => (index ??= authorship(records()))
+  // Records that cannot be read cost the name, never the report: the sender is told instead.
+  const of = (find: (index: Authorship) => Author | undefined): Author => {
+    try {
+      return find(read()) ?? sender
+    } catch {
+      return sender
+    }
+  }
   return {
-    typed: (id) => typist(read(), id) ?? sender,
-    drew: (surface, element) => read().drawn.get(JSON.stringify([surface, element])) ?? sender,
+    typed: (id) => of((found) => typist(found, id)),
+    drew: (surface, element) => of((found) => found.drawn.get(JSON.stringify([surface, element]))),
     sender,
   }
 }
@@ -195,10 +210,13 @@ interface Planned {
   text: UnitId
   spot: Spot
   stands: UnitId[]
+  /** What the copies are to have on them, for words and embeds. */
+  marks?: Marks
 }
 
 interface Plan {
   places: Places
+  marks: (unit: Unit) => Marks
   authors: Authors
   writes: Planned[]
   unplaced: Unplaced[]
@@ -207,7 +225,9 @@ interface Plan {
 
 /** An ordinary key, seen where it was typed: nothing is looked up, the records least of all. */
 function untouched(places: Places, unit: Unit): boolean {
-  return !!places.shown(unit.id) && (!unit.right || !places.dropped(unit.right))
+  if (!places.shown(unit.id)) return false
+  const right = unit.right && places.next(unit.right)
+  return !right || !places.dropped(right)
 }
 
 function lose(plan: Plan, run: Unit[], block: string | undefined): void {
@@ -223,16 +243,23 @@ function lose(plan: Plan, run: Unit[], block: string | undefined): void {
 function planRun(plan: Plan, run: Unit[]): void {
   const { places } = plan
   const [first] = run
-  if (first.erased) return void places.extend(first, plan.gone)
+  if (first.erased) return void places.extend(run, plan.gone)
   if (untouched(places, first) || places.copiesOf(first.id).length) return
-  const home = run.map((unit) => places.extend(unit, plan.gone))[0]
+  const home = places.extend(run, plan.gone)
   const spot = destination(places, first)
   if (spot === false) return
   if (!spot) return lose(plan, run, home?.block)
   const { client, clock } = spot.text._item!.id
   const by = plan.authors.typed(first.id)
+  // Read before the copies are planned, which would be found in their place.
+  const marks = first.format ? undefined : plan.marks(first)
   const stands = places.plan(run.map((unit) => unit.id), spot)
-  plan.writes.push({ by, units: run, text: [client, clock], spot, stands })
+  plan.writes.push({ by, units: run, text: [client, clock], spot, stands, marks })
+}
+
+/** Deletes `id`, if it can still be seen. */
+function takeOut(tr: Y.Transaction, id: UnitId): void {
+  if (itemAt(tr.doc, id)?.deleted === false) only(tr, id).delete(tr)
 }
 
 /** The item of exactly `id`, split off from those it was merged with. */
@@ -275,13 +302,13 @@ function writeRun(tr: Y.Transaction, planned: Planned, made: Made): void {
   const clock = Y.getState(tr.doc.store, tr.doc.clientID)
   const id = Y.createID(tr.doc.clientID, clock)
   const content = contentOf(units)
-  new Y.Item(id, left, left?.lastId ?? null, right, right?.id ?? null, text, null, content).integrate(tr, 0)
+  const copy = new Y.Item(id, left, left?.lastId ?? null, right, right?.id ?? null, text, null, content)
+  copy.integrate(tr, 0)
   // Indexes Yjs keeps for its own inserts know nothing of this one.
   if (text._searchMarker) text._searchMarker.length = 0
   stands.forEach((stand, i) => made.set(unitKey(stand), [tr.doc.clientID, clock + i]))
-  for (const unit of units) {
-    if (itemAt(tr.doc, unit.id)?.deleted === false) only(tr, unit.id).delete(tr)
-  }
+  for (const unit of units) takeOut(tr, unit.id)
+  if (planned.marks) giveMarks(text, copy, planned.marks)
 }
 
 /** The ids of a moved stretch that the update's list of deletions names. */
@@ -375,7 +402,7 @@ function erasingWrite(ids: UnitId[], made: Made): (copy: Y.Doc) => Stated {
     copy.transact((tr) => {
       for (const stand of ids) {
         const id = real(made, stand)
-        if (id && itemAt(tr.doc, id)?.deleted === false) only(tr, id).delete(tr)
+        if (id) takeOut(tr, id)
       }
     })
     return { copies: [], replaced: [] }
@@ -425,12 +452,18 @@ function wordsOf(group: Planned[]): Unplaced[] {
 export function forwardLate({ doc, update, added, taken, by, records }: Arrived): Aftermath | undefined {
   const recorded = once(records)
   const places = new Places(doc, recorded)
-  const plan: Plan = { places, authors: authorsBy(recorded, by), writes: [], unplaced: [], gone: [] }
   const deletes = deletesIn(update)
   const units = arrivedUnits(places, update, added, deletes)
+  const marks = marksSeen(places, units)
+  const plan: Plan = { places, marks, authors: authorsBy(recorded, by), writes: [], unplaced: [], gone: [] }
   // What the update took out unseen is in the order it stood in.
   planAll(plan, [...(taken.late as Unit[]), ...inOrder(units)])
-  const erased = erasedCopies(places, deletes, added)
+  let erased: UnitId[] = []
+  try {
+    erased = erasedCopies(places, deletes, added)
+  } catch {
+    // Records that cannot be read leave an erased letter standing, and cost nothing else.
+  }
   plan.unplaced.push(...stranded(doc, { added, taken }, plan.authors))
 
   const made: Made = new Map()

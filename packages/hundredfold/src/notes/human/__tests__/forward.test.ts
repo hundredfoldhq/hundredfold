@@ -352,6 +352,20 @@ describe.each([
   })
 })
 
+describe("a connector that already ends on nothing", () => {
+  it("is not reported again when it is moved, only the words typed on it after", () => {
+    const note = fresh(twoShapes)
+    const page = new Page(note)
+    const held = page.make(connector("a", "b"))
+    apply(note, new Page(note, BEN).make(removeShape("b")), BEN)
+    apply(note, held)
+    const link = (doc: Y.Doc): Y.Map<unknown> => elements(doc).get("link")!
+    apply(note, page.make((doc) => void link(doc).set("xywh", "[1,1,1,1]")))
+    for (const c of "ab") apply(note, page.make((doc) => (link(doc).get("text") as Y.Text).insert(0, c)))
+    expect(unplaced).toEqual([lost(ANN, "surface", "then"), lost(ANN, "surface", "a"), lost(ANN, "surface", "b")])
+  })
+})
+
 describe("what the editor itself takes out", () => {
   it("is not reported: a row with its cells, a shape with what was on it", () => {
     const note = fresh((doc) => {
