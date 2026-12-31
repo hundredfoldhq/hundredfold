@@ -1,6 +1,9 @@
 import { isOwnEmployeeOf, memberWrittenIntoRefusal } from "../../calendar/privacy/personal-employees.js";
 import { reachRefusalFor } from "../../calendar/privacy/dispatch-refusal.js";
+import { Visibility } from "../../calendar/privacy/readable.js";
 import { runOwner } from "../../calendar/privacy/run-sessions.js";
+import { canReadSession } from "../../calendar/privacy/session-access.js";
+import { chatsClosedTo } from "../../accounts/member-chat-access.js";
 import { agentReadableContent } from "../../shared/full-message.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { getMessages, getSession, listChildSessions } from "../../sessions/registry.js";
@@ -36,13 +39,22 @@ const validText = (value: unknown): value is string => typeof value === "string"
 const ownEmployee = (held: HeldContext, name: unknown): name is string => typeof name === "string" && isOwnEmployeeOf(held.db, name, held.person);
 
 /**
- * A chat of one of its person's own employees, which is held, was not stopped and is not a scheduler run's; any other is a chat
- * that does not exist. A run on a member's calendar takes no one's message and is read by nobody's chat, whoever's employee ran it.
+ * Whether it may reach what a chat holds: every private board the chat carries is its person's still (FR-078), or the chat is
+ * its own.
+ */
+function mayBeToldOf(held: HeldContext, session: Session): boolean {
+  return canReadSession(new Visibility(held.db, { kind: "session", sessionId: held.session.id, employee: held.session.employee ?? null }), session);
+}
+
+/**
+ * A chat of one of its person's own employees, which is held, was not stopped, is not a scheduler run's and is not closed to
+ * its person; any other is a chat that does not exist, to read, write in and stop alike. A run on a member's calendar takes no
+ * one's message and is read by nobody's chat, whoever's employee ran it.
  */
 function ownChat(held: HeldContext, id: string | undefined): Session | undefined {
   const session = id ? getSession(id) : undefined;
   const hold = session ? getHold(session.id) : undefined;
-  if (!session || !hold || hold.person !== held.person || runOwner(held.db, session.id) !== undefined || memberWrittenIntoRefusal(held.db, held.person, session) !== undefined) return void notFound(held.res);
+  if (!session || !hold || hold.person !== held.person || runOwner(held.db, session.id) !== undefined || memberWrittenIntoRefusal(held.db, held.person, session) !== undefined || !mayBeToldOf(held, session)) return void notFound(held.res);
   return session;
 }
 
@@ -124,7 +136,10 @@ export function listChats(held: HeldContext): void {
   if (group === null || !isOwnEmployeeOf(held.db, group, held.person)) return json(held.res, []);
   const raw = Number(held.route.url.searchParams.get("limit") ?? 50);
   const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 200) : 50;
-  const rows = held.db.prepare("SELECT id FROM sessions WHERE employee = ? AND archived_at IS NULL ORDER BY last_activity DESC LIMIT ?").pluck().all(group, limit) as string[];
+  // Left out before the limit is taken, so that closed chats do not push open ones off the end. A chat always reads itself.
+  const closed = chatsClosedTo(held.db, held.userId).filter((id) => id !== held.session.id);
+  const rows = held.db.prepare("SELECT id FROM sessions WHERE employee = ? AND archived_at IS NULL AND id NOT IN (SELECT value FROM json_each(?)) ORDER BY last_activity DESC LIMIT ?")
+    .pluck().all(group, JSON.stringify(closed), limit) as string[];
   json(held.res, rows.map((id) => getSession(id)).filter((session): session is Session => !!session && getHold(session.id)?.person === held.person && runOwner(held.db, session.id) === undefined).map(summary));
 }
 

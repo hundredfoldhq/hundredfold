@@ -271,7 +271,12 @@ A scheduler run on a member's calendar is stricter: only that member reads it, w
 touched. See [Who can open a run](calendar.md#privacy).
 
 Its answers go back to whoever asked, so a session off those boards cannot message it or land a
-delegation in it, unless it is the session it reports to or one of its own children.
+delegation in it, unless it is the session it reports to (the last one that delegated into it, or the
+one that spawned it, which keeps the exception either way) or one of its own children. The same rule,
+with the same exceptions, covers pushing a file into it, naming it as the parent of a spawn or
+delegation, and tagging it with `~`; to compact, detach, re-attach or "send now" it is a session
+that does not exist. A session always pushes files into itself. Stopping is left to the stop route,
+which lets an agent stop only what it spawned or delegated to.
 
 **A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
@@ -283,14 +288,28 @@ handed on, and nothing else:
   A session told of a delegation (the delegate's manager, or a parent named to have the delegation card) takes the marks the
   delegator or delegate had when it was told;
 - a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
-  except the session it reports to and its own children. A file push is held to the same rule. So is naming another session
-  as the parent of a spawn or a delegation: a session it may not message is not taken as the parent, and it stays the parent
-  itself. A delegate's manager it may not message is not told in a chat; the Todo records the delegation instead.
+  except the session it reports to and its own children. Nor is a delegate's manager told in a chat the delegator may not
+  message; the Todo records the delegation instead.
 
 The mark is written with what is handed over, in one transaction (`gateway/hand-over.ts`), and before any live frame of it
 is sent. If the mark cannot be written, nothing is handed over; a request that is refused, or that hands nothing over,
 leaves no mark. A route that stores a session's words for another goes through `handOver`; what the gateway delivers by
 itself (a child's reply, a notice) is marked in the write that claims the delivery.
+
+**A board member's chat with their own agent** is read by the same rule. It is theirs only while they are on every private
+board it carries, by its marks and by the Todo it is linked to. While they are off one (taken off it, or the board made
+private again without them), it is in none of their lists or Todo pages, it answers as a chat that does not exist when they
+open it, write in it, stop it or archive it, it sends them no live update, and their other agents cannot read it, write in it,
+stop it or see it listed. No further turn starts in it either, since its member could not read, stop or account for one: a
+queued message, a child's reply and every other delivery of the gateway's own is refused, and a start on its Todo begins a new
+chat. The whole chat closes, not only what came from the board, since the gateway does not know which words those were. Put
+back on the board, in any role, they have it again as it was. Their open pages are told to read again when a grant of theirs
+changes, and when a board one of their chats carries is made private or open.
+
+What their agent's tools read marks the chat, as any session's reads do. A member's agent lists the Todos of every board its
+person is on, private ones included, so a plain list marks the chat with each private board it returns a Todo of. Removing the
+agent still ends a closed chat, a turn that was running when it closed goes on to its end, and owners see and stop it as any of
+the member's chats (never its words).
 
 A chat only linked to a private Todo has no mark, and follows the Todo to its next board. The exception is a board that has projects,
 archived ones included: the chats of a Todo that leaves it, and those of its sub-Todos, are marked as it goes
