@@ -36,7 +36,7 @@ const pickFilter = (name) => async (page) => {
   await page.mouse.move(700, 600)
   await page.waitForTimeout(400)
 }
-const notesScreen = (name, title, more = {}) => ({ name, title, url: () => '/notes', ready: 'Product brief', serviceWorkers: 'block', setup: standInNotes, ...more })
+const notesScreen = (name, title, more = {}) => ({ name, title, url: () => '/notes/all', ready: 'Product brief', serviceWorkers: 'block', setup: standInNotes, ...more })
 
 /** A note kept, another previewed beside the chat, and a third dragged to a pane of its own: the sidebar's icons and the
  *  tabs' in one picture. A build without note tabs opens each in its Notes tab, and takes no drag. */

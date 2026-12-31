@@ -5,7 +5,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { PHONE, alpha, open, row, seedNotes, shown, sidebar, tab, tabsOf, writeNote } from './notes-app'
+import { PHONE, alpha, intoNotes, open, row, seedNotes, shown, sidebar, tab, tabsOf, writeNote } from './notes-app'
 
 test.beforeEach(seedNotes)
 
@@ -19,6 +19,7 @@ const PEOPLE = [
 async function withPeople(page: Page): Promise<void> {
   await page.route('**/api/human-notes', (route) => route.fulfill({ json: { notes: PEOPLE } }))
   await page.reload({ waitUntil: 'networkidle' })
+  await intoNotes(page)
 }
 
 const filter = (page: Page, name: string) => sidebar(page).getByRole('radio', { name })
@@ -43,6 +44,7 @@ test.describe('the one list', () => {
     await fold(page, 'product').press('Enter')
     await expect(row(page, 'Harvest calendar')).toBeVisible()
     await page.reload({ waitUntil: 'networkidle' })
+    await intoNotes(page)
     await expect(row(page, 'Harvest calendar')).toBeVisible()
     await expect(row(page, 'Tide tables')).toHaveCount(0)
     expect(errors).toEqual([])
@@ -51,7 +53,7 @@ test.describe('the one list', () => {
 
   test('a note that is open is found: its shelf and folder open by themselves, and it is marked', async ({ browser }) => {
     const { context, page } = await open(browser, { unfolded: false, at: '/notes/all/n/research/gamma' })
-    await page.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true }).click()
+    await intoNotes(page)
 
     await expect(row(page, 'Tide tables')).toHaveAttribute('aria-current', 'page')
     await expect(fold(page, 'research')).toHaveAttribute('aria-expanded', 'true')
@@ -61,7 +63,7 @@ test.describe('the one list', () => {
 
   test('the filter shows one kind alone, in the list and the overview, and search covers it and says so', async ({ browser }) => {
     const { context, page } = await open(browser, { unfolded: false, at: '/notes' })
-    await page.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true }).click()
+    await intoNotes(page)
     await withPeople(page)
 
     await expect(cards(page)).toHaveCount(3)
@@ -126,7 +128,7 @@ test.describe('the overview', () => {
       fs.utimesSync(path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'knowledge', `log/day-${n}.md`), at, at)
     }
     const { context, page } = await open(browser, { at: '/notes' })
-    await page.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true }).click()
+    await intoNotes(page)
 
     await expect(fileRows(page)).toHaveCount(5)
     await expect(fileRows(page).first()).toContainText('log/day-4.md')
@@ -171,7 +173,8 @@ test('on a phone the list fills the screen, filter included, and there is no sid
   await expect(page.getByRole('link', { name: /Garden plan/ })).toBeVisible()
   await expect(page.getByRole('complementary', { name: 'Notes' })).toHaveCount(0)
   await page.getByRole('radio', { name: 'Agents' }).click()
-  await page.getByRole('button', { name: 'product', exact: true }).click()
+  // Alone, agents' folders are open to begin with.
+  await expect(page.getByRole('button', { name: 'product', exact: true })).toHaveAttribute('aria-expanded', 'true')
   await page.getByRole('link', { name: /Harvest calendar/ }).click()
   await expect(page.getByRole('article', { name: 'product/alpha.md' })).toBeVisible()
   await page.getByRole('button', { name: 'Back to Notes' }).click()

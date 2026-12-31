@@ -85,8 +85,14 @@ async function drag(page: Page, from: Locator, to: Locator, at: { x: number; y: 
 }
 const pane = (page: Page, key: string) => page.locator(`[data-chat-grid-pane="${key}"]`)
 
+/** Brings the sidebar to Notes. Its button folds a sidebar that already shows them, so it is pressed only when needed. */
+async function intoNotes(page: Page): Promise<void> {
+  if (!(await sidebar(page).isVisible())) await page.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true }).click()
+  await expect(sidebar(page)).toBeVisible()
+}
+
 /** The note drawn in its tab, by the title on its file. */
 const shown = (page: Page) => page.locator('[data-note-file]').getByRole('heading', { level: 1 })
 
-export { DESKTOP, PHONE, LAYOUT_KEY, NOTES, alpha, beta, gamma, tabId, writeNote, seedNotes, open, sidebar, row, tab, cell, strip, groups, tabsOf, drag, pane, shown }
+export { DESKTOP, PHONE, LAYOUT_KEY, NOTES, alpha, beta, gamma, tabId, writeNote, seedNotes, open, sidebar, row, tab, cell, strip, groups, tabsOf, drag, pane, shown, intoNotes }
 export type { Group }
