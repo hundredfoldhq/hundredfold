@@ -184,6 +184,28 @@ export function parentsRead(blocks: Blocks): Parents {
   return () => (found ??= parentsOf(blocks))
 }
 
+/** Every block `rightAfter` could answer yes for: a few, so that pairs are found from them and not tried one by one. */
+export function* directlyBefore({ parent, prev }: Place, churned: Set<string>): Generator<string> {
+  yield parent
+  for (const id of prev) {
+    yield id
+    if (!churned.has(id)) return
+  }
+}
+
+/** `from`, and every block `endsWith` could find at the end of it. */
+function endsOf(blocks: Blocks, from: string, churned: Set<string>): string[] {
+  const found = new Set<string>()
+  for (let id: string | undefined = from; id && !found.has(id); ) {
+    found.add(id)
+    const inside = children(blocks, id)
+    let at = inside.length - 1
+    while (at >= 0 && churned.has(inside[at])) found.add(inside[at--])
+    id = inside[at]
+  }
+  return [...found]
+}
+
 /** The note before `note` on its page. */
 function noteBefore(blocks: Blocks, note: string, parents: Parents): string | undefined {
   if (flavourOf(blocks, note) !== "affine:note") return undefined
@@ -208,6 +230,25 @@ export function followed(
   if (place.parent === other) return true
   const note = noteBefore(blocks, place.parent, parents)
   return !!note && endsWith(blocks, note, other, churned)
+}
+
+/** Every block `followed` could answer yes for, given where the other stood. */
+export function couldFollow(blocks: Blocks, churned: Set<string>, parents: Parents): (place: Place) => Iterable<string> {
+  const read = new Map<string, string[]>()
+  const ends = (from: string): string[] => {
+    let found = read.get(from)
+    if (!found) read.set(from, (found = endsOf(blocks, from, churned)))
+    return found
+  }
+  return function* ({ parent, prev }) {
+    for (const id of prev) {
+      if (!churned.has(id)) return yield* ends(id)
+      yield id
+    }
+    yield parent
+    const note = noteBefore(blocks, parent, parents)
+    if (note) yield* ends(note)
+  }
 }
 
 /** The level of a heading, or 0 for any other block. */
@@ -241,12 +282,13 @@ export function newAfter(blocks: Blocks, id: string, added: Set<string>, parents
   const parent = parents().get(id)?.[0]
   if (!parent) return []
   const siblings = children(blocks, parent)
-  const found: string[] = []
+  // A set keeps the order they are found in, and says at no cost whether one has been.
+  const found = new Set<string>()
   const walk = (one: string): void => {
-    if (found.includes(one)) return
-    found.push(one)
+    if (found.has(one)) return
+    found.add(one)
     children(blocks, one).filter((child) => added.has(child)).forEach(walk)
   }
   for (let i = siblings.indexOf(id) + 1; added.has(siblings[i]); i++) walk(siblings[i])
-  return found
+  return [...found]
 }

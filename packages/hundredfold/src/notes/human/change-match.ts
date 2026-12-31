@@ -11,6 +11,8 @@ import type { Blocks } from "./change-tree.js"
 import {
   afterSection,
   collapsedHeading,
+  couldFollow,
+  directlyBefore,
   followed,
   inPlace,
   newAfter,
@@ -109,6 +111,30 @@ function toEnd(from: TextRun, to: TextRun): Link[] {
   return [{ from, fromAt: 0, to, toAt: to.text.length - from.text.length, length: from.text.length }]
 }
 
+/**
+ * The links of each end of a block with each block near it, in the order that trying every block for every end would
+ * give them. `near` names the blocks whose ends one could be linked with.
+ */
+function meeting<B>(
+  ends: Map<string, TextRun>,
+  blocks: B[],
+  near: (one: B) => Iterable<string>,
+  links: (block: string, end: TextRun, one: B) => Link[],
+): Link[] {
+  if (!ends.size) return []
+  const all = [...ends]
+  const order = new Map(all.map(([block], i) => [block, i]))
+  const found: [end: number, block: number][] = []
+  blocks.forEach((one, at) => {
+    for (const block of new Set(near(one))) {
+      const end = order.get(block)
+      if (end !== undefined) found.push([end, at])
+    }
+  })
+  found.sort((a, b) => a[0] - b[0] || a[1] - b[1])
+  return found.flatMap(([end, at]) => links(all[end][0], all[end][1], blocks[at]))
+}
+
 const prop = ({ snap }: Block, key: string): unknown => {
   const value = snap.kind === "map" ? snap.entries.find(([name]) => name === key)?.[1] : undefined
   return value && plain(value)
@@ -129,16 +155,16 @@ const withText = (list: Block[]): (Block & { run: TextRun })[] =>
  * Enter: what was cut from the end of a block is the new block straight after it or first inside it. With text
  * selected, the selection goes too, and the new block is the end of what was cut.
  */
-const split: Shape = ({ cuts, added, churned }) => {
-  const cames = withText(added)
-  return [...cuts].flatMap(([block, cut]) =>
-    cames.flatMap((came) =>
+const split: Shape = ({ cuts, added, churned }) =>
+  meeting(
+    cuts,
+    withText(added),
+    (came) => (came.place ? directlyBefore(came.place, churned) : []),
+    (block, cut, came) =>
       came.place && cut.text.endsWith(came.run.text) && rightAfter(came.place, block, churned)
         ? fromEnd(cut, came.run)
         : [],
-    ),
   )
-}
 
 /** Enter in a collapsed heading puts the new block after the section the heading hides. */
 const splitOfCollapsed: Shape = ({ blocks, cuts, added, parents }) => {
@@ -173,13 +199,16 @@ const pasteAtCursor: Shape = ({ blocks, cuts, tails, added, parents }) => {
  * goes on.
  */
 const join: Shape = ({ blocks, cuts, tails, removed, churned, parents }) => {
-  const gones = withText(removed)
-  return [...tails].flatMap(([block, tail]) =>
-    gones.flatMap((gone) => {
+  const near = couldFollow(blocks, churned, parents)
+  return meeting(
+    tails,
+    withText(removed),
+    (gone) => (gone.place ? near(gone.place) : []),
+    (block, tail, gone) => {
       const whole = gone.run.text === tail.text
       if (!whole && !(cuts.has(block) && gone.run.text.endsWith(tail.text))) return []
       return gone.place && followed(blocks, gone.place, block, churned, parents) ? fromEnd(gone.run, tail) : []
-    }),
+    },
   )
 }
 
