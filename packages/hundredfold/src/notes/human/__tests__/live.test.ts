@@ -657,7 +657,7 @@ describe("a note whose tree cannot be read or mended", () => {
     // Opened first, so let go of first: it is the one whose tree cannot be read.
     await fresh()
     const two = await fresh()
-    two.page.send(two.note, type("unwritten"))
+    await two.page.send(two.note, type("unwritten"))
     vi.mocked(findBreaks).mockImplementationOnce(() => {
       throw new Error("broken")
     })
@@ -712,7 +712,7 @@ describe("a note whose tree cannot be read or mended", () => {
 describe("a broken tree", () => {
   async function twoBlocks() {
     const made = await fresh()
-    made.page.send(made.note, (doc) => {
+    await made.page.send(made.note, (doc) => {
       addParagraph(doc, "one", "1")
       addParagraph(doc, "two", "2")
     })

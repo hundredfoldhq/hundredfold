@@ -134,9 +134,18 @@ export class HelperHost {
 
   /** Ends the helper, if nothing is being asked of it. */
   stop(): void {
-    if (!this.link || this.asked.size) return
+    if (!this.asked.size) this.shutdown()
+  }
+
+  /** Ends the helper whatever it is doing. What is still being asked is lost with it. */
+  shutdown(): void {
     const link = this.link
+    if (!link) return
     this.link = undefined
+    clearTimeout(this.wall)
+    const waiting = [...this.asked.values()]
+    this.asked.clear()
+    for (const one of waiting) one.fail(new HelperDied(false, "killed", false))
     link.kill()
   }
 

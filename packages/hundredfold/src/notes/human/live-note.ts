@@ -175,6 +175,11 @@ export class Note {
       throw new Refused("closed")
     }
     this.loadedIn = generation
+    // Discarded while it was being loaded.
+    if (this.gone) {
+      this.drop()
+      throw new Refused("gone")
+    }
     this.loadMs = answer.ms
     this.rows = rows
     this.seen(result, this.seq)
@@ -244,6 +249,11 @@ export class Note {
     this.loadedIn = 0
     if (!this.shared.host.runs(held)) return
     this.shared.host.ask({ kind: "drop", note: this.id }, held).catch(() => {})
+  }
+
+  /** As `drop`, in the note's turn, so that it does not overtake what is being asked of it. */
+  shed(): void {
+    this.quietly("Dropping", () => this.drop())
   }
 
   private shut(): void {
@@ -717,9 +727,11 @@ export class Note {
     const person = nameOf(by)
     const answer = await this.whenSettled(person, async (): Promise<(Applied & { result?: T }) | { threw: unknown }> => {
       const saved = await this.send<"save">({ kind: "save", by, work, words: this.askWords() }, person)
-      if ("threw" in saved) return saved
       if ("refused" in saved) return saved
+      // What the work threw can quote the note, so that too waits for `may`.
       if (!allowed(may)) this.deny()
+      if ("threw" in saved) return saved
+      if (this.gone) return { refused: "gone" }
       if (saved.made.length) this.commit(saved, saved.made, person)
       else this.seen(saved, this.seq)
       this.treeSeen()

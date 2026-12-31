@@ -72,9 +72,13 @@ Nothing shows a note until this stage is reviewed.
       reaches the recorder (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else.
       `live.ts` applies each update by itself, and one that has to wait is held there and applied later with its own mark
       (T020), so the socket passes the mark to `apply`. Test that. With it go `from`, the connection's listener, and `may`,
-      which asks whether its person may still edit: it is asked right before an update that waited is applied. After a
-      refused update nothing more is taken from that connection, which is closed, with 4429 if the refusal is `worn`. After
-      `busy` the page keeps its document and connects again. A connection's largest message is set to what `live.ts` takes
+      which asks whether its person may still edit: it is asked once the helper has applied an update, right before it is
+      stored or told, and also before one that waited. A waiting update past 4 MB of one connection's is answered
+      `waiting` and not kept: the page has it still, and its sync brings it. Ask for the document only after `listen`, so
+      nothing is missed, and ask access again when the answer comes. After a refused update nothing more is taken from
+      that connection, which is closed, with 4429 if the refusal is `worn`, 4420 for `spent`, 4422 for `closed` and 4403
+      for `denied`. `stopped` on the listener closes it too. After `busy` the page keeps its document and connects
+      again. A connection's largest message is set to what `live.ts` takes
       of one update (8 MB), with room for what frames it. Words that could not be placed (T026) go to whoever typed them
       alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first
       transaction, to see whether anybody else writes where the change did: give it each transaction from

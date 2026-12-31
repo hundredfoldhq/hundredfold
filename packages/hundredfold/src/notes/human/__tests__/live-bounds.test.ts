@@ -167,9 +167,9 @@ describe("a note with all the writers it may have", () => {
     const { note, page } = await fresh()
     const had = Y.decodeStateVector(await stateVector(note)).size
     const said = (): number => warn.mock.calls.filter(([line]) => String(line).includes("writers")).length
-    crowd(note, NEARLY_WORN - had - 1)
+    await crowd(note, NEARLY_WORN - had - 1)
     expect(said()).toBe(0)
-    crowd(note, 1, 9_000_000)
+    await crowd(note, 1, 9_000_000)
     await page.send(note, (doc) => textOf(doc, "first").insert(0, "more"))
     expect(said()).toBe(1)
   }, 60_000)
@@ -182,7 +182,7 @@ describe("a note with all the writers it may have", () => {
       addBlock(doc, "frame", "affine:frame", "note", { "prop:childElementIds": new Y.Map([["first", true]]) })
     })
     const had = Y.decodeStateVector(await stateVector(note)).size
-    crowd(note, MAX_WRITERS - had)
+    await crowd(note, MAX_WRITERS - had)
     const late = await Page.open(note)
     expect((await late.send(note, (doc) => textOf(doc, "first").insert(0, "new")))[0]).toEqual({ refused: "worn" })
     // Who has written already still does, and so does the gateway's own side, after being loaded afresh.
@@ -502,7 +502,7 @@ describe("the bounds on one update", () => {
     let applied = 0
     const how = { applied: () => applied++ }
     expect(await note.apply(lacking(300), PERSON, how)).toEqual({ waiting: true })
-    crowd(note, 300, 2_000)
+    await crowd(note, 300, 2_000)
     expect(applied).toBe(0)
   })
 })

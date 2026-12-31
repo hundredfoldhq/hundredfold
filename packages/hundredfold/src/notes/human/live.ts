@@ -111,11 +111,12 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
     relieve() {
       const held = [...notes.values()].filter((note) => note.heldSize).sort((a, b) => a.used - b.used)
       // The quietest quarter. The newest is the one at hand.
-      for (const note of held.slice(0, Math.max(1, held.length >> 2)).slice(0, held.length - 1)) note.drop()
+      for (const note of held.slice(0, Math.max(1, held.length >> 2)).slice(0, held.length - 1)) note.shed()
     },
     forget(noteId) {
       notes.delete(noteId)
       if (notes.size) return
+      clearTimeout(idle)
       idle = setTimeout(() => host.stop(), IDLE_MS)
       idle.unref()
     },
@@ -139,7 +140,7 @@ export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNo
     async close() {
       await Promise.all([...notes.values()].map((note) => note.close()))
       clearTimeout(idle)
-      host.stop()
+      host.shutdown()
     },
   }
 }
