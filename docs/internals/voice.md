@@ -200,6 +200,7 @@ voice:
 
 - `ming_server.py` is standard library only. It installs a venv, Ming's code and its weights at pinned versions, runs itself again inside the venv, and serves one reply at a time. A caller that hangs up (a barge-in) stops its reply within a chunk.
 - `ming_engine.py` runs the model. The released code makes about a quarter of a second of speech a second on a Quadro RTX 5000; this makes about two. Its docstring says how.
+- `ming_text.py` repairs the text first: it keeps "No." from being read as "number", and the tokenizer's own markers out of the prompt.
 - Each voice is a short clip the server makes once with Ming's built-in speaker and then clones for every sentence, so that all sentences sound like one person. Ming can also design a voice from a description, but it did not follow English ones reliably: the same request for a man gave a voice of anything from 125 to 276 Hz.
 - Ming sometimes ends a fragment at once, in silence. The engine draws it again.
 

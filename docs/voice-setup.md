@@ -99,7 +99,7 @@ noise.
 Ming is a more expressive voice than Kokoro. It needs a graphics card, which can be in another machine than the gateway's.
 On that machine you need:
 
-- **Linux**, with Hundredfold installed, or a copy of its `ming_server.py` and `ming_engine.py`.
+- **Linux**, with Hundredfold installed, or a copy of its `ming_server.py`, `ming_engine.py` and `ming_text.py`.
 - **An NVIDIA graphics card** with about 3 GB of its memory free, and a driver for CUDA 12. We tested it on a Quadro RTX 5000,
   where it makes speech about twice as fast as it is spoken. A slower card may leave gaps.
 - **Python 3.10 to 3.13** with `venv` and `pip`.
