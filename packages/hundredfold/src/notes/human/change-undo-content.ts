@@ -361,22 +361,22 @@ export function noteReturned(context: UndoContext): void {
     const key = unitKey(id)
     return !context.movedByChange.has(key) && !context.stayed.has(key)
   }
-  // Taken out by the change itself. What it moved on, as a join does what a split cut, is followed there instead.
-  const dropped = (id: UnitId): boolean => context.taken.has(unitKey(id)) && !context.copiedByChange.has(unitKey(id))
-  const putBy = (step: Step): UnitId[] => spanIds(step.puts).filter(theirs).map((id) => context.follow(id))
   const { steps } = context.record
-  steps.forEach((step, i) => {
-    if (!step.removed.length && !step.added.length) return
-    const blocks = uncopied(context, step)
-    if (!blocks.length) return
-    let put = putBy(step)
+  const blocks = steps.map((step) => (step.removed.length || step.added.length ? uncopied(context, step) : []))
+  if (blocks.every((lost) => !lost.length)) return
+  // Taken out by the change itself. What it moved on, as a join does what a split cut, is followed there instead.
+  const dropped = (id: UnitId): boolean => context.taken.has(unitKey(id))
+  const puts = steps.map((step) => spanIds(step.puts).filter(theirs).map((id) => context.follow(id)))
+  // All at once: a search for each character, or for each step, would take a long text's length squared.
+  const there = context.locate(puts.flat().filter((id) => !dropped(id)))
+  const missing = puts.map((put) => put.some((id) => !dropped(id) && !there.has(unitKey(id))))
+  let later = false
+  // From the last step back, so that each knows of those after it without going through them again.
+  for (let i = steps.length - 1; i >= 0; i--) {
     // Cut a second time with no copy known, it may be among what a later step put in.
-    if (put.some(dropped)) put = put.concat(steps.slice(i + 1).flatMap(putBy))
-    const left = put.filter((id) => !dropped(id))
-    // All at once: a search for each character would take a long text's length squared.
-    const there = context.locate(left)
-    if (left.some((id) => !there.has(unitKey(id)))) blocks.forEach((block) => context.leave(block, "back"))
-  })
+    if (missing[i] || (later && puts[i].some(dropped))) blocks[i].forEach((block) => context.leave(block, "back"))
+    later ||= missing[i]
+  }
 }
 
 /** Neighbouring indexes in one sequence, as ranges, last first. */
