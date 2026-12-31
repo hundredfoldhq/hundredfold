@@ -146,6 +146,15 @@ describe("a member's own chat marked by a note", () => {
     shareNote(h.db, note, person);
     expect((await asked()).wake).toBe(true);
     expect(run).toHaveBeenCalledTimes(2);
+
+    // Taken back between the two tries of one turn: the second does not reach the engine.
+    const takenBack = vi.fn(async () => {
+      unshareNote(h.db, note, person);
+      return { sessionId: "e1", result: "", error: "x", held: { kind: "missing" as const, reason: "slow", engine: "claude" as const, version: "9.9.9" } };
+    });
+    const retried = await runIfHeld("claude", { sessionId: id, prompt: "go on" } as never, takenBack);
+    expect(takenBack).toHaveBeenCalledTimes(1);
+    expect(retried!.error).toContain("may not read a note it has read");
   });
 
   it("leaves a page of the list a full page", async () => {
@@ -158,6 +167,26 @@ describe("a member's own chat marked by a note", () => {
     }
     const page = (await mine("GET", "/api/member/chats?limit=2")).body as { chats: Array<{ id: string }> };
     expect(page.chats.map((c) => c.id)).toEqual([first, second]);
+  });
+});
+
+describe("an owner's own agent writing into a chat with somebody else behind it", () => {
+  it("is told why only while no note keeps the chat from it", async () => {
+    const { recordRequester } = await import("../../calendar/privacy/requesters.js");
+    const acting = (employee: string, behind: string): string => {
+      const id = registry.createSession({ engine: "claude", source: "web", sourceRef: `note:${Math.random()}`, sessionKey: `note:${Math.random()}`, employee, people: [behind] } as never).id;
+      recordRequester(h.db, id, { person: "@operator", source: "started", scopeBoard: null });
+      return id;
+    };
+    const planner = acting(s.planner, "@operator");
+    const theirs = acting("alice", s.other.slot);
+    const send = async () => {
+      const reply = await as(planner, "POST", `/api/sessions/${theirs}/message`, { message: "news" });
+      return [reply.status, reply.body.error as string];
+    };
+    expect(await send()).toEqual([409, expect.stringContaining("Start a new chat for it")]);
+    markNote(h.db, theirs, makeNote(h.db, { owner: s.other.slot }));
+    expect(await send()).toEqual([404, "Not found"]);
   });
 });
 
