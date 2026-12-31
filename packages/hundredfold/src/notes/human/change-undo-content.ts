@@ -359,17 +359,24 @@ function uncopied(context: UndoContext, step: Step): string[] {
 export function noteReturned(context: UndoContext): void {
   const theirs = (id: UnitId): boolean => {
     const key = unitKey(id)
-    return !context.movedByChange.has(key) && !context.stayed.has(key) && !context.taken.has(key)
+    return !context.movedByChange.has(key) && !context.stayed.has(key)
   }
-  for (const step of context.record.steps) {
-    if (!step.removed.length && !step.added.length) continue
+  // Taken out by the change itself. What it moved on, as a join does what a split cut, is followed there instead.
+  const dropped = (id: UnitId): boolean => context.taken.has(unitKey(id)) && !context.copiedByChange.has(unitKey(id))
+  const putBy = (step: Step): UnitId[] => spanIds(step.puts).filter(theirs).map((id) => context.follow(id))
+  const { steps } = context.record
+  steps.forEach((step, i) => {
+    if (!step.removed.length && !step.added.length) return
     const blocks = uncopied(context, step)
-    if (!blocks.length) continue
+    if (!blocks.length) return
+    let put = putBy(step)
+    // Cut a second time with no copy known, it may be among what a later step put in.
+    if (put.some(dropped)) put = put.concat(steps.slice(i + 1).flatMap(putBy))
+    const left = put.filter((id) => !dropped(id))
     // All at once: a search for each character would take a long text's length squared.
-    const put = spanIds(step.puts).filter(theirs).map((id) => context.follow(id))
-    const there = context.locate(put)
-    if (put.some((id) => !there.has(unitKey(id)))) blocks.forEach((block) => context.leave(block, "back"))
-  }
+    const there = context.locate(left)
+    if (left.some((id) => !there.has(unitKey(id)))) blocks.forEach((block) => context.leave(block, "back"))
+  })
 }
 
 /** Neighbouring indexes in one sequence, as ranges, last first. */
