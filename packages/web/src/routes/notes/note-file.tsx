@@ -4,9 +4,20 @@ import { Button } from "@/components/ui/button"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { Copy, Link2, MoreHorizontal, PenLine } from "@/components/ui/icon"
 import { MarkdownView } from "@/components/markdown-view"
+import { gatewayTransport } from "@/lib/gateway-transport"
+import { raiseNotice } from "@/lib/notices"
 import { copyText } from "@/platform"
 import { noteHref } from "./note-address"
 import { fileName, folderOfFile, formatChanged } from "./shelf-list"
+
+/** The menu has closed by the time it is done, so what happened is said, as a board's Copy link says it. */
+function copy(text: string, what: "link" | "path"): void {
+  void copyText(text).then((result) => {
+    raiseNotice(result.status === "performed"
+      ? { key: "copy", level: "success", title: what === "link" ? "Link copied" : "File path copied" }
+      : { key: "copy", level: "error", title: `Couldn't copy the ${what === "link" ? "link" : "file path"}` })
+  })
+}
 
 /** The shelf and folders the note is in. Its name is on the frame. */
 export function NoteWhere({ path }: { path: string }) {
@@ -27,10 +38,10 @@ export function NoteMore({ path }: { path: string }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuItem className="min-h-11" onClick={() => { void copyText(`${window.location.origin}${noteHref({ kind: "agent", path })}`) }}>
+        <DropdownMenuItem className="min-h-11" onClick={() => copy(gatewayTransport().httpUrl(noteHref({ kind: "agent", path })), "link")}>
           <Link2 aria-hidden />Copy link
         </DropdownMenuItem>
-        <DropdownMenuItem className="min-h-11" onClick={() => { void copyText(path) }}>
+        <DropdownMenuItem className="min-h-11" onClick={() => copy(path, "path")}>
           <Copy aria-hidden />Copy file path
         </DropdownMenuItem>
       </DropdownMenuContent>
