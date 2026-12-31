@@ -263,6 +263,8 @@ export class ChangeRecorder {
   /** Characters the change typed: not ones it copied from text that was already there. */
   private readonly own = new Set<string>()
   private readonly watch = new BeforeWatch()
+  /** Blocks taken out and put back, as the editor's own undo does. */
+  private readonly returnedBlocks = new Set<string>()
   private closed?: ChangeRecord
 
   constructor(private readonly stated?: Stated) {}
@@ -295,7 +297,7 @@ export class ChangeRecorder {
     const { steps, replaced } = this
     const copies = [...this.copies, ...(this.stated?.copies ?? [])]
     const record: ChangeRecord = { version: 1, steps, copies, replaced, returned: this.returned() }
-    const before = this.watch.before(steps, replaced)
+    const before = this.watch.before(steps, replaced, this.returnedBlocks)
     if (before) record.before = before
     if (this.stated) record.stated = true
     return structuredClone(record)
@@ -328,6 +330,7 @@ export class ChangeRecorder {
       const from = earlier.find((one) => one.removed.some((block) => block.id === came.id))
       if (!from) return true
       const [removed] = from.removed.splice(from.removed.findIndex((block) => block.id === came.id), 1)
+      this.returnedBlocks.add(came.id)
       this.takeContent(step, removed, came)
       this.relist(step, removed, came)
       return false

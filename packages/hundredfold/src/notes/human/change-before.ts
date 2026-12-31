@@ -232,14 +232,16 @@ function successorsOf(replaced: [string, string][]): (child: string) => string {
 
 /**
  * For entries of `before` taken out, the reference in `now` that stands where each did. `listed` are the
- * references the change made. One stands there if it lists the same block, or its successor, between the same
- * entries that stayed, and in the same order as the others that do.
+ * references the change made, and `as` answers with the block a child is listed as if it was never gone: the one
+ * that took its place in a change of kind, or itself if the editor's own undo put it back. One stands there if it
+ * is listed between the same entries that stayed, and in the same order as the others that do. A block the change
+ * moved is not one of these, wherever it ends.
  */
 function standing(
   before: ChildRef[],
   now: ChildRef[],
   listed: ChildRef[],
-  successor: (child: string) => string,
+  as: (child: string) => string | null,
 ): Map<string, UnitId> {
   const made = new Set(listed.map(({ ref }) => unitKey(ref)))
   const there = new Set(now.map(({ ref }) => unitKey(ref)))
@@ -255,7 +257,7 @@ function standing(
   const pairs: { key: string; at: number; ref: UnitId }[] = []
   for (const { child, ref } of before) {
     if (there.has(unitKey(ref))) past++
-    const partner = !there.has(unitKey(ref)) && partners.get(successor(child))
+    const partner = !there.has(unitKey(ref)) && partners.get(as(child) ?? "")
     if (partner && partner.past === past) pairs.push({ key: unitKey(ref), at: partner.at, ref: partner.ref })
   }
   const run = rising(pairs.map((pair) => pair.at))
@@ -265,7 +267,7 @@ function standing(
 /** How many later siblings an unlisted child remembers, which matter only where no earlier one is left. */
 const LATER = 8
 
-type Successor = ReturnType<typeof successorsOf>
+type ListedAs = Parameters<typeof standing>[3]
 
 /** Watches the document from the first transaction of a change until it is stopped. */
 export class BeforeWatch {
@@ -374,22 +376,22 @@ export class BeforeWatch {
     blocks: Blocks,
     parent: string,
     was: MapSnap | null,
-    successor: Successor,
+    as: ListedAs,
   ): Listing | null {
     const now = listNow(blocks, parent)
     const made = now.filter(({ ref }) => this.made.has(unitKey(ref)))
     // Somebody else has put a child in a block the change made, which therefore cannot just go.
     if (!was && blocks.has(parent) && made.length !== now.length) return null
     const before = was ? childrenOf(was) : []
-    const gone = this.takenFrom(before, standing(before, now, made, successor))
+    const gone = this.takenFrom(before, standing(before, now, made, as))
     return { parent, made: made.map(({ child, ref }) => [child, ref[0], ref[1]]), gone }
   }
 
-  private listings(blocks: Blocks, successor: Successor): Listing[] | null {
+  private listings(blocks: Blocks, as: ListedAs): Listing[] | null {
     const lists: Listing[] = []
     let found = 0
     for (const [parent, was] of this.first) {
-      const list = this.listing(blocks, parent, was, successor)
+      const list = this.listing(blocks, parent, was, as)
       if (!list) return null
       found += list.made.length
       // A block the change made is listed even with no children, so that one put in it later is noticed.
@@ -401,12 +403,18 @@ export class BeforeWatch {
   }
 
   /** For the record, as the note now is. Undefined once it can no longer be vouched for. */
-  before(steps: Step[], replaced: [string, string][]): Before | undefined {
+  before(steps: Step[], replaced: [string, string][], returned: Set<string>): Before | undefined {
     this.settle()
     if (!this.doc || this.lost) return this.doc ? undefined : { blocks: [], lists: [] }
     const blocks = blocksOf(this.doc)
     const altered = this.alteredBlocks(blocks, piecesOf(steps))
-    const lists = altered && this.listings(blocks, successorsOf(replaced))
+    const successor = successorsOf(replaced)
+    const lists =
+      altered &&
+      this.listings(blocks, (child) => {
+        const now = successor(child)
+        return now !== child || returned.has(child) ? now : null
+      })
     return altered && lists ? { blocks: altered, lists } : undefined
   }
 }
