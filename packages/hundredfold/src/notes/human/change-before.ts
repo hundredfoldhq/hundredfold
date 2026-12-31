@@ -8,20 +8,20 @@ import * as Y from "yjs"
 import type { Altered, Before, IdRun, Listing, Print, Prior, PriorRun, Snap, Step } from "./change-types.js"
 import type { Unlisted, UnitId } from "./change-types.js"
 import {
+  append,
+  eachSpan,
   entry,
-  idsIn,
   itemValue,
   live,
   snapshot,
   unitKey,
-  units,
   unitsIn,
-  visibleAfter,
   visibleBefore,
-  type Sequence,
   type Visible,
 } from "./change-values.js"
 import { isBlocks } from "./change-diff.js"
+import { IdRanges, type Range } from "./id-ranges.js"
+import { ChildList, listOn } from "./change-list.js"
 import { blocksOf, SIBLINGS, type Blocks, type ChildRef } from "./change-tree.js"
 
 type MapSnap = Extract<Snap, { kind: "map" }>
@@ -77,7 +77,9 @@ function touchedBy(tr: Y.Transaction): Map<string, Touch> {
   const touched = new Map<string, Touch>()
   const add = (id: string, { content, list }: Touch): void => {
     const was = touched.get(id)
-    touched.set(id, { content: [...(was?.content ?? []), ...content], list: list || !!was?.list })
+    if (!was) return void touched.set(id, { content, list })
+    append(was.content, content)
+    was.list ||= list
   }
   for (const [type, keys] of tr.changed as Map<Y.AbstractType<unknown>, Set<string | null>>) {
     if (isBlocks(blocks, type)) {
@@ -90,26 +92,38 @@ function touchedBy(tr: Y.Transaction): Map<string, Touch> {
   return touched
 }
 
+/** A block as it was: what it holds, and the list of its children. */
+interface Found {
+  content: MapSnap
+  children: ChildList
+}
+
+/** The list of the block `id` as it was before `tr`, if it had one. */
+function listBefore(tr: Y.Transaction, id: string, was: Visible): ChildList {
+  const block = entry(blocksOf(tr.doc) as Y.Map<unknown>, id, was, tr)
+  const item = block && entry(itemValue(block) as Y.Map<unknown>, CHILDREN, was, tr)
+  const list = item && itemValue(item)
+  return listOn(tr, list instanceof Y.Array ? (list as Y.Array<unknown>) : null, "was")
+}
+
+/** The content of a block, which is all of it but the list of its children. */
+const blockContent = (block: unknown, visible: Visible): MapSnap => snapshot(block, visible, CHILDREN) as MapSnap
+
 /** A block as it was before `tr`, or null if it was not there. */
-function blockBefore(tr: Y.Transaction, id: string, was: Visible): MapSnap | null {
+function blockBefore(tr: Y.Transaction, id: string, was: Visible): Found | null {
   const item = entry(blocksOf(tr.doc) as Y.Map<unknown>, id, was, tr)
-  return item ? (snapshot(itemValue(item), was) as MapSnap) : null
+  return item ? { content: blockContent(itemValue(item), was), children: listBefore(tr, id, was) } : null
 }
 
-function listBefore(tr: Y.Transaction, id: string, was: Visible): ChildRef[] {
-  const item = entry(blocksOf(tr.doc) as Y.Map<unknown>, id, was, tr)
-  const list = item && entry(itemValue(item) as Y.Map<unknown>, CHILDREN, was, tr)
-  if (!list) return []
-  return [...units(itemValue(list) as Sequence, was)].map((unit) => ({
-    child: unit.value as string,
-    ref: [unit.client, unit.clock],
-  }))
-}
-
-function listNow(blocks: Blocks, id: string, visible: Visible = live): ChildRef[] {
+function listNow(blocks: Blocks, id: string): ChildList {
   const list = blocks.get(id)?.get(CHILDREN)
-  if (!(list instanceof Y.Array)) return []
-  return [...units(list, visible)].map((unit) => ({ child: unit.value as string, ref: [unit.client, unit.clock] }))
+  return ChildList.read(list instanceof Y.Array ? (list as Y.Array<unknown>) : null, live)
+}
+
+/** The list of the block `id` as `tr` left it. */
+function listAfter(tr: Y.Transaction, id: string): ChildList {
+  const list = blocksOf(tr.doc).get(id)?.get(CHILDREN)
+  return listOn(tr, list instanceof Y.Array ? (list as Y.Array<unknown>) : null, "is")
 }
 
 const entryOf = (snap: MapSnap | null | undefined, key: string): Snap | undefined =>
@@ -120,12 +134,6 @@ export const contentOf = (snap: MapSnap): MapSnap => ({
   kind: "map",
   entries: snap.entries.filter(([key]) => key !== CHILDREN),
 })
-
-const childrenOf = (snap: MapSnap): ChildRef[] => {
-  const list = entryOf(snap, CHILDREN)
-  if (!list) return []
-  return unitsIn(list).map((unit) => ({ child: (unit.value as { value: string }).value, ref: unit.id }))
-}
 
 /** A text or list by what is in it, without what each unit holds. */
 function idRuns(snap: SequenceSnap): IdRun[] {
@@ -190,32 +198,63 @@ export function piecesOf(steps: Step[]): Map<string, string | Snap> {
   return pieces
 }
 
-/** `was`, saying only how many units where `held` answers that they can be had from elsewhere. */
-function priorRuns(was: SequenceSnap, held: (key: string) => boolean): PriorRun[] {
+/** The ids of what `piecesOf` would hold, as stretches: all that a record being made asks of them. */
+function heldBy(steps: Step[]): IdRanges {
+  const held = new IdRanges()
+  const take = (snap: Snap): void => {
+    if (snap.kind === "map") return snap.entries.forEach(([, value]) => take(value))
+    if (snap.kind === "json") return
+    for (const [client, clock, items] of snap.runs) held.add([client, clock], items.length)
+  }
+  for (const step of steps) {
+    for (const { kind, runs } of step.cuts) take({ kind, runs })
+    for (const { snap } of step.removed) take(snap)
+    for (const { before } of step.values) if (before) take(before)
+  }
+  return held
+}
+
+/** The stretches of the `length` ids from `id` on that are in either of the two, in order. */
+function inEither(id: UnitId, length: number, a: IdRanges, b: IdRanges): Range[] {
+  const found = [...a.within(id, length), ...b.within(id, length)].sort((one, other) => one[0] - other[0])
+  const merged: Range[] = []
+  for (const [from, to] of found) {
+    const last = merged.at(-1)
+    if (last && from <= last[1]) last[1] = Math.max(last[1], to)
+    else merged.push([from, to])
+  }
+  return merged
+}
+
+/** `was`, saying only how many units where they are among those that can be had from elsewhere. */
+function priorRuns(was: SequenceSnap, there: IdRanges, taken: IdRanges): PriorRun[] {
   const runs: PriorRun[] = []
   for (const [client, clock, items, attributes] of was.runs) {
-    let from = 0
-    while (from < items.length) {
-      const there = held(unitKey([client, clock + from]))
-      let to = from + 1
-      while (to < items.length && held(unitKey([client, clock + to])) === there) to++
-      const part = there ? to - from : (items.slice(from, to) as string | Snap[])
+    const add = (from: number, part: number | string | Snap[]): void => {
       runs.push(attributes ? [client, clock + from, part, attributes] : [client, clock + from, part])
-      from = to
     }
+    let at = 0
+    for (const [start, end] of inEither([client, clock], items.length, there, taken)) {
+      const from = start - clock
+      if (from > at) add(at, items.slice(at, from) as string | Snap[])
+      at = end - clock
+      add(from, at - from)
+    }
+    if (at < items.length) add(at, items.slice(at) as string | Snap[])
   }
   return runs
 }
 
 /** What is to be put back where `was` has become `now`. */
-function priorOf(was: Snap, now: Snap | undefined, pieces: Map<string, unknown>): Prior {
+function priorOf(was: Snap, now: Snap | undefined, taken: IdRanges): Prior {
   if (was.kind === "json") return was
   if (was.kind === "map") {
-    const { entries } = priorEntries(was, now?.kind === "map" ? now : null, pieces)
+    const { entries } = priorEntries(was, now?.kind === "map" ? now : null, taken)
     return { kind: "map", entries }
   }
-  const there = new Set(now?.kind === was.kind ? idsIn(now).map(unitKey) : [])
-  return { kind: was.kind, runs: priorRuns(was, (key) => there.has(key) || pieces.has(key)) }
+  const there = new IdRanges()
+  if (now?.kind === was.kind) eachSpan(now, (id, length) => there.add(id, length))
+  return { kind: was.kind, runs: priorRuns(was, there, taken) }
 }
 
 interface Priors {
@@ -228,7 +267,7 @@ interface Priors {
 function priorEntry(
   [a, b]: [Snap | undefined, Snap | undefined],
   path: string[],
-  pieces: Map<string, unknown>,
+  pieces: IdRanges,
   wrote?: string[][],
 ): { prior: Prior | null; parts: string[][] } | null {
   if (wrote && a?.kind === "map" && b?.kind === "map") {
@@ -245,7 +284,7 @@ function priorEntry(
 function priorEntries(
   was: MapSnap,
   now: MapSnap | null,
-  pieces: Map<string, unknown>,
+  pieces: IdRanges,
   wrote?: string[][],
   at: string[] = [],
 ): Priors {
@@ -269,7 +308,7 @@ function alteredBlock(
   id: string,
   was: MapSnap | null,
   now: MapSnap | null,
-  pieces: Map<string, unknown>,
+  pieces: IdRanges,
   wrote: string[][],
 ): { block: Altered; parts: string[][] } | null {
   if (!was) return { block: { id, now: printOf(now as MapSnap) }, parts: [[]] }
@@ -355,7 +394,7 @@ type ListedAs = Parameters<typeof standing>[3]
 export class BeforeWatch {
   private doc?: Y.Doc
   /** Each block the change has touched, as it was before the change first did. */
-  private readonly first = new Map<string, MapSnap | null>()
+  private readonly first = new Map<string, Found | null>()
   /** By id, the references the change has made, and where. */
   private readonly made = new Map<string, { parent: string; child: string }>()
   private readonly unlisted = new Set<string>()
@@ -400,11 +439,16 @@ export class BeforeWatch {
 
   private relisted(tr: Y.Transaction, parent: string, was: Visible): void {
     const before = listBefore(tr, parent, was)
-    const now = listNow(blocksOf(tr.doc), parent, visibleAfter(tr))
-    const had = new Set(before.map(({ ref }) => unitKey(ref)))
-    const has = new Set(now.map(({ ref }) => unitKey(ref)))
-    for (const { child, ref } of now) if (!had.has(unitKey(ref))) this.made.set(unitKey(ref), { parent, child })
-    for (const key of had) if (!has.has(key)) this.unlisted.add(key)
+    const now = listAfter(tr, parent)
+    const [start, end] = ChildList.alike(before, now)
+    const had = before.ids(start, before.length - end)
+    const has = now.ids(start, now.length - end)
+    for (const { child, ref } of now.slice(start, now.length - end)) {
+      if (!had.has(ref)) this.made.set(unitKey(ref), { parent, child })
+    }
+    for (const { ref } of before.slice(start, before.length - end)) {
+      if (!has.has(ref)) this.unlisted.add(unitKey(ref))
+    }
   }
 
   /** Where `tr` wrote in blocks the change has touched, if it is not the change's. */
@@ -440,7 +484,7 @@ export class BeforeWatch {
   }
 
   /** The blocks the change altered, or null if it cannot be put back. */
-  private alteredBlocks(blocks: Blocks, pieces: Map<string, unknown>): Altered[] | null {
+  private alteredBlocks(blocks: Blocks, pieces: IdRanges): Altered[] | null {
     const theirs = this.writtenOver(this.doc as Y.Doc)
     const altered: Altered[] = []
     for (const [id, was] of this.first) {
@@ -449,12 +493,13 @@ export class BeforeWatch {
       // else had written in that went with it.
       if (placesIn(theirs, id).some((path) => wrote.some((one) => meets(path, one)))) return null
       const map = blocks.get(id)
-      const now = map ? (snapshot(map, live) as MapSnap) : null
-      if (isDeepStrictEqual(was && contentOf(was), now && contentOf(now))) continue
-      const found = alteredBlock(id, was, now, pieces, wrote)
+      const now = map ? blockContent(map, live) : null
+      const old = was && was.content
+      if (isDeepStrictEqual(old, now)) continue
+      const found = alteredBlock(id, old, now, pieces, wrote)
       if (!found) continue
       // What it altered may hold things an id does not fix.
-      if ([was, now].some((side) => side && found.parts.some((part) => nested(side, part)))) return null
+      if ([old, now].some((side) => side && found.parts.some((part) => nested(side, part)))) return null
       altered.push(found.block)
     }
     return altered
@@ -473,13 +518,22 @@ export class BeforeWatch {
     return found
   }
 
-  /** The entries of `before` the change took out. `stands` are those with a reference in their place. */
-  private takenFrom(before: ChildRef[], stands: Map<string, UnitId>): Unlisted[] {
+  /**
+   * The entries the change took out. `before` is the stretch of the old list that differs, with the neighbours an
+   * entry in it can name, and `[from, to)` is that stretch within it. `stands` are those with a reference in their
+   * place, and `after` the first of those that stayed beyond the end of `before`.
+   */
+  private takenFrom(
+    before: ChildRef[],
+    [from, to]: [number, number],
+    stands: Map<string, UnitId>,
+    after: string[],
+  ): Unlisted[] {
     const gone: Unlisted[] = []
     // Those after that an undo will have in the list by then: the ones that stayed, and the ones it lists again
     // first, which have a reference in their place. The nearest is last.
-    const later: string[] = []
-    for (let i = before.length - 1; i >= 0; i--) {
+    const later = [...after].reverse()
+    for (let i = to - 1; i >= from; i--) {
       const { child, ref } = before[i]
       const out = this.unlisted.has(unitKey(ref))
       const at = stands.get(unitKey(ref))
@@ -492,18 +546,28 @@ export class BeforeWatch {
     return gone.reverse()
   }
 
+  /**
+   * What a change did to the list of `parent`. Only the stretch where the list is not what it was is gone through:
+   * nothing was made or taken out anywhere else.
+   */
   private listing(
     blocks: Blocks,
     parent: string,
-    was: MapSnap | null,
+    was: Found | null,
     as: ListedAs,
   ): Listing | null {
     const now = listNow(blocks, parent)
-    const made = now.filter(({ ref }) => this.made.has(unitKey(ref)))
+    const before = was ? was.children : ChildList.of([])
+    const [start, end] = ChildList.alike(before, now)
+    const listed = now.slice(start, now.length - end)
+    const made = listed.filter(({ ref }) => this.made.has(unitKey(ref)))
     // Somebody else has put a child in a block the change made, which therefore cannot just go.
     if (!was && blocks.has(parent) && made.length !== now.length) return null
-    const before = was ? childrenOf(was) : []
-    const gone = this.takenFrom(before, standing(before, now, made, as))
+    const stop = before.length - end
+    const from = Math.max(start - SIBLINGS, 0)
+    const stands = standing(before.slice(start, stop), listed, made, as)
+    const after = before.slice(stop, stop + LATER).map(({ child }) => child)
+    const gone = this.takenFrom(before.slice(from, stop), [start - from, stop - from], stands, after)
     return { parent, made: made.map(({ child, ref }) => [child, ref[0], ref[1]]), gone }
   }
 
@@ -526,7 +590,7 @@ export class BeforeWatch {
   before(steps: Step[], replaced: [string, string][], returned: Set<string>): Before | undefined {
     if (!this.doc || this.lost) return this.doc ? undefined : { blocks: [], lists: [] }
     const blocks = blocksOf(this.doc)
-    const altered = this.alteredBlocks(blocks, piecesOf(steps))
+    const altered = this.alteredBlocks(blocks, heldBy(steps))
     const successor = successorsOf(replaced)
     const lists =
       altered &&

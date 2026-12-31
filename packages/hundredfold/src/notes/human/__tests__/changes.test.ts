@@ -915,3 +915,61 @@ describe("a long change", () => {
     expect(recording).toBeLessThan(2_000)
   }, 60_000)
 })
+
+describe("what a record says of copies and marks", () => {
+  const textIn = (doc: Y.Doc, id: string) =>
+    (doc.getMap("blocks").get(id) as Y.Map<unknown>).get("prop:text") as Y.Text
+
+  /** The id of each character of a text, by the character. */
+  function idsOf(text: Y.Text): Map<string, string> {
+    const found = new Map<string, string>()
+    for (let item = text._start; item; item = item.right) {
+      if (item.deleted || !(item.content instanceof Y.ContentString)) continue
+      for (const [i, char] of [...item.content.str].entries()) found.set(char, `${item.id.client}:${item.id.clock + i}`)
+    }
+    return found
+  }
+
+  it("names each character of a copy by the id it has, in a text written in pieces", () => {
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note", ["a"]),
+      block("affine:paragraph", "a", [], { text: new Y.Text("uvwdefghij") }),
+    )
+    const before = idsOf(textIn(doc, "a"))
+    const recorder = new ChangeRecorder()
+    doc.on("afterTransaction", (tr) => recorder.add(tr, { oneAction: true }))
+    // A split, with the new paragraph's text written from its end, so that its ids do not run along it.
+    doc.transact(() => {
+      const text = new Y.Text()
+      const made = block("affine:paragraph", "b", [], { text })
+      doc.getMap("blocks").set("b", made[1])
+      ;((doc.getMap("blocks").get("note") as Y.Map<unknown>).get("sys:children") as Y.Array<string>).push(["b"])
+      for (const piece of ["ij", "gh", "def"]) text.insert(0, piece)
+      textIn(doc, "a").delete(3, 7)
+    })
+    const after = idsOf(textIn(doc, "b"))
+    const copied = new Map<string, string>()
+    for (const [client, clock, toClient, toClock, length] of recorder.close().copies) {
+      for (let i = 0; i < length; i++) copied.set(`${client}:${clock + i}`, `${toClient}:${toClock + i}`)
+    }
+    for (const char of "defghij") expect(copied.get(before.get(char)!), char).toBe(after.get(char))
+  })
+
+  it("holds a copy of a mark's value, through which the note cannot be reached", () => {
+    const doc = handMade(
+      block("affine:page", "page", ["note"]),
+      block("affine:note", "note", ["a"]),
+      block("affine:paragraph", "a", [], { text: new Y.Text("abc") }),
+    )
+    const text = textIn(doc, "a")
+    text.format(0, 3, { link: { url: "as written" } })
+    const recorder = new ChangeRecorder()
+    doc.on("afterTransaction", (tr) => recorder.add(tr))
+    doc.transact(() => text.delete(1, 1))
+    // `close` hands over the record itself, which `record` only hands copies of.
+    const mark = recorder.close().steps[0].cuts[0].runs[0][3] as { link: { url: string } }
+    mark.link.url = "changed through the record"
+    expect(text.toDelta()[0].attributes).toEqual({ link: { url: "as written" } })
+  })
+})
