@@ -1,0 +1,401 @@
+/**
+ * Words that arrive for text that has since been replaced (specs/025-notes-canvas, FR-007). A page that has not seen a
+ * change of kind or a join types beside characters that have new ids by now, in a block that may be gone, where Yjs
+ * drops the content. So the words are read from the update itself and put beside the copies the change records name,
+ * each as their typist's. It works the other way round too: where the replacement is what arrives late, the words it
+ * took out without having seen them are put beside its copies. Nothing is guessed from likeness: what no link leads
+ * anywhere is reported, so that the page can offer it back, and so is what arrives for a table's row or a shape that
+ * is gone (`stranded.ts`).
+ *
+ * `forwardLate` is the live document's step after a page's update. It reads the note and answers with what to write;
+ * each write then says what it copied, so that undo follows it.
+ *
+ * What it cannot do (the figures are from random rounds with three people, short texts and many erasures):
+ * - Where somebody erased a letter of a block while a change of kind or a join of it was on its way, the record finds
+ *   no copy, and every word the sender had not seen in it is reported. About one late replacement in nine.
+ * - Words typed into a block that was joined away when it had none are reported: nothing took its place. So are words
+ *   typed into a block that was simply removed.
+ * - An erasure of a whole stretch that a split moved, made by somebody who had not seen the split, is not carried to
+ *   the copy: the letters stay. Their list of deletions reads the same as that of somebody who had seen it. About one
+ *   erased letter in eight, in rounds with splits.
+ * - Words typed at the end of the half that a split left behind stay there: somebody who had seen the split writes the
+ *   very same. A split that arrives late with words beside its cut finds no copy, and they stay in the first half.
+ */
+import * as Y from "yjs"
+import type { Completion, Stated } from "./change-record.js"
+import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.js"
+import { addCopy, spanIds, unitKey } from "./change-values.js"
+import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
+import { isPlainId } from "./live-refs.js"
+import type { Aftermath, Arrived, Author, Recorded, Unplaced } from "./live-types.js"
+import { stranded, type Authors } from "./stranded.js"
+import { deletesIn, hasId, inText, unitsOfItem, type Deletes, type Unit } from "./taken-out.js"
+
+/** What the live document is told: `complete` goes to the recorder of the update, once the writes are in. */
+export interface Forwarding extends Aftermath {
+  complete(): Completion
+}
+
+/** The parts of `item` that are among the units the update added. */
+function addedUnits(item: Y.Item, added: Span[], deletes: Deletes): Unit[] {
+  const { client, clock } = item.id
+  return added.flatMap(([by, start, length]) => {
+    const from = Math.max(0, start - clock)
+    const to = Math.min(item.length, start + length - clock)
+    if (by !== client || from >= to) return []
+    return unitsOfItem(item, from)
+      .slice(0, to - from)
+      .map((unit) => ({ ...unit, erased: item.content instanceof Y.ContentDeleted || hasId(deletes, unit.id) }))
+  })
+}
+
+/** Units in an order in which each follows those it was typed beside. */
+function inOrder(units: Map<string, Unit>): Unit[] {
+  const done = new Set<string>()
+  const order: Unit[] = []
+  for (const start of units.values()) {
+    const stack = [start]
+    while (stack.length) {
+      const unit = stack.at(-1)!
+      const waiting = [unit.origin, unit.right]
+        .map((id) => id && units.get(unitKey(id)))
+        .find((other) => other && !done.has(unitKey(other.id)))
+      if (waiting && stack.length <= units.size) {
+        stack.push(waiting)
+        continue
+      }
+      stack.pop()
+      if (done.has(unitKey(unit.id))) continue
+      done.add(unitKey(unit.id))
+      order.push(unit)
+    }
+  }
+  return order
+}
+
+/** The characters the update added, from its bytes: what went into something removed is nowhere else. */
+function arrivedUnits(update: Uint8Array, added: Span[], deletes: Deletes): Map<string, Unit> {
+  const units = new Map<string, Unit>()
+  for (const struct of Y.decodeUpdate(update).structs) {
+    // Deleted content still links a chain.
+    if (!(struct instanceof Y.Item) || !(inText(struct.content) || struct.content instanceof Y.ContentDeleted)) continue
+    for (const unit of addedUnits(struct, added, deletes)) units.set(unitKey(unit.id), unit)
+  }
+  return units
+}
+
+const goesWith = (unit: Unit, before: Unit): boolean =>
+  !unit.taken &&
+  unit.char !== undefined &&
+  !unit.erased &&
+  unit.id[0] === before.id[0] &&
+  !!unit.origin &&
+  unitKey(unit.origin) === unitKey(before.id) &&
+  String(unit.right) === String(before.right)
+
+/** What was typed in one stretch, which goes to one place. */
+function runsIn(units: Unit[]): Unit[][] {
+  const runs: Unit[][] = []
+  for (const unit of units) {
+    const run = runs.at(-1)
+    const last = run?.at(-1)
+    if (last && last.char !== undefined && !last.erased && goesWith(unit, last)) run!.push(unit)
+    else runs.push([unit])
+  }
+  return runs
+}
+
+/** Ranges of ids, each with something said of them. */
+type Said<T> = Map<number, { clock: number; length: number; value: T }[]>
+
+function say<T>(said: Said<T>, [client, clock]: UnitId, length: number, value: T): void {
+  const list = said.get(client)
+  if (list) list.push({ clock, length, value })
+  else said.set(client, [{ clock, length, value }])
+}
+
+function saidOf<T>(said: Said<T>, [client, clock]: UnitId): { value: T; offset: number } | undefined {
+  const range = said.get(client)?.find((one) => clock >= one.clock && clock < one.clock + one.length)
+  return range && { value: range.value, offset: clock - range.clock }
+}
+
+interface Authorship {
+  puts: Said<Author>
+  from: Said<UnitId>
+  /** By surface and element id, who added it to the canvas. */
+  drawn: Map<string, Author>
+}
+
+/** The canvas elements one record added: entries of the surface's `prop:elements` map. */
+function drawnIn({ steps }: ChangeRecord): string[] {
+  return steps.flatMap((step) => step.values).flatMap(({ path, key, before }) => {
+    const [surface, box, value] = path
+    const element = !before && path.length === 3 && box === "prop:elements" && value === "value"
+    return element ? [JSON.stringify([surface, key])] : []
+  })
+}
+
+function authorship(records: readonly Recorded[]): Authorship {
+  const found: Authorship = { puts: new Map(), from: new Map(), drawn: new Map() }
+  for (const { by, record } of records) {
+    const puts = by ? record.steps.flatMap((step) => step.puts) : []
+    for (const [client, clock, length] of puts) say(found.puts, [client, clock], length, by!)
+    for (const element of by ? drawnIn(record) : []) found.drawn.set(element, by!)
+    for (const [client, clock, toClient, toClock, length] of record.copies) {
+      say(found.from, [toClient, toClock], length, [client, clock])
+    }
+  }
+  return found
+}
+
+/** Who typed a character: whoever's record put it in, under this id or one it was copied from. */
+function typist(index: Authorship, id: UnitId): Author | undefined {
+  let current = id
+  // A record is data from outside this run: a loop in it must not hang the gateway.
+  for (let step = 0; step < 100; step++) {
+    const typed = saidOf(index.puts, current)
+    if (typed) return typed.value
+    const copied = saidOf(index.from, current)
+    if (!copied) return undefined
+    current = [copied.value[0], copied.value[1] + copied.offset]
+  }
+  return undefined
+}
+
+function authorsBy(records: () => readonly Recorded[], sender: Author): Authors {
+  let index: Authorship | undefined
+  const read = () => (index ??= authorship(records()))
+  return {
+    typed: (id) => typist(read(), id) ?? sender,
+    drew: (surface, element) => read().drawn.get(JSON.stringify([surface, element])) ?? sender,
+    sender,
+  }
+}
+
+/** A run of late words and where it is to go. `stands` are the placeholders its copies have until written. */
+interface Planned {
+  by: Author
+  units: Unit[]
+  text: UnitId
+  spot: Spot
+  stands: UnitId[]
+}
+
+interface Plan {
+  places: Places
+  authors: Authors
+  writes: Planned[]
+  unplaced: Unplaced[]
+  gone: GoneText[]
+}
+
+/** An ordinary key, seen where it was typed: nothing is looked up, the records least of all. */
+function untouched(places: Places, unit: Unit): boolean {
+  return !!places.shown(unit.id) && (!unit.right || !places.dropped(unit.right))
+}
+
+function lose(plan: Plan, run: Unit[], block: string | undefined): void {
+  if (run[0].format) return
+  const by = plan.authors.typed(run[0].id)
+  const at = isPlainId(block) ? block : null
+  const text = run.map((unit) => unit.char ?? "").join("")
+  const last = plan.unplaced.at(-1)
+  if (last && last.block === at && JSON.stringify(last.by) === JSON.stringify(by)) last.text += text
+  else plan.unplaced.push({ by, block: at, text })
+}
+
+function planRun(plan: Plan, run: Unit[]): void {
+  const { places } = plan
+  const [first] = run
+  if (first.erased) return void places.extend(first, plan.gone)
+  if (untouched(places, first) || places.copiesOf(first.id).length) return
+  const home = run.map((unit) => places.extend(unit, plan.gone))[0]
+  const spot = destination(places, first)
+  if (spot === false) return
+  if (!spot) return lose(plan, run, home?.block)
+  const { client, clock } = spot.text._item!.id
+  const by = plan.authors.typed(first.id)
+  const stands = places.plan(run.map((unit) => unit.id), spot)
+  plan.writes.push({ by, units: run, text: [client, clock], spot, stands })
+}
+
+/** The item of exactly `id`, split off from those it was merged with. */
+function only(tr: Y.Transaction, id: UnitId): Y.Item {
+  const at = Y.createID(id[0], id[1])
+  Y.getItemCleanStart(tr, at)
+  return Y.getItemCleanEnd(tr, tr.doc.store, at) as Y.Item
+}
+
+function contentOf(run: Unit[]): Y.Item["content"] {
+  const [{ format, embed }] = run
+  if (format) return new Y.ContentFormat(format[0], format[1] as object)
+  if (embed) return new Y.ContentEmbed(embed)
+  return new Y.ContentString(run.map((unit) => unit.char).join(""))
+}
+
+/** The ids the writes have made so far, by the placeholders that stood for them. */
+type Made = Map<string, UnitId>
+
+const real = (made: Made, id: UnitId): UnitId | undefined => (isPlanned(id) ? made.get(unitKey(id)) : id)
+
+/** What the new item goes between: beside `id`, or at the end of the text that `side` names. */
+function around(tr: Y.Transaction, text: Y.Text, id: UnitId | undefined, side: Spot["side"]) {
+  const beside = id && only(tr, id)
+  let left: Y.Item | null = null
+  if (beside) left = side === "after" ? beside : beside.left
+  else if (side === "after") for (let item = text._start; item; item = item.right) left = item
+  return { left, right: left ? left.right : text._start }
+}
+
+/**
+ * Puts one run beside the neighbour its spot names, and takes the originals out of the text they are in, if they can
+ * still be seen. By neighbour, not by index: an index cannot say on which side of an erased character.
+ */
+function writeRun(tr: Y.Transaction, planned: Planned, made: Made): void {
+  const { units, spot, stands } = planned
+  const item = Y.getItem(tr.doc.store, Y.createID(planned.text[0], planned.text[1])) as Y.Item
+  const text = (item.content as Y.ContentType).type as Y.Text
+  const { left, right } = around(tr, text, spot.id && real(made, spot.id), spot.side)
+  const clock = Y.getState(tr.doc.store, tr.doc.clientID)
+  const id = Y.createID(tr.doc.clientID, clock)
+  const content = contentOf(units)
+  new Y.Item(id, left, left?.lastId ?? null, right, right?.id ?? null, text, null, content).integrate(tr, 0)
+  // Indexes Yjs keeps for its own inserts know nothing of this one.
+  if (text._searchMarker) text._searchMarker.length = 0
+  stands.forEach((stand, i) => made.set(unitKey(stand), [tr.doc.clientID, clock + i]))
+  for (const unit of units) {
+    if (itemAt(tr.doc, unit.id)?.deleted === false) only(tr, unit.id).delete(tr)
+  }
+}
+
+const hasAll = (deletes: Deletes, [client, clock]: UnitId, length: number): boolean =>
+  Array.from({ length }, (_, i) => hasId(deletes, [client, clock + i])).every(Boolean)
+
+/** The ids of a moved stretch that the update's list of deletions names. */
+function namedIn(deletes: Deletes, { from: [client, clock], length }: Move): UnitId[] {
+  if (!deletes.has(client)) return []
+  return spanIds([[client, clock, length]]).filter((id) => hasId(deletes, id))
+}
+
+/**
+ * Whether being named as deleted says the sender removed `id` without having seen it moved. A page's answer to a sync
+ * lists all that was ever deleted, so being named proves nothing by itself. Somebody who had seen a move names all that
+ * it took, and the text too if the text went. So it counts only where the list names part of a moved stretch and not
+ * all of it, or names what was still there when its text was taken out, and not the text.
+ */
+function erasedUnseen(places: Places, deletes: Deletes, move: Move, id: UnitId): boolean {
+  // Text taken out along with its block was not erased: the block was removed or replaced.
+  const gone = places.goneHolding(id)
+  if (gone && hasId(deletes, gone.text)) return false
+  if (gone && places.shownWhenRemoved(id)) return true
+  return !hasAll(deletes, move.from, move.length)
+}
+
+/** The copies, still to be seen, of what the update erased without its sender having seen it moved. */
+function erasedCopies(places: Places, deletes: Deletes, units: Map<string, Unit>): UnitId[] {
+  if (!deletes.size) return []
+  const next = places.allMoves().flatMap((move) => {
+    // A copy this very update wrote was moved there by its sender, as a split does, and not erased.
+    if (units.has(unitKey(move.to))) return []
+    return namedIn(deletes, move)
+      .filter((id) => erasedUnseen(places, deletes, move, id))
+      .map((id): UnitId => [move.to[0], move.to[1] + id[1] - move.from[1]])
+  })
+  const found: UnitId[] = []
+  const seen = new Set<string>()
+  for (let copy = next.pop(); copy; copy = next.pop()) {
+    if (seen.has(unitKey(copy))) continue
+    seen.add(unitKey(copy))
+    if (isPlanned(copy) || places.shown(copy)) found.push(copy)
+    else next.push(...places.copiesOf(copy))
+  }
+  return found
+}
+
+/** One write for each stretch of one writer's runs, in the order planned: a later one may stand beside an earlier. */
+function byWriter(writes: Planned[]): Planned[][] {
+  const groups: Planned[][] = []
+  for (const planned of writes) {
+    const group = groups.at(-1)
+    if (group && JSON.stringify(group[0].by) === JSON.stringify(planned.by)) group.push(planned)
+    else groups.push([planned])
+  }
+  return groups
+}
+
+function forwardingWrite(group: Planned[], made: Made): (copy: Y.Doc) => Stated {
+  return (copy) => {
+    const copies: Copy[] = []
+    copy.transact((tr) => {
+      for (const planned of group) {
+        writeRun(tr, planned, made)
+        planned.units.forEach((unit, i) => addCopy(copies, unit.id, made.get(unitKey(planned.stands[i]))!))
+      }
+    })
+    return { copies, replaced: [] }
+  }
+}
+
+function erasingWrite(ids: UnitId[], made: Made): (copy: Y.Doc) => Stated {
+  return (copy) => {
+    copy.transact((tr) => {
+      for (const stand of ids) {
+        const id = real(made, stand)
+        if (id && itemAt(tr.doc, id)?.deleted === false) only(tr, id).delete(tr)
+      }
+    })
+    return { copies: [], replaced: [] }
+  }
+}
+
+/** The copies made of words that were taken out unseen: the record of the replacement is told of these. */
+function carried(doc: Y.Doc, writes: Planned[], made: Made, unseen: ReadonlySet<string>): Copy[] {
+  const copies: Copy[] = []
+  for (const { units, stands } of writes) {
+    units.forEach((unit, i) => {
+      const to = made.get(unitKey(stands[i]))
+      if (to && unseen.has(unitKey(unit.id)) && Y.getState(doc.store, to[0]) > to[1]) addCopy(copies, unit.id, to)
+    })
+  }
+  return copies
+}
+
+function once<T>(read: () => T): () => T {
+  let value: T | undefined
+  return () => (value ??= read())
+}
+
+function planAll(plan: Plan, units: Unit[]): void {
+  for (const run of runsIn(units)) {
+    try {
+      planRun(plan, run)
+    } catch {
+      // A record that cannot be read costs the move, never the report.
+      lose(plan, run, undefined)
+    }
+  }
+}
+
+/** The step the live document runs after a page's update that changed something. */
+export function forwardLate({ doc, update, added, taken, by, records }: Arrived): Forwarding | undefined {
+  const recorded = once(records)
+  const changes = once((): ChangeRecord[] => recorded().map(({ record }) => record))
+  const places = new Places(doc, changes)
+  const plan: Plan = { places, authors: authorsBy(recorded, by), writes: [], unplaced: [], gone: [] }
+  const deletes = deletesIn(update)
+  const units = arrivedUnits(update, added, deletes)
+  // What the update took out unseen is in the order it stood in.
+  planAll(plan, [...(taken.late as Unit[]), ...inOrder(units)])
+  const erased = erasedCopies(places, deletes, units)
+  plan.unplaced.push(...stranded(doc, { added, taken }, plan.authors))
+
+  const made: Made = new Map()
+  const writes = byWriter(plan.writes).map((group) => ({ by: group[0].by, write: forwardingWrite(group, made) }))
+  if (erased.length) writes.push({ by, write: erasingWrite(erased, made) })
+  if (!writes.length && !plan.unplaced.length && !plan.gone.length) return undefined
+  return {
+    writes,
+    unplaced: plan.unplaced,
+    complete: () => ({ copies: carried(doc, plan.writes, made, taken.unseen), gone: plan.gone }),
+  }
+}

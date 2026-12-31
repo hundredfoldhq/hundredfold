@@ -1,0 +1,382 @@
+/**
+ * Where a late character belongs: beside the copy of what it was typed beside, by the links of the change records.
+ * Everything here only reads the note. Writes that are planned and not yet made are held as placeholders, so that
+ * what was typed after them can be planned beside them.
+ */
+import * as Y from "yjs"
+import type { ChangeRecord, Copy, GoneText, UnitId } from "./change-types.js"
+import { unitKey } from "./change-values.js"
+import { blocksOf } from "./change-tree.js"
+import type { Unit } from "./taken-out.js"
+
+/** Where to put something: in `text`, before or after the character `id`; without one, at that end of it. */
+export interface Spot {
+  text: Y.Text
+  id?: UnitId
+  side: "after" | "before"
+  /** Found by looking around in a text that has gone itself, where erased characters are not copied on. */
+  approximate?: boolean
+}
+
+/** A gone text with its ids in order, one by one. */
+export interface Sequenced {
+  block: string
+  path: string[]
+  text: UnitId
+  ids: UnitId[]
+}
+
+/** A stretch of ids that one change moved, and where the one asked about went. */
+export interface Move {
+  from: UnitId
+  length: number
+  to: UnitId
+}
+
+/** The client of the ids of characters that are planned and not written. Yjs gives no client a negative id. */
+const PLANNED = -1
+
+export const isPlanned = ([client]: UnitId): boolean => client === PLANNED
+
+/** Values kept by ranges of ids. */
+class Ranges<T> {
+  private readonly clients = new Map<number, { clock: number; length: number; value: T }[]>()
+  add([client, clock]: UnitId, length: number, value: T): void {
+    const list = this.clients.get(client)
+    if (list) list.push({ clock, length, value })
+    else this.clients.set(client, [{ clock, length, value }])
+  }
+  /** Newest first, each with how far into its range `id` is. */
+  find([client, clock]: UnitId): { value: T; offset: number }[] {
+    const found: { value: T; offset: number }[] = []
+    const list = this.clients.get(client)
+    for (let i = (list?.length ?? 0) - 1; i >= 0; i--) {
+      const range = list![i]
+      const offset = clock - range.clock
+      if (offset >= 0 && offset < range.length) found.push({ value: range.value, offset })
+    }
+    return found
+  }
+}
+
+/** Whether `type` is still in the note. */
+export function attached(doc: Y.Doc, type: Y.AbstractType<unknown>): boolean {
+  const blocks = blocksOf(doc) as unknown
+  let current = type
+  while (current !== blocks) {
+    const item = current._item
+    if (!item || item.deleted) return false
+    current = item.parent as Y.AbstractType<unknown>
+  }
+  return true
+}
+
+/** The item holding `id`, if it is in a text that is still in the note. */
+export function itemAt(doc: Y.Doc, id: UnitId): Y.Item | null {
+  if (Y.getState(doc.store, id[0]) <= id[1]) return null
+  const item: unknown = Y.getItem(doc.store, Y.createID(id[0], id[1]))
+  if (!(item instanceof Y.Item) || !(item.parent instanceof Y.Text)) return null
+  return attached(doc, item.parent as unknown as Y.AbstractType<unknown>) ? item : null
+}
+
+/** The ids from `id` on, going left or right through the items of its text, erased ones too. */
+function* along(item: Y.Item, id: UnitId, step: -1 | 1): Generator<UnitId> {
+  let offset = id[1] - item.id.clock
+  for (let one: Y.Item | null = item; one; ) {
+    for (let i = offset; i >= 0 && i < one.length; i += step) yield [one.id.client, one.id.clock + i]
+    one = step < 0 ? one.left : one.right
+    offset = one && step < 0 ? one.length - 1 : 0
+  }
+}
+
+const same = (a: UnitId, b: UnitId): boolean => a[0] === b[0] && a[1] === b[1]
+
+interface Search {
+  side: Spot["side"]
+  seen: Set<string>
+}
+
+export class Places {
+  private links?: Ranges<Move>
+  private readonly moves: Move[] = []
+  private readonly erasedFirst = new Ranges<true>()
+  private orders?: Ranges<Sequenced>
+  private byText?: Map<string, Sequenced>
+  private readonly planned = new Map<string, Spot>()
+  private plannedCount = 0
+  /** Originals that a planned write takes out of the text they are in. */
+  private readonly leaving = new Set<string>()
+
+  /** `records` is asked for only once something has to be looked up: an ordinary key never does. */
+  constructor(
+    readonly doc: Y.Doc,
+    private readonly records: () => readonly ChangeRecord[],
+  ) {}
+
+  /** The item of `id`, if it can be seen and no planned write takes it away. */
+  shown(id: UnitId): Y.Item | null {
+    const item = itemAt(this.doc, id)
+    return item && !item.deleted && !this.leaving.has(unitKey(id)) ? item : null
+  }
+
+  /** Whether `id` is in a text of the note and no longer to be seen there. */
+  dropped(id: UnitId): boolean {
+    return !!itemAt(this.doc, id) && !this.shown(id)
+  }
+
+  private addLink([client, clock, toClient, toClock, length]: Copy): void {
+    const move: Move = { from: [client, clock], length, to: [toClient, toClock] }
+    this.moves.push(move)
+    this.links!.add(move.from, length, move)
+  }
+
+  private indexLinks(): void {
+    if (this.links) return
+    this.links = new Ranges()
+    for (const record of this.records()) for (const copy of record.copies) this.addLink(copy)
+    for (const record of this.records()) for (const copy of record.carried ?? []) this.addLink(copy)
+  }
+
+  /** Every stretch that was moved, those planned too. */
+  allMoves(): readonly Move[] {
+    this.indexLinks()
+    return this.moves
+  }
+
+  movesOf(id: UnitId): Move[] {
+    this.indexLinks()
+    return this.links!.find(id).map(({ value: { from, length, to }, offset }) => {
+      return { from, length, to: [to[0], to[1] + offset] }
+    })
+  }
+
+  copiesOf(id: UnitId): UnitId[] {
+    return this.movesOf(id).map((move) => move.to)
+  }
+
+  /** Plans `ids` as copied to `spot`, one after another, and answers with what stands for the copies until then. */
+  plan(ids: UnitId[], spot: Spot): UnitId[] {
+    this.indexLinks()
+    let beside = spot
+    return ids.map((id) => {
+      const stand: UnitId = [PLANNED, this.plannedCount++]
+      this.planned.set(unitKey(stand), beside)
+      this.addLink([...id, ...stand, 1])
+      if (this.shown(id)) this.leaving.add(unitKey(id))
+      beside = { text: spot.text, id: stand, side: "after" }
+      return stand
+    })
+  }
+
+  /** Whether `id`, in a gone text, was still to be seen when the text was taken out. */
+  shownWhenRemoved(id: UnitId): boolean {
+    this.indexGone()
+    return !this.erasedFirst.find(id).length
+  }
+
+  /** The order of each gone text, as the records have it. */
+  private indexGone(): void {
+    if (this.orders) return
+    this.orders = new Ranges()
+    this.byText = new Map()
+    for (const record of this.records()) for (const gone of record.gone ?? []) this.list(gone)
+  }
+
+  private list(entry: GoneText): Sequenced {
+    const key = unitKey(entry.text)
+    let text = this.byText!.get(key)
+    if (!text) this.byText!.set(key, (text = { block: entry.block, path: entry.path, text: entry.text, ids: [] }))
+    const ids = entry.order.flatMap(([client, clock, length]) =>
+      Array.from({ length }, (_, i): UnitId => [client, clock + i]),
+    )
+    const near = entry.after ?? entry.before
+    const found = near ? text.ids.findIndex((id) => same(id, near)) : -1
+    const at = found < 0 ? text.ids.length : found + (entry.after ? 1 : 0)
+    // Not with `splice`: a long text would run it out of stack.
+    text.ids = [...text.ids.slice(0, at), ...ids, ...text.ids.slice(at)]
+    for (const [client, clock, length] of entry.order) this.orders!.add([client, clock], length, text)
+    for (const [from, length] of entry.erased ?? []) {
+      for (const id of ids.slice(from, from + length)) this.erasedFirst.add(id, 1, true)
+    }
+    return text
+  }
+
+  goneHolding(id: UnitId): Sequenced | undefined {
+    this.indexGone()
+    return this.orders!.find(id)[0]?.value
+  }
+
+  goneText(id: UnitId): Sequenced | undefined {
+    this.indexGone()
+    return this.byText!.get(unitKey(id))
+  }
+
+  /**
+   * Keeps the order of a gone text as the page that typed saw it, so that what follows finds its neighbours.
+   * `listed` is told of each id added, to be kept with the update's record.
+   */
+  extend(unit: Unit, listed: GoneText[]): Sequenced | undefined {
+    const near = unit.origin ?? unit.right
+    const gone = near ? this.goneHolding(near) : unit.parent ? this.goneText(unit.parent) : undefined
+    if (!gone || this.goneHolding(unit.id)) return gone
+    const entry: GoneText = {
+      block: gone.block,
+      path: gone.path,
+      text: gone.text,
+      order: [[unit.id[0], unit.id[1], 1]],
+      ...(unit.origin ? { after: unit.origin } : unit.right && { before: unit.right }),
+    }
+    listed.push(entry)
+    return this.list(entry)
+  }
+
+  /** The ids from `id` on, going left or right in the text that holds it, or held it. */
+  private *from(id: UnitId, step: -1 | 1): Generator<UnitId> {
+    const item = itemAt(this.doc, id)
+    if (item) return yield* along(item, id, step)
+    const ids = this.goneHolding(id)?.ids
+    if (!ids) return yield id
+    for (let i = ids.findIndex((one) => same(one, id)); i >= 0 && i < ids.length; i += step) yield ids[i]
+  }
+
+  /** Where `id` itself stands, seen or not. */
+  private own(id: UnitId, side: Spot["side"]): Spot | null {
+    const stand = isPlanned(id) ? this.planned.get(unitKey(id)) : undefined
+    if (stand) return { text: stand.text, id, side }
+    const item = itemAt(this.doc, id)
+    return item ? { text: item.parent as Y.Text, id, side } : null
+  }
+
+  /** A copy in a text that has gone since has its neighbours there to go by. */
+  private aroundGone(copy: UnitId, { side, seen }: Search): Spot | null {
+    return this.near(copy, side, seen) ?? this.near(copy, side === "after" ? "before" : "after", seen)
+  }
+
+  /** Where a character that is, or was, `id` can be seen, or where a copy of it stands. */
+  private spotOf(id: UnitId, search: Search, exact: boolean, copied = false): Spot | null {
+    const here = this.own(id, search.side)
+    if (isPlanned(id) || this.shown(id)) return here
+    const through = this.throughCopies(id, search, exact)
+    if (through && !through.approximate) return through
+    // A copy that was erased since still says where it stood.
+    return (copied && here) || through
+  }
+
+  /** A spot found by looking around: the one `copy` led to, or else its neighbours' where nothing exact is held. */
+  private roundabout(spot: Spot | null, copy: UnitId, search: Search, held: boolean): Spot | null {
+    const near = spot ?? (held ? null : this.aroundGone(copy, search))
+    return near && { ...near, approximate: true }
+  }
+
+  /** The spot of a copy of `id`: an exact one, or else the first found by looking around. */
+  private throughCopies(id: UnitId, search: Search, exact: boolean): Spot | null {
+    let around: Spot | null = null
+    for (const copy of this.copiesOf(id)) {
+      const key = unitKey(copy)
+      if (search.seen.has(key)) continue
+      search.seen.add(key)
+      const spot = this.spotOf(copy, search, exact || !!around, true)
+      if (spot && !spot.approximate) return spot
+      around ??= this.roundabout(spot, copy, search, exact || !!around)
+    }
+    return around
+  }
+
+  /** How many ids stand before the one `spot` names. */
+  private depth({ text, id }: Spot): number {
+    if (isPlanned(id!)) {
+      const beside = this.planned.get(unitKey(id!))!
+      return beside.id ? this.depth(beside) + 0.5 : beside.side === "after" ? Infinity : -1
+    }
+    let before = 0
+    for (let item = text._start; item; item = item.right) {
+      const offset = id![1] - item.id.clock
+      if (item.id.client === id![0] && offset >= 0 && offset < item.length) return before + offset
+      before += item.length
+    }
+    return before
+  }
+
+  /**
+   * Of an exact spot and a nearer character's roundabout one, that which is further towards what was typed: the
+   * words between them in the old text are only known to be in this order where the exact one is.
+   */
+  private further(exact: Spot, around: Spot): Spot {
+    if (exact.text !== around.text || !exact.id || !around.id) return around
+    const past = this.depth(exact) - this.depth(around)
+    return (exact.side === "after" ? past > 0 : past < 0) ? exact : around
+  }
+
+  /** The nearest spot from `id` towards the side it is wanted on: one that is exact, if there is any. */
+  near(id: UnitId, side: Spot["side"], seen = new Set<string>()): Spot | null {
+    let around: Spot | null = null
+    for (const one of this.from(id, side === "after" ? -1 : 1)) {
+      const spot = this.spotOf(one, { side, seen }, !!around)
+      if (spot && !spot.approximate) return around ? this.further(spot, around) : spot
+      around ??= spot
+    }
+    return around ?? this.own(id, side)
+  }
+
+  /** Whether `id` has been taken elsewhere, looking left past what was only erased. */
+  moved(id: UnitId): boolean {
+    for (const one of this.from(id, -1)) {
+      if (this.shown(one)?.countable) return false
+      if (this.copiesOf(one).length) return true
+    }
+    return false
+  }
+
+  /** For a text with nothing in it to go by: the one in the block that a change of kind put in its place. */
+  successor(gone: Sequenced): Spot | null {
+    const renames = new Map(this.records().flatMap((record) => record.replaced))
+    const seen = new Set<string>()
+    let block = gone.block
+    while (renames.has(block) && !seen.has(block)) {
+      seen.add(block)
+      block = renames.get(block)!
+    }
+    if (!seen.size || gone.path.length !== 1) return null
+    const text = blocksOf(this.doc).get(block)?.get(gone.path[0])
+    return text instanceof Y.Text ? { text, side: "after" } : null
+  }
+}
+
+/**
+ * In a text that is still there, only what was typed strictly inside a moved part moves: at its end, somebody who
+ * had seen it taken away writes the very same.
+ */
+function insideMoved(places: Places, unit: Unit): boolean {
+  const { right, origin } = unit
+  if (!right || !places.dropped(right) || !places.copiesOf(right).length) return false
+  return !origin || places.moved(origin)
+}
+
+/** In a text that has gone, the unit has its own place in the kept order, to look left and right from. */
+function amongGone(places: Places, unit: Unit, gone: Sequenced): Spot | null {
+  // What was typed at the start of a text goes with what stood after it.
+  const sides = unit.origin || unit.taken ? (["after", "before"] as const) : (["before", "after"] as const)
+  const first = places.near(unit.id, sides[0])
+  if (first && !first.approximate) return first
+  const second = places.near(unit.id, sides[1])
+  // A neighbour found exactly, on the other side, is better than one found roundabout.
+  if (second && !second.approximate) return second
+  return first ?? second ?? places.successor(gone)
+}
+
+/** Without the order, its two neighbours are all there is to go by. */
+function besideNeighbours(places: Places, { origin, right }: Unit): Spot | null {
+  return (origin && places.near(origin, "after")) || (right && places.near(right, "before")) || null
+}
+
+/** Where `unit` belongs: `false` if it is where it should be, `null` if nowhere can be found. */
+export function destination(places: Places, unit: Unit): Spot | false | null {
+  if (places.shown(unit.id)) {
+    if (unit.format || !insideMoved(places, unit)) return false
+  } else if (itemAt(places.doc, unit.id) && !places.copiesOf(unit.id).length) {
+    // Erased by somebody who saw it.
+    return false
+  }
+  const gone = places.goneHolding(unit.id)
+  return gone ? amongGone(places, unit, gone) : besideNeighbours(places, unit)
+}
