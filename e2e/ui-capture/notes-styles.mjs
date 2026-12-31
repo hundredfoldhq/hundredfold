@@ -152,14 +152,14 @@ async function show(page, screen, viewport) {
   await page.evaluate(() => document.fonts.ready)
   if (screen.prepare) await screen.prepare(page)
   await page.addScriptTag({ url: '/__notes-editor/overlay.js', type: 'module' })
-  await page.waitForFunction(() => window.notesOverlay !== undefined)
+  await page.waitForFunction(() => /** @type {any} */ (window).notesOverlay !== undefined)
   await page.waitForLoadState('networkidle')
   // Off whatever was last clicked, which the editor would cover, and so take the pointer's tint from.
   await page.mouse.move(1, viewport.height - 1)
 }
 
 async function openEditor(page, mode) {
-  await page.evaluate((mode) => window.notesOverlay.open(mode), mode)
+  await page.evaluate((mode) => /** @type {any} */ (window).notesOverlay.open(mode), mode)
   await page.locator(mode === 'page' ? '#notes-editor-overlay affine-table' : '#notes-editor-overlay affine-frame-title').first().waitFor()
   await page.evaluate(() => document.fonts.ready)
 }
@@ -171,13 +171,13 @@ async function check(page, label) {
     await openEditor(page, mode)
     report(`${label}, ${mode} open`, differences(without, await reading(page)))
     if (mode === 'page') await page.screenshot({ path: path.join(outDir, `${label}-beside.png`) })
-    await page.evaluate(() => window.notesOverlay.close())
+    await page.evaluate(() => /** @type {any} */ (window).notesOverlay.close())
   }
   report(`${label}, editor gone`, differences(without, await reading(page)))
 
   // The check must be able to fail: the same reading with one bare rule let onto the page with the editor's.
   await openEditor(page, 'page')
-  await page.evaluate(() => window.notesOverlay.letThrough('input, button { border: 3px solid red }'))
+  await page.evaluate(() => /** @type {any} */ (window).notesOverlay.letThrough('input, button { border: 3px solid red }'))
   const seen = differences(without, await reading(page)).length
   if (seen === 0) failures.push(`${label}: a bare rule let through was not noticed`)
   else console.log(`${label}: the same with a bare rule let through: ${seen} differences, as it should`)
