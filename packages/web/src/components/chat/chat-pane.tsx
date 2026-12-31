@@ -44,6 +44,7 @@ import type { Session } from '@/components/chat/session-signals'
 import { useFileDrop } from '@/hooks/use-file-drop'
 import { FileDropOverlay } from '@/components/ui/file-drop-overlay'
 import { ChatPaneTitleBar, paneTitleBarState, paneViewControls } from '@/components/chat/chat-pane-title-bar'
+import { ChatPaneSessionMenu } from '@/components/chat/chat-pane-session-menu'
 import { usePaneShownDoc, usePaneTabId, usePaneTabsKeep } from '@/components/chat/pane-tabs-context'
 import { DocView } from '@/components/chat/doc-view'
 import { docViewTestId } from '@/components/chat/doc-view-test-id'
@@ -857,7 +858,8 @@ export function ChatPane({
       {inspector}
       {/* The rail's dot stands in for the status while no view tells it: the bar is hidden, or it is a console's, which has none. */}
       {inspectorKey !== null && !phone ? (
-        <InspectorRail active={shownTab} topInset={inspectorTopInset} working={sessionWorking && (!inspectorShown || Boolean(terminalPane))} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab} />
+        <InspectorRail active={shownTab} topInset={inspectorTopInset} working={sessionWorking && (!inspectorShown || Boolean(terminalPane))} sessionsTab={hasSessionsTab} onSelect={selectInspectorTab}
+          menu={sessionId && sessionActions ? <ChatPaneSessionMenu placement="rail" {...titleBarState} {...titleBarViewControls} actions={sessionActions} viewMode={viewMode} /> : null} />
       ) : null}
       {sessionId ? null : (
         <NewChatStart value={selector} onChange={handleSelectorChange} employee={selectedEmployee ?? undefined} employeeRemote={selectedEmployeeRemote} onEffectiveProfile={setEffectiveProfile} />

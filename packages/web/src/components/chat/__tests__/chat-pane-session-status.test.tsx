@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { inspectorTabOf, revealInspectorSection, resetInspectorStoreForTest, setInspectorOpen } from '@/components/chat/inspector/inspector-store'
 import type { PaneSessionActions } from '@/components/chat/pane-session-actions'
 import { useEffect, type ReactNode } from 'react'
 import type { EnginesResponse } from '@/lib/api'
+import { preloadMenuPopup } from '@/components/ui/menu-root'
 import { ChatPane } from '../chat-pane'
 
 const apiMocks = vi.hoisted(() => ({
@@ -144,6 +146,29 @@ describe('the context figures of a chat', () => {
     renderPane('s1')
     expect(screen.getByRole('button', { name: 'Context' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Sessions' })).toBeNull()
+  })
+
+  it('keeps the chat\'s actions above the Context icon, opened by the keyboard, copying this chat\'s id', async () => {
+    resetInspectorStoreForTest()
+    const copyId = vi.fn()
+    // The menu's popup is fetched on first use; have it here so the test does not race the import.
+    await preloadMenuPopup()
+    render(<ChatPane sessionId="s1" isActive onFocus={() => {}} subscribe={() => () => {}} sessionActions={{ pinnedIds: new Set(), copyId } as unknown as PaneSessionActions} />)
+    const trigger = screen.getByRole('button', { name: /^Session menu for / })
+    const rail = screen.getByRole('toolbar', { name: 'Inspector views' })
+    expect(rail.querySelector('button')).toBe(trigger)
+    // Never hidden until a hover: no class that fades or removes it at rest.
+    expect(trigger.className).not.toMatch(/(^|\s|:)(opacity-0|hidden|invisible)(\s|$)/)
+    trigger.focus()
+    await userEvent.keyboard('{Enter}')
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy Session ID' }))
+    expect(copyId).toHaveBeenCalledWith('s1')
+  })
+
+  it('has no actions menu on the rail of a chat that is not started', () => {
+    render(<ChatPane sessionId={null} isActive onFocus={() => {}} subscribe={() => () => {}} sessionActions={{ pinnedIds: new Set() } as unknown as PaneSessionActions} />)
+    expect(screen.getByRole('toolbar', { name: 'Inspector views' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /^Session menu for / })).toBeNull()
   })
 
   it('has no session inspector, and no meter, on a new chat: its inspector holds only the model controls', () => {
