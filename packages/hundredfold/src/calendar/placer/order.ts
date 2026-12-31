@@ -30,13 +30,16 @@ export interface Job {
   preferred: { clock: number; flexMin: number } | null
   /** `PlacerTodo.keeps`: the time its preview showed. */
   keeps: readonly Span[]
+  /** `notBefore` is where an order lets it start, and that is what holds it back (after.ts). */
+  ordered?: true
 }
 
 function startsAt(calendar: Calendar, start: PlacerDate): number {
   return "at" in start ? toMin(start.at) : calendar.zone.startOfDay(start.date)
 }
 
-function endsAt(calendar: Calendar, due: PlacerDate): number {
+/** The instant a due date ends; a whole day ends at the next midnight. */
+export function endsAt(calendar: Calendar, due: PlacerDate): number {
   return "at" in due ? toMin(due.at) : calendar.zone.startOfDay(addDays(due.date, 1))
 }
 
@@ -78,19 +81,20 @@ export function makeJob(calendar: Calendar, todo: PlacerTodo): Job {
 /** The instant a job with a preferred time is aimed at on `date`. */
 export const aimOn = (calendar: Calendar, job: Job, date: string): number => calendar.zone.at(date, job.preferred!.clock)
 
-/**
- * FR-027: hard deadlines at risk, then the soonest deadline, then priority, then
- * age. The id settles the rest so two runs agree.
- */
-export function byUrgency(urgent: ReadonlySet<string>): (a: Job, b: Job) => number {
+/** The part of FR-027's order that is a job's turn: hard deadlines at risk, then the soonest deadline, then priority. */
+export function byTurn(urgent: ReadonlySet<string>): (a: Job, b: Job) => number {
   const rank = (job: Job) => (urgent.has(job.todo.id) ? 0 : 1)
   const due = (job: Job) => job.dueAt ?? Number.MAX_SAFE_INTEGER
-  return (a, b) =>
-    rank(a) - rank(b) ||
-    due(a) - due(b) ||
-    b.todo.priority - a.todo.priority ||
-    toMin(a.todo.createdAt) - toMin(b.todo.createdAt) ||
-    a.todo.id.localeCompare(b.todo.id)
+  return (a, b) => rank(a) - rank(b) || due(a) - due(b) || b.todo.priority - a.todo.priority
+}
+
+/** Age, and the id to settle the rest so two runs agree. */
+export const byAge = (a: Job, b: Job): number => toMin(a.todo.createdAt) - toMin(b.todo.createdAt) || a.todo.id.localeCompare(b.todo.id)
+
+/** FR-027: a job's turn, then its age. */
+export function byUrgency(urgent: ReadonlySet<string>): (a: Job, b: Job) => number {
+  const turn = byTurn(urgent)
+  return (a, b) => turn(a, b) || byAge(a, b)
 }
 
 /** The time work blocks hold, bare and with the gap between blocks around each. */

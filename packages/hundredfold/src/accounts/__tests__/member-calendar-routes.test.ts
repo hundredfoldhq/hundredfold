@@ -252,7 +252,7 @@ describe("a member's calendar", () => {
   it("offers a member the deadline fixes, and takes from them only what their role changes", async () => {
     const { todoId } = await placed(vic, "tiles");
     expect((await h.as(vic, "GET", `/api/member/todos/${todoId}/deadline-fixes`)).status).toBe(200);
-    for (const body of [{ kind: "raise_priority", priority: 3 }, { kind: "shorten_estimate", estimateMin: 30 }]) {
+    for (const body of [{ kind: "raise_priority", priority: 3 }, { kind: "shorten_estimate", estimateMin: 30 }, { kind: "set_aside_order", orderIds: [] }]) {
       expect((await h.as(vic, "POST", `/api/member/todos/${todoId}/deadline-fixes`, body)).status, body.kind).toBe(403);
     }
     // A collaborator may change the scheduling fields, but not the Todo of an operator's tree.

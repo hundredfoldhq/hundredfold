@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest"
 import { buildCalendar, type Calendar } from "../free.js"
 import { covers, overlaps, type Span } from "../intervals.js"
 import { makeJob, type Job } from "../order.js"
-import { runPass, toPlanBlock, type PlanBlock } from "../pass.js"
+import { runPass, type PlanBlock } from "../pass.js"
 import { place, placeSince, type OpenTime } from "../place.js"
 import type { PlaceMode, PlacerBlock, PlacerSnapshot, PlacerTodo } from "../types.js"
 import { toInstant, toMin } from "../../time.js"
@@ -332,7 +332,7 @@ function slideFaults(before: PlacerSnapshot, input: PlacerSnapshot, now: string)
   const found: string[] = []
   // One pass each, with and without the freed time: where work aimed at a time of day then moves again is for the passes after it.
   const onePass = (since?: OpenTime) =>
-    runPass(calendar, { mode: "repair", urgent: new Set(), until: () => calendar.horizonEnd, openBefore: since, from: input.blocks.map(toPlanBlock) }).blocks
+    runPass(calendar, { mode: "repair", urgent: new Set(), until: () => calendar.horizonEnd, openBefore: since }).blocks
   const [unfilled, filled] = [onePass(), onePass(openBefore)]
   const ahead = (blocks: readonly PlanBlock[], todoId: string) => blocks.filter((block) => block.todoId === todoId && block.end > calendar.now)
   const total = (spans: readonly Span[]) => spans.reduce((sum, span) => sum + span.end - span.start, 0)

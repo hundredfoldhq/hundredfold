@@ -14,7 +14,7 @@ function Line({ line }: { line: MonthLine }) {
     const late = line.tone === "late"
     return <li {...common} className="cal-due" data-late={late ? "" : undefined}>{late ? <TriangleAlert size={12} aria-hidden /> : <Flag size={12} aria-hidden />}<span>{line.title}</span></li>
   }
-  return <li {...common} className="cal-ml" data-tone={line.tone} {...boardProps(line.board)}>{line.time && <i>{line.time}</i>}<span>{line.title}</span></li>
+  return <li {...common} className="cal-ml" data-tone={line.tone} {...boardProps(line.board)}>{line.time && <i>{line.time}</i>}{line.flag && <b className="cal-flag">{line.flag}</b>}<span>{line.title}</span></li>
 }
 
 /** What the date of a cell says the day holds. */

@@ -1,8 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { comingDays, previewId } from "./orders/coming.js";
+import type { CalendarOrders, ComingDay } from "./orders/resolve.js";
 import { handPlaced } from "./placer/pass.js";
-import { plannedSpans } from "./placer/place.js";
-import type { PlaceMode, PlacerSnapshot, PlacerTodo } from "./placer/types.js";
+import type { PlaceMode, PlacerSnapshot, PlacerStanding, PlacerTodo } from "./placer/types.js";
 import { DEFAULT_FLEX_MIN } from "./preferred-time.js";
+import { placeDays } from "./preview-orders.js";
 import { periodEnd, type Series } from "./series.js";
 import { placedTargets, previewKey, type PlannedTimes } from "./series-preview.js";
 import type { CalendarConfigSource } from "./store.js";
@@ -16,7 +18,8 @@ import { addDays, localDate, zonedInstant } from "./time.js";
  * as that would: when time is taken or freed, and when a re-plan reshuffles the work that is not pinned.
  *
  * The times are held back from other work (`PlacerSnapshot.reserved`) so a Todo placed meanwhile goes around them, and a Todo
- * made from a repeat takes the time its preview had (`PlacerTodo.keeps`) when it is still free.
+ * made from a repeat takes the time its preview had (`PlacerTodo.keeps`) when it is still free. The orders between previews,
+ * Todos and days at a fixed time are kept here as they are on the calendar (`preview-orders.ts`).
  */
 
 export interface PreviewPlan {
@@ -24,9 +27,11 @@ export interface PreviewPlan {
   times: PlannedTimes;
   /** The time each Todo made from a repeat, and not placed yet, takes if it is free. */
   keeps: ReadonlyMap<string, ReadonlyArray<{ start: string; end: string }>>;
+  /** The blocks of earlier Todos that the previews were planned behind, which the placement is to have as they are. */
+  standing: readonly PlacerStanding[];
 }
 
-const NONE: PreviewPlan = { times: new Map(), keeps: new Map() };
+const NONE: PreviewPlan = { times: new Map(), keeps: new Map(), standing: [] };
 
 export interface PlanInput {
   db: DatabaseType;
@@ -37,9 +42,15 @@ export interface PlanInput {
   /** The calendar as the placer reads it, before any preview is reserved. */
   base: PlacerSnapshot;
   mode: PlaceMode;
+  /** The orders of the calendar with these days to come (`orders/resolve.ts`). */
+  orders: (coming: readonly ComingDay[]) => CalendarOrders;
+  /** The days at a fixed time, which hold their time already. */
+  fixed: readonly ComingDay[];
+  /** When the period of each made Todo of a repeat ends. */
+  periodEnds: ReadonlyMap<string, string>;
+  /** Set for the run that places work: an earlier Todo with no block is then placed first (research R3). */
+  places?: boolean;
 }
-
-const previewId = (seriesId: string, date: string): string => `preview:${previewKey(seriesId, date)}`;
 
 /** When a preview is "created": the start of its day, so a Todo made from it is ordered as the preview was. */
 const createdFor = (date: string, zone: string): string => new Date(zonedInstant(date, "00:00", zone)).toISOString();
@@ -78,6 +89,7 @@ function previewTodo(series: Series, date: string, input: PlanInput): PlacerTodo
     fixed: null,
     ...preferredFrom(series),
     periodStart: date,
+    periodEnd: new Date(periodEnd(series, zone, date).end).toISOString(),
     avoid: outside(date, periodEnd(series, zone, date).end, zone),
   };
 }
@@ -115,19 +127,24 @@ export function planPreviews(input: PlanInput, todos: readonly PlacerTodo[]): Pr
   const made = madeNotPlaced(todos, base);
   if (targets.length === 0 && made.length === 0) return NONE;
   const held = heldIn(base, todos, mode);
-  const previews = targets.map(({ series, date }) => previewTodo(series, date, input));
+  const found = input.orders([...input.fixed, ...comingDays(targets.map(({ series, date }) => ({ seriesId: series.id, date })))]);
+  // A day that must come after a Todo that was skipped is not shown, and so is given no time.
+  const dropped = new Set(found.dropped);
+  const shown = targets.filter(({ series, date }) => !dropped.has(previewId(series.id, date)));
+  const previews = shown.map(({ series, date }) => previewTodo(series, date, input));
   // A Todo made from a repeat is ordered as its preview was, so it comes out where its preview did.
-  const asPreviews = made.map((todo) => ({ ...todo, createdAt: createdFor(todo.periodStart!, zone), avoid: outside(todo.periodStart!, dueEnd(todo, zone), zone) }));
-  const ids = new Set([...previews, ...asPreviews].map((todo) => todo.id));
-  const found = plannedSpans(
-    { ...base, blocks: held.blocks, todos: [...held.todos, ...previews, ...asPreviews] },
-    new Date(now).toISOString(), ids,
-  );
-  // Each is placed within its own period (`outside`), so what is found is where it is shown, and one with no room has none.
-  const times = new Map(targets.flatMap(({ series, date }) => {
-    const spans = found.get(previewId(series.id, date));
-    return spans ? [[previewKey(series.id, date), spans] as const] : [];
+  const asPreviews = made.map((todo) => ({
+    ...todo, createdAt: createdFor(todo.periodStart!, zone), avoid: outside(todo.periodStart!, dueEnd(todo, zone), zone),
+    ...(found.orders.length > 0 ? { periodEnd: input.periodEnds.get(todo.id) } : {}),
   }));
-  const keeps = new Map(made.flatMap((todo) => (found.has(todo.id) ? [[todo.id, found.get(todo.id)!] as const] : [])));
-  return { times, keeps };
+  const { spans, standing } = placeDays({
+    base, held, days: previews, made: asPreviews, orders: found.orders, at: new Date(now).toISOString(), ...(input.places ? { trial: mode } : {}),
+  });
+  // Each is placed within its own period (`outside`), so what is found is where it is shown, and one with no room has none.
+  const times = new Map(shown.flatMap(({ series, date }) => {
+    const at = spans.get(previewId(series.id, date));
+    return at ? [[previewKey(series.id, date), at] as const] : [];
+  }));
+  const keeps = new Map(made.flatMap((todo) => (spans.has(todo.id) ? [[todo.id, spans.get(todo.id)!] as const] : [])));
+  return { times, keeps, standing };
 }

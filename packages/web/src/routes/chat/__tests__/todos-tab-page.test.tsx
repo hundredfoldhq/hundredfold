@@ -96,7 +96,7 @@ describe('the Todos tab on the chat page', () => {
       await settled()
       expect(composerPanes()).toHaveLength(0)
       expect(chatPanes()).toEqual([])
-      expect(screen.getByTestId('route-location').textContent).toBe('/todos')
+      await waitFor(() => expect(screen.getByTestId('route-location').textContent).toBe('/todos'))
       // It is the lone pane: its group's strip names it, as a strip of several tabs would.
       expect(within(document.querySelector<HTMLElement>('[data-testid="pane-tab-strip"]')!).getByText('Todos')).toBeTruthy()
       first.unmount()

@@ -30,11 +30,13 @@ import { NOTICE_ROUTES } from "./notice-routes.js";
 import { PLAN_ROUTES } from "./plan-routes.js";
 import { PLANNER_ROUTES } from "./planner-routes.js";
 import type { BoardMove, BoardMoveRefusal } from "./privacy/board-move.js";
+import { endTeller } from "./orders/ends.js";
+import { readsEndOf } from "./orders/readers.js";
 import { calendarReply } from "./privacy/calendar-replies.js";
 import type { Visibility } from "./privacy/readable.js";
 import { calendarView, readRange } from "./range.js";
 import type { CalendarRepair } from "./repair-service.js";
-import { CalendarError, causeOf, ownerFor, readCalendarBody, refuseSettingsWrite, type CalendarRequest, type CalendarRoute } from "./request.js";
+import { CalendarError, causeOf, ownerFor, readCalendarBody, refuseSettingsWrite, type CalendarRequest, type CalendarRoute, sessionOf } from "./request.js";
 import { checkConfig } from "./runs/gates.js";
 import { RUN_ROUTES } from "./runs/routes.js";
 import type { LiveWork } from "./series-live-work.js";
@@ -137,7 +139,8 @@ function readCalendar(r: CalendarRequest): void {
   if (!range.ok) return badRequest(r.res, range.error);
   r.deps.repair().flush(owner);
   const visibility = r.deps.visibility();
-  const reply = withBoards(db, visibility, calendarReply(db, visibility, calendarView(db, owner, range.range, config)));
+  const tell = endTeller({ db, now: Date.now(), reads: readsEndOf(db, caller, visibility), sessionId: sessionOf(caller) });
+  const reply = withBoards(db, visibility, calendarReply(db, visibility, calendarView(db, owner, range.range, config), tell));
   json(r.res, { ...reply, enabled: readCalendarOwner(db, owner)?.enabled === true, nextRunAt: r.deps.runs().nextRunAt(owner) });
 }
 
@@ -274,7 +277,7 @@ function scheduleReply(r: CalendarRequest, db: DatabaseType, caller: CalendarCal
 
 /** How this caller writes a Todo's scheduling fields: the way of its kind, and the role rule of a caller that acts for a member, read inside the write. */
 function scheduleContext(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, expectedVersion: number) {
-  const base = scheduleWriteFor(db, r.deps.getConfig(), caller, expectedVersion);
+  const base = scheduleWriteFor(db, r.deps.getConfig(), caller, expectedVersion, r.deps.visibility());
   return { ...base, refuse: (current: WorkItem) => base.refuse?.(current) ?? r.deps.todoWrites?.fields(current) };
 }
 

@@ -9,7 +9,7 @@ import type { Job } from "./order.js"
 import type { OpenTime } from "./freed.js"
 import { runPass, toPlanBlock, type Pass, type PlanBlock } from "./pass.js"
 import { atRiskList, dayLoads, deadlineStatuses, hardAtRisk, unplacedWork } from "./risk.js"
-import type { DeadlineStatus, Instant, PlaceMode, PlacerAdd, PlacerBlock, PlacerMove, PlacerRemove, PlacerResult, PlacerSnapshot } from "./types.js"
+import type { DeadlineStatus, Instant, PlaceMode, PlacerAdd, PlacerBlock, PlacerMove, PlacerRemove, PlacerResult, PlacerSnapshot, PlacerStanding } from "./types.js"
 import { toInstant, toMin } from "../time.js"
 
 export { expandBusy } from "./repeat.js"
@@ -20,11 +20,12 @@ export type * from "./types.js"
  * The replan the deadline states are read from. It follows each deadline past
  * the horizon, and runs a second time when a hard one has to go first.
  */
-function dryRun(calendar: Calendar, from: readonly PlanBlock[]): { pass: Pass; urgent: Set<string> } {
+function dryRun(calendar: Calendar, from?: readonly PlanBlock[]): { pass: Pass; urgent: Set<string> } {
   const until = (job: Job) => Math.min(calendar.end, Math.max(calendar.horizonEnd, job.dueAt ?? 0))
-  const plain = runPass(calendar, { mode: "replan", urgent: new Set(), until, from })
+  const options = { mode: "replan", until, from, fresh: true } as const
+  const plain = runPass(calendar, { ...options, urgent: new Set() })
   const urgent = hardAtRisk(calendar, plain)
-  const pass = urgent.size === 0 ? plain : runPass(calendar, { mode: "replan", urgent, until, from })
+  const pass = urgent.size === 0 ? plain : runPass(calendar, { ...options, urgent })
   return { pass, urgent }
 }
 
@@ -108,22 +109,32 @@ const heldTimes = (blocks: readonly PlanBlock[]): string =>
  * be, so the work ends where those repairs would have left it. The dry run is that of the calendar as it ends.
  */
 function settle(calendar: Calendar, mode: PlaceMode, openBefore: OpenTime | undefined): { dry: Pass; pass: Pass } {
-  // What another calendar holds is put in every pass, and is not this one's to start from.
+  // What another calendar holds, and what the snapshot says to add as it is, is put in every pass and is not carried between them.
   const elsewhere = new Set<string | null>(calendar.snapshot.elsewhere?.map((block) => block.id))
-  const once = (from: readonly PlanBlock[], open: OpenTime | undefined) => {
+  // The next repair would find what a pass placed as rows with ids of their own, and orders name blocks by id.
+  const placed = new Set<string>()
+  const carried = (block: PlanBlock): PlanBlock => {
+    if (block.id !== null) return block
+    const id = `pass:${placed.size}`
+    placed.add(id)
+    return { ...block, id }
+  }
+  const once = (open: OpenTime | undefined, from?: readonly PlanBlock[]) => {
     const dry = dryRun(calendar, from)
     const pass = runPass(calendar, { mode, urgent: dry.urgent, until: () => calendar.horizonEnd, openBefore: open, from })
-    const left = pass.blocks.filter((block) => !elsewhere.has(block.id))
-    return { dry: dry.pass, pass, left, changed: heldTimes(left) !== heldTimes(from) }
+    const left = pass.blocks.filter((block) => !elsewhere.has(block.id) && !block.stands).map(carried)
+    return { dry: dry.pass, pass, left, changed: heldTimes(left) !== heldTimes(from ?? calendar.snapshot.blocks.map(toPlanBlock)) }
   }
-  let last = once(calendar.snapshot.blocks.map(toPlanBlock), openBefore)
+  let last = once(openBefore)
   const released = [...last.pass.released]
   const aimed = mode === "repair" && last.pass.jobs.some((job) => job.schedulable && job.preferred)
   for (let passes = 1; aimed && last.changed && passes < MAX_PASSES; passes++) {
-    last = once(last.left, last.pass.open)
+    last = once(last.pass.open, last.left)
     released.push(...last.pass.released)
   }
-  return { dry: last.dry, pass: { ...last.pass, released } }
+  // To the caller, what a pass placed is still to be added.
+  const blocks = last.pass.blocks.map((block) => (block.id !== null && placed.has(block.id) ? { ...block, id: null } : block))
+  return { dry: last.dry, pass: { ...last.pass, blocks, released } }
 }
 
 export interface Placed extends PlacerResult {
@@ -154,7 +165,18 @@ export function place(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): 
 /** The deadline states alone, for a caller that asks what a change would do to them: they come from the dry run, so nothing is placed. */
 export function deadlinesOf(snapshot: PlacerSnapshot, now: Instant): DeadlineStatus[] {
   const calendar = buildCalendar(snapshot, Math.ceil(Date.parse(now) / 60_000))
-  return deadlineStatuses(calendar, dryRun(calendar, snapshot.blocks.map(toPlanBlock)).pass)
+  return deadlineStatuses(calendar, dryRun(calendar).pass)
+}
+
+/**
+ * The blocks a placement of `snapshot` in `mode` would add, with the reason for each: where a Todo goes before the days to
+ * come that wait for it are reserved (`calendar/preview-orders.ts`). Nothing is applied.
+ */
+export function trialBlocks(snapshot: PlacerSnapshot, now: Instant, mode: PlaceMode): PlacerStanding[] {
+  const calendar = buildCalendar(snapshot, Math.ceil(Date.parse(now) / 60_000))
+  const pass = runPass(calendar, { mode, urgent: dryRun(calendar).urgent, until: () => calendar.horizonEnd })
+  return pass.blocks.filter((block) => block.id === null && block.source === "placer")
+    .map((block) => ({ todoId: block.todoId, ...spanOf(block), reason: block.reason! }))
 }
 
 /**
@@ -164,7 +186,7 @@ export function deadlinesOf(snapshot: PlacerSnapshot, now: Instant): DeadlineSta
  */
 export function plannedSpans(snapshot: PlacerSnapshot, now: Instant, ids: ReadonlySet<string>): Map<string, Array<{ start: Instant; end: Instant }>> {
   const calendar = buildCalendar(snapshot, Math.ceil(Date.parse(now) / 60_000))
-  const pass = runPass(calendar, { mode: "repair", urgent: new Set(), until: () => calendar.horizonEnd, from: snapshot.blocks.map(toPlanBlock) })
+  const pass = runPass(calendar, { mode: "repair", urgent: new Set(), until: () => calendar.horizonEnd })
   const found = new Map<string, Array<{ start: Instant; end: Instant }>>()
   for (const block of pass.blocks) {
     if (block.id !== null || !ids.has(block.todoId)) continue

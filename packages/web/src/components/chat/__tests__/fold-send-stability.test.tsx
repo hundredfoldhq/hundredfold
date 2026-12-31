@@ -105,6 +105,7 @@ describe('a send never moves what the reader can see', () => {
     // where the test wants them, which is what disengages auto-follow.
     settle(frames)
     act(() => {
+      fireEvent.wheel(scroller, { deltaY: -100 })
       state.top = scrollTop
       fireEvent.scroll(scroller)
     })
@@ -153,7 +154,7 @@ describe('a send never moves what the reader can see', () => {
     const scroller = view.container.querySelector<HTMLElement>('.chat-messages-scroll')!
     const state = placeFold(scroller, 1_300, 0)
     settle(frames)
-    act(() => { state.top = 1_200; fireEvent.scroll(scroller) })
+    act(() => { fireEvent.wheel(scroller, { deltaY: -100 }); state.top = 1_200; fireEvent.scroll(scroller) })
     settle(frames)
 
     fireEvent.click(screen.getByRole('button', { name: /Show the work/ }))

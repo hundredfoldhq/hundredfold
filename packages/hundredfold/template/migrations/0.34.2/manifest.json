@@ -11,7 +11,7 @@
       "path": "skills/calendar/SKILL.md",
       "operation": "modify",
       "baseSha256": "780ec42c33616ccb3f08248e0842b7e570d4ceb9ea552c15512576629bec2e6c",
-      "targetSha256": "a49d6a7b7ac4ca0bb2ed5b72dcd3cf1f29e6f526df1ceea72311634a29d6731a",
+      "targetSha256": "109ebd27f1fcbe365f41c09d6681dafb1ab5595d4c8ac4033c8245f068fc1088",
       "basePayload": "files/base/skills/calendar/SKILL.md",
       "targetPayload": "files/target/skills/calendar/SKILL.md"
     }

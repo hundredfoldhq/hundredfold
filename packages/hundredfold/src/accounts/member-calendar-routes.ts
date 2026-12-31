@@ -252,9 +252,12 @@ export async function runMemberCalendar(ctx: MemberRouteContext): Promise<boolea
 
 type FixBody = { kind?: unknown };
 
+/** The fixes that change what the Todo is scheduled by, which take the role a scheduling change does. */
+const SCHEDULING_FIXES: ReadonlySet<unknown> = new Set(["make_hard", "shorten_estimate", "set_aside_order"]);
+
 /** A fix that changes the Todo's own fields takes what editing them takes; one that changes its scheduling, the role for that. */
 function mayApplyFix(ctx: MemberRouteContext, body: FixBody, granted: NonNullable<ReturnType<typeof grantedTodo>>): boolean {
-  if (body.kind === "make_hard" || body.kind === "shorten_estimate") return requireBoardRole(ctx, granted, "collaborator");
+  if (SCHEDULING_FIXES.has(body.kind)) return requireBoardRole(ctx, granted, "collaborator");
   if (body.kind !== "move_deadline" && body.kind !== "raise_priority") return true;
   try {
     assertWritableTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, granted.item.id);

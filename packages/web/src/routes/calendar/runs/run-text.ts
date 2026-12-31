@@ -1,4 +1,4 @@
-import type { AtRiskWire, LastRunWire, RunChangeWire, RunSkipWire, RunStatusWire, RunTriggerWire, RunWire, StartRunWire, UndoItemWire } from "@/lib/calendar-api"
+import type { RunRiskWire, LastRunWire, RunChangeWire, RunSkipWire, RunStatusWire, RunTriggerWire, RunWire, StartRunWire, UndoItemWire } from "@/lib/calendar-api"
 import type { Badge } from "@/components/ui/badge"
 import { formatMinutes } from "@/routes/todos/task-page/schedule/duration"
 import { riskLine, startsAt, whenText, type Clock } from "../labels"
@@ -169,7 +169,7 @@ export function undoText(item: UndoItemWire, changes: readonly RunChangeWire[], 
 const ASKED: Record<UndoItemWire["op"], string> = { place: "Place it", move: "Move it", remove: "Remove it", estimate: "Change its estimate" }
 export const askedText = (op: UndoItemWire["op"]): string => ASKED[op]
 
-export function leftText(item: AtRiskWire, zone: string): string {
+export function leftText(item: RunRiskWire, zone: string): string {
   const { state, detail } = riskLine(item, zone, zone)
   return detail ? `${state} · ${detail}` : state
 }

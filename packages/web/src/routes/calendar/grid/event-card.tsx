@@ -50,6 +50,7 @@ function OneLine({ text, time, roomy }: { text: CardText; time: string; roomy?: 
   return (
     <span className="cal-ev__one">
       <Mark text={text} />
+      {text.flag && <b className="cal-flag">{text.flag}</b>}
       <span>{text.title}</span>
       {roomy && <em>{time.split("–")[0]}</em>}
     </span>
@@ -79,7 +80,7 @@ function Lines({ text, time, lines, room }: { text: CardText; time: string; line
   const meta = [time, room.roomy && text.todoId, text.detail, text.around].filter(Boolean)
   return (
     <span className="cal-ev__in" style={{ maxHeight: lines * line }}>
-      <span className="cal-ev__t" style={{ WebkitLineClamp: lines }}><Mark text={text} />{text.title}</span>
+      <span className="cal-ev__t" style={{ WebkitLineClamp: lines }}><Mark text={text} />{text.flag && <b className="cal-flag">{text.flag} · </b>}{text.title}</span>
       {/* Each is there whole or not at all: the stylesheet drops what does not fit, the last first. */}
       <span className="cal-ev__meta">{meta.map((part, index) => <span key={index}>{index > 0 && " · "}{part}</span>)}</span>
     </span>
@@ -89,7 +90,7 @@ function Lines({ text, time, lines, room }: { text: CardText; time: string; line
 const flag = (on: boolean | undefined) => (on ? "" : undefined)
 
 /** Its whole name: what it is, its board and its hours, however much of that the card has room to draw. */
-export const cardName = (text: CardText, time: string): string => [text.title, text.board.said, text.sub, time].filter(Boolean).join(", ")
+export const cardName = (text: CardText, time: string): string => [text.title, text.flag, text.board.said, text.sub, time].filter(Boolean).join(", ")
 
 /** One thing on the grid. A button, so a keyboard reaches everything a pointer does. */
 export const EventCard = forwardRef<HTMLButtonElement, EventCardProps>(function EventCard({ text, time, room, picked, className = "", ...props }, ref) {
