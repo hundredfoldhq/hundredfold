@@ -147,6 +147,14 @@ describe("a chat a route starts", () => {
     for (const id of [spawned, delegated]) expect(behind(id)).toEqual(["@operator", memberSlot()].sort());
   });
 
+  it("under a parent that did not ask for it has the parent's people too", async () => {
+    const parent = await spawn();
+    const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
+    recordWriters(h.db, parent, [memberSlot()], sessionPeople.asNoteBehind([memberSlot()]));
+    const child = await spawn({ parentSessionId: parent });
+    expect(behind(child)).toEqual(["@operator", memberSlot()].sort());
+  });
+
   it("that another chat writes into has that chat's people from then on", async () => {
     const writer = await spawn();
     const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
@@ -171,6 +179,13 @@ describe("a chat the gateway starts", () => {
     const base = buildBasePayload({ ...event, detail: JSON.parse((event.detail as string) ?? "null") } as never, "todo.created")!;
     const outcome = await runSpawnAction(h.context, hook("Look at it").action.spawn, { ...base, fireId: "f", hook: "on-todo", chain: ["on-todo"] });
     expect(outcome.sessionId, outcome.error).toBeTruthy();
+    const session = outcome.sessionId!;
+    const again = await runSpawnAction(h.context, hook("Look at it").action.spawn, {
+      ...base, actor: { kind: "member", raw: "user:usr_setter", member: "usr_setter" }, fireId: "g", hook: "on-todo", chain: ["on-todo"],
+    });
+    // Somebody who wrote none of it and only set it off is behind it too.
+    expect(behind(again.sessionId!)).toContain("user:usr_setter");
+    expect(behind(session)).not.toContain("user:usr_setter");
     // The link taken away, as a refused one never is made: what was quoted is on the list itself.
     h.db.prepare("UPDATE sessions SET work_item_id = NULL WHERE id = ?").run(outcome.sessionId);
     expect(behind(outcome.sessionId!)).toEqual([`user:${owner.userId}`, memberSlot()].sort());
