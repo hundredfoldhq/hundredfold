@@ -1,10 +1,10 @@
 /** Builds a change record, one transaction at a time. The rules are in `changes.ts`. */
 import { isDeepStrictEqual } from "node:util"
 import type * as Y from "yjs"
-import type { Added, ChangeRecord, Copy, Mark, Move, Place, Removed, Snap, Step, UnitId } from "./change-types.js"
-import { addCopy, addSpan, append, spanIds, unitKey, unitsIn, without } from "./change-values.js"
+import type { Added, ChangeRecord, Copy, GoneText, Mark, Move, Place, Removed, Snap, Step, UnitId } from "./change-types.js"
+import { addCopy, addSpan, append, filtered, spanIds, unitKey, unitsIn, without } from "./change-values.js"
 import { BeforeWatch } from "./change-before.js"
-import { marksOf, readTransaction, type Reading } from "./change-diff.js"
+import { marksOf, readTransaction, removedTexts, type Reading } from "./change-diff.js"
 import { firstTwo, groupBy, linksIn, type Block, type Facts, type Link, type TextRun } from "./change-match.js"
 import { takenBack } from "./change-readded.js"
 import { tookPlace } from "./change-shape.js"
@@ -141,9 +141,14 @@ const wholeBlock = ({ id, snap }: Removed | Added, place: Place | undefined): Bl
   run: wholeText(snap),
 })
 
-const factsOf = (blocks: Blocks, { step, cuts, tails }: Reading, atRemoval: Map<string, Place>): Facts => ({
+const asSeen = (saw: Saw, block: Removed): Removed => {
+  const snap = saw.get(block)
+  return snap ? { ...block, snap } : block
+}
+
+const factsOf = (blocks: Blocks, { step, cuts, tails }: Reading, atRemoval: Map<string, Place>, saw: Saw): Facts => ({
   blocks,
-  removed: step.removed.map((block) => wholeBlock(block, atRemoval.get(block.id))),
+  removed: step.removed.map((block) => wholeBlock(asSeen(saw, block), atRemoval.get(block.id))),
   added: step.added.map((block) => wholeBlock(block, block.place)),
   cuts,
   tails,
@@ -244,6 +249,16 @@ export interface Stated {
   replaced: [string, string][]
 }
 
+/** What is found out about a change after its transactions: by the step that places words that arrived late. */
+export interface Completion {
+  /** Copies made of words the change took out unseen. */
+  copies?: Copy[]
+  gone?: GoneText[]
+}
+
+/** Snapshots of removed blocks as their remover saw them, where that is not all they held. */
+type Saw = WeakMap<Removed, Snap>
+
 /**
  * Records one change: hand it every transaction of that change, from the document's `afterTransaction`
  * and no later, because Yjs drops deleted content straight after. It watches the document from the first of
@@ -270,6 +285,9 @@ export class ChangeRecorder {
   /** Blocks taken out and put back, as the editor's own undo does. */
   private readonly returnedBlocks = new Set<string>()
   private closed?: ChangeRecord
+  private readonly gone: GoneText[] = []
+  private readonly carried: Copy[] = []
+  private readonly saw: Saw = new WeakMap()
 
   constructor(private readonly stated?: Stated) {}
 
@@ -278,21 +296,44 @@ export class ChangeRecorder {
    * is a copy looked for in it. Without the claim nothing is taken for one, which at worst brings deleted text
    * back or leaves the change's own standing. It says nothing about blocks known by their id, or stated copies.
    */
-  add(tr: Y.Transaction, { oneAction = false }: { oneAction?: boolean } = {}): void {
+  add(tr: Y.Transaction, { oneAction = false, unseen }: { oneAction?: boolean; unseen?: ReadonlySet<string> } = {}): void {
     if (this.closed) throw new Error("This change is closed")
     const blocks = blocksOf(tr.doc)
     this.watch.add(tr)
-    const reading = readTransaction(blocks, tr, this.own)
+    const reading = readTransaction(blocks, tr, this.own, unseen)
+    append(this.gone, removedTexts(blocks, tr))
+    if (unseen?.size) this.keepSeen(reading.step, unseen)
     const atRemoval = placeBlocks(blocks, reading, this.lists)
     for (const [id, place] of atRemoval) this.atRemoval.set(id, place)
     if (isEmpty(reading.step)) return
     for (const id of spanIds(reading.step.puts)) this.own.add(unitKey(id))
     this.takeBack(reading.step)
     reading.step.oneAction = oneAction || !!this.stated
-    this.findCopies(reading.step, () => factsOf(blocks, reading, atRemoval), oneAction)
+    this.findCopies(reading.step, () => factsOf(blocks, reading, atRemoval, this.saw), oneAction)
+    this.push(reading.step)
+  }
+
+  private push(step: Step): void {
     const last = this.steps.at(-1)
-    if (last && joinable(last, reading.step)) join(last, reading.step)
-    else this.steps.push(reading.step)
+    if (last && joinable(last, step)) join(last, step)
+    else this.steps.push(step)
+  }
+
+  /** What the writer had not seen stays in the record, and is only left out of the looking for copies. */
+  private keepSeen(step: Step, unseen: ReadonlySet<string>): void {
+    for (const block of step.removed) {
+      this.saw.set(block, filtered(block.snap, (id, run) => (unseen.has(unitKey(id)) ? null : run)))
+    }
+  }
+
+  /**
+   * Adds what was found out about the change since. It leaves `stated` as it was: these are not copies the change's own
+   * code said it made. A record with nothing but this is kept like any other.
+   */
+  complete({ copies = [], gone = [] }: Completion): void {
+    if (this.closed) throw new Error("This change is closed")
+    append(this.carried, copies)
+    append(this.gone, gone)
   }
 
   /** The change as it stands, which may still be being made. */
@@ -302,9 +343,17 @@ export class ChangeRecorder {
     const copies = [...this.copies, ...(this.stated?.copies ?? [])]
     const record: ChangeRecord = { version: 1, steps, copies, replaced, returned: this.returned() }
     const before = this.watch.before(steps, replaced, this.returnedBlocks)
-    if (before) record.before = before
-    if (this.stated) record.stated = true
+    // Words carried on are somebody else's writing in what the change altered, so there is no putting that back as it was.
+    if (before && !this.carried.length) record.before = before
+    this.tell(record)
     return structuredClone(record)
+  }
+
+  /** The fields a record has only where there is something to say. */
+  private tell(record: ChangeRecord): void {
+    if (this.gone.length) record.gone = this.gone
+    if (this.carried.length) record.carried = this.carried
+    if (this.stated) record.stated = true
   }
 
   /** The change is over: answers with its record, and stops watching the document. */
@@ -438,13 +487,14 @@ export class ChangeRecorder {
     const fits = (gone: Removed, came: Added) =>
       free(went.gone, gone.id, came.id) &&
       free(went.came, came.id, gone.id) &&
-      replaces(gone, came, this.atRemoval.get(gone.id), facts.churned)
+      replaces(asSeen(this.saw, gone), came, this.atRemoval.get(gone.id), facts.churned)
     // Only blocks with the same text can be the two halves.
-    const [gones, cames] = [groupBy(removed, textKey), groupBy(added, textKey)]
-    const alike = <T>(groups: Map<string, T[]>, block: Removed | Added): T[] => groups.get(textKey(block)[0]) ?? []
+    const goneKey = (gone: Removed) => textKey(asSeen(this.saw, gone))
+    const [gones, cames] = [groupBy(removed, goneKey), groupBy(added, textKey)]
+    const alike = <T>(groups: Map<string, T[]>, [key]: [string]): T[] => groups.get(key) ?? []
     for (const gone of removed) {
-      const [came, another] = firstTwo(alike(cames, gone), (one) => fits(gone, one))
-      if (!came || another || firstTwo(alike(gones, came), (one) => fits(one, came)).length > 1) continue
+      const [came, another] = firstTwo(alike(cames, goneKey(gone)), (one) => fits(gone, one))
+      if (!came || another || firstTwo(alike(gones, textKey(came)), (one) => fits(one, came)).length > 1) continue
       this.replace(gone, came)
       if (this.removed.includes(gone) || this.added.includes(came)) this.linkWhole(gone, came)
     }
@@ -460,7 +510,7 @@ export class ChangeRecorder {
 
   private linkWhole(gone: Removed, came: Added): void {
     const now = textUnits(came.snap)
-    textUnits(gone.snap).forEach((unit, i) => this.link(unit.id, now[i].id, undefined, undefined))
+    textUnits(asSeen(this.saw, gone).snap).forEach((unit, i) => this.link(unit.id, now[i].id, undefined, undefined))
   }
 
   private replace(gone: Removed, came: Added): void {
