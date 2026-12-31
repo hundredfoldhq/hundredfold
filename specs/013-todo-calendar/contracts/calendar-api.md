@@ -37,7 +37,9 @@ those are, and what a run with none recorded means, is as for what a later run i
 and changes to Todos they may not read are left out; `atRisk[]` never names such a Todo. A block and a `changedSinceSeen`
 entry whose reason was a run's carry `reasonWithheld: true` in the same case. The key is absent otherwise. A run that was
 not applied holds only the gateway's own words, which ask for the session's private boards alone. What a block said
-before a run (`changes[].before.reason`) is an earlier run's words, and is given only as that run's are.
+before a run (`changes[].before.reason`) is an earlier run's words, and is given only as that run's are. A session
+given a run's words is marked (FR-078) with those private boards, as they are at the time of reading, and the reply
+carries `privateNotice`.
 
 `blocks[]`: `id, todoId, title, start, end, source, pinned, doneMin, deadlineState, estimateMin, estimateKind,
 private, reason`. `estimateMin` and `estimateKind` are the Todo's own, so that a block on a guessed estimate can say so.

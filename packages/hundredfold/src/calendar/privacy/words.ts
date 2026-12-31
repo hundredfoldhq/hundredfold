@@ -215,6 +215,12 @@ const HEARD_BOARDS = new WeakMap<ReadonlySet<string>, Set<string>>();
 
 export const heardBoards = (heard: ReadonlySet<string>): ReadonlySet<string> => HEARD_BOARDS.get(heard) ?? new Set();
 
+export function noteHeard(heard: Set<string>, boards: readonly string[]): void {
+  const noted = HEARD_BOARDS.get(heard) ?? new Set<string>();
+  for (const board of boards) noted.add(board);
+  HEARD_BOARDS.set(heard, noted);
+}
+
 /**
  * The words, if this reader may have them. A session given them takes those boards' marks (FR-078, C44.4), and the reply
  * is told to open with the notice.
@@ -222,8 +228,6 @@ export const heardBoards = (heard: ReadonlySet<string>): ReadonlySet<string> => 
 export function hearWords(db: DatabaseType, visibility: Visibility, given: Words | undefined, heard: Set<string>): string | undefined {
   if (!given || !mayReadWords(db, visibility, given)) return undefined;
   if (visibility.reader.kind === "session") recordMarks(db, visibility.reader.sessionId, given.boards);
-  const noted = HEARD_BOARDS.get(heard) ?? new Set<string>();
-  for (const board of given.boards) noted.add(board);
-  HEARD_BOARDS.set(heard, noted);
+  noteHeard(heard, given.boards);
   return given.words;
 }

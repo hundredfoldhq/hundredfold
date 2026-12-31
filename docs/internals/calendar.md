@@ -810,6 +810,9 @@ What the read does change is who may read the agent. It is marked with the priva
 - A scheduled dispatch starts nothing once the held session (a scheduler run, a member's chat) that armed it could no longer write to the Todo's board. One an ordinary session armed starts as scheduled, whatever it has read since.
 - Who may read a Todo, a Google event, a private board or a member's calendar is as it was.
 
+A scheduler run's reasons and summary can name any Todo the run looked at. An agent shown them is marked with the private
+boards those Todos are on at the time it reads, including a board made private since the run.
+
 #### Private words
 
 Before this changed, the title or note an agent gave on the operator's calendar after reading something private, or a reason for a change,

@@ -83,6 +83,9 @@ was recorded, so on nearly every such calendar the reasons already there are wit
 A person, or a session other than a run, reading those words is answered by the same rule, asked of whoever is reading
 ([calendar-api.md](calendar-api.md)).
 
+The run given an earlier run's words is marked too, with the private boards, as they are then, of every Todo they can
+name. Where there are any, the reply to `calendar_run_context` or `calendar_run_submit` carries `privateNotice`.
+
 ## Personal agents (proposed, calls C82 and C84)
 
 No tool, op or schema field is added. For a personal agent's session `owner` defaults to its person,
