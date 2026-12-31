@@ -74,7 +74,10 @@ function mayWriteInto(seen: Visibility, target: Session): boolean {
   if (canReadSession(seen, target)) return true;
   if (seen.reader.kind !== "session" || isClosedRun(seen, target.id)) return false;
   const asker = seen.reader.sessionId;
-  return asker === reportingParentSessionId(target) || getSession(asker)?.parentSessionId === target.id;
+  if (asker === reportingParentSessionId(target)) return true;
+  // The chat it reports to is the last one that delegated into it, where that is not the one that spawned it.
+  const own = getSession(asker);
+  return !!own && (own.parentSessionId === target.id || reportingParentSessionId(own) === target.id);
 }
 
 /**

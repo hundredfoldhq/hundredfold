@@ -113,6 +113,23 @@ describe("a file pushed into a chat", () => {
   });
 });
 
+describe("a chat that delegated into one already running", () => {
+  it("is the one it reports to: it takes the worker's file and message, and can be named as a parent", async () => {
+    const { recordNewDelegateSession, reportingParentSessionId } = await import("../../work-items/employee-session-delegation.js");
+    const spawner = newSession("route-worker");
+    const worker = newSession("route-worker", spawner);
+    const todo = (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id;
+    db.prepare("UPDATE sessions SET work_item_id = ? WHERE id = ?").run(todo, worker);
+    recordNewDelegateSession(todo, "route-worker", worker, marked);
+    expect(reportingParentSessionId(registry.getSession(worker)!)).toBe(marked);
+    expect((await pushJson(marked, worker)).status).toBe(201);
+    const message = await call("POST", `/api/sessions/${marked}/message`, { message: "done" }, asSession(worker));
+    expect(message.status).toBeLessThan(300);
+    const spawned = await call("POST", "/api/sessions", { employee: "route-worker", prompt: "x", parentSessionId: marked }, asSession(worker));
+    expect(registry.getSession(spawned.body.id)!.parentSessionId).toBe(marked);
+  });
+});
+
 describe("a chat named as the parent of something new", () => {
   const spawn = (parentSessionId: string, by: string) =>
     call("POST", "/api/sessions", { employee: "route-worker", prompt: "hello", parentSessionId }, asSession(by));
