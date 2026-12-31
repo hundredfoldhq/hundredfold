@@ -7,7 +7,7 @@
  */
 import type { Place, Snap, UnitId } from "./change-types.js"
 import { plain } from "./change-values.js"
-import type { Blocks } from "./change-tree.js"
+import { parentsRead, type Blocks, type Parents } from "./change-tree.js"
 import {
   afterSection,
   collapsedHeading,
@@ -16,10 +16,8 @@ import {
   followed,
   inPlace,
   newAfter,
-  parentsRead,
   rightAfter,
   tookPlace,
-  type Parents,
 } from "./change-shape.js"
 
 /** Code units whose ids follow each other and are formatted alike: writer, first clock, how many, formatting. */

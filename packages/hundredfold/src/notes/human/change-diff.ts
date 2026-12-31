@@ -17,7 +17,6 @@ import {
   snapshot,
   stretchOf,
   unitKey,
-  units,
   visibleAfter,
   visibleBefore,
   writtenSince,
@@ -26,12 +25,13 @@ import {
   type Visible,
 } from "./change-values.js"
 import { IdRanges } from "./id-ranges.js"
-import type { Blocks, ChildRef } from "./change-tree.js"
+import { ChildList, listOn } from "./change-list.js"
+import type { Blocks } from "./change-tree.js"
 
 /** A child list that lost references, as it was. */
 export interface Gone {
   parent: string
-  before: ChildRef[]
+  before: ChildList
   index: number
 }
 
@@ -39,9 +39,9 @@ export interface Reading {
   step: Step
   /** By child: the references this transaction took away, and the ones it made. */
   lost: Map<string, Gone>
-  made: Map<string, { parent: string; after: ChildRef[]; index: number }>
+  made: Map<string, { parent: string; after: ChildList; index: number }>
   /** Each child list this transaction touched or removed, as it was. */
-  lists: Map<string, ChildRef[]>
+  lists: Map<string, ChildList>
   /** By block, what was taken from the end of its text, and what was put there. */
   cuts: Map<string, TextRun>
   tails: Map<string, TextRun>
@@ -319,23 +319,19 @@ function readSequence(type: Sequence, path: Path, context: Context): void {
   append(reading.step.marks, marksOf(diff.kept))
 }
 
-function refsIn(list: Sequence, visible: Visible): ChildRef[] {
-  return [...units(list, visible)].map((unit) => ({ child: unit.value as string, ref: idOf(unit) }))
-}
-
 function readChildren(parent: string, list: Sequence, context: Context): void {
-  const { was, is, reading } = context
-  const before = refsIn(list, was)
-  const after = refsIn(list, is)
+  const { tr, reading } = context
+  const before = listOn(tr, list as Y.Array<unknown>, "was")
+  const after = listOn(tr, list as Y.Array<unknown>, "is")
   reading.lists.set(parent, before)
-  const key = (entry: ChildRef) => `${entry.ref[0]}:${entry.ref[1]}`
-  const old = new Set(before.map(key))
-  const now = new Set(after.map(key))
-  before.forEach((ref, index) => {
-    if (!now.has(key(ref))) reading.lost.set(ref.child, { parent, before, index })
+  const [start, end] = ChildList.alike(before, after)
+  const [old, now] = [before.slice(start, before.length - end), after.slice(start, after.length - end)]
+  const [had, has] = [before.ids(start, before.length - end), after.ids(start, after.length - end)]
+  old.forEach(({ child, ref }, i) => {
+    if (!has.has(ref)) reading.lost.set(child, { parent, before, index: start + i })
   })
-  after.forEach((ref, index) => {
-    if (!old.has(key(ref))) reading.made.set(ref.child, { parent, after, index })
+  now.forEach(({ child, ref }, i) => {
+    if (!had.has(ref)) reading.made.set(child, { parent, after, index: start + i })
   })
 }
 

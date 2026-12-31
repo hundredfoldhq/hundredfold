@@ -151,10 +151,11 @@ export function runsOf(list: Iterable<Stretch>, isText: boolean, visible: Visibl
   return runs
 }
 
-export function snapshot(value: unknown, visible: Visible): Snap {
+/** `skip` leaves one key of a map out, for a caller that reads it another way. */
+export function snapshot(value: unknown, visible: Visible, skip?: string): Snap {
   if (value instanceof Y.Text) return { kind: "text", runs: runsOf(stretches(value, visible), true, visible) }
   if (value instanceof Y.Array) return { kind: "list", runs: runsOf(stretches(value, visible), false, visible) }
-  if (value instanceof Y.Map) return { kind: "map", entries: entriesOf(value, visible) }
+  if (value instanceof Y.Map) return { kind: "map", entries: entriesOf(value, visible, skip) }
   if (value instanceof Y.AbstractType || value instanceof Y.Doc || value instanceof Uint8Array) {
     throw new Error("A note document holds only maps, lists, text and JSON values")
   }
@@ -168,9 +169,10 @@ export function entry(map: Y.Map<unknown>, key: string, visible: Visible, tr?: Y
   return item && visible(item) ? item : null
 }
 
-function entriesOf(map: Y.Map<unknown>, visible: Visible): [string, Snap][] {
+function entriesOf(map: Y.Map<unknown>, visible: Visible, skip?: string): [string, Snap][] {
   const out: [string, Snap][] = []
   for (const key of map._map.keys()) {
+    if (key === skip) continue
     let item = map._map.get(key) ?? null
     while (item && !visible(item)) item = item.left
     // A key's older items are all deleted, so the first visible one from the newest is its value.

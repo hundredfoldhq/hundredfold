@@ -6,8 +6,8 @@
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
 import { ChangeRecorder, type ChangeRecord } from "../changes.js"
-import { newAfter, parentsRead } from "../change-shape.js"
-import { placeOf, type ChildRef } from "../change-tree.js"
+import { newAfter } from "../change-shape.js"
+import { parentsRead, placeOf, type ChildRef } from "../change-tree.js"
 import { Places } from "../forward-places.js"
 
 const cpu = (): number => {
@@ -88,7 +88,8 @@ describe("recording a very large change", () => {
     const { record: made, ms } = record(doc, () => take(doc, ids(30_000)))
     expect(made.steps[0].removed).toHaveLength(30_000)
     expect(ms).toBeLessThan(12_000)
-  })
+    // The limit above is on the recorder. Making a note this size takes seconds more on a busy machine.
+  }, 60_000)
 
   it("moves 20,000 blocks from one parent to another", () => {
     const doc = note(20_001, () => null)
@@ -230,4 +231,32 @@ describe("recording a very large change", () => {
     for (let i = 0; i < 20; i++) expect(new Places(doc, () => []).next([first.client, first.clock])).toEqual([first.client, first.clock + 1_000_000])
     expect(cpu() - from).toBeLessThan(500)
   })
+
+  // A key press that splits or joins a paragraph changes one place in the note's list of blocks, which holds them all.
+  it("records Enter and Backspace in a note of 20,000 blocks without going through them all again and again", () => {
+    const doc = note(0, numbered)
+    block(doc, "page", null, "affine:page")
+    listOf(doc, "page").push(["note"])
+    // One at a time, as typing makes them, so that the list is in as many pieces as it has blocks.
+    doc.transact(() => ids(20_000).forEach((id, i) => add(doc, [id], () => numbered(i))))
+    const list = listOf(doc, "note")
+    let ms = 0
+    for (let i = 0; i < 10; i++) {
+      const first = textOf(doc, "b10000")
+      const entered = record(doc, () => {
+        block(doc, `n${i}`, first.toString().slice(5))
+        list.insert(10_001, [`n${i}`])
+        first.delete(5, first.length - 5)
+      })
+      const joined = record(doc, () => {
+        first.insert(first.length, textOf(doc, `n${i}`).toString())
+        list.delete(10_001, 1)
+        blocksIn(doc).delete(`n${i}`)
+      })
+      expect(entered.record.steps[0].added[0].place).toMatchObject({ parent: "note", index: 10_001 })
+      expect(joined.record.steps[0].removed[0].up).toEqual(["page"])
+      ms += entered.ms + joined.ms
+    }
+    expect(ms).toBeLessThan(2_500)
+  }, 60_000)
 })

@@ -8,7 +8,8 @@ import { marksOf, readTransaction, removedTexts, type Gone, type Reading } from 
 import { firstTwo, linksIn, segments, type Block, type Facts, type Link, type Part, type TextRun } from "./change-match.js"
 import { takenBack } from "./change-readded.js"
 import { inPlace, tookPlace } from "./change-shape.js"
-import { blocksOf, parentsOf, placeOf, type Blocks, type ChildRef } from "./change-tree.js"
+import { ChildList } from "./change-list.js"
+import { blocksOf, parentsRead, placeOf, type Blocks, type ChildRef, type Parents } from "./change-tree.js"
 import { IdRanges } from "./id-ranges.js"
 
 export function entryOf(snap: Snap, key: string): Snap | undefined {
@@ -61,13 +62,15 @@ const textParts = (snap: Snap): Part[] =>
 /** The child lists of blocks that came or went count as references made or lost. */
 function readBlockLists(reading: Reading): void {
   for (const { id, snap } of reading.step.removed) {
-    const before = childrenIn(snap)
+    const entries = childrenIn(snap)
+    const before = ChildList.of(entries)
     reading.lists.set(id, before)
-    before.forEach((ref, index) => reading.lost.set(ref.child, { parent: id, before, index }))
+    entries.forEach((ref, index) => reading.lost.set(ref.child, { parent: id, before, index }))
   }
   for (const { id, snap } of reading.step.added) {
-    const after = childrenIn(snap)
-    after.forEach((ref, index) => reading.made.set(ref.child, { parent: id, after, index }))
+    const entries = childrenIn(snap)
+    const after = ChildList.of(entries)
+    entries.forEach((ref, index) => reading.made.set(ref.child, { parent: id, after, index }))
   }
 }
 
@@ -82,11 +85,11 @@ function madePlace(reading: Reading, id: string): Place | undefined {
 }
 
 /** The parents above `from` as they were before the transaction. */
-function ancestorsBefore(reading: Reading, parents: Map<string, string[]>, from: string): string[] {
+function ancestorsBefore(reading: Reading, parents: Parents, from: string): string[] {
   const up: string[] = []
   let current = from
   for (;;) {
-    const next = reading.lost.get(current)?.parent ?? (reading.made.has(current) ? undefined : parents.get(current)?.[0])
+    const next = reading.lost.get(current)?.parent ?? (reading.made.has(current) ? undefined : parents(current))
     if (!next || next === from || up.includes(next)) return up
     up.push(next)
     current = next
@@ -100,7 +103,7 @@ function movesOf(reading: Reading): Move[] {
   for (const id of new Set([...lost.keys(), ...made.keys()])) {
     if (whole.has(id)) continue
     const to = made.get(id)
-    moves.push({ id, from: lostPlace(reading, id), to: to && { parent: to.parent, ref: to.after[to.index].ref } })
+    moves.push({ id, from: lostPlace(reading, id), to: to && { parent: to.parent, ref: to.after.at(to.index).ref } })
   }
   return moves
 }
@@ -109,16 +112,12 @@ function movesOf(reading: Reading): Move[] {
  * A block's old place is among the siblings it had before the change, not those left by the change's earlier
  * transactions. `first` keeps each child list as the change first found it.
  */
-function fromTheStart(reading: Reading, first: Map<string, ChildRef[]>): void {
+function fromTheStart(reading: Reading, first: Map<string, ChildList>): void {
   for (const [parent, list] of reading.lists) if (!first.has(parent)) first.set(parent, list)
-  // By list, where each reference is in it: looking through the list for each child lost would take their square.
-  const found = new Map<ChildRef[], Map<string, number>>()
   for (const [id, gone] of reading.lost) {
-    const before = first.get(gone.parent) as ChildRef[]
+    const before = first.get(gone.parent) as ChildList
     if (before === gone.before) continue
-    const places = found.get(before) ?? new Map(before.map((entry, at) => [unitKey(entry.ref), at]))
-    found.set(before, places)
-    const index = places.get(unitKey(gone.before[gone.index].ref))
+    const index = before.indexOf(gone.before.at(gone.index).ref)
     if (index !== undefined) reading.lost.set(id, { parent: gone.parent, before, index })
   }
 }
@@ -129,14 +128,14 @@ interface Went {
   place: Place
 }
 
-function placeRemoved(reading: Reading, parents: Map<string, string[]>, block: Removed, went?: Went): void {
+function placeRemoved(reading: Reading, parents: Parents, block: Removed, went?: Went): void {
   // Worked out again only where the change's earlier transactions altered what stood around it.
   block.place = went && went.lost === reading.lost.get(block.id) ? went.place : lostPlace(reading, block.id)
   if (block.place) block.up = ancestorsBefore(reading, parents, block.place.parent)
 }
 
 /** Fills in where each block stood or went, and answers with where the removed ones stood when they went. */
-function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildRef[]>): Map<string, Place> {
+function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildList>): Map<string, Place> {
   readBlockLists(reading)
   // Where removed blocks stood when they went, which says whether a new block took their place.
   const went = new Map(reading.step.removed.flatMap(({ id }) => {
@@ -146,7 +145,7 @@ function placeBlocks(blocks: Blocks, reading: Reading, first: Map<string, ChildR
   fromTheStart(reading, first)
   const { step } = reading
   step.moves = movesOf(reading)
-  const parents = step.removed.length || step.moves.length ? parentsOf(blocks) : new Map<string, string[]>()
+  const parents = parentsRead(blocks)
   for (const move of step.moves) {
     if (move.from) move.up = ancestorsBefore(reading, parents, move.from.parent)
   }
@@ -292,22 +291,8 @@ interface TakingBack {
   step: Step
   /** Blocks of the step that stand nowhere firm: what came, went or moved. */
   unsettled: Set<string>
-  /** By list, the entries of it by their reference. */
-  listed: Map<ChildRef[], Map<string, ChildRef[]>>
   /** By new id, what was there all along. */
   renamed: Map<string, [UnitId, UnitId]>
-}
-
-/** Each of the lists' entries by its reference. */
-function byRef(list: ChildRef[]): Map<string, ChildRef[]> {
-  const found = new Map<string, ChildRef[]>()
-  for (const entry of list) {
-    const key = unitKey(entry.ref)
-    const held = found.get(key)
-    if (held) held.push(entry)
-    else found.set(key, [entry])
-  }
-  return found
 }
 
 /** What one transaction added and removed, which says nothing about where its other blocks stand. */
@@ -372,7 +357,7 @@ export class ChangeRecorder {
   private removed: Removed[] = []
   private added: Added[] = []
   private readonly atRemoval = new Map<string, Place>()
-  private readonly lists = new Map<string, ChildRef[]>()
+  private readonly lists = new Map<string, ChildList>()
   /** Characters the change typed: not ones it copied from text that was already there. */
   private readonly own = new IdRanges()
   private readonly watch = new BeforeWatch()
@@ -524,7 +509,7 @@ export class ChangeRecorder {
     }
     if (!step.added.some((came) => went.has(came.id))) return
     const unsettled = new Set([...churnIn(step), ...step.moves.map((move) => move.id)])
-    const taking: TakingBack = { step, unsettled, listed: new Map(), renamed: new Map() }
+    const taking: TakingBack = { step, unsettled, renamed: new Map() }
     const taken = new Map<Step, Set<Removed>>()
     step.added = step.added.filter((came) => {
       const found = went.get(came.id)
@@ -551,7 +536,7 @@ export class ChangeRecorder {
     const [at, to] = [this.atRemoval.get(came.id), came.place]
     if (!at || !to) return
     addCopy(this.copies, at.ref, to.ref)
-    this.listedAs(taking, at, to.ref)
+    this.listedAs(at, to.ref)
     if (sameSpot(at, to, taking.unsettled)) return
     const { place: from, up } = removed
     if (!from) return
@@ -560,16 +545,8 @@ export class ChangeRecorder {
   }
 
   /** Where the change first found the block is told by its new listing too, if it goes again. */
-  private listedAs({ listed }: TakingBack, at: Place, ref: UnitId): void {
-    const list = this.lists.get(at.parent)
-    if (!list) return
-    const entries = listed.get(list) ?? byRef(list)
-    listed.set(list, entries)
-    const found = entries.get(unitKey(at.ref))
-    if (!found) return
-    for (const entry of found) entry.ref = ref
-    entries.delete(unitKey(at.ref))
-    entries.set(unitKey(ref), [...(entries.get(unitKey(ref)) ?? []), ...found])
+  private listedAs(at: Place, ref: UnitId): void {
+    this.lists.get(at.parent)?.rename(at.ref, ref)
   }
 
   private takeContent({ step, renamed }: TakingBack, removed: Removed, came: Added): void {

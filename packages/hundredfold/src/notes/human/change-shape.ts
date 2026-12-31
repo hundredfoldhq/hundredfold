@@ -1,7 +1,7 @@
 /** Where blocks stand, or stood, against each other. */
 import type * as Y from "yjs"
 import type { Place } from "./change-types.js"
-import { childList, parentsOf, type Blocks } from "./change-tree.js"
+import { childList, type Blocks, type Parents } from "./change-tree.js"
 
 /**
  * The nearest sibling that says where a block stands. One transaction can add and remove several blocks, and
@@ -173,17 +173,6 @@ function endsWith(blocks: Blocks, from: string, other: string, churned: Set<stri
   return false
 }
 
-/**
- * `parentsOf` the note, which reads all of it. Whoever asks these questions of many blocks reads it once, and not
- * at all until one of them needs it.
- */
-export type Parents = () => Map<string, string[]>
-
-export function parentsRead(blocks: Blocks): Parents {
-  let found: Map<string, string[]> | undefined
-  return () => (found ??= parentsOf(blocks))
-}
-
 /** Every block `rightAfter` could answer yes for: a few, so that pairs are found from them and not tried one by one. */
 export function* directlyBefore({ parent, prev }: Place, churned: Set<string>): Generator<string> {
   yield parent
@@ -209,7 +198,7 @@ function endsOf(blocks: Blocks, from: string, churned: Set<string>): string[] {
 /** The note before `note` on its page. */
 function noteBefore(blocks: Blocks, note: string, parents: Parents): string | undefined {
   if (flavourOf(blocks, note) !== "affine:note") return undefined
-  const page = parents().get(note)?.[0]
+  const page = parents(note)
   const siblings = page ? children(blocks, page) : []
   return siblings.slice(0, siblings.indexOf(note)).reverse().find((id) => flavourOf(blocks, id) === "affine:note")
 }
@@ -268,7 +257,7 @@ export const collapsedHeading = (blocks: Blocks, id: string): boolean =>
 export function afterSection(blocks: Blocks, heading: string, id: string, parents: Parents): boolean {
   const own = level(blocks, heading)
   if (!collapsedHeading(blocks, heading)) return false
-  const parent = parents().get(heading)?.[0]
+  const parent = parents(heading)
   if (!parent) return false
   const siblings = children(blocks, parent)
   const [from, to] = [siblings.indexOf(heading), siblings.indexOf(id)]
@@ -279,7 +268,7 @@ export function afterSection(blocks: Blocks, heading: string, id: string, parent
 
 /** The new blocks that stand in a row straight after `id`, and the new ones inside them, in reading order. */
 export function newAfter(blocks: Blocks, id: string, added: Set<string>, parents: Parents): string[] {
-  const parent = parents().get(id)?.[0]
+  const parent = parents(id)
   if (!parent) return []
   const siblings = children(blocks, parent)
   // A set keeps the order they are found in, and says at no cost whether one has been.
