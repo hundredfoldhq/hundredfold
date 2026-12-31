@@ -670,6 +670,9 @@ Also seen, and left: the editor's formatting bar and Android's own Cut and Copy 
 on top. A word the keyboard is still composing is not in the note until it is finished (a space, a stop, a tap
 elsewhere), so the warning before a page closes (FR-032) has to count it.
 
+Not tried by anything here: cutting whole blocks in WebKit, which in emulation raises no cut for them at all, over
+https or plain http, and so deletes nothing.
+
 ### Long notes
 
 Time from a key to the frame after the letter, median of 20 keys, desktop engines on a fast machine shared with other work.
