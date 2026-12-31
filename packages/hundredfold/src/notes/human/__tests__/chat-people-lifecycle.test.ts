@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { BoardHarness, Member } from "../../../accounts/__tests__/board-harness.js";
 
 /**
@@ -11,6 +11,12 @@ import type { BoardHarness, Member } from "../../../accounts/__tests__/board-har
  */
 
 process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-chat-lifecycle-"));
+
+// The Dispatcher's engine check asks for a gateway that has proved itself; here its engine never runs a turn.
+vi.mock("../../../gateway/system-employee-spawn.js", async (original) => ({
+  ...(await original<object>()),
+  preflightSystemEmployee: () => ({ ok: true, engine: { name: "claude", run: async () => ({ result: "ok" }), isAlive: () => false, kill: () => {}, killAll: () => {} } }),
+}));
 
 let h: BoardHarness;
 let member: Member;
@@ -147,6 +153,44 @@ describe("a chat a route starts", () => {
     for (const id of [spawned, delegated]) expect(behind(id)).toEqual(["@operator", memberSlot()].sort());
   });
 
+  it("in the app's terminal has whoever opened it, and the chat it was opened from", async () => {
+    const { handleTerminalApi } = await import("../../../gateway/terminal-api.js");
+    const { Readable } = await import("node:stream");
+    const parent = await spawn();
+    const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
+    recordWriters(h.db, parent, [memberSlot()], sessionPeople.asNoteBehind([memberSlot()]));
+    let made: string | undefined;
+    const reply = { writeHead: () => reply, setHeader: () => reply, end: () => reply };
+    const req = Object.assign(Readable.from([Buffer.from(JSON.stringify({ hostId: "local", parentSessionId: parent }))]), { method: "POST", headers: { "content-type": "application/json" } });
+    await handleTerminalApi(req as never, reply as never, { method: "POST", pathname: "/api/terminals" } as never, {
+      getConfig: () => ({ engines: { default: "claude" } }) as never, employees: () => [], isOperator: () => true, isClosed: () => false,
+      serialize: (session) => session, behind: () => sessionPeople.OPERATOR_BEHIND, onCreated: (session) => { made = session.id; },
+    });
+    expect(behind(made!)).toEqual(["@operator", memberSlot()].sort());
+  });
+
+  it("by pressing Dispatch has whoever pressed it, and whoever wrote the Todo", async () => {
+    const todo = (await ok(h.as(member, "POST", "/api/member/boards/ops/todos", { title: "Water the plants" })));
+    const id = (todo.id ?? todo.todo?.id ?? todo.workItem?.id) as string;
+    const started = await operator("POST", `/api/work-items/${id}/dispatch`);
+    expect(behind(started.sessionId)).toEqual(["@operator", memberSlot()].sort());
+  });
+
+  it("by a message scheduled for later has its sender's people when it is sent", async () => {
+    const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
+    const sender = await spawn();
+    recordWriters(h.db, sender, [memberSlot()], sessionPeople.asNoteBehind([memberSlot()]));
+    const target = await spawn();
+    const sendAt = new Date(Date.now() + 3_600_000).toISOString();
+    const set = await agent(sender, "POST", `/api/sessions/${target}/scheduled-messages`, { message: "later", sendAt });
+    expect(behind(target)).toEqual(["@operator"]);
+    const { fireScheduledMessage } = await import("../../../sessions/scheduled-message-fire.js");
+    const { GATEWAY_TOKEN } = await import("../../../accounts/__tests__/accounts-harness.js");
+    const sent = await fireScheduledMessage(set.scheduledMessage.id, { connection: () => ({ baseUrl: h.baseUrl, token: GATEWAY_TOKEN }) });
+    expect(sent.message.error ?? "sent").toBe("sent");
+    expect(behind(target)).toEqual(["@operator", memberSlot()].sort());
+  });
+
   it("under a parent that did not ask for it has the parent's people too", async () => {
     const parent = await spawn();
     const { recordWriters } = await import("../../../calendar/privacy/people-writes.js");
@@ -226,6 +270,19 @@ describe("a chat the gateway starts", () => {
     // A request with an account is that account, however many owners there are.
     expect(behind(id)).toEqual([first.slot]);
     expect([...people.noteBehindActor(h.db, { kind: "operator", raw: "operator" })]).toEqual(["unrecorded"]);
+  });
+
+  it("by the board walk has everybody behind the walk's chat, whose reason it is given", async () => {
+    const { startTodo } = await import("../../../board-walk/apply.js");
+    const store = await import("../../../work-items/store.js");
+    const item = store.createWorkItem({ title: "Sweep the yard", department: "ops", assignee: "alice", status: "backlog" }, { writers: ["@operator"] });
+    let given: readonly string[] | undefined;
+    startTodo({
+      settings: { actions: { dispatch: true, comment: false } } as never, state: { stuckFlags: {} } as never, now: Date.now,
+      resolveLink: (async () => ({})) as never, people: () => sessionPeople.asNoteBehind([memberSlot()]),
+      dispatch: (_item, _decision, noteBehind) => { given = noteBehind; return { ok: false, status: 409, body: { error: "not now" } }; },
+    }, { id: item.id, reason: "spare capacity" } as never);
+    expect(given).toEqual([memberSlot()]);
   });
 
   it("by the scheduler has the calendar's owner", async () => {

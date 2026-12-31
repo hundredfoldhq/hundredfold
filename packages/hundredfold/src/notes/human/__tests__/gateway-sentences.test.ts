@@ -71,6 +71,23 @@ describe("a sentence that lists settled children", () => {
   });
 });
 
+describe("a wake that quotes a child", () => {
+  it("adds the child's writers to the chat it goes into, linked to the child or not", async () => {
+    const parent = todo([ANA], { status: "executing", assignee: "alice" });
+    const { asNoteBehind } = await import("../../../calendar/privacy/session-people.js");
+    const owner = registry.createSession({
+      engine: "claude", source: "web", sourceRef: `owner:${Math.random()}`, employee: "alice", people: ["@operator"], noteBehind: asNoteBehind(["@operator"]),
+    }).id;
+    store.linkSession(parent, owner, "operator", "execute");
+    const child = todo([BEN], { parentId: parent, status: "in_review" });
+    const { transition } = await import("../../../work-items/transitions.js");
+    transition(child, "done", "operator", { manual: true, human: true });
+    await flush(parent, { unavailable: "unused" });
+    const { noteRowsOf } = await import("../../../calendar/privacy/session-people.js");
+    expect(noteRowsOf(h.db, owner).map((row) => row.person)).toContain(BEN);
+  });
+});
+
 describe("a sentence of fixed words", () => {
   it("about a restart is nobody's", async () => {
     const id = todo([ANA], { assignee: "alice" });
