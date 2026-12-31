@@ -507,11 +507,19 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
 
     const APP = { kind: "person" as const, slots: ["@operator"], owner: true };
 
+    /** The reason on the run's block as the calendar itself answers a chat. Other tests' blocks are on the same days. */
+    const calendarFor = async (sessionId: string, block: string): Promise<string | undefined> => {
+      const reply = await call("GET", "/api/calendar?owner=@operator&from=2027-01-04&to=2027-01-05", undefined, asSession(sessionId));
+      expect(reply.status).toBe(200);
+      return (reply.body.blocks as Array<{ id: string; reason: string }>).find((one) => one.id === block)?.reason;
+    };
+
     it("go to nobody who may not read the note its session is marked with", async () => {
       const run = await markedRun(makeNote(db, { owner: OTHER }));
       expect(await wordsFor(run, APP)).toEqual({ block: "", change: null, record: null });
       const agent = chat();
       expect(await wordsFor(run, { kind: "session", sessionId: agent, employee: "insider" })).toEqual({ block: "", change: null, record: null });
+      expect(await calendarFor(agent, run.block)).toBe("");
       expect(notesOf(db, agent)).toEqual([]);
     });
 
@@ -523,6 +531,9 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       const reader = chatOf("@operator");
       expect(await wordsFor(run, { kind: "session", sessionId: reader, employee: "insider" })).toEqual(words);
       expect(notesOf(db, reader)).toEqual([note]);
+      const another = chatOf("@operator");
+      expect(await calendarFor(another, run.block)).toBe("quokka reason");
+      expect(notesOf(db, another)).toEqual([note]);
     });
 
     it("keep the note in a reply's notice when it is written again for what else the reply carries", async () => {
