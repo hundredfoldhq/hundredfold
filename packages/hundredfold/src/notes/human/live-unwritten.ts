@@ -4,7 +4,10 @@
  */
 import type { Database } from "better-sqlite3"
 import { isDeepStrictEqual } from "node:util"
+import type { Kept, Traced } from "./helper-protocol.js"
+import type { HistoryWrite } from "./history-store.js"
 import { wordsBehind, writeParts } from "./live-store.js"
+import type { Unplaced } from "./live-types.js"
 import type { SearchText } from "./live-words.js"
 
 export interface Unit {
@@ -15,6 +18,9 @@ export interface Unit {
   seq: number
   /** What is told once it is committed. */
   committed?: () => void
+  /** What it recorded, written with it. */
+  history?: HistoryWrite[]
+  unplaced?: Unplaced[]
 }
 
 export class Unwritten {
@@ -37,6 +43,26 @@ export class Unwritten {
     return this.units.flatMap((unit) => unit.made)
   }
 
+  /** The traces of what is waiting, which a helper is given after those stored. */
+  traces(): Traced[] {
+    return this.units.flatMap((unit) => unit.history ?? []).flatMap(({ trace, change: { by, kind } }) =>
+      trace ? [{ trace, by, ...((kind === "undo" || kind === "restore") && { restores: true as const }) }] : [])
+  }
+
+  /** These changes are over, those not written yet too. */
+  end(changes: readonly string[], at: string): void {
+    for (const write of this.units.flatMap((unit) => unit.history ?? [])) {
+      if (changes.includes(write.change.id)) write.endedAt = at
+    }
+  }
+
+  /** The words of what is stored are to be read again. */
+  stale(): void {
+    this.words = undefined
+    this.indexed = undefined
+    this.behind = true
+  }
+
   add(unit: Unit): void {
     this.units.push(unit)
     this.behind = true
@@ -49,16 +75,19 @@ export class Unwritten {
   }
 
   /**
-   * Takes the last `count` parts back out of the newest, which is then by `by`, with what waited to be told of them.
-   * Answers with whether nothing is left of it, in which case it is gone.
+   * Takes the last `count` parts back out of the newest, which is then by `by`, with what waited to be told of them and
+   * the records of the writes kept out of the history. `plain` is the record of what stays, without what the parts added
+   * to it. Answers with whether nothing is left of it, in which case it is gone.
    */
-  trim(count: number, by: string): boolean {
+  trim(count: number, by: string, plain?: Kept): boolean {
     const unit = this.units.at(-1)!
     unit.made = unit.made.slice(0, -count)
     unit.by = by
     unit.committed = undefined
+    unit.history = unit.history?.filter((write) => write.change.kind !== "late")
+      .map((write) => (plain && write.record ? { ...write, record: plain.record, trace: plain.trace, size: plain.size } : write))
     this.words = undefined
-    if (unit.made.length) return false
+    if (unit.made.length || unit.history?.length) return false
     this.units.pop()
     return true
   }
@@ -89,6 +118,8 @@ export class Unwritten {
       by: [...units].reverse().find((unit) => unit.by !== undefined)?.by,
       search: isDeepStrictEqual(text, this.indexed) ? undefined : text,
       behind: !text,
+      history: units.flatMap((unit) => unit.history ?? []),
+      unplaced: units.flatMap((unit) => unit.unplaced ?? []),
     })
     if (rows === undefined) return undefined
     this.units = []

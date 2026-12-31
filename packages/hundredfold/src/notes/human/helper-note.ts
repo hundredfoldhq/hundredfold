@@ -6,9 +6,9 @@
  * came in: an update sent again can hold words removed since.
  */
 import * as Y from "yjs"
-import type { AppliedUpdate, Part, Seen } from "./helper-protocol.js"
-import { ChangeRecorder } from "./change-record.js"
-import type { Copy, Span } from "./change-types.js"
+import type { AppliedUpdate, Kept, Part, Seen } from "./helper-protocol.js"
+import { ChangeRecorder, type Stated } from "./change-record.js"
+import type { ChangeRecord, Copy, Span } from "./change-types.js"
 import { applyUpdate } from "./live-apply.js"
 import {
   decodeBounded, isPiecemeal, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters, type Decoded,
@@ -39,8 +39,25 @@ interface Source {
   room?: number
   /** Nothing that adds to the note is taken. */
   heavy?: boolean
-  /** A write that is part of a page's change: the record of that change, and what the write copied. */
-  partOf?: { late: Late; copied: Copy[] }
+  /** A write that is recorded: by what, as part of a change or by itself, and what it says it copied. */
+  partOf?: { late: Pick<Late, "recorder" | "failed">; copied: Copy[] }
+}
+
+/** What records one change, or one update of one. */
+export interface Recorder {
+  add(...args: Parameters<ChangeRecorder["add"]>): void
+  complete(completion: Parameters<ChangeRecorder["complete"]>[0]): void
+  record(): ChangeRecord
+  close(): ChangeRecord
+}
+
+/** What the history gives a page's update to be recorded by. */
+export interface Recording {
+  recorder: Recorder
+  /** For a write of late words that is kept out of the history: what records it, and what is kept of it. */
+  aside(by: Author, stated: Stated): { recorder: Recorder; kept(): Kept | undefined }
+  /** Every record before the change this update is part of, oldest first. */
+  earlier(): readonly Recorded[]
 }
 
 /**
@@ -50,8 +67,9 @@ interface Source {
 interface Late {
   update: Uint8Array
   taken: Taken
-  recorder: ChangeRecorder
+  recorder: Recorder
   failed?: boolean
+  recording?: Recording
 }
 
 /** The recorder takes `unseen` once the module for late words is here. */
@@ -189,6 +207,7 @@ export interface PageUpdate {
   oneAction: boolean
   room: number
   heavy: boolean
+  recording?: Recording
 }
 
 export class NoteDoc {
@@ -256,6 +275,11 @@ export class NoteDoc {
   version(): Uint8Array | undefined {
     if (this.stale) this.look()
     return this.stale || this.breaks.length ? undefined : Y.encodeStateAsUpdate(this.doc)
+  }
+
+  /** The whole document with its tree mended, for a version of one that is broken. */
+  mended(): Uint8Array {
+    return Y.encodeStateAsUpdate(this.copy())
   }
 
   /** A copy that shares nothing with the document, mended if the tree is broken. */
@@ -394,14 +418,14 @@ export class NoteDoc {
    * Runs `work` on a copy and lets what it wrote in through `admit`. A refused write leaves the document as it was. If
    * `work` throws, nothing has changed.
    */
-  commit<T>(source: Source, work: (copy: Y.Doc) => T): { admitted: Admitted; result: T } {
+  commit<T>(source: Source, work: (copy: Y.Doc) => T, apart = false): { admitted: Admitted; result: T } {
     const before = Y.encodeStateAsUpdate(this.doc)
     const copy = docOf([before])
     copy.clientID = this.writer
     const made: Uint8Array[] = []
     copy.on("update", (part: Uint8Array) => made.push(part))
-    // In one transaction, so that what it wrote comes as one compact update.
-    const result = copy.transact(() => work(copy))
+    // In one transaction, so that what it wrote comes as one compact update. `apart`: work that needs its own.
+    const result = apart ? work(copy) : copy.transact(() => work(copy))
     const admitted = made.length
       ? this.admit(Y.mergeUpdates(made), { ...source, code: true })
       : { made: [], added: [], writers: 0 }
@@ -416,11 +440,15 @@ export class NoteDoc {
     this.stale = true
   }
 
-  /** What is still broken as it was, mended. */
-  mend(earlier: Break[]): Uint8Array[] {
+  /** What is still broken as it was, mended. `recorder` records it, told of the copies in `stated`. */
+  mend(earlier: Break[], recorder?: Recorder, stated?: Stated): Uint8Array[] {
     const still = stillBroken(earlier, findBreaks(this.doc))
     if (!still.length) return []
-    const { admitted } = this.commit({ unbounded: true }, (copy) => void repairTree(copy, still))
+    const partOf = recorder && { late: { recorder }, copied: [] }
+    const { admitted } = this.commit({ unbounded: true, partOf }, (copy) => {
+      const { copies } = repairTree(copy, still)
+      stated?.copies.push(...copies)
+    })
     this.stale = true
     return "made" in admitted ? admitted.made : []
   }
@@ -430,7 +458,7 @@ export class NoteDoc {
   /** A page's update, and the words that arrived late moved to where they belong. */
   apply(page: PageUpdate, afterUpdate: AfterUpdate | undefined):
     Omit<AppliedUpdate, keyof Seen> | { waits: true; lacks: [number, number][] } | { refused: Refusal; dropped?: boolean } {
-    const watch = afterUpdate && (() => this.watchFor(page.update))
+    const watch = (afterUpdate || page.recording) && (() => this.watchFor(page.update, page.recording))
     const admitted = this.admit(page.update, { room: page.room, heavy: page.heavy }, watch, page.oneAction)
     if ("waiting" in admitted) return { waits: true, lacks: unmet(this.doc, needsOf(decodeBounded(page.update))) }
     if ("refused" in admitted) return admitted
@@ -439,11 +467,14 @@ export class NoteDoc {
     return { made: admitted.made, writers: admitted.writers, ...moved }
   }
 
-  private watchFor(update: Uint8Array): Late {
+  private watchFor(update: Uint8Array, recording?: Recording): Late {
     const taken: Taken = { late: [], unseen: new Set() }
     // Trimmed to what is new with its list of deletions left whole: that list is what the sender removed, and what tells
     // apart what it took out unseen. Never the document's own emitted update, which lists all that was deleted.
-    return { update: Y.diffUpdate(update, Y.encodeStateVector(this.doc)), taken, recorder: new ChangeRecorder() }
+    return {
+      update: Y.diffUpdate(update, Y.encodeStateVector(this.doc)), taken, recording,
+      recorder: recording?.recorder ?? new ChangeRecorder(),
+    }
   }
 
   private closeRecord({ recorder }: Late): void {
@@ -466,16 +497,16 @@ export class NoteDoc {
   private moveLate(
     by: Author, added: Span[], late: Late, afterUpdate: AfterUpdate, into: { late: Part[]; unplaced: Unplaced[] },
   ): void {
-    const { update, taken, recorder } = late
-    const records = (): Recorded[] => [{ by, record: recorder.record() }]
+    const { update, taken, recorder, recording } = late
+    const records = (): Recorded[] => [...(recording?.earlier() ?? []), { by, record: recorder.record() }]
     const aftermath: Aftermath | undefined = afterUpdate(
       { noteId: this.id, doc: this.doc, update, added, taken, by, records })
     if (!aftermath) return
     const { writes, complete } = aftermath
     const failed: Unplaced[] = []
     for (const one of writes) {
-      const made = this.writeLate(one, late)
-      if (made) into.late.push({ by: one.by, made, otherwise: one.otherwise })
+      const written = this.writeLate(one, late)
+      if (written) into.late.push({ by: one.by, otherwise: one.otherwise, ...written })
       else failed.push(...(one.otherwise ?? []))
     }
     if (complete) recorder.complete(complete(this.doc))
@@ -483,18 +514,23 @@ export class NoteDoc {
   }
 
   /** Nothing if the write is not in the note. One that fails does not cost those after it, or what is said of them. */
-  private writeLate({ write, own }: Aftermath["writes"][number], late: Late): Uint8Array[] | undefined {
-    let made: Uint8Array[] | undefined
+  private writeLate({ by, write, own }: Aftermath["writes"][number], late: Late): Pick<Part, "made" | "history"> | undefined {
+    let written: Pick<Part, "made" | "history"> | undefined
     this.guard("Writing words that arrived late", () => {
-      const partOf = own ? { late, copied: [] as Copy[] } : undefined
+      const stated: Stated = { copies: [], replaced: [] }
+      const aside = own ? undefined : late.recording?.aside(by, stated)
+      const recorder = own ? late : aside
+      const partOf = recorder && { late: recorder, copied: [] as Copy[] }
       const { admitted } = this.commit({ unbounded: true, partOf }, (copy) => {
         const { copies } = write(copy)
-        if (partOf) partOf.copied = copies
+        // A change's own write says what it copied there; a record of its own is told at its making.
+        if (own && partOf) partOf.copied = copies
+        else stated.copies.push(...copies)
       })
-      if ("made" in admitted) made = admitted.made
+      if ("made" in admitted) written = { made: admitted.made, history: aside?.kept() }
       if ("refused" in admitted) this.log(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
     })
-    return made
+    return written
   }
 
   /** Runs what is not the document's own, whose failure is not the note's. */

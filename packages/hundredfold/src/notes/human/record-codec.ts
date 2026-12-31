@@ -7,8 +7,8 @@ import { deserialize, serialize } from "node:v8"
 import { deflateRawSync, inflateRawSync } from "node:zlib"
 import type { ChangeRecord, Snap, Span, Step, ValueChange } from "./change-types.js"
 
-/** Goes up when a record changes shape in a way an earlier gateway cannot read. */
-const FORMAT = 1
+/** Goes up when a record changes shape in a way an earlier gateway cannot read. The first byte of everything packed. */
+export const FORMAT = 1
 
 export interface Packed {
   data: Uint8Array

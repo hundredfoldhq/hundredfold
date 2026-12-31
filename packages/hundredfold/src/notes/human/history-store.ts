@@ -1,0 +1,274 @@
+/**
+ * A note's history in the database (specs/025-notes-canvas/data-model.md "History"): its changes and their records, its
+ * versions, late words still to be given back, and what is dropped when. Records and versions are packed by the helper and
+ * never read here.
+ */
+import { randomBytes } from "node:crypto"
+import { inflateRawSync } from "node:zlib"
+import type { Database } from "better-sqlite3"
+import type { Kept, Traced } from "./helper-protocol.js"
+import type { Author, ChangeEntry, Returned, Unplaced, VersionEntry } from "./live-types.js"
+import { FORMAT } from "./record-codec.js"
+
+/** What the history keeps: `repair` and `late` are the gateway's own writes, never listed and never undone. */
+export type Kind = "edit" | "undo" | "restore" | "made" | "repair" | "late"
+
+const KEEP_MS = 90 * 24 * 60 * 60_000
+const KEEP_VERSIONS = 50
+
+export interface ChangeHeader {
+  id: string
+  /** Nobody for the gateway's own mending. */
+  by: Author | undefined
+  kind: Kind
+  startedAt: string
+}
+
+/** A change, or the next part of one, to be written with what it recorded. */
+export interface HistoryWrite extends Partial<Omit<Kept, "blocks" | "shown">> {
+  change: ChangeHeader
+  blocks: string[]
+  shown: boolean
+  /** Set where the change is over with this write, as one made by code is. */
+  endedAt?: string
+  /** The change this one takes back. */
+  undoes?: string
+}
+
+export const newId = (): string => randomBytes(12).toString("base64url")
+
+const bytes = (data: Uint8Array): Buffer => Buffer.from(data.buffer, data.byteOffset, data.byteLength)
+
+const listed = ({ by, kind, shown }: { by: Author | undefined; kind: Kind; shown: boolean }): number =>
+  Number(shown && by !== undefined && kind !== "repair" && kind !== "late")
+
+/** How an author is stored: a person, or an agent's name and its chat, or nobody. */
+function stored(by: Author | undefined): [string, string | null] {
+  if (!by) return ["nobody", null]
+  return "person" in by ? [by.person, null] : [by.agent ?? "unrecorded", by.sessionId]
+}
+
+export function authorOf(by: string, sessionId: string | null): Author | undefined {
+  if (sessionId !== null) return { agent: by === "unrecorded" ? null : by, sessionId }
+  return by === "nobody" ? undefined : { person: by }
+}
+
+/** The blocks of a change as they are, with those of a further part of it. */
+function together(held: string | undefined, more: string[]): string {
+  return JSON.stringify([...new Set([...(held ? (JSON.parse(held) as string[]) : []), ...more])])
+}
+
+function writeChange(db: Database, noteId: string, write: HistoryWrite): void {
+  const { change, blocks, shown, endedAt, undoes, record, trace, size } = write
+  const held = db.prepare("SELECT blocks, shown FROM human_note_changes WHERE id = ?").get(change.id) as
+    | { blocks: string; shown: number }
+    | undefined
+  const listIt = listed({ by: change.by, kind: change.kind, shown })
+  if (held) {
+    db.prepare("UPDATE human_note_changes SET blocks = ?, shown = ?, ended_at = coalesce(?, ended_at) WHERE id = ?")
+      .run(together(held.blocks, blocks), held.shown || listIt, endedAt ?? null, change.id)
+  } else {
+    db.prepare(`INSERT INTO human_note_changes (id, note_id, "by", session_id, started_at, ended_at, kind, blocks, shown)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .run(change.id, noteId, ...stored(change.by), change.startedAt, endedAt ?? null, change.kind, together(undefined, blocks), listIt)
+  }
+  if (record && trace) {
+    db.prepare("INSERT INTO human_note_records (note_id, change_id, size, trace, record) VALUES (?, ?, ?, ?, ?)")
+      .run(noteId, change.id, size, bytes(trace), bytes(record))
+  }
+  if (undoes) db.prepare("UPDATE human_note_changes SET undone_by = ? WHERE id = ?").run(change.id, undoes)
+}
+
+/** Inside the caller's transaction, with the updates these belong to. */
+export function writeHistory(db: Database, noteId: string, writes: HistoryWrite[], unplaced: Unplaced[]): void {
+  for (const write of writes) writeChange(db, noteId, write)
+  if (!unplaced.length) return
+  const insert = db.prepare(
+    "INSERT INTO human_note_unplaced (id, note_id, person, session_id, block, text, at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+  const at = new Date().toISOString()
+  for (const { by, block, text } of unplaced) insert.run(newId(), noteId, ...stored(by), block, text, at)
+}
+
+/**
+ * Ends a change. With `whole`, the record of all of it takes the place of what its updates left, where the last of them
+ * stood in the order.
+ */
+export function endChange(db: Database, changeId: string, endedAt: string, whole?: Kept): void {
+  db.transaction(() => {
+    const held = db.prepare("SELECT note_id, kind, blocks, shown, \"by\", session_id FROM human_note_changes WHERE id = ?")
+      .get(changeId) as { note_id: string; kind: Kind; blocks: string; shown: number; by: string; session_id: string | null } | undefined
+    if (!held) return
+    db.prepare("UPDATE human_note_changes SET ended_at = ? WHERE id = ?").run(endedAt, changeId)
+    const last = db.prepare("SELECT max(num) FROM human_note_records WHERE change_id = ?").pluck().get(changeId) as number | null
+    if (!whole || last === null) return
+    db.prepare("DELETE FROM human_note_records WHERE change_id = ?").run(changeId)
+    db.prepare("INSERT INTO human_note_records (num, note_id, change_id, size, trace, record) VALUES (?, ?, ?, ?, ?, ?)")
+      .run(last, held.note_id, changeId, whole.size, bytes(whole.trace), bytes(whole.record))
+    const by = authorOf(held.by, held.session_id)
+    db.prepare("UPDATE human_note_changes SET blocks = ?, shown = ? WHERE id = ?")
+      .run(together(held.blocks, whole.blocks), listed({ by, kind: held.kind, shown: whole.shown }), changeId)
+  }).immediate()
+}
+
+/** Changes left open by a process that stopped: they end as they are. */
+export function endStale(db: Database, noteId: string): void {
+  db.prepare("UPDATE human_note_changes SET ended_at = ? WHERE note_id = ? AND ended_at IS NULL")
+    .run(new Date().toISOString(), noteId)
+}
+
+/** When the newest change of the note started, for what must come after all of them. */
+export const lastStart = (db: Database, noteId: string): string | undefined =>
+  (db.prepare("SELECT max(started_at) FROM human_note_changes WHERE note_id = ?").pluck().get(noteId) as string | null) ?? undefined
+
+/** What late words read of the changes kept, oldest first. */
+export function traces(db: Database, noteId: string): Traced[] {
+  const rows = db.prepare(`SELECT r.trace, c."by", c.session_id, c.kind FROM human_note_records r
+    JOIN human_note_changes c ON c.id = r.change_id WHERE r.note_id = ? ORDER BY r.num`).all(noteId) as
+    { trace: Buffer; by: string; session_id: string | null; kind: Kind }[]
+  return rows.map((row) => ({
+    trace: row.trace,
+    by: authorOf(row.by, row.session_id),
+    ...((row.kind === "undo" || row.kind === "restore") && { restores: true as const }),
+  }))
+}
+
+export interface ChangeRow {
+  id: string
+  by: Author | undefined
+  kind: Kind
+  startedAt: string
+  shown: boolean
+}
+
+/** A change of this note that the history lists to a reader with this `since`. */
+export function listedChange(db: Database, noteId: string, changeId: string, since = ""): ChangeRow | undefined {
+  const row = db.prepare(`SELECT "by", session_id, kind, started_at, shown FROM human_note_changes
+    WHERE id = ? AND note_id = ? AND shown = 1 AND started_at >= ?`).get(changeId, noteId, since) as
+    { by: string; session_id: string | null; kind: Kind; started_at: string; shown: number } | undefined
+  if (!row) return undefined
+  return { id: changeId, by: authorOf(row.by, row.session_id), kind: row.kind, startedAt: row.started_at, shown: true }
+}
+
+export function listChanges(db: Database, noteId: string, since = ""): ChangeEntry[] {
+  // Recorded: there are records, and none of a shape this gateway does not know.
+  const rows = db.prepare(`SELECT c.*, coalesce(
+      (SELECT min(substr(r.record, 1, 1) = ?) FROM human_note_records r WHERE r.change_id = c.id), 0) AS recorded
+    FROM human_note_changes c WHERE c.note_id = ? AND c.shown = 1 AND c.started_at >= ? ORDER BY c.started_at, c.rowid`)
+    .all(Buffer.of(FORMAT), noteId, since) as Record<string, unknown>[]
+  return rows.map((row) => ({
+    id: row.id as string,
+    by: row.by as string,
+    sessionId: row.session_id as string | null,
+    startedAt: row.started_at as string,
+    endedAt: row.ended_at as string | null,
+    kind: row.kind as ChangeEntry["kind"],
+    blocks: JSON.parse(row.blocks as string) as string[],
+    undoneBy: row.undone_by as string | null,
+    undoable: !!row.recorded,
+  }))
+}
+
+export interface UndoRows {
+  /** The records of the change, newest first. */
+  target: Buffer[]
+  /** Every other record made since the first of them, oldest first. */
+  later: Buffer[]
+}
+
+/** What an undo of the change reads. `size` is what it all takes unpacked, which is asked before any of it is read. */
+export function undoRows(db: Database, noteId: string, changeId: string): { size: number; read(): UndoRows } | undefined {
+  const first = db.prepare("SELECT min(num) FROM human_note_records WHERE change_id = ? AND note_id = ?")
+    .pluck().get(changeId, noteId) as number | null
+  if (first === null) return undefined
+  const size = db.prepare("SELECT total(size) FROM human_note_records WHERE note_id = ? AND num >= ?")
+    .pluck().get(noteId, first) as number
+  const records = (where: string, order: string): Buffer[] => db.prepare(
+    `SELECT record FROM human_note_records WHERE note_id = ? AND num >= ? AND change_id ${where} ? ORDER BY num ${order}`)
+    .pluck().all(noteId, first, changeId) as Buffer[]
+  return { size, read: () => ({ target: records("=", "DESC"), later: records("!=", "ASC") }) }
+}
+
+export function addVersion(db: Database, noteId: string, state: Uint8Array, at: string): void {
+  db.prepare("INSERT INTO human_note_versions (id, note_id, at, state) VALUES (?, ?, ?, ?)")
+    .run(newId(), noteId, at, bytes(state))
+}
+
+export function listVersions(db: Database, noteId: string, since = ""): VersionEntry[] {
+  return db.prepare("SELECT id, at FROM human_note_versions WHERE note_id = ? AND at >= ? ORDER BY at, rowid")
+    .all(noteId, since) as VersionEntry[]
+}
+
+/** A version of this note that a reader with this `since` may see, packed. */
+export const versionState = (db: Database, noteId: string, versionId: string, since = ""): Buffer | undefined =>
+  db.prepare("SELECT state FROM human_note_versions WHERE id = ? AND note_id = ? AND at >= ?")
+    .pluck().get(versionId, noteId, since) as Buffer | undefined
+
+/** When the newest version was kept, and whether the note has changed since: since it was made, if there is none. */
+export function versionsAt(db: Database, noteId: string): { at?: number; changed: boolean } {
+  const note = db.prepare("SELECT created_at, updated_at FROM human_notes WHERE id = ?").get(noteId) as
+    | { created_at: string; updated_at: string }
+    | undefined
+  const newest = db.prepare("SELECT max(at) FROM human_note_versions WHERE note_id = ?").pluck().get(noteId) as string | null
+  if (!note) return { changed: false }
+  if (newest === null) return { changed: note.updated_at > note.created_at }
+  return { at: Date.parse(newest), changed: note.updated_at > newest }
+}
+
+export function unplacedFor(db: Database, noteId: string, by: Author): Returned[] {
+  const [person, session] = stored(by)
+  return db.prepare(`SELECT id, block, text, at FROM human_note_unplaced
+    WHERE note_id = ? AND person = ? AND session_id IS ? ORDER BY at, rowid`).all(noteId, person, session) as Returned[]
+}
+
+export function dismissUnplaced(db: Database, noteId: string, id: string, by: Author): boolean {
+  const [person, session] = stored(by)
+  return db.prepare("DELETE FROM human_note_unplaced WHERE id = ? AND note_id = ? AND person = ? AND session_id IS ?")
+    .run(id, noteId, person, session).changes > 0
+}
+
+export const documentNumber = (db: Database, noteId: string): number =>
+  (db.prepare("SELECT doc_number FROM human_notes WHERE id = ?").pluck().get(noteId) as number | undefined) ?? 0
+
+/**
+ * Puts a version in place of what is stored of a note that cannot be opened, keeping what was there aside, and gives the
+ * note a new document number. In one transaction.
+ */
+export function replaceStored(db: Database, noteId: string, version: Uint8Array, restored: HistoryWrite): void {
+  const state = inflateRawSync(version)
+  const at = new Date().toISOString()
+  db.transaction(() => {
+    const parts = [
+      ...db.prepare("SELECT state FROM human_note_docs WHERE note_id = ?").pluck().all(noteId) as Buffer[],
+      ...db.prepare("SELECT data FROM human_note_updates WHERE note_id = ? ORDER BY seq").pluck().all(noteId) as Buffer[],
+    ]
+    const keep = db.prepare("INSERT INTO human_note_replaced (note_id, at, part, data) VALUES (?, ?, ?, ?)")
+    parts.forEach((data, part) => keep.run(noteId, at, part, data))
+    db.prepare("INSERT OR REPLACE INTO human_note_docs (note_id, state) VALUES (?, ?)").run(noteId, state)
+    db.prepare("DELETE FROM human_note_updates WHERE note_id = ?").run(noteId)
+    db.prepare("UPDATE human_notes SET doc_number = doc_number + 1, words_behind = 1 WHERE id = ?").run(noteId)
+    writeHistory(db, noteId, [restored], [])
+  }).immediate()
+}
+
+/** Drops what is past its time: changes and versions after 90 days, but for each note's newest 50 versions. */
+export function sweepHistory(db: Database, now = Date.now()): void {
+  const before = new Date(now - KEEP_MS).toISOString()
+  db.transaction(() => {
+    const old = "SELECT id FROM human_note_changes WHERE coalesce(ended_at, started_at) < ?"
+    db.prepare(`DELETE FROM human_note_records WHERE change_id IN (${old})`).run(before)
+    db.prepare("DELETE FROM human_note_changes WHERE coalesce(ended_at, started_at) < ?").run(before)
+    db.prepare(`DELETE FROM human_note_versions WHERE at < ? AND id IN (SELECT id FROM (
+      SELECT id, row_number() OVER (PARTITION BY note_id ORDER BY at DESC, rowid DESC) AS age FROM human_note_versions
+    ) WHERE age > ?)`).run(before, KEEP_VERSIONS)
+    db.prepare("DELETE FROM human_note_replaced WHERE at < ?").run(before)
+  }).immediate()
+}
+
+/** A purged note's history goes with its content. */
+export function purgeHistory(db: Database, noteId: string): void {
+  db.transaction(() => {
+    for (const table of ["changes", "records", "versions", "unplaced", "replaced"]) {
+      db.prepare(`DELETE FROM human_note_${table} WHERE note_id = ?`).run(noteId)
+    }
+  }).immediate()
+}
