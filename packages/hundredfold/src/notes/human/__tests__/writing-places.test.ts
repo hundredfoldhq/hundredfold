@@ -44,7 +44,6 @@ const FILE_ONLY = "rewrites a file and names nobody: changed words read as unrec
 const UNNAMED: Record<string, [count: number, why: string]> = {
   "apps/host/todos.ts addComment": [1, OUTSIDE],
   "apps/host/todos.ts createWorkItem": [1, OUTSIDE],
-  "calendar/google/context.ts addComment": [1, OUTSIDE],
   "calendar/google/context.ts updateWorkItem": [1, OUTSIDE],
   "calendar/google/links.ts createWorkItem": [1, OUTSIDE],
   "work-items/comment-add.ts addCommentSilently": [1, "addComment hands its caller's input through, writers and all"],

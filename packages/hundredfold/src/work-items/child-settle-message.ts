@@ -91,10 +91,13 @@ function reasonText(parent: Pick<WorkItem, "id" | "title">, children: readonly S
 }
 
 function noteBehindMover(db: ReturnType<typeof initDb>, row: ChildSettleRow): NoteBehind {
+  // A close a chat made for the operator records the operator as its actor; the note is that chat's words.
+  const { asOperator } = eventDetail(row.eventId);
+  const mover = typeof asOperator === "string" ? asOperator : row.actor;
   return noteBehindActor(db, {
-    kind: row.actor === "operator" || row.actor === OPERATOR_ASSIGNEE ? "operator" : "system",
-    raw: row.actor,
-    ...(row.actor.startsWith("session:") ? { sessionId: row.actor.slice("session:".length) } : {}),
+    kind: mover === "operator" || mover === OPERATOR_ASSIGNEE ? "operator" : "system",
+    raw: mover,
+    ...(mover.startsWith("session:") ? { sessionId: mover.slice("session:".length) } : {}),
   });
 }
 

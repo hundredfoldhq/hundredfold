@@ -229,6 +229,21 @@ describe("the writers of the chat's Todo", () => {
   });
 });
 
+describe("the boot repair of a project's Todos", () => {
+  it("leaves the project's writers with the chats on a Todo it takes out", async () => {
+    const projects = await import("../../../work-items/projects.js");
+    const membership = await import("../../../work-items/project-membership.js");
+    const project = projects.createProject({ department: "ops", name: `Card ${Math.random()}`, createdBy: "operator", writers: [slot(ben)] });
+    const item = todo(["@operator"], { projectId: project.id });
+    const on = chat(["@operator"]);
+    link(item, on);
+    // An older build moves a Todo knowing nothing of its project.
+    h.db.prepare("UPDATE work_items SET department = 'elsewhere' WHERE id = ?").run(item);
+    expect(membership.reconcileProjectMemberships(h.db)).toBe(1);
+    expect(behind(on)).toEqual(both("@operator", slot(ben)));
+  });
+});
+
 describe("what a chat writes and what the gateway writes", () => {
   it("is by everybody behind the chat, and by nobody where only the gateway is", () => {
     expect(authors.writersOfSession(h.db, chat(["nobody"]))).toEqual(["nobody"]);

@@ -2,11 +2,11 @@ import type { IncomingMessage as HttpRequest } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { requestPerson } from "../accounts/request-account.js";
 import type { Starter } from "../calendar/privacy/personal-employees.js";
-import { UNRECORDED_WRITERS, writersOfPerson, writersOfSession, type TextWriters } from "../notes/human/authors.js";
+import { commentWritersNow, UNRECORDED_WRITERS, writersOfPerson, writersOfSession, type TextWriters } from "../notes/human/authors.js";
 import { personSlots, type Reader } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
-import { asNoteBehind, behindRequest, behindSession, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { asNoteBehind, behindRequest, behindSession, joinNoteBehind, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
 import { peopleBehindChat } from "../notes/human/chat-people.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
 import type { WorkItemComment } from "../work-items/comments.js";
@@ -81,12 +81,12 @@ export function behindOfComment(db: DatabaseType, comment: WorkItemComment): Beh
 }
 
 /**
- * `behindOfComment` for notes. A session that wrote it carries everybody behind it for notes, which is more than it carries in
- * `session_people`. The writers of the Todo, the comment's own among them, go on the list where the comment is quoted.
+ * `behindOfComment` for notes: whoever wrote its words, as recorded when they were written, which names the gateway's own
+ * token where `session_people` cannot. A session that wrote it carries everybody behind it as well.
  */
 export function noteBehindOfComment(db: DatabaseType, comment: WorkItemComment): NoteBehind {
   const session = comment.sessionId ? getSession(comment.sessionId) : undefined;
-  return session ? peopleBehindChat(db, session.id) : asNoteBehind(behindOfComment(db, comment));
+  return joinNoteBehind(commentWritersNow(db, comment), session ? peopleBehindChat(db, session.id) : undefined);
 }
 
 /**

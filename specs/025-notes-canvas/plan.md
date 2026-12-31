@@ -217,8 +217,11 @@ are judged by it, and it leaves people out on purpose: who wrote a hook, and who
 
 *A person in the app.* The events of a hook, and of a move of a Todo, call a signed-in owner "the operator", whichever owner it
 was. So it is `@operator` only while there is at most one enabled owner account, and `unrecorded` once there are more. Where the
-event carries an account (a board member, or `user:<id>` as the writer), that account is used. A change from the Google account
-of one of several owners keeps none, and is `unrecorded`. Keeping the account on the event would lift this.
+event carries an account (a board member, or `user:<id>` as the writer), that account is used. A change made in an owner's
+Google account is judged the same way. Keeping the account on the event would lift this.
+
+A calendar run and a repeating Todo stand for whoever caused them (`calendar/causes.ts`), and are looked up as that. A repeating
+Todo whose setter was not kept is `unrecorded`.
 
 *Instructions in files* are judged by who can write them. A member can write none that a company agent's chat works from.
 

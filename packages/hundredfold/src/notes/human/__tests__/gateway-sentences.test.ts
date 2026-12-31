@@ -71,6 +71,31 @@ describe("a sentence that lists settled children", () => {
   });
 });
 
+describe("a comment about a fixed time Google removed", () => {
+  it("is nobody's, being the gateway's own words", async () => {
+    const id = todo([BEN]);
+    const { flagTodo } = await import("../../../calendar/google/context.js");
+    flagTodo({ owner: "@operator", tell: () => {} } as never, id, "Its event was deleted in Google Calendar");
+    expect(gatewayWriters(id)).toEqual(["nobody"]);
+  });
+});
+
+describe("a child closed for the operator by a chat", () => {
+  it("has that chat's people behind the sentence that quotes its reason", async () => {
+    const { asNoteBehind } = await import("../../../calendar/privacy/session-people.js");
+    const coordinator = registry.createSession({
+      engine: "claude", source: "web", sourceRef: "coordinator", sessionKey: "coordinator",
+      people: ["user:usr_cleo"], noteBehind: asNoteBehind(["user:usr_cleo"]),
+    }).id;
+    const parent = todo([ANA], { status: "blocked", assignee: "alice" });
+    const child = todo([BEN], { parentId: parent, status: "in_review" });
+    const { transition } = await import("../../../work-items/transitions.js");
+    transition(child, "done", "operator", { manual: true, human: true, detail: { note: "Good", asOperator: `session:${coordinator}` } });
+    await flush(parent, { unavailable: "unused" });
+    expect(gatewayWriters(parent)).toEqual([ANA, BEN, "user:usr_cleo"]);
+  });
+});
+
 describe("what the board walk writes about a Todo", () => {
   it("is by whoever wrote the Todo, though the walk's chat read it with its own tools", async () => {
     const id = todo([BEN], { status: "backlog" });

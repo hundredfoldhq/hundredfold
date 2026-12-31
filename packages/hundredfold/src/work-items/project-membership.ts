@@ -221,13 +221,21 @@ export function fileOccurrence({ id, projectId, actor }: { id: string; projectId
  * repairs rather than refuses, and says how many it dropped.
  */
 export function reconcileProjectMemberships(db: DatabaseType): number {
-  const dropped = db.prepare(
-    `DELETE FROM work_item_projects WHERE work_item_id IN (
-       SELECT m.work_item_id FROM work_item_projects m
-         JOIN work_items w ON w.id = m.work_item_id
-         JOIN projects p ON p.id = m.project_id
-        WHERE w.parent_id IS NOT NULL OR w.department IS NOT p.department)`,
-  ).run().changes;
+  const breaking = db.prepare(
+    `SELECT m.work_item_id AS todoId, m.project_id AS projectId FROM work_item_projects m
+       JOIN work_items w ON w.id = m.work_item_id
+       JOIN projects p ON p.id = m.project_id
+      WHERE w.parent_id IS NOT NULL OR w.department IS NOT p.department`,
+  ).all() as Array<{ todoId: string; projectId: string }>;
+  // The chats on them keep the project's writers, as for a move made here (specs/025-notes-canvas, T012). A database
+  // with no chats yet has none to keep them on.
+  const chats = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'sessions'").get() !== undefined;
+  const drop = db.prepare("DELETE FROM work_item_projects WHERE work_item_id = ?");
+  let dropped = 0;
+  for (const { todoId, projectId } of breaking) {
+    if (chats) keepProjectPeople(db, todoId, projectId);
+    dropped += drop.run(todoId).changes;
+  }
   if (dropped > 0) logger.warn(`[projects] dropped ${dropped} project membership(s) that no longer fit their Todo`);
   return dropped;
 }

@@ -1,8 +1,11 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserByEmail } from "../../accounts/users.js";
+import type { HookActor } from "../../board-hooks/types.js";
+import { behind } from "../../calendar/causes.js";
 import { CONNECTOR_HAND_ON_MS } from "../../calendar/privacy/marks.js";
 import {
-  addNotePeople, asNoteBehind, BEHIND_EMAIL_PREFIX, BEHIND_NOBODY, BEHIND_OPERATOR, BEHIND_UNRECORDED, noteRowsOf, type NoteBehind,
+  addNotePeople, asNoteBehind, BEHIND_EMAIL_PREFIX, BEHIND_NOBODY, BEHIND_OPERATOR, BEHIND_UNRECORDED, joinNoteBehind, noteRowsOf,
+  type NoteBehind,
 } from "../../calendar/privacy/session-people.js";
 import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
 import { memberIdOf, memberIdentity } from "../../work-items/member-identity.js";
@@ -132,15 +135,35 @@ function oneOwner(db: DatabaseType): boolean {
   return (db.prepare("SELECT count(*) FROM users WHERE instance_role = 'owner' AND status = 'active'").pluck().get() as number) <= 1;
 }
 
+/** What an event records as its author where the change was made in somebody's Google account. */
+const GOOGLE_ACTORS: ReadonlySet<string> = new Set(["google", "google-calendar"]);
+
+interface EventActor { kind: string; raw: string | null; sessionId?: string; member?: string }
+
 /**
- * Who is behind a write known only by the actor its event records: a session, a board member, or a person in the app, which
- * the event calls the operator whichever owner it was. With more than one owner account nobody can say which.
- * `system` is every other actor, the gateway's own (the board walk, the calendar, a sweep).
+ * Who is behind a write known only by the actor its event records. A calendar run or a repeating Todo stands for whoever
+ * caused it (calendar/causes.ts).
  */
-export function noteBehindActor(db: DatabaseType, actor: { kind: string; raw: string | null; sessionId?: string; member?: string }): NoteBehind {
+export function noteBehindActor(db: DatabaseType, actor: EventActor): NoteBehind {
+  return joinNoteBehind(...behind(actor as HookActor).map((cause) => noteBehindCause(db, cause)));
+}
+
+/** The account the event carries, where it carries one. */
+function accountOf({ member, raw }: EventActor): string | undefined {
+  if (member) return memberIdentity(member);
+  return raw && memberIdOf(raw) !== undefined ? raw : undefined;
+}
+
+/**
+ * A session, a board member, or a person in the app or in their Google account. An event calls an owner the operator
+ * whichever owner it was, so with more than one owner account nobody can say which. `system` is every other actor, the
+ * gateway's own (the board walk, the calendar, a sweep); a repeating Todo still standing for itself has nobody kept.
+ */
+function noteBehindCause(db: DatabaseType, actor: EventActor): NoteBehind {
   if (actor.sessionId) return peopleBehindChat(db, actor.sessionId);
-  if (actor.member) return asNoteBehind([memberIdentity(actor.member)]);
-  if (actor.raw && memberIdOf(actor.raw) !== undefined) return asNoteBehind([actor.raw]);
-  if (actor.kind === "operator") return asNoteBehind([oneOwner(db) ? BEHIND_OPERATOR : BEHIND_UNRECORDED]);
-  return asNoteBehind([actor.kind === "system" ? BEHIND_NOBODY : BEHIND_UNRECORDED]);
+  const account = accountOf(actor);
+  if (account) return asNoteBehind([account]);
+  if (actor.kind === "operator" || GOOGLE_ACTORS.has(actor.raw ?? "")) return asNoteBehind([oneOwner(db) ? BEHIND_OPERATOR : BEHIND_UNRECORDED]);
+  const gateways = actor.kind === "system" && !actor.raw?.startsWith("series:");
+  return asNoteBehind([gateways ? BEHIND_NOBODY : BEHIND_UNRECORDED]);
 }

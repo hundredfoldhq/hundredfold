@@ -88,7 +88,7 @@ export function causeOfSeries(db: DatabaseType, seriesId: string): HookActor | u
 }
 
 /** Whoever is behind an actor: for a run, those whose changes it was started for; for a series, who set it; for anyone else, themselves. */
-function behind(actor: HookActor): LastingCause[] {
+export function behind(actor: HookActor): LastingCause[] {
   const stands = actor.raw?.startsWith(RUN_ACTOR) || actor.raw?.startsWith(SERIES_CAUSE);
   const causes = stands ? causesIn(initDb(), actor.raw!) : [];
   return causes.length > 0 ? causes.flatMap(behind) : [actor];

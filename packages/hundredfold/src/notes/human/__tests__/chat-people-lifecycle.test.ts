@@ -77,6 +77,8 @@ async function life(interfere: boolean): Promise<{ made: string[]; todo: string;
   const first = (await operator("POST", "/api/delegations", { employee: "alice", task: "Order it", workItemId: todo })).sessionId as string;
   if (interfere) await ok(h.as(member, "POST", `/api/member/todos/${todo}/comments`, { body: "Order the blue one" }));
   await agent(first, "POST", `/api/work-items/${todo}/comments`, { body: "Looking at it" });
+  // The operator answers with the gateway's own token, tagging the agent, which wakes its chat.
+  await operator("POST", `/api/work-items/${todo}/comments`, { body: "@alice please order two" });
 
   const asked = await agent(first, "POST", "/api/decisions", { workItemId: todo, question: "Which paper?", options: [{ label: "A4" }, { label: "A5" }] });
   await operator("POST", `/api/decisions/${asked.decision.id}/answer`, { option: 1, surface: "todo" });
@@ -119,7 +121,7 @@ describe("the ordinary life of a Todo", () => {
     const { made, todo, child } = await life(false);
     // Each step did happen: a chat of each delegation, and each of the gateway's wakes.
     expect(made.length).toBeGreaterThanOrEqual(2);
-    expect(deliveryKinds(made)).toEqual(expect.arrayContaining(["decision-answer", "gateway-restart-resume", "todo-child-settled", "todo-quiet-nudge"]));
+    expect(deliveryKinds(made)).toEqual(expect.arrayContaining(["todo-mention", "decision-answer", "gateway-restart-resume", "todo-child-settled", "todo-quiet-nudge"]));
     expect(Object.fromEntries(made.map((id) => [id, behind(id)]))).toEqual(Object.fromEntries(made.map((id) => [id, ["@operator"]])));
     // And no sentence written on either Todo counts as anybody else's.
     expect(writersOn(todo, child).filter((writer) => writer !== "nobody")).toEqual(["@operator"]);
@@ -276,6 +278,13 @@ describe("a chat the gateway starts", () => {
     expect(told({})).toEqual(["@operator", memberSlot()].sort());
     expect(told({ actor: { kind: "member", raw: null, member: member.userId }, changes: [{ entity: "busy", title: "Dentist" }] })).toEqual(["unrecorded", memberSlot()].sort());
     expect(told({ actor: { kind: "member", raw: null, member: member.userId } })).toEqual([memberSlot()]);
+    // A change from the operator's Google account, or a comment about one, was set off by the operator.
+    for (const raw of ["google", "google-calendar"]) expect(told({ actor: { kind: "system", raw } })).toEqual(["@operator", memberSlot()].sort());
+    // A repeating Todo stands for whoever set it; one whose setter was never kept cannot be named.
+    const { noteSeriesCause } = await import("../../../calendar/causes.js");
+    noteSeriesCause(h.db, "ser_set", "@operator", { raw: "user:usr_repeats", kind: "member", member: "usr_repeats" });
+    expect(told({ actor: { kind: "system", raw: "series:ser_set" } })).toEqual([memberSlot(), "user:usr_repeats"].sort());
+    expect(told({ actor: { kind: "system", raw: "series:ser_unknown" } })).toEqual([memberSlot(), "unrecorded"].sort());
   });
 
   it("by a cron job has the job's writers and whoever fired it", async () => {
@@ -300,6 +309,8 @@ describe("a chat the gateway starts", () => {
     // A request with an account is that account, however many owners there are.
     expect(behind(id)).toEqual([first.slot]);
     expect([...people.noteBehindActor(h.db, { kind: "operator", raw: "operator" })]).toEqual(["unrecorded"]);
+    const { actorOfChange } = await import("../../../calendar/hooks/actor.js");
+    expect([...people.noteBehindActor(h.db, actorOfChange("google", { owner: "@operator" }))]).toEqual(["unrecorded"]);
   });
 
   it("by the board walk has everybody behind the walk's chat, whose reason it is given", async () => {
