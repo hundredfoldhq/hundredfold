@@ -314,6 +314,14 @@ for (const [how, stop] of [
   })
 }
 
+test('when the caret goes to another line and no end comes, the word goes in where it was written at the next key', async ({ page }) => {
+  await inTheWord(page)
+  await play(page, ...ADD_AN_S, `composer.at('Measure the hall', 0)`)
+  await page.keyboard.type('So: ', { delay: 30 })
+  await expect.poll(() => words(page, 'who is')).toBe(LINE.replace('doing', 'doings'))
+  await expect.poll(() => words(page, 'Measure the hall')).toBe('So: Measure the hall')
+})
+
 test('when a key follows and no end has come, the word is kept and the line takes typing', async ({ page }) => {
   await inTheWord(page)
   await play(page, ...ADD_AN_S, `${harness}.typeElsewhere('who is doing', 0, 'So: ')`)

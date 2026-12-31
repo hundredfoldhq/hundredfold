@@ -690,7 +690,9 @@ Chromium, Firefox and WebKit (composition through a real input-method call in Ch
 - Undo and Redo are buttons where there is no keyboard (`routes/notes/undo-redo.tsx`), for the page to place. Either
   ends a composition first, so that it takes back the word being typed and typing goes on.
 
-The input method was tried with Mozc in Chromium, not on a phone.
+The input method was tried with Mozc in Chromium, not on a phone. A click elsewhere, another tab or window, or focus
+taken away mid-word puts the word in where it was being typed, as in a plain text field. Still to try on the phone
+check: a composing keyboard in Firefox, and Android's own keyboard, its Done key among the ways of leaving.
 
 **A page left open for long** (Chromium, scripted: 360 tables of 12 cells and code blocks made, typed in and removed,
 about an hour of heavy editing): their 2,160 undo managers stay on the note and hold about **2.4 MB**, and a change to
