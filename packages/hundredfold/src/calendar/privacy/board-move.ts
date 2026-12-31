@@ -3,7 +3,7 @@ import { getGrant, listGrantsForBoard } from "../../accounts/board-members.js";
 import { memberIdentity, memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import {
-  employeeIsMember, operatorIsMember, personSlots, privateBoards, slotIsMember, type PrivateBoard,
+  employeeIsMember, operatorIsMember, personSlots, privateBoards, slotIsMember, type PrivateBoard, type Reader,
 } from "./readable.js";
 
 /**
@@ -43,6 +43,12 @@ export function ownsBoard(db: DatabaseType, slots: readonly string[], board: Pri
     const userId = memberIdOf(slot);
     return userId !== undefined && slotIsMember(db, slot, board) && getGrant(db, userId, board.department)?.role === "owner";
   });
+}
+
+/** Whether this reader decides who is on a board: anybody the route lets in for an open one, a private one's owner alone. */
+export function managesBoard(db: DatabaseType, reader: Reader, department: string): boolean {
+  const board = privateBoards(db).get(department);
+  return !board || (reader.kind === "person" && ownsBoard(db, reader.slots, board));
 }
 
 /** The people and employees who read a private board. */

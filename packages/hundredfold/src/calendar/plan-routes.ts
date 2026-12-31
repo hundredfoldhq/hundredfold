@@ -16,7 +16,11 @@ import { deferReply } from "./privacy/calendar-replies.js";
 import {
   authorOf, CalendarError, causeOf, invalid, missing, ownerFor, readCalendarBody, readOptionalBody, type CalendarRequest, type CalendarRoute,
 } from "./request.js";
+import { holdingBack } from "./orders/between.js";
+import { setAsideOrders } from "./orders/fix.js";
+import { ownerReadsEndOf, readsEndOf } from "./orders/readers.js";
 import { parseSchedulePatch, wholeDayInstant, writeSchedule } from "./schedule-patch.js";
+import { occurrenceOfTodo, settleAround } from "./series.js";
 import { buildSnapshot } from "./snapshot.js";
 import { ownerTimeZone } from "./store.js";
 import { readDateInput } from "./time.js";
@@ -90,7 +94,8 @@ function fixesBody(r: CalendarRequest, db: DatabaseType, { item, owner }: NamedT
   const { snapshot } = buildSnapshot(db, owner, config);
   const placed = isPlaced(db, owner, config);
   const visibility = r.deps.visibility();
-  const input = { snapshot, now: new Date().toISOString(), todoId: item.id, busyTitles: listBusy(db, owner) };
+  const holding = holdingBack(db, snapshot, item.id, readsEndOf(db, r.deps.caller()!, visibility));
+  const input = { snapshot, now: new Date().toISOString(), todoId: item.id, busyTitles: listBusy(db, owner), holding };
   const fixes = placed ? quickFixes({ ...input, mayUnpin: (todoId) => visibility.canReadTodo(todoId) }) : [];
   const shortfallMin = db.prepare("SELECT shortfall_min FROM calendar_deadline_states WHERE todo_id = ?").pluck().get(item.id) as number | undefined;
   return { todoId: item.id, owner, deadlineState: view.deadlineState, riskReason: view.riskReason, shortfallMin: shortfallMin ?? 0, fixes, version: view.version };
@@ -126,6 +131,7 @@ function editSchedule({ db, item, r, caller, owner }: FixWrite, fields: Body): v
   const written = writeSchedule(db, item.id, parsed.patch, {
     expectedVersion: item.version, actor: caller.actor, person: true,
     zone: () => ownerTimeZone(db, owner, r.deps.getConfig()), mayChooseOwner: () => false, self: caller.kind === "person" ? caller.slot : undefined,
+    readsEnd: readsEndOf(db, caller, r.deps.visibility()),
   });
   if (!written.ok) throw new CalendarError(written.status, written.code, written.error);
   if (written.updatedFields.length > 0) r.deps.announce(written.item);
@@ -166,7 +172,18 @@ const FIXES: Record<FixKind, (write: FixWrite) => void> = {
   shorten_estimate: (write) => editSchedule(write, { estimateMin: readInteger(write.body.estimateMin, "estimateMin", 1, 1_000_000) }),
   raise_priority: (write) => editTodo(write, { priority: readInteger(write.body.priority, "priority", 0, 3) }),
   free_block: (write) => (write.body.busyId === undefined ? unpinBlock(write) : removeBusyTime(write)),
+  set_aside_order: setAsideOrder,
 };
+
+/** "Set the order aside": every order between the two, as the fix offered them, for every day of a repeat. */
+function setAsideOrder({ db, body, item, owner, caller, r }: FixWrite): void {
+  const reads = readsEndOf(db, caller, r.deps.visibility());
+  const config = r.deps.getConfig();
+  const { snapshot } = buildSnapshot(db, owner, config);
+  const author = authorOf(caller, owner, "Quick fix");
+  const fix = { db, owner, author, reads, ownerReads: ownerReadsEndOf(db, owner), offered: holdingBack(db, snapshot, item.id, reads) };
+  settleAround({ db, config, now: Date.now() }, occurrenceOfTodo(db, item.id)?.seriesId, author, () => setAsideOrders(fix, body.orderIds));
+}
 
 /** A fix is its person's choice: it changes what they set, so a session does not make it. */
 async function applyFix(r: CalendarRequest): Promise<void> {
@@ -178,7 +195,7 @@ async function applyFix(r: CalendarRequest): Promise<void> {
   const db = initDb();
   const todo = namedTodo(r, caller, db);
   if (!todo) return;
-  onlyFields(body, ["kind", "dueAt", "dateOnly", "estimateMin", "priority", "blockId", "busyId"]);
+  onlyFields(body, ["kind", "dueAt", "dateOnly", "estimateMin", "priority", "blockId", "busyId", "orderIds"]);
   const kind = body.kind as FixKind;
   if (!Object.hasOwn(FIXES, kind as string)) throw invalid(`kind must be one of ${Object.keys(FIXES).join(", ")}`);
   FIXES[kind]({ r, db, caller, body, ...todo });

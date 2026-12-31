@@ -125,6 +125,17 @@ describe("a private board on the header", () => {
     expect(screen.getByTestId("board-share")).toBeTruthy()
   })
 
+  it("offers archiving to the operator on a private board only where it is theirs", () => {
+    // The menu says what it holds: the department's actions, or the board's link alone.
+    const menu = (more: Partial<DepartmentRowWire>) => {
+      const { unmount } = open("operator", more)
+      const label = screen.getByTestId("department-board-menu").getAttribute("aria-label")
+      unmount()
+      return label
+    }
+    expect([menu({}), menu({ private: true, owned: true }), menu({ private: true })]).toEqual(["Department actions", "Department actions", "Board actions"])
+  })
+
   it("shows whoever owns it its agents, and a personal board those alone", () => {
     const shows = (kind: "operator" | "member", more: Partial<DepartmentRowWire>) => {
       const { unmount } = open(kind, more)

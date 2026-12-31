@@ -4,6 +4,9 @@
 export const NODE_W = 220
 export const NODE_H = 88
 
+/** The group of agents whose department is not told: it is no department, so it opens no department panel. */
+export const NO_DEPARTMENT = "No department"
+
 // React Flow draws its edge layer below the node layer, so an opaque department
 // well at the default z-index covers every reporting line inside it. Put the well
 // behind the edge layer; employee cards keep the default and stay above both.

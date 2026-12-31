@@ -1,5 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Database as DatabaseType } from "better-sqlite3";
+import { isPreviewId } from "../orders/coming.js";
+import type { PlacerOrder } from "../placer/types.js";
 import { buildSnapshot } from "../snapshot.js";
 import type { CalendarConfigSource } from "../store.js";
 import { readConfigText } from "./config.js";
@@ -18,7 +20,10 @@ export interface Plannable {
 export function fingerprintOf(db: DatabaseType, owner: string, config: CalendarConfigSource): Plannable {
   const { snapshot } = buildSnapshot(db, owner, config);
   // The time kept for repeats' next Todos slides on with each day and changes no plan by itself: what it moves is in the blocks.
-  const { reserved: _reserved, ...planned } = snapshot;
+  // So do the orders of those days, and left out with them.
+  const { reserved: _reserved, orders, ...rest } = snapshot;
+  const lasting = (orders ?? []).filter(({ later, earlier }: PlacerOrder) => !isPreviewId(later) && !isPreviewId(earlier));
+  const planned = lasting.length > 0 ? { ...rest, orders: lasting } : rest;
   const inputs = JSON.stringify({ snapshot: planned, file: readConfigText(owner) ?? null });
   return {
     fingerprint: createHash("sha256").update(inputs).digest("hex").slice(0, 32),
