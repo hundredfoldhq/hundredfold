@@ -66,6 +66,8 @@ export interface Link {
   length: number
 }
 
+type Texted = Block & { run: TextRun }
+
 type Shape = (facts: Facts & { parents: Parents }) => Link[]
 
 /** A stretch of a link along which both sides keep their ids in step and one formatting each. */
@@ -247,7 +249,6 @@ export function firstTwo<T>(list: Iterable<T>, test: (one: T) => boolean): T[] {
   return found
 }
 
-type Texted = Block & { run: TextRun }
 
 /** Whether `came` could be what `gone` was turned into: in its place, of another kind, with what was left of it. */
 function turnedInto(gone: Texted, came: Texted, churned: Set<string>): boolean {
@@ -283,6 +284,31 @@ const turned: Shape = ({ removed, added, churned }) => {
   ]
 }
 
+/** By block, those of `cames` that may stand directly after it, in their order. */
+function byWhatIsBefore(cames: Texted[], churned: Set<string>): Map<string, Texted[]> {
+  const after = new Map<string, Texted[]>()
+  for (const came of cames) {
+    if (!came.place) continue
+    for (const id of new Set(directlyBefore(came.place, churned))) {
+      const held = after.get(id)
+      if (held) held.push(came)
+      else after.set(id, [came])
+    }
+  }
+  return after
+}
+
+/** The links from a fenced paragraph to what of it went on after the code block made of its fence. */
+function restAfter(gone: Texted, cames: Texted[], code: Block, opening: string, churned: Set<string>): Link[] {
+  if (!gone.run.text.startsWith(opening)) return []
+  const rest = cames.filter((came) => {
+    const start = gone.run.text.slice(0, gone.run.text.length - came.run.text.length)
+    return start.replace(/\s$/, "") === opening && came.place && rightAfter(came.place, code.id, churned)
+  })
+  if (!rest.length || !tookPlace(gone.id, code.place as Place, gone.place, churned)) return []
+  return rest.flatMap((came) => fromEnd(gone.run, came.run))
+}
+
 /**
  * "```" and a language typed at the start of a paragraph: a code block takes its place, and the rest of the
  * text goes into a new paragraph after that.
@@ -293,20 +319,15 @@ const fenced: Shape = ({ removed, added, churned }) => {
     (gone) => gone.run.text.startsWith("```") && prop(gone, "sys:flavour") === "affine:paragraph",
   )
   if (!fences.length) return []
-  const cames = withText(added)
+  const after = byWhatIsBefore(withText(added), churned)
   return added
     .filter((code) => prop(code, "sys:flavour") === "affine:code")
-    .flatMap((code) =>
-      fences.flatMap((gone) => {
-        if (!code.place || !tookPlace(gone.id, code.place, gone.place, churned)) return []
-        const opening = `\`\`\`${prop(code, "prop:language") ?? ""}`
-        return cames.flatMap((came) => {
-          const start = gone.run.text.slice(0, gone.run.text.length - came.run.text.length)
-          if (start.replace(/\s$/, "") !== opening) return []
-          return came.place && rightAfter(came.place, code.id, churned) ? fromEnd(gone.run, came.run) : []
-        })
-      }),
-    )
+    .flatMap((code) => {
+      const cames = after.get(code.id)
+      if (!cames || !code.place) return []
+      const opening = `\`\`\`${prop(code, "prop:language") ?? ""}`
+      return fences.flatMap((gone) => restAfter(gone, cames, code, opening, churned))
+    })
 }
 
 const SHAPES: Shape[] = [split, splitOfCollapsed, pasteAtCursor, join, turned, fenced]
