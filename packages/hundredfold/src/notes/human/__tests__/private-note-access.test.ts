@@ -251,6 +251,11 @@ describe("a private note, asked for on a real gateway", () => {
       const reply = await world.ask(method, url, reader.headers, bodyFor(route, marked.copy));
       if (reply.status < 300) { shown.add(route); reached.add(route); }
     }
+    // A file is sent as a form, which no other write here is.
+    const upload = new FormData();
+    upload.set("file", new Blob(["neutral"]), "neutral.txt");
+    const added = await world.ask("POST", `/api/human-notes/${ids.note}/files`, owner.headers, upload);
+    if (added.status < 300) { shown.add("/api/human-notes/:/files"); reached.add("/api/human-notes/:/files"); }
     // A chat that acts for nobody reads the open note, and a closed department's chat the one opened to it.
     const chat = (name: string): Reader => world.chats.find((reader) => reader.name === name)!;
     for (const [name, about] of [["a cron job's chat", "openRead"], ["a chat of a closed department's agent", "sealedRead"]] as const) {

@@ -1,3 +1,4 @@
+import { sweepNoteFiles } from "../notes/human/files.js";
 import { resumeHoldChecks, startHoldCheck } from "../sessions/held/check/start.js";
 import { setHoldCheckStarter } from "../sessions/held/turn-gate.js";
 import http from "node:http";
@@ -471,6 +472,16 @@ export async function startGateway(
     try { cleanupOldUploads(30); } catch { /* best-effort */ }
   }, 24 * 60 * 60 * 1000);
   uploadCleanupTimer.unref?.();
+  // A note's files (notes/human/files.ts): an upload that never got into a note goes after a day, as a purged note's do.
+  const sweepNotes = (): void => {
+    try {
+      sweepNoteFiles(initDb(), HUNDREDFOLD_HOME);
+    } catch (error) {
+      logger.warn(`Could not clear out note files: ${String(error)}`);
+    }
+  };
+  sweepNotes();
+  setInterval(sweepNotes, 60 * 60 * 1000).unref();
   // Retention: sweep per-session Codex CODEX_HOME overlays on boot, then daily. An
   // overlay goes once its config.toml (rewritten every turn) is 14 days stale, or —
   // when that stamp is missing — once no session row claims it. The keep-list is

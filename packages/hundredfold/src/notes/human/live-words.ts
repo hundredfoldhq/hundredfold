@@ -1,9 +1,12 @@
-/** The title and the words of a note's document, for search. */
+/** What is read off a note's document as it is stored: its title and words for search, and the files it names. */
 import * as Y from "yjs"
+import { fileSources } from "./file-sources.js"
 
 export interface SearchText {
   title?: string
   body: string
+  /** The sources the document names, recorded with the words (files.ts). */
+  files: string[]
 }
 
 /** Words a block holds as plain values. */
@@ -49,5 +52,9 @@ export function searchText(doc: Y.Doc): SearchText {
   if (page !== undefined) walk(page)
   for (const id of blocks.keys()) walk(id)
   const title = page === undefined ? undefined : blocks.get(page)!.get("prop:title")
-  return { title: title instanceof Y.Text ? title.toString() : undefined, body: words.filter(Boolean).join("\n") }
+  return {
+    title: title instanceof Y.Text ? title.toString() : undefined,
+    body: words.filter(Boolean).join("\n"),
+    files: fileSources(doc),
+  }
 }

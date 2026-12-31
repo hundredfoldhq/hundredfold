@@ -33,6 +33,8 @@ const CHECKED: Array<[string, RouteEntry]> = [
     /api/sessions /api/search/global /api/search/messages /api/search/sessions /api/auto-dispatch/sessions`),
   ...list("checked", "a record that names the chat it is about", `
     /api/work-items/:/sessions /api/decisions/: /api/cron/:/runs /api/callback-deliveries/dead-letter /api/hooks/runs`),
+  ...list("checked", "a note's pictures and files, for who may read the note and, to add one, who may edit it", `
+    /api/human-notes/:/files /api/human-notes/:/files/:`),
   ...list("checked", "a board member's own chats", `
     /api/member/chats /api/member/chats/:`),
 ];
