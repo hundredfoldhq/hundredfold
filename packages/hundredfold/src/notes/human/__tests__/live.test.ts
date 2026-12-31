@@ -1,5 +1,5 @@
 /** The live document: written in time, folded, let go, its tree kept sound, and what a listener is told. */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { findBreaks } from "../repair.js"
@@ -660,6 +660,23 @@ describe("a note whose tree cannot be read or mended", () => {
     })
     live.close()
     expect(textOf(onDisk(db, two.id), "first").toString()).toBe("unwritten")
+  })
+
+  it("is written and opened when its words cannot be read for search", async () => {
+    const { id, note, page } = await fresh()
+    const unreadable = vi.spyOn(Y.Text.prototype as { toString(): string }, "toString").mockImplementation(() => {
+      throw new Error("broken")
+    })
+    onTestFinished(() => unreadable.mockRestore())
+    page.send(note, type("kept"))
+    await pass(250)
+    note.release()
+    live.close()
+    live = createLiveNotes(db)
+    const again = live.open(id)
+    unreadable.mockRestore()
+    expect(textOf(onDisk(db, id), "first").toString()).toBe("kept")
+    expect(textOf(loaded(again), "first").toString()).toBe("kept")
   })
 
   it("lets nothing out of the repair timer", async () => {

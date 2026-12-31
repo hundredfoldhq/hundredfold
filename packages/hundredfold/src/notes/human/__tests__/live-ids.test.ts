@@ -85,6 +85,15 @@ const HOSTILE: Record<string, (doc: Y.Doc) => void> = {
   "a card that points at a bad element, as plain data": setting("affine:embed-linked-doc", "prop:params", () => ({ elementIds: [BAD] })),
   "a link that points at a bad block": link({ blockIds: [BAD] }),
   "a link that points at a bad row": link({ databaseRowId: BAD }),
+  "a database whose view orders a bad card": setting("affine:database", "prop:views", () => Y.Array.from([
+    map({ groupProperties: Y.Array.from([map({ key: "a", manuallyCardSort: Y.Array.from([BAD]) })]) })])),
+  "a database view with a bad card, as plain data": setting("affine:database", "prop:views", () =>
+    [{ groupProperties: [{ key: "a", manuallyCardSort: [BAD] }] }]),
+  "an XML text as a setting": (doc) => void blocks(doc).get("first")!.set("prop:other", new Y.XmlText()),
+  "an XML element inside a text": (doc) => textOf(doc, "first").insertEmbed(0, new Y.XmlElement("p")),
+  "an XML fragment in a list": (doc) =>
+    void blocks(doc).get("first")!.set("prop:other", Y.Array.from([new Y.XmlFragment()])),
+  "an XML hook as a title": (doc) => void blocks(doc).get("note")!.set("prop:title", new Y.XmlHook("x")),
   "an element under a bad id": (doc) => void elements(doc).set(BAD, element(BAD)),
   "an element that says another id": (doc) => void elements(doc).set("e1", element(BAD)),
   "an element that is plain data": (doc) => void elements(doc).set("e1", { id: BAD } as never),
@@ -149,6 +158,8 @@ describe("an update with an id that is not plain, or a shape a note may not have
       (doc: Y.Doc) => void addBlock(doc, "view", "affine:surface-ref", "note", { "prop:reference": "" }),
       (doc: Y.Doc) => void addBlock(doc, "table", "affine:database", "note", { "prop:cells": map({ first: new Y.Map() }) }),
       link({ mode: "page", blockIds: ["first"], elementIds: ["g"] }),
+      (doc: Y.Doc) => void addBlock(doc, "board", "affine:database", "note", { "prop:views": Y.Array.from([
+        map({ groupProperties: Y.Array.from([map({ key: "a b", manuallyCardSort: Y.Array.from(["first"]) })]) })]) }),
     ]
     for (const edit of good) expect(page.send(note, (doc) => doc.transact(() => edit(doc)))[0]).toHaveProperty("seq")
     note.release()

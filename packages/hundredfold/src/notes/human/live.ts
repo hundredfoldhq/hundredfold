@@ -228,7 +228,7 @@ class Note {
     private readonly forget: () => void,
   ) {
     this.load()
-    this.indexed = searchText(this.doc)
+    this.indexed = this.words()
   }
 
   /* ── Loading and letting go ─────────────────────────────────────────────── */
@@ -332,15 +332,28 @@ class Note {
     return true
   }
 
+  /**
+   * The words for search, or nothing if they cannot be read. That never stops the note being written or opened: search
+   * keeps what it last had.
+   */
+  private words(): SearchText | undefined {
+    try {
+      return searchText(this.doc)
+    } catch (error) {
+      logger.warn(`The words of note ${this.id} could not be read for search: ${String(error)}`)
+      return undefined
+    }
+  }
+
   /** What is waiting, in one transaction. False for a note purged meanwhile. */
   private commitToDisk(): boolean {
-    const text = searchText(this.doc)
+    const text = this.words()
     const written = writeParts(this.db, this.id, {
       update: Y.mergeUpdates(this.unwritten),
       by: this.writtenBy,
       search: isDeepStrictEqual(text, this.indexed) ? undefined : text,
     })
-    if (written) this.indexed = text
+    if (written && text) this.indexed = text
     return written
   }
 

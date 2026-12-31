@@ -1,7 +1,8 @@
 /**
  * What may be in a note's document. Block and canvas element ids are letters, digits, `-` and `_`, and the places that
  * hold them have the types the editor gives them. So do a block's kind and size, which are read as words. What refers to
- * an id from elsewhere is held to the same (`live-refs.ts`).
+ * an id from elsewhere is held to the same (`live-refs.ts`). The only shared types are the three the editor makes: maps,
+ * lists and texts.
  *
  * The check reads what Yjs made of an update, not the update itself: every item a transaction added, where it went and
  * what it is linked to. So no way of writing an update can make it read as one thing and integrate as another. The same
@@ -140,9 +141,17 @@ function referenceAbove(doc: Y.Doc, item: Y.Item, known: Known): Touched | null 
 const linksSoundly = ({ content }: Y.Item): boolean =>
   !(content instanceof Y.ContentFormat) || content.key !== "reference" || linkIsSound(content.value)
 
+/** By constructor: a text of XML is a `Y.Text` too, and reading it turns what it holds into words, which can throw. */
+const SHARED = new Set<unknown>([Y.Map, Y.Array, Y.Text])
+
+/** A note has no documents inside it, and no shared type the editor does not make. */
+function isForeign({ content }: Y.Item): boolean {
+  if (content instanceof Y.ContentType) return !SHARED.has(content.type.constructor)
+  return content instanceof Y.ContentDoc
+}
+
 function itemIsSound(doc: Y.Doc, item: Y.Item, known: Map<Y.AbstractType<unknown>, Role>): boolean {
-  // A note has no documents inside it.
-  if (item.content instanceof Y.ContentDoc) return false
+  if (isForeign(item)) return false
   if (!sameList(item, item.left) || !sameList(item, item.right)) return false
   const parent = item.parent as Y.AbstractType<unknown>
   return mayHold(roleOf(doc, parent, known), parent, item)

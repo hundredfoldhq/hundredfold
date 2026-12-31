@@ -1,7 +1,8 @@
 /**
  * What an id may be, and where the editor keeps one to refer to a block or element elsewhere: the members of a group, a
- * mind map and a frame, a database's rows, a connector's ends, a framed view, and what a link points at. Every one is
- * plain, so that no id that is not stands anywhere in a note. An unset reference is absent or empty.
+ * mind map and a frame, a database's rows and the order of its cards, a connector's ends, a framed view, and the blocks
+ * and elements a link points at. Each is plain. An unset reference is absent or empty. Which other note a link leads to
+ * is not a block or element id, and is not read.
  *
  * A reference is read one level deep, never walked: an editor decides how deep a value goes.
  */
@@ -12,13 +13,14 @@ const PLAIN_ID = /^[A-Za-z0-9_-]+$/
 /** `__proto__` is plain, but a block under it is lost from any copy made into an ordinary object. */
 export const isPlainId = (id: unknown): id is string => typeof id === "string" && PLAIN_ID.test(id) && id !== "__proto__"
 
-export type Reference = "members" | "rows" | "end" | "one" | "params"
+export type Reference = "members" | "rows" | "cards" | "end" | "one" | "params"
 
 /** By the key of a block, and of a canvas element. */
 export const REFERENCES: Record<"block" | "element", ReadonlyMap<string, Reference>> = {
   block: new Map([
     ["prop:childElementIds", "members"],
     ["prop:cells", "rows"],
+    ["prop:views", "cards"],
     ["prop:reference", "one"],
     ["prop:params", "params"],
   ]),
@@ -56,6 +58,11 @@ const CHECKS: Record<Reference, (value: unknown) => boolean> = {
   // A mind map's members say which of them is above each.
   members: (value) => keyedById(value, (member) => isRef(field(member, "parent"))),
   rows: (value) => keyedById(value),
+  // A database's views, each with the groups it shows and the rows of each group in the order they were put.
+  cards: (value) =>
+    listed(value)
+      .flatMap((view) => listed(field(view, "groupProperties")))
+      .every((group) => listed(field(group, "manuallyCardSort")).every(isRef)),
   end: (value) => isRef(field(value, "id")),
   one: isRef,
   params: (value) =>
