@@ -2,7 +2,7 @@ import path from "node:path";
 import { isUnderRoot, LEGACY_REMOTE_STAGE_DIR_NAME, REMOTE_STAGE_DIR_NAME } from "./remote-target.js";
 import { nameAliases } from "./codename.js";
 import { grantRunIn, pastKeywords } from "../work-grants/grant-line.js";
-import { findSelects, readFind, type FindCommand } from "./command-policy-find.js";
+import { findOpens, readFind, selectsByName } from "./command-policy-find.js";
 import { withoutHeredocs } from "./command-policy-heredoc.js";
 import { sshLocalPart, type SshLocalPart } from "./command-policy-ssh.js";
 
@@ -1347,15 +1347,11 @@ function liveDatabaseOpened(command: ScriptCommand, roots: DatabaseRoots, ssh: S
 /** Commands that open none of the files they are given. */
 const NAME_ONLY_TOOLS = new Set(["echo", "printf", "basename", "dirname", "realpath", "readlink"]);
 
-/** Whether `find` opens or removes the files it selects. Unless it selects them by name, reading them as plain bytes is no open. */
-function opensWhatItFinds(find: FindCommand): boolean {
-  if (find.deletes) return true;
-  const byName = find.tests.some((test) => !test.negated);
-  return find.runs.some((run) => {
-    if (!run.some((word) => word.includes("{}"))) return false;
-    const { words } = stripCommandPrefix(run);
-    return byName || !(isReadOnlyCommand(words) || NAME_ONLY_TOOLS.has(commandName(words[0] ?? "")));
-  });
+/** Whether a command line `find` runs opens the files it is given. Unless they are picked by name, reading them as plain bytes is no open. */
+function opensFound(run: readonly string[], byName: boolean): boolean {
+  if (!run.some((word) => word.includes("{}"))) return false;
+  const { words } = stripCommandPrefix(run);
+  return byName || !(isReadOnlyCommand(words) || NAME_ONLY_TOOLS.has(commandName(words[0] ?? "")));
 }
 
 /** The registry file that a `find` in this command opens by finding it, if any. */
@@ -1363,10 +1359,12 @@ function liveDatabaseFound(segment: string, roots: DatabaseRoots): string | unde
   const words = pastGrants(launchedWords(segment)).words;
   if (!/^g?find$/.test(commandName(words[0] ?? ""))) return undefined;
   const find = readFind(words.slice(1));
-  if (!opensWhatItFinds(find)) return undefined;
+  const byName = selectsByName(find.expression);
+  const opens = (run: readonly string[]) => opensFound(run, byName);
+  if (!find.deletes && !find.runs.some(opens)) return undefined;
   for (const start of find.starts) {
     for (const place of placesOf(start, roots)) {
-      const found = registryFilesBelow(place, roots).find(({ below, depth }) => findSelects(find, start.replace(/\/+$/, "") + below, depth, expandsTo));
+      const found = registryFilesBelow(place, roots).find(({ below, depth }) => findOpens(find, start.replace(/\/+$/, "") + below, depth, { matches: expandsTo, opens }));
       if (found) return found.file;
     }
   }

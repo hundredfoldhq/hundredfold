@@ -546,6 +546,33 @@ describe("remote live-database refusal", () => {
     expect(actionOf(command)).toBe("block");
   });
 
+  // `-prune` is true: an action joined to it still runs. It leaves a directory out only where it is surely reached.
+  it.each([
+    `find ${MOUNT} -name 'registry*' -prune -exec sqlite3 {} \\;`,
+    `find ${MOUNT}/sessions -name 'registry.db*' -prune -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -name sessions -path '*/old/*' -prune -o -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -type d -name sessions -empty -prune -o -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -depth -name sessions -prune -o -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -mindepth 2 -name sessions -prune -o -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT} \\( -name .git -o -name node_modules \\) -prune -o -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT} ! \\( -name '*.md' -o -name .git \\) -type f -exec cp {} /tmp \\;`,
+  ])("refuses a find whose expression can reach the registry: %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `find ${MOUNT} -name node_modules -prune -exec rm -rf {} +`,
+    `find ${MOUNT} -name .git -prune -exec cp {} /tmp \\;`,
+    `find ${MOUNT} \\( -name sessions -o -name .git \\) -prune -o -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -name '*.db' -a -name '*.md' -exec sqlite3 {} \\;`,
+    `find ${MOUNT} -name registry.db -false -exec sqlite3 {} \\;`,
+    `find ${MOUNT}/sessions -mindepth 2 -exec sqlite3 {} \\;`,
+    `find ${MOUNT} -mindepth 1 -name sessions -prune -o -type f -exec cp {} /tmp \\;`,
+    `find ${MOUNT} -name '*.db' -exec cp {} /tmp \\; -o -name sessions -prune`,
+  ])("allows a find whose expression cannot reach the registry: %s", (command) => {
+    expect(actionOf(command)).toBe("allow");
+  });
+
   it("still refuses a mount path in a command beside an ssh one", () => {
     expect(actionOf(`ssh gateway true && sqlite3 ${DB}`)).toBe("block");
   });

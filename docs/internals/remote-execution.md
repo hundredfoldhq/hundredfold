@@ -943,7 +943,9 @@ and keep the copies from step 4 for diagnosis.
   names given to `grep` and its kin are not judged. A variable set to plain
   text earlier in the same command is followed (`d=<home>/sessions; sqlite3
   $d/registry.db`), and a `find` is refused when its tests can select the
-  registry under the mount and it deletes or hands on what it finds. It does
+  registry under the mount and it deletes or hands on what it finds (`-o`, `!`,
+  parentheses and `-prune` are followed, and a test it does not read, such as
+  `-size`, may go either way). It does
   not see a `cd` or a variable set by an earlier command, one whose value it
   cannot read from the text (`cd -`, `popd`, `d=$(…)`, a `for` loop's), a brace
   group inside another, what `find … | xargs` passes on, a file named below a
