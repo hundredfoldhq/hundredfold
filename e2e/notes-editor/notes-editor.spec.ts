@@ -970,7 +970,11 @@ test('every menu, toolbar and drag preview of a canvas opens inside the places t
   await expect(page.locator('edgeless-slide-menu edgeless-tool-icon-button').first()).toBeVisible()
   await page.locator('edgeless-slide-menu edgeless-tool-icon-button').first().hover()
   await page.keyboard.press('Escape')
-  await dragOut(page, page.locator('edgeless-shape-tool-button'), [600, 400])
+  await dragOut(page, page.locator('edgeless-shape-tool-button'), [600, 400], async () => {
+    // What is dragged comes with a `<style>` of its own, which is held like the rest.
+    const itsStyle = () => page.evaluate(() => [...document.querySelectorAll('style')].map((style) => style.textContent!).find((text) => text.includes('transition-wrapper')))
+    await expect.poll(itsStyle).toContain(':where(.human-note')
+  })
   await expect.poll(() => drawn(page)).toContain('shape')
   await page.locator('edgeless-note-senior-button edgeless-toolbar-button').click()
   await expect(page.locator('edgeless-note-menu')).toBeVisible()

@@ -6,9 +6,10 @@
  * version of a package cannot bring an original back unnoticed. Web workers are bundled by a build of their own,
  * which needs the plugin too.
  *
- * Two swaps are for another reason, holding the notes editor's styles inside the editor: its components put theirs on
- * the page as they are defined, and are made to hand them to the code that holds them; and the one element it puts on
- * the page with nothing to know it by is given a class.
+ * Three swaps are for another reason, holding the notes editor's styles inside the editor: its components put theirs on
+ * the page as they are defined, and are made to hand them to the code that holds them; the canvas's toolbar writes a
+ * `<style>` of its own, which is held on the way in; and the one element the editor puts on the page with nothing to
+ * know it by is given a class.
  */
 import fs from "node:fs";
 
@@ -283,6 +284,17 @@ export const SWAPS = [
     closing: "\n",
     module: "float-class.ts",
     ours: (from) => ({ import: `import { FLOAT_CLASS } from ${from};`, body: "    tip.classList.add(cellCountTipsStyle, FLOAT_CLASS);\n" }),
+  },
+  // The `<style>` the canvas's toolbar gives the thing being dragged out of it.
+  {
+    package: "affine-widget-edgeless-toolbar",
+    file: "draggable/overlay-factory",
+    name: "createShapeDraggingOverlay",
+    oneLine: true,
+    declaration: "  mask.append(styleTag);",
+    closing: "\n",
+    module: "held-overlay-style.ts",
+    ours: (from) => ({ import: `import { heldInTemplate } from ${from};`, body: "  styleTag.textContent = heldInTemplate(styleTag.textContent);\n  mask.append(styleTag);\n" }),
   },
   ...LEFT_OUT,
 ];
