@@ -868,7 +868,7 @@ class Note {
       }
     })
     const unplaced = [...aftermath.unplaced, ...(kept ? failed : writes.flatMap((one) => one.otherwise ?? []))]
-    if (complete && !this.gone) recorder.complete(complete(this.doc))
+    if (complete && this.loaded) recorder.complete(complete(this.loaded))
     this.tellUnplaced(unplaced)
   }
 

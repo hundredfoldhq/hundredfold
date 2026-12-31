@@ -647,6 +647,27 @@ describe("what the live document does with what the step says", () => {
     expect(onDisk(note.id)).toEqual({ task: "milk" })
   })
 
+  it("reports them too where the note cannot even be read again just then", () => {
+    const { note, late } = twoWaiting()
+    const told: Unplaced[] = []
+    for (const who of [BEN, AGENT]) note.listen({ unplaced: (items) => void told.push(...items) }, who)
+    const prepare = db.prepare.bind(db)
+    let broken = false
+    const reads = vi.spyOn(db, "prepare").mockImplementation(((source: string) => {
+      if (broken && source.startsWith("SELECT state FROM human_note_docs")) throw new Error("disk I/O error")
+      return prepare(source)
+    }) as typeof db.prepare)
+    vi.spyOn(db, "transaction").mockImplementationOnce(() => {
+      broken = true
+      throw new Error("disk I/O error")
+    })
+    apply(note, late)
+    expect(told.map(({ by, text }) => [by, text])).toEqual([[BEN, " eggs"], [AGENT, " jam"]])
+    reads.mockRestore()
+    vi.advanceTimersByTime(5_000)
+    expect(onDisk(note.id)).toEqual({ task: "milk" })
+  })
+
   it("adds it to the record, so that undoing a late replacement gives the words once", async () => {
     const note = fresh()
     const cam = new Page(note)
