@@ -2,10 +2,10 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { wireHeader } from "../../shared/wire-names.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { getUserById } from "../../accounts/users.js";
-import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { operatorMode } from "../operator-mode.js";
+import { personSlots, Visibility } from "./readable.js";
 import { ownPersonalBoardOf, recordMarks } from "./marks.js";
 import { employeeStanding, memberEmployeePerson } from "./personal-employees.js";
 import { runOwner } from "./run-sessions.js";
@@ -53,7 +53,8 @@ const MEMBER_BOARD_NOTICE = (board: string): string =>
 function toldBoards(db: DatabaseType, boards: string[], viewer: string | undefined): string[] {
   const owner = viewer && boards.length > 0 ? runOwner(db, viewer) : undefined;
   if (owner === undefined) return boards;
-  const visibility = ownerVisibility(db, owner);
+  // Not `ownerVisibility`, whose module extends `Visibility` as it loads: this one is loaded from inside readable.ts's own imports.
+  const visibility = new Visibility(db, { kind: "person", slots: personSlots(db, memberIdOf(owner)) });
   return boards.filter((board) => visibility.canReadBoard(board));
 }
 
