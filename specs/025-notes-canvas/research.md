@@ -333,10 +333,31 @@ React file.
   frame's title opens to be typed over and a dropped file is written. `read-only.ts` refuses the events that lead to
   an edit. It holds the editor still; who may change a note is for the gateway to decide.
 
+**Why the editor's styles are not held with `@scope`** (T004). The plan first wrapped them in `@scope (.human-note)`.
+
+- Browsers we support that have no `@scope`: Firefox 128 to 140 (ESR 140 among them), Chrome and Edge 111 to 117, Safari and
+  iOS 16.4 to 17.3. About 2.2% of use (caniuse-lite 1.0.30001809, from Tailwind 4's floor: Safari 16.4, Chrome 111, Firefox
+  128). The editor would be wholly unstyled there.
+- Safari and iOS 26.0 to 26.3 have it, but no scoped rule reaches an `input` or a `textarea`
+  ([WebKit bug 305369](https://bugs.webkit.org/show_bug.cgi?id=305369), fixed in 26.4). About 1.25%. Seen on WebKit 26.0,
+  and not on 26.6.
+- In Chromium, Firefox and WebKit a bare selector inside `@scope` no longer matches the scope's own element, nor can it use an
+  ancestor outside, so the editor's selectors would have needed rewriting all the same.
+
+Instead each rule's subject gets `:where(<roots>, <roots> *)` (`styles/hold.ts`). All three engines apply it to inputs, and it
+adds nothing to a rule's weight. What `@scope` alone gives, the nearer scope winning a tie, the editor has no use for. The cost
+is a CSS parser in the editor's download (postcss for the rules, css-tree for the selectors): opening the editor now takes
+3.56 MB, 1.05 MB compressed, about 23 kB of that more than the table above.
+
+A root must not select by part of a `class` value. `[class*="..."]` among the roots made Chromium style everything under any
+element whose class changed again, the app's elements too: 100 ms on a note of 1,000 blocks. The one element that had nothing
+else to be found by is given a class of ours.
+
 **For later tasks**
 
 - T004: one of the app's utility classes, `.border`, matched a class of the editor's and framed its cards. One rule undoes
-  it. Scoping the editor's styles does not stop the app's from reaching in, so the pages need looking at both ways.
+  it. Holding the editor's styles does not stop the app's from reaching in, so a browser test compares the editor with the
+  app's global rules and without, and lists what they are meant to change.
 - T031: under `pnpm dev` the editor does not load (the app itself does). Vite pre-bundles the editor's packages
   without the two steps their sources need. It takes leaving them out of pre-bundling, listing the CommonJS packages
   under them, and running their compile step before React's. A production build is not affected.
@@ -558,7 +579,7 @@ The link, clipboard, adapter, attachment, resource and paragraph files were also
 | Commit | What it fixes | How it reaches us |
 | --- | --- | --- |
 | [`c5d622531`](https://github.com/toeverything/AFFiNE/commit/c5d622531) | A link's scheme was not checked: `normalizeUrl` returned `javascript:` and `data:` addresses as they were, and a card opened its address with `window.open`, without `noopener`. Link previews and footnotes did the same | A link in a stored or pasted note: text links. Bookmark cards and footnotes run the same code, but are not registered yet |
-| [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page | Block ids come from the shared document, which anybody who may edit can write |
+| [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page. Ours writes the id with `CSS.escape` | Block ids come from the shared document, which anybody who may edit can write |
 
 **Left out**
 

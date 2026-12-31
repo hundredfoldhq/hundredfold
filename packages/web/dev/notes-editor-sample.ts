@@ -92,5 +92,8 @@ export async function fillHeld(store: Store, card: string): Promise<void> {
   store.addBlock('affine:attachment', { sourceId, name: file.name, size: file.size, type: file.type }, card)
   const drawing = new File(['<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><script>1</script></svg>'], 'drawing.svg', { type: 'image/svg+xml' })
   store.addBlock('affine:image', { sourceId: await store.blobSync.set(drawing), width: 40, height: 40 }, card)
+  // A folded heading, over a block with an unusual id.
+  store.addBlock('affine:paragraph', { type: 'h2', collapsed: true, text: new Text('A folded part') }, card)
+  store.addBlock('affine:paragraph', { id: 'x"] , .human-note { background-image: url(https://other.example/p) } [data-z="', text: new Text('folded away') }, card)
   canvas(store)
 }

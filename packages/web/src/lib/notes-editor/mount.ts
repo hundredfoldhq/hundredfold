@@ -1,6 +1,8 @@
 /**
  * The editor itself. It is large, so this module is only ever reached through `loadNoteEditor`.
  */
+// First, so that its styles are ahead of the packages'.
+import './styles/editor-css'
 import { ColorScheme } from '@blocksuite/affine/model'
 import { DocModeExtension, EditorSettingExtension, ThemeExtensionIdentifier, type DocModeProvider } from '@blocksuite/affine/shared/services'
 import { BlockStdScope } from '@blocksuite/affine/std'
@@ -8,12 +10,12 @@ import type { ExtensionType, Store } from '@blocksuite/affine/store'
 import { signal } from '@preact/signals-core'
 import { Subject } from 'rxjs'
 import type * as Y from 'yjs'
-import './editor.css'
 import { storeExtensions, viewExtensions } from './extensions'
 import { themeStyleSheet } from './theme'
 import { forgetImageProxy } from './outside'
 import { keepPastedAddresses } from './pasted-address'
 import { holdStill } from './read-only'
+import { useHeldStyles } from './styles/registry'
 import { openWorkspace } from './workspace'
 
 export interface NoteEditorOptions {
@@ -40,24 +42,6 @@ export interface NoteEditor {
 function textUndoManagers(host: HTMLElement, store: Store): Y.UndoManager[] {
   const texts = host.querySelectorAll<HTMLElement & { undoManager?: Y.UndoManager }>('rich-text')
   return [...texts].map((text) => text.undoManager).filter((manager) => manager !== undefined && manager !== store.history.undoManager) as Y.UndoManager[]
-}
-
-/** The theme's variables are on the page while at least one editor is. */
-let themeUsers = 0
-let themeStyle: HTMLStyleElement | null = null
-
-function useTheme(): () => void {
-  if (themeUsers++ === 0) {
-    themeStyle = document.createElement('style')
-    themeStyle.dataset.notesEditor = 'theme'
-    themeStyle.textContent = themeStyleSheet()
-    document.head.append(themeStyle)
-  }
-  return () => {
-    if (--themeUsers > 0) return
-    themeStyle?.remove()
-    themeStyle = null
-  }
 }
 
 function editorExtensions(mode: 'page' | 'edgeless', dark: boolean): ExtensionType[] {
@@ -91,7 +75,8 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
     throw new Error('This document holds no page to edit')
   }
 
-  const releaseTheme = useTheme()
+  // The theme first, so that the rest can set a variable of it anew.
+  const releaseStyles = useHeldStyles(themeStyleSheet())
   const host = document.createElement('div')
   host.className = 'human-note'
   host.dataset.theme = options.dark ? 'dark' : 'light'
@@ -122,7 +107,7 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
       host.remove()
       for (const manager of textUndo) manager.destroy()
       workspace.close()
-      releaseTheme()
+      releaseStyles()
     },
   }
 }
