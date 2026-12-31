@@ -581,6 +581,15 @@ The link, clipboard, adapter, attachment, resource and paragraph files were also
 | [`c5d622531`](https://github.com/toeverything/AFFiNE/commit/c5d622531) | A link's scheme was not checked: `normalizeUrl` returned `javascript:` and `data:` addresses as they were, and a card opened its address with `window.open`, without `noopener`. Link previews and footnotes did the same | A link in a stored or pasted note: text links. Bookmark cards and footnotes run the same code, but are not registered yet |
 | [`233004f86`](https://github.com/toeverything/AFFiNE/commit/233004f86) | A collapsed heading put block ids through `unsafeHTML`, so an id holding markup became elements in the page. Ours writes the id with `CSS.escape` | Block ids come from the shared document, which anybody who may edit can write |
 
+**Carried since, for typing on phones** (section 10, fault B)
+
+| Commit | What it fixes | What ours adds |
+| --- | --- | --- |
+| [`890c440d1`](https://github.com/toeverything/AFFiNE/commit/890c440d1) | A composition is written over the range its first step says it replaces, not at the caret | Nothing is written when nothing was composed; a selection made meanwhile is heard; the range follows what others type; only the letters that differ are written; the note is written before anything is waited for; the caret stays where the keyboard left it |
+
+Their later change to the same file (`6fbc24ec4` and the ones before it) rewrites it around the input bridge of their own
+Android app, and was not carried.
+
 **Left out**
 
 | Commit | What it is | Why |
@@ -602,3 +611,97 @@ editor). These are the ones the editor adds; the rest were there already.
 | `minimatch` | moderate | Matches block names that the code defines |
 | `css-what` | moderate | Used by the build's style compiler, on our own styles |
 | `katex`, `remark-math`, `micromark-extension-math` | low | Needs a page that is already open to prototype pollution |
+
+## 10. On phones and in the desktop app (T007)
+
+Tried on the editor's development page (`?try=1` adds Undo, Redo, Page and Canvas, room for the keyboard, and a notice
+when a phone has closed the page). **No real phone, Mac or Windows machine has been used yet.**
+
+| Stand-in | What it is | What it does not show |
+| --- | --- | --- |
+| Android emulator | Android 14, its web view (Chrome 113, the oldest the app is tested on) and a current Chromium, the AOSP keyboard and an open-source Pinyin keyboard, typed by touching their keys | Gboard and other makers' keyboards, Chrome for Android, a real phone's speed and memory, dictation |
+| Emulated touch | Playwright: an iPhone in WebKit, a Pixel in Chromium | Any keyboard, the on-screen menus, Safari itself |
+| WebKitGTK 2.50 and 2.52 | The Linux app's web view under the app's content security policy, with real X keys and pointer; input methods (Mozc, Pinyin) on 2.52 | The app around it, which could not be built here |
+| Desktop Chromium | Playwright's, with a window of its own, Mozc, Pinyin and dead keys through fcitx5 | Another system's input methods |
+
+| Tried | Android emulator | Emulated iPhone and Pixel | WebKitGTK |
+| --- | --- | --- | --- |
+| Typing, autocorrect, suggestions | Works, in both browsers, with the fixes of rows A and B | Typing works; no keyboard to correct or suggest | Typing works |
+| Chinese through Pinyin | Works | Not tried | Works |
+| Japanese | Not tried | Not tried | Works |
+| Dead keys, dictation | Not tried | Not tried | Neither could be tried |
+| Select with handles | Works with B; after typing, the first press may show the editor's bar without Android's menu, a second press shows it | Not tried | Double click selects |
+| Copy, cut, paste | Fixed (D) | Words, and a selection running across two tasks, are cut; Pixel pastes them back whole, the iPhone's paste cannot be driven. Whole blocks on the iPhone: see below | Works |
+| Undo, redo | The editor offers no control for them: fixed (C) | Works | Works, by keys |
+| Slash menu, a table from it | Fixed (E) | Works | Works |
+| Lists and tasks | Work, by typed shortcuts | Work | Work |
+| Typing in a table | Works; a wide table scrolls sideways | Scrolls sideways | Works |
+| Keyboard over the line typed | The web view shrinks and the line stays in view | No keyboard | None |
+| Scrolling | Works | Not tried by finger | Works |
+| Canvas | Cards were missing (F). Two fingers pan and pinch zooms; one finger draws a selection box and does not pan | Draws; two fingers pan and pinch zooms (real touch points on the Pixel, made-up pointer events on the iPhone) | Draws; wheel pans, Control and wheel zooms |
+| Page closed in the background | Kept after 2 minutes away; a page the system closed said so on return | Not tried | Not a phone |
+
+**How soon a phone closes a page** is not known. It depends on the phone's memory and what else is opened, so the help
+(T075) should say "a phone may close it as soon as you leave", and not give a time.
+
+### Input methods on a desktop
+
+Japanese (Mozc), Chinese (Pinyin) and `´` then `e`, on an empty line, inside a word, over selected words, in a list item,
+a heading, a table cell, a code block and a canvas card, inside a partly bold word and part of a link. In Chromium every
+one wrote the words once and kept bold and links, and a cancelled composition left the text as it was. In WebKitGTK the
+same held for Japanese and Chinese, except that cancelling over selected words deletes them: WebKit removes the selection
+itself before it composes, as it does in a plain editable box. The dead key could not be typed there, in a plain box
+either. Firefox was not tried with a real input method, as the one Playwright drives ignores it; the composition tests
+pass in it. macOS, Windows and dictation were not tried.
+
+### Faults
+
+| | Fault | Cause, and whose | Fix |
+| --- | --- | --- | --- |
+| A | A space at the end of a line was lost while a keyboard composed, and words ran together or doubled | The editor keeps spaces with `white-space-collapse`, unknown before Chrome 114 and Safari 17.4. Editor's | One rule in `editor.css` |
+| B | On Android, moving the caret into a word doubled it, typing into one doubled it, Backspace did not delete, and a long-press selection was lost; in a current Chromium as in the old one | The keyboard composes over words already there. The editor inserts the composed word at the caret, redraws when nothing was typed, hears no selection meanwhile, and reads where to write only after a wait, by when the next composition has begun (`std`, `inline/services/event.ts`). Editor's | A patch to that one file, after AFFiNE's own (section 9). Tested by `composition.spec.ts` |
+| C | No way to undo on a phone | The editor has keys only. Editor's | `undo()` and `redo()` on the editor's handle; the screen (T031) needs buttons |
+| D | Cut and Copy did nothing in the Android app; over plain http a cut took the words and paste put nothing back | The web view refuses `navigator.clipboard.write`; over http there is none and the editor then handles no copy or paste; Android drops the selection before the editor deletes. Editor's | `copy-fallback.ts` puts what the editor would have written, snapshot and all, so blocks, pictures and files come back whole; a picture with no snapshot is not put, and is then not cut. The snapshot's wrapper is repeated there, which the tests that compare blocks after Cut and Paste would catch changing |
+| E | The slash menu never opened on Android | It listens for the key, and the keyboard names none. Editor's | `phone-keys.ts` |
+| F | The canvas drew no cards before Chrome 119 | `Promise.withResolvers`. Editor's | The app's own stand-in for it |
+| G | Code was not coloured in the desktop and mobile apps | The highlighter is WebAssembly, which the apps' policy refuses. Editor's | The highlighter's JavaScript engine |
+
+Left in the fixes of rows B and D:
+
+- A picture selected on its own on the canvas is neither copied nor cut over plain http, or where the write is refused,
+  and nothing says so. Nothing is lost. The editor gives the older way no snapshot to bring it back from.
+- If somebody else replaces several letters with fewer, inside the letters a composition is changing, theirs is written
+  over. More letters, or as many, are kept. Nothing shares a note between two people yet.
+
+Also seen, and left: the editor's formatting bar and Android's own Cut and Copy menu sit in the same place, Android's
+on top. A word the keyboard is still composing is not in the note until it is finished (a space, a stop, a tap
+elsewhere), so the warning before a page closes (FR-032) has to count it.
+
+The caret after adding letters to a word was tried on the Android emulator's own keyboard (web view, over plain
+http): two letters and then a space at the start, in the middle and at the end of a word each landed once, and the
+caret stayed after the last. At the end of a word the keyboard keeps composing, so the note has the letters only from
+the space on.
+
+**Nobody has tried:**
+
+- Cutting whole blocks (selected as blocks, not as text) on an iPhone. Emulated WebKit raises no cut when nothing is
+  selected in the page itself, which is so for selected blocks, over https or plain http: nothing is cut and nothing
+  lost. Today's Notes editor is a plain text area with no such selection, so it has nothing to compare.
+
+### Long notes
+
+Time from a key to the frame after the letter, median of 20 keys, desktop engines on a fast machine shared with other work.
+
+| Blocks | Chromium | WebKit | Firefox |
+| --- | --- | --- | --- |
+| 100 | 20 ms | 33 ms | 46 ms |
+| 300 | 42 ms | 61 ms | 130 ms |
+| 1,000 | 88 ms | 168 ms | 444 ms |
+
+A person feels about 100 ms: from roughly **250 blocks in Firefox, 500 in WebKit and past 1,000 in Chromium**. No phone
+has been timed. In Firefox at 1,000 blocks, changing one letter by script, with no editor code running, took 310 ms in
+an editable page and 7 ms with nothing marked editable: most of the time is Firefox's own, on a large editable area.
+Removing every stylesheet, spell checking, or the drawing of blocks off screen changed little. The editor adds a
+`beforeinput` handler for each line of the note, all of which run on every key (about 30 ms of the 1,000-block time).
+No small fix was found. Recommendation: none for the first release; say in the help that very long notes are slow in
+Firefox.
