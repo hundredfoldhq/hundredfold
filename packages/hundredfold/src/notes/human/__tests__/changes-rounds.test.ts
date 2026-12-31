@@ -610,6 +610,21 @@ describe("undoing a change after others edited", () => {
     TIMEOUT,
   )
 
+  // Known differences from the model, from seeds the runs above do not reach. Each is a stated limit of the module
+  // or a shape the model does not know: nothing here is new if it is found again.
+  it.each([
+    // Words come back inside a word, where what stood before them was erased from its copy. A limit `changes.ts`
+    // states.
+    [11700484, "words back inside a word", /order in b2/],
+    // A join and then a split take an empty block away and put one of another kind in its place. The module reads
+    // that as a change of kind, as `changes.ts` says it does; `looksLikeTurn` only knows a delete and an add, so
+    // the model reads two edits.
+    [11150194, "a join and a split that read as a change of kind", /to deeply equal/],
+    [11350289, "a join and a split that read as a change of kind", /to deeply equal/],
+  ])("seed %i still differs from the model: %s", (seed, _, how) => {
+    expect(() => sequentialRound("mixed", seed, "action")).toThrow(how)
+  })
+
   // Text copied several times over and moved about, then an undo of an undo whose target is gone.
   it("keeps others' text in rounds that once lost some", () => expect(anyOrderRound(80000691)).toBe(true))
 })

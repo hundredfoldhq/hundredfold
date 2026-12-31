@@ -174,7 +174,8 @@ Each change stores which characters it put in, what it took out and from where, 
 
 - **Put back.** Where everything the change altered is still as it left it (the same characters, not only the same words;
   other people may have edited everything else), undo writes what was there before, into the same text objects. It is exact,
-  needs no mark, and so is the undo of that undo. So one person on a note always gets exactly the note back.
+  needs no mark, and so is the undo of that undo. So one person alone on a note gets exactly the note back, as long
+  as its block tree is sound and no block they altered holds a list of maps or texts.
 - **By the rules.** Where somebody else has touched any of it, undo removes the characters that are still there, puts back
   what was taken out, and restores a value only if it is still the one that change set. Others' later typing is untouched.
   The rules are written at the top of `changes.ts`, and checked against a plain model, 2,000 random rounds for each kind.
