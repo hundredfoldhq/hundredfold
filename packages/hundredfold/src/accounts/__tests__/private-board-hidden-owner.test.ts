@@ -52,6 +52,8 @@ async function naming(who: Owner, secret: RegExp): Promise<string[]> {
 
 beforeAll(async () => {
   h = await startWorld();
+  // With memory off its routes answer 404 to everybody, and the sweep below would learn nothing of them.
+  h.context.config.memory = { enabled: true, backend: { type: "mem0", url: "http://127.0.0.1:1", apiKey: "test-key" } };
   a = await makeOwner(h, "a@example.test");
   expect((await confirm(h, a)).status).toBe(200);
   b = await makeOwner(h, "b@example.test");
@@ -73,6 +75,10 @@ beforeAll(async () => {
   await makeBoard(a, "Heron Merger");
   expect((await asOwner(h, a, "PATCH", "/api/departments/plover-cell", { private: true })).status).toBe(200);
   await makeBoard(b, "Osprey Deal");
+  for (const [who, board] of [[a, "heron-merger"], [a, "plover-cell"], [b, "osprey-deal"]] as const) {
+    const saved = await asOwner(h, who, "POST", "/api/memory/entries", { text: "a note", store: `board:${board}` });
+    expect(saved.status, saved.text).toBe(201);
+  }
   // A sub-task moved off the board onto an open one keeps the department it was made in.
   const todo = async (body: Record<string, unknown>) => (await asOwner(h, a, "POST", "/api/work-items", body)).body.workItem.id as string;
   const root = await todo({ title: "Root", department: "heron-merger" });
@@ -178,6 +184,7 @@ describe("a private board, to the owner who is not on it", () => {
     expect(await naming(a, A_BOARDS)).toEqual(expect.arrayContaining([
       "200 /api/departments", "200 /api/departments/heron-merger", "200 /api/org", "200 /api/org/employees/kes", "200 /api/people", "200 /api/people/invites",
       `200 /api/work-items/${movedOff}`, `200 /api/usage/analytics?from=${today}&to=${today}&tz=UTC`,
+      "200 /api/memory/entries", "200 /api/memory/stores", "200 /api/memory/activity",
     ]));
   }, 30_000);
 
