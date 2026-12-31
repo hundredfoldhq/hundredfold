@@ -106,7 +106,10 @@ Nothing shows a note until this stage is reviewed.
       reads it, applies it to the note, checks it, encodes the result and loads that afresh. Only when that has gone well does
       the gateway read and apply it. If the process ends or takes too long, the update is refused and the gateway goes on. An
       update waits for this as one waits for something it lacks: in order for its connection, with its own mark, and with
-      `may` asked again right before it is applied. A note that itself takes long to load has every update tried out.
+      `may` asked again right before it is applied. A note that itself takes long to load has every update tried out, and an
+      update that would take its load past a mark well under the process's own limit is refused, unless it shortens it. Looking
+      at the tree, the repair and the words for search are tried out as well. The recorder is not: taking everything out of a
+      long note is an ordinary act, so it has to be quick itself, and T022 waits for that too.
       Ordinary typing is never sent there; a large paste is, and is measured. The process is started when first needed, holds
       no secret and opens no database, and works from the built package on Windows too.
       **A time budget.** The time the gateway spends on what a person's pages send, and on loading notes for them, is counted
