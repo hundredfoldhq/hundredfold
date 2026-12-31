@@ -9,7 +9,8 @@ import { streamFile } from "../../gateway/byte-range.js"
 import { MultipartUploadError, readMultipartFile, sanitizeUploadFilename } from "../../gateway/files.js"
 import { badRequest, json, matchRoute, notFound } from "../../gateway/route-helpers.js"
 import { appReader, noteAccess, type ActionRequest } from "./access.js"
-import { fileInReach, isPicture, NOTE_FILE_MAX_BYTES, openNoteFile, storeNoteFile } from "./files.js"
+import { logger } from "../../shared/logger.js"
+import { fileInReach, isPicture, NOTE_FILE_MAX_BYTES, openNoteFile, storeNoteFile, WaitingFull, type Upload } from "./files.js"
 
 export type NoteFileRoute = { kind: "upload"; id: string } | { kind: "open"; id: string; source: string }
 
@@ -55,6 +56,22 @@ async function sentFile({ req, res }: Ask): Promise<{ bytes: Buffer; name: strin
   }
 }
 
+/** What a full disk, or a person's full share of it, is called by the file system and by the database. */
+const NO_ROOM = new Set(["ENOSPC", "EDQUOT", "SQLITE_FULL"])
+
+/** Stores it and says so, or says why not. Nothing of it is left behind when it fails. */
+function store({ res, gateway: { db, home } }: Ask, sent: Upload): void {
+  try {
+    const file = storeNoteFile(db, home, sent)
+    return file ? json(res, { file }, 201) : notFound(res)
+  } catch (error) {
+    if (error instanceof WaitingFull) return json(res, { error: error.message }, 429)
+    if (!NO_ROOM.has((error as { code?: string }).code ?? "")) throw error
+    logger.error(`A file of note ${sent.noteId} was not stored: there is no room on the disk`)
+    return json(res, { error: "There is no room on the disk for this file" }, 507)
+  }
+}
+
 async function upload(ask: Ask, noteId: string): Promise<void> {
   if (!mayEdit(ask, noteId)) return notFound(ask.res)
   const sent = await sentFile(ask)
@@ -64,8 +81,7 @@ async function upload(ask: Ask, noteId: string): Promise<void> {
   const slots = ask.slots()
   // The account's own slot where there is one: `@operator` is every owner until the operator's account is confirmed.
   const person = slots.find((slot) => slot.startsWith("user:")) ?? slots[0]!
-  const file = storeNoteFile(ask.gateway.db, ask.gateway.home, { noteId, person, ...sent })
-  return file ? json(ask.res, { file }, 201) : notFound(ask.res)
+  store(ask, { noteId, person, ...sent })
 }
 
 async function open({ req, res, gateway: { db, home }, slots }: Ask, noteId: string, source: string): Promise<void> {

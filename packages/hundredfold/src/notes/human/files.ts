@@ -20,6 +20,8 @@ import { fileKey, sourceOfHash } from "./file-sources.js"
 export const NOTE_FILE_MAX_BYTES = 25 * 1024 * 1024
 /** How long an upload waits for its note to be stored with it. */
 export const NOTE_UPLOAD_WAIT_MS = 24 * 60 * 60 * 1000
+/** What one person may have waiting like that, over all notes. What a note holds in all has no limit. */
+export const NOTE_WAITING_MAX = { files: 200, bytes: 500 * 1024 * 1024 }
 const FOLDER = "human-notes"
 
 /** A file as a page is told of it. */
@@ -79,12 +81,8 @@ function writeBytes(file: string, bytes: Buffer): void {
   createPrivateFile(file, bytes)
 }
 
-/** Records that `person` waits to see this file in the note, unless the note is stored with it already. */
-function awaitFile(db: Database, noteId: string, key: string, person: string, now: number): void {
-  if (db.prepare("SELECT 1 FROM human_note_sources WHERE note_id = ? AND sha256 = ? AND present = 1").get(noteId, key)) return
-  db.prepare("INSERT OR REPLACE INTO human_note_uploads (note_id, sha256, person, at) VALUES (?, ?, ?, ?)")
-    .run(noteId, key, person, new Date(now).toISOString())
-}
+const inNote = (db: Database, noteId: string, key: string): boolean =>
+  db.prepare("SELECT 1 FROM human_note_sources WHERE note_id = ? AND sha256 = ? AND present = 1").get(noteId, key) !== undefined
 
 export interface Upload {
   noteId: string
@@ -95,18 +93,66 @@ export interface Upload {
   person: string
 }
 
-/** Stores an upload with its note. Undefined for a note with no row, and for a purged one. */
-export function storeNoteFile(db: Database, home: string, { noteId, bytes, name, person }: Upload, now = Date.now()): NoteFile | undefined {
+/** The person has as much waiting for a note as one may. The message is for them. */
+export class WaitingFull extends Error {
+  constructor() {
+    super(`You have too much uploaded that is not in a note yet (at most ${NOTE_WAITING_MAX.files} files and `
+      + `${NOTE_WAITING_MAX.bytes / 1024 / 1024} MB at a time). Put it in a note, or try again later: `
+      + "an upload that never gets into a note goes after a day.")
+  }
+}
+
+/** Throws if waiting for this file too would take `person` past what one may have. The same file again never does. */
+function askRoom(db: Database, { noteId, person, bytes }: Upload, key: string, now: number): void {
+  const size = bytes.length
+  if (inNote(db, noteId, key)) return
+  const waiting = db.prepare(`SELECT count(*) AS files, coalesce(sum(f.size), 0) AS bytes FROM human_note_uploads AS u
+    JOIN human_note_files AS f ON f.note_id = u.note_id AND f.sha256 = u.sha256
+    WHERE u.person = ? AND u.at > ? AND NOT (u.note_id = ? AND u.sha256 = ?)`)
+    .get(person, new Date(now - NOTE_UPLOAD_WAIT_MS).toISOString(), noteId, key) as { files: number; bytes: number }
+  if (waiting.files >= NOTE_WAITING_MAX.files || waiting.bytes + size > NOTE_WAITING_MAX.bytes) throw new WaitingFull()
+}
+
+/** Records that `person` waits to see this file in the note, unless the note is stored with it already. */
+function awaitFile(db: Database, noteId: string, key: string, person: string, now: number): void {
+  if (inNote(db, noteId, key)) return
+  db.prepare("INSERT OR REPLACE INTO human_note_uploads (note_id, sha256, person, at) VALUES (?, ?, ?, ?)")
+    .run(noteId, key, person, new Date(now).toISOString())
+}
+
+/** After a store that failed, as on a full disk: nothing of it stays. */
+function dropUnnamed(db: Database, home: string, noteId: string, key: string): void {
+  try {
+    if (db.prepare("SELECT 1 FROM human_note_files WHERE note_id = ? AND sha256 = ?").get(noteId, key)) return
+    fs.rmSync(pathOf(home, noteId, key), { force: true })
+    fs.rmdirSync(folderOf(home, noteId))
+  } catch {
+    // The folder holds other files, or the database cannot be asked: the sweep takes what is left.
+  }
+}
+
+/**
+ * Stores an upload with its note, whole or not at all. Undefined for a note with no row, and for a purged one. Throws
+ * `WaitingFull` past what one person may have waiting.
+ */
+export function storeNoteFile(db: Database, home: string, upload: Upload, now = Date.now()): NoteFile | undefined {
+  const { noteId, bytes, name, person } = upload
   if (!isLive(db, noteId)) return undefined
   const hash = createHash("sha256").update(bytes).digest()
   const key = hash.toString("hex")
   const type = kindOf(bytes)
-  writeBytes(pathOf(home, noteId, key), bytes)
-  db.transaction(() => {
-    db.prepare(`INSERT INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)
-      ON CONFLICT (note_id, sha256) DO UPDATE SET name = excluded.name`).run(noteId, key, name, type, bytes.length)
-    awaitFile(db, noteId, key, person, now)
-  }).immediate()
+  askRoom(db, upload, key, now)
+  try {
+    writeBytes(pathOf(home, noteId, key), bytes)
+    db.transaction(() => {
+      db.prepare(`INSERT INTO human_note_files (note_id, sha256, name, type, size) VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT (note_id, sha256) DO UPDATE SET name = excluded.name`).run(noteId, key, name, type, bytes.length)
+      awaitFile(db, noteId, key, person, now)
+    }).immediate()
+  } catch (error) {
+    dropUnnamed(db, home, noteId, key)
+    throw error
+  }
   return { source: sourceOfHash(hash), name, type, size: bytes.length }
 }
 
@@ -135,7 +181,8 @@ export interface FileCopy {
 
 /**
  * Gives one note its own copy of another's file, for a block that was copied there. False if there is nothing to copy.
- * The caller has asked that the person may open the file where it is, and may edit where it goes.
+ * The caller has asked that the person may open the file where it is, and may edit where it goes. A copy waits as an
+ * upload does, so this too throws `WaitingFull`.
  */
 export function copyNoteFile(db: Database, home: string, { from, to, source, person }: FileCopy, now = Date.now()): boolean {
   const file = openNoteFile(db, home, from, source)
@@ -157,6 +204,7 @@ export function removeNoteFiles(db: Database, home: string, noteId: string): voi
 /**
  * The one place that records which files a note has. Whoever stores a note calls it with what `fileSources` says of the
  * document. `writeParts` does, with the words for search, so the record can be as far behind the stored note as they are.
+ * Whatever is about to give somebody access brings it up to date first: `recordFiles` of the live note.
  */
 export function recordNoteFiles(db: Database, noteId: string, sources: readonly string[]): void {
   const keys = [...new Set(sources.flatMap((source) => fileKey(source) ?? []))].sort()

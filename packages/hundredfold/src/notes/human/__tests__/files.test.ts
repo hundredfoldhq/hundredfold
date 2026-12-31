@@ -2,7 +2,7 @@ import fs from "node:fs"
 import os from "node:os"
 import path from "node:path"
 import { createHash } from "node:crypto"
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
 import type { AccessWorld, NoteOpts } from "./access-world.js"
 
@@ -267,6 +267,144 @@ describe("who may add a file and open one", () => {
     release()
     expect((await sent).status).toBe(404)
     expect(onDisk(other)).toEqual([])
+  })
+})
+
+describe("how much one person may have waiting for a note", () => {
+  /** Rows as that many uploads by `person` would leave, without their bytes. */
+  function waiting(person: string, note: string, count: number, size: number, at = new Date()): void {
+    for (let n = 0; n < count; n++) {
+      const key = createHash("sha256").update(`${person} ${note} ${n} ${size}`).digest("hex")
+      w.h.db.prepare("INSERT INTO human_note_files VALUES (?, ?, 'f', 'application/octet-stream', ?)").run(note, key, size)
+      w.h.db.prepare("INSERT INTO human_note_uploads VALUES (?, ?, ?, ?)").run(note, key, person, at.toISOString())
+    }
+  }
+  const forget = (note: string): void => files.removeNoteFiles(w.h.db, w.h.home, note)
+  // What earlier tests uploaded and never stored waits too, so each of these starts with nothing waiting.
+  beforeEach(() => void w.h.db.prepare("DELETE FROM human_note_uploads").run())
+
+  it("refuses the 201st file in plain words, over all notes, and takes the same file again and another person's", async () => {
+    const [full, other] = [sharedNote(), sharedNote()]
+    try {
+      expect((await upload(editor, full, png("first"))).status).toBe(201)
+      waiting(w.moSlot, full, 199, 1)
+      const refused = await upload(editor, other, png("one too many"))
+      expect([refused.status, refused.body.error]).toEqual([429, expect.stringContaining("at most 200 files and 500 MB at a time")])
+      expect(onDisk(other)).toEqual([])
+      expect((await upload(editor, full, png("first"))).status).toBe(201)
+      expect((await upload(w.op.cookie, other, png("one too many"))).status).toBe(201)
+      // One that is put in a note no longer waits.
+      await storeWith(full, sourceOf(png("first")))
+      expect((await upload(editor, other, png("room again"))).status).toBe(201)
+    } finally {
+      forget(full)
+      forget(other)
+    }
+  })
+
+  it("refuses what would take them past 500 MB, and counts nothing that has waited a day", async () => {
+    const note = sharedNote()
+    const bytes = png("by size")
+    try {
+      waiting(w.moSlot, note, 1, files.NOTE_WAITING_MAX.bytes - bytes.length + 1)
+      expect((await upload(editor, note, bytes)).status).toBe(429)
+      w.h.db.prepare("UPDATE human_note_uploads SET at = ? WHERE note_id = ?").run(new Date(Date.now() - DAY - 1000).toISOString(), note)
+      expect((await upload(editor, note, bytes)).status).toBe(201)
+      forget(note)
+      waiting(w.moSlot, note, 1, files.NOTE_WAITING_MAX.bytes - bytes.length)
+      expect((await upload(editor, note, bytes)).status).toBe(201)
+    } finally {
+      forget(note)
+    }
+  })
+
+  it("holds a copy to the same limit", async () => {
+    const [from, to] = [sharedNote(), sharedNote()]
+    await upload(w.op.cookie, from, png("to copy"))
+    try {
+      waiting(w.moSlot, to, files.NOTE_WAITING_MAX.files, 1)
+      expect(() => files.copyNoteFile(w.h.db, w.h.home, { from, to, source: sourceOf(png("to copy")), person: w.moSlot }))
+        .toThrow(files.WaitingFull)
+    } finally {
+      forget(to)
+    }
+  })
+
+  it.each([
+    ["writing the bytes", (): void => {
+      vi.spyOn(fs, "fsyncSync").mockImplementationOnce(() => { throw Object.assign(new Error("full"), { code: "ENOSPC" }) })
+    }],
+    ["recording them", (): void => {
+      w.h.db.exec("CREATE TEMP TRIGGER full BEFORE INSERT ON human_note_uploads BEGIN SELECT RAISE(ABORT, 'full'); END")
+    }],
+  ])("leaves nothing of an upload that fails while %s", async (when, breaks) => {
+    const note = sharedNote()
+    breaks()
+    try {
+      const failed = await upload(w.op.cookie, note, png("no room"))
+      expect(failed.status).toBe(when === "writing the bytes" ? 507 : 500)
+    } finally {
+      vi.restoreAllMocks()
+      w.h.db.exec("DROP TRIGGER IF EXISTS temp.full")
+    }
+    expect(fs.existsSync(path.join(w.h.home, "human-notes", note))).toBe(false)
+    expect(w.h.db.prepare("SELECT count(*) FROM human_note_files WHERE note_id = ?").pluck().get(note)).toBe(0)
+    expect((await upload(w.op.cookie, note, png("no room"))).status).toBe(201)
+  })
+})
+
+describe("the list of files before somebody is given access", () => {
+  const bytes = png("just removed")
+  const by = { person: "@operator" }
+
+  /** A note with the picture uploaded and stored in it, then taken out in the same second: the list still names it. */
+  async function justRemoved(faults: Parameters<typeof helper.testNotes>[1] = {}) {
+    const note = sharedNote()
+    await upload(w.op.cookie, note, bytes)
+    const notes = helper.testNotes(w.h.db, faults)
+    const held = notes.open(note)
+    await held.write(by, helper.writing((doc) => {
+      blocks.writeStart(doc)
+      blocks.addBlock(doc, "picture", "affine:image", "note", { "prop:sourceId": sourceOf(bytes) })
+      return { result: undefined }
+    }), () => true)
+    await held.write(by, helper.writing((doc) => {
+      doc.transact(() => {
+        blocks.children(doc, "note").delete(0, blocks.children(doc, "note").length)
+        blocks.blocks(doc).delete("picture")
+      })
+      return { result: undefined }
+    }), () => true)
+    return { note, notes, held }
+  }
+
+  it("is brought up to date by one call, which answers once it is stored", async () => {
+    const { note, notes, held } = await justRemoved()
+    try {
+      // The words are read at most once a second, so the reader would still be given it.
+      expect((await open(reader, note, sourceOf(bytes))).status).toBe(200)
+      expect(await held.recordFiles(by)).toEqual({ recorded: true })
+      expect((await open(reader, note, sourceOf(bytes))).status).toBe(404)
+      expect(await held.recordFiles(by)).toEqual({ recorded: true })
+    } finally {
+      held.release()
+      await notes.close()
+    }
+  })
+
+  it("is not said to be up to date while the helper cannot read the note", async () => {
+    let dead = false
+    const { note, notes, held } = await justRemoved({ dies: () => (dead ? { how: "crash" as const } : undefined) })
+    dead = true
+    try {
+      expect(await held.recordFiles(by)).toEqual({ refused: expect.any(String) })
+      // Those who have access already are served what the list has.
+      expect((await open(reader, note, sourceOf(bytes))).status).toBe(200)
+    } finally {
+      dead = false
+      held.release()
+      await notes.close()
+    }
   })
 })
 

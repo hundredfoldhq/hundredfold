@@ -66,11 +66,13 @@ address of the file, are the editor's own name for the same hash: base64 that is
 
 **`human_note_sources`** (`note_id`, `sha256`, `present`): every file the note has been stored with, and whether it is in it
 now. Read off the document with the note's words for search and written with them, so it can be a moment behind what is
-stored; while it may be (`words_behind`), none of the note's uploads are dropped.
+stored; while it may be (`words_behind`), none of the note's uploads are dropped. Whatever is about to give somebody
+access to a note first brings the list up to date (`recordFiles` of the live note), and gives it only once that is done.
 
 **`human_note_uploads`** (`note_id`, `sha256`, `person`, `at`): who has uploaded a file the note has not been stored with
 since. They alone are given it until then. A row goes when the note is stored with the file, or after a day. A file no note
-was ever stored with goes with its last row.
+was ever stored with goes with its last row. The rows of one person are what is counted against the most they may have
+waiting (contracts/gateway.md).
 
 ## History
 
