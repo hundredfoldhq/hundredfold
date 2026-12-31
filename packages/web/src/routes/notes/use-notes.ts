@@ -3,10 +3,11 @@ import { api } from "@/lib/api"
 import { queryKeys } from "@/lib/query-keys"
 import type { CreateNoteInput } from "./types"
 
-export function useNotes(query = "") {
+export function useNotes(query = "", enabled = true) {
   return useQuery({
     queryKey: queryKeys.notes.list(query),
     queryFn: () => api.listNotes(query || undefined),
+    enabled,
   })
 }
 export function useNote(path: string | null) {

@@ -5,85 +5,10 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
-import { gatewayToken } from '../chat-grid-drop/chat-grid-drop.helpers'
+import { expect, test } from '@playwright/test'
+import { NOTES, PHONE, alpha, beta, gamma, cell, drag, groups, open, pane, row, seedNotes, shown, strip, tab, tabsOf } from './notes-app'
 
-const DESKTOP = { width: 1440, height: 900 }
-const PHONE = { width: 390, height: 844 }
-const LAYOUT_KEY = 'hundredfold-chat-split-layout'
-
-/** Titles and text that appear nowhere in the files' names, so a search of the browser's storage can tell. */
-const NOTES = [
-  { file: 'product/alpha.md', title: 'Harvest calendar', body: 'Pick the early apples before the frost.' },
-  { file: 'product/beta.md', title: 'Lantern workshop', body: 'Order paper and cane for twenty lanterns.' },
-  { file: 'research/gamma.md', title: 'Tide tables', body: 'Low water comes later every day.' },
-]
-const tabId = (file: string) => `note:knowledge/${file}`
-const [alpha, beta, gamma] = NOTES.map((note) => tabId(note.file)) as [string, string, string]
-
-interface Group { id: string; tabs: string[]; activeTab: string; previewTab?: string; previewNote?: string }
-
-function writeNote(file: string, title: string, body: string): void {
-  const target = path.join(process.env.HUNDREDFOLD_VERIFY_HOME!, 'knowledge', file)
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, `# ${title}\n\n${body}\n`)
-}
-
-test.beforeEach(() => {
-  for (const note of NOTES) writeNote(note.file, note.title, note.body)
-})
-
-async function open(browser: Browser, { viewport = DESKTOP, at }: { viewport?: { width: number; height: number }; at?: string } = {}) {
-  // No service worker: it would answer before a test's stand-in route could.
-  const context = await browser.newContext({ viewport, screen: viewport, serviceWorkers: 'block', extraHTTPHeaders: { authorization: `Bearer ${gatewayToken()}` } })
-  await context.addInitScript(() => {
-    localStorage.setItem('hundredfold-onboarded', 'true')
-    localStorage.setItem('hundredfold-chat-list-open', 'true')
-  })
-  const page = await context.newPage()
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
-  await page.goto('/', { waitUntil: 'networkidle' })
-  // The sandbox's three idle chats (scripts/hundredfold-sandbox.sh --seed).
-  const listed = await (await page.request.get('/api/sessions')).json() as { sessions?: Array<{ id: string }> } | Array<{ id: string }>
-  const chat = (Array.isArray(listed) ? listed : listed.sessions!)[0]!.id
-  if (viewport === PHONE) await page.goto(at ?? '/notes/all', { waitUntil: 'networkidle' })
-  else {
-    await page.goto(at ?? `/?session=${chat}`, { waitUntil: 'networkidle' })
-    if (!at) {
-      await page.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true }).click()
-      await expect(sidebar(page)).toBeVisible()
-    }
-  }
-  return { context, page, chat, errors }
-}
-
-const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Notes' })
-const row = (page: Page, title: string) => sidebar(page).getByRole('link', { name: new RegExp(title) })
-const tab = (page: Page, id: string) => page.locator(`[data-pane-tab-id="${id}"]`)
-const cell = (page: Page, id: string) => page.locator(`[data-pane-tab-cell="${id}"]`)
-const strip = (page: Page, groupId: string) => page.locator(`[data-pane-tab-group="${groupId}"]`)
-
-async function groups(page: Page): Promise<Group[]> {
-  return page.evaluate((key) => {
-    const walk = (node: { type?: string; children?: unknown[] } | null): unknown[] => (!node ? [] : node.type === 'group' ? [node] : (node.children ?? []).flatMap((child) => walk(child as never)))
-    return walk((JSON.parse(localStorage.getItem(key) ?? 'null') as { root: never } | null)?.root ?? null)
-  }, LAYOUT_KEY) as Promise<Group[]>
-}
-const tabsOf = async (page: Page) => (await groups(page)).map((group) => group.tabs)
-
-/** A real pointer drag, which every engine turns into the browser's own drag and drop. */
-async function drag(page: Page, from: Locator, to: Locator, at: { x: number; y: number } = { x: 0.5, y: 0.5 }) {
-  const source = (await from.boundingBox())!
-  await page.mouse.move(source.x + source.width / 2, source.y + source.height / 2)
-  await page.mouse.down()
-  await page.mouse.move(source.x + source.width / 2 + 12, source.y + source.height / 2 + 12, { steps: 4 })
-  const target = (await to.boundingBox())!
-  await page.mouse.move(target.x + target.width * at.x, target.y + target.height * at.y, { steps: 12 })
-  await page.mouse.move(target.x + target.width * at.x + 1, target.y + target.height * at.y + 1, { steps: 2 })
-  await page.mouse.up()
-}
-const pane = (page: Page, key: string) => page.locator(`[data-chat-grid-pane="${key}"]`)
+test.beforeEach(seedNotes)
 
 test.describe('the Tabs table', () => {
   test('a click previews a note in italics; the next takes its place, and never a chat\'s (mouse)', async ({ browser }) => {
@@ -93,7 +18,7 @@ test.describe('the Tabs table', () => {
     await expect(tab(page, alpha)).toContainText('Harvest calendar')
     await expect(cell(page, alpha)).toHaveAttribute('data-preview', 'true')
     await expect(tab(page, alpha).locator('[data-pane-tab-title]')).toHaveCSS('font-style', 'italic')
-    await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Harvest calendar')
+    await expect(shown(page)).toHaveText('Harvest calendar')
 
     await row(page, 'Lantern workshop').click()
     await expect(tab(page, beta)).toContainText('Lantern workshop')
@@ -132,6 +57,7 @@ test.describe('the Tabs table', () => {
     const { context, page, chat } = await open(browser)
 
     await row(page, 'Lantern workshop').click()
+    await page.getByRole('button', { name: 'Edit Markdown' }).click()
     await page.getByRole('textbox', { name: 'Note title' }).click()
     await page.keyboard.press('End')
     await expect(cell(page, beta)).toHaveAttribute('data-preview', 'true')
@@ -294,7 +220,7 @@ test.describe('what a tab is called and what is kept', () => {
     test(`the old link ${address} opens the note's tab`, async ({ browser }) => {
       const { context, page } = await open(browser, { at: address })
       await expect(tab(page, alpha)).toContainText('Harvest calendar')
-      await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Harvest calendar')
+      await expect(shown(page)).toHaveText('Harvest calendar')
       await context.close()
     })
   }
@@ -315,7 +241,7 @@ test.describe('what a tab is called and what is kept', () => {
   test('on a phone a note opens in the row of tabs, can be closed there, and Back returns to the list', async ({ browser }) => {
     const { context, page, errors } = await open(browser, { viewport: PHONE })
     await page.getByRole('link', { name: /Harvest calendar/ }).click()
-    await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Harvest calendar')
+    await expect(shown(page)).toHaveText('Harvest calendar')
     const strip = page.locator('[data-mobile-session-tabs]')
     await expect(strip.getByRole('tab', { name: /Harvest calendar/ })).toHaveAttribute('aria-selected', 'true')
 

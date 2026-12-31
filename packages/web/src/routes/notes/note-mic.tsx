@@ -7,7 +7,8 @@ import { classifyMicGesture, MIC_HOLD_THRESHOLD_MS } from "@/lib/mic-gesture"
 import { cn } from "@/lib/utils"
 import { InlineMessage } from "@/components/ui/inline-message"
 
-export function NoteMic({ onTranscript }: { onTranscript: (text: string) => void }) {
+/** Dictation into the note. It is offered in the editor, and stays until what it has started is over. */
+export function NoteMic({ offered, onTranscript }: { offered: boolean; onTranscript: (text: string) => void }) {
   const stt = useStt(onTranscript)
   const downAtRef = useRef<number | null>(null)
   const toggleActiveRef = useRef(false)
@@ -71,6 +72,9 @@ export function NoteMic({ onTranscript }: { onTranscript: (text: string) => void
       : stt.state === "transcribing"
         ? "Transcribing…"
         : "Voice input"
+
+  // Left while recording or transcribing, it stays: unmounting would drop the words.
+  if (!offered && stt.state === "idle") return null
 
   return (
     <>
