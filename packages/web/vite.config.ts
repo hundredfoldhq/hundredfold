@@ -7,6 +7,7 @@ import path from 'node:path'
 import { CODENAME } from '../hundredfold/src/shared/codename-constant'
 import { blankAffineLogos, shippedCodeCheck } from '../hundredfold/scripts/shipped-code-check.mjs'
 import { swapFunctions } from '../hundredfold/scripts/swap-functions.mjs'
+import { notesEditorDevDeps } from './vite.notes-editor-dev'
 import { notesEditorStyles } from './vite.notes-editor-styles'
 
 /**
@@ -21,7 +22,8 @@ export function notesEditorSources(): PluginOption[] {
     name: 'hundredfold-notes-editor-sources',
     enforce: 'pre',
     transform(code, id) {
-      if (!editorSource.test(id)) return
+      // The dev server's ids carry a version after a `?`.
+      if (!editorSource.test(id.split('?')[0])) return
       return transformWithEsbuild(code, id, { target: 'es2022', tsconfigRaw: { compilerOptions: { useDefineForClassFields: false } } })
     },
   }
@@ -303,6 +305,7 @@ export default defineConfig(() => {
       }),
     ],
     resolve: { alias: appAliases },
+    optimizeDeps: notesEditorDevDeps(__dirname),
     // A worker is bundled apart from the app, and would get the editor's packages as published.
     worker: { plugins: () => [shippedCodeCheck(), ...notesEditorSources()] },
     build: {
