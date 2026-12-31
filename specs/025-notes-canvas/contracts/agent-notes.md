@@ -73,7 +73,7 @@ Each takes the one that loses nothing.
 | a block the agent removed that somebody has since moved something else under | removed. What was moved there takes its place |
 | empty blocks, which Markdown does not show, under one the agent removed | removed with it |
 | a new line | after the nearest line written before it that is still there, under what it was written under, and never at the end of the note unless that line is there. A line somebody turned into another kind counts as still there, as what it became. With no line before it, before the next one, or else first |
-| a block the agent moved, whose new holder somebody has removed, or with no line left to go by | stays where it is |
+| a block the agent moved, whose new holder somebody has removed, or with no line left to go by | stays where it is. One written first, with nothing after it to go by, goes first |
 | a block, table row or column, or card the agent reworded that somebody has removed | put back with the agent's words, and the save says so (`broughtBack`), for the answer to the agent and the page. One the agent only emptied stays removed |
 | a canvas text or an arrow's label reworded after it was removed, with nothing left to draw it on | its words as a card, and said the same way |
 | the words of a block that was split or has changed kind | changed where they are now only if they stand exactly so: 16 characters or more, the same in what was read once and in the note once, all the text of a block made since the read, listed straight after the block they were split from, or where the replaced one was and of another kind. Otherwise the block counts as removed, which at worst leaves words twice |
@@ -86,12 +86,12 @@ Each takes the one that loses nothing.
 | a reference definition | left out only where a link or picture carries its address. Of two of one name the first counts, and the other is kept as code |
 | a link with no words | the characters, so that the address stays |
 | a link to one of the note's own files | `[name](address)` is always a link, on a line of its own too. A file is written as `![name](address)`, and the address says it is a file and not a picture |
-| a file or picture whose line the agent removed, with its address still anywhere in what was sent, as a link or only as characters | stays, and the save says so (`broughtBack`). A file too many can be removed; one too few is lost |
+| a file or picture whose line the agent removed, with its address still anywhere in what was sent | stays, and the save says so (`broughtBack`), unless another file or picture block with that address stands in the note once the save is done. So one can be moved between the page and a card, and one of two copies removed. A link does not count as another one |
 | a file or picture the agent removed, its address nowhere in what was sent | taken out, and the save says which (`removed`) |
 | a table found under a list item or a quote, where the editor puts none | written after it |
 | the note's blocks do not form a tree just then, after two changes that did not fit | neither read nor saved by this module, and nothing changes. It does not repair: the gateway does, and answers `busy` meanwhile |
 | words that look like a task box or a picture | written escaped, so they read back as words |
-| a card the agent removed that somebody has moved something into or captioned something in, or that holds a file whose address is still sent | kept |
+| a card the agent removed that somebody has moved something into or captioned something in, or that holds the last block of a file whose address is still sent | kept |
 | somebody moved the line a block was written after | a new block follows it there. One that was there already does not, and goes by a line nobody has moved |
 | an arrow to a card the agent removed | removed, unless somebody has written on it since |
 

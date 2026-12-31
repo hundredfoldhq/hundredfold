@@ -10,7 +10,7 @@ import { changeBlock, type Changed, deltaFor, type MergeContext } from "./change
 import { FLAVOURS, makeBlock } from "./build.js"
 import { turnedInto } from "./find-copy.js"
 import { listings, type NoteRead, type ReadText, titleOf } from "./read.js"
-import { addressOf, childIds, flavourOf, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
+import { addressOf, blocksOf, childIds, flavourOf, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
 import { writtenSince } from "./text-merge.js"
 import type { Tree } from "./tree.js"
 import { type Block, flatten, plain } from "./types.js"
@@ -339,10 +339,15 @@ export function retitled(block: YBlock, read: NoteRead): boolean {
 const addressIn = (context: MergeContext, block: YBlock): string =>
   titleOf(block) === null ? "" : addressOf(block, context.files)
 
-/** Whether it is a file or picture whose address what was sent still has. */
-export function named(context: MergeContext, block: YBlock): boolean {
+/**
+ * Whether it is the block a file or picture has to stay as: what was sent has its address, and no other block of it
+ * will stand in the note. `going` are those on their way out, which do not count.
+ */
+export function needed(context: MergeContext, block: YBlock, going: Set<string>): boolean {
   const address = addressIn(context, block)
-  return address !== "" && context.mentioned(address)
+  if (!address || !context.mentioned(address)) return false
+  const stands = (other: YBlock) => other !== block && !going.has(idOf(other)) && addressIn(context, other) === address
+  return ![...blocksOf(context.tree.doc).values()].some(stands)
 }
 
 /** Takes a block out, and says so where it was a file or a picture. */
@@ -353,20 +358,25 @@ export function drop(context: MergeContext, block: YBlock): void {
 }
 
 /**
- * Takes out what the writer removed. One somebody has written in since, or a file still named in what was sent, stays
- * with everything under it, and the writer is told.
+ * Takes out what the writer removed. One somebody has written in since, or the last block of a file still named in
+ * what was sent, stays with everything under it, and the writer is told.
  */
 function takeOut(merge: Merge): void {
   const { context } = merge
   const { tree, read } = context
   const paired = new Set(merge.pairs.values())
   const removed = merge.old.flatMap(({ block }, i) => (!paired.has(i) && tree.block(block.id!) ? [block.id!] : []))
+  const written = (block: YBlock) => retitled(block, read) || touched(context, block)
+  const kept = removed.filter((id) => written(tree.block(id)!))
+  const under = (id: string) => kept.some((other) => tree.holds(other, id))
+  const going = new Set<string>()
+  for (const id of removed) {
+    if (under(id)) continue
+    if (needed(context, tree.block(id)!, going)) kept.push(id)
+    else going.add(id)
+  }
   // All decided before any is taken out, so that what is under a kept one is all still there.
-  const kept = removed.filter((id) => {
-    const block = tree.block(id)!
-    return named(context, block) || retitled(block, read) || touched(context, block)
-  })
-  const stays = new Set(removed.filter((id) => kept.some((other) => tree.holds(other, id))))
+  const stays = new Set(removed.filter(under))
   for (const id of removed.reverse()) {
     if (stays.has(id)) context.broughtBack.push({ was: id, now: id })
     else {
@@ -393,5 +403,5 @@ export function mergeBlocks(context: MergeContext, container: Container, before:
   const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map(), stayed: new Set(), settled }
   const gone = changeKept(merge)
   arrange(merge, gone)
-  takeOut(merge)
+  context.leaving.push(() => takeOut(merge))
 }

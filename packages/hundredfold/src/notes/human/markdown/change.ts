@@ -40,6 +40,13 @@ export interface MergeContext {
   files: FileAddresses
   /** Whether what was sent has this address anywhere. */
   mentioned: (address: string) => boolean
+  /** Removals left to the end, to be judged on the note as the save leaves it. */
+  leaving: (() => void)[]
+}
+
+/** Makes the removals that were left until everything written was in the note. */
+export function settle({ leaving }: MergeContext): void {
+  while (leaving.length) leaving.shift()!()
 }
 
 /** The words of a block that has them, as formatted text. */

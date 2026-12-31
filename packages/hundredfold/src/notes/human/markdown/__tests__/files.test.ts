@@ -114,6 +114,89 @@ describe("files and pictures", () => {
   })
 })
 
+describe("a file whose other block stands when the save is done", () => {
+  const picture = line("shot", "img1")
+  const CARD = "\n\n```canvas\ncard a: Words\n```"
+  const shot = (doc: Y.Doc, holder = card(doc)) => add(doc, holder, "affine:image", { "prop:sourceId": "img1", "prop:caption": "shot" })
+  const pictures = (doc: Y.Doc) => [...stored(doc).values()].filter((block) => block.get("sys:flavour") === "affine:image")
+  const cardText = (doc: Y.Doc) => Object.values(read(doc).cards).length && read(doc).markdown.split("```canvas")[1]
+
+  /** "Intro", the picture `copies` times, and a card. */
+  function shots(copies: number): Y.Doc {
+    const doc = note(`Intro${CARD}`)
+    for (let i = 0; i < copies; i++) shot(doc)
+    return doc
+  }
+  const once = (text: string) => text.replace(`\n\n${picture}`, "")
+
+  it("moves from the page to a card and back", () => {
+    const doc = shots(1)
+    let was = read(doc)
+    let saved = saveNote(doc, was, once(was.markdown).replace(": Words", `: ${picture}`), options)
+    expect(page(doc)).toEqual(["paragraph Intro"])
+    expect(cardText(doc)).toContain(picture)
+    expect(pictures(doc)).toHaveLength(1)
+    expect(saved.broughtBack).toEqual([])
+    was = read(doc)
+    saved = saveNote(doc, was, was.markdown.replace(`: ${picture}`, ": Words").replace("Intro", `Intro\n\n${picture}`), options)
+    expect(page(doc)).toEqual(["paragraph Intro", "image shot"])
+    expect(pictures(doc)).toHaveLength(1)
+    expect(saved.broughtBack).toEqual([])
+  })
+
+  it("goes with the card whose line is removed", () => {
+    const doc = note(`Intro${CARD}`)
+    const held = [...stored(doc).values()].find((block) => block.get("prop:displayMode") === "edgeless")!
+    shot(doc, held)
+    const was = read(doc)
+    const saved = saveNote(doc, was, `Intro\n\n${picture}\n\n\`\`\`canvas\n\`\`\``, options)
+    expect(stored(doc).has(idOf(held))).toBe(false)
+    expect(pictures(doc)).toHaveLength(1)
+    expect(saved.broughtBack).toEqual([])
+  })
+
+  it("is one of two copies removed", () => {
+    const doc = shots(2)
+    const was = read(doc)
+    const saved = saveNote(doc, was, once(was.markdown), options)
+    expect(pictures(doc)).toHaveLength(1)
+    expect(saved.removed).toHaveLength(1)
+    expect(saved.broughtBack).toEqual([])
+  })
+
+  it("leaves one where both lines are removed and a link to it stays", () => {
+    const doc = shots(2)
+    const was = read(doc)
+    const saved = saveNote(doc, was, once(once(was.markdown)).replace("Intro", `Intro ${at("img1")}`), options)
+    expect(pictures(doc)).toHaveLength(1)
+    expect(saved.removed).toHaveLength(1)
+    expect(saved.broughtBack).toHaveLength(1)
+  })
+
+  it.each([
+    ["removes the other", 1, (other: Y.Doc, id: string) => {
+      kids(card(other)).delete(kids(card(other)).toArray().indexOf(id), 1)
+      stored(other).delete(id)
+    }],
+    ["captions the one that goes", 2, (other: Y.Doc, id: string) => stored(other).get(id)!.set("prop:caption", "my shot")],
+  ])("stays when somebody %s meanwhile", (name, left, act) => {
+    const doc = shots(2)
+    const was = read(doc)
+    const [first, second] = pictures(doc).map(idOf)
+    const order = kids(card(doc)).toArray()
+    const [upper, lower] = order.indexOf(first) < order.indexOf(second) ? [first, second] : [second, first]
+    const other = person(doc)
+    // The second line is the one the writer removes.
+    act(other.doc, name === "removes the other" ? upper : lower)
+    other.send()
+    const saved = saveNote(doc, was, once(was.markdown), options)
+    expect(pictures(doc)).toHaveLength(left)
+    expect(stored(doc).has(lower)).toBe(true)
+    expect(saved.removed).toEqual([])
+    expect(saved.broughtBack).toEqual([{ was: lower, now: lower }])
+  })
+})
+
 describe("a block that stays", () => {
   it("keeps everything under it, empty lines and what the writer removed with it", () => {
     const doc = note("- Parent line\n  - Child line\n\nZed")

@@ -11,7 +11,7 @@ import { ensurePageNote, ensureRoot, makeBlock, type Sources } from "./build.js"
 import { type CanvasBlock, splitCanvas } from "./canvas.js"
 import { type CanvasMerge, checkCanvas, mergeCanvas } from "./canvas-merge.js"
 import { madeSince } from "./find-copy.js"
-import type { BroughtBack, MergeContext, Removed } from "./change.js"
+import { type BroughtBack, type MergeContext, type Removed, settle } from "./change.js"
 import { mentions } from "./mentioned.js"
 import { claim, type Container, mergeBlocks } from "./merge.js"
 import { type FileAddresses, idOf, pageNotes } from "./note.js"
@@ -93,6 +93,7 @@ function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given, markd
     since: madeSince(tree, read),
     broughtBack: [],
     removed: [],
+    leaving: [],
     files: options,
     mentioned: mentions(markdown, [after.page, ...(after.canvas?.cards ?? []).map((card) => card.text)]),
   }
@@ -105,6 +106,7 @@ function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given, markd
     const old = claim(parse(before.page, parsing), read.page)
     mergeBlocks(context, pageContainer(doc), old, blocks)
     if (canvas) mergeCanvas(canvas)
+    settle(context)
   }, options.origin)
   return { broughtBack: context.broughtBack, removed: context.removed }
 }

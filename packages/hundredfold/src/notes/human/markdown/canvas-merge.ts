@@ -5,8 +5,8 @@
 import * as Y from "yjs"
 import { addNote, ensurePageNote, ensureSurface, makeBlock, newId, object, randomSeed } from "./build.js"
 import { type ArrowLine, type CanvasBlock, CanvasLineError, type CardLine, nameOf, PAGE } from "./canvas.js"
-import type { MergeContext } from "./change.js"
-import { claim, type Container, drop, mergeBlocks, named, retitled, touched } from "./merge.js"
+import { type MergeContext, settle } from "./change.js"
+import { claim, type Container, drop, mergeBlocks, needed, retitled, touched } from "./merge.js"
 import { blocksOf, cardNotes, childrenOf, idOf, pageNotes, surfaceOf, type YBlock } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
 import { boxes, freeBox, heightFor, xywh } from "./place-card.js"
@@ -159,11 +159,15 @@ function dropArrows(merge: CanvasMerge, id: string): void {
   }
 }
 
-/** Whether the card holds a file or picture whose address what was sent still has. */
-const holdsNamed = (merge: CanvasMerge, note: YBlock): boolean =>
-  named(merge.context, note) || childrenOf(merge.context.tree.doc, note).some((child) => holdsNamed(merge, child))
+/** Whether the card holds the only block that will be left of a file that what was sent still names. */
+function holdsLast(context: MergeContext, note: YBlock): boolean {
+  const within = (block: YBlock): YBlock[] => [block, ...childrenOf(context.tree.doc, block).flatMap(within)]
+  const inside = within(note)
+  const going = new Set(inside.map(idOf))
+  return inside.some((block) => needed(context, block, going))
+}
 
-/** Takes out a card nobody has written in since, and that holds no file still named. */
+/** Takes out a card nobody has written in since, and that holds no last block of a file still named. */
 function removeCard(merge: CanvasMerge, card: CardLine): void {
   const { tree, read } = merge.context
   const note = cardNamed(tree.doc, card.name)
@@ -172,7 +176,7 @@ function removeCard(merge: CanvasMerge, card: CardLine): void {
     const now = tree.block(id)
     return now !== undefined && retitled(now, read)
   })
-  if (captioned || holdsNamed(merge, note) || touched(merge.context, note, true)) return broughtBack(merge, idOf(note), idOf(note))
+  if (captioned || holdsLast(merge.context, note) || touched(merge.context, note, true)) return broughtBack(merge, idOf(note), idOf(note))
   const id = idOf(note)
   empty(merge, note)
   dropArrows(merge, id)
@@ -186,7 +190,8 @@ function cards(merge: CanvasMerge, names: Map<string, string>): void {
     else addCard(merge, card, names)
     before.delete(card.name)
   }
-  if (!merge.addOnly) for (const card of before.values()) removeCard(merge, card)
+  if (merge.addOnly) return
+  for (const card of before.values()) merge.context.leaving.push(() => removeCard(merge, card))
 }
 
 function reword(merge: CanvasMerge, names: Map<string, string>): void {
@@ -286,6 +291,8 @@ export function mergeCanvas(merge: CanvasMerge): void {
   const changes = arrowChanges(arrowsRead(merge), merge.after.arrows, merge.addOnly)
   cards(merge, names)
   reword(merge, names)
+  // Before the arrows, which are not drawn to what has gone.
+  settle(merge.context)
   for (const arrow of changes.remove) removeArrow(merge, arrow)
   for (const { read, line } of changes.relabel) relabel(merge, read, line, names)
   for (const line of changes.add) arrowOrCard(merge, line, `${line.from} -> ${line.to}`, names)
