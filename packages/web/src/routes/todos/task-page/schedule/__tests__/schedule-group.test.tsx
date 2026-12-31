@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { MemoryRouter, useLocation } from "react-router-dom"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { memberCapabilities, movedCapabilities, OPERATOR_CAPABILITIES, type TodoCapabilities } from "@/lib/todo-capabilities"
 import { TodoCapabilitiesProvider } from "@/hooks/use-todo-capabilities"
 import { ApiError, type WorkItemDetailWire } from "@/lib/api"
@@ -87,6 +87,8 @@ beforeEach(() => {
   patchTodoSchedule.mockResolvedValue({ ...view, autoSchedule: true, estimateMin: 30, estimateKind: "default", version: 4 })
 })
 
+afterEach(() => vi.unstubAllGlobals())
+
 describe("the rail's Schedule group", () => {
   it("pairs up the short fields, name over value, and leaves the rest a row each", async () => {
     renderGroup()
@@ -104,7 +106,6 @@ describe("the rail's Schedule group", () => {
     const estimate = await screen.findByTestId("rail-schedule-estimate")
     expect(screen.queryByTestId("rail-field-grid")).toBeNull()
     expect(estimate.firstElementChild!.className).not.toContain("flex-col")
-    vi.unstubAllGlobals()
   })
 
   it("is the two dates alone with the calendar off, and asks the schedule route nothing", async () => {

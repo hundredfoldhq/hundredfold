@@ -18,25 +18,19 @@ function Carrier({ children }: { children: ReactNode }) {
     const row = box?.parentElement
     if (!box || !row) return
     row.scrollIntoView?.({ block: "nearest" })
-    // Moved by what it is off by, so it is right whatever its fixed position is measured from.
-    const place = () => {
+    // Looked at every frame for as long as the picker is open: a row moves with no scroll and no resize of anything near
+    // it when the sidebar folds away, a split is dragged or a line arrives above it, and no one event covers those.
+    let frame = 0
+    const follow = () => {
+      // Moved by what it is off by, so it is right whatever its fixed position is measured from.
       const to = row.getBoundingClientRect()
       const at = box.getBoundingClientRect()
-      box.style.left = `${(parseFloat(box.style.left) || 0) + to.left - at.left}px`
-      box.style.top = `${(parseFloat(box.style.top) || 0) + to.top - at.top}px`
+      if (to.left !== at.left) box.style.left = `${(parseFloat(box.style.left) || 0) + to.left - at.left}px`
+      if (to.top !== at.top) box.style.top = `${(parseFloat(box.style.top) || 0) + to.top - at.top}px`
+      frame = requestAnimationFrame(follow)
     }
-    place()
-    document.addEventListener("scroll", place, true)
-    window.addEventListener("resize", place)
-    // Rows above the anchor can arrive or grow while the picker is open, which moves it without a scroll.
-    const content = row.closest(`[${POPOVER_ESCAPE}]`)?.firstElementChild
-    const observer = content && typeof ResizeObserver !== "undefined" ? new ResizeObserver(place) : null
-    if (content) observer?.observe(content)
-    return () => {
-      document.removeEventListener("scroll", place, true)
-      window.removeEventListener("resize", place)
-      observer?.disconnect()
-    }
+    follow()
+    return () => cancelAnimationFrame(frame)
   }, [])
   return <div ref={ref} data-testid="popover-carrier" className="fixed left-0 top-0 z-30 size-0">{children}</div>
 }

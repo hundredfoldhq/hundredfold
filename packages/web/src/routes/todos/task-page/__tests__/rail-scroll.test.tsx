@@ -1,10 +1,13 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { useState } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { PickerPopover } from "../../pickers/picker-shell"
 import { RAIL_CLEARANCE, RailScroll } from "../rail-scroll"
 
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  vi.unstubAllGlobals()
+})
 
 function Row() {
   const [open, setOpen] = useState(false)
@@ -53,7 +56,6 @@ describe("the Todo rail's own scroll area", () => {
     expect(area.className).toContain("overscroll-contain")
     sized(520)
     expect(area.className).not.toContain("overscroll-contain")
-    vi.unstubAllGlobals()
   })
 
   it("carries a picker out of the area on a fixed box, still on its own row in the document", () => {
@@ -68,6 +70,20 @@ describe("the Todo rail's own scroll area", () => {
     expect(screen.queryByTestId("picker")).not.toBeNull()
     fireEvent.pointerDown(document.body)
     expect(screen.queryByTestId("picker")).toBeNull()
+  })
+
+  it("follows its row when the row moves with nothing scrolled or resized", async () => {
+    render(<RailScroll todoId="TSK-1" paneHeight={600}><Row /></RailScroll>)
+    fireEvent.click(screen.getByText("Priority"))
+    const carrier = screen.getByTestId("popover-carrier")
+    const row = screen.getByTestId("row")
+    let left = 900
+    row.getBoundingClientRect = () => new DOMRect(left, 120, 200, 34)
+    carrier.getBoundingClientRect = () => new DOMRect(parseFloat(carrier.style.left) || 0, parseFloat(carrier.style.top) || 0, 0, 0)
+    await waitFor(() => expect([carrier.style.left, carrier.style.top]).toEqual(["900px", "120px"]))
+    // The sidebar folds away: the pane, and the row with it, slide over.
+    left = 760
+    await waitFor(() => expect(carrier.style.left).toBe("760px"))
   })
 
   it("leaves a picker outside the rail as it was", () => {
