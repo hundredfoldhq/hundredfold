@@ -75,6 +75,16 @@ describe("destructive removal", () => {
     "find ~ -name '.*' -exec rm -rf {} +",
     "find ~ -path '*/keep' -prune -o -exec rm -rf {} +",
     "find ~ -ok rm -rf {} \\;",
+    // Where the home is, is not known, so a path written another way narrows nothing.
+    "find ~ -path '/*' -exec rm -rf {} +",
+    "find ~ -path '/home/*' -exec rm -rf {} +",
+    "find ~ -path \"$HOME/*\" -exec rm -rf {} +",
+    "find ~ -path \"${HOME}/*\" -exec rm -rf {} +",
+    "find \"$HOME\" -path '~/*' -exec rm -rf {} +",
+    "find ~ ! -path '/home/agent/keep' -exec rm -rf {} +",
+    "find ~ -name '?*' -exec rm -rf {} +",
+    "find -- ~ -exec rm -rf {} +",
+    "find -H -- / -exec rm -rf {} +",
     "find ~ -execdir rm -rf {} +",
     "find ~ -exec rm -rf {} + -exec true \\;",
     "find /home -exec rm -rf {}/projects \\;",
@@ -106,6 +116,10 @@ describe("destructive removal", () => {
     "find ~ -exec rm -rf {}/.cache \\;",
     "find ~ -exec grep -l x {} +",
     "find ~ -exec rm {} +",
+    "find ~ -name '???' -exec rm -rf {} +",
+    "find ~ -path \"$HOME/.cache/*\" -exec rm -rf {} +",
+    "find ~ -path '*/target' -prune -exec rm -rf {} +",
+    "find -- ./build -exec rm -rf {} +",
   ])("allows %j, which takes nothing protected", (command) => {
     expect(evaluateCommandPolicy(command)).toEqual({ action: "allow" });
   });
@@ -124,6 +138,16 @@ describe("destructive removal", () => {
     expect(evaluateCommandPolicy(long).action).toBe("allow");
     expect(performance.now() - started).toBeLessThan(5_000);
   });
+
+  // Tried against every kind of thing below every start, such tests would stall the hook handler.
+  it("does not try very long `find` tests, and takes their actions as reached", () => {
+    const tests = `-name '${"*?".repeat(3_000)}x'`;
+    const starts = Array.from({ length: 8 }, (_, i) => `/usr/d${i}`).join(" ");
+    const started = performance.now();
+    expect(evaluateCommandPolicy(`find ${starts} ${tests} -exec echo {} \\;`).action).toBe("allow");
+    expect(evaluateCommandPolicy(`find ~ ${tests} -exec rm -rf {} \\;`).action).toBe("block");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  }, 30_000);
 
   // A throw in the hook would let the command run, so more here-strings than a call takes arguments must not cause one.
   it("answers a line of very many here-strings", () => {

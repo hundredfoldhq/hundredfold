@@ -564,11 +564,13 @@ function findCommands(words: readonly string[]): string[][] {
   return commands;
 }
 
-/** Stands for the name of anything below a `find`'s starting point: only a pattern that takes any name matches it. */
-const ANY_NAME = "\u0002\u0002\u0002";
+/** Stands for the name of anything below a `find`'s starting point: no literal matches it, nor a run of `?` anyone would write. */
+const ANY_NAME = "\u0002".repeat(64);
 /** How many of a `find`'s protected starting points are looked at, and how far below them a `-mindepth` is followed. */
 const MAX_FIND_STARTS = 8;
 const MAX_FIND_DEPTH = 8;
+/** How long a `find`'s tests may be and still be tried: a long pattern tried over and over would stall the hook handler. */
+const MAX_FIND_TESTS = 1_000;
 
 /** Something a `find` may come to from one of its starting points: how it prints it, and what a remove of it amounts to. */
 interface Found {
@@ -596,6 +598,30 @@ function protectedStarts(find: FindCommand): string[] {
   return starts.filter((start) => isProtectedRemovalTarget(start) || isProtectedRemovalTarget(`${start.replace(/\/+$/, "")}/*`)).slice(0, MAX_FIND_STARTS);
 }
 
+/** `$HOME` and `${HOME…}` in a word. */
+const HOME_VARIABLE_ANYWHERE = /\$\{HOME(?:[^A-Za-z0-9_}][^}]*)?\}|\$HOME(?![A-Za-z0-9_])/g;
+
+/** A `find`'s arguments with the home written one way, and without the `--` that may stand before its starting points. */
+function findArguments(words: readonly string[]): string[] {
+  const args = words.slice(1).map((word) => word.replace(HOME_VARIABLE_ANYWHERE, "~"));
+  const first = args.findIndex((word) => !/^-(?:[HLP]|O\d*)$/.test(word));
+  return args.filter((word, i) => i !== first || word !== "--");
+}
+
+/** What a path or a pattern for one starts from, as `find`'s tests compare them (`\u0001` is `/`): a home, the root, or neither. */
+const startsFrom = (text: string): string | undefined => /^[~\u0001]/.exec(text)?.[0];
+
+/**
+ * Whether a `find` test's pattern holds of a name. Where a home is, is not known here, so a `-path` written from the root
+ * may or may not hold of a path written from a home, and the other way round.
+ */
+function matchesFromStart(pattern: string, name: string): boolean | undefined {
+  // `find` takes a brace as itself, and nothing tried here has one in its name.
+  if (pattern.includes("{")) return false;
+  const [from, at] = [startsFrom(pattern), startsFrom(name)];
+  return from && at && from !== at ? undefined : expandsTo(pattern, name);
+}
+
 /**
  * The command lines a `find` runs on a protected starting point, or on all that is in it, with that in place of `{}`:
  * `find ~ -exec rm -rf {} +` removes `~`. A name test that not every name passes leaves out what is below, as the
@@ -603,16 +629,27 @@ function protectedStarts(find: FindCommand): string[] {
  */
 function findRunsFromStarts(words: readonly string[]): string[][] {
   if (!/^g?find$/.test(commandName(words[0] ?? "")) || !words.some((word) => word.includes("{"))) return [];
-  const find = readFind(words.slice(1));
+  const args = findArguments(words);
+  const find = readFind(args);
+  const tried = testsLength(args, find) <= MAX_FIND_TESTS;
   // Many actions and starting points come to the same few command lines, and each is judged once.
   const lines = new Map<string, string[]>();
-  for (const found of protectedStarts(find).flatMap((start) => foundFrom(start, find.minDepth))) addRunsOn(lines, find, found);
+  for (const found of protectedStarts(find).flatMap((start) => foundFrom(start, find.minDepth))) addRunsOn(lines, find, found, tried);
   return [...lines.values()];
 }
 
-/** Adds to `lines` the command lines `find` runs on what is `found`, with what that amounts to in place of `{}`. */
-function addRunsOn(lines: Map<string, string[]>, find: FindCommand, { printed, depth, directory, standsFor }: Found): void {
-  for (const run of runsReached(find, printed, depth, directory, expandsTo)) {
+/** How long the words of a `find` are that are neither its starting points nor the commands it runs. */
+function testsLength(args: readonly string[], find: FindCommand): number {
+  const length = (words: readonly string[]) => words.reduce((total, word) => total + word.length + 1, 0);
+  return length(args) - length(find.starts) - find.runs.reduce((total, run) => total + length(run), 0);
+}
+
+/**
+ * Adds to `lines` the command lines `find` runs on what is `found`, with what that amounts to in place of `{}`. Where its
+ * tests are not `tried`, every command it has is taken to be reached.
+ */
+function addRunsOn(lines: Map<string, string[]>, find: FindCommand, { printed, depth, directory, standsFor }: Found, tried: boolean): void {
+  for (const run of tried ? runsReached(find, printed, depth, directory, matchesFromStart) : find.runs) {
     const line = withFound(run, standsFor);
     if (line) lines.set(line.join(" "), line);
   }

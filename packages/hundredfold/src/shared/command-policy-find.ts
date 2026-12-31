@@ -171,7 +171,8 @@ type Outcomes = ReadonlySet<number>;
 interface Trial {
   path: string;
   directory: boolean;
-  matches: (pattern: string, name: string) => boolean;
+  /** Whether the pattern holds of the name, or undefined where that cannot be told. */
+  matches: (pattern: string, name: string) => boolean | undefined;
   opens: (run: readonly string[]) => boolean;
 }
 
@@ -214,7 +215,7 @@ function primaryOutcomes(primary: FindPrimary, trial: Trial): Outcomes {
 function plainOutcomes(primary: Exclude<FindPrimary, { is: "run" | "group" }>, trial: Trial): number[] {
   switch (primary.is) {
     case "name":
-      return [nameHolds(primary, trial) ? HOLDS : 0];
+      return nameOutcomes(primary, trial);
     case "type":
       return [primary.types.includes(trial.directory ? "d" : "f") ? HOLDS : 0];
     case "delete":
@@ -228,11 +229,12 @@ function plainOutcomes(primary: Exclude<FindPrimary, { is: "run" | "group" }>, t
   }
 }
 
-function nameHolds(test: Extract<FindPrimary, { is: "name" }>, { path, matches }: Trial): boolean {
+function nameOutcomes(test: Extract<FindPrimary, { is: "name" }>, { path, matches }: Trial): number[] {
   const name = test.wholePath ? path : path.replace(/^.*\//, "");
   // `*` matches a `/` in these patterns, so it is made an ordinary character.
   const [pattern, text] = [test.pattern, name].map((part) => part.replaceAll("/", "\u0001"));
-  return test.ignoreCase ? matches(pattern!.toLowerCase(), text!.toLowerCase()) : matches(pattern!, text!);
+  const holds = test.ignoreCase ? matches(pattern!.toLowerCase(), text!.toLowerCase()) : matches(pattern!, text!);
+  return holds === undefined ? [HOLDS, 0] : [holds ? HOLDS : 0];
 }
 
 /**
