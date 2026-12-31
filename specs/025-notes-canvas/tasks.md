@@ -99,21 +99,23 @@ Nothing shows a note until this stage is reviewed.
       First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
       a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
       person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
-- [ ] T022a Large updates tried out first, and a time budget. Its own pull request after T020. T022 is not merged without it.
-      **Tried out first.** The gateway applies a page's update at once only if it is small by all of these: its bytes, what it
-      holds (structs and ranges of deletions together), the length of the pieces it would split, and how far the document has
-      to be searched for where each thing goes, counted beforehand and up to a cap. Once one that went straight in has taken
-      longer than typing ever does, that note's updates are all tried out until a trial finds them quick again. A note that
-      has taken in much this way is tried out by itself now and then. Any other update goes to a process of its own first, with a limit on memory and on processor time, which does with it what the gateway would:
-      reads it, applies it to the note, checks it, encodes the result and loads that afresh. Only when that has gone well does
-      the gateway read and apply it, and what the gateway has to repeat has a lower limit of its own. If the process ends or takes too long, the update is refused and the gateway goes on. An
-      update waits for this as one waits for something it lacks: in order for its connection, with its own mark, and with
-      `may` asked again right before it is applied. A note that itself takes long to load has every update tried out, and an
-      update that would take its load past a mark well under the process's own limit is refused, unless it shortens it. Looking
-      at the tree, the repair and the words for search are tried out as well. The recorder is not: taking everything out of a
-      long note is an ordinary act, so it has to be quick itself, and T022 waits for that too.
-      Ordinary typing is never sent there; a large paste is, and is measured. The process is started when first needed, holds
-      no secret and opens no database, and works from the built package on Windows too.
+- [ ] T022a The notes helper, and a time budget. Its own pull request after T020. T022 is not merged without it.
+      **The helper** is one process beside the gateway, with a limit on memory, that holds a copy of every open note. Rule:
+      the gateway does nothing to a note that the helper has not done first. A page's update goes to the helper, which reads,
+      applies and checks it, looks at the tree and reads the words for search, and says what the gateway's part took in
+      processor time. Only then does the gateway read and apply it. What the gateway changes by itself (a save, an undo, a
+      repair, words carried over) is sent on to the helper's copy. There is no way round it for small updates: what an update
+      costs depends on the note as well, and is not to be guessed from its shape.
+      A note is loaded by the helper before the gateway loads it, and again, afresh, when it has changed since and the
+      gateway is about to copy it; and in quiet moments, so that this seldom waits. A note the helper cannot load within its
+      limits stays closed with a clear message; its saved text can still be read and an earlier version restored. An update
+      that would bring a note near those limits is refused, unless it makes the note quicker to load.
+      If the helper ends or takes too long, the update it was at is refused, a new helper is started and loads the open notes,
+      and what was waiting goes on. Meanwhile updates wait as those do that lack something: in order for their connection, with
+      their own mark, and `may` asked again right before they are applied. Nothing is ever applied untried. The helper holds no
+      secret, opens no database, stops when no note is open, and works from the built package on Windows too.
+      The recorder does not run in it: taking everything out of a long note is an ordinary act, so recording that has to be
+      quick itself, and T022 waits for that too. Measure what the helper adds to a key press.
       **A time budget.** The time the gateway spends on what a person's pages send, and on loading notes for them, is counted
       for each person over all their notes, and for each note. Whoever, or whichever note, is past it (start at 10 seconds in
       a minute, and measure) has their connections closed and is turned away for a while, with a close code of its own, so
