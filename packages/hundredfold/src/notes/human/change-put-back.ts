@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Altered, Attributes, Before, ChangeRecord, IdRun, Listing, Print, Prior, PriorRun } from "./change-types.js"
 import type { Snap, Unlisted, UnitId } from "./change-types.js"
-import { piecesOf, printOf, refOf } from "./change-before.js"
+import { piecesOf, printOf, refOf, standsAs } from "./change-before.js"
 import { expand, followIn } from "./change-context.js"
 import type { Stated } from "./change-record.js"
 import {
@@ -41,10 +41,10 @@ interface Writing {
   follow: Follow
   pieces: Map<string, string | Snap>
   stated: Stated
-  /** The reference that took the place of one, where the change swapped one block for another there. */
+  /** The reference the change listed one under again, or the block that took its place. */
   inPlace: Follow
-  /** Blocks another took the place of in a change of kind, where the new one has not been moved. */
-  swapped: Set<string>
+  /** Null for a block the change moved. */
+  stands: ReturnType<typeof standsAs>
 }
 
 /** By the copies that code said it made: one read off a text is a guess, and this way of undoing takes none. */
@@ -293,9 +293,10 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
   const again = (entry: Unlisted, index: number): void => {
     addCopy(to.stated.copies, entry.ref, addRef(to.blocks, parent, entry.child, index))
   }
-  // First those whose replacement in a change of kind stands where they did: they go there, whatever is beside.
+  // First those listed again where they stood, as themselves or by a change of kind: they go there, whatever is
+  // beside them by now.
   const rest = gone.filter((entry) => {
-    const taken = to.swapped.has(entry.child) ? unitKey(to.inPlace(entry.ref)) : ""
+    const taken = to.stands(entry.child) === null ? "" : unitKey(to.inPlace(entry.ref))
     const at = mine.has(taken) ? childRefs(list).findIndex((ref) => unitKey(ref.ref) === taken) : -1
     if (at >= 0) again(entry, at)
     return at < 0
@@ -340,21 +341,6 @@ function write({ blocks, lists }: Before, to: Writing): void {
   for (const { id, was } of blocks) if (!was) to.blocks.delete(id)
 }
 
-/** By the id each had first. */
-function swappedInPlace({ replaced, steps }: ChangeRecord): Set<string> {
-  const moved = new Set(steps.flatMap((step) => step.moves.map((move) => move.id)))
-  const successors = new Map(replaced)
-  const stayed = (first: string): boolean => {
-    const seen = new Set<string>()
-    for (let id: string | undefined = first; id && !seen.has(id); id = successors.get(id)) {
-      if (moved.has(id)) return false
-      seen.add(id)
-    }
-    return true
-  }
-  return new Set([...successors.keys()].filter(stayed))
-}
-
 export interface PutBack {
   /** Blocks this puts in place of others, as a recorder is told them: old id, new id. */
   replaced: [string, string][]
@@ -381,7 +367,8 @@ export function planPutBack(doc: Y.Doc, record: ChangeRecord, later: readonly Ch
       const own = new Map<string, UnitId>()
       expand(record.copies, own)
       const inPlace: Follow = (ref) => follow(followIn(own, ref))
-      const to = { blocks, follow, pieces: piecesOf(record.steps), stated, inPlace, swapped: swappedInPlace(record) }
+      const stands = standsAs(record.steps, record.replaced)
+      const to = { blocks, follow, pieces: piecesOf(record.steps), stated, inPlace, stands }
       write(before, to)
       handBack(record, to, doc)
     },

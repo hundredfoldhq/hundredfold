@@ -197,8 +197,30 @@ function alteredBlock(
   return { id, ...(prior && { was: prior }), ...(now && { now: printOf(now) }) }
 }
 
+/**
+ * For a block the change took out of a list and listed again: the id under which it did, which a change of kind
+ * makes another, or null if it has been moved. One that has not been moved stands where it did.
+ */
+export function standsAs(steps: Step[], replaced: [string, string][]): (child: string) => string | null {
+  const moved = new Set(steps.flatMap((step) => step.moves.map((move) => move.id)))
+  const successors = new Map(replaced)
+  return (child) => {
+    const seen = new Set<string>()
+    let id = child
+    while (!moved.has(id)) {
+      const next = successors.get(id)
+      if (!next || seen.has(next)) return id
+      seen.add(id)
+      id = next
+    }
+    return null
+  }
+}
+
 /** How many later siblings an unlisted child remembers, which matter only where no earlier one is left. */
 const LATER = 8
+
+type Stands = ReturnType<typeof standsAs>
 
 /** Watches the document from the first transaction of a change until it is stopped. */
 export class BeforeWatch {
@@ -284,35 +306,37 @@ export class BeforeWatch {
     return found
   }
 
-  /** The entries of `before` the change took out. `swapped` are blocks another took the place of. */
-  private takenFrom(before: ChildRef[], swapped: Set<string>): Unlisted[] {
+  /** The entries of `before` the change took out. `stands` answers for those listed again where they stood. */
+  private takenFrom(before: ChildRef[], stands: (child: string) => boolean): Unlisted[] {
     const gone: Unlisted[] = []
-    // Those after that an undo will have in the list by then: the ones that stayed, and the ones it swaps back
-    // first. The nearest is last.
+    // Those after that an undo will have in the list by then: the ones that stayed, and the ones it lists again
+    // first, which stand where they did. The nearest is last.
     const later: string[] = []
     for (let i = before.length - 1; i >= 0; i--) {
       const { child, ref } = before[i]
       const out = this.unlisted.has(unitKey(ref))
       if (out) gone.push({ child, ref, prev: this.earlier(before, i), next: later.slice(-LATER).reverse() })
-      if (!out || swapped.has(child)) later.push(child)
+      if (!out || stands(child)) later.push(child)
     }
     return gone.reverse()
   }
 
-  private listing(blocks: Blocks, parent: string, was: MapSnap | null, swapped: Set<string>): Listing | null {
+  private listing(blocks: Blocks, parent: string, was: MapSnap | null, stands: Stands): Listing | null {
     const now = listNow(blocks, parent)
     const made = now.filter(({ ref }) => this.made.has(unitKey(ref)))
     // Somebody else has put a child in a block the change made, which therefore cannot just go.
     if (!was && blocks.has(parent) && made.length !== now.length) return null
-    const gone = was ? this.takenFrom(childrenOf(was), swapped) : []
+    const renewed = new Set(made.map(({ child }) => child))
+    const again = (child: string): boolean => renewed.has(stands(child) ?? "")
+    const gone = was ? this.takenFrom(childrenOf(was), again) : []
     return { parent, made: made.map(({ child, ref }) => [child, ref[0], ref[1]]), gone }
   }
 
-  private listings(blocks: Blocks, swapped: Set<string>): Listing[] | null {
+  private listings(blocks: Blocks, stands: Stands): Listing[] | null {
     const lists: Listing[] = []
     let found = 0
     for (const [parent, was] of this.first) {
-      const list = this.listing(blocks, parent, was, swapped)
+      const list = this.listing(blocks, parent, was, stands)
       if (!list) return null
       found += list.made.length
       // A block the change made is listed even with no children, so that one put in it later is noticed.
@@ -329,7 +353,7 @@ export class BeforeWatch {
     if (!this.doc || this.lost) return this.doc ? undefined : { blocks: [], lists: [] }
     const blocks = blocksOf(this.doc)
     const altered = this.alteredBlocks(blocks, piecesOf(steps))
-    const lists = altered && this.listings(blocks, new Set(replaced.map(([old]) => old)))
+    const lists = altered && this.listings(blocks, standsAs(steps, replaced))
     return altered && lists ? { blocks: altered, lists } : undefined
   }
 }
