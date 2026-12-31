@@ -23,6 +23,9 @@ patchedDependencies:
   '@blocksuite/affine-shared@0.22.4':
     hash: aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d
     path: patches/@blocksuite__affine-shared@0.22.4.patch
+  '@blocksuite/std@0.22.4':
+    hash: 7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10
+    path: patches/@blocksuite__std@0.22.4.patch
   '@tanstack/virtual-core@3.14.0':
     hash: e0fc389533322eb279599f598348cb80969917bab1d1dc04c59f58c9e2b27cb7
     path: patches/tanstack-virtual-core-3.14.0.patch
@@ -335,6 +338,9 @@ importers:
       lit:
         specifier: ^3.3.2
         version: 3.3.3
+      lz-string:
+        specifier: ^1.5.0
+        version: 1.5.0
       pdfjs-dist:
         specifier: 6.5.438
         version: 6.5.438
@@ -7972,7 +7978,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8001,7 +8007,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -8028,7 +8034,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@emoji-mart/data': 1.2.1
       '@floating-ui/dom': 1.8.1
@@ -8061,7 +8067,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8090,7 +8096,7 @@ snapshots:
       '@blocksuite/data-view': 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8140,7 +8146,7 @@ snapshots:
       '@blocksuite/data-view': 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@emotion/css': 11.13.5
       '@floating-ui/dom': 1.8.1
@@ -8187,7 +8193,7 @@ snapshots:
       '@blocksuite/affine-rich-text': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8217,7 +8223,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8246,7 +8252,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8278,7 +8284,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8309,7 +8315,7 @@ snapshots:
       '@blocksuite/affine-widget-frame-title': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8339,7 +8345,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8369,7 +8375,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8401,7 +8407,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8433,7 +8439,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -8463,7 +8469,7 @@ snapshots:
       '@blocksuite/affine-rich-text': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8511,7 +8517,7 @@ snapshots:
       '@blocksuite/data-view': 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8563,7 +8569,7 @@ snapshots:
       '@blocksuite/affine-widget-slash-menu': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8590,7 +8596,7 @@ snapshots:
       '@blocksuite/affine-rich-text': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -8624,7 +8630,7 @@ snapshots:
       '@blocksuite/data-view': 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@emotion/css': 11.13.5
       '@floating-ui/dom': 1.8.1
@@ -8663,7 +8669,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@blocksuite/sync': 0.22.4(yjs@13.6.33)
       '@floating-ui/dom': 1.8.1
@@ -8709,7 +8715,7 @@ snapshots:
       '@blocksuite/data-view': 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8753,7 +8759,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8778,7 +8784,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8805,7 +8811,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8834,7 +8840,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -8863,7 +8869,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -8893,7 +8899,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -8923,7 +8929,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -8955,7 +8961,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -8991,7 +8997,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9025,7 +9031,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9055,7 +9061,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9085,7 +9091,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9115,7 +9121,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9145,7 +9151,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-toolbar': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9166,7 +9172,7 @@ snapshots:
   '@blocksuite/affine-gfx-turbo-renderer@0.22.4':
     dependencies:
       '@blocksuite/global': 0.22.4
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       rxjs: 7.8.2
     transitivePeerDependencies:
@@ -9181,7 +9187,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9212,7 +9218,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9247,7 +9253,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9276,7 +9282,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9311,7 +9317,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9346,7 +9352,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9370,7 +9376,7 @@ snapshots:
   '@blocksuite/affine-model@0.22.4':
     dependencies:
       '@blocksuite/global': 0.22.4
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
       '@types/lodash-es': 4.17.12
@@ -9389,7 +9395,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9415,7 +9421,7 @@ snapshots:
       '@blocksuite/affine-model': 0.22.4
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9474,7 +9480,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
@@ -9503,7 +9509,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
       lit: 3.3.3
@@ -9525,7 +9531,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
@@ -9553,7 +9559,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
@@ -9577,7 +9583,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@floating-ui/dom': 1.8.1
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9601,7 +9607,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@floating-ui/dom': 1.8.1
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
@@ -9624,7 +9630,7 @@ snapshots:
       '@blocksuite/affine-rich-text': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
@@ -9661,7 +9667,7 @@ snapshots:
       '@blocksuite/data-view': 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9707,7 +9713,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9736,7 +9742,7 @@ snapshots:
       '@blocksuite/affine-widget-edgeless-selected-rect': 0.22.4(@types/react@19.2.14)(babel-plugin-macros@3.1.0)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
@@ -9758,7 +9764,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@lit/context': 1.1.6
       '@preact/signals-core': 1.15.0
@@ -9783,7 +9789,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
       '@types/lodash-es': 4.17.12
@@ -9802,7 +9808,7 @@ snapshots:
       '@blocksuite/affine-model': 0.22.4
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
       lit: 3.3.3
@@ -9821,7 +9827,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@floating-ui/dom': 1.8.1
       '@preact/signals-core': 1.15.0
@@ -9847,7 +9853,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@floating-ui/dom': 1.8.1
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
@@ -9888,7 +9894,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@floating-ui/dom': 1.8.1
       '@preact/signals-core': 1.15.0
       '@toeverything/theme': link:packages/web/src/lib/notes-editor/theme
@@ -9969,7 +9975,7 @@ snapshots:
       '@blocksuite/affine-widget-viewport-overlay': 0.22.4(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/data-view': 0.22.4(@types/debug@4.1.13)(@types/node@22.19.15)(@types/react@19.2.14)(change-case@4.1.2)(jiti@2.6.1)(jsdom@29.0.0)(lightningcss@1.33.0)(react@19.2.4)(terser@5.50.0)(yaml@2.9.0)
       '@blocksuite/global': 0.22.4
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@blocksuite/sync': 0.22.4(yjs@13.6.33)
       rxjs: 7.8.2
@@ -10005,7 +10011,7 @@ snapshots:
       '@blocksuite/affine-shared': 0.22.4(patch_hash=aff1d30b2b77115b93811d4ea8b35efd0b6b2ac877c6a573356ee5b496ecec9d)(@types/react@19.2.14)(change-case@4.1.2)(react@19.2.4)
       '@blocksuite/global': 0.22.4
       '@blocksuite/icons': 2.2.17(@types/react@19.2.14)(change-case@4.1.2)(lit@3.3.3)(react@19.2.4)
-      '@blocksuite/std': 0.22.4
+      '@blocksuite/std': 0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)
       '@blocksuite/store': 0.22.4
       '@emotion/css': 11.13.5
       '@emotion/hash': 0.9.2
@@ -10062,7 +10068,7 @@ snapshots:
       lit: 3.3.3
       react: 19.2.4
 
-  '@blocksuite/std@0.22.4':
+  '@blocksuite/std@0.22.4(patch_hash=7c8f218be9f708a1c60932137bce5e347f7319892c185b148003bb3519480d10)':
     dependencies:
       '@atlaskit/pragmatic-drag-and-drop': 1.8.1
       '@atlaskit/pragmatic-drag-and-drop-auto-scroll': 2.1.5
