@@ -13,7 +13,7 @@ import { copyContent, type LiveNote, type LiveNotes } from "../live.js"
 import { logger } from "../../../shared/logger.js"
 import { testNotes, writing } from "./in-process.js"
 import {
-  addBlock, addNoteRow, AGENT, blocks, children, loaded, onDisk, Page, PERSON, plain, textOf, writeStart, yes, read, diff, stateVector,
+  addBlock, addNoteRow, AGENT, blocks, children, loaded, onDisk, Page, PERSON, plain, textOf, writeStart, yes, diff, stateVector,
 } from "./live-world.js"
 
 let db: ReturnType<typeof initDb>
@@ -75,7 +75,9 @@ const filler = (writers: number, structs: number, length: number, first = 1000):
 /** Gives the note `writers` more, each load of a page bringing as many as it may. */
 async function crowd(note: LiveNote, writers: number, first = 1000): Promise<void> {
   for (let from = 0; from < writers; from += MAX_NEW_WRITERS) {
-    const answer = await note.apply(filler(Math.min(MAX_NEW_WRITERS, writers - from), 1, 1, first + from), PERSON)
+    // Each batch from somebody else: one person may bring a note only so many.
+    const by = { person: `user:${first + from}` }
+    const answer = await note.apply(filler(Math.min(MAX_NEW_WRITERS, writers - from), 1, 1, first + from), by)
     expect(answer).toHaveProperty("seq")
   }
 }
@@ -148,7 +150,7 @@ describe("an update past what a note may be made of", () => {
     }))
     expect(update.length).toBeLessThan(300_000)
     expect(await note.apply(update, PERSON)).toEqual({ refused: "large" })
-    expect(stored()).toBeLessThanOrEqual(8 * 1024 * 1024)
+    expect(await stored()).toBeLessThanOrEqual(8 * 1024 * 1024)
   }, 120_000)
 })
 
@@ -238,7 +240,7 @@ describe("whatever is taken can be written again", () => {
   }, 120_000)
 
   async function copiesAlike(note: LiveNote, name: string): Promise<void> {
-    const source = await read(note, (doc) => doc)
+    const source = await loaded(note)
     const copy = live.open(addNoteRow(db))
     await expect(copy.write(PERSON, writing((doc) => ({ result: copyContent(source, doc) })), yes), name).resolves.toHaveProperty("seq")
     expect(plain(await loaded(copy)), name).toStrictEqual(plain(source))

@@ -40,7 +40,12 @@ export function serve(options: EngineOptions = {}): void {
     watch.begin()
     const answer = engine.answer(message.id, message)
     watch.end()
-    process.send!(answer)
+    try {
+      process.send!(answer)
+    } catch (error) {
+      // Work whose result cannot cross to the gateway: answered all the same, so that nothing waits for it.
+      process.send!({ id: answer.id, ms: answer.ms, heap: answer.heap, failed: String(error) })
+    }
   })
   process.on("disconnect", () => process.exit(0))
 }

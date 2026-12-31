@@ -63,7 +63,12 @@ function running(options: EngineOptions & Faults): Running {
     const death = options.dies?.(sent)
     if (death && !death.after) return end(death.how)
     const answer: Answer = engine.answer(sent.id, sent)
-    const given = structuredClone({ ...answer, ms: options.takes?.(sent) ?? answer.ms })
+    let given: Answer
+    try {
+      given = structuredClone({ ...answer, ms: options.takes?.(sent) ?? answer.ms })
+    } catch (error) {
+      given = { id: answer.id, ms: answer.ms, heap: answer.heap, failed: String(error) }
+    }
     if (!death) return hear(given)
     late.push(() => hear(given))
     end(death.how)
