@@ -9,6 +9,49 @@ interface VoiceMessageProps {
   isUser: boolean
 }
 
+const usableDuration = (seconds: number) => Number.isFinite(seconds) && seconds > 0
+
+/** Elapsed time while playing, else the clip's length, or a blank while that is unknown. */
+function clipTimeLabel(playing: boolean, elapsed: number, length: number): string {
+  if (playing) return formatDuration(elapsed)
+  return length > 0 ? formatDuration(length) : '-:--'
+}
+
+/**
+ * The clip's length as the file itself states it, for an attachment stored without
+ * one. The probe reads the metadata only and lets the file go again, so a long chat
+ * does not hold a media player per clip.
+ */
+function useProbedDuration(src: string, stored: number): [number, (seconds: number) => void] {
+  const [probed, setProbed] = useState<{ src: string; seconds: number } | null>(null)
+  const note = useCallback((seconds: number) => {
+    if (usableDuration(seconds)) setProbed({ src, seconds })
+  }, [src])
+
+  useEffect(() => {
+    if (usableDuration(stored)) return
+    const probe = new Audio()
+    const release = () => {
+      probe.removeEventListener('loadedmetadata', onMetadata)
+      probe.removeEventListener('error', release)
+      probe.removeAttribute('src')
+      probe.load()
+    }
+    const onMetadata = () => {
+      note(probe.duration)
+      release()
+    }
+    probe.addEventListener('loadedmetadata', onMetadata)
+    probe.addEventListener('error', release)
+    probe.preload = 'metadata'
+    probe.src = src
+    return release
+  }, [src, stored, note])
+
+  const fromFile = probed?.src === src ? probed.seconds : 0
+  return [usableDuration(stored) ? stored : fromFile, note]
+}
+
 export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessageProps) {
   const audioRef = useRef<HTMLAudioElement | null>(null)
   const listenersRef = useRef<{
@@ -16,10 +59,12 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
     onEnded: () => void
     onPause: () => void
     onPlay: () => void
+    onDurationChange: () => void
   } | null>(null)
   const [playing, setPlaying] = useState(false)
   const [progress, setProgress] = useState(0) // 0-1
   const [currentTime, setCurrentTime] = useState(0)
+  const [length, noteDuration] = useProbedDuration(src, duration)
 
   const cleanupAudio = useCallback(() => {
     const audio = audioRef.current
@@ -30,6 +75,7 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
       audio.removeEventListener('ended', listeners.onEnded)
       audio.removeEventListener('pause', listeners.onPause)
       audio.removeEventListener('play', listeners.onPlay)
+      audio.removeEventListener('durationchange', listeners.onDurationChange)
     }
     audio.pause()
     audio.src = ''
@@ -44,10 +90,8 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
     audioRef.current = audio
 
     const onTimeUpdate = () => {
-      if (audio.duration && isFinite(audio.duration)) {
-        setProgress(audio.currentTime / audio.duration)
-        setCurrentTime(audio.currentTime)
-      }
+      setCurrentTime(audio.currentTime)
+      if (usableDuration(audio.duration)) setProgress(audio.currentTime / audio.duration)
     }
     const onEnded = () => {
       voiceLog.info('voice_message_ended', { played_s: audio.currentTime, duration_s: Number.isFinite(audio.duration) ? audio.duration : null })
@@ -57,15 +101,18 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
     }
     const onPause = () => setPlaying(false)
     const onPlay = () => setPlaying(true)
+    // A browser that would not load the metadata before a gesture states it here.
+    const onDurationChange = () => noteDuration(audio.duration)
 
     audio.addEventListener('timeupdate', onTimeUpdate)
     audio.addEventListener('ended', onEnded)
     audio.addEventListener('pause', onPause)
     audio.addEventListener('play', onPlay)
-    listenersRef.current = { onTimeUpdate, onEnded, onPause, onPlay }
+    audio.addEventListener('durationchange', onDurationChange)
+    listenersRef.current = { onTimeUpdate, onEnded, onPause, onPlay, onDurationChange }
 
     return audio
-  }, [src])
+  }, [src, noteDuration])
 
   useEffect(() => cleanupAudio, [cleanupAudio, src])
 
@@ -81,7 +128,6 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
   }, [ensureAudio, playing])
 
   const bars = waveform.length > 0 ? waveform : Array(50).fill(0.1)
-  const displayTime = playing ? currentTime : duration
 
   return (
     <div style={{
@@ -129,9 +175,11 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
       {/* Waveform bars */}
       <div style={{
         flex: 1,
+        minWidth: 0,
+        overflow: 'hidden',
         display: 'flex',
         alignItems: 'center',
-        gap: 2,
+        gap: 1,
         height: 28,
       }}>
         {bars.map((amp, i) => {
@@ -148,7 +196,9 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
                   ? (isPlayed ? 'color-mix(in srgb, var(--accent-contrast) 70%, transparent)' : 'color-mix(in srgb, var(--accent-contrast) 25%, transparent)')
                   : (isPlayed ? 'var(--accent)' : 'var(--fill-primary)'),
                 transition: 'background 100ms ease',
-                flexShrink: 0,
+                // The bars give up width to stay inside the player.
+                minWidth: 0,
+                flexShrink: 1,
               }}
             />
           )
@@ -164,7 +214,7 @@ export function VoiceMessage({ src, duration, waveform, isUser }: VoiceMessagePr
         minWidth: 28,
         textAlign: 'right',
       }}>
-        {formatDuration(displayTime)}
+        {clipTimeLabel(playing, currentTime, length)}
       </span>
     </div>
   )
