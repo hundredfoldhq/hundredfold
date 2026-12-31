@@ -56,6 +56,7 @@ Nothing shows a note until this stage is reviewed.
       after an hour.
 - [ ] T015 Memory stores, if they are on `main` by then: a marked chat does not save to one that people who cannot read the
       note can read (FR-032).
+- [ ] T016 The shared file store and the rest of a chat's writes, for marked chats (FR-032), and in the access test (T070).
 
 ## Stage 3: the live document (US2; FR-007, 008, 009, 012, 017, 019, 021)
 

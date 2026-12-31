@@ -71,7 +71,7 @@ Lines verified against `origin/main` at `f993af87d`. `G/` = `packages/hundredfol
 | `G/accounts/member-sockets.ts:26` | `addGuarded`: a member's socket that closes when a permission goes | **reused** as it is |
 | `G/accounts/member-router.ts:32` | the only sockets a member may open | gains the note socket |
 | `G/accounts/member-calendar-routes.ts:234` | members are told Notes is off | answers with the real setting |
-| `G/sessions/file-registry.ts:66` | the shared file store, whose list is unfiltered | **rejected** for a note's pictures (FR-032) |
+| `G/sessions/file-registry.ts:66` | the shared file store | **rejected** for a note's pictures (FR-032) |
 | `G/backup/coverage.ts:23`, `:85` | what a backup saves; `registry.db` is in it | one new row, for pictures |
 | `G/accounts/users.ts:144` | removing an account | also settles its notes |
 | `W/routes/notes/note-editor.tsx:332` | today's editor | **unchanged**, for agent notes. Its reading view shows a human note while the editor loads |
