@@ -55,7 +55,7 @@ The operator's recommendations were adopted as decisions (they can still be chan
 
 - Q: Where may an agent in a chat app use private memory? → A: only in a one-to-one chat with the operator, from the account
   the settings name as theirs. Groups, and anyone else the connector lets in, get none. The operator can also reach their own
-  personal agents there (FR-048 to FR-052). This settles plan Q5.
+  personal agents there (FR-048 to FR-053). This settles plan Q5.
 
 ### Session 2026-12-29
 
@@ -495,7 +495,8 @@ default, replacing state files read by hand.
 - **FR-049**: The chats behind a session MUST be kept and MUST travel wherever its people do: spawn, delegation, message,
   comment, reply, copy and attachment. A session with any chat behind it that is not the operator's own reads no private
   store, by any route, and files nothing under `personal`. A session that came from a chat app with no chats recorded counts
-  as shared, and the first write into it does not change that. Which chat is the operator's is judged against the config on
+  as shared, and the first write into it does not change that. A session an app starts counts as shared from the start,
+  since the gateway cannot prove who called the app. Which chat is the operator's is judged against the config on
   each request.
 - **FR-050**: Closing reads MUST NOT move writes. Such a session writes where it would have, is told nothing of what that
   store holds, and is not told the store's name when it is private.
@@ -504,11 +505,17 @@ default, replacing state files read by hand.
   session with a chat behind it that is not the operator's own reaches no personal agent by message, spawn, delegation or
   comment.
 - **FR-052**: No chat token MUST reach a column an older release copies into the people behind a session.
+- **FR-053**: A session with a chat behind it that is not the operator's own MUST NOT read, list or search a chat that
+  carries a private board whose memory store is in use, nor message it or open its stored files; each is answered as to a
+  session that is no member. It reads itself, and a session it spawned that had a shared chat behind it from its first
+  turn: a fact of when it was made, whatever `operatorId` says since. A one-to-one chat behind it earns no such exception.
+  Boards with no store in use, and private boards' Todos, are read as before. Replies between a parent and its child
+  arrive as before.
 
-**Known limits.** Transcripts are not stores: a session closed by a chat still reads and searches other sessions by the
-rules it did, and those can quote private memory. A chat that had read something private and then gets a message from a shared chat still has it in its
-conversation. A Todo or cron job an agent sets up in a shared chat is started later by the gateway itself, and what it starts
-has no chat behind it.
+**Known limits.** A chat that only quotes an entry, and carries no mark of its board, can still be read. A chat that had
+read something private and then gets a message from a shared chat still has it in its conversation. What the gateway starts
+by itself has no chat behind it: the session of a Todo or cron job an agent set up in a shared chat, and of a board hook
+or a board walk, which can run at once.
 
 **Memory page**
 

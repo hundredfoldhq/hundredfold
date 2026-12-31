@@ -123,7 +123,7 @@ function writeLines(told: Told): string[] {
 }
 
 /** Why a session with a chat behind it that is not the operator's own reads no private memory, and how that changes. */
-const CHAT_CLOSED = "Private memory is closed to this session, because a chat behind it is not the operator's own one-to-one chat. "
+const CHAT_CLOSED = "Private memory is closed to this session, because an app, or a chat that is not the operator's own one-to-one chat, is behind it. "
   + "If it is the operator's own chat, the connector's `operatorId` setting opens it; where that is already set, `/new` starts a chat "
   + "that can use private memory.";
 

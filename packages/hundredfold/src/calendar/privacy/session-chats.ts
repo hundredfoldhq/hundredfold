@@ -42,10 +42,12 @@ export function chatsOf(db: DatabaseType, sessionId: string): string[] {
   return rows.length === 0 && fromChatApp(db, sessionId) ? [SHARED_CHAT] : rows;
 }
 
-/** Start or extend the list with the chat tokens among `behind`; the rest of it is people, and is not written here. */
-export function startChats(db: DatabaseType, sessionId: string, behind: readonly string[]): void {
+/**
+ * Start or extend the list with the chat tokens among `behind`; the rest of it is people, and is not written here. A chat
+ * a session is made with is added `at` the time it was made, which tells it from one added since.
+ */
+export function startChats(db: DatabaseType, sessionId: string, behind: readonly string[], at = new Date().toISOString()): void {
   const add = db.prepare("INSERT OR IGNORE INTO session_chats (session_id, chat, added_at) VALUES (?, ?, ?)");
-  const at = new Date().toISOString();
   for (const chat of behind) if (isChatToken(chat)) add.run(sessionId, chat, at);
 }
 

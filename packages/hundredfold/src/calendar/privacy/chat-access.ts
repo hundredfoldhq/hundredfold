@@ -33,12 +33,10 @@ function own(connectors: unknown, token: string): boolean {
 /** Whether this `chat:` token is the operator's own chat. */
 export const isOperatorsOwnChat = (token: string): boolean => own(liveConnectors(), token);
 
-/** Whether any chat behind these is not the operator's own. */
-export function anyOtherChat(chats: readonly string[]): boolean {
+/** Whether the session has a chat behind it that is not the operator's own. */
+export function chatClosed(db: DatabaseType, sessionId: string): boolean {
+  const chats = chatsOf(db, sessionId);
   if (chats.length === 0) return false;
   const connectors = liveConnectors();
   return !chats.every((chat) => own(connectors, chat));
 }
-
-/** Whether the session has a chat behind it that is not the operator's own. */
-export const chatClosed = (db: DatabaseType, sessionId: string): boolean => anyOtherChat(chatsOf(db, sessionId));

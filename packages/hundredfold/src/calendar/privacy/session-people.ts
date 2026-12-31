@@ -1,7 +1,7 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import type { RequestPerson } from "./request-person.js";
-import { addChats, chatsOf, isChatToken, startChats } from "./session-chats.js";
+import { addChats, chatsOf, isChatToken, SHARED_CHAT, startChats } from "./session-chats.js";
 
 /**
  * Who is behind a session (spec 013, personal-department.md, call C85). A session's people are everybody who started it,
@@ -37,6 +37,12 @@ export type Behind = readonly [string, ...string[]];
 
 export const NOBODY_BEHIND: Behind = [BEHIND_NOBODY];
 export const UNKNOWN_BEHIND: Behind = [BEHIND_UNKNOWN];
+
+/**
+ * What an app starts. The gateway cannot prove who called the app, a group's chat included, so what it starts counts as
+ * having a shared chat behind it and reads no private memory (specs/017-memory-stores, FR-049).
+ */
+export const APP_BEHIND: Behind = [BEHIND_UNKNOWN, SHARED_CHAT];
 export const UNRECORDED_BEHIND: Behind = [BEHIND_UNRECORDED];
 export const OPERATOR_BEHIND: Behind = [BEHIND_OPERATOR];
 
@@ -57,11 +63,10 @@ export function behindRequest(person: RequestPerson): Behind {
  * the session has nobody behind it yet because it has just been made. A session that is gone has no row to add, and the
  * insert is ignored.
  */
-export function startPeople(db: DatabaseType, sessionId: string, behind: readonly string[]): void {
+export function startPeople(db: DatabaseType, sessionId: string, behind: readonly string[], at = new Date().toISOString()): void {
   const add = db.prepare("INSERT OR IGNORE INTO session_people (session_id, person, added_at) VALUES (?, ?, ?)");
-  const at = new Date().toISOString();
   for (const person of behind) if (!isChatToken(person)) add.run(sessionId, person, at);
-  startChats(db, sessionId, behind);
+  startChats(db, sessionId, behind, at);
 }
 
 /**

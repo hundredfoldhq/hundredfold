@@ -1,4 +1,4 @@
-import { UNKNOWN_BEHIND } from "../calendar/privacy/session-people.js";
+import { APP_BEHIND } from "../calendar/privacy/session-people.js";
 import { isSessionAwaitingOwnWork } from "../sessions/held-replies.js";
 import { isQuickSession } from "../sessions/quick-preset.js";
 import { archiveSession, getSession, listSessions, RESTART_RESUME_META_KEY, updateSession } from "../sessions/registry.js";
@@ -201,7 +201,7 @@ export class SideSessions implements SessionRequests, SideSessionHandler {
       model: quick ? undefined : request.model,
       quick,
       provenance: { source: "app", sourceRef: appId, sessionKey: provenanceRef({ id: appId }) },
-      behind: UNKNOWN_BEHIND,
+      behind: APP_BEHIND,
       onCreated: (sessionId) => updateMeta(sessionId, meta),
     });
     if (!outcome.ok) throw new Error(`sessions.start refused: ${outcome.error}`);

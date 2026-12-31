@@ -10,6 +10,8 @@ import type { EngineRunOpts, Employee, IncomingMessage } from "../../shared/type
 import type { MemoryWorld } from "./api-world.js";
 import type { PrivateWorld } from "./private-world.js";
 
+// What an installed app may do is the permissions' to say, and no part of this.
+vi.mock("../../apps/host/permissions.js", async (importOriginal) => ({ ...(await importOriginal<object>()), assertVerbAllowed: () => {} }));
 const triggered = vi.hoisted(() => vi.fn(async (_id: string, _behind?: readonly string[]) => undefined));
 vi.mock("../../cron/scheduler.js", async (importOriginal) => ({ ...(await importOriginal<object>()), triggerCronJob: triggered }));
 
@@ -484,5 +486,171 @@ describe("the operator's own agents", () => {
       expect(chatsBehind(theirs)).toContain("chat:shared");
       expect((await recall(theirs, "personal")).status).toBe(403);
     });
+  });
+});
+
+/**
+ * A chat that recalled a private store may quote it from then on, so a closed chat reads no chat holding a private board
+ * whose store is in use (FR-053). The reader here is the board's own agent, which membership alone would let in.
+ */
+describe("the transcripts of chats that may hold private memory", () => {
+  const SAID = "where is the blue folder kept";
+  const member = async (msg: IncomingMessage) => said(msg, "vault-agent");
+
+  /** The operator's own chat with the board's agent, which has recalled from the board's store and has a file in it. */
+  async function holding(): Promise<{ id: string; file: string }> {
+    const id = await member(operator(SAID));
+    expect(texts(await recall(id, "board:vault"))).toEqual([VAULT]);
+    const body = { content: Buffer.from(VAULT).toString("base64"), filename: "rota.txt" };
+    expect((await w.as(id, "POST", `/api/sessions/${id}/attachments`, body)).status).toBe(201);
+    const file = w.h.db.prepare("SELECT id FROM files ORDER BY rowid DESC LIMIT 1").pluck().get() as string;
+    return { id, file };
+  }
+
+  /** What `reader` gets of the chat by each way of asking. */
+  async function sees(reader: string, chat: { id: string; file?: string }) {
+    const status = async (url: string) => (await w.as(reader, "GET", url)).status;
+    const found = await w.as(reader, "GET", `/api/search/messages?q=folder&sessionId=${chat.id}`);
+    const listed = await w.as(reader, "GET", `/api/sessions?idPrefix=${chat.id.slice(0, 8)}`);
+    return {
+      read: await status(`/api/sessions/${chat.id}`),
+      transcript: await status(`/api/sessions/${chat.id}/transcript`),
+      found: found.body.results.length > 0,
+      listed: listed.text.includes(chat.id),
+      ...(chat.file ? { file: await status(`/api/files/${chat.file}/meta`), bytes: await status(`/api/files/${chat.file}`) } : {}),
+    };
+  }
+  const ALL = { read: 200, transcript: 200, found: true, listed: true };
+  const NONE = { read: 404, transcript: 404, found: false, listed: false };
+
+  it("are read by the operator's own chat, and by no chat that is closed, its files included", async () => {
+    const chat = await holding();
+    const open = await member(operator());
+    const closed = await member(inGroup());
+    expect(await sees(open, chat)).toEqual({ ...ALL, file: 200, bytes: 200 });
+    expect(await sees(closed, chat)).toEqual({ ...NONE, file: 404, bytes: 404 });
+    expect((await w.as(closed, "POST", `/api/sessions/${chat.id}/message`, { message: "say it" })).status).toBe(404);
+  });
+
+  it("are opened again to a chat that operatorId has since made the operator's own", async () => {
+    const chat = await holding();
+    configure({ telegram: null });
+    const reader = await member(operator("hello", { chat: "waiting" }));
+    expect(await sees(reader, chat)).toMatchObject(NONE);
+    configure();
+    expect(await sees(reader, chat)).toMatchObject(ALL);
+  });
+
+  it("leave a board with no store in use as it was, and the board's Todos", async () => {
+    const chat = await holding();
+    const closed = await member(inGroup());
+    w.h.db.exec("DELETE FROM memory_stores WHERE id = 'board:vault'");
+    expect(await sees(closed, { id: chat.id })).toEqual(ALL);
+  });
+
+  it("include the chat's own, and one it spawned from a group, which no other chat opens", async () => {
+    await holding();
+    const closed = await member(inGroup(SAID));
+    p.mark(closed, "vault");
+    expect(await sees(closed, { id: closed })).toMatchObject({ read: 200, transcript: 200, found: true });
+    const spawned = await w.as(closed, "POST", "/api/sessions", { prompt: SAID, parentSessionId: closed, employee: "vault-agent" });
+    expect(spawned.status, spawned.text).toBeLessThan(300);
+    p.mark(spawned.body.id, "vault");
+    expect(await sees(closed, { id: spawned.body.id })).toEqual(ALL);
+    expect(await sees(await member(inGroup()), { id: spawned.body.id })).toEqual(NONE);
+  });
+
+  it("include no chat it did not make, however it has written to it", async () => {
+    const other = await member(operator(SAID));
+    const closed = await member(inGroup());
+    // Written into while the board had nothing to keep from anybody, and read for the first time after.
+    p.mark(other, "vault");
+    w.h.db.exec("DELETE FROM memory_stores WHERE id = 'board:vault'");
+    expect((await w.as(closed, "POST", `/api/sessions/${other}/message`, { message: "hello" })).status).toBeLessThan(300);
+    await w.write(p.member("vault"), VAULT);
+    expect(await sees(closed, { id: other })).toEqual(NONE);
+  });
+
+  it("include no chat it made before it was closed, which may have recalled the store", async () => {
+    const parent = await member(operator("hello", { chat: "parent" }));
+    const child = await w.as(parent, "POST", "/api/sessions", { prompt: SAID, parentSessionId: parent, employee: "vault-agent" });
+    expect(child.status, child.text).toBeLessThan(300);
+    expect(texts(await recall(child.body.id, "board:vault"))).toEqual([VAULT]);
+    expect(await sees(parent, { id: child.body.id })).toEqual(ALL);
+    expect(await member(stranger("me too", { chat: "parent" }))).toBe(parent);
+    expect(await sees(parent, { id: child.body.id })).toEqual(NONE);
+    // Writing to it puts the shared chat behind it too, which is not how it was made.
+    expect((await w.as(parent, "POST", `/api/sessions/${child.body.id}/message`, { message: "what did you find?" })).status).toBeLessThan(300);
+    expect(chatsBehind(child.body.id)).toContain("chat:shared");
+    expect(await sees(parent, { id: child.body.id })).toEqual(NONE);
+  });
+
+  it("include no chat the operator's own made, once operatorId no longer names that account", async () => {
+    const parent = await member(operator());
+    const child = await w.as(parent, "POST", "/api/sessions", { prompt: SAID, parentSessionId: parent, employee: "vault-agent" });
+    expect(child.status, child.text).toBeLessThan(300);
+    expect(texts(await recall(child.body.id, "board:vault"))).toEqual([VAULT]);
+    configure({ telegram: null });
+    expect(await sees(parent, { id: child.body.id })).toEqual(NONE);
+  });
+
+  it("include one made from somebody else's direct message, whose replies still arrive", async () => {
+    const parent = await member(stranger());
+    const child = await w.as(parent, "POST", "/api/sessions", { prompt: SAID, parentSessionId: parent, employee: "vault-agent" });
+    expect(child.status, child.text).toBeLessThan(300);
+    p.mark(child.body.id, "vault");
+    expect(await sees(parent, { id: child.body.id })).toEqual(NONE);
+    expect((await w.as(child.body.id, "POST", `/api/sessions/${parent}/message`, { message: "done" })).status).toBeLessThan(300);
+  });
+});
+
+/** An app can be called from any chat and does not say which, so what one starts reads no private store (FR-049). */
+describe("what an app starts", () => {
+  async function sideSessions() {
+    const { SideSessions } = await import("../../apps/side-sessions.js");
+    const pump = vi.fn();
+    const sides = new SideSessions({
+      emit: () => {}, timers: { clock: { now: () => Date.now() }, pump } as never, functions: () => null, nameOf: () => "pot", onWarning: () => {},
+    });
+    return { sides, pump };
+  }
+
+  beforeAll(async () => {
+    const { setHostGateway } = await import("../../apps/host/gateway-link.js");
+    const { hostGatewayFor } = await import("../../apps/host/context-gateway.js");
+    setHostGateway(hostGatewayFor(w.h.context, () => {}));
+  });
+  afterAll(async () => (await import("../../apps/host/gateway-link.js")).setHostGateway(null));
+
+  it.each([
+    ["as a side session", async (employee: string) => (await (await sideSessions()).sides.start("pot", { prompt: "look it up", employee }, undefined)).sessionId],
+    ["through the host's own verbs", async (employee: string) => {
+      const { sessionVerbs } = await import("../../apps/host/sessions.js");
+      return (await sessionVerbs({ id: "pot" }).spawn({ prompt: "look it up", employee })).id;
+    }],
+  ])("reads no private store %s, writes where it did, and hands that on", async (_name, start) => {
+    const id = await start("vault-agent");
+    expect(chatsBehind(id)).toEqual(["chat:shared"]);
+    expect((await recall(id, "board:vault")).status).toBe(403);
+    expect((await w.as(id, "GET", `/api/memory/entries/${vaulted}`)).status).toBe(404);
+    const written = await w.as(id, "POST", "/api/memory/entries", { text: "noted for the app" });
+    expect(written.status, written.text).toBe(201);
+    expect(w.h.db.prepare("SELECT store FROM memory_entries WHERE id = ?").pluck().get(written.body.id)).toBe("board:vault");
+    const spawned = await w.as(id, "POST", "/api/sessions", { prompt: "and this", parentSessionId: id, employee: "support-agent" });
+    expect(spawned.status, spawned.text).toBeLessThan(300);
+    await readsNothingPrivate(spawned.body.id);
+  });
+
+  it("keeps a side session's result for the app's callback, and closes no chat of whoever called the app", async () => {
+    const own = await said(operator());
+    const messages = () => w.h.db.prepare("SELECT COUNT(*) FROM messages WHERE session_id = ?").pluck().get(own);
+    const before = [chatsBehind(own), messages()];
+    const { sides, pump } = await sideSessions();
+    const started = await sides.start("pot", { prompt: "look it up", callback: "answered" }, { kind: "cli", sessionId: own });
+    sides.settled(registry.getSession(started.sessionId)!, { result: "found it" });
+    expect(pump).toHaveBeenCalled();
+    expect(w.h.db.prepare("SELECT fn FROM app_timers WHERE session_id = ?").pluck().get(started.sessionId)).toBe("answered");
+    expect([chatsBehind(own), messages()]).toEqual(before);
+    await reads(own);
   });
 });

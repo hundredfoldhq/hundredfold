@@ -637,9 +637,9 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
     // A person's own employee's chats are readable only by its person and that department from their first moment, whoever started them.
     markPersonalEmployeeSession(db, id, opts.employee);
     // Everybody behind it, in the same write: a way of starting one that names nobody leaves no row, which reaches no personal employee.
-    if (opts.people) startPeople(db, id, opts.people);
+    if (opts.people) startPeople(db, id, opts.people, now);
     // The chats behind a parent are behind what it makes, whether or not the start named its people.
-    if (opts.parentSessionId) startChats(db, id, chatsOf(db, opts.parentSessionId));
+    if (opts.parentSessionId) startChats(db, id, chatsOf(db, opts.parentSessionId), now);
     // Held or not is settled by the write that makes the session, so no session exists that is held and does not say so.
     const held = opts.held ?? heldGrantForEmployee(db, opts.employee);
     if (held) recordHold(db, id, held, now);

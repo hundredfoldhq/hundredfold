@@ -241,17 +241,24 @@ function recordEditor(edited: ScheduledMessage, wordsChanged: boolean, options: 
   if (wordsChanged) recordWriters(initDb(), edited.targetSessionId, options.behind?.());
 }
 
+/** The edit asked for, or nothing with the refusal answered. */
+async function allowedEdit(req: IncomingMessage, res: ServerResponse, actor: { kind: string }, row: ScheduledMessage, options: ScheduledMessagesApiOptions) {
+  const body = await readObjectBody(req, res);
+  const changes = body && readEdit(res, body);
+  if (!changes) return undefined;
+  // New words are a new send: a session that may no longer message the chat rewrites nothing into it.
+  const target = changes.message !== undefined && actor.kind === "session" ? getSession(row.targetSessionId) : undefined;
+  if (target && !mayMessageSession(options.visibility(), target)) return notFound(res), undefined;
+  return changes;
+}
+
 async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): Promise<void> {
   const row = rowFor(res, id, options);
   if (!row) return;
   const actor = actorOf(res, options.resolveCaller());
   if (!actor || !mayChange(res, actor, row, "edit")) return;
-  const body = await readObjectBody(req, res);
-  const changes = body && readEdit(res, body);
+  const changes = await allowedEdit(req, res, actor, row, options);
   if (!changes) return;
-  // New words are a new send: a session that may no longer message the chat rewrites nothing into it.
-  const target = getSession(row.targetSessionId);
-  if (changes.message !== undefined && actor.kind === "session" && target && !mayMessageSession(options.visibility(), target)) return notFound(res);
   const edited = updatePendingScheduledMessage(id, changes);
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
   recordEditor(edited, changes.message !== undefined, options);

@@ -126,8 +126,8 @@ Opening a private board opens its store too: chats of that department then recal
 - **An agent answering in a chat app.** Its answers go to the Telegram, Slack, Discord or WhatsApp chat it was asked in, private
   content included, for whoever is in that chat. That can be somebody who can't open the agent's chat in Hundredfold. See
   [Write to one agent](connectors.md#write-to-one-agent). Private *memory stores* are narrower: only
-  [your own one-to-one chat](memory.md#private-memory-in-a-chat-app) reads them. What another chat has quoted from one can
-  still be read in that chat's transcript.
+  [your own one-to-one chat](memory.md#private-memory-in-a-chat-app) reads them, and any other chat in an app also can't
+  open a chat that has read a board with a memory store in use.
 - **The log, custom apps and the terminal.** These are not sorted by board, and instance owners can open them.
 - **What a chat was told while the board was open.** Making a board private closes the chats of its Todos. A chat whose Todo had
   already moved to another board stays open, with whatever it was told. A chat that was closed opens again if its Todo later moves

@@ -174,8 +174,8 @@ function receivedStores(db: Database, session: Session, mayRead: (department: st
   return inMarkOrder(db, session.id, handed).map(boardStore);
 }
 
-/** What `because` says of a private store a chat keeps the session from being told of. */
-const CLOSED_BECAUSE = "this session's private memory is closed to a chat behind it";
+/** What `because` says of a private store the session is kept from being told of by what is behind it. */
+const CLOSED_BECAUSE = "this session's private memory is closed by an app or a chat behind it";
 
 /**
  * A session with no mark. A private store it writes to is not recalled until it names it (FR-005a). One closed by a chat

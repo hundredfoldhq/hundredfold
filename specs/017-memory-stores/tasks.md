@@ -157,4 +157,4 @@ nothing from memory: it is cut from the phase 3 branch.
 
 - [x] T046 [Q] `operatorId` per connector, what each connector says of a message, the chats behind a session, private stores
   closed to all but the operator's own one-to-one chat, their own agents reached from it on Telegram, settings and docs
-  (FR-048 to FR-052)
+  (FR-048 to FR-053)

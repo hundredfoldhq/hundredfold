@@ -293,16 +293,21 @@ closed to private memory, and so is any chat it messages or hands work to, a cop
 Once closed by somebody else's words it stays closed. Send `/new` in your own chat to start a clean one. A chat that was
 already open before you updated Hundredfold counts as closed too, so send `/new` there once.
 
+A chat that an [app](apps.md) starts can't read private memory either, whoever called the app, and nor can what it starts.
+
 Changing `operatorId` counts at once, for chats already open as well. WhatsApp's "Message yourself" chat is yours without it.
 
 Three things it does not do:
 
-- It closes the stores, not transcripts. A chat in a group can still open and search other chats as it could before, and
-  one that recalled a private entry may quote it. That includes chats with your own agents.
+- It doesn't follow words that were passed on. A closed chat can't open, list, search or message a chat that has read a
+  private board with a memory store in use, or open that board's files there. The exception is a chat it started itself
+  with a group or a channel already behind it, or an app. One it started from somebody else's direct message isn't
+  included, though its replies still arrive. Private boards' Todos are read as before, and an entry quoted into a Todo, a
+  note or a chat that never read the store can be read there.
 - A chat that had already read something private, and then gets a message from a group, still has what it read in its
   conversation.
-- A Todo or a [cron job](cron.md) that an agent sets up in a group is started later by Hundredfold itself, and the chat it
-  starts is not closed.
+- It doesn't close what Hundredfold starts by itself: the chat of a Todo or a [cron job](cron.md) that an agent set up
+  in a group, or of a [board hook](board-hooks.md), which can run at once.
 
 ### After a chat has read something private
 
