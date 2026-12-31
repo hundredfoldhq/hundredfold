@@ -5,6 +5,7 @@ import type { Employee, Session } from "../shared/types.js";
 import { getSession } from "../sessions/registry.js";
 import { detachedCommentSourceFor, noteSuppressed } from "../sessions/detachments.js";
 import { initDb } from "../shared/db.js";
+import { commentWritersNow, NOBODY_WRITERS, UNRECORDED_WRITERS, type TextWriters } from "../notes/human/authors.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
 import { addComment, getComment, setTodoCommentListener, type WorkItemComment } from "../work-items/comments.js";
 import { canMessageSession } from "../work-items/employee-sessions.js";
@@ -19,7 +20,7 @@ import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { personalSenderRefusal } from "../calendar/privacy/personal-employees.js";
 import { Visibility } from "../calendar/privacy/readable.js";
 import { mayNameSession } from "./private-session-gate.js";
-import { behindOfComment, readerOfComment, starterOfComment } from "./starter.js";
+import { behindOfComment, noteBehindOfComment, readerOfComment, starterOfComment } from "./starter.js";
 import { authorIsOperator, deliverSessionTag, resolveSessionTags } from "./todo-session-tags.js";
 import { deliverIntoSessionOutcome, wakeEmployeeOnTodo, wakeRefusal, wakeRootOnTodo, type WakeEmployeeResult } from "./todo-employee-session.js";
 import { virtualRootMention, type RootMention } from "./work-item-owner.js";
@@ -153,13 +154,14 @@ function rosterByMention(context: ApiContext): Roster {
 
 /** Say on the thread that a mention woke nobody, so its author is not left
  *  waiting on a reply that cannot come. A system reply is never routed. */
-function reportFailedWake(comment: WorkItemComment, name: string, error: string): void {
+function reportFailedWake(comment: WorkItemComment, name: string, error: string, writers: TextWriters): void {
   logger.warn(`Todo ${comment.workItemId}: could not wake @${name} for comment ${comment.id}: ${error}`);
   addComment({
     workItemId: comment.workItemId,
     parentCommentId: comment.id,
     author: "hundredfold",
     authorKind: "system",
+    writers,
     body: `**@${name} was not woken.** ${error}`,
     idempotencyKey: `mention-failed:${comment.id}:${name}`,
   });
@@ -177,6 +179,7 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
     userId: commentAccountOf(comment),
     by: starterOfComment(initDb(), comment),
     behind: behindOfComment(initDb(), comment),
+    noteBehind: noteBehindOfComment(initDb(), comment),
     from: comment.sessionId,
     sourceAttempt: `mention:${comment.id}`,
     silencedFor: (session: Session) => silencedByDetachment(comment, session),
@@ -201,15 +204,18 @@ function wakeTarget(context: ApiContext, item: WorkItem, comment: WorkItemCommen
 
 function wakeOne(context: ApiContext, item: WorkItem, comment: WorkItemComment, employee: Employee | null, name: string): CommentWake | undefined {
   let woke: WakeEmployeeResult;
+  // A refusal is in the gateway's own words; what was thrown is an error's, which nobody can be named for.
+  let writers = NOBODY_WRITERS;
   try {
     woke = wakeTarget(context, item, comment, employee);
   } catch (error) {
     woke = { ok: false, error: error instanceof Error ? error.message : String(error) };
+    writers = UNRECORDED_WRITERS;
   }
   // A wake the detachment silenced is no failure to report: the comment stays, nobody is told.
   if (woke.ok && woke.silenced) return undefined;
   if (woke.ok) return { employee: employee?.name ?? null, sessionId: woke.session.id, kind: "mention", started: woke.started };
-  reportFailedWake(comment, name, woke.error);
+  reportFailedWake(comment, name, woke.error, writers);
   return undefined;
 }
 
@@ -224,13 +230,14 @@ function namesKnownPerson(name: string): boolean {
 function wakeUnrostered(context: ApiContext, item: WorkItem, comment: WorkItemComment, name: string, root: RootMention | null): CommentWake | undefined {
   const byOperator = writtenByOperator(comment);
   if (root?.mention !== name) {
-    if (byOperator && !namesKnownPerson(name)) reportFailedWake(comment, name, `No agent or org root is named "${name}".`);
+    // The name is a word of the comment's, so this is by whoever wrote that.
+    if (byOperator && !namesKnownPerson(name)) reportFailedWake(comment, name, `No agent or org root is named "${name}".`, commentWritersNow(initDb(), comment));
     return undefined;
   }
   if (!byOperator) {
     reportFailedWake(comment, name, `Only the operator can tag the org root, ${root.name}. `
       + `To put something in front of a person, comment on the Todo saying what is needed and tag the person it waits on `
-      + `(the person responsible get_work_item shows, else @operator), then block the Todo.`);
+      + `(the person responsible get_work_item shows, else @operator), then block the Todo.`, NOBODY_WRITERS);
     return undefined;
   }
   return wakeOne(context, item, comment, null, name);
@@ -250,7 +257,7 @@ function wakeMentioned(context: ApiContext, item: WorkItem, comment: WorkItemCom
     if (employee.system || employee.name === authorEmployee) continue;
     const refused = scopedMentionRefusal(comment, employee);
     if (refused) {
-      reportFailedWake(comment, employee.name, refused);
+      reportFailedWake(comment, employee.name, refused, NOBODY_WRITERS);
       continue;
     }
     const wake = wakeOne(context, item, comment, employee, employee.name);
@@ -260,13 +267,14 @@ function wakeMentioned(context: ApiContext, item: WorkItem, comment: WorkItemCom
 }
 
 /** Say on the thread that a `~` tag was not delivered, so its author is not left waiting on a reply that cannot come. */
-function reportFailedTag(comment: WorkItemComment, prefix: string, error: string): void {
+function reportFailedTag(comment: WorkItemComment, prefix: string, error: string, writers: TextWriters = NOBODY_WRITERS): void {
   logger.warn(`Todo ${comment.workItemId}: could not deliver ~${prefix} for comment ${comment.id}: ${error}`);
   addComment({
     workItemId: comment.workItemId,
     parentCommentId: comment.id,
     author: "hundredfold",
     authorKind: "system",
+    writers,
     body: `**~${prefix} was not delivered.** ${error}`,
     idempotencyKey: `tag-failed:${comment.id}:${prefix}`,
   });
@@ -297,7 +305,7 @@ function wakeTagged(item: WorkItem, comment: WorkItemComment, already: CommentWa
       }
       wakes.push({ employee: session.employee ?? null, sessionId: session.id, kind: "tag", started: false });
     } catch (error) {
-      reportFailedTag(comment, tag.prefix, error instanceof Error ? error.message : String(error));
+      reportFailedTag(comment, tag.prefix, error instanceof Error ? error.message : String(error), UNRECORDED_WRITERS);
     }
   }
   return wakes;
@@ -311,6 +319,7 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
     sourceAttempt: `reply:${comment.id}`,
     deliveryKind: comment.authorKind === "employee" ? "todo-agent-reply" : "todo-reply",
     behind: behindOfComment(initDb(), comment),
+    noteBehind: noteBehindOfComment(initDb(), comment),
     from: comment.sessionId,
     message: replyPrompt(item, comment),
     displayMessage: `💬 ${item.id} · ${authorLabel(comment)}\n${comment.body}`,
@@ -322,6 +331,7 @@ function deliverReply(item: WorkItem, comment: WorkItemComment, session: Session
       parentCommentId: comment.id,
       author: "hundredfold",
       authorKind: "system",
+      writers: NOBODY_WRITERS,
       body: `**Reply not delivered.** Sessions on this Todo have already answered each other ${MAX_AGENT_REPLIES_PER_TODO} times, `
         + `which is the cap. Continue the conversation in their session, or ask the operator to step in.`,
       idempotencyKey: `reply-capped:${comment.id}`,
@@ -336,7 +346,7 @@ function repliedTo(item: WorkItem, comment: WorkItemComment, answered: Session |
   const closed = personalSenderRefusal(initDb(), comment.sessionId, answered);
   if (closed) {
     addComment({
-      workItemId: item.id, parentCommentId: comment.id, author: "hundredfold", authorKind: "system",
+      workItemId: item.id, parentCommentId: comment.id, author: "hundredfold", authorKind: "system", writers: NOBODY_WRITERS,
       body: `**Reply not delivered.** ${closed}.`, idempotencyKey: `reply-closed:${comment.id}`,
     });
     return undefined;

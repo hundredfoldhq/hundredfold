@@ -10,6 +10,9 @@ import { BOARD_ONLY } from "../privacy/personal-employees.js";
 import { boardMemberIdOf, privateBoardOfTodo, Visibility } from "../privacy/readable.js";
 import { readRun } from "../runs/store.js";
 import type { RawEntry, RawEvent } from "./events.js";
+import { joinNoteBehind, NOTE_UNRECORDED, type NoteBehind } from "../privacy/session-people.js";
+import { writersNow } from "../../notes/human/authors.js";
+import { noteBehindActor, noteBehindTodos, peopleBehindChat } from "../../notes/human/chat-people.js";
 
 /**
  * What a calendar hook is told (FR-054, FR-073). A calendar holds every Todo of its owner, and a hook is the
@@ -111,6 +114,25 @@ export function tellHook(db: DatabaseType, hook: Pick<BoardHookConfig, "action">
     },
     named: opens ? [...named] : [],
   };
+}
+
+/**
+ * Who is behind the session a firing starts, for notes: whoever wrote the hook's words, whoever wrote what the payload quotes,
+ * and whoever set it off. A busy time's title may be an outside calendar's, so one that is told is not recorded.
+ */
+export function noteBehindFiring(
+  db: DatabaseType, hook: Pick<BoardHookConfig, "name" | "action">, base: CalendarHookBase, raw: RawEvent,
+): NoteBehind {
+  const told = base.changes as Array<{ entity?: string; todoId?: unknown; title?: unknown }>;
+  const todoIds = told.flatMap((change) => (typeof change.todoId === "string" ? [change.todoId] : []));
+  const run = raw.runId === null ? undefined : readRun(db, raw.runId)?.sessionId;
+  return joinNoteBehind(
+    writersNow(db, { kind: "calendar_hook", ref: hook.name }, [hook.name, hook.action.spawn?.prompt ?? null]),
+    noteBehindTodos(db, todoIds),
+    told.some((change) => change.entity === "busy" && change.title) ? NOTE_UNRECORDED : undefined,
+    run ? peopleBehindChat(db, run) : undefined,
+    ...(raw.causes.length > 0 ? raw.causes : [base.actor]).map((cause) => noteBehindActor(db, cause)),
+  );
 }
 
 /** A fingerprint of what a hook was sent, for the run log: enough to tell two runs apart, nothing to read. */

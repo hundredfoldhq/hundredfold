@@ -164,7 +164,7 @@ describe("with somebody else behind it", () => {
     expect(behind(clean)).toEqual(["@operator", s.other.slot].sort());
     expect(await reachesPlanner(async () => {
       const copy = await chat("alice", ["@operator"]);
-      sessionPeople.startPeople(h.db, copy, sessionPeople.behindSession(h.db, clean));
+      sessionPeople.startPeople(h.db, copy, sessionPeople.behindSession(h.db, clean), sessionPeople.NOTE_NOBODY);
       return copy;
     })).toEqual(NONE);
   });
@@ -466,14 +466,14 @@ describe("a chat from before the table, written in once", () => {
     const stored = h.db.prepare("INSERT INTO sessions (id, engine, source, source_ref, session_key, status, created_at, last_activity) VALUES (?, 'claude', 'web', ?, ?, 'idle', ?, ?)");
     const now = new Date().toISOString();
     stored.run(id, id, id, now, now);
-    sessionPeople.addPeople(h.db, id, ["@operator"]);
+    sessionPeople.addPeople(h.db, id, ["@operator"], sessionPeople.NOTE_NOBODY);
     expect(sessionPeople.peopleOf(h.db, id).sort()).toEqual(["@operator", "unrecorded"]);
     // One that has a list is added to as it is, and the one that makes the session starts it clean.
-    sessionPeople.addPeople(h.db, id, [s.other.slot]);
+    sessionPeople.addPeople(h.db, id, [s.other.slot], sessionPeople.NOTE_NOBODY);
     expect(sessionPeople.peopleOf(h.db, id).sort()).toEqual(["@operator", s.other.slot, "unrecorded"].sort());
     const fresh = Math.random().toString();
     stored.run(fresh, fresh, fresh, now, now);
-    sessionPeople.startPeople(h.db, fresh, ["@operator"]);
+    sessionPeople.startPeople(h.db, fresh, ["@operator"], sessionPeople.NOTE_NOBODY);
     expect(sessionPeople.peopleOf(h.db, fresh)).toEqual(["@operator"]);
   });
 
@@ -766,12 +766,12 @@ describe("a chat that acts for a person, written in by anybody who is not that p
     expect((await tool(mine, "GET", `/api/work-items/${s.opTodo}`)).status).toBe(404);
     // Nothing else is written in the same way: the operator's own people do not make it somebody else's.
     const operators = await chat("alice", ["@operator"], "@operator");
-    recordWriters(h.db, operators, ["@operator", s.op.slot]);
+    recordWriters(h.db, operators, ["@operator", s.op.slot], sessionPeople.NOTE_NOBODY);
     expect(requesterOf(h.db, operators)).toMatchObject({ person: "@operator" });
     // The gateway's own token and the connectors, written into the other owner's chat, are somebody else there.
     const theirs = await chat("alice", [s.other.slot], s.other.slot);
     expect(requesterOf(h.db, theirs)).toMatchObject({ person: s.other.slot });
-    recordWriters(h.db, theirs, ["@operator"]);
+    recordWriters(h.db, theirs, ["@operator"], sessionPeople.NOTE_NOBODY);
     expect(requesterOf(h.db, theirs)).toBeUndefined();
     // A chat with no row keeps acting for whom it did, and what it holds is shut to reach.
     const old = await chat("alice", "none", "@operator");

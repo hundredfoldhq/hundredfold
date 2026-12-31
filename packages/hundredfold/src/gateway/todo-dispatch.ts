@@ -1,4 +1,5 @@
-import type { Behind } from "../calendar/privacy/session-people.js";
+import { joinNoteBehind, type BehindBoth } from "../calendar/privacy/session-people.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 import { heldCreatorLabel } from "./held/annotation.js";
 import { projectBrief } from "./project-brief.js";
 import { recordMarks } from "../calendar/privacy/marks.js";
@@ -64,9 +65,10 @@ export const TODO_HOLD_REFUSED = "TODO_HOLD_REFUSED";
 
 export type StartTodoDispatcherResult =
   | { ok: true; status: 200 | 201; body: TodoDispatchStarted }
-  | { ok: false; status: number; body: { error: string; workItemId?: string; sessionId?: string; code?: string } };
+  /** `outsideText`: the error carries words the gateway did not choose. */
+  | { ok: false; status: number; body: { error: string; workItemId?: string; sessionId?: string; code?: string }; outsideText?: true };
 
-export interface StartTodoDispatcherOptions {
+export type StartTodoDispatcherOptions = {
   /** Change signal for the Todo's projections; the route wires its own
    *  activity-block emitter, a non-HTTP caller may pass nothing. */
   emitProjectionEvent?: (workItemId: string, action: string) => void;
@@ -87,15 +89,15 @@ export interface StartTodoDispatcherOptions {
    * start that says nothing (the board walk, a sweep) reaches none.
    */
   by?: Starter;
-  /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
-  behind?: Behind;
   /** Who asked for the start (`operator`, `session:<id>`, `board-walk`), recorded
    *  on the link's audit event so board hooks can tell, and loop-guard, a start
    *  a hook session made. */
   actor?: string;
   /** The session behind the start, when `actor` is not its own name (a board member's employee starts as its member): kept beside the actor on every event the start writes. */
   actorSessionId?: string;
-}
+} &
+  /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
+  BehindBoth;
 
 /** Everything a spawn needs, resolved and claimed, before a session exists. */
 interface DispatcherPlan {
@@ -247,8 +249,10 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   };
 }
 
-function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: Pick<StartTodoDispatcherOptions, "transportMeta" | "userId" | "behind">): Session {
-  const { transportMeta, userId, behind } = opts;
+function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: StartTodoDispatcherOptions): Session {
+  const { transportMeta, userId, behind, noteBehind } = opts;
+  // The brief quotes the Todo, so its writers are behind the Dispatcher.
+  const quoting = joinNoteBehind(noteBehind, noteBehindTodos(initDb(), [item.id]));
   const sessionKey = todoDispatcherSessionKey(item.id);
   const pin: AccountPin = plan.boost ?? pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
   const session = createSession({
@@ -263,7 +267,7 @@ function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: 
     replyContext: { source: "web" },
     userId,
     employee: plan.dispatcher.name,
-    ...(behind ? { people: behind } : {}),
+    ...(behind ? { people: behind, noteBehind: quoting } : { noteBehind: quoting }),
     model: pin.model ?? plan.model,
     effortLevel: plan.boost?.moved ? undefined : plan.dispatcher.effortLevel,
     prompt: plan.prompt,
@@ -350,7 +354,7 @@ function personalWake(
 ): Parameters<typeof wakeEmployeeOnTodo>[1] {
   return {
     workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", ...actorSession(opts.actorSessionId), title: `Dispatch ${item.id}`,
-    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind } : {}),
+    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind, noteBehind: opts.noteBehind } : { noteBehind: opts.noteBehind }),
     sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
     message: personalPrompt(item, project, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
   };
@@ -457,6 +461,7 @@ export function startTodoDispatcher(
     return {
       ok: false,
       status: 500,
+      outsideText: true,
       body: { error: `Todo Dispatcher was not started because its session could not be linked: ${error instanceof Error ? error.message : String(error)}` },
     };
   }

@@ -1,4 +1,4 @@
-import type { Behind } from "../calendar/privacy/session-people.js";
+import type { BehindBoth } from "../calendar/privacy/session-people.js";
 import crypto from "node:crypto";
 import { initDb } from "../shared/db.js";
 import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
@@ -118,7 +118,7 @@ export function claimHeldBy(workItemId: string, session: Session): RouteTodoClai
   return { owner: `session:${session.id}`, bind: () => undefined, release: () => undefined };
 }
 
-export interface LandInLiveSessionInput {
+export type LandInLiveSessionInput = {
   workItem: WorkItem;
   session: Session;
   employeeName: string;
@@ -138,9 +138,9 @@ export interface LandInLiveSessionInput {
   idempotencyDigest: string | undefined;
   /** The delegator asked for no updates (`notifyParent: false`) and has been detached from this session. */
   notListening?: boolean;
+} &
   /** Everybody behind the delegation (call C85), recorded with the brief that lands in the live session. */
-  behind?: Behind;
-}
+  BehindBoth;
 
 /** What a delegate is told when its delegator is not listening: the outcome belongs on the Todo, and a message back would wake the delegator anyway. */
 export const DELEGATOR_NOT_LISTENING_NOTICE =
@@ -221,7 +221,7 @@ function deliverLandedBrief(input: LandInLiveSessionInput, briefKey: string): vo
     sourceOutcome: "todo-delegation",
     sourceVersion: 1,
     deliveryKind: "todo-delegation",
-    behind: input.behind,
+    ...(input.behind ? { behind: input.behind, noteBehind: input.noteBehind } : { noteBehind: input.noteBehind }),
     payload: {
       message: delegatedBrief(input),
       displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}`,

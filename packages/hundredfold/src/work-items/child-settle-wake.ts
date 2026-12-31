@@ -22,7 +22,10 @@ import {
   type ChildSettleRow,
 } from "./child-settles.js";
 import { detachedSourceFor, detachedTodoSourceFor, noteSuppressed } from "../sessions/detachments.js";
-import { childSettlePayload, childSettleReason, settleMoverEmployee } from "./child-settle-message.js";
+import { childSettlePayload, childSettleReason, noteBehindSettled, settleMoverEmployee, writersOfSettled } from "./child-settle-message.js";
+import { NOBODY_WRITERS, UNRECORDED_WRITERS, writersQuoting } from "../notes/human/authors.js";
+import { joinNoteBehind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 
 /**
  * Waking a parent Todo's owner when a child Todo settles, whoever started the
@@ -44,7 +47,7 @@ export interface ChildSettleWakeDeps {
   /** Whether `name` is an employee in the org: not the operator, not empty. */
   isEmployee(name: string): boolean;
   /** Restart the parent's work through the Todo Dispatcher. */
-  redispatch(parentId: string, reason: string): AvailabilityRearmResult;
+  redispatch(parentId: string, reason: string, noteBehind: NoteBehind): AvailabilityRearmResult;
   now?: () => number;
 }
 
@@ -131,8 +134,9 @@ function claimWake(parent: WorkItem, target: Session, rows: readonly ChildSettle
     sourceOutcome: "children-settled",
     sourceVersion: 1,
     deliveryKind: "todo-child-settled",
-    // The gateway's own words about a Todo's children, said to its owner.
+    // The gateway's own words about a Todo's children, said to its owner. For notes, they quote the children.
     behind: NOBODY_BEHIND,
+    noteBehind: noteBehindSettled(rows, target.id),
     payload: childSettlePayload(parent, rows),
   });
   return { id: delivery.id, accepted: delivery.status === "accepted", refused: isTodoDetachedRefusal(delivery) };
@@ -211,7 +215,7 @@ function deliverWake(parentId: string, target: Session, deliveryId: string): voi
 function redispatchParent(parent: WorkItem, rows: ChildSettleRow[], deps: ChildSettleWakeDeps): void {
   let result: AvailabilityRearmResult;
   try {
-    result = deps.redispatch(parent.id, childSettleReason(parent, rows));
+    result = deps.redispatch(parent.id, childSettleReason(parent, rows), joinNoteBehind(noteBehindSettled(rows), noteBehindTodos(initDb(), [parent.id])));
   } catch (error) {
     // Put the rows back so the sweep tries again, rather than losing the wake.
     // An unexpected throw is rare and the sweep retries each minute with no cap;
@@ -226,16 +230,18 @@ function redispatchParent(parent: WorkItem, rows: ChildSettleRow[], deps: ChildS
   // hold that may never lift or leaving the wake lost.
   if ("unavailable" in result && result.unavailable !== DISPATCHER_ALREADY_RUNNING) {
     reclassifyChildSettles(ids(rows), "recorded");
-    commentOnParent(parent, rows, `Nothing could be started for it (${result.unavailable}), so nobody was woken.`);
+    commentOnParent(parent, rows, `Nothing could be started for it (${result.unavailable}), so nobody was woken.`, result.outsideText === true);
   }
 }
 
-function commentOnParent(parent: WorkItem, rows: ChildSettleRow[], why: string): void {
+function commentOnParent(parent: WorkItem, rows: ChildSettleRow[], why: string, outsideText = false): void {
   try {
     addComment({
       workItemId: parent.id,
       author: "child-settle-wake",
       authorKind: "system",
+      // It quotes titles and notes, and `why` may carry an error's words.
+      writers: writersQuoting(writersOfSettled(parent.id, rows), outsideText ? UNRECORDED_WRITERS : NOBODY_WRITERS),
       body: `${childSettleReason(parent, rows)}\n\n${why} Whoever resumes this Todo should read the children above first.`,
       idempotencyKey: `child-settles:${parent.id}:${rows[0]!.id}-${rows[rows.length - 1]!.id}`,
     });

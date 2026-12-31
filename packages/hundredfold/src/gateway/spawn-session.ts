@@ -2,7 +2,8 @@ import { reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { NOBODY, type Starter } from "../calendar/privacy/personal-employees.js";
 import type { HeldGrant } from "../sessions/held/held-sessions.js";
 import { recordRequester, type Requester } from "../calendar/privacy/requesters.js";
-import { behindStart, type Behind } from "../calendar/privacy/session-people.js";
+import { behindStart, joinNoteBehind, NOTE_UNRECORDED, type BehindBoth, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { peopleBehindChat } from "../notes/human/chat-people.js";
 import { logger } from "../shared/logger.js";
 import { initDb } from "../shared/db.js";
 import { detach } from "../sessions/detachments.js";
@@ -56,7 +57,7 @@ export interface SpawnProvenance {
 /** A spawn that carries its first message. */
 type FirstMessageInput = SpawnSessionInput & { prompt: string };
 
-export interface SpawnSessionInput {
+export type SpawnSessionInput = {
   /** The first message. Absent only with `awaitFirstMessage`. */
   prompt?: string;
   /** Already coerced against the portal name by the caller, because whether a
@@ -80,11 +81,6 @@ export interface SpawnSessionInput {
    * personal employees (call C83). A spawn that says nothing reaches none; a calendar run says it is one (call C86).
    */
   starter?: Starter;
-  /**
-   * Everybody behind the start (call C85), kept with the row as it is made, with everybody behind its parent. A spawn that says
-   * nothing leaves no row, which reaches no personal employee and is reached by none.
-   */
-  behind?: Behind;
   /** Who the session acts for (calendar/privacy/requesters.ts). Absent for hooks and apps: it acts for nobody. */
   requester?: Requester;
   promptExcerpt?: string;
@@ -118,7 +114,12 @@ export interface SpawnSessionInput {
   onCreated?(sessionId: string): void;
   /** The session is held (sessions/held), written in the write that makes it. A session of a member's employee is held whether or not this is said. */
   held?: HeldGrant;
-}
+} &
+  /**
+   * Everybody behind the start (call C85), kept with the row as it is made, with everybody behind its parent. A spawn that says
+   * nothing leaves no row, which reaches no personal employee and is reached by none.
+   */
+  BehindBoth;
 
 /**
  * A refusal, or the session that now exists.
@@ -371,6 +372,11 @@ function markQuick(context: ApiContext, input: SpawnSessionInput, selection: Ext
   return supported ? { ...selection, quickPreset: true } : selection;
 }
 
+/** `behindStart` for notes: whoever starts it, and everybody behind its parent. A start that says nothing is not recorded. */
+function noteBehindStart(started: SpawnSessionInput["noteBehind"], parentSessionId: string | undefined): NoteBehind {
+  return joinNoteBehind(started ?? NOTE_UNRECORDED, parentSessionId ? peopleBehindChat(initDb(), parentSessionId) : undefined);
+}
+
 /** The row for a spawn, charged to the account the balancer picked once it exists. */
 function createSpawnedSession(
   config: HundredfoldConfig, input: SpawnSessionInput, employeeName: string | null,
@@ -394,7 +400,9 @@ function createSpawnedSession(
     // spawning a phantom group that renders with the portal's own title.
     employee: employeeName,
     parentSessionId: input.parentSessionId,
-    ...(input.behind ? { people: behindStart(initDb(), input.behind, input.parentSessionId) } : {}),
+    ...(input.behind
+      ? { people: behindStart(initDb(), input.behind, input.parentSessionId), noteBehind: noteBehindStart(input.noteBehind, input.parentSessionId) }
+      : { noteBehind: noteBehindStart(input.noteBehind, input.parentSessionId) }),
     effortLevel: selection.effortLevel,
     ...stored,
     claudeConfigDir: selection.claudeConfigDir,

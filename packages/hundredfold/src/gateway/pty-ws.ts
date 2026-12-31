@@ -1,6 +1,7 @@
 import { isHeldSession } from "../sessions/held/held-sessions.js";
 import type { WebSocket } from "ws";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
+import { asNoteBehind } from "../calendar/privacy/session-people.js";
 import type { Reader } from "../calendar/privacy/readable.js";
 import type { Behind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
@@ -231,7 +232,8 @@ export function attachPtyWebSocket(
     if (!typed && (message?.type === "stdin" || message?.type === "key" || message?.type === "input")) {
       // Whoever types is behind the chat from the first keystroke; one record for the socket, not one for each key.
       typed = true;
-      recordWriters(initDb(), sessionId, options.behind?.());
+      const behind = options.behind?.();
+      recordWriters(initDb(), sessionId, behind, asNoteBehind(behind ?? []));
     }
     if (message?.type === "stdin" && typeof message.data === "string") {
       engine.writeStdin(sessionId, message.data);

@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { isPersonSlot } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import type { RequestPerson } from "./request-person.js";
 
@@ -11,6 +12,12 @@ import type { RequestPerson } from "./request-person.js";
  * This is the only module that reads or writes the table. Rows are only added. A session with no row is one from before the
  * table, and reaches no personal employee: a way of starting one that forgets to write a row fails shut, and so does one that
  * writes into it (`addPeople`: the first people added to a session with no row come with `unrecorded`).
+ *
+ * It also keeps the list of its own that human notes are judged by (`session_note_people`, specs/025-notes-canvas, P7), and
+ * is the only module that reads or writes that. Every write of `session_people` takes what goes on that list as an argument it
+ * must be given. The two differ: this module's first list leaves people out on purpose, such as who wrote a hook or who
+ * answered a person's own agent, and the second leaves out nobody. Who is behind a chat for notes is asked of
+ * `peopleBehindChat` (notes/human/chat-people.ts), never of the rows.
  */
 
 /** The gateway's own token and the messaging connectors: a person on the gateway's machine, who stands for the operator. */
@@ -47,13 +54,94 @@ export function behindRequest(person: RequestPerson): Behind {
   return person.kind === "gateway" ? OPERATOR_BEHIND : UNKNOWN_BEHIND;
 }
 
+declare const noteBrand: unique symbol;
+
+/**
+ * Everybody behind a start or a write, for human notes: `@operator`, `user:<id>`, a connector's `email:`, `unrecorded` for
+ * somebody who cannot be named, and `nobody` alone for the gateway's own words. Never empty. Branded, so that a `Behind` is
+ * never passed for it: build one with `asNoteBehind`, or ask `peopleBehindChat` for a chat's.
+ */
+export type NoteBehind = readonly string[] & { readonly [noteBrand]: true };
+
+/**
+ * Both, or neither. Neither records nothing, and a chat that nothing is recorded for reads as "not recorded" to notes and as
+ * unknown or from before the records to everything else.
+ */
+export type BehindBoth =
+  | { behind: Behind; noteBehind: NoteBehind }
+  | { behind?: undefined; noteBehind?: NoteBehind };
+
+/** The same for the other way of naming the people, `people`. */
+export type PeopleBoth =
+  | { people: readonly string[]; noteBehind: NoteBehind }
+  | { people?: undefined; noteBehind?: NoteBehind };
+
+/** The list alone, where a writer of it has a value of its own for `session_people`, or none. */
+export type BehindClaim =
+  | { behind: readonly string[]; noteBehind: NoteBehind }
+  | { behind?: undefined; noteBehind?: NoteBehind };
+
+/**
+ * The writers as the list keeps them. Whoever cannot be named is `unrecorded`, and so is an empty list: only `nobody`, said in
+ * as many words, says that no person is behind something. `nobody` beside a person adds nothing and goes.
+ */
+export function asNoteBehind(writers: readonly string[]): NoteBehind {
+  const kept = (writer: string): boolean =>
+    isPersonSlot(writer) || writer === BEHIND_NOBODY || writer.startsWith(BEHIND_EMAIL_PREFIX);
+  const people = new Set(writers.map((writer) => (kept(writer) ? writer : BEHIND_UNRECORDED)));
+  if (people.size > 1) people.delete(BEHIND_NOBODY);
+  if (people.size === 0) people.add(BEHIND_UNRECORDED);
+  return [...people] as unknown as NoteBehind;
+}
+
+export const NOTE_NOBODY = asNoteBehind([BEHIND_NOBODY]);
+export const NOTE_UNRECORDED = asNoteBehind([BEHIND_UNRECORDED]);
+
+/** Everybody in any of these. Parts that are not there add nobody; with no part there at all it is `unrecorded`. */
+export function joinNoteBehind(...parts: ReadonlyArray<readonly string[] | undefined>): NoteBehind {
+  return asNoteBehind(parts.flatMap((part) => part ?? []));
+}
+
+/** Add to the list of a session that is being made now. `at` moves forward each time somebody is added again. */
+export function startNotePeople(db: DatabaseType, sessionId: string, people: NoteBehind): void {
+  const add = db.prepare(`INSERT INTO session_note_people (session_id, person, at) VALUES (?, ?, ?)
+    ON CONFLICT(session_id, person) DO UPDATE SET at = excluded.at`);
+  const at = new Date().toISOString();
+  for (const person of people) add.run(sessionId, person, at);
+}
+
+/**
+ * Add to the list of a session that already exists. One with no row is "not recorded", and stays so: `unrecorded` goes in with
+ * the first people added, as `addPeople` does for the other list.
+ */
+export function addNotePeople(db: DatabaseType, sessionId: string, people: NoteBehind): void {
+  db.transaction(() => {
+    const vouched = hasNotePeople(db, sessionId);
+    startNotePeople(db, sessionId, vouched ? people : [...people, BEHIND_UNRECORDED] as unknown as NoteBehind);
+  })();
+}
+
+export function hasNotePeople(db: DatabaseType, sessionId: string): boolean {
+  return db.prepare("SELECT 1 FROM session_note_people WHERE session_id = ? LIMIT 1").pluck().get(sessionId) === 1;
+}
+
+/** The rows as they are. Only `peopleBehindChat` reads them: they are not the whole answer. */
+export function noteRowsOf(db: DatabaseType, sessionId: string): Array<{ person: string; at: string }> {
+  return db.prepare("SELECT person, at FROM session_note_people WHERE session_id = ? ORDER BY at, person").all(sessionId) as Array<{ person: string; at: string }>;
+}
+
 /**
  * Start the list of a session that is being made now (its own `createSession`, a copy, or the anchor of a connector account,
  * whose only people are the account its email names). Only this write may start a clean list: it is the one place that knows
  * the session has nobody behind it yet because it has just been made. A session that is gone has no row to add, and the
  * insert is ignored.
  */
-export function startPeople(db: DatabaseType, sessionId: string, behind: readonly string[]): void {
+export function startPeople(db: DatabaseType, sessionId: string, behind: readonly string[], noteBehind: NoteBehind): void {
+  insertPeople(db, sessionId, behind);
+  startNotePeople(db, sessionId, noteBehind);
+}
+
+function insertPeople(db: DatabaseType, sessionId: string, behind: readonly string[]): void {
   const add = db.prepare("INSERT OR IGNORE INTO session_people (session_id, person, added_at) VALUES (?, ?, ?)");
   const at = new Date().toISOString();
   for (const person of behind) add.run(sessionId, person, at);
@@ -64,10 +152,11 @@ export function startPeople(db: DatabaseType, sessionId: string, behind: readonl
  * without its people), and it stays one nobody can vouch for: `unrecorded` goes in with the first people added, so that a write
  * does not turn "no row" into "only that person". The absence has to survive the first write.
  */
-export function addPeople(db: DatabaseType, sessionId: string, behind: readonly string[]): void {
+export function addPeople(db: DatabaseType, sessionId: string, behind: readonly string[], noteBehind: NoteBehind): void {
   db.transaction(() => {
     const vouched = db.prepare("SELECT 1 FROM session_people WHERE session_id = ? LIMIT 1").pluck().get(sessionId) === 1;
-    startPeople(db, sessionId, vouched ? behind : [...behind, BEHIND_UNRECORDED]);
+    insertPeople(db, sessionId, vouched ? behind : [...behind, BEHIND_UNRECORDED]);
+    addNotePeople(db, sessionId, noteBehind);
   })();
 }
 
@@ -85,9 +174,9 @@ export function behindSession(db: DatabaseType, sessionId: string): Behind {
   return people.length > 0 ? people as unknown as Behind : UNRECORDED_BEHIND;
 }
 
-/** `to` has been handed something, or started, by `from`. */
-export function inheritPeople(db: DatabaseType, from: string, to: string): void {
-  addPeople(db, to, behindSession(db, from));
+/** `to` has been handed something, or started, by `from`. `noteBehind` is `peopleBehindChat` of `from`. */
+export function inheritPeople(db: DatabaseType, from: string, to: string, noteBehind: NoteBehind): void {
+  addPeople(db, to, behindSession(db, from), noteBehind);
 }
 
 /**

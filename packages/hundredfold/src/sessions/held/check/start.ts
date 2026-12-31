@@ -8,7 +8,7 @@ import { spawnPrompt } from "../../../engines/claude-interactive.js";
 import { forgetHanded, handedPrompts, isAnswering, turnEnds } from "../handed.js";
 import type { JudgeView } from "./judge.js";
 import { findSessionTranscript } from "../../../engines/claude-transcript-path.js";
-import { NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
+import { NOBODY_BEHIND, NOTE_NOBODY } from "../../../calendar/privacy/session-people.js";
 import { createSession, deleteSession, getEngineSessionRef, getMessages, getSession } from "../../registry.js";
 import { internalGatewayConnection, internalGatewayHeaders } from "../../callback-connection.js";
 import { notifyOperatorChannel } from "../../operator-notification.js";
@@ -194,6 +194,7 @@ export function gatewayCheckDeps(engine: string, version: string, attempts: read
         held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: heldToolNames("held-chat") },
         // The gateway starts these by itself: nobody is behind them.
         people: NOBODY_BEHIND,
+        noteBehind: NOTE_NOBODY,
       }).id;
       made.push(id);
       return id;

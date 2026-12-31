@@ -33,18 +33,25 @@ export interface TextRef {
  */
 export type TextParts = ReadonlyArray<string | null | undefined>;
 
-/** Who to record: `@operator`, `user:<id>`, or `unrecorded`. */
+/** Who to record: `@operator`, `user:<id>`, `unrecorded`, or `nobody`. */
 export type TextWriters = readonly string[];
 
 const UNRECORDED = "unrecorded";
 
-/** For a writer nobody can name: an app, an outside calendar, the gateway's own sentences. */
+/** For a writer nobody can name: an app, an outside calendar, an error's words. */
 export const UNRECORDED_WRITERS: TextWriters = [UNRECORDED];
 
-/** Persons and `unrecorded` only. `nobody` is no writer; a list that names nobody at all is not proof that nobody wrote. */
+/**
+ * For the gateway's own sentences made only of fixed words, ids, numbers, times, statuses and agents' names, and for words it
+ * chose from a fixed set. Said in as many words: nothing becomes `nobody` by being left out.
+ */
+export const NOBODY_WRITERS: TextWriters = ["nobody"];
+
+/** Persons and `unrecorded`, or `nobody` alone when that is what was said. An empty list is not proof that nobody wrote. */
 function named(writers: readonly string[]): TextWriters {
   const people = writers.filter((writer) => writer !== "nobody").map((writer) => (isPersonSlot(writer) ? writer : UNRECORDED));
-  return people.length > 0 ? [...new Set(people)] : UNRECORDED_WRITERS;
+  if (people.length > 0) return [...new Set(people)];
+  return writers.includes("nobody") ? NOBODY_WRITERS : UNRECORDED_WRITERS;
 }
 
 /** The person behind a request: an account, `@operator` for the gateway's own token, and otherwise nobody that can be named. */
@@ -56,6 +63,11 @@ export function writersOfPerson(person: RequestPerson): TextWriters {
 /** What an agent writes is by everybody behind its chat. */
 export function writersOfSession(db: DatabaseType, sessionId: string): TextWriters {
   return named(peopleBehindChat(db, sessionId));
+}
+
+/** What the gateway writes that quotes other texts is by whoever counts for those, as they are now. */
+export function writersQuoting(...quoted: ReadonlyArray<readonly string[]>): TextWriters {
+  return named(quoted.flat());
 }
 
 const fingerprintOf = (text: TextParts): string =>
@@ -116,6 +128,17 @@ export function commentWriters(db: DatabaseType, comment: { id: string; body: st
   if (newestFingerprint(db, ref) === undefined) return [{ person: earlierWriter(db, comment), until: null }];
   if (!comment.deletedAt) return writersOfText(db, ref, [comment.body]);
   return db.prepare("SELECT person, until FROM text_authors WHERE kind = 'comment' AND ref = ? ORDER BY id").all(comment.id) as TextWriter[];
+}
+
+/** Who counts for a Todo's title and body now: what a sentence of the gateway's that quotes the title takes over. */
+export function todoWritersNow(db: DatabaseType, todoId: string): TextWriters {
+  const todo = db.prepare("SELECT title, body FROM work_items WHERE id = ?").get(todoId) as { title: string; body: string | null } | undefined;
+  return todo ? writersNow(db, { kind: "todo", ref: todoId }, [todo.title, todo.body]) : UNRECORDED_WRITERS;
+}
+
+/** The same for a comment that is quoted. */
+export function commentWritersNow(db: DatabaseType, comment: Parameters<typeof commentWriters>[1]): TextWriters {
+  return named(commentWriters(db, comment).filter((writer) => writer.until === null).map((writer) => writer.person));
 }
 
 /* ── Jobs and hooks, whose words are in a file ──────────────────────────────── */

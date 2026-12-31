@@ -72,7 +72,7 @@ beforeEach(() => {
 });
 
 function session(over: Partial<Parameters<typeof registry.createSession>[0]> = {}): Session {
-  return registry.createSession({ engine: "claude", source: "web", sourceRef: `web:t-${Math.random()}`, model: "opus", employee: "plain-dev", ...over });
+  return registry.createSession({ engine: "claude", source: "web", sourceRef: `web:t-${Math.random()}`, model: "opus", employee: "plain-dev", ...over } as Parameters<typeof registry.createSession>[0]);
 }
 
 const operator = { caller: "operator" } as const;

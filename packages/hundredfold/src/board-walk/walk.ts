@@ -1,9 +1,11 @@
 import { TOOLS_NOT_ATTACHED } from "../sessions/held/handover.js";
-import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
+import { NOBODY_BEHIND, NOTE_UNRECORDED, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { peopleBehindChat } from "../notes/human/chat-people.js";
 import type { CronJob, EngineLimitEngineSnapshot, HundredfoldConfig, Session } from "../shared/types.js";
 import { logger } from "../shared/logger.js";
 import { collectClaudeLimits } from "../shared/engine-limits-claude.js";
-import { listSessions, getSession } from "../sessions/registry.js";
+import { listSessions, getSession, getSessionBySessionKey } from "../sessions/registry.js";
+import { initDb } from "../shared/db.js";
 import { getWorkItem, type WorkItem } from "../work-items/store.js";
 import { startTodoDispatcher, type StartTodoDispatcherResult } from "../gateway/todo-dispatch.js";
 import type { ApiContext } from "../gateway/api.js";
@@ -69,7 +71,7 @@ export interface BoardWalkDeps {
   /** Run the model turn. Defaults to a session routed to the configured employee. */
   runTurn?: (turn: WalkTurn) => Promise<WalkTurnResult>;
   /** Start a Todo. Defaults to the Todo Dispatcher, as the dispatch button does. */
-  dispatch?: (item: WorkItem, decision: StartDecision) => StartTodoDispatcherResult;
+  dispatch?: (item: WorkItem, decision: StartDecision, noteBehind: NoteBehind) => StartTodoDispatcherResult;
   resolveLink?: LinkResolver;
   sessions?: () => Session[];
   /** Which sessions hold engine capacity now (running, queued or waiting).
@@ -185,7 +187,7 @@ interface Walker {
   sessions: () => Session[];
   holding: (sessions: readonly Session[]) => Session[];
   collectClaude: (config: HundredfoldConfig) => Promise<EngineLimitEngineSnapshot>;
-  dispatch: (item: WorkItem, decision: StartDecision) => StartTodoDispatcherResult;
+  dispatch: (item: WorkItem, decision: StartDecision, noteBehind: NoteBehind) => StartTodoDispatcherResult;
   snapshot: BoardWalkDeps["snapshot"];
   /** Undefined: walkTimeoutMs for the board's size. */
   turnTimeoutMs?: number;
@@ -198,9 +200,11 @@ interface Walker {
 }
 
 function defaultDispatch(deps: BoardWalkDeps): Walker["dispatch"] {
-  return (item, decision) => startTodoDispatcher(item, deps.context, {
+  return (item, decision, noteBehind) => startTodoDispatcher(item, deps.context, {
     actor: BOARD_WALK_STARTED_BY,
     behind: NOBODY_BEHIND,
+    // The brief carries the walk's reason, so everybody behind the walk's chat is behind it.
+    noteBehind,
     promptSuffix: dispatcherSuffix(decision, exhaustedAdvice(deps.getConfig())),
     transportMeta: { startedBy: BOARD_WALK_STARTED_BY },
     ...(deps.emitProjectionEvent ? { emitProjectionEvent: deps.emitProjectionEvent } : {}),
@@ -347,14 +351,18 @@ async function runAttempt(
   const { settings } = rules;
   const { openIds, prompt, suffix } = attempt;
   const maxCalls = walkCallBudget(openIds.length);
+  const sessionKey = `${BOARD_WALK_SESSION_KEY_PREFIX}${at}${suffix}`;
+  const people = (): NoteBehind => {
+    const session = getSessionBySessionKey(sessionKey);
+    return session ? peopleBehindChat(initDb(), session.id) : NOTE_UNRECORDED;
+  };
   const tools = new WalkTools({
-    apply: { settings, state, dispatch: w.dispatch, now: w.now, resolveLink: w.resolveLink, accounts: walkAccounts({ config: w.getConfig(), now: w.now() }) },
+    apply: { settings, state, dispatch: w.dispatch, people, now: w.now, resolveLink: w.resolveLink, accounts: walkAccounts({ config: w.getConfig(), now: w.now() }) },
     flagged: flaggedSet(state),
     openIds,
     maxCalls,
     persist: () => writeState(state),
   });
-  const sessionKey = `${BOARD_WALK_SESSION_KEY_PREFIX}${at}${suffix}`;
   w.active = { sessionKey, tools };
   let turn: WalkTurnResult;
   try {

@@ -11,7 +11,8 @@ import { onCalendarChanges, onDeadlineChanges } from "../changes.js";
 import type { GoogleSync } from "../google/sync.js";
 import { CALENDAR_ACTION_ORDER, runCalendarAction, type CalendarActionKind } from "./actions.js";
 import { atRiskEvent, eventsOfSet, syncedEvent, type RawEvent } from "./events.js";
-import { digestOf, tellHook, type CalendarHookPayload } from "./payload.js";
+import { digestOf, noteBehindFiring, tellHook, type CalendarHookPayload } from "./payload.js";
+import type { NoteBehind } from "../privacy/session-people.js";
 import { finishRun, insertRun, interruptLeftoverRuns, newRunId } from "./run-store.js";
 
 /**
@@ -45,12 +46,15 @@ const errorOutcome = (error: unknown): ActionOutcome =>
 
 interface Action { hook: BoardHookConfig; kind: CalendarActionKind; id: string }
 
-function launch(context: ApiContext, { hook, kind, id }: Action, payload: CalendarHookPayload, named: string[]): void {
+/** What a firing hands every action of its hook: the payload, the private Todos it names, and who is behind it for notes. */
+interface Firing { payload: CalendarHookPayload; named: string[]; noteBehind: NoteBehind }
+
+function launch(context: ApiContext, { hook, kind, id }: Action, { payload, named, noteBehind }: Firing): void {
   insertRun({ id, hookId: hook.name, event: payload.event, owner: payload.owner, payloadDigest: digestOf(payload), action: kind, status: "running", chain: payload.chain });
   emitRun(context, id, hook.name, "running");
   let pending: Promise<ActionOutcome>;
   try {
-    pending = runCalendarAction(context, hook, kind, payload, named);
+    pending = runCalendarAction(context, hook, kind, payload, named, noteBehind);
   } catch (error) {
     pending = Promise.resolve(errorOutcome(error));
   }
@@ -82,7 +86,8 @@ function fire(context: ApiContext, hook: BoardHookConfig, raw: RawEvent): void {
   }
   const kinds = CALENDAR_ACTION_ORDER.filter((kind) => hook.action[kind]);
   // The first action's run is the fire's id, which is what a session it starts carries in its `sourceRef`.
-  kinds.forEach((kind, index) => launch(context, { hook, kind, id: index === 0 ? fireId : newRunId() }, payload, named));
+  const firing = { payload, named, noteBehind: noteBehindFiring(db, hook, base, raw) };
+  kinds.forEach((kind, index) => launch(context, { hook, kind, id: index === 0 ? fireId : newRunId() }, firing));
 }
 
 function process(context: ApiContext, raw: RawEvent): void {

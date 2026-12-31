@@ -109,7 +109,7 @@ async function call(method: string, url: string, body?: unknown, opts: { context
 const patch = (id: string, body: unknown, opts?: Parameters<typeof call>[3]) => call("PATCH", `/api/sessions/${id}`, body, opts);
 
 function makeSession(over: Partial<Parameters<typeof registry.createSession>[0]> = {}) {
-  return registry.createSession({ engine: "claude", source: "web", sourceRef: `web:s-${Math.random()}`, model: "opus", employee: "plain-dev", ...over });
+  return registry.createSession({ engine: "claude", source: "web", sourceRef: `web:s-${Math.random()}`, model: "opus", employee: "plain-dev", ...over } as Parameters<typeof registry.createSession>[0]);
 }
 
 beforeAll(async () => {

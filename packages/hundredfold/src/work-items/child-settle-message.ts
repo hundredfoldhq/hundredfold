@@ -1,7 +1,12 @@
+import { joinNoteBehind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { commentWritersNow, todoWritersNow, writersQuoting, type TextWriters } from "../notes/human/authors.js";
+import { noteBehindActor, noteBehindTodos, peopleBehindTodo } from "../notes/human/chat-people.js";
+import { getComment } from "./comments.js";
 import type { JsonObject, SessionDeliveryPayload } from "../shared/types.js";
 import { initDb } from "../shared/db.js";
 import { getSession } from "../sessions/registry.js";
 import type { ChildSettleRow } from "./child-settles.js";
+import { OPERATOR_ASSIGNEE } from "./operator-assignee.js";
 import { toldMoveText } from "./block-reason.js";
 import { getWorkItem, type WorkItem } from "./store.js";
 
@@ -83,6 +88,43 @@ const ACTIONS = [
 function reasonText(parent: Pick<WorkItem, "id" | "title">, children: readonly SettledChild[]): string {
   const count = children.length === 1 ? "A child Todo" : `${children.length} child Todos`;
   return `${count} of ${parent.id} ("${clip(parent.title, DISPLAY_TITLE_MAX_CHARS)}") settled:\n${children.map(childLine).join("\n")}`;
+}
+
+function noteBehindMover(db: ReturnType<typeof initDb>, row: ChildSettleRow): NoteBehind {
+  return noteBehindActor(db, {
+    kind: row.actor === "operator" || row.actor === OPERATOR_ASSIGNEE ? "operator" : "system",
+    raw: row.actor,
+    ...(row.actor.startsWith("session:") ? { sessionId: row.actor.slice("session:".length) } : {}),
+  });
+}
+
+/**
+ * Everybody whose words the settled children's lines quote, for notes: each child's writers, and whoever moved it where the
+ * move's own note is quoted. `intoSessionId` is the chat the lines go into, when there is one already.
+ */
+export function noteBehindSettled(rows: readonly ChildSettleRow[], intoSessionId?: string): NoteBehind {
+  const db = initDb();
+  const movers = rows.filter((row) => eventDetail(row.eventId).note).map((row) => noteBehindMover(db, row));
+  return joinNoteBehind(noteBehindTodos(db, rows.map((row) => row.childId), intoSessionId), ...movers);
+}
+
+/** Whoever wrote the note a child's line quotes: the blocker comment's writers, whoever moved it, or, where neither is named, everybody who commented. */
+function quotedNoteWriters(db: ReturnType<typeof initDb>, row: ChildSettleRow): readonly string[] {
+  const detail = eventDetail(row.eventId);
+  if (!toldMoveText({ workItemId: row.childId, toStatus: row.toStatus, detail })) return [];
+  if (typeof detail.note === "string" && detail.note.trim()) return noteBehindMover(db, row);
+  const comment = typeof detail.blockerCommentId === "string" ? getComment(detail.blockerCommentId) : undefined;
+  return comment && !detail.blockerFollows && !detail.undoneClose ? commentWritersNow(db, comment) : peopleBehindTodo(db, row.childId, null);
+}
+
+/** Who a sentence of the gateway's that lists the settled children is by: the writers of the titles and notes it quotes. */
+export function writersOfSettled(parentId: string, rows: readonly ChildSettleRow[]): TextWriters {
+  const db = initDb();
+  return writersQuoting(
+    todoWritersNow(db, parentId),
+    ...rows.map((row) => todoWritersNow(db, row.childId)),
+    ...rows.map((row) => quotedNoteWriters(db, row)),
+  );
 }
 
 /** What changed, for a re-dispatch's prompt. */

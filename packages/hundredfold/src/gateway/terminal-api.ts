@@ -1,5 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { behindStart, type Behind } from "../calendar/privacy/session-people.js";
+import { asNoteBehind, behindStart, joinNoteBehind, type Behind } from "../calendar/privacy/session-people.js";
+import { peopleBehindChat } from "../notes/human/chat-people.js";
 import { createSession, getSession } from "../sessions/registry.js";
 import { initDb } from "../shared/db.js";
 import type { Employee, HundredfoldConfig, Session } from "../shared/types.js";
@@ -77,6 +78,7 @@ async function createTerminal(req: IncomingMessage, res: ServerResponse, options
     employee: null,
     title: host.label,
     people: behindStart(initDb(), options.behind(), parentSessionId),
+    noteBehind: joinNoteBehind(asNoteBehind(options.behind()), parentSessionId ? peopleBehindChat(initDb(), parentSessionId) : undefined),
     ...(parentSessionId ? { parentSessionId } : {}),
   });
   options.onCreated(session);

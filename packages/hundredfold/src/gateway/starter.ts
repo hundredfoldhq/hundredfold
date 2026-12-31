@@ -6,7 +6,8 @@ import { UNRECORDED_WRITERS, writersOfPerson, writersOfSession, type TextWriters
 import { personSlots, type Reader } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
-import { behindRequest, behindSession, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { asNoteBehind, behindRequest, behindSession, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { peopleBehindChat } from "../notes/human/chat-people.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
 import type { WorkItemComment } from "../work-items/comments.js";
 import { memberIdOf } from "../work-items/member-identity.js";
@@ -80,6 +81,15 @@ export function behindOfComment(db: DatabaseType, comment: WorkItemComment): Beh
 }
 
 /**
+ * `behindOfComment` for notes. A session that wrote it carries everybody behind it for notes, which is more than it carries in
+ * `session_people`. The writers of the Todo, the comment's own among them, go on the list where the comment is quoted.
+ */
+export function noteBehindOfComment(db: DatabaseType, comment: WorkItemComment): NoteBehind {
+  const session = comment.sessionId ? getSession(comment.sessionId) : undefined;
+  return session ? peopleBehindChat(db, session.id) : asNoteBehind(behindOfComment(db, comment));
+}
+
+/**
  * Who wrote a comment, as the reader whose view decides what it may name (call C78): a session that wrote it reads as that
  * session unless it is the remote connector, which is its person's own door; any other comment reads as the person behind it.
  * The same person as `starterOfComment`, judged for reading and not for reaching.
@@ -110,6 +120,19 @@ export function writersOfCaller(
   caller: { kind: "operator" } | { kind: "session"; session: Pick<Session, "id"> },
 ): TextWriters {
   return caller.kind === "session" ? writersOfSession(db, caller.session.id) : writersOfRequest(req, context);
+}
+
+/** `behindCaller` for notes: what a route's caller starts or feeds is what it writes. */
+export function noteBehindCaller(
+  db: DatabaseType, req: HttpRequest, context: ApiContext,
+  caller: { kind: "operator" } | { kind: "session"; session: Pick<Session, "id"> },
+): NoteBehind {
+  return asNoteBehind(writersOfCaller(db, req, context, caller));
+}
+
+/** `behindRequestOf` for notes. */
+export function noteBehindRequest(req: HttpRequest, context: ApiContext): NoteBehind {
+  return asNoteBehind(writersOfRequest(req, context));
 }
 
 /**

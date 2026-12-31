@@ -1,5 +1,7 @@
 import { carrying } from "../calendar/privacy/notice.js";
-import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
+import { joinNoteBehind, NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
+import { writersNow } from "../notes/human/authors.js";
+import { noteBehindActor, noteBehindTodos } from "../notes/human/chat-people.js";
 import { spawnSession } from "../gateway/spawn-session.js";
 import type { ApiContext } from "../gateway/api.js";
 import type { BoardHookNotify, BoardHookSpawn } from "../shared/board-hooks-config.js";
@@ -21,6 +23,12 @@ export async function runSpawnAction(context: ApiContext, spawn: BoardHookSpawn,
     starter: { kind: "hook" },
     // Started by the gateway by itself: what another owner wrote in a hook is not behind it (the documentation says so).
     behind: NOBODY_BEHIND,
+    // For notes: whoever wrote the hook's words, whoever wrote what it quotes of the Todo, and whoever set it off.
+    noteBehind: joinNoteBehind(
+      writersNow(initDb(), { kind: "board_hook", ref: payload.hook }, [payload.hook, spawn.prompt ?? null]),
+      noteBehindTodos(initDb(), [payload.todo.id]),
+      noteBehindActor(initDb(), payload.actor),
+    ),
     ...(spawn.engine ? { engine: spawn.engine } : {}),
     ...(spawn.model ? { model: spawn.model } : {}),
     ...(spawn.effortLevel ? { effortLevel: spawn.effortLevel } : {}),

@@ -43,7 +43,7 @@ import { emitTodoProjectionEvent } from "../api.js";
 import { heldSessionOfRef } from "../../sessions/held/author.js";
 import { listSessionsByWorkItem } from "../../sessions/registry.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
-import { actorOfHeld, behindOf, starterOf, type HeldContext } from "./context.js";
+import { actorOfHeld, behindOf, noteBehindOf, starterOf, type HeldContext } from "./context.js";
 
 /**
  * A held session's Todo tools (call C93): reads by the member's own rules through the member's serialiser; writes as the
@@ -538,7 +538,7 @@ export async function startTodo(held: HeldContext): Promise<void> {
   const refused = startRefused(held, item);
   if (refused) return json(held.res, refused.body, refused.status);
   const started = startPuttingInProgress(item, held.context, {
-    actor: actorOfHeld(held), ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held),
+    actor: actorOfHeld(held), ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held),
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
   });
   json(held.res, started.body, started.status);
@@ -644,7 +644,7 @@ export async function delegateTodo(held: HeldContext): Promise<void> {
       return base.assignee === employee ? base : assignWorkItem(base.id, employee, personal, actor, { actorEmployee: held.employee, ...actorSession(held.session.id), announcesMove: false }) ?? base;
     }).immediate());
     const started = startPuttingInProgress(target, held.context, {
-      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
+      actor, ...actorSession(held.session.id), by: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held), ...(item ? { promptSuffix: `The task you are delegated:\n${request.task}` } : {}), emitProjectionEvent: (id, action) => emitTodoProjectionEvent(held.context, id, action),
     });
     if (!started.ok) return json(held.res, started.body, started.status);
     json(held.res, { workItemId: target.id, sessionId: started.body.sessionId, employee, status: started.body.status, title: target.title }, 201);

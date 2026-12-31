@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { NOBODY_BEHIND } from "../calendar/privacy/session-people.js";
+import { NOBODY_BEHIND, NOTE_NOBODY } from "../calendar/privacy/session-people.js";
 import { personalEmployeePerson, personalSlots, personIsActiveMember, personIsActiveOwner } from "../calendar/privacy/personal-employees.js";
 import { ownerStanding, seriesProblem } from "../calendar/series-access.js";
 import { startsEmployee } from "../calendar/series-start.js";
@@ -82,6 +82,8 @@ export function seriesStartOptions(armedBy: string, scheduled: string, owner: st
   return {
     actor: armedBy,
     behind: NOBODY_BEHIND,
+    // The series' writers are the Todo's, which the Dispatcher's brief quotes.
+    noteBehind: NOTE_NOBODY,
     by: { kind: "hook", series: owner },
     promptSuffix: `This start was scheduled for ${scheduled}, by the repeating Todo this one was made by.`,
     emitProjectionEvent,

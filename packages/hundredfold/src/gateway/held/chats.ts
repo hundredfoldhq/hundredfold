@@ -10,7 +10,7 @@ import { badRequest, json, notFound } from "../route-helpers.js";
 import { ownEmployeeRefusal } from "../member-start.js";
 import { stopSession } from "../session-stop.js";
 import { spawnSession } from "../spawn-session.js";
-import { behindOf, HAND_ON, starterOf, type HeldContext } from "./context.js";
+import { behindOf, noteBehindOf, HAND_ON, starterOf, type HeldContext } from "./context.js";
 import { peekJsonObject } from "../department-scope/body.js";
 
 /**
@@ -59,7 +59,7 @@ export async function startChat(held: HeldContext): Promise<void> {
   const unable = ownEmployeeRefusal(held.db, held.context.getConfig(), held.person, employee);
   if (unable) return json(held.res, unable.body, unable.status);
   const spawned = await spawnSession(held.context, {
-    prompt, employee, parentSessionId: held.session.id, starter: starterOf(held), behind: behindOf(held),
+    prompt, employee, parentSessionId: held.session.id, starter: starterOf(held), behind: behindOf(held), noteBehind: noteBehindOf(held),
     requester: { person: held.person, source: "started", scopeBoard: null },
   });
   if (!spawned.ok) return spawned.status === 403 ? void json(held.res, { error: spawned.error }, 403) : badRequest(held.res, spawned.error);
