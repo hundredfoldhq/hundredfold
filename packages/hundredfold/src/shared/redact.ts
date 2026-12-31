@@ -3802,9 +3802,9 @@ function replacedSpans(text: string, shown: string): Span[] {
  * value goes on over a line with no space in it.
  */
 function takesNextLine(line: string, taken: boolean): boolean {
+  // A value that was ended here would have taken the line after it, so that line is still read by itself.
+  if (line.endsWith(LINE_END_MARK)) return true;
   let at = line.length;
-  // The value before a marked line end still takes the line after it, as far as reading that line goes.
-  if (line.endsWith(LINE_END_MARK)) line = line.slice(0, (at -= 1));
   while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
   // `secret =x`: the `=` that opens the last word belongs to the name before it.
   const end = line[at] === "=" ? at + 1 : at;
@@ -3855,10 +3855,30 @@ function writtenLineSpans(text: string): Span[] {
   return spans;
 }
 
+/**
+ * The tokens in what a value ran over before its line end was marked, up to the next space. Read with the written
+ * escapes as spaces: right after `\\n` or `\\t` no shape starts a word.
+ */
+function ranOverTokenSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  let read = 0;
+  for (let at = text.indexOf(LINE_END_MARK); at >= 0; at = text.indexOf(LINE_END_MARK, at + 1)) {
+    if (at < read) continue;
+    read = at + 1;
+    while (read < text.length && !WHITESPACE.test(text[read])) read += 1;
+    const run = text.slice(at + 1, read).replace(/\\+[nrt]/g, (written) => " ".repeat(written.length));
+    for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
+      for (const m of run.matchAll(pattern)) spans.push([at + 1 + m.index, at + 1 + m.index + m[0].length]);
+    }
+  }
+  return spans;
+}
+
 /** The places that are hidden after every rule has read the text, in the order that they start in. */
 function addedSpans(text: string): Span[] {
   const spans = lateSpans(text);
   append(spans, writtenLineSpans(text));
+  append(spans, ranOverTokenSpans(text));
   if (NAMES_CREDENTIAL_HEADER.test(text)) append(spans, bareCredentialSpans(text, OWN_CONTINUED, () => true));
   append(spans, cookieFieldSpans(text));
   append(spans, curlCookieSpans(text));
@@ -3879,7 +3899,7 @@ const LINE_END_MARK = "\u2003";
  * What stands before the quote of a string in JSON, which has a written `\n` for a line break and nothing else: a
  * key, a bracket, the string before it, or the start of the text. A shell's `--user=name:"` is none of these.
  */
-const JSON_OPENS = /(?:^|[[{]|\\{0,7}"\s{0,8}[:,])\s{0,64}$/;
+const JSON_OPENS = /(?:^|[[{]|\\{0,7}"\s{0,8}[:,]|\[(?:\s{0,8}(?:-?[\d.]{1,24}|true|false|null)\s{0,8},){1,8})\s{0,64}$/;
 const SECRET_OPTIONS = `(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})`;
 /** What stands before a value that a rule takes up to a space. */
 const BEFORE_OPEN_VALUE = new RegExp(
@@ -3889,20 +3909,28 @@ const BEFORE_OPEN_VALUE = new RegExp(
 /** Or such a value with its name in the same word. */
 const NAMED_OPEN_VALUE = new RegExp(String.raw`(?:x-api-key:|${SECRET_OPTIONS}=|${USER_FLAG}(?=[^:\s]{0,256}:))[^]`, "i");
 
-/** Whether `line`, a written line or the end of one, ends in such a value. */
-function endsInOpenValue(line: string): boolean {
-  let at = line.length;
-  // A quoted value goes back to its opening quote, over any spaces in it.
-  let quote = at;
-  while (quote > 0 && `\\"'`.includes(line[quote - 1])) quote -= 1;
-  if (/["']/.test(line.slice(quote))) {
-    const opening = line.slice(0, quote).lastIndexOf(line.slice(quote));
-    if (opening >= 0) at = opening;
-  }
+/** Whether the word of `line` that `at` stands in, or ends, is such a value or ends in one. */
+function isOpenValue(line: string, at: number): boolean {
   while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
   if (at === line.length) return false;
   return NAMED_OPEN_VALUE.test(line.slice(at)) || BEFORE_OPEN_VALUE.test(line.slice(Math.max(0, at - 96), at));
 }
+
+/** Whether `line`, a written line or the end of one, ends in such a value. */
+function endsInOpenValue(line: string): boolean {
+  // The last word can close a quoted header: `-H "Authorization: Bearer k"`.
+  if (isOpenValue(line, line.length)) return true;
+  // Or a quoted value, which goes back to its opening quote, over any spaces in it.
+  let quote = line.length;
+  while (quote > 0 && `\\"'`.includes(line[quote - 1])) quote -= 1;
+  if (!/["']/.test(line.slice(quote))) return false;
+  const opening = line.slice(0, quote).lastIndexOf(line.slice(quote));
+  return opening >= 0 && isOpenValue(line, opening);
+}
+
+/** A plural's apostrophe, as in `the users' files`, which opens no string. */
+const PLURAL_APOSTROPHE = /'(?<=s') /y;
+const opensNoPlural: NeverOpens = (text, at) => standsFrom(PLURAL_APOSTROPHE, text, at);
 
 /**
  * Where a line that a JSON string writes ends in a value: at a break with exactly the backslashes of that string. More
@@ -3927,7 +3955,7 @@ function openValueLineEnds(text: string): number[] {
       from = token.end + 1;
     }
     const depth = open.length;
-    readInto(open, text, i, token, undefined);
+    readInto(open, text, i, token, opensNoPlural);
     if (open.length > depth) isJson.set(token.key, token.quote === '"' && JSON_OPENS.test(text.slice(Math.max(0, i - 80), i)));
     i = token.end;
   }

@@ -34,6 +34,11 @@ const BEFORE_A_LINE_END = [
   `run --client-secret ${VALUE}`,
   `run --password=${VALUE}`,
   `curl --oauth2-bearer ${VALUE}`,
+  `curl -H "Authorization: Bearer ${VALUE}"`,
+  `curl -H "Proxy-Authorization: Basic ${VALUE}"`,
+  `curl -H 'Authorization: Bearer ${VALUE}'`,
+  `curl -H "x-api-key: ${VALUE}"`,
+  `the users' files; curl -u me:${VALUE}`,
 ];
 
 function expectOnlyValueHidden(text: string): void {
@@ -56,12 +61,32 @@ describe("a value that is taken up to a space, before a line break that a JSON s
     expect(shown.match(/file\d+\.ts/g)).toHaveLength(3000);
   });
 
-  it("still hides a secret on a following line that has no space before it", () => {
-    const next = ["AKIAABCDABCDABCD1234", `password=${VALUE}`, `Authorization: Bearer ${VALUE}`, `ghp_${VALUE}`, `curl -u me:${VALUE}`];
-    for (const encoded of next.flatMap((line) => encodings(`curl -u me:first\na.ts\n${line}\n`))) {
-      for (const shown of redactions(encoded)) {
-        expect(shown, encoded).not.toContain(VALUE);
-        expect(shown, encoded).not.toContain("AKIAABCD");
+  it("ends at the break in a list after a number", () => {
+    expectOnlyValueHidden(JSON.stringify([1, `curl -u me:${VALUE}\n${FILES}`]));
+  });
+});
+
+const KEY_ID = "AKIAABCDABCDABCD1234";
+const OPTIONS = ["--password", "--token", "--client-secret", "--access-token", "--auth-token", "--db-password", "--oauth2-bearer"];
+const FIRST_LINES = [
+  ...OPTIONS.flatMap((option) => [`run ${option} first`, `run ${option} "first"`, `run ${option}=first`]),
+  "curl -u me:first",
+  "curl -U me:first",
+  "Authorization: Bearer first",
+  "Proxy-Authorization: Basic first",
+  "x-api-key: first",
+  'curl -H "Authorization: Bearer first"',
+];
+const NEXT_LINES = [KEY_ID, `id\t${KEY_ID}`, `password=${VALUE}`, `Authorization: Bearer ${VALUE}`, `ghp_${VALUE}`, `curl -u me:${VALUE}`];
+
+describe("a secret on a line after such a value", () => {
+  it.each(FIRST_LINES)("stays hidden after: %s", (first) => {
+    for (const text of NEXT_LINES.flatMap((next) => [`${first}\na.ts\n${next}\n`, `${first}\n${next}\n`])) {
+      const encoded = JSON.stringify({ a: JSON.stringify({ out: text }) });
+      for (const written of [JSON.stringify({ out: text }), encoded]) {
+        const shown = redactText(written);
+        expect(shown, written).not.toContain(VALUE);
+        expect(shown, written).not.toContain(KEY_ID);
       }
     }
   });
