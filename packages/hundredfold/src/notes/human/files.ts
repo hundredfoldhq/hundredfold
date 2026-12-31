@@ -155,8 +155,8 @@ export function removeNoteFiles(db: Database, home: string, noteId: string): voi
 /* ── Which files a note has ─────────────────────────────────────────────────── */
 
 /**
- * The one place that records which files a note has. Whoever stores a note calls it, in the same write, with what
- * `fileSources` says of the document being stored.
+ * The one place that records which files a note has. Whoever stores a note calls it with what `fileSources` says of the
+ * document. `writeParts` does, with the words for search, so the record can be as far behind the stored note as they are.
  */
 export function recordNoteFiles(db: Database, noteId: string, sources: readonly string[]): void {
   const keys = [...new Set(sources.flatMap((source) => fileKey(source) ?? []))].sort()

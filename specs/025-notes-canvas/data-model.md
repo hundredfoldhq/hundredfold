@@ -50,7 +50,8 @@ address of the file, are the editor's own name for the same hash: base64 that is
 `type` is read from the bytes.
 
 **`human_note_sources`** (`note_id`, `sha256`, `present`): every file the note has been stored with, and whether it is in it
-now. Written with the note's words for search, from the document being stored, in the same transaction.
+now. Read off the document with the note's words for search and written with them, so it can be a moment behind what is
+stored; while it may be (`words_behind`), none of the note's uploads are dropped.
 
 **`human_note_uploads`** (`note_id`, `sha256`, `person`, `at`): who has uploaded a file the note has not been stored with
 since. They alone are given it until then. A row goes when the note is stored with the file, or after a day. A file no note
