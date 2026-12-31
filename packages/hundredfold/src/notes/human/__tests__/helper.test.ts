@@ -582,6 +582,25 @@ describe("a repair that fails once", () => {
   })
 })
 
+describe("a repair that keeps failing", () => {
+  it("is tried twice and then left", async () => {
+    const { note } = await fresh()
+    const { page } = await connect(note)
+    let repairs = 0
+    faults.sees = (message) => void (message.kind === "repair" && repairs++)
+    await page.send(note, (doc) => void children(doc, "page").push(["first"]))
+    await pass(250)
+    const prepare = db.prepare.bind(db)
+    const spy = vi.spyOn(db, "prepare").mockImplementation(((source: string) => {
+      if (source.startsWith("INSERT INTO human_note_updates")) throw new Error("database is busy")
+      return prepare(source)
+    }) as typeof db.prepare)
+    await pass(20_000)
+    spy.mockRestore()
+    expect(repairs).toBe(2)
+  })
+})
+
 describe("late words that cannot be committed, nor the note loaded again", () => {
   it("are never told as saved", async () => {
     let write = false
