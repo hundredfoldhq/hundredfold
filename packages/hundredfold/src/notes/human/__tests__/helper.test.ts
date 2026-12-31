@@ -293,6 +293,19 @@ describe("the time the helper gives one person, and one note", () => {
     await expect(good.note.diff(PERSON, yes)).resolves.toHaveProperty("update")
   })
 
+  it("leaves a paste of a thousand paragraphs well inside it", async () => {
+    const { note } = await fresh()
+    const { page, stopped, listener } = await connect(note)
+    const [update] = page.make((doc) => doc.transact(() => {
+      for (let i = 0; i < 1_000; i++) addParagraph(doc, `p${i}`, "some ordinary words of a pasted page")
+    }))
+    const before = process.cpuUsage()
+    expect(await note.apply(update, PERSON, { from: listener })).toHaveProperty("seq")
+    const { user, system } = process.cpuUsage(before)
+    expect(stopped).toEqual([])
+    expect((user + system) / 1000).toBeLessThan(GUARD.budgetMs / 4)
+  }, 60_000)
+
   it("leaves ten people typing in one note well inside it", async () => {
     const { note } = await fresh()
     const people = Array.from({ length: 10 }, (_, i) => person(String(i)))

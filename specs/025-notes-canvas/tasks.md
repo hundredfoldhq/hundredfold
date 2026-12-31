@@ -109,7 +109,7 @@ Nothing shows a note until this stage is reviewed.
       First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
       a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
       person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
-- [ ] T022a The notes helper, and a time budget. Its own pull request after T020 and T026, before T021. T022 is not merged
+- [x] T022a The notes helper, and a time budget. Its own pull request after T020 and T026, before T021. T022 is not merged
       without it.
       **The helper** is one process beside the gateway, with limits on memory and on the time one thing may take, and the only
       place where a note's document is ever open. `live.ts` moves into it, with the check, the repair, the recorder, late
