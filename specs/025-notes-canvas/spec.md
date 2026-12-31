@@ -431,7 +431,8 @@ same places.
   say what is not stopped: an agent can repeat a note elsewhere, and something
   it reads on the way, such as a web page, a file or another Todo, can mislead it into doing so. So can its own
   instructions, skills and agent notes, which another instance owner can edit. So can somebody's words that a remote
-  connector's own app still holds after the hour in FR-031. On a Todo that somebody else wrote on, or
+  connector's own app still holds after the hour in FR-031. A custom app that is turned on can do
+  what the person using it can. On a Todo that somebody else wrote on, or
   whose project they described, the app MUST say that its agents cannot reach the operator's notes. Where the writer was
   only not recorded, it MUST say that instead, and offer to take the Todo on.
 - **FR-036**: Sharing, locking, unlocking, deleting, restoring a deleted note, and opening or closing a note to agents or
@@ -524,6 +525,8 @@ same places.
   machine, from an agent with a shell on it (which can also use the gateway's own token to act as the operator, FR-036
   included), or from an instance owner who makes a reset link for the person and signs in
   as them.
+- A custom app that somebody turned on has full authority, as its documentation says: its page can do what the person
+  looking at it can, and its server code what the gateway can, FR-036 included. A chat it starts still reaches no note.
 - Agent notes are shared between agents, as today, apart from closed departments. They are not private to one agent.
 - Who is behind a chat is who started it, fed it or wrote the text it works from. An agent that goes and reads what somebody
   else wrote may be led by it, and that person is not counted.
