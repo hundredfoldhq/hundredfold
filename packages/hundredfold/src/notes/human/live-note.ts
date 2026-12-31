@@ -36,6 +36,8 @@ const MEASURE_FROM_BYTES = 1024 * 1024
 const ATTEMPTS = 5
 /** How many repairs may end the helper before the tree is left broken. */
 const REPAIRS = 2
+/** After a repair that failed otherwise. Each try loads the note again, which a large note has not the time for often. */
+const REPAIR_AGAIN_MS = 30_000
 
 export const nameOf = (by: Author): string => ("person" in by ? by.person : (by.agent ?? "unrecorded"))
 
@@ -693,7 +695,7 @@ export class Note {
    * One person's action can arrive in two halves, so a break is mended only if it is still there, unchanged, a while
    * after it was first seen.
    */
-  private treeSeen(): void {
+  private treeSeen(after = SOUND_WITHIN_MS): void {
     if (!this.breaks.length) {
       clearTimeout(this.repairTimer)
       this.repairTimer = undefined
@@ -706,23 +708,25 @@ export class Note {
     this.repairTimer = setTimeout(() => {
       this.repairTimer = undefined
       this.quietly("Mending the tree", () => this.mend(earlier))
-    }, SOUND_WITHIN_MS)
+    }, after)
     this.repairTimer.unref()
   }
 
   private async mend(breaks: Break[]): Promise<void> {
-    const failed = this.repairsFailed
+    const deaths = this.repairsFailed
     // One more may have been arranged while the last try was still at work.
-    if (failed >= REPAIRS) return
+    if (deaths >= REPAIRS) return
     try {
       const result = await this.send<"repair">({ kind: "repair", breaks, words: this.askWords() }, undefined)
       if (this.gone) return
       if (result.made.length) this.commit(result, result.made, undefined)
       else this.seen(result, this.seq)
     } catch (error) {
-      // A death is counted where it is blamed: once is enough.
-      if (this.repairsFailed === failed) this.repairsFailed++
-      this.treeSeen()
+      // Only a helper's death counts against the tries. Anything else, as a database that will not write, is waited out.
+      // The load this try made may have arranged the next already, and sooner.
+      clearTimeout(this.repairTimer)
+      this.repairTimer = undefined
+      this.treeSeen(this.repairsFailed === deaths ? REPAIR_AGAIN_MS : SOUND_WITHIN_MS)
       throw error
     }
     this.treeSeen()

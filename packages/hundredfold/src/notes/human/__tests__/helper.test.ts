@@ -576,7 +576,7 @@ describe("a repair that fails once", () => {
     }
     // One paragraph listed under the page as well as in its card.
     await page.send(note, (doc) => void children(doc, "page").push(["first"]))
-    await pass(10_000)
+    await pass(40_000)
     spy.mockRestore()
     const stored = onDisk(db, id)
     const listed = [...children(stored, "page").toArray(), ...children(stored, "note").toArray()]
@@ -585,8 +585,18 @@ describe("a repair that fails once", () => {
 })
 
 describe("a repair that keeps failing", () => {
-  it("is tried twice and then left", async () => {
-    const { note } = await fresh()
+  it("is left after two that ended the helper", async () => {
+    const { id, note } = await fresh()
+    const { page } = await connect(note)
+    let repairs = 0
+    faults.dies = (message) => (message.kind === "repair" && ++repairs ? { how: "crash" } : undefined)
+    await page.send(note, (doc) => void children(doc, "page").push(["first"]))
+    await pass(120_000)
+    expect([repairs, children(onDisk(db, id), "page").toArray().includes("first")]).toEqual([2, true])
+  })
+
+  it("is tried again, not often, for as long as the database will not take it", async () => {
+    const { id, note } = await fresh()
     const { page } = await connect(note)
     let repairs = 0
     faults.sees = (message) => void (message.kind === "repair" && repairs++)
@@ -594,12 +604,19 @@ describe("a repair that keeps failing", () => {
     await pass(250)
     const prepare = db.prepare.bind(db)
     const spy = vi.spyOn(db, "prepare").mockImplementation(((source: string) => {
-      if (source.startsWith("INSERT INTO human_note_updates")) throw new Error("database is busy")
+      if (source.startsWith("INSERT INTO human_note_updates")) throw new Error("database or disk is full")
       return prepare(source)
     }) as typeof db.prepare)
-    await pass(20_000)
+    await pass(100_000)
+    expect(repairs).toBeGreaterThan(2)
+    expect(repairs).toBeLessThanOrEqual(4)
     spy.mockRestore()
-    expect(repairs).toBe(2)
+    await pass(40_000)
+    const stored = onDisk(db, id)
+    const listed = [...children(stored, "page").toArray(), ...children(stored, "note").toArray()]
+    expect(listed.filter((child) => child === "first")).toHaveLength(1)
+    await expect(note.write(PERSON, writing((doc) => ({ result: void type("saved ")(doc) })), yes))
+      .resolves.toHaveProperty("seq")
   })
 })
 
