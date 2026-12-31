@@ -5,12 +5,13 @@
  * is under it, and a file stays while what was sent has its address.
  */
 import type * as Y from "yjs"
+import { isRemotePicture } from "./addresses.js"
 import { align, type Item } from "./align.js"
 import { changeBlock, type Changed, deltaFor, type MergeContext } from "./change.js"
 import { FLAVOURS, makeBlock } from "./build.js"
 import { turnedInto } from "./find-copy.js"
 import { listings, type NoteRead, type ReadText, titleOf } from "./read.js"
-import { addressOf, blocksOf, childIds, flavourOf, idOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
+import { addressOf, blocksOf, childIds, flavourOf, idOf, sourceOf, tableShape, cellKey, textOf, type YBlock } from "./note.js"
 import { writtenSince } from "./text-merge.js"
 import type { Tree } from "./tree.js"
 import { type Block, flatten, plain } from "./types.js"
@@ -77,8 +78,6 @@ interface Merge {
   ids: Map<number, string>
   /** For each new item, the index of the one above it, or -1. */
   parents: number[]
-  /** New items that were to move and had nowhere to go. */
-  stayed: Set<number>
   /** The blocks that nobody had moved before this merge began. */
   settled: Set<string>
 }
@@ -202,7 +201,7 @@ interface Around {
 function behind(merge: Merge, j: number, k: number, isNew: boolean, { above, holders, next }: Around): Move | undefined {
   const { tree } = merge.context
   const id = merge.ids.get(j)!
-  const line = merge.stayed.has(k) ? undefined : standing(merge, k)
+  const line = standing(merge, k)
   if (line === undefined || tree.holds(id, line)) return undefined
   if (line === above) return () => tree.insert(id, above, 0)
   // A block that is there already does not follow one somebody else has dragged away: that one is no landmark.
@@ -259,7 +258,7 @@ function spot(merge: Merge, j: number, isNew: boolean): Move | null {
  */
 function place(merge: Merge, j: number, isNew: boolean): void {
   const move = spot(merge, j, isNew)
-  if (!move) return void merge.stayed.add(j)
+  if (!move) return
   merge.context.tree.detach(merge.ids.get(j)!)
   move()
 }
@@ -340,13 +339,14 @@ const addressIn = (context: MergeContext, block: YBlock): string =>
   titleOf(block) === null ? "" : addressOf(block, context.files)
 
 /**
- * Whether it is the block a file or picture has to stay as: what was sent has its address, and no other block of it
- * will stand in the note. `going` are those on their way out, which do not count.
+ * Whether it is the block a file or picture of the note's own has to stay as, so that what is stored is not lost: what
+ * was sent has its address, and no other picture or file of its source will stand in the note. `going` are those on
+ * their way out, which do not count. A picture from the internet has nothing stored.
  */
 export function needed(context: MergeContext, block: YBlock, going: Set<string>): boolean {
-  const address = addressIn(context, block)
-  if (!address || !context.mentioned(address)) return false
-  const stands = (other: YBlock) => other !== block && !going.has(idOf(other)) && addressIn(context, other) === address
+  const source = titleOf(block) === null ? "" : sourceOf(block)
+  if (!source || isRemotePicture(source) || !context.mentioned(context.files.fileAddress(source))) return false
+  const stands = (other: YBlock) => other !== block && !going.has(idOf(other)) && titleOf(other) !== null && sourceOf(other) === source
   return ![...blocksOf(context.tree.doc).values()].some(stands)
 }
 
@@ -379,7 +379,8 @@ function takeOut(merge: Merge): void {
   const stays = new Set(removed.filter(under))
   for (const id of removed.reverse()) {
     if (stays.has(id)) context.broughtBack.push({ was: id, now: id })
-    else {
+    // An empty one that was moved under another has gone with that one already.
+    else if (tree.block(id)) {
       clearEmpty(context, tree.block(id)!)
       drop(context, tree.block(id)!)
     }
@@ -400,7 +401,7 @@ export function mergeBlocks(context: MergeContext, container: Container, before:
   const { pairs, moved } = align(old.map(item), next.map(item))
   const parents = next.map(({ parent }) => (parent ? index.get(parent)! : -1))
   const settled = unmoved(context, old)
-  const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map(), stayed: new Set(), settled }
+  const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map(), settled }
   const gone = changeKept(merge)
   arrange(merge, gone)
   context.leaving.push(() => takeOut(merge))

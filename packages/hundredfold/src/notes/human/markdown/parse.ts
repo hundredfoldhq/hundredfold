@@ -16,8 +16,10 @@ import { type Block, type Delta, type ListType, plain } from "./types.js"
 export const NOTHING = "\u200B"
 
 export interface ParseOptions {
-  /** Whether an address is one this note's own picture or file was given. */
+  /** Whether an address is one of the note's own pictures or files, which a link may have. */
   isNoteFile?: (address: string) => boolean
+  /** Whether it is one of the note's pictures. */
+  isPicture?: (address: string) => boolean
   /** Whether it is one of the note's attached files, which is written as a picture is. */
   isAttachment?: (address: string) => boolean
 }
@@ -47,16 +49,24 @@ function imageTarget(context: Context, node: PhrasingContent): Definition | null
   return node.type === "imageReference" ? (context.definitions.get(node.identifier) ?? null) : null
 }
 
-const showable = (context: Context, url: string): boolean => isRemotePicture(url) || context.isNoteFile?.(url) === true
+/** What a picture's line with this address is, or nothing where it stays words. */
+function shownAs(context: Context, url: string): "file" | "image" | null {
+  if (context.isAttachment?.(url)) return "file"
+  // An attached file's address without its mark is not a picture from the internet.
+  const fromInternet = isRemotePicture(url) && !context.isNoteFile?.(url)
+  return context.isPicture?.(url) || fromInternet ? "image" : null
+}
 
 /** A picture the note can show, one on the internet or one of its own, or one of its attached files. */
 function picture(context: Context, node: PhrasingContent): Block | null {
   const target = imageTarget(context, node)
-  if (!target || (target.title ?? "") !== "" || !showable(context, target.url)) return null
+  if (!target || (target.title ?? "") !== "") return null
+  const kind = shownAs(context, target.url)
+  if (!kind) return null
   const caption = (node as { alt?: string | null }).alt ?? ""
   if (node.type === "imageReference") context.consumed.add(target)
   const at = { address: target.url, line: node.position!.start.line, children: [] }
-  return context.isAttachment?.(target.url) ? { kind: "file", name: caption, ...at } : { kind: "image", caption, ...at }
+  return kind === "file" ? { kind, name: caption, ...at } : { kind, caption, ...at }
 }
 
 const blank = (child: PhrasingContent): boolean => (child.type === "text" && child.value.trim() === "") || child.type === "break"

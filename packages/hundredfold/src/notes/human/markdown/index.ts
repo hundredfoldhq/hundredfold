@@ -14,7 +14,7 @@ import { madeSince } from "./find-copy.js"
 import { type BroughtBack, type MergeContext, type Removed, settle } from "./change.js"
 import { mentions } from "./mentioned.js"
 import { claim, type Container, mergeBlocks } from "./merge.js"
-import { type FileAddresses, idOf, pageNotes } from "./note.js"
+import { blocksOf, eitherForm, type FileAddresses, idOf, pageNotes, sourceOf } from "./note.js"
 import { parse, type ParseOptions } from "./parse.js"
 import { type NoteRead, noteFiles } from "./read.js"
 import { assertSound } from "./sound.js"
@@ -38,7 +38,8 @@ function filesOf(doc: Y.Doc, options: FileAddresses, was: NoteRead["files"] = {}
   return {
     sources: { sourceOf: (address) => known.get(address)?.source ?? address },
     parsing: {
-      isNoteFile: (address) => known.has(address),
+      isNoteFile: (address) => eitherForm((one) => known.has(one), address),
+      isPicture: (address) => known.get(address)?.attachment === false,
       isAttachment: (address) => known.get(address)?.attachment === true,
     },
   }
@@ -108,7 +109,10 @@ function change(doc: Y.Doc, { read, before, after, addOnly, blocks: given, markd
     if (canvas) mergeCanvas(canvas)
     settle(context)
   }, options.origin)
-  return { broughtBack: context.broughtBack, removed: context.removed }
+  // A file or picture was only removed if its source stands in no block now.
+  const standing = new Set([...blocksOf(doc).values()].map(sourceOf))
+  const removed = context.removed.filter(({ address }) => !standing.has(sources.sourceOf(address)))
+  return { broughtBack: context.broughtBack, removed }
 }
 
 /**

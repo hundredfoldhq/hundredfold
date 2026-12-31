@@ -8,6 +8,7 @@ import { nameOf, PAGE, writeCanvas, type CanvasBlock } from "./canvas.js"
 import { assertSound } from "./sound.js"
 import {
   addressOf,
+  eitherForm,
   blocksOf,
   cardNotes,
   cellKey,
@@ -119,7 +120,7 @@ export function listings(doc: Y.Doc): NoteRead["listed"] {
 /** One container's blocks as Markdown, with their texts noted. */
 function part(doc: Y.Doc, blocks: Block[], into: NoteRead): Written {
   for (const { block } of flatten(blocks)) blockTexts(doc, block, into)
-  return write(blocks, { isNoteFile: (address) => Object.hasOwn(into.files, address) })
+  return write(blocks, { isNoteFile: (address) => eitherForm((one) => Object.hasOwn(into.files, one), address) })
 }
 
 /** Arrows with the names the canvas block uses: the page's cards all go by one. */

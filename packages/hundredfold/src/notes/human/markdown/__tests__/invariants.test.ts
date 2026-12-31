@@ -1,15 +1,17 @@
 /**
  * What must hold after any save, whatever the merge does inside. An agent makes several edits to the text in one save
  * (removing, moving, joining, splitting, renaming, rewording, indenting, copying, moving a file to a card and back,
- * blank lines) while one or two people remove, turn, move, add, caption and type. Only the text and the stored blocks
- * are looked at. `NOTES_MARKDOWN_ROUNDS` and
- * `NOTES_MARKDOWN_SEED` as in `rounds.test.ts`.
+ * blank lines, another address for a picture from the internet, a file's mark dropped) while one or two people remove,
+ * turn, move, add, caption, type, and empty a line and put it under another. Only the text and the stored blocks are
+ * looked at. `NOTES_MARKDOWN_ROUNDS` and `NOTES_MARKDOWN_SEED` as in `rounds.test.ts`.
  *
- * - A file or picture whose address is anywhere in what was sent is still there, or another block of it is. One that
- *   goes is named in the answer, and one somebody has captioned or renamed does not go.
+ * - A file or picture of the note's own whose address is anywhere in what was sent is still there, or another block of
+ *   its source is. The answer names one only when no block of its source stands, and one somebody has captioned or
+ *   renamed does not go. A picture from the internet goes when its line goes.
  * - A block keeps its kind unless the agent rewrote its line.
- * - Blocks nobody moved keep their order. One the agent moved is where it was sent, or where it was. A new line is
- *   where it was written.
+ * - Blocks nobody moved keep their order. One the agent moved is where it was sent, or where it was.
+ * - A new line comes after the nearest earlier line written beside it, or over it, that still stands, and nothing
+ *   written after it is between the two unless somebody moved that.
  * - A block that is kept against the agent's removal keeps everything under it.
  */
 import { describe, expect, it } from "vitest"
@@ -41,6 +43,9 @@ const words = (round: Round): string => Array.from({ length: 2 + round.dice.belo
 const flavour = (block: Stored): string => block.get("sys:flavour") as string
 const kids = (block: Stored): Y.Array<string> => block.get("sys:children") as Y.Array<string>
 const isFile = (block: Stored): boolean => flavour(block) === "affine:attachment" || flavour(block) === "affine:image"
+const isWeb = (address: string): boolean => /^https?:/.test(address)
+/** What an address on the internet may have after it. */
+const ENDINGS = ["?w=2", ".png", "/large", "#x"]
 const parentOf = (doc: Y.Doc, id: string): string => [...stored(doc)].find(([, one]) => kids(one)?.toArray().includes(id))![0]
 const noteShown = (doc: Y.Doc, edgeless: boolean): string =>
   [...stored(doc)].find(([, one]) => flavour(one) === "affine:note" && (one.get("prop:displayMode") === "edgeless") === edgeless)![0]
@@ -52,7 +57,7 @@ const under = (doc: Y.Doc, id: string): string[] =>
 
 function make(round: Round, holder: string, depth: number): void {
   const { dice, doc } = round
-  const what = pick(dice, depth ? ["list", "list", "paragraph", "file", "image"] : ["paragraph", "paragraph", "list", "list", "file", "file", "image", "link"])
+  const what = pick(dice, depth ? ["list", "list", "paragraph", "file", "image", "web"] : ["paragraph", "paragraph", "list", "list", "file", "file", "image", "web", "link"])
   let made: Stored
   const files = [...stored(doc).values()].filter(isFile)
   const text = (kind: string, content: Y.Text, props: Record<string, unknown> = {}) =>
@@ -60,7 +65,10 @@ function make(round: Round, holder: string, depth: number): void {
   if (what === "list") made = text("affine:list", new Y.Text(words(round)))
   else if (what === "file") made = addBlock(doc, "affine:attachment", { "prop:sourceId": `src${round.next++}x`, "prop:name": `${token(round)}.pdf` })
   else if (what === "image") made = addBlock(doc, "affine:image", { "prop:sourceId": `img${round.next++}x`, "prop:caption": token(round) })
-  else if (what === "link" && files.length) {
+  else if (what === "web") {
+    const address = `https://example.com/p${round.next++}x${dice.below(2) ? pick(dice, ENDINGS) : ""}`
+    made = addBlock(doc, "affine:image", { "prop:sourceId": address, "prop:caption": token(round) })
+  } else if (what === "link" && files.length) {
     // A person's line that is only a link to one of the note's files.
     const file = pick(dice, files)
     const link = new Y.Doc().getText()
@@ -78,7 +86,8 @@ function make(round: Round, holder: string, depth: number): void {
   if (what === "list" && depth < 2) for (let n = dice.below(3) === 0 ? 1 + dice.below(2) : 0; n > 0; n--) make(round, made.get("sys:id") as string, depth + 1)
 }
 
-const titleKey = (block: Stored): string => (flavour(block) === "affine:image" ? "prop:caption" : "prop:name")
+const titleKeyOf = (kind: string): string => (kind === "affine:image" ? "prop:caption" : "prop:name")
+const titleKey = (block: Stored): string => titleKeyOf(flavour(block))
 
 function build(seed: number): Round {
   const dice = random(seed)
@@ -97,7 +106,10 @@ function build(seed: number): Round {
     // A file may have a second block, on the page or on the card.
     for (const one of [...stored(doc).values()].filter(isFile)) {
       if (dice.below(3)) continue
-      const copy = addBlock(doc, flavour(one), { "prop:sourceId": one.get("prop:sourceId"), [titleKey(one)]: one.get(titleKey(one)) })
+      // One source may be both a picture and an attached file.
+      const other = flavour(one) === "affine:image" ? "affine:attachment" : "affine:image"
+      const kind = dice.below(3) || isWeb(String(one.get("prop:sourceId"))) ? flavour(one) : other
+      const copy = addBlock(doc, kind, { "prop:sourceId": one.get("prop:sourceId"), [titleKeyOf(kind)]: one.get(titleKey(one)) })
       kids(dice.below(2) ? card : stored(doc).get(page)!).push([copy.get("sys:id") as string])
     }
   })
@@ -111,7 +123,15 @@ function unlist(doc: Y.Doc, id: string): void {
 }
 
 /** One thing a person does, as the editor does it. Notes the blocks it was done to. */
-function act(round: Round, doc: Y.Doc, { done, titled }: { done: Set<string>; titled: Set<string> }, log: string[]): void {
+interface Theirs {
+  /** The blocks somebody did something to. */
+  done: Set<string>
+  titled: Set<string>
+  /** Those somebody moved. */
+  shifted: Set<string>
+}
+
+function act(round: Round, doc: Y.Doc, { done, titled, shifted }: Theirs, log: string[]): void {
   const { dice } = round
   const page = pageCard(doc)
   const ids = [...under(doc, page), ...under(doc, noteShown(doc, true))]
@@ -120,7 +140,7 @@ function act(round: Round, doc: Y.Doc, { done, titled }: { done: Set<string>; ti
   const block = stored(doc).get(id)!
   const holder = parentOf(doc, id)
   const at = kids(stored(doc).get(holder)!).toArray().indexOf(id)
-  const what = dice.below(6)
+  const what = dice.below(7)
   const said = String(block.get("prop:text") ?? block.get("prop:name") ?? block.get("prop:caption"))
   const note = (name: string) => log.push(`someone: ${name} ${said}`)
   if (what === 0) {
@@ -145,8 +165,21 @@ function act(round: Round, doc: Y.Doc, { done, titled }: { done: Set<string>; ti
     unlist(doc, id)
     const list = kids(stored(doc).get(parentOf(doc, to))!)
     list.insert(list.toArray().indexOf(to) + dice.below(2), [id])
-    for (const one of inside) done.add(one)
+    for (const one of inside) {
+      done.add(one)
+      shifted.add(one)
+    }
     note("move")
+  } else if (what === 6) {
+    const text = block.get("prop:text")
+    const to = pick(dice, ids)
+    if (!(text instanceof Y.Text) || [id, ...under(doc, id)].includes(to) || isFile(stored(doc).get(to)!)) return
+    note("empty and put under another")
+    text.delete(0, text.length)
+    unlist(doc, id)
+    kids(stored(doc).get(to)!).push([id])
+    done.add(id)
+    shifted.add(id)
   } else if (what === 3) {
     const made = addBlock(doc, "affine:paragraph", { "prop:type": "text", "prop:text": new Y.Text(words(round)) })
     kids(stored(doc).get(page)!).push([made.get("sys:id") as string])
@@ -217,9 +250,9 @@ function agent(round: Round, lines: Line[], held: string[], log: string[]): { to
   for (let n = 2 + dice.below(4); n > 0 && lines.length; n--) {
     const at = dice.below(lines.length)
     const line = lines[at]
-    const what = dice.below(13)
+    const what = dice.below(16)
     const link = LINK.exec(line.body)
-    const kinds = ["remove", "move", "add", "join", "split", "blank", "rename", "to sentence", "indent", "reword", "to card", "from card", "copy"]
+    const kinds = ["remove", "move", "add", "join", "split", "blank", "rename", "to sentence", "indent", "reword", "to card", "from card", "copy", "drop the mark of", "readdress", "keep only"]
     log.push(`${kinds[what]} ${line.body}`)
     // A line and what hangs under it go together, and nothing is put between them: the text would read as other blocks.
     const until = lines.findIndex((other, i) => i > at && other.indent <= line.indent)
@@ -269,6 +302,17 @@ function agent(round: Round, lines: Line[], held: string[], log: string[]): { to
     } else if (what === 12 && FILE.test(line.body) && !line.indent) {
       lines.splice(at, 0, { ...line, id: null, tight: false })
       lines[at + 1] = { ...lines[at + 1], tight: false }
+    } else if (what === 13 && link && link[1] && link[3].endsWith("#file")) {
+      line.body = `![${link[2]}](${link[3].slice(0, -"#file".length)})`
+      touch(line)
+    } else if (what === 14 && link && link[1] && isWeb(link[3]) && !link[3].includes("/notes/")) {
+      const ending = ENDINGS.find((one) => link[3].endsWith(one))
+      const address = ending && dice.below(2) ? link[3].slice(0, -ending.length) : `${link[3]}${pick(dice, ENDINGS)}`
+      line.body = `![${link[2]}](${address})`
+      touch(line)
+    } else if (what === 15) {
+      const only = lines.splice(at, size).map((one, i) => ({ ...one, indent: one.indent - line.indent, tight: i > 0 && one.tight }))
+      touch(...lines.splice(0, lines.length, ...only))
     }
   }
   // A line left with no blank line before it, however it came to be, runs on from the one above.
@@ -297,12 +341,14 @@ function play(seed: number): [string, string][] | null {
   const { dice, doc, options } = round
   const read = readNote(doc, options)
   const log: string[] = []
-  const done = new Set<string>()
-  const titled = new Set<string>()
+  const theirs: Theirs = { done: new Set(), titled: new Set(), shifted: new Set() }
+  const { done, titled, shifted } = theirs
   const people = Array.from({ length: dice.below(3) }, () => person(doc))
-  for (const one of people) for (let n = 1 + dice.below(2); n > 0; n--) act(round, one.doc, { done, titled }, log)
+  for (const one of people) for (let n = 1 + dice.below(2); n > 0; n--) act(round, one.doc, theirs, log)
   for (const one of people) one.send()
   if (findBreaks(doc).length) return null
+  // What is under a block somebody has moved went with it.
+  for (const id of [...shifted]) if (stored(doc).has(id)) for (const child of under(doc, id)) shifted.add(child)
   const canvas = cardOf(read.markdown)
   const original = linesOf(canvas.page, read.page)
   const lines = original.map((line) => ({ ...line }))
@@ -326,14 +372,25 @@ function play(seed: number): [string, string][] | null {
 
   const removed = new Set(saved.removed.map((one) => one.id))
   const left = filesIn(doc)
+  const standing = new Set(left.values())
   for (const [id, source] of files) {
     if (left.has(id)) {
       if (left.get(id) !== source) fail("a block has another file", source)
       continue
     }
-    if (!removed.has(id)) fail("a file went unsaid", source)
-    if (sent.includes(options.fileAddress(source)) && ![...left.values()].includes(source)) fail("the last block of a file went though its address was sent", source)
+    if (!removed.has(id) && !standing.has(source)) fail("a file went unsaid", source)
+    if (!isWeb(source) && sent.includes(options.fileAddress(source)) && !standing.has(source)) fail("the last block of a file went though its address was sent", source)
     if (titled.has(id)) fail("a file somebody had captioned went", source)
+  }
+  for (const one of saved.removed) if (standing.has(files.get(one.id)!)) fail("a file that is still there is listed as removed", one.address)
+  const written = new Set([read.page, ...Object.values(read.cards)].flatMap((owners) => Object.values(owners)))
+  const kept = new Set(saved.broughtBack.filter(({ was: id, now }) => id === now && stored(doc).has(now)).flatMap(({ now }) => under(doc, now)))
+  for (const [id, source] of files) {
+    if (!isWeb(source) || !left.has(id) || titled.has(id) || kept.has(id) || !written.has(id)) continue
+    // Kept for what somebody has put under it, or written in there.
+    if (under(doc, id).some((child) => done.has(child) || !read.blocks.includes(child))) continue
+    const line = new RegExp(`!\\[[^\\]]*\\]\\(${source.replace(/[.?*+^$()|[\]{}\\]/g, "\\$&")}\\)`)
+    if (!line.test(sent)) fail("a picture from the internet stayed though its line went", source)
   }
   for (const [id, was] of before) {
     const now = after.get(id)
@@ -353,6 +410,44 @@ function play(seed: number): [string, string][] | null {
     if (!line.id || !old || twin(line) || touched.has(line.id) || moved.has(line.id) || done.has(line.id)) return false
     return before.has(line.id) && chain(original, was, old) === chain(lines, is, line)
   }
+  const order = [...after.keys()]
+  const says = (id: string): string => ["prop:text", "prop:name", "prop:caption"].map((key) => String(stored(doc).get(id)!.get(key) ?? "")).join(" ")
+  /** The block a line stands as, where no other could be meant. */
+  const standsAs = (line: Line): string | undefined => {
+    const first = /w\d+ß/.exec(line.body)?.[0]
+    if (!first || lines.filter((other) => other.body.includes(first)).length > 1) return undefined
+    const found = order.filter((id) => says(id).includes(first))
+    return found.length === 1 ? found[0] : undefined
+  }
+  const agentMoved = (line: Line): boolean => {
+    const old = original.find((other) => other.id === line.id)
+    return line.id !== null && (moved.has(line.id) || !old || chain(original, was, old) !== chain(lines, is, line))
+  }
+  lines.forEach((line, n) => {
+    // A line that runs on from the one above is no block of its own.
+    if (line.id || (n > 0 && line.tight && !line.marker)) return
+    const made = standsAs(line)
+    if (!made || before.has(made)) return
+    for (let k = n - 1; k >= 0; k--) {
+      // What is written after a line somebody has moved goes along with it.
+      if (shifted.has(lines[k].id!)) return
+      if (is[k] !== is[n] && lines[k] !== is[n]) continue
+      const earlier = standsAs(lines[k])
+      if (!earlier || earlier === made) continue
+      const [from, to] = [order.indexOf(earlier), order.indexOf(made)]
+      if (to < from) return fail("a new line is before the line it was written after", line.body)
+      const between = new Set(order.slice(from + 1, to))
+      for (let m = n + 1; m < lines.length; m++) {
+        const later = lines[m]
+        // A new one written after a line somebody has moved goes along with that.
+        if (!later.id && lines.slice(n + 1, m).some((one) => shifted.has(one.id!))) continue
+        const block = standsAs(later)
+        if (block && between.has(block) && !shifted.has(block) && !agentMoved(later)) fail("a line written after a new line is before it", `${line.body} | ${later.body}`)
+      }
+      return
+    }
+  })
+
   const anchors = lines.filter((line) => still(line) && after.has(line.id!))
   const ids = new Set(anchors.map((line) => line.id!))
   const sequence = (all: Map<string, Before>) => [...all.keys()].filter((id) => ids.has(id))
@@ -363,7 +458,6 @@ function play(seed: number): [string, string][] | null {
   if (sequence(before).join() !== inOrder.join()) return wrong
   if (sequence(after).join() !== inOrder.join()) fail("blocks nobody moved changed order", `${inOrder} is ${sequence(after)}`)
 
-  const order = [...after.keys()]
   const rankOf = (all: string[], id: string) => all.slice(0, all.indexOf(id)).filter((one) => ids.has(one)).length
   const sentRank = (line: Line) => lines.slice(0, lines.indexOf(line)).filter((one) => one.id && ids.has(one.id)).length
   /** Whether a line between this one and the anchor before it was moved by a person: what follows it goes along. */
@@ -381,11 +475,6 @@ function play(seed: number): [string, string][] | null {
     if (line.id && moved.has(line.id) && !twin(line) && !touched.has(line.id) && !done.has(line.id) && after.has(line.id) && before.has(line.id)) {
       const rank = rankOf(order, line.id)
       if (rank !== sentRank(line) && rank !== rankOf([...before.keys()], line.id)) fail("a moved block is neither where sent nor where it was", line.body)
-    }
-    const first = /w\d+ß/.exec(line.body)?.[0]
-    if (!line.id && first && !LINK.test(line.body)) {
-      const made = order.find((id) => !before.has(id) && String(stored(doc).get(id)!.get("prop:text") ?? "").includes(first))
-      if (made && rankOf(order, made) !== sentRank(line)) fail("a new line is not where it was written", line.body)
     }
   }
 

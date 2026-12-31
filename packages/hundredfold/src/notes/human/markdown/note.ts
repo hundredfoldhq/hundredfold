@@ -4,6 +4,7 @@
  * of the canvas block's lines.
  */
 import * as Y from "yjs"
+import { isRemotePicture } from "./addresses.js"
 import type { Block, Delta, ListType, Marks, ParagraphType } from "./types.js"
 import { MARK_KEYS, tidy } from "./types.js"
 
@@ -87,11 +88,20 @@ export interface FileAddresses {
   fileAddress: (sourceId: string) => string
 }
 
+/** Ends an attached file's address, so that one source used as both says which a line is. A server never sees it. */
+const ATTACHED = "#file"
+
+/** Whether it is one of these, with the mark or without: a link to an attached file may have either. */
+export const eitherForm = (has: (address: string) => boolean, address: string): boolean => has(address) || has(address + ATTACHED)
+
+export const sourceOf = (block: YBlock): string => String(block.get("prop:sourceId") ?? "")
+
 /** A picture's or file's source as an address: itself when it already is one, else where the note serves it. */
 export function addressOf(block: YBlock, { fileAddress }: FileAddresses): string {
-  const source = String(block.get("prop:sourceId") ?? "")
+  const source = sourceOf(block)
   if (!source) return ""
-  return /^https?:\/\//i.test(source) ? source : fileAddress(source)
+  const address = isRemotePicture(source) ? source : fileAddress(source)
+  return flavourOf(block) === "affine:attachment" ? address + ATTACHED : address
 }
 
 type Reader = (block: YBlock, base: { id: string; children: Block[] }, files: FileAddresses) => Block | null

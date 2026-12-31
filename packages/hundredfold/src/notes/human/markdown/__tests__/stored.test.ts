@@ -49,6 +49,7 @@ function sameShape(round: Round, was: NoteRead, part: string, markdown: string):
   const known = noteFiles(doc, options)
   const parsing = {
     isNoteFile: (address: string) => address in known,
+    isPicture: (address: string) => known[address]?.attachment === false,
     isAttachment: (address: string) => known[address]?.attachment === true,
   }
   const read = flatten(parse(markdown, parsing))
