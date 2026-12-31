@@ -415,6 +415,25 @@ describe("undoing an undo after the text was copied again and again", () => {
     ["makes it a heading", { kind: "prop", id: "a", key: "type", value: "h1" }, "Plan for the party"],
   ]
 
+  it("keeps the words of a block converted and then rewritten by code, once somebody types in it", () =>
+    inCase(TWO, (world, person, ben) => {
+      // Code moves the words out into a new paragraph, and they are joined back: same words, new characters.
+      const record = did(
+        world,
+        person,
+        { kind: "turn", id: "a", newId: "l" },
+        { kind: "extract", id: "l", newId: "n" },
+        { kind: "join", id: "n" },
+      )
+      const undone = undo(world, record)
+      expect(undone.exact).toBe(true)
+      receive(world, ben)
+      const later = did(world, ben, type("a", 18, "!"))
+      undo(world, stored(undone.record), [later])
+      const texts = read(world.server).blocks.get("note")!.children.map((id) => words(world, id))
+      expect(texts.join("")).toBe("Plan for the party!end")
+    }))
+
   describe.each([0, 9])("with Enter at %i", (at) => {
     it.each(theirs)("keeps the words once somebody %s", (_, op, want) =>
       inCase(TWO, (world, person, ben) => {

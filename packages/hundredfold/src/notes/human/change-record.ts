@@ -391,7 +391,10 @@ export class ChangeRecorder {
     const churned = churnIn(step)
     for (const [old, fresh] of replaced) {
       const [gone, came] = [removed.get(old), added.get(fresh)]
-      if (gone && came && replaces(gone, came, this.atRemoval.get(old), churned)) this.replace(gone, came)
+      if (!gone || !came || !replaces(gone, came, this.atRemoval.get(old), churned)) continue
+      this.replace(gone, came)
+      // The one text is the other, whatever wrote its characters: turning the block back keeps it.
+      this.linkWhole(gone, came)
     }
   }
 
