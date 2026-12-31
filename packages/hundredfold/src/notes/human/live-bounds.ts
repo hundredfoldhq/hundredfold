@@ -2,6 +2,7 @@
  * What a note's document, and one update to it, may be made of, by size and shape, so that everything taken is something
  * later work can do. Each bound is far past what the editor makes. Asked of an update before any of it is applied.
  */
+import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 
 /** A writer's id is 32 bits, and no writer's count of what it has written comes near this either. */
@@ -50,14 +51,18 @@ const isOdd = (value: unknown): boolean =>
   typeof value === "bigint" || ArrayBuffer.isView(value) ||
   (holds(value) && !Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype)
 
+/** Formats and embeds are kept as JSON, so they have to be what JSON gives back. */
+const isAltered = (value: unknown): boolean => !isDeepStrictEqual(value, JSON.parse(JSON.stringify(value)))
+
 /**
- * What stands directly in a map or a list is written again, by a copy or by what takes a change back, as what its kind
- * says it is: a list has no `undefined`, a map with a `constructor` of its own says it is something else, and an embed
- * is a map.
+ * What is written again, by a copy or by what takes a change back, has to come out as it was. A value in a map or a list
+ * is written as what its kind says it is: a list has no `undefined`, and a map with a `constructor` of its own says it is
+ * something else. An embed is a map, and no format is named for a prototype.
  */
 function isUnwritable({ content, parentSub }: Y.Item): boolean {
-  if (content instanceof Y.ContentEmbed) return !holds(content.embed)
-  if (!(content instanceof Y.ContentAny || content instanceof Y.ContentJSON)) return false
+  if (content instanceof Y.ContentEmbed) return !holds(content.embed) || isAltered(content.embed)
+  if (content instanceof Y.ContentFormat) return content.key === "__proto__" || isAltered(content.value)
+  if (!(content instanceof Y.ContentAny)) return false
   return content.arr.some((value) =>
     (value === undefined && parentSub === null) || (holds(value) && Object.hasOwn(value, "constructor")))
 }

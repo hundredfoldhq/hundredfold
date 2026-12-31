@@ -155,8 +155,8 @@ Every write goes through one place (`live.ts`):
 
 - **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
   `-` and `_`, and so is every reference to one, in a group, a frame, a database, a connector or a link. The only shared
-  types are maps, lists and texts, none inside a text, there are no bytes or big integers, and every value can be written
-  again, as a copy or an undo does. Nothing later work could not do is taken: lists and objects, and shared types in one
+  types are maps, lists and texts, none inside a text, there are no bytes or big integers, and each holds only what it is written with, and every value can be
+  written again, as a copy or an undo does. Nothing later work could not do is taken: lists and objects, and shared types in one
   another, stop 64 deep, no writer's number or count passes 2^32, and a note takes 20,000 writers, one for each time a
   page loads it and types. One update from a page is 4 MB at most, brings at most 32 new writers for one connection, and
   places at most 20,000 structs beside others, and no update brings more than 5,000 pieces of lists that each go on from

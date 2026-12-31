@@ -160,22 +160,27 @@ const linksSoundly = ({ content }: Y.Item): boolean =>
 /** By constructor: a text of XML is a `Y.Text` too, and reading it turns what it holds into words, which can throw. */
 const SHARED = new Set<unknown>([Y.Map, Y.Array, Y.Text])
 
-/** A shared type the editor does not make, or one inside a text, which it makes none of and which cannot be copied. */
-const isForeignType = (item: Y.Item, type: Y.AbstractType<unknown>): boolean =>
-  !SHARED.has(type.constructor) || item.parent instanceof Y.Text
+/** What only a text is written with. */
+const OF_A_TEXT = [Y.ContentString, Y.ContentEmbed, Y.ContentFormat]
 
-/** A plain value among a text's characters, which no text reads and no copy keeps. */
-const isLoose = ({ content, parent, parentSub }: Y.Item): boolean =>
-  parentSub === null && parent instanceof Y.Text && (content instanceof Y.ContentAny || content instanceof Y.ContentJSON)
+/**
+ * Each type holds what its own methods write: a map values under keys, a list values at places, and a text characters,
+ * embeds and formats at places. Anything else is read by nothing, and changed or dropped by a copy.
+ */
+function isMisplaced({ content, parent, parentSub }: Y.Item): boolean {
+  if ((parentSub !== null) !== parent instanceof Y.Map) return true
+  if (content instanceof Y.ContentDeleted) return false
+  return OF_A_TEXT.some((kind) => content instanceof kind) !== parent instanceof Y.Text
+}
 
-/** A note has no documents inside it, and nothing else the editor does not write. */
+/** A note has no documents inside it, and nothing else the editor does not write, the old JSON content among it. */
 function isForeign(item: Y.Item): boolean {
-  if (item.content instanceof Y.ContentType) return isForeignType(item, item.content.type)
-  return item.content instanceof Y.ContentDoc || isLoose(item) || holdsOddValues(item)
+  if (item.content instanceof Y.ContentType) return !SHARED.has(item.content.type.constructor)
+  return item.content instanceof Y.ContentDoc || item.content instanceof Y.ContentJSON || holdsOddValues(item)
 }
 
 function itemIsSound(doc: Y.Doc, item: Y.Item, known: Spots): boolean {
-  if (isForeign(item)) return false
+  if (isForeign(item) || isMisplaced(item)) return false
   if (!sameList(item, item.left) || !sameList(item, item.right)) return false
   const parent = item.parent as Y.AbstractType<unknown>
   const { role, depth } = spotOf(doc, parent, known)
