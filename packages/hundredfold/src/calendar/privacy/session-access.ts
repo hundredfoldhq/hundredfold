@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import { privateBoardsCarried, sessionsCarrying } from "./detect.js";
-import type { Visibility } from "./readable.js";
+import { personSlots, Visibility } from "./readable.js";
 import { closedOwnerOf, closedRunSessions, opensClosed } from "./run-sessions.js";
 
 /**
@@ -23,6 +23,14 @@ const ownId = (visibility: Visibility): string | undefined =>
 function carriesOnlyReadable(visibility: Visibility, session: SessionRef): boolean {
   if (!visibility.active || session.id === ownId(visibility)) return true;
   return (!session.workItemId || visibility.canReadTodo(session.workItemId)) && visibility.canReadContent({ sessions: [{ id: session.id }] });
+}
+
+/**
+ * Whether this account is on every private board the session carries, by its marks and by the Todo it is linked to. A
+ * member's own chat is closed to them while they are not, as any session is to whoever is off its boards (FR-078).
+ */
+export function memberReadsCarried(db: DatabaseType, userId: string, session: SessionRef): boolean {
+  return carriesOnlyReadable(new Visibility(db, () => ({ kind: "person", slots: personSlots(db, userId) })), session);
 }
 
 /** Whether the session is a scheduler run's, or a board member's chat, that this reader may not open (calls C38 and C97). */

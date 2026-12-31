@@ -32,7 +32,9 @@ An agent that isn't on the board can't find its Todos, and work on the board can
 ## What happens to a chat that reads one
 
 When an agent reads something from a private board, its chat becomes private to that board's people from then on. The same goes for the
-chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why.
+chats it messages or hands work to. If a chat has gone missing for somebody, this is usually why. It applies to the chat a board member
+has with [their own agent](#let-a-board-member-have-agents) too: take them off the board and the chat is gone from their view until they
+are back on it.
 
 The agent is told to keep what it read to itself. Hundredfold does not check what it writes afterwards, so it could still repeat it in a
 comment, a note or a message elsewhere.

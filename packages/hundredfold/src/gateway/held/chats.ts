@@ -1,6 +1,8 @@
 import { isOwnEmployeeOf, memberWrittenIntoRefusal } from "../../calendar/privacy/personal-employees.js";
 import { reachRefusalFor } from "../../calendar/privacy/dispatch-refusal.js";
+import { Visibility } from "../../calendar/privacy/readable.js";
 import { runOwner } from "../../calendar/privacy/run-sessions.js";
+import { canReadSession } from "../../calendar/privacy/session-access.js";
 import { agentReadableContent } from "../../shared/full-message.js";
 import { getHold } from "../../sessions/held/held-sessions.js";
 import { getMessages, getSession, listChildSessions } from "../../sessions/registry.js";
@@ -44,6 +46,14 @@ function ownChat(held: HeldContext, id: string | undefined): Session | undefined
   const hold = session ? getHold(session.id) : undefined;
   if (!session || !hold || hold.person !== held.person || runOwner(held.db, session.id) !== undefined || memberWrittenIntoRefusal(held.db, held.person, session) !== undefined) return void notFound(held.res);
   return session;
+}
+
+/**
+ * Whether it may be told what a chat holds: every private board the chat carries is its person's still (FR-078), or the chat is its
+ * own. What it sends into a chat is judged by the ordinary send.
+ */
+function mayBeToldOf(held: HeldContext, session: Session): boolean {
+  return canReadSession(new Visibility(held.db, { kind: "session", sessionId: held.session.id, employee: held.session.employee ?? null }), session);
 }
 
 /** A chat with one of its person's own employees, for a prompt: a new session, linked to this one as its child. */
@@ -98,6 +108,7 @@ export async function writeInChat(held: HeldContext): Promise<typeof HAND_ON | u
 export function readChat(held: HeldContext): void {
   const session = ownChat(held, held.params.id);
   if (!session) return;
+  if (!mayBeToldOf(held, session)) return notFound(held.res);
   const raw = held.route.url.searchParams.get("last");
   const last = raw !== null && /^\d+$/.test(raw) ? Math.min(Number(raw), READ_LAST_MAX) : 20;
   const spoken = getMessages(session.id).filter((message) => message.role === "user" || message.role === "assistant" || message.role === "notification");
@@ -118,14 +129,14 @@ export function listChats(held: HeldContext): void {
   const kind = held.route.pathname.endsWith("/children") ? "children" : "group";
   if (kind === "children") {
     if (held.params.id !== held.session.id) return notFound(held.res);
-    return json(held.res, listChildSessions(held.session.id).filter((child) => ownChat({ ...held, res: silent() }, child.id)).map(summary));
+    return json(held.res, listChildSessions(held.session.id).filter((child) => ownChat({ ...held, res: silent() }, child.id) && mayBeToldOf(held, child)).map(summary));
   }
   const group = held.route.url.searchParams.get("group");
   if (group === null || !isOwnEmployeeOf(held.db, group, held.person)) return json(held.res, []);
   const raw = Number(held.route.url.searchParams.get("limit") ?? 50);
   const limit = Number.isInteger(raw) && raw > 0 ? Math.min(raw, 200) : 50;
   const rows = held.db.prepare("SELECT id FROM sessions WHERE employee = ? AND archived_at IS NULL ORDER BY last_activity DESC LIMIT ?").pluck().all(group, limit) as string[];
-  json(held.res, rows.map((id) => getSession(id)).filter((session): session is Session => !!session && getHold(session.id)?.person === held.person && runOwner(held.db, session.id) === undefined).map(summary));
+  json(held.res, rows.map((id) => getSession(id)).filter((session): session is Session => !!session && getHold(session.id)?.person === held.person && runOwner(held.db, session.id) === undefined && mayBeToldOf(held, session)).map(summary));
 }
 
 /** `ownChat` answers a missing chat on `res`; a list only wants to know. */
