@@ -5,7 +5,7 @@ import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
 import { markDelivery } from "../calendar/privacy/marks.js";
 import { noteBehindOfDelivery, peopleOfDelivery, recordWriters } from "../calendar/privacy/people-writes.js";
-import { startNotePeople, startPeople, type BehindClaim, type PeopleBoth } from "../calendar/privacy/session-people.js";
+import { recordNoteCopy, startNotePeople, startPeople, type BehindClaim, type PeopleBoth } from "../calendar/privacy/session-people.js";
 import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employee-marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
@@ -2503,6 +2503,7 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
       now,
       scopedDepartmentOf(source.employee),
     );
+    recordNoteCopy(db, sourceId, newId); // in the same write: a copy that is not known as one is judged as its copier's own
 
     // `seq` and `tool_call` are what tell progress text and tool calls from a reply.
     const insertMsg = db.prepare(

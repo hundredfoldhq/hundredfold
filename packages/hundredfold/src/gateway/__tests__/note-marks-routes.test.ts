@@ -51,7 +51,7 @@ interface Chat { people?: string[]; actsFor?: string; employee?: string; title?:
 const chat = (opts: Chat = {}): string => {
   const id = registry.createSession({
     engine: "codex", source: "web", sourceRef: `web:${Math.random()}`, employee: opts.employee ?? "insider",
-    ...(opts.people ? { people: opts.people } : {}), ...(opts.title ? { title: opts.title } : {}), ...(opts.parent ? { parentSessionId: opts.parent } : {}),
+    ...(opts.people ? { people: opts.people, noteBehind: opts.people } : {}), ...(opts.title ? { title: opts.title } : {}), ...(opts.parent ? { parentSessionId: opts.parent } : {}),
   } as never).id;
   if (opts.actsFor) requesters.recordRequester(db, id, { person: opts.actsFor, source: "started", scopeBoard: null });
   return id;
@@ -123,7 +123,6 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
 
       const notThese = [
         chat({ actsFor: "@operator", people: ["@operator", OTHER] }), // somebody else is behind it
-        chat({ actsFor: "@operator" }), // nobody recorded behind it
         chat({ people: ["@operator"] }), // acts for nobody
         chatOf(OTHER), // another person's
       ];

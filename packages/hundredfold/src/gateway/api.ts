@@ -318,7 +318,7 @@ import { claimTodoForDelegation, TODO_ALREADY_EXECUTING } from "./todo-claim.js"
 import type { DroppedSends } from "./stopped-sends.js";
 import { claimBeforeReplacing, freshSessionRefusal, parseFreshSession, REPLACED_SESSION_META_KEY, replaceLiveSession } from "./delegation-fresh-session.js";
 import { recordCopy, recordWriters } from "../calendar/privacy/people-writes.js";
-import { behindSession, behindStart, joinNoteBehind, NOTE_UNRECORDED, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { behindSession, behindStart, joinNoteBehind, NOTE_UNRECORDED, recordNoteStarter, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
 import { noteBehindTodos, peopleBehindChat } from "../notes/human/chat-people.js";
 import { behindCaller, behindRequestOf, noteBehindCaller, noteBehindRequest, starterOfCaller, writersOfCaller, writersOfRequest } from "./starter.js";
 import { startTodoDispatcher, stickyDispatchRefusal, TODO_NOT_DISPATCHABLE, todoDispatchVerdict } from "./todo-dispatch.js";
@@ -4515,6 +4515,7 @@ export async function handleApiRequest(
           if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
           // The task, in its title and first message, is the caller's words: the row is written with their marks or not at all.
           handOnDelegation(taskWriter, delegatorSession?.id, created.id);
+          if (taskWriter) recordNoteStarter(initDb(), created.id, taskWriter); // it may name another chat as the parent
           return created;
         })();
         recordMarks(initDb(), session.id, project.boards);
@@ -4695,7 +4696,10 @@ export async function handleApiRequest(
         interactive: body.mode === "interactive",
         speech: body.speech === true,
         awaitFirstMessage: speechStart,
-        onCreated: spawnCaller.kind === "session" ? (id) => inheritNoteMarks(initDb(), spawnCaller.callerId, id) : undefined,
+        onCreated: spawnCaller.kind === "session" ? (id) => {
+          inheritNoteMarks(initDb(), spawnCaller.callerId, id);
+          recordNoteStarter(initDb(), id, spawnCaller.callerId); // it may name another chat as the parent
+        } : undefined,
       });
       if (!spawned.ok) return spawned.status === 403 ? json(res, { error: spawned.error }, 403) : badRequest(res, spawned.error);
       if (spawnCaller.kind === "session" && body.parentSessionId === spawnCaller.callerId && !spawnedDetached) armChildWatch(spawnCaller.callerId);

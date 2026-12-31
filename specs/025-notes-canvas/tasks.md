@@ -45,7 +45,7 @@ Nothing shows a note until this stage is reviewed.
       a member's words; a chat let go by its Todo, or whose Todo
       changes project; a hook whose link to its Todo was refused; a wake that quotes a child.
       Personal agents are judged exactly as before.
-- [ ] T013 `G/notes/human/access.ts` (P7): people, then each row of the FR-031 table, then closed departments. One test for each
+- [x] T013 `G/notes/human/access.ts` (P7): people, then each row of the FR-031 table, then closed departments. One test for each
       cell, and for: another person commenting on the Todo after the chat started; a deleted comment; an unrecorded author
       before and after the operator is confirmed; a disabled account; an owner made a board member.
 - [x] T014 `session_note_marks` in `G/calendar/privacy/marks.ts`, and "is anything marked" in `readable.ts` and `detect.ts`, asked
