@@ -120,6 +120,12 @@ it("hides a token after the second of two such values, the first of which ran ov
   expect(shown).not.toContain(KEY_ID);
 });
 
+it("hides a late option on the line after such a value, as after any other line", () => {
+  for (const first of ["curl -u me:first", "x-api-key: first", "a.ts"]) {
+    expect(redactText(JSON.stringify({ out: `${first}\nsecret = --oauth2-bearer ${VALUE}\n` }))).not.toContain(VALUE);
+  }
+});
+
 describe("a value that goes on over what looks like a line break", () => {
   const TAIL = "secondHalf9876";
   const GOES_ON = [

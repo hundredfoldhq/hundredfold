@@ -3812,11 +3812,12 @@ function takesNextLine(line: string, taken: boolean): boolean {
 }
 
 /**
- * What `line`, which starts at `from` in its text, has to hide besides: read by itself where the value before it has
- * `taken` its first word, else only the late options.
+ * What `line`, which starts at `from` in its text, has to hide besides: the late options, and where the value before it
+ * has `taken` its first word, also what is found when it is read by itself.
  */
 function writtenLineFinds(line: string, from: number, taken: boolean, openAt: OpenStrings, lenientAt: OpenStrings | undefined): Span[] {
-  return taken && MAY_HOLD_SECRET.test(line) ? lineAloneSpans(line, from, openAt, lenientAt) : [...lateSpans(line, true), ...lateOptionSpans(line)];
+  const late = [...lateSpans(line, true), ...lateOptionSpans(line)];
+  return taken && MAY_HOLD_SECRET.test(line) ? [...late, ...lineAloneSpans(line, from, openAt, lenientAt)] : late;
 }
 
 /** What `line`, which starts at `from` in its text, has hidden when it is read by itself, inside the strings open there. */
