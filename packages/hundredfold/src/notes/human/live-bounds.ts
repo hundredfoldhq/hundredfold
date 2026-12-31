@@ -7,12 +7,12 @@ import * as Y from "yjs"
 
 /** A writer's id is 32 bits, and no writer's count of what it has written comes near this either. */
 const MAX_NUMBER = 2 ** 32
-/** Of a page's update, in bytes. */
-export const MAX_UPDATE_BYTES = 4 * 1024 * 1024
+/** Of a note's document as it is stored, in bytes. */
+export const MAX_STORED_BYTES = 8 * 1024 * 1024
+/** Of a page's update: as much as a note may be, so that bringing back all a note held is not refused for its size. */
+export const MAX_UPDATE_BYTES = MAX_STORED_BYTES
 /** Of pieces of lists in one update, each going on where the one before stopped. */
 export const MAX_JOINED_PIECES = 5_000
-/** Of structs in a page's update that say what they stand after or before. A paste of ten thousand blocks has ten thousand. */
-export const MAX_PLACED = 20_000
 /** A page writes as one, and may send back a few others that the gateway lost. */
 export const MAX_NEW_WRITERS = 32
 /** Of shared types in one another, and of the lists and objects in a plain value. The editor goes a handful deep. */
@@ -118,13 +118,6 @@ const joins = ({ id, origin, content }: Y.Item): boolean =>
 export function isPiecemeal({ structs }: Decoded): boolean {
   let pieces = 0
   return structs.some((struct) => struct instanceof Y.Item && joins(struct) && ++pieces > MAX_JOINED_PIECES)
-}
-
-/** Whether more structs are put beside others than one update may. */
-export function isCrowded({ structs }: Decoded): boolean {
-  let placed = 0
-  return structs.some((struct) =>
-    struct instanceof Y.Item && !!(struct.origin || struct.rightOrigin) && ++placed > MAX_PLACED)
 }
 
 /** How many writers the update would add to the document. */

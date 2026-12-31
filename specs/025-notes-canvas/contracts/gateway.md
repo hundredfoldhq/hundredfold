@@ -40,8 +40,8 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 
 `GET /ws/human-notes/:id`, checked for sign-in, origin and access as it opens. A person only.
 
-- **Frames**: `y-protocols` sync and awareness, binary, 4 MB at most. The gateway sends the document's state, never stored
-  changes.
+- **Frames**: `y-protocols` sync and awareness, binary, holding an update of 8 MB at most. The gateway sends the document's
+  state, never stored changes.
 - **One action**: the page marks an update that holds what one input event did, and only that (P5). The updates it kept
   while offline go each with its mark. The usual sync that follows them is never marked.
 - **Names**: the gateway replaces the name and kind in awareness with who the connection is.
@@ -51,7 +51,9 @@ person who has just lost access is sent the note's id once, with `action: "gone"
 - **Too large**: a change that makes a note bigger, past 2 MB of text or 8 MB stored, is refused with a notice, and the page
   says so.
 - **Unreadable**: an update past what one may be made of (plan.md, P4) is refused like any other: the connection is closed
-  and the page reloads. An update past 4 MB is refused as too large.
+  and the page reloads. An update past 8 MB, as much as a note may be stored, is refused as too large.
+- **Busy**: the database failed as the note was read or written. The connection is closed, and the page keeps its document,
+  connects again and sends what the note lacks.
 - **Worn**: a note takes 20,000 writers, one for each time a page loads it and types. The next is refused, though reading,
   restoring and the pages already writing go on. Only a copy of the note, which starts afresh, takes new ones.
 

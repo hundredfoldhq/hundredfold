@@ -50,6 +50,36 @@ async function mended(note: LiveNote): Promise<void> {
 }
 
 describe("the editor's store", () => {
+  // One update puts back every paragraph and every bold word, each beside what was there.
+  it("can have everything selected, deleted and brought back by undo", async () => {
+    const id = addNoteRow(db)
+    const note = live.open(id)
+    const person = open(note, "first")
+    const { store } = person
+    store.addBlock("affine:page", { id: "page" })
+    store.addBlock("affine:note", { id: "note" }, "page")
+    const ids: string[] = []
+    store.transact(() => {
+      for (let i = 0; i < 1_600; i++) {
+        const block = store.addBlock("affine:paragraph", { text: library.text("one two three four five six") }, "note")
+        ids.push(block)
+        for (const at of [0, 8, 19]) store.getBlock(block)!.model.text!.format(at, 3, { bold: true })
+      }
+    })
+    send(note, person)
+    const whole = plain(loaded(note))
+    store.captureSync()
+    store.transact(() => {
+      for (const block of [...ids].reverse()) store.deleteBlock(store.getBlock(block)!.model)
+    })
+    send(note, person)
+    store.undo()
+    send(note, person)
+    await mended(note)
+    expect(plain(loaded(note))).toEqual(whole)
+    store.close()
+  }, 120_000)
+
   it("writes nothing a live note refuses", async () => {
     const seed = Number(process.env.NOTES_SEED ?? Date.now() % 1e9)
     const rng = random(seed)

@@ -14,8 +14,8 @@ export function storedParts(db: Database, noteId: string): { state: Buffer[]; lo
 }
 
 /**
- * A row is loaded in one transaction, and parts merged into it stay in their pieces, which are bounded for an update
- * (`live-bounds.ts`). So only so much is merged into one row. A part is never cut.
+ * A row is loaded in one transaction, and parts merged into it stay in their pieces, which cost more to load together
+ * than apart. So only so much is merged into one row. A part is never cut.
  */
 const ROW_BYTES = 16 * 1024
 

@@ -1,6 +1,6 @@
 /**
- * Applies an update to a note with the splits it causes made first, from the middle outwards: where something in a piece
- * is deleted or something is put beside it. That keeps the time a long list takes in line with its length.
+ * Applies an update to a note with the splits its deletions cause made first, from the middle outwards. That keeps the
+ * time they take on a long list in line with its length.
  */
 import * as Y from "yjs"
 
@@ -35,17 +35,6 @@ export function splitAt(tr: Y.Transaction, points: Points): void {
   }
 }
 
-/** Where the update's structs will be put: after one thing, before another. */
-function linked(structs: Decoded["structs"]): Points {
-  const points: Points = new Map()
-  for (const struct of structs) {
-    if (!(struct instanceof Y.Item)) continue
-    if (struct.origin) add(points, struct.origin.client, struct.origin.clock + 1)
-    if (struct.rightOrigin) add(points, struct.rightOrigin.client, struct.rightOrigin.clock)
-  }
-  return points
-}
-
 function deleted(ds: Decoded["ds"]): Points {
   const points: Points = new Map()
   for (const [client, ranges] of ds.clients) {
@@ -74,12 +63,11 @@ function encoded({ clients }: Decoded["ds"]): Uint8Array {
  * As `Y.applyUpdate`, in one transaction: the structs, then, once what they add is there to be split, the deletions.
  * Throws for an update whose deletions are not written as Yjs writes them.
  */
-export function applyUpdate(doc: Y.Doc, update: Uint8Array, { structs, ds }: Decoded = Y.decodeUpdate(update)): void {
+export function applyUpdate(doc: Y.Doc, update: Uint8Array, { ds }: Decoded = Y.decodeUpdate(update)): void {
   const deletions = encoded(ds)
   const cut = update.length - deletions.length
   if (Buffer.compare(update.subarray(cut), deletions) !== 0) throw new Error("Not an update as Yjs writes one")
   Y.transact(doc, (tr) => {
-    splitAt(tr, linked(structs))
     Y.applyUpdate(doc, Buffer.concat([update.subarray(0, cut), Uint8Array.of(0)]))
     splitAt(tr, deleted(ds))
     Y.applyUpdate(doc, Buffer.concat([Uint8Array.of(0), deletions]))

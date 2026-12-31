@@ -23,7 +23,8 @@ import { logger } from "../../shared/logger.js"
 import { ChangeRecorder } from "./change-record.js"
 import type { Span } from "./change-types.js"
 import {
-  decodeBounded, isCrowded, isPiecemeal, MAX_NEW_WRITERS, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters, type Decoded,
+  decodeBounded, isPiecemeal, MAX_NEW_WRITERS, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters,
+  type Decoded,
 } from "./live-bounds.js"
 import { applyUpdate } from "./live-apply.js"
 import { addedIsSound, documentIsSound, fitOf, itemsBetween, needsOf, unmet } from "./live-check.js"
@@ -46,9 +47,8 @@ const SOUND_WITHIN_MS = 2_000
 const KEEP_MS = 60_000
 /** A log this long is folded into the state while the note is still open. */
 const FOLD_AT_ROWS = 500
-/** What a note may grow to: its words, and the whole document as it is stored, settings and all. */
+/** What a note's words may grow to. The whole document as it is stored, settings and all, has its own bound. */
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
-const MAX_STORED_BYTES = 8 * 1024 * 1024
 /**
  * What an item can add to the stored document beside the bytes it came in: its place in the list of deletions, or what
  * says where it stands once it is split off another.
@@ -75,6 +75,9 @@ interface Source {
   /** A page's update, for the step for late words: the mark it came with. */
   page?: { oneAction: boolean }
 }
+
+/** No row, or a purged one. Every other failure to load can pass, and costs the note nothing. */
+class NoSuchNote extends Error {}
 
 interface Held {
   update: Uint8Array
@@ -214,7 +217,11 @@ function leftOver(doc: Y.Doc): Refusal | undefined {
 }
 
 class Note {
-  private doc!: Y.Doc
+  /** Nothing while the note has to be loaded again and cannot be: then none is served, changed or folded. */
+  private loaded?: Y.Doc
+  private loadTimer?: NodeJS.Timeout
+  /** How long until a load that failed is tried again, twice as long each time. */
+  private loadAfter = WRITE_AGAIN_MS
   private textSize = 0
   /** Of the document as it would be stored: no less than the truth, and exact where it would be past the limit. */
   private storedSize = 0
@@ -233,6 +240,7 @@ class Note {
   private owed = false
   private seq = 0
   private rows = 0
+  /** What search has of the note. Nothing if it may be behind what is written. */
   private indexed?: SearchText
   private waiting: Held[] = []
   /** How many writers each connection has added to the note. */
@@ -260,9 +268,14 @@ class Note {
 
   /* ── Loading and letting go ─────────────────────────────────────────────── */
 
+  private get doc(): Y.Doc {
+    if (!this.loaded) throw new Error(`Note ${this.id} cannot be read just now`)
+    return this.loaded
+  }
+
   private load(): void {
     const stored = storedParts(this.db, this.id)
-    if (!stored) throw new Error(`There is no note ${this.id}`)
+    if (!stored) throw new NoSuchNote(`There is no note ${this.id}`)
     const doc = new Y.Doc()
     for (const part of [...stored.state, ...stored.log, ...this.unwritten]) applyUpdate(doc, part)
     doc.getMap("blocks")
@@ -270,7 +283,7 @@ class Note {
       doc.destroy()
       throw new Error(`Note ${this.id} holds something a note may not`)
     }
-    this.doc = doc
+    this.loaded = doc
     this.writer = new Y.Doc().clientID
     this.rows = stored.log.length
     this.textSize = textSize(doc)
@@ -301,6 +314,7 @@ class Note {
     if (this.gone) return
     // Nothing thrown for one note may leave the next one unwritten.
     this.guard("Letting go", () => {
+      this.ready()
       if (this.write()) this.foldIfSound()
     })
     this.drop()
@@ -319,11 +333,13 @@ class Note {
     clearTimeout(this.writeTimer)
     clearTimeout(this.repairTimer)
     clearTimeout(this.letGoTimer)
+    clearTimeout(this.loadTimer)
     this.unwritten = []
     this.waiting = []
     this.listeners.clear()
     this.releaseWaiters()
-    this.doc.destroy()
+    this.loaded?.destroy()
+    this.loaded = undefined
     this.forget()
   }
 
@@ -333,11 +349,16 @@ class Note {
     this.writeTimer ??= setTimeout(() => this.write(), after)
   }
 
+  /** Whether there are changes to write, or words for search to catch up with. */
+  private isDirty(): boolean {
+    return this.unwritten.length > 0 || (!!this.loaded && !this.indexed)
+  }
+
   /** False if it could not be written, in which case it is tried again. `tell` is false where the caller tells. */
   private write(tell = true): boolean {
     clearTimeout(this.writeTimer)
     this.writeTimer = undefined
-    if (!this.unwritten.length) {
+    if (!this.isDirty()) {
       if (this.owed && tell) this.tellSaved()
       return true
     }
@@ -373,25 +394,31 @@ class Note {
     }
   }
 
-  /** What is waiting, in one transaction: how many rows it took. Nothing for a note purged meanwhile. */
+  /**
+   * What is waiting, in one transaction: how many rows it took. Nothing for a note purged meanwhile. A note with no
+   * document is written all the same, and its words for search once it has one again.
+   */
   private commitToDisk(): number | undefined {
-    const text = this.words()
+    const text = this.loaded && this.words()
     const rows = writeParts(this.db, this.id, {
       updates: this.unwritten,
       by: this.writtenBy,
       search: isDeepStrictEqual(text, this.indexed) ? undefined : text,
     })
-    if (rows !== undefined && text) this.indexed = text
+    if (rows !== undefined) this.indexed = text || (this.loaded ? this.indexed : undefined)
     return rows
   }
 
   private tellSaved(): void {
-    this.owed = false
+    // Without a document there is no state vector to tell. It is told once there is one.
+    this.owed = !this.loaded
+    if (!this.loaded) return
     const stateVector = Y.encodeStateVector(this.doc)
     this.tell((listener) => listener.saved?.(this.seq, stateVector))
   }
 
   private foldIfSound(): void {
+    if (!this.loaded) return
     this.guard("Looking at the tree", () => {
       if (findBreaks(this.doc).length === 0) this.fold()
     })
@@ -443,7 +470,7 @@ class Note {
 
   /** Why an update that fits is not to be applied at all, if it is not. */
   private overBounds(decoded: Decoded, { code, from }: Source, writers: number): Refusal | undefined {
-    if (isPiecemeal(decoded) || (!code && isCrowded(decoded))) return "unreadable"
+    if (isPiecemeal(decoded)) return "unreadable"
     // A page brings a writer of its own. Code has one for each load, and is not refused for what others have done.
     if (code || !writers) return undefined
     if (this.doc.store.clients.size + writers > MAX_WRITERS) return "worn"
@@ -571,14 +598,48 @@ class Note {
 
   /** From the database and what is waiting to be written, neither of which has the refused update. */
   private startAgain(): void {
-    this.doc.destroy()
+    this.loaded?.destroy()
+    this.loaded = undefined
+    this.ready()
+  }
+
+  /**
+   * Whether the note has its document, which is loaded now if it lacks it. A load that fails keeps what is not on the
+   * disk and whoever listens, and is tried again. Only a note that is not there any more is discarded.
+   */
+  private ready(): boolean {
+    if (this.loaded) return true
+    if (this.gone) return false
     try {
       this.load()
     } catch (error) {
-      // Purged or unreadable since: nothing of it can be served.
-      logger.warn(`Note ${this.id} could not be loaded again: ${String(error)}`)
-      this.discard()
+      if (error instanceof NoSuchNote) this.discard()
+      else this.loadLater(error)
+      return false
     }
+    clearTimeout(this.loadTimer)
+    this.loadTimer = undefined
+    this.loadAfter = WRITE_AGAIN_MS
+    // For what was written, or is owed word of it, while there was no document.
+    this.scheduleWrite()
+    return true
+  }
+
+  private loadLater(error: unknown): void {
+    logger.warn(`Note ${this.id} could not be loaded again: ${String(error)}`)
+    if (this.loadTimer) return
+    this.loadTimer = setTimeout(() => {
+      this.loadTimer = undefined
+      if (this.ready()) this.guard("Applying what waited", () => this.applyWaiting())
+    }, this.loadAfter)
+    this.loadTimer.unref()
+    this.loadAfter = Math.min(2 * this.loadAfter, KEEP_MS)
+  }
+
+  /** Why nothing can be done with the note just now, if nothing can. */
+  private unavailable(): "gone" | "busy" | undefined {
+    if (this.ready()) return undefined
+    return this.gone ? "gone" : "busy"
   }
 
   /** Runs what a caller gave, whose failure is not the note's. */
@@ -611,10 +672,12 @@ class Note {
   /* ── Pages ──────────────────────────────────────────────────────────────── */
 
   stateVector(): Uint8Array {
+    this.ready()
     return Y.encodeStateVector(this.doc)
   }
 
   diff(stateVector?: Uint8Array): Uint8Array {
+    this.ready()
     return Y.encodeStateAsUpdate(this.doc, stateVector)
   }
 
@@ -630,6 +693,11 @@ class Note {
     // A later update of a refused page may only delete, and so fit: after `paste, cut` the cut alone would be applied.
     const refused = how.from && this.turnedAway.get(how.from)
     if (refused) return { refused }
+    const unavailable = this.unavailable()
+    if (unavailable) {
+      this.turnAway(how.from, unavailable)
+      return { refused: unavailable }
+    }
     const admitted = this.admit(update, this.pageSource(by, how))
     if ("waiting" in admitted) {
       this.wait(update, by, how)
@@ -676,7 +744,7 @@ class Note {
   private applyWaiting(): void {
     const later = (this.lookLater = { tree: false })
     try {
-      for (let i = 0; i < this.waiting.length && !this.gone; i++) {
+      for (let i = 0; i < this.waiting.length && this.loaded; i++) {
         if (!this.isDue(this.waiting[i])) continue
         const [held] = this.waiting.splice(i, 1)
         this.applyHeld(held)
@@ -685,7 +753,7 @@ class Note {
     } finally {
       this.lookLater = undefined
     }
-    if (later.tree && !this.gone) this.lookAtTree()
+    if (later.tree && this.loaded) this.lookAtTree()
   }
 
   private applyHeld({ update, by, how }: Held): void {
@@ -758,6 +826,8 @@ class Note {
   /** From a timer, where nothing catches. A repair that fails is tried again when the tree next changes. */
   private lookAgain(earlier: Break[]): void {
     this.repairTimer = undefined
+    // Looked at again when it is loaded.
+    if (!this.loaded) return
     this.guard("Mending the tree", () => {
       const still = stillBroken(earlier, findBreaks(this.doc))
       if (still.length) this.mend(still)
@@ -776,7 +846,7 @@ class Note {
 
   /** Resolves once the tree is sound, or after 2 seconds. */
   private sound(): Promise<void> {
-    if (findBreaks(this.doc).length === 0) return Promise.resolve()
+    if (!this.ready() || findBreaks(this.doc).length === 0) return Promise.resolve()
     return new Promise((resolve) => {
       const done = (): void => {
         clearTimeout(timer)
@@ -813,7 +883,8 @@ class Note {
 
   writeByCode<T>(by: Author, work: (copy: Y.Doc) => Written<T>): Promise<Applied & { result?: T }> {
     return this.whenSettled(() => {
-      if (this.gone) return { refused: "gone" as const }
+      const unavailable = this.unavailable()
+      if (unavailable) return { refused: unavailable }
       // A save of a mended copy would carry the mending as part of its change.
       if (findBreaks(this.doc).length) return { refused: "busy" as const }
       const { admitted, result } = this.commit({ by }, work)

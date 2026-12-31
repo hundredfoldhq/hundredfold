@@ -7,7 +7,7 @@ import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { findBreaks } from "../repair.js"
 import {
-  MAX_DEPTH, MAX_JOINED_PIECES, MAX_NEW_WRITERS, MAX_PLACED, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN,
+  MAX_DEPTH, MAX_JOINED_PIECES, MAX_NEW_WRITERS, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN,
 } from "../live-bounds.js"
 import { copyContent, createLiveNotes, type LiveNote, type LiveNotes } from "../live.js"
 import { logger } from "../../../shared/logger.js"
@@ -406,6 +406,25 @@ describe("the bounds on one update", () => {
     expect(blocks(reopened(id)).size).toBeGreaterThan(2 * MAX_JOINED_PIECES)
   }, 120_000)
 
+  // Each entry goes back beside what it stood beside before, not beside the one put back before it.
+  it("takes the undo of moving a list far longer than that", async () => {
+    const { note, page } = await fresh()
+    const ids = Array.from({ length: MAX_JOINED_PIECES + 1_000 }, (_, i) => `b${i}`)
+    expect(note.apply(atOnce(page, (doc) => {
+      for (const id of ids) addBlock(doc, id, "affine:paragraph", "note")
+      addBlock(doc, "other", "affine:note", "page")
+    }), PERSON)).toHaveProperty("seq")
+    const history = new Y.UndoManager(blocks(page.doc))
+    const move = atOnce(page, (doc) => doc.transact(() => {
+      children(doc, "note").delete(1, ids.length)
+      children(doc, "other").push(ids)
+    }))
+    expect(note.apply(move, PERSON)).toHaveProperty("seq")
+    history.stopCapturing()
+    expect(note.apply(atOnce(page, () => void history.undo()), PERSON)).toHaveProperty("seq")
+    expect(children(loaded(note), "note").toArray()).toEqual(["first", ...ids])
+  }, 120_000)
+
   it("counts no entry of a map that is set again as a piece of a list", async () => {
     const { note, page } = await fresh()
     const each = (doc: Y.Doc, value: number): void => doc.transact(() => {
@@ -429,19 +448,6 @@ describe("the bounds on one update", () => {
     for (const row of written) expect(Y.decodeUpdate(row).structs.length).toBeLessThanOrEqual(MAX_JOINED_PIECES)
   }, 60_000)
 
-  it("is refused: more structs put beside others than one may bring", async () => {
-    const { note, page } = await fresh()
-    page.send(note, (doc) => textOf(doc, "first").insert(0, "x"))
-    /** `count` letters by one writer, each after the same one. */
-    const after = (writer: number, count: number): Uint8Array => new Uint8Array([
-      1, ...uint(count), ...uint(writer), 0,
-      ...Array.from({ length: count }, () => [0x84, ...uint(page.doc.clientID), 0, 1, 120]).flat(),
-      0,
-    ])
-    expect(note.apply(after(5_000, MAX_PLACED + 1), PERSON)).toEqual({ refused: "unreadable" })
-    expect(note.apply(after(6_000, 500), PERSON)).toHaveProperty("seq")
-  }, 60_000)
-
   it("takes only so many new writers from one connection", async () => {
     const { note } = await fresh()
     const [one, other] = [{}, {}]
@@ -455,13 +461,13 @@ describe("the bounds on one update", () => {
     expect(note.apply(filler(1, 1, 1, 8_000), PERSON, { from: {} })).toHaveProperty("seq")
   })
 
-  it("takes no update from a page past the size, though code may write more", async () => {
+  it("takes an update as large as a note may be, and none larger", async () => {
     const { note, page } = await fresh()
-    const big = "x".repeat(MAX_UPDATE_BYTES)
-    const update = atOnce(page, (doc) => void blocks(doc).get("first")!.set("prop:big", big))
-    expect(note.apply(update, PERSON)).toEqual({ refused: "large" })
-    await expect(note.write(AGENT, (doc) => ({ result: void blocks(doc).get("first")!.set("prop:big", big) })))
-      .resolves.toHaveProperty("seq")
+    const set = (size: number): Uint8Array =>
+      atOnce(page, (doc) => void blocks(doc).get("first")!.set("prop:big", "x".repeat(size)))
+    expect(note.apply(set(MAX_UPDATE_BYTES), PERSON)).toEqual({ refused: "large" })
+    page.open(note)
+    expect(note.apply(set(MAX_UPDATE_BYTES - 64 * 1024), PERSON)).toHaveProperty("seq")
   }, 60_000)
 
   it("is refused: a map in a plain value with a prototype of its own", async () => {

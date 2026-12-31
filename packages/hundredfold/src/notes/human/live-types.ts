@@ -26,7 +26,7 @@ export type WriteKind = "edit" | "made"
 export interface LiveNotes {
   /**
    * The note's one live document, loaded now if it is not. It stays loaded until everybody who opened it has released
-   * it and a quiet minute has passed. Throws for a note with no row, and for a purged one.
+   * it and a quiet minute has passed. Throws for a note with no row, for a purged one, and if it cannot be read.
    */
   open(noteId: string): LiveNote
   /** A purged note: dropped from memory, and nothing of it is written again. */
@@ -40,6 +40,7 @@ export interface LiveNote {
 
   /* ── A page ─────────────────────────────────────────────────────────────── */
 
+  /** As `diff` and `read`, throws while the database keeps the note from being loaded. */
   stateVector(): Uint8Array
   /** What a page with this state vector lacks, or all of it: the document, which holds no deleted text. Never the log. */
   diff(stateVector?: Uint8Array): Uint8Array
@@ -115,7 +116,8 @@ export type Applied =
  *   that have written to it already still write.
  * - `unreadable`: not an update, or one past what an update or a note may be made of (`live-bounds.ts`).
  * - `gone`: the note was discarded, or let go at shutdown.
- * - `busy`: code's write only. The tree is broken, or the database would not take it. Try again shortly.
+ * - `busy`: the database failed, or, for code's write, the tree is broken. Nothing is lost: try again shortly. A page keeps
+ *   its document, and what the note lacks of it is sent when it connects again.
  */
 export type Refusal = "id" | "large" | "worn" | "unreadable" | "gone" | "busy"
 
