@@ -200,6 +200,7 @@ describe("a calendar event and private boards (FR-073)", () => {
     const taintedRun = runsStore.insertRun(db, { owner: "@operator", trigger: "hourly", status: "applied", fingerprint: "", startedAt: "2027-01-04T09:00:00.000Z" });
     runsStore.updateRun(db, quietRun, { sessionId: quiet.id });
     runsStore.updateRun(db, taintedRun, { sessionId: tainted.id });
+    for (const run of [quietRun, taintedRun]) runsStore.recordRunTodos(db, run, [open.id]);
     hookConfig = [spawnHook("moves", "calendar.block_changed")];
     write({ actor: `run:${quietRun}`, source: "run", reason: "Closer to the deadline" }, "block", "blk_1", block({ todoId: open.id }), block({ todoId: open.id, start: "2027-01-04T12:00:00.000Z", end: "2027-01-04T13:00:00.000Z" }));
     write({ actor: `run:${taintedRun}`, source: "run", reason: "Keeps the walrus plan clear" }, "block", "blk_2", block({ id: "blk_2", todoId: open.id }), block({ id: "blk_2", todoId: open.id, start: "2027-01-04T14:00:00.000Z", end: "2027-01-04T15:00:00.000Z" }));

@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { seesAll } from "./sees-all.js";
 
 /**
  * The operator's chat file links for a department-scoped remote session resolve on the
@@ -22,7 +23,7 @@ async function read(scopeDepartment: string | null) {
   hoisted.session = { id: "s1", engine: "claude", employee: "remote-dev", scopeDepartment };
   const url = new URL("http://gw/api/sessions/s1/files/read?path=notes.md");
   const res = { writeHead: () => res, end: () => res } as unknown as import("node:http").ServerResponse;
-  await handleSessionFileRead(res, { sessionId: "s1", mode: "read", url, caller: { kind: "operator" } }, { getConfig: () => config } as unknown as import("../api.js").ApiContext);
+  await handleSessionFileRead(res, { sessionId: "s1", mode: "read", url, caller: { kind: "operator" }, seen: seesAll }, { getConfig: () => config } as unknown as import("../api.js").ApiContext);
   return remoteRead.mock.calls[0]![0];
 }
 

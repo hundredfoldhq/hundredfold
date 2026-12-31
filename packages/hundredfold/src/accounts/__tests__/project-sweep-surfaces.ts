@@ -107,7 +107,7 @@ const FILLS: ReadonlyArray<readonly [RegExp, Fill]> = [
   [/\/hooks\/:name/, { name: fixed("record") }],
   [/\/(org\/employees|personal-employees|member\/employees)\//, { name: fixed("alice", "insider", "mallorys-planner"), id: fixed("x") }],
   [/\/sprints\/:id/, { id: (ids) => ids.sprints.length > 0 ? ids.sprints : ["spr_000000000000"], action: fixed("start") }],
-  [/\/(apps|cron|skills|heartbeats|connectors|instances|pins|scheduled-messages|callback-deliveries|labels|sessions|people|invites|tokens)/, {
+  [/\/(apps|cron|files|skills|heartbeats|connectors|instances|pins|scheduled-messages|callback-deliveries|labels|sessions|people|invites|tokens)/, {
     id: fixed("x"), name: fixed("x"), key: fixed("x"), fn: fixed("x"), callId: fixed("x"),
   }],
   [/\/work-grants\//, { host: fixed("local"), id: fixed("0000000000000000") }],

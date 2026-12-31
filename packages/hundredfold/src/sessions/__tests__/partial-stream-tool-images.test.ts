@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { seesAll } from "../../gateway/__tests__/sees-all.js";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
@@ -36,7 +37,7 @@ beforeAll(async () => {
   files = await import("../../gateway/files.js");
   server = http.createServer((req, res) => {
     const url = new URL(req.url ?? "/", "http://localhost");
-    void files.handleFilesRequest(req, res, { method: req.method ?? "GET", pathname: url.pathname, url }, { getConfig: () => ({}), emit: () => {} } as never).then((handled) => {
+    void files.handleFilesRequest(req, res, { method: req.method ?? "GET", pathname: url.pathname, url }, { getConfig: () => ({}), emit: () => {} } as never, seesAll).then((handled) => {
       if (!handled) { res.writeHead(404); res.end(); }
     });
   });
@@ -118,7 +119,7 @@ describe("GET /api/files/:id for a stored picture", () => {
     expect(inline.headers.get("content-disposition")).toMatch(/^inline/);
     expect(inline.headers.get("x-content-type-options")).toBe("nosniff");
     expect(inline.headers.get("cache-control")).toMatch(/^private/);
-    expect((await fetch(`${base}${url}`)).headers.get("cache-control")).toMatch(/^public/);
+    expect((await fetch(`${base}${url}`)).headers.get("cache-control")).toMatch(/^private/);
     expect(inline.headers.get("content-security-policy")).toContain("sandbox");
     expect(Buffer.from(await inline.arrayBuffer()).equals(PNG)).toBe(true);
   });

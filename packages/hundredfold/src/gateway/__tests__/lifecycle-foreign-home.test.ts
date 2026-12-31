@@ -4,7 +4,7 @@ import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
-import { envAliases } from "../../shared/codename-env.js";
+import { envAliases, setEnv } from "../../shared/codename-env.js";
 
 // Point HUNDREDFOLD_HOME at a temp dir BEFORE importing the module under test so
 // PID_FILE resolves inside it.
@@ -91,10 +91,11 @@ function spawnListeningGatewayChild(port: number, opts: { hundredfoldHome?: stri
 function spawnDaemonLookalike(port: number, hundredfoldHome: string, scriptDir: string): ChildProcess {
   const script = path.join(scriptDir, "daemon-entry.js");
   fs.writeFileSync(script, `require("node:net").createServer().listen(${port}, "127.0.0.1"); setInterval(() => {}, 1000);`);
-  return spawn(process.execPath, [script], {
-    stdio: "ignore",
-    env: { ...process.env, HUNDREDFOLD_HOME: hundredfoldHome, HUNDREDFOLD_HOME_IDENTITY: fs.realpathSync.native(hundredfoldHome) },
-  });
+  // As buildGatewayChildEnv does: the home under every name, or this process's own would be left under the older one.
+  const env = { ...process.env };
+  setEnv(env, "HOME", hundredfoldHome);
+  setEnv(env, "HOME_IDENTITY", fs.realpathSync.native(hundredfoldHome));
+  return spawn(process.execPath, [script], { stdio: "ignore", env });
 }
 
 /**
@@ -150,7 +151,9 @@ describe("a home that shares a machine with another instance", { timeout: PORT_P
 
   itNeedsProcessEnvReads("checks status on the port it is given, not the configured one", async () => {
     const port = await freePort();
-    const child = spawnListeningGatewayChild(port, { hundredfoldHome: tmpHome });
+    const scripts = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-daemon-lookalike-"));
+    tempDirs.push(scripts);
+    const child = spawnDaemonLookalike(port, tmpHome, scripts);
     children.push(child);
     await waitForSpawn(child);
     await waitForListening(port);

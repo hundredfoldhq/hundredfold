@@ -456,7 +456,7 @@ function HeaderSave({ file, probe }: { file: GatewayFileRef; probe: GatewayFileP
 function Stage({ stepping, step, children }: { stepping: boolean; step: (direction: -1 | 1) => void; children: ReactNode }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <div className="flex min-h-0 flex-1 flex-col overflow-auto">{children}</div>
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto" data-scrollable>{children}</div>
       {stepping && <GalleryButtons step={step} />}
     </div>
   )
