@@ -422,6 +422,8 @@ class Note {
   private watchFor(source: Source, update: Uint8Array): Late | undefined {
     if (!source.page || !this.options.afterUpdate) return undefined
     const taken: Taken = { late: [], unseen: new Set() }
+    // Trimmed to what is new with its list of deletions left whole: that list is what the sender removed, and what tells
+    // apart what it took out unseen. Never the document's own emitted update, which lists all that was deleted.
     return { update: Y.diffUpdate(update, Y.encodeStateVector(this.doc)), taken, recorder: new ChangeRecorder() }
   }
 

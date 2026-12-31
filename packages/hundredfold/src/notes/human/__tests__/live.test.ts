@@ -510,6 +510,49 @@ describe("the step for words that arrive late", () => {
     expect(runs).toBe(2)
   })
 
+  it("tells whose words went in a block that somebody who had not seen them deleted", async () => {
+    const OTHER: Author = { person: "user:2" }
+    // Whose units the list of deletions names, in the update the step is given.
+    const named: number[][] = []
+    // What the module for late words asks: the words this update took out that its list of deletions does not name.
+    const notNamed = (tr: Y.Transaction, update: Uint8Array): string => {
+      const named = Y.decodeUpdate(update).ds
+      let words = ""
+      Y.iterateDeletedStructs(tr, tr.deleteSet, (item) => {
+        if (!(item instanceof Y.Item) || !(item.content instanceof Y.ContentString)) return
+        const { client, clock } = item.id
+        words += [...item.content.str].filter((_, i) => !Y.isDeleted(named, Y.createID(client, clock + i))).join("")
+      })
+      return words
+    }
+    live.close()
+    live = createLiveNotes(db, {
+      afterUpdate: ({ update, added, taken, by }) => {
+        if (added.length || by !== PERSON) return
+        named.push([...Y.decodeUpdate(update).ds.clients.keys()])
+        return { writes: [], unplaced: (taken.late as string[]).map((text) => ({ by: OTHER, block: "first", text })) }
+      },
+    })
+    const { note, page } = await fresh()
+    page.send(note, type("seen. "))
+    const gone = new Page(note)
+    const theirs = new Page(note)
+    for (const update of theirs.make((doc) => textOf(doc, "first").insert(6, "unseen"))) note.apply(update, OTHER)
+    const heard: unknown[] = []
+    note.listen({ unplaced: (items) => heard.push(...items) })
+    vi.mocked(takenOut).mockImplementationOnce((tr, update) => ({ late: [notNamed(tr, update)], unseen: new Set() }))
+    // Deletions and nothing else.
+    gone.send(note, (doc) => {
+      doc.transact(() => {
+        blocks(doc).delete("first")
+        children(doc, "note").delete(0, children(doc, "note").length)
+      })
+    })
+    expect(heard).toEqual([{ by: OTHER, block: "first", text: "unseen" }])
+    expect(named).toHaveLength(1)
+    expect(named[0]).not.toContain(theirs.doc.clientID)
+  })
+
   it("does not lose the update when what it took out cannot be asked", async () => {
     let runs = 0
     live.close()
