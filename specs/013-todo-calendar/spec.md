@@ -633,6 +633,8 @@ personal-department.md, sections 1 and 3, through the API and the tools.
   are at risk; then deadline, soonest first; then priority; then age. The session may change
   this order only within the limits of FR-021 to FR-026, and the record of the run MUST say
   when it did.
+  [024-calendar-order](../024-calendar-order/spec.md) FR-013 changes the urgency of a Todo
+  that others wait for.
 - **FR-028**: Cancelled Todos MUST have their future work blocks removed at the next run, or
   straight away when closed from the calendar. A done Todo's MUST stay at their date and time,
   shown as done, and hold no time: other work may be planned there (plan call C102).
@@ -1160,6 +1162,8 @@ the gate.
 - **A11.** Dependencies between Todos do not affect placement in the first release. A Todo
   waiting on another can be held back with its start date. Motion places a blocker before
   the work it blocks; that can follow later if Todo relations are used for it.
+  It has followed: [024-calendar-order](../024-calendar-order/spec.md) places a blocked Todo
+  after its blocker, and adds "Comes after" and "Must come after".
 
 ## Out of Scope (first release)
 

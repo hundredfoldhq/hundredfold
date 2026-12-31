@@ -12,6 +12,7 @@ export type NotScheduledWhy =
   | "beyond_horizon"
   | "no_schedule"
   | "no_single_slot"
+  | "waiting_for_order"
   | "waiting";
 
 /** A reason, as the end of "Not scheduled: …". */
@@ -25,6 +26,8 @@ export const NOT_SCHEDULED_WORDS: Readonly<Record<NotScheduledWhy, string>> = {
   no_schedule: "its schedule has no hours",
   no_single_slot: "no single slot is long enough",
   waiting: "it is being planned now",
+  /** Said with the names of what it waits for where the reader is told them (planned.ts). */
+  waiting_for_order: "waiting for another Todo",
 };
 
 /**

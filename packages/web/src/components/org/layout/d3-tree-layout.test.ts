@@ -49,6 +49,15 @@ describe("buildTreeLayout", () => {
     expect(edges.some((e) => e.source === "m1" && e.target === "a1")).toBe(true)
   })
 
+  it("draws an agent whose department is not told, in a group of its own under who it reports to", () => {
+    const { employees, hierarchy } = fixture()
+    employees.push(emp({ name: "kes", department: "", chain: ["kes"] }))
+    const { nodes, edges } = buildTreeLayout(employees, { ...hierarchy, sorted: [...hierarchy.sorted, "kes"] }, null)
+    expect(nodes.find((n) => n.id === "kes")?.type).toBe("employeeNode")
+    expect(nodes.filter((n) => n.type === "departmentGroup").map((n) => n.data.label).sort()).toEqual(["No department", "alpha", "beta"])
+    expect(edges.some((e) => e.source === "coo" && e.target === "kes")).toBe(true)
+  })
+
   it("is deterministic (no Math.random / Date)", () => {
     const { employees, hierarchy } = fixture()
     const a = buildTreeLayout(employees, hierarchy, null)

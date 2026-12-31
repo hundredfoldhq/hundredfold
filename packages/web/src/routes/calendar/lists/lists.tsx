@@ -4,7 +4,8 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
 import type { CalendarWire } from "@/lib/calendar-api"
 import { boardLooks, boardProps } from "../board"
 import { useSeries } from "../use-series"
-import { AtRiskList, byTodo } from "./at-risk-list"
+import { AtRiskList } from "./at-risk-list"
+import { riskRows } from "./risk-rows"
 import { NAMES } from "./list-names"
 import { RepeatingList } from "./repeating-list"
 import { UnscheduledList } from "./unscheduled-list"
@@ -35,7 +36,7 @@ function useLists({ data, owner, sheet }: ListsProps): ListInfo[] {
   const series = useSeries(owner).data
   // A must-do series with no room for what it owes is at risk as a whole (FR-044), not any one of its Todos.
   const stacked = (series ?? []).filter((one) => one.atRisk !== null)
-  const risk = byTodo(data.atRisk).length + stacked.length
+  const risk = riskRows(data.atRisk).length + stacked.length
   return [
     { id: "risk", title: NAMES.risk, count: risk, warn: risk > 0, none: "Nothing is at risk.", body: <AtRiskList data={data} series={stacked} owner={owner} sheet={sheet} /> },
     {

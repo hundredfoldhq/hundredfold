@@ -1,7 +1,9 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { isTodoId } from "../../work-items/id.js";
 import { getWorkItem } from "../../work-items/store.js";
 import type { Deferred } from "../actions.js";
 import { doneAhead } from "../done-ahead.js";
+import type { TellEnd } from "../orders/ends.js";
 import type { calendarView } from "../range.js";
 import { readRun } from "../runs/store.js";
 import { privateBoardsCarried } from "./detect.js";
@@ -93,10 +95,13 @@ export function blockReason(
 const RUN_ACTOR = "run:";
 const RUN_OF_BLOCK_SQL = "SELECT run_id FROM calendar_work_blocks WHERE id = ?";
 
-function blockReply(db: DatabaseType, visibility: Visibility, block: CalendarView["blocks"][number], heard: Set<string>) {
+type NamedBlock = ReturnType<typeof named>["blocks"][number];
+
+function blockReply(db: DatabaseType, visibility: Visibility, block: NamedBlock, heard: Set<string>) {
   const marked = { ...block, private: isPrivateTodo(db, visibility, block.todoId) };
   if (visibility.canReadTodo(block.todoId)) return { ...marked, ...blockReason(db, visibility, block.id, block.reason, heard) };
-  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone, ...busy } = marked as typeof marked & { preferredTime?: string };
+  const { todoId: _todoId, title: _title, estimateMin: _estimateMin, estimateKind: _estimateKind, preferredTime: _preferredTime, todoDone: _todoDone,
+    after: _after, outOfOrder: _outOfOrder, ...busy } = marked as typeof marked & { preferredTime?: string; after?: unknown; outOfOrder?: true };
   // The reason can name the deadline, so it goes with the rest.
   return { ...busy, doneMin: 0, deadlineState: null, reason: "" };
 }
@@ -109,13 +114,14 @@ const OVERLAPPING_SQL = `
 
 /**
  * A run's at-risk list as whoever `readable` answers for may have it: an item about a Todo they may not read is left out,
- * and a conflict with one is a conflict with busy time. The run is told its list through this, and its record is read
- * through it.
+ * a conflict with one is a conflict with busy time, and an order with one for its earlier end names none, nor one with a
+ * repeat there. The run is told its list through this, and its record is kept and read through it.
  */
 export function runAtRisk<T extends { todoId: string }>(items: readonly T[], readable: (todoId: string) => boolean): T[] {
   return items.filter((item) => readable(item.todoId)).map((item) => {
-    const other = (item as { with?: { kind: string; id?: string } }).with;
-    return other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
+    const { with: other, earlier } = item as { with?: { kind: string; id?: string }; earlier?: string };
+    const kept = other?.kind === "todo" && !readable(other.id!) ? { ...item, with: { kind: "busy" } } : item;
+    return earlier !== undefined && !(isTodoId(earlier) && readable(earlier)) ? { ...kept, earlier: null } : kept;
   });
 }
 
@@ -139,8 +145,17 @@ function pairRow(db: DatabaseType, visibility: Visibility, item: Extract<AtRiskR
 
 function atRiskRow(db: DatabaseType, visibility: Visibility, item: AtRiskRow) {
   if (item.kind === "conflict" && item.with.kind === "todo") return pairRow(db, visibility, item);
+  // A held repeat names no Todo, and `ofReadRepeats` has already left it out for whoever may not read the repeat.
+  if (item.todoId === undefined) return item;
   return visibility.canReadTodo(item.todoId) ? item : undefined;
 }
+
+/**
+ * A held repeat is shown to whoever may read the repeat and to nobody else. Asked of every reply, private boards or none:
+ * a member can lose a board that is not private, and a session held to a department reads no repeat.
+ */
+const ofReadRepeats = (items: CalendarView["atRisk"], tell: TellEnd): CalendarView["atRisk"] =>
+  items.filter((item) => item.todoId !== undefined || tell(item.seriesId!) !== null);
 
 /** Items about a hidden Todo go. Several hidden blocks over one of the reader's read as one stretch of busy time. */
 function atRiskReply(db: DatabaseType, visibility: Visibility, items: CalendarView["atRisk"]) {
@@ -204,10 +219,28 @@ function previewsReply(db: DatabaseType, visibility: Visibility, previews: Calen
   });
 }
 
-export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView) {
+/**
+ * The earlier ends the calendar's orders name, each as this reader may have it: by what it is, or null. A block the reader
+ * may not open loses them with the rest.
+ */
+function named(view: CalendarView, tell: TellEnd) {
+  const all = (ids: readonly string[]) => ids.map(tell);
+  return {
+    blocks: view.blocks.map(({ after, ...block }) => (after ? { ...block, after: all(after) } : block)),
+    unscheduled: view.unscheduled.map(({ waitsFor, ...row }) => (waitsFor ? { ...row, waitsFor: all(waitsFor) } : row)),
+  };
+}
+
+/** Without a `tell` no earlier end is named to anybody. */
+export function calendarReply(db: DatabaseType, visibility: Visibility, calendar: CalendarView, tell: TellEnd = () => null) {
+  const ends = named(calendar, tell);
+  const risks = ofReadRepeats(calendar.atRisk, tell);
+  const endsOfRisk = <T extends object>(items: readonly T[]) =>
+    items.map((item) => ("earlier" in item ? { ...item, earlier: tell(item.earlier as string) } : item));
   const view = {
     ...calendar, external: externalReply(db, visibility, calendar.owner, calendar.external),
     previews: previewsReply(db, visibility, calendar.previews),
+    blocks: ends.blocks, unscheduled: ends.unscheduled, atRisk: endsOfRisk(risks),
   };
   if (!visibility.active) return view;
   const readable = (row: { todoId: string }) => visibility.canReadTodo(row.todoId);
@@ -229,7 +262,7 @@ export function calendarReply(db: DatabaseType, visibility: Visibility, calendar
     overdue: view.overdue.filter(readable),
     starts: view.starts.filter(readable),
     unscheduled: view.unscheduled.filter(readable),
-    atRisk: atRiskReply(db, visibility, view.atRisk),
+    atRisk: endsOfRisk(atRiskReply(db, visibility, risks)),
     lastRun: lastRunReply(db, visibility, view.lastRun),
     changedSinceSeen,
   };

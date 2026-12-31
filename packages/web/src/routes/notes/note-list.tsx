@@ -1,5 +1,6 @@
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { InlineMessage } from "@/components/ui/inline-message"
 import { ChevronLeft, PenSquare, Search } from "@/components/ui/icon"
 import type { NoteSummary } from "./types"
 import { cn } from "@/lib/utils"
@@ -14,6 +15,7 @@ interface NoteListProps {
   onQueryChange: (query: string) => void
   onSelect: (path: string) => void
   onCreate: () => void
+  createError?: Error | null
   onBack?: () => void
 }
 
@@ -52,6 +54,12 @@ export function SearchField({ query, onQueryChange }: { query: string; onQueryCh
   )
 }
 
+/** Why the last New note made none. It stays until the next try. */
+export function CreateError({ error, className }: { error: Error | null; className?: string }) {
+  if (!error) return null
+  return <InlineMessage level="error" className={className}>The note was not created: {error.message}</InlineMessage>
+}
+
 /** The phone's note list: a large title, the search field and an inset list, with a floating New note. */
 export function NoteList({
   title,
@@ -63,6 +71,7 @@ export function NoteList({
   onQueryChange,
   onSelect,
   onCreate,
+  createError = null,
   onBack,
 }: NoteListProps) {
   return (
@@ -98,6 +107,8 @@ export function NoteList({
           </div>
         )}
       </div>
+      {/* Beside the floating button, and clear of it. */}
+      <CreateError error={createError} className="pb-8 pl-5 pr-24 pt-2" />
       <Button size="icon-lg" aria-label="New note" onClick={onCreate} className="absolute bottom-5 right-5 size-14 rounded-full shadow-[var(--shadow-overlay)]">
         <PenSquare size={24} aria-hidden />
       </Button>

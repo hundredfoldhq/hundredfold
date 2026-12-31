@@ -1,6 +1,6 @@
 # Private boards
 
-A private board is a Todo board that only the people and agents on it can read. To everyone else its Todos don't exist. Everyone
+A private board is a Todo board that only the people and agents on it can read. To everyone else it doesn't exist. Everyone
 also has a personal board, which is always private and theirs alone.
 
 Privacy here is between people who use the app, and it guides what agents see. It does not hide anything from whoever runs the
@@ -23,7 +23,7 @@ A person with a board role, who is not an instance owner, can make private only 
 
 ## Choose who is on it
 
-- **People:** press **Share board** and invite them. The roles are the same as on [any shared board](people.md#what-each-role-can-do).
+- **People:** press **Share board** and invite them. Only an owner of the board can. The roles are the same as on [any shared board](people.md#what-each-role-can-do).
 - **Agents:** the agents of the board's department are on it. To add another, press **Share board**. An agent you add can read and change
   the board's Todos and be given them to work on.
 
@@ -94,8 +94,8 @@ was said.
 |---|---|
 | Todos, comments and files on a private board | The people and agents on it |
 | What is in the board's [memory store](memory.md#private-and-personal-stores) | The people and agents on it, and chats acting for one of them (a chat started on a Todo, on that Todo's board alone) |
-| A private board somebody else owns | You can't open it, even as an instance owner |
-| That the board exists, its name, and who is on it | Instance owners, in **Settings > People** |
+| That the board exists, its name, and who is on it | The people and agents on it. Not other instance owners |
+| The agents of a department whose board is private | Everyone, in the organisation. Their department is left out for anyone not on the board |
 | What work on it costs | Instance owners, in [Statistics](statistics.md), as totals with no titles or text |
 | Time it takes on a shared calendar view | Others see it as busy, with no title |
 
@@ -112,6 +112,12 @@ Opening a private board opens its store too: chats of that department then recal
 
 ## What it does not stop
 
+- **A name that is taken.** A new board with the same name as a private one gets a number at the end of its address, such as `plans-2`.
+- **A name guessed right.** Somebody who types the exact name into a request that is refused can tell from the answer that a private
+  board goes by it.
+- **The configuration.** If the settings file names the board, in the list of allowed departments or in a [board hook](board-hooks.md),
+  every instance owner can read it there.
+- **The number of a Todo you move off it.** It keeps the letters it began with, which come from the board's name.
 - **The person who runs the machine.** They can open the database and read everything.
 - **An agent with a shell.** It can read files on the machine, other chats' records included, whatever board they came from.
 - **An agent repeating what it read.** It is asked not to, and nothing checks.

@@ -3,6 +3,7 @@ import { revealInspectorSection } from '@/components/chat/inspector/inspector-st
 import { useState } from 'react'
 import { sessionUrl } from '@/components/chat/chat-route-helpers'
 import { ViewModeItems } from '@/components/chat/view-mode-items'
+import { usePaneShownDoc, usePaneTabId } from '@/components/chat/pane-tabs-context'
 import { SessionRowMenu, SESSION_MENU_CONTENT_CLASS, SESSION_MENU_ITEM_CLASS, SESSION_MENU_SEPARATOR_CLASS } from '@/components/chat/session-row-menu'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import type { Session } from '@/components/chat/session-signals'
@@ -53,10 +54,12 @@ function PaneMenuTrigger({ title }: Pick<ChatPaneSessionMenuProps, 'title'>) {
 }
 
 function PaneViewControls({ session, actions, viewMode, cliModeAvailable, viewSwitchLocked, cliTitle, onChange }: Pick<ChatPaneSessionMenuProps, 'session' | 'actions' | 'viewMode' | 'cliModeAvailable' | 'viewSwitchLocked' | 'cliTitle'> & { onChange: (mode: ViewMode) => void }) {
+  // A page or a document over the chat leaves no chat in front for the Chat/CLI choice to act on.
+  const covered = usePaneShownDoc(usePaneTabId(session.id)) !== null
   if (!actions.openBeside) return null
   return (
     <>
-      <ViewModeItems viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} onChange={onChange} />
+      {covered ? null : <ViewModeItems viewMode={viewMode} cliModeAvailable={cliModeAvailable} viewSwitchLocked={viewSwitchLocked} cliTitle={cliTitle} onChange={onChange} />}
       {/* Same labels and same slots as the header's More menu: the view toggle, then Open
           beside, then Open in new tab, then everything else. The pane title bar is the home of
           these actions on a wide window, as the header is on a phone, so the two have to

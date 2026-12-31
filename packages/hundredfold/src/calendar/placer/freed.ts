@@ -15,6 +15,11 @@ export interface OpenTime {
   /** How far it was worked out: later time was not looked at, which is not to say it was taken. */
   until: number
   bySchedule: ReadonlyMap<string, readonly Span[]>
+  /**
+   * The earliest each Todo with an order could start, by its id; Infinity when it was given no time. Absent when there were no
+   * orders. When it falls, the open time in front of that Todo is freed for it alone.
+   */
+  floors?: ReadonlyMap<string, number>
 }
 
 const ALWAYS: Span = { start: -Infinity, end: Infinity }

@@ -1,4 +1,5 @@
 import { entryTimeZone, resolveCalendarOwner, type CalendarCaller } from "../calendar/caller.js";
+import { readsEndOf } from "../calendar/orders/readers.js";
 import { answerRefusal, readCalendarBody, refuseCalendarDisabled } from "../calendar/routes.js";
 import { parseSchedulePatch, writeSchedule, type Refusal, type SchedulePatch } from "../calendar/schedule-patch.js";
 import { scheduleBody, undoOf } from "../calendar/schedule-reply.js";
@@ -90,6 +91,7 @@ export async function patchSchedule(ctx: MemberRouteContext): Promise<void> {
     zone: (owner) => entryTimeZone(db, ctx.deps.getConfig(), caller, owner),
     mayChooseOwner: mayUse,
     self: memberIdentity(ctx.principal.userId),
+    readsEnd: readsEndOf(db, caller, ownerVisibility(ctx.deps.accounts.getDb(), memberIdentity(ctx.principal.userId))),
     // Read again with the write: the role may have been withdrawn, or the Todo moved, since the request was routed.
     refuse: (item): Refusal | undefined =>
       mayScheduleTodo(ctx.deps.accounts.getDb(), ctx.principal.userId, item) ? undefined : { ok: false, status: 403, code: "todo_not_member_editable", error: ROLE_REFUSAL },

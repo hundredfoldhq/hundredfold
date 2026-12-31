@@ -2,6 +2,8 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import type { notifyOperatorChannel } from "../sessions/operator-notification.js";
 import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { fixText, quickFixes } from "./fixes.js";
+import { holdingBack } from "./orders/between.js";
+import { ownerReadsEndOf } from "./orders/readers.js";
 import { listBusy } from "./placement-store.js";
 import { personSlots, Visibility } from "./privacy/readable.js";
 import { buildSnapshot } from "./snapshot.js";
@@ -65,7 +67,10 @@ function fixLines(context: WarnContext, rows: readonly UntoldRow[]): Map<string,
   const busyTitles = listBusy(db, OPERATOR_ASSIGNEE);
   const operator = operatorReader(db);
   return new Map(rows.map((row) => {
-    const fixes = quickFixes({ snapshot, now, todoId: row.todoId, busyTitles, mayUnpin: (todoId) => operator.canReadTodo(todoId) });
+    const fixes = quickFixes({
+      snapshot, now, todoId: row.todoId, busyTitles, mayUnpin: (todoId) => operator.canReadTodo(todoId),
+      holding: holdingBack(db, snapshot, row.todoId, ownerReadsEndOf(db, OPERATOR_ASSIGNEE)),
+    });
     const line = fixes.length > 0 ? `Quick fixes: ${fixes.map((fix) => fixText(fix, snapshot.timeZone)).join("; ")}.` : "";
     return [row.todoId, line];
   }));
