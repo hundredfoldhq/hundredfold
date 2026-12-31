@@ -214,28 +214,35 @@ function* looseBlocks(blocks: Blocks, reached: Set<string>): Generator<string> {
   for (const id of cut) if (!reached.has(id)) yield loopAbove(parents, id)
 }
 
-/** Lists `children` in `home`, all at once. */
-function attach({ blocks, dropped, copies }: Walk, home: string, children: string[]): void {
+/** A block with somewhere to go, and the references taken away from it by the time its place was found. */
+interface Placed {
+  child: string
+  refs: UnitId[]
+}
+
+/** Lists `placed` in `home`, all at once. */
+function attach({ blocks, copies }: Walk, home: string, placed: Placed[]): void {
   const list = openList(blocks, home)
   const at = list.length
-  list.push(children)
+  list.push(placed.map(({ child }) => child))
   // Each was listed only inside the loop it has been taken out of: the same block, under a new reference.
-  for (const { child, ref: fresh } of childRefs(list).slice(at)) {
-    for (const ref of dropped.get(child) ?? []) addCopy(copies, ref, fresh)
-  }
+  childRefs(list).slice(at).forEach(({ ref: fresh }, index) => {
+    for (const ref of placed[index].refs) addCopy(copies, ref, fresh)
+  })
 }
 
 function mend(walk: Walk): void {
-  const { blocks, wanted, reached } = walk
+  const { blocks, wanted, reached, dropped } = walk
   const pages = pagesOf(blocks)
   for (const page of pages) claim(walk, page)
   if (!pages.length) return
   const homes = homesOf(blocks, pages[0])
-  const found = new Map<string, string[]>()
+  const found = new Map<string, Placed[]>()
   const put = (home: string, child: string): void => {
-    const children = found.get(home)
-    if (children) children.push(child)
-    else found.set(home, [child])
+    const placed = { child, refs: [...(dropped.get(child) ?? [])] }
+    const there = found.get(home)
+    if (there) there.push(placed)
+    else found.set(home, [placed])
   }
   const make = (): string => {
     const note = newNote(blocks)
@@ -253,7 +260,7 @@ function mend(walk: Walk): void {
     if (flavour === SURFACE) homes.surface ??= loose
     put(home, loose)
   }
-  for (const [home, children] of found) attach(walk, home, children)
+  for (const [home, placed] of found) attach(walk, home, placed)
 }
 
 /**
