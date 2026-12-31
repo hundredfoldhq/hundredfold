@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Database as DatabaseType } from 'better-sqlite3';
+import { isClosedToItsMember } from '../calendar/privacy/session-access.js';
 import { initDb } from '../shared/db.js';
 import type { Session } from '../shared/types.js';
 import { getSession, listSessionsByWorkItem } from '../sessions/registry.js';
@@ -125,15 +126,17 @@ export function isLiveEmployeeSession(session: Session | undefined, workItemId: 
     && !isLegacyWorkflowPhaseSession(session);
 }
 
-/** Neither errored nor archived, not a terminal, not stopped on purpose, and not
- *  a session reset with /new, which stays linked only as evidence of what it did.
+/** Neither errored nor archived, not a terminal, not stopped on purpose, not
+ *  a session reset with /new, which stays linked only as evidence of what it did,
+ *  and not a member's chat closed to its member.
  *  A Todo wake that finds none starts, redispatches or comments instead. */
 export function canMessageSession(session: Session): boolean {
   return session.status !== 'error'
     && !isStoppedByUser(session)
     && !session.archivedAt
     && !session.sessionKey?.startsWith('archived:')
-    && !isTerminalSession(session);
+    && !isTerminalSession(session)
+    && !isClosedToItsMember(initDb(), session.id);
 }
 
 /**

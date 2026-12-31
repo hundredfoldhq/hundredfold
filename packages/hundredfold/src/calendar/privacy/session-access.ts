@@ -1,8 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { chatPersonOf } from "../../sessions/held/member-chats.js";
 import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
+import { memberIdOf } from "../../work-items/member-identity.js";
 import { privateBoardsCarried, sessionsCarrying } from "./detect.js";
-import type { Visibility } from "./readable.js";
+import { personSlots, Visibility } from "./readable.js";
 import { closedOwnerOf, closedRunSessions, opensClosed } from "./run-sessions.js";
 
 /**
@@ -23,6 +25,23 @@ const ownId = (visibility: Visibility): string | undefined =>
 function carriesOnlyReadable(visibility: Visibility, session: SessionRef): boolean {
   if (!visibility.active || session.id === ownId(visibility)) return true;
   return (!session.workItemId || visibility.canReadTodo(session.workItemId)) && visibility.canReadContent({ sessions: [{ id: session.id }] });
+}
+
+/**
+ * Whether this account is on every private board the session carries, by its marks and by the Todo it is linked to. A
+ * member's own chat is closed to them while they are not, as any session is to whoever is off its boards (FR-078).
+ */
+export function memberReadsCarried(db: DatabaseType, userId: string, session: SessionRef): boolean {
+  return carriesOnlyReadable(new Visibility(db, () => ({ kind: "person", slots: personSlots(db, userId) })), session);
+}
+
+/**
+ * Whether the session is a board member's chat that is closed to that member now. Nothing is started, woken or written in
+ * one: what it then said, its member could not read, stop or see the cost of. False for every other session.
+ */
+export function isClosedToItsMember(db: DatabaseType, sessionId: string): boolean {
+  const userId = memberIdOf(chatPersonOf(db, sessionId));
+  return userId !== undefined && !memberReadsCarried(db, userId, getSession(sessionId) ?? { id: sessionId });
 }
 
 /** Whether the session is a scheduler run's, or a board member's chat, that this reader may not open (calls C38 and C97). */

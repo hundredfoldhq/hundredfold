@@ -1,6 +1,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Viewer } from "../accounts/member-serialise.js";
 import { removedEmployeeRefusal } from "../calendar/privacy/personal-employees.js";
+import { Visibility } from "../calendar/privacy/readable.js";
 import { getHold, type HeldRecord } from "../sessions/held/held-sessions.js";
 import { holdStillApplies } from "../sessions/held/standing.js";
 import { toolsServed } from "../sessions/held/handover.js";
@@ -12,6 +13,7 @@ import type { ApiContext } from "./api.js";
 import { headerString, resolveCallerIdentity } from "./session-comm-guards.js";
 import type { Session } from "../shared/types.js";
 import { json, matchRoute, type ParsedRoute } from "./route-helpers.js";
+import { recordReceived } from "./private-mark-recorder.js";
 import { armPrivateNotice } from "./private-notice.js";
 import { heldCalendar } from "./held/calendar.js";
 import * as chats from "./held/chats.js";
@@ -109,6 +111,12 @@ export function heldRouteFor(tools: readonly string[], method: string, pathname:
   return undefined;
 }
 
+/** FR-078: what private content a held session is handed marks it, as it does any session: the general router records the rest. */
+function recordHeld(res: ServerResponse, held: HeldContext): void {
+  const reader = { kind: "session" as const, sessionId: held.session.id, employee: held.session.employee ?? null };
+  recordReceived(res, held.route, { kind: "session", callerId: held.session.id }, () => new Visibility(held.db, reader));
+}
+
 /** What a held request is answered with before its handler runs: the refusal, or the context the handler is given. */
 type Prepared = { held: HeldContext; run: Run } | { status: number; body: unknown };
 
@@ -143,6 +151,7 @@ async function answer(req: IncomingMessage, res: ServerResponse, context: ApiCon
   armPrivateNotice(res, held.route, held.session.id);
   let outcome: void | typeof HAND_ON;
   try {
+    recordHeld(res, held);
     outcome = await run(held);
   } catch {
     if (!res.headersSent) json(res, { error: "Internal error" }, 500);
