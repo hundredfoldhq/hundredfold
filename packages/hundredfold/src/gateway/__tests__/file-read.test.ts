@@ -237,7 +237,7 @@ describe("/api/files/read containment — real route", () => {
       },
     });
     const cap = makeRes();
-    await files.handleSessionAttachment(req as any, cap.res, fileSession.id, ctx);
+    await files.handleSessionAttachment(req as any, cap.res, fileSession.id, ctx, { kind: "operator" });
     return cap;
   }
 
@@ -297,7 +297,7 @@ describe("/api/files/read containment — real route", () => {
     const req = multipartRequest(pathname, filename, sourceBytes);
     const cap = makeRes();
 
-    await files.handleSessionAttachment(req as any, cap.res, fileSession.id, ctx);
+    await files.handleSessionAttachment(req as any, cap.res, fileSession.id, ctx, { kind: "operator" });
 
     expect(cap.status).toBe(201);
     expect(cap.body.filename).toBe(filename);

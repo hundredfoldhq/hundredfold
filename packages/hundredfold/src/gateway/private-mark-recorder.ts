@@ -1,11 +1,10 @@
 import type { Database as DatabaseType } from "better-sqlite3";
 import type { ServerResponse } from "node:http";
 import { calendarsNamedIn, privateBoardsCarried, projectBoardsIn, seriesBoardsIn } from "../calendar/privacy/detect.js";
-import { inheritMarks, keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
+import { keepLinkMark, recordMarks } from "../calendar/privacy/marks.js";
 import type { Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
-import { getScheduledMessage } from "../sessions/scheduled-messages.js";
 import { isTodoId } from "../work-items/id.js";
 import { isPrunedRoute } from "./private-read-filter.js";
 import { tapSuccess } from "./response-tap.js";
@@ -16,6 +15,9 @@ import type { CallerIdentity } from "./session-comm-guards.js";
  * FR-078: what private content a session is handed is recorded against it. One call in `handleApiRequest`, after the
  * gates that hide what the caller may not read: it looks at what the successful answer names (the Todos and sessions in
  * its path and body) and marks the calling session with the private boards among them that it is a member of.
+ *
+ * What a session hands on is not recorded here: the route that hands it over marks the other session itself, in the
+ * write that stores the words (`hand-over.ts`).
  */
 
 const ID_KEYS = new Set(["id", "todoId", "workItemId", "sessionId", "childSessionId"]);
@@ -77,27 +79,6 @@ function boardsReceived(db: DatabaseType, seen: Visibility, named: Named, body: 
   ];
 }
 
-/**
- * The session a message set to go out later is for. Its words are written now, with what the caller has read now, and may
- * go out after a connector's marks have lapsed, so the session they are for is marked as they are written.
- */
-function scheduledFor(route: ParsedRoute): string | undefined {
-  if (route.method === "PATCH") return getScheduledMessage(matchRoute("/api/scheduled-messages/:id", route.pathname)?.id ?? "")?.targetSessionId;
-  return route.method === "POST" ? matchRoute("/api/sessions/:id/scheduled-messages", route.pathname)?.id : undefined;
-}
-
-/** The session a write hands the caller's content to: the one messaged, spawned or delegated to. */
-function handedTo(route: ParsedRoute, body: unknown): string | undefined {
-  const later = scheduledFor(route);
-  if (later) return later;
-  if (route.method !== "POST") return undefined;
-  const messaged = matchRoute("/api/sessions/:id/message", route.pathname);
-  if (messaged) return messaged.id;
-  const reply = (body ?? {}) as { id?: unknown; sessionId?: unknown };
-  const started = route.pathname === "/api/sessions" ? reply.id : route.pathname === "/api/delegations" ? reply.sessionId : undefined;
-  return typeof started === "string" ? started : undefined;
-}
-
 function parsed(body: Buffer | string | undefined, isJson: boolean): unknown {
   if (body === undefined || !isJson) return undefined;
   try {
@@ -117,8 +98,6 @@ function record(sessionId: string, route: ParsedRoute, seen: Visibility, body: u
     if (!readsItself(route, sessionId)) named.sessions.delete(sessionId);
     recordMarks(db, sessionId, boardsReceived(db, seen, named, body));
   }
-  const target = handedTo(route, body);
-  if (target) inheritMarks(db, sessionId, target);
 }
 
 /** A file is streamed, so what a read's path names is recorded as the reply starts, before a byte of it leaves. */

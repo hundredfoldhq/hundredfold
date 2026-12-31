@@ -275,13 +275,19 @@ delegation in it, unless it is the session it reports to or one of its own child
 
 **A session that has received private content is marked for the rest of its life.** (A [person's own agent](#a-persons-own-agents) carries its person's personal board's mark from its first moment, and that one mark is not handed on.) The mark
 survives unlinking the Todo, follows a copy of the session, and passes on with what the session
-sends: a reply to its parent, a message, a spawn or a delegation. The mark decides who may read the session and what it
+sends: a reply to its parent, a message, a spawn, a delegation or a file pushed into another chat. The mark decides who may read the session and what it
 handed on, and nothing else:
 
 - the session, its transcript, files, queue and sockets are read by the board's members alone;
-- every session it messages, spawns or delegates to carries the board too, so is read by the same people;
+- every session it messages, spawns, delegates to or pushes a file into carries the board too, so is read by the same people.
+  So does a session that is told of a delegation it made, as the delegate's manager is or a parent it names for the delegation card;
 - a person who is not on the board cannot message it, and it cannot message a session of a board it is not on,
   except the session it reports to and its own children.
+
+The mark is written with what is handed over, in one transaction (`gateway/hand-over.ts`), and before any live frame of it
+is sent. If the mark cannot be written, nothing is handed over; a request that is refused, or that hands nothing over,
+leaves no mark. A route that stores a session's words for another goes through `handOver`; what the gateway delivers by
+itself (a child's reply, a notice) is marked in the write that claims the delivery.
 
 A chat only linked to a private Todo has no mark, and follows the Todo to its next board. The exception is a board that has projects,
 archived ones included: the chats of a Todo that leaves it, and those of its sub-Todos, are marked as it goes

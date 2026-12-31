@@ -182,6 +182,7 @@ import { claimedDeliveryInto, deliveryIdOf, deliveryRefusal, stopRefusedHeartbea
 import { closedToItsSender, hidePrivateSession, mayDeleteInBulk, mayMessageSession, mayNameSession, messageClosedToSender } from "./private-session-gate.js";
 import { filterPrivateReplies } from "./private-read-filter.js";
 import { recordReceived } from "./private-mark-recorder.js";
+import { handOver } from "./hand-over.js";
 import { copyMarks, recordMarks } from "../calendar/privacy/marks.js";
 import { sessionReader } from "../calendar/privacy/session-access.js";
 import { endMemberChatsOf } from "./member-chat-ends.js";
@@ -4405,7 +4406,7 @@ export async function handleApiRequest(
         try {
           // The detachment is written with the landing, so the delegate's turn for this brief starts already detached.
           const landingClaim = claim;
-          initDb().transaction(() => {
+          handOver(delegationCaller, () => {
             if (asksToDetach) detachSession(parentSessionId!, reused.id, "creation");
             recordMarks(initDb(), reused.id, project.boards);
             landInLiveSession({
@@ -4414,7 +4415,7 @@ export async function handleApiRequest(
               notListening: detachedFromDelegator,
               behind: behindCaller(initDb(), req, context, delegationWorkItemCaller),
             });
-          })();
+          }, () => [reused.id, delegatorSession?.id]); // the brief's session, and the one that gets the delegation card
         } catch (linkErr) {
           claim.release();
           return json(res, { error: `delegation into session ${reused.id} failed: ${linkErr instanceof Error ? linkErr.message : linkErr}`, workItemId: workItem.id }, 500);
@@ -4470,13 +4471,11 @@ export async function handleApiRequest(
             ...(delegateEmployee?.displayName ? { delegationEmployeeDisplay: delegateEmployee.displayName } : {}),
           }, { ...selection, ...(primary?.ownLogin ? { ownLogin: true } : {}) })),
         });
-        session = asksToDetach
-          ? initDb().transaction(() => {
-            const created = createDelegate();
-            detachSession(parentSessionId!, created.id, "creation");
-            return created;
-          })()
-          : createDelegate();
+        session = handOver(delegationCaller, () => {
+          const created = createDelegate();
+          if (asksToDetach) detachSession(parentSessionId!, created.id, "creation");
+          return created;
+        }, (created) => [created.id, delegatorSession?.id]);
         recordMarks(initDb(), session.id, project.boards);
         recordRequester(initDb(), session.id, requesterFromCaller(initDb(), delegationCaller, () => requestPerson(req, context.hundredfoldHome ?? HUNDREDFOLD_HOME, context.accounts, context.gatewayAuthToken), employeeName ?? null));
         chargeAccountStart(selection);
@@ -4636,6 +4635,7 @@ export async function handleApiRequest(
       const spawned = await spawnSession(context, {
         prompt: spawnedDetached && typeof prompt === "string" ? withNotListeningNotice(prompt, SPAWNER_NOT_LISTENING_NOTICE, true) : prompt,
         detachedFromParent: spawnedDetached,
+        onCreated: (id) => handOver(spawnCaller, () => undefined, () => [id]),
         employee: employeeName,
         engine: body.engine,
         model: body.model,
@@ -5103,10 +5103,10 @@ export async function handleApiRequest(
         // taken back, and the lane hands over to the head row. Nothing is cut off.
         if (runningAction === "promote" || runningAction === "steer") movePendingQueueItemToHead(sessionKey, queueItemId);
       } else {
-        const claim = claimIncomingTurn({
-          sessionId: session.id, sessionKey, prompt, isNotification, role: messageRole, dedupeKey: lateralDedupeKey, dedupeWindowMs: lateralDedupeWindowMs,
+        const claim = handOver(msgCaller, () => claimIncomingTurn({
+          sessionId: targetSessionId, sessionKey, prompt, isNotification, role: messageRole, dedupeKey: lateralDedupeKey, dedupeWindowMs: lateralDedupeWindowMs,
           content: isNotification ? displayMessage : prompt, media: userMedia, meta: notificationMeta, supersedes,
-        });
+        }), (claimed) => [claimed.deduplicated ? undefined : targetSessionId]);
         supersededSend = claim.superseded;
         if (supersededSend?.outcome === "withdrawn" && supersededSend.messageId) {
           context.emit("queue:updated", { sessionId: session.id, sessionKey, withdrawnMessageId: supersededSend.messageId });

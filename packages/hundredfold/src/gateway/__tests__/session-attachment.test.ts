@@ -65,6 +65,7 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext(events),
+      { kind: "operator" },
     );
 
     expect(out.status).toBe(201);
@@ -109,6 +110,7 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext(events),
+      { kind: "operator" },
     );
 
     expect(out.status).toBe(201);
@@ -131,6 +133,7 @@ describe("handleSessionAttachment (JSON path mode)", () => {
       res,
       "sess-att",
       fakeContext([]),
+      { kind: "operator" },
     );
     expect(out.status).toBe(400);
   });

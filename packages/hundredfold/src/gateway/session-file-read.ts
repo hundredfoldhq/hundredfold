@@ -283,7 +283,7 @@ export async function handleSessionFileRoutes(
       // What is pushed into a chat is written into it: whoever pushed it is behind it from now on (call C85).
       const by = caller();
       recordWriters(initDb(), attachment.id, by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context));
-      await handleSessionAttachment(req, res, attachment.id, context);
+      await handleSessionAttachment(req, res, attachment.id, context, by);
     }
     return true;
   }
