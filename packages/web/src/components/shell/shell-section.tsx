@@ -12,7 +12,7 @@ export const CONSOLES_SECTION = 'consoles'
 export const CALENDAR_SECTION = 'calendar'
 
 /** The Notes section: the rail's Notes item, whose sidebar is the folders and the note list. Its address
- *  (`/notes`) belongs to the Notes tab, which draws the open note. */
+ *  (`/notes`) belongs to the Notes tab; each note has a tab of its own. */
 export const NOTES_SECTION = 'notes'
 
 /**

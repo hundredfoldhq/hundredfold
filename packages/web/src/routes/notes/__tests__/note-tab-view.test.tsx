@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CHATS_SECTION, NOTES_SECTION, ShellSectionProvider, type ShellSection } from "@/components/shell/shell-section"
 import { TabHostContext } from "@/components/shell/tabs/tab-state"
 import { ApiError } from "@/lib/api"
+import { queryClient as appQueryClient } from "@/lib/query-client"
 import { queryKeys } from "@/lib/query-keys"
 import { formatEditedAt } from "../note-editor"
 import { noteDraftKey, persistNoteDraft } from "../note-content"
@@ -84,8 +85,17 @@ function Tab() {
   )
 }
 
-function renderNote(entry = "/notes/all/n/product/principles", { section = NOTES_SECTION, notesOpen = true }: { section?: string; notesOpen?: boolean } = {}) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+const testClient = () => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+
+/** The app's own defaults, under which a query already read is not read again for being drawn again. */
+const appClient = () => new QueryClient({
+  defaultOptions: { queries: { ...appQueryClient.getDefaultOptions().queries, retry: false } },
+})
+
+function renderNote(
+  entry = "/notes/all/n/product/principles",
+  { section = NOTES_SECTION, notesOpen = true, client = testClient() }: { section?: string; notesOpen?: boolean; client?: QueryClient } = {},
+) {
   const shell: ShellSection = { section, notesOpen, pick, addressOf: () => "/notes/f/product" }
   const rendered = render(
     <QueryClientProvider client={client}>
@@ -313,8 +323,139 @@ describe("an agent's note in its tab", () => {
   })
 })
 
+// A tab behind another is not drawn: leaving it takes its view away, and coming back makes a new one.
+describe("a note's tab left and come back to", () => {
+  const path = productDocument.path
+  const external = { ...productDocument, body: "An agent's new words", revision: "revision-external" }
+
+  async function typeInto(words: string) {
+    await screen.findByDisplayValue("Product principles")
+    const body = enterEdit()
+    vi.useFakeTimers()
+    fireEvent.change(body, { target: { value: words } })
+  }
+  const tick = (ms: number) => act(async () => vi.advanceTimersByTimeAsync(ms))
+
+  /** Saves that answer when the test says so. */
+  function heldSaves() {
+    const answers: Array<() => void> = []
+    mocks.updateNote.mockImplementation((input: { expectedRevision: string; title: string; body: string }) => new Promise((resolve) => {
+      const next = `${input.expectedRevision}+`
+      answers.push(() => resolve({ note: { ...productDocument, title: input.title, body: input.body, revision: next } }))
+    }))
+    return async () => {
+      await act(async () => { answers.shift()?.() })
+      await tick(0)
+    }
+  }
+
+  const sent = () => mocks.updateNote.mock.calls.map(([input]) => [input.expectedRevision, input.body])
+
+  it.each([
+    ["announced", true],
+    ["written straight to the file, which nothing announces", false],
+  ])("shows a change made meanwhile, %s", async (_how, announced) => {
+    const client = appClient()
+    const first = renderNote(undefined, { client })
+    await screen.findByText("Objects get cards. Voices get text.")
+    first.unmount()
+
+    mocks.readNote.mockResolvedValue({ note: external })
+    if (announced) await client.invalidateQueries({ queryKey: queryKeys.notes.document(path) })
+    renderNote(undefined, { client })
+
+    expect(await screen.findByText("An agent's new words")).toBeTruthy()
+  })
+
+  it("sends words not yet sent as it is left", async () => {
+    const first = renderNote()
+    await typeInto("Typed and left")
+    expect(mocks.updateNote).not.toHaveBeenCalled()
+
+    first.unmount()
+    await tick(0)
+
+    expect(sent()).toEqual([["revision-1", "Typed and left"]])
+    expect(localStorage.getItem(noteDraftKey(path))).toBeNull()
+  })
+
+  it("waits for a save still on its way, and finds no conflict", async () => {
+    const answer = heldSaves()
+    const client = appClient()
+    const first = renderNote(undefined, { client })
+    await typeInto("Slow to save")
+    await tick(500)
+    first.unmount()
+
+    renderNote(undefined, { client })
+    await tick(1000)
+    expect(mocks.updateNote).toHaveBeenCalledTimes(1)
+    await answer()
+    await tick(1000)
+
+    expect(sent()).toEqual([["revision-1", "Slow to save"]])
+    expect(screen.getByText("Saved")).toBeTruthy()
+    expect(localStorage.getItem(noteDraftKey(path))).toBeNull()
+  })
+
+  it("sends what was typed during a save after it, from the revision it made", async () => {
+    const answer = heldSaves()
+    const client = appClient()
+    const first = renderNote(undefined, { client })
+    await typeInto("First words")
+    await tick(500)
+    fireEvent.change(screen.getByLabelText("Note body"), { target: { value: "First words and more" } })
+    first.unmount()
+
+    renderNote(undefined, { client })
+    await tick(1000)
+    await answer()
+    await answer()
+    await tick(1000)
+
+    expect(sent()).toEqual([["revision-1", "First words"], ["revision-1+", "First words and more"]])
+    expect(screen.getByText("Saved")).toBeTruthy()
+    expect(localStorage.getItem(noteDraftKey(path))).toBeNull()
+  })
+
+  it("sends what is typed on coming back after the save it left, from the revision that made", async () => {
+    const answer = heldSaves()
+    const client = appClient()
+    const first = renderNote(undefined, { client })
+    await typeInto("Before leaving")
+    await tick(500)
+    first.unmount()
+
+    renderNote(undefined, { client })
+    await tick(0)
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+    fireEvent.change(screen.getByLabelText("Note body"), { target: { value: "After coming back" } })
+    await tick(1000)
+    await answer()
+    await answer()
+
+    expect(sent()).toEqual([["revision-1", "Before leaving"], ["revision-1+", "After coming back"]])
+    expect(screen.getByText("Saved")).toBeTruthy()
+  })
+})
+
 describe("a person's note in its tab", () => {
   const deleted = { id: "n1", title: "Launch budget", folder: "", updatedAt: "2026-07-14T08:42:00.000Z", preview: "", hasCanvas: false, role: "owner", deletedAt: "2026-07-15T08:00:00.000Z" }
+
+  it("does not call it unavailable before the list has come", async () => {
+    mocks.listHumanNotes.mockReturnValue(new Promise(() => {}))
+    renderNote("/notes/people/n1")
+
+    expect(await screen.findByText("Opening note…")).toBeTruthy()
+    expect(screen.queryByText("This note is not available.")).toBeNull()
+  })
+
+  it("says it could not be opened when the list fails", async () => {
+    mocks.listHumanNotes.mockRejectedValue(new ApiError(500, "no"))
+    renderNote("/notes/people/n1")
+
+    expect(await screen.findByText("This note could not be opened.")).toBeTruthy()
+  })
 
   it("has no page yet, and says it is not available", async () => {
     renderNote("/notes/people/n1")

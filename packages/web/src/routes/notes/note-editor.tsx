@@ -11,15 +11,11 @@ import {
   loadNoteDraft,
   persistNoteDraft,
 } from "./note-content"
+import { afterSaves, isSaving, sameText, sendNoteSave, type NoteText } from "./note-saves"
 import { NoteMic } from "./note-mic"
 import { Banner } from "@/components/ui/banner"
 
 type SavePhase = "saved" | "unsaved" | "saving" | "conflict" | "error"
-
-interface EditableNote {
-  title: string
-  body: string
-}
 
 export function formatEditedAt(value: string): string {
   const date = new Date(value)
@@ -36,7 +32,7 @@ function saveLabel(phase: SavePhase): string {
 }
 
 function useRevisionSafeNote(note: NoteDocument, onSaved?: (note: NoteDocument) => void) {
-  const [draft, setDraft] = useState<EditableNote>({ title: note.title, body: note.body })
+  const [draft, setDraft] = useState<NoteText>({ title: note.title, body: note.body })
   const [phase, setPhase] = useState<SavePhase>("saved")
   const [message, setMessage] = useState<string | null>(null)
   const latestRef = useRef(draft)
@@ -47,7 +43,6 @@ function useRevisionSafeNote(note: NoteDocument, onSaved?: (note: NoteDocument) 
   const savingRef = useRef(false)
   const conflictRef = useRef(false)
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const mountedRef = useRef(true)
 
   const flush = useCallback(async () => {
     if (savingRef.current || conflictRef.current) return
@@ -55,41 +50,22 @@ function useRevisionSafeNote(note: NoteDocument, onSaved?: (note: NoteDocument) 
     savingRef.current = true
 
     try {
-      while (
-        mountedRef.current
-        && !conflictRef.current
-        && acknowledgedSequenceRef.current < editSequenceRef.current
-      ) {
+      // It carries on after the editor is gone: what was typed is saved whether or not the note is still shown.
+      while (!conflictRef.current && acknowledgedSequenceRef.current < editSequenceRef.current) {
         const path = pathRef.current
         const sequence = editSequenceRef.current
-        const snapshot = latestRef.current
         setPhase("saving")
         setMessage(null)
 
         try {
-          const { note: saved } = await api.updateNote({
-            path,
-            expectedRevision: revisionRef.current,
-            title: snapshot.title,
-            body: snapshot.body,
-          })
-          if (!mountedRef.current || pathRef.current !== path) return
+          const saved = await sendNoteSave(path, revisionRef.current, latestRef.current)
+          onSaved?.(saved)
+          if (pathRef.current !== path) return
           revisionRef.current = saved.revision
           acknowledgedSequenceRef.current = sequence
-          onSaved?.(saved)
-
-          if (editSequenceRef.current === sequence) {
-            clearNoteDraft(path)
-            setPhase("saved")
-          } else {
-            persistNoteDraft(path, {
-              ...latestRef.current,
-              baseRevision: saved.revision,
-              updatedAt: Date.now(),
-            })
-          }
+          if (editSequenceRef.current === sequence) setPhase("saved")
         } catch (error) {
-          if (!mountedRef.current || pathRef.current !== path) return
+          if (pathRef.current !== path) return
           if (error instanceof ApiError && error.status === 409) {
             conflictRef.current = true
             setPhase("conflict")
@@ -125,11 +101,27 @@ function useRevisionSafeNote(note: NoteDocument, onSaved?: (note: NoteDocument) 
     setDraft(next)
     setMessage(null)
     setPhase(stored ? "unsaved" : "saved")
-    if (stored) schedule()
+    if (isSaving(note.path)) {
+      // A save the last editor of this note left on its way counts as this one's.
+      savingRef.current = true
+      void afterSaves(note.path).then((landed) => {
+        savingRef.current = false
+        if (landed) {
+          revisionRef.current = landed.revision
+          if (sameText(landed, latestRef.current)) {
+            acknowledgedSequenceRef.current = editSequenceRef.current
+            setPhase("saved")
+          }
+        }
+        void flush()
+      })
+    } else if (stored) schedule()
 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current)
       timerRef.current = null
+      // Another tab came to the front, or this one was closed, before the typing was sent.
+      void flush()
     }
     // A changed revision for the same open path is an external cache refresh;
     // it must never replace an active local draft. Reinitialize only on identity.
@@ -152,9 +144,7 @@ function useRevisionSafeNote(note: NoteDocument, onSaved?: (note: NoteDocument) 
     setPhase("saved")
   }, [note.body, note.path, note.revision, note.title])
 
-  useEffect(() => () => { mountedRef.current = false }, [])
-
-  const change = useCallback((next: EditableNote) => {
+  const change = useCallback((next: NoteText) => {
     latestRef.current = next
     editSequenceRef.current += 1
     setDraft(next)
@@ -195,19 +185,13 @@ function useRevisionSafeNote(note: NoteDocument, onSaved?: (note: NoteDocument) 
     try {
       const { note: remote } = await api.readNote(path)
       if (pathRef.current !== path) return
-      const { note: saved } = await api.updateNote({
-        path,
-        expectedRevision: remote.revision,
-        title: snapshot.title,
-        body: snapshot.body,
-      })
+      const saved = await sendNoteSave(path, remote.revision, snapshot)
       if (pathRef.current !== path) return
       revisionRef.current = saved.revision
       acknowledgedSequenceRef.current = sequence
       conflictRef.current = false
       onSaved?.(saved)
       if (editSequenceRef.current === sequence) {
-        clearNoteDraft(path)
         setPhase("saved")
       } else {
         setPhase("unsaved")
@@ -243,7 +227,7 @@ export function NoteEditor({
   onEdit?: () => void
 }) {
   const editor = useRevisionSafeNote(note, onSaved)
-  const change = (next: EditableNote) => {
+  const change = (next: NoteText) => {
     onEdit?.()
     editor.change(next)
   }

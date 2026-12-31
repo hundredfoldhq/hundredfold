@@ -31,8 +31,9 @@ Press **Notes** again, or the button at the top of the menu, to fold the sidebar
 narrower; the width is remembered, and is the same one the chat list uses. When the sidebar is folded or shows something
 else, the button at the top left of the note brings the list back.
 
-On a phone, Notes shows your folders, then a folder's notes, then the note, one screen at a time. Each note you open joins the
-row of tabs at the top. Search there looks in the folder you are in; open **All Notes** to search everything.
+On a phone, Notes shows your folders, then a folder's notes, then the note, one screen at a time. A note opens in the
+row of tabs at the top; the next one you open takes its place unless you have typed in it or pinned it. Search there
+looks in the folder you are in; open **All Notes** to search everything.
 
 ## Dictate a note
 

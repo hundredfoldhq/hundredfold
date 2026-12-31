@@ -15,6 +15,8 @@ import { HUMAN_NOTES_KEY, useHumanNotes } from "./people"
 import { useNote } from "./use-notes"
 
 const NOT_AVAILABLE = "This note is not available."
+const NOT_OPENED = "This note could not be opened."
+const OPENING = "Opening note…"
 
 /** A note in its own tab: an agent's in the Markdown editor; a person's has no page yet. */
 export default function NoteTabView({ tabId, note }: { tabId: string; note: NoteRef }) {
@@ -30,11 +32,15 @@ export default function NoteTabView({ tabId, note }: { tabId: string; note: Note
 /** A person's note, until its page is built. Its owner is offered a deleted one back. */
 function HumanNoteView({ id, onShowList }: { id: string; onShowList?: () => void }) {
   const client = useQueryClient()
-  const note = useHumanNotes().data?.find((one) => one.id === id)
+  const list = useHumanNotes()
+  const note = list.data?.find((one) => one.id === id)
   const restore = useMutation({
     mutationFn: () => api.restoreHumanNote(id),
     onSuccess: () => client.invalidateQueries({ queryKey: HUMAN_NOTES_KEY }),
   })
+  if (!list.data) {
+    return <NoteUnavailable onShowList={onShowList}>{list.isError ? NOT_OPENED : OPENING}</NoteUnavailable>
+  }
   if (!note?.deletedAt || note.role !== "owner") return <NoteUnavailable onShowList={onShowList}>{NOT_AVAILABLE}</NoteUnavailable>
   return (
     <NoteUnavailable
@@ -61,7 +67,7 @@ function AgentNoteView({ tabId, path }: { tabId: string; path: string }) {
   if (!note) {
     return (
       <NoteUnavailable onShowList={showList}>
-        {gone ? NOT_AVAILABLE : query.isError ? "This note could not be opened." : "Opening note…"}
+        {gone ? NOT_AVAILABLE : query.isError ? NOT_OPENED : OPENING}
       </NoteUnavailable>
     )
   }
