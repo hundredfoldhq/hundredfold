@@ -16,7 +16,7 @@
  * - A block that is kept against the agent's removal keeps everything under it.
  *
  * Three things the contract's rows allow may put lines out of that order. A round with one of them is told apart by
- * the line concerned, counted, and checked instead for words lost or doubled.
+ * the line concerned and counted. Every round is checked for words lost or doubled.
  */
 import { describe, expect, it } from "vitest"
 import * as Y from "yjs"
@@ -497,11 +497,30 @@ function play(seed: number): Played | null {
     return kind !== undefined
   }
 
+  const anchors = lines.filter((line) => still(line) && after.has(line.id!))
+  const ids = new Set(anchors.map((line) => line.id!))
+  /** Whether a line between this one and the anchor before it was moved by a person: what follows it goes along. */
+  const followsAMoved = (line: Line): boolean => {
+    for (let i = lines.indexOf(line) - 1; i >= 0; i--) {
+      const id = lines[i].id
+      if (id && ids.has(id)) return false
+      // Of two lines that say the same, either block may be the one that was moved.
+      if (lines.some((other) => other.body === lines[i].body && other.id && done.has(other.id))) return true
+    }
+    return false
+  }
+  /** New lines that went along with one somebody had moved. */
+  const along = new Set<Line>()
+  // Of two lines that say the same, either block may be the one that was moved.
+  const wentAlong = (line: Line): boolean =>
+    along.has(line) || shifted.has(standsAs(line)!) || lines.some((other) => other.body === line.body && shifted.has(other.id!))
   lines.forEach((line, n) => {
     // A line that runs on from the one above is no block of its own.
     if (line.id || (n > 0 && line.tight && !line.marker)) return
     const made = standsAs(line)
-    if (!made || before.has(made)) return
+    // New words in a removed line's block stay with it where somebody has moved it, or moved what they come after. A
+    // file's line may be any of the blocks it has.
+    if (!made || (before.has(made) && (followsAMoved(line) || shifted.has(made) || isFile(stored(doc).get(made)!)))) return
     // Under the line it was written under or, that one gone, the nearest over it that stands.
     let holder = is[n]
     while (holder && !standsAs(holder) && !excused(holder)) holder = is[lines.indexOf(holder)]
@@ -512,8 +531,8 @@ function play(seed: number): Played | null {
     let nearest = true
     for (let k = n - 1; k >= 0; k--) {
       const beside = is[k] === is[n] || lines[k] === is[n]
-      // What is written after a line somebody has moved goes along with it, however deep that one was.
-      if ((nearest || beside) && run(k).some((one) => shifted.has(one.id!))) return
+      // What is written after a line somebody has moved goes along with it, however deep that one was, and so on.
+      if ((nearest || beside) && run(k).some(wentAlong)) return void along.add(line)
       if (standsAs(lines[k])) nearest = false
       if (!beside) continue
       const earlier = standsAs(lines[k])
@@ -528,28 +547,34 @@ function play(seed: number): Played | null {
         const block = standsAs(later)
         // A new block written after a line somebody has moved goes along with that.
         if (block && !before.has(block) && lines.slice(n + 1, m).some((one) => shifted.has(one.id!))) continue
-        if (block && between.has(block) && !shifted.has(block) && !agentMoved(later) && !excused(lines[k], later, ...over)) fail("a line written after a new line is before it", `${line.body} | ${later.body}`)
+        if (block && between.has(block) && !shifted.has(block) && !shifted.has(later.id!) && !agentMoved(later) && !excused(lines[k], later, ...over)) fail("a line written after a new line is before it", `${line.body} | ${later.body}`)
       }
+      return
+    }
+    // Nothing before it stands, so it goes before what comes after.
+    for (const later of lines.slice(n + 1)) {
+      const block = standsAs(later)
+      if (!block || is[lines.indexOf(later)] !== is[n] || shifted.has(block) || !later.id || shifted.has(later.id) || agentMoved(later) || twin(later)) continue
+      if (order.indexOf(block) < order.indexOf(made) && !excused(later)) fail("a new line with none before it is after the next", `${line.body} | ${later.body}`)
       return
     }
   })
 
-  const anchors = lines.filter((line) => still(line) && after.has(line.id!))
-  const ids = new Set(anchors.map((line) => line.id!))
   const sequence = (all: Map<string, Before>) => [...all.keys()].filter((id) => ids.has(id))
   const inOrder = original.filter((line) => line.id && ids.has(line.id)).map((line) => line.id!)
   const listed = anchors.map((line) => line.id!)
-  // Nothing is lost or doubled where a line is out of order. What the save said it kept or put back may stand twice, as
+  // Nothing is lost or doubled. What the save said it kept or put back may stand twice, as
   // may a file beside a link to it, and of two lines alike either may be the one that went.
   const checkWords = () => {
-    if (!allowed.size) return
     const back = new Set(saved.broughtBack.flatMap(({ now }) => (stored(doc).has(now) ? [now, ...under(doc, now)] : [now])))
     const once = counts([...stored(doc)].filter(([id]) => !back.has(id)).map(([, block]) => String(block.get("prop:text") ?? "")))
     const [said, sends, wasRead] = [wordsIn(doc, SAID), counts([sent.replace(/\\n/g, "\n")]), counts([read.markdown.replace(/\\n/g, "\n")])]
+    // Split or joined by the agent while somebody turned it, a line may stand both ways.
+    const bothWays = counts(original.filter((line) => line.id && !before.has(line.id) && touched.has(line.id)).map((line) => line.body))
     for (const word of new Set([...had.said.keys(), ...sends.keys()])) {
       const due = sends.has(word) ? had.said.has(word) || !wasRead.has(word) : !wasRead.has(word)
       if (due && !said.has(word) && (wasRead.get(word) ?? 0) < 2) fail("a word was lost", word)
-      if ((once.get(word) ?? 0) > Math.max(had.text.get(word) ?? 0, sends.get(word) ?? 0)) fail("a word was doubled", word)
+      if (!bothWays.has(word) && (once.get(word) ?? 0) > Math.max(had.text.get(word) ?? 0, sends.get(word) ?? 0)) fail("a word was doubled", word)
     }
   }
   // What the text itself reorders (two that changed places around them) is not the merge's.
@@ -570,16 +595,6 @@ function play(seed: number): Played | null {
 
   const rankOf = (all: string[], id: string) => all.slice(0, all.indexOf(id)).filter((one) => ids.has(one)).length
   const sentRank = (line: Line) => lines.slice(0, lines.indexOf(line)).filter((one) => one.id && ids.has(one.id)).length
-  /** Whether a line between this one and the anchor before it was moved by a person: what follows it goes along. */
-  const followsAMoved = (line: Line): boolean => {
-    for (let i = lines.indexOf(line) - 1; i >= 0; i--) {
-      const id = lines[i].id
-      if (id && ids.has(id)) return false
-      // Of two lines that say the same, either block may be the one that was moved.
-      if (lines.some((other) => other.body === lines[i].body && other.id && done.has(other.id))) return true
-    }
-    return false
-  }
   const uprooted = original.some((line, i) => line.id && was[i]?.id && shifted.has(line.id) && !before.has(was[i]!.id!))
   for (const line of lines) {
     if (followsAMoved(line)) continue

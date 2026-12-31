@@ -144,9 +144,12 @@ function standing(merge: Merge, k: number, anywhere: boolean): string | undefine
   const i = merge.pairs.get(k)
   // What the writer moved is not where the block it was turned into still stands.
   if (i === undefined || merge.moved.has(k) || reparented(merge, k)) return undefined
-  const { id: gone, kind } = merge.old[i].block
-  const { read, since } = merge.context
-  return turnedInto(since, read.texts[gone!]?.text ?? "", { gone: gone!, flavour: FLAVOURS[kind] }, anywhere)
+  const { block, parent } = merge.old[i]
+  const { read, since, tree } = merge.context
+  // With what held it gone, its list is too, and nothing says that it was moved.
+  const lifted = parent?.id !== undefined && !tree.block(parent.id)
+  const from = { gone: block.id!, flavour: FLAVOURS[block.kind] }
+  return turnedInto(since, read.texts[block.id!]?.text ?? "", from, anywhere || lifted)
 }
 
 /** Whether it, and all it is under, are still listed where they were read. */
@@ -160,19 +163,20 @@ function listedAsRead({ tree, read }: MergeContext, now: NoteRead["listed"], id:
 }
 
 /**
- * The blocks read that nobody has moved since, taken before this merge moves any: those listed where they were, and
- * those lifted because their holder went.
+ * The blocks read that nobody has moved since, taken before this merge moves any: those listed where they were, and,
+ * where that cannot be looked up as they or their holder went, those whose holder nobody had moved.
  */
 function unmoved(context: MergeContext, old: Flat): Set<string> {
   const { tree } = context
   const now = listings(tree.doc)
-  return new Set(
-    old.flatMap(({ block, parent }) => {
-      if (!tree.block(block.id!)) return []
-      const lifted = parent?.id !== undefined && !tree.block(parent.id)
-      return lifted || listedAsRead(context, now, block.id!) ? [block.id!] : []
-    }),
-  )
+  const found = new Set<string>()
+  // A holder comes before what it holds.
+  for (const { block, parent } of old) {
+    const looked = tree.block(block.id!) && (parent?.id === undefined || tree.block(parent.id))
+    const still = looked ? listedAsRead(context, now, block.id!) : parent?.id === undefined || found.has(parent.id)
+    if (still) found.add(block.id!)
+  }
+  return found
 }
 
 /**
@@ -185,8 +189,7 @@ function following(merge: Merge, j: number): string | undefined {
     if (!merge.pairs.has(k) || merge.moved.has(k) || reparented(merge, k)) continue
     const id = standing(merge, k, false)
     if (id === undefined || merge.context.tree.holds(moving, id)) continue
-    // What a line was turned into stands where the line did.
-    if (id !== merge.ids.get(k) || stillThere(merge, k)) return id
+    if (stillThere(merge, k)) return id
   }
   return undefined
 }
@@ -195,8 +198,8 @@ function following(merge: Merge, j: number): string | undefined {
 const stillThere = (merge: Merge, k: number): boolean => merge.settled.has(merge.old[merge.pairs.get(k)!].block.id!)
 
 /** Whether somebody has moved the line since it was read, and this merge has not put it where it was written. */
-const dragged = (merge: Merge, k: number, id: string): boolean =>
-  id === merge.ids.get(k) && merge.pairs.has(k) && !merge.moved.has(k) && !reparented(merge, k) && !stillThere(merge, k)
+const dragged = (merge: Merge, k: number): boolean =>
+  merge.pairs.has(k) && !merge.moved.has(k) && !reparented(merge, k) && !stillThere(merge, k)
 
 /** A move to make once the block has left where it is. */
 type Move = () => unknown
@@ -219,7 +222,7 @@ function behind(merge: Merge, j: number, k: number, isNew: boolean, { above, hol
   if (line === undefined || tree.holds(id, line)) return undefined
   if (line === above) return () => tree.insert(id, above, 0)
   // A block that is there already does not follow one somebody else has dragged away: that one is no landmark.
-  if (!isNew && above === undefined && dragged(merge, k, line)) return undefined
+  if (!isNew && above === undefined && dragged(merge, k)) return undefined
   const beside = climb(merge, line, holders)
   return beside === undefined ? undefined : between(tree, id, { line, beside, next })
 }

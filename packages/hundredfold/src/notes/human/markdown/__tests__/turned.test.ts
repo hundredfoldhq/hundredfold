@@ -176,6 +176,33 @@ describe("lines turned along with those they are under", () => {
     expect(holderWords(doc, "and then one more")).toBe(WORDS[0])
   })
 
+  it.each([[[0, 1]], [[1]]])("puts a first line before one that was turned, whatever became of its holder: %j", (lines) => {
+    const doc = note(`- ${WORDS[0]}\n  - ${WORDS[1]}\n\n${WORDS[2]}`)
+    const was = read(doc)
+    const one = person(doc)
+    for (const line of lines) turn(one.doc, WORDS[line])
+    takeOut(one.doc, WORDS[0])
+    one.send()
+    saveNote(doc, was, `A new first line\n\n${was.markdown}`, options)
+    expect(bare(doc)).toEqual(["A new first line", WORDS[1], WORDS[2]])
+  })
+
+  it("does not go by a turned line whose holder somebody has put elsewhere", () => {
+    const doc = note(`- ${WORDS[0]}\n  - ${WORDS[1]}\n\n${WORDS[2]}\n\nThe last line`)
+    const was = read(doc)
+    const one = person(doc)
+    turn(one.doc, WORDS[1])
+    const id = idOf(blockWith(one.doc, WORDS[0]))
+    const list = kids(holderOf(one.doc, id))
+    one.doc.transact(() => {
+      list.delete(list.toArray().indexOf(id), 1)
+      list.push([id])
+    })
+    one.send()
+    saveNote(doc, was, `The last line\n\n- ${WORDS[0]}\n  - ${WORDS[1]}\n\n${WORDS[2]}`, options)
+    expect(bare(doc)).toEqual(["The last line", WORDS[2], WORDS[0], WORDS[1]])
+  })
+
   it("tells two short lines that say the same apart by where they stood", () => {
     const doc = note("- milk\n- bread\n- milk")
     const was = read(doc)
