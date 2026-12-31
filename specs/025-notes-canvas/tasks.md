@@ -99,11 +99,21 @@ Nothing shows a note until this stage is reviewed.
       First a trial on its own: if it is not exact in random rounds, bring it to the plan. What it cannot place, and words in
       a block that was simply removed, are offered by the page (T031). Tests: an agent turns a paragraph into a task while a
       person types in it, online and ten minutes offline; two replacements in a row; nothing is ever put in twice.
-- [ ] T022a A time budget, with T022 and before a page can reach the live document. The time the gateway spends on what a
-      person's pages send, and on loading notes for them, is counted for each person over all their notes, and for each
-      note. Whoever, or whichever note, is past it (start at 10 seconds in a minute, and measure) has their connections
-      closed and is turned away for a while, with a close code of its own, so that the page keeps the unsent words and does
-      not come straight back. Text already saved can still be read. The log says which account and which note. Tests: one
+- [ ] T022a Large updates tried out first, and a time budget. Its own pull request after T020. T022 is not merged without it.
+      **Tried out first.** The gateway applies a page's update at once only if it is small by all of these: its bytes, what it
+      holds (structs and ranges of deletions together), and the length of the pieces it would split. Any other goes to a
+      process of its own first, with a limit on memory and on processor time, which does with it what the gateway would:
+      reads it, applies it to the note, checks it, encodes the result and loads that afresh. Only when that has gone well does
+      the gateway read and apply it. If the process ends or takes too long, the update is refused and the gateway goes on. An
+      update waits for this as one waits for something it lacks: in order for its connection, with its own mark, and with
+      `may` asked again right before it is applied. A note that itself takes long to load has every update tried out.
+      Ordinary typing is never sent there; a large paste is, and is measured. The process is started when first needed, holds
+      no secret and opens no database, and works from the built package on Windows too.
+      **A time budget.** The time the gateway spends on what a person's pages send, and on loading notes for them, is counted
+      for each person over all their notes, and for each note. Whoever, or whichever note, is past it (start at 10 seconds in
+      a minute, and measure) has their connections closed and is turned away for a while, with a close code of its own, so
+      that the page keeps the unsent words and does not come straight back. Text already saved can still be read. New writers
+      are counted for each person too, not only for each connection. The log says which account and which note. Tests: one
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
 
