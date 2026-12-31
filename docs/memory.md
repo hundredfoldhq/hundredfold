@@ -294,6 +294,8 @@ Once closed by somebody else's words it stays closed. Send `/new` in your own ch
 already open before you updated Hundredfold counts as closed too, so send `/new` there once.
 
 A chat that an [app](apps.md) starts can't read private memory either, whoever called the app, and nor can what it starts.
+Such a chat also can't message or hand work to your [personal agents](private-boards.md#make-agents-of-your-own), and they
+can't message it, even with memory off.
 
 Changing `operatorId` counts at once, for chats already open as well. WhatsApp's "Message yourself" chat is yours without it.
 
