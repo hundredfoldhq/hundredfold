@@ -37,6 +37,11 @@ export interface NoteEditor {
    */
   undo(): void
   redo(): void
+  /** Whether there is anything for each to do. */
+  canUndo(): boolean
+  canRedo(): boolean
+  /** Told whenever either answer may have changed. Returns what stops the telling. */
+  onHistory(listener: () => void): () => void
   /** Takes the editor away. Safe to call twice, and after the element has left the document. */
   unmount(): void
 }
@@ -95,6 +100,52 @@ function render(std: BlockStdScope, host: HTMLElement, container: HTMLElement): 
   copyAndCut(std, host)
 }
 
+/**
+ * Ends a word still being composed, which puts it in the note, and leaves the caret and the keyboard where they are.
+ * A line must not be drawn again under a composition: the browser drops it there without a word, and nothing typed
+ * afterwards reaches the note. A phone's keyboard composes nearly all the time.
+ */
+function compositions(host: HTMLElement): () => void {
+  let composing = false
+  host.addEventListener('compositionstart', () => (composing = true), { capture: true })
+  host.addEventListener('compositionend', () => (composing = false), { capture: true })
+  return () => {
+    const at = document.activeElement
+    if (!composing || !(at instanceof HTMLElement) || !host.contains(at)) return
+    at.blur()
+    at.focus()
+  }
+}
+
+/** What the screen needs to offer Undo and Redo. A read-only note has neither, nor has an editor taken away. */
+function historyOf(store: Store, host: HTMLElement, readOnly: boolean, mounted: () => boolean): Pick<NoteEditor, 'undo' | 'redo' | 'canUndo' | 'canRedo' | 'onHistory'> {
+  const finishComposing = compositions(host)
+  const open = () => mounted() && !readOnly
+  const { undoManager } = store.history
+  return {
+    undo() {
+      if (!open()) return
+      finishComposing()
+      store.undo()
+    },
+    redo() {
+      if (!open()) return
+      finishComposing()
+      store.redo()
+    },
+    // Asked of the undo manager itself: what the store says of it lags behind.
+    canUndo: () => open() && undoManager.canUndo(),
+    canRedo: () => open() && undoManager.canRedo(),
+    onHistory(listener) {
+      const events = ['stack-item-added', 'stack-item-popped', 'stack-cleared'] as const
+      for (const event of events) undoManager.on(event, listener)
+      return () => {
+        for (const event of events) undoManager.off(event, listener)
+      }
+    },
+  }
+}
+
 export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions): NoteEditor {
   // The canvas draws its cards only once `Promise.withResolvers` has answered, which Chrome before 119 and Safari
   // before 17.4 do not have. The app's own stand-in for it, written for pdf.js, is what the oldest web view needs.
@@ -124,14 +175,11 @@ export function mountNoteEditor(element: HTMLElement, options: NoteEditorOptions
   if (options.readOnly) holdStill(std, host)
   render(std, host, container)
 
+  const history = historyOf(store, host, options.readOnly, () => mounted)
+
   let mounted = true
   return {
-    undo() {
-      if (mounted && !options.readOnly) store.undo()
-    },
-    redo() {
-      if (mounted && !options.readOnly) store.redo()
-    },
+    ...history,
     unmount() {
       if (!mounted) return
       mounted = false

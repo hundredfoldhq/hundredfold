@@ -27,6 +27,7 @@ await seedNote(doc, params.get('empty') === '1' ? undefined : sample)
 
 const element = document.getElementById('editor')!
 let editor: NoteEditor | null = null
+let showHistory: (mounted: NoteEditor | null) => void = () => {}
 
 const harness = {
   get doc() {
@@ -48,9 +49,11 @@ const harness = {
   mount(mode: 'page' | 'canvas' = params.get('mode') === 'canvas' ? 'canvas' : 'page', readOnly = params.get('readonly') === '1') {
     editor?.unmount()
     editor = mountNoteEditor(element, { doc, mode, readOnly, dark })
+    showHistory(editor)
   },
   unmount() {
     editor?.unmount()
+    showHistory(null)
   },
   undo: () => editor?.undo(),
   redo: () => editor?.redo(),
@@ -104,5 +107,5 @@ function allTexts(note: Y.Doc): Y.Text[] {
 
 export type NoteEditorHarness = typeof harness
 Object.assign(window, { notesEditor: harness })
-if (params.get('try') === '1') addTryBar(element, harness)
+if (params.get('try') === '1') showHistory = addTryBar(element, harness)
 if (params.get('manual') !== '1') harness.mount()

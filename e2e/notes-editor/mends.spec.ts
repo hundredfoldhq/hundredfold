@@ -3,7 +3,11 @@
  * ours around it. In a real browser, on the development page, as `notes-editor.spec.ts`.
  */
 import { expect, test, type Page } from '@playwright/test'
-import type { NoteEditorHarness } from '../../packages/web/dev/notes-editor'
+
+/** What the development page puts on `window.notesEditor`, as far as it is read here. */
+interface Harness {
+  doc: { getMap(name: string): Map<string, Map<string, unknown>> }
+}
 
 let errors: string[]
 
@@ -24,7 +28,7 @@ async function open(page: Page, query: string): Promise<void> {
 /** The blocks holding words, as `flavour:type words`, each indented by how deep it sits in the note. */
 const outline = (page: Page) =>
   page.evaluate(() => {
-    const blocks = (window as unknown as { notesEditor: NoteEditorHarness }).notesEditor.doc.getMap('blocks') as Map<string, Map<string, unknown>>
+    const blocks = (window as unknown as { notesEditor: Harness }).notesEditor.doc.getMap('blocks')
     const of = (id: string, depth: number): string[] => {
       const block = blocks.get(id)!
       const children = (block.get('sys:children') as { toArray(): string[] }).toArray()
@@ -82,4 +86,68 @@ test('a page copied as plain text has the words of its tables, a row to a line',
   if (browserName === 'webkit') await page.evaluate(() => void document.activeElement!.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))
   else await page.keyboard.press('ControlOrMeta+c')
   await expect.poll(() => page.evaluate(() => (window as { copied?: string }).copied)).toContain('Room\tWork\tDone by\nKitchen\tPaint the walls\tMay\nHall\tFit the shelves\tJune')
+})
+
+const button = (page: Page, name: 'Undo' | 'Redo') => page.getByRole('button', { name, exact: true })
+
+test.describe('on a phone', () => {
+  test.use({ hasTouch: true })
+
+  test.beforeEach(async ({ page }) => {
+    // Not every engine calls a finger the pointer for being given touch, so the page is told.
+    await page.addInitScript(() => {
+      const ask = window.matchMedia.bind(window)
+      window.matchMedia = (query) => (query === '(pointer: coarse)' ? ask('all') : ask(query))
+    })
+  })
+
+  test('Undo and Redo are buttons, off when there is nothing for them to do', async ({ page }) => {
+    await open(page, '?empty=1&try=1')
+    await expect(button(page, 'Undo')).toBeDisabled()
+    await expect(button(page, 'Redo')).toBeDisabled()
+
+    await page.locator('affine-paragraph rich-text').last().click()
+    await page.keyboard.type('Water the plants', { delay: 10 })
+    await expect(button(page, 'Undo')).toBeEnabled()
+    await expect(button(page, 'Redo')).toBeDisabled()
+
+    await button(page, 'Undo').click()
+    await expect.poll(() => outline(page)).toEqual(['paragraph:text '])
+    await expect(button(page, 'Undo')).toBeDisabled()
+    await expect(button(page, 'Redo')).toBeEnabled()
+
+    await button(page, 'Redo').click()
+    await expect.poll(() => outline(page)).toEqual(['paragraph:text Water the plants'])
+    // The caret never left the note.
+    await page.keyboard.type(' today', { delay: 10 })
+    await expect.poll(() => outline(page)).toEqual(['paragraph:text Water the plants today'])
+  })
+
+  test('Undo takes back a word still being composed, and the line takes typing afterwards', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium', 'Composition is driven through the Chrome debugging protocol')
+    await open(page, '?empty=1&try=1')
+    await page.locator('affine-paragraph rich-text').last().click()
+    await page.keyboard.type('first words ', { delay: 10 })
+    // Long enough that the next word is a step of its own to undo.
+    await page.waitForTimeout(800)
+    const session = await page.context().newCDPSession(page)
+    await session.send('Input.imeSetComposition', { text: 'abc', selectionStart: 3, selectionEnd: 3 })
+    await button(page, 'Undo').click()
+    await expect.poll(() => outline(page)).toEqual(['paragraph:text first words '])
+    await page.keyboard.type('qq', { delay: 10 })
+    await expect.poll(() => outline(page)).toEqual(['paragraph:text first words qq'])
+  })
+
+  test('a read-only note has both off', async ({ page }) => {
+    await open(page, '?try=1&readonly=1')
+    await expect(button(page, 'Undo')).toBeDisabled()
+    await expect(button(page, 'Redo')).toBeDisabled()
+  })
+})
+
+test('with a keyboard there are no Undo and Redo buttons', async ({ page }) => {
+  await open(page, '?try=1')
+  await expect(page.locator('#try')).toBeVisible()
+  await expect(button(page, 'Undo')).toHaveCount(0)
+  await expect(button(page, 'Redo')).toHaveCount(0)
 })
