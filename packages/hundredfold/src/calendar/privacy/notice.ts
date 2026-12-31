@@ -2,11 +2,13 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { wireHeader } from "../../shared/wire-names.js";
 import { privateBoardsCarried, type CarriedContent } from "./detect.js";
 import { getUserById } from "../../accounts/users.js";
+import { ownerVisibility } from "../../accounts/member-visibility.js";
 import { memberIdOf } from "../../work-items/member-identity.js";
 import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
 import { operatorMode } from "../operator-mode.js";
 import { ownPersonalBoardOf, recordMarks } from "./marks.js";
 import { employeeStanding, memberEmployeePerson } from "./personal-employees.js";
+import { runOwner } from "./run-sessions.js";
 
 /**
  * The private-board notice (FR-077): what a session is told whenever the gateway hands it private-board content, in its
@@ -45,12 +47,23 @@ const MEMBER_BOARD_NOTICE = (board: string): string =>
   + "Do not write it onto a board or Todo that others read, into shared notes, skills, labels or any other place everyone reads, and never pass on what you read from a private board shared with others.";
 
 /**
+ * The boards a viewer may be told of. A scheduler run is handed only what its calendar's owner reads, but its replies
+ * repeat what it sent, the id of a Todo on any board among it, so it is told of no board that owner is off (FR-073).
+ */
+function toldBoards(db: DatabaseType, boards: string[], viewer: string | undefined): string[] {
+  const owner = viewer && boards.length > 0 ? runOwner(db, viewer) : undefined;
+  if (owner === undefined) return boards;
+  const visibility = ownerVisibility(db, owner);
+  return boards.filter((board) => visibility.canReadBoard(board));
+}
+
+/**
  * The notice for this content, or undefined when it carries nothing private. `viewer` is the session that is told: a person's
  * own employee is told of its own board that it is its person's to speak of (call C84), and of any other private board as
  * everyone is.
  */
 export function privateNotice(db: DatabaseType, content: CarriedContent, viewer?: string): string | undefined {
-  const boards = privateBoardsCarried(db, content);
+  const boards = toldBoards(db, privateBoardsCarried(db, content), viewer);
   if (boards.length === 0) return undefined;
   const own = viewer ? ownPersonalBoardOf(db, viewer) : undefined;
   const others = boards.filter((board) => board !== own);
