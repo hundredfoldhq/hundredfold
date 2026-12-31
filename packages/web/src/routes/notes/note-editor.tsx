@@ -101,21 +101,35 @@ function useRevisionSafeNote(note: NoteDocument, onSaved?: (note: NoteDocument) 
     setDraft(next)
     setMessage(null)
     setPhase(stored ? "unsaved" : "saved")
-    if (isSaving(note.path)) {
-      // A save the last editor of this note left on its way counts as this one's.
+    /** Carries on from a save this note's last editor made. */
+    const adopt = (landed: NoteText & { revision: string }) => {
+      // Nothing typed or restored here, so what was saved is what to show. A draft would have carried it, had one been kept.
+      if (editSequenceRef.current === 0) {
+        latestRef.current = { title: landed.title, body: landed.body }
+        setDraft(latestRef.current)
+      }
+      const same = sameText(landed, latestRef.current)
+      // Words typed over the older text, with no draft behind them, do not follow from it: the old revision has the save refused.
+      if (!same && !stored) return
+      revisionRef.current = landed.revision
+      if (same) {
+        acknowledgedSequenceRef.current = editSequenceRef.current
+        setPhase("saved")
+      }
+    }
+    // A save the last editor of this note left on its way counts as this one's.
+    const takeOver = () => {
       savingRef.current = true
       void afterSaves(note.path).then((landed) => {
+        if (landed) adopt(landed)
+        // Another editor of this note, left in the meantime, may have sent its words first.
+        if (isSaving(note.path)) return takeOver()
         savingRef.current = false
-        if (landed) {
-          revisionRef.current = landed.revision
-          if (sameText(landed, latestRef.current)) {
-            acknowledgedSequenceRef.current = editSequenceRef.current
-            setPhase("saved")
-          }
-        }
         void flush()
       })
-    } else if (stored) schedule()
+    }
+    if (isSaving(note.path)) takeOver()
+    else if (stored) schedule()
 
     return () => {
       if (timerRef.current) clearTimeout(timerRef.current)

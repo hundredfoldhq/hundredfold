@@ -437,6 +437,68 @@ describe("a note's tab left and come back to", () => {
     expect(sent()).toEqual([["revision-1", "Before leaving"], ["revision-1+", "After coming back"]])
     expect(screen.getByText("Saved")).toBeTruthy()
   })
+
+  it("sends once, from the revision the save made, when left and come back to twice during it", async () => {
+    const answer = heldSaves()
+    const client = appClient()
+    const first = renderNote(undefined, { client })
+    await typeInto("First words")
+    await tick(500)
+    first.unmount()
+
+    const second = renderNote(undefined, { client })
+    await tick(0)
+    fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+    fireEvent.change(screen.getByLabelText("Note body"), { target: { value: "First words and more" } })
+    second.unmount()
+    renderNote(undefined, { client })
+    await tick(1000)
+    await answer()
+    await answer()
+    await tick(1000)
+
+    expect(sent()).toEqual([["revision-1", "First words"], ["revision-1+", "First words and more"]])
+    expect(screen.getByText("Saved")).toBeTruthy()
+  })
+
+  describe("where the browser will not keep a draft", () => {
+    beforeEach(() => {
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new Error("quota") })
+    })
+    afterEach(() => { vi.restoreAllMocks() })
+
+    async function leaveDuringASave() {
+      const answer = heldSaves()
+      const client = appClient()
+      const first = renderNote(undefined, { client })
+      await typeInto("Saved as I left")
+      await tick(500)
+      first.unmount()
+      renderNote(undefined, { client })
+      await tick(0)
+      return answer
+    }
+
+    it("shows the words that were saved, not the ones before them", async () => {
+      const answer = await leaveDuringASave()
+      await answer()
+
+      fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+      expect((screen.getByLabelText("Note body") as HTMLTextAreaElement).value).toBe("Saved as I left")
+      expect(mocks.updateNote).toHaveBeenCalledTimes(1)
+    })
+
+    it("does not send words typed over the old text as if they followed the saved ones", async () => {
+      const answer = await leaveDuringASave()
+      fireEvent.click(screen.getByRole("button", { name: "Edit note" }))
+      fireEvent.change(screen.getByLabelText("Note body"), { target: { value: "Typed over the old text" } })
+      await answer()
+      await tick(1000)
+
+      // The old revision, which the gateway refuses, and the reader is asked.
+      expect(sent()).toEqual([["revision-1", "Saved as I left"], ["revision-1", "Typed over the old text"]])
+    })
+  })
 })
 
 describe("a person's note in its tab", () => {

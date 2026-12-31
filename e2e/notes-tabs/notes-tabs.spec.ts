@@ -231,6 +231,8 @@ test.describe('the Tabs table', () => {
     await page.keyboard.press('Delete')
     await expect(tab(page, alpha)).toHaveCount(0)
     await page.keyboard.press('ControlOrMeta+k')
+    // Letters typed before the palette's field has the focus are lost.
+    await expect(page.getByRole('dialog').getByRole('textbox')).toBeFocused()
     await page.keyboard.type('Reopen Closed Tab')
     // The palette is still searching as the words go in: Enter before the command is the chosen row does nothing.
     await expect(page.getByRole('option', { name: /Reopen Closed Tab/ })).toHaveAttribute('aria-selected', 'true')
