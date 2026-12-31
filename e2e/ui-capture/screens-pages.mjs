@@ -12,6 +12,8 @@ const noteDrawn = (page, title) => page.waitForFunction((wanted) => [...document
 
 /** Opens agents' shelf and these folders of it. A build without shelves has no such buttons. */
 const unfold = async (scope, ...folders) => {
+  // Agents' notes come after the list is first drawn. A build without shelves shows a note's name at once.
+  await scope.getByText(/^(Agents’ notes|Weekly sync|Product brief)$/).locator('visible=true').first().waitFor()
   for (const name of [/^Agents’ notes/, ...folders]) {
     const fold = scope.getByRole('button', { name, exact: typeof name === 'string' }).locator('visible=true').first()
     if (await fold.count() && await fold.getAttribute('aria-expanded') === 'false') await fold.click()
