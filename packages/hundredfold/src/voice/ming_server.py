@@ -176,6 +176,9 @@ def venv_python(root: str) -> str:
 def install(root: str) -> None:
     os.makedirs(root, exist_ok=True)
     print(f"Installing Ming into {root}: about 9 GB, once.", flush=True)
+    marker_path = os.path.join(root, "installed.json")
+    if os.path.exists(marker_path):  # an install that fails part way must not pass for the one it replaced
+        os.remove(marker_path)
     subprocess.run([sys.executable, "-m", "venv", "--clear", os.path.join(root, "venv")], check=True)
     python = venv_python(root)
     subprocess.run([python, "-m", "pip", "install", "--quiet", "--disable-pip-version-check", *PACKAGES], check=True)
@@ -191,7 +194,7 @@ def install(root: str) -> None:
         os.replace(os.path.join(temporary, f"Ming-3.0-tts-{CODE_COMMIT}"), code)
     fetch = "import sys; from huggingface_hub import snapshot_download as get; get(sys.argv[1], revision=sys.argv[2], local_dir=sys.argv[3])"
     subprocess.run([python, "-c", fetch, MODEL_REPO, MODEL_REVISION, os.path.join(root, "model")], check=True)
-    with open(os.path.join(root, "installed.json"), "w", encoding="utf-8") as marker:
+    with open(marker_path, "w", encoding="utf-8") as marker:
         marker.write(INSTALLED)
 
 

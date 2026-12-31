@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
@@ -35,7 +36,7 @@ class ParseSpeech(unittest.TestCase):
 class Serving(unittest.TestCase):
     def serve(self, speak):
         server = ms.SpeechServer(("127.0.0.1", 0), speak)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        threading.Thread(target=server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
         return server.server_address[1]
@@ -117,6 +118,14 @@ class Install(unittest.TestCase):
             self.assertTrue(ms.is_installed(root))
             with open(marker, "w", encoding="utf-8") as file:
                 file.write(ms.INSTALLED.replace(ms.CODE_COMMIT, "0" * 40))
+            self.assertFalse(ms.is_installed(root))
+
+    def test_a_reinstall_that_fails_does_not_pass_for_the_old_one(self):
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "installed.json"), "w", encoding="utf-8") as file:
+                file.write(ms.INSTALLED)
+            with mock.patch.object(ms.subprocess, "run", side_effect=OSError), mock.patch("builtins.print"), self.assertRaises(OSError):
+                ms.install(root)
             self.assertFalse(ms.is_installed(root))
 
 

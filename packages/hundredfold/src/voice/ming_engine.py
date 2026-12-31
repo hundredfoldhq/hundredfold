@@ -22,6 +22,8 @@ import torch
 import torchaudio
 from transformers import DynamicCache, StaticCache
 
+from ming_text import keep_no, without_markers
+
 SAMPLE_RATE = 24_000  # what the gateway plays; the model makes 44.1 kHz
 CACHE_LEN = 512  # the length of the release's own cache: prompt and speech together
 DECODER_WINDOW = 64  # the audio decoder sees the current frame and the 63 before it
@@ -103,6 +105,9 @@ class MingEngine:
         cfm.get_epss_timesteps = lambda n, device, dtype: table
         self.tts = MingTTS(model_dir, text_normalization=_has_pynini())
         self.model, self.device, self.voice_dir = self.tts.model, self.tts.device, voice_dir
+        self.markers = self.model.tokenizer.get_added_vocab()
+        normalize = self.tts._normalize_fragment  # called once Markdown is gone
+        self.tts._normalize_fragment = lambda text, language=None: normalize(keep_no(without_markers(text, self.markers)), language)
         os.makedirs(voice_dir, exist_ok=True)
         self._record()
 
@@ -279,6 +284,7 @@ class MingEngine:
 
     def _speak(self, request: dict, prompt_latent, speaker, sizes: tuple[int, ...] = CHUNKS) -> Iterator[torch.Tensor]:
         for part in self.tts.prepare_text(request["text"], request["taskname"], request["text_language"], 24):
+            part = without_markers(part, self.markers)  # again: the normaliser may be off, or have made one
             # Ming sometimes ends a fragment after five steps of silence, which drops its words. The release does the same
             # with the same seeds. Nothing has been sent by then, so draw again.
             for _ in range(MAX_ATTEMPTS):
