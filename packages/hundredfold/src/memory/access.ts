@@ -8,6 +8,7 @@ import { getGrant, type BoardRole } from "../accounts/board-members.js";
 import { getUserById } from "../accounts/users.js";
 import { accountStandsForOperator, isActiveOwner, operatorMode } from "../calendar/operator-mode.js";
 import { ownsBoard } from "../calendar/privacy/board-move.js";
+import { chatClosed } from "../calendar/privacy/chat-access.js";
 import { sessionStanding } from "../calendar/privacy/personal-employees.js";
 import { privateBoards, Visibility, type PrivateBoard } from "../calendar/privacy/readable.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
@@ -38,11 +39,12 @@ export const shownStoreName = (db: Database, store: StoreId): string => (private
 
 /**
  * The person a session acts for, into whose personal store it may deposit (FR-012): its person for a person's own agent,
- * else spec 013's requester, while their account is on. None for work nobody asked for.
+ * else spec 013's requester, while their account is on. None for work nobody asked for, and none for a session with a chat
+ * behind it that is not the operator's own.
  */
 export function depositPerson(db: Database, session: Session): string | undefined {
   const standing = sessionStanding(db, session.id, session.employee);
-  if (standing.kind === "stray") return undefined;
+  if (standing.kind === "stray" || chatClosed(db, session.id)) return undefined;
   const person = standing.kind === "personal" ? standing.person : requesterOf(db, session.id)?.person;
   if (person === undefined) return undefined;
   return accountIsOn(db, person) ? person : undefined;

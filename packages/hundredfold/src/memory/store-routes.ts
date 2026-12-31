@@ -135,7 +135,8 @@ function personalTarget({ call, session, scope }: SessionCall): Target {
 function unmarkedTarget(asked: SessionCall, name: string | undefined): Target {
   const { call, scope } = asked;
   if (name === PERSONAL) return personalTarget(asked);
-  const store = name === undefined ? scope.writeStore! : namedAmong(asked, name, [scope.writeStore, ...scope.mayName, ...scope.privates]);
+  const own = scope.writeHidden ? null : scope.writeStore;
+  const store = name === undefined ? scope.writeStore! : namedAmong(asked, name, [own, ...scope.mayName, ...scope.privates]);
   return { store, rule: name === undefined ? scope.rule : "named", deposit: isPrivateStore(call.db, store) };
 }
 

@@ -103,6 +103,7 @@ import { rejectCrossOriginUpgrade, rejectPtyUpgrade, rejectUnverifiedIdentifiedU
 import { requestPerson } from "../accounts/request-account.js";
 import { isReadBy, operatorMessages, socketReader } from "../calendar/privacy/feed.js";
 import { memoryMessages, setMemoryEmitter } from "../memory/live.js";
+import { LEGACY_ENABLED } from "../shared/connector-config.js";
 import { routeConnectorMessage } from "./connector-route.js";
 import { behindRequest } from "../calendar/privacy/session-people.js";
 import { CALLER_SESSION_HEADER, prepareSessionCapabilityKey, TOOL_CALL_HEADER } from "../mcp/identity.js";
@@ -319,13 +320,6 @@ export interface NormalizedConnector {
 }
 
 /** When a legacy top-level connector counts as configured. */
-const LEGACY_ENABLED: Record<string, (config: any) => boolean> = {
-  slack: (config) => Boolean(config.appToken && config.botToken),
-  discord: (config) => Boolean(config.botToken),
-  telegram: (config) => Boolean(config.botToken),
-  whatsapp: () => true,
-};
-
 /**
  * Flatten both config forms into one list: the legacy top-level connectors
  * (`connectors.slack`, …) become instances whose id defaults to their type,

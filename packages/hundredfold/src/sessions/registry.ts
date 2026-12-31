@@ -6,6 +6,7 @@ export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } fr
 import { markDelivery } from "../calendar/privacy/marks.js";
 import { peopleOfDelivery, recordWriters } from "../calendar/privacy/people-writes.js";
 import { startPeople } from "../calendar/privacy/session-people.js";
+import { chatsOf, isChatToken, startChats } from "../calendar/privacy/session-chats.js";
 import { markPersonalEmployeeSession } from "../calendar/privacy/personal-employee-marks.js";
 import type { AccountPick } from "../shared/fallback-chain-wire.js";
 import { CALLBACK_DELIVERY_SELECT } from "./callback-delivery-query.js";
@@ -636,6 +637,8 @@ export function createSession(opts: CreateSessionOpts & { prompt?: string; porta
     markPersonalEmployeeSession(db, id, opts.employee);
     // Everybody behind it, in the same write: a way of starting one that names nobody leaves no row, which reaches no personal employee.
     if (opts.people) startPeople(db, id, opts.people);
+    // The chats behind a parent are behind what it makes, whether or not the start named its people.
+    if (opts.parentSessionId) startChats(db, id, chatsOf(db, opts.parentSessionId));
     // Held or not is settled by the write that makes the session, so no session exists that is held and does not say so.
     const held = opts.held ?? heldGrantForEmployee(db, opts.employee);
     if (held) recordHold(db, id, held, now);
@@ -3228,7 +3231,9 @@ export function claimSessionDelivery(
   const nowMs = Date.now();
   // Everybody behind what it says is kept on the row too, so that it is judged again, by them, when it is carried out.
   const behind = peopleOfDelivery(database, identity, input.behind);
-  const payload = { ...input.payload, behind: [...behind] };
+  // People and chats are kept apart here too: an older release judges a queued delivery by `behind` alone.
+  const chats = behind.filter(isChatToken);
+  const payload = { ...input.payload, behind: behind.filter((token) => !isChatToken(token)), ...(chats.length ? { chats } : {}) };
   // A claim and the mark it carries are one write: a delivery that could not be marked is not claimed.
   const claim = database.transaction(() => { const inserted = database.prepare(`
     INSERT INTO callback_deliveries (

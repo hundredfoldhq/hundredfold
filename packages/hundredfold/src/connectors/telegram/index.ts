@@ -386,6 +386,7 @@ export class TelegramConnector implements Connector {
         channel: String(telegramMsg.chat.id),
         user: username,
         userId: String(userId ?? "unknown"),
+        ...(telegramMsg.chat.type === "private" && userId === telegramMsg.chat.id ? { directSender: String(userId) } : {}),
         text: messageText,
         // A forwarded message is somebody else's words.
         typedText: isForwarded(telegramMsg) ? undefined : messageText,

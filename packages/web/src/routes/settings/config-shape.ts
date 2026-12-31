@@ -10,6 +10,8 @@ export interface ConnectorInstance {
   employee?: string | null
   botToken?: string | null
   allowFrom?: string | string[] | number[]
+  /** The operator's own account id on this app. */
+  operatorId?: string | number | null
   guildId?: string | null
   channelId?: string | null
   appToken?: string | null
@@ -42,23 +44,27 @@ export interface Config {
   }
   connectors?: {
     slack?: {
+      operatorId?: string | number | null
       appToken?: string | null
       botToken?: string | null
       allowFrom?: string | string[]
       ignoreOldMessagesOnBoot?: boolean
     }
     discord?: {
+      operatorId?: string | number | null
       botToken?: string | null
       allowFrom?: string | string[]
       guildId?: string | null
       channelId?: string | null
     }
     telegram?: {
+      operatorId?: string | number | null
       botToken?: string | null
       allowFrom?: number[]
       ignoreOldMessagesOnBoot?: boolean
     }
     whatsapp?: {
+      operatorId?: string | number | null
       authDir?: string | null
       allowFrom?: string[]
     }

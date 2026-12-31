@@ -108,6 +108,19 @@ CREATE TABLE IF NOT EXISTS session_people (
   PRIMARY KEY (session_id, person)
 )`;
 
+/**
+ * The chat apps' chats behind a session, beside its people (specs/017-memory-stores, "chat apps"): `chat:shared`, or
+ * `chat:<connector id>:<sender id>` for a one-to-one chat. Rows are only added. Not in `session_people`, whose tokens a
+ * released build checks at start and would refuse. A new table: nothing existing changes.
+ */
+export const SESSION_CHATS_TABLE_DDL = `
+CREATE TABLE IF NOT EXISTS session_chats (
+  session_id TEXT NOT NULL,
+  chat       TEXT NOT NULL,
+  added_at   TEXT NOT NULL,
+  PRIMARY KEY (session_id, chat)
+)`;
+
 export const PRIVACY_TABLES: ReadonlyArray<{ name: string; tableDdl: string; ddl: string }> = [
   {
     name: "board_privacy",

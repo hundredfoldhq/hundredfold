@@ -142,7 +142,7 @@ describe("the Memory section", () => {
     const { memoryNotice, memorySection } = await import("../instructions.js");
     const scope = {
       writeStore: null, rule: "unavailable", noMemory: "dedicated", because: "", recall: [], mayName: [], privates: [], marked: false,
-      writeHidden: false, todoId: null, refusalStore: null,
+      writeHidden: false, closed: false, todoId: null, refusalStore: null,
     } as const;
     const why = "Memory is not available to this session, because it works on a Todo of a dedicated department that is not its own.";
     const none = { scope: { ...scope, recall: [], mayName: [], privates: [], received: [] }, name: (store: string) => store };

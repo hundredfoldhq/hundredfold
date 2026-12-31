@@ -1,6 +1,7 @@
 import { personalEmployeeJobRefusal } from "../calendar/privacy/personal-employees.js";
 import { addressedSessionKey, leadingAddress } from "../connectors/shared/address.js";
 import { isCommand } from "../connectors/slack/threads.js";
+import { operatorReachesOwnAgent } from "../sessions/scoped-connector.js";
 import { removeSpentDownloads } from "../sessions/turn/superseded.js";
 import { initDb } from "../shared/db.js";
 import { logger } from "../shared/logger.js";
@@ -15,14 +16,18 @@ export type Addressed = { employee: Employee; msg: IncomingMessage } | { unreach
 
 type Refusal = Exclude<Addressed, { msg: IncomingMessage }>;
 
-/** The employee of that name whom a connector may reach. Scoped employees and a person's own agents are not among them. */
-function reachable(name: string, roster: ReadonlyMap<string, Employee>): Employee | undefined {
+/**
+ * The employee of that name whom this message may reach. Scoped employees are not among them, and a person's own agents
+ * only for the operator naming their own from their one-to-one chat.
+ */
+function reachable(msg: IncomingMessage, name: string, roster: ReadonlyMap<string, Employee>): Employee | undefined {
   let employee = roster.get(name);
   if (!employee) {
     const alike = [...roster.values()].filter((candidate) => String(candidate.name).toLowerCase() === name.toLowerCase());
     if (alike.length === 1) employee = alike[0];
   }
-  if (!employee || scopedDepartmentOf(employee.name) || personalEmployeeJobRefusal(initDb(), employee.name)) return undefined;
+  if (!employee || scopedDepartmentOf(employee.name)) return undefined;
+  if (personalEmployeeJobRefusal(initDb(), employee.name) && !operatorReachesOwnAgent(msg, String(employee.name))) return undefined;
   // An employee file may name a number, which a session and a sent message would record as another name.
   return { ...employee, name: String(employee.name) };
 }
@@ -36,7 +41,7 @@ export function addressedTo(msg: IncomingMessage, roster: ReadonlyMap<string, Em
   if (!typed && msg.lookupFailed) return { unknown: true };
   const name = typed?.name ?? msg.answersEmployee;
   if (!name) return undefined;
-  const employee = reachable(name, roster);
+  const employee = reachable(msg, name, roster);
   if (!employee) return { unreachable: name, typed: !!typed };
   // An album's other parts are told the address but do not carry it in their own text.
   const own = typed && msg.text.startsWith(msg.addressText!) ? typed.length : 0;

@@ -45,11 +45,18 @@ WhatsApp identifies some contacts by an internal ID that ends in `@lid` in place
 behind that ID and matches it against your list. If WhatsApp has not supplied the number, the message is refused and **Activity**
 says why.
 
+## Private memory
+
+Your "Message yourself" chat can use private memory with nothing to set. If you also write to the linked number from another
+phone, set `operatorId` to that phone's number, in the same form as `allowFrom`. See
+[Say which account is yours](connectors.md#say-which-account-is-yours).
+
 ## Settings
 
 | Key | What it does | Default |
 |---|---|---|
 | `allowFrom` | Who may write to it, besides you | Nobody |
+| `operatorId` | Your second number, whose chat may use private memory | None |
 | `authDir` | Where the link to your account is kept | `~/.hundredfold/.whatsapp-auth` |
 | `employee` | The agent that answers | The main assistant |
 

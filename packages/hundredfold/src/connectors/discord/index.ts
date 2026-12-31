@@ -1,4 +1,5 @@
 import {
+  ChannelType,
   Client,
   GatewayIntentBits,
   Partials,
@@ -266,6 +267,8 @@ export class DiscordConnector implements Connector {
       thread: message.channel.isThread() ? message.channel.id : undefined,
       user: message.author.username,
       userId: message.author.id,
+      // Not `isDMBased()`: that is true of a group DM too.
+      ...(message.channel.type === ChannelType.DM ? { directSender: message.author.id } : {}),
       text: message.content,
       typedText: message.content,
       attachments: attachments.map((a) => ({

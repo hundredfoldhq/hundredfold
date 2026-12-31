@@ -4,6 +4,7 @@
  * the company. A mark only restricts: what may be read is spec 013's membership answer, marked or not.
  */
 import type { Database } from "better-sqlite3";
+import { chatClosed } from "../calendar/privacy/chat-access.js";
 import { boardsOfSession, inMarkOrder, markedBoards, ownPersonalBoardOf } from "../calendar/privacy/marks.js";
 import { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { privateBoards, Visibility } from "../calendar/privacy/readable.js";
@@ -34,6 +35,8 @@ interface ScopeRules {
   marked: boolean;
   /** It may not be told its write store's name: it writes there and is not a member (FR-005b). */
   writeHidden: boolean;
+  /** A chat behind it is not the operator's own, so it reads no private store (FR: chat apps). Its writes go where they did. */
+  closed: boolean;
   /**
    * The private stores whose content it has been handed and may read, which a notice can say it received. A person's own
    * board is not one for their own agent, which carries that mark from the start, nor is a board only its Todo's link
@@ -62,21 +65,34 @@ interface Applying {
   department: string | null;
 }
 
+/** Which boards a session is a member for, and which of their stores it may read. */
+interface Reads {
+  /** Spec 013's membership answer, and for a scoped session its own department's alone. What chooses the write store. */
+  member: (department: string) => boolean;
+  /** Membership, less every private store for a session closed by a chat. */
+  mayRead: (department: string) => boolean;
+  closed: boolean;
+}
+
 /**
  * Whether the session may read a board's store: spec 013's membership answer, and for a scoped session its own
- * department's alone, whatever the person it acts for may read.
+ * department's alone, whatever the person it acts for may read. A chat behind it that is not the operator's own closes
+ * every private store to it, and changes nothing of where it writes.
  */
-function reads(db: Database, session: Session): (department: string) => boolean {
+function reads(db: Database, session: Session): Reads {
   const visibility = new Visibility(db, { kind: "session", sessionId: session.id, employee: session.employee ?? null });
   const scoped = sessionScopeDepartment(session);
-  return (department) => (!scoped || department === scoped) && visibility.canReadBoard(department);
+  const member = (department: string): boolean => (!scoped || department === scoped) && visibility.canReadBoard(department);
+  const closed = chatClosed(db, session.id);
+  const mayRead = closed ? (department: string): boolean => member(department) && !isPrivateStore(db, boardStore(department)) : member;
+  return { member, mayRead, closed };
 }
 
 /**
  * Rules 2 to 5. Rule 3's board is the one pinned, whatever has become of the Todo since. A rule that gives a private
  * store the session may not read does not apply (FR-005a).
  */
-function applyingRule(db: Database, session: Session, { counts, board }: Pinned, mayRead: (department: string) => boolean): Applying {
+function applyingRule(db: Database, session: Session, { counts, board }: Pinned, member: (department: string) => boolean): Applying {
   const scoped = sessionScopeDepartment(session);
   if (scoped) return { rule: "scope", department: scoped };
   const own = session.employee ? employeeDepartment(session.employee) : undefined;
@@ -85,7 +101,7 @@ function applyingRule(db: Database, session: Session, { counts, board }: Pinned,
     ...(own ? [{ rule: "employee" as const, department: own }] : []),
   ];
   const open = ({ department }: Applying): boolean =>
-    department === null || !isPrivateStore(db, boardStore(department)) || mayRead(department);
+    department === null || !isPrivateStore(db, boardStore(department)) || member(department);
   return rules.find(open) ?? { rule: "default", department: null };
 }
 
@@ -106,7 +122,7 @@ const NO_MEMORY_BECAUSE: Record<NoMemory, string> = {
 
 const withoutMemory = (noMemory: NoMemory, refusalBoard: string, marked: boolean, todoId: string | null): SessionScope => ({
   writeStore: null, rule: "unavailable", noMemory, because: NO_MEMORY_BECAUSE[noMemory],
-  recall: [], mayName: [], privates: [], marked, writeHidden: false, received: [], todoId, refusalStore: boardStore(refusalBoard),
+  recall: [], mayName: [], privates: [], marked, writeHidden: false, closed: false, received: [], todoId, refusalStore: boardStore(refusalBoard),
 });
 
 function reason({ rule, department }: Applying, todoId: string | null): string {
@@ -124,6 +140,7 @@ interface Ruled {
   store: StoreId;
   privates: StoreId[];
   mayRead: (department: string) => boolean;
+  closed: boolean;
   todoId: string | null;
 }
 
@@ -133,7 +150,7 @@ interface Ruled {
  * off takes nothing, so it is never the one. It recalls those of them it may read, then
  * what it could before that is not private.
  */
-function markedScope({ db, session, store, privates, mayRead, todoId }: Ruled, marks: string[]): SessionScope {
+function markedScope({ db, session, store, privates, mayRead, closed, todoId }: Ruled, marks: string[]): SessionScope {
   const held = new MarkedSession(db, session.id, marks, () => orgRegistry().keys());
   const taking = inMarkOrder(db, session.id, marks).find((board) => held.mayWrite(board) && !isOwnerOff(db, boardStore(board)));
   const writeStore = taking === undefined ? null : boardStore(taking);
@@ -144,7 +161,7 @@ function markedScope({ db, session, store, privates, mayRead, todoId }: Ruled, m
   const rules = {
     received: first.length ? receivedStores(db, session, mayRead) : [],
     because: "this session works with private content", noMemory: null, rule: "mark" as const,
-    recall: [...new Set([...first, ...readable, ...shared, COMPANY_STORE])], mayName: [], privates, marked: true, writeHidden, todoId,
+    recall: [...new Set([...first, ...readable, ...shared, COMPANY_STORE])], mayName: [], privates, marked: true, writeHidden, closed, todoId,
     refusalStore: writeStore ?? boardStore(marks[0]!),
   };
   return writeStore === null ? { ...rules, writeStore } : { ...rules, writeStore };
@@ -157,13 +174,21 @@ function receivedStores(db: Database, session: Session, mayRead: (department: st
   return inMarkOrder(db, session.id, handed).map(boardStore);
 }
 
-/** A session with no mark. A private store it writes to is not recalled until it names it (FR-005a). */
-function unmarkedScope({ db, applying, store, privates, todoId }: Ruled): SessionScope {
+/** What `because` says of a private store a chat keeps the session from being told of. */
+const CLOSED_BECAUSE = "this session's private memory is closed to a chat behind it";
+
+/**
+ * A session with no mark. A private store it writes to is not recalled until it names it (FR-005a). One closed by a chat
+ * may not name it either, and is not told which it is.
+ */
+function unmarkedScope({ db, applying, store, privates, closed, todoId }: Ruled): SessionScope {
   const others = store === COMPANY_STORE ? [] : [COMPANY_STORE];
+  const isPrivate = isPrivateStore(db, store);
+  const writeHidden = closed && isPrivate;
   return {
-    writeStore: store, rule: applying.rule, noMemory: null, because: reason(applying, todoId),
-    recall: isPrivateStore(db, store) ? others : [store, ...others], mayName: others, privates,
-    marked: false, writeHidden: false, received: [], todoId, refusalStore: store,
+    writeStore: store, rule: applying.rule, noMemory: null, because: writeHidden ? CLOSED_BECAUSE : reason(applying, todoId),
+    recall: isPrivate ? others : [store, ...others], mayName: others, privates,
+    marked: false, writeHidden, closed, received: [], todoId, refusalStore: store,
   };
 }
 
@@ -172,13 +197,13 @@ export function sessionScope(db: Database, session: Session): SessionScope | nul
   if (isHeldSession(session.id)) return null;
   const pinned = pinnedTodo(db, session.id);
   const { todoId } = pinned;
-  const mayRead = reads(db, session);
-  const applying = applyingRule(db, session, pinned, mayRead);
+  const { member, mayRead, closed } = reads(db, session);
+  const applying = applyingRule(db, session, pinned, member);
   const marks = boardsOfSession(db, session.id);
   const dedicated = dedicatedElsewhere(applying, pinned);
   if (dedicated !== undefined) return withoutMemory("dedicated", marks[0] ?? dedicated, marks.length > 0, todoId);
   const ruled: Ruled = {
-    db, session, applying, mayRead, todoId,
+    db, session, applying, mayRead, closed, todoId,
     store: applying.department === null ? COMPANY_STORE : boardStore(applying.department),
     privates: [...privateBoards(db).keys()].filter(mayRead).sort().map(boardStore),
   };

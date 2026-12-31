@@ -35,6 +35,8 @@ An entry is always one line: line breaks, other control characters and text-dire
 (`\n`, `\u2028`), so no text can pass for another entry or for the words around it. The store's name is read from
 `GET /scope`.
 
+The tool changes nothing for a chat app: which stores it reaches is the gateway's answer for the session (FR-049).
+
 A missing field is named by the tool. Other errors are the gateway's text. `edit` and `archive`
 read the version themselves; on `409` they answer with the current text.
 

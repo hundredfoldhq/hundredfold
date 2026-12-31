@@ -2,6 +2,8 @@
  * What a Telegram reply quotes is a hand-over (FR-036): the chat that is given the words is marked with the private boards
  * their sender handed on when it sent them, before its turn starts, or it is not given them.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Connector, EngineRunOpts } from "../../shared/types.js";
 import type { MemoryWorld } from "./api-world.js";
@@ -65,7 +67,7 @@ async function startGateway() {
     /** Write in the chat, as a reply to a message of the bot's when given one, and answer the last message it then posted. */
     async say(text: string, to?: { id: number; text: string }) {
       await handlers.message!({
-        message_id: nextMessage++, date: Math.floor(Date.now() / 1000), chat: { id: 42, type: "group" }, from: { id: 1, username: "sender" }, text,
+        message_id: nextMessage++, date: Math.floor(Date.now() / 1000), chat: { id: 42, type: "private" }, from: { id: 42, username: "sender" }, text,
         ...(to ? { reply_to_message: { message_id: to.id, text: to.text } } : {}),
       });
       await Promise.all(routed);
@@ -85,6 +87,9 @@ async function startGateway() {
 
 beforeAll(async () => {
   w = await (await import("./api-world.js")).startMemoryWorld();
+  // The chat is the operator's own one-to-one chat: from any other, private memory is closed (chat-access.test.ts).
+  fs.writeFileSync(path.join(process.env.HUNDREDFOLD_HOME!, "config.yaml"),
+    "engines:\n  claude: {}\nconnectors:\n  telegram:\n    botToken: \"123456:ABC-DEF\"\n    operatorId: 42\n");
   p = await (await import("./private-world.js")).privateWorld(w);
   registry = await import("../../sessions/registry.js");
 }, 60_000);

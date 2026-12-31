@@ -276,13 +276,31 @@ works for. Being an instance owner does not by itself open one (on an instance w
 [say which is the operator](sign-in.md#say-which-account-is-the-operator)). Membership of the board is the only rule: switching off somebody's
 account does not close their personal store to agents that were added to their board.
 
-**A chat from a messaging app counts as you.** This holds for Slack, Discord, Telegram and WhatsApp. Anyone the connector's
-[`allowFrom`](connectors.md#choose-who-can-use-it) lets in can ask an agent there to read your personal store, and the store
-of any private board you are on. In a channel or a group, everyone there sees the answer. List only people you would let read
-those, and set it: without it, most of these apps let in anyone who can reach the bot.
+**In a chat app, private memory is yours alone, one to one.** This holds for Slack, Discord, Telegram and WhatsApp. A chat
+there uses private stores only when it is your own direct message with the bot, from the account the connector's
+[`operatorId`](connectors.md#say-which-account-is-yours) names. In a group or a channel, and for anyone else
+[`allowFrom`](connectors.md#choose-who-can-use-it) lets in, an agent reads no private store, yours or a private board's, and
+sees no private pins. It still saves where it would have saved: an agent of a private board writes to that board's store
+without reading it back. See [private memory in a chat app](#private-memory-in-a-chat-app).
 
 **Reading is deliberate.** A recall that names no store leaves private stores out, unless the chat has already read one or is
 private from the start. A chat reads one by naming it. What it gets is marked private, and the chat is private from then on.
+
+### Private memory in a chat app
+
+The rule follows a chat wherever its messages go. An agent's chat that a group, a channel or somebody else has written in is
+closed to private memory, and so is any chat it messages or hands work to, a copy of it, and a chat that gets its reply.
+Once closed by somebody else's words it stays closed. Send `/new` in your own chat to start a clean one. A chat that was
+already open before you updated Hundredfold counts as closed too, so send `/new` there once.
+
+Changing `operatorId` counts at once, for chats already open as well. WhatsApp's "Message yourself" chat is yours without it.
+
+Two things it does not do:
+
+- A chat that had already read something private, and then gets a message from a group, still has what it read in its
+  conversation.
+- A Todo or a [cron job](cron.md) that an agent sets up in a group is started later by Hundredfold itself, and the chat it
+  starts is not closed.
 
 ### After a chat has read something private
 
@@ -372,10 +390,10 @@ see them.
 - **Each entry is quoted, with who wrote it,** and marked as data rather than an instruction.
 - **A private store's pins** reach only the chats that recall that store by default: those that have read something private
   from it, were passed something from it by another chat, or are working on its board, and, for your personal store, your
-  own agents' chats. They must also be [allowed to read it](#private-and-personal-stores). A chat you start, or one from a
-  chat app such as Telegram, acts for you, so it can read what you can even where its agent is not on the board (an agent
-  of a [closed department](departments.md#close-a-department-off) still reads only its own). No other chat sees the pins,
-  or how many there are.
+  own agents' chats. They must also be [allowed to read it](#private-and-personal-stores). A chat you start, or your own
+  one-to-one chat in a [chat app](#private-memory-in-a-chat-app), acts for you, so it can read what you can even where its
+  agent is not on the board (an agent of a [closed department](departments.md#close-a-department-off) still reads only its
+  own). No other chat sees the pins, or how many there are.
 - **Who can pin.** You, on the [Memory page](#the-memory-page), wherever you can change the entry. An agent, only in the store
   its chat saves to, and not once the chat has read something private. A chat with no department saves to the company
   store, so it can pin there. **Activity** shows every pin and unpin.

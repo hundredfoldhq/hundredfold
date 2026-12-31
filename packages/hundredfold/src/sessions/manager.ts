@@ -68,6 +68,8 @@ export interface RouteOptions {
    * session, which reaches no personal employee, and adds none to an existing one.
    */
   behind?: Behind;
+  /** `employee` was named by the message itself, not bound to its connector. */
+  addressed?: boolean;
 }
 
 export function mergeTransportMeta(
@@ -151,11 +153,11 @@ export class SessionManager {
   }
 
   async route(msg: IncomingMessage, connector: Connector, opts: RouteOptions = {}): Promise<{ sessionId: string } | void> {
-    if (await this.handleCommand(msg, connector, opts.employee)) return;
+    if (await this.handleCommand(msg, connector, opts.employee, opts.behind)) return;
     // After the commands, which match on exactly what the sender wrote.
     const written = msg.text;
     msg = noteAttachments(msg);
-    if (refusePersonalEmployeeSession(msg, opts.employee?.name, connector)) return;
+    if (refusePersonalEmployeeSession(msg, opts.employee?.name, connector, opts.addressed)) return;
 
     let session = getSessionBySessionKey(msg.sessionKey);
     if (!session && refuseScopedConnectorSession(msg, opts.employee?.name, connector)) return;
@@ -329,7 +331,8 @@ export class SessionManager {
     }
   }
 
-  async handleCommand(msg: IncomingMessage, connector: Connector, employee?: Employee): Promise<boolean> {
+  /** `behind`: who and what chat the command came from, for one that starts work. */
+  async handleCommand(msg: IncomingMessage, connector: Connector, employee?: Employee, behind?: Behind): Promise<boolean> {
     const text = msg.text.trim();
     const target = connector.reconstructTarget(msg.replyContext);
     target.messageTs ??= msg.messageId;
@@ -413,7 +416,7 @@ export class SessionManager {
     }
 
     if (text.startsWith("/cron")) {
-      return this.handleCronCommand(text, connector, target);
+      return this.handleCronCommand(text, connector, target, behind);
     }
 
     return false;
@@ -458,7 +461,7 @@ export class SessionManager {
     }
   }
 
-  private async handleCronCommand(text: string, connector: Connector, target: Target): Promise<boolean> {
+  private async handleCronCommand(text: string, connector: Connector, target: Target, behind?: Behind): Promise<boolean> {
     const [_, subcommand = "", ...rest] = text.split(/\s+/);
     const arg = rest.join(" ").trim();
 
@@ -481,7 +484,7 @@ export class SessionManager {
         await connector.replyMessage(target, "Usage: /cron run <job-id-or-name>");
         return true;
       }
-      const job = await triggerCronJob(arg);
+      const job = await triggerCronJob(arg, behind);
       await connector.replyMessage(
         target,
         job ? `Triggered cron job "${job.name}".` : `Cron job "${arg}" not found.`,

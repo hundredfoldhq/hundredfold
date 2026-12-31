@@ -15,16 +15,17 @@ import type { SessionScope } from "./scope.js";
 /** Opens the record of a conversation that was told the session is marked. */
 const MARKED = "m:";
 
-type Judged = Pick<SessionScope, "writeStore" | "recall" | "mayName" | "marked">;
+type Judged = Pick<SessionScope, "writeStore" | "recall" | "mayName" | "marked" | "closed">;
 
 const storesHash = ({ writeStore, recall, mayName }: Judged): string =>
   createHash("sha256").update(JSON.stringify([writeStore, recall, mayName])).digest("hex").slice(0, 16);
 
 /** What a change is judged on: the stores, or that there are none. */
-const scopeHash = (scope: Judged): string => `${scope.marked ? MARKED : ""}${storesHash(scope)}`;
+/** Said only when it is closed, so that what every other conversation was told stays as it was recorded. */
+const scopeHash = (scope: Judged): string => `${scope.marked ? MARKED : ""}${scope.closed ? "closed:" : ""}${storesHash(scope)}`;
 
 /** The stores' hash of a scope with no memory, which was told nothing of how to reach it. */
-const NO_MEMORY_HASH = storesHash({ writeStore: null, recall: [], mayName: [], marked: false });
+const NO_MEMORY_HASH = storesHash({ writeStore: null, recall: [], mayName: [], marked: false, closed: false });
 
 /** Conversation id to hash. Anything that cannot be read is nothing told. */
 function readTold(sessionId: string): Record<string, string> {

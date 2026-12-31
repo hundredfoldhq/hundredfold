@@ -52,7 +52,8 @@ personal board included. Nobody else can start it, message it or give it work.
 ![The Agents on Personal dialog, listing one agent with Change and Remove buttons and an Add an agent button](../assets/docs/private-boards-agents.png)
 
 - You start it, or your other personal agents do. A board hook on your personal board, a repeating Todo there and your calendar's scheduler
-  can too. Cron jobs, connectors and [Auto-Dispatch](auto-dispatch.md) never do.
+  can too. Cron jobs and [Auto-Dispatch](auto-dispatch.md) never do. A chat app does only when you name the agent in your own
+  [one-to-one Telegram chat](connectors.md#say-which-account-is-yours).
 - It can talk to the company's agents and tell them what they need to help you. How much it tells them is up to its instructions.
 - Its description is kept out of the app for everyone else. Its name is not.
 
@@ -117,7 +118,8 @@ Opening a private board opens its store too: chats of that department then recal
 - **An agent repeating what it read.** It is asked not to, and nothing checks.
 - **An agent answering in a chat app.** Its answers go to the Telegram, Slack, Discord or WhatsApp chat it was asked in, private
   content included, for whoever is in that chat. That can be somebody who can't open the agent's chat in Hundredfold. See
-  [Write to one agent](connectors.md#write-to-one-agent).
+  [Write to one agent](connectors.md#write-to-one-agent). Private *memory* is the exception: only
+  [your own one-to-one chat](memory.md#private-memory-in-a-chat-app) reads it.
 - **The log, custom apps and the terminal.** These are not sorted by board, and instance owners can open them.
 - **What a chat was told while the board was open.** Making a board private closes the chats of its Todos. A chat whose Todo had
   already moved to another board stays open, with whatever it was told. A chat that was closed opens again if its Todo later moves

@@ -79,6 +79,11 @@ What the permissions are for:
 3. In **Settings > Connectors**, press **Reload**.
 4. Send the app a direct message in Slack. It answers in a thread under your message.
 
+## Your own direct message
+
+Set `operatorId` to your member ID. Then your direct message with the app can use private memory. A channel, a group message
+and a reaction never can. See [Say which account is yours](connectors.md#say-which-account-is-yours).
+
 ## Use it in a channel
 
 Invite the app to the channel, then mention it: `@Hundredfold what changed this week?` It answers in a thread. Reply in that thread

@@ -551,6 +551,11 @@ export interface IncomingMessage {
   thread?: string;
   user: string;
   userId: string;
+  /**
+   * The sender's id, set only where the connector can tell the message is from a one-to-one chat with them (`self` for
+   * WhatsApp's note-to-self chat). Absent: a group, a channel or a chat it cannot tell, which counts as shared.
+   */
+  directSender?: string;
   text: string;
   /** The part of `text` its sender wrote. What the connector quotes or describes is left out, and the engine reads it as plain text. */
   typedText?: string;
@@ -764,6 +769,8 @@ export interface SessionDeliveryPayload {
   reachRunningTurn?: true;
   /** Everybody behind what it says, as `session_people` keeps them, set when the delivery is claimed (call C85). */
   behind?: string[];
+  /** The chats behind it (`chat:` tokens), kept apart from `behind` for an older release's sake. */
+  chats?: string[];
 }
 
 export interface SessionDelivery extends SessionDeliveryIdentity {
@@ -987,6 +994,8 @@ export interface SlackConnectorConfig {
   botToken: string;
   allowFrom?: string | string[];
   ignoreOldMessagesOnBoot?: boolean;
+  /** The operator's own account id here. Only its one-to-one chat may use private memory and reach the operator's own agents. */
+  operatorId?: string;
 }
 
 export interface DiscordConnectorConfig {
@@ -997,6 +1006,8 @@ export interface DiscordConnectorConfig {
   botToken?: string;
   allowFrom?: string | string[];
   ignoreOldMessagesOnBoot?: boolean;
+  /** The operator's own account id here. Only its one-to-one chat may use private memory and reach the operator's own agents. */
+  operatorId?: string;
   guildId?: string;
   /** Only respond to messages in this channel */
   channelId?: string;
@@ -1010,6 +1021,8 @@ export interface TelegramConnectorConfig {
   botToken: string;
   allowFrom?: number[];
   ignoreOldMessagesOnBoot?: boolean;
+  /** The operator's own account id here. Only its one-to-one chat may use private memory and reach the operator's own agents. */
+  operatorId?: number | string;
   /** Let a message name the employee it is for, with `@<employee>` or a reply to them. Ignored when `employee` is set. */
   addressEmployees?: boolean;
   telegramAuth?: {
@@ -1029,6 +1042,8 @@ export interface WhatsAppConnectorConfig {
   /** Who besides your own note-to-self chat may message, as JIDs (e.g. "447700900000@s.whatsapp.net") — empty = nobody else */
   allowFrom?: string[];
   ignoreOldMessagesOnBoot?: boolean;
+  /** The operator's own account id here. Only its one-to-one chat may use private memory and reach the operator's own agents. */
+  operatorId?: string;
 }
 
 export interface ConnectorInstance {

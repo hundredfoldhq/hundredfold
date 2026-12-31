@@ -5,7 +5,7 @@ import type {
   HundredfoldConfig,
   Connector,
 } from "../shared/types.js";
-import { NOBODY_BEHIND, OPERATOR_BEHIND } from "../calendar/privacy/session-people.js";
+import { NOBODY_BEHIND, OPERATOR_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import { runCronJob } from "./runner.js";
 import { logger } from "../shared/logger.js";
 import type { SessionManager } from "../sessions/manager.js";
@@ -147,7 +147,7 @@ function scheduledFire(job: CronJob): (now: Date | "manual" | "init") => void {
   };
 }
 
-export async function triggerCronJob(idOrName: string): Promise<CronJob | undefined> {
+export async function triggerCronJob(idOrName: string, behind: Behind = OPERATOR_BEHIND): Promise<CronJob | undefined> {
   const job = findJob(idOrName);
   if (!job) return undefined;
   // Manual `/cron run <job>` is a human "run it now" — like the gateway's HTTP
@@ -155,7 +155,7 @@ export async function triggerCronJob(idOrName: string): Promise<CronJob | undefi
   // (runner defaults to a new per-call ISO). Only the scheduled TICK carries a
   // deterministic per-fire identity (GRS-003b-1).
   if (!deps) throw new Error("The scheduler has not started");
-  await runCronJob(job, deps.sessionManager, deps.getConfig(), deps.connectors, { emit: deps.emit, behind: OPERATOR_BEHIND });
+  await runCronJob(job, deps.sessionManager, deps.getConfig(), deps.connectors, { emit: deps.emit, behind });
   return job;
 }
 

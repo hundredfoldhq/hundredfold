@@ -53,6 +53,7 @@ import { DraftInput, EMPTY_ALLOW_LIST, ListInput } from "./draft-input"
 import { SecretInput } from "./secret-input"
 import { useInstanceIdentity } from "./use-instance-identity"
 import { TelegramUserIdsInput } from "./telegram-user-ids-input"
+import { OperatorIdRow } from "./operator-id-row"
 import {
   FIELD_CLASS,
   FieldBlock,
@@ -208,7 +209,7 @@ export default function SettingsPage() {
   }
 
   /** A change from a field that may be handed over late: it finds its instance by key. */
-  function patchInstance(pageKey: number, patch: Partial<Pick<ConnectorInstance, "id" | "allowFrom" | "botToken" | "appToken">>) {
+  function patchInstance(pageKey: number, patch: Partial<Pick<ConnectorInstance, "id" | "allowFrom" | "botToken" | "appToken" | "operatorId">>) {
     const instances = [...(configRef.current.connectors?.instances ?? [])]
     const at = instances.findIndex((instance) => instance.pageKey === pageKey)
     // Removed while the field was still being typed in.
@@ -674,6 +675,11 @@ export default function SettingsPage() {
                     emptyNote={EMPTY_ALLOW_LIST.anyone}
                   />
                 </FieldRow>
+                <OperatorIdRow
+                  type="slack"
+                  value={config.connectors?.slack?.operatorId}
+                  onCommit={(v) => updateConfig(["connectors", "slack", "operatorId"], v)}
+                />
                 <FieldRow label="Ignore Old Messages on Boot">
                   <ToggleSwitch
                     checked={config.connectors?.slack?.ignoreOldMessagesOnBoot ?? true}
@@ -701,6 +707,11 @@ export default function SettingsPage() {
                     emptyNote={EMPTY_ALLOW_LIST.discord}
                   />
                 </FieldRow>
+                <OperatorIdRow
+                  type="discord"
+                  value={config.connectors?.discord?.operatorId}
+                  onCommit={(v) => updateConfig(["connectors", "discord", "operatorId"], v)}
+                />
                 <FieldRow label="Guild ID">
                   <SettingsInput
                     value={config.connectors?.discord?.guildId ?? ""}
@@ -736,6 +747,11 @@ export default function SettingsPage() {
                     onCommit={(ids) => updateConfig(["connectors", "telegram", "allowFrom"], ids)}
                   />
                 </FieldRow>
+                <OperatorIdRow
+                  type="telegram"
+                  value={config.connectors?.telegram?.operatorId}
+                  onCommit={(v) => updateConfig(["connectors", "telegram", "operatorId"], v)}
+                />
                 <FieldRow label="Ignore Old Messages on Boot">
                   <ToggleSwitch
                     checked={config.connectors?.telegram?.ignoreOldMessagesOnBoot ?? true}
@@ -769,6 +785,11 @@ export default function SettingsPage() {
                   />
                 </FieldRow>
 
+                <OperatorIdRow
+                  type="whatsapp"
+                  value={config.connectors?.whatsapp?.operatorId}
+                  onCommit={(v) => updateConfig(["connectors", "whatsapp", "operatorId"], v)}
+                />
                 {config.connectors?.whatsapp && <WhatsAppStatus id="whatsapp" state={whatsAppStates.whatsapp} />}
 
                 {/* Connector Instances */}
@@ -882,6 +903,11 @@ export default function SettingsPage() {
                         ]}
                       />
                     </FieldRow>
+                    <OperatorIdRow
+                      type={instance.type ?? "discord"}
+                      value={instance.operatorId}
+                      onCommit={(v) => patchInstance(instanceKey, { operatorId: v })}
+                    />
                     {/* Type-specific fields */}
                     {(instance.type === "discord" || !instance.type) && (
                       <>

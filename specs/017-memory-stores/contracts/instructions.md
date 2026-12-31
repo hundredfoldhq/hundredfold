@@ -59,6 +59,16 @@ One with no write store is told "This session carries private content, so it has
 started on a Todo of a dedicated department it is no member of (FR-005c) gets one line in place of the list: "Memory is
 not available to this session, because it works on a Todo of a dedicated department that is not its own."
 
+A session with a chat behind it that is not the operator's own (FR-049) is told of no private store but one it writes to,
+never by name, and the last line after the recall line is:
+
+```text
+- Private memory is closed to this session, because a chat behind it is not the operator's own one-to-one chat. If it is the operator's own chat, the connector's `operatorId` setting opens it.
+```
+
+Its write line, where its store is private, is the one for a store it cannot read, followed by the sentence about store
+"company" where it may name that. Neither "No other store" nor "Once marked" is replaced by another line.
+
 Phase 5 adds `### Pinned` after those lines: the pinned entries of the stores the session recalls by default.
 
 ```text
@@ -116,7 +126,8 @@ starting with a fixed label so a transcript sync removes it (as `withoutPauseNot
 [Memory changed] You now write to Support, because that is your department. You recall from Support and Company.
 ```
 
-A session whose Todo's department was made dedicated is given the line of its section after the label. A marked
+A session closed by a chat (FR-049) has the section's "Private memory is closed to this session…" sentence at the end of
+its notice; one that opens again is told where it now writes and recalls. A session whose Todo's department was made dedicated is given the line of its section after the label. A marked
 session that may not read its write store is told:
 
 ```text

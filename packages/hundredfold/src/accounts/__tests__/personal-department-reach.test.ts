@@ -1076,7 +1076,7 @@ describe("every way of writing into a session records who wrote", () => {
     // A scheduled dispatch goes through the same start by the function it names, and says who armed it.
     expect(sourceOf("gateway/dispatch-schedule-fire.ts")).toMatch(/behind: caller\.kind === "session"/);
     // And the one door every connector message comes through, and the one place a session row is made.
-    expect(sourceOf("gateway/connector-route.ts")).toContain("behind: OPERATOR_BEHIND");
+    expect(sourceOf("gateway/connector-route.ts")).toContain("[...OPERATOR_BEHIND, chatToken(");
     expect(sourceOf("gateway/server.ts")).toContain("routeConnectorMessage(sessionManager");
     expect(sourceOf("board-walk/route-turn.ts")).toContain("behind: NOBODY_BEHIND");
     for (const file of ["gateway/spawn-session.ts", "gateway/terminal-api.ts", "gateway/todo-employee-session.ts", "gateway/todo-dispatch.ts", "sessions/manager.ts"]) {

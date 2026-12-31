@@ -1,5 +1,6 @@
 import { CONNECTOR_REQUESTER } from "../calendar/privacy/requesters.js";
-import { OPERATOR_BEHIND } from "../calendar/privacy/session-people.js";
+import { chatToken } from "../calendar/privacy/session-chats.js";
+import { OPERATOR_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
 import type { SessionManager, RouteOptions } from "../sessions/manager.js";
 import type { Connector, IncomingMessage, Employee } from "../shared/types.js";
 import { addressedTo, refuse, type Addressed } from "./connector-address.js";
@@ -7,7 +8,8 @@ import { logger } from "../shared/logger.js";
 
 /**
  * A connector's message goes into a session. Connectors are the operator's, so a session they open acts for the operator,
- * and the operator is behind whatever they write in (call C85).
+ * and the operator is behind whatever they write in (call C85). Which chat it came from is behind the session too: only
+ * the operator's own one-to-one chat may use private memory or reach the operator's own agents (`chat-access.ts`).
  *
  * `employee` is the one the connector is bound to, if it is, and takes every message. Otherwise a message that names one
  * of `roster` goes to that employee's own session, on a connector set to address employees.
@@ -19,7 +21,8 @@ export async function routeConnectorMessage(
   employee?: Employee,
   roster: ReadonlyMap<string, Employee> = new Map(),
 ): Promise<unknown> {
-  const options: RouteOptions = { requester: CONNECTOR_REQUESTER, behind: OPERATOR_BEHIND };
+  const behind: Behind = [...OPERATOR_BEHIND, chatToken(msg.connector, msg.directSender)];
+  const options: RouteOptions = { requester: CONNECTOR_REQUESTER, behind };
   if (employee) return manager.route(msg, connector, { ...options, employee });
   let addressed: Addressed | undefined;
   try {
@@ -31,5 +34,5 @@ export async function routeConnectorMessage(
   }
   if (!addressed) return manager.route(msg, connector, options);
   if (!("msg" in addressed)) return refuse(msg, addressed, connector);
-  return manager.route(addressed.msg, connector, { ...options, employee: addressed.employee });
+  return manager.route(addressed.msg, connector, { ...options, employee: addressed.employee, addressed: true });
 }

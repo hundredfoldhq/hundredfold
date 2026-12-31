@@ -152,3 +152,9 @@ nothing from memory: it is cut from the phase 3 branch.
 - [x] T043 [P] The Pinned section within its limit; sessions may pin and unpin in their own unmarked store through the tool (re-measure the budget); Activity shows it; private pins only in sessions marked for that store
 - [x] T044 [P] Docs: moving `state.md` lines to pinned entries; the note tools stay
 - [ ] T045 Principal: a session on each of two boards shows its own pins only; phase 5 to main
+
+## Chat apps
+
+- [x] T046 [Q] `operatorId` per connector, what each connector says of a message, the chats behind a session, private stores
+  closed to all but the operator's own one-to-one chat, their own agents reached from it on Telegram, settings and docs
+  (FR-048 to FR-052)

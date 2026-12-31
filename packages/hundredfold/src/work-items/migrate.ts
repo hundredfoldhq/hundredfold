@@ -15,7 +15,7 @@ import { SESSION_DETACHMENTS_DDL, SESSION_DETACHMENTS_TABLE_DDL } from "../sessi
 import { WORK_ITEM_SESSION_DETACHMENTS_DDL, WORK_ITEM_SESSION_DETACHMENTS_TABLE_DDL } from "./todo-detachments-schema.js";
 import { WORK_ITEM_QUIET_WATCH_DDL, WORK_ITEM_QUIET_WATCH_TABLE_DDL } from "./quiet-watch-rows.js";
 import { ACCOUNT_TABLES } from "../accounts/schema.js";
-import { PRIVACY_TABLES, privacyRowsAreSound } from "../accounts/privacy-schema.js";
+import { PRIVACY_TABLES, privacyRowsAreSound, SESSION_CHATS_TABLE_DDL } from "../accounts/privacy-schema.js";
 import { WORK_ITEM_RECOVERY_TABLES } from "./recovery.js";
 import { clearAutoKeptOnce, WORK_ITEM_KEPT_DDL } from "./kept.js";
 import { GOOGLE_SYNC_TABLES, GOOGLE_TABLES, googleRowsAreSound } from "../calendar/google/schema.js";
@@ -569,6 +569,7 @@ const REQUIRED_TABLE_SQL = new Map<string, string>([
   ...SERIES_PARENT_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ...MEMORY_TABLES.map((table) => [table.name, table.tableDdl] as [string, string]),
   ["connector_sent_messages", CONNECTOR_SENT_MESSAGES_TABLE_DDL],
+  ["session_chats", SESSION_CHATS_TABLE_DDL],
 ]);
 
 /** Tables added additively AFTER the v2 rebuild first shipped, in ship order. A v2 database whose
@@ -621,6 +622,7 @@ const V2_ADDITIVE_TABLES: ReadonlyArray<{ name: string; ddl: string }> = [
   SERIES_PARENT_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   MEMORY_TABLES.map((table) => ({ name: table.name, ddl: table.ddl })),
   [{ name: "connector_sent_messages", ddl: CONNECTOR_SENT_MESSAGES_TABLE_DDL }],
+  [{ name: "session_chats", ddl: `${SESSION_CHATS_TABLE_DDL};` }],
 );
 /**
  * Copy a shadow-column table's `approval_*` values into `work_item_approvals`,

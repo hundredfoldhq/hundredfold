@@ -51,6 +51,12 @@ The operator's recommendations were adopted as decisions (they can still be chan
 - Q: Does the private mark travel with a reply, or is the reply withheld? → A: it travels.
   Spec 013 already builds this; this feature reuses it.
 
+### Session 2026-12-31
+
+- Q: Where may an agent in a chat app use private memory? → A: only in a one-to-one chat with the operator, from the account
+  the settings name as theirs. Groups, and anyone else the connector lets in, get none. The operator can also reach their own
+  personal agents there (FR-048 to FR-052). This settles plan Q5.
+
 ### Session 2026-12-29
 
 Projects (spec 018) and private boards (spec 013) are on `main`, and the operator approved the build.
@@ -198,8 +204,8 @@ store, with a deposit into an empty store.
 ### User Story 6 - Reach a named employee from a connector (Priority: P3)
 
 A user sends a request from their phone to the agent it is for, without it passing through a shared
-coordinator session. Telegram only for now. Whether that may be one of their own agents, who alone read their personal store, is
-open (plan Q5); until it is answered they are refused, as today.
+coordinator session. Telegram only for now. The operator may name one of their own agents, who alone read their personal store,
+from their own one-to-one chat (FR-051); everywhere else those are refused.
 
 **Acceptance Scenarios**:
 
@@ -479,6 +485,29 @@ default, replacing state files read by hand.
     message's formatting, kept to one line and within the length limit, and left out of the text
     given with a reply. The main assistant's answers, `send_connector_message` and cron deliveries
     are not labelled. With the setting off or the connector bound, messages are unchanged.
+
+**Chat apps**
+
+- **FR-048**: In a chat app, a private store MUST be read only in the operator's own one-to-one chat: from the account the
+  connector's `operatorId` names, or WhatsApp's note-to-self chat. `operatorId` is never guessed from `allowFrom` or any
+  other setting, and unset or invalid means no chat of that connector counts. A connector that cannot tell that a message is
+  from a one-to-one chat MUST treat it as shared.
+- **FR-049**: The chats behind a session MUST be kept and MUST travel wherever its people do: spawn, delegation, message,
+  comment, reply, copy and attachment. A session with any chat behind it that is not the operator's own reads no private
+  store, by any route, and files nothing under `personal`. A session that came from a chat app with no chats recorded counts
+  as shared, and the first write into it does not change that. Which chat is the operator's is judged against the config on
+  each request.
+- **FR-050**: Closing reads MUST NOT move writes. Such a session writes where it would have, is told nothing of what that
+  store holds, and is not told the store's name when it is private.
+- **FR-051**: The operator's own one-to-one Telegram chat MUST reach the operator's own personal agents by `@<employee>`
+  and reply (FR-036). Another owner's and a member's agents, a connector's `employee`, and every other chat are refused. A
+  session with a chat behind it that is not the operator's own reaches no personal agent by message, spawn, delegation or
+  comment.
+- **FR-052**: No chat token MUST reach a column an older release copies into the people behind a session.
+
+**Known limits.** A chat that had read something private and then gets a message from a shared chat still has it in its
+conversation. A Todo or cron job an agent sets up in a shared chat is started later by the gateway itself, and what it starts
+has no chat behind it.
 
 **Memory page**
 

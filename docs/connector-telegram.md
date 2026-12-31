@@ -37,6 +37,11 @@ place for them.
 With `addressEmployees: true`, start a message with `@name` or reply to an agent's message to reach that agent. See
 [Write to one agent](connectors.md#write-to-one-agent).
 
+## Your own chat
+
+Set `operatorId` to your numeric user ID. Then your one-to-one chat with the bot can use private memory and, with
+`addressEmployees`, reach your own agents. See [Say which account is yours](connectors.md#say-which-account-is-yours).
+
 ## Voice messages
 
 Send a voice message, an audio file or a video message, and the agent gets it as text. This needs two things:

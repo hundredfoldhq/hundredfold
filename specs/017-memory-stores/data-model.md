@@ -174,7 +174,7 @@ when it carries none. `session_id` and `todo_id` in any row are null for a viewe
 `[writeStore, recall, mayName]`, so a change of rule, or of a board's name, that leaves the same stores says nothing. The hash of
 a marked session opens with `m:`, so a conversation that has heard it is marked is not told again what it received. An entry is
 written when a turn that carried the section or the notice settles without a failure. A value that cannot be read, and a
-conversation with no entry, count as not told. A turn taken while memory is off sets `told` to null.
+conversation with no entry, count as not told. A turn taken while memory is off sets `told` to null. The hash of a session closed by a chat (FR-049) has `closed:` after that, so it is told when it closes and when it opens.
 
 A session from before the feature, or one that had turns while memory was off, gets its row on its next turn, with
 `todo_counts` 0. Which links count is in plan §3.1.
@@ -239,6 +239,22 @@ Written only by a connector with `addressEmployees` on, whether or not memory is
 Primary key `(connector, bot, channel, message_id)`. The newest 1,000 rows of each
 `(connector, bot, channel)` are kept.
 
+## `session_chats`
+
+The chats behind a session (FR-049), beside its people in `session_people` (spec 013). Written whether or not memory is on.
+Rows are only added.
+
+| column | type | notes |
+|---|---|---|
+| `session_id` | TEXT NOT NULL | |
+| `chat` | TEXT NOT NULL | `chat:shared`, or `chat:<connector id>:<sender id>` for a one-to-one chat (`self` for WhatsApp's note-to-self) |
+| `added_at` | TEXT NOT NULL | |
+
+Primary key `(session_id, chat)`. A session whose source is `slack`, `discord`, `telegram` or `whatsapp` and that has no row
+counts as `chat:shared`. Chat tokens travel in the same lists as people and are split off where rows are written: none is
+stored in `session_people`, in a decision's `answered_behind`, or in a queued delivery's `behind` (its `chats` holds them).
+So a release without this table starts on a database that has it.
+
 ## Configuration
 
 ```yaml
@@ -255,4 +271,5 @@ child process, as the voice keys are (`G/shared/child-env.ts`). `enabled` with g
 or with no `url` or `apiKey`, is a config problem and memory stays off. A change needs no restart,
 but a running session keeps the tool list it started with.
 
-Connector routing is each connector's own setting, `addressEmployees: true`, default false.
+Connector routing is each connector's own setting, `addressEmployees: true`, default false. Each connector also takes
+`operatorId`, the operator's account id there (FR-048), with no default.

@@ -228,6 +228,7 @@ export class SlackConnector implements Connector {
       thread: threadTs,
       user: event.user,
       userId: event.user,
+      ...(isDirect ? { directSender: event.user } : {}),
       text: parentContext + typedText,
       typedText,
       ...files,

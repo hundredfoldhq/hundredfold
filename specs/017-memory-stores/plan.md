@@ -329,7 +329,7 @@ bank cannot turn memory on without it.
 - **Q3, answered 2026-12-30.** The mark refuses only memory writes outside the private store (FR-015).
   The first request asked for shared notes, other boards and messages to non-members to be refused as
   well; `main` has since dropped those checks for private boards.
-- **Q5, open.** May a connector message reach a person's own agent? `main` refuses it for every connector,
+- **Q5, answered 2026-12-31** (FR-051: the operator's own agents, from their own one-to-one chat). May a connector message reach a person's own agent? `main` refuses it for every connector,
   so nothing that can read a personal store can be reached from a phone. *Recommendation*: allow it for the
   operator's own agents, in a one-to-one chat, from a sender the connector's settings name as its owner,
   and nowhere else. M ships for the company's agents

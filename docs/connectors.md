@@ -37,6 +37,32 @@ A message from anyone else is ignored, with no reply.
 These people are not the same as [people with accounts](people.md). A connector has no viewer or collaborator role: someone is
 either allowed to talk to the agent or not.
 
+## Say which account is yours
+
+Set `operatorId` to your own account's ID on each connector you use yourself:
+
+```yaml
+connectors:
+  telegram:
+    botToken: "123456:ABC..."
+    allowFrom: [123456789]
+    operatorId: 123456789
+```
+
+You can fill in **Your account ID** in **Settings > Connectors** instead. It takes effect at once, with no reload.
+
+| App | What to put | How to find it |
+|---|---|---|
+| Slack | Your member ID, `"U0123ABCD"` | Your profile, then **Copy member ID** |
+| Discord | Your user ID, in quotes | Turn on **Developer Mode**, right-click your name, then **Copy User ID** |
+| Telegram | Your numeric user ID, not your `@name` | The number you list in `allowFrom` for yourself |
+| WhatsApp | Your number, `"447700900000@s.whatsapp.net"`, if you write from a second phone | Your "Message yourself" chat counts without it |
+
+Only your **one-to-one chat** with the bot, from that account, can [use private memory](memory.md#private-memory-in-a-chat-app),
+and on Telegram reach [your own agents](private-boards.md#make-agents-of-your-own). Groups and channels never do, whoever
+writes. Without `operatorId`, or with one that is not an ID, no chat of that connector does. `operatorId` lets nobody in:
+`allowFrom` still decides that.
+
 ## Send an app to one agent
 
 Messages go to your main assistant unless the connector names an agent. Set `employee` to the agent's name:
@@ -50,8 +76,8 @@ connectors:
     employee: support-lead
 ```
 
-Two kinds of agent can't be reached through a connector: one in a [scoped department](departments.md), and one that belongs to a
-[personal board](private-boards.md). The sender is told why.
+Two kinds of agent can't be named as a connector's `employee`: one in a [scoped department](departments.md), and one that
+belongs to a [personal board](private-boards.md). The sender is told why.
 
 ## Write to one agent
 
@@ -94,9 +120,12 @@ assistant, as before. So does a reply to anything no agent sent, such as a messa
 Only the newest 1,000 messages that agents sent to a Telegram chat are remembered. A reply to an older one, or to one sent
 before you turned this on, is routed as if the setting were off.
 
+**Your own agents.** In your own one-to-one chat with the bot ([`operatorId`](#say-which-account-is-yours)), `@name` and a
+reply reach [the agents on your personal board](private-boards.md#make-agents-of-your-own) too.
+
 **Names that can't be reached.** If no agent has the name, or it belongs to an agent in a
-[scoped department](departments.md) or on a [personal board](private-boards.md), the bot says so in the same words and no agent
-gets the message. It does the same, without repeating the name, when you reply to an agent that can't be reached, such as one
+[scoped department](departments.md), or on a [personal board](private-boards.md) outside your own chat, the bot says so in the
+same words and no agent gets the message. It does the same, without repeating the name, when you reply to an agent that can't be reached, such as one
 since renamed or removed.
 
 If you give the connector another bot, replies to what the old one sent are no longer followed.
@@ -208,6 +237,7 @@ These work for every connector:
 |---|---|---|
 | `allowFrom` | Who may talk to it | See [the table above](#choose-who-can-use-it) |
 | `employee` | The agent that answers | The main assistant |
+| `operatorId` | [Your own account](#say-which-account-is-yours), whose one-to-one chat may use private memory | None |
 | `addressEmployees` | Telegram only: lets a message [name the agent it is for](#write-to-one-agent) | `false` |
 | `ignoreOldMessagesOnBoot` | Skips messages sent while the gateway was stopped | `true` |
 

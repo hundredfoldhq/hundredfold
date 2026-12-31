@@ -116,11 +116,15 @@ function howToReadOwn(told: Told): string | undefined {
 function writeLines(told: Told): string[] {
   const { scope, name } = told;
   if (scope.writeStore === null) return [`- ${NOWHERE_TO_WRITE}`];
-  if (unreadable(told)) return ["- Your writes go to a private store you cannot read; you are told only that they were stored."];
   const forCompany = scope.mayName.length ? ' To save something the whole company needs, write with store "company".' : "";
+  if (unreadable(told)) return [`- Your writes go to a private store you cannot read; you are told only that they were stored.${forCompany}`];
   const own = howToReadOwn(told);
   return [`- You write to **${name(scope.writeStore)}**, ${because(scope)}.${forCompany}`, ...(own ? [`- ${own}`] : [])];
 }
+
+/** Why a session with a chat behind it that is not the operator's own reads no private memory, and how that changes. */
+const CHAT_CLOSED = "Private memory is closed to this session, because a chat behind it is not the operator's own one-to-one chat. "
+  + "If it is the operator's own chat, the connector's `operatorId` setting opens it.";
 
 /**
  * What the session recalls, the private stores it may name besides, the deposit it may make, and what a mark refuses.
@@ -130,7 +134,8 @@ function readLines(told: Told): string[] {
   const { scope, name, actsFor } = told;
   const unread = ownUnread(told);
   const others = scope.privates.filter((store) => store !== scope.writeStore && !scope.recall.includes(store));
-  const more = unread !== null || others.length > 0 || actsFor !== undefined;
+  // A closed session reads no private store whatever it does, so nothing is said of marking itself.
+  const more = !scope.closed && [unread !== null, others.length > 0, actsFor !== undefined].includes(true);
   const lines = [`- You recall from ${recalls(told)}.${more ? "" : " No other store is available to you."}`];
   if (others.length) {
     const each = others.map((store) => `${name(store)}, ${passed(store)}`).join("; ");
@@ -141,6 +146,7 @@ function readLines(told: Told): string[] {
   }
   if (scope.marked && scope.writeStore !== null) lines.push("- This session can save memory nowhere else.");
   else if (!scope.marked && more) lines.push("- Once marked, this session can't save to shared memory or other private stores.");
+  if (scope.closed) lines.push(`- ${CHAT_CLOSED}`);
   return lines;
 }
 
@@ -208,7 +214,7 @@ function nowStands(told: Told): string {
   const writes = scope.writeStore === null
     ? NOWHERE_TO_WRITE
     : `You now write to ${unreadable(told) ? "a private store" : name(scope.writeStore)}, ${because(scope)}.`;
-  return [writes, howToReadOwn(told), `You recall from ${recalls(told)}.`].filter(Boolean).join(" ");
+  return [writes, howToReadOwn(told), `You recall from ${recalls(told)}.`, scope.closed ? CHAT_CLOSED : undefined].filter(Boolean).join(" ");
 }
 
 /**

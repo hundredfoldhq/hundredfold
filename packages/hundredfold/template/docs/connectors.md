@@ -34,6 +34,7 @@ interface IncomingMessage {
   thread?: string;
   user: string;          // Username where the platform sends one; on Slack the user ID, on WhatsApp the number
   userId: string;        // Platform user ID
+  directSender?: string; // The sender's ID, only when the message is from a one-to-one chat with them
   text: string;
   typedText?: string;    // The part of `text` the sender wrote, without what the connector quotes or describes
   attachments: Attachment[];
@@ -41,6 +42,13 @@ interface IncomingMessage {
   transportMeta?: JsonObject;
 }
 ```
+
+## The operator's own account
+
+`operatorId`, on any connector or instance, is the operator's own account ID there (a Telegram user ID, a Slack member ID,
+a Discord user ID in quotes, or a WhatsApp JID). Only the operator's one-to-one chat from that account may use private
+memory and, on Telegram, reach the operator's own agents. Groups, channels and everyone else in `allowFrom` get neither.
+It does not let anyone in. WhatsApp's note-to-self chat counts without it. A change applies at once.
 
 ## Telegram Provider Authentication
 

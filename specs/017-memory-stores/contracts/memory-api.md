@@ -12,6 +12,13 @@ Base `/api/memory`. JSON in and out. While memory is off every route answers `40
 | Remote MCP connector | | `403`, as every route outside its profile |
 | Held session | spec 013 | the held router's `404`, as every route outside its list |
 
+A session with a chat behind it that is not the operator's own (FR-049) is answered by every route as one that is no member
+of any private store: `private` is empty and `deposit` null in `GET /scope`; a private store it names, `personal` included,
+is `store_not_available` in the words used for one that is not there; an entry of one is `not_found`; and nothing is pinned
+from one. Its write store does not change. Where that store is private, its name is "a private store" and its id null,
+`because` is "this session's private memory is closed to a chat behind it", a write that names no store is a deposit, and a
+write that names it is refused. No route or field is added.
+
 `403 identify_session`: "Memory needs to know which session is asking. Send
 x-hundredfold-caller-session: $HUNDREDFOLD_SESSION_ID and x-hundredfold-session-capability:
 $HUNDREDFOLD_SESSION_CAPABILITY."
