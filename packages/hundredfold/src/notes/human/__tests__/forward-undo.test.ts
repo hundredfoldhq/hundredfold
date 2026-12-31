@@ -1,7 +1,7 @@
 /** Undo after words were forwarded, or reported, from a change that arrived late, or that they arrived late for. */
 import * as Y from "yjs"
 import { beforeAll, describe, expect, it } from "vitest"
-import { findBreaks, undoChange } from "../changes.js"
+import { ChangeRecorder, findBreaks, undoChange } from "../changes.js"
 import { loadBlockSuite, type BlockSuite, type Store } from "./blocksuite.js"
 import { arrive, authorOf, change, openGateway, type Gateway } from "./forward-world.js"
 import type { Op } from "./note-model.js"
@@ -155,6 +155,97 @@ describe.each(late)("after %s arrives late", (_name, replaces, words) => {
     expect(counts(s, words)).toEqual(each(words, 1))
     undo(s, noReplacement)
     expect(counts(s, words)).toEqual(each(words, 1))
+    closeWorld(s.gateway.world)
+  })
+})
+
+const sees: [string, Op, number][] = [
+  ["a change of kind", turn, 5],
+  ["a join", join, 5],
+  ["a split", { kind: "split", id: "b1", at: 3, newId: "s" }, 4],
+]
+
+describe.each(sees)("what somebody types into a block without having seen %s of it", (_name, op, at) => {
+  /** The agent replaces b1; what cam then does to it offline arrives. */
+  function played(work: (s: Scene) => void) {
+    const s = scene()
+    const replacement = does(s, s.agent, op)
+    const before = texts(s)
+    work(s)
+    const own = arrives(s)
+    expect(s.gateway.unplaced).toEqual([])
+    // What carried it over is part of that change, and has no record of its own.
+    expect(s.gateway.history).toHaveLength(own + 1)
+    return { s, replacement, before, own }
+  }
+  const types = (s: Scene): void => void run(s.gateway.world, s.cam, type(at, "XYZ"))
+
+  it("is theirs to undo, which leaves the note as it was, and to have again", () => {
+    const { s, before, own } = played(types)
+    expect(counts(s, "XYZ")).toEqual([1, 1, 1])
+    const after = texts(s)
+    const undone = undo(s, own)
+    expect(texts(s)).toBe(before)
+    const redone = undo(s, undone)
+    expect(texts(s)).toBe(after)
+    undo(s, redone)
+    expect(texts(s)).toBe(before)
+    closeWorld(s.gateway.world)
+  })
+
+  it("is undone, and had again, with the replacement undone in between", () => {
+    const { s, replacement, own } = played(types)
+    const noReplacement = undo(s, replacement)
+    expect(counts(s, "XYZ")).toEqual([1, 1, 1])
+    const noTyping = undo(s, own)
+    expect(counts(s, "XYZ")).toEqual([0, 0, 0])
+    undo(s, noTyping)
+    expect(counts(s, "XYZ")).toEqual([1, 1, 1])
+    undo(s, noReplacement)
+    expect(counts(s, "XYZ")).toEqual([1, 1, 1])
+    closeWorld(s.gateway.world)
+  })
+
+  it("stays undone with the replacement undone after, and through redoing that", () => {
+    const { s, replacement, own } = played(types)
+    const noTyping = undo(s, own)
+    const noReplacement = undo(s, replacement)
+    expect(counts(s, "XYZ")).toEqual([0, 0, 0])
+    undo(s, noReplacement)
+    expect(counts(s, "XYZ")).toEqual([0, 0, 0])
+    undo(s, noTyping)
+    expect(counts(s, "XYZ")).toEqual([1, 1, 1])
+    closeWorld(s.gateway.world)
+  })
+
+  it("is undone with what they typed elsewhere before and after it, in one change", () => {
+    const s = scene()
+    does(s, s.agent, op)
+    const before = texts(s)
+    run(s.gateway.world, s.cam, { kind: "type", id: "b2", at: 0, text: "A" })
+    run(s.gateway.world, s.cam, type(at, "XYZ"))
+    run(s.gateway.world, s.cam, { kind: "type", id: "b2", at: 0, text: "B" })
+    s.gateway.open = { recorder: new ChangeRecorder() }
+    const own = arrives(s)
+    s.gateway.open = undefined
+    expect(s.gateway.history).toHaveLength(own + 1)
+    expect(counts(s, "ABXYZ")).toEqual(each("ABXYZ", 1))
+    const after = texts(s)
+    const undone = undo(s, own)
+    expect(texts(s)).toBe(before)
+    undo(s, undone)
+    expect(texts(s)).toBe(after)
+    closeWorld(s.gateway.world)
+  })
+
+  it("is theirs to undo where it was erasing", () => {
+    const { s, before, own } = played((s) => run(s.gateway.world, s.cam, { kind: "erase", id: "b1", at: at - 1, length: 1 }))
+    const after = texts(s)
+    expect(after).not.toBe(before)
+    const undone = undo(s, own)
+    expect(texts(s)).toBe(before)
+    undo(s, undone)
+    expect(texts(s)).toBe(after)
     closeWorld(s.gateway.world)
   })
 })

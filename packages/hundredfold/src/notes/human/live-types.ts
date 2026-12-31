@@ -146,8 +146,10 @@ export interface Listener {
 
 /**
  * Run after each page update that changed something or names something deleted, in the same turn, so that what it writes
- * reaches the database in the same transaction as the update. Its writes go through the same check as any other, are committed before listeners hear of
- * them, and are hidden from history, with the copies they state, so that an undo follows them.
+ * reaches the database in the same transaction as the update. Its writes go through the same check as any other and are
+ * committed before listeners hear of them. One marked `own` is part of the update's change: it is given to that change's
+ * recorder, is shown and undone with it, and gets no record of its own. The others are hidden from history, with the
+ * copies they state, so that an undo follows them.
  */
 export type AfterUpdate = (arrived: Arrived) => Aftermath | undefined
 
@@ -157,7 +159,7 @@ export interface Aftermath {
    * throws or is refused is left out and logged, the rest are made, and what it says `otherwise` is reported with
    * `unplaced`.
    */
-  writes: { by: Author; write: (copy: Y.Doc) => Stated; otherwise?: Unplaced[] }[]
+  writes: { by: Author; write: (copy: Y.Doc) => Stated; otherwise?: Unplaced[]; own?: true }[]
   unplaced: Unplaced[]
   /** What to add to the record of the update, asked once the writes are in, of the note as it is then. */
   complete?: (note: Y.Doc) => Completion

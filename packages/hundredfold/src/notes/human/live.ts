@@ -21,7 +21,7 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import { logger } from "../../shared/logger.js"
 import { ChangeRecorder } from "./change-record.js"
-import type { Span } from "./change-types.js"
+import type { Copy, Span } from "./change-types.js"
 import { forwardLate } from "./forward.js"
 import {
   decodeBounded, isPiecemeal, MAX_NEW_WRITERS, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters,
@@ -75,6 +75,8 @@ interface Source {
   unbounded?: boolean
   /** A page's update, for the step for late words: the mark it came with. */
   page?: { oneAction: boolean }
+  /** A write that is part of a page's change: the record of that change, and what the write copied. */
+  partOf?: { late: Late; copied: Copy[] }
 }
 
 /** No row, or a purged one. Every other failure to load can pass, and costs the note nothing. */
@@ -460,7 +462,9 @@ class Note {
   private letIn(update: Uint8Array, decoded: Decoded, source: Source, allNew: boolean): Admitted {
     const late = this.watchFor(source, update)
     // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
-    const applied = this.integrateRecorded(update, decoded, late, allNew && !!source.page?.oneAction)
+    const applied = source.partOf
+      ? this.integratePart(update, decoded, source.partOf)
+      : this.integrateRecorded(update, decoded, late, allNew && !!source.page?.oneAction)
     const refused = this.settle(applied, source)
     if (!refused) return { seq: this.seq, added: applied.added, changed: applied.made.length > 0, late }
     if (late) this.closeRecord(late)
@@ -506,6 +510,24 @@ class Note {
       this.guard("Recording an update for words that arrive late", () => {
         if (own) late.taken = takenOut(tr, update)
         const options: RecordOptions = { oneAction: own && marked, unseen: own ? late.taken.unseen : undefined }
+        late.recorder.add(tr, options)
+        late.failed = false
+      })
+    })
+  }
+
+  /**
+   * `integrate`, for a write that is part of a page's change, which its recorder has the start of. One that is refused
+   * leaves that record naming what the note never got, which an undo does not find and passes over.
+   */
+  private integratePart(update: Uint8Array, decoded: Decoded, { late, copied }: NonNullable<Source["partOf"]>): Integrated {
+    let first = true
+    return integrate(this.doc, update, decoded, (tr) => {
+      const options: RecordOptions = { copied: first ? copied : [] }
+      first = false
+      if (late.failed) return
+      late.failed = true
+      this.guard("Recording words that arrived late", () => {
         late.recorder.add(tr, options)
         late.failed = false
       })
@@ -783,7 +805,8 @@ class Note {
     this.closeRecord(late)
   }
 
-  private moveLate(by: Author, added: Span[], { update, taken, recorder }: Late): void {
+  private moveLate(by: Author, added: Span[], late: Late): void {
+    const { update, taken, recorder } = late
     const records = (): Recorded[] => [{ by, record: recorder.record() }]
     const aftermath: Aftermath | undefined = this.options.afterUpdate!(
       { noteId: this.id, doc: this.doc, update, added, taken, by, records })
@@ -791,7 +814,7 @@ class Note {
     const unplaced = [...aftermath.unplaced]
     for (const one of aftermath.writes) {
       if (this.gone) return
-      if (!this.writeLate(one)) unplaced.push(...(one.otherwise ?? []))
+      if (!this.writeLate(one, late)) unplaced.push(...(one.otherwise ?? []))
     }
     const { complete } = aftermath
     if (complete && !this.gone) recorder.complete(complete(this.doc))
@@ -799,10 +822,14 @@ class Note {
   }
 
   /** False if the write is not in the note. One that fails does not cost those after it, or what is said of them. */
-  private writeLate({ by, write }: Aftermath["writes"][number]): boolean {
+  private writeLate({ by, write, own }: Aftermath["writes"][number], late: Late): boolean {
     let written = false
     this.guard("Writing words that arrived late", () => {
-      const { admitted } = this.commit({ by, unbounded: true }, write)
+      const partOf = own ? { late, copied: [] as Copy[] } : undefined
+      const { admitted } = this.commit({ by, unbounded: true, partOf }, (copy) => {
+        const { copies } = write(copy)
+        if (partOf) partOf.copied = copies
+      })
       written = !("refused" in admitted)
       if ("refused" in admitted) logger.warn(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
     })

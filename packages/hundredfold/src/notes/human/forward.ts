@@ -8,7 +8,9 @@
  * is gone (`stranded.ts`).
  *
  * `forwardLate` is the live document's step after a page's update. It reads the note and answers with what to write;
- * each write then says what it copied, so that undo follows it.
+ * each write then says what it copied, so that undo follows it. Where the sender's typing or erasing is what arrived
+ * late, what carries it over is part of their change, and is undone with it. Where the replacement did, the words it
+ * carries are somebody else's, and are written apart from any change.
  *
  * A deletion is carried once. A page's answer to a sync names all that was ever deleted, so what is known to have been
  * erased, from the order kept of a text or from an earlier change, deletes no copy again, and nothing that an undo, a
@@ -32,6 +34,7 @@
  *   cut stay in the first half, and are not reported. Where they typed beside the cut, no copy is linked either, so late
  *   typing into the moved part is not carried on, and undoing a later join of the halves can bring erased text back.
  */
+import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Stated } from "./change-record.js"
 import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.js"
@@ -210,6 +213,8 @@ interface Planned {
   text: UnitId
   spot: Spot
   stands: UnitId[]
+  /** The sender's words, which came with this update. */
+  own: boolean
   /** What the copies are to have on them, for words and embeds. */
   marks?: Marks
 }
@@ -254,7 +259,8 @@ function planRun(plan: Plan, run: Unit[]): void {
   // Read before the copies are planned, which would be found in their place.
   const marks = first.format ? undefined : plan.marks(first)
   const stands = places.plan(run.map((unit) => unit.id), spot)
-  plan.writes.push({ by, units: run, text: [client, clock], spot, stands, marks })
+  const own = !first.taken && isDeepStrictEqual(by, plan.authors.sender)
+  plan.writes.push({ by, units: run, text: [client, clock], spot, stands, own, marks })
 }
 
 /** Deletes `id`, if it can still be seen. */
@@ -373,12 +379,16 @@ function erasedCopies(places: Places, deletes: Deletes, added: Span[]): UnitId[]
   return [...found.values()]
 }
 
-/** One write for each stretch of one writer's runs, in the order planned: a later one may stand beside an earlier. */
+/**
+ * One write for each stretch of one writer's runs that are alike in being the sender's own, in the order planned: a
+ * later one may stand beside an earlier.
+ */
 function byWriter(writes: Planned[]): Planned[][] {
   const groups: Planned[][] = []
   for (const planned of writes) {
     const group = groups.at(-1)
-    if (group && JSON.stringify(group[0].by) === JSON.stringify(planned.by)) group.push(planned)
+    const [first] = group ?? []
+    if (first && first.own === planned.own && isDeepStrictEqual(first.by, planned.by)) group!.push(planned)
     else groups.push([planned])
   }
   return groups
@@ -468,9 +478,10 @@ export function forwardLate({ doc, update, added, taken, by, records }: Arrived)
 
   const made: Made = new Map()
   const writes: Aftermath["writes"] = byWriter(plan.writes).map((group) => {
-    return { by: group[0].by, write: forwardingWrite(group, made), otherwise: wordsOf(group) }
+    const [{ by, own }] = group
+    return { by, write: forwardingWrite(group, made), otherwise: wordsOf(group), ...(own && { own }) }
   })
-  if (erased.length) writes.push({ by, write: erasingWrite(erased, made) })
+  if (erased.length) writes.push({ by, write: erasingWrite(erased, made), own: true })
   if (!writes.length && !plan.unplaced.length && !plan.gone.length) return undefined
   return {
     writes,

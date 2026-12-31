@@ -20,6 +20,8 @@ export interface Gateway {
   /** Updates that need something the note does not have yet, with what to call once they are in. */
   waiting: { person: Person; update: Uint8Array; applied: () => void }[]
   writer: number
+  /** A change still being made: the updates that arrive meanwhile are all of it, as one record. */
+  open?: { recorder: ChangeRecorder; at?: number }
 }
 
 export const openGateway = (world: World): Gateway => ({ world, history: [], unplaced: [], waiting: [], writer: 9001 })
@@ -41,7 +43,8 @@ const spansAdded = (tr: Y.Transaction): Span[] =>
     return end > start ? [[client, start, end - start]] : []
   })
 
-function commit(gateway: Gateway, by: Author, write: (copy: Y.Doc) => Stated): void {
+/** A write made on a copy, as `partOf` the record of a change or with a record of its own. */
+function commit(gateway: Gateway, by: Author, write: (copy: Y.Doc) => Stated, partOf?: ChangeRecorder): void {
   const doc = gateway.world.server
   const copy = new Y.Doc()
   Y.applyUpdate(copy, Y.encodeStateAsUpdate(doc))
@@ -51,14 +54,14 @@ function commit(gateway: Gateway, by: Author, write: (copy: Y.Doc) => Stated): v
   copy.on("update", (part: Uint8Array) => made.push(part))
   const stated = write(copy)
   if (!made.length) return
-  const recorder = new ChangeRecorder(stated)
+  const recorder = partOf ?? new ChangeRecorder(stated)
   const listen = (tr: Y.Transaction) => {
-    if (tr.origin === "forward") recorder.add(tr)
+    if (tr.origin === "forward") recorder.add(tr, partOf && { copied: stated.copies })
   }
   doc.on("afterTransaction", listen)
   Y.applyUpdate(doc, Y.mergeUpdates(made), "forward")
   doc.off("afterTransaction", listen)
-  gateway.history.push({ by, record: stored(recorder.close()) })
+  if (!partOf) gateway.history.push({ by, record: stored(recorder.close()) })
 }
 
 export interface Arrived {
@@ -73,7 +76,7 @@ function admit(gateway: Gateway, person: Person, raw: Uint8Array): Arrived | und
   const doc = gateway.world.server
   const by = authorOf(person)
   const update = Y.diffUpdate(raw, Y.encodeStateVector(doc))
-  const recorder = new ChangeRecorder()
+  const recorder = gateway.open?.recorder ?? new ChangeRecorder()
   let taken: Taken = { late: [], unseen: new Set() }
   let added: Span[] = []
   let changed = false
@@ -89,14 +92,17 @@ function admit(gateway: Gateway, person: Person, raw: Uint8Array): Arrived | und
   Y.applyUpdate(doc, update, person.name)
   doc.off("afterTransaction", listen)
   if (!changed && !deletesIn(update).size) return undefined
-  const own = gateway.history.length
-  const before = [...gateway.history]
-  gateway.history.push({ by, record: stored(recorder.record()) })
+  const own = gateway.open?.at ?? gateway.history.length
+  if (gateway.open) gateway.open.at = own
+  gateway.history[own] = { by, record: stored(recorder.record()) }
+  const before = gateway.history.filter((_, i) => i !== own)
   const records = () => [...before, { by, record: stored(recorder.record()) }]
   const done = forwardLate({ noteId: "note", doc, update, added, taken, by, records })
-  for (const { by: writer, write } of done?.writes ?? []) commit(gateway, writer, write)
+  for (const { by: writer, write, own: theirs } of done?.writes ?? []) {
+    commit(gateway, writer, write, theirs && recorder)
+  }
   if (done?.complete) recorder.complete(done.complete(doc))
-  gateway.history[own] = { by, record: stored(recorder.close()) }
+  gateway.history[own] = { by, record: stored(gateway.open ? recorder.record() : recorder.close()) }
   gateway.unplaced.push(...(done?.unplaced ?? []))
   return { own, writes: gateway.history.map((_, i) => i).slice(own + 1), done }
 }

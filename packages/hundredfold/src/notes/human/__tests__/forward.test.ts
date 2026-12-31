@@ -44,7 +44,12 @@ const opened = (): LiveNotes =>
       // Read when it is asked for, as it stands then: the live document adds to it once the writes are in.
       history.push({ by: arrived.by, get record() { return arrived.records()[0].record } })
       unplaced.push(...(done?.unplaced ?? []))
-      return done && { ...done, writes: done.writes.map((one) => ({ ...one, write: (copy: Y.Doc) => recorded(one.by, copy, one.write) })) }
+      // What is part of the update's change is in its record, and has none of its own.
+      return done && {
+        ...done,
+        writes: done.writes.map((one) =>
+          one.own ? one : { ...one, write: (copy: Y.Doc) => recorded(one.by, copy, one.write) }),
+      }
     },
   })
 
@@ -494,6 +499,41 @@ describe("an erasure, carried once", () => {
 })
 
 describe("what the live document does with what the step says", () => {
+  it("records what is carried over for the sender as part of their change, so that undoing it takes it out", async () => {
+    const note = fresh()
+    const held = new Page(note).make(typing(" and eggs"))
+    await agentDoes(note, intoTask("first", "task"))
+    const made = history.length
+    apply(note, held)
+    expect(words(note)).toEqual({ task: "milk and eggs" })
+    // One record for the one update, and none beside it.
+    expect(history).toHaveLength(made + 1)
+    await undone(note, made)
+    expect(words(note)).toEqual({ task: "milk" })
+    await undone(note, history.length - 1)
+    expect(words(note)).toEqual({ task: "milk and eggs" })
+  })
+
+  it("leaves a record that does no harm where the database will not take the sender's own write", async () => {
+    const note = fresh()
+    const heard: Unplaced[] = []
+    note.listen({ unplaced: (items) => void heard.push(...items) }, ANN)
+    const held = new Page(note).make(typing(" and eggs"))
+    await agentDoes(note, intoTask("first", "task"))
+    const made = history.length
+    vi.spyOn(db, "transaction").mockImplementationOnce(() => {
+      throw new Error("database is locked")
+    })
+    apply(note, held)
+    expect(words(note)).toEqual({ task: "milk" })
+    expect(heard).toEqual([{ by: ANN, block: null, text: " and eggs" }])
+    // The record names what the note never got.
+    await undone(note, made)
+    expect(words(note)).toEqual({ task: "milk" })
+    await undone(note, history.length - 1)
+    expect(words(note)).toEqual({ task: "milk" })
+  })
+
   it("adds it to the record, so that undoing a late replacement gives the words once", async () => {
     const note = fresh()
     const cam = new Page(note)

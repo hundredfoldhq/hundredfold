@@ -59,9 +59,11 @@ children each list gained and lost, with their nearest siblings. `before` is abs
 were said by code, as an undo's, a restore's and a repair's are. For words that arrive late, `gone` lists for each text
 taken out its ids in order and which were erased already, without what they held; `carried` names copies made afterwards of
 words the change took out without its writer having seen them, which an undo follows but does not count as the change's own,
-and a record that names any keeps no `before`. The write that puts late words in place is kept out of the history, as a
-repair is, and cannot be undone. A record that holds only `gone` or
-`carried` is kept, not shown in the history, and cannot be undone. A repair is the gateway mending a broken block tree by itself: its `by` is `nobody`,
+and a record that names any keeps no `before`. Where the typing or erasing is what arrived late, what carries it over is
+part of the sender's change: it is in that record, its copies with the change's own, and is shown and undone with it.
+Where the replacement arrived late, the write that puts the words it took out unseen in place is kept out of the
+history, as a repair is, and cannot be undone. A record that holds only `gone` or `carried` is kept, not shown in the
+history, and cannot be undone. A repair is the gateway mending a broken block tree by itself: its `by` is `nobody`,
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 

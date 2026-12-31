@@ -256,6 +256,13 @@ export interface Completion {
   gone?: GoneText[]
 }
 
+/** What a transaction's caller says of it. */
+export interface Adding {
+  oneAction?: boolean
+  unseen?: ReadonlySet<string>
+  copied?: Copy[]
+}
+
 /** Snapshots of removed blocks as their remover saw them, where that is not all they held. */
 type Saw = WeakMap<Removed, Snap>
 
@@ -295,8 +302,11 @@ export class ChangeRecorder {
    * `oneAction` claims that the transaction holds what one thing a person did made, and nothing else. Only then
    * is a copy looked for in it. Without the claim nothing is taken for one, which at worst brings deleted text
    * back or leaves the change's own standing. It says nothing about blocks known by their id, or stated copies.
+   *
+   * `copied` are the copies that code made in this one transaction and says it made, such as one that carries words
+   * of this change to where their block went. They are the change's own, and none is looked for.
    */
-  add(tr: Y.Transaction, { oneAction = false, unseen }: { oneAction?: boolean; unseen?: ReadonlySet<string> } = {}): void {
+  add(tr: Y.Transaction, { oneAction = false, unseen, copied }: Adding = {}): void {
     if (this.closed) throw new Error("This change is closed")
     const blocks = blocksOf(tr.doc)
     this.watch.add(tr)
@@ -308,9 +318,15 @@ export class ChangeRecorder {
     if (isEmpty(reading.step)) return
     for (const id of spanIds(reading.step.puts)) this.own.add(unitKey(id))
     this.takeBack(reading.step)
-    reading.step.oneAction = oneAction || !!this.stated
-    this.findCopies(reading.step, () => factsOf(blocks, reading, atRemoval, this.saw), oneAction)
+    this.noteCopies(reading.step, () => factsOf(blocks, reading, atRemoval, this.saw), { oneAction, copied })
     this.push(reading.step)
+  }
+
+  /** The copies of one step: looked for, or said by the code that wrote it. */
+  private noteCopies(step: Step, facts: () => Facts, { oneAction = false, copied }: Adding): void {
+    step.oneAction = oneAction || !!this.stated || !!copied
+    this.findCopies(step, facts, oneAction)
+    append(this.copies, copied ?? [])
   }
 
   private push(step: Step): void {
