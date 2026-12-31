@@ -394,7 +394,7 @@ export class Note {
     if (this.holds > 0) return
     // Not on the disk: it is kept until it is.
     if (!this.flush()) return this.retryLetGo()
-    await this.settleDown().catch((error: unknown) => logger.warn(`Note ${this.id} was not folded: ${String(error)}`))
+    await this.settleDown().catch((error: unknown) => this.notFolded(error))
     // Somebody may have opened it meanwhile.
     if (this.holds === 0 && !this.gone) this.end()
   }
@@ -417,9 +417,14 @@ export class Note {
     this.releaseWaiters()
     await this.run(async () => {
       if (this.gone) return
-      if (this.flush()) await this.settleDown()
-    }).catch((error: unknown) => logger.warn(`Letting go of note ${this.id} failed: ${String(error)}`))
-    this.end()
+      if (this.flush()) await this.settleDown().catch((error: unknown) => this.notFolded(error))
+      // In this turn, so that nothing asked after it is accepted and then dropped.
+      this.end()
+    })
+  }
+
+  private notFolded(error: unknown): void {
+    logger.warn(`Note ${this.id} was not folded: ${String(error)}`)
   }
 
   /** The note is no longer to be served: its listeners are told, and nothing of it is written again. */

@@ -59,7 +59,11 @@ export function forkHelper(
           ended = true
           end(how)
         }
-        child.on("error", () => over("crash"))
+        // A process that cannot be spoken to is done with.
+        child.on("error", () => {
+          child.kill("SIGKILL")
+          over("crash")
+        })
         child.on("close", (_code, signal) => {
           if (/heap out of memory|Allocation failed/.test(noise)) return over("memory")
           over(signal === "SIGKILL" ? "killed" : "crash")

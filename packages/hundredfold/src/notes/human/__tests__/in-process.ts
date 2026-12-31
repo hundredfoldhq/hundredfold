@@ -38,6 +38,10 @@ export interface Faults {
   dies?: (message: ToHelper) => { how: Ended; after?: boolean } | undefined
   /** What the helper says this message took, in place of what it did. */
   takes?: (message: ToHelper) => number | undefined
+  /** How full the helper says its heap is after this message, in bytes. */
+  holds?: (message: ToHelper) => number | undefined
+  /** Told of every message taken. */
+  sees?: (message: ToHelper) => void
 }
 
 /** One helper in this process. `end` ends it as a crash or a kill would. */
@@ -62,10 +66,12 @@ function running(options: EngineOptions & Faults): Running {
     if (over) return
     const death = options.dies?.(sent)
     if (death && !death.after) return end(death.how)
+    options.sees?.(sent)
     const answer: Answer = engine.answer(sent.id, sent)
     let given: Answer
     try {
-      given = structuredClone({ ...answer, ms: options.takes?.(sent) ?? answer.ms })
+      const [ms, heap] = [options.takes?.(sent) ?? answer.ms, options.holds?.(sent) ?? answer.heap]
+      given = structuredClone({ ...answer, ms, heap })
     } catch (error) {
       given = { id: answer.id, ms: answer.ms, heap: answer.heap, failed: String(error) }
     }

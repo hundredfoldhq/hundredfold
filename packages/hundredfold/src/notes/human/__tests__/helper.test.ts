@@ -5,6 +5,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import * as Y from "yjs"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
+import { HEAP_HIGH } from "../helper-host.js"
 import type { ToHelper } from "../helper-protocol.js"
 import { GUARD } from "../live-guard.js"
 import type { Aftermath, Author, Listener, LiveNote, LiveNotes } from "../live.js"
@@ -28,6 +29,8 @@ beforeEach(() => {
   live = testNotes(db, {
     dies: (message) => faults.dies?.(message),
     takes: (message) => faults.takes?.(message),
+    holds: (message) => faults.holds?.(message),
+    sees: (message) => faults.sees?.(message),
   }, started)
 })
 afterEach(async () => {
@@ -204,6 +207,27 @@ describe("a helper that ends", () => {
   })
 })
 
+describe("a helper with much in memory", () => {
+  it("is told to drop the notes that have been quiet longest, which are loaded again when next needed", async () => {
+    const [old, newer, newest] = [await fresh(), await fresh(), await fresh()]
+    for (const { note } of [old, newer, newest]) {
+      await pass(10)
+      await diff(note)
+    }
+    const seen: string[] = []
+    faults.sees = (message) => void seen.push(`${message.kind} ${message.note}`)
+    faults.holds = (message) => (message.note === newest.id ? HEAP_HIGH + 1 : undefined)
+    await diff(newest.note)
+    await pass(0)
+    expect(seen).toContain(`drop ${old.id}`)
+    expect(seen).not.toContain(`drop ${newest.id}`)
+    faults.holds = undefined
+    seen.length = 0
+    await diff(old.note)
+    expect(seen).toEqual([`load ${old.id}`, `sync ${old.id}`])
+  })
+})
+
 async function loadedBy(note: LiveNote, by: Author): Promise<Y.Doc> {
   const answer = await note.diff(by, yes)
   if ("refused" in answer) throw new Error(`Refused: ${answer.refused}`)
@@ -272,4 +296,20 @@ describe("the time the helper gives one person, and one note", () => {
     expect(spent).toBeLessThan(GUARD.budgetMs / 2)
     await diff(note)
   }, 60_000)
+})
+
+describe("shutting down", () => {
+  it("writes what was asked before it, and takes nothing asked after", async () => {
+    const { id, note } = await fresh()
+    const { page, listener } = await connect(note)
+    const [before] = page.make(type("before "))
+    const [after] = page.make(type("after "))
+    const first = note.apply(before, PERSON, { from: listener })
+    const closing = live.close()
+    const second = note.apply(after, PERSON, { from: listener })
+    await closing
+    expect(await first).toHaveProperty("seq")
+    expect(await second).toEqual({ refused: "gone" })
+    expect(words(onDisk(db, id))).toBe("before ")
+  })
 })
