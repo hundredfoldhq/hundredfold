@@ -302,12 +302,15 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
   takeOut(list as unknown as Sequence, refs.length, stay)
 }
 
+/** Writes what a block still there held before. */
+function revert({ id, was, now }: Altered, to: Writing): void {
+  if (!was || !now) return
+  for (const [key, value] of was.entries) put(to.blocks.get(id) as Y.Map<unknown>, key, value, to)
+}
+
 function write({ blocks, lists }: Before, to: Writing): void {
   for (const block of blocks) if (block.was && !block.now) recreate(block, to)
-  for (const { id, was, now } of blocks) {
-    if (!was || !now) continue
-    for (const [key, value] of was.entries) put(to.blocks.get(id) as Y.Map<unknown>, key, value, to)
-  }
+  for (const block of blocks) revert(block, to)
   for (const list of lists) relist(list, to)
   for (const { id, was } of blocks) if (!was) to.blocks.delete(id)
 }

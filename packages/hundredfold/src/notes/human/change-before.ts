@@ -264,7 +264,7 @@ export class BeforeWatch {
       const map = blocks.get(id)
       const now = map ? (snapshot(map, live) as MapSnap) : null
       if (isDeepStrictEqual(was && contentOf(was), now && contentOf(now))) continue
-      if (this.theirs.has(id) || (was && nests(was)) || (now && nests(now))) return null
+      if (this.theirs.has(id) || [was, now].some((one) => one && nests(one))) return null
       altered.push(alteredBlock(id, was, now, pieces))
     }
     return altered
