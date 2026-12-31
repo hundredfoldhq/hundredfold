@@ -3855,9 +3855,13 @@ function writtenLineSpans(text: string): Span[] {
   return spans;
 }
 
+/** Where a line ends, as it is or as a string writes it, or the mark before that. */
+const LINE_END = /[\n\u2003]|\\(?=\\{0,15}[nr])/g;
+
 /**
- * The tokens in what a value ran over before its line end was marked, up to the next space. Read with the written
- * escapes as spaces: right after `\\n` or `\\t` no shape starts a word.
+ * The tokens in what a value ran over before its line end was marked: up to the next space, and from there to the end
+ * of that line, as the value of a header that starts a string did. Read with the written escapes as spaces: right
+ * after `\\n` or `\\t` no shape starts a word.
  */
 function ranOverTokenSpans(text: string): Span[] {
   const spans: Span[] = [];
@@ -3866,6 +3870,7 @@ function ranOverTokenSpans(text: string): Span[] {
     if (at < read) continue;
     read = at + 1;
     while (read < text.length && !WHITESPACE.test(text[read])) read += 1;
+    read = skipTo(text, read, LINE_END);
     const run = text.slice(at + 1, read).replace(/(?<!\\)\\+[nrt]/g, (written) => " ".repeat(written.length));
     for (const pattern of [JWT, AWS_KEY_ID, PREFIXED_TOKEN]) {
       for (const m of run.matchAll(pattern)) spans.push([at + 1 + m.index, at + 1 + m.index + m[0].length]);
@@ -3892,14 +3897,23 @@ function addedSpans(text: string): Span[] {
 
 /**
  * Stands before a line break that a JSON string writes, while the rules read the text. It is a space to them, so a
- * value that they take up to a space ends at that break, and not at the first space on the lines after it.
+ * value that they take up to a space ends at that break, and not at the first space on the lines after it. A text that
+ * holds this character already is read without marks, so it only ever hides more.
  */
 const LINE_END_MARK = "\u2003";
 /**
  * What stands before the quote of a string in JSON, which has a written `\n` for a line break and nothing else: a
- * key, a bracket, the string before it, or the start of the text. A shell's `--user=name:"` is none of these.
+ * bracket, a key or the string before it, or the start of the text. A shell's `--user=name:"` is none of these, nor is
+ * its test `[ "`, where `\n` is two characters.
  */
-const JSON_OPENS = /(?:^|[[{]|\\{0,7}"\s{0,8}[:,]|\[(?:\s{0,8}(?:-?[\d.]{1,24}|true|false|null)\s{0,8},){1,8})\s{0,64}$/;
+const JSON_OPENS = /(?:^|\[(?![ \t])|\\{0,7}"\s{0,8}[:,]|\[(?:\s{0,8}(?:-?[\d.]{1,24}|true|false|null)\s{0,8},){1,8})\s{0,64}$/;
+
+/** Whether the `"` read at `i` opens a string of JSON. One that starts with `$(` is a shell's. */
+function opensJson(text: string, i: number, token: Quote): boolean {
+  if (token.quote !== '"' || text.startsWith("$(", token.end)) return false;
+  return JSON_OPENS.test(text.slice(Math.max(0, i - 80), i));
+}
+
 const SECRET_OPTIONS = `(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})`;
 /** What stands before a value that a rule takes up to a space. */
 const BEFORE_OPEN_VALUE = new RegExp(
@@ -3932,6 +3946,59 @@ function endsInOpenValue(line: string): boolean {
 const PLURAL_APOSTROPHE = /'(?<=s') /y;
 const opensNoPlural: NeverOpens = (text, at) => standsFrom(PLURAL_APOSTROPHE, text, at);
 
+const QUOTES = /(?<!\\)(\\*)(["'])/g;
+
+/** The quotes in `part` of a line that a JSON string of this `level` writes, without those that the line escapes. */
+function ownQuotes(part: string, level: number): { quote: string; at: number }[] {
+  const unit = 2 * level + 2;
+  return [...part.matchAll(QUOTES)]
+    .filter(([, backslashes, quote]) => ((backslashes.length - (quote === '"' ? unit - 1 : 0)) / unit) % 2 === 0)
+    .map((m) => ({ quote: m[2], at: m.index }));
+}
+
+/** Whether `line` has a quote without its pair, but for the apostrophes of words. */
+function hasUnpairedQuote(line: string, level: number): boolean {
+  let single = false;
+  let double = false;
+  for (const { quote, at } of ownQuotes(line, level)) {
+    if (quote === '"') double = !double;
+    else if (single || !(isLiteralQuote(line, readQuote(line, at), []) || opensNoPlural(line, at))) single = !single;
+  }
+  return single || double;
+}
+
+/** Whether a shell that starts reading at `word` is inside a quoted string at its end. */
+function leavesQuoteOpen(word: string, level: number): boolean {
+  let open = "";
+  for (const { quote } of ownQuotes(word, level)) {
+    if (open === "") open = quote;
+    else if (open === quote) open = "";
+  }
+  return open !== "";
+}
+
+/**
+ * Whether the quotes of `line` are closed at its end, so that a value there ends with it. The last word is read by
+ * itself too, for the apostrophe of `the '90s` pairs with the quote that opens a value: there, only quotes at its end
+ * may close what an earlier word opened.
+ */
+function closesQuotes(line: string, level: number): boolean {
+  if (hasUnpairedQuote(line, level)) return false;
+  let from = line.length;
+  while (from > 0 && !WHITESPACE.test(line[from - 1])) from -= 1;
+  let word = line.slice(from);
+  if (!leavesQuoteOpen(word, level)) return true;
+  // `x'"` closes two of them.
+  for (let i = 0; i < 2 && /["']$/.test(word); i += 1) {
+    word = word.slice(0, -1).replace(/(?<!\\)\\+$/, "");
+    if (!leavesQuoteOpen(word, level)) return !/(?:^|[=:$])$/.test(word);
+  }
+  return false;
+}
+
+/** An option that starts a string: `"--password=x"`. The string is the quote around its value. */
+const STARTS_WITH_OPTION = /^--?[a-z]/i;
+
 /**
  * Where a line that a JSON string writes ends in a value: at a break with exactly the backslashes of that string. More
  * are a continuation or a literal `\n`, as in a path, and in any other string `\n` may be two characters of the value.
@@ -3939,8 +4006,19 @@ const opensNoPlural: NeverOpens = (text, at) => standsFrom(PLURAL_APOSTROPHE, te
 function openValueLineEnds(text: string): number[] {
   const ends: number[] = [];
   const open: string[] = [];
-  const isJson = new Map<string, boolean>();
+  /** Where each open string of JSON starts, by its quote's key. */
+  const starts = new Map<string, number>();
   let from = 0;
+  const endsInValue = (at: number, backslashes: number): boolean => {
+    const string = open.at(-1);
+    const start = string === undefined ? undefined : starts.get(string);
+    if (string === undefined || start === undefined) return false;
+    const level = Number.parseInt(string, 10);
+    if (backslashes !== level + 1) return false;
+    const line = text.slice(Math.max(from, start), at).replace(COLOUR_CODES, "");
+    if (from <= start && STARTS_WITH_OPTION.test(line)) return false;
+    return endsInOpenValue(line) && closesQuotes(line, level);
+  };
   for (let i = skipTo(text, 0, QUOTE_ESCAPE_OR_BREAK); i < text.length; i = skipTo(text, i, QUOTE_ESCAPE_OR_BREAK)) {
     if (text[i] === "\n") {
       open.length = 0;
@@ -3950,13 +4028,15 @@ function openValueLineEnds(text: string): number[] {
     }
     const token = readQuote(text, i);
     if (isWrittenBreak(text, token)) {
-      const string = open.at(-1);
-      if (string && isJson.get(string) && token.backslashes === Number.parseInt(string, 10) + 1 && endsInOpenValue(text.slice(from, i).replace(COLOUR_CODES, ""))) ends.push(i);
+      if (endsInValue(i, token.backslashes)) ends.push(i);
       from = token.end + 1;
     }
     const depth = open.length;
     readInto(open, text, i, token, opensNoPlural);
-    if (open.length > depth) isJson.set(token.key, token.quote === '"' && JSON_OPENS.test(text.slice(Math.max(0, i - 80), i)));
+    if (open.length > depth) {
+      if (opensJson(text, i, token)) starts.set(token.key, token.end);
+      else starts.delete(token.key);
+    }
     i = token.end;
   }
   return ends;

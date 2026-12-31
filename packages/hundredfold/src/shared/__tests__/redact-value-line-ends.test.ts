@@ -39,6 +39,9 @@ const BEFORE_A_LINE_END = [
   `curl -H 'Authorization: Bearer ${VALUE}'`,
   `curl -H "x-api-key: ${VALUE}"`,
   `the users' files; curl -u me:${VALUE}`,
+  `echo 'the users' ; curl -u me:'${VALUE}'`,
+  `bash -c "curl -H 'Authorization: Bearer ${VALUE}'"`,
+  `run --token "it's ${VALUE}"`,
 ];
 
 function expectOnlyValueHidden(text: string): void {
@@ -61,8 +64,11 @@ describe("a value that is taken up to a space, before a line break that a JSON s
     expect(shown.match(/file\d+\.ts/g)).toHaveLength(3000);
   });
 
-  it("reads a long run of backslashes after such a value in linear time", () => {
-    const text = JSON.stringify({ out: `curl -u me:${VALUE}\n${"\\".repeat(80_000)}` });
+  it.each([
+    `curl -u me:${VALUE}\n${"\\".repeat(80_000)}`,
+    `curl -u me:${VALUE}${"\\".repeat(80_000)} --token x\na.ts`,
+  ])("reads a long run of backslashes in linear time", (out) => {
+    const text = JSON.stringify({ out });
     const started = performance.now();
     const shown = redactLargeText(text);
     expect(performance.now() - started).toBeLessThan(3_000);
@@ -100,6 +106,20 @@ describe("a secret on a line after such a value", () => {
   });
 });
 
+it("hides a token on the whole line that a header at the start of a string ran over", () => {
+  for (const between of ["\n", "\n\n", "\r\n", "\nuser\n"]) {
+    const shown = redactText(JSON.stringify({ out: `x-api-key: first${between}user one\t${KEY_ID}\nz.ts` }));
+    expect(shown).not.toContain(KEY_ID);
+    expect(shown).toContain("user one");
+    expect(shown).toContain("z.ts");
+  }
+});
+
+it("hides a token after the second of two such values, the first of which ran over the start of its line", () => {
+  const shown = redactText(JSON.stringify({ out: `curl -u me:first\n--token first --access-key first\nid\t${KEY_ID}` }));
+  expect(shown).not.toContain(KEY_ID);
+});
+
 describe("a value that goes on over what looks like a line break", () => {
   const TAIL = "secondHalf9876";
   const GOES_ON = [
@@ -118,6 +138,41 @@ describe("a value that goes on over what looks like a line break", () => {
 
   it.each(GOES_ON)("is hidden whole: %j", (text) => {
     for (const encoded of [text, ...encodings(text)]) {
+      for (const shown of redactions(encoded)) expect(shown, encoded).not.toContain(TAIL);
+    }
+  });
+
+  it.each([
+    `run --token=$'it\\'s\n${TAIL}'`,
+    `the '90s run --token "pa's\n${TAIL}"`,
+    `the '90s run --token 'pa\n${TAIL}'`,
+    `the '90s run --token='\n${TAIL}'`,
+    `rock 'n roll; run --password "it's\n${TAIL}"`,
+    `curl -u me:p'a\n${TAIL}'`,
+  ])("is hidden whole with an apostrophe in it, or in a word before it: %j", (text) => {
+    for (const encoded of encodings(text)) {
+      for (const shown of redactions(encoded)) expect(shown, encoded).not.toContain(TAIL);
+    }
+  });
+
+  it("is hidden whole when the string is the quote around an option", () => {
+    for (const items of [["run", `--password=pa\n${TAIL}`], [`--token=pa\n${TAIL}`], [`--token pa\n${TAIL}`], ["curl", `-u me:pa\n${TAIL}`]]) {
+      const list = JSON.stringify(items);
+      for (const encoded of [list, JSON.stringify({ out: list }), JSON.stringify(items, null, 2)]) {
+        for (const shown of redactions(encoded)) expect(shown, encoded).not.toContain(TAIL);
+      }
+    }
+  });
+
+  it.each([
+    `if [ "$(curl -s -u CORP\\nathan:${TAIL} https://h.example)" = "200" ]; then`,
+    `if [ "$(curl -s -u CORP\\robert:${TAIL} https://h.example)" = "200" ]; then`,
+    `[ "x$(curl -u me:C:\\new\\${TAIL} https://h.example)" = x ]`,
+    `[[ "$(run --password pa\\n${TAIL})" == ok ]]`,
+    `{ "$(run --password pa\\n${TAIL})"; }`,
+    `echo "a": "$(run --password pa\\n${TAIL})"`,
+  ])("is hidden whole in a shell's quotes: %s", (command) => {
+    for (const encoded of [command, `set -e\n${command}\nexit`, ...encodings(command)]) {
       for (const shown of redactions(encoded)) expect(shown, encoded).not.toContain(TAIL);
     }
   });
