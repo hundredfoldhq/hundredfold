@@ -80,6 +80,8 @@ export class HistoryNote extends Note {
     if (tidied.made.length) this.commit(tidied, tidied.made, undefined)
     const since = this.afterEveryChange()
     if (!(await this.keepVersion(person, true, since))) return { refused: "busy" }
+    // To connect once a note records its files: bring that list up to date here, after the tidying and right before
+    // access is given. If that fails it is `busy`, which `cut` tries once more.
     return this.grant(give, since)
   }
 
