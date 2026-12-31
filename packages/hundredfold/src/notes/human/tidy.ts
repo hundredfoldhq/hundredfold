@@ -25,7 +25,8 @@ function tidyText(text: Y.Text, tr: Y.Transaction): void {
 
 function tidy(value: unknown, tr: Y.Transaction): void {
   if (value instanceof Y.Text) tidyText(value, tr)
-  else if (value instanceof Y.Map || value instanceof Y.Array) for (const inner of value.values()) tidy(inner, tr)
+  else if (value instanceof Y.Map) for (const inner of value.values()) tidy(inner, tr)
+  else if (value instanceof Y.Array) for (const inner of value) tidy(inner, tr)
 }
 
 /** Takes out, in one transaction, every mark in the note that marks nothing. */

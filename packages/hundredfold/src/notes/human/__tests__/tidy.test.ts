@@ -51,6 +51,14 @@ function edit(text: Y.Text, rng: Random, tag: string): void {
   else text.format(at, length, what === 2 ? { link: value } : { bold: value && true })
 }
 
+/** Each does a few things the other has not seen, then both have both. */
+function apart(a: Y.Doc, b: Y.Doc, rng: Random, round: number): void {
+  for (const [doc, tag] of [[a, "A"], [b, "B"]] as const) {
+    for (let i = rng.below(5); i >= 0; i--) edit(rng.pick(texts(doc)), rng, `${tag}${round}-`)
+  }
+  sync(a, b)
+}
+
 describe("taking out marks that mark nothing", () => {
   it.each([
     ["a link given again", merged(() => {}, () => {}, (text) => { link("GONE")(text); link("kept")(text) })],
@@ -84,12 +92,7 @@ describe("taking out marks that mark nothing", () => {
       const a = note()
       const b = new Y.Doc()
       sync(a, b)
-      for (let round = 0; round < 4; round++) {
-        for (const [doc, tag] of [[a, "A"], [b, "B"]] as const) {
-          for (let i = rng.below(5); i >= 0; i--) edit(rng.pick(texts(doc)), rng, `${tag}${round}-`)
-        }
-        sync(a, b)
-      }
+      for (let round = 0; round < 4; round++) apart(a, b, rng, round)
       const before = shown(a)
       const values = (of: string): Set<string> => new Set(of.match(/[AB]\d-\d+/g))
       const held = values(stored(a))
