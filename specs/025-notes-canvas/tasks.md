@@ -114,7 +114,8 @@ Nothing shows a note until this stage is reviewed.
       deleted note gets Restore; an old `/notes/...` link and a `/notes/people/<id>` one each open the right tab. `docs/workspace.md` says notes are tabs.
 - [ ] T031 The page: text first, then the editor (P9); offline, reconnected, too large, closed and deleted as in the contract;
       no draft in the browser's storage, unlike today's editor (`W/routes/notes/note-content.ts:21`), and a warning before
-      a page with unsent words closes (FR-032);
+      a page with unsent words closes (FR-032). On Android a word still being typed at its end reaches the note only at the
+      space, so it counts as unsent too, and leaving the page or the note ends it first;
       Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
       directly (FR-020). The page marks as one action what one input event did (a key, a paste, a drop, a menu choice), and
       not what two events left in one bundle, and sends it as one update (`Y.mergeUpdates`), because many actions are several
