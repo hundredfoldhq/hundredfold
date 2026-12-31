@@ -5,6 +5,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONFIG_PATH, PID_FILE, GATEWAY_INFO_FILE, HUNDREDFOLD_HOME, HUNDREDFOLD_HOME_IDENTITY } from "../shared/paths.js";
 import { envAliases, setEnv } from "../shared/codename-env.js";
+import { resolveHomeIdentity } from "../shared/home.js";
 import { HUNDREDFOLD_INSTANCE_IDENTITY_ENV_KEYS } from "../shared/sandbox-env.js";
 import { logger, writeLogSynchronously } from "../shared/logger.js";
 import type { HundredfoldConfig } from "../shared/types.js";
@@ -15,12 +16,12 @@ import { ensureGatewayAuthToken } from "./auth.js";
 import { buildRestartEntryArgv } from "./restart-entry-options.js";
 import { describePortHolder, formatPortHeldError, formatPortUncheckedError } from "./port-holder.js";
 import { syncShippedSkills } from "../migrations/sync-on-boot.js";
-import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-home.js";
+import { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
 import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
 import { parseNetstatListeners, readNetstatTable } from "./netstat.js";
 import { launchUnderway, recordLaunch } from "./launch-record.js";
-import { isGatewayPidOfHome, readPidFile } from "./home-gateway.js";
+import { homeServedByDaemon, isGatewayPidOfHome, isShownGatewayOfHome, readPidFile } from "./home-gateway.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
 export { parseNetstatAddress } from "./netstat.js";
@@ -279,6 +280,13 @@ export function assertPortTakeoverAllowed(port: number, options: LifecycleKillOp
   assertPidBelongsToThisInstance(portOwner.pid, port, options);
 }
 
+/** The home `pid` runs for: the one a daemon serves, else the one its environment names. */
+function homeOfProcess(pid: number): ProcessHundredfoldHomeLookup {
+  const served = homeServedByDaemon(pid);
+  if (served === undefined) return readProcessHundredfoldHome(pid);
+  return { status: "found", hundredfoldHome: served, identity: resolveHomeIdentity(served) };
+}
+
 function assertPidBelongsToThisInstance(
   pid: number,
   port: number,
@@ -286,8 +294,10 @@ function assertPidBelongsToThisInstance(
 ): void {
   if (options.takePort) return;
 
-  const owner = readProcessHundredfoldHome(pid);
+  const owner = homeOfProcess(pid);
   if (owner.status === "found" && owner.identity === HUNDREDFOLD_HOME_IDENTITY) return;
+  // A foreground gateway keeps its shell's environment, which may name another home.
+  if (isShownGatewayOfHome(HUNDREDFOLD_HOME, pid)) return;
 
   // A foreground gateway (`hundredfold start` without --daemon) IS the CLI process, so
   // it inherits the user's shell env and carries no HUNDREDFOLD_HOME — only a spawned
@@ -345,7 +355,9 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
     const commandLooksLikeGateway = pidLooksLikeGateway(pid);
     // A PID file copied along with another instance's home names that instance's
     // gateway. It does not hold our port, so --take-port gives no licence to stop it.
-    const foreignAndOffPort = portOwner.status !== "found" && pidBelongsToAnotherHome(pid);
+    const owner = homeOfProcess(pid);
+    const foreignAndOffPort = portOwner.status !== "found" && owner.status === "found"
+      && owner.identity !== HUNDREDFOLD_HOME_IDENTITY && !isShownGatewayOfHome(HUNDREDFOLD_HOME, pid);
     if (foreignAndOffPort || !shouldSignalPidFileProcess(pid, portOwner, commandLooksLikeGateway)) {
       logger.warn(
         foreignAndOffPort
@@ -674,15 +686,10 @@ export function getStatus(port?: number): GatewayStatus {
   const targetPort = port ?? resolvePort();
 
   const pid = readPidFile(HUNDREDFOLD_HOME);
-  if (pid !== undefined) {
-    if (isGatewayPidOfHome(HUNDREDFOLD_HOME, pid)) return { running: true, pid };
-    // Stale PID file — fall back to port check.
-    const portPid = findPidOnPort(targetPort);
-    if (portPid) return { running: true, pid: portPid };
-    return { running: false, pid };
-  }
+  if (pid !== undefined && isGatewayPidOfHome(HUNDREDFOLD_HOME, pid)) return { running: true, pid };
 
+  // No PID file, or a stale one: what holds the port is this home's gateway only when shown to be.
   const portPid = findPidOnPort(targetPort);
-  if (portPid) return { running: true, pid: portPid };
-  return { running: false, pid: null };
+  if (portPid && isShownGatewayOfHome(HUNDREDFOLD_HOME, portPid)) return { running: true, pid: portPid };
+  return { running: false, pid: pid ?? null };
 }

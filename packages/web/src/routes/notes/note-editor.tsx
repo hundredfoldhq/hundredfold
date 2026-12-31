@@ -316,7 +316,7 @@ export function NoteEditor({
         </div>
       </header>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-36 pt-16 @xl/note:px-14 @xl/note:pb-32 @xl/note:pt-20">
+      <div data-scrollable className="min-h-0 flex-1 overflow-y-auto px-5 pb-36 pt-16 @xl/note:px-14 @xl/note:pb-32 @xl/note:pt-20">
         <div className="mx-auto flex min-h-full w-full max-w-[720px] flex-col">
           <div className="tabular-nums text-center text-[length:var(--text-caption1)] text-[var(--text-tertiary)]">
             {formatEditedAt(note.updatedAt)}

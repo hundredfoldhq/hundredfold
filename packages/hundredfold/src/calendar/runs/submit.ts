@@ -1,5 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { OPERATOR_ASSIGNEE } from "../../work-items/operator-assignee.js";
+import { RUN_ESTIMATE_REASON } from "../../work-items/event-log.js";
 import { appendWorkItemEvent } from "../../work-items/store.js";
 import { commitChangeSet, type ChangeSet } from "../changes.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock } from "../placement-store.js";
@@ -37,16 +37,6 @@ interface Write {
   runId: string;
 }
 
-const NEUTRAL_ESTIMATE_REASON = "Estimate changed by the scheduler";
-
-/**
- * What the Todo's history says of an estimate: the run's own reason, never from a run on a member's calendar, whose words
- * are theirs alone (call C38). The run's record keeps the reason in full.
- */
-function historyReason(owner: string, change: ProposedChange): string {
-  return owner === OPERATOR_ASSIGNEE ? change.why : NEUTRAL_ESTIMATE_REASON;
-}
-
 function estimate({ db, set, runId }: Write, change: ProposedChange): AppliedChange {
   const current = readScheduleFields(db, change.todoId);
   const before: EstimateImage = { estimateMin: current.estimateMin, estimateKind: current.estimateKind };
@@ -55,7 +45,7 @@ function estimate({ db, set, runId }: Write, change: ProposedChange): AppliedCha
   set.record("todo_schedule", change.todoId, before, after, change.why);
   appendWorkItemEvent({
     workItemId: change.todoId, kind: "metadata_edited", actor: `run:${runId}`,
-    detail: { updatedFields: ["estimateMin", "estimateKind"], reason: historyReason(set.owner, change) }, versionEffect: "state",
+    detail: { updatedFields: ["estimateMin", "estimateKind"], reason: RUN_ESTIMATE_REASON }, versionEffect: "state",
   });
   return { op: "estimate", todoId: change.todoId, blockId: null, before, after, why: change.why };
 }
