@@ -1,5 +1,6 @@
 import { removeHeldFolders } from "./held/folder.js";
 import { closeHoldsOf, isHeldSession, recordHold, type HeldGrant } from './held/held-sessions.js';
+import { copyFileChats } from './file-chats.js';
 import { heldGrantForEmployee } from './held/standing.js';
 import { parseBlocksColumn, parseMetaColumn, rowToMessage, type MessageRow, type MessageMedia, type SessionMessage, type MessagePage, type MessagePageOptions } from './message-row.js';
 export type { MessageMedia, SessionMessage, MessagePage, MessagePageOptions } from './message-row.js';
@@ -2512,6 +2513,7 @@ export function duplicateSession(sourceId: string, newTitle?: string, userId?: s
     for (const msg of messages) {
       insertMsg.run(uuidv4(), newId, msg.role, msg.content, msg.timestamp, msg.media ?? null, msg.blocks ?? null, msg.meta ?? null, msg.seq ?? null, msg.tool_call ?? null);
     }
+    copyFileChats(db, sourceId, newId);
   });
   txn();
 

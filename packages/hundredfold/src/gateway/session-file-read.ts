@@ -3,6 +3,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { recordWriters } from "../calendar/privacy/people-writes.js";
 import { behindSession } from "../calendar/privacy/session-people.js";
+import { FileAccess } from "../calendar/privacy/file-access.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import { initDb } from "../shared/db.js";
 import { getSession } from "../sessions/registry.js";
 import { orgRegistry } from "./org-registry.js";
@@ -67,8 +69,19 @@ function localTarget(requested: string): string {
   return path.isAbsolute(expanded) ? expanded : path.resolve(HUNDREDFOLD_HOME, expanded);
 }
 
-function localHostRead(requested: string): HostRead {
+/** A file in a chat the caller may not read is not there for them, whichever chat's link names it. */
+function localHostRead(requested: string, access: FileAccess): HostRead {
   const target = localTarget(requested);
+  const read = localPolicyRead(target);
+  const missing: RemoteFileResult = { ok: false, status: 404, error: `file not found: ${target}` };
+  return async (op, maxBytes) => {
+    if (!access.canReadPath(target)) return missing;
+    const opened = await read(op, maxBytes);
+    return !opened.ok || access.canReadPath(opened.realPath) ? opened : missing;
+  };
+}
+
+function localPolicyRead(target: string): HostRead {
   return async (op, maxBytes) => {
     const opts = { hundredfoldHome: HUNDREDFOLD_HOME };
     if (op === "vet") return vetLocalFileForIngestion(target, maxBytes, opts);
@@ -97,11 +110,11 @@ function hostFor(sessionId: string, context: ApiContext): { remote: RemoteSessio
 }
 
 /** Where to read for this session, or the reason it cannot be read at all. */
-function hostReadFor(sessionId: string, requested: string, context: ApiContext): { read: HostRead; host?: string } | { status: number; error: string } {
+function hostReadFor(sessionId: string, requested: string, context: ApiContext, access: FileAccess): { read: HostRead; host?: string } | { status: number; error: string } {
   const where = hostFor(sessionId, context);
   if ("error" in where) return where;
   const { remote } = where;
-  if (!remote) return { read: localHostRead(requested) };
+  if (!remote) return { read: localHostRead(requested, access) };
   return {
     host: remote.target.remoteHost,
     read: (op, maxBytes) => readRemoteSessionFile({ ...remote, requestedPath: requested, op, maxBytes }),
@@ -177,8 +190,9 @@ function refuseNonOperator(res: ServerResponse, caller: CallerIdentity): boolean
   return true;
 }
 
-function isLocalFileReadable(requested: string): boolean {
+function isLocalFileReadable(access: FileAccess, requested: string): boolean {
   const target = localTarget(requested);
+  if (!access.canReadPath(target)) return false;
   try {
     // Stat first: opening a FIFO to vet it would block the gateway.
     if (!fs.statSync(target).isFile()) return false;
@@ -189,20 +203,21 @@ function isLocalFileReadable(requested: string): boolean {
 }
 
 /** A path with no session behind it: only what the knowledge and managed-file readers would serve. */
-function isInstanceFileReadable(requested: string): boolean {
+function isInstanceFileReadable(access: FileAccess, requested: string): boolean {
+  if (!access.canReadPath(path.resolve(HUNDREDFOLD_HOME, requested))) return false;
   const root = requested.split("/")[0];
   if (root === "knowledge" || root === "docs") return resolveKnowledgeFile(requested, HUNDREDFOLD_HOME).ok;
-  return (root === "files" || root === "uploads") && isManagedFileReadable(requested);
+  return (root === "files" || root === "uploads") && isManagedFileReadable(access, requested);
 }
 
 /** `readable[i]` for `paths[i]`, or why none of them can be judged. */
-async function probePaths(sessionId: string | null, paths: string[], context: ApiContext): Promise<boolean[] | { status: number; error: string }> {
-  if (sessionId === null) return paths.map(isInstanceFileReadable);
+async function probePaths(sessionId: string | null, paths: string[], context: ApiContext, access: FileAccess): Promise<boolean[] | { status: number; error: string }> {
+  if (sessionId === null) return paths.map((one) => isInstanceFileReadable(access, one));
   const where = hostFor(sessionId, context);
   // A session that is gone, or whose engine cannot run on its host, can open nothing. Answered
   // rather than refused: the dashboard takes a 404 to mean the gateway has no probe.
   if ("error" in where) return paths.map(() => false);
-  if (!where.remote) return paths.map(isLocalFileReadable);
+  if (!where.remote) return paths.map((one) => isLocalFileReadable(access, one));
   const probed = await probeRemoteSessionFiles({ ...where.remote, requestedPaths: paths });
   return probed.ok ? probed.readable : probed;
 }
@@ -212,11 +227,13 @@ export interface SessionFileProbeRequest {
   sessionId: string | null;
   url: URL;
   caller: CallerIdentity;
+  /** What the caller may read. */
+  seen: () => Visibility;
 }
 
 export async function handleSessionFileProbe(
   res: ServerResponse,
-  { sessionId, url, caller }: SessionFileProbeRequest,
+  { sessionId, url, caller, seen }: SessionFileProbeRequest,
   context: ApiContext,
 ): Promise<void> {
   if (refuseNonOperator(res, caller)) return;
@@ -224,7 +241,7 @@ export async function handleSessionFileProbe(
   if (paths.length === 0) return badRequest(res, "path query parameter is required");
   if (paths.length > MAX_PROBE_PATHS || paths.join("").length > MAX_PROBE_LENGTH) return badRequest(res, "too many paths for one probe");
   const askable = paths.filter((one) => !requestedPathError(one));
-  const answers = askable.length ? await probePaths(sessionId, askable, context) : [];
+  const answers = askable.length ? await probePaths(sessionId, askable, context, new FileAccess(seen())) : [];
   if (!Array.isArray(answers)) return json(res, { error: answers.error }, answers.status);
   const readable = new Set(askable.filter((_, index) => answers[index]));
   json(res, { reachable: Object.fromEntries(paths.map((one) => [one, readable.has(one)])) });
@@ -237,22 +254,30 @@ export interface SessionFileReadRequest {
   /** Resolved by api.ts the way every operator UI route is, so a same-origin
    *  browser on an instance without auth counts as the operator. */
   caller: CallerIdentity;
+  /** What the caller may read. */
+  seen: () => Visibility;
 }
 
 export async function handleSessionFileRead(
   res: ServerResponse,
-  { sessionId, mode, url, caller }: SessionFileReadRequest,
+  { sessionId, mode, url, caller, seen }: SessionFileReadRequest,
   context: ApiContext,
 ): Promise<void> {
   if (refuseNonOperator(res, caller)) return;
   const requested = url.searchParams.get("path");
   const shapeError = requestedPathError(requested);
   if (shapeError) return badRequest(res, shapeError);
-  const where = hostReadFor(sessionId, requested!, context);
+  const where = hostReadFor(sessionId, requested!, context, new FileAccess(seen()));
   if ("error" in where) return where.status === 404 ? notFound(res) : json(res, { error: where.error }, where.status);
   if (mode === "raw") return sendRawImage(res, where.read);
   const preview = await previewJson(where.read, requested!, where.host);
   json(res, preview.body, preview.status);
+}
+
+/** Who asks for a file, and what they may read. */
+export interface FileCaller {
+  caller: () => CallerIdentity;
+  seen: () => Visibility;
 }
 
 /**
@@ -273,7 +298,7 @@ export async function handleSessionFileRoutes(
   req: HttpRequest,
   res: ServerResponse,
   { method, pathname, url }: ParsedRoute,
-  caller: () => CallerIdentity,
+  who: FileCaller,
   context: ApiContext,
 ): Promise<boolean> {
   const attachment = matchRoute("/api/sessions/:id/attachments", pathname);
@@ -282,33 +307,33 @@ export async function handleSessionFileRoutes(
     else {
       // What is pushed into a chat is written into it: whoever pushed it is behind it from now on (call C85). Only what
       // was stored is written, so a push that failed leaves nothing behind. Whether the pusher may was the gate's to say.
-      const by = caller();
+      const by = who.caller();
       const behind = by.kind === "session" ? behindSession(initDb(), by.callerId) : behindRequestOf(req, context);
-      await handleSessionAttachment(req, res, attachment.id, context);
+      await handleSessionAttachment(req, res, attachment.id, context, who.seen);
       if (res.statusCode < 300) recordWriters(initDb(), attachment.id, behind);
     }
     return true;
   }
-  return method === "GET" && handleSessionFileGet(res, { pathname, url }, caller, context);
+  return method === "GET" && handleSessionFileGet(res, { pathname, url }, who, context);
 }
 
 /** The GET half of {@link handleSessionFileRoutes}: the two probes, then read and raw. */
 async function handleSessionFileGet(
   res: ServerResponse,
   { pathname, url }: Pick<ParsedRoute, "pathname" | "url">,
-  caller: () => CallerIdentity,
+  { caller, seen }: FileCaller,
   context: ApiContext,
 ): Promise<boolean> {
   if (pathname === "/api/files/probe") {
-    await handleSessionFileProbe(res, { sessionId: null, url, caller: caller() }, context);
+    await handleSessionFileProbe(res, { sessionId: null, url, caller: caller(), seen }, context);
     return true;
   }
   const read = matchRoute("/api/sessions/:id/files/:mode", pathname);
   if (read?.mode === "probe") {
-    await handleSessionFileProbe(res, { sessionId: read.id, url, caller: caller() }, context);
+    await handleSessionFileProbe(res, { sessionId: read.id, url, caller: caller(), seen }, context);
     return true;
   }
   if (read?.mode !== "read" && read?.mode !== "raw") return false;
-  await handleSessionFileRead(res, { sessionId: read.id, mode: read.mode, url, caller: caller() }, context);
+  await handleSessionFileRead(res, { sessionId: read.id, mode: read.mode, url, caller: caller(), seen }, context);
   return true;
 }

@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterEach, vi } from "vitest";
+import { seesAll } from "./sees-all.js";
 import os from "node:os";
 import fs from "node:fs";
 import path from "node:path";
@@ -151,7 +152,7 @@ describe("/api/files/read containment — real route", () => {
       headers: { host: "gateway.test", ...headers },
     });
     const cap = makeRes();
-    await files.handleFilesRequest(req as any, cap.res, { method: "GET", pathname: "/api/files/read", url: new URL(req.url, "http://localhost") }, ctx);
+    await files.handleFilesRequest(req as any, cap.res, { method: "GET", pathname: "/api/files/read", url: new URL(req.url, "http://localhost") }, ctx, seesAll);
     return cap;
   }
 
@@ -162,7 +163,7 @@ describe("/api/files/read containment — real route", () => {
       headers: { host: "gateway.test", ...headers },
     });
     const cap = makeRes();
-    await files.handleFilesRequest(req as any, cap.res, { method: "GET", pathname: "/api/files", url: new URL(req.url, "http://localhost") }, ctx);
+    await files.handleFilesRequest(req as any, cap.res, { method: "GET", pathname: "/api/files", url: new URL(req.url, "http://localhost") }, ctx, seesAll);
     return cap;
   }
 
@@ -179,7 +180,7 @@ describe("/api/files/read containment — real route", () => {
       },
     });
     const cap = makeRes();
-    await files.handleFilesRequest(req as any, cap.res, { method: "POST", pathname, url: new URL(pathname, "http://localhost") }, context);
+    await files.handleFilesRequest(req as any, cap.res, { method: "POST", pathname, url: new URL(pathname, "http://localhost") }, context, seesAll);
     return cap;
   }
 
@@ -208,7 +209,7 @@ describe("/api/files/read containment — real route", () => {
   async function postMultipartFile(filename: string, bytes: Buffer) {
     const req = multipartRequest("/api/files", filename, bytes);
     const cap = makeRes();
-    await files.handleFilesRequest(req as any, cap.res, { method: "POST", pathname: "/api/files", url: new URL("/api/files", "http://localhost") }, ctx);
+    await files.handleFilesRequest(req as any, cap.res, { method: "POST", pathname: "/api/files", url: new URL("/api/files", "http://localhost") }, ctx, seesAll);
     return cap;
   }
 
@@ -220,7 +221,7 @@ describe("/api/files/read containment — real route", () => {
       headers: { host: "gateway.test", ...headers },
     });
     const cap = makeRes();
-    await files.handleFilesRequest(req as any, cap.res, { method: "DELETE", pathname, url: new URL(pathname, "http://localhost") }, ctx);
+    await files.handleFilesRequest(req as any, cap.res, { method: "DELETE", pathname, url: new URL(pathname, "http://localhost") }, ctx, seesAll);
     return cap;
   }
 
@@ -237,7 +238,7 @@ describe("/api/files/read containment — real route", () => {
       },
     });
     const cap = makeRes();
-    await files.handleSessionAttachment(req as any, cap.res, fileSession.id, ctx);
+    await files.handleSessionAttachment(req as any, cap.res, fileSession.id, ctx, seesAll);
     return cap;
   }
 
@@ -297,7 +298,7 @@ describe("/api/files/read containment — real route", () => {
     const req = multipartRequest(pathname, filename, sourceBytes);
     const cap = makeRes();
 
-    await files.handleSessionAttachment(req as any, cap.res, fileSession.id, ctx);
+    await files.handleSessionAttachment(req as any, cap.res, fileSession.id, ctx, seesAll);
 
     expect(cap.status).toBe(201);
     expect(cap.body.filename).toBe(filename);

@@ -71,6 +71,7 @@ export function listFiles(): FileMeta[] {
 
 export function deleteFile(id: string): boolean {
   const db = initDb();
+  db.prepare('DELETE FROM file_chats WHERE file_id = ?').run(id);
   const result = db.prepare('DELETE FROM files WHERE id = ?').run(id);
   return result.changes > 0;
 }

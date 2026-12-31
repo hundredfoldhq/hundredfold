@@ -17,6 +17,8 @@ import {
   type FileReadAssessment,
   type LocalFileIngestion,
 } from "../shared/file-read-policy.js";
+import { FileAccess } from "../calendar/privacy/file-access.js";
+import type { Visibility } from "../calendar/privacy/readable.js";
 import type { ApiContext } from "./api.js";
 import { CALLER_SESSION_HEADER, TOOL_CALL_HEADER, UNIDENTIFIED_TOOL_CALL_ERROR, verifySessionCapability } from "../mcp/identity.js";
 import { resolveCallerIdentity } from "./session-comm-guards.js";
@@ -514,9 +516,20 @@ function classifyOpenedFile(fd: number, filename: string, stat = fs.fstatSync(fd
   return { mime, size, tooLarge: false, binary: false, content: redactText(buffer.toString("utf-8")) };
 }
 
-/** Whether {@link readManagedFile} would serve this path, every refusal applied and no byte read. */
-export function isManagedFileReadable(requestedPath: string): boolean {
-  const opened = readManagedFile(requestedPath, (_fd, filename, stat) => ({ mime: mimeFromFilename(filename), size: stat?.size ?? 0, tooLarge: true, binary: false }));
+/**
+ * {@link readManagedFile} for a caller: a path kept from them answers as one with nothing at it, whatever is there. Asked
+ * before it is opened, and again of what was opened, in case the name was pointed elsewhere in between.
+ */
+export function readManagedFileAs(access: FileAccess, requestedPath: string, classify = classifyOpenedFile): ManagedFileRead | ManagedFileReadError {
+  const missing: ManagedFileReadError = { status: 404, error: "Not found" };
+  if (!rawManagedPathError(String(requestedPath ?? "")) && !access.canReadPath(path.resolve(HUNDREDFOLD_HOME, requestedPath))) return missing;
+  const opened = readManagedFile(requestedPath, classify);
+  return "error" in opened || access.canReadPath(opened.resolvedPath) ? opened : missing;
+}
+
+/** Whether {@link readManagedFileAs} would serve this path, every refusal applied and no byte read. */
+export function isManagedFileReadable(access: FileAccess, requestedPath: string): boolean {
+  const opened = readManagedFileAs(access, requestedPath, (_fd, filename, stat) => ({ mime: mimeFromFilename(filename), size: stat?.size ?? 0, tooLarge: true, binary: false }));
   return !("error" in opened);
 }
 
@@ -627,6 +640,8 @@ interface UploadResult {
   open: boolean;
   /** When set, the file is stored date-bucketed under UPLOADS_DIR/<date>/<sessionId>/ instead of FILES_DIR. */
   sessionId?: string | null;
+  /** What the caller may read: a custom path may not write over a file kept from them. */
+  access?: FileAccess;
 }
 
 /** Save buffer to managed storage and optionally to a custom path. */
@@ -634,7 +649,7 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
   // Always sanitize the filename — it ends up as a path segment on disk and in headers.
   const safeName = sanitizeUploadFilename(result.filename);
   const customPath = resolveCustomUploadPath(result.customPath);
-  if (result.customPath && (!allowCustomUploadPaths(context) || !customPath)) {
+  if (result.customPath && (!allowCustomUploadPaths(context) || !customPath || result.access?.canReadPath(customPath) === false)) {
     throw new FileRequestError("custom upload paths are disabled or outside managed storage");
   }
 
@@ -693,9 +708,12 @@ async function saveFile(result: UploadResult, context: ApiContext): Promise<File
 }
 
 /** Policy-gated, symlink-swap-proof local read, bound to this gateway's home
- *  (see shared/file-read-policy.ts). */
-export function readLocalFileForIngestion(requestedPath: string, maxBytes: number): LocalFileIngestion {
-  return readLocalFileForIngestionPolicy(requestedPath, maxBytes, { hundredfoldHome: HUNDREDFOLD_HOME });
+ *  (see shared/file-read-policy.ts). A file in a chat the caller may not read is not there for them. */
+export function readLocalFileForIngestion(requestedPath: string, maxBytes: number, access: FileAccess): LocalFileIngestion {
+  const missing: LocalFileIngestion = { ok: false, status: 404, error: `file not found: ${requestedPath}` };
+  if (!access.canReadPath(expandPath(requestedPath))) return missing;
+  const read = readLocalFileForIngestionPolicy(requestedPath, maxBytes, { hundredfoldHome: HUNDREDFOLD_HOME });
+  return !read.ok || access.canReadPath(read.realPath) ? read : missing;
 }
 
 export interface MultipartFileUpload {
@@ -824,7 +842,7 @@ export function readMultipartFile(req: HttpRequest, maxFileSize: number): Promis
 }
 
 /** Handle POST /api/files — multipart upload */
-async function handleMultipartUpload(req: HttpRequest, res: ServerResponse, context: ApiContext): Promise<void> {
+async function handleMultipartUpload(req: HttpRequest, res: ServerResponse, context: ApiContext, seen: () => Visibility): Promise<void> {
   return new Promise((resolve) => {
     const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
     const busboy = Busboy({ headers: req.headers, defParamCharset: "utf8", limits: { fileSize: MAX_FILE_SIZE } });
@@ -868,6 +886,7 @@ async function handleMultipartUpload(req: HttpRequest, res: ServerResponse, cont
           customPath,
           open,
           sessionId,
+          access: new FileAccess(seen()),
         }, context);
         json(res, meta, 201);
       } catch (err) {
@@ -891,7 +910,7 @@ async function handleMultipartUpload(req: HttpRequest, res: ServerResponse, cont
 }
 
 /** Handle POST /api/files — JSON body (base64 content or URL fetch) */
-async function handleJsonUpload(req: HttpRequest, res: ServerResponse, context: ApiContext): Promise<void> {
+async function handleJsonUpload(req: HttpRequest, res: ServerResponse, context: ApiContext, seen: () => Visibility): Promise<void> {
   let body: Record<string, unknown>;
   try {
     body = JSON.parse(await readBody(req));
@@ -943,6 +962,7 @@ async function handleJsonUpload(req: HttpRequest, res: ServerResponse, context: 
       customPath,
       open,
       sessionId,
+      access: new FileAccess(seen()),
     }, context);
     json(res, meta, 201);
   } catch (err) {
@@ -1075,6 +1095,7 @@ async function handleAttachmentJson(
   res: ServerResponse,
   sessionId: string,
   context: ApiContext,
+  seen: () => Visibility,
 ): Promise<void> {
   let body: Record<string, unknown>;
   try {
@@ -1099,7 +1120,7 @@ async function handleAttachmentJson(
   if (localPath) {
     if (!requireOperatorFileAuthority(req, res, "path attachment", context)) return;
     const expanded = expandPath(localPath);
-    if (!fs.existsSync(expanded) || !fs.statSync(expanded).isFile()) {
+    if (!new FileAccess(seen()).canReadPath(expanded) || !fs.existsSync(expanded) || !fs.statSync(expanded).isFile()) {
       return badRequest(res, `File not found: ${localPath}`);
     }
     const stat = fs.statSync(expanded);
@@ -1139,12 +1160,13 @@ export async function handleSessionAttachment(
   res: ServerResponse,
   sessionId: string,
   context: ApiContext,
+  seen: () => Visibility,
 ): Promise<void> {
   const contentType = (req.headers["content-type"] || "").toLowerCase();
   if (contentType.includes("multipart/form-data")) {
     await handleAttachmentMultipart(req, res, sessionId, context);
   } else {
-    await handleAttachmentJson(req, res, sessionId, context);
+    await handleAttachmentJson(req, res, sessionId, context, seen);
   }
 }
 
@@ -1181,12 +1203,16 @@ export function isFileNotModified(
   return false;
 }
 
-/** Route handler for all /api/files endpoints. Returns true if handled. */
+/**
+ * Route handler for all /api/files endpoints. Returns true if handled. `seen` is what the caller may read: a file kept
+ * from them answers on every route here as one that does not exist.
+ */
 export async function handleFilesRequest(
   req: HttpRequest,
   res: ServerResponse,
   route: ParsedRoute,
   context: ApiContext,
+  seen: () => Visibility,
 ): Promise<boolean> {
   const { method, pathname } = route;
   // GET /api/files/read?path=<path> — read one managed file under files/ or
@@ -1206,7 +1232,7 @@ export async function handleFilesRequest(
       return true;
     }
     try {
-      const opened = readManagedFile(requested);
+      const opened = readManagedFileAs(new FileAccess(seen()), requested);
       if ("error" in opened) {
         if (opened.status === 404) notFound(res);
         else json(res, { error: opened.error }, opened.status);
@@ -1232,9 +1258,9 @@ export async function handleFilesRequest(
   if (method === "POST" && pathname === "/api/files") {
     const contentType = (req.headers["content-type"] || "").toLowerCase();
     if (contentType.includes("multipart/form-data")) {
-      await handleMultipartUpload(req, res, context);
+      await handleMultipartUpload(req, res, context, seen);
     } else {
-      await handleJsonUpload(req, res, context);
+      await handleJsonUpload(req, res, context, seen);
     }
     return true;
   }
@@ -1242,7 +1268,7 @@ export async function handleFilesRequest(
   // GET /api/files — list all
   if (method === "GET" && pathname === "/api/files") {
     if (rejectUnidentifiedToolCaller(req, res)) return true;
-    json(res, listFiles());
+    json(res, new FileAccess(seen()).listed(listFiles()));
     return true;
   }
 
@@ -1250,7 +1276,7 @@ export async function handleFilesRequest(
   const metaMatch = pathname.match(/^\/api\/files\/([^/]+)\/meta$/);
   if (method === "GET" && metaMatch) {
     if (rejectUnidentifiedToolCaller(req, res)) return true;
-    const meta = getFile(metaMatch[1]);
+    const meta = new FileAccess(seen()).find(metaMatch[1]);
     if (!meta) { notFound(res); return true; }
     json(res, meta);
     return true;
@@ -1260,7 +1286,7 @@ export async function handleFilesRequest(
   const dlMatch = pathname.match(/^\/api\/files\/([^/]+)$/);
   if ((method === "GET" || method === "HEAD") && dlMatch) {
     if (rejectUnidentifiedToolCaller(req, res)) return true;
-    const meta = getFile(dlMatch[1]);
+    const meta = new FileAccess(seen()).find(dlMatch[1]);
     if (!meta) { notFound(res); return true; }
     // Managed storage first, then the recorded path (e.g. session uploads under UPLOADS_DIR).
     // Only ever serve files that resolve inside FILES_DIR/UPLOADS_DIR — never an arbitrary path.
@@ -1315,14 +1341,12 @@ export async function handleFilesRequest(
       ...(lowFallback
         ? { "Cache-Control": "no-store" }
         : {
-            "Cache-Control": "public, max-age=31536000, immutable",
+            // Who may read it can change, and is asked here: a shared cache must not answer instead.
+            "Cache-Control": "private, max-age=31536000, immutable",
             ETag: etag,
             "Last-Modified": stat.mtime.toUTCString(),
           }),
-      // A picture shown in a tab can be a screenshot of anything: a shared cache must not keep it.
-      ...(inlineImage
-        ? { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox", ...(lowFallback ? {} : { "Cache-Control": "private, max-age=31536000, immutable" }) }
-        : {}),
+      ...(inlineImage ? { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox" } : {}),
     };
     // Conditional GET → 304 with no body (validators only). Cheaper than re-streaming.
     if (!lowFallback && isFileNotModified(req.headers, etag, stat.mtimeMs)) {
@@ -1344,7 +1368,7 @@ export async function handleFilesRequest(
   if (method === "DELETE" && delMatch) {
     if (!requireOperatorFileAuthority(req, res, "file delete", context)) return true;
     const id = delMatch[1];
-    const meta = getFile(id);
+    const meta = new FileAccess(seen()).find(id);
     if (!meta) { notFound(res); return true; }
 
     // Remove managed storage directory

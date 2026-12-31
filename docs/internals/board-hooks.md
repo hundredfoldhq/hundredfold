@@ -286,7 +286,7 @@ whose one action is a `spawn` of an agent who may be given that Todo, and its pr
 notice; to every other hook that block is busy time (`"private": true`, with its times and nothing else). A
 `deadline` entry for a Todo the hook may not be given is left out, and an `at_risk_changed` left with no entry fires
 nothing. A scheduler run's own words (a block's `reason`) go through the same check as on the calendar's reads and are
-left out when the run's session was shown anything private. On a personal board nothing is ever named. A session that is
+left out when the run was shown anything private. On a personal board nothing is ever named. A session that is
 given a private Todo is marked with its board from the start, as one that reads it is ([private boards](../private-boards.md)).
 
 **Members' calendars.** Only its owner may open a calendar, and a hook is the operator's. So of a calendar that belongs
