@@ -169,14 +169,25 @@ gateway as separate updates and undoes exactly; the connection drops half way th
 
 ### P5. One record of a change does undo, for people and agents
 
-Each change stores which characters it put in, what it took out and from where, and the old values of what it set. Undo
-removes the characters that are still there, puts back what was taken out, and restores a value only if it is still the one
-that change set. Others' later typing is untouched. Tested in 2,000 random rounds with somebody typing before and after: none
-wrong. That test covered text in one block. Whole blocks (add, delete, move, nest, split, join, change of kind, settings
-and text) are undone by `changes.ts` and checked against a plain model of the rules, 2,000 random rounds for each kind.
+Each change stores which characters it put in, what it took out and from where, and the old values of what it set.
+`changes.ts` undoes one in either of two ways, the same one for the whole change.
+
+- **Put back.** Where everything the change altered is still as it left it (the same characters, not only the same words;
+  other people may have edited everything else), undo writes what was there before, into the same text objects. It is exact,
+  needs no mark, and so is the undo of that undo. So one person on a note always gets exactly the note back.
+- **By the rules.** Where somebody else has touched any of it, undo removes the characters that are still there, puts back
+  what was taken out, and restores a value only if it is still the one that change set. Others' later typing is untouched.
+  The rules are written at the top of `changes.ts`, and checked against a plain model, 2,000 random rounds for each kind.
+
+For the first, the record also holds what the change altered as it was, and a short print of how it left it. The recorder
+watches the whole document from a change's first transaction until the change is closed, so that it sees anybody else
+writing in the same block meanwhile. Every sequence of up to four edits by one person, and 8,000 random rounds each with
+one person and with others editing beside, are exact.
 
 A person's typing is grouped: one change ends after 5 quiet minutes, or when they leave. An agent's save is always one change.
 A person's change closes only once the tree is sound, or after the repair.
+
+What follows about copies matters only for the second way.
 
 Text that a split, a join or a change of kind copies to another block is followed to where it was copied, so that others'
 typing in it is kept. A copy is looked for only in an update marked as one action, and only in the shapes the editor makes,
@@ -197,8 +208,10 @@ change still being typed. It says what it could not take back: a block kept or m
 gone, a setting somebody else has changed since, and text that is back although somebody has deleted it since from what may
 have been a copy. The rules are written at the top of `changes.ts`.
 
-One limit:
+Two limits, both of the second way:
 
+- What was taken out goes back after the character that stood before it. If that was copied elsewhere and erased there, the
+  words can come back inside a word, and the undo reports the block as `kept`.
 - Typing over a selection that spans blocks, and pasting several paragraphs over one, say nothing of where the rest of the
   last block went. Undo brings that block back whole and others' words stay, but what they deleted from it since comes
   back too. A page could state the copy itself if this turns out to matter.

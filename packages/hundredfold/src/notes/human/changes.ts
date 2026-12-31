@@ -4,8 +4,25 @@
  * `sys:children` (child ids) and `prop:*` values, with text as `Y.Text`. It may run with `gc` on: everything
  * an undo needs is in the record, and Yjs is only asked where things are.
  *
- * A change is one or more transactions by one author. Undo takes them back last first. Others' work is never
- * lost or changed, and where the two cannot both hold, the change stays:
+ * A change is one or more transactions by one author. Undo has two ways, and takes one of them for the whole
+ * change.
+ *
+ * Where everything the change altered is still as it left it, exactly what was there is put back
+ * (`change-put-back.ts`): every block, text, format, setting and order, and undoing that undo gives the change
+ * back just as exactly. Nothing is matched or guessed, so this needs no mark. Still as it left it means:
+ * - each block whose content it altered holds the same characters, not merely the same words, formatted the
+ *   same, with the same settings. A character an undo, a restore or a repair copied counts as itself;
+ * - a block it removed is still gone, and one it made has no child but those it was given;
+ * - each child it listed is still listed where it put it. Others may add, move and remove other children: a list
+ *   is undone entry by entry, and their settings of a block whose list alone it altered do not matter;
+ * - nobody else wrote in such a block while the change was being made;
+ * - putting it all back would leave the tree sound.
+ * Texts and lists are edited where they are, so what somebody is still typing there stays, unless the undo
+ * removes their block. All the shapes of a canvas are in one block, so anybody moving one sends a change to
+ * the canvas the other way.
+ *
+ * Otherwise the change is undone by the rules below. Others' work is never lost or changed, and where the two
+ * cannot both hold, the change stays:
  *
  * Text
  * - Characters the change put in are removed wherever they are now. Characters others typed stay.
@@ -64,6 +81,12 @@
  * - An empty block put exactly where the change takes away an empty block of another kind reads as a change of
  *   kind, because that is how the editor makes one.
  * - A removed block that others removed concurrently is brought back: the record cannot tell the two apart.
+ *
+ * Words that can come back out of place: what was taken out goes after the character that stood before it. If
+ * that character was copied elsewhere and somebody has erased it there, what stood beside is used, which can be
+ * inside a word. Somebody erases "repo" from the second word of "and report report " and presses Enter before
+ * the first is finished, and another erases the letter just before the gap and joins the lines: undo gives "and
+ * rerepoportrt ". The block is then reported as `kept`.
  *
  * Words the document cannot keep: what somebody types into a block while another person, who has not seen it,
  * removes the block. A join removes a block, and so does a change of kind that puts a new one in its place (a

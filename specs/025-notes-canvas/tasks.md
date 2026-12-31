@@ -70,7 +70,8 @@ Nothing shows a note until this stage is reviewed.
       comparing state vectors, before adding a message of its own. The mark for one action (P5) reaches the recorder
       (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else: Yjs keeps an update whose
       predecessor is missing and applies it later inside another one, so where anything is waiting before or after, the mark
-      is dropped. Test that.
+      is dropped. Test that. The recorder watches the document from a change's first transaction, to see whether anybody else
+      writes where the change did: give it each transaction from `afterTransaction`, and `close` it when the change ends (T001).
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
       too; quotes and list items with lists, code and tables in them. Write down which of those the editor can hold: if whole
@@ -185,7 +186,8 @@ Nothing shows a note until this stage is reviewed.
       routes from the tables the gateway uses. Prove it fails by opening one route on purpose.
 - [ ] T071 A security review of its own, by somebody who built none of it: access, marks, the socket, pasted and stored HTML,
       `javascript:` links, SVG files, picture addresses, what a hostile editor can put in a document, and what a false mark for
-      one action can do (P5).
+      one action can do (P5), and the known way an undo after others' edits can put words back inside a word (P5: words erased, a
+      line broken before them, the letter before the gap erased by somebody else and the lines joined).
 - [ ] T072 WCAG 2.2 AA on the page, with a keyboard and two screen readers (FR-025).
 - [ ] T073 Upgrade a copied instance: every file in `knowledge/` the same, and today's tools and routes answer the same
       (SC-004). A year of made-up notes: size of the database, time to start, time to open.
