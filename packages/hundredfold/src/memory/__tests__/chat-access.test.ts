@@ -581,8 +581,15 @@ describe("the transcripts of chats that may hold private memory", () => {
     expect(child.status, child.text).toBeLessThan(300);
     expect(texts(await recall(child.body.id, "board:vault"))).toEqual([VAULT]);
     expect(await sees(parent, { id: child.body.id })).toEqual(ALL);
+    // The lists of a chat's children and of a Todo's chats leave it out row by row, apart from the ways above.
+    const todo = w.todo("vault");
+    (await import("../../work-items/store.js")).linkSession(todo, child.body.id, "operator", "execute", { via: "dispatch" });
+    const lists = () => Promise.all([`/api/sessions/${parent}/children`, `/api/work-items/${todo}/sessions`]
+      .map(async (url) => (await w.as(parent, "GET", url)).text.includes(child.body.id)));
+    expect(await lists()).toEqual([true, true]);
     expect(await member(inGroup("me too", { chat: "parent" }))).toBe(parent);
     expect(await sees(parent, { id: child.body.id })).toEqual(NONE);
+    expect(await lists()).toEqual([false, false]);
     // Writing to it puts the shared chat behind it too, which is not how it was made.
     expect((await w.as(parent, "POST", `/api/sessions/${child.body.id}/message`, { message: "what did you find?" })).status).toBeLessThan(300);
     expect(chatsBehind(child.body.id)).toContain("chat:shared");
