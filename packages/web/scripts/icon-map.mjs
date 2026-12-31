@@ -135,6 +135,7 @@ export const ICON_MAP = {
   Search: "magnifying-glass",
   SearchIcon: "magnifying-glass",
   Send: "paper-plane-tilt",
+  Shapes: "shapes",
   Settings: "gear-six",
   Share2: "share-network",
   ShieldAlert: "shield-warning",

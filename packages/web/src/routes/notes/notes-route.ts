@@ -88,33 +88,3 @@ export function parseNotesLocation(pathname: string): NotesLocation {
   }
   return result
 }
-
-const LAST_LOCATION_KEY = "hundredfold:notes:last-location:v1"
-
-/** Remember the last folder/note the operator had open, so a fresh visit to a
- *  bare /notes can restore it. Best-effort — storage may be unavailable. */
-export function persistLastNotesLocation(location: NotesLocation): void {
-  try {
-    if (!location.folder && !location.notePath && !location.listOpen) {
-      localStorage.removeItem(LAST_LOCATION_KEY)
-      return
-    }
-    localStorage.setItem(LAST_LOCATION_KEY, JSON.stringify(location))
-  } catch {
-    // Deep links still work without the memory; ignore storage failures.
-  }
-}
-
-export function loadLastNotesLocation(): NotesLocation | null {
-  try {
-    const raw = localStorage.getItem(LAST_LOCATION_KEY)
-    if (!raw) return null
-    const value = JSON.parse(raw) as Partial<NotesLocation>
-    const folder = typeof value.folder === "string" ? value.folder : null
-    const notePath = typeof value.notePath === "string" ? value.notePath : null
-    if (!folder && !notePath) return null
-    return { folder, notePath, listOpen: true }
-  } catch {
-    return null
-  }
-}

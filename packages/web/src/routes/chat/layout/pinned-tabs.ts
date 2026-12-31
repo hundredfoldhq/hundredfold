@@ -11,7 +11,7 @@ import {
 } from './split-layout'
 import { isChatTabId } from './tab-kind'
 import { isAppTabId } from '@/components/shell/tabs/registry'
-import { pinnedFirst } from './pinned-order'
+import { pinnedFirst, withoutPreview } from './pinned-order'
 
 /**
  * Pinned tabs. `SplitLayout.pinned` names them, whatever their kind, and each group keeps its pinned
@@ -28,8 +28,7 @@ export function isPinned(layout: SplitLayout, tabId: string): boolean {
 
 /** The group with its tabs set to `tabs`, and its preview mark gone when it was on `kept`. */
 function reorderedGroup(owner: LayoutGroup, tabs: string[], kept: string): LayoutGroup {
-  const { previewTab, ...rest } = owner
-  return previewTab === undefined || previewTab === kept ? { ...rest, tabs } : { ...rest, tabs, previewTab }
+  return { ...withoutPreview(owner, kept), tabs }
 }
 
 function withGroupTabs(layout: SplitLayout, owner: LayoutGroup, tabs: string[], pinned: string[]): SplitLayout {

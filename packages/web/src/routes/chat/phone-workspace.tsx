@@ -16,6 +16,7 @@ import type { useSplitWorkingSet } from './layout/use-split-working-set'
 import { adoptLegacyPhoneTabs, phoneStripIds, takeLegacyPhoneTabs } from './phone-strip'
 import { usePhoneStrip } from './use-mobile-session-tabs'
 import { useBoardTabNames } from '@/routes/todos/board/board-tab-name'
+import { useNoteNames } from '@/routes/notes/use-note-names'
 import type { TabSession } from './use-off-list-tab-sessions'
 
 type SplitWorkingSet = ReturnType<typeof useSplitWorkingSet>
@@ -25,11 +26,12 @@ function isPushedView(doc: DocTabRef | null): boolean {
   return doc?.kind === 'file' || doc?.kind === 'view'
 }
 
-/** The tabs a phone's bottom bar stays up over: the bar's own destinations (the Todos board, the calendar, a page). */
+/** The tabs a phone's bottom bar stays up over: the bar's own destinations (the Todos board, the calendar, a page) and
+ *  a note, which is read from the Notes one. */
 function keepsBottomBar(tabId: string | null): boolean {
   if (!tabId) return false
   const kind = paneTabKind(tabId)
-  return kind === 'todos' || kind === 'calendar' || kind === 'app'
+  return kind === 'todos' || kind === 'calendar' || kind === 'app' || kind === 'note'
 }
 
 /** The calendar heads itself with its day, and its hours need the height of the page's bar (docs/design/hero-theme/CALENDAR-LOOK.md, rule 1). */
@@ -120,14 +122,16 @@ export function usePhoneWorkspace(args: PhoneWorkspaceArgs) {
   })
 
   // A board's own tab is named after what it shows: in the header and on the back control as on its tab.
-  const named = useBoardTabNames(mobile ? phoneStripIds(layout) : [])
+  const shownIds = mobile ? phoneStripIds(layout) : []
+  const named = useBoardTabNames(shownIds)
+  const noteNamed = useNoteNames(shownIds)
   const labelOf = useCallback(
-    (tabId: string) => (isChatTabId(tabId) ? chatLabel(sessions, tabId) : named({ id: tabId, title: tabTitle(tabId, layout.tabState[tabId]) }).title),
-    [layout, named, sessions],
+    (tabId: string) => (isChatTabId(tabId) ? chatLabel(sessions, tabId) : noteNamed(named({ id: tabId, title: tabTitle(tabId, layout.tabState[tabId]) })).title),
+    [layout, named, noteNamed, sessions],
   )
   const back = usePhoneBack(layout, frontId, frontDoc, labelOf, select)
   const shownFront = phoneFront(mobile, onList, frontId, frontDoc, front?.state)
-  const title = frontId && shownFront.title ? named({ id: frontId, title: shownFront.title }).title : shownFront.title
+  const title = frontId && shownFront.title ? noteNamed(named({ id: frontId, title: shownFront.title })).title : shownFront.title
   return { frontId, strip, back, ...shownFront, title }
 }
 
