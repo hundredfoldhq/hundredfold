@@ -1,7 +1,8 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { LEGACY_CODENAME, NAMES, currentInstanceName, type Names } from "../shared/codename.js";
+import { NAMES, currentInstanceName, type Names } from "../shared/codename.js";
+import { isHomeGatewayRunning } from "../gateway/home-gateway.js";
 import { acquireHomeLock } from "./home-lock.js";
 import { decide, kindOf, linkToCurrent, pairFor } from "./home-state.js";
 import { clearPendingMove, readPendingMove, writePendingMove } from "./home-pending.js";
@@ -31,7 +32,7 @@ export interface HomeRenameDeps {
   names?: Names;
   now?: () => Date;
   homeDir?: string;
-  /** Whether a gateway is running at `home`. Defaults to its pid files. */
+  /** Whether a gateway is running at `home`. Defaults to what its pid files show. */
   gatewayRunning?: (home: string) => boolean;
   /** Snapshot `home` before it moves; rejects if it could not. Defaults to the backup run's snapshot. */
   backup?: (name: string, home: string) => Promise<string | undefined>;
@@ -90,38 +91,6 @@ function parentNotWritable(directory: string): string | undefined {
   } catch {
     return `${path.dirname(directory)} is not writable here, so ${directory} cannot be renamed`;
   }
-}
-
-function readPid(file: string): number | undefined {
-  try {
-    const raw = fs.readFileSync(file, "utf-8").trim();
-    const value = file.endsWith(".json") ? (JSON.parse(raw) as { pid?: unknown }).pid : Number.parseInt(raw, 10);
-    return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-/** A pid that is alive and, where the platform lets us see, is one of this program's (a recycled pid is not a gateway). */
-function looksLikeGateway(pid: number, names: Names): boolean {
-  try {
-    process.kill(pid, 0);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EPERM") return false;
-  }
-  try {
-    const command = fs.readFileSync(`/proc/${pid}/cmdline`, "utf-8");
-    return [LEGACY_CODENAME, names.codename].some((name) => command.includes(name));
-  } catch {
-    return true;
-  }
-}
-
-function defaultGatewayRunning(home: string, names: Names): boolean {
-  return ["gateway.pid", "gateway.json"].some((name) => {
-    const pid = readPid(path.join(home, name));
-    return pid !== undefined && pid !== process.pid && looksLikeGateway(pid, names);
-  });
 }
 
 async function defaultBackup(name: string, home: string, { deps, homeDir, now, log }: MoveContext): Promise<string | undefined> {
@@ -213,7 +182,7 @@ async function moveHome(
   const homeDir = deps.homeDir ?? os.homedir();
   const now = (deps.now ?? (() => new Date()))();
   const kept = (reason: string): HomeRenameOutcome => ({ kind: "kept", home: legacy, reason });
-  const reason = whyNotNow(legacy, current, deps, names);
+  const reason = whyNotNow(legacy, current, deps);
   if (reason) return kept(reason);
   let lock: Awaited<ReturnType<typeof acquireHomeLock>>;
   try {
@@ -232,14 +201,15 @@ async function moveHome(
 }
 
 /** Why the home at `legacy` is not moved right now, or undefined when nothing stands in the way. */
-function whyNotNow(legacy: string, current: string, deps: HomeRenameDeps, names: Names): string | undefined {
+function whyNotNow(legacy: string, current: string, deps: HomeRenameDeps): string | undefined {
   if ((deps.isMountPoint ?? defaultIsMountPoint)(legacy)) return `${legacy} is a mount point, so its path stays`;
-  if (gatewayRunningAt(legacy, deps, names)) return `a gateway is running at ${legacy}: stop it, then start it again to move the home to ${current}`;
+  if (gatewayRunningAt(legacy, deps)) return `a gateway is running at ${legacy}: stop it, then start it again to move the home to ${current}`;
   return parentNotWritable(legacy);
 }
 
-function gatewayRunningAt(home: string, deps: HomeRenameDeps, names: Names): boolean {
-  return (deps.gatewayRunning ?? ((dir) => defaultGatewayRunning(dir, names)))(home);
+function gatewayRunningAt(home: string, deps: HomeRenameDeps): boolean {
+  // The home is moved on a "no", so a live process that cannot be read counts as the gateway.
+  return (deps.gatewayRunning ?? ((dir) => isHomeGatewayRunning(dir, { ifUnreadable: true })))(home);
 }
 
 interface MoveContext {
@@ -261,7 +231,7 @@ async function moveLocked(legacy: string, current: string, context: MoveContext)
     return kept(`it was not moved because the backup failed: ${error instanceof Error ? error.message : String(error)}`);
   }
   // The snapshot can take minutes: a gateway that started meanwhile (the lock keeps other movers out, not a plain start) is not moved from under.
-  if (gatewayRunningAt(legacy, deps, context.names)) return kept(`a gateway started at ${legacy} while it was being backed up, so it was not moved`);
+  if (gatewayRunningAt(legacy, deps)) return kept(`a gateway started at ${legacy} while it was being backed up, so it was not moved`);
   const physicalLegacy = fs.realpathSync.native(legacy);
   const configDirs = (deps.claudeConfigDirs ?? claudeConfigDirsOf)(legacy);
   const facts: MoveFacts = { legacy, current, instance, physicalLegacy, configDirs, backup };

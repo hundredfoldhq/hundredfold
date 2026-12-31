@@ -62,8 +62,9 @@ describe("a caller who is not on a private board", () => {
       expect(leaks(reply.body), url).toBe(false);
       expect((reply.body.projects ?? []).filter((p: { ref: string }) => p.ref.startsWith("vault:")), url).toEqual([]);
     }
-    expect(await departmentRow("vault", outsider)).not.toHaveProperty("projects");
-    expect(await departmentRow("vault", outsider)).not.toHaveProperty("projectsHidden");
+    // The board itself is not listed to them, so neither is that it has projects.
+    expect(await departmentRow("vault", outsider)).toBeUndefined();
+    expect((await get("/api/departments/vault", outsider)).status).toBe(404);
   });
 
   it("is answered for its ref exactly as for one that does not exist, on every route that takes one", async () => {

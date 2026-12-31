@@ -72,7 +72,7 @@ Before you add a second owner, confirm which account is yours. Otherwise they ca
 
 ## Manage people
 
-**Settings > People** lists everybody, their boards and when they were last seen.
+**Settings > People** lists everybody, their boards and when they were last seen. A [private board](private-boards.md) you are not on is left out.
 
 | Button | What it does |
 |---|---|

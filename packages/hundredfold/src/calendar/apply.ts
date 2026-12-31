@@ -2,6 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { calendarOn } from "../shared/calendar-config.js";
 import type { HookActor } from "../board-hooks/types.js";
 import { announceDeadlineChanges, commitChangeSet, type ChangeAuthor, type ChangeSet, type DeadlineMove } from "./changes.js";
+import { recordTurns } from "./orders/turns.js";
 import { deleteBlock, insertBlock, readBlock, updateBlock } from "./placement-store.js";
 import { placeSince, type OpenTime } from "./placer/place.js";
 import type { DeadlineStatus, PlaceMode, PlacerResult } from "./placer/types.js";
@@ -84,6 +85,8 @@ export function repairCalendar(db: DatabaseType, owner: string, options: RepairO
   if (!isPlaced(db, owner, options.config)) return undefined;
   let moves: DeadlineMove[] = [];
   const applied = commitChangeSet(db, owner, PLACER, (set) => {
+    // Before the snapshot, which reads them: a block that ended unworked is let go by this placement.
+    recordTurns(db, owner, options.now);
     const { snapshot, moved } = buildPlanningSnapshot(db, owner, options.config, options.now, options.mode ?? "repair");
     const { open, ...result } = placeSince(snapshot, new Date(options.now).toISOString(), options.mode ?? "repair", options.openBefore);
     const before = new Map((db.prepare("SELECT todo_id AS todoId, state FROM calendar_deadline_states WHERE owner = ?").all(owner) as

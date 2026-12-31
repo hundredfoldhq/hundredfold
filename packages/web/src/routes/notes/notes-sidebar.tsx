@@ -7,7 +7,7 @@ import { tabPath } from "@/components/shell/tabs/registry"
 import { useTabState } from "@/components/shell/tabs/tab-state"
 import { routeTabFor } from "@/components/shell/tabs/route-location"
 import { FolderRows } from "./note-folders"
-import { NoteRows, SearchField } from "./note-list"
+import { CreateError, NoteRows, SearchField } from "./note-list"
 import { buildNotesPath, loadLastNotesLocation, parseNotesLocation, type NotesLocation } from "./notes-route"
 import { useCreateNote, useNotes } from "./use-notes"
 import { notesIn } from "./visible-notes"
@@ -65,13 +65,15 @@ export default function NotesSidebar() {
   const open = (notePath: string, under: string | null) => { void navigate(buildNotesPath({ folder: under, notePath, listOpen: true })) }
 
   async function createNewNote() {
-    const { note } = await createNote.mutateAsync({ title: "New Note", body: "", ...(folder !== null ? { folder } : {}) })
-    open(note.path, folder)
+    // A refusal is shown from `createNote.error`, so there is nothing to do with it here.
+    const created = await createNote.mutateAsync({ title: "New Note", body: "", ...(folder !== null ? { folder } : {}) }).catch(() => null)
+    if (created) open(created.note.path, folder)
   }
 
   return (
     <aside aria-label="Notes" data-notes-sidebar="" className="flex h-full min-w-0 flex-col">
       <SidebarTop onNew={() => { void createNewNote() }} />
+      <CreateError error={createNote.error} className="px-4 pb-2" />
       <div className="px-3 pb-2">
         <SearchField query={query} onQueryChange={setQuery} />
       </div>

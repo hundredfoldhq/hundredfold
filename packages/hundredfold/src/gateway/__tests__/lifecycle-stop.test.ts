@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -20,6 +20,7 @@ engines:
 `);
 
 const { assertPortTakeoverAllowed, buildGatewayChildEnv, lookupPidOnPort, selectPortOwnerPid, shouldSignalPidFileProcess, stop, stopAndWait } = await import("../lifecycle.js");
+const { logger } = await import("../../shared/logger.js");
 const { CONFIG_PATH, PID_FILE, GATEWAY_INFO_FILE } = await import("../../shared/paths.js");
 const tmpHomeIdentity = fs.realpathSync.native(tmpHome);
 
@@ -124,6 +125,39 @@ async function waitForListening(port: number, host = "127.0.0.1"): Promise<void>
  *  gateway.json and assertPidBelongsToThisInstance checks that first. These
  *  fixtures are plain listeners with no gateway.json, so that path cannot apply. */
 const itNeedsProcessEnvReads = it.skipIf(process.platform === "win32");
+
+describe("a gateway that removes its own PID file as it exits", { timeout: PORT_PROBE_TIMEOUT_MS }, () => {
+  let child: ChildProcess | undefined;
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    child?.kill("SIGKILL");
+    if (child) await waitForExit(child);
+    child = undefined;
+    fs.rmSync(PID_FILE, { force: true });
+  });
+
+  it("may do so while stop looks its process up", async () => {
+    fs.writeFileSync(PID_FILE, String(2 ** 30));
+    // Said between the lookups and the clean-up.
+    vi.spyOn(logger, "warn").mockImplementation(() => fs.rmSync(PID_FILE, { force: true }));
+
+    await expect(stopAndWait(await freePort())).resolves.toBe(false);
+  });
+
+  it("may do so just before stop signals it", async () => {
+    const port = await freePort();
+    child = spawnListeningGatewayChild(port, { hundredfoldHome: tmpHome });
+    await vi.waitFor(() => expect(lookupPidOnPort(port)).toEqual({ status: "found", pid: child!.pid }), { timeout: 20_000 });
+    fs.writeFileSync(PID_FILE, String(child.pid));
+    vi.spyOn(process, "kill").mockImplementation((_pid, signal) => {
+      if (signal !== "SIGTERM") return true;
+      fs.rmSync(PID_FILE, { force: true });
+      throw Object.assign(new Error("no such process"), { code: "ESRCH" });
+    });
+
+    expect(() => stop(port)).not.toThrow();
+  });
+});
 
 describe("stop / stopAndWait PID-file race", { timeout: PORT_PROBE_TIMEOUT_MS }, () => {
   const children: ChildProcess[] = [];

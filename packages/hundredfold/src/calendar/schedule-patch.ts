@@ -6,8 +6,11 @@ import { writeWorkItemStartAt, startsAfterDue } from "../work-items/start-date.j
 import { actorSession, onBehalfOf } from "../work-items/origin.js";
 import { appendWorkItemEvent, getWorkItem, type WorkItem } from "../work-items/store.js";
 import { dateOnlyChanges, readDateOnly, writeDateOnly, type DateField } from "./precision.js";
-import { commitChangeSet, type ChangeSource } from "./changes.js";
+import { commitChangeSet, type ChangeAuthor, type ChangeSource } from "./changes.js";
 import { followsGoogle } from "./google/events-store.js";
+import { parseOrderOps, type OrderOp } from "./orders/ops.js";
+import { markHeard, ownerReadsEndOf, type ReadsEnd } from "./orders/readers.js";
+import { announceOrderEnds, applyOrders, OrderRefusal, recordOrderChanges, type OrderChange } from "./orders/store.js";
 import { sessionActor } from "./request.js";
 import { deleteBlock, listBlocks, type WorkBlock } from "./placement-store.js";
 import { ANY_TIME_CLOCK, ANY_TIME_FLEX, DEFAULT_FLEX_MIN, isFlexChoice, isPreferredClock } from "./preferred-time.js";
@@ -30,6 +33,8 @@ export interface SchedulePatch extends Partial<Omit<ScheduleFields, "seriesId">>
   startDateOnly?: boolean;
   /** Take the Todo off the calendar: every block that has not started goes, pinned ones too, and Auto-schedule goes off (C63). */
   removeFromCalendar?: true;
+  /** Changes to what the Todo comes after (orders/ops.ts). */
+  orders?: OrderOp[];
   reason?: string;
 }
 
@@ -62,6 +67,8 @@ const FIELDS: Readonly<Record<keyof SchedulePatch, readonly [(value: unknown) =>
   dueDateOnly: [isBoolean, "a boolean"],
   startDateOnly: [isBoolean, "a boolean"],
   removeFromCalendar: [(value) => value === true, "true"],
+  // `parseSchedulePatch` says what is wrong with a list in words of its own.
+  orders: [(value) => Array.isArray(parseOrderOps(value)), "a list of order operations"],
   reason: [isText, "a non-empty string of at most 500 characters"],
 };
 
@@ -74,7 +81,7 @@ export function parseSchedulePatch(body: Record<string, unknown>): { ok: true; p
     if (key === "expectedVersion") continue;
     if (!SCHEDULE_PATCH_FIELDS.has(key)) return invalid(`Unsupported field: ${key}`);
     const [accepts, wanted] = FIELDS[key as keyof SchedulePatch];
-    if (!accepts(value)) return invalid(`${key} must be ${wanted}`);
+    if (!accepts(value)) return invalid(key === "orders" ? String(parseOrderOps(value)) : `${key} must be ${wanted}`);
     patch[key] = value;
   }
   if (Object.keys(patch).every((key) => key === "reason")) return invalid("The request must name at least one scheduling field.");
@@ -97,6 +104,8 @@ export interface ScheduleWriteContext {
   zone(owner: string): string;
   /** Whether this caller may put the Todo on that calendar. */
   mayChooseOwner(owner: string): boolean;
+  /** Which earlier ends of an order this caller reads. Required, as nothing else judges the other end of one. */
+  readsEnd: ReadsEnd;
   /** The caller's own person slot; a session has none. */
   self: string | undefined;
   /** The moment "not started" is judged at; now when it is left out. */
@@ -326,13 +335,29 @@ function blocksTaken({ db, item, patch, current, next, ctx }: Draft): WorkBlock[
     && (patch.removeFromCalendar !== undefined || !block.pinned));
 }
 
+/** Who the calendar records a write as. */
+function authorOfWrite(ctx: ScheduleWriteContext, reason: string | undefined): ChangeAuthor {
+  const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
+  return { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason, sessionId: ctx.sessionId };
+}
+
+/** Do the body's order operations; a refusal is thrown, and takes the whole write with it. */
+function orderTodo({ db, item, patch, next, ctx }: Draft): OrderChange[] {
+  if (!patch.orders) return [];
+  return applyOrders(db, {
+    actor: authorOfWrite(ctx, patch.reason).actor,
+    reads: ctx.readsEnd,
+    ownerReads: ownerReadsEndOf(db, scheduleOwnerOf(next, item)),
+    invalidCode: "todo_invalid_patch",
+  }, item.id, patch.orders);
+}
+
 /** The scheduling fields are on the calendar's record too (FR-072), so the owner sees who changed them. */
 function recordScheduleChange(
   { db, item, patch, current, next, ctx }: Draft, fields: ReadonlyArray<keyof ScheduleFields>, taken: readonly WorkBlock[],
 ): void {
   const owner = scheduleOwnerOf(next, item);
-  const actor = ctx.actor === "operator" ? "@operator" : ctx.person ? ctx.actor : sessionActor(ctx.actor);
-  const author = { actor, source: ctx.source ?? (ctx.person ? "web" : "tool"), reason: patch.reason, sessionId: ctx.sessionId };
+  const author = authorOfWrite(ctx, patch.reason);
   // Blocks taken off a Todo that was not auto-scheduled change no field: the change that says so names Auto-schedule, which
   // is the one Undo puts back with them.
   const named = fields.length > 0 ? fields : (["autoSchedule"] as const);
@@ -346,19 +371,30 @@ function recordScheduleChange(
   });
 }
 
+/** After the fields' own set, so that an order's rows fall outside what one Undo of the fields takes back. */
+function recordOrders({ db, item, patch, next, ctx }: Draft, ordered: readonly OrderChange[]): void {
+  if (ordered.length === 0) return;
+  commitChangeSet(db, scheduleOwnerOf(next, item), authorOfWrite(ctx, patch.reason), (set) =>
+    recordOrderChanges(set, { entity: "todo_schedule", id: item.id }, ordered));
+}
+
+/** `name`, where a write has something of its kind to say it changed. */
+const named = (name: string, changes: readonly unknown[]): string[] => (changes.length > 0 ? [name] : []);
+
 /** Store what differs, and record it on the Todo, which advances its version. */
-function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
+function commit(draft: Draft, ordered: readonly OrderChange[]): { item: WorkItem; updatedFields: string[] } {
   const { db, item, patch, current, next, ctx } = draft;
   const taken = blocksTaken(draft);
   const fields = SCHEDULE_COLUMNS.filter((key) => next[key] !== current[key]);
   const flags = precisionChanges(draft);
   const moved = (["dueAt", "startAt"] as const).filter((key) => draft.dates[key] !== undefined && draft.dates[key] !== item[key]);
-  const updatedFields: string[] = [...fields, ...flags.map(([, , name]) => name), ...moved, ...(taken.length > 0 ? ["blocks"] : [])];
+  const updatedFields: string[] = [...fields, ...flags.map(([, , name]) => name), ...moved, ...named("blocks", taken), ...named("orders", ordered)];
   if (updatedFields.length === 0) return { item, updatedFields };
   if (fields.length > 0) writeScheduleFields(db, item.id, next, new Date().toISOString());
   for (const [field, value] of flags) writeDateOnly(db, item.id, field, value);
   writeMovedDates(draft);
   if (fields.length > 0 || taken.length > 0) recordScheduleChange(draft, fields, taken);
+  recordOrders(draft, ordered);
   // The Todo's history says where its time came from; the calendar's record gives only a reason somebody gave.
   const reason = patch.reason ?? (ctx.fromEvent ? "Turned into a Todo from Google Calendar" : undefined);
   appendWorkItemEvent({
@@ -371,29 +407,42 @@ function commit(draft: Draft): { item: WorkItem; updatedFields: string[] } {
   return { item: getWorkItem(item.id)!, updatedFields };
 }
 
-export type ScheduleWrite = { ok: true; item: WorkItem; updatedFields: string[] } | Refusal;
+export type ScheduleWrite = { ok: true; item: WorkItem; updatedFields: string[]; ordered: readonly OrderChange[] } | Refusal;
 
 function draftFor(db: DatabaseType, item: WorkItem, patch: SchedulePatch, ctx: ScheduleWriteContext): Draft {
   const current = readScheduleFields(db, item.id);
-  const { dueDateOnly: _due, startDateOnly: _start, reason: _reason, fixedStart: _fixed, removeFromCalendar: _remove, ...fields } = patch;
+  const { dueDateOnly: _due, startDateOnly: _start, reason: _reason, fixedStart: _fixed, removeFromCalendar: _remove, orders: _orders, ...fields } = patch;
   const next: ScheduleFields = { ...current, ...fields, ...(patch.fixedStart === null ? { fixedStart: null } : {}) };
   return { db, item, patch, current, next, dates: {}, ctx };
 }
 
+function writeInTransaction(db: DatabaseType, todoId: string, patch: SchedulePatch, ctx: ScheduleWriteContext): ScheduleWrite {
+  const item = getWorkItem(todoId);
+  if (!item) return { ok: false, status: 404, code: "todo_not_found", error: "Not found" };
+  const refused = ctx.refuse?.(item);
+  if (refused) return refused;
+  if (item.version !== ctx.expectedVersion) {
+    return { ok: false, status: 409, code: "todo_version_conflict", error: "Todo changed since it was loaded.", currentVersion: item.version };
+  }
+  const draft = draftFor(db, item, patch, ctx);
+  for (const rule of RULES) {
+    const problem = rule(draft);
+    if (problem) return problem;
+  }
+  // Before anything else is written or announced, as a refused order leaves the whole body undone.
+  const ordered = orderTodo(draft);
+  return { ok: true, ...commit(draft, ordered), ordered };
+}
+
 export function writeSchedule(db: DatabaseType, todoId: string, patch: SchedulePatch, ctx: ScheduleWriteContext): ScheduleWrite {
-  return db.transaction((): ScheduleWrite => {
-    const item = getWorkItem(todoId);
-    if (!item) return { ok: false, status: 404, code: "todo_not_found", error: "Not found" };
-    const refused = ctx.refuse?.(item);
-    if (refused) return refused;
-    if (item.version !== ctx.expectedVersion) {
-      return { ok: false, status: 409, code: "todo_version_conflict", error: "Todo changed since it was loaded.", currentVersion: item.version };
-    }
-    const draft = draftFor(db, item, patch, ctx);
-    for (const rule of RULES) {
-      const problem = rule(draft);
-      if (problem) return problem;
-    }
-    return { ok: true, ...commit(draft) };
-  }).immediate();
+  try {
+    const written = db.transaction(() => writeInTransaction(db, todoId, patch, ctx)).immediate();
+    if (written.ok) announceOrderEnds(written.ordered);
+    return written;
+  } catch (error) {
+    if (!(error instanceof OrderRefusal)) throw error;
+    // Marked once the write is rolled back, or the mark would go with it.
+    markHeard(db, ctx.sessionId, error.boards);
+    return { ok: false, status: error.status as Refusal["status"], code: error.code, error: error.message };
+  }
 }

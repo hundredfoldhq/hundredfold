@@ -70,7 +70,7 @@ function takeBack(r: CalendarRequest, db: DatabaseType, caller: CalendarCaller, 
     const reopened = reopenForUndo(r, caller, todoId, leadOf(db, change));
     const undone = undoChange(db, change, {
       author: authorOf(caller, change.owner), actor: caller.actor, placing: { config: r.deps.getConfig(), now: Date.now() },
-      schedule: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version),
+      schedule: (version) => scheduleWriteFor(db, r.deps.getConfig(), caller, version, r.deps.visibility()),
     });
     return { ...undone, reopened };
   }).immediate());

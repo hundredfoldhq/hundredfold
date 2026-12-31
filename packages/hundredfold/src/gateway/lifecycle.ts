@@ -18,9 +18,12 @@ import { syncShippedSkills } from "../migrations/sync-on-boot.js";
 import { pidBelongsToAnotherHome, readProcessHundredfoldHome } from "./process-home.js";
 import { withOpencodeAccountKeys } from "../shared/child-env.js";
 import { pidsHoldingSockets, readProcListeners } from "./proc-port-owner.js";
+import { parseNetstatListeners, readNetstatTable } from "./netstat.js";
 import { launchUnderway, recordLaunch } from "./launch-record.js";
+import { isGatewayPidOfHome, readPidFile } from "./home-gateway.js";
 
 export { resolveLocalGatewayConnection, type LocalGatewayConnection } from "./local-gateway-connection.js";
+export { parseNetstatAddress } from "./netstat.js";
 export { readProcessHundredfoldHome, type ProcessHundredfoldHomeLookup } from "./process-home.js";
 
 export async function startForeground(config: HundredfoldConfig): Promise<void> {
@@ -31,6 +34,10 @@ export async function startForeground(config: HundredfoldConfig): Promise<void> 
   const cleanup = await startGateway(config).finally(() => writeLogSynchronously(false));
 
   let shuttingDown = false;
+  // At exit and no sooner: until then this gateway may still hold the port. Nothing else withdraws the file
+  // when a signal ends the daemon, as at a reboot, and the number is another process's after it.
+  process.on("exit", () => removePidFileOf(process.pid));
+
   const shutdown = async () => {
     if (shuttingDown) {
       logger.info("Forced exit");
@@ -60,10 +67,19 @@ const IF_STOPPED_FLAG = "--if-stopped";
 /** Whether this daemon was told to give way and another launch is under way. It then withdraws its PID file. */
 export function daemonGivesWay(argv: string[] = process.argv): boolean {
   if (!argv.includes(IF_STOPPED_FLAG) || !launchUnderway(HUNDREDFOLD_HOME_IDENTITY)) return false;
-  try {
-    if (fs.readFileSync(PID_FILE, "utf-8").trim() === String(process.pid)) fs.unlinkSync(PID_FILE);
-  } catch { /* no PID file to withdraw */ }
+  removePidFileOf(process.pid);
   return true;
+}
+
+/**
+ * Remove the PID file if it still names `pid`. It may go at any moment, as the gateway it names exits, or
+ * name a fresh daemon already; one that cannot be removed is stale and is judged as that when it is read.
+ */
+function removePidFileOf(pid: number): void {
+  if (!Object.is(readPidFile(HUNDREDFOLD_HOME), pid)) return;
+  try {
+    fs.rmSync(PID_FILE, { force: true });
+  } catch { /* best effort */ }
 }
 
 /** Built layout puts this file at dist/src/gateway/; the fallback covers the rest. */
@@ -205,8 +221,8 @@ function shouldScrubGatewayChildEnv(key: string): boolean {
  * gateway keeps shutting down (gracefully, up to ~5s) after the signal, and
  * unlinking early opens a race window where the gateway is still running and
  * holding the port but a concurrent start/status sees "not running". The file
- * self-heals once the process exits: getStatus() and stop() both verify
- * liveness with kill(pid, 0) and treat a dead PID as stale, and startDaemon()
+ * is removed by the gateway as it exits. One left by a gateway that was killed is
+ * stale: getStatus() and stop() check whose the number is, and startDaemon()
  * overwrites the file. stopAndWait() removes it once the process has exited.
  */
 export type PortOwnerLookup =
@@ -323,8 +339,8 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
   const targetPort = port ?? resolvePort();
 
   // Try PID file first
-  if (fs.existsSync(PID_FILE)) {
-    const pid = parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10);
+  const pid = readPidFile(HUNDREDFOLD_HOME);
+  if (pid !== undefined) {
     const portOwner = lookupPidOnPort(targetPort);
     const commandLooksLikeGateway = pidLooksLikeGateway(pid);
     // A PID file copied along with another instance's home names that instance's
@@ -340,7 +356,7 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
             ? `PID file points to ${pid}, but port ${targetPort} ownership could not be verified and the process does not look like Hundredfold. Cleaning up stale PID file.`
             : `PID file points to ${pid}, but port ${targetPort} is owned by ${portOwner.pid}. Cleaning up stale PID file.`,
       );
-      fs.unlinkSync(PID_FILE);
+      removePidFileOf(pid);
     } else {
       assertPidBelongsToThisInstance(pid, targetPort, options);
       try {
@@ -351,7 +367,7 @@ function signalGateway(port?: number, options: LifecycleKillOptions = {}): numbe
         const code = (err as NodeJS.ErrnoException).code;
         if (code === "ESRCH") {
           logger.warn(`Process ${pid} not found. Cleaning up stale PID file.`);
-          fs.unlinkSync(PID_FILE);
+          removePidFileOf(pid);
         } else {
           throw err;
         }
@@ -414,16 +430,7 @@ export async function stopAndWait(
     const portOwner = lookupPidOnPort(targetPort);
     if (!shouldSignalPidFileProcess(pid, portOwner, pidLooksLikeGateway(pid))) {
       logger.warn(`Process ${pid} no longer verifies as the gateway for port ${targetPort} after SIGTERM — not force-killing it`);
-      try {
-        if (
-          fs.existsSync(PID_FILE) &&
-          parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10) === pid
-        ) {
-          fs.unlinkSync(PID_FILE);
-        }
-      } catch {
-        // best-effort cleanup; a leftover stale file self-heals (see signalGateway)
-      }
+      removePidFileOf(pid);
       return true;
     }
     assertPidBelongsToThisInstance(pid, targetPort, options);
@@ -443,16 +450,7 @@ export async function stopAndWait(
 
   // Only remove the PID file if it still refers to the process we stopped —
   // a fresh daemon may have overwritten it already.
-  try {
-    if (
-      fs.existsSync(PID_FILE) &&
-      parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10) === pid
-    ) {
-      fs.unlinkSync(PID_FILE);
-    }
-  } catch {
-    // best-effort cleanup; a leftover stale file self-heals (see signalGateway)
-  }
+  removePidFileOf(pid);
   return true;
 }
 
@@ -529,75 +527,28 @@ function selectLsofPortOwnerPid(output: string, host: string): number | undefine
   return selectPortOwnerPid([...matchingPids]);
 }
 
-/** Split a `netstat -ano` address column into host and port. Windows renders
- *  IPv6 as `[::1]:7777` and IPv4 as `127.0.0.1:7777`. */
-export function parseNetstatAddress(address: string): { host: string; port: number } | undefined {
-  const ipv6 = address.match(/^\[([^\]]+)\]:(\d+)$/);
-  if (ipv6) return { host: ipv6[1], port: Number(ipv6[2]) };
-  const separator = address.lastIndexOf(":");
-  if (separator === -1) return undefined;
-  const port = Number(address.slice(separator + 1));
-  return Number.isInteger(port) ? { host: address.slice(0, separator), port } : undefined;
-}
-
 /** Pick the pid listening on `port` at an address that overlaps `host`.
  *
  *  The previous Windows lookup took the pid from the first `findstr LISTENING`
  *  row and ignored the address entirely, so a listener bound to a DIFFERENT
  *  interface (a proxy on ::1, say) was reported as owning the configured
- *  loopback address — the same defect that was fixed for lsof but never here.
- *
- *  Listening rows are identified by their wildcard foreign address rather than
- *  the state word, which netstat localises. */
+ *  loopback address — the same defect that was fixed for lsof but never here. */
 export function selectNetstatPortOwnerPid(output: string, host: string, port: number): PortOwnerLookup {
-  const matching = new Set<number>();
-  // "Did the parser understand ANY row?" is a different question from "was there
-  // an overlapping listener?", and the two must not collapse. No overlap means
-  // the port is free. Understanding nothing at all means we cannot say — and
-  // answering "free" there would walk a fresh gateway into EADDRINUSE instead of
-  // a clean refusal, on whatever locale or SKU renders a shape this cannot read.
-  let readAnyRow = false;
-  for (const line of output.split("\n")) {
-    const parts = line.trim().split(/\s+/);
-    if (parts.length < 5) continue; // 4-column UDP rows carry no state/pid pair
-    const [, localAddress, foreignAddress, , pidText] = parts;
-    const local = parseNetstatAddress(localAddress);
-    if (!local) continue;
-    readAnyRow = true;
-    if (local.port !== port) continue;
-    const foreign = parseNetstatAddress(foreignAddress);
-    if (!foreign || foreign.port !== 0) continue; // not a listening socket
-    const pid = Number(pidText);
-    if (!Number.isSafeInteger(pid) || pid <= 0) continue;
-    // lsof -n renders a wildcard bind as "*"; netstat spells it 0.0.0.0 or [::].
-    // Normalise so both platforms share listenerOverlapsHost's semantics.
-    const listenerHost = local.host === "0.0.0.0" || local.host === "::" ? "*" : local.host;
-    if (listenerOverlapsHost(listenerHost, host)) matching.add(pid);
-  }
-  const pid = selectPortOwnerPid([...matching]);
-  if (pid !== undefined) return { status: "found", pid };
-  return readAnyRow ? { status: "none" } : { status: "unknown" };
+  const listeners = parseNetstatListeners(output, port);
+  if (!listeners) return { status: "unknown" };
+  // lsof -n renders a wildcard bind as "*"; netstat spells it 0.0.0.0 or [::].
+  // Normalise so both platforms share listenerOverlapsHost's semantics.
+  const matching = listeners.filter((listener) =>
+    listenerOverlapsHost(listener.host === "0.0.0.0" || listener.host === "::" ? "*" : listener.host, host));
+  const pid = selectPortOwnerPid([...new Set(matching.map((listener) => listener.pid))]);
+  return pid === undefined ? { status: "none" } : { status: "found", pid };
 }
 
 /** `host` is this home's configured one unless the caller is asking about another instance's gateway. */
 export function lookupPidOnPort(port: number, host = resolveHost()): PortOwnerLookup {
   try {
     if (process.platform === "win32") {
-      // No shell: the port went straight into a `netstat | findstr` command
-      // string, and `findstr LISTENING` also fails on non-English Windows, where
-      // netstat localises the state column. Take the raw table and filter here.
-      //
-      // The old command piped through findstr, so Node buffered a few bytes;
-      // this buffers the entire connection table, which can run to thousands of
-      // rows — well past Node's 1MB default. waitForPortFree polls this every
-      // 200ms for up to 10s, so it also needs a timeout, and windowsHide keeps it
-      // from flashing a console window.
-      const output = execFileSync("netstat", ["-ano"], {
-        encoding: "utf-8",
-        maxBuffer: 16 * 1024 * 1024,
-        timeout: 5_000,
-        windowsHide: true,
-      }).trim();
+      const output = readNetstatTable();
       if (!output) return { status: "unknown" }; // netstat always prints a header
       return selectNetstatPortOwnerPid(output, host, port);
     } else if (process.platform === "linux") {
@@ -722,17 +673,13 @@ export interface GatewayStatus {
 export function getStatus(port?: number): GatewayStatus {
   const targetPort = port ?? resolvePort();
 
-  if (fs.existsSync(PID_FILE)) {
-    const pid = parseInt(fs.readFileSync(PID_FILE, "utf-8").trim(), 10);
-    try {
-      process.kill(pid, 0);
-      return { running: true, pid };
-    } catch {
-      // Process not alive, stale PID file — fall back to port check.
-      const portPid = findPidOnPort(targetPort);
-      if (portPid) return { running: true, pid: portPid };
-      return { running: false, pid };
-    }
+  const pid = readPidFile(HUNDREDFOLD_HOME);
+  if (pid !== undefined) {
+    if (isGatewayPidOfHome(HUNDREDFOLD_HOME, pid)) return { running: true, pid };
+    // Stale PID file — fall back to port check.
+    const portPid = findPidOnPort(targetPort);
+    if (portPid) return { running: true, pid: portPid };
+    return { running: false, pid };
   }
 
   const portPid = findPidOnPort(targetPort);

@@ -213,6 +213,25 @@ become `interrupted`. The monthly cost cap sums what the owner's runs this calen
 cost: `cost_usd`, or what the turn ledger (`engine_spend`) has for the run's session when
 that is more, because a stopped turn is counted after its run has closed.
 
+### `calendar_run_todos` (FR-078)
+
+| Column | Type | Rules |
+|---|---|---|
+| run_id | text | A `calendar_runs` id; primary key with `todo_id` |
+| todo_id | text | A Todo `calendar_run_context` named to the run |
+
+A run with no row is one from before this was recorded, or that never read its context: what it was shown is not known. Rows are only ever added.
+
+### `calendar_run_words` (FR-078)
+
+| Column | Type | Rules |
+|---|---|---|
+| run_id | text | A `calendar_runs` id; primary key with `from_run_id` |
+| from_run_id | text | An earlier run whose words this one was given |
+
+A run's words can name any Todo it was shown, and any that the runs it was given words of could name, followed back when they are
+read. An earlier run's words go to a later run only where the calendar's owner may read every one. Rows are only ever added.
+
 ### `calendar_changes` (FR-072)
 | column | type | notes |
 |---|---|---|

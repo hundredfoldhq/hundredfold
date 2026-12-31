@@ -1,7 +1,8 @@
 import { isBoardCreator, isLastOwner, isPersonalBoard, personalBoardRefusal } from "../calendar/privacy/private-board.js";
-import { privateBoards, slotIsMember } from "../calendar/privacy/readable.js";
+import { managesBoard } from "../calendar/privacy/board-move.js";
+import { Visibility } from "../calendar/privacy/readable.js";
+import { slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { json, notFound } from "../gateway/route-helpers.js";
-import { OPERATOR_ASSIGNEE } from "../work-items/operator-assignee.js";
 import { initialsOf } from "./initials.js";
 import {
   BOARD_ROLES, getGrant, isBoardRole, listGrantsForBoard, removeGrant, upsertGrant,
@@ -9,6 +10,7 @@ import {
 import type { BoardRole } from "./board-members.js";
 import { INVITE_TTL_MS, getTokenById, issueToken, listPendingInvites, revokeOpenInvites, revokeToken, tokenState } from "./tokens.js";
 import { requestOrigin } from "./origin.js";
+import { requestPerson } from "./request-account.js";
 import { getUserByEmail, getUserById, normalizeEmail } from "./users.js";
 import { inviteView, readObjectBody, type AccountRouteContext } from "./routes-common.js";
 import { runOperatorRoutes, type OperatorRoute } from "./routes-table.js";
@@ -118,25 +120,37 @@ export async function changeRole(ctx: AccountRouteContext, department: string, u
   json(ctx.res, { status: "ok", role: grant.role });
 }
 
-/** A private board the operator is not a member of: its sharing is as unknown to them as its Todos (C33). */
-export function closedToOperator(ctx: AccountRouteContext, department: string): boolean {
+/**
+ * The private boards the owner behind the request is on, judged on their own account: one they are not on is as unknown to
+ * them as its Todos, here and wherever a person's boards or invites are listed (C33).
+ */
+export function boardsOfRequest(ctx: AccountRouteContext): Visibility {
   const db = ctx.rt.getDb();
-  const board = privateBoards(db).get(department);
-  return board !== undefined && !slotIsMember(db, OPERATOR_ASSIGNEE, board);
+  return new Visibility(db, () => {
+    const person = requestPerson(ctx.req, ctx.rt.home, ctx.rt, ctx.deps.gatewayToken?.());
+    return { kind: "person", slots: slotsOfPerson(db, person), owner: true };
+  });
 }
 
-/** An operator's board route: the board must exist, and be one of theirs to share, before anything else is said about it. */
+/** An operator's board route: the board must exist, and be one of theirs to read, before anything else is said about it. */
 const onBoard = (run: (ctx: AccountRouteContext, department: string, params: Record<string, string>) => void | Promise<void>): OperatorRoute["run"] =>
-  (ctx, params) => (ctx.rt.departmentExists(params.department!) && !closedToOperator(ctx, params.department!)
+  (ctx, params) => (ctx.rt.departmentExists(params.department!) && boardsOfRequest(ctx).canReadBoard(params.department!)
     ? run(ctx, params.department!, params)
     : notFound(ctx.res));
 
+/** An operator's route that changes who is on a board: on a private one that is its owner's alone, whatever else the asker owns. */
+const byManager = (run: (ctx: AccountRouteContext, department: string, params: Record<string, string>) => void | Promise<void>): OperatorRoute["run"] =>
+  onBoard((ctx, department, params) => {
+    if (managesBoard(ctx.rt.getDb(), boardsOfRequest(ctx).reader, department)) return run(ctx, department, params);
+    json(ctx.res, { error: "Only this private board's owner can change who is on it", code: "not_board_owner" }, 403);
+  });
+
 const ROUTES: readonly OperatorRoute[] = [
   { method: "GET", pattern: "/api/boards/:department/members", run: onBoard((ctx, department) => membersAndInvites(ctx, department)) },
-  { method: "POST", pattern: "/api/boards/:department/invites", run: onBoard((ctx, department) => inviteToBoard(ctx, department)) },
-  { method: "DELETE", pattern: "/api/boards/:department/invites/:id", run: onBoard((ctx, department, params) => revokeBoardInvite(ctx, department, params.id!)) },
-  { method: "PATCH", pattern: "/api/boards/:department/members/:userId", run: onBoard((ctx, department, params) => changeRole(ctx, department, params.userId!)) },
-  { method: "DELETE", pattern: "/api/boards/:department/members/:userId", run: onBoard((ctx, department, params) => removeMember(ctx, department, params.userId!)) },
+  { method: "POST", pattern: "/api/boards/:department/invites", run: byManager((ctx, department) => inviteToBoard(ctx, department)) },
+  { method: "DELETE", pattern: "/api/boards/:department/invites/:id", run: byManager((ctx, department, params) => revokeBoardInvite(ctx, department, params.id!)) },
+  { method: "PATCH", pattern: "/api/boards/:department/members/:userId", run: byManager((ctx, department, params) => changeRole(ctx, department, params.userId!)) },
+  { method: "DELETE", pattern: "/api/boards/:department/members/:userId", run: byManager((ctx, department, params) => removeMember(ctx, department, params.userId!)) },
 ];
 
 export function removeMember(ctx: AccountRouteContext, department: string, userId: string, actor: BoardShareActor = { kind: "operator" }): void {
