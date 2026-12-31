@@ -197,30 +197,75 @@ function alteredBlock(
   return { id, ...(prior && { was: prior }), ...(now && { now: printOf(now) }) }
 }
 
-/**
- * For a block the change took out of a list and listed again: the id under which it did, which a change of kind
- * makes another, or null if it has been moved. One that has not been moved stands where it did.
- */
-export function standsAs(steps: Step[], replaced: [string, string][]): (child: string) => string | null {
-  const moved = new Set(steps.flatMap((step) => step.moves.map((move) => move.id)))
-  const successors = new Map(replaced)
+/** Which of `values` make its longest rising run, by index. */
+function rising(values: number[]): Set<number> {
+  const tails: number[] = []
+  const back: number[] = []
+  values.forEach((value, i) => {
+    let low = 0
+    for (let high = tails.length; low < high; ) {
+      const middle = (low + high) >> 1
+      if (values[tails[middle]] < value) low = middle + 1
+      else high = middle
+    }
+    back[i] = low ? tails[low - 1] : -1
+    tails[low] = i
+  })
+  const run = new Set<number>()
+  for (let i = tails.at(-1) ?? -1; i >= 0; i = back[i]) run.add(i)
+  return run
+}
+
+/** The block a block was swapped for, and that one in turn, or itself. */
+function successorsOf(replaced: [string, string][]): (child: string) => string {
+  const next = new Map(replaced)
   return (child) => {
     const seen = new Set<string>()
     let id = child
-    while (!moved.has(id)) {
-      const next = successors.get(id)
-      if (!next || seen.has(next)) return id
+    while (next.has(id) && !seen.has(id)) {
       seen.add(id)
-      id = next
+      id = next.get(id) as string
     }
-    return null
+    return id
   }
+}
+
+/**
+ * For entries of `before` taken out, the reference in `now` that stands where each did. `listed` are the
+ * references the change made. One stands there if it lists the same block, or its successor, between the same
+ * entries that stayed, and in the same order as the others that do.
+ */
+function standing(
+  before: ChildRef[],
+  now: ChildRef[],
+  listed: ChildRef[],
+  successor: (child: string) => string,
+): Map<string, UnitId> {
+  const made = new Set(listed.map(({ ref }) => unitKey(ref)))
+  const there = new Set(now.map(({ ref }) => unitKey(ref)))
+  const had = new Set(before.map(({ ref }) => unitKey(ref)))
+  // Where each new listing is, and after how many entries that stayed.
+  const partners = new Map<string, { at: number; past: number; ref: UnitId }>()
+  let past = 0
+  now.forEach(({ child, ref }, at) => {
+    if (had.has(unitKey(ref))) past++
+    else if (made.has(unitKey(ref))) partners.set(child, { at, past, ref })
+  })
+  past = 0
+  const pairs: { key: string; at: number; ref: UnitId }[] = []
+  for (const { child, ref } of before) {
+    if (there.has(unitKey(ref))) past++
+    const partner = !there.has(unitKey(ref)) && partners.get(successor(child))
+    if (partner && partner.past === past) pairs.push({ key: unitKey(ref), at: partner.at, ref: partner.ref })
+  }
+  const run = rising(pairs.map((pair) => pair.at))
+  return new Map(pairs.flatMap(({ key, ref }, i) => (run.has(i) ? [[key, ref] as const] : [])))
 }
 
 /** How many later siblings an unlisted child remembers, which matter only where no earlier one is left. */
 const LATER = 8
 
-type Stands = ReturnType<typeof standsAs>
+type Successor = ReturnType<typeof successorsOf>
 
 /** Watches the document from the first transaction of a change until it is stopped. */
 export class BeforeWatch {
@@ -306,37 +351,45 @@ export class BeforeWatch {
     return found
   }
 
-  /** The entries of `before` the change took out. `stands` answers for those listed again where they stood. */
-  private takenFrom(before: ChildRef[], stands: (child: string) => boolean): Unlisted[] {
+  /** The entries of `before` the change took out. `stands` are those with a reference in their place. */
+  private takenFrom(before: ChildRef[], stands: Map<string, UnitId>): Unlisted[] {
     const gone: Unlisted[] = []
     // Those after that an undo will have in the list by then: the ones that stayed, and the ones it lists again
-    // first, which stand where they did. The nearest is last.
+    // first, which have a reference in their place. The nearest is last.
     const later: string[] = []
     for (let i = before.length - 1; i >= 0; i--) {
       const { child, ref } = before[i]
       const out = this.unlisted.has(unitKey(ref))
-      if (out) gone.push({ child, ref, prev: this.earlier(before, i), next: later.slice(-LATER).reverse() })
-      if (!out || stands(child)) later.push(child)
+      const at = stands.get(unitKey(ref))
+      if (out) {
+        const near = { prev: this.earlier(before, i), next: later.slice(-LATER).reverse() }
+        gone.push({ child, ref, ...(i > 0 && { after: before[i - 1].ref }), ...(at && { at }), ...near })
+      }
+      if (!out || at) later.push(child)
     }
     return gone.reverse()
   }
 
-  private listing(blocks: Blocks, parent: string, was: MapSnap | null, stands: Stands): Listing | null {
+  private listing(
+    blocks: Blocks,
+    parent: string,
+    was: MapSnap | null,
+    successor: Successor,
+  ): Listing | null {
     const now = listNow(blocks, parent)
     const made = now.filter(({ ref }) => this.made.has(unitKey(ref)))
     // Somebody else has put a child in a block the change made, which therefore cannot just go.
     if (!was && blocks.has(parent) && made.length !== now.length) return null
-    const renewed = new Set(made.map(({ child }) => child))
-    const again = (child: string): boolean => renewed.has(stands(child) ?? "")
-    const gone = was ? this.takenFrom(childrenOf(was), again) : []
+    const before = was ? childrenOf(was) : []
+    const gone = this.takenFrom(before, standing(before, now, made, successor))
     return { parent, made: made.map(({ child, ref }) => [child, ref[0], ref[1]]), gone }
   }
 
-  private listings(blocks: Blocks, stands: Stands): Listing[] | null {
+  private listings(blocks: Blocks, successor: Successor): Listing[] | null {
     const lists: Listing[] = []
     let found = 0
     for (const [parent, was] of this.first) {
-      const list = this.listing(blocks, parent, was, stands)
+      const list = this.listing(blocks, parent, was, successor)
       if (!list) return null
       found += list.made.length
       // A block the change made is listed even with no children, so that one put in it later is noticed.
@@ -353,7 +406,7 @@ export class BeforeWatch {
     if (!this.doc || this.lost) return this.doc ? undefined : { blocks: [], lists: [] }
     const blocks = blocksOf(this.doc)
     const altered = this.alteredBlocks(blocks, piecesOf(steps))
-    const lists = altered && this.listings(blocks, standsAs(steps, replaced))
+    const lists = altered && this.listings(blocks, successorsOf(replaced))
     return altered && lists ? { blocks: altered, lists } : undefined
   }
 }

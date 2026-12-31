@@ -7,7 +7,7 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { Altered, Attributes, Before, ChangeRecord, IdRun, Listing, Print, Prior, PriorRun } from "./change-types.js"
 import type { Snap, Unlisted, UnitId } from "./change-types.js"
-import { piecesOf, printOf, refOf, standsAs } from "./change-before.js"
+import { piecesOf, printOf, refOf } from "./change-before.js"
 import { expand, followIn } from "./change-context.js"
 import type { Stated } from "./change-record.js"
 import {
@@ -41,10 +41,6 @@ interface Writing {
   follow: Follow
   pieces: Map<string, string | Snap>
   stated: Stated
-  /** The reference the change listed one under again, or the block that took its place. */
-  inPlace: Follow
-  /** Null for a block the change moved. */
-  stands: ReturnType<typeof standsAs>
 }
 
 /** By the copies that code said it made: one read off a text is a guess, and this way of undoing takes none. */
@@ -275,11 +271,15 @@ function recreate({ id, was }: Altered, to: Writing): void {
 }
 
 /**
- * Where to list `entry` again, by the rule both ways keep: after the nearest earlier sibling it had that is
- * there, else before the nearest later one, else first or last as it was. `mine` are the references the change
- * made, which say nothing of where anything stood.
+ * Where to list `entry` again: directly after what stood directly before it, which is `after` as it is called
+ * now. Taken in the order they stood in, that puts every one back exactly, as long as the rest of the list is
+ * as the change left it. Where somebody has since taken that one out, the rule both ways keep: after the nearest
+ * earlier sibling it had that is there, else before the nearest later one, else first or last as it was. `mine`
+ * are the references the change made, which say nothing of where anything stood.
  */
-function placeAgain(refs: ChildRef[], entry: Unlisted, mine: Set<string>): number {
+function placeAgain(refs: ChildRef[], entry: Unlisted, after: UnitId | undefined, mine: Set<string>): number {
+  const before = after ? refs.findIndex((ref) => unitKey(ref.ref) === unitKey(after)) : -1
+  if (before >= 0) return before + 1
   const others = refs.flatMap((ref, at) => (mine.has(unitKey(ref.ref)) ? [] : [{ child: ref.child, at }]))
   const index = indexFor(others.map((other) => other.child), entry)
   return index < others.length ? others[index].at : refs.length
@@ -290,24 +290,31 @@ function relist({ parent, made, gone }: Listing, to: Writing): void {
   const list = childList(to.blocks, parent)
   if (!list) return
   const mine = new Set(made.map((one) => unitKey(to.follow(refOf(one)))))
+  /** By the reference each had, the one it has been listed under here. */
+  const listed = new Map<string, UnitId>()
   const again = (entry: Unlisted, index: number): void => {
-    addCopy(to.stated.copies, entry.ref, addRef(to.blocks, parent, entry.child, index))
+    const ref = addRef(to.blocks, parent, entry.child, index)
+    listed.set(unitKey(entry.ref), ref)
+    addCopy(to.stated.copies, entry.ref, ref)
   }
-  // First those listed again where they stood, as themselves or by a change of kind: they go there, whatever is
-  // beside them by now.
+  // First those with a reference in their place, as a change of kind and the editor's own undo leave: they go
+  // there, whatever is beside them by now.
   const rest = gone.filter((entry) => {
-    const taken = to.stands(entry.child) === null ? "" : unitKey(to.inPlace(entry.ref))
+    const taken = entry.at ? unitKey(to.follow(entry.at)) : ""
     const at = mine.has(taken) ? childRefs(list).findIndex((ref) => unitKey(ref.ref) === taken) : -1
     if (at >= 0) again(entry, at)
     return at < 0
   })
-  for (const entry of rest) again(entry, placeAgain(childRefs(list), entry, mine))
+  for (const entry of rest) {
+    const after = entry.after && (listed.get(unitKey(entry.after)) ?? to.follow(entry.after))
+    again(entry, placeAgain(childRefs(list), entry, after, mine))
+  }
   const refs = childRefs(list)
   const stay = new Set(refs.flatMap((entry, i) => (mine.has(unitKey(entry.ref)) ? [] : [i])))
   takeOut(list as unknown as Sequence, refs.length, stay)
 }
 
-const gone = (doc: Y.Doc, [client, clock]: UnitId): boolean => {
+const erased = (doc: Y.Doc, [client, clock]: UnitId): boolean => {
   const item: unknown = Y.getItem(doc.store, Y.createID(client, clock))
   return !(item instanceof Y.Item) || item.deleted
 }
@@ -324,7 +331,7 @@ function handBack(record: ChangeRecord, { stated, follow }: Writing, doc: Y.Doc)
   for (const [from, copy] of own) {
     const fresh = back.get(from)
     const now = follow(copy)
-    if (fresh && gone(doc, now)) addCopy(stated.copies, now, fresh)
+    if (fresh && erased(doc, now)) addCopy(stated.copies, now, fresh)
   }
 }
 
@@ -364,11 +371,7 @@ export function planPutBack(doc: Y.Doc, record: ChangeRecord, later: readonly Ch
   return {
     replaced: record.replaced.map(([old, fresh]) => [fresh, old]),
     write: (stated) => {
-      const own = new Map<string, UnitId>()
-      expand(record.copies, own)
-      const inPlace: Follow = (ref) => follow(followIn(own, ref))
-      const stands = standsAs(record.steps, record.replaced)
-      const to = { blocks, follow, pieces: piecesOf(record.steps), stated, inPlace, stands }
+      const to = { blocks, follow, pieces: piecesOf(record.steps), stated }
       write(before, to)
       handBack(record, to, doc)
     },

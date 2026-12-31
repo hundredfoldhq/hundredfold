@@ -149,6 +149,13 @@ export interface Altered {
 export interface Unlisted {
   child: string
   ref: UnitId
+  /** The reference immediately before it. Absent for the first. */
+  after?: UnitId
+  /**
+   * The reference that stands where it did, if one does: the block listed again, or the one that took its place
+   * in a change of kind, in the same order as everything else that stayed or stands.
+   */
+  at?: UnitId
   prev: string[]
   next: string[]
 }
