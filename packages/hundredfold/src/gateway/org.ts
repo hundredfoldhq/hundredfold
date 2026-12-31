@@ -10,7 +10,7 @@ import { effortLevelsPending } from "../shared/opencode-catalogue.js";
 import { validateEmployeeTargets } from "../shared/claude-profile.js";
 import { employeeFallbackUpdate, loadEmployeeFallback, storedFallbackProblems } from "../shared/employee-fallback.js";
 import { departmentDisagreement, resolveEmployeeDepartment, scopedEmployeeRefusal } from "./org-department-check.js";
-import { walkEmployeeYamls, WRITABLE_FIELDS, type EmployeeUpdate } from "./org-yaml-files.js";
+import { walkEmployeeYamls, WRITABLE_FIELDS, yamlText, type EmployeeUpdate } from "./org-yaml-files.js";
 import {
   resolveSystemEmployees,
   SYSTEM_EMPLOYEE_OVERRIDE_FIELDS,
@@ -42,6 +42,12 @@ function employeeModel(declared: unknown, engine: string, config: HundredfoldCon
   return typeof configured === "string" && configured.trim() ? configured.trim() : undefined;
 }
 
+/** `reportsTo` as agent names, matching how `name` itself is read. */
+function employeeReportsTo(declared: unknown): string | string[] | undefined {
+  if (!Array.isArray(declared)) return yamlText(declared);
+  return declared.map(yamlText).filter((name) => name !== undefined);
+}
+
 export { updateEmployeeYaml, type EmployeeUpdate } from "./org-yaml-files.js";
 
 /** `scopeOf` answers how scoped a department is; the default holds every department open, so a scan that is handed none reads the org as it always did. */
@@ -57,7 +63,10 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
     try {
       const raw = fs.readFileSync(fullPath, "utf-8");
       const data = yaml.load(raw) as any;
-      if (data && data.name) {
+      const name = yamlText(data?.name);
+      if (name === undefined && data?.name != null) {
+        logger.error(`Skipping agent file ${fullPath}: "name" must be text; quote it`);
+      } else if (name) {
         // The operator/system sentinels and the session:<uuid> namespace are
         // author identities on Todo surfaces (comments, created_by). An
         // employee slug claiming one could impersonate — or act with the
@@ -65,7 +74,6 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
         // registered. Skip the file (the rest of the org keeps loading). A
         // user id (`usr_<12 hex>`) is a board member's `@mention` tag, so an
         // employee carrying one would answer to that member's blocker tags.
-        const name = String(data.name);
         if (/^(operator|system)$/i.test(name) || /^(session|cron|workflow):/i.test(name) || name.startsWith("@") || /^usr_[0-9a-f]{12}$/i.test(name)) {
           logger.warn(
             `Skipping agent file ${fullPath}: the name "${name}" collides with a reserved author identity (operator, system, session:*, cron:*, workflow:*, an @-prefixed assignee, or a user id)`,
@@ -91,22 +99,27 @@ export function scanOrg(config?: HundredfoldConfig, scopeOf: (slug: string) => D
           return undefined;
         }
         if (!data.persona) return undefined;
+        const persona = yamlText(data.persona);
+        if (persona === undefined) {
+          logger.error(`Skipping agent file ${fullPath}: "persona" must be text`);
+          return undefined;
+        }
         const engineName = typeof data.engine === "string" && data.engine.trim() ? data.engine.trim() : "claude";
         const employee: Employee = {
-          name: data.name,
-          displayName: data.displayName || data.name,
+          name,
+          displayName: yamlText(data.displayName) || name,
           department: resolveEmployeeDepartment(data.department, path.basename(path.dirname(fullPath))),
           rank: data.rank || "employee",
           engine: engineName,
           model: employeeModel(data.model, engineName, config),
-          persona: data.persona,
+          persona,
           emoji: typeof data.emoji === "string" ? data.emoji : undefined,
           cliFlags: Array.isArray(data.cliFlags) ? data.cliFlags : undefined,
           effortLevel: typeof data.effortLevel === "string" ? data.effortLevel : undefined,
           alwaysNotify: typeof data.alwaysNotify === "boolean" ? data.alwaysNotify : true,
           // The close grant is read from the YAML alone (see WRITABLE_FIELDS): only `true` grants it.
           closeTodos: data.closeTodos === true ? true : undefined,
-          reportsTo: data.reportsTo ?? undefined,
+          reportsTo: employeeReportsTo(data.reportsTo),
           mcp: data.mcp ?? undefined,
           // GRS-017e: per-employee hundredfold-toolset override (force-on pilot /
           // force-off). Boolean-checked like the other optional flags — the

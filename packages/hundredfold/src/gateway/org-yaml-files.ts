@@ -17,6 +17,15 @@ function listEntries(dir: string, skipUnreadable: boolean): fs.Dirent[] {
 }
 
 /**
+ * An agent file's text field. YAML types an unquoted `2024` or `true` by how it looks, so
+ * those read as their text. A list, a mapping or a date is not text.
+ */
+export function yamlText(value: unknown): string | undefined {
+  if (typeof value === "string") return value;
+  return typeof value === "number" || typeof value === "boolean" ? String(value) : undefined;
+}
+
+/**
  * Recursively walk `dir`, invoking `visit` for every employee YAML file
  * (.yaml/.yml, skipping department.yaml). Stops early and returns the first
  * non-undefined value `visit` returns; visitors that never return a value
@@ -78,7 +87,7 @@ function findEmployeeYamlPath(name: string): string | undefined {
     try {
       const raw = fs.readFileSync(fullPath, "utf-8");
       const data = yaml.load(raw) as any;
-      if (data?.name === name) return fullPath;
+      if (yamlText(data?.name) === name) return fullPath;
     } catch {
       // skip unreadable files
     }
@@ -198,7 +207,8 @@ export function employeeYamlPaths(orgDir: string): Map<string, string> {
   walkEmployeeYamls(orgDir, (fullPath) => {
     try {
       const data = yaml.load(fs.readFileSync(fullPath, "utf-8")) as { name?: unknown } | null;
-      if (typeof data?.name === "string" && !paths.has(data.name)) paths.set(data.name, fullPath);
+      const name = yamlText(data?.name);
+      if (name && !paths.has(name)) paths.set(name, fullPath);
     } catch {
       // the employee scan reports it
     }
