@@ -72,8 +72,8 @@ export interface AvailabilityRearmed {
   status: string;
 }
 
-/** `outsideText`: the reason carries an error's own words, which nobody can be named for. */
-export type AvailabilityRearmResult = AvailabilityRearmed | { unavailable: string; outsideText?: true };
+/** `gatewayWords`: the reason is one of the gateway's own fixed sentences. One that does not say so is "not recorded". */
+export type AvailabilityRearmResult = AvailabilityRearmed | { unavailable: string; gatewayWords?: true };
 
 /** The refusal that is not a failure: the Todo already has a Dispatcher running, which will read whatever prompted this restart. */
 export const DISPATCHER_ALREADY_RUNNING = "a Dispatcher is already running for it";

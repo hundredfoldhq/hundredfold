@@ -230,18 +230,18 @@ function redispatchParent(parent: WorkItem, rows: ChildSettleRow[], deps: ChildS
   // hold that may never lift or leaving the wake lost.
   if ("unavailable" in result && result.unavailable !== DISPATCHER_ALREADY_RUNNING) {
     reclassifyChildSettles(ids(rows), "recorded");
-    commentOnParent(parent, rows, `Nothing could be started for it (${result.unavailable}), so nobody was woken.`, result.outsideText === true);
+    commentOnParent(parent, rows, `Nothing could be started for it (${result.unavailable}), so nobody was woken.`, result.gatewayWords === true);
   }
 }
 
-function commentOnParent(parent: WorkItem, rows: ChildSettleRow[], why: string, outsideText = false): void {
+function commentOnParent(parent: WorkItem, rows: ChildSettleRow[], why: string, gatewayWords: boolean): void {
   try {
     addComment({
       workItemId: parent.id,
       author: "child-settle-wake",
       authorKind: "system",
-      // It quotes titles and notes, and `why` may carry an error's words.
-      writers: writersQuoting(writersOfSettled(parent.id, rows), outsideText ? UNRECORDED_WRITERS : NOBODY_WRITERS),
+      // It quotes titles and notes, and `why` may carry words the gateway did not choose.
+      writers: writersQuoting(writersOfSettled(parent.id, rows), gatewayWords ? NOBODY_WRITERS : UNRECORDED_WRITERS),
       body: `${childSettleReason(parent, rows)}\n\n${why} Whoever resumes this Todo should read the children above first.`,
       idempotencyKey: `child-settles:${parent.id}:${rows[0]!.id}-${rows[rows.length - 1]!.id}`,
     });
@@ -274,7 +274,7 @@ export function flushChildSettles(parentId: string, deps: ChildSettleWakeDeps): 
       redispatchParent(decision.parent, decision.rows, deps);
       break;
     case "comment":
-      commentOnParent(decision.parent, decision.rows, "This Todo is blocked, so nobody was woken.");
+      commentOnParent(decision.parent, decision.rows, "This Todo is blocked, so nobody was woken.", true);
       break;
     case "none":
       break;

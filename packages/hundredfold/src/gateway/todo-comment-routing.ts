@@ -270,7 +270,7 @@ function wakeMentioned(context: ApiContext, item: WorkItem, comment: WorkItemCom
 }
 
 /** Say on the thread that a `~` tag was not delivered, so its author is not left waiting on a reply that cannot come. */
-function reportFailedTag(comment: WorkItemComment, prefix: string, error: string, writers: TextWriters = NOBODY_WRITERS): void {
+function reportFailedTag(comment: WorkItemComment, prefix: string, error: string, writers: TextWriters): void {
   logger.warn(`Todo ${comment.workItemId}: could not deliver ~${prefix} for comment ${comment.id}: ${error}`);
   addComment({
     workItemId: comment.workItemId,
@@ -296,14 +296,14 @@ function wakeTagged(item: WorkItem, comment: WorkItemComment, already: CommentWa
   const mayName = (session: Session): boolean => mayNameSession(seen, session.id);
   for (const tag of resolveSessionTags(comment.body, { ...comment, mayName })) {
     if (tag.refusal) {
-      reportFailedTag(comment, tag.prefix, tag.refusal.error);
+      reportFailedTag(comment, tag.prefix, tag.refusal.error, NOBODY_WRITERS);
       continue;
     }
     const { session } = tag;
     if (session.id === comment.sessionId || [...already, ...wakes].some((wake) => wake.sessionId === session.id)) continue;
     try {
       if (deliverSessionTag(session, item, comment) === "private") {
-        reportFailedTag(comment, tag.prefix, `Todo ${item.id} is on a private board that session is not on.`);
+        reportFailedTag(comment, tag.prefix, `Todo ${item.id} is on a private board that session is not on.`, NOBODY_WRITERS);
         continue;
       }
       wakes.push({ employee: session.employee ?? null, sessionId: session.id, kind: "tag", started: false });

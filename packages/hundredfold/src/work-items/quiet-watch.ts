@@ -290,16 +290,15 @@ function commentOnTodo(quiet: QuietTodo, input: QuietEscalationInput): void {
  *  escalation is left on the parent where whoever resumes it reads it. */
 function redispatchParent(parent: WorkItem, quiet: QuietTodo, input: QuietEscalationInput, deps: QuietWatchDeps): void {
   let why: string | undefined;
-  let outsideText = false;
+  let gatewayWords = false;
   try {
     const result = deps.redispatch(parent.id, quietEscalationReason(input), noteBehindTodos(initDb(), [quiet.item.id]));
     if ("unavailable" in result && result.unavailable !== DISPATCHER_ALREADY_RUNNING) {
       why = result.unavailable;
-      outsideText = result.outsideText === true;
+      gatewayWords = result.gatewayWords === true;
     }
   } catch (error) {
     why = error instanceof Error ? error.message : String(error);
-    outsideText = true;
   }
   if (why === undefined) return;
   logger.warn(`[quiet-watch] Re-dispatching ${parent.id} for ${quiet.item.id} started nothing: ${why}`);
@@ -309,7 +308,7 @@ function redispatchParent(parent: WorkItem, quiet: QuietTodo, input: QuietEscala
       author: QUIET_WATCH_ACTOR,
       authorKind: "system",
       // It quotes the child's title, and the reason nothing started, which may be an error's words.
-      writers: writersQuoting(todoWritersNow(initDb(), quiet.item.id), outsideText ? UNRECORDED_WRITERS : NOBODY_WRITERS),
+      writers: writersQuoting(todoWritersNow(initDb(), quiet.item.id), gatewayWords ? NOBODY_WRITERS : UNRECORDED_WRITERS),
       body: `${quietEscalationReason(input)}\n\nNothing could be started for this Todo (${why}), so nobody was told.`,
       idempotencyKey: `quiet-escalation:${quiet.item.id}:${quiet.stint}:parent`,
     });

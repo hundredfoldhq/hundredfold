@@ -65,8 +65,8 @@ export const TODO_HOLD_REFUSED = "TODO_HOLD_REFUSED";
 
 export type StartTodoDispatcherResult =
   | { ok: true; status: 200 | 201; body: TodoDispatchStarted }
-  /** `outsideText`: the error carries words the gateway did not choose. */
-  | { ok: false; status: number; body: { error: string; workItemId?: string; sessionId?: string; code?: string }; outsideText?: true };
+  /** `gatewayWords`: the error is one of the gateway's own fixed sentences. One that does not say so is "not recorded". */
+  | { ok: false; status: number; body: { error: string; workItemId?: string; sessionId?: string; code?: string }; gatewayWords?: true };
 
 export type StartTodoDispatcherOptions = {
   /** Change signal for the Todo's projections; the route wires its own
@@ -171,7 +171,7 @@ function alreadyExecuting(item: WorkItem, existing: { session: Session; idle: bo
       + (existing.session.employee
         ? ", or reassign the Todo if someone else should take it over."
         : ", or move the Todo out of executing. Reassigning it releases the chat's hold only when somebody other than that chat does it.");
-  return { ok: false, status: 409, body: { error, code: TODO_ALREADY_EXECUTING, workItemId: item.id, sessionId: existing.session.id } };
+  return { ok: false, status: 409, body: { error, code: TODO_ALREADY_EXECUTING, workItemId: item.id, sessionId: existing.session.id }, gatewayWords: true };
 }
 
 /** A Todo a board member's employee made says so: its words are that employee's, for its member, not the member's own. */
@@ -223,7 +223,7 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
 
   const claimed = takeDispatchClaim(item.id);
   if (claimed.state === "reused") return { ok: false, result: { ok: true, status: 200, body: claimed.body } };
-  if (claimed.state === "refused") return { ok: false, result: { ok: false, status: claimed.status, body: claimed.body } };
+  if (claimed.state === "refused") return { ok: false, result: { ok: false, status: claimed.status, body: claimed.body, gatewayWords: true } };
   const claim = claimed.claim;
 
   const config = context.getConfig();
@@ -303,13 +303,13 @@ type DispatchRefusal = Extract<StartTodoDispatcherResult, { ok: false }>;
  *  (the button, the board walk), and the tree's `dispatch` answer reads the same checks. Restarts are not held by a date. */
 export function preSpawnRefusal(item: WorkItem, now: number, by: Starter): DispatchRefusal | undefined {
   const barred = startRefusal(item, by);
-  if (barred) return { ok: false, status: 409, body: { error: barred.message, code: barred.code, workItemId: item.id } };
+  if (barred) return { ok: false, status: 409, body: { error: barred.message, code: barred.code, workItemId: item.id }, gatewayWords: true };
   const existing = existingExecution(item);
   if (existing) return alreadyExecuting(item, existing) as DispatchRefusal;
   const held = todoHoldRefusal(item);
-  if (held) return { ok: false, status: 409, body: { error: held, code: TODO_HOLD_REFUSED, workItemId: item.id } };
+  if (held) return { ok: false, status: 409, body: { error: held, code: TODO_HOLD_REFUSED, workItemId: item.id }, gatewayWords: true };
   const notYet = startDateHold(item, now);
-  if (notYet) return { ok: false, status: 409, body: { error: notYet, code: TODO_START_DATE_AHEAD, workItemId: item.id } };
+  if (notYet) return { ok: false, status: 409, body: { error: notYet, code: TODO_START_DATE_AHEAD, workItemId: item.id }, gatewayWords: true };
   return undefined;
 }
 
@@ -384,7 +384,7 @@ function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartT
   if (!employee) return { ok: false, status: 409, body: { error: `"${item.assignee}" is not in the roster`, workItemId: item.id } };
   const claimed = takeDispatchClaim(item.id);
   if (claimed.state === "reused") return { ok: true, status: 200, body: claimed.body };
-  if (claimed.state === "refused") return { ok: false, status: claimed.status, body: claimed.body };
+  if (claimed.state === "refused") return { ok: false, status: claimed.status, body: claimed.body, gatewayWords: true };
   const project = projectBrief(item.id);
   const woke = wakeEmployeeOnTodo(context, personalWake(item, employee, project.paragraphs, opts));
   if (!woke.ok) {
@@ -464,7 +464,6 @@ export function startTodoDispatcher(
     return {
       ok: false,
       status: 500,
-      outsideText: true,
       body: { error: `Todo Dispatcher was not started because its session could not be linked: ${error instanceof Error ? error.message : String(error)}` },
     };
   }

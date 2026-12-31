@@ -27,7 +27,7 @@ export async function runSpawnAction(context: ApiContext, spawn: BoardHookSpawn,
     noteBehind: joinNoteBehind(
       writersNow(initDb(), { kind: "board_hook", ref: payload.hook }, [payload.hook, spawn.prompt ?? null]),
       noteBehindTodos(initDb(), [payload.todo.id]),
-      noteBehindActor(initDb(), payload.actor),
+      noteBehindActor(initDb(), { ...payload.actor, todoId: payload.todo.id }),
     ),
     ...(spawn.engine ? { engine: spawn.engine } : {}),
     ...(spawn.model ? { model: spawn.model } : {}),

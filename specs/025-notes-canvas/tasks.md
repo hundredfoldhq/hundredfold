@@ -39,7 +39,7 @@ Nothing shows a note until this stage is reviewed.
       Google Calendar. Todos the gateway makes take the writers their source has now. Tests: an edit after an unknown writer keeps the unknown;
       a job switched off and on, or changed on disk; a project described by a member; a comment edited by another owner; an
       agent that repeats a member's words. Existing Todo, cron and hook tests stay as they are.
-- [ ] T012 `session_note_people`, as a required argument of every function that writes `session_people`, and the one function in
+- [x] T012 `session_note_people`, as a required argument of every function that writes `session_people`, and the one function in
       P7 that joins it with the Todo's writers. Tests: each start with the gateway's own words says `nobody`; a chat from
       before the upgrade reaches nothing once the operator is confirmed; a personal agent's chat after a reply that carries
       a member's words; a chat let go by its Todo, or whose Todo

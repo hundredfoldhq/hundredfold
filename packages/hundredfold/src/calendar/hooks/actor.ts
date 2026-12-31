@@ -6,7 +6,7 @@ import { MEMBER_PREFIX } from "../../work-items/member-identity.js";
 import { getWorkItem, type WorkItemEvent } from "../../work-items/store.js";
 import { initDb } from "../../shared/db.js";
 import type { CommittedSet } from "../changes.js";
-import { causeOfSeries } from "../causes.js";
+import { causeOfSeries, type CalendarCause } from "../causes.js";
 import { actingMemberIdOf } from "../privacy/readable.js";
 import { heldMemberIdOf } from "../../sessions/held/author.js";
 
@@ -79,9 +79,9 @@ export function causeInSeries(event: WorkItemEvent): HookActor | undefined {
 }
 
 /** Who made a change to a Todo, as the Todo hooks resolve them. */
-export function causeOfEvent(event: WorkItemEvent): HookActor {
+export function causeOfEvent(event: WorkItemEvent): CalendarCause {
   const series = causeInSeries(event);
   if (series) return series;
   const item = event.kind === "created" ? getWorkItem(event.workItemId) : undefined;
-  return item ? creatorOf(event, item) : actorOf(event);
+  return item ? { ...creatorOf(event, item), todoId: item.id } : actorOf(event);
 }

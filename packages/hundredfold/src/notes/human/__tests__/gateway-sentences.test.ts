@@ -46,7 +46,7 @@ async function settledParent(status: "executing" | "blocked"): Promise<string> {
   return parent;
 }
 
-async function flush(parent: string, result: { unavailable: string; outsideText?: true }): Promise<void> {
+async function flush(parent: string, result: { unavailable: string; gatewayWords?: true }): Promise<void> {
   const { flushChildSettles } = await import("../../../work-items/child-settle-wake.js");
   flushChildSettles(parent, { isEmployee: (name) => name === "alice", redispatch: () => result });
 }
@@ -60,13 +60,13 @@ describe("a sentence that lists settled children", () => {
 
   it("is by the same where the reason nothing started is the gateway's own words", async () => {
     const parent = await settledParent("executing");
-    await flush(parent, { unavailable: "it is held" });
+    await flush(parent, { unavailable: "it is held", gatewayWords: true });
     expect(gatewayWriters(parent)).toEqual([ANA, BEN]);
   });
 
-  it("is not recorded as well where the reason is an error's words", async () => {
+  it("is not recorded as well where nobody says the reason is the gateway's own", async () => {
     const parent = await settledParent("executing");
-    await flush(parent, { unavailable: "could not link: disk full", outsideText: true });
+    await flush(parent, { unavailable: "could not link: disk full" });
     expect(gatewayWriters(parent)).toEqual(["unrecorded", ANA, BEN]);
   });
 });

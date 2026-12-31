@@ -2,14 +2,17 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { getUserByEmail } from "../../accounts/users.js";
 import type { HookActor } from "../../board-hooks/types.js";
 import { behind } from "../../calendar/causes.js";
+import { causeInSeries } from "../../calendar/hooks/actor.js";
 import { CONNECTOR_HAND_ON_MS } from "../../calendar/privacy/marks.js";
+import { readRun } from "../../calendar/runs/store.js";
 import {
   addNotePeople, asNoteBehind, BEHIND_EMAIL_PREFIX, BEHIND_NOBODY, BEHIND_OPERATOR, BEHIND_UNRECORDED, joinNoteBehind, noteRowsOf,
-  type NoteBehind,
+  NOTE_UNRECORDED, type NoteBehind,
 } from "../../calendar/privacy/session-people.js";
 import { REMOTE_MCP_SESSION_SOURCE } from "../../sessions/remote-mcp-session.js";
 import { memberIdOf, memberIdentity } from "../../work-items/member-identity.js";
 import { projectIdOfTodo } from "../../work-items/project-membership.js";
+import type { WorkItemEvent } from "../../work-items/store.js";
 import { commentWriters, writersOfText, type TextWriter } from "./authors.js";
 
 /**
@@ -138,14 +141,33 @@ function oneOwner(db: DatabaseType): boolean {
 /** What an event records as its author where the change was made in somebody's Google account. */
 const GOOGLE_ACTORS: ReadonlySet<string> = new Set(["google", "google-calendar"]);
 
-interface EventActor { kind: string; raw: string | null; sessionId?: string; member?: string }
+/**
+ * The gateway's own actors, as the code writes them: what one of these does, the gateway does by itself. Anything else that
+ * names no chat and no person is somebody who cannot be named, so a new actor is "not recorded" until it is listed here.
+ * The calendar's run and repeating Todo actors are not here: each stands for whoever caused it.
+ */
+const GATEWAY_ACTORS: ReadonlySet<string> = new Set([
+  "reconciler", "park-expiry", "policy:dependency-release", "policy:account-removal", "availability-resume", "todo-recovery",
+  "quiet-watch", "dispatch-schedule", "board-walk", "placer", "personal-board", "child-settle-wake", "hundredfold", "migration",
+]);
+
+/** A Todo's `created` event records its source as the actor (work-items/store.ts). These name no person by themselves. */
+const TODO_SOURCES: ReadonlySet<string> = new Set(["delegation", "cron", "workflow", "session", "connector", "goal"]);
+
+const RUN_PREFIX = "run:";
+
+/** `todoId` is the Todo the event is on, where the caller has it: what a gateway-made Todo and a repeating one go by. */
+interface EventActor { kind: string; raw: string | null; sessionId?: string; member?: string; todoId?: string }
 
 /**
  * Who is behind a write known only by the actor its event records. A calendar run or a repeating Todo stands for whoever
  * caused it (calendar/causes.ts).
  */
 export function noteBehindActor(db: DatabaseType, actor: EventActor): NoteBehind {
-  return joinNoteBehind(...behind(actor as HookActor).map((cause) => noteBehindCause(db, cause)));
+  const series = actor.todoId
+    ? causeInSeries({ workItemId: actor.todoId, kind: "status_change", actor: actor.raw } as WorkItemEvent)
+    : undefined;
+  return joinNoteBehind(...behind((series ?? actor) as HookActor).map((cause) => noteBehindCause(db, cause)));
 }
 
 /** The account the event carries, where it carries one. */
@@ -154,16 +176,28 @@ function accountOf({ member, raw }: EventActor): string | undefined {
   return raw && memberIdOf(raw) !== undefined ? raw : undefined;
 }
 
-/**
- * A session, a board member, or a person in the app or in their Google account. An event calls an owner the operator
- * whichever owner it was, so with more than one owner account nobody can say which. `system` is every other actor, the
- * gateway's own (the board walk, the calendar, a sweep); a repeating Todo still standing for itself has nobody kept.
- */
+/** A session or a board member, where the event says which; otherwise what the actor's name tells. */
 function noteBehindCause(db: DatabaseType, actor: EventActor): NoteBehind {
   if (actor.sessionId) return peopleBehindChat(db, actor.sessionId);
   const account = accountOf(actor);
-  if (account) return asNoteBehind([account]);
-  if (actor.kind === "operator" || GOOGLE_ACTORS.has(actor.raw ?? "")) return asNoteBehind([oneOwner(db) ? BEHIND_OPERATOR : BEHIND_UNRECORDED]);
-  const gateways = actor.kind === "system" && !actor.raw?.startsWith("series:");
-  return asNoteBehind([gateways ? BEHIND_NOBODY : BEHIND_UNRECORDED]);
+  return account ? asNoteBehind([account]) : noteBehindName(db, actor);
+}
+
+/**
+ * An actor that names no chat and no account. A person in the app or in their Google account is an owner: an event calls
+ * them the operator whichever it was, so with more than one owner account nobody can say which.
+ */
+function noteBehindName(db: DatabaseType, { kind, raw, todoId }: EventActor): NoteBehind {
+  const name = raw ?? "";
+  if (kind === "operator" || GOOGLE_ACTORS.has(name)) return asNoteBehind([oneOwner(db) ? BEHIND_OPERATOR : BEHIND_UNRECORDED]);
+  // Whoever wrote the Todo, a job's writers among them, where that was kept and the Todo is known.
+  if (TODO_SOURCES.has(name)) return asNoteBehind(todoId ? peopleBehindTodo(db, todoId, null) : []);
+  if (name.startsWith(RUN_PREFIX)) return noteBehindRun(db, name.slice(RUN_PREFIX.length));
+  return asNoteBehind([kind === "system" && GATEWAY_ACTORS.has(name) ? BEHIND_NOBODY : BEHIND_UNRECORDED]);
+}
+
+/** A run nobody's change caused works from its calendar's rules: whoever is behind its chat. */
+function noteBehindRun(db: DatabaseType, runId: string): NoteBehind {
+  const session = readRun(db, runId)?.sessionId;
+  return session ? peopleBehindChat(db, session) : NOTE_UNRECORDED;
 }

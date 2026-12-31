@@ -16,10 +16,10 @@ export function redispatchTodo(
   noteBehind: NoteBehind = NOTE_UNRECORDED,
 ): AvailabilityRearmResult {
   const item = getWorkItem(todoId);
-  if (!item) return { unavailable: "the Todo no longer exists" };
+  if (!item) return { unavailable: "the Todo no longer exists", gatewayWords: true };
   if (!isClockRestartable(item)) {
     const why = item.status === "blocked" ? "a declared block" : `\`${item.status}\``;
-    return { unavailable: `it is ${why}, which a sweep does not restart` };
+    return { unavailable: `it is ${why}, which a sweep does not restart`, gatewayWords: true };
   }
   const started = startTodoDispatcher(item, context, {
     promptSuffix: reason,
@@ -28,7 +28,7 @@ export function redispatchTodo(
     noteBehind,
     emitProjectionEvent: (id, action) => emitTodoProjectionEvent(context, id, action),
   });
-  if (!started.ok) return { unavailable: started.body.error, ...(started.outsideText ? { outsideText: true as const } : {}) };
+  if (!started.ok) return { unavailable: started.body.error, ...(started.gatewayWords ? { gatewayWords: true as const } : {}) };
   if (started.body.reused) return { unavailable: DISPATCHER_ALREADY_RUNNING };
   return { status: item.status };
 }

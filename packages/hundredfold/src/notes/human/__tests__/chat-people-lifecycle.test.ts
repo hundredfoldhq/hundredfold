@@ -352,6 +352,49 @@ describe("a chat the gateway starts", () => {
     expect([...people.noteBehindActor(h.db, actorOfChange("google", { owner: "@operator" }))]).toEqual(["unrecorded"]);
   });
 
+  it("set off by an actor nobody listed has somebody who cannot be named, and by the gateway's own nobody", async () => {
+    const { RECONCILER_ACTOR, PARK_EXPIRY_ACTOR, DEPENDENCY_RELEASE_ACTOR, ACCOUNT_REMOVAL_ACTOR } = await import("../../../work-items/event-log.js");
+    const { AVAILABILITY_RESUME_ACTOR } = await import("../../../work-items/availability-resume.js");
+    const { TODO_RECOVERY_ACTOR } = await import("../../../work-items/recovery.js");
+    const { QUIET_WATCH_ACTOR } = await import("../../../work-items/quiet-watch.js");
+    const { BOARD_WALK_ACTOR } = await import("../../../board-walk/apply.js");
+    const { DISPATCH_SCHEDULE_ACTOR } = await import("../../../gateway/dispatch-schedule-fire.js");
+    const { RETIRED_APPROVAL_AUTHOR } = await import("../../../work-items/retired-approvals.js");
+    const by = (raw: string | null, kind = "system") => [...people.noteBehindActor(h.db, { kind, raw })];
+    const gateways = [
+      RECONCILER_ACTOR, PARK_EXPIRY_ACTOR, DEPENDENCY_RELEASE_ACTOR, ACCOUNT_REMOVAL_ACTOR, AVAILABILITY_RESUME_ACTOR,
+      TODO_RECOVERY_ACTOR, QUIET_WATCH_ACTOR, BOARD_WALK_ACTOR, DISPATCH_SCHEDULE_ACTOR, RETIRED_APPROVAL_AUTHOR,
+      "placer", "personal-board", "child-settle-wake", "hundredfold",
+    ];
+    expect(Object.fromEntries(gateways.map((actor) => [actor, by(actor)]))).toEqual(Object.fromEntries(gateways.map((actor) => [actor, ["nobody"]])));
+    for (const raw of ["a-new-sweeper", "hook:on-todo", "calendar", "run:run_unknown", "system", null]) expect(by(raw), String(raw)).toEqual(["unrecorded"]);
+    // A gateway name on an agent's own write is that agent's, which names no chat.
+    expect(by("board-walk", "employee")).toEqual(["unrecorded"]);
+  });
+
+  it("set off by a Todo a connector or a job made has whoever wrote it, and nobody to name where that was not kept", async () => {
+    const store = await import("../../../work-items/store.js");
+    const { runSpawnAction } = await import("../../../board-hooks/actions.js");
+    const { buildBasePayload } = await import("../../../board-hooks/payload.js");
+    const { causeOfEvent } = await import("../../../calendar/hooks/actor.js");
+    const sorting = { ...hook("Sort it"), name: "on-made" };
+    authors.recordHooks(h.db, [], [sorting], ["@operator"]);
+    const made = async (source: "connector" | "cron", writers?: string[]) => {
+      const id = store.createWorkItem(
+        { title: `From ${source} ${Math.random()}`, department: "ops", source, sourceRef: `${source}:${Math.random()}`, createdBy: `${source}:nightly` },
+        writers ? { writers } : {},
+      ).id;
+      const event = store.listWorkItemEvents(id).find((one) => one.kind === "created")!;
+      const base = buildBasePayload(event, "todo.created")!;
+      expect(base.actor).toMatchObject({ kind: "system", raw: source });
+      const outcome = await runSpawnAction(h.context, sorting.action.spawn, { ...base, fireId: id, hook: "on-made", chain: ["on-made"] });
+      // The same creator as the calendar keeps it for later, where the Todo is not told beside it.
+      return { chat: behind(outcome.sessionId!), cause: [...people.noteBehindActor(h.db, causeOfEvent(event))] };
+    };
+    expect(await made("cron", [memberSlot()])).toEqual({ chat: ["@operator", memberSlot()].sort(), cause: [memberSlot()] });
+    expect(await made("connector")).toEqual({ chat: ["@operator", "unrecorded"], cause: ["unrecorded"] });
+  });
+
   it("by the board walk has everybody behind the walk's chat, whose reason it is given", async () => {
     const { startTodo } = await import("../../../board-walk/apply.js");
     const store = await import("../../../work-items/store.js");

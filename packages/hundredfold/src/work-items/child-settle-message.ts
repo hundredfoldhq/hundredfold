@@ -97,6 +97,7 @@ function noteBehindMover(db: ReturnType<typeof initDb>, row: ChildSettleRow): No
   return noteBehindActor(db, {
     kind: mover === "operator" || mover === OPERATOR_ASSIGNEE ? "operator" : "system",
     raw: mover,
+    todoId: row.childId,
     ...(mover.startsWith("session:") ? { sessionId: mover.slice("session:".length) } : {}),
   });
 }

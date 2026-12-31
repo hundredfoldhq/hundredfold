@@ -220,8 +220,13 @@ was. So it is `@operator` only while there is at most one enabled owner account,
 event carries an account (a board member, or `user:<id>` as the writer), that account is used. A change made in an owner's
 Google account is judged the same way. Keeping the account on the event would lift this.
 
-A calendar run and a repeating Todo stand for whoever caused them (`calendar/causes.ts`), and are looked up as that. A repeating
-Todo whose setter was not kept is `unrecorded`.
+A calendar run and a repeating Todo stand for whoever caused them (`calendar/causes.ts`), and are looked up as that. A run nobody
+caused counts its own chat's people. A repeating Todo whose setter was not kept is `unrecorded`.
+
+*An actor that names no chat and no person* is `nobody` only if it is one of the gateway's own, listed in `chat-people.ts`: any
+other is `unrecorded`, so one nobody thought of closes a note and does not open it. A new Todo's actor is its source (a job, a
+connector, a delegation), so the Todo's writers are looked up, and it is `unrecorded` where the Todo is not known. The same way
+round for why a start did not happen: it is the gateway's own words only where the code says so.
 
 *Instructions in files* are judged by who can write them. A member can write none that a company agent's chat works from.
 
