@@ -294,12 +294,12 @@ Once closed by somebody else's words it stays closed. Send `/new` in your own ch
 already open before you updated Hundredfold counts as closed too, so send `/new` there once.
 
 A chat that an [app](apps.md) starts can't read private memory either, whoever called the app, and nor can what it starts.
-Such a chat also can't message or hand work to your [personal agents](private-boards.md#make-agents-of-your-own), and they
-can't message it, even with memory off.
+Such a chat also can't message, hand work to or start your [personal agents](private-boards.md#make-agents-of-your-own), and
+they can't message it, even with memory off.
 
 Changing `operatorId` counts at once, for chats already open as well. WhatsApp's "Message yourself" chat is yours without it.
 
-Three things it does not do:
+Four things it does not do:
 
 - It doesn't follow words that were passed on. A closed chat can't open, list, search or message a chat that has read a
   private board with a memory store in use, or open that board's files there. The exception is a chat it started itself
@@ -310,6 +310,8 @@ Three things it does not do:
   conversation.
 - It doesn't close what Hundredfold starts by itself: the chat of a Todo or a [cron job](cron.md) that an agent set up
   in a group, or of a [board hook](board-hooks.md), which can run at once.
+- An app's message into your own chat doesn't close that chat to private memory, so someone who can use an app from a group
+  may be able to have words posted there. The answer stays in your chat.
 
 ### After a chat has read something private
 
