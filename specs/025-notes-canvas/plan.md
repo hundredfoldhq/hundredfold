@@ -151,6 +151,10 @@ browsers. An iframe would cut off menus, shortcuts and dictation.
 Opening a note loads its document into memory; the last page to close it, and a quiet minute, let it go. Changes are written
 within 250 ms. After a crash, an open page sends again whatever the gateway lacks.
 
+Every write goes through one place (`live.ts`), which checks what it adds: block and canvas element ids are letters, digits,
+`-` and `_`. An update that needs something the note does not have yet is not handed to Yjs, which would keep it
+uncollected: it waits in memory, is never stored or sent, and is applied by itself, with its own mark, when it fits.
+
 A page keeps the updates the gateway has not confirmed, in memory only, and on return sends them one by one in the order they
 were made. The usual Yjs sync follows, for anything still missing. That sync alone would send a long offline run as one
 update, which does not say what was copied from where, so an undo could bring back text others had deleted (P5). An update

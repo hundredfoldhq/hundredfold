@@ -68,10 +68,10 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T022 `socket.ts` as in the contract: names set by the gateway, viewers' changes dropped, 2 MB, close codes, access asked
       again within 5 seconds (SC-010). Members through `addGuarded`. The gateway confirms what it has applied, so that the
       page knows which words are still at risk. Check whether the plain `y-protocols` sync gives the page that, for example by
-      comparing state vectors, before adding a message of its own. The mark for one action (P5) reaches the recorder
-      (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else: Yjs keeps an update whose
-      predecessor is missing and applies it later inside another one, so where anything is waiting before or after, the mark
-      is dropped. Test that. The recorder watches the document from a change's first transaction, to see whether anybody else
+      comparing state vectors, before adding a message of its own. The mark for one action (P5)
+      reaches the recorder (`add(tr, { oneAction: true })`) only if the transaction holds that update and nothing else.
+      `live.ts` applies each update by itself, and one that has to wait is held there and applied later with its own mark
+      (T020), so the socket passes the mark to `apply`. Test that. The recorder watches the document from a change's first transaction, to see whether anybody else
       writes where the change did: give it each transaction from `afterTransaction`, and `close` it when the change ends (T001).
 - [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title

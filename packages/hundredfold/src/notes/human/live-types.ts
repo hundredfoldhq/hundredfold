@@ -73,6 +73,11 @@ export interface Arrival {
   oneAction?: boolean
   /** Handed back to the listeners with the change, so that a connection is not sent its own. */
   from?: unknown
+  /**
+   * For an update that had to wait: called once, when it is applied or refused. Not called if the note is let go first,
+   * or if so many are waiting that the oldest is dropped. The page still holds it as unconfirmed either way.
+   */
+  applied?: (result: { seq: number } | { refused: Refusal }) => void
 }
 
 export type Applied =
@@ -93,7 +98,7 @@ export type Refusal = "id" | "large" | "unreadable"
 
 export interface Listener {
   /** A change to the document, at once: a page's update, code's, a repair's, an undo's, forwarded words. */
-  changed?(update: Uint8Array, from: unknown): void
+  changed?(update: Uint8Array, from: unknown, seq: number): void
   /**
    * Everything applied up to `seq` is committed to the database. `stateVector` is what that holds. A deletion does not
    * move a state vector, so it is `seq` that says whether an update is safe.
