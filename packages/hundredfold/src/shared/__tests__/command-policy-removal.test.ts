@@ -129,7 +129,12 @@ describe("destructive removal", () => {
     "find ~ -name '\\.*' -exec rm -rf {} +",
     "find ~ -name '[!{]*' -exec rm -rf {} +",
     "find ~ -name '*[!}{]' -exec rm -rf {} +",
+    "find ~ -name '[!]]*' -exec rm -rf {} +",
+    "find ~ -name '[!\\]]*' -exec rm -rf {} +",
+    "find ~ -name '[!a\\]]*' -exec rm -rf {} +",
+    "find ~ -mindepth 9 -exec rm -rf {} +",
     "find /dev -exec dd if=/dev/zero of={} \\;",
+    "find ~ -exec bash -c \\$\\'\\\\162m\\'\\ -rf\\ {} \\;",
     "find ~ -exec bash -c \"$'\\\\162m' -rf {}\" \\;",
   ])("refuses %j", (command) => {
     expect(evaluateCommandPolicy(command).action).toBe("block");
@@ -153,6 +158,8 @@ describe("destructive removal", () => {
     ["a long test on many starts", "allow", `find ${EIGHT_STARTS} -name '${"*?".repeat(3_000)}x' -exec rm {} +`],
     ["many finds with long tests", "allow", finds(200, (i) => `find ${EIGHT_STARTS} -name '${"*?".repeat(1_600)}${i}' -exec rm {} +`)],
     ["a long command on many starts", "block", `find ${EIGHT_STARTS} -exec rm ${"a ".repeat(200_000)}{} \\;`],
+    ["a long command that hands what it finds to a nested one", "allow", `find ${EIGHT_STARTS} -exec rm ${"a ".repeat(100_000)}find -exec {} \\;`],
+    ["the same long command many times over", "allow", `find ${EIGHT_STARTS} ${`-exec rm ${"a ".repeat(50)}{} \\; `.repeat(3_500)}`],
     ["a long command that destroys nothing", "allow", `find ${EIGHT_STARTS} -exec echo ${"a ".repeat(100_000)}{} \\;`],
   ])("reads a find with %s quickly", (_name, action, command) => {
     const started = performance.now();

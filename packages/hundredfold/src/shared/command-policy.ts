@@ -645,8 +645,10 @@ const startsFrom = (text: string): string | undefined => /^[~\u0001]/.exec(text)
  * may or may not hold of a path written from a home, and the other way round.
  */
 function matchesFromStart(written: string, name: string): boolean | undefined {
-  // An escaped character stands for itself. No name tried here has a wildcard in it, so an escaped one matches nothing.
-  const pattern = written.replace(/\\([\s\S])/g, (_escape, char: string) => (/[*?[\\]/.test(char) ? "\u0003" : char));
+  // An escaped character stands for itself. No name tried here has one of a pattern's own, so an escaped one matches nothing.
+  const pattern = written.replace(/\\([\s\S])/g, (_escape, char: string) => (/[*?[\]\\]/.test(char) ? "\u0003" : char));
+  // A `]` that comes first in a class is one of its characters, which the matcher does not know.
+  if (/\[[!^]?\]/.test(pattern)) return undefined;
   // `find` takes a brace as itself, and nothing tried here has one in its name. In a class it may be what is not to match.
   const brace = pattern.indexOf("{");
   if (brace >= 0) return pattern.lastIndexOf("[", brace) >= 0 ? undefined : false;
@@ -664,17 +666,18 @@ function findRunsFromStarts(words: readonly string[], budget: FindBudget): strin
   if (!/^g?find$/.test(commandName(words[0] ?? "")) || !words.some((word) => word.includes("{"))) return [];
   const args = findArguments(words);
   const find = readFind(args);
-  const runs = new Map(find.runs.filter((run) => run.some((word) => FOUND.test(word)) && mayDestroy(run)).map((run) => [run, wordsLength(run)]));
+  const runs = runsOnFound(find);
   if (runs.size === 0) return [];
+  // Deeper than is followed, what is found is taken as at the deepest place that is.
+  if (find.minDepth > MAX_FIND_DEPTH) find.minDepth = MAX_FIND_DEPTH;
   const all = protectedStarts(find).flatMap((start) => foundFrom(start, find.minDepth));
   const tried = affordsTrying(budget, testsLength(args, find), all);
-  // Many actions and starting points come to the same few command lines, and each is judged once.
-  const lines = new Map<string, string[]>();
+  const lines: string[][] = [];
   for (const found of all) {
     const reached = tried ? runsReached(find, found.printed, found.depth, found.directory, matchesFromStart) : find.runs;
-    for (const run of reached) if (runs.has(run)) addRunOn(lines, run, runs.get(run)!, found.standsFor, budget);
+    for (const run of new Set(reached.map((words) => runs.get(words)))) if (run) addRunOn(lines, run, found.standsFor, budget);
   }
-  return [...lines.values()];
+  return lines;
 }
 
 /** How long `words` are, with a space after each. */
@@ -693,29 +696,45 @@ function affordsTrying(budget: FindBudget, tests: number, all: readonly Found[])
   return true;
 }
 
+/** A command line of a `find` that is judged with what is found in place of its `{}`, and what it was judged with already. */
+interface FoundRun {
+  words: readonly string[];
+  length: number;
+  judgedWith: Set<string>;
+}
+
+/** Those of the command lines a `find` has, by its words there. Ones of the same text share an entry, so each is judged once. */
+function runsOnFound(find: FindCommand): Map<readonly string[], FoundRun> {
+  const byText = new Map<string, FoundRun>();
+  const runs = new Map<readonly string[], FoundRun>();
+  for (const run of find.runs) {
+    // A `find` run by a `find` is read on its own, so a command line stops where the next one starts.
+    const nested = run.findIndex((word) => FIND_EXEC.test(unquoted(word)));
+    const words = nested < 0 ? run : run.slice(0, nested);
+    // Without a `{}` it is judged as written.
+    if (!words.some((word) => FOUND.test(word)) || !mayDestroy(words)) continue;
+    const text = words.join(" ");
+    const known = byText.get(text) ?? { words, length: text.length, judgedWith: new Set() };
+    byText.set(text, known);
+    runs.set(run, known);
+  }
+  return runs;
+}
+
 /**
- * Adds to `lines` the command line `run`, `length` long, with `found` in place of `{}`. One too long to judge again is
- * taken to remove what is found.
+ * Adds to `lines` the command line `run` with `found` in place of `{}`, unless it is there already. One too long to judge
+ * again is taken to remove what is found.
  */
-function addRunOn(lines: Map<string, string[]>, run: readonly string[], length: number, found: string, budget: FindBudget): void {
-  const line = length > budget.text ? ["rm", "-r", found] : withFound(run, found);
-  const text = line?.join(" ") ?? "";
-  if (!line || lines.has(text)) return;
-  budget.text -= text.length;
-  lines.set(text, line);
+function addRunOn(lines: string[][], { words, length, judgedWith }: FoundRun, found: string, budget: FindBudget): void {
+  if (judgedWith.has(found)) return;
+  judgedWith.add(found);
+  const line = length > budget.text ? ["rm", "-r", found] : words.map((word) => word.split(FOUND).join(found));
+  budget.text -= wordsLength(line);
+  lines.push(line);
 }
 
 /** Whether a command line may be or hold one that is refused for what it is given (`rm`, `dd`), however its words are quoted. */
-const mayDestroy = (run: readonly string[]): boolean => run.some((word) => word.includes("$'") || /rm|dd/i.test(word.replace(/['"\\\n]/g, "")));
-
-/** `run` with `found` in place of each `{}`, or undefined where it has none and so is judged as written. */
-function withFound(run: readonly string[], found: string): string[] | undefined {
-  // A `find` run by a `find` is read on its own, so a command line stops where the next one starts.
-  const nested = run.findIndex((word) => FIND_EXEC.test(unquoted(word)));
-  const own = run.slice(0, nested < 0 ? undefined : nested);
-  const filled = own.map((word) => word.split(FOUND).join(found));
-  return filled.some((word, i) => word !== own[i]) ? filled : undefined;
-}
+const mayDestroy = (run: readonly string[]): boolean => run.some((word) => MAY_HOLD_ANSI_STRING.test(word) || /rm|dd/i.test(word.replace(/['"\\\n]/g, "")));
 
 /** The command lines the destructive rules judge for a `find`. */
 function destructiveRuns(words: readonly string[], judging: Judging): string[][] {
