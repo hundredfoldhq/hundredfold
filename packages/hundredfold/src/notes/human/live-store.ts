@@ -1,9 +1,11 @@
 /**
- * A note's document in the database: its state, the changes not yet folded into it, and its text for search. The stored
- * bytes are handed to the helper and never read here; only small parts of its own making are put together.
+ * A note's document in the database: its state, the changes not yet folded into it, and what is read off it for search
+ * and files. The stored bytes are handed to the helper and never read here; only small parts of its own making are put
+ * together.
  */
 import type { Database } from "better-sqlite3"
 import * as Y from "yjs"
+import { recordNoteFiles } from "./files.js"
 import { writeHistory, type HistoryWrite } from "./history-store.js"
 import type { Unplaced } from "./live-types.js"
 import type { SearchText } from "./live-words.js"
@@ -83,7 +85,10 @@ export function writeParts(db: Database, noteId: string, flush: Flush): number |
       db.prepare("UPDATE human_notes SET updated_at = ?, updated_by = ? WHERE id = ?")
         .run(new Date().toISOString(), by, noteId)
     }
-    if (search) index(db, noteId, search)
+    if (search) {
+      index(db, noteId, search)
+      recordNoteFiles(db, noteId, search.files)
+    }
     if (behind !== undefined) db.prepare("UPDATE human_notes SET words_behind = ? WHERE id = ?").run(Number(behind), noteId)
     writeHistory(db, noteId, history, unplaced)
     return rows.length

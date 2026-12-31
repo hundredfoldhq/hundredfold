@@ -78,6 +78,15 @@ export interface LiveNote extends LiveHistory {
    */
   write<T>(by: Author, work: NamedWrite<T>, may: () => boolean, kind?: WriteKind): Promise<Applied & { result?: T }>
 
+  /* ── Its files ──────────────────────────────────────────────────────────── */
+
+  /**
+   * Stores which files the note has, of everything accepted so far, and answers once that is stored. The list follows
+   * the words for search, so it can be a moment behind the note (files.ts): whatever is about to give somebody access to
+   * a note asks this first, and gives it only on `recorded`. Those who have access already are served what the list has.
+   */
+  recordFiles(by: Author): Promise<{ recorded: true } | { refused: Refusal }>
+
   /** Lets go of this hold. The handle is not used after it. */
   release(): void
 }

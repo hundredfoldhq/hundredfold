@@ -41,12 +41,39 @@ as they came in. A row holds what was written in one go, or, where that was much
 memory. Never sent to anybody: they can hold deleted text.
 
 **`human_note_reads`** (`note_id`, `revision`, `blocks`, `at`): what an agent was given, so that its save can be compared with
-it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `blocks` is each block's id and its Markdown.
+it. `revision` is the SHA-256 of the Markdown, the form the tools take today. `blocks` is the record `readNote` makes
+(`notes/human/markdown/read.ts`), as JSON:
+
+| Key | What it holds | 1,000-block note |
+| --- | --- | --- |
+| `revision`, `markdown` | what the agent was given | 74 kB |
+| `page`, `cards` | which block starts on each line of the page, and of each card's text | 21 kB |
+| `texts` | by block, table cell or canvas element: the words and the Yjs ids of their characters, as runs, so that a change lands on those very characters however much was typed round them | 160 kB |
+| `tables` | a table's row and column ids, in order | by its tables |
+| `blocks` | the id of every block there was, which tells what somebody has added since | 15 kB |
+| `files` | each picture's and file's address, source and name, so that one removed since can be put back | by its pictures and files |
+| `titles` | each caption and file name exactly as stored | by its pictures and files |
+| `listed` | the Yjs id of the entry that listed each block under its parent, which says where a block that is gone had stood | 34 kB |
+| `arrows` | each arrow's id, ends and label | by its arrows |
+
+In all about 305 kB for a note of 1,000 blocks, a little over four times its Markdown.
 Kept for 7 days, and the newest 50 for each note.
 
 **`human_note_files`** (`note_id`, `sha256`, `name`, `type`, `size`): pictures and files. The bytes are in
 `<home>/human-notes/<note id>/<sha256>`, and go when the note's content goes. A copied block copies the file. One that was taken out of
-the note is given only to somebody who may see a version that has it.
+the note is given only to somebody who may see a version that has it. `sha256` is hex here. A block's `prop:sourceId`, and the
+address of the file, are the editor's own name for the same hash: base64 that is safe in an address, with its padding.
+`type` is read from the bytes.
+
+**`human_note_sources`** (`note_id`, `sha256`, `present`): every file the note has been stored with, and whether it is in it
+now. Read off the document with the note's words for search and written with them, so it can be a moment behind what is
+stored; while it may be (`words_behind`), none of the note's uploads are dropped. Whatever is about to give somebody
+access to a note first brings the list up to date (`recordFiles` of the live note), and gives it only once that is done.
+
+**`human_note_uploads`** (`note_id`, `sha256`, `person`, `at`): who has uploaded a file the note has not been stored with
+since. They alone are given it until then. A row goes when the note is stored with the file, or after a day. A file no note
+was ever stored with goes with its last row. The rows of one person are what is counted against the most they may have
+waiting (contracts/gateway.md).
 
 ## History
 

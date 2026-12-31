@@ -45,6 +45,8 @@ export const SAVED: Readonly<Record<string, SavedEntry>> = {
   files: {},
   uploads: {},
   attachments: { without: ["tmp"] },
+  // The pictures and files of people's notes, each in its note's folder (notes/human/files.ts).
+  "human-notes": {},
   ".claude": { ...AUTHORED, without: ["skills"] },
   ".migration-backups": {},
   state: { liveDatabases: true, without: ["pty-snapshots", "home-move-pending.json"] },

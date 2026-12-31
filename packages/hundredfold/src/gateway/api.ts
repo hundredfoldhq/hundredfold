@@ -12,6 +12,7 @@ import path from "node:path";
 import yaml from "js-yaml";
 import { calendarOn } from "../shared/calendar-config.js";
 import { notesOn } from "../shared/notes-config.js";
+import { answerNoteFile, noteFileRoute } from "../notes/human/file-routes.js";
 import { handleWorkGrantsApi, NO_HOSTS } from "../work-grants/api.js";
 import { workGrantsOn } from "../work-grants/config.js";
 import type { GatewayEmit } from "../shared/gateway-events.js";
@@ -1756,6 +1757,16 @@ export async function handleApiRequest(
       if (!notesOn(context.getConfig())) {
         return json(res, { error: "Notes are not enabled" }, 404);
       }
+    }
+
+    const noteFile = noteFileRoute(method, pathname);
+    if (noteFile) {
+      const config = context.getConfig();
+      return await answerNoteFile(req, res, noteFile, {
+        db: initDb(), home: hundredfoldHome, notesEnabled: notesOn(config), accounts: context.accounts,
+        gatewayAuthToken: context.gatewayAuthToken, signInRequired: shouldRequireGatewayAuth(config),
+        sameOriginBrowser: isSameOriginBrowserRequest(req, config),
+      });
     }
 
     const controlPlaneAction = operatorOnlyControlPlaneRoute(method, pathname);

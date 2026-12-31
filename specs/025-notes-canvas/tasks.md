@@ -83,7 +83,7 @@ Nothing shows a note until this stage is reviewed.
       alone, and a discarded note closes its connections (`gone`). The recorder watches the document from a change's first
       transaction, to see whether anybody else writes where the change did: give it each transaction from
       `afterTransaction`, and `close` it when the change ends (T001).
-- [ ] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
+- [x] T023 `markdown/`: to and from Markdown, every row of the table in the contract (FR-041, SC-012), and merging against
       the text the agent read. Tests: a body sent back unchanged changes nothing, on a page whose first heading is its title
       too; quotes and list items with lists, code and tables in them. Write down which of those the editor can hold: if whole
       quotes and items often end up as code, bring it to the plan. Everything Markdown cannot say is
@@ -95,7 +95,7 @@ Nothing shows a note until this stage is reviewed.
       `human-notes:changed` in the feeds. A chat with no agent's name can be stopped too, which `human_note_stops` has no key for yet.
       A list needs a helper in `access.ts` that works out the chat once and then answers as `noteAccess` does: one answer for a
       chat on a long Todo takes tens of milliseconds. Not `markedNoteReader`, which still answers for deleted and purged notes.
-- [ ] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
+- [x] T025 [P] `files.ts`: pictures and files, away from the shared store; one taken out of the note is refused to
       who may not see a version with it; the backup row (FR-014); a restored backup opens with
       its pictures.
 - [x] T026 Words that arrive for a block that has since been replaced (FR-007). A change of kind and a join make a new block and
@@ -141,7 +141,9 @@ Nothing shows a note until this stage is reviewed.
       person past the budget does not stop anybody else's notes; an innocent reader of a slow note is not shut out of
       their other notes; the largest ordinary paste, and ten people typing in one note, stay well inside it.
 - [ ] T022b Recording a very large change in under a second of processor time (a 1 MB paste; everything taken out of a note of
-      10,000 blocks), with the same records to the byte. Before T022. Then two cases an undo gets wrong without saying so:
+      10,000 blocks), with the same records to the byte. Before T022. Then a limit on the recorder's own work: a change past it
+      is kept without a record, history says it cannot be undone by itself, and a version from just before it is kept (T021).
+      Also before T022. Then two cases an undo gets wrong without saying so:
       put right, or reported.
 
 ## Stage 4: the page and the agents (US1, US2, US3)
@@ -165,7 +167,8 @@ Nothing shows a note until this stage is reviewed.
       buttons, since the editor has keys only. From T007, before two can share a note: a composition writes over what
       somebody else put there meanwhile, if they replaced several letters with fewer. That loses their words (FR-007), so it
       is mended here, in the patch to the editor, with a browser test of an agent's save in the word being composed;
-      Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
+      Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture somebody else has just put in may be refused for a second or so, until the gateway has it on
+      the note's list: the page tries again. A picture from the internet loads when clicked, and
       directly (FR-020). The page marks as one action what one input event did (a key, a paste, a drop, a menu choice), and
       not what two events left in one bundle, and sends it as one update (`Y.mergeUpdates`), because many actions are several
       writes. An exact undo relies on this, keeping others' words does not (P5). The offline queue keeps each update with its

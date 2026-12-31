@@ -123,6 +123,11 @@ class Hold implements LiveNote {
     return this.held.gone ? { refused: "gone" } : this.held.cut(by, give)
   }
 
+  recordFiles = async (by: Author): Promise<{ recorded: true } | { refused: Refusal }> => {
+    this.check()
+    return this.held.gone ? { refused: "gone" } : this.held.recordFiles(by)
+  }
+
   release(): void {
     if (this.released) return
     this.released = true
