@@ -700,6 +700,8 @@ function affordsTrying(budget: FindBudget, tests: number, all: readonly Found[])
 interface FoundRun {
   words: readonly string[];
   length: number;
+  /** How many `{}` it has. */
+  places: number;
   judgedWith: Set<string>;
 }
 
@@ -714,7 +716,7 @@ function runsOnFound(find: FindCommand): Map<readonly string[], FoundRun> {
     // Without a `{}` it is judged as written.
     if (!words.some((word) => FOUND.test(word)) || !mayDestroy(words)) continue;
     const text = words.join(" ");
-    const known = byText.get(text) ?? { words, length: text.length, judgedWith: new Set() };
+    const known = byText.get(text) ?? { words, length: text.length, places: text.split(FOUND).length - 1, judgedWith: new Set() };
     byText.set(text, known);
     runs.set(run, known);
   }
@@ -725,10 +727,11 @@ function runsOnFound(find: FindCommand): Map<readonly string[], FoundRun> {
  * Adds to `lines` the command line `run` with `found` in place of `{}`, unless it is there already. One too long to judge
  * again is taken to remove what is found.
  */
-function addRunOn(lines: string[][], { words, length, judgedWith }: FoundRun, found: string, budget: FindBudget): void {
+function addRunOn(lines: string[][], { words, length, places, judgedWith }: FoundRun, found: string, budget: FindBudget): void {
   if (judgedWith.has(found)) return;
   judgedWith.add(found);
-  const line = length > budget.text ? ["rm", "-r", found] : words.map((word) => word.split(FOUND).join(found));
+  // Measured before it is filled: a long path in many places would use up the memory, which nothing can catch.
+  const line = length + places * found.length > budget.text ? ["rm", "-r", found] : words.map((word) => word.split(FOUND).join(found));
   budget.text -= wordsLength(line);
   lines.push(line);
 }
