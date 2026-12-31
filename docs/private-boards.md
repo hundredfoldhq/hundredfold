@@ -33,7 +33,9 @@ An agent that isn't on the board can't find its Todos, and work on the board can
 
 When an agent reads something from a private board, its chat becomes private to that board's people from then on. The same goes for the
 chats it messages or hands work to, and for a chat given the text of its message by a
-[reply on Telegram](connectors.md#write-to-one-agent). If a chat has gone missing for somebody, this is usually why.
+[reply on Telegram](connectors.md#write-to-one-agent). If a chat has gone missing for somebody, this is usually why. It applies to the
+chat a board member has with [their own agent](#let-a-board-member-have-agents) too: take them off the board and the chat is gone from
+their view until they are back on it.
 
 Such a chat can no longer save to shared [memory](memory.md#after-a-chat-has-read-something-private). Of what it writes, only
 memory is limited, and it can't ask a question in its own chat when neither the operator nor any other instance owner is on the
