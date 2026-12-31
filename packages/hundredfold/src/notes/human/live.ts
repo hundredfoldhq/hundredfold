@@ -109,10 +109,12 @@ interface Late {
   failed?: boolean
 }
 
-/** Code's writes that are to be committed together: what listeners are to hear of them after that. */
-interface Batch {
-  told: { part: Uint8Array; from: Listener | undefined; seq: number }[]
-  /** Whether any could have changed which block is listed where. */
+/** What listeners are to hear of one thing that was applied. */
+interface News {
+  made: Uint8Array[]
+  from: Listener | undefined
+  seq: number
+  /** Whether it could have changed which block is listed where. */
   tree: boolean
 }
 
@@ -260,7 +262,7 @@ class Note {
   /** Set while updates that waited are applied, so that the tree is looked at once, after the last. */
   private lookLater?: { tree: boolean }
   /** Set while code's writes are gathered to be committed together. */
-  private batch?: Batch
+  private batch?: News[]
   /** Connections that have had an update refused, and why. */
   private readonly turnedAway = new WeakMap<Listener, Refusal>()
   private readonly whenSound = new Set<() => void>()
@@ -602,21 +604,25 @@ class Note {
     const [waiting, writer] = [this.unwritten.length, this.writtenBy]
     this.unwritten.push(...made)
     if (source.by) this.writtenBy = nameOf(source.by)
-    const seq = ++this.seq
+    const news: News = { made, from: source.from, seq: ++this.seq, tree }
     if (!source.code) this.scheduleWrite()
-    else if (this.batch) {
-      this.batch.told.push(...made.map((part) => ({ part, from: source.from, seq })))
-      this.batch.tree ||= tree
-      return undefined
-    } else if (!this.write(false)) {
-      this.takeBack(waiting, writer, seq - 1)
+    else if (this.batch) return void this.batch.push(news)
+    else if (!this.write(false)) {
+      this.takeBack(waiting, writer, news.seq - 1)
       return "busy"
     }
     if (this.gone) return "gone"
-    for (const part of made) this.tell((listener) => listener.changed?.(part, source.from, seq))
-    if (source.code) this.tellSaved()
-    if (tree && !this.gone) this.treeChanged()
+    this.announce([news], !!source.code)
     return undefined
+  }
+
+  /** Tells of what was applied, and where it is committed already, that it is saved. */
+  private announce(all: News[], saved: boolean): void {
+    for (const { made, from, seq } of all) {
+      for (const part of made) this.tell((listener) => listener.changed?.(part, from, seq))
+    }
+    if (saved) this.tellSaved()
+    if (all.some((news) => news.tree) && !this.gone) this.treeChanged()
   }
 
   /** Takes out what the database would not have, leaving what was waiting before it. */
@@ -634,22 +640,20 @@ class Note {
    */
   private together(work: () => void): boolean {
     const [waiting, writer, seq] = [this.unwritten.length, this.writtenBy, this.seq]
-    const batch: Batch = { told: [], tree: false }
+    const batch: News[] = []
     this.batch = batch
     try {
       work()
     } finally {
       this.batch = undefined
     }
-    if (this.gone || !batch.told.length) return !this.gone
+    if (this.gone || !batch.length) return !this.gone
     if (!this.write(false)) {
       this.takeBack(waiting, writer, seq)
       return false
     }
     if (this.gone) return false
-    for (const { part, from, seq } of batch.told) this.tell((listener) => listener.changed?.(part, from, seq))
-    this.tellSaved()
-    if (batch.tree && !this.gone) this.treeChanged()
+    this.announce(batch, true)
     return true
   }
 

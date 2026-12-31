@@ -41,6 +41,7 @@ import type { ChangeRecord, Copy, GoneText, Span, UnitId } from "./change-types.
 import { addCopy, spanIds, unitKey } from "./change-values.js"
 import { giveMarks, marksSeen } from "./forward-marks.js"
 import { destination, isPlanned, itemAt, Places, type Move, type Spot } from "./forward-places.js"
+import { IdRanges } from "./id-ranges.js"
 import { isPlainId } from "./live-refs.js"
 import type { Aftermath, Arrived, Author, Recorded, Unplaced } from "./live-types.js"
 import { stranded, type Authors } from "./stranded.js"
@@ -317,26 +318,6 @@ function writeRun(tr: Y.Transaction, planned: Planned, made: Made): void {
   if (planned.marks) giveMarks(text, copy, planned.marks)
 }
 
-/** The ids of a moved stretch that the update's list of deletions names. */
-function namedIn(deletes: Deletes, { from: [client, clock], length }: Move): UnitId[] {
-  if (!deletes.has(client)) return []
-  return spanIds([[client, clock, length]]).filter((id) => hasId(deletes, id))
-}
-
-/**
- * Whether being named as deleted says the sender removed `id` without having seen it moved. A page's answer to a sync
- * lists all that was ever deleted, so being named proves nothing by itself. Somebody who had seen a move names all that
- * it took, and the text too if the text went. So it counts only where the list names part of a moved stretch and not
- * all of it, or names what was still there when its text was taken out, and not the text.
- */
-function erasedUnseen(places: Places, deletes: Deletes, id: UnitId, whole: boolean): boolean {
-  // Text taken out along with its block was not erased: the block was removed or replaced.
-  const gone = places.goneHolding(id)
-  if (gone && hasId(deletes, gone.text)) return false
-  if (gone && places.shownWhenRemoved(id)) return true
-  return !whole
-}
-
 const within = (spans: Span[], [client, clock]: UnitId): boolean =>
   spans.some(([by, start, length]) => by === client && clock >= start && clock < start + length)
 
@@ -359,19 +340,35 @@ function standing(places: Places, first: Move): UnitId[] {
 }
 
 /**
+ * The ids of a moved stretch that being named as deleted says the sender removed without having seen them moved. A
+ * page's answer to a sync lists all that was ever deleted, so being named proves nothing by itself, and what is known
+ * to have been erased already is not erased again. Of what text a change took out, the list names the text too if the
+ * sender saw it go: it was removed or replaced, not erased. Somebody who had seen a move out of a text that stayed
+ * names all that it took, so there it counts only where the list names part of a moved stretch and not all of it.
+ */
+function erasedUnseen(places: Places, deletes: Deletes, named: IdRanges, { from: [client, clock], length }: Move): UnitId[] {
+  const hits = named.within([client, clock], length)
+  const whole = hits.reduce((sum, [from, to]) => sum + to - from, 0) === length
+  return hits
+    .flatMap(([from, to]) => places.unerased([client, from], to - from))
+    .flatMap(([from, to]) => places.holders([client, from], to - from))
+    .filter(({ gone }) => (gone ? !hasId(deletes, gone.text) : !whole))
+    .flatMap(({ from, to }) => spanIds([[client, from, to - from]]))
+}
+
+/**
  * The copies, still to be seen, of what the update erased without its sender having seen it moved. A deletion counts
  * once: what is known to be erased already deletes nothing again, however often it is named.
  */
 function erasedCopies(places: Places, deletes: Deletes, added: Span[]): UnitId[] {
   if (!deletes.size) return []
+  const named = new IdRanges()
+  for (const [client, ranges] of deletes) for (const { clock, len } of ranges) named.add([client, clock], len)
   const found = new Map<string, UnitId>()
   for (const move of places.allMoves()) {
     // A copy this very update wrote was moved there by its sender, as a split does, and not erased.
     if (within(added, move.to)) continue
-    const named = namedIn(deletes, move)
-    for (const id of named) {
-      // The cheap question first: a page that saw the move names all that it took, and most lists are of that kind.
-      if (!erasedUnseen(places, deletes, id, named.length === move.length) || places.erasedBefore(id)) continue
+    for (const id of erasedUnseen(places, deletes, named, move)) {
       const to: UnitId = [move.to[0], move.to[1] + id[1] - move.from[1]]
       for (const copy of standing(places, { ...move, to })) found.set(unitKey(copy), copy)
     }

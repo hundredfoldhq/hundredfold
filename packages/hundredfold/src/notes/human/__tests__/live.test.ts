@@ -437,6 +437,7 @@ describe("what a page sends", () => {
     children(doc, "note").push(["first"])
     db.prepare("INSERT INTO human_note_updates (note_id, seq, data) VALUES (?, 1000, ?)")
       .run(id, Buffer.from(Y.encodeStateAsUpdate(doc, vector)))
+    // About size alone too, so without the step, which records each update and takes seconds for megabytes.
     live = createLiveNotes(db, { afterUpdate: undefined })
     const again = live.open(id)
     const page = new Page(again)

@@ -4,10 +4,10 @@
  * what was typed after them can be planned beside them.
  */
 import * as Y from "yjs"
-import { piecesOf } from "./change-before.js"
-import type { ChangeRecord, Copy, GoneText, UnitId } from "./change-types.js"
+import type { ChangeRecord, Copy, GoneText, Snap, Step, UnitId } from "./change-types.js"
 import { addSpan, spanIds, unitKey } from "./change-values.js"
 import { blocksOf } from "./change-tree.js"
+import { idsAt, IdRanges, type Range } from "./id-ranges.js"
 import type { Recorded } from "./live-types.js"
 import type { Unit } from "./taken-out.js"
 
@@ -56,12 +56,29 @@ class Chain {
   }
 }
 
-/** A gone text with its ids in order. */
-export interface Sequenced {
-  block: string
-  path: string[]
-  text: UnitId
-  ids: Chain
+/** A gone text with its ids in order, which are put in order only once something is looked for among them. */
+export class Sequenced {
+  private chain?: Chain
+  private waiting: GoneText[] = []
+
+  constructor(
+    readonly block: string,
+    readonly path: string[],
+    readonly text: UnitId,
+  ) {}
+
+  add(entry: GoneText): void {
+    this.waiting.push(entry)
+  }
+
+  get ids(): Chain {
+    this.chain ??= new Chain()
+    for (const entry of this.waiting) {
+      this.chain.insert(spanIds(entry.order), entry.after ?? entry.before, !!entry.after)
+    }
+    this.waiting = []
+    return this.chain
+  }
 }
 
 /** A stretch of ids that one change moved, and where the one asked about went. */
@@ -76,12 +93,32 @@ export interface Move {
 /** Whether what the record copied it brought back. A repair is nobody's. */
 const bringsBack = ({ by, restores }: Recorded): boolean => !by || !!restores
 
+/** Every stretch of ids in what a snapshot holds, however deep. */
+function runsIn(snap: Snap, found: (id: UnitId, length: number) => void): void {
+  if (snap.kind === "json") return
+  if (snap.kind === "map") return snap.entries.forEach(([, value]) => runsIn(value, found))
+  for (const [client, clock, items] of snap.runs) {
+    found([client, clock], items.length)
+    if (typeof items !== "string") items.forEach((item) => runsIn(item, found))
+  }
+}
+
+/** Everything the steps of a record took out, replaced or removed. */
+function takenIn(steps: Step[], found: (id: UnitId, length: number) => void): void {
+  for (const step of steps) {
+    for (const { kind, runs } of step.cuts) runsIn({ kind, runs }, found)
+    for (const { snap } of step.removed) runsIn(snap, found)
+    for (const { before } of step.values) if (before) runsIn(before, found)
+  }
+}
+
 /** What a change took out for good: what it removed and made no copy of. */
-function erasedBy({ steps, copies, carried = [] }: ChangeRecord): string[] {
-  const copied = new Set(
-    [...copies, ...carried].flatMap(([client, clock, , , length]) => spanIds([[client, clock, length]]).map(unitKey)),
-  )
-  return [...piecesOf(steps).keys()].filter((key) => !copied.has(key))
+function addErased({ steps, copies, carried = [] }: ChangeRecord, erased: IdRanges): void {
+  const copied = new IdRanges()
+  for (const [client, clock, , , length] of [...copies, ...carried]) copied.add([client, clock], length)
+  takenIn(steps, (id, length) => {
+    for (const [from, to] of copied.without(id, length)) erased.add([id[0], from], to - from)
+  })
 }
 
 /** The client of the ids of characters that are planned and not written. Yjs gives no client a negative id. */
@@ -103,14 +140,14 @@ class Ranges<T> {
       else this.buckets.set(`${client}:${at}`, [range])
     }
   }
-  /** Newest first, each with how far into its range `id` is. */
-  find([client, clock]: UnitId): { value: T; offset: number }[] {
-    const found: { value: T; offset: number }[] = []
+  /** Newest first, each with how far into its range `id` is, and how much of it is left from there. */
+  find([client, clock]: UnitId): { value: T; offset: number; left: number }[] {
+    const found: { value: T; offset: number; left: number }[] = []
     const list = this.buckets.get(`${client}:${Math.floor(clock / BUCKET)}`)
     for (let i = (list?.length ?? 0) - 1; i >= 0; i--) {
       const range = list![i]
       const offset = clock - range.clock
-      if (offset >= 0 && offset < range.length) found.push({ value: range.value, offset })
+      if (offset >= 0 && offset < range.length) found.push({ value: range.value, offset, left: range.length - offset })
     }
     return found
   }
@@ -154,10 +191,11 @@ interface Search {
 export class Places {
   private links?: Ranges<Move>
   private readonly moves: Move[] = []
-  private readonly erasedFirst = new Set<string>()
+  private readonly erasedFirst = new IdRanges()
+  private readonly held = new IdRanges()
   private orders?: Ranges<Sequenced>
   private byText?: Map<string, Sequenced>
-  private erasures?: Set<string>
+  private erasures?: IdRanges
   private readonly planned = new Map<string, Spot>()
   private plannedCount = 0
   /** Originals that a planned write takes out of the text they are in. */
@@ -236,20 +274,42 @@ export class Places {
     })
   }
 
-  /** Whether `id`, in a gone text, was still to be seen when the text was taken out. */
-  shownWhenRemoved(id: UnitId): boolean {
-    this.indexGone()
-    return !this.erasedFirst.has(unitKey(id))
+  /** What the changes made before the update that has just arrived, the last of the records, took out for good. */
+  private erasedEarlier(): IdRanges {
+    if (!this.erasures) {
+      const erasures = new IdRanges()
+      for (const { record } of this.records().slice(0, -1)) addErased(record, erasures)
+      this.erasures = erasures
+    }
+    return this.erasures
   }
 
   /**
-   * Whether `id` is known to have been erased already: the order kept of its text says so, or a change made before the
-   * update that has just arrived, the last of the records, took it out and copied it nowhere.
+   * The stretches of the `length` ids from `id` on that are not known to have been erased already, by the order kept of
+   * their text or by an earlier change.
    */
+  unerased(id: UnitId, length: number): Range[] {
+    this.indexGone()
+    return this.erasedFirst.without(id, length).flatMap(([from, to]) => this.erasedEarlier().without([id[0], from], to - from))
+  }
+
   erasedBefore(id: UnitId): boolean {
-    if (!this.shownWhenRemoved(id)) return true
-    this.erasures ??= new Set(this.records().slice(0, -1).flatMap(({ record }) => erasedBy(record)))
-    return this.erasures.has(unitKey(id))
+    return this.unerased(id, 1).length === 0
+  }
+
+  /** Those ids in stretches, each with the gone text that holds it, if one does. */
+  holders(id: UnitId, length: number): { from: number; to: number; gone?: Sequenced }[] {
+    this.indexGone()
+    const found: { from: number; to: number; gone?: Sequenced }[] = this.held.without(id, length).map(([from, to]) => ({ from, to }))
+    for (const [start, end] of this.held.within(id, length)) {
+      for (let from = start; from < end; ) {
+        const { value: gone, left } = this.orders!.find([id[0], from])[0]
+        const to = Math.min(end, from + left)
+        found.push({ from, to, gone })
+        from = to
+      }
+    }
+    return found.sort((a, b) => a.from - b.from)
   }
 
   /** The order of each gone text, as the records have it. */
@@ -263,13 +323,13 @@ export class Places {
   private list(entry: GoneText): Sequenced {
     const key = unitKey(entry.text)
     let text = this.byText!.get(key)
-    if (!text) this.byText!.set(key, (text = { block: entry.block, path: entry.path, text: entry.text, ids: new Chain() }))
-    const ids = spanIds(entry.order)
-    text.ids.insert(ids, entry.after ?? entry.before, !!entry.after)
-    for (const [client, clock, length] of entry.order) this.orders!.add([client, clock], length, text)
-    for (const [from, length] of entry.erased ?? []) {
-      for (const id of ids.slice(from, from + length)) this.erasedFirst.add(unitKey(id))
+    if (!text) this.byText!.set(key, (text = new Sequenced(entry.block, entry.path, entry.text)))
+    text.add(entry)
+    for (const [client, clock, length] of entry.order) {
+      this.orders!.add([client, clock], length, text)
+      this.held.add([client, clock], length)
     }
+    for (const [client, clock, length] of idsAt(entry.order, entry.erased ?? [])) this.erasedFirst.add([client, clock], length)
     return text
   }
 
