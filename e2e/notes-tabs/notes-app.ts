@@ -85,9 +85,14 @@ async function drag(page: Page, from: Locator, to: Locator, at: { x: number; y: 
 }
 const pane = (page: Page, key: string) => page.locator(`[data-chat-grid-pane="${key}"]`)
 
-/** Brings the sidebar to Notes. Its button folds a sidebar that already shows them, so it is pressed only when needed. */
+/**
+ * Brings the sidebar to Notes. The rail's button folds a sidebar that already shows them, so it is pressed only while it
+ * is not the current one: the rail says that as soon as it is drawn, which the sidebar itself may not be.
+ */
 async function intoNotes(page: Page): Promise<void> {
-  if (!(await sidebar(page).isVisible())) await page.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true }).click()
+  const rail = page.locator('nav[aria-label="Primary"]').getByRole('button', { name: 'Notes', exact: true })
+  await expect(rail).toBeVisible()
+  if ((await rail.getAttribute('aria-current')) !== 'page') await rail.click()
   await expect(sidebar(page)).toBeVisible()
 }
 
