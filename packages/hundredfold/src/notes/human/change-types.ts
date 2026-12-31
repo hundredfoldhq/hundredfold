@@ -176,6 +176,24 @@ export interface Before {
   lists: Listing[]
 }
 
+/**
+ * The order of the ids in a text that is no longer in the note, the erased ones too, and no content: what was
+ * typed in it and arrives late is placed by it. With `after` or `before`, ids to be listed beside that one, in a
+ * text recorded earlier.
+ */
+export interface GoneText {
+  block: string
+  /** The keys that led from the block to the text. */
+  path: string[]
+  /** The id of the text itself, which is all an insert into an empty text names. */
+  text: UnitId
+  order: Span[]
+  /** Those of them that had been erased before the text went: where each stretch starts in `order`, and its length. */
+  erased?: [at: number, length: number][]
+  after?: UnitId
+  before?: UnitId
+}
+
 export interface ChangeRecord {
   version: 1
   steps: Step[]
@@ -189,6 +207,13 @@ export interface ChangeRecord {
   returned: { ids: Span[]; was: Span[] }
   /** Absent where somebody else has written in what the change altered, and for a repair. */
   before?: Before
+  gone?: GoneText[]
+  /**
+   * Copies another write made, after the change, of words the change took out without having seen them. They are not
+   * the change's own words: an undo brings the originals back and takes the copies out, and where a copy has been
+   * taken out already it leaves the original out too.
+   */
+  carried?: Copy[]
   /** Its copies were all said by the code that wrote, as an undo's are, not read off the text. */
   stated?: true
 }

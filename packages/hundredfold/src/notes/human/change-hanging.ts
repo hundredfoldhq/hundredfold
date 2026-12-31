@@ -28,7 +28,7 @@ const CELL = /^prop:cells\.([^.:]+):([^.]+)\./
 const lineName = ({ axis, id }: { axis: Axis; id: string }): string => `${axis} ${id}`
 
 /** The rows and columns that a key of a table's block is part of. */
-function linesOf(key: string): string[] {
+export function linesOf(key: string): string[] {
   const own = OF_LINE.exec(key)
   if (own) return [`${own[1]} ${own[2]}`]
   const cell = CELL.exec(key)
@@ -114,7 +114,7 @@ export function finishingOf(record: ChangeRecord, things: Added[]): Finishing {
   }
 }
 
-const elementsOf = (blocks: Blocks, surface: string): Y.Map<Y.Map<unknown>> | null => {
+export const elementsOf = (blocks: Blocks, surface: string): Y.Map<Y.Map<unknown>> | null => {
   const boxed = blocks.get(surface)?.get(ELEMENTS[0])
   const value = boxed instanceof Y.Map ? boxed.get(ELEMENTS[1]) : null
   return value instanceof Y.Map ? (value as Y.Map<Y.Map<unknown>>) : null
@@ -129,7 +129,7 @@ interface Naming {
 }
 
 /** A connector names its two ends, a group and a mind map their members, and a mind map node its parent. */
-function namedBy(element: Y.Map<unknown>, path: string[]): Naming[] {
+export function namedBy(element: Y.Map<unknown>, path: string[]): Naming[] {
   const ends = ["source", "target"].map((end): Naming => {
     return { name: (element.get(end) as { id?: unknown } | undefined)?.id, path: [...path, end] as unknown as Path }
   })

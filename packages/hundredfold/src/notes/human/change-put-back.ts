@@ -17,6 +17,8 @@ import {
   insertText,
   linkCopies,
   live,
+  bare,
+  markOn,
   snapshot,
   unitKey,
   units,
@@ -247,8 +249,8 @@ function putIn(seq: Sequence, want: Wanted[], kept: Map<number, number>, to: Wri
 /** The formatting keys on which `now` differs from `want`, with what they are to be. */
 function formatting(want: Attributes, now: Attributes): Attributes {
   const keys = new Set([...Object.keys(want), ...Object.keys(now)])
-  const changed = [...keys].filter((key) => !isDeepStrictEqual(want[key] ?? null, now[key] ?? null))
-  return Object.fromEntries(changed.map((key) => [key, want[key] ?? null]))
+  const changed = [...keys].filter((key) => !isDeepStrictEqual(markOn(want, key), markOn(now, key)))
+  return Object.fromEntries(changed.map((key) => [key, markOn(want, key)]))
 }
 
 /** Formats what stayed as it was formatted, neighbours that need the same together. */
@@ -257,7 +259,7 @@ function reformat(text: Y.Text, want: Wanted[]): void {
   for (let i = 0; i < changes.length; ) {
     let end = i + 1
     while (end < changes.length && isDeepStrictEqual(changes[end], changes[i])) end++
-    if (Object.keys(changes[i]).length) text.format(i, end - i, changes[i])
+    if (Object.keys(changes[i]).length) text.format(i, end - i, bare(changes[i]))
     i = end
   }
 }

@@ -12,6 +12,8 @@ import {
   insertText,
   linkCopies,
   live,
+  bare,
+  markOn,
   plain,
   snapshot,
   spanIds,
@@ -504,7 +506,7 @@ function netMarks(record: ChangeRecord): NetMark[] {
 
 function format(found: Iterable<Found>, key: string, value: unknown): void {
   for (const [seq, list] of ranges(found)) {
-    for (const [index, length] of list) (seq as Y.Text).format(index, length, { [key]: value })
+    for (const [index, length] of list) (seq as Y.Text).format(index, length, bare({ [key]: value }))
   }
 }
 
@@ -529,7 +531,7 @@ export function revertFormatting(context: UndoContext): void {
     const { key, before, after } = group[0]
     if (isDeepStrictEqual(before, after)) continue
     const found = [...context.locate(group.map((mark) => context.follow(mark.id))).values()]
-    const holds = (unit: Found, value: unknown) => isDeepStrictEqual(unit.attributes[key] ?? null, value)
+    const holds = (unit: Found, value: unknown) => isDeepStrictEqual(markOn(unit.attributes, key), value)
     for (const unit of found) {
       if (!holds(unit, after) && !holds(unit, before)) {
         context.leave(context.blockOf(unit.seq as Y.AbstractType<unknown>), "setting")
@@ -635,7 +637,7 @@ export function noteReformatting(context: UndoContext, step: Step): void {
     const after = now.get(unitKey(to))?.attributes
     if (!before || !after) continue
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-      const mark = { spans: [] as Mark["spans"], key, before: before[key] ?? null, after: after[key] ?? null }
+      const mark = { spans: [] as Mark["spans"], key, before: markOn(before, key), after: markOn(after, key) }
       if (isDeepStrictEqual(mark.before, mark.after)) continue
       addSpan(mark.spans, to)
       step.marks.push(mark)
