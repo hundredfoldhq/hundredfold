@@ -65,3 +65,16 @@ describe("a console opened from an agent's Todo session", () => {
     expect(JSON.stringify(search.body)).not.toContain(consoleId);
   });
 });
+
+describe("a console opened under a chat that read a note", () => {
+  it("is linked to nothing when whoever opens it may not read the note", async () => {
+    const { clearNotes, makeNote, markNote } = await import("../../calendar/__tests__/note-marks-fixture.js");
+    const db = (await import("../../shared/db.js")).initDb();
+    const worker = await sessionOf("eng-dev");
+    markNote(db, worker.id, makeNote(db, { owner: "user:usr_somebody_else" }));
+    const created = await call("POST", "/api/terminals", { hostId: "local", parentSessionId: worker.id });
+    clearNotes(db);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    expect(created.body.parentSessionId ?? null).toBeNull();
+  });
+});

@@ -78,3 +78,18 @@ describe("the decision a call finds already open on its session", () => {
     expect(port.openFor("voice-s6-other", OPERATOR)).toBeNull();
   });
 });
+
+describe("the decision of a chat that read a note", () => {
+  it("is heard on a call by nobody who may not read the note", async () => {
+    const { makeNote, markNote } = await import("../../calendar/__tests__/note-marks-fixture.js");
+    const registry = await import("../../sessions/registry.js");
+    const noted = (owner: string): string => {
+      const id = registry.createSession({ engine: "codex", source: "web", sourceRef: `web:${owner}` }).id;
+      ask(id);
+      markNote(db, id, makeNote(db, { owner }));
+      return id;
+    };
+    expect(port.openFor(noted("@operator"), OPERATOR)).not.toBeNull();
+    expect(port.openFor(noted("user:usr_somebody_else"), OPERATOR)).toBeNull();
+  });
+});
