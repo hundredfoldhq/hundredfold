@@ -173,10 +173,21 @@ function endsWith(blocks: Blocks, from: string, other: string, churned: Set<stri
   return false
 }
 
+/**
+ * `parentsOf` the note, which reads all of it. Whoever asks these questions of many blocks reads it once, and not
+ * at all until one of them needs it.
+ */
+export type Parents = () => Map<string, string[]>
+
+export function parentsRead(blocks: Blocks): Parents {
+  let found: Map<string, string[]> | undefined
+  return () => (found ??= parentsOf(blocks))
+}
+
 /** The note before `note` on its page. */
-function noteBefore(blocks: Blocks, note: string): string | undefined {
+function noteBefore(blocks: Blocks, note: string, parents: Parents): string | undefined {
   if (flavourOf(blocks, note) !== "affine:note") return undefined
-  const page = parentsOf(blocks).get(note)?.[0]
+  const page = parents().get(note)?.[0]
   const siblings = page ? children(blocks, page) : []
   return siblings.slice(0, siblings.indexOf(note)).reverse().find((id) => flavourOf(blocks, id) === "affine:note")
 }
@@ -185,11 +196,17 @@ function noteBefore(blocks: Blocks, note: string): string | undefined {
  * The block that stood at `place` came straight after `other` as a note is read: after it as a sibling, after
  * the last block inside the sibling before, or first inside it.
  */
-export function followed(blocks: Blocks, place: Place, other: string, churned: Set<string>): boolean {
+export function followed(
+  blocks: Blocks,
+  place: Place,
+  other: string,
+  churned: Set<string>,
+  parents: Parents,
+): boolean {
   const before = nearest(place.prev, other, churned)
   if (before) return endsWith(blocks, before, other, churned)
   if (place.parent === other) return true
-  const note = noteBefore(blocks, place.parent)
+  const note = noteBefore(blocks, place.parent, parents)
   return !!note && endsWith(blocks, note, other, churned)
 }
 
@@ -200,14 +217,18 @@ function level(blocks: Blocks, id: string): number {
   return Number(/^h([1-6])$/.exec(String(block.get("prop:type")))?.[1] ?? 0)
 }
 
+export const collapsedHeading = (blocks: Blocks, id: string): boolean =>
+  level(blocks, id) > 0 && blocks.get(id)?.get("prop:collapsed") === true
+
 /**
  * `id` stands straight after the section a collapsed heading hides, which runs up to the next heading of its
  * level or higher.
  */
-export function afterSection(blocks: Blocks, heading: string, id: string): boolean {
+export function afterSection(blocks: Blocks, heading: string, id: string, parents: Parents): boolean {
   const own = level(blocks, heading)
-  const parent = parentsOf(blocks).get(heading)?.[0]
-  if (!own || !parent || blocks.get(heading)?.get("prop:collapsed") !== true) return false
+  if (!collapsedHeading(blocks, heading)) return false
+  const parent = parents().get(heading)?.[0]
+  if (!parent) return false
   const siblings = children(blocks, parent)
   const [from, to] = [siblings.indexOf(heading), siblings.indexOf(id)]
   const ends = (other: string) => level(blocks, other) > 0 && level(blocks, other) <= own
@@ -216,8 +237,8 @@ export function afterSection(blocks: Blocks, heading: string, id: string): boole
 }
 
 /** The new blocks that stand in a row straight after `id`, and the new ones inside them, in reading order. */
-export function newAfter(blocks: Blocks, id: string, added: Set<string>): string[] {
-  const parent = parentsOf(blocks).get(id)?.[0]
+export function newAfter(blocks: Blocks, id: string, added: Set<string>, parents: Parents): string[] {
+  const parent = parents().get(id)?.[0]
   if (!parent) return []
   const siblings = children(blocks, parent)
   const found: string[] = []

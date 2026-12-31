@@ -8,7 +8,17 @@
 import type { Place, Snap, UnitId } from "./change-types.js"
 import { plain } from "./change-values.js"
 import type { Blocks } from "./change-tree.js"
-import { afterSection, followed, inPlace, newAfter, rightAfter, tookPlace } from "./change-shape.js"
+import {
+  afterSection,
+  collapsedHeading,
+  followed,
+  inPlace,
+  newAfter,
+  parentsRead,
+  rightAfter,
+  tookPlace,
+  type Parents,
+} from "./change-shape.js"
 
 /** Code units whose ids follow each other and are formatted alike: writer, first clock, how many, formatting. */
 export type Part = [client: number, clock: number, length: number, format: Record<string, unknown>]
@@ -54,7 +64,7 @@ export interface Link {
   length: number
 }
 
-type Shape = (facts: Facts) => Link[]
+type Shape = (facts: Facts & { parents: Parents }) => Link[]
 
 /** A stretch of a link along which both sides keep their ids in step and one formatting each. */
 export interface Segment {
@@ -131,11 +141,13 @@ const split: Shape = ({ cuts, added, churned }) => {
 }
 
 /** Enter in a collapsed heading puts the new block after the section the heading hides. */
-const splitOfCollapsed: Shape = ({ blocks, cuts, added }) => {
+const splitOfCollapsed: Shape = ({ blocks, cuts, added, parents }) => {
+  const headings = [...cuts].filter(([block]) => collapsedHeading(blocks, block))
+  if (!headings.length) return []
   const cames = withText(added)
-  return [...cuts].flatMap(([block, cut]) =>
+  return headings.flatMap(([block, cut]) =>
     cames.flatMap((came) =>
-      came.run.text === cut.text && afterSection(blocks, block, came.id) ? fromEnd(cut, came.run) : [],
+      came.run.text === cut.text && afterSection(blocks, block, came.id, parents) ? fromEnd(cut, came.run) : [],
     ),
   )
 }
@@ -144,14 +156,13 @@ const splitOfCollapsed: Shape = ({ blocks, cuts, added }) => {
  * Several blocks pasted at the cursor: the first line goes on the end of the block, and the text that was after
  * the cursor ends the last block pasted.
  */
-const pasteAtCursor: Shape = ({ blocks, cuts, tails, added }) => {
-  // Finding what stands after a block reads the whole note, which is not done where nothing was added.
+const pasteAtCursor: Shape = ({ blocks, cuts, tails, added, parents }) => {
   if (!added.length) return []
   const made = new Map(withText(added).map((came) => [came.id, came.run]))
   const ids = new Set(added.map((came) => came.id))
   return [...cuts].flatMap(([block, cut]) => {
     if (!tails.has(block)) return []
-    const last = newAfter(blocks, block, ids).flatMap((id) => made.get(id) ?? []).at(-1)
+    const last = newAfter(blocks, block, ids, parents).flatMap((id) => made.get(id) ?? []).at(-1)
     return last ? toEnd(cut, last) : []
   })
 }
@@ -161,13 +172,13 @@ const pasteAtCursor: Shape = ({ blocks, cuts, tails, added }) => {
  * selection over both takes the end of the first and the start of the second, and what is left of the second
  * goes on.
  */
-const join: Shape = ({ blocks, cuts, tails, removed, churned }) => {
+const join: Shape = ({ blocks, cuts, tails, removed, churned, parents }) => {
   const gones = withText(removed)
   return [...tails].flatMap(([block, tail]) =>
     gones.flatMap((gone) => {
       const whole = gone.run.text === tail.text
       if (!whole && !(cuts.has(block) && gone.run.text.endsWith(tail.text))) return []
-      return gone.place && followed(blocks, gone.place, block, churned) ? fromEnd(gone.run, tail) : []
+      return gone.place && followed(blocks, gone.place, block, churned, parents) ? fromEnd(gone.run, tail) : []
     }),
   )
 }
@@ -284,7 +295,8 @@ const first = ({ parts: [[client, clock]] }: TextRun): string => `${client}:${cl
 /** The copies of one transaction. Where two could be made of the same text, or from it, neither is. */
 export function linksIn(facts: Facts): Link[] {
   // Two shapes can name the same copy. By key: where many blocks hold the same text, every pair of them can fit.
-  const named = SHAPES.flatMap((shape) => shape(facts)).map(
+  const read = { ...facts, parents: parentsRead(facts.blocks) }
+  const named = SHAPES.flatMap((shape) => shape(read)).map(
     (link) => [`${first(link.from)} ${first(link.to)} ${link.fromAt}`, link] as const,
   )
   const found = [...new Map(named).values()]
