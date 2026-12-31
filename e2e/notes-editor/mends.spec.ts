@@ -58,3 +58,28 @@ for (const [typed, type] of [['# ', 'h1'], ['> ', 'quote']] as const) {
     })
   }
 }
+
+test('a page copied as plain text has the words of its tables, a row to a line', async ({ page, browserName }) => {
+  // What the editor writes is kept here, as not every browser lets a test read the clipboard back.
+  await page.addInitScript(() => {
+    navigator.clipboard.write = async ([item]) => {
+      Object.assign(window, { copied: await (await item.getType('text/plain')).text() })
+    }
+  })
+  await open(page, '')
+  await expect(page.locator('affine-table')).toContainText('Kitchen')
+  await page.locator('rich-text', { hasText: 'who is doing' }).click()
+  const selected = () =>
+    page.locator('editor-host').evaluate((host) => (host as unknown as { std: { selection: { value: { type: string }[] } } }).std.selection.value.map((one) => one.type))
+  await expect.poll(selected).toContain('text')
+  // The line's words, then the line, then the page.
+  for (let i = 0; i < 3; i++) {
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.waitForTimeout(300)
+  }
+  await expect.poll(async () => (await selected()).filter((type) => type === 'block').length).toBeGreaterThan(5)
+  // Emulated WebKit raises no copy for a key while only blocks are selected, so there the event is made here.
+  if (browserName === 'webkit') await page.evaluate(() => void document.activeElement!.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true })))
+  else await page.keyboard.press('ControlOrMeta+c')
+  await expect.poll(() => page.evaluate(() => (window as { copied?: string }).copied)).toContain('Room\tWork\tDone by\nKitchen\tPaint the walls\tMay\nHall\tFit the shelves\tJune')
+})
