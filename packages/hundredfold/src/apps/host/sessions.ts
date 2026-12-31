@@ -26,7 +26,8 @@ export function sessionVerbs(owner: HostOwner): HostSessions {
         engine: request.engine,
         model: request.model,
         provenance: { source: "app", sourceRef: provenanceRef(owner) },
-        // An app is not a person the gateway can name: what it starts counts as somebody else once the operator is confirmed.
+        // An app is not a person the gateway can name: what it starts counts as somebody else once the operator is confirmed,
+        // and reads no private memory.
         behind: APP_BEHIND,
       });
       if (!outcome.ok) {

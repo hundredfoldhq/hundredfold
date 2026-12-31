@@ -558,6 +558,10 @@ describe("the transcripts of chats that may hold private memory", () => {
     p.mark(spawned.body.id, "vault");
     expect(await sees(closed, { id: spawned.body.id })).toEqual(ALL);
     expect(await sees(await member(inGroup()), { id: spawned.body.id })).toEqual(NONE);
+    // One made with nobody named behind it takes its parent's chats all the same, as of when it was made.
+    const unnamed = registry.createSession({ engine: "claude", source: "web", sourceRef: "web:unnamed", employee: "vault-agent", parentSessionId: closed } as never).id;
+    p.mark(unnamed, "vault");
+    expect(await sees(closed, { id: unnamed })).toMatchObject({ read: 200, transcript: 200, listed: true });
   });
 
   it("include no chat it did not make, however it has written to it", async () => {
@@ -577,7 +581,7 @@ describe("the transcripts of chats that may hold private memory", () => {
     expect(child.status, child.text).toBeLessThan(300);
     expect(texts(await recall(child.body.id, "board:vault"))).toEqual([VAULT]);
     expect(await sees(parent, { id: child.body.id })).toEqual(ALL);
-    expect(await member(stranger("me too", { chat: "parent" }))).toBe(parent);
+    expect(await member(inGroup("me too", { chat: "parent" }))).toBe(parent);
     expect(await sees(parent, { id: child.body.id })).toEqual(NONE);
     // Writing to it puts the shared chat behind it too, which is not how it was made.
     expect((await w.as(parent, "POST", `/api/sessions/${child.body.id}/message`, { message: "what did you find?" })).status).toBeLessThan(300);
@@ -592,6 +596,17 @@ describe("the transcripts of chats that may hold private memory", () => {
     expect(texts(await recall(child.body.id, "board:vault"))).toEqual([VAULT]);
     configure({ telegram: null });
     expect(await sees(parent, { id: child.body.id })).toEqual(NONE);
+  });
+
+  it("can still be written to by their own children and the chat they made, which cannot read them", async () => {
+    const parent = await member(inGroup(SAID));
+    p.mark(parent, "vault");
+    const child = await w.as(parent, "POST", "/api/sessions", { prompt: "look", parentSessionId: parent, employee: "vault-agent" });
+    expect(child.status, child.text).toBeLessThan(300);
+    expect(await sees(child.body.id, { id: parent })).toEqual(NONE);
+    expect((await w.as(child.body.id, "POST", `/api/sessions/${parent}/message`, { message: "done" })).status).toBeLessThan(300);
+    const unrelated = await member(inGroup());
+    expect((await w.as(unrelated, "POST", `/api/sessions/${parent}/message`, { message: "done" })).status).toBe(404);
   });
 
   it("include one made from somebody else's direct message, whose replies still arrive", async () => {
