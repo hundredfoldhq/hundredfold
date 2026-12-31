@@ -3,6 +3,7 @@ import * as Y from "yjs"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { __closeDbForTest, initDb } from "../../../shared/db.js"
 import { ChangeRecorder, type Stated } from "../change-record.js"
+import { undoChange } from "../changes.js"
 import { forwardLate } from "../forward.js"
 import { createLiveNotes, type Author, type LiveNote, type LiveNotes } from "../live.js"
 import type { Recorded, Unplaced } from "../live-types.js"
@@ -35,18 +36,23 @@ function recorded(by: Author, copy: Y.Doc, work: (doc: Y.Doc) => Stated, replace
 beforeAll(() => {
   db = initDb()
 })
+/** The live document as the gateway makes it, with a history that keeps every change and hidden write. */
+const opened = (): LiveNotes =>
+  createLiveNotes(db, {
+    afterUpdate: (arrived) => {
+      const done = forwardLate({ ...arrived, records: () => [...history, ...arrived.records()] })
+      // Read when it is asked for, as it stands then: the live document adds to it once the writes are in.
+      history.push({ by: arrived.by, get record() { return arrived.records()[0].record } })
+      unplaced.push(...(done?.unplaced ?? []))
+      return done && { ...done, writes: done.writes.map((one) => ({ ...one, write: (copy: Y.Doc) => recorded(one.by, copy, one.write) })) }
+    },
+  })
+
 beforeEach(() => {
   vi.useFakeTimers()
   history = []
   unplaced = []
-  live = createLiveNotes(db, {
-    afterUpdate: (arrived) => {
-      const done = forwardLate({ ...arrived, records: () => [...history, ...arrived.records()] })
-      history.push(...arrived.records())
-      unplaced.push(...(done?.unplaced ?? []))
-      return done && { ...done, writes: done.writes.map(({ by, write }) => ({ by, write: (copy: Y.Doc) => recorded(by, copy, write) })) }
-    },
-  })
+  live = opened()
 })
 afterEach(() => {
   live.close()
@@ -135,9 +141,7 @@ describe("words that arrive for a block that was replaced meanwhile", () => {
     expect(unplaced).toEqual([])
   })
 
-  // Waits on the live document: a backspace of characters already dropped changes nothing there, and it runs the
-  // step only for an update that changed something.
-  it.skip("lose what was erased while typing them offline", async () => {
+  it("lose what was erased while typing them offline", async () => {
     const note = fresh()
     const ann = new Page(note)
     const held = ann.make(typing(" and egs"))
@@ -236,6 +240,8 @@ describe("words that arrive for a block that was replaced meanwhile", () => {
       ),
       BEN,
     )
+    // The records as they stand now, to be altered.
+    history = history.map(({ by, record }) => ({ by, record }))
     for (const gone of history.flatMap(({ record }) => record.gone ?? [])) gone.block = "not plain"
     apply(note, held)
     expect(unplaced).toEqual([{ by: ANN, block: null, text: " and eggs" }])
@@ -358,5 +364,164 @@ describe("what the editor itself takes out", () => {
     apply(note, page.make((doc) => doc.transact(() => [removeShape("link")(doc), removeShape("b")(doc)])))
     apply(note, page.make(typing(" and eggs")))
     expect(unplaced).toEqual([])
+  })
+})
+
+/** The history's undo of one change or hidden write, which it says the record of is. */
+async function undone(note: LiveNote, index: number): Promise<void> {
+  await note.write(ANN, (copy) => {
+    const later = history.slice(index + 1).map((one) => one.record)
+    // Not on the copy itself, which is in a transaction: an undo is not made inside one.
+    const beside = new Y.Doc()
+    Y.applyUpdate(beside, Y.encodeStateAsUpdate(copy))
+    beside.getMap("blocks")
+    history.push({ by: ANN, record: undoChange(beside, history[index].record, later, {}).record, restores: true })
+    Y.applyUpdate(copy, Y.encodeStateAsUpdate(beside, Y.encodeStateVector(copy)))
+    return { result: null }
+  })
+}
+
+/** What a page sends on connecting again: what the note lacks, and everything the page knows to be deleted. */
+const answer = (note: LiveNote, page: Page): Uint8Array => Y.encodeStateAsUpdate(page.doc, note.stateVector())
+
+const erasesLast = (doc: Y.Doc): void => textOf(doc, "first").delete(textOf(doc, "first").length - 1, 1)
+
+/** Ann types and erases a letter offline, in a paragraph an agent makes a task of meanwhile. */
+async function erasedOffline() {
+  const note = fresh()
+  const [ann, ben] = [new Page(note), new Page(note, BEN)]
+  const held = ann.make(typing(" and eggs"))
+  const erasure = ann.make(erasesLast)
+  // Ben's page has what Ann did, and has not seen what the agent does next.
+  for (const update of [...held, ...erasure]) ben.receive(update)
+  await agentDoes(note, intoTask("first", "task"))
+  apply(note, held)
+  return { note, ann, ben, erasure }
+}
+
+describe("an erasure, carried once", () => {
+  async function carried() {
+    const made = await erasedOffline()
+    apply(made.note, made.erasure)
+    expect(words(made.note)).toEqual({ task: "milk and egg" })
+    return made
+  }
+  type Carried = Awaited<ReturnType<typeof carried>>
+
+  /** Every way the old name of the letter can come again. */
+  function namedAgain({ note, ann, ben, erasure }: Carried): void {
+    const fromAnn = answer(note, ann)
+    const fromBen = answer(note, ben)
+    for (const update of [...erasure, fromAnn, fromBen]) {
+      apply(note, [update])
+      expect(words(note)).toEqual({ task: "milk and eggs" })
+    }
+  }
+
+  it("leaves the letter alone once it has been brought back by undoing", async () => {
+    const made = await carried()
+    await undone(made.note, history.length - 1)
+    expect(words(made.note)).toEqual({ task: "milk and eggs" })
+    namedAgain(made)
+    expect(unplaced).toEqual([])
+  })
+
+  it("leaves it alone too where the history does not say that a change brought it back", async () => {
+    const made = await carried()
+    await undone(made.note, history.length - 1)
+    delete history.at(-1)!.restores
+    namedAgain(made)
+  })
+
+  /** A version from before the erasure put back: the letter is a new one, said to be a copy of the erased one. */
+  async function restored({ note }: Carried): Promise<void> {
+    const task = () => textOf(loaded(note), "task")
+    const erased = history.at(-1)!.record.steps.flatMap((step) => step.cuts)[0].runs[0]
+    await note.write(ANN, (copy) => {
+      const stated = recorded(ANN, copy, (doc) => {
+        const text = textOf(doc, "task")
+        text.insert(text.length, "s")
+        let item = text._start!
+        while (item.right) item = item.right
+        return { copies: [[erased[0], erased[1], item.id.client, item.id.clock + item.length - 1, 1]], replaced: [] }
+      })
+      return { result: null, stated }
+    })
+    history.at(-1)!.restores = true
+    expect(task().toString()).toBe("milk and eggs")
+  }
+
+  it("leaves the letter alone once a version that has it is restored", async () => {
+    const made = await carried()
+    await restored(made)
+    namedAgain(made)
+  })
+
+  it.each([["undone", (made: Carried) => undone(made.note, history.length - 1)], ["restored", restored]] as const)(
+    "leaves the letter alone after the note was let go and loaded again, once it was %s",
+    async (_name, bring) => {
+      const made = await carried()
+      await bring(made)
+      const { id } = made.note
+      live.close()
+      live = opened()
+      namedAgain({ ...made, note: live.open(id) })
+    },
+  )
+
+  it("leaves alone what an undo brought back before the erasure was ever named", async () => {
+    const { note, erasure } = await erasedOffline()
+    const turn = history.findIndex(({ record }) => record.replaced.length)
+    await undone(note, turn)
+    expect(words(note)).toEqual({ first: "milk and eggs" })
+    apply(note, erasure)
+    expect(words(note)).toEqual({ first: "milk and eggs" })
+  })
+})
+
+describe("what the live document does with what the step says", () => {
+  it("adds it to the record, so that undoing a late replacement gives the words once", async () => {
+    const note = fresh()
+    const cam = new Page(note)
+    const held = cam.make((doc) => doc.transact(() => void intoTask("first", "task")(doc)))
+    apply(note, new Page(note, BEN).make(typing(" and eggs")), BEN)
+    apply(note, held)
+    expect(words(note)).toEqual({ task: "milk and eggs" })
+    const replacement = history.findIndex(({ record }) => record.carried?.length)
+    expect(replacement).toBeGreaterThanOrEqual(0)
+    await undone(note, replacement)
+    expect(words(note)).toEqual({ first: "milk and eggs" })
+  })
+
+  it("goes on past a write that fails, reports its words, and tells the record of the others only", () => {
+    live.close()
+    const completed: string[] = []
+    live = createLiveNotes(db, {
+      afterUpdate: () => ({
+        writes: [
+          {
+            by: BEN,
+            write: () => {
+              throw new Error("broken")
+            },
+            otherwise: [{ by: BEN, block: null, text: "lost" }],
+          },
+          { by: ANN, write: (copy) => (typing(" kept")(copy), { copies: [], replaced: [] }) },
+        ],
+        unplaced: [],
+        complete: (doc) => (completed.push(textOf(doc, "first").toString()), {}),
+      }),
+    })
+    const note = live.open(addNoteRow(db))
+    const heard: Unplaced[] = []
+    note.listen({ unplaced: (items) => void heard.push(...items) }, BEN)
+    new Page(note).send(note, (doc) =>
+      doc.transact(() => {
+        writeStart(doc)
+        textOf(doc, "first").insert(0, "milk")
+      }),
+    )
+    expect(heard).toEqual([{ by: BEN, block: null, text: "lost" }])
+    expect(completed).toEqual(["milk kept"])
   })
 })

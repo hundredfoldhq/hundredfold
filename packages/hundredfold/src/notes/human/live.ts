@@ -22,6 +22,7 @@ import * as Y from "yjs"
 import { logger } from "../../shared/logger.js"
 import { ChangeRecorder } from "./change-record.js"
 import type { Span } from "./change-types.js"
+import { forwardLate } from "./forward.js"
 import {
   decodeBounded, isPiecemeal, MAX_NEW_WRITERS, MAX_STORED_BYTES, MAX_UPDATE_BYTES, MAX_WRITERS, NEARLY_WORN, newWriters,
   type Decoded,
@@ -215,6 +216,8 @@ function leftOver(doc: Y.Doc): Refusal | undefined {
   if (doc.store.pendingStructs || doc.store.pendingDs) return "unreadable"
   return [...doc.share.keys()].some((name) => name !== "blocks") ? "id" : undefined
 }
+
+const namesDeletions = (update: Uint8Array): boolean => Y.decodeUpdate(update).ds.clients.size > 0
 
 class Note {
   /** Nothing while the note has to be loaded again and cannot be: then none is served, changed or folded. */
@@ -769,12 +772,12 @@ class Note {
   }
 
   /**
-   * The step for words that arrive late. Not run for an update that changed nothing, so that nothing is moved twice.
-   * Its failure never costs the update, which is in already.
+   * The step for words that arrive late. Run too for an update that changed nothing but names something deleted: the note
+   * may have dropped that already, and hold a copy of it. Its failure never costs the update, which is in already.
    */
   private arrived(by: Author, { added, changed, late }: Done): void {
     if (!late) return
-    if (changed && !late.failed && !this.gone) {
+    if (!late.failed && !this.gone && (changed || namesDeletions(late.update))) {
       this.guard("Moving words that arrived late", () => this.moveLate(by, added, late))
     }
     this.closeRecord(late)
@@ -785,14 +788,25 @@ class Note {
     const aftermath: Aftermath | undefined = this.options.afterUpdate!(
       { noteId: this.id, doc: this.doc, update, added, taken, by, records })
     if (!aftermath) return
-    for (const { by: writer, write } of aftermath.writes) {
+    const unplaced = [...aftermath.unplaced]
+    for (const one of aftermath.writes) {
       if (this.gone) return
-      this.guard("Writing words that arrived late", () => {
-        const { admitted } = this.commit({ by: writer, unbounded: true }, write)
-        if ("refused" in admitted) logger.warn(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
-      })
+      if (!this.writeLate(one)) unplaced.push(...(one.otherwise ?? []))
     }
-    this.tellUnplaced(aftermath.unplaced)
+    const { complete } = aftermath
+    if (complete && !this.gone) recorder.complete(complete(this.doc))
+    this.tellUnplaced(unplaced)
+  }
+
+  /** False if the write is not in the note. One that fails does not cost those after it, or what is said of them. */
+  private writeLate({ by, write }: Aftermath["writes"][number]): boolean {
+    let written = false
+    this.guard("Writing words that arrived late", () => {
+      const { admitted } = this.commit({ by, unbounded: true }, write)
+      written = !("refused" in admitted)
+      if ("refused" in admitted) logger.warn(`Words that arrived late in note ${this.id} were not moved: ${admitted.refused}`)
+    })
+    return written
   }
 
   /** Each to whoever typed it, and to nobody else. */
@@ -947,7 +961,8 @@ class Hold implements LiveNote {
   }
 }
 
-export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {
+export function createLiveNotes(db: Database, given: LiveOptions = {}): LiveNotes {
+  const options: LiveOptions = { afterUpdate: forwardLate, ...given }
   const notes = new Map<string, Note>()
   return {
     open(noteId) {

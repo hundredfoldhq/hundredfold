@@ -7,10 +7,10 @@ import * as Y from "yjs"
 import { ChangeRecorder, type ChangeRecord } from "../changes.js"
 import type { Stated } from "../change-record.js"
 import type { Span } from "../change-types.js"
-import { forwardLate, type Forwarding } from "../forward.js"
+import { forwardLate } from "../forward.js"
 import { fitOf } from "../live-check.js"
-import type { Author, Recorded, Unplaced } from "../live-types.js"
-import { takenOut, type Taken } from "../taken-out.js"
+import type { Aftermath, Author, Recorded, Unplaced } from "../live-types.js"
+import { deletesIn, takenOut, type Taken } from "../taken-out.js"
 import { recording, type Person, type World } from "./note-world.js"
 
 export interface Gateway {
@@ -65,7 +65,7 @@ export interface Arrived {
   /** Where the update's own record is in the history, and those of the writes made for it. */
   own: number
   writes: number[]
-  done?: Forwarding
+  done?: Aftermath
 }
 
 /** One page update that needs nothing more. */
@@ -74,10 +74,13 @@ function admit(gateway: Gateway, person: Person, raw: Uint8Array): Arrived | und
   const by = authorOf(person)
   const update = Y.diffUpdate(raw, Y.encodeStateVector(doc))
   const recorder = new ChangeRecorder()
-  let taken: Taken | undefined
+  let taken: Taken = { late: [], unseen: new Set() }
   let added: Span[] = []
+  let changed = false
   const listen = (tr: Y.Transaction) => {
     if (tr.origin !== person.name) return
+    // As the live document has it: whether the document would tell of the transaction.
+    changed ||= tr.deleteSet.clients.size > 0 || spansAdded(tr).length > 0
     taken = takenOut(tr, update)
     added = spansAdded(tr)
     recorder.add(tr, { oneAction: true, unseen: taken.unseen })
@@ -85,14 +88,14 @@ function admit(gateway: Gateway, person: Person, raw: Uint8Array): Arrived | und
   doc.on("afterTransaction", listen)
   Y.applyUpdate(doc, update, person.name)
   doc.off("afterTransaction", listen)
-  if (!taken) return undefined
+  if (!changed && !deletesIn(update).size) return undefined
   const own = gateway.history.length
   const before = [...gateway.history]
   gateway.history.push({ by, record: stored(recorder.record()) })
   const records = () => [...before, { by, record: stored(recorder.record()) }]
   const done = forwardLate({ noteId: "note", doc, update, added, taken, by, records })
   for (const { by: writer, write } of done?.writes ?? []) commit(gateway, writer, write)
-  if (done) recorder.complete(done.complete())
+  if (done?.complete) recorder.complete(done.complete(doc))
   gateway.history[own] = { by, record: stored(recorder.close()) }
   gateway.unplaced.push(...(done?.unplaced ?? []))
   return { own, writes: gateway.history.map((_, i) => i).slice(own + 1), done }

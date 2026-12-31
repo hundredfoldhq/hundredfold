@@ -6,7 +6,7 @@
  */
 import type * as Y from "yjs"
 import type { Span, ChangeRecord, Left } from "./change-types.js"
-import type { Stated } from "./change-record.js"
+import type { Completion, Stated } from "./change-record.js"
 import type { Taken } from "./taken-out.js"
 
 export type { Taken }
@@ -145,8 +145,8 @@ export interface Listener {
 /* ── Words that arrive late (T026) ────────────────────────────────────────── */
 
 /**
- * Run after each page update that changed something, in the same turn, so that what it writes reaches the database in the same
- * transaction as the update. Its writes go through the same check as any other, are committed before listeners hear of
+ * Run after each page update that changed something or names something deleted, in the same turn, so that what it writes
+ * reaches the database in the same transaction as the update. Its writes go through the same check as any other, are committed before listeners hear of
  * them, and are hidden from history, with the copies they state, so that an undo follows them.
  */
 export type AfterUpdate = (arrived: Arrived) => Aftermath | undefined
@@ -154,11 +154,13 @@ export type AfterUpdate = (arrived: Arrived) => Aftermath | undefined
 export interface Aftermath {
   /**
    * In order. Each is its writer's: not always whoever sent the update, as the late one can be the replacement. One that
-   * throws or is refused is left out and logged, the rest are made and `unplaced` is told. What it would have placed is
-   * not in the note, and only the log says so.
+   * throws or is refused is left out and logged, the rest are made, and what it says `otherwise` is reported with
+   * `unplaced`.
    */
-  writes: { by: Author; write: (copy: Y.Doc) => Stated }[]
+  writes: { by: Author; write: (copy: Y.Doc) => Stated; otherwise?: Unplaced[] }[]
   unplaced: Unplaced[]
+  /** What to add to the record of the update, asked once the writes are in, of the note as it is then. */
+  complete?: (note: Y.Doc) => Completion
 }
 
 export interface Unplaced {
@@ -194,6 +196,11 @@ export interface Recorded {
   /** Nobody for the gateway's own mending. */
   by: Author | undefined
   record: ChangeRecord
+  /**
+   * An undo or a restore, which the history says: what it copied it brought back, and no erasure of the old reaches the
+   * copy. The gateway's mending is known by having nobody.
+   */
+  restores?: true
 }
 
 /* ── History (the second pull request) ────────────────────────────────────── */

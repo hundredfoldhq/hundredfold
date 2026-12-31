@@ -39,12 +39,33 @@ export interface Taken {
 
 export type Deletes = Map<number, { clock: number; len: number }[]>
 
+/** An update's list of deletions, each client's ranges in order and apart: a page's answer to a sync lists thousands. */
 export function deletesIn(update: Uint8Array): Deletes {
-  return Y.decodeUpdate(update).ds.clients as Deletes
+  const listed = Y.decodeUpdate(update).ds.clients as Deletes
+  const sorted: Deletes = new Map()
+  for (const [client, ranges] of listed) {
+    const apart: { clock: number; len: number }[] = []
+    for (const { clock, len } of [...ranges].sort((a, b) => a.clock - b.clock)) {
+      const last = apart.at(-1)
+      if (last && clock <= last.clock + last.len) last.len = Math.max(last.len, clock + len - last.clock)
+      else apart.push({ clock, len })
+    }
+    sorted.set(client, apart)
+  }
+  return sorted
 }
 
 export function hasId(deletes: Deletes, [client, clock]: UnitId): boolean {
-  return !!deletes.get(client)?.some((range) => clock >= range.clock && clock < range.clock + range.len)
+  const ranges = deletes.get(client)
+  if (!ranges) return false
+  // To the last range that starts no later than `clock`.
+  let low = 0
+  for (let high = ranges.length; low < high; ) {
+    const middle = (low + high) >> 1
+    if (ranges[middle].clock <= clock) low = middle + 1
+    else high = middle
+  }
+  return !!low && clock < ranges[low - 1].clock + ranges[low - 1].len
 }
 
 const idOf = (id: Y.ID | null): UnitId | null => (id ? [id.client, id.clock] : null)
