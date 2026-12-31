@@ -161,10 +161,8 @@ Nothing shows a note until this stage is reviewed.
       a page with unsent words closes (FR-032). At phone width what it says about saving or a conflict has room of its own and
       never covers the title, as today's editor does. **New** comes back under the filter All once a note can be made (T024).
       On Android a word still being typed at its end reaches the note only at the
-      space, so it counts as unsent too, and leaving the page or the note ends it first. On a phone the page has Undo and Redo
-      buttons, since the editor has keys only. From T007, before two can share a note: a composition writes over what
-      somebody else put there meanwhile, if they replaced several letters with fewer. That loses their words (FR-007), so it
-      is mended here, in the patch to the editor, with a browser test of an agent's save in the word being composed;
+      space, so it counts as unsent too, and leaving the page or the note ends it first. On a phone the page places the Undo and Redo
+      buttons (`W/routes/notes/undo-redo.tsx`), since the editor has keys only.
       Markdown habits (`# `, `- `, `[] `); dictation (FR-001 to FR-005). A picture from the internet loads when clicked, and
       directly (FR-020). The page marks as one action what one input event did (a key, a paste, a drop, a menu choice), and
       not what two events left in one bundle, and sends it as one update (`Y.mergeUpdates`), because many actions are several
@@ -177,22 +175,18 @@ Nothing shows a note until this stage is reviewed.
       them: after the ``` habit a code block stands where the paragraph was and a new paragraph after it holds the rest; a
       paste of several blocks at the cursor moves the text after the cursor to the end of the last block pasted (it adds
       its blocks after a wait, so it may arrive as two updates, which only misses the copy).
-      Also from T001: in the editor, `# ` or `> ` typed on a list item empties it (`affine-block-paragraph/src/markdown.ts`
-      takes the block out before it copies its text). It loses what a person wrote, so it is mended before the page ships,
-      with a browser test for `# ` and `> ` on a list item with text in it. AFFiNE has not mended it (looked on 2026-12-30:
-      the file at `216fe12f2701` does the same, and 0.22.4 is the newest release), so it is a small patch of our own in
-      `patches/`. Then give `change-match.ts` the shortcut, and change the test that pins today's behaviour
-      (`changes-shapes.test.ts`): it repeats the editor's steps by hand, so it does not fail by itself.
+      Also from T001: `# ` or `> ` on a list item keeps its words since the patch for it. Still owed: give `change-match.ts`
+      the shortcut, and change the test that pins the old behaviour (`changes-shapes.test.ts`), which repeats the editor's
+      steps by hand and so does not fail by itself.
       The editor's store does not notice a block that is
       removed and put back in one update, so the page reloads that block.
       Before the page applies what arrives, it keeps the text of blocks changed here that the gateway has not confirmed. If
       one of them is removed by what arrives, the page shows the offer (spec.md, Edge Cases). It is held in the open page's
       memory only, never in the browser's storage (FR-032). Tests: online at the same moment; ten minutes offline; the block
       replaced by a change of kind and not removed.
-      Known limit from T002: each table cell or code block removed while the editor is open leaves its undo manager on the
-      note until the note goes. Measure a long-open page here.
-      Also from T002: copying a page as plain text leaves out the words in table cells, which has to be mended here.
-      Also from T002: make the editor load under `pnpm dev` ([research.md](research.md), "For later tasks").
+      Mended ahead of the page, and the long-open page measured ([research.md](research.md) section 10, "Mended before
+      the note page"): the list item that lost its text, the composition that wrote over somebody else, table words in
+      copied plain text, Undo and Redo as buttons and `pnpm dev`.
       After a refused update (too large, a bad id; not `busy`) the page reloads before it writes again, since nothing later
       of the old one is taken. What the gateway never confirmed is offered to copy. A note that can take no new writer (4429) is
       still shown, and the page offers a copy of it, made with `copyContent` into a new note (T020).
