@@ -5,7 +5,7 @@
 import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { UnitId } from "./change-types.js"
-import { unitKey } from "./change-values.js"
+import { markOn, unitKey } from "./change-values.js"
 import type { Places } from "./forward-places.js"
 import type { Marks, Unit } from "./taken-out.js"
 
@@ -64,7 +64,7 @@ function between(places: Places, { origin, right }: Unit): Marks {
   if (next) return next
   const after = nearest(places, right, 1)
   return Object.fromEntries(
-    Object.entries(nearest(places, origin, -1)).filter(([key, value]) => isDeepStrictEqual(after[key], value)),
+    Object.entries(nearest(places, origin, -1)).filter(([key, value]) => isDeepStrictEqual(markOn(after, key), value)),
   )
 }
 

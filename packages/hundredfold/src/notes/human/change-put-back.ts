@@ -17,6 +17,7 @@ import {
   insertText,
   linkCopies,
   live,
+  bare,
   markOn,
   snapshot,
   unitKey,
@@ -258,7 +259,7 @@ function reformat(text: Y.Text, want: Wanted[]): void {
   for (let i = 0; i < changes.length; ) {
     let end = i + 1
     while (end < changes.length && isDeepStrictEqual(changes[end], changes[i])) end++
-    if (Object.keys(changes[i]).length) text.format(i, end - i, changes[i])
+    if (Object.keys(changes[i]).length) text.format(i, end - i, bare(changes[i]))
     i = end
   }
 }

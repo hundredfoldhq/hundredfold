@@ -8,6 +8,7 @@ import { ChangeRecorder, findBreaks, undoChange, type ChangeRecord } from "../ch
 import type { Copy, UnitId } from "../change-types.js"
 import { loadBlockSuite, type BlockSuite, type Store } from "./blocksuite.js"
 import type { Op } from "./note-model.js"
+import { marksIn } from "./live-world.js"
 import { asOne, closeWorld, openWorld, receive, recording, run, type Person, type World } from "./note-world.js"
 
 let library: BlockSuite
@@ -360,17 +361,133 @@ describe("words forwarded past a join that the same change goes on to move", () 
 })
 
 describe("a mark named like something every object has", () => {
-  it.each(["constructor", "toString"])("is recorded and undone as any other: %s", (key) => {
-    const s = scene()
+  const names = ["constructor", "toString", "__proto__"]
+
+  /** What ben does to the text of b1, as a change of theirs. A computed key is the object's own, whatever its name. */
+  function changed(s: Scene, work: (text: Y.Text) => void): ChangeRecord {
     s.history.push(recording(s.world, s.ben, () => s.ben.store.spaceDoc.transact(() => {
-      const text = s.ben.store.spaceDoc.getMap<Y.Map<unknown>>("blocks").get("b1")!.get("prop:text") as Y.Text
-      text.format(0, 3, { [key]: 1 })
+      work(s.ben.store.spaceDoc.getMap<Y.Map<unknown>>("blocks").get("b1")!.get("prop:text") as Y.Text)
     })))
-    const record = stored(s.history[0])
+    return stored(s.history.at(-1)!)
+  }
+  const undone = (s: Scene, record: ChangeRecord): ChangeRecord =>
+    stored(undoChange(s.world.server, record, [], {}).record)
+  const read = (s: Scene): string[] => marksIn(textIn(s, "b1"))
+
+  it.each(names)("is recorded, undone and redone as any other: %s", (key) => {
+    const s = scene()
+    const record = changed(s, (text) => text.format(0, 3, { [key]: 1 }))
+    const made = read(s)
+    expect(made.slice(2, 4)).toEqual([`l[${key}=1]`, "l"])
     expect(record.steps.flatMap((step) => step.marks).map(({ key, before, after }) => [key, before, after]))
       .toEqual([[key, null, 1]])
-    undoChange(s.world.server, record, [], {})
-    expect(textIn(s, "b1").toDelta()).toEqual([{ insert: "hello" }])
+    const back = undone(s, record)
+    expect(read(s)).toEqual([..."hello"])
+    undone(s, back)
+    expect(read(s)).toEqual(made)
+    closeWorld(s.world)
+  })
+
+  it.each(names)("is noted where undoing a move takes it off what was moved: %s", (key) => {
+    const s = scene()
+    s.history.push(recording(s.world, s.ben, () => {
+      run(s.world, s.ben, { kind: "split", id: "b1", at: 2, newId: "t" })
+      const text = s.ben.store.spaceDoc.getMap<Y.Map<unknown>>("blocks").get("t")!.get("prop:text") as Y.Text
+      text.format(0, 3, { [key]: 1 })
+    }))
+    // Somebody else has written there since, so the undo goes by what is in the note and not by the record alone.
+    typed(s, s.agent, 0, "Q")
+    const back = stored(undoChange(s.world.server, stored(s.history[0]), [stored(s.history[1])], {}).record)
+    expect(read(s)).toEqual([..."Qhello"])
+    // The copy taken out had the mark and what came back has not, which the undo's record has to say in full.
+    expect(back.steps.flatMap((step) => step.marks).map(({ key, before, after }) => [key, before, after]))
+      .toContainEqual([key, 1, null])
+    closeWorld(s.world)
+  })
+
+  it.each(names)("is put back where the change took it off, with somebody else's typing kept: %s", (key) => {
+    const s = scene()
+    changed(s, (text) => text.format(0, 3, { [key]: 1 }))
+    const made = read(s)
+    receive(s.world, s.ben)
+    const record = changed(s, (text) => text.format(0, 3, { [key]: null }))
+    // Somebody else has written there since, so the undo goes by what is in the note and not by the record alone.
+    typed(s, s.agent, 0, "Q")
+    const done = undoChange(s.world.server, record, [stored(s.history.at(-1)!)], {})
+    expect(read(s)).toEqual(["Q", ...made])
+    expect(done.left).toEqual([])
+    closeWorld(s.world)
+  })
+
+  it.each(names)("stays on those words alone where their whole block comes back: %s", (key) => {
+    const s = scene()
+    changed(s, (text) => text.format(0, 3, { [key]: 1 }))
+    const made = read(s)
+    receive(s.world, s.ben)
+    s.history.push(recording(s.world, s.ben, () => s.ben.store.deleteBlock(s.ben.store.getBlock("b1")!.model)))
+    undone(s, stored(s.history.at(-1)!))
+    expect(read(s)).toEqual(made)
+    closeWorld(s.world)
+  })
+
+  it.each(names)("stays under other formatting that is put on and undone: %s", (key) => {
+    const s = scene()
+    changed(s, (text) => text.format(1, 2, { [key]: 1 }))
+    const made = read(s)
+    receive(s.world, s.ben)
+    const record = changed(s, (text) => text.format(0, 5, { bold: true }))
+    typed(s, s.agent, 0, "Q")
+    undoChange(s.world.server, record, [stored(s.history.at(-1)!)], {})
+    // The letter typed at the front is its typist's, bold as they had it, and stays so.
+    expect(read(s)).toEqual(["Q[bold=true]", ...made])
+    closeWorld(s.world)
+  })
+
+  it.each(names)("put on inside one's formatting by somebody else stays when that is undone: %s", (key) => {
+    const s = scene()
+    const record = changed(s, (text) => text.format(0, 5, { bold: true }))
+    s.history.push(recording(s.world, s.agent, () => s.agent.store.spaceDoc.transact(() => {
+      const text = s.agent.store.spaceDoc.getMap<Y.Map<unknown>>("blocks").get("b1")!.get("prop:text") as Y.Text
+      text.format(1, 2, { [key]: 1 })
+    })))
+    undoChange(s.world.server, record, [stored(s.history.at(-1)!)], {})
+    expect(read(s)).toEqual(["h", `e[${key}=1]`, `l[${key}=1]`, "l", "o"])
+    closeWorld(s.world)
+  })
+
+  it.each(names)("does not spread to words that undo brings back beside it: %s", (key) => {
+    const s = scene()
+    changed(s, (text) => text.format(0, 2, { [key]: 1 }))
+    const made = read(s)
+    receive(s.world, s.ben)
+    const record = changed(s, (text) => text.delete(2, 1))
+    typed(s, s.agent, 4, "Q")
+    undoChange(s.world.server, record, [stored(s.history.at(-1)!)], {})
+    // The agent had not seen the letter go, and typed in front of the last one.
+    expect(read(s)).toEqual([...made.slice(0, -1), "Q", made.at(-1)])
+    closeWorld(s.world)
+  })
+
+  it.each(names)("stays where undo takes other formatting off around it: %s", (key) => {
+    const s = scene()
+    changed(s, (text) => text.format(1, 2, { [key]: 1 }))
+    const made = read(s)
+    // Put on around the other mark, which stays where it is.
+    const record = changed(s, (text) => text.format(0, 5, Object.assign(Object.create(null) as object, { bold: true })))
+    undone(s, record)
+    expect(read(s)).toEqual(made)
+    closeWorld(s.world)
+  })
+
+  it.each(names)("comes back on words that undo brings back: %s", (key) => {
+    const s = scene()
+    changed(s, (text) => text.format(0, 3, { [key]: 1 }))
+    const made = read(s)
+    const record = changed(s, (text) => text.delete(1, 3))
+    const back = undone(s, record)
+    expect(read(s)).toEqual(made)
+    undone(s, back)
+    expect(read(s)).toEqual([`h[${key}=1]`, "o"])
     closeWorld(s.world)
   })
 })

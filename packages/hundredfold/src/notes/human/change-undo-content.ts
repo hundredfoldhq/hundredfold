@@ -12,6 +12,7 @@ import {
   insertText,
   linkCopies,
   live,
+  bare,
   markOn,
   plain,
   snapshot,
@@ -505,7 +506,7 @@ function netMarks(record: ChangeRecord): NetMark[] {
 
 function format(found: Iterable<Found>, key: string, value: unknown): void {
   for (const [seq, list] of ranges(found)) {
-    for (const [index, length] of list) (seq as Y.Text).format(index, length, { [key]: value })
+    for (const [index, length] of list) (seq as Y.Text).format(index, length, bare({ [key]: value }))
   }
 }
 
@@ -636,7 +637,7 @@ export function noteReformatting(context: UndoContext, step: Step): void {
     const after = now.get(unitKey(to))?.attributes
     if (!before || !after) continue
     for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
-      const mark = { spans: [] as Mark["spans"], key, before: before[key] ?? null, after: after[key] ?? null }
+      const mark = { spans: [] as Mark["spans"], key, before: markOn(before, key), after: markOn(after, key) }
       if (isDeepStrictEqual(mark.before, mark.after)) continue
       addSpan(mark.spans, to)
       step.marks.push(mark)

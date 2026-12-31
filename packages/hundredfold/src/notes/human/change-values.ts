@@ -58,10 +58,14 @@ export const itemValue = (item: Y.Item): unknown => item.content.getContent()[it
 export const markOn = (attributes: Attributes, key: string): unknown =>
   (Object.hasOwn(attributes, key) ? attributes[key] : null) ?? null
 
-function formatted(attributes: Attributes, format: Y.ContentFormat): Attributes {
-  const next = { ...attributes }
+/** `attributes` as Yjs is handed them: with no prototype, so that a mark's name only ever means the mark. */
+export const bare = (attributes: Attributes): Attributes => Object.assign(Object.create(null) as Attributes, attributes)
+
+/** `attributes` once `format` has had its say. */
+export function formatted(attributes: Attributes, format: Y.ContentFormat): Attributes {
+  // A computed key is the object's own whatever the mark is called; assigning `__proto__` would set the prototype.
+  const next = { ...attributes, [format.key]: format.value }
   if (format.value === null) delete next[format.key]
-  else next[format.key] = format.value
   return next
 }
 
@@ -266,7 +270,7 @@ export function insertText(text: Y.Text, index: number, items: { value: unknown;
   for (let i = 0; i < items.length; ) {
     const { value, attributes } = items[i]
     if (typeof value !== "string") {
-      text.insertEmbed(at, build(value as Snap) as object, attributes)
+      text.insertEmbed(at, build(value as Snap) as object, bare(attributes))
       at++
       i++
       continue
@@ -275,7 +279,7 @@ export function insertText(text: Y.Text, index: number, items: { value: unknown;
     while (i < items.length && typeof items[i].value === "string" && isDeepStrictEqual(items[i].attributes, attributes)) {
       chunk += items[i++].value as string
     }
-    text.insert(at, chunk, attributes)
+    text.insert(at, chunk, bare(attributes))
     at += chunk.length
   }
 }

@@ -11,6 +11,7 @@ import {
   entry,
   idsIn,
   itemValue,
+  formatted,
   markOn,
   runsOf,
   snapshot,
@@ -134,13 +135,6 @@ function readMapKeys(map: Y.Map<unknown>, path: Path, keys: Set<string | null>, 
     }
     reading.step.values.push({ path, key, before, after })
   }
-}
-
-function formatted(attributes: Record<string, unknown>, format: Y.ContentFormat): Record<string, unknown> {
-  const next = { ...attributes }
-  if (format.value === null) delete next[format.key]
-  else next[format.key] = format.value
-  return next
 }
 
 /** The formatting in force after an item, seen the way it is or is not part of. */

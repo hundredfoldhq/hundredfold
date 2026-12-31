@@ -8,6 +8,7 @@ import { forwardLate } from "../forward.js"
 import { takenOut, type Taken } from "../taken-out.js"
 import { loadBlockSuite, type BlockSuite } from "./blocksuite.js"
 import { arrive, change, openGateway } from "./forward-world.js"
+import { marksIn } from "./live-world.js"
 import type { Op } from "./note-model.js"
 import { asOne, closeWorld, openWorld, receive, run, type Person } from "./note-world.js"
 
@@ -231,6 +232,38 @@ describe("records that cannot be read", () => {
       },
     })
     expect(done?.unplaced).toEqual([{ by: { person: "cam" }, block: null, text: "HI" }])
+    closeWorld(s.world)
+  })
+})
+
+describe.each(["constructor", "toString", "__proto__"])("late words with a mark named %s", (key) => {
+  // A computed key is the object's own, whatever the name.
+  const typeMarked = (s: Scene, person: Person): void => writes(s, person, "HI", 4, { [key]: 1 })
+  const read = (doc: Y.Doc, id: string): string[] =>
+    marksIn(doc.getMap<Y.Map<unknown>>("blocks").get(id)!.get("prop:text") as Y.Text)
+
+  it("have it where they are carried", () => {
+    const s = scene()
+    s.cam.offline = true
+    typeMarked(s, s.cam)
+    const seen = read(s.cam.store.spaceDoc, "b1")
+    expect(seen).toContain(`H[${key}=1]`)
+    change(s.gateway, s.agent, () => run(s.world, s.agent, turn))
+    for (const update of s.cam.held.splice(0)) arrive(s.gateway, s.cam, update)
+    expect(read(s.world.server, "two")).toEqual(seen)
+    expect(s.gateway.unplaced).toEqual([])
+    closeWorld(s.world)
+  })
+
+  it("have it where the replacement is what comes late", () => {
+    const s = scene()
+    s.cam.offline = true
+    change(s.gateway, s.ben, () => typeMarked(s, s.ben))
+    const seen = read(s.world.server, "b1")
+    run(s.world, s.cam, turn)
+    for (const update of s.cam.held.splice(0)) arrive(s.gateway, s.cam, update)
+    expect(read(s.world.server, "two")).toEqual(seen)
+    expect(s.gateway.unplaced).toEqual([])
     closeWorld(s.world)
   })
 })

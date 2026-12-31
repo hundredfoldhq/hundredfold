@@ -9,7 +9,8 @@ import { createLiveNotes, type Author, type LiveNote, type LiveNotes } from "../
 import { storedParts } from "../live-store.js"
 import type { Recorded, Unplaced } from "../live-types.js"
 import {
-  addBlock, addNoteRow, addParagraph, AGENT, blocks, children, elements, loaded, Page, PERSON, textOf, writeStart,
+  addBlock, addNoteRow, addParagraph, AGENT, blocks, children, elements, loaded, marksIn, Page, PERSON, textOf,
+  writeStart,
 } from "./live-world.js"
 
 const ANN: Author = PERSON
@@ -743,5 +744,44 @@ describe("what the live document does with what the step says", () => {
     )
     expect(heard).toEqual([{ by: BEN, block: null, text: "lost" }])
     expect(completed).toEqual(["milk kept"])
+  })
+})
+
+// A format named `__proto__` is refused at the door (`live-values.test.ts`), so none gets this far.
+describe.each(["constructor", "toString"])("a mark named %s on words that arrive late", (key) => {
+  const marked = (doc: Y.Doc): void => textOf(doc, "first").insert(4, " eggs", { [key]: 1 })
+  const read = (note: LiveNote, id: string): string[] => marksIn(textOf(loaded(note), id))
+
+  it("goes with them, through undo and redo", async () => {
+    const note = fresh()
+    const ann = new Page(note)
+    ann.make((doc) => doc.transact(() => {
+      marked(doc)
+      textOf(doc, "first").insert(4, " two")
+    }))
+    const typed = marksIn(textOf(ann.doc, "first"))
+    expect(typed.at(-1)).toBe(`s[${key}=1]`)
+    await agentDoes(note, intoTask("first", "task"))
+    const replacement = history.length - 1
+    apply(note, [answer(note, ann)])
+    expect(read(note, "task")).toEqual(typed)
+    await undone(note, history.length - 1)
+    expect(words(note)).toEqual({ task: "milk" })
+    await undone(note, history.length - 1)
+    expect(read(note, "task")).toEqual(typed)
+    await undone(note, replacement)
+    expect(read(note, "first")).toEqual(typed)
+  })
+
+  it("goes with them where the replacement is what arrives late", async () => {
+    const note = fresh()
+    const cam = new Page(note)
+    const held = cam.make((doc) => doc.transact(() => void intoTask("first", "task")(doc)))
+    apply(note, new Page(note, BEN).make(marked), BEN)
+    const typed = read(note, "first")
+    apply(note, held)
+    expect(read(note, "task")).toEqual(typed)
+    await undone(note, history.findIndex(({ record }) => record.carried?.length))
+    expect(read(note, "first")).toEqual(typed)
   })
 })
