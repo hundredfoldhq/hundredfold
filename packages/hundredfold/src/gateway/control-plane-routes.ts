@@ -51,6 +51,7 @@ export const OPERATOR_ONLY_ROUTES: ReadonlyArray<readonly [method: string, route
   ["DELETE", "/api/pins/:key", "chat pin update"],
   ["DELETE", "/api/sessions/:id/queue/:itemId", "session queue item cancel"],
   ["PATCH", "/api/sessions/:id/queue/:itemId", "session queue item edit"],
+  ["POST", "/api/sessions/:id/queue/send-now", "session queue send all now"],
   ["POST", "/api/sessions/:id/queue/:itemId/send-now", "session queue item send now"],
   ["DELETE", "/api/sessions/:id/queue", "session queue clear"],
   ["POST", "/api/sessions/:id/queue/pause", "session queue pause"],
