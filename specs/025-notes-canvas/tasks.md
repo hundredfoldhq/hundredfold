@@ -148,13 +148,15 @@ Nothing shows a note until this stage is reviewed.
 - [ ] T070 The access test (SC-009): every route, socket, event and tool there is, as each kind of person and chat. It reads the
       routes from the tables the gateway uses. Prove it fails by opening one route on purpose.
 - [ ] T071 A security review of its own, by somebody who built none of it: access, marks, the socket, pasted and stored HTML,
-      `javascript:` links, SVG files, picture addresses, and what a hostile editor can put in a document.
+      `javascript:` links, SVG files, picture addresses, and what a hostile editor can put in a document. It judges the two
+      limits of P7 on who is behind a chat: what a chat reads with its own tools, and a note in its prompt that an agent wrote.
 - [ ] T072 WCAG 2.2 AA on the page, with a keyboard and two screen readers (FR-025).
 - [ ] T073 Upgrade a copied instance: every file in `knowledge/` the same, and today's tools and routes answer the same
       (SC-004). A year of made-up notes: size of the database, time to start, time to open.
 - [ ] T074 Record the requests of a session that uses everything: none to a third party but the pictures clicked (SC-006).
 - [ ] T075 Documentation: `docs/notes.md`, private boards (both pages), search, backups, remote MCP; the comments in both hook
-      files that say an author is never behind a hook; pictures of the new pages.
+      files that say an author is never behind a hook; pictures of the new pages. The page on Notes says that whoever may
+      message the operator's connector can reach what the operator can, notes included.
 - [ ] T076 [quickstart.md](quickstart.md) from start to end, with SC-001 and SC-011 done by people who have not seen it before.
 
 ## Order

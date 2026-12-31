@@ -208,6 +208,30 @@ are judged by it, and it leaves people out on purpose: who wrote a hook, and who
   the chat is linked to it.
 - When a chat lets go of a Todo, or its Todo moves to another project, the writers it had are copied into its list first.
 - The remote connector's one chat lasts for life, so whoever a reply adds to it counts for an hour, as its marks do.
+- A person's own agent: its person is behind every chat it has, whoever started it.
+- What the board walk writes about a Todo, as a comment or in a Dispatcher's brief, sums up that Todo's words, so it takes the
+  Todo's writers too.
+
+*A person in the app.* The events of a hook, and of a move of a Todo, call a signed-in owner "the operator", whichever owner it
+was. So it is `@operator` only while there is at most one enabled owner account, and `unrecorded` once there are more. Where the
+event carries an account (a board member, or `user:<id>` as the writer), that account is used. A change from the Google account
+of one of several owners keeps none, and is `unrecorded`. Keeping the account on the event would lift this.
+
+*Instructions in files* are judged by who can write them. A member can write none that a company agent's chat works from.
+
+| File | Who can write it | Counts as |
+| --- | --- | --- |
+| `board-walk.md`, `CLAUDE.md` | somebody with a shell | nobody |
+| `config.yaml`, a company agent's persona, a skill | an owner, or somebody with a shell; a chat is refused these routes | nobody |
+| a calendar's rules (`calendar/<owner>.md`) | that calendar's person, and no chat | that person, behind the run (`@operator` for the operator's) |
+| a note that goes into prompts (`context.alwaysInclude`, a department's `INSTRUCTIONS.md`) | an owner, somebody with a shell, **and a company agent with the note tools** (a chat scoped to a department cannot write `INSTRUCTIONS.md`) | nobody |
+| the persona of a member's own agent | its member | that member, behind each of its chats |
+
+The fourth row is a limit: an agent can write such a note and nobody is kept as its writer, so what a member led that agent to
+write there is not counted. Cron jobs and hooks are not judged this way: their writers are kept (below).
+
+*What a chat reads with its own tools* is not counted (`walk_todo`, a Todo, an attachment, a search, another chat). The walk's
+own chat is nobody's for this reason: its first message quotes no Todo.
 
 *Writers of text* are kept with a fingerprint of the text: Todos, comments, projects, repeating Todos, cron jobs and hooks.
 
