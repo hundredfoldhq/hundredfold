@@ -20,6 +20,7 @@ New tables in `registry.db`, created beside the others. No existing table or fil
 | `deleted_at` | set when moved to Deleted; restorable for 30 days |
 | `purged_at` | set when its content is gone. The row and its people stay, to answer for chats that read it (FR-032) |
 | `words_behind` | 1 while the search index may lack something stored; the words are read when the note is next open |
+| `doc_number` | goes up when a version is restored over a note that could not be opened; a page with an older one reloads before it writes |
 
 **`human_note_people`** (`note_id`, `person`, `role` read or edit, `since`): who it is shared with. Taking access back removes
 the row. Giving it again sets a new `since`, which is what history is cut at.
@@ -49,10 +50,25 @@ the note is given only to somebody who may see a version that has it.
 
 ## History
 
-**`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `record`,
+**`human_note_changes`** (`id`, `note_id`, `by`, `session_id`, `started_at`, `ended_at`, `kind`, `blocks`, `shown`,
 `undone_by`): `by` is a person or an agent's name. A change still being typed has no `ended_at`, and its row is written in
-the same transaction as its updates. `kind` is edit, undo, restore, made or repair. `record` is what undo needs:
-ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
+the same transaction as its updates. `kind` is edit, undo, restore, made, repair or late. `shown` is 0 for what the history
+keeps but never lists.
+
+**`human_note_records`** (`num`, `note_id`, `change_id`, `size`, `trace`, `record`): the records of a change, in the order
+`num`. While a change is open each update leaves a small record of its own, written with it: what that update did, without
+`before`. When the change ends, the one record of all of it replaces them, in one transaction, and keeps the place of the
+last of them. So a gateway or a helper that stops in the middle of a change leaves it as its small records: it is shown and
+undone like any other, but not put back exactly, and the answer to its undo says so. A refused or discarded update leaves no
+record. `size` is the record's, unpacked. `trace` is the same record with every word and value taken out, which is what
+late words read: who typed which ids, what was taken out, where copies went, and the elements drawn.
+
+Both are packed as a number for their shape, then the deflated bytes of the value, which keeps `undefined`, `NaN`, the
+infinities and `-0` as they were, as an undo compares exactly. One with a number this gateway does not know, as an older
+gateway finds after a newer one's backup, counts as not recorded: its change is shown and cannot be undone, and the note
+loads all the same. Bytes and big integers are never in a note.
+
+A record is what undo needs: ranges put in, pieces taken out with their place, values replaced, where text was copied by a split, a join or a change of kind,
 and text that was taken out and came back. To put a change back exactly, it also holds `before`: what the change altered as it
 was (a character the note or the record still holds is named by its id only), a print of how it left the same things (the
 ids and formatting of their characters, a hash of the rest, and for a block it altered the keys that lead to each), and the
@@ -68,15 +84,29 @@ history, and cannot be undone. A repair is the gateway mending a broken block tr
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 
-A record keeps `undefined`, `NaN`, the infinities and `-0` as they were, which plain JSON would change: the editor
-writes `undefined`, and a number typed into a database can be an infinity. An undo compares exactly. Bytes and big
-integers are never in a note.
+**`human_note_versions`** (`id`, `note_id`, `at`, `state`): compressed. One is kept before a restore, when access is given
+(after the tidying, below), and before the first change once the newest is 10 minutes old and the note has changed since,
+so that the end of each sitting is kept.
 
-**`human_note_versions`** (`id`, `note_id`, `at`, `state`): compressed. One is kept before a restore, when access is given,
-and at most every 10 minutes while the note is changing.
+**`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `at`): late words that could not be
+put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while they may read the
+note, until they dismiss it. They go when the note is purged.
 
-**Who sees what**: the owner sees everything. Anybody else sees versions kept, and changes started, from their `since` on.
-Giving access ends every change still being typed, so none has text in its record from before.
+**`human_note_replaced`** (`note_id`, `at`, `part`, `data`): what was stored of a note that could not be opened, kept when
+a version was restored over it. No version can be made of what cannot be loaded, so without this a wrong restore would
+lose it. Nothing reads these yet: they are there so that a wrong restore can be put right by hand. They are never sent to
+anybody and never searched, and go after 90 days, or at once when the note is purged.
+
+**Who sees what**: the owner sees everything. Anybody else sees versions kept, and changes started, from their `since` on;
+an older one is answered as one that does not exist. Records are never sent to anybody.
+
+**Giving access** (`cut`) happens in one turn of the note: the tree is waited for, every change still being typed ends, so
+that none has text in its record from before, formatting that marks nothing is taken out (a mark set and set again with no
+character in between keeps its value, a link's address say), and a version is kept of what is left. Only then is the
+`since` stored. If the helper has failed or is starting, it is tried once more and then refused as `busy`, and nobody is
+given access; if the person sharing or the note is past its time, it is refused as `spent`. A note that is closed has no
+document anybody can open: its open changes are ended in the database and the access is given. Taking access away waits
+for none of this.
 
 **Dropping**: changes and versions go after 90 days, except the newest 50 versions of each note.
 
