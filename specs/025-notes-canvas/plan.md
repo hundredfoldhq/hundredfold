@@ -191,9 +191,9 @@ What follows about copies matters only for the second way.
 
 Text that a split, a join or a change of kind copies to another block is followed to where it was copied, so that others'
 typing in it is kept. A copy is looked for only in an update marked as one action, and only in the shapes the editor makes,
-character for character (`change-match.ts`); nothing is guessed from likeness. So an exact undo relies on one marked update
-for each thing a person does, and keeping what others wrote does not: with no mark nothing is taken for a copy, which at
-worst brings deleted text back or leaves the change's own standing. Only a page sets the mark, for what one input event did
+character for character (`change-match.ts`); nothing is guessed from likeness. So an exact undo by this way relies on one
+marked update for each thing a person does, and keeping what others wrote does not: with no mark nothing is taken for a
+copy, which at worst brings deleted text back or leaves the change's own standing. Only a page sets the mark, for what one input event did
 (T031), and the gateway passes it on only for that update alone (T022). An agent's save and whatever else arrives are never
 marked. What the gateway writes itself states what it copied.
 
