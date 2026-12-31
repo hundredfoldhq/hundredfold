@@ -88,3 +88,17 @@ test('the canvas draws its cards where Promise.withResolvers is missing', async 
   await open(page, '?mode=canvas')
   await expect(page.locator('affine-edgeless-note').getByText('Spring plan')).toBeVisible()
 })
+
+/** The desktop and mobile apps' own policy, as far as scripts go (`tauri.conf.json`). */
+const APPS_SCRIPTS = "script-src 'self'; worker-src 'self' blob:"
+
+test('code is coloured under the apps\u2019 content security policy', async ({ page }) => {
+  await page.route('**/dev/notes-editor.html*', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({ response, headers: { ...response.headers(), 'content-security-policy': APPS_SCRIPTS } })
+  })
+  await open(page, '')
+  // A keyword and a name in two colours; plain code is one.
+  const colours = () => page.locator('affine-code [data-v-text]').evaluateAll((spans) => new Set(spans.map((span) => getComputedStyle(span).color)).size)
+  await expect.poll(colours).toBeGreaterThan(1)
+})

@@ -4,9 +4,16 @@
  * the app highlights elsewhere (`markdown-view.tsx`, whose `markup` is HTML and XML), in the editor's two themes.
  */
 import type { BundledLanguageInfo } from 'shiki'
+import { createJavaScriptRegexEngine } from 'shiki/engine/javascript'
 
 export { createHighlighterCore } from 'shiki/core'
-export { createOnigurumaEngine } from 'shiki/engine/oniguruma'
+
+/**
+ * The editor asks for the pattern engine that is WebAssembly, which the desktop and mobile apps' content security
+ * policy refuses, and code was left plain there. It is given the one written in JavaScript instead, which also reads
+ * what it can of a pattern it cannot read whole.
+ */
+export const createOnigurumaEngine = async () => createJavaScriptRegexEngine({ forgiving: true })
 
 const language = (id: string, name: string, load: BundledLanguageInfo['import'], aliases?: string[]): BundledLanguageInfo => ({ id, name, import: load, aliases })
 
