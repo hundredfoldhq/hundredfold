@@ -433,6 +433,7 @@ import { todoBoardMoveRefusal } from "./todo-board-move.js";
 import { dispatchRefusal, mintRefusal, moveRefusal, personalMintBoard, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { privateNoticePrefix } from "../calendar/privacy/notice.js";
 import { armPrivateNotice } from "./private-notice.js";
+import { hideDepartmentNames } from "./hidden-department-names.js";
 import { handleSessionsListApi } from "./sessions-list-api.js";
 import { handleSessionWaitsApi } from "./session-waits-api.js";
 import { handleToolDetailsApi } from "./tool-details-api.js";
@@ -1675,6 +1676,7 @@ export async function handleApiRequest(
     if (identifiedCaller && refuseRemoteMcpRoute(res, method, pathname, resolveScopedWriteCallerIdentity(req, context))) return;
     // FR-077: what a tool is answered with says so when it carries private-board content (private-notice.ts).
     if (identifiedCaller) armPrivateNotice(res, { method, pathname, url }, headerString(req.headers[CALLER_SESSION_HEADER]));
+    hideDepartmentNames(res, { method, pathname, url }, () => requestVisibility(req, context));
     // A ref (`<department>:<project>`) is split here, ahead of every gate, so each of them compares plain departments.
     if (await splitProjectRefs(req, res, { method, pathname, url }, () => mayReadAs(requestVisibility(req, context), resolveScopedWriteCallerIdentity(req, context)))) return;
     // FR-073: a Todo on a private board answers "not found" to anyone who is not on the board (private-todo-gate.ts).
@@ -2152,7 +2154,7 @@ export async function handleApiRequest(
       visibility: () => requestVisibility(req, context),
     })) return;
 
-    if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context)) return;
+    if (await handleUsageAnalyticsApi(res, { method, pathname, url }, context, () => requestVisibility(req, context))) return;
 
     // GET /api/cost/report — GRS-020c cost-only read surface. Deterministic
     // aggregate over existing sessions.total_cost/total_turns/unpriced_turns; no budgets,
@@ -5310,7 +5312,7 @@ export async function handleApiRequest(
 
     if (method === "GET" && pathname === "/api/cron/series") return cronSeriesList(req, res, context);
     if (await handleCronApi(req, res, { method, pathname, url }, context)) return;
-    if (await handleOrgApi(req, res, { method, pathname, url }, context, () => starterOfReader(requestReader(req, context)))) return;
+    if (await handleOrgApi(req, res, { method, pathname, url }, context, { starter: () => starterOfReader(requestReader(req, context)), visibility: () => requestVisibility(req, context) })) return;
     if (await handleFallbackChainsApi(res, { method, pathname, url }, context)) return;
     if (await handleSkillsApi(req, res, { method, pathname, url }, context)) return;
     if (handleNoticesApi(req, res, pathname)) return;

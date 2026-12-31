@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react"
 import type { Employee } from "@/lib/api"
 import { EmployeeAvatar } from "@/components/ui/employee-avatar"
+import { NO_DEPARTMENT } from "@/components/org/layout/constants"
 import { deptHue } from "@/components/org/layout/dept-color"
 import { ClaudeProfileBadge } from "@/components/org/claude-profile"
 import { DepartmentScopeBadge } from "@/components/department-scope-badge"
@@ -86,7 +87,7 @@ export function DepartmentGroupNode({ data }: NodeProps) {
   const hue = deptHue(label)
   return (
     <div
-      className="w-full h-full relative rounded-[var(--radius-xl)] bg-surface-secondary overflow-hidden cursor-pointer"
+      className={`w-full h-full relative rounded-[var(--radius-xl)] bg-surface-secondary overflow-hidden ${label === NO_DEPARTMENT ? "" : "cursor-pointer"}`}
       data-testid={`department-group-${label}`}
       style={{ ["--dept-h" as string]: String(hue) }}
     >
