@@ -5,7 +5,7 @@ import { chatsOfFile, chatsOfFiles, chatsOfPath } from "../../sessions/file-chat
 import { getSession } from "../../sessions/registry.js";
 import { initDb } from "../../shared/db.js";
 import type { Visibility } from "./readable.js";
-import { closedRunSessions } from "./run-sessions.js";
+import { closedOwnerOf, closedRunSessions } from "./run-sessions.js";
 import { canReadSession, hiddenSessionIds } from "./session-access.js";
 import { privateBoardsCarried } from "./detect.js";
 import { inheritMarks, recordMarks } from "./marks.js";
@@ -101,10 +101,15 @@ function leadsTo(target: string): string {
   }
 }
 
-/** The private boards a file in these chats carries: none when one of the chats carries none, since it is open there. */
+/**
+ * The private boards a file in these chats carries: none when it is also in an open chat. A scheduler run's session or a
+ * member's own chat is never that one: it may carry no board, and is closed all the same.
+ */
 function privateBoardsOf(chats: readonly string[]): string[] {
-  const carried = chats.map((id) => privateBoardsCarried(initDb(), { sessions: [getSession(id) ?? { id }] }));
-  return carried.every((boards) => boards.length > 0) ? carried.flat() : [];
+  const carriedBy = (id: string) => privateBoardsCarried(initDb(), { sessions: [getSession(id) ?? { id }] });
+  const carried = chats.map((id) => ({ id, boards: carriedBy(id) }));
+  const isOpen = carried.some(({ id, boards }) => boards.length === 0 && closedOwnerOf(initDb(), id) === undefined);
+  return isOpen ? [] : carried.flatMap(({ boards }) => boards);
 }
 
 /** The routes that read a file by its path in the instance. */
@@ -119,7 +124,7 @@ function chatsOfRead({ pathname, url }: ParsedRoute): string[] {
 
 /**
  * The chats whose private content a read of a stored file hands over, so that a session given it is marked as if it had
- * read the chat (gateway/private-mark-recorder.ts). None when one of them carries nothing private: it is open there.
+ * read the chat (gateway/private-mark-recorder.ts). None when one of them is open.
  */
 export function chatsBehindFile(route: ParsedRoute): string[] {
   if (!["GET", "HEAD"].includes(route.method) || !(route.pathname.startsWith("/api/files/") || PATH_READS.includes(route.pathname))) return [];

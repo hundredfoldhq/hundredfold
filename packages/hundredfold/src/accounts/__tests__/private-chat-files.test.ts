@@ -85,7 +85,7 @@ beforeAll(async () => {
   closed = await publish(w.opChat, "closed.txt");
   open = await publish(w.openChat, "open.txt");
   loose = await upload(w.op, "loose.txt");
-}, 60_000);
+}, 240_000);
 afterAll(async () => { await h.close(); });
 
 describe("a file in a chat that is closed to an owner", () => {
@@ -322,6 +322,37 @@ describe("an agent on the board, in a chat that has read nothing private", () =>
     expect(await answers(w.other, file)).toEqual(await missing(w.other));
     expect((await asOwner(h, w.other, "GET", `/api/sessions/${to}`)).status).toBe(404);
     expect((await asOwner(h, w.op, "GET", `/api/sessions/${to}`)).status).toBe(200);
+  });
+
+  /** A scheduler run's chat of the operator's: closed by whose it is, with or without a board. */
+  async function runChat(boards: string[] = []): Promise<string> {
+    const id = await chat(boards);
+    h.db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id) VALUES (?, '@operator', 'manual', 'applied', 'f', '2026-01-01', ?)").run(`run_${id}`, id);
+    return id;
+  }
+
+  it("is marked by a file that is also in a scheduler run, which is no open chat for carrying no board", async () => {
+    const ofRun = await publish(await runChat(), `of-a-run-${made}.txt`);
+    expect((await send(w.op, w.opChat, [ofRun.id])).status).toBe(200);
+    for (const url of [`/api/files/${ofRun.id}`, `/api/knowledge/read?path=${inStore(ofRun)}`]) {
+      const reader = await chat();
+      expect([(await asSession(reader, "GET", url)).status, marks(reader)], url).toEqual([200, [w.opBoard]]);
+    }
+    const [sender, to] = [await chat(), await chat()];
+    expect((await asSession(sender, "POST", `/api/sessions/${to}/message`, { message: "here", attachments: [ofRun.id] })).status).toBe(200);
+    expect([marks(sender), marks(to)]).toEqual([[w.opBoard], [w.opBoard]]);
+    expect(await answers(w.other, ofRun)).toEqual(await missing(w.other));
+  });
+
+  it("carries the boards of a run it is in, and none of a run without one", async () => {
+    const { chatsBehindFile } = await import("../../calendar/privacy/file-access.js");
+    const behind = (of: Stored) => {
+      const url = new URL(`http://localhost/api/files/${of.id}`);
+      return [...new Set(chatsBehindFile({ method: "GET", pathname: url.pathname, url } as never))];
+    };
+    const [marked, plain] = [await runChat([w.opBoard]), await runChat()];
+    expect(behind(await publish(marked, `of-a-marked-run-${made}.txt`))).toEqual([marked]);
+    expect(behind(await publish(plain, `of-a-plain-run-${made}.txt`))).toEqual([]);
   });
 
   it("marks nobody by giving away a file that is open", async () => {

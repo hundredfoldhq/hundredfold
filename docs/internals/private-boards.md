@@ -311,7 +311,8 @@ answers as for a file that was never there. That holds for a person and for a ca
   from everybody.
 - Deleting a chat opens none of its files: its marks and its rows in `file_chats` stay.
 - An agent's list of files leaves out those of private chats, as its list of chats does. A session that reads one by name, or
-  gives one to another chat, is marked with the board, unless the file is also in a chat that carries nothing private.
+  gives one to another chat, is marked with the board, unless the file is also in an open chat: one that carries nothing private and is
+  no scheduler run's or member's own.
 - A session that gives such a file away marks the chat it gives it to as a message would, at that moment, so the file stays with
   the board's members. A person's own agent hands on no mark of its person's board, and a person who attaches their own file to
   an open chat hands on none either: the file is then open to whoever reads that chat, which is what they asked for.
