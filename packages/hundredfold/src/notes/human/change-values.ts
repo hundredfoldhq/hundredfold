@@ -228,6 +228,26 @@ export function build(snap: Snap): unknown {
   return text
 }
 
+/** Puts characters and embeds into `text` at `index`, each with exactly the formatting it says. */
+export function insertText(text: Y.Text, index: number, items: { value: unknown; attributes: Attributes }[]): void {
+  let at = index
+  for (let i = 0; i < items.length; ) {
+    const { value, attributes } = items[i]
+    if (typeof value !== "string") {
+      text.insertEmbed(at, build(value as Snap) as object, attributes)
+      at++
+      i++
+      continue
+    }
+    let chunk = ""
+    while (i < items.length && typeof items[i].value === "string" && isDeepStrictEqual(items[i].attributes, attributes)) {
+      chunk += items[i++].value as string
+    }
+    text.insert(at, chunk, attributes)
+    at += chunk.length
+  }
+}
+
 /** Notes which new id stands for each old one, after `snap` was built as `made`. */
 export function linkCopies(snap: Snap, made: unknown, link: (from: UnitId, to: UnitId) => void): void {
   if (snap.kind === "map") {

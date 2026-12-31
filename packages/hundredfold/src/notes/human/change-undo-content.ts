@@ -9,6 +9,7 @@ import {
   charsIn,
   idsIn,
   filtered,
+  insertText,
   linkCopies,
   live,
   plain,
@@ -77,25 +78,6 @@ function spotFor(context: UndoContext, cut: Cut): Spot | null {
   if (at) return at
   const seq = context.resolve(cut.path)
   return fits(seq, cut.kind) ? { seq, index: seq.length } : null
-}
-
-function insertText(text: Y.Text, index: number, items: Item[]): void {
-  let at = index
-  for (let i = 0; i < items.length; ) {
-    const { value, attributes } = items[i]
-    if (typeof value !== "string") {
-      text.insertEmbed(at, build(value) as object, attributes)
-      at++
-      i++
-      continue
-    }
-    let chunk = ""
-    while (i < items.length && typeof items[i].value === "string" && isDeepStrictEqual(items[i].attributes, attributes)) {
-      chunk += items[i++].value as string
-    }
-    text.insert(at, chunk, attributes)
-    at += chunk.length
-  }
 }
 
 function insertUnits(context: UndoContext, { seq, index }: Spot, items: Item[]): void {

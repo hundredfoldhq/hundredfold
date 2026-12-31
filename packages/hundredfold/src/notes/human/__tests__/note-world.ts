@@ -225,7 +225,7 @@ export function recording(world: World, person: Person, work: () => void): Chang
     world.server.off("afterTransaction", listen)
   }
   // As it would be read back from the database.
-  return JSON.parse(JSON.stringify(recorder.record())) as ChangeRecord
+  return JSON.parse(JSON.stringify(recorder.close())) as ChangeRecord
 }
 
 /**

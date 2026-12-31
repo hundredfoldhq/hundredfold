@@ -51,7 +51,7 @@ export function placeOf(parent: string, siblings: ChildRef[], index: number): Pl
 }
 
 /** After the nearest earlier sibling that is there, else before the nearest later one. */
-export function indexFor(children: string[], place: Place): number {
+export function indexFor(children: string[], place: Pick<Place, "prev" | "next">): number {
   for (const sibling of place.prev) {
     const at = children.indexOf(sibling)
     if (at >= 0) return at + 1

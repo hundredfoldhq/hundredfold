@@ -13,10 +13,23 @@ export interface Found {
 
 const idOfKey = (key: string): UnitId => key.split(":").map(Number) as UnitId
 
-function expand(copies: Copy[], into: Map<string, UnitId>): void {
+export function expand(copies: Copy[], into: Map<string, UnitId>): void {
   for (const [client, clock, toClient, toClock, length] of copies) {
     for (let i = 0; i < length; i++) into.set(unitKey([client, clock + i]), [toClient, toClock + i])
   }
+}
+
+/** What `id` is called now, by what each copy made of it. */
+export function followIn(copies: Map<string, UnitId>, id: UnitId): UnitId {
+  let current = id
+  // A stored record is data from outside this run: a loop in it must not hang the gateway.
+  const seen = new Set<string>()
+  for (let next = copies.get(unitKey(current)); next; next = copies.get(unitKey(current))) {
+    if (seen.has(unitKey(next))) break
+    seen.add(unitKey(current))
+    current = next
+  }
+  return current
 }
 
 export class UndoContext {
@@ -127,15 +140,7 @@ export class UndoContext {
   }
 
   follow(id: UnitId): UnitId {
-    let current = id
-    // A stored record is data from outside this run: a loop in it must not hang the gateway.
-    const seen = new Set<string>()
-    for (let next = this.copies.get(unitKey(current)); next; next = this.copies.get(unitKey(current))) {
-      if (seen.has(unitKey(next))) break
-      seen.add(unitKey(current))
-      current = next
-    }
-    return current
+    return followIn(this.copies, id)
   }
 
   /** `from` is back as `to`. */

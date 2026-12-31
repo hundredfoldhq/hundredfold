@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util"
 import type * as Y from "yjs"
 import type { Added, ChangeRecord, Copy, Mark, Move, Place, Removed, Snap, Step, UnitId } from "./change-types.js"
 import { addCopy, addSpan, append, spanIds, unitKey, unitsIn, without } from "./change-values.js"
+import { BeforeWatch } from "./change-before.js"
 import { marksOf, readTransaction, type Reading } from "./change-diff.js"
 import { firstTwo, groupBy, linksIn, type Block, type Facts, type Link, type TextRun } from "./change-match.js"
 import { takenBack } from "./change-readded.js"
@@ -245,7 +246,8 @@ export interface Stated {
 
 /**
  * Records one change: hand it every transaction of that change, from the document's `afterTransaction`
- * and no later, because Yjs drops deleted content straight after.
+ * and no later, because Yjs drops deleted content straight after. It watches the document from the first of
+ * them, to see whether anybody else writes where the change did, so `close` it when the change is over.
  */
 export class ChangeRecorder {
   private readonly steps: Step[] = []
@@ -260,6 +262,8 @@ export class ChangeRecorder {
   private readonly lists = new Map<string, ChildRef[]>()
   /** Characters the change typed: not ones it copied from text that was already there. */
   private readonly own = new Set<string>()
+  private readonly watch = new BeforeWatch()
+  private closed?: ChangeRecord
 
   constructor(private readonly stated?: Stated) {}
 
@@ -269,7 +273,9 @@ export class ChangeRecorder {
    * back or leaves the change's own standing. It says nothing about blocks known by their id, or stated copies.
    */
   add(tr: Y.Transaction, { oneAction = false }: { oneAction?: boolean } = {}): void {
+    if (this.closed) throw new Error("This change is closed")
     const blocks = blocksOf(tr.doc)
+    this.watch.add(tr)
     const reading = readTransaction(blocks, tr, this.own)
     const atRemoval = placeBlocks(blocks, reading, this.lists)
     for (const [id, place] of atRemoval) this.atRemoval.set(id, place)
@@ -283,10 +289,23 @@ export class ChangeRecorder {
     else this.steps.push(reading.step)
   }
 
+  /** The change as it stands, which may still be being made. */
   record(): ChangeRecord {
+    if (this.closed) return structuredClone(this.closed)
     const { steps, replaced } = this
     const copies = [...this.copies, ...(this.stated?.copies ?? [])]
-    return structuredClone({ version: 1, steps, copies, replaced, returned: this.returned() })
+    const record: ChangeRecord = { version: 1, steps, copies, replaced, returned: this.returned() }
+    const before = this.watch.before(steps)
+    if (before) record.before = before
+    if (this.stated) record.stated = true
+    return structuredClone(record)
+  }
+
+  /** The change is over: answers with its record, and stops watching the document. */
+  close(): ChangeRecord {
+    this.closed ??= this.record()
+    this.watch.stop()
+    return this.record()
   }
 
   private returned(): ChangeRecord["returned"] {

@@ -84,6 +84,7 @@ import type { ChangeRecord, Left } from "./change-types.js"
 import { UndoContext } from "./change-context.js"
 import { ChangeRecorder, type Stated } from "./change-record.js"
 import { append } from "./change-values.js"
+import { planPutBack, relisted, type PutBack } from "./change-put-back.js"
 import { findBreaks, repairTree } from "./repair.js"
 import { removeAdded, undoKindChanges, undoTree } from "./change-undo-blocks.js"
 import {
@@ -120,6 +121,48 @@ export interface Undone {
   record: ChangeRecord
   /** What could not be undone, for the page to say so. */
   left: Left[]
+  /** Nobody else had touched what the change altered, and it was put back exactly as it was. */
+  exact: boolean
+}
+
+/** Runs `work` in one transaction with `origin`, and answers with the record of what it did. */
+function recorded(doc: Y.Doc, origin: object, stated: Stated, work: () => void): ChangeRecord {
+  const recorder = new ChangeRecorder(stated)
+  const listen = (tr: Y.Transaction) => {
+    if (tr.origin === origin) recorder.add(tr)
+  }
+  doc.on("afterTransaction", listen)
+  try {
+    doc.transact(work, origin)
+    return recorder.close()
+  } finally {
+    doc.off("afterTransaction", listen)
+    recorder.close()
+  }
+}
+
+function putBack(doc: Y.Doc, plan: PutBack, origin: object): Undone {
+  const stated: Stated = { copies: [], replaced: plan.replaced }
+  const record = recorded(doc, origin, stated, () => plan.write(stated))
+  return { record, left: [], exact: true }
+}
+
+/** The second way: by the rules above, leaving what others have done since. */
+function carefully(doc: Y.Doc, record: ChangeRecord, later: readonly ChangeRecord[], origin: object): Undone {
+  // A tree that is already broken may be halfway through a change of kind, which is not for an undo to judge.
+  const sound = findBreaks(doc).length === 0
+  const context = new UndoContext(doc, record, later)
+  // An undo knows what it copies, so nothing is read off the text it writes.
+  const stated: Stated = { copies: [], replaced: context.swapped }
+  const undone = recorded(doc, origin, stated, () => {
+    apply(context)
+    append(stated.copies, context.lasting())
+  })
+  if (undone.steps[0]) noteReformatting(context, undone.steps[0])
+  const repaired = sound ? repairTree(doc).copies : []
+  relisted(undone.before, repaired)
+  const inverse = { ...undone, copies: [...undone.copies, ...repaired], returned: { ids: [], was: [] } }
+  return { record: inverse, left: context.left, exact: false }
 }
 
 /**
@@ -135,25 +178,6 @@ export function undoChange(
   origin: object,
 ): Undone {
   if (doc._transaction) throw new Error("A change cannot be undone from inside a transaction")
-  // A tree that is already broken may be halfway through a change of kind, which is not for an undo to judge.
-  const sound = findBreaks(doc).length === 0
-  const context = new UndoContext(doc, record, later)
-  // An undo knows what it copies, so nothing is read off the text it writes.
-  const stated: Stated = { copies: [], replaced: context.swapped }
-  const recorder = new ChangeRecorder(stated)
-  const listen = (tr: Y.Transaction) => {
-    if (tr.origin === origin) recorder.add(tr)
-  }
-  doc.on("afterTransaction", listen)
-  try {
-    doc.transact(() => apply(context), origin)
-  } finally {
-    doc.off("afterTransaction", listen)
-  }
-  append(stated.copies, context.lasting())
-  const undone = recorder.record()
-  if (undone.steps[0]) noteReformatting(context, undone.steps[0])
-  const copies = sound ? [...undone.copies, ...repairTree(doc).copies] : undone.copies
-  const inverse = { ...undone, copies, returned: { ids: [], was: [] } }
-  return { record: inverse, left: context.left }
+  const plan = planPutBack(doc, record, later)
+  return plan ? putBack(doc, plan, origin) : carefully(doc, record, later, origin)
 }

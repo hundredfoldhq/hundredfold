@@ -112,6 +112,60 @@ export interface Left {
   what: "kept" | "gone" | "moved" | "setting" | "back"
 }
 
+/**
+ * A value as a change found it, to be put back. Like `Snap`, but a run may say only how many units it has, where
+ * the note or the record's own steps still hold them, and a map lists only what the change altered, with `null`
+ * for a key that was not there.
+ */
+export type Prior =
+  | { kind: "json"; value?: unknown }
+  | { kind: "text" | "list"; runs: PriorRun[] }
+  | { kind: "map"; entries: [string, Prior | null][] }
+
+export type PriorRun = [client: number, clock: number, items: number | string | Snap[], attributes?: Attributes]
+
+/** Units with consecutive ids and the same formatting, without what they hold. */
+export type IdRun = [client: number, clock: number, length: number, attributes?: Attributes]
+
+/**
+ * A block's content, children apart, as a change left it: its text and lists by the ids and formatting of what
+ * is in them, and everything else as one hash.
+ */
+export interface Print {
+  rest: string
+  sequences: [path: string[], runs: IdRun[]][]
+}
+
+/** A block whose content the change altered. */
+export interface Altered {
+  id: string
+  /** Absent for a block the change made. */
+  was?: Extract<Prior, { kind: "map" }>
+  /** Absent for a block the change removed. */
+  now?: Print
+}
+
+/** A child the change took out of a list, with the reference it had and what stood nearest either side. */
+export interface Unlisted {
+  child: string
+  ref: UnitId
+  prev: string[]
+  next: string[]
+}
+
+/** What the change did to one block's list of children. */
+export interface Listing {
+  parent: string
+  made: [child: string, client: number, clock: number][]
+  gone: Unlisted[]
+}
+
+/** What it takes to put back exactly what was there, while nobody else has touched what the change altered. */
+export interface Before {
+  blocks: Altered[]
+  lists: Listing[]
+}
+
 export interface ChangeRecord {
   version: 1
   steps: Step[]
@@ -123,4 +177,8 @@ export interface ChangeRecord {
    * it did not move. `ids` are what it is called now, `was` what it was called on the way.
    */
   returned: { ids: Span[]; was: Span[] }
+  /** Absent where somebody else has written in what the change altered, and for a repair. */
+  before?: Before
+  /** Its copies were all said by the code that wrote, as an undo's are, not read off the text. */
+  stated?: true
 }

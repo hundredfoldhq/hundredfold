@@ -77,7 +77,7 @@ function textRun(list: Unit[], of: Sequence): TextRun | null {
  * A root type that nothing has asked for yet is a placeholder, which `getMap` replaces. A transaction that was
  * already open still names the placeholder; the two share their entries.
  */
-const isBlocks = (blocks: Blocks, type: Y.AbstractType<unknown>): boolean =>
+export const isBlocks = (blocks: Blocks, type: Y.AbstractType<unknown>): boolean =>
   !type._item && type._map === (blocks._map as unknown)
 
 function pathOf(blocks: Blocks, type: Y.AbstractType<unknown>, tr: Y.Transaction): (string | UnitId)[] | null {

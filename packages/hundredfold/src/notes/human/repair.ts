@@ -210,5 +210,5 @@ export function repairTree(doc: Y.Doc, only: Break[] = findBreaks(doc)): ChangeR
     }
     doc.transact(() => mend(walk), repairOrigin)
   }
-  return { version: 1, steps: [], copies, replaced: [], returned: { ids: [], was: [] } }
+  return { version: 1, steps: [], copies, replaced: [], returned: { ids: [], was: [] }, stated: true }
 }
