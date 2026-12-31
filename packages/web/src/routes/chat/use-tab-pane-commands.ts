@@ -53,6 +53,17 @@ function composerHold(): { keep: (now: number) => boolean; lose: () => void } {
 
 let followRun = 0
 
+const endFollow = () => { followRun += 1 }
+
+/**
+ * A pane move is over at the reader's own next press or key: where they go from there is theirs, and the hold must not
+ * take it back. A screen reader's click comes with no press. The input that ran the command has passed this listener by
+ * the time it is added, so it does not count.
+ */
+function endFollowOnInput(): void {
+  for (const type of ['pointerdown', 'keydown', 'click'] as const) window.addEventListener(type, endFollow, { capture: true, once: true })
+}
+
 /**
  * Follows a pane move with the keyboard: the composer of the pane `key`, ready to type in. The pane is active, and its
  * composer on screen, some frames after the layout moves (the route commits as a transition), and a palette gives focus
@@ -63,6 +74,7 @@ let followRun = 0
 function focusPaneComposer(key: string, refocus: () => void): void {
   const pane = `[data-testid="chat-grid"] [data-chat-grid-pane="${CSS.escape(key)}"]`
   const run = ++followRun
+  endFollowOnInput()
   const started = performance.now()
   let frames = 0
   const hold = composerHold()

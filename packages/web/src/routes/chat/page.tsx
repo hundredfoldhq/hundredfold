@@ -413,7 +413,7 @@ function ChatPage() {
   // A focus event on the pane held in front is not a move to another chat: while the route holds the
   // chat it left for a chat the layout has yet to open (selection-commit.ts), the old pane stays in
   // front and a pending composer auto-focus lands on it; selecting it here would drag the address back
-  // and cancel the chosen chat. Commands that move to a chat call handlePaneFocus directly.
+  // and cancel the chosen chat. Commands that move to a chat do not come through here.
   const handleGridPaneFocus = useCallback((sessionId: string) => {
     if (heldId !== null && sessionId === committedId) return
     handlePaneFocus(sessionId)

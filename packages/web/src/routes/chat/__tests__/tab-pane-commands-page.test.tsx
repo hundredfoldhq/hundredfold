@@ -408,6 +408,37 @@ describe('the tab and pane commands of the chat page', () => {
       expect(route()).toBe('/?session=b')
     })
 
+    it.each([
+      ['press', (tab: Element) => fireEvent.pointerDown(tab)],
+      ['type', () => fireEvent.keyDown(window, { key: 'Enter' })],
+      ['click with no press before it, as a screen reader does', () => {}],
+    ])('leave a chat alone that the reader picks next, when they %s', async (_how, input) => {
+      seedLayout([{ tabs: ['a'] }, { tabs: ['b', 'c'], active: 'b' }], { focused: 0 })
+      renderRoute('/?session=a')
+      await panesShown(2)
+      await settle()
+      act(() => composerIn('a')!.focus())
+      await waitFor(() => expect(route()).toBe('/?session=a'))
+      const looks: FrameRequestCallback[] = []
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((look) => looks.push(look))
+      const lookAgain = () => { for (const look of looks.splice(0)) look(performance.now()) }
+
+      run('focus-pane-right')
+      await waitFor(() => expect(route()).toBe('/?session=b'))
+      act(lookAgain)
+      // The pick, with the keyboard left nowhere (as a button press leaves it in WebKit), and a look before the router moves.
+      const tab = document.querySelector('[data-pane-tab-id="c"]')!
+      act(() => {
+        input(tab)
+        fireEvent.click(tab)
+        ;(document.activeElement as HTMLElement).blur()
+        lookAgain()
+      })
+      await settle()
+
+      expect(route()).toBe('/?session=c')
+    })
+
     it('are Mod+K Mod+Left and Mod+K Mod+Right', async () => {
       seedLayout([{ tabs: ['a'] }, { tabs: ['b'] }], { focused: 0 })
       renderRoute('/?session=a')
