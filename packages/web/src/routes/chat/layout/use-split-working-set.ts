@@ -40,6 +40,7 @@ import {
   type SplitLayout,
 } from './split-layout'
 import { loadSplitLayout, persistSplitLayout } from './split-layout-storage'
+import { claimCallPin, useCallPin } from './call-pin'
 import { closeAllUnpinned, closeOtherUnpinned, closeUserTab, isPinned, pinTab, unpinTab } from './pinned-tabs'
 import { fileTabId, type FileTabRef } from './file-tab'
 import { viewTabId, type ViewTabRef } from './view-tab'
@@ -95,7 +96,7 @@ export function hydrateSplitLayout(storage: Pick<Storage, 'getItem'>, liveIds: R
   const agreed = sameOrder(storedMembers, upstream.sessionIds)
   const layout = agreed
     ? stored
-    : normalizeLayout({ ...createSplitLayout(upstream.sessionIds, upstream.focusedId), focusHistory: upstream.focusHistory, pinned: stored.pinned })
+    : normalizeLayout({ ...createSplitLayout(upstream.sessionIds, upstream.focusedId), focusHistory: upstream.focusHistory, pinned: stored.pinned, callPin: stored.callPin })
   return evictToCap(layout, cap)
 }
 
@@ -383,7 +384,7 @@ function useSplitControls(
   const closeOthers = useCallback(() => closeWith(closeOtherUnpinned), [closeWith])
   const keep = useCallback((sessionId: string) => setLayout((current) => keepTab(current, sessionId)), [setLayout])
   const pin = useCallback((tabId: string) => setLayout((current) => pinTab(current, tabId)), [setLayout])
-  const unpin = useCallback((tabId: string) => setLayout((current) => unpinTab(current, tabId)), [setLayout])
+  const unpin = useCallback((tabId: string) => setLayout((current) => unpinTab(claimCallPin(current, tabId), tabId)), [setLayout])
   const duplicate = useCallback((tabId: string) => setLayout((current) => duplicateAppTab(project(current), tabId)), [project, setLayout])
   const show = useCallback((tabId: string) => setLayout((current) => showTab(current, tabId)), [setLayout])
   const focusPane = useCallback((tabId: string) => setLayout((current) => focusGroupOfTab(current, tabId)), [setLayout])
@@ -562,6 +563,7 @@ export function useSplitWorkingSet(
   const afterRemove = useCallback((sessionId: string) => workingSetFromLayout(closeSession(shown, sessionId)), [shown])
   const { openFile, openView, openTodo, openSubagent, openNewChat, openTodosTab, openTodoBoard, openBoardTab, replaceBoardTab, openRoute, setTabState } = useTabOpeners(shown, hydrated, project, setLayout)
   useForgetClosedBoardTabs(layout)
+  useCallPin(layout, hydrated, setLayout)
   /** Tabs brought in from outside the layout (the phone's old list of chats), by an edit that adds them and moves nothing. */
   const adoptTabs = useCallback((edit: (layout: SplitLayout) => SplitLayout) => setLayout(edit), [])
   const { noteClosed, reopenClosed } = useClosedTabControls(shown, project, setLayout)
