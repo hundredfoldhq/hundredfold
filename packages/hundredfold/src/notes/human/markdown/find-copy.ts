@@ -25,7 +25,7 @@ export interface Since {
   made: Map<string, { id: string; text: Y.Text }>
 }
 
-const apart = (texts: string[]): string => texts.join("\u0000")
+const apart = (texts: string[]): string => ["", ...texts, ""].join("\u0000")
 
 export function madeSince(tree: Tree, read: NoteRead): Since {
   const known = new Set(read.blocks)
@@ -64,39 +64,53 @@ function beside(list: Entry[], at: number, step: 1 | -1, mark: [number, number],
   }
 }
 
-/**
- * Whether the block is where the editor would have put it: a split's tail straight after what it was split from, or
- * first in it, and a turned block just where the one it replaces was listed. A turn changes the flavour: the same
- * one there is a line somebody wrote again.
- */
-function inPlace({ tree, known, listed }: Since, id: string, from: From): boolean {
+/** Whether a split's tail is where the editor would have put it: straight after what it was split from, or first in it. */
+function afterSplit({ tree }: Since, id: string, split: string): boolean {
   const parent = tree.parentOf(id)
   if (parent === undefined) return false
+  const siblings = childIds(tree.block(parent)!).toArray()
+  const at = siblings.indexOf(id)
+  return at > 0 ? siblings[at - 1] === split : parent === split
+}
+
+/** Whether a turned block stands just where the one it replaces was listed. */
+function inPlace({ tree, known, listed }: Since, id: string, gone: string): boolean {
+  const [parent, mark] = [tree.parentOf(id), listed[gone]]
+  if (parent === undefined || mark === undefined) return false
   const list = entries(childIds(tree.block(parent)!))
   const at = list.findIndex((entry) => "value" in entry && entry.value === id)
-  if ("split" in from) {
-    const before = list.slice(0, at).reverse().find((entry) => "value" in entry)
-    return before && "value" in before ? before.value === from.split : parent === from.split
-  }
-  const mark = listed[from.gone]
-  if (flavourOf(tree.block(id)!) === from.flavour) return false
-  return mark !== undefined && ([-1, 1] as const).some((step) => beside(list, at, step, mark, known))
+  return ([-1, 1] as const).some((step) => beside(list, at, step, mark, known))
 }
 
 const once = (all: string, words: string): boolean => all.indexOf(words) === all.lastIndexOf(words)
 
-/** The block somebody has turned a gone one into: made since, of another kind, with its words, where it was. */
-export function turnedInto(since: Since, words: string, from: { gone: string; flavour: string }): string | undefined {
-  const found = words ? since.made.get(words) : undefined
-  return found && inPlace(since, found.id, from) ? found.id : undefined
+/** A block made since with just these words, of another kind: the same one is a line somebody wrote again. */
+function otherKind({ tree, made }: Since, words: string, flavour: string): { id: string; text: Y.Text } | undefined {
+  const found = words ? made.get(words) : undefined
+  // This save may have taken it out again.
+  const block = found && tree.parentOf(found.id) !== undefined ? tree.block(found.id) : undefined
+  return block && flavourOf(block) !== flavour ? found : undefined
+}
+
+/**
+ * The block somebody has turned a gone one into. `anywhere` is for what may follow it where it was moved since: then no
+ * other text may say the same, at the read or now. Otherwise it has to stand where the gone one did.
+ */
+export function turnedInto(since: Since, words: string, from: { gone: string; flavour: string }, anywhere: boolean): string | undefined {
+  const found = otherKind(since, words, from.flavour)
+  if (!found) return undefined
+  const alone = () => once(since.read, apart([words])) && once(since.now, apart([words]))
+  return inPlace(since, found.id, from.gone) || (anywhere && alone()) ? found.id : undefined
 }
 
 /**
  * The block made since the read that `words` have gone to: all of its text and exactly these words, long enough not
- * to be chance, read once, standing once in the note, and put where the editor would have put them.
+ * to be chance, read once and standing once in the note. A split's tail also has to be where the editor puts one. What
+ * a gone block was turned into may stand anywhere: its list is not there to look in once what held it was turned too.
  */
 export function findCopy(since: Since, words: string, from: From): Y.Text | null {
   if (words.length < LONG || !once(since.read, words) || !once(since.now, words)) return null
+  if ("gone" in from) return otherKind(since, words, from.flavour)?.text ?? null
   const found = since.made.get(words)
-  return found && inPlace(since, found.id, from) ? found.text : null
+  return found && afterSplit(since, found.id, from.split) ? found.text : null
 }

@@ -10,11 +10,12 @@
  *   renamed does not go. A picture from the internet goes when its line goes.
  * - A block keeps its kind unless the agent rewrote its line.
  * - Blocks nobody moved keep their order. One the agent moved is where it was sent, or where it was.
- * - A new line comes after the nearest earlier line written beside it, or over it, that still stands, and nothing
- *   written after it is between the two unless somebody moved that.
+ * - A new line is under the line it was written under, or the nearest over it that still stands. It comes after the
+ *   nearest earlier line written beside it, or over it, that still stands, and nothing written after it is between the
+ *   two unless somebody moved that.
  * - A block that is kept against the agent's removal keeps everything under it.
  *
- * Three things the contract's rows allow may put lines out of that order. A round with one of them is told apart by
+ * Two things the contract's rows allow may put lines out of that order. A round with one of them is told apart by
  * the line concerned, counted, and checked instead for words lost or doubled.
  */
 import { describe, expect, it } from "vitest"
@@ -22,7 +23,6 @@ import * as Y from "yjs"
 import { findBreaks } from "../../repair.js"
 import { addBlock, addNote, ensureRoot, ensureSurface } from "../build.js"
 import { readNote, saveNote, type WriteOptions } from "../index.js"
-import { entries } from "../ytext.js"
 import { person, stored, type Stored } from "./fixtures.js"
 import { random } from "./random.js"
 
@@ -182,8 +182,11 @@ function act(round: Round, doc: Y.Doc, { done, titled, shifted }: Theirs, log: s
     text.delete(0, text.length)
     unlist(doc, id)
     kids(stored(doc).get(to)!).push([id])
-    done.add(id)
-    shifted.add(id)
+    // What it holds went along.
+    for (const one of [id, ...under(doc, id)]) {
+      done.add(one)
+      shifted.add(one)
+    }
   } else if (what === 3) {
     const made = addBlock(doc, "affine:paragraph", { "prop:type": "text", "prop:text": new Y.Text(words(round)) })
     kids(stored(doc).get(page)!).push([made.get("sys:id") as string])
@@ -342,7 +345,6 @@ const filesIn = (doc: Y.Doc): Map<string, string> =>
 /** What may put a line out of order. */
 const TURNED = "a turned line that cannot be gone by"
 const SWAPPED = "two lines that changed places, the other taken as moved"
-const REWORDED = "a removed and an added line taken as one rewording"
 
 /** The length of the longest order both lists have. */
 function common(a: string[], b: string[]): number {
@@ -391,18 +393,6 @@ function play(seed: number): Played | null {
   if (findBreaks(doc).length) return null
   // What is under a block somebody has moved went with it.
   for (const id of [...shifted]) if (stored(doc).has(id)) for (const child of under(doc, id)) shifted.add(child)
-  // New blocks that a block there at the read, moved by somebody, now comes right after: where one of them is a turned
-  // block, that parts it from where the old one was listed.
-  const [known, parted] = [new Set(read.blocks), new Set<string>()]
-  for (const id of shifted) {
-    if (!known.has(id) || !stored(doc).has(id)) continue
-    const list = entries(kids(stored(doc).get(parentOf(doc, id))!))
-    for (let i = list.findIndex((entry) => "value" in entry && entry.value === id) - 1; i >= 0; i--) {
-      const entry = list[i]
-      if (!("value" in entry) || known.has(entry.value)) break
-      parted.add(entry.value)
-    }
-  }
   const canvas = cardOf(read.markdown)
   const original = linesOf(canvas.page, read.page)
   const lines = original.map((line) => ({ ...line }))
@@ -484,8 +474,8 @@ function play(seed: number): Played | null {
   // Of two that changed places the text does not say which moved.
   const swapped = (line: Line): boolean =>
     line.id !== null && then.includes(line.id) && common(then.filter((id) => id !== line.id), now.filter((id) => id !== line.id)) === longest
-  // Turned by somebody, and not to be found: typed in as well, turned back, alike another, reworded by the writer, or
-  // parted from where it was by a line moved in. Its length is no matter: that is asked only of words to be changed.
+  // Turned by somebody, and not to be found: typed in as well, turned back, or alike another. Neither its length nor
+  // where it stands is a reason.
   const turned = (line: Line): boolean => {
     const old = original.find((other) => other.id === line.id)
     const block = line.id && !before.has(line.id) ? standsAs(line) : undefined
@@ -493,23 +483,12 @@ function play(seed: number): Played | null {
     const is = stored(doc).get(block)!
     const sameKind = (flavour(is) === "affine:list") === (old.marker !== "")
     const twin = original.filter((other) => other.body === old.body).length > 1
-    return String(is.get("prop:text") ?? "") !== old.body || sameKind || twin || line.body !== old.body || parted.has(block)
-  }
-  // A new line that stands as the block of a removed one: what is on one side of the old and the other of the new has crossed.
-  const reworded = lines.flatMap((line, at) => {
-    const block = line.id ? undefined : standsAs(line)
-    const from = original.findIndex((other) => other.id === block)
-    return block && before.has(block) && from >= 0 && !lines.some((other) => other.id === block) ? [{ from, at }] : []
-  })
-  const crossed = (line: Line): boolean => {
-    const i = original.findIndex((other) => other.id === line.id)
-    return i >= 0 && reworded.some(({ from, at }) => i < from !== lines.indexOf(line) < at)
+    return String(is.get("prop:text") ?? "") !== old.body || sameKind || twin
   }
   const kindOf = (line: Line): string | null => {
     // A swap first: it puts a turned line out of order however long that is.
     if (swapped(line)) return SWAPPED
-    if (turned(line)) return TURNED
-    return crossed(line) ? REWORDED : null
+    return turned(line) ? TURNED : null
   }
   const excused = (...involved: Line[]): boolean => {
     const kind = involved.map(kindOf).find((one) => one !== null)
@@ -522,10 +501,18 @@ function play(seed: number): Played | null {
     if (line.id || (n > 0 && line.tight && !line.marker)) return
     const made = standsAs(line)
     if (!made || before.has(made)) return
+    // Under the line it was written under or, that one gone, the nearest over it that stands.
+    let holder = is[n]
+    while (holder && !standsAs(holder) && !excused(holder)) holder = is[lines.indexOf(holder)]
+    const held = holder && standsAs(holder)
+    if (held && parentOf(doc, made) !== held && !excused(holder!)) fail("a new line is not under the line it was written under", line.body)
+    let nearest = true
     for (let k = n - 1; k >= 0; k--) {
-      // What is written after a line somebody has moved goes along with it.
-      if (shifted.has(lines[k].id!)) return
-      if (is[k] !== is[n] && lines[k] !== is[n]) continue
+      const beside = is[k] === is[n] || lines[k] === is[n]
+      // What is written after a line somebody has moved goes along with it, however deep that one was.
+      if ((nearest || beside) && shifted.has(lines[k].id!)) return
+      if (standsAs(lines[k])) nearest = false
+      if (!beside) continue
       const earlier = standsAs(lines[k])
       if (!earlier || earlier === made) continue
       const [from, to] = [order.indexOf(earlier), order.indexOf(made)]

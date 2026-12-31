@@ -18,8 +18,21 @@ function turn(doc: Y.Doc, words: string): void {
   const at = list.toArray().indexOf(idOf(block))
   const made = addBlock(doc, "affine:paragraph", { "prop:type": "text", "prop:text": textIn(block).clone() })
   doc.transact(() => {
+    kids(made).push(kids(block).toArray())
     list.insert(at, [idOf(made)])
     list.delete(at + 1, 1)
+    stored(doc).delete(idOf(block))
+  })
+}
+
+/** A line taken out, as the editor does it: what it held takes its place. */
+function takeOut(doc: Y.Doc, words: string): void {
+  const block = blockWith(doc, words)
+  const list = kids(holderOf(doc, idOf(block)))
+  const at = list.toArray().indexOf(idOf(block))
+  doc.transact(() => {
+    list.insert(at + 1, kids(block).toArray())
+    list.delete(at, 1)
     stored(doc).delete(idOf(block))
   })
 }
@@ -81,21 +94,122 @@ describe("neighbouring lines turned into another kind", () => {
     }
   })
 
-  it("does not take one for in place across a line that was there at the read", () => {
+  it("rewords a turned line that somebody has put elsewhere", () => {
     const doc = note(LIST)
     const was = read(doc)
     const one = person(doc)
     turn(one.doc, WORDS[1])
-    // The line below is moved up, to between the new block and where the old one was listed.
-    const third = idOf(blockWith(one.doc, WORDS[2]))
-    const list = kids(holderOf(one.doc, third))
+    const id = idOf(blockWith(one.doc, WORDS[1]))
+    const list = kids(holderOf(one.doc, id))
     one.doc.transact(() => {
-      list.delete(list.toArray().indexOf(third), 1)
-      list.insert(list.toArray().indexOf(idOf(blockWith(one.doc, WORDS[1]))) + 1, [third])
+      list.delete(list.toArray().indexOf(id), 1)
+      list.push([id])
     })
     one.send()
-    saveNote(doc, was, was.markdown.replace(WORDS[1], `${WORDS[1]}, and the brushes`), options)
-    const bare = shown(doc).map((line) => line.replace(/^- /, ""))
-    expect(bare.filter((line) => line.startsWith(WORDS[1])).sort()).toEqual([WORDS[1], `${WORDS[1]}, and the brushes`])
+    const now = `${WORDS[1]}, and the brushes`
+    saveNote(doc, was, was.markdown.replace(WORDS[1], now), options)
+    expect(bare(doc)).toEqual([WORDS[0], WORDS[2], now])
+  })
+})
+
+/** The lines without their markers, in order. */
+const bare = (doc: Y.Doc): string[] => shown(doc).map((line) => line.replace(/^- /, ""))
+const holderWords = (doc: Y.Doc, words: string): string => String(holderOf(doc, idOf(blockWith(doc, words))).get("prop:text") ?? "")
+
+const NESTED = `- ${WORDS[0]}\n  - ${WORDS[1]}\n    - ${WORDS[2]}`
+const TURNS = [[0], [1], [2], [0, 1], [1, 0], [1, 2], [2, 1], [0, 2], [2, 0], [0, 1, 2], [2, 1, 0], [1, 0, 2]].map((lines) => [lines] as const)
+
+describe("lines turned along with those they are under", () => {
+  it.each(TURNS)("rewords each where it is now, and leaves none twice: %j", (lines) => {
+    for (const line of lines) {
+      const doc = note(NESTED)
+      const was = read(doc)
+      turned(doc, [[...lines]])
+      const now = `${WORDS[line]}, and the brushes`
+      saveNote(doc, was, was.markdown.replace(WORDS[line], now), options)
+      expect(bare(doc)).toEqual(WORDS.map((words, i) => (i === line ? now : words)))
+      expect(flavour(blockWith(doc, now))).toBe("paragraph")
+    }
+  })
+
+  it.each(TURNS)("puts a new line under each, and after what each holds: %j", (lines) => {
+    for (const [i, words] of WORDS.entries()) {
+      const doc = note(NESTED)
+      const was = read(doc)
+      turned(doc, [[...lines]])
+      saveNote(doc, was, `${was.markdown}\n${"  ".repeat(i + 1)}- and then one more`, options)
+      expect(holderWords(doc, "and then one more")).toBe(words)
+      expect(bare(doc)).toEqual([...WORDS, "and then one more"])
+    }
+  })
+
+  it("rewords a turned line whose holder somebody has taken out", () => {
+    const doc = note(NESTED)
+    const was = read(doc)
+    const one = person(doc)
+    turn(one.doc, WORDS[1])
+    takeOut(one.doc, WORDS[0])
+    one.send()
+    const now = `${WORDS[1]}, and the brushes`
+    saveNote(doc, was, was.markdown.replace(WORDS[1], now), options)
+    expect(bare(doc)).toEqual([now, WORDS[2]])
+  })
+
+  it("does not bring back a line taken out from under a turned one", () => {
+    const doc = note(NESTED)
+    const was = read(doc)
+    const one = person(doc)
+    turn(one.doc, WORDS[0])
+    takeOut(one.doc, WORDS[1])
+    one.send()
+    saveNote(doc, was, `${was.markdown}\n\nA last line`, options)
+    expect(bare(doc)).toEqual([WORDS[0], WORDS[2], "A last line"])
+  })
+
+  it("puts what is new under the nearest line over it, where the one it was written under has gone", () => {
+    const doc = note(NESTED)
+    const was = read(doc)
+    const one = person(doc)
+    takeOut(one.doc, WORDS[1])
+    one.send()
+    saveNote(doc, was, `- ${WORDS[0]}\n  - ${WORDS[1]}\n    - and then one more\n    - ${WORDS[2]}`, options)
+    expect(holderWords(doc, "and then one more")).toBe(WORDS[0])
+  })
+
+  it("tells two short lines that say the same apart by where they stood", () => {
+    const doc = note("- milk\n- bread\n- milk")
+    const was = read(doc)
+    const one = person(doc)
+    turn(one.doc, "milk")
+    one.send()
+    saveNote(doc, was, "- milk\n  - oat\n- bread\n- milk", options)
+    expect(bare(doc)).toEqual(["milk", "oat", "bread", "milk"])
+  })
+})
+
+describe("a line taken out and another written", () => {
+  it.each([[[]], [[0]], [[0, 1, 2]]])("puts the new one where it was written, whoever turned what: %j", (lines) => {
+    const doc = note(LIST)
+    const was = read(doc)
+    turned(doc, [lines])
+    saveNote(doc, was, `- ${WORDS[1]}\n- ${WORDS[2]}\n- something else`, options)
+    // One somebody has turned was not the agent's to take out.
+    expect(bare(doc)).toEqual([...WORDS.slice(lines.length ? 0 : 1), "something else"])
+  })
+
+  it("is not one line reworded where they hang under different lines", () => {
+    const doc = note(LIST)
+    const was = read(doc)
+    turned(doc, [[2]])
+    saveNote(doc, was, `- ${WORDS[0]}\n- ${WORDS[1]}\n  - something else`, options)
+    expect(holderWords(doc, "something else")).toBe(WORDS[1])
+  })
+
+  it("is the same line where it stood", () => {
+    const doc = note(LIST)
+    const was = read(doc)
+    const id = idOf(blockWith(doc, WORDS[1]))
+    saveNote(doc, was, `- ${WORDS[0]}\n- something else\n- ${WORDS[2]}`, options)
+    expect(idOf(blockWith(doc, "something else"))).toBe(id)
   })
 })

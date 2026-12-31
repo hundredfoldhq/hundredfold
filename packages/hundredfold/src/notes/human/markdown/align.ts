@@ -22,6 +22,8 @@ export interface Alignment {
   pairs: Map<number, number>
   /** New items that are an old one somewhere else. */
   moved: Set<number>
+  /** New items taken for an old one of which they have next to no words: only because one of a kind went and one came. */
+  rewritten: Set<number>
 }
 
 const segmenter = new Intl.Segmenter(undefined, { granularity: "word" })
@@ -167,6 +169,10 @@ function score(was: Side, is: Side, inPlace: number): number {
   return 0.05 + 0.02 * inPlace + (0.01 * Math.min(a, b)) / Math.max(a, b, 1)
 }
 
+/** Whether the two have words and next to none in common. */
+const unlike = (was: Side, is: Side): boolean =>
+  was.item.key !== is.item.key && was.item.words !== "" && is.item.words !== "" && likeness(was.words, is.words) < 0.3
+
 /** For each place in a list, the nearest one before it that has a partner, as that partner, or -1. */
 function neighbours(length: number, partner: (index: number) => number | undefined, step: 1 | -1): number[] {
   const out = new Array<number>(length)
@@ -267,6 +273,21 @@ function outOfOrder(pairs: Map<number, number>): Set<number> {
   return moved
 }
 
+/** What has moved, where a block rewritten from end to end is never why one that says what it said counts as moved. */
+function movedOf(pairs: Map<number, number>, rewritten: Set<number>, length: number): Set<number> {
+  const moved = outOfOrder(new Map([...pairs].filter(([j]) => !rewritten.has(j))))
+  const stays = (j: number): number | undefined => (rewritten.has(j) || moved.has(j) ? undefined : pairs.get(j))
+  const after = neighbours(length, stays, -1)
+  let last = -1
+  for (let j = 0; j < length; j++) {
+    const old = pairs.get(j)
+    if (old === undefined || moved.has(j)) continue
+    if (rewritten.has(j) && (old < last || (after[j] >= 0 && old > after[j]))) moved.add(j)
+    else last = old
+  }
+  return moved
+}
+
 export function align(old: Item[], next: Item[]): Alignment {
   const [was, is] = [sides(old), sides(next)]
   const pairs = new Map<number, number>()
@@ -290,5 +311,6 @@ export function align(old: Item[], next: Item[]): Alignment {
   const right = is.filter((side) => !pairs.has(side.index))
   const found = left.length * right.length > MOST_PAIRS ? alikeInTurn(left, right) : inOrder(left, right, standing())
   for (const [i, j] of found) pairs.set(j, i)
-  return { pairs, moved: outOfOrder(pairs) }
+  const rewritten = new Set([...pairs].flatMap(([j, i]) => (unlike(was[i], is[j]) ? [j] : [])))
+  return { pairs, moved: movedOf(pairs, rewritten, next.length), rewritten }
 }

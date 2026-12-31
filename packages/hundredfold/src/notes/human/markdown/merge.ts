@@ -74,12 +74,26 @@ interface Merge {
   next: Flat
   pairs: Map<number, number>
   moved: Set<number>
+  rewritten: Set<number>
   /** The stored block each new item is, once it has one. */
   ids: Map<number, string>
   /** For each new item, the index of the one above it, or -1. */
   parents: number[]
   /** The blocks that nobody had moved before this merge began. */
   settled: Set<string>
+}
+
+/**
+ * A block rewritten from end to end is taken for the same one so that what is being typed in it stays. Where somebody
+ * has taken it out or turned it, and the new words were not written in its place, they are only new.
+ */
+function partRewritten(merge: Merge): void {
+  for (const j of merge.rewritten) {
+    const { id } = merge.old[merge.pairs.get(j)!].block
+    if (merge.context.tree.block(id!) || !(merge.moved.has(j) || reparented(merge, j))) continue
+    merge.pairs.delete(j)
+    merge.moved.delete(j)
+  }
 }
 
 const present = (merge: Merge, id: string | undefined): id is string =>
@@ -123,8 +137,8 @@ function climb(merge: Merge, from: string, holders: Set<string>): string | undef
   }
 }
 
-/** The block that stands for the line `k`: its own, or what somebody has turned that into. */
-function standing(merge: Merge, k: number): string | undefined {
+/** The block that stands for the line `k`: its own, or what somebody has turned that into, `anywhere` or only in its place. */
+function standing(merge: Merge, k: number, anywhere: boolean): string | undefined {
   const id = merge.ids.get(k)
   if (present(merge, id)) return id
   const i = merge.pairs.get(k)
@@ -132,7 +146,7 @@ function standing(merge: Merge, k: number): string | undefined {
   if (i === undefined || merge.moved.has(k) || reparented(merge, k)) return undefined
   const { id: gone, kind } = merge.old[i].block
   const { read, since } = merge.context
-  return turnedInto(since, read.texts[gone!]?.text ?? "", { gone: gone!, flavour: FLAVOURS[kind] })
+  return turnedInto(since, read.texts[gone!]?.text ?? "", { gone: gone!, flavour: FLAVOURS[kind] }, anywhere)
 }
 
 /** Whether it, and all it is under, are still listed where they were read. */
@@ -169,7 +183,7 @@ function following(merge: Merge, j: number): string | undefined {
   const moving = merge.ids.get(j)!
   for (let k = j + 1; k < merge.next.length; k++) {
     if (!merge.pairs.has(k) || merge.moved.has(k) || reparented(merge, k)) continue
-    const id = standing(merge, k)
+    const id = standing(merge, k, false)
     if (id === undefined || merge.context.tree.holds(moving, id)) continue
     // What a line was turned into stands where the line did.
     if (id !== merge.ids.get(k) || stillThere(merge, k)) return id
@@ -201,7 +215,7 @@ interface Around {
 function behind(merge: Merge, j: number, k: number, isNew: boolean, { above, holders, next }: Around): Move | undefined {
   const { tree } = merge.context
   const id = merge.ids.get(j)!
-  const line = standing(merge, k)
+  const line = standing(merge, k, isNew)
   if (line === undefined || tree.holds(id, line)) return undefined
   if (line === above) return () => tree.insert(id, above, 0)
   // A block that is there already does not follow one somebody else has dragged away: that one is no landmark.
@@ -233,14 +247,30 @@ function unled(merge: Merge, j: number, isNew: boolean, { above, holders, next }
   return () => tree.push(id, above ?? merge.container.lastHolder())
 }
 
+/** The block for a line that can hold others, where there is one. */
+function holding(merge: Merge, k: number): string | undefined {
+  const id = standing(merge, k, true)
+  const block = id === undefined ? undefined : merge.context.tree.block(id)
+  return block && flavourOf(block) !== FLAVOURS.code ? id : undefined
+}
+
+/**
+ * The block that `j` was written under, as what somebody may have turned it into. Where that has gone, what is new goes
+ * under the nearest one over it that is there.
+ */
+function over(merge: Merge, j: number, isNew: boolean): string | undefined {
+  let up = merge.parents[j]
+  while (isNew && up >= 0 && holding(merge, up) === undefined) up = merge.parents[up]
+  return up < 0 ? undefined : holding(merge, up)
+}
+
 /** Where the block written as `j` goes, or nothing when it has nowhere to. */
 function spot(merge: Merge, j: number, isNew: boolean): Move | null {
   const { tree } = merge.context
   const id = merge.ids.get(j)!
-  const up = merge.parents[j]
-  const above = present(merge, merge.ids.get(up)) ? merge.ids.get(up) : undefined
-  // What a block that is there already was put under has gone, or is now inside it.
-  if (!isNew && up >= 0 && (above === undefined || tree.holds(id, above))) return null
+  const above = over(merge, j, isNew)
+  // What it was put under is now inside it or, for a block that is there already, has gone.
+  if (above === undefined ? !isNew && merge.parents[j] >= 0 : tree.holds(id, above)) return null
   const holders = new Set(above === undefined ? merge.container.holders() : [above])
   const around = { above, holders, next: following(merge, j) }
   // From the line itself: one put back goes after what somebody turned it into.
@@ -274,7 +304,8 @@ function arrange(merge: Merge, gone: Set<number>): void {
       const read = merge.pairs.get(j)
       if (read !== undefined) merge.context.broughtBack.push({ was: merge.old[read].block.id!, now: made })
       place(merge, j, true)
-    } else if (merge.moved.has(j) || reparented(merge, j)) place(merge, j, false)
+      // One rewritten from end to end goes where a new one would.
+    } else if (merge.moved.has(j) || reparented(merge, j)) place(merge, j, merge.rewritten.has(j))
   })
 }
 
@@ -398,10 +429,11 @@ export function mergeBlocks(context: MergeContext, container: Container, before:
   const old = flatten(before).filter(({ block }) => block.id !== undefined)
   const next = flatten(after)
   const index = new Map(next.map(({ block }, j) => [block, j]))
-  const { pairs, moved } = align(old.map(item), next.map(item))
+  const { pairs, moved, rewritten } = align(old.map(item), next.map(item))
   const parents = next.map(({ parent }) => (parent ? index.get(parent)! : -1))
   const settled = unmoved(context, old)
-  const merge: Merge = { context, container, old, next, pairs, moved, parents, ids: new Map(), settled }
+  const merge: Merge = { context, container, old, next, pairs, moved, rewritten, parents, ids: new Map(), settled }
+  partRewritten(merge)
   const gone = changeKept(merge)
   arrange(merge, gone)
   context.leaving.push(() => takeOut(merge))
