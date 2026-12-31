@@ -155,7 +155,9 @@ function redactSpans(text: string, spans: Span[], moving: Span[] = []): string {
   const edits: Edit[] = [];
   let out = "";
   let last = 0;
-  for (const [from, to] of merged) {
+  for (const [from, end] of merged) {
+    // A mark stays where it ends a span: a later pass goes by it too.
+    const to = end - 1 > from && text[end - 1] === LINE_END_MARK ? end - 1 : end;
     out += text.slice(last, from);
     edits.push({ at: from, length: to - from, put: REDACTED_MARK.length, kept: 0, shift: out.length - from });
     out += REDACTED_MARK;
@@ -3801,6 +3803,8 @@ function replacedSpans(text: string, shown: string): Span[] {
  */
 function takesNextLine(line: string, taken: boolean): boolean {
   let at = line.length;
+  // The value before a marked line end still takes the line after it, as far as reading that line goes.
+  if (line.endsWith(LINE_END_MARK)) line = line.slice(0, (at -= 1));
   while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
   // `secret =x`: the `=` that opens the last word belongs to the name before it.
   const end = line[at] === "=" ? at + 1 : at;
@@ -3866,8 +3870,84 @@ function addedSpans(text: string): Span[] {
   return spans.sort((a, b) => a[0] - b[0]);
 }
 
+/**
+ * Stands before a line break that a JSON string writes, while the rules read the text. It is a space to them, so a
+ * value that they take up to a space ends at that break, and not at the first space on the lines after it.
+ */
+const LINE_END_MARK = "\u2003";
+/**
+ * What stands before the quote of a string in JSON, which has a written `\n` for a line break and nothing else: a
+ * key, a bracket, the string before it, or the start of the text. A shell's `--user=name:"` is none of these.
+ */
+const JSON_OPENS = /(?:^|[[{]|\\{0,7}"\s{0,8}[:,])\s{0,64}$/;
+const SECRET_OPTIONS = `(?:${SECRET_OPTION_NAME}|${LATE_OPTION_NAME})`;
+/** What stands before a value that a rule takes up to a space. */
+const BEFORE_OPEN_VALUE = new RegExp(
+  String.raw`(?:Bearer|Basic|x-api-key\s*:|${SECRET_OPTIONS}|--user|--proxy-user|${USER_FLAG})(?:=|${SPACE_OR_TAB}){1,16}$`,
+  "i",
+);
+/** Or such a value with its name in the same word. */
+const NAMED_OPEN_VALUE = new RegExp(String.raw`(?:x-api-key:|${SECRET_OPTIONS}=|${USER_FLAG}(?=[^:\s]{0,256}:))[^]`, "i");
+
+/** Whether `line`, a written line or the end of one, ends in such a value. */
+function endsInOpenValue(line: string): boolean {
+  let at = line.length;
+  // A quoted value goes back to its opening quote, over any spaces in it.
+  let quote = at;
+  while (quote > 0 && `\\"'`.includes(line[quote - 1])) quote -= 1;
+  if (/["']/.test(line.slice(quote))) {
+    const opening = line.slice(0, quote).lastIndexOf(line.slice(quote));
+    if (opening >= 0) at = opening;
+  }
+  while (at > 0 && !WHITESPACE.test(line[at - 1])) at -= 1;
+  if (at === line.length) return false;
+  return NAMED_OPEN_VALUE.test(line.slice(at)) || BEFORE_OPEN_VALUE.test(line.slice(Math.max(0, at - 96), at));
+}
+
+/**
+ * Where a line that a JSON string writes ends in a value: at a break with exactly the backslashes of that string. More
+ * are a continuation or a literal `\n`, as in a path, and in any other string `\n` may be two characters of the value.
+ */
+function openValueLineEnds(text: string): number[] {
+  const ends: number[] = [];
+  const open: string[] = [];
+  const isJson = new Map<string, boolean>();
+  let from = 0;
+  for (let i = skipTo(text, 0, QUOTE_ESCAPE_OR_BREAK); i < text.length; i = skipTo(text, i, QUOTE_ESCAPE_OR_BREAK)) {
+    if (text[i] === "\n") {
+      open.length = 0;
+      i += 1;
+      from = i;
+      continue;
+    }
+    const token = readQuote(text, i);
+    if (isWrittenBreak(text, token)) {
+      const string = open.at(-1);
+      if (string && isJson.get(string) && token.backslashes === Number.parseInt(string, 10) + 1 && endsInOpenValue(text.slice(from, i).replace(COLOUR_CODES, ""))) ends.push(i);
+      from = token.end + 1;
+    }
+    const depth = open.length;
+    readInto(open, text, i, token, undefined);
+    if (open.length > depth) isJson.set(token.key, token.quote === '"' && JSON_OPENS.test(text.slice(Math.max(0, i - 80), i)));
+    i = token.end;
+  }
+  return ends;
+}
+
+/** What `redact` makes of `text` when each such value ends at its written line break. */
+function atLineEnds(text: string, redact: (marked: string) => string): string {
+  const ends = /\\[nr]/.test(text) && !text.includes(LINE_END_MARK) ? openValueLineEnds(text) : [];
+  if (ends.length === 0) return redact(text);
+  const parts = [0, ...ends].map((from, i) => text.slice(from, ends[i]));
+  return redact(parts.join(LINE_END_MARK)).replaceAll(LINE_END_MARK, "");
+}
+
 export function redactText(input: string): string {
-  const text = String(input ?? "");
+  return atLineEnds(String(input ?? ""), redactMarked);
+}
+
+/** `redactText` over a text whose line ends are marked. */
+function redactMarked(text: string): string {
   const late = addedSpans(text);
   return hideLast(redactPart(text, [], [], late), late);
 }
@@ -4535,8 +4615,12 @@ function cutAt(cuttable: Cuttable, from: number, open: readonly string[], second
  * redacted once more as a whole, so a secret on a cut is still found.
  */
 export function redactLargeText(input: string): string {
-  const text = String(input ?? "");
-  if (text.length <= REDACT_CHUNK) return redactText(text);
+  return atLineEnds(String(input ?? ""), redactLargeMarked);
+}
+
+/** `redactLargeText` over a text whose line ends are marked. */
+function redactLargeMarked(text: string): string {
+  if (text.length <= REDACT_CHUNK) return redactMarked(text);
   const cuttable = hideFarValues(text.includes("PRIVATE KEY-----") ? redactPrivateKeys(text) : text);
   const withoutKeys = cuttable.text;
   const pieces: string[] = [];
