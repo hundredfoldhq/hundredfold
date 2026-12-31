@@ -425,6 +425,47 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
     });
   });
 
+  describe("writing into a chat that may not be read", () => {
+    const delivered = (sessionId: string): number =>
+      db.prepare("SELECT COUNT(*) FROM callback_deliveries WHERE target_session_id = ?").pluck().get(sessionId) as number;
+    const newTodo = async (): Promise<string> =>
+      (await call("POST", "/api/work-items", { title: "release", department: "platform" })).body.workItem.id as string;
+
+    it("is refused to a delegation that would land its task in the Todo's live chat", async () => {
+      const live = (await call("POST", "/api/delegations", { task: "a task", employee: "insider" }, asSession(chat()))).body;
+      markNote(db, live.sessionId, makeNote(db, { owner: OTHER }));
+      const before = delivered(live.sessionId);
+      const again = await call("POST", "/api/delegations", { task: "another task", employee: "insider", workItemId: live.workItemId }, asSession(chat()));
+      expect([again.status, again.body.code], JSON.stringify(again.body)).toEqual([409, "private_session"]);
+      expect(delivered(live.sessionId)).toBe(before);
+    });
+
+    // Only the operator tags a chat, and these notes are somebody else's.
+    it("finds no chat to tag in a comment, as for an id that names none", async () => {
+      const theirs = marked(makeNote(db, { owner: OTHER }));
+      const todo = await newTodo();
+      const tag = async (id: string): Promise<[number, string]> => {
+        const reply = await call("POST", `/api/work-items/${todo}/comments`, { body: `~${id} look here` });
+        const { id: _id, createdAt: _at, updatedAt: _edited, body: _body, ...rest } = reply.body.comment ?? {};
+        return [reply.status, JSON.stringify(rest)];
+      };
+      // An archived one too, which a tag the writer may deliver is refused for, saying why.
+      const archived = marked(makeNote(db, { owner: OTHER }));
+      registry.updateSession(archived, { archivedAt: new Date().toISOString() } as never);
+      for (const id of [theirs, archived]) expect(await tag(id.slice(0, 8))).toEqual(await tag("00000000"));
+      expect(delivered(theirs)).toBe(0);
+    });
+
+    it("is not done by a tag in a comment that is stored without a route asking", async () => {
+      const { addComment } = await import("../../work-items/comment-add.js");
+      const theirs = marked(makeNote(db, { owner: OTHER }));
+      const readable = chat();
+      const todo = await newTodo();
+      addComment({ workItemId: todo, body: `~${theirs.slice(0, 8)} and ~${readable.slice(0, 8)} look here`, author: "operator", authorKind: "operator" });
+      expect([delivered(readable), delivered(theirs)]).toEqual([1, 0]);
+    });
+  });
+
   describe("a run's words", () => {
     /** A scheduler run on the operator's calendar whose session is marked, with a block and a recorded change it gave a reason for. */
     async function markedRun(noteId: string) {
