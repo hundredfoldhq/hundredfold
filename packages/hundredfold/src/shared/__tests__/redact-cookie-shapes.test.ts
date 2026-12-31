@@ -289,7 +289,7 @@ describe("names and tokens after a colour code", () => {
     }
     expect(redactText(`${ESC}[32mcurl -U me:${VALUE} http://h.test${ESC}[0m\nok`)).toBe(`${ESC}[32mcurl -U [REDACTED] http://h.test${ESC}[0m\nok`);
     // Its `curl` is further back than one part of a long text reaches.
-    expect(redactLargeText(`${ESC}[32mcurl ${"-H a:b ".repeat(10_000)}-U me:${VALUE} h`)).not.toContain(VALUE);
+    for (const option of ["-U", "-vu"]) expect(redactLargeText(`${ESC}[32mcurl ${"-H a:b ".repeat(10_000)}${option} me:${VALUE} h`), option).not.toContain(VALUE);
   });
 
   it("have the whole of a long value hidden wherever a long text is cut", { timeout: 60_000 }, () => {
@@ -304,6 +304,25 @@ describe("names and tokens after a colour code", () => {
     }
     // Further from its name than a part is long, with a code between them.
     expect(redactLargeText(`${ESC}[32mpassword${ESC}[0m:${" ".repeat(40_000)}"${VALUE}"\nok`)).not.toContain(VALUE);
+  });
+
+  it("have both sides of a code inside a long value hidden wherever a long text is cut", { timeout: 60_000 }, () => {
+    const line = "step ok: compiled a module\n";
+    for (const name of ["password", "secret", "x-api-key"]) {
+      for (let lines = 700; lines <= 2_300; lines += 37) {
+        const value = `${"Zq9X".repeat(1_250)}${ESC}[0m${"Wv7K".repeat(1_250)}`;
+        const out = redactLargeText(`${ESC}[0m${line.repeat(lines)}${ESC}[32m${name}: ${value}\n${line.repeat(741)}after`);
+        expect(out, `${name} ${lines}`).not.toMatch(/Zq9X|Wv7K/);
+      }
+    }
+  });
+
+  it("are read in parts cut at any space too, which finds what a cut by the quotes does not", () => {
+    // A line's value over a chunk long: its quoted words are hidden by a part that starts after its name.
+    const value = `${"a".repeat(26_000)} it's "${"Wv7K".repeat(2_000)}" end`;
+    const out = redactLargeText(`${ESC}[32mpassword: ${value}\nok`);
+    // The line's tail past the last such part stays, as it did before the second reading.
+    expect(out.match(/Wv7K/g)?.length ?? 0).toBeLessThanOrEqual(312);
   });
 
   it("move on past a part that is shorter than the overlap", () => {
