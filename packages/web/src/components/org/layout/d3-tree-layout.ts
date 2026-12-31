@@ -1,7 +1,7 @@
 import { stratify, tree } from "d3-hierarchy"
 import type { Node, Edge } from "@xyflow/react"
 import type { Employee, OrgHierarchy } from "@/lib/api"
-import { DEPARTMENT_Z, NODE_W, NODE_H } from "./constants"
+import { DEPARTMENT_Z, NO_DEPARTMENT, NODE_W, NODE_H } from "./constants"
 export { NODE_W, NODE_H } from "./constants"
 
 // Tidy-tree spacing within a department subtree.
@@ -183,10 +183,12 @@ export function buildTreeLayout(
   const deptMembers = new Map<string, Employee[]>()
   for (const name of nodeIds) {
     const emp = empByName.get(name)
-    if (!emp || emp.rank === "executive" || !emp.department) continue
-    const list = deptMembers.get(emp.department) ?? []
+    if (!emp || emp.rank === "executive") continue
+    // The gateway leaves the department out where it is a private board the viewer is not on: the agent is still drawn.
+    const dept = emp.department || NO_DEPARTMENT
+    const list = deptMembers.get(dept) ?? []
     list.push(emp)
-    deptMembers.set(emp.department, list)
+    deptMembers.set(dept, list)
   }
   const blocks = [...deptMembers.entries()]
     .map(([dept, members]) => buildDeptBlock(dept, members))

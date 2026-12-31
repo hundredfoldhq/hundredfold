@@ -15,6 +15,7 @@ While the calendar is on, an agent can:
 - place, move, pin and remove work blocks
 - add Block time, Unavailable, fixed events and days off
 - make, change, pause and end [repeating Todos](calendar-repeating.md), and skip one
+- read, set and remove [what a Todo or a repeat comes after](calendar-planning.md#put-one-todo-after-another)
 - turn a Google event into a Todo, unlink it or ignore it
 - start a scheduler run, or plan again from now
 

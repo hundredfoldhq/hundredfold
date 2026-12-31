@@ -58,12 +58,37 @@ export function calendarsNamedIn(db: DatabaseType, body: unknown): string[] {
   return namesEvents(reply) || (memberIdOf(owner) !== undefined && givesWords(db, owner, reply)) ? [owner] : [];
 }
 
-/** The boards of the repeating Todos a reply carries: its `series`, and what a listed change to one was before and after. */
-export function seriesBoardsIn(body: unknown): string[] {
+interface Named { type?: unknown; id?: unknown; seriesId?: unknown; title?: unknown; private?: unknown }
+
+/**
+ * A repeat named with no board beside it: by an order (`EndRef`, calendar/orders/view.ts), or by its id and title, as a
+ * calendar lists what is held and the days to come. A withheld one has no title and says `private`.
+ */
+function collectNamedRepeats(value: unknown, found: Set<string>): void {
+  if (!value || typeof value !== "object") return;
+  const { type, id, seriesId, title, private: withheld } = value as Named;
+  if (type === "series" && typeof id === "string") found.add(id);
+  if (typeof seriesId === "string" && typeof title === "string" && title !== "" && withheld !== true) found.add(seriesId);
+  for (const entry of Object.values(value)) collectNamedRepeats(entry, found);
+}
+
+function namedRepeatBoards(db: DatabaseType, body: unknown): string[] {
+  const ids = new Set<string>();
+  collectNamedRepeats(body, ids);
+  if (ids.size === 0) return [];
+  return db.prepare("SELECT board FROM calendar_series WHERE id IN (SELECT value FROM json_each(?))").pluck().all(JSON.stringify([...ids])) as string[];
+}
+
+/**
+ * The boards of the repeating Todos a reply carries: its `series`, what a listed change to one was before and after, and
+ * those named elsewhere in it.
+ */
+export function seriesBoardsIn(db: DatabaseType, body: unknown): string[] {
   const { series, changes } = (body ?? {}) as { series?: unknown; changes?: unknown };
   const changed = (Array.isArray(changes) ? changes : []) as Array<{ entity?: unknown; before?: unknown; after?: unknown } | null>;
   const images = [series, ...changed.flatMap((change) => (change?.entity === "series" ? [change.before, change.after] : []))].flat() as Array<{ board?: unknown } | null | undefined>;
-  return images.flatMap((image) => (typeof image?.board === "string" ? [image.board] : []));
+  const carried = images.flatMap((image) => (typeof image?.board === "string" ? [image.board] : []));
+  return [...carried, ...namedRepeatBoards(db, body)];
 }
 
 const PROJECT_ID = /^prj_[0-9a-f]{12}$/;

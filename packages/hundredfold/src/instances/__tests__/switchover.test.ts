@@ -14,6 +14,7 @@ import { stampVersionInYaml } from "../../migrations/version-marker.js";
 import { OLD } from "../../shared/legacy/names.js";
 import { expectPosixMode } from "../../shared/test-support/posix-mode.js";
 import { readProcessIdentity } from "../../gateway/recorded-process.js";
+import { startStandInGateway, startStranger, stopStandIns } from "../../gateway/__tests__/helpers/stand-in-gateway.js";
 
 let root: string;
 let home: string;
@@ -182,8 +183,9 @@ describe("switching an instance over", () => {
 });
 
 describe("whether a gateway is running at the home", () => {
-  /** A live process that is not this one: the switch-over never counts its own pid. */
-  const pid = process.ppid;
+  let pid: number;
+  beforeEach(async () => { pid = await startStandInGateway(home); });
+  afterEach(stopStandIns);
   const refusal = async (): Promise<string[]> =>
     (await switchOver({ ...options, apply: true, gatewayRunning: undefined })).blockers.filter((reason) => reason.includes("a gateway is running"));
   const record = (value: object): void => write(path.join(home, "gateway.json"), JSON.stringify({ port: 8099, secret: "s", pid, ...value }));
@@ -194,7 +196,8 @@ describe("whether a gateway is running at the home", () => {
     expect(await refusal()).toHaveLength(1);
   });
 
-  it.skipIf(process.platform === "win32")("is not true of another process that holds the recorded pid", async () => {
+  it.skipIf(process.platform !== "linux")("is not true of another process that holds the recorded pid", async () => {
+    pid = await startStranger();
     record({ identities: { [pid]: "an earlier boot" } });
     write(path.join(home, "gateway.pid"), String(pid));
     expect(await refusal()).toEqual([]);

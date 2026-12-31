@@ -24,6 +24,8 @@ mod linux_media;
 mod linux_resize;
 #[cfg(target_os = "linux")]
 mod linux_snap;
+#[cfg(target_os = "linux")]
+mod linux_zoom;
 #[cfg(desktop)]
 mod local_gateway;
 #[cfg(desktop)]
@@ -425,6 +427,7 @@ pub fn run() {
                     linux_keys::install(&window);
                     linux_media::install(&window);
                     linux_resize::install(&window);
+                    linux_zoom::install(&window);
                     window_chrome::follow_full_screen(&window);
                     linux_snap::follow(&window);
                     if page_rounds_corners {

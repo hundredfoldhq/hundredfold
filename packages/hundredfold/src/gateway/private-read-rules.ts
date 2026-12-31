@@ -24,7 +24,11 @@ export type ReadRule =
    * the reader may read (projects-api.ts, departments-api.ts) and recorded against a session that is handed them.
    */
   | "projects"
-  /** Names, counts, settings or the caller's own: nothing on a Todo or in a session. */
+  /**
+   * Names, counts, settings or the caller's own: nothing on a Todo or in a session. A private board is still named to nobody
+   * who is not on it (private-board-hidden-owner.test.ts asks every one of these routes), but where the configuration names it:
+   * `/api/config` and `/api/hooks` answer what is written there, which an owner reads to change it.
+   */
   | "no-content"
   /** Files, logs and app data, which the gateway cannot sort by board (docs/private-boards.md). */
   | "not-enforced"

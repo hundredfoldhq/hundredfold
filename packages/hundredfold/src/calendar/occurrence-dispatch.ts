@@ -1,5 +1,8 @@
 import type { Database as DatabaseType } from "better-sqlite3";
-import { armDispatchSchedule, disarmDispatchSchedule, notifyDispatchScheduleChanged, readDispatchArm, scheduledDispatchOf, type DispatchArm } from "../work-items/dispatch-schedule.js";
+import {
+  armDispatchSchedule, armedDispatchOf, disarmDispatchSchedule, dispatchViewOf, notifyDispatchScheduleChanged, readDispatchArm, scheduledDispatchOf,
+  type DispatchArm,
+} from "../work-items/dispatch-schedule.js";
 import { appendWorkItemEvent } from "../work-items/store.js";
 
 /** A dispatch a close dropped, and the event that said so. */
@@ -31,16 +34,26 @@ export function dropOccurrenceDispatch(db: DatabaseType, todoId: string, actor: 
 /**
  * The close of a Todo was undone: if a repeating Todo made it, its occurrence is open again as it was, and the start the
  * close dropped is armed again. Nobody opened it again, so `reopened_at` is left alone: the calendar still skips it when
- * its time is over.
+ * its time is over. With `notBefore`, a start that had come by then stays off and the Todo says so, so that nobody is
+ * started by the undo itself; a later change to the repeat may still arm it.
  */
-export function restoreOccurrence(db: DatabaseType, todoId: string, dropped: DroppedDispatch | undefined, actor: string): void {
+export function restoreOccurrence(db: DatabaseType, todoId: string, dropped: DroppedDispatch | undefined, actor: string, notBefore?: string): void {
   db.prepare("UPDATE calendar_occurrences SET closed_at = NULL, outcome = NULL WHERE todo_id = ?").run(todoId);
   if (!dropped || readDispatchArm(db, todoId)) return;
   armDispatchSchedule(db, todoId, dropped.armedBy, dropped.userId, new Date(dropped.createdAt));
-  const armed = scheduledDispatchOf(db, todoId);
-  if (armed) {
+  const armed = armedDispatchOf(db, todoId);
+  if (armed && notBefore !== undefined && Date.parse(armed.at) <= Date.parse(notBefore)) {
+    disarmDispatchSchedule(db, todoId);
     appendWorkItemEvent({
-      workItemId: todoId, kind: "dispatch_scheduled", actor, detail: { ...armed, undoes: dropped.eventId }, versionEffect: "companion",
+      workItemId: todoId, kind: "dispatch_schedule_skipped", actor: dropped.armedBy, versionEffect: "companion",
+      detail: {
+        at: armed.named, by: dropped.armedBy, afterChange: true, undoes: dropped.eventId,
+        reason: "its start had already come when the Todo was brought back, so nobody is started now; press Dispatch to start it",
+      },
+    });
+  } else if (armed) {
+    appendWorkItemEvent({
+      workItemId: todoId, kind: "dispatch_scheduled", actor, detail: { ...dispatchViewOf(armed), undoes: dropped.eventId }, versionEffect: "companion",
     });
   }
   notifyDispatchScheduleChanged();

@@ -2,7 +2,7 @@ import type { Database as DatabaseType } from "better-sqlite3";
 import { readConnection } from "./google/connections.js";
 import { armedDispatchOf } from "../work-items/dispatch-schedule.js";
 import { HUMAN_ASSIGNEE_EXPR_SQL } from "../work-items/todo-people.js";
-import { plannedPreviews } from "./snapshot.js";
+import { plannedPreviews, shownPreviews } from "./snapshot.js";
 import { placementView, type PlacementView } from "./read.js";
 import { FAIL_REASON_SQL, type CalendarRun } from "./runs/store.js";
 import { periodEndDues } from "./series-due.js";
@@ -140,7 +140,9 @@ function unscheduled(db: DatabaseType, owner: string, placed: PlacementView) {
     .filter((row) => !placed.held.has(row.todoId))
     .map((row) => ({
       todoId: row.todoId, title: row.title, dueAt: row.dueAt, estimateKind: row.estimateKind,
-      remainingMin: remainingMinutes(row), reason: placed.unplaced.get(row.todoId) ?? null,
+      remainingMin: remainingMinutes(row), reason: placed.unplaced.get(row.todoId)?.why ?? null,
+      // Ids here; the reply names them for each reader.
+      ...(placed.unplaced.get(row.todoId)?.waitsFor ? { waitsFor: placed.unplaced.get(row.todoId)!.waitsFor } : {}),
     }))
     .filter((row) => row.remainingMin !== 0);
 }
@@ -175,7 +177,9 @@ function syncState(db: DatabaseType, owner: string) {
  */
 function previews(query: Omit<PreviewQuery, "lastDate">, range: Range, zone: string) {
   const { first, last } = previewDays(range.from, range.to, zone);
-  return seriesPreviews({ ...query, lastDate: last, planned: () => plannedPreviews(query.db, query.owner, query.config, query.now) }).filter((preview) => preview.date >= first);
+  const found = seriesPreviews({ ...query, lastDate: last, planned: () => plannedPreviews(query.db, query.owner, query.config, query.now) });
+  // Which are dropped is asked before the range is cut: a day goes with one it must come after, which may be before the range.
+  return shownPreviews(query.db, query.owner, query.config, query.now, found).filter((preview) => preview.date >= first);
 }
 
 /** The `GET /api/calendar` body. */
