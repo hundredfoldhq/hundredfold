@@ -12,6 +12,7 @@ import {
   insertText,
   linkCopies,
   live,
+  markOn,
   plain,
   snapshot,
   spanIds,
@@ -529,7 +530,7 @@ export function revertFormatting(context: UndoContext): void {
     const { key, before, after } = group[0]
     if (isDeepStrictEqual(before, after)) continue
     const found = [...context.locate(group.map((mark) => context.follow(mark.id))).values()]
-    const holds = (unit: Found, value: unknown) => isDeepStrictEqual(unit.attributes[key] ?? null, value)
+    const holds = (unit: Found, value: unknown) => isDeepStrictEqual(markOn(unit.attributes, key), value)
     for (const unit of found) {
       if (!holds(unit, after) && !holds(unit, before)) {
         context.leave(context.blockOf(unit.seq as Y.AbstractType<unknown>), "setting")

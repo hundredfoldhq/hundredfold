@@ -358,3 +358,19 @@ describe("words forwarded past a join that the same change goes on to move", () 
     closeWorld(s.world)
   })
 })
+
+describe("a mark named like something every object has", () => {
+  it.each(["constructor", "toString"])("is recorded and undone as any other: %s", (key) => {
+    const s = scene()
+    s.history.push(recording(s.world, s.ben, () => s.ben.store.spaceDoc.transact(() => {
+      const text = s.ben.store.spaceDoc.getMap<Y.Map<unknown>>("blocks").get("b1")!.get("prop:text") as Y.Text
+      text.format(0, 3, { [key]: 1 })
+    })))
+    const record = stored(s.history[0])
+    expect(record.steps.flatMap((step) => step.marks).map(({ key, before, after }) => [key, before, after]))
+      .toEqual([[key, null, 1]])
+    undoChange(s.world.server, record, [], {})
+    expect(textIn(s, "b1").toDelta()).toEqual([{ insert: "hello" }])
+    closeWorld(s.world)
+  })
+})

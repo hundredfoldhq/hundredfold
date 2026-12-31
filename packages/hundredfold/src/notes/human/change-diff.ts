@@ -11,6 +11,7 @@ import {
   entry,
   idsIn,
   itemValue,
+  markOn,
   runsOf,
   snapshot,
   unitKey,
@@ -232,8 +233,8 @@ export function marksOf(kept: SequenceDiff["kept"]): Mark[] {
   for (const { old, now } of kept) {
     if (old.attributes === now.attributes) continue
     for (const key of new Set([...Object.keys(old.attributes), ...Object.keys(now.attributes)])) {
-      const before = old.attributes[key] ?? null
-      const after = now.attributes[key] ?? null
+      const before = markOn(old.attributes, key)
+      const after = markOn(now.attributes, key)
       if (!isDeepStrictEqual(before, after)) addMark(marks, now, key, before, after)
     }
   }

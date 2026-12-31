@@ -54,6 +54,10 @@ export function visibleAfter(tr: Y.Transaction): Visible {
 /** A map entry's value, which is the last one its item holds. */
 export const itemValue = (item: Y.Item): unknown => item.content.getContent()[item.length - 1]
 
+/** The mark `key`, or null. Only one that is there: a mark's name can be that of something every object has. */
+export const markOn = (attributes: Attributes, key: string): unknown =>
+  (Object.hasOwn(attributes, key) ? attributes[key] : null) ?? null
+
 function formatted(attributes: Attributes, format: Y.ContentFormat): Attributes {
   const next = { ...attributes }
   if (format.value === null) delete next[format.key]
