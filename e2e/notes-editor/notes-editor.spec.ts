@@ -968,7 +968,6 @@ test('every menu, toolbar and drag preview of a canvas opens inside the places t
   }
   await page.locator('edgeless-shape-tool-button').click({ position: { x: 20, y: 10 } })
   await expect(page.locator('edgeless-slide-menu edgeless-tool-icon-button').first()).toBeVisible()
-  await page.locator('edgeless-slide-menu edgeless-tool-icon-button').first().hover()
   await page.keyboard.press('Escape')
   await dragOut(page, page.locator('edgeless-shape-tool-button'), [600, 400], async () => {
     // What is dragged comes with a `<style>` of its own, which is held like the rest.
