@@ -423,10 +423,10 @@ index b48b07134effc0facde8ae660f58b4f6598da818..d7b6910d683bc1eea7fca7295b681180
        this.editor.disposables.addFromEvent(rootElement, 'click', this._onClick);
      }
 diff --git a/src/inline/services/render.ts b/src/inline/services/render.ts
-index 0626ce347a78605fcdd19ea2d8d615746c896210..37fee082f1661af5dab3c374b127d23fa884e981 100644
+index 0626ce347a78605fcdd19ea2d8d615746c896210..147979ecc3a74abdce1c6e3f206d659e97c7bb83 100644
 --- a/src/inline/services/render.ts
 +++ b/src/inline/services/render.ts
-@@ -25,6 +25,12 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+@@ -25,10 +25,17 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
        );
      }
  
@@ -439,7 +439,22 @@ index 0626ce347a78605fcdd19ea2d8d615746c896210..37fee082f1661af5dab3c374b127d23f
      this.render();
  
      const inlineRange = this.editor.inlineRange$.peek();
-@@ -74,6 +80,12 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+-    if (!inlineRange || transaction.local) return;
++    // The caret follows what others change, and what is undone or done again here.
++    if (!inlineRange || (transaction.local && !(transaction.origin instanceof Y.UndoManager))) return;
+ 
+     const lastStartRelativePosition = this.editor.lastStartRelativePosition;
+     const lastEndRelativePosition = this.editor.lastEndRelativePosition;
+@@ -50,7 +57,7 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+ 
+     const startIndex = absoluteStart?.index;
+     const endIndex = absoluteEnd?.index;
+-    if (!startIndex || !endIndex) return;
++    if (startIndex === undefined || endIndex === undefined) return;
+ 
+     const newInlineRange: InlineRange = {
+       index: startIndex,
+@@ -74,6 +81,12 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
      });
    };
  
@@ -452,7 +467,7 @@ index 0626ce347a78605fcdd19ea2d8d615746c896210..37fee082f1661af5dab3c374b127d23f
    private _rendering = false;
    get rendering() {
      return this._rendering;
-@@ -83,6 +95,7 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
+@@ -83,6 +96,7 @@ export class RenderService<TextAttributes extends BaseTextAttributes> {
      if (!this.editor.rootElement) return;
  
      this._rendering = true;

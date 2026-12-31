@@ -687,6 +687,8 @@ Chromium, Firefox and WebKit (composition through a real input-method call in Ch
 - A list item made a heading or a quote by typing keeps its words and the items under it.
 - A word being typed with an input method is kept when somebody else edits the same line.
 - A note copied as plain text has the words of its tables, a row to a line, a tab between cells.
+- The undo keys undo and redo (the editor was never told to listen to its own history), and the caret goes with the
+  change.
 - Undo and Redo are buttons where there is no keyboard (`routes/notes/undo-redo.tsx`), for the page to place. Either
   ends a composition first, so that it takes back the word being typed and typing goes on.
 

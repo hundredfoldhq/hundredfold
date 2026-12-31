@@ -161,7 +161,6 @@ function historyOf(store: Store, host: HTMLElement, readOnly: boolean, mounted: 
       composition.finish()
       store.redo()
     },
-    // Asked of the undo manager itself: what the store says of it lags behind.
     canUndo: () => open() && (composition.holds() || undoManager.canUndo()),
     canRedo: () => open() && undoManager.canRedo(),
     onHistory(listener) {

@@ -116,6 +116,76 @@ test('a table copied as plain text has its rows and columns in the order it show
   await expect.poll(() => page.evaluate(() => (window as { copied?: string }).copied)).toContain('June\tHall\tFit the shelves\nDone by\tRoom\tWork\nMay\tKitchen\tPaint the walls')
 })
 
+const texts = (page: Page) => page.evaluate(() => (window as unknown as { notesEditor: { texts(): { insert: string }[][] } }).notesEditor.texts().map((deltas) => deltas.map((one) => one.insert).join('')))
+
+test('the undo keys take back one step at a time, and do it again', async ({ page }) => {
+  await open(page, '?empty=1')
+  await page.locator('affine-paragraph rich-text').last().click()
+  for (const word of ['one ', 'two ', 'three']) {
+    await page.keyboard.type(word, { delay: 10 })
+    await page.waitForTimeout(900)
+  }
+  for (const left of ['one two ', 'one ', '']) {
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(() => outline(page)).toEqual([`paragraph:text ${left}`])
+  }
+  await page.keyboard.press('ControlOrMeta+Shift+Z')
+  await expect.poll(() => outline(page)).toEqual(['paragraph:text one '])
+})
+
+for (const [where, block, words] of [
+  ['a table cell', 'affine-table rich-text', 'Kitchen'],
+  ['a code block', 'affine-code rich-text', 'const area'],
+] as const) {
+  test(`the undo keys take back what was typed in ${where}, and that only`, async ({ page }) => {
+    await open(page, '')
+    await page.locator('rich-text', { hasText: 'who is doing' }).click()
+    await page.keyboard.press('End')
+    await page.keyboard.type(' Soon.', { delay: 10 })
+    await page.waitForTimeout(900)
+    // Clicked until the caret is there: the first click out of a paragraph into a table cell does not leave one.
+    await expect
+      .poll(async () => {
+        await page.locator(block, { hasText: words }).first().click()
+        await page.waitForTimeout(500)
+        return page.evaluate(() => document.activeElement !== document.body)
+      })
+      .toBe(true)
+    await page.keyboard.press('End')
+    await page.keyboard.type('zz', { delay: 10 })
+    await expect.poll(async () => (await texts(page)).join()).toContain('zz')
+    await page.waitForTimeout(900)
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(async () => (await texts(page)).join()).not.toContain('zz')
+    await page.waitForTimeout(300)
+    expect((await texts(page)).join()).toContain('doing it. Soon.')
+  })
+}
+
+test('after an undo, and a redo, typing goes where the change was', async ({ page }) => {
+  await open(page, '?empty=1')
+  await page.locator('affine-paragraph rich-text').last().click()
+  await page.keyboard.type('Water the plants', { delay: 10 })
+  for (let i = 0; i < ' the plants'.length; i++) await page.keyboard.press('ArrowLeft')
+  await page.waitForTimeout(900)
+  await page.keyboard.type('zzz', { delay: 10 })
+  await page.waitForTimeout(900)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => outline(page)).toEqual(['paragraph:text Water the plants'])
+  await page.waitForTimeout(300)
+  await page.keyboard.type('qq', { delay: 10 })
+  await expect.poll(() => outline(page)).toEqual(['paragraph:text Waterqq the plants'])
+  // And an undone change done again takes the caret to the end of what came back.
+  await page.waitForTimeout(900)
+  await page.keyboard.press('ControlOrMeta+z')
+  await expect.poll(() => outline(page)).toEqual(['paragraph:text Water the plants'])
+  await page.keyboard.press('ControlOrMeta+Shift+Z')
+  await expect.poll(() => outline(page)).toEqual(['paragraph:text Waterqq the plants'])
+  await page.waitForTimeout(300)
+  await page.keyboard.type('!', { delay: 10 })
+  await expect.poll(() => outline(page)).toEqual(['paragraph:text Waterqq! the plants'])
+})
+
 const button = (page: Page, name: 'Undo' | 'Redo') => page.getByRole('button', { name, exact: true })
 
 test.describe('on a phone', () => {
