@@ -9,6 +9,10 @@ import {
 import {
   addBlock, addNoteRow, addParagraph, AGENT, blocks, children, loaded, onDisk, Page, PERSON, plain, textOf, writeStart,
 } from "./live-world.js"
+import { ChangeRecorder } from "../change-record.js"
+import { takenOut } from "../taken-out.js"
+
+vi.mock("../taken-out.js", () => ({ takenOut: vi.fn(() => ({ late: [], unseen: new Set() })) }))
 
 let db: ReturnType<typeof initDb>
 let live: LiveNotes
@@ -476,6 +480,48 @@ describe("the step for words that arrive late", () => {
     textOf(page.doc, "first").insert(0, "new ")
     note.apply(Y.encodeStateAsUpdate(page.doc), PERSON)
     expect(seen).toEqual([{ words: ["abcdef"], cut: [] }, { words: ["Z"], cut: ["bcd"] }, { words: ["new "], cut: [] }])
+  })
+
+  it("asks what a page's update took out before recording it, and passes both halves of the answer on", async () => {
+    const answer = { late: ["a word"], unseen: new Set(["1,2"]) }
+    const given: unknown[] = []
+    live.close()
+    live = createLiveNotes(db, { afterUpdate: ({ taken }) => void given.push(taken) })
+    const { note, page } = await fresh()
+    const add = vi.spyOn(ChangeRecorder.prototype, "add")
+    vi.mocked(takenOut).mockClear().mockReturnValueOnce(answer)
+    page.send(note, type("typed"))
+    expect(takenOut).toHaveBeenCalledTimes(1)
+    expect(vi.mocked(takenOut).mock.invocationCallOrder[0]).toBeLessThan(add.mock.invocationCallOrder[0])
+    expect(add.mock.calls[0][1]).toMatchObject({ unseen: answer.unseen })
+    expect(given).toEqual([answer])
+    add.mockRestore()
+  })
+
+  it("is run for an update that only deletes, and not for one sent again", async () => {
+    let runs = 0
+    live.close()
+    live = createLiveNotes(db, { afterUpdate: () => void runs++ })
+    const { note, page } = await fresh()
+    page.send(note, type("typed"))
+    page.send(note, (doc) => textOf(doc, "first").delete(0, 2))
+    expect(runs).toBe(2)
+    note.apply(Y.encodeStateAsUpdate(page.doc), PERSON)
+    expect(runs).toBe(2)
+  })
+
+  it("does not lose the update when what it took out cannot be asked", async () => {
+    let runs = 0
+    live.close()
+    live = createLiveNotes(db, { afterUpdate: () => void runs++ })
+    const { id, note, page } = await fresh()
+    vi.mocked(takenOut).mockImplementationOnce(() => {
+      throw new Error("broken")
+    })
+    expect(page.send(note, type("safe"))[0]).toHaveProperty("seq")
+    await pass(250)
+    expect(textOf(onDisk(db, id), "first").toString()).toBe("safe")
+    expect(runs).toBe(0)
   })
 
   it("does not lose the update when it fails", async () => {

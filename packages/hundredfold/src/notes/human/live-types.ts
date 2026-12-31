@@ -7,6 +7,9 @@
 import type * as Y from "yjs"
 import type { Span, ChangeRecord, Left } from "./change-types.js"
 import type { Stated } from "./change-record.js"
+import type { Taken } from "./taken-out.js"
+
+export type { Taken }
 
 /**
  * Who made something, as the caller knows it: from the connection, the signed-in account or the chat. It is never read
@@ -131,7 +134,7 @@ export interface Listener {
 /* ── Words that arrive late (T026) ────────────────────────────────────────── */
 
 /**
- * Run after each page update that added something, in the same turn, so that what it writes reaches the disk in the same
+ * Run after each page update that changed something, in the same turn, so that what it writes reaches the disk in the same
  * transaction as the update. Its writes go through the same check as any other, are on the disk before listeners hear of
  * them, and are hidden from history, with the copies they state, so that an undo follows them.
  */
@@ -161,6 +164,8 @@ export interface Arrived {
   update: Uint8Array
   /** The units it added. Only these are words that may be moved. */
   added: Span[]
+  /** What it took out that its sender had not seen, asked while the words were still there. */
+  taken: Taken
   by: Author
   /**
    * What has been done to the note and is still kept, oldest first, the changes still being made included, each with who

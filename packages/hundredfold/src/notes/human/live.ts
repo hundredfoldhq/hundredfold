@@ -28,6 +28,7 @@ import type {
   Aftermath, AfterUpdate, Applied, Arrival, Author, Listener, LiveNote, LiveNotes, Recorded, Refusal, Written,
 } from "./live-types.js"
 import { findBreaks, repairTree, stillBroken, type Break } from "./repair.js"
+import { takenOut, type Taken } from "./taken-out.js"
 
 export type * from "./live-types.js"
 
@@ -74,9 +75,24 @@ interface Held {
 interface Done {
   seq: number
   added: Span[]
-  /** For the step for late words: the part of the update that was new, and its record, still open. */
-  late?: { update: Uint8Array; recorder: ChangeRecorder }
+  /** The note is not as it was: an update sent again changes nothing. */
+  changed: boolean
+  late?: Late
 }
+
+/**
+ * What the step for late words will be given: the part of the update that was new, what it took out unseen, and its
+ * record, still open. `failed` once any of that could not be had.
+ */
+interface Late {
+  update: Uint8Array
+  taken: Taken
+  recorder: ChangeRecorder
+  failed?: boolean
+}
+
+/** The recorder takes `unseen` once the module for late words is here. */
+type RecordOptions = NonNullable<Parameters<ChangeRecorder["add"]>[1]> & { unseen?: ReadonlySet<string> }
 
 type Admitted = Done | { waiting: true } | { refused: Refusal }
 
@@ -351,10 +367,10 @@ class Note {
     if (fit === "waits") return { waiting: true }
     const late = this.watchFor(source, update)
     // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
-    const applied = this.integrateRecorded(update, late?.recorder, fit === "new" && !!source.page?.oneAction)
+    const applied = this.integrateRecorded(update, late, fit === "new" && !!source.page?.oneAction)
     const refused = this.settle(applied, source)
-    if (!refused) return { seq: this.seq, added: applied.added, late }
-    late?.recorder.close()
+    if (!refused) return { seq: this.seq, added: applied.added, changed: applied.made.length > 0, late }
+    if (late) this.closeRecord(late)
     return { refused }
   }
 
@@ -368,14 +384,30 @@ class Note {
     return problem
   }
 
-  /** `integrate`, with each of its transactions given to the recorder, the first with the mark. */
-  private integrateRecorded(update: Uint8Array, recorder: ChangeRecorder | undefined, marked: boolean): Integrated {
-    if (!recorder) return integrate(this.doc, update)
-    let oneAction = marked
+  /**
+   * `integrate`, with each of its transactions given to the recorder. The first is the update itself: only it carries
+   * the page's mark, and what it took out unseen is asked before the recorder has it. A fault in either gives up the
+   * step for late words, never the update.
+   */
+  private integrateRecorded(update: Uint8Array, late: Late | undefined, marked: boolean): Integrated {
+    if (!late) return integrate(this.doc, update)
+    let first = true
     return integrate(this.doc, update, (tr) => {
-      recorder.add(tr, { oneAction })
-      oneAction = false
+      const own = first
+      first = false
+      if (late.failed) return
+      late.failed = true
+      this.guard("Recording an update for words that arrive late", () => {
+        if (own) late.taken = takenOut(tr, update)
+        const options: RecordOptions = { oneAction: own && marked, unseen: own ? late.taken.unseen : undefined }
+        late.recorder.add(tr, options)
+        late.failed = false
+      })
     })
+  }
+
+  private closeRecord({ recorder }: Late): void {
+    this.guard("Closing the record of an update", () => void recorder.close())
   }
 
   private fit(update: Uint8Array): ReturnType<typeof fitOf> | "unreadable" {
@@ -387,9 +419,10 @@ class Note {
   }
 
   /** For a page's update, when there is a step for late words: what it will be given. */
-  private watchFor(source: Source, update: Uint8Array): Done["late"] {
+  private watchFor(source: Source, update: Uint8Array): Late | undefined {
     if (!source.page || !this.options.afterUpdate) return undefined
-    return { update: Y.diffUpdate(update, Y.encodeStateVector(this.doc)), recorder: new ChangeRecorder() }
+    const taken: Taken = { late: [], unseen: new Set() }
+    return { update: Y.diffUpdate(update, Y.encodeStateVector(this.doc)), taken, recorder: new ChangeRecorder() }
   }
 
   /**
@@ -470,7 +503,7 @@ class Note {
     const result = work(copy)
     const admitted = made.length
       ? this.admit(Y.mergeUpdates(made), { ...source, code: true })
-      : { seq: this.seq, added: [] }
+      : { seq: this.seq, added: [], changed: false }
     return { admitted, result }
   }
 
@@ -545,19 +578,21 @@ class Note {
   }
 
   /**
-   * The step for words that arrive late. Not run for an update that added nothing, so that nothing is moved twice. Its
-   * failure never costs the update, which is in already.
+   * The step for words that arrive late. Not run for an update that changed nothing, so that nothing is moved twice.
+   * Its failure never costs the update, which is in already.
    */
-  private arrived(by: Author, { added, late }: Done): void {
+  private arrived(by: Author, { added, changed, late }: Done): void {
     if (!late) return
-    if (added.length && !this.gone) this.guard("Moving words that arrived late", () => this.moveLate(by, added, late))
-    late.recorder.close()
+    if (changed && !late.failed && !this.gone) {
+      this.guard("Moving words that arrived late", () => this.moveLate(by, added, late))
+    }
+    this.closeRecord(late)
   }
 
-  private moveLate(by: Author, added: Span[], { update, recorder }: NonNullable<Done["late"]>): void {
+  private moveLate(by: Author, added: Span[], { update, taken, recorder }: Late): void {
     const records = (): Recorded[] => [{ by, record: recorder.record() }]
     const aftermath: Aftermath | undefined = this.options.afterUpdate!(
-      { noteId: this.id, doc: this.doc, update, added, by, records })
+      { noteId: this.id, doc: this.doc, update, added, taken, by, records })
     if (!aftermath) return
     for (const { by: writer, write } of aftermath.writes) {
       const { admitted } = this.commit({ by: writer, unbounded: true }, write)
