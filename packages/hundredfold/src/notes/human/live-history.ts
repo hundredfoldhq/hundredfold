@@ -3,6 +3,7 @@
  * changed, taking a change back, restoring a version, and what happens before somebody is given access. Everything here
  * that touches the document is done in the note's turn. WHO MAY DO ANY OF IT IS NOT DECIDED HERE: `may` asks `access.ts`.
  */
+import { logger } from "../../shared/logger.js"
 import {
   dismissUnplaced, documentNumber, lastStart, listChanges, listedChange, listVersions, newId, replaceStored, undoRows,
   unplacedFor, versionState, type HistoryWrite, type Kind, type VersionState,
@@ -69,10 +70,11 @@ export class HistoryNote extends Note {
     const person = nameOf(by)
     const away = this.shared.guard.refusal(person, this.id)
     if (away === "spent") return { refused: "spent" }
-    if (away === "closed") return this.run(() => this.cutClosed(give))
-    const outcome = await this.whenSettled(person, () => this.cutNow(person, give))
+    const closed = () => this.answering(() => this.cutClosed(person, give))
+    let outcome = away === "closed" ? await closed() : await this.whenSettled(person, () => this.cutNow(person, give))
+    if (away !== "closed" && "refused" in outcome && outcome.refused === "closed") outcome = await closed()
     if ("thrown" in outcome) throw outcome.thrown
-    return "refused" in outcome && outcome.refused === "closed" ? this.run(() => this.cutClosed(give)) : outcome
+    return outcome
   }
 
   /** The changes end, the marks that mark nothing go, what is left is kept as a version, and only then `give`. */
@@ -83,18 +85,20 @@ export class HistoryNote extends Note {
     if (tidied.made.length) this.commit(tidied, tidied.made, undefined)
     const since = this.afterEveryChange()
     if (!(await this.keepVersion(person, true, since))) return { refused: "busy" }
-    // To connect once a note records its files: bring that list up to date here, after the tidying and right before
-    // access is given. If that fails it is `busy`, which `cut` tries once more.
+    // Last before access is given, so that a file just taken out is not one the list still names (files.ts).
+    await this.recordFilesNow(person)
     return this.grant(give, since)
   }
 
-  /** A note nobody can open has nothing to tidy: its changes are ended in the database, and access is given. */
-  private cutClosed(give: (since: string) => void): Cut {
+  /**
+   * A note nobody can open has nothing to tidy: its changes are ended in the database, and access is given. Unless its
+   * list of files is behind, which only a restore can then put right: it is refused as `closed` until one has.
+   */
+  private async cutClosed(person: string, give: (since: string) => void): Promise<Cut | { thrown: unknown }> {
     this.abandon()
     if (!this.flush()) return { refused: "busy" }
-    const outcome = this.grant(give, this.afterEveryChange())
-    if ("thrown" in outcome) throw outcome.thrown
-    return outcome
+    await this.recordFilesNow(person)
+    return this.grant(give, this.afterEveryChange())
   }
 
   /** Later than the start of every change made so far. */
@@ -153,7 +157,7 @@ export class HistoryNote extends Note {
     if (!version) return undefined
     if (this.gone) return { refused: "gone" }
     const person = nameOf(by)
-    const closed = () => this.run(() => this.restoreClosed(version, by, may))
+    const closed = () => this.answering(() => this.restoreClosed(version, by, may))
     if (this.shared.guard.refusal(person, this.id) === "closed") return closed()
     const outcome = await this.whenSettled(person, () => this.restoreNow(version, by, may))
     return "refused" in outcome && outcome.refused === "closed" ? closed() : outcome
@@ -171,11 +175,12 @@ export class HistoryNote extends Note {
     this.commit(result, result.made, person, writes)
     this.treeSeen()
     await this.applyDue()
+    await this.listFiles(person)
     return { changeId: id, left: [], exact: true }
   }
 
   /** A note that cannot be opened has the version put in place of what is stored, which is kept aside. */
-  private restoreClosed(version: VersionState, by: Author, may: () => boolean): Undid | Refused {
+  private async restoreClosed(version: VersionState, by: Author, may: () => boolean): Promise<Undid | Refused> {
     // It may have been opened again while this waited its turn. What was accepted is written first, to be kept with the rest.
     if (this.shared.guard.refusal(undefined, this.id) !== "closed" || !this.flush()) return { refused: "busy" }
     if (!allowed(may)) return { refused: "denied" }
@@ -183,6 +188,17 @@ export class HistoryNote extends Note {
     const { id, writes } = made(by, "restore", [UNRECORDED])
     replaceStored(this.shared.db, this.id, version, writes[0])
     this.startAfresh()
+    await this.listFiles(nameOf(by))
     return { changeId: id, left: [], exact: true }
+  }
+
+  /** A restore brings the list of the note's files up to date before it answers, where that can be done now. */
+  private async listFiles(person: string): Promise<void> {
+    try {
+      await this.recordFilesNow(person)
+    } catch (error) {
+      // The note is restored all the same, and the list follows its words as ever.
+      logger.warn(`The files of note ${this.id} are not listed yet: ${String(error)}`)
+    }
   }
 }

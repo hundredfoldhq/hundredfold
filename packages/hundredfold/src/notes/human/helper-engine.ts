@@ -173,7 +173,10 @@ export class Engine {
 
   private version(doc: NoteDoc, { keep, mend }: Of<"version">): Results["version"] {
     const state = doc.version() ?? (mend ? doc.mended() : undefined)
-    return { ...doc.seen(), state: state && keep ? compress(state) : state }
+    if (!state || !keep) return { ...doc.seen(), state }
+    // Read with the words for search, which also name the files.
+    const { words, ...seen } = doc.seen(true)
+    return { ...seen, state: compress(state), files: words?.files ?? [] }
   }
 }
 

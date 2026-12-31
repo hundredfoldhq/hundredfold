@@ -47,12 +47,13 @@ export interface StoredVersion {
   at: string
   state: Uint8Array
   parts: number[]
+  files: string[]
 }
 
-export function storedVersion(parts: readonly Uint8Array[]): StoredVersion {
+export function storedVersion(parts: readonly Uint8Array[], files: string[]): StoredVersion {
   return {
     id: newId(), at: new Date().toISOString(), state: deflateRawSync(Buffer.concat(parts), { level: 1 }),
-    parts: parts.map((part) => part.length),
+    parts: parts.map((part) => part.length), files,
   }
 }
 
@@ -237,11 +238,11 @@ export function undoRows(db: Database, noteId: string, changeId: string, since =
   return { size, read: () => ({ target: records("=", "DESC"), later: records("!=", "ASC") }) }
 }
 
-export function addVersion(
-  db: Database, noteId: string, { id = newId(), at, state, parts }: Partial<StoredVersion> & { at: string; state: Uint8Array },
-): string {
-  db.prepare("INSERT INTO human_note_versions (id, note_id, at, state, parts) VALUES (?, ?, ?, ?, ?)")
-    .run(id, noteId, at, bytes(state), parts ? JSON.stringify(parts) : null)
+type NewVersion = Partial<StoredVersion> & Pick<StoredVersion, "at" | "state" | "files">
+
+export function addVersion(db: Database, noteId: string, { id = newId(), at, state, parts, files }: NewVersion): string {
+  db.prepare("INSERT INTO human_note_versions (id, note_id, at, state, parts, files) VALUES (?, ?, ?, ?, ?, ?)")
+    .run(id, noteId, at, bytes(state), parts ? JSON.stringify(parts) : null, JSON.stringify(files))
   return id
 }
 

@@ -267,7 +267,8 @@ export interface LiveHistory {
    * Before somebody is given access, by `by`: ends every change still being typed, takes out formatting that marks
    * nothing, keeps a version, and calls `give` with the `since` to store for them, which is later than the start of every
    * change made so far. All in one turn of the note, so nothing comes between: `give` stores it before it returns.
-   * `busy` or `spent`: `give` was not called, and nobody is to be given access.
+   * `busy`, `spent` or `closed`: `give` was not called, and nobody is to be given access. `closed` is a note that cannot
+   * be opened and whose list of files is behind: restoring a version puts that right.
    */
   cut(by: Author, give: (since: string) => void): Promise<{ since: string } | { refused: Refusal }>
   /** Late words of this author's that could not be put anywhere, until they dismiss them. */

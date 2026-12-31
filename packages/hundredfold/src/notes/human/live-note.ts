@@ -11,6 +11,8 @@ import {
 } from "./helper-protocol.js"
 import type { NamedRead, NamedWrite } from "./helper-works.js"
 import { MAX_NEW_WRITERS, MAX_UPDATE_BYTES } from "./live-bounds.js"
+import { fileKey } from "./file-sources.js"
+import { filesNow } from "./files.js"
 import { addVersion, endChange, endStale, newId, storedVersion, traces, versionsAt, type HistoryWrite, type Kind } from "./history-store.js"
 import { GUARD, type Guard, type Verdict } from "./live-guard.js"
 import { foldParts, storedParts } from "./live-store.js"
@@ -692,7 +694,8 @@ export class Note {
     if (!version) {
       const stored = storedParts(this.shared.db, this.id)
       if (!stored) return
-      const before = storedVersion([...stored.state, ...stored.log, ...this.unwritten.parts()])
+      // Nothing here can read the files off stored bytes: it has those the note is recorded as having now.
+      const before = storedVersion([...stored.state, ...stored.log, ...this.unwritten.parts()], filesNow(this.shared.db, this.id))
       writes[0].before = before
       version = before.id
       if (open !== undefined) this.open.keptVersion(open, version)
@@ -785,9 +788,10 @@ export class Note {
 
   /** Keeps the note as it is as a version. Nothing if it has none to give: its tree is broken, and was not to be mended. */
   protected async keepVersion(person: string | undefined, mend: boolean, at = new Date()): Promise<string | undefined> {
-    const { state } = await this.send<"version">({ kind: "version", keep: true, mend }, person)
+    const { state, files = [] } = await this.send<"version">({ kind: "version", keep: true, mend }, person)
     if (!state) return undefined
-    const id = addVersion(this.shared.db, this.id, { at: at.toISOString(), state })
+    const keys = files.flatMap((source) => fileKey(source) ?? [])
+    const id = addVersion(this.shared.db, this.id, { at: at.toISOString(), state, files: keys })
     this.version = { at: at.getTime(), changed: false }
     return id
   }

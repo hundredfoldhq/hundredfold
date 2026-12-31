@@ -137,7 +137,8 @@ export interface Results {
   undo: (Seen & { made: Uint8Array[]; history: Kept[]; left: Left[]; exact: boolean }) | { refused: Refusal }
   restore: (Seen & { made: Uint8Array[]; history?: Kept }) | { refused: Refusal }
   tidy: Seen & { made: Uint8Array[] }
-  version: Seen & { state?: Uint8Array }
+  /** `files`: the sources of the files it holds, where it is to be kept. */
+  version: Seen & { state?: Uint8Array; files?: string[] }
   words: Seen
   drop: object
 }

@@ -120,12 +120,14 @@ history, and cannot be undone. A repair is the gateway mending a broken block tr
 it is kept because later undos need its record, which says the old and the new reference of what it listed anew, it is never
 shown in the history and it cannot be undone.
 
-**`human_note_versions`** (`id`, `note_id`, `at`, `state`, `parts`): compressed. One is kept before a restore, when access
+**`human_note_versions`** (`id`, `note_id`, `at`, `state`, `parts`, `files`): compressed. One is kept before a restore, when access
 is given (after the tidying, below), before the first change once the newest is 10 minutes old and the note has changed
 since, so that the end of each sitting is kept, and before what cannot be recorded. That last one is made of the stored
 bytes as they are, several updates whose lengths are in `parts`, so it needs nothing of the helper. Stored bytes may still
 hold words since removed, so a version is never sent to anybody as it is stored: it is read into a document first, and what
 is given comes from that.
+`files` are the hashes of the files the version holds, read off its document with the words; for one made of stored bytes,
+which nothing can read them off, those the note is recorded as having. Whoever may see a version may have its files.
 
 **`human_note_unplaced`** (`id`, `note_id`, `person`, `session_id`, `block`, `text`, `at`): late words that could not be
 put anywhere, written with their update. Each is given to whoever typed it, and to nobody else, while they may read the
@@ -143,9 +145,11 @@ an older one is answered as one that does not exist. Records are never sent to a
 that none has text in its record from before, formatting that marks nothing is taken out (a mark set and set again with no
 character in between keeps its value, a link's address say), and a version is kept of what is left. Only then is the
 `since` stored. If the helper has failed or is starting, it is tried once more and then refused as `busy`, and nobody is
-given access; if the person sharing or the note is past its time, it is refused as `spent`. A note that is closed has no
-document anybody can open: its open changes are ended in the database and the access is given. Taking access away waits
-for none of this.
+given access; if the person sharing or the note is past its time, it is refused as `spent`. The last thing before the
+`since` is stored is bringing the note's list of files up to date. A note that is closed has no document anybody can open:
+its open changes are ended in the database and the access is given, unless its list of files is behind, when it is refused
+as `closed` until a version is restored, which brings the list up to date before it answers. Taking access away waits for
+none of this.
 
 **Dropping**: changes and versions go after 90 days, except the newest 50 versions of each note.
 

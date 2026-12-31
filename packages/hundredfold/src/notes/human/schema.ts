@@ -175,6 +175,7 @@ CREATE TABLE IF NOT EXISTS human_note_replaced (
 /**
  * `state` is compressed. It is one update, or with `parts`, their lengths, several: the stored bytes as they were, which
  * may still hold what had been removed by then. Those are only ever read into a document, never given as they are.
+ * `files` are the hashes of the files it holds, which whoever may see the version may have.
  */
 const HUMAN_NOTE_VERSIONS_TABLE_DDL = `
 CREATE TABLE IF NOT EXISTS human_note_versions (
@@ -182,7 +183,8 @@ CREATE TABLE IF NOT EXISTS human_note_versions (
   note_id TEXT NOT NULL,
   at      TEXT NOT NULL,
   state   BLOB NOT NULL,
-  parts   TEXT CHECK (parts IS NULL OR json_valid(parts))
+  parts   TEXT CHECK (parts IS NULL OR json_valid(parts)),
+  files   TEXT CHECK (files IS NULL OR json_valid(files))
 )`;
 
 /**

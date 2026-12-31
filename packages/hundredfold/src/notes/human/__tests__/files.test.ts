@@ -5,6 +5,7 @@ import { createHash } from "node:crypto"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BoardReply } from "../../../accounts/__tests__/board-harness.js"
 import type { AccessWorld, NoteOpts } from "./access-world.js"
+import type { Running } from "./in-process.js"
 
 /**
  * T025 (specs/025-notes-canvas, FR-014, FR-020, FR-032): a note's pictures and files, asked for on a real gateway with its
@@ -353,38 +354,50 @@ describe("how much one person may have waiting for a note", () => {
   })
 })
 
+const bytes = png("just removed")
+const by = { person: "@operator" }
+
+/** A note with the picture uploaded and stored in it, then taken out in the same second: the list still names it. */
+async function justRemoved(faults: Parameters<typeof helper.testNotes>[1] = {}, helpers: Running[] = []) {
+  const note = sharedNote()
+  await upload(w.op.cookie, note, bytes)
+  const notes = helper.testNotes(w.h.db, faults, helpers)
+  const held = notes.open(note)
+  await held.write(by, helper.writing((doc) => {
+    blocks.writeStart(doc)
+    blocks.addBlock(doc, "picture", "affine:image", "note", { "prop:sourceId": sourceOf(bytes) })
+    return { result: undefined }
+  }), () => true)
+  await held.write(by, helper.writing((doc) => {
+    doc.transact(() => {
+      blocks.children(doc, "note").delete(0, blocks.children(doc, "note").length)
+      blocks.blocks(doc).delete("picture")
+    })
+    return { result: undefined }
+  }), () => true)
+  return { note, notes, held }
+}
+
+/** Gives the member who is on no note access from `since`, as sharing does with what `cut` hands it. */
+const addStranger = (note: string) => (since: string): void => void w.h.db
+  .prepare("INSERT OR REPLACE INTO human_note_people (note_id, person, role, since) VALUES (?, ?, 'read', ?)")
+  .run(note, slotOf("sid@example.test"), since)
+
+/** Added a moment from now, so that no version kept so far is theirs to see. */
+const addedNow = (note: string): void => addStranger(note)(new Date(Date.now() + 1).toISOString())
+
+const status = async (cookie: string, note: string): Promise<number> => (await open(cookie, note, sourceOf(bytes))).status
+
 describe("the list of files before somebody is given access", () => {
-  const bytes = png("just removed")
-  const by = { person: "@operator" }
-
-  /** A note with the picture uploaded and stored in it, then taken out in the same second: the list still names it. */
-  async function justRemoved(faults: Parameters<typeof helper.testNotes>[1] = {}) {
-    const note = sharedNote()
-    await upload(w.op.cookie, note, bytes)
-    const notes = helper.testNotes(w.h.db, faults)
-    const held = notes.open(note)
-    await held.write(by, helper.writing((doc) => {
-      blocks.writeStart(doc)
-      blocks.addBlock(doc, "picture", "affine:image", "note", { "prop:sourceId": sourceOf(bytes) })
-      return { result: undefined }
-    }), () => true)
-    await held.write(by, helper.writing((doc) => {
-      doc.transact(() => {
-        blocks.children(doc, "note").delete(0, blocks.children(doc, "note").length)
-        blocks.blocks(doc).delete("picture")
-      })
-      return { result: undefined }
-    }), () => true)
-    return { note, notes, held }
-  }
-
   it("is brought up to date by one call, which answers once it is stored", async () => {
     const { note, notes, held } = await justRemoved()
     try {
-      // The words are read at most once a second, so the reader would still be given it.
-      expect((await open(reader, note, sourceOf(bytes))).status).toBe(200)
+      // For somebody who sees no version with it, the list alone decides.
+      addedNow(note)
+      // The words are read at most once a second, so they would still be given it.
+      expect(await status(stranger, note)).toBe(200)
       expect(await held.recordFiles(by)).toEqual({ recorded: true })
-      expect((await open(reader, note, sourceOf(bytes))).status).toBe(404)
+      expect(await status(stranger, note)).toBe(404)
       expect(await held.recordFiles(by)).toEqual({ recorded: true })
     } finally {
       held.release()
@@ -408,6 +421,99 @@ describe("the list of files before somebody is given access", () => {
   })
 })
 
+describe("files and the history", () => {
+  it("does not give a picture just taken out to somebody added next, and keeps it for those who see its version", async () => {
+    const { note, notes, held } = await justRemoved()
+    try {
+      expect(await held.cut(by, addStranger(note))).toEqual({ since: expect.any(String) })
+      expect(await status(stranger, note)).toBe(404)
+      // The owner sees every version, and the one kept before the removal holds it.
+      expect(await status(w.op.cookie, note)).toBe(200)
+    } finally {
+      held.release()
+      await notes.close()
+    }
+  })
+
+  it("gives a picture to somebody who sees a version from their time that holds it", async () => {
+    const { note, notes, held } = await justRemoved()
+    try {
+      await held.cut(by, () => {})
+      const [first] = held.versions(() => true)!
+      await held.restore(first.id, by, () => true)
+      await held.cut(by, addStranger(note))
+      const [change] = held.changes(() => true)!.filter((one) => one.kind === "restore")
+      await held.undo(change.id, by, () => true)
+      expect(await held.recordFiles(by)).toEqual({ recorded: true })
+      expect(await status(stranger, note)).toBe(200)
+    } finally {
+      held.release()
+      await notes.close()
+    }
+  })
+
+  it("has a version kept of the stored bytes hold the files the note was recorded with", async () => {
+    const { ChangeRecorder } = await import("../change-record.js")
+    const note = sharedNote()
+    await upload(w.op.cookie, note, bytes)
+    await storeWith(note, sourceOf(bytes))
+    const notes = helper.testNotes(w.h.db)
+    const held = notes.open(note)
+    const broken = vi.spyOn(ChangeRecorder.prototype, "add").mockImplementationOnce(() => {
+      throw new Error("broken recorder")
+    })
+    try {
+      await held.write(by, helper.writing((doc) => {
+        blocks.children(doc, "note").delete(0, 1)
+        blocks.blocks(doc).delete("picture0")
+        return { result: undefined }
+      }), () => true)
+      await held.recordFiles(by)
+      const lost = held.changes(() => true)!.at(-1)!
+      const version = w.h.db.prepare("SELECT parts, files FROM human_note_versions WHERE id = ?").get(lost.version) as
+        { parts: string; files: string }
+      expect(version.parts).not.toBeNull()
+      expect(JSON.parse(version.files)).toHaveLength(1)
+      expect(await status(w.op.cookie, note)).toBe(200)
+    } finally {
+      broken.mockRestore()
+      held.release()
+      await notes.close()
+    }
+  })
+
+  it("is not shared while it cannot be opened and its list is behind, and is again once restored", async () => {
+    let dead: "crash" | "slow" | undefined
+    const helpers: Running[] = []
+    const { note, notes, held } = await justRemoved({
+      dies: (message) => (dead && (dead === "crash" || message.kind === "load") ? { how: dead } : undefined),
+    }, helpers)
+    const behind = () => w.h.db.prepare("SELECT words_behind FROM human_notes WHERE id = ?").pluck().get(note)
+    try {
+      const [version] = held.versions(() => true)!
+      dead = "slow"
+      helpers.at(-1)!.end("crash")
+      for (let i = 0; i < 3; i++) await held.stateVector(by)
+      expect(await held.stateVector(by)).toEqual({ refused: "closed" })
+      expect(behind()).toBe(1)
+
+      const give = vi.fn(addStranger(note))
+      expect(await held.cut(by, give)).toEqual({ refused: "closed" })
+      expect(give).not.toHaveBeenCalled()
+      expect(await status(stranger, note)).toBe(404)
+
+      dead = undefined
+      await held.restore(version.id, by, () => true)
+      expect(behind()).toBe(0)
+      expect(await held.cut(by, give)).toEqual({ since: expect.any(String) })
+    } finally {
+      dead = undefined
+      held.release()
+      await notes.close()
+    }
+  })
+})
+
 describe("which files a note has", () => {
   it("shows a new file to whoever uploaded it alone, until the note is stored with it", async () => {
     const note = sharedNote()
@@ -419,19 +525,21 @@ describe("which files a note has", () => {
     for (const cookie of [editor, w.op.cookie, reader]) expect((await open(cookie, note, sourceOf(bytes))).status).toBe(200)
   })
 
-  it("refuses a file taken out of the note to the reader, the owner and its uploader alike", async () => {
+  it("gives a file taken out of the note to those who see a version that holds it, and to nobody else", async () => {
     const note = sharedNote()
     const bytes = png("taken out")
     await upload(editor, note, bytes)
     await storeWith(note, sourceOf(bytes))
     await storeWith(note)
-    for (const cookie of [reader, w.op.cookie, editor]) expect((await open(cookie, note, sourceOf(bytes))).status).toBe(404)
-    // Its bytes are kept, for the versions that will have it.
+    // A version was kept before it was taken out, and these see it.
+    for (const cookie of [reader, w.op.cookie, editor]) expect((await open(cookie, note, sourceOf(bytes))).status).toBe(200)
+    addStranger(note)(new Date(Date.now() + 1).toISOString())
+    expect((await open(stranger, note, sourceOf(bytes))).status).toBe(404)
     expect(onDisk(note)).toHaveLength(1)
-    // Sent again, it is a new upload: its sender sees it, and nobody else until the note holds it.
+    // Sent again, it is a new upload: its sender sees it, and no newcomer until the note holds it.
     await upload(w.op.cookie, note, bytes)
     expect((await open(w.op.cookie, note, sourceOf(bytes))).status).toBe(200)
-    expect((await open(reader, note, sourceOf(bytes))).status).toBe(404)
+    expect((await open(stranger, note, sourceOf(bytes))).status).toBe(404)
   })
 
   it("records a file the note was stored with before its bytes arrived", async () => {
