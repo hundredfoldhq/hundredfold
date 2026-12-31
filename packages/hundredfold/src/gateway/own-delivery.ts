@@ -1,5 +1,6 @@
 import { deliveryRefused, reachRefusalFor } from "../calendar/privacy/dispatch-refusal.js";
 import { sessionStanding } from "../calendar/privacy/personal-employees.js";
+import { isClosedToItsMember } from "../calendar/privacy/session-access.js";
 import { disarmHeartbeat } from "../heartbeats/store.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
 import { getSessionDelivery } from "../sessions/registry.js";
@@ -94,11 +95,13 @@ export function stopRefusedHeartbeat(delivery: Pick<SessionDelivery, "sourceKind
 }
 
 /**
- * Why nothing may be started in this chat now, whoever sends it, or undefined: its employee is no longer one of its person's
- * own, or its person is not an active owner account (call C83, rule 6). A person's spoken words through the voice socket are
+ * Why nothing may be started in this chat now, whoever sends it, or undefined: it is a board member's chat closed to them
+ * (private-boards.md), its employee is no longer one of its person's own, or its person is not an active owner account (call
+ * C83, rule 6). A person's spoken words through the voice socket are
  * judged by this too, since they go into the chat without a ledger row.
  */
 export function chatStandingRefusal(session: Pick<Session, "id" | "employee">): string | undefined {
+  if (isClosedToItsMember(initDb(), session.id)) return "that chat's member is off a private board it carries, and nothing is started in it";
   const standing = sessionStanding(initDb(), session.id, session.employee ?? null);
   if (standing.kind === "stray") return "that chat's agent is no longer one of its person's own, and is started by nothing";
   if (standing.kind !== "personal" || standing.activeOwner) return undefined;
