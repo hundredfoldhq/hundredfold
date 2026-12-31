@@ -1,5 +1,6 @@
 import { inheritNoteMarks } from "../calendar/privacy/marks.js";
-import type { Behind } from "../calendar/privacy/session-people.js";
+import { addNotePeople, joinNoteBehind, type BehindBoth, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 import crypto from "node:crypto";
 import { initDb } from "../shared/db.js";
 import { declaredAccountByKey } from "../shared/claude-accounts-config.js";
@@ -38,6 +39,9 @@ export interface DelegationAnnouncement {
   activity: ChatActivityContext;
   parentSessionId: string | undefined;
   delegatorSession: Session | undefined;
+  /** The chat whose words the task is, when a chat delegated; and who those words are by, for notes. */
+  taskWriter: string | undefined;
+  told: () => NoteBehind;
   workItem: WorkItem;
   session: Session;
   employeeName: string | undefined;
@@ -94,7 +98,11 @@ export function handOnDelegation(caller: string | undefined, parentSessionId: st
 /** The card, the skip-level manager's visibility, and the Todo cache signal. */
 export function announceDelegation(input: DelegationAnnouncement): void {
   const { parentSessionId, workItem, session, delegatorSession } = input;
-  if (parentSessionId && delegatorSession) putHandoffCard(parentSessionId, input);
+  if (parentSessionId && delegatorSession) {
+    // The card quotes the task into the parent's chat, which need not be the caller's: whose words those are is written first.
+    if (parentSessionId !== input.taskWriter) addNotePeople(initDb(), parentSessionId, joinNoteBehind(input.told(), noteBehindTodos(initDb(), [workItem.id])));
+    putHandoffCard(parentSessionId, input);
+  }
   if (input.employeeName && input.roster) {
     surfaceManagerVisibility({
       roster: input.roster,
@@ -132,7 +140,7 @@ export function claimHeldBy(workItemId: string, session: Session): RouteTodoClai
   return { owner: `session:${session.id}`, bind: () => undefined, release: () => undefined };
 }
 
-export interface LandInLiveSessionInput {
+export type LandInLiveSessionInput = {
   workItem: WorkItem;
   session: Session;
   employeeName: string;
@@ -152,9 +160,9 @@ export interface LandInLiveSessionInput {
   idempotencyDigest: string | undefined;
   /** The delegator asked for no updates (`notifyParent: false`) and has been detached from this session. */
   notListening?: boolean;
+} &
   /** Everybody behind the delegation (call C85), recorded with the brief that lands in the live session. */
-  behind?: Behind;
-}
+  BehindBoth;
 
 /** What a delegate is told when its delegator is not listening: the outcome belongs on the Todo, and a message back would wake the delegator anyway. */
 export const DELEGATOR_NOT_LISTENING_NOTICE =
@@ -235,7 +243,7 @@ function deliverLandedBrief(input: LandInLiveSessionInput, briefKey: string): vo
     sourceOutcome: "todo-delegation",
     sourceVersion: 1,
     deliveryKind: "todo-delegation",
-    behind: input.behind,
+    ...(input.behind ? { behind: input.behind, noteBehind: input.noteBehind } : { noteBehind: input.noteBehind }),
     payload: {
       message: delegatedBrief(input),
       displayMessage: `📋 ${workItem.id} · delegated to you\n${input.title}`,

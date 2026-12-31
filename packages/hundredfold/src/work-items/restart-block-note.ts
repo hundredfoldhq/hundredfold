@@ -1,3 +1,4 @@
+import { NOBODY_WRITERS } from '../notes/human/authors.js';
 import { listSessionsByWorkItem } from '../sessions/registry.js';
 import { logger } from '../shared/logger.js';
 import { addComment } from './comment-add.js';
@@ -20,6 +21,8 @@ export function noteRestartBlock(workItemId: string): void {
       workItemId,
       author: 'hundredfold',
       authorKind: 'system',
+      // Fixed words, ids and a name; the error is one of the gateway's own (GATEWAY_INTERRUPTION).
+      writers: NOBODY_WRITERS,
       body: `Blocked: a gateway restart cut off the run working this Todo, and it has not been resumed.\n\n`
         + `Cause on the session: "${newest.lastError}". Session \`${newest.id}\`${newest.employee ? ` (${newest.employee})` : ''}: `
         + 'send it a message to carry on.',

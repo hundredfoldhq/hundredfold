@@ -167,7 +167,7 @@ function chat(employee?: string, over: Partial<Parameters<typeof registry.create
   const member = employee ? orgRegistry(config).get(employee)! : undefined;
   return registry.createSession({
     engine: member?.engine ?? "claude", model: member?.model ?? "opus", source: "web", sourceRef: key, sessionKey: key, connector: "web", prompt: "", title: `Chat ${sequence}`, ...(employee ? { employee } : {}), ...over,
-  });
+  } as Parameters<typeof registry.createSession>[0]);
 }
 async function stopped(context: ApiContext, employee?: string, text = "Please do the thing"): Promise<Session> {
   const session = chat(employee);

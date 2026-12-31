@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { Viewer } from "../../accounts/member-serialise.js";
-import { behindSession, type Behind } from "../../calendar/privacy/session-people.js";
+import { behindSession, type Behind, type NoteBehind } from "../../calendar/privacy/session-people.js";
+import { peopleBehindChat } from "../../notes/human/chat-people.js";
 import type { Starter } from "../../calendar/privacy/personal-employees.js";
 import type { HeldRecord } from "../../sessions/held/held-sessions.js";
 import type { Session } from "../../shared/types.js";
@@ -36,6 +37,11 @@ export interface HeldContext {
 /** Who is behind a start or a write of this session: everybody behind it, which is only its member. */
 export function behindOf(held: HeldContext): Behind {
   return behindSession(held.db, held.session.id);
+}
+
+/** `behindOf` for notes: everybody behind its chat. */
+export function noteBehindOf(held: HeldContext): NoteBehind {
+  return peopleBehindChat(held.db, held.session.id);
 }
 
 /** Who a start of this session is, as the rules for reaching an employee judge it. */

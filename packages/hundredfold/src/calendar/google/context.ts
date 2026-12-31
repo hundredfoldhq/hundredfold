@@ -1,4 +1,5 @@
 import type { Database as DatabaseType } from "better-sqlite3";
+import { NOBODY_WRITERS } from "../../notes/human/authors.js";
 import { logger } from "../../shared/logger.js";
 import { appendWorkItemEvent, getWorkItem, updateWorkItem, type WorkItem } from "../../work-items/store.js";
 import { addComment } from "../../work-items/comments.js";
@@ -97,7 +98,7 @@ export function recordConflict({ owner }: SyncContext, todoId: string, conflict:
 export function flagTodo(context: SyncContext, todoId: string, what: string): void {
   if (!getWorkItem(todoId)) return;
   const body = `${what}, so this Todo's fixed time was removed. Decide what should happen to it.`;
-  addComment({ workItemId: todoId, author: "google-calendar", authorKind: "system", body, onBehalfOf: context.owner });
+  addComment({ workItemId: todoId, author: "google-calendar", authorKind: "system", body, onBehalfOf: context.owner, writers: NOBODY_WRITERS });
   // The id alone: a title may be one the channel's reader must not see.
   context.tell(`${todoId}: ${body}`);
 }

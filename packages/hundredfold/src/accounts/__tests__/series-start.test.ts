@@ -501,11 +501,11 @@ describe("a chat that may not reach a personal agent", () => {
     const registry = await import("../../sessions/registry.js");
     const identity = await import("../../mcp/identity.js");
     const { recordRequester } = await import("../../calendar/privacy/requesters.js");
-    const { startPeople } = await import("../../calendar/privacy/session-people.js");
+    const { NOTE_NOBODY, startPeople } = await import("../../calendar/privacy/session-people.js");
     const made = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, sessionKey: `web:${Math.random()}`, employee: "alice" } as never);
     h.db.prepare("DELETE FROM session_people WHERE session_id = ?").run(made.id);
-    if (rows === "unrecorded") startPeople(h.db, made.id, ["unrecorded"]);
-    if (rows === "operator") startPeople(h.db, made.id, ["@operator"]);
+    if (rows === "unrecorded") startPeople(h.db, made.id, ["unrecorded"], NOTE_NOBODY);
+    if (rows === "operator") startPeople(h.db, made.id, ["@operator"], NOTE_NOBODY);
     recordRequester(h.db, made.id, { person: "@operator", source: "started", scopeBoard: null });
     return {
       [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,

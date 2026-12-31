@@ -51,7 +51,7 @@ const recorded = (ref: string): string[] =>
   [...new Set(h.db.prepare("SELECT person FROM text_authors WHERE ref = ? ORDER BY id").pluck().all(ref) as string[])];
 
 describe("a member's own agent", () => {
-  it("is not recorded as its member for what it writes", async () => {
+  it("is recorded as its chat's people for what it writes, never as its member alone", async () => {
     const id = heldSession();
     const headers = {
       [identity.TOOL_CALL_HEADER]: identity.TOOL_CALL_HEADER_VALUE,
@@ -63,11 +63,14 @@ describe("a member's own agent", () => {
       expect(reply.status, reply.text).toBeLessThan(300);
       return reply.body;
     };
+    // This chat was made without saying who is behind it. An agent that is a person's own works from their description of it,
+    // so they are behind it too, and neither alone is the answer.
+    const theirs = ["unrecorded", `user:${cleo.userId}`];
     const todo = (await agent("POST", "/api/work-items", { title: "Plan the week", department: board })).workItem;
-    expect(recorded(todo.id)).toEqual(["unrecorded"]);
+    expect(recorded(todo.id)).toEqual(theirs);
     const comment = (await agent("POST", `/api/work-items/${todo.id}/comments`, { body: "Drafted" })).comment;
-    expect(recorded(comment.id)).toEqual(["unrecorded"]);
+    expect(recorded(comment.id)).toEqual(theirs);
     await agent("PATCH", `/api/work-items/${todo.id}`, { title: "Plan next week", expectedVersion: h.db.prepare("SELECT version FROM work_items WHERE id = ?").pluck().get(todo.id) });
-    expect(recorded(todo.id)).toEqual(["unrecorded"]);
+    expect(recorded(todo.id)).toEqual(theirs);
   });
 });

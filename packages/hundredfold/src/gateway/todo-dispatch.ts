@@ -1,4 +1,5 @@
-import type { Behind } from "../calendar/privacy/session-people.js";
+import { joinNoteBehind, NOTE_UNRECORDED, type BehindBoth } from "../calendar/privacy/session-people.js";
+import { noteBehindTodos } from "../notes/human/chat-people.js";
 import { heldCreatorLabel } from "./held/annotation.js";
 import { projectBrief } from "./project-brief.js";
 import { recordMarks } from "../calendar/privacy/marks.js";
@@ -64,9 +65,10 @@ export const TODO_HOLD_REFUSED = "TODO_HOLD_REFUSED";
 
 export type StartTodoDispatcherResult =
   | { ok: true; status: 200 | 201; body: TodoDispatchStarted }
-  | { ok: false; status: number; body: { error: string; workItemId?: string; sessionId?: string; code?: string } };
+  /** `gatewayWords`: the error is one of the gateway's own fixed sentences. One that does not say so is "not recorded". */
+  | { ok: false; status: number; body: { error: string; workItemId?: string; sessionId?: string; code?: string }; gatewayWords?: true };
 
-export interface StartTodoDispatcherOptions {
+export type StartTodoDispatcherOptions = {
   /** Change signal for the Todo's projections; the route wires its own
    *  activity-block emitter, a non-HTTP caller may pass nothing. */
   emitProjectionEvent?: (workItemId: string, action: string) => void;
@@ -87,8 +89,6 @@ export interface StartTodoDispatcherOptions {
    * start that says nothing (the board walk, a sweep) reaches none.
    */
   by?: Starter;
-  /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
-  behind?: Behind;
   /** Who asked for the start (`operator`, `session:<id>`, `board-walk`), recorded
    *  on the link's audit event so board hooks can tell, and loop-guard, a start
    *  a hook session made. */
@@ -97,7 +97,9 @@ export interface StartTodoDispatcherOptions {
   actorSessionId?: string;
   /** The chat whose words the brief carries (`promptSuffix`), for its note marks to go with them. Only a person's own employee is started with a chat's words. */
   marksFrom?: string;
-}
+} &
+  /** Who is behind the start, as `session_people` keeps them (call C85): recorded with the session it starts. A start that says nothing leaves no row. */
+  BehindBoth;
 
 /** Everything a spawn needs, resolved and claimed, before a session exists. */
 interface DispatcherPlan {
@@ -169,7 +171,7 @@ function alreadyExecuting(item: WorkItem, existing: { session: Session; idle: bo
       + (existing.session.employee
         ? ", or reassign the Todo if someone else should take it over."
         : ", or move the Todo out of executing. Reassigning it releases the chat's hold only when somebody other than that chat does it.");
-  return { ok: false, status: 409, body: { error, code: TODO_ALREADY_EXECUTING, workItemId: item.id, sessionId: existing.session.id } };
+  return { ok: false, status: 409, body: { error, code: TODO_ALREADY_EXECUTING, workItemId: item.id, sessionId: existing.session.id }, gatewayWords: true };
 }
 
 /** A Todo a board member's employee made says so: its words are that employee's, for its member, not the member's own. */
@@ -221,7 +223,7 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
 
   const claimed = takeDispatchClaim(item.id);
   if (claimed.state === "reused") return { ok: false, result: { ok: true, status: 200, body: claimed.body } };
-  if (claimed.state === "refused") return { ok: false, result: { ok: false, status: claimed.status, body: claimed.body } };
+  if (claimed.state === "refused") return { ok: false, result: { ok: false, status: claimed.status, body: claimed.body, gatewayWords: true } };
   const claim = claimed.claim;
 
   const config = context.getConfig();
@@ -249,8 +251,10 @@ function planDispatcher(item: WorkItem, context: ApiContext, suffix: string | un
   };
 }
 
-function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: Pick<StartTodoDispatcherOptions, "transportMeta" | "userId" | "behind">): Session {
-  const { transportMeta, userId, behind } = opts;
+function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: ApiContext, opts: StartTodoDispatcherOptions): Session {
+  const { transportMeta, userId, behind, noteBehind } = opts;
+  // The brief quotes the Todo, so its writers are behind the Dispatcher.
+  const quoting = joinNoteBehind(noteBehind ?? NOTE_UNRECORDED, noteBehindTodos(initDb(), [item.id]));
   const sessionKey = todoDispatcherSessionKey(item.id);
   const pin: AccountPin = plan.boost ?? pinAccountAtCreation({ config: context.getConfig(), employee: plan.dispatcher, engine: plan.engineName, model: plan.model });
   const session = createSession({
@@ -265,7 +269,7 @@ function createDispatcherSession(item: WorkItem, plan: DispatcherPlan, context: 
     replyContext: { source: "web" },
     userId,
     employee: plan.dispatcher.name,
-    ...(behind ? { people: behind } : {}),
+    ...(behind ? { people: behind, noteBehind: quoting } : { noteBehind: quoting }),
     model: pin.model ?? plan.model,
     effortLevel: plan.boost?.moved ? undefined : plan.dispatcher.effortLevel,
     prompt: plan.prompt,
@@ -299,13 +303,13 @@ type DispatchRefusal = Extract<StartTodoDispatcherResult, { ok: false }>;
  *  (the button, the board walk), and the tree's `dispatch` answer reads the same checks. Restarts are not held by a date. */
 export function preSpawnRefusal(item: WorkItem, now: number, by: Starter): DispatchRefusal | undefined {
   const barred = startRefusal(item, by);
-  if (barred) return { ok: false, status: 409, body: { error: barred.message, code: barred.code, workItemId: item.id } };
+  if (barred) return { ok: false, status: 409, body: { error: barred.message, code: barred.code, workItemId: item.id }, gatewayWords: true };
   const existing = existingExecution(item);
   if (existing) return alreadyExecuting(item, existing) as DispatchRefusal;
   const held = todoHoldRefusal(item);
-  if (held) return { ok: false, status: 409, body: { error: held, code: TODO_HOLD_REFUSED, workItemId: item.id } };
+  if (held) return { ok: false, status: 409, body: { error: held, code: TODO_HOLD_REFUSED, workItemId: item.id }, gatewayWords: true };
   const notYet = startDateHold(item, now);
-  if (notYet) return { ok: false, status: 409, body: { error: notYet, code: TODO_START_DATE_AHEAD, workItemId: item.id } };
+  if (notYet) return { ok: false, status: 409, body: { error: notYet, code: TODO_START_DATE_AHEAD, workItemId: item.id }, gatewayWords: true };
   return undefined;
 }
 
@@ -352,7 +356,7 @@ function personalWake(
 ): Parameters<typeof wakeEmployeeOnTodo>[1] {
   return {
     workItemId: item.id, employee, role: "execute", actor: opts.actor ?? "operator", ...actorSession(opts.actorSessionId), title: `Dispatch ${item.id}`,
-    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind } : {}),
+    ...(opts.userId ? { userId: opts.userId } : {}), by: opts.by ?? NOBODY, ...(opts.behind ? { behind: opts.behind, noteBehind: opts.noteBehind } : { noteBehind: opts.noteBehind }),
     from: null, ...(opts.marksFrom ? { marksFrom: opts.marksFrom } : {}),
     sourceAttempt: `dispatch:${item.id}:${Date.now()}`, deliveryKind: "dispatch",
     message: personalPrompt(item, project, opts.promptSuffix, opts.briefStatus), displayMessage: `Dispatch ${item.id}: ${item.title}`,
@@ -380,7 +384,7 @@ function startPersonalEmployee(item: WorkItem, context: ApiContext, opts: StartT
   if (!employee) return { ok: false, status: 409, body: { error: `"${item.assignee}" is not in the roster`, workItemId: item.id } };
   const claimed = takeDispatchClaim(item.id);
   if (claimed.state === "reused") return { ok: true, status: 200, body: claimed.body };
-  if (claimed.state === "refused") return { ok: false, status: claimed.status, body: claimed.body };
+  if (claimed.state === "refused") return { ok: false, status: claimed.status, body: claimed.body, gatewayWords: true };
   const project = projectBrief(item.id);
   const woke = wakeEmployeeOnTodo(context, personalWake(item, employee, project.paragraphs, opts));
   if (!woke.ok) {

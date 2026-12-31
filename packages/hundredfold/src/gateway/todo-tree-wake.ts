@@ -12,7 +12,7 @@ export function startTodoTreeWake(context: ApiContext): () => void {
   setReleaseChildWatchIfSettled(releaseChildWatchIfSettled);
   const stop = startChildSettleWake({
     isEmployee: (name) => orgRegistry(context.getConfig()).has(name),
-    redispatch: (todoId, reason) => redispatchTodo(todoId, context, reason),
+    redispatch: (todoId, reason, noteBehind) => redispatchTodo(todoId, context, reason, noteBehind),
   });
   return () => {
     stop();

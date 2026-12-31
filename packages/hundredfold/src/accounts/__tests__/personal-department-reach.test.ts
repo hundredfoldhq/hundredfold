@@ -1149,9 +1149,10 @@ describe("every way of writing into a session records who wrote", () => {
     expect(behindOf(typed)).toEqual(["@operator", s.other.slot].sort());
 
     const { recordCopy } = await import("../../calendar/privacy/people-writes.js");
+    const { NOTE_NOBODY } = await import("../../calendar/privacy/session-people.js");
     const original = await attachedTarget();
     const copy = registry.createSession({ engine: "claude", source: "web", sourceRef: `web:${Math.random()}`, employee: "alice" } as never).id;
-    recordCopy(h.db, original, copy, [s.other.slot]);
+    recordCopy(h.db, original, copy, [s.other.slot], NOTE_NOBODY);
     expect(behindOf(copy)).toEqual(["@operator", s.other.slot].sort());
   });
 

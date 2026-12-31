@@ -5,7 +5,7 @@ import type {
   HundredfoldConfig,
   Connector,
 } from "../shared/types.js";
-import { NOBODY_BEHIND, OPERATOR_BEHIND } from "../calendar/privacy/session-people.js";
+import { asNoteBehind, NOBODY_BEHIND, NOTE_NOBODY, OPERATOR_BEHIND } from "../calendar/privacy/session-people.js";
 import { runCronJob } from "./runner.js";
 import { logger } from "../shared/logger.js";
 import type { SessionManager } from "../sessions/manager.js";
@@ -140,7 +140,7 @@ function scheduledFire(job: CronJob): (now: Date | "manual" | "init") => void {
       const fireIso = new Date().toISOString();
       const live = deps;
       if (!live) return;
-      runCronJob(job, live.sessionManager, live.getConfig(), live.connectors, { fireIso, emit: live.emit, trigger: "schedule", behind: NOBODY_BEHIND }).catch((err) => {
+      runCronJob(job, live.sessionManager, live.getConfig(), live.connectors, { fireIso, emit: live.emit, trigger: "schedule", behind: NOBODY_BEHIND, noteBehind: NOTE_NOBODY }).catch((err) => {
         logger.error(`Cron job "${job.name}" crashed: ${err instanceof Error ? err.message : err}`);
       });
     });
@@ -155,7 +155,7 @@ export async function triggerCronJob(idOrName: string): Promise<CronJob | undefi
   // (runner defaults to a new per-call ISO). Only the scheduled TICK carries a
   // deterministic per-fire identity (GRS-003b-1).
   if (!deps) throw new Error("The scheduler has not started");
-  await runCronJob(job, deps.sessionManager, deps.getConfig(), deps.connectors, { emit: deps.emit, behind: OPERATOR_BEHIND });
+  await runCronJob(job, deps.sessionManager, deps.getConfig(), deps.connectors, { emit: deps.emit, behind: OPERATOR_BEHIND, noteBehind: asNoteBehind(OPERATOR_BEHIND) });
   return job;
 }
 

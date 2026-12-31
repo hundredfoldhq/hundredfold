@@ -2,11 +2,12 @@ import type { IncomingMessage as HttpRequest } from "node:http";
 import type { Database as DatabaseType } from "better-sqlite3";
 import { requestPerson } from "../accounts/request-account.js";
 import type { Starter } from "../calendar/privacy/personal-employees.js";
-import { UNRECORDED_WRITERS, writersOfPerson, writersOfSession, type TextWriters } from "../notes/human/authors.js";
+import { commentWritersNow, UNRECORDED_WRITERS, writersOfPerson, writersOfSession, type TextWriters } from "../notes/human/authors.js";
 import { personSlots, type Reader } from "../calendar/privacy/readable.js";
 import { NO_ACCOUNT_PERSON, slotsOfPerson } from "../calendar/privacy/request-person.js";
 import { requesterOf } from "../calendar/privacy/requesters.js";
-import { behindRequest, behindSession, UNKNOWN_BEHIND, type Behind } from "../calendar/privacy/session-people.js";
+import { asNoteBehind, behindRequest, behindSession, joinNoteBehind, UNKNOWN_BEHIND, type Behind, type NoteBehind } from "../calendar/privacy/session-people.js";
+import { peopleBehindChat } from "../notes/human/chat-people.js";
 import { commentAccountId } from "../work-items/comment-meta.js";
 import type { WorkItemComment } from "../work-items/comments.js";
 import { memberIdOf } from "../work-items/member-identity.js";
@@ -80,6 +81,15 @@ export function behindOfComment(db: DatabaseType, comment: WorkItemComment): Beh
 }
 
 /**
+ * `behindOfComment` for notes: whoever wrote its words, as recorded when they were written, which names the gateway's own
+ * token where `session_people` cannot. A session that wrote it carries everybody behind it as well.
+ */
+export function noteBehindOfComment(db: DatabaseType, comment: WorkItemComment): NoteBehind {
+  const session = comment.sessionId ? getSession(comment.sessionId) : undefined;
+  return joinNoteBehind(commentWritersNow(db, comment), session ? peopleBehindChat(db, session.id) : undefined);
+}
+
+/**
  * Who wrote a comment, as the reader whose view decides what it may name (call C78): a session that wrote it reads as that
  * session unless it is the remote connector, which is its person's own door; any other comment reads as the person behind it.
  * The same person as `starterOfComment`, judged for reading and not for reaching.
@@ -110,6 +120,19 @@ export function writersOfCaller(
   caller: { kind: "operator" } | { kind: "session"; session: Pick<Session, "id"> },
 ): TextWriters {
   return caller.kind === "session" ? writersOfSession(db, caller.session.id) : writersOfRequest(req, context);
+}
+
+/** `behindCaller` for notes: what a route's caller starts or feeds is what it writes. */
+export function noteBehindCaller(
+  db: DatabaseType, req: HttpRequest, context: ApiContext,
+  caller: { kind: "operator" } | { kind: "session"; session: Pick<Session, "id"> },
+): NoteBehind {
+  return asNoteBehind(writersOfCaller(db, req, context, caller));
+}
+
+/** `behindRequestOf` for notes. */
+export function noteBehindRequest(req: HttpRequest, context: ApiContext): NoteBehind {
+  return asNoteBehind(writersOfRequest(req, context));
 }
 
 /**

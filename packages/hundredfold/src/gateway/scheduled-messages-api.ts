@@ -1,5 +1,5 @@
 import { recordWriters } from "../calendar/privacy/people-writes.js";
-import type { Behind } from "../calendar/privacy/session-people.js";
+import type { Behind, NoteBehind } from "../calendar/privacy/session-people.js";
 import { initDb } from "../shared/db.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { recordedPerson, type RequestPerson } from "../calendar/privacy/request-person.js";
@@ -57,6 +57,7 @@ export interface ScheduledMessagesApiOptions {
   operatorPerson: () => RequestPerson;
   /** Who is behind this request, as `session_people` keeps them (call C85): whoever edits a pending message is behind the chat it will be sent to. */
   behind?: () => Behind;
+  noteBehind: () => NoteBehind;
   emit: ApiContext["emit"];
 }
 
@@ -244,7 +245,7 @@ function handOnForEdit(res: ServerResponse, id: string): void {
 
 /** It goes out as whoever set it, but an edit of its words makes them the editor's: they are behind the chat from this moment (call C85). */
 function recordEditor(edited: ScheduledMessage, wordsChanged: boolean, options: ScheduledMessagesApiOptions): void {
-  if (wordsChanged) recordWriters(initDb(), edited.targetSessionId, options.behind?.());
+  if (wordsChanged) recordWriters(initDb(), edited.targetSessionId, options.behind?.(), options.noteBehind());
 }
 
 async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, options: ScheduledMessagesApiOptions): Promise<void> {
@@ -256,9 +257,13 @@ async function editRoute(req: IncomingMessage, res: ServerResponse, id: string, 
   const changes = body && readEdit(res, body);
   if (!changes) return;
   handOnForEdit(res, id);
-  const edited = updatePendingScheduledMessage(id, changes);
+  // Who edited the words is written with them or not at all.
+  const edited = initDb().transaction(() => {
+    const updated = updatePendingScheduledMessage(id, changes);
+    if (updated) recordEditor(updated, changes.message !== undefined, options);
+    return updated;
+  })();
   if (!edited) return json(res, { error: `Only a pending message can be edited; this one is ${getScheduledMessage(id)?.status ?? "gone"}.` }, 409);
-  recordEditor(edited, changes.message !== undefined, options);
   tellViews(options, edited);
   nudgeScheduledMessageTicker();
   json(res, { scheduledMessage: serializeScheduledMessage(edited) });

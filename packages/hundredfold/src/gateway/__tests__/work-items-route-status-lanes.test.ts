@@ -22,7 +22,7 @@ function employeeSession() {
   return reg.createSession({ engine: "codex", source: "web", sourceRef: `lane-employee-${++n}`, employee: "solo-worker" });
 }
 function coordinatorSession(overrides: Partial<Parameters<typeof reg.createSession>[0]> = {}) {
-  return reg.createSession({ engine: "codex", source: "web", sourceRef: `web:lane-${++n}`, ...overrides });
+  return reg.createSession({ engine: "codex", source: "web", sourceRef: `web:lane-${++n}`, ...overrides } as Parameters<typeof reg.createSession>[0]);
 }
 /** The operator types into the coordinator chat: the turn that message starts is theirs. */
 function operatorTurn<T extends { id: string }>(session: T): T {

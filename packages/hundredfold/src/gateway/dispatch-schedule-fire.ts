@@ -1,4 +1,5 @@
-import { behindRequest, behindSession } from "../calendar/privacy/session-people.js";
+import { asNoteBehind, behindRequest, behindSession } from "../calendar/privacy/session-people.js";
+import { peopleBehindChat } from "../notes/human/chat-people.js";
 import { MarkedSession } from "../calendar/privacy/mark-readers.js";
 import { boardsHeldBack } from "../calendar/privacy/marks.js";
 import { isHeldSession } from "../sessions/held/held-sessions.js";
@@ -121,6 +122,9 @@ function startOptions(row: DueDispatchSchedule, caller: WorkItemCaller, emitProj
     // Who armed it: a personal employee is started only for that person or their other employees, judged now (call C83).
     // Whoever armed it is behind the Dispatcher it starts: the session's own people, or the person the operator armed it as.
     behind: caller.kind === "session" ? behindSession(initDb(), caller.session.id) : behindRequest(personRecorded(initDb(), row.userId)),
+    noteBehind: caller.kind === "session"
+      ? peopleBehindChat(initDb(), caller.session.id)
+      : asNoteBehind(behindRequest(personRecorded(initDb(), row.userId))),
     by: caller.kind === "session" ? starterOfSession(initDb(), caller.session) : { kind: "person", slots: slotsOfPerson(initDb(), personRecorded(initDb(), row.userId)) },
     // The Dispatcher is a root: it carries the arming session's own account, or the one the operator armed it under.
     userId: (caller.kind === "session" ? getSession(caller.callerId)?.userId : undefined) ?? (row.userId === NO_ACCOUNT_MARK ? undefined : row.userId) ?? undefined,

@@ -14,8 +14,12 @@ import { boardMemberIdOf } from "./privacy/readable.js";
  * nor a run that comes to nothing makes it nobody's. Whoever set a Todo to repeat is kept for as long as it does.
  */
 
+/** A cause, with the Todo whose creation it was where that says who is behind it, for notes. No hook is told it. */
+export type CalendarCause = HookActor & { todoId?: string };
+
 /** A cause as stored: the same one is one row, whoever resolved it. */
-const stored = ({ raw, kind, member, employee, sessionId }: HookActor): string => JSON.stringify({ raw, kind, member, employee, sessionId });
+const stored = ({ raw, kind, member, employee, sessionId, todoId }: CalendarCause): string =>
+  JSON.stringify({ raw, kind, member, employee, sessionId, todoId });
 
 const RUN_ACTOR = "run:";
 const SERIES_CAUSE = "series:";
@@ -88,7 +92,7 @@ export function causeOfSeries(db: DatabaseType, seriesId: string): HookActor | u
 }
 
 /** Whoever is behind an actor: for a run, those whose changes it was started for; for a series, who set it; for anyone else, themselves. */
-function behind(actor: HookActor): LastingCause[] {
+export function behind(actor: HookActor): LastingCause[] {
   const stands = actor.raw?.startsWith(RUN_ACTOR) || actor.raw?.startsWith(SERIES_CAUSE);
   const causes = stands ? causesIn(initDb(), actor.raw!) : [];
   return causes.length > 0 ? causes.flatMap(behind) : [actor];

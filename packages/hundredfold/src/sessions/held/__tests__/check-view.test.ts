@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSession, deleteSession, insertMessage, insertPartialMessage, updateSession } from "../../registry.js";
 import { HOLD_CHECK_PERSON } from "../held-sessions.js";
 import { heldMessage } from "../line.js";
-import { NOBODY_BEHIND } from "../../../calendar/privacy/session-people.js";
+import { NOBODY_BEHIND, NOTE_NOBODY } from "../../../calendar/privacy/session-people.js";
 import { LEGACY_CODENAME } from "../../../shared/legacy/names.js";
 import type { HundredfoldConfig } from "../../../shared/types.js";
 
@@ -28,7 +28,7 @@ afterEach(() => { fs.rmSync(folder, { recursive: true, force: true }); for (cons
 function checkChat(): string {
   const id = createSession({
     engine: "claude", source: "held-check", sourceRef: `held-check:claude:9.9.9:${Math.random()}:one`, title: "Hold check: one",
-    held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check", "list_work_items"] }, people: NOBODY_BEHIND,
+    held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check", "list_work_items"] }, people: NOBODY_BEHIND, noteBehind: NOTE_NOBODY,
   }).id;
   updateSession(id, { engineSessionId: "engine-session" });
   made.push(id);
@@ -64,7 +64,7 @@ describe("the engine's own transcript, as the check reads it", () => {
     expect(engineRead(id, "Count slowly to three")).toBe(false);
     fs.writeFileSync(here.file, line({ type: "user", message: { role: "user", content: heldMessage("Count slowly to three") } }));
     expect(engineRead(id, "Count slowly to three")).toBe(true);
-    const oc = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:one`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
+    const oc = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:one`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND, noteBehind: NOTE_NOBODY }).id;
     made.push(oc);
     insertMessage(oc, "user", "Count slowly to three");
     rememberHanded(oc, "Count slowly to three");
@@ -150,20 +150,20 @@ describe("how the first answer of a chat ended", () => {
   });
 
   it("is, on opencode, what the engine said as the first turn came back", () => {
-    const oc = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:one`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
+    const oc = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:one`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND, noteBehind: NOTE_NOBODY }).id;
     made.push(oc);
     rememberHanded(oc, "first");
     expect(firstAnswerEnded(oc)).toBeUndefined();
     noteTurnEnd(oc, "Interrupted: a newer message");
     noteTurnEnd(oc, undefined);
     expect(firstAnswerEnded(oc)).toBe("cut-off");
-    const other = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:two`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
+    const other = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:two`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND, noteBehind: NOTE_NOBODY }).id;
     made.push(other);
     rememberHanded(other, "first");
     noteTurnEnd(other, undefined);
     expect(firstAnswerEnded(other)).toBe("ended");
     // a turn that failed some other way is not an end: it cannot be told, and still takes its place, so the next turn is not taken for the first
-    const failed = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:three`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND }).id;
+    const failed = createSession({ engine: "opencode", source: "held-check", sourceRef: `held-check:opencode:9.9.9:${Math.random()}:three`, held: { person: HOLD_CHECK_PERSON, toolset: "held-chat", tools: ["held_check"] }, people: NOBODY_BEHIND, noteBehind: NOTE_NOBODY }).id;
     made.push(failed);
     rememberHanded(failed, "first");
     noteTurnEnd(failed, "socket hang up");

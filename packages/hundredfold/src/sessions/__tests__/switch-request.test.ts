@@ -58,7 +58,7 @@ afterAll(() => fs.rmSync(HEALTH_PATH, { force: true }));
 beforeEach(() => fs.rmSync(HEALTH_PATH, { force: true }));
 
 const session = (over: Partial<Parameters<typeof registry.createSession>[0]> = {}): Session =>
-  registry.createSession({ engine: "claude", source: "web", sourceRef: `web:r-${Math.random()}`, model: "opus", employee: "plain-dev", ...over });
+  registry.createSession({ engine: "claude", source: "web", sourceRef: `web:r-${Math.random()}`, model: "opus", employee: "plain-dev", ...over } as Parameters<typeof registry.createSession>[0]);
 
 describe("switchRequestOf", () => {
   it("is undefined for a body naming no target, and reads the three fields (null and empty profile included) when one is named", () => {
