@@ -452,10 +452,8 @@ function planAll(plan: Plan, units: Unit[]): void {
 
 /** The words of a writer's runs, to be reported if the write of them does not get in. */
 function wordsOf(group: Planned[]): Unplaced[] {
-  return group.flatMap(({ by, units }) => {
-    const text = units.map((unit) => unit.char ?? "").join("")
-    return text ? [{ by, block: null, text }] : []
-  })
+  const text = group.flatMap(({ units }) => units.map((unit) => unit.char ?? "")).join("")
+  return text ? [{ by: group[0].by, block: null, text }] : []
 }
 
 /** The step the live document runs after a page's update that changed something, or names something deleted. */

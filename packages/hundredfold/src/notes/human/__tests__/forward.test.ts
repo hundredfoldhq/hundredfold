@@ -6,6 +6,7 @@ import { ChangeRecorder, type Stated } from "../change-record.js"
 import { undoChange } from "../changes.js"
 import { forwardLate } from "../forward.js"
 import { createLiveNotes, type Author, type LiveNote, type LiveNotes } from "../live.js"
+import { storedParts } from "../live-store.js"
 import type { Recorded, Unplaced } from "../live-types.js"
 import {
   addBlock, addNoteRow, addParagraph, AGENT, blocks, children, elements, loaded, Page, PERSON, textOf, writeStart,
@@ -532,6 +533,62 @@ describe("what the live document does with what the step says", () => {
     expect(words(note)).toEqual({ task: "milk" })
     await undone(note, history.length - 1)
     expect(words(note)).toEqual({ task: "milk" })
+  })
+
+  /** The words the database has of a note, whatever is still only in memory. */
+  const onDisk = (noteId: string): Record<string, string> => {
+    const stored = storedParts(db, noteId)!
+    const doc = new Y.Doc()
+    for (const part of [...stored.state, ...stored.log]) Y.applyUpdate(doc, part)
+    return Object.fromEntries(
+      [...blocks(doc)].flatMap(([id, block]) => {
+        const text = block.get("prop:text")
+        return text instanceof Y.Text && text.length ? [[id, text.toString()]] : []
+      }),
+    )
+  }
+
+  /** Two people's words, each to be moved by a write of its own, when the change of kind arrives late. */
+  function twoWaiting() {
+    const note = fresh()
+    const late = new Page(note).make((doc) => doc.transact(() => void intoTask("first", "task")(doc)))
+    apply(note, new Page(note, BEN).make(typing(" eggs")), BEN)
+    apply(note, new Page(note, AGENT).make(typing(" jam")), AGENT)
+    vi.advanceTimersByTime(1_000)
+    return { note, late }
+  }
+
+  it("commits a late update and everything that carries words over together, and tells of those after", () => {
+    const { note, late } = twoWaiting()
+    const heard: Record<string, string>[] = []
+    note.listen({ changed: () => void heard.push(onDisk(note.id)) })
+    apply(note, late)
+    const before = { first: "milk eggs jam" }
+    const after = words(note)
+    expect(Object.keys(after)).toEqual(["task"])
+    // The update is told at once, as typing is. By the time either write is heard of, all of it is on the disk.
+    expect(heard).toEqual([before, after, after])
+  })
+
+  it("keeps the update and reports the words where the database fails halfway through", () => {
+    const { note, late } = twoWaiting()
+    const heard: Record<string, string>[] = []
+    note.listen({ changed: () => void heard.push(words(note)) })
+    const told: Unplaced[] = []
+    for (const who of [BEN, AGENT]) note.listen({ unplaced: (items) => void told.push(...items) }, who)
+    const real = db.transaction.bind(db)
+    vi.spyOn(db, "transaction").mockImplementationOnce(((work: () => unknown) =>
+      real(() => {
+        work()
+        throw new Error("disk full")
+      })) as typeof db.transaction)
+    apply(note, late)
+    expect(words(note)).toEqual({ task: "milk" })
+    expect(onDisk(note.id)).toEqual({ first: "milk eggs jam" })
+    expect(heard).toHaveLength(1)
+    expect(told.map(({ by, text }) => [by, text])).toEqual([[BEN, " eggs"], [AGENT, " jam"]])
+    vi.advanceTimersByTime(2_000)
+    expect(onDisk(note.id)).toEqual({ task: "milk" })
   })
 
   it("adds it to the record, so that undoing a late replacement gives the words once", async () => {

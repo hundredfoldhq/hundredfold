@@ -109,6 +109,13 @@ interface Late {
   failed?: boolean
 }
 
+/** Code's writes that are to be committed together: what listeners are to hear of them after that. */
+interface Batch {
+  told: { part: Uint8Array; from: Listener | undefined; seq: number }[]
+  /** Whether any could have changed which block is listed where. */
+  tree: boolean
+}
+
 /** The recorder takes `unseen` once the module for late words is here. */
 type RecordOptions = NonNullable<Parameters<ChangeRecorder["add"]>[1]> & { unseen?: ReadonlySet<string> }
 
@@ -252,6 +259,8 @@ class Note {
   private readonly brought = new WeakMap<Listener, number>()
   /** Set while updates that waited are applied, so that the tree is looked at once, after the last. */
   private lookLater?: { tree: boolean }
+  /** Set while code's writes are gathered to be committed together. */
+  private batch?: Batch
   /** Connections that have had an update refused, and why. */
   private readonly turnedAway = new WeakMap<Listener, Refusal>()
   private readonly whenSound = new Set<() => void>()
@@ -595,11 +604,12 @@ class Note {
     if (source.by) this.writtenBy = nameOf(source.by)
     const seq = ++this.seq
     if (!source.code) this.scheduleWrite()
-    else if (!this.write(false)) {
-      this.unwritten.length = waiting
-      this.writtenBy = writer
-      this.seq--
-      this.startAgain()
+    else if (this.batch) {
+      this.batch.told.push(...made.map((part) => ({ part, from: source.from, seq })))
+      this.batch.tree ||= tree
+      return undefined
+    } else if (!this.write(false)) {
+      this.takeBack(waiting, writer, seq - 1)
       return "busy"
     }
     if (this.gone) return "gone"
@@ -607,6 +617,40 @@ class Note {
     if (source.code) this.tellSaved()
     if (tree && !this.gone) this.treeChanged()
     return undefined
+  }
+
+  /** Takes out what the database would not have, leaving what was waiting before it. */
+  private takeBack(waiting: number, writer: string | undefined, seq: number): void {
+    this.unwritten.length = waiting
+    this.writtenBy = writer
+    this.seq = seq
+    this.startAgain()
+  }
+
+  /**
+   * Commits what code writes in `work` in one transaction with what is waiting, a page's update among it, so that a
+   * gateway killed on the way has neither or both. Listeners hear of the writes after that. False if the database would
+   * not take them: none of them is in the note then, and what was waiting still is.
+   */
+  private together(work: () => void): boolean {
+    const [waiting, writer, seq] = [this.unwritten.length, this.writtenBy, this.seq]
+    const batch: Batch = { told: [], tree: false }
+    this.batch = batch
+    try {
+      work()
+    } finally {
+      this.batch = undefined
+    }
+    if (this.gone || !batch.told.length) return !this.gone
+    if (!this.write(false)) {
+      this.takeBack(waiting, writer, seq)
+      return false
+    }
+    if (this.gone) return false
+    for (const { part, from, seq } of batch.told) this.tell((listener) => listener.changed?.(part, from, seq))
+    this.tellSaved()
+    if (batch.tree && !this.gone) this.treeChanged()
+    return true
   }
 
   private treeChanged(): void {
@@ -811,12 +855,15 @@ class Note {
     const aftermath: Aftermath | undefined = this.options.afterUpdate!(
       { noteId: this.id, doc: this.doc, update, added, taken, by, records })
     if (!aftermath) return
-    const unplaced = [...aftermath.unplaced]
-    for (const one of aftermath.writes) {
-      if (this.gone) return
-      if (!this.writeLate(one, late)) unplaced.push(...(one.otherwise ?? []))
-    }
-    const { complete } = aftermath
+    const { writes, complete } = aftermath
+    const failed: Unplaced[] = []
+    const kept = this.together(() => {
+      for (const one of writes) {
+        if (this.gone) return
+        if (!this.writeLate(one, late)) failed.push(...(one.otherwise ?? []))
+      }
+    })
+    const unplaced = [...aftermath.unplaced, ...(kept ? failed : writes.flatMap((one) => one.otherwise ?? []))]
     if (complete && !this.gone) recorder.complete(complete(this.doc))
     this.tellUnplaced(unplaced)
   }

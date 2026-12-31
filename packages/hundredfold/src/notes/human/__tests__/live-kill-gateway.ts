@@ -3,12 +3,32 @@
  * the live connection. Bundled and run by `live-kill.test.ts`.
  */
 import Database from "better-sqlite3"
-import { createLiveNotes, type Applied, type Listener } from "../live.js"
+import { forwardLate } from "../forward.js"
+import type { Aftermath } from "../live-types.js"
+import { createLiveNotes, type Applied, type Listener, type LiveOptions } from "../live.js"
 
-const [file, noteId] = process.argv.slice(2)
+const [file, noteId, dieAt] = process.argv.slice(2)
 const db = new Database(file)
 db.pragma("busy_timeout = 10000")
-const note = createLiveNotes(db).open(noteId)
+
+/** A write that kills the process where it stands: what comes before it has been applied, and nothing after. */
+const die: Aftermath["writes"][number] = {
+  by: { person: "user:0" },
+  write: () => {
+    process.kill(process.pid, "SIGKILL")
+    return { copies: [], replaced: [] }
+  },
+}
+
+/** Asked to, it dies among the writes for late words, before the one numbered `dieAt`. */
+const options: LiveOptions = dieAt === undefined ? {} : {
+  afterUpdate: (arrived) => {
+    const done = forwardLate(arrived)
+    done?.writes.splice(Number(dieAt), 0, die)
+    return done
+  },
+}
+const note = createLiveNotes(db, options).open(noteId)
 
 const send = (message: object): void => void process.send!(message)
 const text = (bytes: Uint8Array): string => Buffer.from(bytes).toString("base64")
@@ -21,9 +41,17 @@ note.listen({
   saved: (seq) => send({ type: "saved", seq }),
 })
 
-process.on("message", ({ page, number, update }: { page: number; number: number; update: string }) => {
+interface Sent {
+  page: number
+  number: number
+  update: string
+  oneAction?: boolean
+}
+
+process.on("message", ({ page, number, update, oneAction }: Sent) => {
   const answer = (result: Applied): void => send({ type: "applied", page, number, result })
-  answer(note.apply(Buffer.from(update, "base64"), { person: `user:${page}` }, { from: connections[page], applied: answer }))
+  const how = { from: connections[page], applied: answer, oneAction }
+  answer(note.apply(Buffer.from(update, "base64"), { person: `user:${page}` }, how))
 })
 
 send({ type: "ready", state: text(note.diff()) })
