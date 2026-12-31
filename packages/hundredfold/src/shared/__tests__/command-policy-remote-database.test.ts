@@ -279,6 +279,43 @@ describe("remote live-database refusal", () => {
     expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
   });
 
+  const OPEN = `cd ${MOUNT}/sessions && sqlite3 registry.db`;
+
+  it.each([
+    `bash -c -e '${OPEN}'`,
+    `bash -ce '${OPEN}'`,
+    `bash -c -o pipefail "${OPEN}"`,
+    `sh -c -- '${OPEN}'`,
+    `bash -C -c '${OPEN}'`,
+    `su -c '${OPEN}'`,
+    `su app -c "${OPEN}"`,
+    `su - app -lc '${OPEN}'`,
+    `su -s /bin/sh app --command='${OPEN}'`,
+    `sudo su -c '${OPEN}'`,
+    `su -c 'cd ${MOUNT}/sessions && sqlite3 other.db'`,
+    `cd ${MOUNT} && su -c 'sqlite3 sessions/other.db'`,
+    `su -c 'bash -c -e "${OPEN}"'`,
+  ])("refuses a relative open in the script of %s", (command) => {
+    expect(actionOf(command)).toBe("block");
+  });
+
+  it.each([
+    `bash -c -e "cd ${MOUNT} && ssh gateway 'sqlite3 sessions/registry.db'"`,
+    `su -c "cd ${MOUNT} && ssh gateway 'sqlite3 sessions/registry.db'"`,
+    `su app -c "ssh gateway 'cd ${GATEWAY_HOME}/sessions && sqlite3 registry.db'"`,
+    `cd ${MOUNT}/knowledge && su -c 'cat x.md'`,
+    // The query's own quotes, inside the script's.
+    `bash -ce 'cd ${MOUNT} && ssh gateway '\\''sqlite3 sessions/registry.db'\\'''`,
+    `bash -c -e 'cd ${MOUNT} && ssh gateway '\\''sqlite3 sessions/registry.db'\\'''`,
+    `sh -c -- 'cd ${MOUNT} && ssh gateway '\\''sqlite3 sessions/registry.db'\\'''`,
+    `su -c 'cd ${MOUNT} && ssh gateway '\\''sqlite3 sessions/registry.db'\\'''`,
+    // Inside another script, whose quoting one reading leaves in place.
+    `bash -c 'su -c "cd ${MOUNT} && ssh gateway '\\''sqlite3 sessions/registry.db'\\''"'`,
+    `bash -c 'bash -c -e "cd ${MOUNT} && ssh gateway '\\''sqlite3 sessions/registry.db'\\''"'`,
+  ])("allows %s, which opens nothing on this host", (command) => {
+    expect(evaluateCommandPolicy(command, REMOTE)).toEqual({ action: "allow" });
+  });
+
   it("judges a long run of globs or directory changes without stalling", () => {
     const startedAt = Date.now();
     expect(actionOf(`ls ${MOUNT}/sessions/${"*a".repeat(5_000)}x`)).toBe("allow");

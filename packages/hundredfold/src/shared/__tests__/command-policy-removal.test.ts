@@ -57,6 +57,74 @@ describe("destructive removal", () => {
     expect(performance.now() - started).toBeLessThan(5_000);
   });
 
+  // `{}` is what find passes on: from a protected start that is the start itself, or everything below it.
+  it.each([
+    "find ~ -exec rm -rf {} +",
+    "find ~ -exec rm -rf {} \\;",
+    "find ~/ -exec rm -r '{}' \\;",
+    "find \"$HOME\" -exec rm -rf \\{\\} +",
+    "find / -mindepth 1 -exec rm -rf {} +",
+    "find /usr -exec rm -rf {} +",
+    "find /var/ -maxdepth 1 -type f -exec rm -rf {} +",
+    "find ./build ~ -exec rm -rf {} +",
+    "find ~ -mindepth 2 -exec rm -rf {} +",
+    "find ~ -type d -exec rm -rf {} +",
+    "find ~ -type f -mtime +30 -exec rm -rf {} +",
+    "find ~ ! -name keep -exec rm -rf {} +",
+    "find ~ -name '*' -exec rm -rf {} +",
+    "find ~ -name '.*' -exec rm -rf {} +",
+    "find ~ -path '*/keep' -prune -o -exec rm -rf {} +",
+    "find ~ -ok rm -rf {} \\;",
+    "find ~ -execdir rm -rf {} +",
+    "find ~ -exec rm -rf {} + -exec true \\;",
+    "find /home -exec rm -rf {}/projects \\;",
+    "find ~ -exec env rm -rf {} +",
+    "find ~ -exec bash -c 'rm -rf {}' \\;",
+    "bash -c 'find ~ -exec rm -rf {} +'",
+    "ls; (find ~ -exec rm -rf {} +)",
+  ])("refuses %j, which removes what it starts from", (command) => {
+    expect(evaluateCommandPolicy(command).action).toBe("block");
+  });
+
+  it("names sudo where a find runs under it, or runs it", () => {
+    for (const command of ["sudo find / -exec rm -rf {} +", "find ~ -exec sudo rm -rf {} +"]) {
+      expect(evaluateCommandPolicy(command).reason, command).toContain("sudo");
+    }
+  });
+
+  it.each([
+    "find ./build -exec rm -rf {} +",
+    "find . -exec rm -rf {} +",
+    "find ~/project -exec rm -rf {} +",
+    "find /tmp -mindepth 1 -exec rm -rf {} +",
+    "find /srv/work/clone -exec rm -rf {} \\;",
+    "find ~ -name node_modules -prune -exec rm -rf {} +",
+    "find ~ -type d -name __pycache__ -exec rm -rf {} +",
+    "find / -xdev -name '*.core' -exec rm -rf {} \\;",
+    "find ~ -maxdepth 0 -name other -exec rm -rf {} +",
+    "find ~ -type l -exec rm -rf {} +",
+    "find ~ -exec rm -rf {}/.cache \\;",
+    "find ~ -exec grep -l x {} +",
+    "find ~ -exec rm {} +",
+  ])("allows %j, which takes nothing protected", (command) => {
+    expect(evaluateCommandPolicy(command)).toEqual({ action: "allow" });
+  });
+
+  it("reads a find with very many starts and actions quickly", () => {
+    const starts = Array.from({ length: 5_000 }, (_, i) => `/usr/d${i}`).join(" ");
+    const long = `find ${starts} ${"-name x -exec echo {} \\; ".repeat(5_000)}`;
+    const started = performance.now();
+    expect(evaluateCommandPolicy(long).action).toBe("allow");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
+  it("reads very many actions on what it finds from a home quickly", () => {
+    const long = `find ~ ${"-exec echo {} \\; ".repeat(20_000)}`;
+    const started = performance.now();
+    expect(evaluateCommandPolicy(long).action).toBe("allow");
+    expect(performance.now() - started).toBeLessThan(5_000);
+  });
+
   // A throw in the hook would let the command run, so more here-strings than a call takes arguments must not cause one.
   it("answers a line of very many here-strings", () => {
     expect(evaluateCommandPolicy(`sh ${"<<<x ".repeat(150_000)}`).action).toBe("allow");

@@ -2,7 +2,7 @@ import path from "node:path";
 import { isUnderRoot, LEGACY_REMOTE_STAGE_DIR_NAME, REMOTE_STAGE_DIR_NAME } from "./remote-target.js";
 import { nameAliases } from "./codename.js";
 import { grantRunIn, pastKeywords } from "../work-grants/grant-line.js";
-import { findOpens, readFind, selectsByName } from "./command-policy-find.js";
+import { findOpens, readFind, runsReached, selectsByName, type FindCommand } from "./command-policy-find.js";
 import { withoutHeredocs } from "./command-policy-heredoc.js";
 import { sshLocalPart, type SshLocalPart } from "./command-policy-ssh.js";
 
@@ -504,8 +504,8 @@ function shellOptionValues(option: string): number {
   return option.match(/[oO]/g)?.length ?? 0;
 }
 
-/** The script a shell's arguments give it with `-c`: its first word that is not an option. */
-function commandString(args: readonly string[]): string | undefined {
+/** Where the script a shell's arguments give it with `-c` is: the first word that is not an option. */
+function commandStringAt(args: readonly string[]): number | undefined {
   let wanted = false;
   let i = 0;
   for (; i < args.length; i++) {
@@ -518,7 +518,13 @@ function commandString(args: readonly string[]): string | undefined {
     wanted ||= /^-[^-]*c/.test(arg);
     i += shellOptionValues(arg);
   }
-  return wanted ? unquoted(args[i] ?? "") : undefined;
+  return wanted && i < args.length ? i : undefined;
+}
+
+/** That script, unquoted. */
+function commandString(args: readonly string[]): string | undefined {
+  const at = commandStringAt(args);
+  return at === undefined ? undefined : unquoted(args[at]!);
 }
 
 /** The text of each here-string (`<<< '…'`) among `words`. */
@@ -558,6 +564,73 @@ function findCommands(words: readonly string[]): string[][] {
   return commands;
 }
 
+/** Stands for the name of anything below a `find`'s starting point: only a pattern that takes any name matches it. */
+const ANY_NAME = "\u0002\u0002\u0002";
+/** How many of a `find`'s protected starting points are looked at, and how far below them a `-mindepth` is followed. */
+const MAX_FIND_STARTS = 8;
+const MAX_FIND_DEPTH = 8;
+
+/** Something a `find` may come to from one of its starting points: how it prints it, and what a remove of it amounts to. */
+interface Found {
+  printed: string;
+  depth: number;
+  directory: boolean;
+  standsFor: string;
+}
+
+/** The starting point itself, and any file or directory below it, hidden or not. */
+function foundFrom(start: string, minDepth: number): Found[] {
+  const top = start.replace(/\/+$/, "");
+  const depth = Math.min(Math.max(minDepth || 1, 1), MAX_FIND_DEPTH);
+  const below = `${top}${"/x".repeat(depth - 1)}`;
+  const self = { printed: top || "/", depth: 0, directory: true, standsFor: top || "/" };
+  return [self, ...[true, false].flatMap((directory) => [
+    { printed: `${below}/${ANY_NAME}`, depth, directory, standsFor: `${top}/*` },
+    { printed: `${below}/.${ANY_NAME}`, depth, directory, standsFor: `${top}/.*` },
+  ])];
+}
+
+/** A `find`'s starting points that no remove may take whole, or take everything from. */
+function protectedStarts(find: FindCommand): string[] {
+  const starts = [...new Set(find.starts.map(unquoted))];
+  return starts.filter((start) => isProtectedRemovalTarget(start) || isProtectedRemovalTarget(`${start.replace(/\/+$/, "")}/*`)).slice(0, MAX_FIND_STARTS);
+}
+
+/**
+ * The command lines a `find` runs on a protected starting point, or on all that is in it, with that in place of `{}`:
+ * `find ~ -exec rm -rf {} +` removes `~`. A name test that not every name passes leaves out what is below, as the
+ * remove is then of what it picks. Judged by the destructive rules as well as the command lines as written.
+ */
+function findRunsFromStarts(words: readonly string[]): string[][] {
+  if (!/^g?find$/.test(commandName(words[0] ?? "")) || !words.some((word) => word.includes("{"))) return [];
+  const find = readFind(words.slice(1));
+  // Many actions and starting points come to the same few command lines, and each is judged once.
+  const lines = new Map<string, string[]>();
+  for (const start of protectedStarts(find)) {
+    for (const { printed, depth, directory, standsFor } of foundFrom(start, find.minDepth)) {
+      for (const run of runsReached(find, printed, depth, directory, expandsTo)) {
+        const line = withFound(run, standsFor);
+        if (line) lines.set(line.join(" "), line);
+      }
+    }
+  }
+  return [...lines.values()];
+}
+
+/** `run` with `found` in place of each `{}`, or undefined where it has none and so is judged as written. */
+function withFound(run: readonly string[], found: string): string[] | undefined {
+  // A `find` run by a `find` is read on its own, so a command line stops where the next one starts.
+  const nested = run.findIndex((word) => FIND_EXEC.test(unquoted(word)));
+  const own = run.slice(0, nested < 0 ? undefined : nested);
+  const filled = own.map((word) => word.replace(/\\?\{\\?\}/g, () => found));
+  return filled.some((word, i) => word !== own[i]) ? filled : undefined;
+}
+
+/** The command lines the destructive rules judge for a `find`. */
+function destructiveRuns(words: readonly string[]): string[][] {
+  return findCommands(words).concat(findRunsFromStarts(words));
+}
+
 /** The scripts one command hands to a shell as text, to be judged as if typed, and the command lines it runs itself. */
 function handedScripts(commandLine: readonly string[]): { scripts: string[]; runs: string[][]; elevated: boolean } {
   const stripped = stripCommandPrefix(commandLine);
@@ -572,7 +645,7 @@ function handedScripts(commandLine: readonly string[]): { scripts: string[]; run
   else if (SHELLS.has(name)) scripts = scripts.concat(commandString(args) ?? "", hereStrings(commandLine));
   // A `--shell` line reads the grant's own stdin, so a shell in it is given each here-string.
   if (granted.shellLine) scripts = scripts.concat(hereStrings(commandLine));
-  return { scripts: scripts.filter(Boolean), runs: findCommands(words), elevated: stripped.elevated || granted.elevated };
+  return { scripts: scripts.filter(Boolean), runs: destructiveRuns(words), elevated: stripped.elevated || granted.elevated };
 }
 
 /** The reason one command (its words) is refused as destructive, if it is. */
@@ -586,7 +659,7 @@ function refusedCommandReason(commandLine: readonly string[], elevatedOutside: b
   const reason = name === "rm" ? recursiveRemovalReason(words.slice(1), sudo) : undefined;
   if (reason) return reason;
   if (DISK_DESTRUCTIVE.test([name, ...words.slice(1)].join(" "))) return DISK_REFUSAL;
-  return refusedRunReason(findCommands(words), sudo);
+  return refusedRunReason(destructiveRuns(words), sudo);
 }
 
 /** The reason one of the command lines a `find` runs is refused, if one is. */
@@ -1474,11 +1547,31 @@ function shellScripts(segment: string, roots: DatabaseRoots): string[] {
       roots.differs.found = true;
       return roots.exact ? [evalScript(withoutRedirections(words.slice(1)))] : [];
     }
-    if (!SHELLS.has(name)) return [];
-    const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
-    const script = option < 0 ? undefined : words[option + 1];
-    return script ? scriptReadings(script, roots) : [];
+    // Followed by the exact pass alone, as `eval` is: the loose one may hand on text with an outer script's quoting
+    // still in it, in which an `ssh` query passes for a local open.
+    if (name === "su") return exactScripts(suScript(withoutRedirections(words.slice(1))), roots);
+    return SHELLS.has(name) ? shellsOwnScripts(words, roots) : [];
   });
+}
+
+/** `script`, already unquoted, for the exact pass, which this makes sure is taken. */
+function exactScripts(script: string | undefined, roots: DatabaseRoots): string[] {
+  if (!script) return [];
+  roots.differs.found = true;
+  return roots.exact ? [script] : [];
+}
+
+/**
+ * The readings of a shell's script: the word after `-c`, and, where the shell takes another one (`bash -c -e '…'`,
+ * `bash -ce '…'`), that one too.
+ */
+function shellsOwnScripts(words: readonly string[], roots: DatabaseRoots): string[] {
+  const option = words.findIndex((word) => /^-[a-z]*c$/i.test(word));
+  const after = option < 0 ? undefined : words[option + 1];
+  const at = commandStringAt(words.slice(1));
+  const taken = at === undefined ? undefined : words[at + 1];
+  const readings = after ? scriptReadings(after, roots) : [];
+  return taken && taken !== after ? readings.concat(exactScripts(unquoted(taken), roots)) : readings;
 }
 
 /**
