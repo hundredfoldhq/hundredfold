@@ -16,7 +16,7 @@ import { isDeepStrictEqual } from "node:util"
 import * as Y from "yjs"
 import type { ChangeRecord, Copy, UnitId } from "./change-types.js"
 import { addCopy } from "./change-values.js"
-import { addRef, blocksOf, childList, childRefs, flavourOf, parentsOf, type Blocks } from "./change-tree.js"
+import { blocksOf, childList, childRefs, flavourOf, parentsOf, type Blocks } from "./change-tree.js"
 
 export const repairOrigin = Object.freeze({ repair: true })
 
@@ -62,22 +62,17 @@ export function findBreaks(doc: Y.Doc): Break[] {
   })
 }
 
-/** The breaks that have not changed between two looks. */
+/** The breaks that have not changed between two looks. Each block has at most one. */
 export function stillBroken(earlier: Break[], later: Break[]): Break[] {
-  return later.filter((now) => earlier.some((was) => isDeepStrictEqual(was, now)))
+  const was = new Map(earlier.map((one) => [one.block, one]))
+  return later.filter((now) => isDeepStrictEqual(was.get(now.block), now))
 }
 
 const childOfPage = (blocks: Blocks, page: string, flavour: string): string | undefined =>
   childList(blocks, page)?.toArray().find((id) => flavourOf(blocks.get(id)) === flavour)
 
-/** Lists `child` in `parent`, which is given a list if somebody has taken its own away. */
-function listUnder(blocks: Blocks, parent: string, child: string): UnitId {
-  if (!childList(blocks, parent)) blocks.get(parent)!.set("sys:children", new Y.Array<string>())
-  return addRef(blocks, parent, child)
-}
-
-/** A note as the editor makes one. */
-function makeNote(blocks: Blocks, page: string): string {
+/** A note as the editor makes one, not yet listed anywhere. */
+function newNote(blocks: Blocks): string {
   const id = crypto.randomUUID().replaceAll("-", "").slice(0, 10)
   const style = { borderRadius: 8, borderSize: 4, borderStyle: "none", shadowType: "--affine-note-shadow-box" }
   const entries: [string, unknown][] = [
@@ -94,7 +89,6 @@ function makeNote(blocks: Blocks, page: string): string {
     ["prop:edgeless", new Y.Map([["style", new Y.Map(Object.entries(style))]])],
   ]
   blocks.set(id, new Y.Map(entries))
-  listUnder(blocks, page, id)
   return id
 }
 
@@ -113,6 +107,31 @@ export const mayStand = (blocks: Blocks, block: string, parent: string): boolean
   return isPageLevel(flavourOf(blocks.get(block)))
 }
 
+/** The blocks under a page that others are put in, each looked for once. */
+interface Homes {
+  page: string
+  surface?: string
+  note?: string
+}
+
+function homesOf(blocks: Blocks, page: string): Homes {
+  return { page, surface: childOfPage(blocks, page, SURFACE), note: childOfPage(blocks, page, NOTE) }
+}
+
+/** `homeFor`, given what is under the page. `make` adds a note when one is wanted and there is none. */
+function homeAmong(blocks: Blocks, id: string, homes: Homes, make: () => string): string {
+  const block = blocks.get(id) as Y.Map<unknown>
+  if (isPageLevel(flavourOf(block))) return homes.page
+  if (onCanvas(block)) return homes.surface ?? homes.page
+  return (homes.note ??= make())
+}
+
+/** Gives `parent` a list again if somebody has taken its own away. */
+function openList(blocks: Blocks, parent: string): Y.Array<string> {
+  if (!childList(blocks, parent)) blocks.get(parent)!.set("sys:children", new Y.Array<string>())
+  return childList(blocks, parent)!
+}
+
 /**
  * Where a block with nowhere to go is put: a note or the surface under the page, a canvas block on the surface,
  * anything else in the first note, which is made if there is none.
@@ -120,10 +139,11 @@ export const mayStand = (blocks: Blocks, block: string, parent: string): boolean
 export function homeFor(blocks: Blocks, id: string): string | null {
   const page = pagesOf(blocks)[0]
   if (!page) return null
-  const block = blocks.get(id) as Y.Map<unknown>
-  if (isPageLevel(flavourOf(block))) return page
-  if (onCanvas(block)) return childOfPage(blocks, page, SURFACE) ?? page
-  return childOfPage(blocks, page, NOTE) ?? makeNote(blocks, page)
+  return homeAmong(blocks, id, homesOf(blocks, page), () => {
+    const note = newNote(blocks)
+    openList(blocks, page).push([note])
+    return note
+  })
 }
 
 interface Walk {
@@ -133,6 +153,16 @@ interface Walk {
   /** By block, the references taken away from it. */
   dropped: Map<string, UnitId[]>
   copies: Copy[]
+}
+
+/** Takes out the entries at `indices`, which are in order, from the end and each run of neighbours at once. */
+function takeOut(list: Y.Array<string>, indices: number[]): void {
+  for (let last = indices.length - 1; last >= 0; ) {
+    let first = last
+    while (first > 0 && indices[first - 1] === indices[first] - 1) first--
+    list.delete(indices[first], last - first + 1)
+    last = first - 1
+  }
 }
 
 /** Walks down from `from`, taking out each wanted reference to a block already reached or gone. */
@@ -151,15 +181,16 @@ function claim({ blocks, wanted, reached, dropped }: Walk, from: string): void {
       }
       if (!wanted.has(child)) return
       extra.push(index)
-      dropped.set(child, [...(dropped.get(child) ?? []), ref])
+      const refs = dropped.get(child)
+      if (refs) refs.push(ref)
+      else dropped.set(child, [ref])
     })
-    for (const index of extra.reverse()) list.delete(index, 1)
+    takeOut(list, extra)
   }
 }
 
 /** A block of the loop that `start` hangs from, found by going up until a block comes round again. */
-function loopAbove(blocks: Blocks, start: string): string {
-  const parents = parentsOf(blocks)
+function loopAbove(parents: Map<string, string[]>, start: string): string {
   const seen = new Set<string>()
   let current = start
   while (!seen.has(current)) {
@@ -169,35 +200,60 @@ function loopAbove(blocks: Blocks, start: string): string {
   return current
 }
 
-/** A block cut off from the page: a note or surface first, then the top of a loose branch, then one in a loop. */
-function nextLoose(blocks: Blocks, reached: Set<string>): string {
-  const loose = [...blocks.keys()].filter((id) => !reached.has(id)).sort()
-  const listed = new Set(loose.flatMap((id) => childList(blocks, id)?.toArray() ?? []))
-  return (
-    loose.find((id) => isPageLevel(flavourOf(blocks.get(id)))) ??
-    loose.find((id) => !listed.has(id)) ??
-    loopAbove(blocks, loose[0])
-  )
+/**
+ * The blocks cut off from the page, in the order they are taken: a note or surface first, then the top of a loose
+ * branch, then one in a loop. Each is asked for once the one before has claimed what hangs from it.
+ */
+function* looseBlocks(blocks: Blocks, reached: Set<string>): Generator<string> {
+  const cut = [...blocks.keys()].filter((id) => !reached.has(id)).sort()
+  const listed = new Set(cut.flatMap((id) => childList(blocks, id)?.toArray() ?? []))
+  const pageLevel = cut.filter((id) => isPageLevel(flavourOf(blocks.get(id))))
+  for (const id of [...pageLevel, ...cut.filter((id) => !listed.has(id))]) if (!reached.has(id)) yield id
+  // What is left hangs from a loop, and whoever lists it is left too, so their lists are as they were.
+  const parents = parentsOf(blocks)
+  for (const id of cut) if (!reached.has(id)) yield loopAbove(parents, id)
 }
 
-function attach({ blocks, reached, dropped, copies }: Walk, loose: string): void {
-  const home = homeFor(blocks, loose)
-  if (!home) return
-  // A note made just now is under the page already, not one more block to find a place for.
-  reached.add(home)
-  const fresh = listUnder(blocks, home, loose)
-  // It was listed only inside the loop it has been taken out of: the same block, under a new reference.
-  for (const ref of dropped.get(loose) ?? []) addCopy(copies, ref, fresh)
+/** Lists `children` in `home`, all at once. */
+function attach({ blocks, dropped, copies }: Walk, home: string, children: string[]): void {
+  const list = openList(blocks, home)
+  const at = list.length
+  list.push(children)
+  // Each was listed only inside the loop it has been taken out of: the same block, under a new reference.
+  for (const { child, ref: fresh } of childRefs(list).slice(at)) {
+    for (const ref of dropped.get(child) ?? []) addCopy(copies, ref, fresh)
+  }
 }
 
 function mend(walk: Walk): void {
   const { blocks, wanted, reached } = walk
-  for (const page of pagesOf(blocks)) claim(walk, page)
-  while ([...blocks.keys()].some((id) => !reached.has(id))) {
-    const loose = nextLoose(blocks, reached)
-    claim(walk, loose)
-    if (wanted.has(loose)) attach(walk, loose)
+  const pages = pagesOf(blocks)
+  for (const page of pages) claim(walk, page)
+  if (!pages.length) return
+  const homes = homesOf(blocks, pages[0])
+  const found = new Map<string, string[]>()
+  const put = (home: string, child: string): void => {
+    const children = found.get(home)
+    if (children) children.push(child)
+    else found.set(home, [child])
   }
+  const make = (): string => {
+    const note = newNote(blocks)
+    put(homes.page, note)
+    return note
+  }
+  for (const loose of looseBlocks(blocks, reached)) {
+    claim(walk, loose)
+    if (!wanted.has(loose)) continue
+    const home = homeAmong(blocks, loose, homes, make)
+    // A note made just now is to be listed already, not one more block to find a place for.
+    reached.add(home)
+    const flavour = flavourOf(blocks.get(loose))
+    if (flavour === NOTE) homes.note ??= loose
+    if (flavour === SURFACE) homes.surface ??= loose
+    put(home, loose)
+  }
+  for (const [home, children] of found) attach(walk, home, children)
 }
 
 /**

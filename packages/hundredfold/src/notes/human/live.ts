@@ -22,6 +22,7 @@ import * as Y from "yjs"
 import { logger } from "../../shared/logger.js"
 import { ChangeRecorder } from "./change-record.js"
 import type { Span } from "./change-types.js"
+import { crowds, decodeBounded } from "./live-bounds.js"
 import { addedIsSound, documentIsSound, fitOf, itemsBetween } from "./live-check.js"
 import { foldParts, searchText, storedParts, writeParts, type SearchText } from "./live-store.js"
 import type {
@@ -44,8 +45,8 @@ const FOLD_AT_ROWS = 500
 /** What a note may grow to: its words, and the whole document as it is stored, settings and all. */
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
 const MAX_STORED_BYTES = 8 * 1024 * 1024
-/** From here on the stored size is measured, not added up. */
-const MEASURE_STORED_FROM = MAX_STORED_BYTES * 0.9
+/** What an item can add to the stored document beside the bytes it came in: its place in the list of deletions. */
+const BYTES_BESIDE_EACH = 20
 /** Updates that wait for something are kept in memory alone, and only so many of one connection's. */
 const MAX_WAITING = 256
 const MAX_WAITING_BYTES = 4 * 1024 * 1024
@@ -112,6 +113,8 @@ function textSize(doc: Y.Doc): number {
   return size
 }
 
+const itemsIn = (doc: Y.Doc): number => [...doc.store.clients.values()].reduce((sum, items) => sum + items.length, 0)
+
 /** What a transaction added, and by how many bytes of text the note grew. */
 function measure(tr: Y.Transaction): { added: Span[]; grown: number } {
   const added: Span[] = []
@@ -147,6 +150,8 @@ interface Integrated {
   made: Uint8Array[]
   added: Span[]
   grown: number
+  /** How many items the update came in. */
+  items: number
   /** Whether it could have changed which block is listed where. */
   tree: boolean
   problem?: Refusal
@@ -157,7 +162,8 @@ interface Integrated {
  * additions are sound, before Yjs drops what it deleted.
  */
 function integrate(doc: Y.Doc, update: Uint8Array, seen?: (tr: Y.Transaction) => void): Integrated {
-  const applied: Integrated = { made: [], added: [], grown: 0, tree: false }
+  const items = decodeBounded(update).structs.length
+  const applied: Integrated = { made: [], added: [], grown: 0, items, tree: false }
   // Yjs may follow an update with a transaction of its own, to tidy formatting: all of them count as this one.
   const check = (tr: Y.Transaction): void => {
     if (applied.problem) return
@@ -195,7 +201,7 @@ function leftOver(doc: Y.Doc): Refusal | undefined {
 class Note {
   private doc!: Y.Doc
   private textSize = 0
-  /** Of the document as it would be stored: no less than the truth, and exact once it is near the limit. */
+  /** Of the document as it would be stored: no less than the truth, and exact where it would be past the limit. */
   private storedSize = 0
   /**
    * The client id of what code writes. One for as long as the note is loaded, so that each write does not add one more to
@@ -248,7 +254,7 @@ class Note {
     this.rows = stored.log.length
     this.textSize = textSize(doc)
     this.storedSize = [...stored.state, ...stored.log, ...this.unwritten].reduce((sum, part) => sum + part.length, 0)
-    if (this.storedSize > MEASURE_STORED_FROM) this.storedSize = Y.encodeStateAsUpdate(doc).length
+    this.sizeUp(BYTES_BESIDE_EACH * itemsIn(doc))
     this.lookAtTree()
   }
 
@@ -389,6 +395,8 @@ class Note {
     const fit = this.fit(update)
     if (fit === "unreadable") return { refused: fit }
     if (fit === "waits") return { waiting: true }
+    // A page brings a writer of its own. Code has one for each load, and is not refused for what others have done.
+    if (!source.code && crowds(this.doc, update)) return { refused: "large" }
     const late = this.watchFor(source, update)
     // The mark is for the update as the page made it: not for part of it, nor for what Yjs does after it.
     const applied = this.integrateRecorded(update, late, fit === "new" && !!source.page?.oneAction)
@@ -451,16 +459,21 @@ class Note {
     return { update: Y.diffUpdate(update, Y.encodeStateVector(this.doc)), taken, recorder: new ChangeRecorder() }
   }
 
+  /** The sum is never under the truth, so only one that is past the limit needs the document measured. */
+  private sizeUp(bytes: number): void {
+    this.storedSize += bytes
+    if (this.storedSize > MAX_STORED_BYTES) this.storedSize = Y.encodeStateAsUpdate(this.doc).length
+  }
+
   /**
    * Counts what an update added, and says whether it takes a note past what it may grow to. Only what makes it bigger
    * does, so that a note that is past it can be made smaller.
    */
-  private grow({ grown, added, made }: Integrated): boolean {
+  private grow({ grown, added, made, items }: Integrated): boolean {
     const words = grown > 0 && this.textSize + grown > MAX_TEXT_BYTES
     this.textSize += grown
     const before = this.storedSize
-    this.storedSize += made.reduce((sum, part) => sum + part.length, 0)
-    if (this.storedSize > MEASURE_STORED_FROM) this.storedSize = Y.encodeStateAsUpdate(this.doc).length
+    this.sizeUp(made.reduce((sum, part) => sum + part.length, BYTES_BESIDE_EACH * items))
     // Past the limit, both are measured: `before` below it was no less than the truth, and above it was exact.
     const stored = added.length > 0 && this.storedSize > MAX_STORED_BYTES && this.storedSize > before
     return words || stored

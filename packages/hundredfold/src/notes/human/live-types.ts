@@ -108,8 +108,9 @@ export type Applied =
  * the page reloads before it writes again.
  *
  * - `id`: a block or canvas element with an id outside letters, digits, `-` and `_`, or a shape the document may not have.
- * - `large`: it makes a note bigger that would then hold more than 2 MB of words, or take more than 8 MB stored.
- * - `unreadable`: not an update.
+ * - `large`: it makes a note bigger that would then hold more than 2 MB of words, or take more than 8 MB stored; or it
+ *   is from one writer more than the 20,000 a note may have had.
+ * - `unreadable`: not an update, or one with a number or a nesting past what a note may hold (`live-bounds.ts`).
  * - `gone`: the note was discarded, or let go at shutdown.
  * - `busy`: code's write only. The tree is broken, or the database would not take it. Try again shortly.
  */

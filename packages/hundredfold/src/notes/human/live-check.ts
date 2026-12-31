@@ -2,13 +2,14 @@
  * What may be in a note's document. Block and canvas element ids are letters, digits, `-` and `_`, and the places that
  * hold them have the types the editor gives them. So do a block's kind and size, which are read as words. What refers to
  * an id from elsewhere is held to the same (`live-refs.ts`). The only shared types are the three the editor makes: maps,
- * lists and texts.
+ * lists and texts, and neither they nor the plain values in them go deep (`live-bounds.ts`).
  *
  * The check reads what Yjs made of an update, not the update itself: every item a transaction added, where it went and
  * what it is linked to. So no way of writing an update can make it read as one thing and integrate as another. The same
  * check reads a whole stored note as it is loaded.
  */
 import * as Y from "yjs"
+import { decodeBounded, MAX_DEPTH } from "./live-bounds.js"
 import { isPlainId, linkIsSound, refersSoundly, REFERENCES, type Reference } from "./live-refs.js"
 
 /**
@@ -35,14 +36,28 @@ function ruleAt(role: Role, key: string | null): Rule {
   return OTHER
 }
 
-function roleOf(doc: Y.Doc, type: Y.AbstractType<unknown>, known: Map<Y.AbstractType<unknown>, Role>): Role {
-  let role = known.get(type)
-  if (role) return role
-  const item = type._item
-  if (!item) role = type === (doc.share.get("blocks") as unknown) ? "blocks" : "foreign"
-  else role = ruleAt(roleOf(doc, item.parent as Y.AbstractType<unknown>, known), item.parentSub).role
-  known.set(type, role)
-  return role
+/** What a type is by where it stands, and how many types it is inside. */
+interface Spot {
+  role: Role
+  depth: number
+}
+
+type Spots = Map<Y.AbstractType<unknown>, Spot>
+
+const above = (type: Y.AbstractType<unknown>): Y.AbstractType<unknown> => type._item!.parent as Y.AbstractType<unknown>
+
+/** Climbs without recursion to something known, or the root, and names each type on the way down. */
+function spotOf(doc: Y.Doc, type: Y.AbstractType<unknown>, known: Spots): Spot {
+  const passed: Y.AbstractType<unknown>[] = []
+  let at = type
+  for (; !known.has(at) && at._item; at = above(at)) passed.push(at)
+  let spot = known.get(at) ?? { role: at === (doc.share.get("blocks") as unknown) ? "blocks" : "foreign", depth: 0 }
+  known.set(at, spot)
+  for (const next of passed.reverse()) {
+    spot = { role: ruleAt(spot.role, next._item!.parentSub).role, depth: spot.depth + 1 }
+    known.set(next, spot)
+  }
+  return spot
 }
 
 /** The values an item holds, unless they have been deleted and dropped. */
@@ -108,7 +123,7 @@ interface Touched {
 
 /** What has been found out about the types of one document. */
 interface Known {
-  roles: Map<Y.AbstractType<unknown>, Role>
+  spots: Spots
   /** For a type that nothing is asked of: the reference it is part of, if any. */
   inside: Map<Y.AbstractType<unknown>, Touched | null>
 }
@@ -119,7 +134,7 @@ function referenceAbove(doc: Y.Doc, item: Y.Item, known: Known): Touched | null 
   let found: Touched | null = null
   for (let at: Y.Item | null = item; at; ) {
     const parent = at.parent as Y.AbstractType<unknown>
-    const role = roleOf(doc, parent, known.roles)
+    const { role } = spotOf(doc, parent, known.spots)
     if (role !== "other") {
       const kind = (role === "block" || role === "element") && REFERENCES[role].get(at.parentSub ?? "")
       if (kind) found = { holder: parent as Y.Map<unknown>, key: at.parentSub!, kind }
@@ -150,11 +165,13 @@ function isForeign({ content }: Y.Item): boolean {
   return content instanceof Y.ContentDoc
 }
 
-function itemIsSound(doc: Y.Doc, item: Y.Item, known: Map<Y.AbstractType<unknown>, Role>): boolean {
+function itemIsSound(doc: Y.Doc, item: Y.Item, known: Spots): boolean {
   if (isForeign(item)) return false
   if (!sameList(item, item.left) || !sameList(item, item.right)) return false
   const parent = item.parent as Y.AbstractType<unknown>
-  return mayHold(roleOf(doc, parent, known), parent, item)
+  const { role, depth } = spotOf(doc, parent, known)
+  if (item.content instanceof Y.ContentType && depth >= MAX_DEPTH) return false
+  return mayHold(role, parent, item)
 }
 
 /** Every item the document holds from the clocks of `from` up to those of `to`. */
@@ -175,14 +192,17 @@ export function* itemsBetween(
 
 /** Whether every item a transaction added may be there. Ask before it is cleaned up, in `afterTransaction`. */
 export function addedIsSound(doc: Y.Doc, from: ReadonlyMap<number, number>, to: ReadonlyMap<number, number>): boolean {
-  const known: Known = { roles: new Map(), inside: new Map() }
-  const touched = new Set<Touched>()
+  const known: Known = { spots: new Map(), inside: new Map() }
+  // Each reference is read once, however many items of the transaction are part of it.
+  const touched = new Map<Y.Map<unknown>, Map<string, Reference>>()
   for (const item of itemsBetween(doc, from, to)) {
-    if (!itemIsSound(doc, item, known.roles) || !linksSoundly(item)) return false
+    if (!itemIsSound(doc, item, known.spots) || !linksSoundly(item)) return false
     const reference = referenceAbove(doc, item, known)
-    if (reference) touched.add(reference)
+    if (!reference) continue
+    const keys = touched.get(reference.holder) ?? new Map<string, Reference>()
+    touched.set(reference.holder, keys.set(reference.key, reference.kind))
   }
-  return [...touched].every(({ holder, key, kind }) => refersSoundly(kind, holder.get(key)))
+  return [...touched].every(([holder, keys]) => [...keys].every(([key, kind]) => refersSoundly(kind, holder.get(key))))
 }
 
 /** Whether the whole document may be what it is: what a stored note is asked as it is loaded. */
@@ -206,10 +226,10 @@ function reach(doc: Y.Doc, structs: ReturnType<typeof Y.decodeUpdate>["structs"]
 /**
  * How an update fits the document. `waits`: it needs something that neither holds, so that Yjs would keep it,
  * uncollected, and apply it inside a later transaction. `new`: all it adds is new. `partly`: the document has some of it
- * already. Throws for what is not an update.
+ * already. Throws for what is not an update, or is past the bounds.
  */
 export function fitOf(doc: Y.Doc, update: Uint8Array): "waits" | "new" | "partly" {
-  const { structs, ds } = Y.decodeUpdate(update)
+  const { structs, ds } = decodeBounded(update)
   const end = reach(doc, structs)
   const has = (id: unknown): boolean => !(id instanceof Y.ID) || id.clock < end(id.client)
   let fit: "new" | "partly" = "new"

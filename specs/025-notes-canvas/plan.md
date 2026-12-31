@@ -155,7 +155,9 @@ Every write goes through one place (`live.ts`):
 
 - **Checked.** What an update added is read before anybody hears of it: block and canvas element ids are letters, digits,
   `-` and `_`, and so is every reference to one, in a group, a frame, a database, a connector or a link. The only shared
-  types are maps, lists and texts. A note's words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and
+  types are maps, lists and texts. Nothing later work could not do is taken: lists and objects, and shared types in one
+  another, stop 64 deep, no writer's count passes 2^32, and a note takes 20,000 writers, one for each time a page loads it
+  and types. A repair takes time in line with the size of the note. A note's words stop at 2 MB and the stored document at 8 MB. Only what makes a note bigger is refused, and
   an undo, a restore, a repair and forwarded words pass. A refused update is taken out by loading the note afresh.
   Nothing more is taken from its connection, as a later update can build on it or delete what it was to replace: the
   connection is closed and the page reloads before it writes.
