@@ -1,0 +1,91 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { BoardHarness } from "../../../accounts/__tests__/board-harness.js";
+
+/**
+ * specs/025-notes-canvas, T012: who the sentences the gateway writes on a Todo are by. Fixed words are nobody's, in as many
+ * words; one that quotes a title, a note or a comment is by whoever wrote that; one that carries an error's words is not recorded.
+ */
+
+process.env.HUNDREDFOLD_HOME = fs.mkdtempSync(path.join(os.tmpdir(), "hundredfold-gateway-sentences-"));
+
+let h: BoardHarness;
+let store: typeof import("../../../work-items/store.js");
+let registry: typeof import("../../../sessions/registry.js");
+let stopRouting: () => void;
+
+const ANA = "user:usr_ana";
+const BEN = "user:usr_ben";
+
+beforeAll(async () => {
+  const { startBoardHarness } = await import("../../../accounts/__tests__/board-harness.js");
+  h = await startBoardHarness({ sessions: true });
+  store = await import("../../../work-items/store.js");
+  registry = await import("../../../sessions/registry.js");
+  stopRouting = (await import("../../../gateway/todo-comment-routing.js")).installTodoCommentRouting(h.context);
+}, 60_000);
+afterAll(async () => { stopRouting?.(); await h?.close(); });
+
+/** Who the gateway's own comments on a Todo are recorded as. */
+const gatewayWriters = (todoId: string): string[] => h.db.prepare(
+  `SELECT DISTINCT a.person FROM work_item_comments c JOIN text_authors a ON a.kind = 'comment' AND a.ref = c.id
+    WHERE c.work_item_id = ? AND c.author_kind = 'system' ORDER BY a.person`,
+).pluck().all(todoId) as string[];
+
+const todo = (writers: readonly string[], input: Record<string, unknown> = {}) =>
+  store.createWorkItem({ title: `Todo ${Math.random()}`, department: "ops", ...input } as never, { writers }).id;
+
+/** A parent whose one child, written by Ben, has just settled. */
+async function settledParent(status: "executing" | "blocked"): Promise<string> {
+  const parent = todo([ANA], { status, assignee: "alice" });
+  const child = todo([BEN], { parentId: parent, status: "in_review" });
+  const { transition } = await import("../../../work-items/transitions.js");
+  transition(child, "done", "operator", { manual: true, human: true });
+  return parent;
+}
+
+async function flush(parent: string, result: { unavailable: string; outsideText?: true }): Promise<void> {
+  const { flushChildSettles } = await import("../../../work-items/child-settle-wake.js");
+  flushChildSettles(parent, { isEmployee: (name) => name === "alice", redispatch: () => result });
+}
+
+describe("a sentence that lists settled children", () => {
+  it("is by whoever wrote the titles it quotes", async () => {
+    const parent = await settledParent("blocked");
+    await flush(parent, { unavailable: "unused" });
+    expect(gatewayWriters(parent)).toEqual([ANA, BEN]);
+  });
+
+  it("is by the same where the reason nothing started is the gateway's own words", async () => {
+    const parent = await settledParent("executing");
+    await flush(parent, { unavailable: "it is held" });
+    expect(gatewayWriters(parent)).toEqual([ANA, BEN]);
+  });
+
+  it("is not recorded as well where the reason is an error's words", async () => {
+    const parent = await settledParent("executing");
+    await flush(parent, { unavailable: "could not link: disk full", outsideText: true });
+    expect(gatewayWriters(parent)).toEqual(["unrecorded", ANA, BEN]);
+  });
+});
+
+describe("a sentence of fixed words", () => {
+  it("about a restart is nobody's", async () => {
+    const id = todo([ANA], { assignee: "alice" });
+    const session = registry.createSession({ engine: "claude", source: "web", sourceRef: `cut:${Math.random()}`, employee: "alice" }).id;
+    store.linkSession(id, session, "operator", "execute");
+    registry.updateSession(session, { status: "interrupted", attemptOutcome: "interrupted", lastError: "Interrupted: gateway shutting down" });
+    const { noteRestartBlock } = await import("../../../work-items/restart-block-note.js");
+    noteRestartBlock(id);
+    expect(gatewayWriters(id)).toEqual(["nobody"]);
+  });
+
+  it("that a comment's own words go into is by whoever wrote the comment", async () => {
+    const id = todo([ANA]);
+    const reply = await h.operator("POST", `/api/work-items/${id}/comments`, { body: "@nobody-here please" });
+    expect(reply.status, reply.text).toBeLessThan(300);
+    expect(gatewayWriters(id)).toEqual(["@operator"]);
+  });
+});
