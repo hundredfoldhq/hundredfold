@@ -204,6 +204,80 @@ describe("a note with all the writers it may have", () => {
   }, 120_000)
 })
 
+/** `placeholder` in an update's bytes, a name or a mark of the same length, replaced by what no page can write. */
+function sentAs(update: Uint8Array, placeholder: number[] | string, bytes: number[] | string): Uint8Array {
+  const sent = Buffer.from(update)
+  const at = sent.lastIndexOf(Buffer.from(placeholder as string))
+  expect(at).toBeGreaterThan(-1)
+  Buffer.from(bytes as string).copy(sent, at)
+  return sent
+}
+
+describe("whatever is taken can be written again", () => {
+  type Put = (doc: Y.Doc, value: never) => unknown
+  const first = (doc: Y.Doc) => blocks(doc).get("first")!
+  const places: [string, Put][] = [
+    ["a setting", (doc, value) => first(doc).set("prop:odd", value)],
+    ["an entry of a list", (doc, value) => first(doc).set("prop:odd", Y.Array.from([value]))],
+    ["a map in a map", (doc, value) => first(doc).set("prop:odd", new Y.Map([["in", value]]))],
+    ["inside a plain value", (doc, value) => first(doc).set("prop:odd", { in: [value] })],
+  ]
+  const values: [string, unknown][] = [
+    ["null", null], ["a word", "w"], ["a number", -0], ["not a number", NaN], ["an infinity", Infinity],
+    ["a choice", false], ["a list", [undefined]], ["a map", { a: undefined, b: null }],
+  ]
+
+  it.each(places)("copies every kind of value the editor can put as %s", async (_, put) => {
+    for (const [name, value] of values) {
+      const { note, page } = await fresh()
+      expect(page.send(note, (doc) => void put(doc, value as never))[0], name).toHaveProperty("seq")
+      await copiesAlike(note, name)
+    }
+  }, 120_000)
+
+  async function copiesAlike(note: LiveNote, name: string): Promise<void> {
+    const source = await note.read((doc) => doc)
+    const copy = live.open(addNoteRow(db))
+    await expect(copy.write(PERSON, (doc) => ({ result: copyContent(source, doc) })), name).resolves.toHaveProperty("seq")
+    expect(plain(loaded(copy)), name).toStrictEqual(plain(source))
+  }
+
+  it("copies a list longer than one call takes", async () => {
+    const { note, page } = await fresh()
+    page.send(note, (doc) => {
+      const list = new Y.Array<number>()
+      first(doc).set("prop:long", list)
+      for (let i = 0; i < 4; i++) list.push(Array.from({ length: 50_000 }, () => i))
+    })
+    await copiesAlike(note, "long")
+  }, 120_000)
+
+  // Each of these is bytes no page can write, and each was once taken and then stopped a copy, or was lost by one.
+  it.each([
+    ["no value, as an entry of a list", (doc: Y.Doc) => void first(doc).set("prop:odd", Y.Array.from([null])),
+      [1, 126], [1, 127]],
+    ["a map with a constructor of its own", (doc: Y.Doc) => void first(doc).set("prop:odd", { _onstructor: 1 }),
+      "_onstructor", "constructor"],
+    ["an embed that is nothing", (doc: Y.Doc) => void textOf(doc, "first").insertEmbed(0, { a: 1 }),
+      '\x07{"a":1}', "\x07   null"],
+  ])("is refused: %s", async (_, put, placeholder, bytes) => {
+    const { note, page } = await fresh()
+    const [update] = page.make(put)
+    expect(note.apply(sentAs(update, placeholder, bytes), PERSON)).toEqual({ refused: "id" })
+  })
+
+  it.each([
+    ["a shared type as something said of a text", (doc: Y.Doc) => void textOf(doc, "first").setAttribute("a", new Y.Map())],
+    ["a plain value among a text's characters", (doc: Y.Doc) => {
+      const text = textOf(doc, "first") as unknown as Y.Array<number>
+      Y.Array.prototype.insert.call(text, 0, [1])
+    }],
+  ])("is refused: %s", async (_, put) => {
+    const { note, page } = await fresh()
+    expect(page.send(note, put)[0]).toEqual({ refused: "id" })
+  })
+})
+
 describe("a tree broken on a large scale", () => {
   const paragraph = (doc: Y.Doc, id: string): void => {
     addBlock(doc, id, "affine:paragraph")

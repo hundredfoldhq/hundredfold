@@ -32,34 +32,50 @@ function plainValues({ content }: Y.Item): unknown[] {
 
 const holds = (value: unknown): value is object => !!value && typeof value === "object" && !ArrayBuffer.isView(value)
 
+const valuesIn = (value: object): unknown[] => (Array.isArray(value) ? value : Object.values(value))
+
+/** Walked with no recursion, of course. Only what can hold something is kept to be walked. */
+function isShallow(item: Y.Item): boolean {
+  const left: [object, number][] = plainValues(item).filter(holds).map((value) => [value, 1])
+  while (left.length) {
+    const [value, depth] = left.pop()!
+    if (depth > MAX_DEPTH) return false
+    for (const inner of valuesIn(value)) if (holds(inner)) left.push([inner, depth + 1])
+  }
+  return true
+}
+
 /** A map read from an update whose entry was named for its prototype is not the plain map it was sent as. */
 const isOdd = (value: unknown): boolean =>
   typeof value === "bigint" || ArrayBuffer.isView(value) ||
   (holds(value) && !Array.isArray(value) && Object.getPrototypeOf(value) !== Object.prototype)
 
-/** Each value in these and inside them, with how deep it lies. Walked with no recursion, of course. */
-function* within(values: unknown[]): Generator<[unknown, number]> {
-  const left: [unknown, number][] = values.map((value) => [value, 1])
-  while (left.length) {
-    const [value, depth] = left.pop()!
-    yield [value, depth]
-    if (holds(value)) for (const inner of Object.values(value)) left.push([inner, depth + 1])
-  }
-}
-
-function isShallow(item: Y.Item): boolean {
-  for (const [value, depth] of within(plainValues(item))) if (depth > MAX_DEPTH && holds(value)) return false
-  return true
+/**
+ * What stands directly in a map or a list is written again, by a copy or by what takes a change back, as what its kind
+ * says it is: a list has no `undefined`, a map with a `constructor` of its own says it is something else, and an embed
+ * is a map.
+ */
+function isUnwritable({ content, parentSub }: Y.Item): boolean {
+  if (content instanceof Y.ContentEmbed) return !holds(content.embed)
+  if (!(content instanceof Y.ContentAny || content instanceof Y.ContentJSON)) return false
+  return content.arr.some((value) =>
+    (value === undefined && parentSub === null) || (holds(value) && Object.hasOwn(value, "constructor")))
 }
 
 /**
- * Whether an item holds bytes, a big integer or a map with a prototype of its own. The editor writes none of them, and
- * a change's record could not keep them.
- * `undefined`, which it does write, and the infinities, which a number typed into a database can be, are taken.
+ * Whether an item holds what the editor does not write and later work could not: bytes, a big integer, a map with a
+ * prototype of its own, or what cannot be written again. `undefined`, which the editor does write as a map's value, and
+ * the infinities, which a number typed into a database can be, are taken.
  */
 export function holdsOddValues(item: Y.Item): boolean {
-  if (item.content instanceof Y.ContentBinary) return true
-  for (const [value] of within(plainValues(item))) if (isOdd(value)) return true
+  if (item.content instanceof Y.ContentBinary || isUnwritable(item)) return true
+  const left: unknown[][] = [plainValues(item)]
+  while (left.length) {
+    for (const value of left.pop()!) {
+      if (isOdd(value)) return true
+      if (holds(value)) left.push(valuesIn(value))
+    }
+  }
   return false
 }
 

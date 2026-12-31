@@ -162,12 +162,16 @@ const SHARED = new Set<unknown>([Y.Map, Y.Array, Y.Text])
 
 /** A shared type the editor does not make, or one inside a text, which it makes none of and which cannot be copied. */
 const isForeignType = (item: Y.Item, type: Y.AbstractType<unknown>): boolean =>
-  !SHARED.has(type.constructor) || (item.parentSub === null && item.parent instanceof Y.Text)
+  !SHARED.has(type.constructor) || item.parent instanceof Y.Text
+
+/** A plain value among a text's characters, which no text reads and no copy keeps. */
+const isLoose = ({ content, parent, parentSub }: Y.Item): boolean =>
+  parentSub === null && parent instanceof Y.Text && (content instanceof Y.ContentAny || content instanceof Y.ContentJSON)
 
 /** A note has no documents inside it, and nothing else the editor does not write. */
 function isForeign(item: Y.Item): boolean {
   if (item.content instanceof Y.ContentType) return isForeignType(item, item.content.type)
-  return item.content instanceof Y.ContentDoc || holdsOddValues(item)
+  return item.content instanceof Y.ContentDoc || isLoose(item) || holdsOddValues(item)
 }
 
 function itemIsSound(doc: Y.Doc, item: Y.Item, known: Spots): boolean {
