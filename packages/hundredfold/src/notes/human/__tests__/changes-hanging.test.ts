@@ -3,12 +3,17 @@
  * else, and a thing it added goes only if nothing of anybody else's hangs on it.
  *
  * HUNDREDFOLD_NOTES_UNDO_SEQUENCES sets how long the sequences are that are all tried (4 for the long run).
+ * HUNDREDFOLD_NOTES_UNDO_ROUNDS sets how many random rounds there are, eight times over (2000 for the long run).
+ * HUNDREDFOLD_NOTES_UNDO_SEED replays one round, by the seed a failure printed.
  */
 import * as Y from "yjs"
 import { describe, expect, it } from "vitest"
 import { ChangeRecorder, findBreaks, undoChange, type ChangeRecord, type Undone } from "../changes.js"
+import { random, type Random } from "./note-random.js"
 
 const LENGTH = Number(process.env.HUNDREDFOLD_NOTES_UNDO_SEQUENCES ?? 2)
+const ROUNDS = Number(process.env.HUNDREDFOLD_NOTES_UNDO_ROUNDS ?? 25) * 8
+const SEED = process.env.HUNDREDFOLD_NOTES_UNDO_SEED
 
 type Fields = Record<string, unknown>
 const map = (fields: Fields): Y.Map<unknown> => new Y.Map(Object.entries(fields))
@@ -407,6 +412,120 @@ describe("undoing in order, last first", () => {
   it(
     `is exact after every sequence of up to ${Math.max(LENGTH, 3)} changes to a table and a canvas`,
     () => sequences(Math.max(LENGTH, 3)).forEach(run),
+    3_600_000,
+  )
+})
+
+type Act = (doc: Y.Doc, rng: Random, letter: string) => void
+
+const shapes = (doc: Y.Doc): string[] =>
+  [...elements(doc).entries()].flatMap(([id, one]) => (one.get("type") === "shape" ? [id] : []))
+const cells = (doc: Y.Doc): string[] =>
+  [...table(doc).keys()].flatMap((key) => /^prop:cells\.(.+)\.text$/.exec(key)?.[1] ?? [])
+
+let added = 0
+const fresh = (): string => `z${++added}`
+
+const ACTS = {
+  row: (doc) => addLine(doc, "rows", fresh()),
+  column: (doc) => addLine(doc, "columns", fresh()),
+  type: (doc, rng, letter) => {
+    if (!cells(doc).length) return
+    const cell = words(doc, rng.pick(cells(doc)))!
+    cell.insert(rng.below(cell.length + 1), letter)
+  },
+  colour: (doc, rng) => table(doc).set(`prop:rows.${rng.pick(linesOf(doc, "rows"))}.backgroundColor`, "red"),
+  unrow: (doc, rng) => {
+    if (linesOf(doc, "rows").length > 1) removeRow(doc, rng.pick(linesOf(doc, "rows")))
+  },
+  shape: (doc) => addShape(doc, fresh()),
+  connect: (doc, rng) => connect(doc, fresh(), rng.pick(shapes(doc)), rng.pick(shapes(doc))),
+  group: (doc, rng) => group(doc, fresh(), [rng.pick(shapes(doc))]),
+  move: (doc, rng) => element(doc, rng.pick(shapes(doc))).set("xywh", `[${rng.below(9)},0,9,9]`),
+  frame: (doc, rng) => frame(doc, fresh(), [rng.pick(shapes(doc))]),
+  node: (doc, rng) => {
+    const under = rng.pick([...members(doc, "mind").keys()])
+    const free = shapes(doc).filter((id) => !members(doc, "mind").has(id))
+    if (free.length) members(doc, "mind").set(rng.pick(free), { index: "b", parent: under })
+  },
+} satisfies Record<string, Act>
+
+/** What one person mostly does in a round, and what hangs on it, which is mostly the others'. */
+const ADDS: Act[] = [ACTS.row, ACTS.column, ACTS.shape, ACTS.row, ACTS.shape, ACTS.node, ACTS.connect, ACTS.type]
+const HANGS: Act[] = [ACTS.type, ACTS.type, ACTS.row, ACTS.column, ACTS.connect, ACTS.group, ACTS.node, ACTS.frame]
+const ANY: Act[] = Object.values(ACTS)
+
+/** How many times `letter` can be seen: in a cell whose row and column are both there. */
+function seen(doc: Y.Doc, letter: string): number {
+  const [rows, columns] = [linesOf(doc, "rows"), linesOf(doc, "columns")]
+  const shown = cells(doc).filter((cell) => {
+    const [row, column] = cell.split(":")
+    return rows.includes(row) && columns.includes(column)
+  })
+  return shown.flatMap((cell) => [...String(words(doc, cell))].filter((char) => char === letter)).length
+}
+
+/** Every place where the canvas names something that is not there. */
+function namesNothing(doc: Y.Doc): string[] {
+  const there = (id: unknown) => typeof id !== "string" || elements(doc).has(id) || blocksIn(doc).has(id)
+  return [...elements(doc).entries()].flatMap(([id, one]) => {
+    const ends = ["source", "target"].map((end) => (one.get(end) as { id?: string } | undefined)?.id)
+    const listed = one.get("children") as Y.Map<{ parent?: string }> | undefined
+    const parents = [...(listed?.values() ?? [])].map((detail) => detail.parent)
+    const missing = [...ends, ...(listed?.keys() ?? [])].filter((name) => !there(name))
+    const orphans = parents.filter((parent) => parent && !listed!.has(parent))
+    return [...missing, ...orphans].map((name) => `${id} names ${String(name)}`)
+  })
+}
+
+/**
+ * One person's change, others' work during or after it, the undo, and the undo of that. What the others typed
+ * stays in view, nothing comes to name what is gone, and undoing the undo gives back what was there.
+ */
+function randomRound(seed: number): void {
+  const rng = random(seed)
+  added = 0
+  const doc = start()
+  const act = (origin: string, among: Act[]) => doc.transact(() => rng.pick(among)(doc, rng, origin[0]), origin)
+  for (let i = rng.below(3); i > 0; i--) act("setup", ANY)
+  const recorder = new ChangeRecorder()
+  const listen = (tr: Y.Transaction) => {
+    if (tr.origin === "ann") recorder.add(tr)
+  }
+  const meanwhile = rng.chance(0.25)
+  doc.on("afterTransaction", listen)
+  for (let i = 1 + rng.below(4); i > 0; i--) {
+    act("ann", ADDS)
+    if (meanwhile && rng.chance(0.5)) act("ben", HANGS)
+  }
+  doc.off("afterTransaction", listen)
+  const record = stored(recorder.close())
+  for (let i = rng.below(5); i > 0; i--) act("ben", HANGS)
+  const was = everything(doc)
+  const [shown, gone] = [seen(doc, "b"), namesNothing(doc)]
+  const undone = undo(doc, record, rng.chance(0.2) ? "the careful way" : "putting back")
+  expect(findBreaks(doc)).toEqual([])
+  expect(seen(doc, "b"), "somebody else's words went from view").toBeGreaterThanOrEqual(shown)
+  expect(namesNothing(doc).filter((one) => !gone.includes(one))).toEqual([])
+  undoChange(doc, stored(undone.record), [], {})
+  expect(everything(doc), "undoing the undo").toEqual(was)
+}
+
+describe("tables and the canvas with others in them", () => {
+  it(
+    `keeps what others hang on a change, over ${ROUNDS} random rounds`,
+    () => {
+      const seeds = SEED ? [Number(SEED)] : Array.from({ length: ROUNDS }, (_, i) => 93e6 + i)
+      for (const seed of seeds) {
+        try {
+          randomRound(seed)
+        } catch (error) {
+          throw new Error(`failed with HUNDREDFOLD_NOTES_UNDO_SEED=${seed}: ${(error as Error).message}`, {
+            cause: error,
+          })
+        }
+      }
+    },
     3_600_000,
   )
 })
