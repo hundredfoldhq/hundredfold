@@ -104,7 +104,7 @@ function shedQuietest(notes: Note[]): void {
 /** Whether this note fits beside the others this person holds open. */
 function roomBeside(notes: Note[], person: string, asked: Note): boolean {
   const beside = notes.reduce((sum, note) => sum + (note === asked ? 0 : note.openFor(person)), 0)
-  return beside + asked.heldSize <= MAX_OPEN_BYTES
+  return beside + asked.bytes <= MAX_OPEN_BYTES
 }
 
 export function createLiveNotes(db: Database, options: LiveOptions = {}): LiveNotes {

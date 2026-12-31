@@ -124,6 +124,11 @@ export class Note {
     return this.shared.host.runs(this.loadedIn) ? this.size : 0
   }
 
+  /** Its bytes as the helper last said, whether or not it holds them just now. */
+  get bytes(): number {
+    return this.size
+  }
+
   /** What it takes of what this person's connections may hold open: all of it, if they listen and have been given it. */
   openFor(person: string): number {
     return this.given.has(person) && this.listensFor(person) ? this.size : 0
@@ -707,6 +712,8 @@ export class Note {
 
   private async mend(breaks: Break[]): Promise<void> {
     const failed = this.repairsFailed
+    // One more may have been arranged while the last try was still at work.
+    if (failed >= REPAIRS) return
     try {
       const result = await this.send<"repair">({ kind: "repair", breaks, words: this.askWords() }, undefined)
       if (this.gone) return
