@@ -140,6 +140,9 @@ describe("a member's own agent", () => {
     const read = await as(reader, "GET", `/api/sessions/${theirs}`);
     expect([read.status, read.text.includes("Heron")]).toEqual([404, false]);
     expect((await as(reader, "GET", `/api/sessions?group=${SCRIBE}`)).text).not.toContain(theirs);
+    for (const [url, body] of [[`/api/sessions/${theirs}/message`, { message: "more" }], [`/api/sessions/${theirs}/stop`, {}]] as const) {
+      expect((await as(reader, "POST", url, body)).status, url).toBe(404);
+    }
     expect(notesOf(h.db, reader)).toEqual([]);
   });
 

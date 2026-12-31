@@ -86,6 +86,10 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
         expect(await status(url, agent), url).toBe(404);
       }
       expect(await status(`/api/sessions/${theirs}/duplicate`, undefined, "POST", {})).toBe(404);
+      // An agent writes into it no more than it reads it: a file, or any other write.
+      const file = { content: Buffer.from("neutral").toString("base64"), filename: "neutral.txt" };
+      expect(await status(`/api/sessions/${theirs}/attachments`, agent, "POST", file)).toBe(404);
+      expect(await status(`/api/sessions/${theirs}/compact`, agent, "POST", {})).toBe(404);
       expect(notesOf(db, agent)).toEqual([]);
     });
 
@@ -470,10 +474,10 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
     /** A scheduler run on the operator's calendar whose session is marked, with a block and a recorded change it gave a reason for. */
     async function markedRun(noteId: string) {
       const n = Math.random().toString(36).slice(2, 10);
-      const run = { id: `run_note_${n}`, block: `blk_note_${n}`, session: marked(noteId), owner: "@operator" };
+      const run = { id: `run_note_${n}`, block: `blk_note_${n}`, session: marked(noteId), owner: "@operator", summary: `heron summary ${n}` };
       const at = new Date().toISOString();
-      db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id) VALUES (?, ?, 'manual', 'applied', 'f', ?, ?)")
-        .run(run.id, run.owner, at, run.session);
+      db.prepare("INSERT INTO calendar_runs (id, owner, \"trigger\", status, fingerprint, started_at, session_id, summary) VALUES (?, ?, 'manual', 'applied', 'f', ?, ?, ?)")
+        .run(run.id, run.owner, at, run.session, run.summary);
       db.prepare(`INSERT INTO calendar_work_blocks (id, todo_id, owner, "start", "end", source, run_id, reason, created_at, updated_at)
         VALUES (?, 'OPS-1', ?, '2027-01-04T09:00:00.000Z', '2027-01-04T10:00:00.000Z', 'run', ?, 'quokka reason', ?, ?)`).run(run.block, run.owner, run.id, at, at);
       db.prepare("INSERT INTO calendar_changes (id, owner, at, actor, source, entity, entity_id, reason) VALUES (?, ?, ?, ?, 'run', 'config', 'config', 'quokka reason')")
@@ -520,6 +524,9 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       const agent = chat();
       expect(await wordsFor(run, { kind: "session", sessionId: agent, employee: "insider" })).toEqual({ block: "", change: null, record: null });
       expect(await calendarFor(agent, run.block)).toBe("");
+      for (const url of ["/api/calendar/runs?owner=@operator", `/api/calendar/runs/${run.id}`]) {
+        expect(JSON.stringify((await call("GET", url)).body), url).not.toContain(run.summary);
+      }
       expect(notesOf(db, agent)).toEqual([]);
     });
 
@@ -528,6 +535,9 @@ describe.each([["no private board", false], ["a private board", true]])("chats m
       const run = await markedRun(note);
       const words = { block: "quokka reason", change: "quokka reason", record: "quokka summary" };
       expect(await wordsFor(run, APP)).toEqual(words);
+      for (const url of ["/api/calendar/runs?owner=@operator", `/api/calendar/runs/${run.id}`]) {
+        expect(JSON.stringify((await call("GET", url)).body), url).toContain(run.summary);
+      }
       const reader = chatOf("@operator");
       expect(await wordsFor(run, { kind: "session", sessionId: reader, employee: "insider" })).toEqual(words);
       expect(notesOf(db, reader)).toEqual([note]);
