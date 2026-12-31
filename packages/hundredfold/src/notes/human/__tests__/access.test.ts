@@ -751,7 +751,7 @@ describe("FR-036: what only a person may do", () => {
   it("is refused to a page of another origin, which the owner's cookie rides along from", async () => {
     const mine = note();
     const cookie = w.op.cookie;
-    const host = "127.0.0.1:7777";
+    const host = "127.0.0.1:7001";
     const from = (headers: Record<string, string>) => may({ cookie, host, ...headers }, mine);
     expect(await from({})).toBe(true);
     expect(await from({ "sec-fetch-site": "same-origin", origin: `http://${host}` })).toBe(true);
@@ -760,7 +760,7 @@ describe("FR-036: what only a person may do", () => {
     for (const site of ["same-site", "cross-site", "none"]) expect(await from({ "sec-fetch-site": site, origin: `http://${host}` }), site).toBe(false);
     // A browser that says nothing of the site: the origin has to be the address asked.
     expect(await from({ origin: `http://${host}` })).toBe(true);
-    for (const origin of ["http://127.0.0.1:3999", "http://localhost:7777", "null"]) expect(await from({ origin }), origin).toBe(false);
+    for (const origin of ["http://127.0.0.1:3999", "http://localhost:7001", "null"]) expect(await from({ origin }), origin).toBe(false);
   });
 
   it("takes a paired browser for the operator's app until the operator's account is confirmed, and not after", async () => {
